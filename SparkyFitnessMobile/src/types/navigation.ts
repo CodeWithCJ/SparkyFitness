@@ -232,6 +232,12 @@ export type RootStackParamList = {
         /** Optional canonical meal type id to pre-select when logging. */
         mealTypeId?: string;
         mealPlanTarget?: MealPlanPickerTarget;
+        /**
+         * Route to pop back to after a logged food/meal is saved, so the
+         * entry returns to the screen it came from (e.g. a meal-type view)
+         * rather than the diary root. Threaded through to FoodEntryAdd.
+         */
+        returnRoute?: keyof RootStackParamList;
       }
     | undefined;
   FoodEntryAdd: {
@@ -249,6 +255,8 @@ export type RootStackParamList = {
     ingredientIndex?: number;
     recipeImportTarget?: RecipeImportPickerTarget;
     returnDepth?: number;
+    /** Route to pop back to after a logged food/meal is saved. */
+    returnRoute?: keyof RootStackParamList;
     /** Optional canonical meal type id to pre-select when logging. */
     mealTypeId?: string;
     mealPlanTarget?: MealPlanPickerTarget;
@@ -372,6 +380,8 @@ export type RootStackParamList = {
         /** Preserved when the scan was started from a meal detail screen. */
         mealTypeId?: string;
         mealPlanTarget?: MealPlanPickerTarget;
+        /** Route to pop back to after a logged food/meal is saved. */
+        returnRoute?: keyof RootStackParamList;
       }
     | {
         mode: 'capture-barcode';
