@@ -120,7 +120,7 @@ describe('ClinicalRecordImportDialog', () => {
         clientRequestId: expect.any(String),
         vitals: previewData.vitals,
         labs: previewData.labs,
-        sourceLabel: 'mychart_clinical_import',
+        sourceLabel: 'clinical_import',
       });
       expect(onImportComplete).toHaveBeenCalled();
       expect(onOpenChange).toHaveBeenCalledWith(false);

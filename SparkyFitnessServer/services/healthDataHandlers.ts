@@ -530,18 +530,6 @@ export const HEALTH_TYPE_DISPLAY_NAMES: Record<string, string> = {
   HRV_SDNN: 'HRV (SDNN)',
 };
 
-// Default custom measurement frequencies for health types that naturally have multiple
-// intraday readings (e.g. vital signs). 'All' (unlimited entries) ensures that multiple
-// same-day readings with distinct timestamps are preserved and not overwritten.
-export const HEALTH_TYPE_DEFAULT_FREQUENCIES: Record<string, string> = {
-  blood_pressure_systolic: 'All',
-  blood_pressure_diastolic: 'All',
-  heart_rate: 'All',
-  blood_oxygen_saturation: 'All',
-  oxygen_saturation: 'All',
-  body_temperature: 'All',
-};
-
 /**
  * Request-scoped category resolver: fetches the user's categories once per
  * request and answers subsequent lookups (and remembers creations) from a
@@ -578,46 +566,25 @@ export function createCategoryResolver(): HealthBatchContext['resolveCategory'] 
   ) => {
     const byName = await loadCategories(userId);
     const displayName = HEALTH_TYPE_DISPLAY_NAMES[categoryName as string];
-    const defaultFrequency =
-      HEALTH_TYPE_DEFAULT_FREQUENCIES[categoryName as string];
     const category = byName.get(categoryName);
     if (category) {
-      // Backfill display_name or upgrade legacy 'Daily' frequency for intraday vitals
-      const updates: { display_name?: string; frequency?: string } = {};
+      // Backfill a friendly display_name for health-derived categories created
+      // before labels existed (e.g. the HRV category first added by Fitbit/Google).
       if (displayName && !category.display_name) {
-        updates.display_name = displayName;
-      }
-      if (defaultFrequency && category.frequency === 'Daily') {
-        updates.frequency = defaultFrequency;
-      }
-      if (Object.keys(updates).length > 0) {
-        const updateArgs: [any, any, any, any, (string | undefined)?] = [
-          category.id,
-          userId,
-          actingUserId,
-          updates,
-        ];
-        if (updates.frequency) {
-          updateArgs.push('Daily');
-        }
         const updatedCategory =
-          await measurementRepository.updateCustomCategory(...updateArgs);
-        // If a concurrent write changed frequency from Daily to something else (e.g. Hourly),
-        // the update didn't apply; refresh from the database or keep the stored category.
-        let finalCategory = category;
-        if (updatedCategory) {
-          finalCategory = { ...category, ...updatedCategory };
-        } else if (updates.frequency) {
-          // Re-fetch to get the true concurrent state
-          const refreshed =
-            await measurementRepository.getCustomCategories(userId);
-          const found = refreshed.find((c: any) => c.id === category.id);
-          if (found) {
-            finalCategory = found;
-          }
-        }
-        byName.set(categoryName, finalCategory);
-        return finalCategory;
+          await measurementRepository.updateCustomCategory(
+            category.id,
+            userId,
+            actingUserId,
+            { display_name: displayName }
+          );
+        const updated = {
+          ...category,
+          display_name: displayName,
+          ...(updatedCategory || {}),
+        };
+        byName.set(categoryName, updated);
+        return updated;
       }
       return category;
     }
@@ -628,7 +595,7 @@ export function createCategoryResolver(): HealthBatchContext['resolveCategory'] 
       name: categoryName,
       display_name: displayName ?? null,
       measurement_type: measurementType, // Default to numeric for Health Connect data
-      frequency: defaultFrequency ?? 'Daily', // Default frequency, can be refined later if needed
+      frequency: 'Daily', // Default frequency, can be refined later if needed
       data_type: dataType, // Default to numeric for new categories from health data
     };
     const newCategory =

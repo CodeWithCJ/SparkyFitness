@@ -138,6 +138,9 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
     expect(res.body.labsSkipped).toBe(1);
     expect(labRepo.importLabReport).toHaveBeenCalledTimes(1);
     const payload = vi.mocked(labRepo.importLabReport).mock.calls[0][1];
+    expect(payload.client_request_id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    );
     expect(payload.results).toHaveLength(1);
     expect(payload.results[0]).toEqual({
       marker_name: 'Glucose',

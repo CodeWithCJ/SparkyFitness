@@ -12,6 +12,10 @@ import {
   previewClinicalRecord,
   executeClinicalImport,
 } from '../../services/clinicalRecordIngestionService.js';
+import {
+  clinicalImportExecuteRequestSchema,
+  type ClinicalImportExecuteRequest,
+} from '@workspace/shared';
 import { ValidationError } from '../../utils/errors.js';
 
 const upload = multer({
@@ -103,7 +107,7 @@ router.post(
           {
             vitals: preview.vitals,
             labs: preview.labs,
-            sourceLabel: 'mychart_clinical_import',
+            sourceLabel: 'clinical_import',
           },
           authenticatedUserId
         );
@@ -115,9 +119,22 @@ router.post(
         return res.status(400).json({ error: 'Missing import request body' });
       }
 
+      const parsedBody = clinicalImportExecuteRequestSchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        return res.status(400).json({
+          error: 'Validation failed',
+          details: parsedBody.error.issues,
+        });
+      }
+
+      const validatedData: ClinicalImportExecuteRequest = {
+        ...parsedBody.data,
+        sourceLabel: parsedBody.data.sourceLabel || 'clinical_import',
+      };
+
       const result = await executeClinicalImport(
         targetUserId,
-        req.body,
+        validatedData,
         authenticatedUserId
       );
       res.status(201).json(result);

@@ -49,6 +49,7 @@ export * from './schemas/api/HydrationNutritionRange.api.zod.ts';
 export * from './schemas/api/WorkoutDays.api.zod.ts';
 export * from './schemas/api/LabReportScan.api.zod.ts';
 export * from './schemas/api/LabResults.api.zod.ts';
+export * from './schemas/api/ClinicalRecords.api.zod.ts';
 export * from './schemas/api/Mindfulness.api.zod.ts';
 export * from './schemas/api/OralCare.api.zod.ts';
 export * from './schemas/api/Challenges.api.zod.ts';

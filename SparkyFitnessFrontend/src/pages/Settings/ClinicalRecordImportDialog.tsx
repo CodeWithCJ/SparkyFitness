@@ -149,7 +149,7 @@ const ClinicalRecordImportDialog = ({
       const result = await importMutation.mutateAsync({
         vitals: vitalsToImport,
         labs: labsToImport,
-        sourceLabel: 'mychart_clinical_import',
+        sourceLabel: 'clinical_import',
         clientRequestId: clientRequestId || undefined,
       });
 

@@ -1,35 +1,34 @@
 import crypto from 'node:crypto';
+import { v5 as uuidv5 } from 'uuid';
 import measurementService from './measurementService.js';
 import * as labResultRepository from '../models/labResultRepository.js';
 import {
   parseClinicalRecordBuffer,
   type ClinicalRecordPackage,
-  type ParsedVital,
-  type ParsedLab,
 } from './clinicalRecordParserService.js';
+import type {
+  ParsedLab,
+  ClinicalImportPreviewResponse,
+  ClinicalImportExecuteRequest,
+  ClinicalImportExecuteResponse,
+} from '@workspace/shared';
 
-export interface ClinicalImportPreviewResponse {
-  vitalsCount: number;
-  labsCount: number;
-  sourceDocuments: string[];
-  vitals: ParsedVital[];
-  labs: ParsedLab[];
-}
+export type {
+  ClinicalImportPreviewResponse,
+  ClinicalImportExecuteRequest,
+  ClinicalImportExecuteResponse,
+};
 
-export interface ClinicalImportExecuteRequest {
-  vitals?: ParsedVital[];
-  labs?: ParsedLab[];
-  sourceLabel?: string;
-  clientRequestId?: string;
-}
+const CLINICAL_IMPORT_UUID_NAMESPACE = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
 
-export interface ClinicalImportExecuteResponse {
-  vitalsImported: number;
-  vitalsSkipped: number;
-  labsImported: number;
-  labsSkipped: number;
-  labReportId?: string;
-  errors: string[];
+function buildDateGroupRequestId(
+  baseRequestId: string,
+  entryDate: string
+): string {
+  return uuidv5(
+    `${baseRequestId}_${entryDate}`,
+    CLINICAL_IMPORT_UUID_NAMESPACE
+  );
 }
 
 /**
@@ -107,8 +106,9 @@ export async function executeClinicalImport(
 
   // 2. Ingest labs through labResultRepository.importLabReport
   if (data.labs && data.labs.length > 0) {
-    // Only ingest labs with a finite numeric value to avoid fabricating 0 for qualitative/missing values
-    const numericLabs = data.labs.filter(
+    // Only ingest labs with a valid entryDate and finite numeric value
+    const validDateLabs = data.labs.filter((l) => Boolean(l.entryDate));
+    const numericLabs = validDateLabs.filter(
       (l) =>
         typeof l.valueNumeric === 'number' && Number.isFinite(l.valueNumeric)
     );
@@ -116,17 +116,12 @@ export async function executeClinicalImport(
 
     if (numericLabs.length > 0) {
       // Generate or use clientRequestId for idempotency
-      const baseRequestId =
-        data.clientRequestId || `clinical_${crypto.randomUUID()}`;
+      const baseRequestId = data.clientRequestId || crypto.randomUUID();
 
       // Group labs by entryDate to preserve each lab's historical date
       const labsByDate = new Map<string, ParsedLab[]>();
       for (const lab of numericLabs) {
-        const dateKey =
-          lab.entryDate ||
-          (lab.recordedAt
-            ? lab.recordedAt.slice(0, 10)
-            : new Date().toISOString().slice(0, 10));
+        const dateKey = lab.entryDate;
         const group = labsByDate.get(dateKey) || [];
         group.push(lab);
         labsByDate.set(dateKey, group);
@@ -134,8 +129,8 @@ export async function executeClinicalImport(
 
       for (const [entryDate, group] of labsByDate.entries()) {
         const reportPayload = {
-          client_request_id: `${baseRequestId}_${entryDate}`,
-          lab_name: 'Epic MyChart / Clinical Import',
+          client_request_id: buildDateGroupRequestId(baseRequestId, entryDate),
+          lab_name: 'Clinical Health Record Import',
           entry_date: entryDate,
           results: group.map((l) => ({
             marker_name: l.markerName,

@@ -1,50 +1,19 @@
 import { apiCall } from '@/api/api';
+import type {
+  ParsedVital,
+  ParsedLab,
+  ClinicalImportPreviewResponse,
+  ClinicalImportExecuteRequest,
+  ClinicalImportExecuteResponse,
+} from '@workspace/shared';
 
-export interface ParsedVital {
-  kind: string;
-  sparkyType: string;
-  value: number;
-  unit: string;
-  rawDate: string;
-  isoDate: string;
-  recordedAt: string;
-}
-
-export interface ParsedLab {
-  markerName: string;
-  loinc?: string;
-  entryDate: string;
-  recordedAt: string;
-  valueNumeric?: number;
-  valueText?: string;
-  unit?: string;
-  refRangeLow?: number;
-  refRangeHigh?: number;
-}
-
-export interface ClinicalImportPreviewResponse {
-  vitalsCount: number;
-  labsCount: number;
-  sourceDocuments: string[];
-  vitals: ParsedVital[];
-  labs: ParsedLab[];
-}
-
-export interface ClinicalImportExecuteRequest {
-  vitals?: ParsedVital[];
-  labs?: ParsedLab[];
-  sourceLabel?: string;
-  clientRequestId?: string;
-}
-
-export interface ClinicalImportExecuteResponse {
-  vitalsImported: number;
-  vitalsSkipped: number;
-  labsImported: number;
-  labsSkipped: number;
-  labReportId?: string;
-  errors: string[];
-}
+export type {
+  ParsedVital,
+  ParsedLab,
+  ClinicalImportPreviewResponse,
+  ClinicalImportExecuteRequest,
+  ClinicalImportExecuteResponse,
+};
 
 export async function previewClinicalRecords(
   file: File

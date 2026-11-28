@@ -25,6 +25,14 @@ describe('Clinical Record Parser Service', () => {
     expect(t2).not.toBeNull();
     expect(t2?.isoDate).toBe('2024-01-01');
     expect(t2?.recordedAt).toBe('2024-01-01T00:00:00Z');
+
+    // Invalid timestamps should be rejected
+    expect(parseHl7Timestamp('2024XXXX')).toBeNull();
+    expect(parseHl7Timestamp('20240115-0500')).toBeNull();
+    expect(parseHl7Timestamp('20241301')).toBeNull(); // Month 13
+    expect(parseHl7Timestamp('20240230')).toBeNull(); // Feb 30th
+    expect(parseHl7Timestamp('')).toBeNull();
+    expect(parseHl7Timestamp('abc')).toBeNull();
   });
 
   it('extracts vitals and labs from synthetic sample XML', () => {

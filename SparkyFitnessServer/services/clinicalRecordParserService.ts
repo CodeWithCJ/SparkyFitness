@@ -252,35 +252,79 @@ export function normalizeVitalValue(
 export function parseHl7Timestamp(
   raw?: string
 ): { isoDate: string; recordedAt: string } | null {
-  if (!raw || raw.length < 8) return null;
+  if (!raw) return null;
   const cleaned = raw.trim();
-  const year = cleaned.slice(0, 4);
-  const month = cleaned.slice(4, 6);
-  const day = cleaned.slice(6, 8);
-  const isoDate = `${year}-${month}-${day}`;
+  // HL7 timestamp starts with YYYYMMDD (at least 8 digits)
+  const dateMatch = cleaned.match(/^(\d{4})(\d{2})(\d{2})/);
+  if (!dateMatch) return null;
+
+  const year = parseInt(dateMatch[1], 10);
+  const month = parseInt(dateMatch[2], 10);
+  const day = parseInt(dateMatch[3], 10);
+
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+
+  // Validate real calendar date
+  const testDate = new Date(Date.UTC(year, month - 1, day));
+  if (
+    testDate.getUTCFullYear() !== year ||
+    testDate.getUTCMonth() !== month - 1 ||
+    testDate.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  const isoDate = `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}`;
 
   let hours = '00';
   let minutes = '00';
   let seconds = '00';
 
-  if (cleaned.length >= 12) {
-    hours = cleaned.slice(8, 10);
-    minutes = cleaned.slice(10, 12);
-  }
-  if (cleaned.length >= 14) {
-    seconds = cleaned.slice(12, 14);
+  const timeMatch = cleaned.slice(8).match(/^(\d{2})(?:(\d{2})(?:(\d{2}))?)?/);
+  if (timeMatch) {
+    const h = parseInt(timeMatch[1], 10);
+    const m = timeMatch[2] ? parseInt(timeMatch[2], 10) : 0;
+    const s = timeMatch[3] ? parseInt(timeMatch[3], 10) : 0;
+    if (h >= 0 && h <= 23 && m >= 0 && m <= 59 && s >= 0 && s <= 59) {
+      hours = timeMatch[1];
+      minutes = timeMatch[2] || '00';
+      seconds = timeMatch[3] || '00';
+    }
   }
 
-  // Check offset
+  // Check offset [+-]HHMM or [+-]HH:MM
   const offsetMatch = cleaned.match(/([+-]\d{2}):?(\d{2})$/);
   let recordedAt: string;
   if (offsetMatch) {
-    const sign = offsetMatch[1].startsWith('+') ? '+' : '-';
-    const offHours = offsetMatch[1].slice(1);
-    const offMins = offsetMatch[2];
-    recordedAt = `${isoDate}T${hours}:${minutes}:${seconds}${sign}${offHours}:${offMins}`;
+    // In HL7 timestamp format, a timezone offset must accompany a time component (at least YYYYMMDDHHmm, i.e., 12 digits).
+    // An offset directly on a date string (e.g. 20240115-0500) without hours/minutes is invalid.
+    const digitsBeforeOffset = cleaned
+      .slice(0, offsetMatch.index)
+      .replace(/\D/g, '');
+    if (digitsBeforeOffset.length < 12) {
+      return null;
+    }
+
+    const offH = parseInt(offsetMatch[1].slice(1), 10);
+    const offM = parseInt(offsetMatch[2], 10);
+    if (offH <= 14 && offM <= 59) {
+      const sign = offsetMatch[1].startsWith('+') ? '+' : '-';
+      const offHours = offsetMatch[1].slice(1);
+      const offMins = offsetMatch[2];
+      recordedAt = `${isoDate}T${hours}:${minutes}:${seconds}${sign}${offHours}:${offMins}`;
+    } else {
+      recordedAt = `${isoDate}T${hours}:${minutes}:${seconds}Z`;
+    }
   } else {
     recordedAt = `${isoDate}T${hours}:${minutes}:${seconds}Z`;
+  }
+
+  // Verify that recordedAt is a parseable, valid ISO date
+  const parsedInstant = Date.parse(recordedAt);
+  if (isNaN(parsedInstant)) {
+    return null;
   }
 
   return { isoDate, recordedAt };

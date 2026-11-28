@@ -1,0 +1,72 @@
+import { z } from 'zod';
+import { dateStringSchema, rangeBoundSchema } from './LabResults.api.zod.ts';
+
+export const clinicalVitalKindSchema = z.enum([
+  'systolic',
+  'diastolic',
+  'heart_rate',
+  'weight',
+  'height',
+  'spo2',
+  'temperature',
+]);
+export type ClinicalVitalKind = z.infer<typeof clinicalVitalKindSchema>;
+
+export const parsedVitalSchema = z.object({
+  kind: clinicalVitalKindSchema,
+  sparkyType: z.string().trim().min(1).max(100),
+  value: z.number().finite(),
+  unit: z.string().trim().max(50),
+  rawDate: z.string().optional(),
+  isoDate: dateStringSchema,
+  recordedAt: z.string().datetime({ offset: true }),
+});
+export type ParsedVital = z.infer<typeof parsedVitalSchema>;
+
+export const parsedLabSchema = z.object({
+  markerName: z.string().trim().min(1).max(200),
+  loinc: z.string().trim().max(50).optional(),
+  entryDate: dateStringSchema,
+  recordedAt: z.string().datetime({ offset: true }),
+  valueNumeric: z.number().finite().optional(),
+  valueText: z.string().trim().max(200).optional(),
+  unit: z.string().trim().max(50).optional(),
+  refRangeLow: rangeBoundSchema,
+  refRangeHigh: rangeBoundSchema,
+  labName: z.string().trim().max(200).optional(),
+  notes: z.string().trim().max(2000).optional(),
+});
+export type ParsedLab = z.infer<typeof parsedLabSchema>;
+
+export const clinicalImportPreviewResponseSchema = z.object({
+  vitalsCount: z.number().int().nonnegative(),
+  labsCount: z.number().int().nonnegative(),
+  sourceDocuments: z.array(z.string()),
+  vitals: z.array(parsedVitalSchema),
+  labs: z.array(parsedLabSchema),
+});
+export type ClinicalImportPreviewResponse = z.infer<
+  typeof clinicalImportPreviewResponseSchema
+>;
+
+export const clinicalImportExecuteRequestSchema = z.object({
+  vitals: z.array(parsedVitalSchema).optional(),
+  labs: z.array(parsedLabSchema).optional(),
+  sourceLabel: z.string().trim().max(100).optional(),
+  clientRequestId: z.string().uuid().optional(),
+});
+export type ClinicalImportExecuteRequest = z.infer<
+  typeof clinicalImportExecuteRequestSchema
+>;
+
+export const clinicalImportExecuteResponseSchema = z.object({
+  vitalsImported: z.number().int().nonnegative(),
+  vitalsSkipped: z.number().int().nonnegative(),
+  labsImported: z.number().int().nonnegative(),
+  labsSkipped: z.number().int().nonnegative(),
+  labReportId: z.string().uuid().optional(),
+  errors: z.array(z.string()),
+});
+export type ClinicalImportExecuteResponse = z.infer<
+  typeof clinicalImportExecuteResponseSchema
+>;
