@@ -605,13 +605,30 @@ async function getOrCreateCustomCategory(
       updates.frequency = defaultFrequency;
     }
     if (Object.keys(updates).length > 0) {
-      const updatedCategory = await measurementRepository.updateCustomCategory(
+      const updateArgs: [any, any, any, any, (string | undefined)?] = [
         category.id,
         userId,
         actingUserId,
-        updates
+        updates,
+      ];
+      if (updates.frequency) {
+        updateArgs.push('Daily');
+      }
+      const updatedCategory = await measurementRepository.updateCustomCategory(
+        ...updateArgs
       );
-      return { ...category, ...updates, ...(updatedCategory || {}) };
+      if (updatedCategory) {
+        return { ...category, ...updatedCategory };
+      }
+      if (updates.frequency) {
+        const refreshed =
+          await measurementRepository.getCustomCategories(userId);
+        const found = refreshed.find((c: any) => c.id === category.id);
+        if (found) {
+          return found;
+        }
+      }
+      return category;
     }
     return category;
   } else {

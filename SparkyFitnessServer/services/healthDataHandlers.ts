@@ -591,20 +591,33 @@ export function createCategoryResolver(): HealthBatchContext['resolveCategory'] 
         updates.frequency = defaultFrequency;
       }
       if (Object.keys(updates).length > 0) {
+        const updateArgs: [any, any, any, any, (string | undefined)?] = [
+          category.id,
+          userId,
+          actingUserId,
+          updates,
+        ];
+        if (updates.frequency) {
+          updateArgs.push('Daily');
+        }
         const updatedCategory =
-          await measurementRepository.updateCustomCategory(
-            category.id,
-            userId,
-            actingUserId,
-            updates
-          );
-        const updated = {
-          ...category,
-          ...updates,
-          ...(updatedCategory || {}),
-        };
-        byName.set(categoryName, updated);
-        return updated;
+          await measurementRepository.updateCustomCategory(...updateArgs);
+        // If a concurrent write changed frequency from Daily to something else (e.g. Hourly),
+        // the update didn't apply; refresh from the database or keep the stored category.
+        let finalCategory = category;
+        if (updatedCategory) {
+          finalCategory = { ...category, ...updatedCategory };
+        } else if (updates.frequency) {
+          // Re-fetch to get the true concurrent state
+          const refreshed =
+            await measurementRepository.getCustomCategories(userId);
+          const found = refreshed.find((c: any) => c.id === category.id);
+          if (found) {
+            finalCategory = found;
+          }
+        }
+        byName.set(categoryName, finalCategory);
+        return finalCategory;
       }
       return category;
     }

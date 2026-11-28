@@ -180,9 +180,49 @@ describe('getOrCreateCustomCategory - health display_name', () => {
       'cat-bp-existing',
       userId,
       actingUserId,
-      { frequency: 'All' }
+      { frequency: 'All' },
+      'Daily'
     );
     expect(category.frequency).toBe('All');
+  });
+
+  it('does not overwrite concurrent change to Hourly when upgrading frequency', async () => {
+    vi.mocked(measurementRepository.getCustomCategories)
+      .mockResolvedValueOnce([
+        {
+          id: 'cat-bp-existing',
+          name: 'blood_pressure_systolic',
+          display_name: null,
+          frequency: 'Daily',
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: 'cat-bp-existing',
+          name: 'blood_pressure_systolic',
+          display_name: null,
+          frequency: 'Hourly',
+        },
+      ]);
+    // updateCustomCategory fails condition because DB row was changed to Hourly
+    vi.mocked(measurementRepository.updateCustomCategory).mockResolvedValue(
+      undefined as any
+    );
+
+    const category = await measurementService.getOrCreateCustomCategory(
+      userId,
+      actingUserId,
+      'blood_pressure_systolic'
+    );
+
+    expect(measurementRepository.updateCustomCategory).toHaveBeenCalledWith(
+      'cat-bp-existing',
+      userId,
+      actingUserId,
+      { frequency: 'All' },
+      'Daily'
+    );
+    expect(category.frequency).toBe('Hourly');
   });
 });
 
