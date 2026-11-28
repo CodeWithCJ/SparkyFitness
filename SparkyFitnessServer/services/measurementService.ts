@@ -596,17 +596,13 @@ async function getOrCreateCustomCategory(
     // Backfill a friendly display_name for health-derived categories created
     // before labels existed (e.g. the HRV category first added by Fitbit/Google).
     if (displayName && !category.display_name) {
-      const updatedCategory = await measurementRepository.updateCustomCategory(
+      await measurementRepository.updateCustomCategory(
         category.id,
         userId,
         actingUserId,
         { display_name: displayName }
       );
-      return {
-        ...category,
-        display_name: displayName,
-        ...(updatedCategory || {}),
-      };
+      return { ...category, display_name: displayName };
     }
     return category;
   } else {

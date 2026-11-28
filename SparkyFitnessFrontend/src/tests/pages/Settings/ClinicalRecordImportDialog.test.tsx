@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ClinicalRecordImportDialog from '@/pages/Settings/ClinicalRecordImportDialog';
 import * as clinicalRecordsApi from '@/api/ClinicalRecords/clinicalRecordsApi';
+import type { ClinicalImportPreviewResponse } from '@/api/ClinicalRecords/clinicalRecordsApi';
 
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
@@ -22,7 +23,7 @@ const renderWithQueryClient = (ui: React.ReactElement) => {
 };
 
 describe('ClinicalRecordImportDialog', () => {
-  const previewData = {
+  const previewData: ClinicalImportPreviewResponse = {
     vitalsCount: 1,
     labsCount: 1,
     sourceDocuments: ['DOC0001.XML'],
@@ -88,6 +89,7 @@ describe('ClinicalRecordImportDialog', () => {
       vitalsImported: 1,
       vitalsSkipped: 0,
       labsImported: 1,
+      labsSkipped: 0,
       errors: [],
     });
 

@@ -571,18 +571,13 @@ export function createCategoryResolver(): HealthBatchContext['resolveCategory'] 
       // Backfill a friendly display_name for health-derived categories created
       // before labels existed (e.g. the HRV category first added by Fitbit/Google).
       if (displayName && !category.display_name) {
-        const updatedCategory =
-          await measurementRepository.updateCustomCategory(
-            category.id,
-            userId,
-            actingUserId,
-            { display_name: displayName }
-          );
-        const updated = {
-          ...category,
-          display_name: displayName,
-          ...(updatedCategory || {}),
-        };
+        await measurementRepository.updateCustomCategory(
+          category.id,
+          userId,
+          actingUserId,
+          { display_name: displayName }
+        );
+        const updated = { ...category, display_name: displayName };
         byName.set(categoryName, updated);
         return updated;
       }

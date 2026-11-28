@@ -26,9 +26,16 @@ describe('Clinical Record Parser Service', () => {
     expect(t2?.isoDate).toBe('2024-01-01');
     expect(t2?.recordedAt).toBe('2024-01-01T00:00:00Z');
 
+    // Date-only with explicit offset
+    const t3 = parseHl7Timestamp('20240115-0500');
+    expect(t3).not.toBeNull();
+    expect(t3?.isoDate).toBe('2024-01-15');
+    expect(t3?.recordedAt).toBe('2024-01-15T00:00:00-05:00');
+
     // Invalid timestamps should be rejected
     expect(parseHl7Timestamp('2024XXXX')).toBeNull();
-    expect(parseHl7Timestamp('20240115-0500')).toBeNull();
+    expect(parseHl7Timestamp('20240115250000-0500')).toBeNull(); // Hour 25
+    expect(parseHl7Timestamp('20240115103000+1500')).toBeNull(); // Offset +15
     expect(parseHl7Timestamp('20241301')).toBeNull(); // Month 13
     expect(parseHl7Timestamp('20240230')).toBeNull(); // Feb 30th
     expect(parseHl7Timestamp('')).toBeNull();

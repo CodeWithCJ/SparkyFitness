@@ -833,8 +833,7 @@ async function updateCustomCategory(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   actingUserId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData: any,
-  expectedFrequency?: string | null
+  updateData: any
 ) {
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
@@ -847,7 +846,7 @@ async function updateCustomCategory(
         data_type = COALESCE($5, data_type),
         updated_at = now(),
         updated_by_user_id = $6
-      WHERE id = $7 AND user_id = $8 AND ($9::text IS NULL OR frequency = $9)
+      WHERE id = $7 AND user_id = $8
       RETURNING *`,
       [
         updateData.name,
@@ -858,7 +857,6 @@ async function updateCustomCategory(
         actingUserId,
         id,
         userId,
-        expectedFrequency ?? null,
       ]
     );
     return result.rows[0];

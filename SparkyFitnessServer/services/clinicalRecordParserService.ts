@@ -287,36 +287,28 @@ export function parseHl7Timestamp(
     const h = parseInt(timeMatch[1], 10);
     const m = timeMatch[2] ? parseInt(timeMatch[2], 10) : 0;
     const s = timeMatch[3] ? parseInt(timeMatch[3], 10) : 0;
-    if (h >= 0 && h <= 23 && m >= 0 && m <= 59 && s >= 0 && s <= 59) {
-      hours = timeMatch[1];
-      minutes = timeMatch[2] || '00';
-      seconds = timeMatch[3] || '00';
+    // Explicitly provided time components must be within valid bounds
+    if (h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59) {
+      return null;
     }
+    hours = timeMatch[1];
+    minutes = timeMatch[2] || '00';
+    seconds = timeMatch[3] || '00';
   }
 
   // Check offset [+-]HHMM or [+-]HH:MM
   const offsetMatch = cleaned.match(/([+-]\d{2}):?(\d{2})$/);
   let recordedAt: string;
   if (offsetMatch) {
-    // In HL7 timestamp format, a timezone offset must accompany a time component (at least YYYYMMDDHHmm, i.e., 12 digits).
-    // An offset directly on a date string (e.g. 20240115-0500) without hours/minutes is invalid.
-    const digitsBeforeOffset = cleaned
-      .slice(0, offsetMatch.index)
-      .replace(/\D/g, '');
-    if (digitsBeforeOffset.length < 12) {
-      return null;
-    }
-
     const offH = parseInt(offsetMatch[1].slice(1), 10);
     const offM = parseInt(offsetMatch[2], 10);
-    if (offH <= 14 && offM <= 59) {
-      const sign = offsetMatch[1].startsWith('+') ? '+' : '-';
-      const offHours = offsetMatch[1].slice(1);
-      const offMins = offsetMatch[2];
-      recordedAt = `${isoDate}T${hours}:${minutes}:${seconds}${sign}${offHours}:${offMins}`;
-    } else {
-      recordedAt = `${isoDate}T${hours}:${minutes}:${seconds}Z`;
+    if (offH > 14 || offM > 59) {
+      return null;
     }
+    const sign = offsetMatch[1].startsWith('+') ? '+' : '-';
+    const offHours = offsetMatch[1].slice(1);
+    const offMins = offsetMatch[2];
+    recordedAt = `${isoDate}T${hours}:${minutes}:${seconds}${sign}${offHours}:${offMins}`;
   } else {
     recordedAt = `${isoDate}T${hours}:${minutes}:${seconds}Z`;
   }
