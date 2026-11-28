@@ -90,7 +90,10 @@ await page.route("**/*", async (route) => {
   // Strictly match backend API endpoints, ignoring frontend /src/api/* modules
   if (parsed.pathname.startsWith("/api/")) {
     // Medication list endpoint requested by medicationService.ts (/api/v2/medications)
-    if (parsed.pathname === "/api/v2/medications") {
+    if (
+      parsed.pathname === "/api/v2/medications" &&
+      route.request().method() === "GET"
+    ) {
       return route.fulfill({
         status: 200,
         contentType: "application/json",

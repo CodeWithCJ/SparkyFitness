@@ -1,6 +1,6 @@
 ---
 name: playwright-testing
-description: Unattended headless browser testing and visual screenshot capture for web features using Playwright. Strictly enforces zero-PII, zero-credential, and synthetic data guidelines for public PR artifacts.
+description: Use whenever testing the web app (frontend) end-to-end, unattended in the background, or capturing web screenshots using Playwright and headless Chrome. Covers headless execution without remote debugging, PII/secret redaction before taking screenshots, Vite-safe API interception, session mocking, DOM interactions, and process cleanup.
 ---
 
 # Playwright Testing
