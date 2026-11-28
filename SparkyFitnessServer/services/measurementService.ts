@@ -605,13 +605,13 @@ async function getOrCreateCustomCategory(
       updates.frequency = defaultFrequency;
     }
     if (Object.keys(updates).length > 0) {
-      await measurementRepository.updateCustomCategory(
+      const updatedCategory = await measurementRepository.updateCustomCategory(
         category.id,
         userId,
         actingUserId,
         updates
       );
-      return { ...category, ...updates };
+      return { ...category, ...updates, ...(updatedCategory || {}) };
     }
     return category;
   } else {

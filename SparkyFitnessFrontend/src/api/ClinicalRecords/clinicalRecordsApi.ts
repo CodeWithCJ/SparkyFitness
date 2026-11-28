@@ -41,6 +41,7 @@ export interface ClinicalImportExecuteResponse {
   vitalsImported: number;
   vitalsSkipped: number;
   labsImported: number;
+  labsSkipped: number;
   labReportId?: string;
   errors: string[];
 }

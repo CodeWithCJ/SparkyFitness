@@ -27,6 +27,7 @@ export interface ClinicalImportExecuteResponse {
   vitalsImported: number;
   vitalsSkipped: number;
   labsImported: number;
+  labsSkipped: number;
   labReportId?: string;
   errors: string[];
 }
@@ -66,6 +67,7 @@ export async function executeClinicalImport(
   let vitalsImported = 0;
   let vitalsSkipped = 0;
   let labsImported = 0;
+  let labsSkipped = 0;
   let labReportId: string | undefined;
 
   // 1. Ingest vitals through measurementService.processHealthData
@@ -110,6 +112,7 @@ export async function executeClinicalImport(
       (l) =>
         typeof l.valueNumeric === 'number' && Number.isFinite(l.valueNumeric)
     );
+    labsSkipped = data.labs.length - numericLabs.length;
 
     if (numericLabs.length > 0) {
       // Generate or use clientRequestId for idempotency
@@ -166,6 +169,7 @@ export async function executeClinicalImport(
     vitalsImported,
     vitalsSkipped,
     labsImported,
+    labsSkipped,
     labReportId,
     errors,
   };

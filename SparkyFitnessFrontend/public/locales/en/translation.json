@@ -2928,6 +2928,7 @@
         "noLabs": "No lab results found in document",
         "noRowsSelected": "No vitals or labs selected for import",
         "importSuccess": "Imported {{vitals}} vital(s) and {{labs}} lab result(s)",
+        "importSuccessWithSkipped": "Imported {{vitals}} vital(s) and {{labs}} lab result(s) ({{skippedLabs}} non-numeric lab(s) skipped)",
         "importFailed": "Failed to import clinical records",
         "readFailed": "Failed to read clinical health document"
       },

@@ -135,6 +135,7 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
       });
 
     expect(res.status).toBe(201);
+    expect(res.body.labsSkipped).toBe(1);
     expect(labRepo.importLabReport).toHaveBeenCalledTimes(1);
     const payload = vi.mocked(labRepo.importLabReport).mock.calls[0][1];
     expect(payload.results).toHaveLength(1);
@@ -145,5 +146,62 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
       ref_range_low: null,
       ref_range_high: null,
     });
+  });
+
+  it('POST /import preserves numeric 0 values and does not skip them', async () => {
+    const labRepo = await import('../models/labResultRepository.js');
+    vi.mocked(labRepo.importLabReport).mockClear();
+
+    const res = await request(app)
+      .post('/api/v2/clinical-records/import')
+      .send({
+        labs: [
+          {
+            markerName: 'Protein, Urine',
+            entryDate: '2026-11-27',
+            recordedAt: '2026-11-27T10:00:00Z',
+            valueNumeric: 0,
+            unit: 'mg/dL',
+          },
+        ],
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.labsSkipped).toBe(0);
+    expect(labRepo.importLabReport).toHaveBeenCalledTimes(1);
+    const payload = vi.mocked(labRepo.importLabReport).mock.calls[0][1];
+    expect(payload.results).toHaveLength(1);
+    expect(payload.results[0].value_numeric).toBe(0);
+  });
+
+  it('POST /import does not invoke importLabReport when all labs are qualitative', async () => {
+    const labRepo = await import('../models/labResultRepository.js');
+    vi.mocked(labRepo.importLabReport).mockClear();
+
+    const res = await request(app)
+      .post('/api/v2/clinical-records/import')
+      .send({
+        labs: [
+          {
+            markerName: 'COVID-19 Rapid',
+            entryDate: '2026-11-27',
+            recordedAt: '2026-11-27T10:00:00Z',
+            valueText: 'Negative',
+            unit: '',
+          },
+          {
+            markerName: 'Influenza A',
+            entryDate: '2026-11-27',
+            recordedAt: '2026-11-27T10:00:00Z',
+            valueText: 'Not Detected',
+            unit: '',
+          },
+        ],
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.labsSkipped).toBe(2);
+    expect(res.body.labsImported).toBe(0);
+    expect(labRepo.importLabReport).not.toHaveBeenCalled();
   });
 });

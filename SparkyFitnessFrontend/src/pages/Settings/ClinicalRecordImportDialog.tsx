@@ -164,16 +164,29 @@ const ClinicalRecordImportDialog = ({
         return;
       }
 
+      const successDesc =
+        result.labsSkipped > 0
+          ? t(
+              'settings.dataImport.clinical.importSuccessWithSkipped',
+              'Imported {{vitals}} vital(s) and {{labs}} lab result(s) ({{skippedLabs}} non-numeric lab(s) skipped)',
+              {
+                vitals: result.vitalsImported,
+                labs: result.labsImported,
+                skippedLabs: result.labsSkipped,
+              }
+            )
+          : t(
+              'settings.dataImport.clinical.importSuccess',
+              'Imported {{vitals}} vital(s) and {{labs}} lab result(s)',
+              {
+                vitals: result.vitalsImported,
+                labs: result.labsImported,
+              }
+            );
+
       toast({
         title: t('common.success', 'Success'),
-        description: t(
-          'settings.dataImport.clinical.importSuccess',
-          'Imported {{vitals}} vital(s) and {{labs}} lab result(s)',
-          {
-            vitals: result.vitalsImported,
-            labs: result.labsImported,
-          }
-        ),
+        description: successDesc,
       });
 
       handleOpenChange(false);

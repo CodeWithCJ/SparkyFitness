@@ -1585,7 +1585,7 @@ describe('customMeasurementHandler with intraday vitals', () => {
           source: 'clinical_import',
         },
         parsedDate: '2026-11-27',
-        entryTimestamp: new Date('2026-11-27T08:30:00.000Z'),
+        entryTimestamp: '2026-11-27T08:30:00.000Z',
         entryHour: 8,
       },
       {
@@ -1597,7 +1597,7 @@ describe('customMeasurementHandler with intraday vitals', () => {
           source: 'clinical_import',
         },
         parsedDate: '2026-11-27',
-        entryTimestamp: new Date('2026-11-27T14:15:00.000Z'),
+        entryTimestamp: '2026-11-27T14:15:00.000Z',
         entryHour: 14,
       },
     ];
@@ -1621,7 +1621,7 @@ describe('customMeasurementHandler with intraday vitals', () => {
       entryDate: '2026-11-27',
       frequency: 'All',
       entryHour: 8,
-      entryTimestamp: new Date('2026-11-27T08:30:00.000Z'),
+      entryTimestamp: '2026-11-27T08:30:00.000Z',
     });
     expect(rows[1]).toMatchObject({
       categoryId: 'cat-bp-systolic',
@@ -1629,7 +1629,7 @@ describe('customMeasurementHandler with intraday vitals', () => {
       entryDate: '2026-11-27',
       frequency: 'All',
       entryHour: 14,
-      entryTimestamp: new Date('2026-11-27T14:15:00.000Z'),
+      entryTimestamp: '2026-11-27T14:15:00.000Z',
     });
   });
 });

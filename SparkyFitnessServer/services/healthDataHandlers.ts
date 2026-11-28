@@ -591,13 +591,18 @@ export function createCategoryResolver(): HealthBatchContext['resolveCategory'] 
         updates.frequency = defaultFrequency;
       }
       if (Object.keys(updates).length > 0) {
-        await measurementRepository.updateCustomCategory(
-          category.id,
-          userId,
-          actingUserId,
-          updates
-        );
-        const updated = { ...category, ...updates };
+        const updatedCategory =
+          await measurementRepository.updateCustomCategory(
+            category.id,
+            userId,
+            actingUserId,
+            updates
+          );
+        const updated = {
+          ...category,
+          ...updates,
+          ...(updatedCategory || {}),
+        };
         byName.set(categoryName, updated);
         return updated;
       }
