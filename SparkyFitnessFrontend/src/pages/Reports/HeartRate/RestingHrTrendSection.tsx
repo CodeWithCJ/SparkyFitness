@@ -137,7 +137,7 @@ const RestingHrTrendSection: React.FC<RestingHrTrendSectionProps> = ({
               <XAxis
                 dataKey="date"
                 tickFormatter={(date) =>
-                  formatDateInUserTimezone(date, 'MMM dd, yyyy')
+                  formatDateInUserTimezone(date, 'MMM dd')
                 }
                 stroke={chartTheme.axisLineColor}
                 tick={{ fill: chartTheme.tickColor, fontSize: 11 }}

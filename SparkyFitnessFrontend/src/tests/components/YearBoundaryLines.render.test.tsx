@@ -41,6 +41,9 @@ it.each(['line', 'bar'])(
       expect(marker?.getAttribute('stroke')).toBe('#ef4444');
       expect(marker?.getAttribute('stroke-width')).toBe('1');
       expect(marker?.getAttribute('stroke-dasharray')).toBeNull();
+      expect(
+        container.querySelector('g[aria-hidden="true"] text')?.textContent
+      ).toBe('2026');
       expect(ticks).toHaveLength(2);
       const first = Number(ticks[0]?.querySelector('line')?.getAttribute('x1'));
       const second = Number(
@@ -75,5 +78,30 @@ it('does not draw a boundary outside the visible time domain', async () => {
   await waitFor(() => {
     expect(container.querySelector('.recharts-xAxis')).not.toBeNull();
     expect(container.querySelector('g[aria-hidden="true"] line')).toBeNull();
+  });
+});
+
+it('keeps dense year markers while omitting overlapping labels', async () => {
+  const rows = Array.from({ length: 16 }, (_, index) => ({
+    date: `${2010 + index}-06-01`,
+    value: index,
+  }));
+  const { container } = render(
+    <LineChart width={160} height={200} data={rows}>
+      <XAxis dataKey="date" />
+      <YAxis />
+      <YearBoundaryLines
+        points={dateAxisPoints(rows.map((row) => row.date))}
+        mode="point"
+      />
+      <Line dataKey="value" />
+    </LineChart>
+  );
+  await waitFor(() => {
+    const markers = container.querySelectorAll('g[aria-hidden="true"] line');
+    const labels = container.querySelectorAll('g[aria-hidden="true"] text');
+    expect(markers).toHaveLength(15);
+    expect(labels.length).toBeGreaterThan(0);
+    expect(labels.length).toBeLessThan(markers.length);
   });
 });

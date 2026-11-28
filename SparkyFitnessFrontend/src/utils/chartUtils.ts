@@ -364,7 +364,7 @@ export function getTimeXAxisProps(options: TimeXAxisOptions): TimeXAxisProps {
   const {
     chartScaleMode,
     formatDate,
-    pattern,
+    pattern = 'MMM dd',
     dateKey = 'date',
     timestampKey = 'timestamp',
   } = options;

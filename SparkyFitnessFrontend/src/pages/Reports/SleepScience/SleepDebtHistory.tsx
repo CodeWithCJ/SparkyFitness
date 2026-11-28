@@ -107,9 +107,7 @@ const SleepDebtHistory: React.FC<SleepDebtHistoryProps> = ({ data }) => {
             />
             <XAxis
               dataKey="date"
-              tickFormatter={(date) =>
-                formatDateInUserTimezone(date, 'MMM dd, yyyy')
-              }
+              tickFormatter={(date) => formatDateInUserTimezone(date, 'MMM dd')}
               stroke={isDark ? '#888' : '#666'}
               fontSize={10}
               interval={1}

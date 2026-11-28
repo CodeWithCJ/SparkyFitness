@@ -379,7 +379,7 @@ const SleepAnalyticsCharts = ({
                         <XAxis
                           dataKey="date"
                           tickFormatter={(tick) =>
-                            formatDateInUserTimezone(tick, 'MMM dd, yyyy')
+                            formatDateInUserTimezone(tick, 'MMM dd')
                           }
                           stroke={tickColor}
                           tick={{ fill: tickColor }}
@@ -468,7 +468,7 @@ const SleepAnalyticsCharts = ({
                         <XAxis
                           dataKey="date"
                           tickFormatter={(tick) =>
-                            formatDateInUserTimezone(tick, 'MMM dd, yyyy')
+                            formatDateInUserTimezone(tick, 'MMM dd')
                           }
                           stroke={tickColor}
                           tick={{ fill: tickColor }}
@@ -580,7 +580,7 @@ const SleepAnalyticsCharts = ({
                         <XAxis
                           dataKey="date"
                           tickFormatter={(tick) =>
-                            formatDateInUserTimezone(tick, 'MMM dd, yyyy')
+                            formatDateInUserTimezone(tick, 'MMM dd')
                           }
                           stroke={tickColor}
                           tick={{ fill: tickColor }}
@@ -707,7 +707,7 @@ const SleepAnalyticsCharts = ({
                         <XAxis
                           dataKey="date"
                           tickFormatter={(tick) =>
-                            formatDateInUserTimezone(tick, 'MMM dd, yyyy')
+                            formatDateInUserTimezone(tick, 'MMM dd')
                           }
                           stroke={tickColor}
                           tick={{ fill: tickColor }}

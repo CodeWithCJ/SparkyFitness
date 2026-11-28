@@ -72,7 +72,7 @@ export const PrProgressionChart = ({
               <XAxis
                 dataKey="date"
                 tickFormatter={(date) =>
-                  formatDateInUserTimezone(date, 'MMM dd, yyyy')
+                  formatDateInUserTimezone(date, 'MMM dd')
                 }
                 minTickGap={30}
               />

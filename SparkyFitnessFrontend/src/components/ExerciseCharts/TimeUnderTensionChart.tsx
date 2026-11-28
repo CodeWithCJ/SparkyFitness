@@ -12,7 +12,10 @@ import {
 } from 'recharts';
 import ZoomableChart from '@/components/ZoomableChart';
 import { YearBoundaryLines } from '@/components/YearBoundaryLines';
-import { labeledDateAxisPoints } from '@/utils/yearBoundaryLines';
+import {
+  labeledDateAxisPoints,
+  withoutYearSuffix,
+} from '@/utils/yearBoundaryLines';
 
 interface TimeUnderTensionChartProps {
   data: { date: string; entry_date: string; timeUnderTension: number }[];
@@ -65,7 +68,7 @@ export const TimeUnderTensionChart = ({
                   )}
                   mode="point"
                 />
-                <XAxis dataKey="date" />
+                <XAxis dataKey="date" tickFormatter={withoutYearSuffix} />
                 <YAxis
                   label={{
                     value: t(

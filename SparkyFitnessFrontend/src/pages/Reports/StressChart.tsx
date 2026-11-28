@@ -88,7 +88,9 @@ const StressChart = ({ data, title }: StressChartProps) => {
               />
               <XAxis
                 dataKey="time"
-                tickFormatter={formatTimestamp}
+                tickFormatter={(time: string) =>
+                  `${formatDateInUserTimezone(time, 'MMM dd')} ${formatTime(time)}`
+                }
                 minTickGap={24}
               />
               <YAxis />

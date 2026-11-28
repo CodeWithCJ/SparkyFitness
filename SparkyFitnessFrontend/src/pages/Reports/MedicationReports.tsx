@@ -424,6 +424,8 @@ const MedicationReports = ({
   );
   const formatChartDate = (date: string | number) =>
     formatDateInUserTimezone(String(date), 'MMM dd, yyyy');
+  const formatAxisDate = (date: string | number) =>
+    formatDateInUserTimezone(String(date), 'MMM dd');
 
   // --- Compute Correlation Cards --------------------------------------------
   const hydrationConstipation = useMemo(() => {
@@ -698,7 +700,7 @@ const MedicationReports = ({
                   <YearBoundaryLines points={allDatePoints} mode="point" />
                   <XAxis
                     dataKey="date"
-                    tickFormatter={formatChartDate}
+                    tickFormatter={formatAxisDate}
                     fontSize={10}
                   />
                   <YAxis
@@ -791,7 +793,7 @@ const MedicationReports = ({
                   <YearBoundaryLines points={weightDatePoints} mode="point" />
                   <XAxis
                     dataKey="date"
-                    tickFormatter={formatChartDate}
+                    tickFormatter={formatAxisDate}
                     fontSize={10}
                   />
                   <YAxis domain={['auto', 'auto']} fontSize={10} />
@@ -869,7 +871,7 @@ const MedicationReports = ({
                   />
                   <XAxis
                     dataKey="date"
-                    tickFormatter={formatChartDate}
+                    tickFormatter={formatAxisDate}
                     fontSize={10}
                   />
                   <YAxis domain={[0, 100]} fontSize={10} />
@@ -923,7 +925,7 @@ const MedicationReports = ({
                   <YearBoundaryLines points={allDatePoints} mode="point" />
                   <XAxis
                     dataKey="date"
-                    tickFormatter={formatChartDate}
+                    tickFormatter={formatAxisDate}
                     fontSize={10}
                   />
                   <YAxis

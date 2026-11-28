@@ -14,7 +14,10 @@ import {
 import ZoomableChart from '@/components/ZoomableChart';
 import { formatWeight } from '@/utils/numberFormatting';
 import { YearBoundaryLines } from '@/components/YearBoundaryLines';
-import { labeledDateAxisPoints } from '@/utils/yearBoundaryLines';
+import {
+  labeledDateAxisPoints,
+  withoutYearSuffix,
+} from '@/utils/yearBoundaryLines';
 
 interface VolumeTrendChartProps {
   data: {
@@ -67,7 +70,7 @@ export const VolumeTrendChart = ({
                   )}
                   mode="point"
                 />
-                <XAxis dataKey="date" />
+                <XAxis dataKey="date" tickFormatter={withoutYearSuffix} />
                 <YAxis
                   tickFormatter={(value) => formatWeight(value, weightUnit)}
                   label={{

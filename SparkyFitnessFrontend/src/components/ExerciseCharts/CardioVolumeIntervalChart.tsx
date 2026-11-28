@@ -15,7 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { axisLabelText } from '@/utils/chartUtils';
 import { YearBoundaryLines } from '@/components/YearBoundaryLines';
-import { dateAxisPoints } from '@/utils/yearBoundaryLines';
+import { dateAxisPoints, withoutYearSuffix } from '@/utils/yearBoundaryLines';
 
 interface CardioVolumeIntervalChartProps {
   summaryData?: ExerciseStatsSummaryResponse;
@@ -202,7 +202,11 @@ export const CardioVolumeIntervalChart = ({
             />
             <XAxis
               dataKey="date"
-              tickFormatter={formatInterval}
+              tickFormatter={(date) =>
+                summaryData.interval === 'year'
+                  ? formatInterval(date)
+                  : withoutYearSuffix(formatInterval(date))
+              }
               tickLine={false}
               axisLine={false}
               tick={{ fontSize: 11 }}

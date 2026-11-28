@@ -110,7 +110,7 @@ export const RunningTrendsCard = ({
               />
               <XAxis
                 dataKey="week"
-                tickFormatter={formatWeek}
+                tickFormatter={(date) => formatWeekLabel(String(date))}
                 tick={{ fontSize: 10 }}
                 interval={1}
               />

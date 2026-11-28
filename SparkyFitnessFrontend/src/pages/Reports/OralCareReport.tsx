@@ -165,7 +165,9 @@ const OralCareReport = ({ startDate, endDate }: OralCareReportProps) => {
                 <YearBoundaryLines points={datePoints} mode="point" />
                 <XAxis
                   dataKey="date"
-                  tickFormatter={formatChartDate}
+                  tickFormatter={(date: string) =>
+                    formatDateInUserTimezone(date, 'MMM d')
+                  }
                   minTickGap={16}
                 />
                 <YAxis allowDecimals={false} />
@@ -216,7 +218,9 @@ const OralCareReport = ({ startDate, endDate }: OralCareReportProps) => {
                 <YearBoundaryLines points={datePoints} mode="point" />
                 <XAxis
                   dataKey="date"
-                  tickFormatter={formatChartDate}
+                  tickFormatter={(date: string) =>
+                    formatDateInUserTimezone(date, 'MMM d')
+                  }
                   minTickGap={16}
                 />
                 <YAxis />

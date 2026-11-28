@@ -416,7 +416,9 @@ export default function GlucoseCard({ startDate, endDate }: GlucoseCardProps) {
                   ticks={[0, 0.25, 0.5, 0.75, 1].map(
                     (fraction) => from + fraction * (to - from)
                   )}
-                  tickFormatter={labelTime}
+                  tickFormatter={(time: number) =>
+                    `${formatDateInUserTimezone(new Date(time), 'MMM d', { asInstant: true })} ${formatTime(new Date(time), { asInstant: true })}`
+                  }
                 />
                 <YAxis
                   tick={{ fill: 'hsl(var(--muted-foreground))' }}

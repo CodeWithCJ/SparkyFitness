@@ -269,7 +269,7 @@ export const FastingReport = ({ fastingData }: FastingReportProps) => {
                         <XAxis
                           dataKey="date"
                           tickFormatter={(date) =>
-                            formatDateInUserTimezone(date, 'MMM dd, yyyy')
+                            formatDateInUserTimezone(date, 'MMM dd')
                           }
                         />
                         <YAxis
@@ -514,7 +514,7 @@ export const FastingReport = ({ fastingData }: FastingReportProps) => {
                         <XAxis
                           dataKey="date"
                           tickFormatter={(date) =>
-                            formatDateInUserTimezone(date, 'MMM dd, yyyy')
+                            formatDateInUserTimezone(date, 'MMM dd')
                           }
                         />
                         <YAxis

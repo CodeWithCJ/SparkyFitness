@@ -123,7 +123,9 @@ const HydrationTrendChart = ({
                   <XAxis
                     dataKey="date"
                     fontSize={10}
-                    tickFormatter={formatDateForChart}
+                    tickFormatter={(date: string) =>
+                      formatDateInUserTimezone(parseISO(date), 'MMM dd')
+                    }
                     tickCount={
                       isMaximized ? Math.max(chartData.length, 10) : undefined
                     }

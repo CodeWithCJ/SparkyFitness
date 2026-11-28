@@ -173,7 +173,9 @@ export const CompareOverTimeChart = ({
                       fontSize={10}
                       stroke="hsl(var(--muted-foreground))"
                       tick={{ fill: 'hsl(var(--muted-foreground))' }}
-                      tickFormatter={formatDay}
+                      tickFormatter={(day: string) =>
+                        formatDateInUserTimezone(day, 'MMM dd')
+                      }
                       minTickGap={24}
                     />
                     <YAxis

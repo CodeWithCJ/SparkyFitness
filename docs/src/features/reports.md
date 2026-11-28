@@ -30,7 +30,8 @@ The below reports are available when using SparkyFitness in a web browser.
 
 Use **Quick select** in the date picker to choose a range from the last 7 days through 5 years.  
 The 2, 3, and 5-year options use calendar years ending today.  
-Date charts include the year in their labels and tooltips, with a dashed vertical marker at the start of a new year when the plotted data crosses it.  
+Date chart tooltips include the year.  
+Thin red vertical markers show where a new year begins, with year labels where space permits.  
 Oral Care reports retain their 366-day limit and show a notice when a longer range is selected.
 
 - - -
@@ -183,4 +184,3 @@ The **Table** tab gives you the raw data behind everything above:
 - [Settings → Preferences](/features/settings/preferences)
 - [Settings → Calculation Settings](/features/settings/calculation-settings)
 - [Settings → External Providers](/features/settings/external-providers)
-

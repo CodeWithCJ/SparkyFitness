@@ -39,7 +39,7 @@ const COLOR_VALUE = '#8884d8';
 const COLOR_BEFORE = '#64748b';
 const COLOR_SINCE = '#14b8a6';
 const MUTED = 'hsl(var(--muted-foreground))';
-/** Past this many days the axis names months with their year, as on the phone. */
+/** Past this many days the axis names months rather than individual days. */
 const SHORT_AXIS_DAYS = 120;
 /** A yes/no outcome is drawn on 0-1: each day 0 or 1, each mean a share of days. */
 const YES_NO_TICKS = [0, 0.25, 0.5, 0.75, 1];
@@ -81,7 +81,7 @@ export const CompareSinceChart = ({ response }: CompareSinceChartProps) => {
   const key = response.outcome.key;
   const yesNo = isYesNo(key);
   const metric = COMPARE_METRIC_LABELS[key](t);
-  const dayFormat = rows.length > SHORT_AXIS_DAYS ? 'MMM yyyy' : 'MMM dd, yyyy';
+  const dayFormat = rows.length > SHORT_AXIS_DAYS ? 'MMM' : 'MMM dd';
   const formatDay = (index: number) => {
     const day = rows[index]?.day;
     return day ? formatDateInUserTimezone(day, dayFormat) : '';

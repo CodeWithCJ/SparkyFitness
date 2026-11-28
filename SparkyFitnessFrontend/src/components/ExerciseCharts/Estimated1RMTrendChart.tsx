@@ -13,7 +13,10 @@ import {
 } from 'recharts';
 import ZoomableChart from '@/components/ZoomableChart';
 import { YearBoundaryLines } from '@/components/YearBoundaryLines';
-import { labeledDateAxisPoints } from '@/utils/yearBoundaryLines';
+import {
+  labeledDateAxisPoints,
+  withoutYearSuffix,
+} from '@/utils/yearBoundaryLines';
 import { formatWeight } from '@/utils/numberFormatting';
 
 interface Estimated1RMTrendChartProps {
@@ -73,7 +76,7 @@ export const Estimated1RMTrendChart = ({
                   )}
                   mode="point"
                 />
-                <XAxis dataKey="date" />
+                <XAxis dataKey="date" tickFormatter={withoutYearSuffix} />
                 <YAxis
                   tickFormatter={(value) => formatWeight(value, weightUnit)}
                   label={{

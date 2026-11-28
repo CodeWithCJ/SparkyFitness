@@ -158,7 +158,7 @@ const SleepRespirationCard = ({ data }: SleepRespirationCardProps) => {
               <XAxis
                 dataKey="date"
                 tickFormatter={(date) =>
-                  formatDateInUserTimezone(date, 'MMM dd, yyyy')
+                  formatDateInUserTimezone(date, 'MMM dd')
                 }
                 fontSize={10}
                 tickLine={false}

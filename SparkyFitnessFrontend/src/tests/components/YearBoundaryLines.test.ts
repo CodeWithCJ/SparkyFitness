@@ -1,9 +1,18 @@
-import { yearBoundaryCoordinates } from '@/utils/yearBoundaryLines';
+import {
+  yearBoundaryCoordinates,
+  withoutYearSuffix,
+} from '@/utils/yearBoundaryLines';
 import { parseDateToTimestamp } from '@/utils/chartUtils';
 
 const point = (date: string) => ({
   date,
   timestamp: parseDateToTimestamp(date),
+});
+
+it('removes years from date labels but keeps year-only buckets', () => {
+  expect(withoutYearSuffix('Jan 05, 2026')).toBe('Jan 05');
+  expect(withoutYearSuffix('Jan 2026')).toBe('Jan');
+  expect(withoutYearSuffix('2026')).toBe('2026');
 });
 
 it('marks January 1 on a time scale even without a sample on that day', () => {
@@ -14,7 +23,7 @@ it('marks January 1 on a time scale even without a sample on that day', () => {
       (value) => (typeof value === 'number' ? value : undefined),
       'time'
     )
-  ).toEqual([boundary]);
+  ).toEqual([{ year: 2026, x: boundary }]);
 });
 
 it('interpolates within a categorical gap without moving the data points', () => {
@@ -27,7 +36,7 @@ it('interpolates within a categorical gap without moving the data points', () =>
       [point('2025-12-30'), point('2026-01-03')],
       (value) => positions[String(value)],
       'point'
-    )[0]
+    )[0]?.x
   ).toBeCloseTo(30);
 });
 
@@ -50,7 +59,7 @@ it('marks midnight in the selected timezone rather than the browser timezone', (
       'time',
       'America/Los_Angeles'
     )
-  ).toEqual([Date.parse('2026-01-01T08:00:00Z')]);
+  ).toEqual([{ year: 2026, x: Date.parse('2026-01-01T08:00:00Z') }]);
 });
 
 it('interpolates on a numeric category axis', () => {
@@ -63,5 +72,5 @@ it('interpolates on a numeric category axis', () => {
       (value) => (typeof value === 'number' ? (value - 3) * 40 : undefined),
       'point'
     )
-  ).toEqual([20]);
+  ).toEqual([{ year: 2026, x: 20 }]);
 });

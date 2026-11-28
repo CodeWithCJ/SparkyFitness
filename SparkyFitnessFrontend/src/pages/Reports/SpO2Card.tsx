@@ -185,7 +185,7 @@ const SpO2Card = ({ data }: SpO2CardProps) => {
               <XAxis
                 dataKey="date"
                 tickFormatter={(date) =>
-                  formatDateInUserTimezone(date, 'MMM dd, yyyy')
+                  formatDateInUserTimezone(date, 'MMM dd')
                 }
                 fontSize={10}
                 tickLine={false}
