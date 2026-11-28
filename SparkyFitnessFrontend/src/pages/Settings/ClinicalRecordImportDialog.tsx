@@ -131,7 +131,16 @@ const ClinicalRecordImportDialog = ({
     if (!preview) return;
 
     const vitalsToImport = includeVitals ? preview.vitals : [];
-    const labsToImport = includeLabs ? preview.labs : [];
+    const labsToImport = includeLabs
+      ? preview.labs.filter(
+          (l) =>
+            typeof l.valueNumeric === 'number' &&
+            Number.isFinite(l.valueNumeric) &&
+            (l.refRangeLow == null ||
+              l.refRangeHigh == null ||
+              l.refRangeLow <= l.refRangeHigh)
+        )
+      : [];
 
     if (vitalsToImport.length === 0 && labsToImport.length === 0) {
       toast({
@@ -149,7 +158,6 @@ const ClinicalRecordImportDialog = ({
       const result = await importMutation.mutateAsync({
         vitals: vitalsToImport,
         labs: labsToImport,
-        sourceLabel: 'clinical_import',
         clientRequestId: clientRequestId || undefined,
       });
 

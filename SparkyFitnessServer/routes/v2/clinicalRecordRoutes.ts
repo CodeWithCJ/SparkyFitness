@@ -12,10 +12,7 @@ import {
   previewClinicalRecord,
   executeClinicalImport,
 } from '../../services/clinicalRecordIngestionService.js';
-import {
-  clinicalImportExecuteRequestSchema,
-  type ClinicalImportExecuteRequest,
-} from '@workspace/shared';
+import { clinicalImportExecuteRequestSchema } from '@workspace/shared';
 import { ValidationError } from '../../utils/errors.js';
 
 const upload = multer({
@@ -107,7 +104,6 @@ router.post(
           {
             vitals: preview.vitals,
             labs: preview.labs,
-            sourceLabel: 'clinical_import',
           },
           authenticatedUserId
         );
@@ -127,14 +123,9 @@ router.post(
         });
       }
 
-      const validatedData: ClinicalImportExecuteRequest = {
-        ...parsedBody.data,
-        sourceLabel: parsedBody.data.sourceLabel || 'clinical_import',
-      };
-
       const result = await executeClinicalImport(
         targetUserId,
-        validatedData,
+        parsedBody.data,
         authenticatedUserId
       );
       res.status(201).json(result);

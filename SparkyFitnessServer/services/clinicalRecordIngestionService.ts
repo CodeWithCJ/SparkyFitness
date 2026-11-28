@@ -60,7 +60,7 @@ export async function executeClinicalImport(
   authenticatedUserId?: string
 ): Promise<ClinicalImportExecuteResponse> {
   const actor = authenticatedUserId ?? userId;
-  const sourceLabel = data.sourceLabel || 'clinical_import';
+  const sourceLabel = 'clinical_import';
   const errors: string[] = [];
 
   let vitalsImported = 0;

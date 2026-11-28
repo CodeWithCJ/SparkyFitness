@@ -451,6 +451,7 @@ export function extractCcdaXml(xmlContent: string): {
           }
         }
         if (!markerName) continue;
+        markerName = markerName.slice(0, 120);
         if (IGNORED_LAB_NAMES.has(markerName.toLowerCase().trim())) continue;
 
         const valNode = findFirstChildByLocalName(obs, 'value');
@@ -463,9 +464,11 @@ export function extractCcdaXml(xmlContent: string): {
           if (!isNaN(rawNum)) {
             valueNumeric = rawNum;
           } else {
-            valueText = getElementText(valNode).trim() || undefined;
+            const rawText = getElementText(valNode).trim();
+            valueText = rawText ? rawText.slice(0, 200) : undefined;
           }
-          unit = valNode.attributes['unit'] || undefined;
+          const rawUnit = valNode.attributes['unit'] || undefined;
+          unit = rawUnit ? rawUnit.slice(0, 40) : undefined;
         }
 
         // Reference range

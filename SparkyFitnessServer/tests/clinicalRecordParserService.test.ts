@@ -141,4 +141,37 @@ describe('Clinical Record Parser Service', () => {
     expect(res.vitals).toHaveLength(1);
     expect(res.vitals[0].value).toBe(72);
   });
+
+  it('truncates long marker names to 120 characters and long values to 200 characters', () => {
+    const longName = 'A'.repeat(150);
+    const longValue = 'B'.repeat(300);
+    const xml = `
+      <ClinicalDocument xmlns="urn:hl7-org:v3">
+        <component>
+          <structuredBody>
+            <component>
+              <section>
+                <templateId root="2.16.840.1.113883.10.20.22.2.3.1"/>
+                <title>Results</title>
+                <entry>
+                  <observation classCode="OBS" moodCode="EVN">
+                    <templateId root="2.16.840.1.113883.10.20.22.4.2"/>
+                    <code displayName="${longName}"/>
+                    <statusCode code="completed"/>
+                    <effectiveTime value="20261023100000"/>
+                    <value>${longValue}</value>
+                  </observation>
+                </entry>
+              </section>
+            </component>
+          </structuredBody>
+        </component>
+      </ClinicalDocument>
+    `;
+
+    const res = extractCcdaXml(xml);
+    expect(res.labs).toHaveLength(1);
+    expect(res.labs[0].markerName.length).toBe(120);
+    expect(res.labs[0].valueText?.length).toBe(200);
+  });
 });

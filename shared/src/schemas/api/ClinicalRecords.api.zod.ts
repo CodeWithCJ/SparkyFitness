@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { dateStringSchema, rangeBoundSchema } from './LabResults.api.zod.ts';
+import {
+  dateStringSchema,
+  rangeBoundSchema,
+  unitSchema,
+} from './LabResults.api.zod.ts';
 
 export const clinicalVitalKindSchema = z.enum([
   'systolic',
@@ -23,19 +27,30 @@ export const parsedVitalSchema = z.object({
 });
 export type ParsedVital = z.infer<typeof parsedVitalSchema>;
 
-export const parsedLabSchema = z.object({
-  markerName: z.string().trim().min(1).max(200),
-  loinc: z.string().trim().max(50).optional(),
-  entryDate: dateStringSchema,
-  recordedAt: z.string().datetime({ offset: true }),
-  valueNumeric: z.number().finite().optional(),
-  valueText: z.string().trim().max(200).optional(),
-  unit: z.string().trim().max(50).optional(),
-  refRangeLow: rangeBoundSchema,
-  refRangeHigh: rangeBoundSchema,
-  labName: z.string().trim().max(200).optional(),
-  notes: z.string().trim().max(2000).optional(),
-});
+export const parsedLabSchema = z
+  .object({
+    markerName: z.string().trim().min(1).max(120),
+    loinc: z.string().trim().max(50).optional(),
+    entryDate: dateStringSchema,
+    recordedAt: z.string().datetime({ offset: true }),
+    valueNumeric: z.number().finite().optional(),
+    valueText: z.string().trim().max(200).optional(),
+    unit: unitSchema.optional(),
+    refRangeLow: rangeBoundSchema,
+    refRangeHigh: rangeBoundSchema,
+    labName: z.string().trim().max(200).optional(),
+    notes: z.string().trim().max(2000).optional(),
+  })
+  .refine(
+    (lab) =>
+      lab.refRangeLow == null ||
+      lab.refRangeHigh == null ||
+      lab.refRangeLow <= lab.refRangeHigh,
+    {
+      message: 'refRangeLow must not exceed refRangeHigh',
+      path: ['refRangeLow'],
+    }
+  );
 export type ParsedLab = z.infer<typeof parsedLabSchema>;
 
 export const clinicalImportPreviewResponseSchema = z.object({
@@ -52,7 +67,6 @@ export type ClinicalImportPreviewResponse = z.infer<
 export const clinicalImportExecuteRequestSchema = z.object({
   vitals: z.array(parsedVitalSchema).optional(),
   labs: z.array(parsedLabSchema).optional(),
-  sourceLabel: z.string().trim().max(100).optional(),
   clientRequestId: z.string().uuid().optional(),
 });
 export type ClinicalImportExecuteRequest = z.infer<

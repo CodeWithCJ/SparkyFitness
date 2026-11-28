@@ -122,10 +122,58 @@ describe('ClinicalRecordImportDialog', () => {
         clientRequestId: expect.any(String),
         vitals: previewData.vitals,
         labs: previewData.labs,
-        sourceLabel: 'clinical_import',
       });
       expect(onImportComplete).toHaveBeenCalled();
       expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+  });
+
+  it('filters out non-numeric labs when sending import payload', async () => {
+    const previewWithQualitative: ClinicalImportPreviewResponse = {
+      ...previewData,
+      labsCount: 2,
+      labs: [
+        previewData.labs[0],
+        {
+          markerName: 'COVID-19 Rapid',
+          entryDate: '2026-11-27',
+          recordedAt: '2026-11-27T10:00:00Z',
+          valueText: 'Negative',
+        },
+      ],
+    };
+
+    api.previewClinicalRecords.mockResolvedValueOnce(previewWithQualitative);
+    api.executeClinicalImport.mockResolvedValueOnce({
+      vitalsImported: 1,
+      vitalsSkipped: 0,
+      labsImported: 1,
+      labsSkipped: 1,
+      errors: [],
+    });
+
+    renderWithQueryClient(
+      <ClinicalRecordImportDialog open={true} onOpenChange={jest.fn()} />
+    );
+
+    const input = document.querySelector(
+      'input[type="file"]'
+    ) as HTMLInputElement;
+    const file = new File(['<xml></xml>'], 'DOC0001.XML', { type: 'text/xml' });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Import 3 Records/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText(/Import 3 Records/i));
+
+    await waitFor(() => {
+      expect(api.executeClinicalImport).toHaveBeenCalledWith({
+        clientRequestId: expect.any(String),
+        vitals: previewData.vitals,
+        labs: [previewData.labs[0]],
+      });
     });
   });
 });
