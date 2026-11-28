@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
-import { formatDose, type Medication } from '@workspace/shared';
+import { formatDoseWithTotal, type Medication } from '@workspace/shared';
 import { countNutrients } from '../../utils/supplements';
 import { localizedDescribeSchedules } from '../../utils/medicationScheduleLocalization';
 import Icon from '../Icon';
@@ -25,7 +25,7 @@ const MedicationRow: React.FC<MedicationRowProps> = ({
     ? countNutrients(medication.nutrients)
     : 0;
   const summary = [
-    formatDose(medication),
+    formatDoseWithTotal(medication),
     nutrientCount > 0
       ? t('medications.supplement.nutrientCount', {
           defaultValue: '{{count}} nutrients',

@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import {
-  formatDose,
+  formatDoseWithTotal,
   type Medication,
   type SharedScheduleRule,
 } from '@workspace/shared';
@@ -185,7 +185,7 @@ export function medicationDoseSubtitle(
 ): string {
   const parts = [
     medicationTypeLabel(med.type_id, t),
-    formatDose(med, schedule),
+    formatDoseWithTotal(med, schedule),
   ];
   if (schedule?.with_meal) {
     parts.push(mealTimingLabel(schedule.with_meal, t));

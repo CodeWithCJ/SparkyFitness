@@ -45,6 +45,7 @@ import {
   SUPPLEMENT_LOOKUP_PROVIDER_TYPE,
   type SupplementLookupProduct,
   type CreateScheduleInput,
+  calculateTotalMedicationDose,
 } from '@workspace/shared';
 import FormInput from '../components/FormInput';
 import Icon from '../components/Icon';
@@ -1040,6 +1041,9 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
                   </Text>
                   <FormInput
                     placeholder="1"
+                    accessibilityLabel={t('medications.form.dose', {
+                      defaultValue: 'Dose',
+                    })}
                     value={form.doseAmount}
                     onChangeText={(v) => updateField('doseAmount', v)}
                     keyboardType="decimal-pad"
@@ -1058,6 +1062,37 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
                   />
                 </View>
               </View>
+
+              {(() => {
+                const numDose = parseDecimalInput(form.doseAmount);
+                const numStrength = parseDecimalInput(form.strengthValue);
+                if (
+                  !Number.isNaN(numDose) &&
+                  !Number.isNaN(numStrength) &&
+                  numDose > 0 &&
+                  numStrength > 0
+                ) {
+                  const total = calculateTotalMedicationDose({
+                    dose_amount: numDose,
+                    dose_unit: form.doseUnit,
+                    strength_value: numStrength,
+                    strength_unit: form.strengthUnit,
+                    is_supplement: isSupplement,
+                  });
+                  if (total) {
+                    return (
+                      <Text className="text-accent-primary text-xs font-medium">
+                        {t('medications.form.calculatedTotalDose', {
+                          defaultValue: 'Total per dose: {{amount}} {{unit}}',
+                          amount: total.totalAmount,
+                          unit: total.totalUnit,
+                        })}
+                      </Text>
+                    );
+                  }
+                }
+                return null;
+              })()}
 
               {/* Schedule & Dosing times (only when creating a new medication) */}
               {!medicationId && (
@@ -1189,6 +1224,36 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
                               }
                               keyboardType="decimal-pad"
                             />
+                            {(() => {
+                              const slotDose = parseDecimalInput(
+                                slot.doseOverride || form.doseAmount
+                              );
+                              const numStrength = parseDecimalInput(
+                                form.strengthValue
+                              );
+                              if (
+                                !Number.isNaN(slotDose) &&
+                                !Number.isNaN(numStrength) &&
+                                slotDose > 0 &&
+                                numStrength > 0
+                              ) {
+                                const total = calculateTotalMedicationDose({
+                                  dose_amount: slotDose,
+                                  dose_unit: form.doseUnit,
+                                  strength_value: numStrength,
+                                  strength_unit: form.strengthUnit,
+                                  is_supplement: isSupplement,
+                                });
+                                if (total) {
+                                  return (
+                                    <Text className="text-accent-primary text-[10px] mt-0.5 font-medium">
+                                      {total.formatted}
+                                    </Text>
+                                  );
+                                }
+                              }
+                              return null;
+                            })()}
                           </View>
 
                           {scheduleTimes.length > 1 && (

@@ -23,7 +23,7 @@ import Icon from '../components/Icon';
 import DoseRow from '../components/medications/DoseRow';
 import {
   getDueDosesForDate,
-  formatDose,
+  formatDoseWithTotal,
   formatStrengthPerUnit,
 } from '@workspace/shared';
 import {
@@ -207,7 +207,7 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
     [med?.nutrients, customNutrientDefs, customLoading]
   );
   const typeLabel = med ? medicationTypeLabel(med.type_id, t) : '';
-  const doseLabel = med ? formatDose(med) : null;
+  const doseLabel = med ? formatDoseWithTotal(med) : null;
   const strengthLabel = med ? formatStrengthPerUnit(med) : null;
   const contextLine = [typeLabel, med?.reason_text].filter(Boolean).join(' · ');
 
@@ -287,7 +287,8 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
                         )
                   }
                   subtitle={
-                    formatDose(due.medication, due.schedule) ?? undefined
+                    formatDoseWithTotal(due.medication, due.schedule) ??
+                    undefined
                   }
                 />
               ))}
@@ -307,7 +308,7 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
                     title={t('medications.detail.asNeeded', {
                       defaultValue: 'As needed',
                     })}
-                    subtitle={formatDose(med) ?? undefined}
+                    subtitle={formatDoseWithTotal(med) ?? undefined}
                   />
                   {todayPrnDoses.map((dose) => (
                     <View
@@ -407,7 +408,7 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
                 sched.dose_amount != null &&
                 sched.dose_amount !== med.dose_amount
               ) {
-                const scheduleDose = formatDose(med, sched);
+                const scheduleDose = formatDoseWithTotal(med, sched);
                 if (scheduleDose != null) parts.push(scheduleDose);
               }
               if (sched.with_meal)
