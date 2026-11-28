@@ -69,6 +69,7 @@ The `sparky_manage_food` tool supports the following actions:
     - `entry_date` (string, optional): `YYYY-MM-DD` date for the automatic log; defaults to today.
     - `entry_time` (string, optional): Time for the automatic log.
     - `is_quick_food` (boolean, optional, default `false`): **Quick Add** — mirrors the web and mobile "Quick Add (don't save to my food list for future use)" checkbox. The food is logged to the diary but excluded from food search, favorites, recents, and the food list (`foods.is_quick_food = true`). Set it only when the user explicitly asks; because a quick food is hidden from every discovery query, the call must also supply `meal_type_id` (or `meal_type`), otherwise it is rejected with a validation error. The same flag exists on `log_external_food`, which is where most provider-backed foods are logged.
+- **Returns:** a confirmation ending in `food_id` and `variant_id`, plus `entry_id` when the food was also logged.
 
 ### `search_meal`
 - **Description:** Search for existing meal templates.

@@ -2183,9 +2183,11 @@ Actions:
               });
               const v = food.default_variant;
               let msg = `Food "${food.name}" created with ${roundEnergy(v?.calories || 0)} kcal per ${formatServing(v?.serving_size || 100, v?.serving_unit || 'g')}.`;
+              const ids = food?.id ? [`food_id: ${food.id}`] : [];
+              if (v?.id) ids.push(`variant_id: ${v.id}`);
               if (mealType) {
                 const entryDate = args.entry_date || todayInZone(tz);
-                await foodEntryService.createFoodEntry(
+                const entry = await foodEntryService.createFoodEntry(
                   userId,
                   actorUserIdFor(userId),
                   {
@@ -2207,6 +2209,7 @@ Actions:
                 msg += usesServingFields
                   ? ` Also logged ${loggedQuantity} ${loggedUnit} to ${mealType.name} for ${entryDate}.`
                   : ` Also logged to ${mealType.name} for ${entryDate}.`;
+                if (entry?.id) ids.push(`entry_id: ${entry.id}`);
               }
               if (args.is_quick_food) {
                 msg +=
@@ -2219,7 +2222,9 @@ Actions:
                   ? ` The food is an AI estimate (${v.ai_confidence} confidence).`
                   : ' The food is an AI estimate.';
               }
-              return formatConfirmation(msg);
+              return formatConfirmation(
+                ids.length > 0 ? `${msg}\n${ids.join(', ')}` : msg
+              );
             }
 
             case 'search_meal': {

@@ -14,6 +14,7 @@ import {
 } from '@workspace/shared';
 import {
   dateSchema,
+  flagSchema,
   optionalEntryTimeSchema,
   setTypeEnum,
   paginationSchema,
@@ -25,6 +26,11 @@ import {
  * Which Apple Health / Health Connect activity type the exercise is written as
  * (#1750). Omitted means Automatic (guessed from the name and category).
  */
+// Largest values the set and entry columns hold: integer for reps,
+// duration, rest_time and superset_group, DECIMAL(10,2) for set weight.
+const PG_INT_MAX = 2_147_483_647;
+const SET_WEIGHT_MAX = 99_999_999.99;
+
 const healthActivityTypeField = z
   .enum(HEALTH_ACTIVITY_TYPES as [HealthActivityType, ...HealthActivityType[]])
   .optional()
@@ -38,13 +44,20 @@ const exerciseSetSchema = z
       .number()
       .int()
       .min(0)
+      .max(PG_INT_MAX)
       .optional()
       .describe('Number of repetitions'),
-    weight: z.coerce.number().min(0).optional().describe('Weight in kg'),
+    weight: z.coerce
+      .number()
+      .min(0)
+      .max(SET_WEIGHT_MAX)
+      .optional()
+      .describe('Weight in kg'),
     duration: z.coerce
       .number()
       .int()
       .min(0)
+      .max(PG_INT_MAX)
       .optional()
       .describe('Duration in seconds'),
     distance: z.coerce
@@ -54,7 +67,9 @@ const exerciseSetSchema = z
       .describe('Distance in km — cardio sets'),
     rest_time: z.coerce
       .number()
+      .int()
       .min(0)
+      .max(PG_INT_MAX)
       .optional()
       .describe('Rest time in seconds'),
     set_type: setTypeEnum.default('Working Set'),
@@ -222,15 +237,21 @@ const getWorkoutPresetSchema = z
 
 // A preset's saved sets. Same shape as exerciseSetSchema minus rpe, which
 // diary sets support but workout_preset_exercise_sets has no column for.
-const presetSetSchema = z
+export const presetSetSchema = z
   .object({
     set_type: setTypeEnum.default('Working Set'),
-    reps: z.coerce.number().int().min(0).optional(),
-    weight: z.coerce.number().min(0).optional().describe('Weight in kg'),
+    reps: z.coerce.number().int().min(0).max(PG_INT_MAX).optional(),
+    weight: z.coerce
+      .number()
+      .min(0)
+      .max(SET_WEIGHT_MAX)
+      .optional()
+      .describe('Weight in kg'),
     duration: z.coerce
       .number()
       .int()
       .min(0)
+      .max(PG_INT_MAX)
       .optional()
       .describe('Duration in seconds'),
     distance: z.coerce
@@ -240,7 +261,9 @@ const presetSetSchema = z
       .describe('Distance in km — cardio sets'),
     rest_time: z.coerce
       .number()
+      .int()
       .min(0)
+      .max(PG_INT_MAX)
       .optional()
       .describe('Rest time in seconds'),
     notes: z.string().max(1000).optional().describe('Note for this set'),
@@ -304,6 +327,7 @@ export const presetExerciseSchema = z
       .number()
       .int()
       .min(1)
+      .max(PG_INT_MAX)
       .optional()
       .describe(
         'Exercises sharing the same superset_group number are grouped as a superset'
@@ -382,6 +406,115 @@ const logWorkoutPresetSchema = z
         'WOD / Interval result score (e.g. { score_type: "rounds_reps", rounds_completed: 7, reps_completed: 12, status: "rx" })'
       ),
     location: workoutLocationSchema,
+  })
+  .strict();
+
+// "" or whitespace: log_workout drops it as not set before its strict check.
+const blankSchema = z.string().regex(/^\s*$/);
+
+// A log_workout set. Weight may be negative: assistance on a bodyweight
+// exercise (assisted pull-up at -20 kg). The entry insert rejects a negative
+// weight once it knows the exercise is not a bodyweight one.
+// z.coerce turns false into 0 and [5] into 5. In a JSON-string list nothing
+// checks the type before this schema, so take only a number or a string.
+const numberInput = <T extends z.ZodType>(schema: T) =>
+  z
+    .preprocess(
+      (value) =>
+        typeof value === 'number' || typeof value === 'string'
+          ? value
+          : Number.NaN,
+      schema
+    )
+    .optional();
+
+const { reps, duration, distance, rest_time, rpe, rir } =
+  exerciseSetSchema.shape;
+
+export const workoutSetSchema = exerciseSetSchema.extend({
+  reps: numberInput(reps.unwrap()).describe('Number of repetitions'),
+  weight: numberInput(
+    z.coerce.number().min(-SET_WEIGHT_MAX).max(SET_WEIGHT_MAX)
+  ).describe('Weight in kg; negative is assistance on a bodyweight exercise'),
+  duration: numberInput(duration.unwrap()).describe('Duration in seconds'),
+  distance: numberInput(distance.unwrap()).describe(
+    'Distance in km — cardio sets'
+  ),
+  rest_time: numberInput(rest_time.unwrap()).describe('Rest time in seconds'),
+  rpe: numberInput(rpe.unwrap()).describe('RPE 0-10'),
+  rir: numberInput(rir.unwrap()).describe('Reps in reserve'),
+});
+
+// Most exercises one log_workout call may log.
+export const LOG_WORKOUT_MAX_EXERCISES = 30;
+
+export const workoutExerciseSchema = z
+  .object({
+    exercise_id: uuidSchema.optional().describe('UUID of the exercise'),
+    exercise_name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        'Name of the exercise (alternative to ID); case, punctuation and plurals are ignored'
+      ),
+    notes: z.string().max(2000).optional().describe('Note for this exercise'),
+    distance: numberInput(z.coerce.number().min(0)).describe(
+      'Distance in km — cardio'
+    ),
+    avg_heart_rate: numberInput(
+      z.coerce.number().int().min(0).max(300)
+    ).describe('Average heart rate in bpm — cardio'),
+    duration_minutes: numberInput(z.coerce.number().min(0)).describe(
+      'Duration in minutes'
+    ),
+    calories_burned: numberInput(z.coerce.number().min(0)).describe(
+      'Calories burned'
+    ),
+    superset_group: numberInput(
+      z.coerce.number().int().min(1).max(PG_INT_MAX)
+    ).describe('Exercises sharing the same number are a superset'),
+    sets: z.array(workoutSetSchema).max(100).optional(),
+  })
+  .strict()
+  .refine((value) => value.exercise_id || value.exercise_name, {
+    message: 'Each exercise needs exercise_id or exercise_name',
+  });
+
+export type WorkoutExerciseInput = z.infer<typeof workoutExerciseSchema>;
+
+export const workoutExercisesSchema = z
+  .array(workoutExerciseSchema)
+  .min(1)
+  .max(LOG_WORKOUT_MAX_EXERCISES);
+
+const logWorkoutSchema = z
+  .object({
+    action: z.literal('log_workout'),
+    entry_date: dateSchema,
+    entry_time: optionalEntryTimeSchema,
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('Name of the session; defaults to "Workout"'),
+    notes: z.string().max(2000).optional().describe('Note for the session'),
+    location: workoutLocationSchema,
+    create_if_missing: flagSchema
+      .optional()
+      .default(false)
+      .describe(
+        'If true, an exercise_name with no matching name (case, punctuation and plurals ignored) is created as a custom exercise'
+      ),
+    // Items are checked in the handler with workoutExercisesSchema: inside a
+    // union, a bad set field would only say "Invalid input".
+    exercises: z
+      .union([z.array(z.unknown()), z.string()])
+      .describe('Exercises as an array or JSON string, in the order done'),
   })
   .strict();
 
@@ -674,6 +807,7 @@ export const manageExerciseSchema = z.discriminatedUnion('action', [
   getWorkoutPresetsSchema,
   getWorkoutPresetSchema,
   logWorkoutPresetSchema,
+  logWorkoutSchema,
   updateExerciseEntrySchema,
   deleteExerciseEntrySchema,
   getExerciseDetailsSchema,
@@ -692,6 +826,8 @@ export type ManageExerciseInput = z.infer<typeof manageExerciseSchema>;
 // Flat input shape published to the LLM as `inputSchema`. See comment on
 // manageFoodInput in ./food.js for the rationale. Runtime validation still
 // uses manageExerciseSchema in the tool handler via safeParse.
+const flatSetMetric = z.union([z.number(), z.string(), z.boolean()]).nullish();
+
 export const manageExerciseInput = z.object({
   action: z
     .enum([
@@ -702,6 +838,7 @@ export const manageExerciseInput = z.object({
       'get_workout_presets',
       'get_workout_preset',
       'log_workout_preset',
+      'log_workout',
       'update_exercise_entry',
       'delete_exercise_entry',
       'get_exercise_details',
@@ -735,30 +872,76 @@ export const manageExerciseInput = z.object({
   exercises: z
     .union([
       z.array(
-        z.object({
-          exercise_id: uuidSchema,
-          superset_group: z.coerce.number().int().min(1).optional(),
+        // Loose: unknown keys reach the handler, where log_workout's strict
+        // schema rejects them and preset calls drop them as before.
+        z.looseObject({
+          // exercise_id is required for presets; log_workout also takes
+          // exercise_name. Each action's own schema enforces its rule.
+          // The log_workout-only fields have no bounds here: preset calls
+          // drop them, and log_workout validates them in its handler, so an
+          // out-of-range value on a preset call is ignored as it was before.
+          // null counts as not set; it is dropped before the handler's
+          // strict check.
+          exercise_id: z.union([uuidSchema, blankSchema]).nullish(),
+          exercise_name: z.string().nullish(),
+          notes: z.string().nullish(),
+          duration_minutes: z
+            .union([z.number(), z.string()])
+            .nullish()
+            .describe('Minutes'),
+          calories_burned: z
+            .union([z.number(), z.string()])
+            .nullish()
+            .describe('kcal'),
+          distance: z.union([z.number(), z.string()]).nullish(),
+          avg_heart_rate: z
+            .union([z.number(), z.string()])
+            .nullish()
+            .describe('bpm'),
+          // Booleans too: a preset coerces true to group 1; log_workout
+          // rejects them in its own schema.
+          superset_group: z
+            .union([z.number(), z.string(), z.boolean()])
+            .nullish(),
           ...presetProgressionFields,
           sets: z
             .array(
-              z.object({
-                set_type: setTypeEnum.optional(),
-                reps: z.coerce.number().int().min(0).optional(),
-                weight: z.coerce.number().min(0).optional(),
-                duration: z.coerce.number().int().min(0).optional(),
-                distance: z.coerce.number().min(0).optional(),
-                rest_time: z.coerce.number().min(0).optional(),
-                notes: z.string().max(1000).optional(),
+              // No coercion here: z.coerce turns a null into 0, and on
+              // log_workout null means "not set". The action's own schema
+              // coerces and checks bounds.
+              z.looseObject({
+                set_type: z.union([setTypeEnum, blankSchema]).nullish(),
+                // Booleans too: preset sets coerce them (true is 1);
+                // log_workout rejects them in its own schema.
+                reps: flatSetMetric,
+                weight: flatSetMetric,
+                duration: flatSetMetric,
+                distance: flatSetMetric,
+                rest_time: flatSetMetric,
+                rpe: z
+                  .union([z.number(), z.string()])
+                  .nullish()
+                  .describe('0-10'),
+                rir: z
+                  .union([z.number(), z.string()])
+                  .nullish()
+                  .describe(`${RIR_MIN}-${RIR_MAX}`),
+                // The action's own schema limits the length, after a
+                // blank note is dropped.
+                notes: z.string().nullish(),
               })
             )
-            .optional(),
+            // null or "" is "not set" on log_workout; presets reject it.
+            .or(blankSchema)
+            .nullish(),
         })
       ),
       z.string(),
     ])
     .optional()
     .describe(
-      'Exercises as array of objects or JSON string — for create_workout_preset / update_workout_preset. ' +
+      'Exercises as array of objects or JSON string — for log_workout / create_workout_preset / update_workout_preset. ' +
+        'On log_workout each item is {exercise_id?|exercise_name?, notes?, duration_minutes?, calories_burned?, distance? (km), avg_heart_rate?, superset_group?, sets?:[{reps,weight,duration,distance,rest_time,set_type,rpe,rir,notes}]}, in the order done; null or "" means not set. ' +
         'On update_workout_preset this REPLACES the full exercise list, so call get_workout_preset first and include every exercise that should remain. ' +
         'Each item is {exercise_id, sets?:[{reps,weight,duration,distance,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?}; items sharing the same superset_group are grouped as a superset. ' +
         'progression_* / increment_* are between-session overload (increment_value is kg for weight). ramp_increment is kg added to each successive working set within ONE session (negative ramps down). ' +
@@ -770,7 +953,7 @@ export const manageExerciseInput = z.object({
     .max(200)
     .optional()
     .describe(
-      'Name — for create_exercise / create_workout_preset / update_workout_preset'
+      'Name — for create_exercise / create_workout_preset / update_workout_preset, or the session name for log_workout'
     ),
   // search
   searchTerm: z
@@ -874,7 +1057,13 @@ export const manageExerciseInput = z.object({
     .min(0)
     .optional()
     .describe('Calories burned'),
-  notes: z.string().max(2000).optional().describe('Additional notes'),
+  notes: z
+    .string()
+    .max(2000)
+    .optional()
+    .describe(
+      'Additional notes; for log_workout the note on the whole session'
+    ),
   distance: z.coerce
     .number()
     .min(0)
@@ -899,11 +1088,11 @@ export const manageExerciseInput = z.object({
     .union([
       z.array(
         z.object({
-          reps: z.coerce.number().int().min(0).optional(),
-          weight: z.coerce.number().min(0).optional(),
-          duration: z.coerce.number().int().min(0).optional(),
+          reps: z.coerce.number().int().min(0).max(PG_INT_MAX).optional(),
+          weight: z.coerce.number().min(0).max(SET_WEIGHT_MAX).optional(),
+          duration: z.coerce.number().int().min(0).max(PG_INT_MAX).optional(),
           distance: z.coerce.number().min(0).optional(),
-          rest_time: z.coerce.number().min(0).optional(),
+          rest_time: z.coerce.number().int().min(0).max(PG_INT_MAX).optional(),
           set_type: setTypeEnum.optional(),
           rpe: z.coerce.number().min(0).max(10).optional(),
           rir: z.coerce.number().min(RIR_MIN).max(RIR_MAX).optional(),
@@ -960,7 +1149,12 @@ export const manageExerciseInput = z.object({
     .string()
     .max(WORKOUT_LOCATION_MAX_LENGTH)
     .optional()
-    .describe('Gym / location name — for log_workout_preset'),
+    .describe('Gym / location name — for log_workout_preset / log_workout'),
+  create_if_missing: flagSchema
+    .optional()
+    .describe(
+      'For log_workout: create an exercise_name that has no matching name as a custom exercise'
+    ),
   confirmed: z
     .boolean()
     .optional()

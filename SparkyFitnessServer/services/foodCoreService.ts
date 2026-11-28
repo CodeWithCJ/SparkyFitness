@@ -182,7 +182,11 @@ async function refreshExistingExternalFoodMetadata(
     authenticatedUserId,
     metadata
   );
-  return updatedFood ?? { ...existingFood, ...metadata };
+  // The UPDATE returns the bare foods row; keep the variant the lookup joined.
+  const refreshed = updatedFood ?? { ...existingFood, ...metadata };
+  return existingFood.default_variant && !refreshed.default_variant
+    ? { ...refreshed, default_variant: existingFood.default_variant }
+    : refreshed;
 }
 
 function deriveAlcoholGramsIfMissing<

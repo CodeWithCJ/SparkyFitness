@@ -3595,7 +3595,7 @@ describe('create_food', () => {
     );
 
     expect(result).toBe(
-      '✅ Food "Chicken Fingers" created with 520 kcal per 4 pieces.'
+      '✅ Food "Chicken Fingers" created with 520 kcal per 4 pieces.\nfood_id: 11111111-1111-4111-8111-111111111111, variant_id: 22222222-2222-4222-8222-222222222222'
     );
     expect(foodCoreService.createFood).toHaveBeenCalledWith(
       'user-1',
@@ -3675,7 +3675,7 @@ describe('create_food', () => {
     );
 
     expect(result).toBe(
-      '✅ Food "Protein Bar" created with 220 kcal per 1 serving.'
+      '✅ Food "Protein Bar" created with 220 kcal per 1 serving.\nfood_id: 11111111-1111-4111-8111-111111111111, variant_id: 22222222-2222-4222-8222-222222222222'
     );
     expect(foodCoreService.createFood).toHaveBeenCalledWith('user-1', {
       user_id: 'user-1',
@@ -3812,7 +3812,7 @@ describe('create_food', () => {
     );
 
     expect(result).toBe(
-      '✅ Food "Rice" created with 130 kcal per 100 g. Also logged to Lunch for 2026-06-10.'
+      '✅ Food "Rice" created with 130 kcal per 100 g. Also logged to Lunch for 2026-06-10.\nfood_id: 11111111-1111-4111-8111-111111111111, variant_id: 22222222-2222-4222-8222-222222222222, entry_id: 33333333-3333-4333-8333-333333333333'
     );
     expect(foodCoreService.createFood).toHaveBeenCalledWith(
       'user-1',
@@ -3865,7 +3865,7 @@ describe('create_food', () => {
     );
 
     expect(result).toBe(
-      '✅ Food "Tasting Menu" created with 1200 kcal per 1 serving. Also logged to Dinner for 2026-06-10. Saved as Quick Add — hidden from your food list and search.'
+      '✅ Food "Tasting Menu" created with 1200 kcal per 1 serving. Also logged to Dinner for 2026-06-10. Saved as Quick Add — hidden from your food list and search.\nfood_id: 11111111-1111-4111-8111-111111111111, variant_id: 22222222-2222-4222-8222-222222222222, entry_id: 33333333-3333-4333-8333-333333333333'
     );
     expect(foodCoreService.createFood).toHaveBeenCalledWith(
       'user-1',
@@ -3924,7 +3924,9 @@ describe('create_food', () => {
       opts
     );
 
-    expect(result).toBe('✅ Food "Oats" created with 380 kcal per 100 g.');
+    expect(result).toBe(
+      '✅ Food "Oats" created with 380 kcal per 100 g.\nfood_id: 11111111-1111-4111-8111-111111111111, variant_id: 22222222-2222-4222-8222-222222222222'
+    );
     expect(foodCoreService.createFood).toHaveBeenCalledWith(
       'user-1',
       expect.objectContaining({ is_quick_food: false })
@@ -3969,7 +3971,7 @@ describe('create_food', () => {
     );
 
     expect(result).toBe(
-      '✅ Food "Dumpling" created with 380 kcal per 1 piece. Also logged 2 piece to Dinner for 2026-06-10.'
+      '✅ Food "Dumpling" created with 380 kcal per 1 piece. Also logged 2 piece to Dinner for 2026-06-10.\nfood_id: 11111111-1111-4111-8111-111111111111, variant_id: 22222222-2222-4222-8222-222222222222, entry_id: 33333333-3333-4333-8333-333333333333'
     );
     expect(foodCoreService.createFood).toHaveBeenCalledWith(
       'user-1',
@@ -7689,7 +7691,7 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
       expect.objectContaining({ source: 'ai_estimate', ai_confidence: 'low' })
     );
     expect(result).toBe(
-      '✅ Food "Wiener Schnitzel mit Kartoffeln" created with 850 kcal per 1 serving. The food is an AI estimate (low confidence).'
+      '✅ Food "Wiener Schnitzel mit Kartoffeln" created with 850 kcal per 1 serving. The food is an AI estimate (low confidence).\nfood_id: 11111111-1111-4111-8111-111111111111, variant_id: 22222222-2222-4222-8222-222222222222'
     );
   });
 
