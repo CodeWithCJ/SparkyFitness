@@ -35,6 +35,7 @@ import { useAppStartup } from './src/hooks/useAppStartup';
 import { useOfflineUploads } from './src/hooks/useOfflineUploads';
 import { useAppBootstrap } from './src/hooks/useAppBootstrap';
 import { useAppLanguageForegroundSync } from './src/hooks/useAppLanguageForegroundSync';
+import { useDiaryDateRolloverSync } from './src/hooks/useDiaryDateRolloverSync';
 import { useAutoSyncOnOpen } from './src/hooks/useAutoSyncOnOpen';
 import { useAddSheetActions } from './src/hooks/useAddSheetActions';
 import { useCopyFromYesterday } from './src/hooks/useCopyFromYesterday';
@@ -399,6 +400,11 @@ function AppContent() {
   // Adopt language changes made outside the app (Android App Languages) when
   // the app returns to the foreground.
   useAppLanguageForegroundSync();
+
+  // Re-anchor the diary date to the real today on foreground return, so a
+  // tab that stayed focused across an overnight background session shows
+  // today (not yesterday) when the app is reopened in the morning.
+  useDiaryDateRolloverSync();
 
   // Keep the native surfaces (Android Glance widgets, iOS WidgetKit, Workout
   // Live Activity) in sync with the effective app locale. These hooks listen
