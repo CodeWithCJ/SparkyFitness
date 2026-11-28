@@ -13,9 +13,16 @@ import {
 } from 'recharts';
 import ZoomableChart from '@/components/ZoomableChart';
 import { formatWeight } from '@/utils/numberFormatting';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { labeledDateAxisPoints } from '@/utils/yearBoundaryLines';
 
 interface VolumeTrendChartProps {
-  data: { date: string; volume: number; comparisonVolume: number }[];
+  data: {
+    date: string;
+    bucketDate: string;
+    volume: number;
+    comparisonVolume: number;
+  }[];
   weightUnit: string;
   comparisonPeriod: string | null;
 }
@@ -51,6 +58,15 @@ export const VolumeTrendChart = ({
                 margin={{ top: 20, right: 30, bottom: 20, left: 20 }}
               >
                 <CartesianGrid strokeDasharray="3 3" />
+                <YearBoundaryLines
+                  points={labeledDateAxisPoints(
+                    data.map((row) => ({
+                      date: row.bucketDate,
+                      label: row.date,
+                    }))
+                  )}
+                  mode="point"
+                />
                 <XAxis dataKey="date" />
                 <YAxis
                   tickFormatter={(value) => formatWeight(value, weightUnit)}

@@ -11,9 +11,11 @@ import {
   Legend,
 } from 'recharts';
 import ZoomableChart from '@/components/ZoomableChart';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { labeledDateAxisPoints } from '@/utils/yearBoundaryLines';
 
 interface TimeUnderTensionChartProps {
-  data: { date: string; timeUnderTension: number }[];
+  data: { date: string; entry_date: string; timeUnderTension: number }[];
   exerciseName: string;
 }
 
@@ -54,6 +56,15 @@ export const TimeUnderTensionChart = ({
                 margin={{ top: 20, right: 30, bottom: 20, left: 20 }}
               >
                 <CartesianGrid strokeDasharray="3 3" />
+                <YearBoundaryLines
+                  points={labeledDateAxisPoints(
+                    data.map((row) => ({
+                      date: row.entry_date,
+                      label: row.date,
+                    }))
+                  )}
+                  mode="point"
+                />
                 <XAxis dataKey="date" />
                 <YAxis
                   label={{

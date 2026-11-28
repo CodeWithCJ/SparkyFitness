@@ -66,10 +66,18 @@ const getTrendDateFormat = (aggregationLevel?: string) => {
 /**
  * Given an entry date and aggregation level, returns the Date to use as the bucket key.
  * For weekly aggregation this snaps to the Monday of that week.
+ * For monthly aggregation this uses the first day of the month.
+ * For yearly aggregation this uses January 1 of the year.
  */
 const getBucketDate = (date: Date, aggregationLevel: string): Date => {
   if (aggregationLevel === 'weekly' || aggregationLevel === 'week') {
     return getWeekStart(date);
+  }
+  if (aggregationLevel === 'monthly' || aggregationLevel === 'month') {
+    return new Date(date.getFullYear(), date.getMonth(), 1);
+  }
+  if (aggregationLevel === 'yearly' || aggregationLevel === 'year') {
+    return new Date(date.getFullYear(), 0, 1);
   }
   return date;
 };
@@ -87,14 +95,16 @@ export const calculateVolumeTrendData = (
     .filter(hasCountedSets)
     .reduce(
       (acc, entry) => {
-        const date = formatDateInUserTimezone(
-          getBucketDate(parseISO(entry.entry_date), aggregationLevel),
-          formatStr
+        const bucket = getBucketDate(
+          parseISO(entry.entry_date),
+          aggregationLevel
         );
+        const date = formatDateInUserTimezone(bucket, formatStr);
+        const bucketDate = formatDateInUserTimezone(bucket, 'yyyy-MM-dd');
         let existingEntry = acc.find((item) => item.date === date);
 
         if (!existingEntry) {
-          existingEntry = { date, volume: 0, comparisonVolume: 0 };
+          existingEntry = { date, bucketDate, volume: 0, comparisonVolume: 0 };
           acc.push(existingEntry);
         }
 
@@ -109,9 +119,14 @@ export const calculateVolumeTrendData = (
         }
         return acc;
       },
-      [] as { date: string; volume: number; comparisonVolume: number }[]
+      [] as {
+        date: string;
+        bucketDate: string;
+        volume: number;
+        comparisonVolume: number;
+      }[]
     )
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    .sort((a, b) => a.bucketDate.localeCompare(b.bucketDate));
 };
 
 export const calculateMaxWeightTrendData = (
@@ -127,14 +142,21 @@ export const calculateMaxWeightTrendData = (
     .filter(hasCountedSets)
     .reduce(
       (acc, entry) => {
-        const date = formatDateInUserTimezone(
-          getBucketDate(parseISO(entry.entry_date), aggregationLevel),
-          formatStr
+        const bucket = getBucketDate(
+          parseISO(entry.entry_date),
+          aggregationLevel
         );
+        const date = formatDateInUserTimezone(bucket, formatStr);
+        const bucketDate = formatDateInUserTimezone(bucket, 'yyyy-MM-dd');
         let existingEntry = acc.find((item) => item.date === date);
 
         if (!existingEntry) {
-          existingEntry = { date, maxWeight: 0, comparisonMaxWeight: 0 };
+          existingEntry = {
+            date,
+            bucketDate,
+            maxWeight: 0,
+            comparisonMaxWeight: 0,
+          };
           acc.push(existingEntry);
         }
 
@@ -155,9 +177,14 @@ export const calculateMaxWeightTrendData = (
         }
         return acc;
       },
-      [] as { date: string; maxWeight: number; comparisonMaxWeight: number }[]
+      [] as {
+        date: string;
+        bucketDate: string;
+        maxWeight: number;
+        comparisonMaxWeight: number;
+      }[]
     )
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    .sort((a, b) => a.bucketDate.localeCompare(b.bucketDate));
 };
 
 export const calculateEstimated1RMTrendData = (
@@ -173,14 +200,21 @@ export const calculateEstimated1RMTrendData = (
     .filter(hasCountedSets)
     .reduce(
       (acc, entry) => {
-        const date = formatDateInUserTimezone(
-          getBucketDate(parseISO(entry.entry_date), aggregationLevel),
-          formatStr
+        const bucket = getBucketDate(
+          parseISO(entry.entry_date),
+          aggregationLevel
         );
+        const date = formatDateInUserTimezone(bucket, formatStr);
+        const bucketDate = formatDateInUserTimezone(bucket, 'yyyy-MM-dd');
         let existingEntry = acc.find((item) => item.date === date);
 
         if (!existingEntry) {
-          existingEntry = { date, estimated1RM: 0, comparisonEstimated1RM: 0 };
+          existingEntry = {
+            date,
+            bucketDate,
+            estimated1RM: 0,
+            comparisonEstimated1RM: 0,
+          };
           acc.push(existingEntry);
         }
 
@@ -203,11 +237,12 @@ export const calculateEstimated1RMTrendData = (
       },
       [] as {
         date: string;
+        bucketDate: string;
         estimated1RM: number;
         comparisonEstimated1RM: number;
       }[]
     )
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    .sort((a, b) => a.bucketDate.localeCompare(b.bucketDate));
 };
 
 export const calculateRepsVsWeightScatterData = (

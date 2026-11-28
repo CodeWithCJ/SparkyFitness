@@ -28,6 +28,11 @@ The below reports are available when using SparkyFitness in a web browser.
 > [!TIP]
 > Reports always show information from the **active profile**. If someone has given you **view reports** access in [Family & Friends Sharing](/features/family-friends-sharing), you can view their reports by selecting their profile from the top right corner.
 
+Use **Quick select** in the date picker to choose a range from the last 7 days through 5 years.  
+The 2, 3, and 5-year options use calendar years ending today.  
+Date charts include the year in their labels and tooltips, with a dashed vertical marker at the start of a new year when the plotted data crosses it.  
+Oral Care reports retain their 366-day limit and show a notice when a longer range is selected.
+
 - - -
 
 ### Nutrients

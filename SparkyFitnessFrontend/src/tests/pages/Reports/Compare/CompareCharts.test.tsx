@@ -78,6 +78,8 @@ jest.mock('recharts', () => {
     <div>{children}</div>
   );
   return {
+    useXAxisScale: () => undefined,
+    usePlotArea: () => undefined,
     ResponsiveContainer: Passthrough,
     ScatterChart: Passthrough,
     LineChart: Passthrough,
@@ -464,7 +466,7 @@ describe('CompareSinceChart', () => {
     const { unmount } = render(
       <CompareSinceChart response={sinceResponse('mood', 70)} />
     );
-    expect(xAxis.tickFormatter?.(0)).toBe('MMM dd:2026-10-01');
+    expect(xAxis.tickFormatter?.(0)).toBe('MMM dd, yyyy:2026-10-01');
     unmount();
 
     const long = sinceResponse('mood', 70);

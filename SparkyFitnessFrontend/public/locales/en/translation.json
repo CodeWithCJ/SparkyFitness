@@ -10039,7 +10039,10 @@
       "last30Days": "Last 30 days",
       "last90Days": "Last 90 days",
       "n6Months": "6 months",
-      "n1Year": "1 year"
+      "n1Year": "1 year",
+      "n2Years": "2 years",
+      "n3Years": "3 years",
+      "n5Years": "5 years"
     },
     "dialog": {
       "closeWindow": "Close Window",

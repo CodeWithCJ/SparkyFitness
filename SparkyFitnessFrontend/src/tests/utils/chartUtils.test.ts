@@ -212,7 +212,7 @@ describe('createDateTickFormatter', () => {
     const [date, pattern] = formatDate.mock.calls[0]!;
     expect(date).toBeInstanceOf(Date);
     expect((date as Date).getTime()).toBe(1767225600000);
-    expect(pattern).toBe('MMM dd');
+    expect(pattern).toBe('MMM dd, yyyy');
   });
 
   it('passes a day string through untouched, so the formatter can treat it literally', () => {
