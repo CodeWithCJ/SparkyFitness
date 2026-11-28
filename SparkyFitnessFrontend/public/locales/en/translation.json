@@ -4176,7 +4176,13 @@
     "previousDay": "Previous Day",
     "nextDay": "Next Day",
     "average": "Avg",
-    "range": "Range"
+    "range": "Range",
+    "changeFile": "Change File",
+    "importing": "Importing...",
+    "notice": "Notice",
+    "type": "Type",
+    "unit": "Unit",
+    "value": "Value"
   },
   "diary": {
     "nutritionSummary": "Nutrition Summary",
@@ -11074,7 +11080,9 @@
     "notes": "Notes",
     "valueInvalid": "Enter a marker and a numeric result.",
     "historyCutOff": "History shows at most the newest {{count}} results.",
-    "dateInvalid": "Enter the date of the test."
+    "dateInvalid": "Enter the date of the test.",
+    "refRange": "Ref Range",
+    "testName": "Test Name"
   },
   "oralCare": {
     "title": "Oral care",
