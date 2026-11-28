@@ -33,9 +33,8 @@ export function YearBoundaryLines({
             x2={x}
             y1={area.y}
             y2={area.y + area.height}
-            stroke="hsl(var(--muted-foreground))"
-            strokeOpacity={0.65}
-            strokeDasharray="4 3"
+            stroke="#ef4444"
+            strokeWidth={1}
           />
         ))}
     </g>

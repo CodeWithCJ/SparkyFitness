@@ -38,6 +38,9 @@ it.each(['line', 'bar'])(
         '.recharts-xAxis .recharts-cartesian-axis-tick'
       );
       expect(marker).not.toBeNull();
+      expect(marker?.getAttribute('stroke')).toBe('#ef4444');
+      expect(marker?.getAttribute('stroke-width')).toBe('1');
+      expect(marker?.getAttribute('stroke-dasharray')).toBeNull();
       expect(ticks).toHaveLength(2);
       const first = Number(ticks[0]?.querySelector('line')?.getAttribute('x1'));
       const second = Number(
