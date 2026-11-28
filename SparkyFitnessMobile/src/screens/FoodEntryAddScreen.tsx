@@ -1258,8 +1258,14 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         // popTo rewrites them to undefined (createParamsFromAction with no
         // params), which crashed screens that destructure route.params
         // (e.g. MealTypeDetailScreen) and App.tsx's header-options getter.
+        // Merge the saved date so the returned screen shows the day the entry
+        // was written to (the user may have changed it before saving).
         navigation.dispatch(
-          StackActions.popTo(returnDestination, undefined, { merge: true })
+          StackActions.popTo(
+            returnDestination,
+            { date: selectedDate },
+            { merge: true }
+          )
         );
         return;
       }

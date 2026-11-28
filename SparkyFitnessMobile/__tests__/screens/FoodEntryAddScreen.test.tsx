@@ -68,6 +68,18 @@ const mockPopTo = jest.fn(
 );
 
 type FoodEntryNavigation = RootStackScreenProps<'FoodEntryAdd'>['navigation'];
+type NavigationStateFixture = ReturnType<FoodEntryNavigation['getState']>;
+// A full navigation state (not just routes), so the fixture matches the
+// navigation contract the `satisfies` check cannot enforce on a partial mock.
+const navStateFromRoutes = (names: string[]): NavigationStateFixture =>
+  ({
+    key: 'root',
+    index: names.length - 1,
+    routeNames: names,
+    routes: names.map((name, i) => ({ name, key: `route-${i}` })),
+    stale: false,
+    type: 'stack',
+  }) as NavigationStateFixture;
 const mockNavigation = {
   goBack: jest.fn(),
   navigate: jest.fn(),
@@ -76,7 +88,7 @@ const mockNavigation = {
   dispatch: jest.fn(),
   setOptions: jest.fn(),
   isFocused: jest.fn(() => true),
-  getState: jest.fn(() => ({ routes: [{ name: 'FoodEntryAdd' }] })),
+  getState: jest.fn(() => navStateFromRoutes(['FoodEntryAdd'])),
   addListener: jest.fn<
     ReturnType<FoodEntryNavigation['addListener']>,
     Parameters<FoodEntryNavigation['addListener']>
@@ -2745,14 +2757,14 @@ describe('FoodEntryAddScreen', () => {
   it('pops to the named returnRoute after a log-entry add launched from a meal view', () => {
     // A meal-type view passes returnRoute so a logged food returns to it rather
     // than the diary root.
-    mockNavigation.getState.mockReturnValueOnce({
-      routes: [
-        { name: 'Tabs' },
-        { name: 'MealTypeDetail' },
-        { name: 'FoodSearch' },
-        { name: 'FoodEntryAdd' },
-      ],
-    });
+    mockNavigation.getState.mockReturnValueOnce(
+      navStateFromRoutes([
+        'Tabs',
+        'MealTypeDetail',
+        'FoodSearch',
+        'FoodEntryAdd',
+      ])
+    );
     const screen = renderScreen({
       item: baseLocalItem,
       date: '2026-04-23',
@@ -2761,9 +2773,11 @@ describe('FoodEntryAddScreen', () => {
 
     fireEvent.press(screen.getByText('Add Food'));
 
-    expect(mockPopTo).toHaveBeenCalledWith('MealTypeDetail', undefined, {
-      merge: true,
-    });
+    expect(mockPopTo).toHaveBeenCalledWith(
+      'MealTypeDetail',
+      { date: '2026-04-23' },
+      { merge: true }
+    );
     expect(mockPopToTop).not.toHaveBeenCalled();
     expect(mockPop).not.toHaveBeenCalled();
   });
