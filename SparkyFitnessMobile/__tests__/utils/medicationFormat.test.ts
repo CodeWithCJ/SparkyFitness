@@ -109,6 +109,22 @@ describe('calculateTotalMedicationDose & formatDoseWithTotal', () => {
     ).toBeNull();
   });
 
+  it('preserves small positive totals without rounding to zero', () => {
+    const med = {
+      dose_amount: 1,
+      dose_unit: 'tablet',
+      strength_value: 0.000025,
+      strength_unit: 'g',
+    };
+    const total = calculateTotalMedicationDose(med);
+    expect(total).toEqual({
+      totalAmount: 0.000025,
+      totalUnit: 'g',
+      formatted: '0.000025 g',
+    });
+    expect(formatDoseWithTotal(med)).toBe('1 tablet (0.000025 g)');
+  });
+
   it('calculates total for supplements with countable dose unit', () => {
     const supp = {
       dose_amount: 2,

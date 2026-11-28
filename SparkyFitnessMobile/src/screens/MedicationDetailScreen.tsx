@@ -21,11 +21,7 @@ import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import Icon from '../components/Icon';
 import DoseRow from '../components/medications/DoseRow';
-import {
-  getDueDosesForDate,
-  formatDoseWithTotal,
-  formatStrengthPerUnit,
-} from '@workspace/shared';
+import { getDueDosesForDate, formatStrengthPerUnit } from '@workspace/shared';
 import {
   localizedDescribeSchedule,
   formatLocalizedTimeOfDay,
@@ -34,6 +30,7 @@ import { formatDateToTimeLabel } from '../utils/entryTimeDisplay';
 import { getDeviceTimezone, formatDateLabel } from '../utils/dateUtils';
 import type { RootStackScreenProps } from '../types/navigation';
 import {
+  formatLocalizedDoseWithTotal,
   medicationTypeLabel,
   mealTimingLabel,
 } from '../utils/medicationLocalization';
@@ -207,7 +204,7 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
     [med?.nutrients, customNutrientDefs, customLoading]
   );
   const typeLabel = med ? medicationTypeLabel(med.type_id, t) : '';
-  const doseLabel = med ? formatDoseWithTotal(med) : null;
+  const doseLabel = med ? formatLocalizedDoseWithTotal(med) : null;
   const strengthLabel = med ? formatStrengthPerUnit(med) : null;
   const contextLine = [typeLabel, med?.reason_text].filter(Boolean).join(' · ');
 
@@ -287,8 +284,10 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
                         )
                   }
                   subtitle={
-                    formatDoseWithTotal(due.medication, due.schedule) ??
-                    undefined
+                    formatLocalizedDoseWithTotal(
+                      due.medication,
+                      due.schedule
+                    ) ?? undefined
                   }
                 />
               ))}
@@ -308,7 +307,7 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
                     title={t('medications.detail.asNeeded', {
                       defaultValue: 'As needed',
                     })}
-                    subtitle={formatDoseWithTotal(med) ?? undefined}
+                    subtitle={formatLocalizedDoseWithTotal(med) ?? undefined}
                   />
                   {todayPrnDoses.map((dose) => (
                     <View
@@ -408,7 +407,7 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
                 sched.dose_amount != null &&
                 sched.dose_amount !== med.dose_amount
               ) {
-                const scheduleDose = formatDoseWithTotal(med, sched);
+                const scheduleDose = formatLocalizedDoseWithTotal(med, sched);
                 if (scheduleDose != null) parts.push(scheduleDose);
               }
               if (sched.with_meal)

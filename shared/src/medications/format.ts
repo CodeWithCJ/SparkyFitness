@@ -99,7 +99,9 @@ export function calculateTotalMedicationDose(
     return null;
   }
 
-  const totalAmount = Number((dose * strength).toFixed(4));
+  const rawTotal = dose * strength;
+  // Eliminate floating point artifacts (e.g. 0.1 * 0.2 = 0.020000000000000004) while preserving small positive values
+  const totalAmount = parseFloat(rawTotal.toPrecision(7));
   const formatted = `${totalAmount} ${strengthUnit}`;
   return {
     totalAmount,

@@ -39,6 +39,7 @@ import { prepareLabelPhoto } from '../utils/labelPhoto';
 import { useExternalProviders } from '../hooks/useExternalProviders';
 import { usePreferences } from '../hooks/usePreferences';
 import { parseDecimalInput } from '../utils/numericInput';
+import { formatLocalizedNumber } from '../localization';
 import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
 import {
   GLP1_DRUG_PROFILES,
@@ -598,9 +599,11 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
       }
 
       const strengthNum = form.strengthValue
-        ? parseFloat(form.strengthValue)
+        ? parseDecimalInput(form.strengthValue)
         : null;
-      const doseNum = form.doseAmount ? parseFloat(form.doseAmount) : null;
+      const doseNum = form.doseAmount
+        ? parseDecimalInput(form.doseAmount)
+        : null;
 
       if (
         !isSupplement &&
@@ -1084,7 +1087,7 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
                       <Text className="text-accent-primary text-xs font-medium">
                         {t('medications.form.calculatedTotalDose', {
                           defaultValue: 'Total per dose: {{amount}} {{unit}}',
-                          amount: total.totalAmount,
+                          amount: formatLocalizedNumber(total.totalAmount),
                           unit: total.totalUnit,
                         })}
                       </Text>
@@ -1247,7 +1250,7 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
                                 if (total) {
                                   return (
                                     <Text className="text-accent-primary text-[10px] mt-0.5 font-medium">
-                                      {total.formatted}
+                                      {`${formatLocalizedNumber(total.totalAmount)} ${total.totalUnit}`}
                                     </Text>
                                   );
                                 }
