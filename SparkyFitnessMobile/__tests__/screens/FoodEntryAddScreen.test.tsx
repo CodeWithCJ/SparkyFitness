@@ -60,6 +60,12 @@ const mockPop = jest.fn((count: number) => ({
   payload: { count },
 }));
 const mockPopToTop = jest.fn(() => ({ type: 'POP_TO_TOP' }));
+const mockPopTo = jest.fn(
+  (name: string, params?: object, options?: { merge?: boolean }) => ({
+    type: 'POP_TO',
+    payload: { name, params, merge: options?.merge },
+  })
+);
 
 type FoodEntryNavigation = RootStackScreenProps<'FoodEntryAdd'>['navigation'];
 const mockNavigation = {
@@ -70,6 +76,7 @@ const mockNavigation = {
   dispatch: jest.fn(),
   setOptions: jest.fn(),
   isFocused: jest.fn(() => true),
+  getState: jest.fn(() => ({ routes: [{ name: 'FoodEntryAdd' }] })),
   addListener: jest.fn<
     ReturnType<FoodEntryNavigation['addListener']>,
     Parameters<FoodEntryNavigation['addListener']>
@@ -87,6 +94,8 @@ jest.mock('@react-navigation/native', () => {
     StackActions: {
       pop: (count: number) => mockPop(count),
       popToTop: () => mockPopToTop(),
+      popTo: (name: string, params?: object, options?: { merge?: boolean }) =>
+        mockPopTo(name, params, options),
     },
   };
 });
@@ -2730,6 +2739,49 @@ describe('FoodEntryAddScreen', () => {
     fireEvent.press(screen.getByText('Add Meal'));
 
     expect(mockPop).toHaveBeenCalledWith(1);
+    expect(mockPopToTop).not.toHaveBeenCalled();
+  });
+
+  it('pops to the named returnRoute after a log-entry add launched from a meal view', () => {
+    // A meal-type view passes returnRoute so a logged food returns to it rather
+    // than the diary root.
+    mockNavigation.getState.mockReturnValueOnce({
+      routes: [
+        { name: 'Tabs' },
+        { name: 'MealTypeDetail' },
+        { name: 'FoodSearch' },
+        { name: 'FoodEntryAdd' },
+      ],
+    });
+    const screen = renderScreen({
+      item: baseLocalItem,
+      date: '2026-04-23',
+      returnRoute: 'MealTypeDetail',
+    });
+
+    fireEvent.press(screen.getByText('Add Food'));
+
+    expect(mockPopTo).toHaveBeenCalledWith('MealTypeDetail', undefined, {
+      merge: true,
+    });
+    expect(mockPopToTop).not.toHaveBeenCalled();
+    expect(mockPop).not.toHaveBeenCalled();
+  });
+
+  it('keeps a basket alive over a named returnRoute', () => {
+    // A basket in progress (returnDepth) must return to FoodSearch, so it wins
+    // over a named returnRoute.
+    const screen = renderScreen({
+      item: baseLocalItem,
+      date: '2026-04-23',
+      returnDepth: 1,
+      returnRoute: 'MealTypeDetail',
+    });
+
+    fireEvent.press(screen.getByText('Add Food'));
+
+    expect(mockPop).toHaveBeenCalledWith(1);
+    expect(mockPopTo).not.toHaveBeenCalled();
     expect(mockPopToTop).not.toHaveBeenCalled();
   });
 

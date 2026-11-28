@@ -1238,6 +1238,35 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     };
   };
 
+  // Destination after a food/meal is saved. A basket in progress (returnDepth)
+  // must return to FoodSearch to stay alive, so it wins over a named returnRoute.
+  // A named returnRoute (set by a screen such as a meal-type view) pops back to
+  // that screen, so the entry returns where it came from rather than the diary
+  // root. Falls back to the diary root when neither is set. Read the params
+  // directly — the `returnDepth` local above defaults to 1 for the picker-mode
+  // flows, and using it here would turn every plain add into a one-screen pop.
+  const dispatchPostSaveNavigation = () => {
+    if (route.params?.returnDepth) {
+      navigation.dispatch(StackActions.pop(route.params.returnDepth));
+      return;
+    }
+    const returnDestination = route.params?.returnRoute;
+    if (returnDestination) {
+      const state = navigation.getState();
+      if (state.routes.some((entry) => entry.name === returnDestination)) {
+        // merge:true preserves the target route's existing params; a bare
+        // popTo rewrites them to undefined (createParamsFromAction with no
+        // params), which crashed screens that destructure route.params
+        // (e.g. MealTypeDetailScreen) and App.tsx's header-options getter.
+        navigation.dispatch(
+          StackActions.popTo(returnDestination, undefined, { merge: true })
+        );
+        return;
+      }
+    }
+    navigation.dispatch(StackActions.popToTop());
+  };
+
   const {
     addEntry,
     addEntryAsync,
@@ -1286,18 +1315,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         }
       }
       invalidateCache(selectedDate);
-      // Log-entry adds normally return to the diary root. A returnDepth
-      // param (set when launched with a food-search basket in progress)
-      // pops back that many screens so the basket survives. Read the param
-      // directly — the `returnDepth` local above defaults to 1 for the
-      // picker-mode flows, and using it here would turn every plain add
-      // into a one-screen pop.
-      const logEntryReturnDepth = route.params?.returnDepth;
-      navigation.dispatch(
-        logEntryReturnDepth
-          ? StackActions.pop(logEntryReturnDepth)
-          : StackActions.popToTop()
-      );
+      dispatchPostSaveNavigation();
     },
   });
 
@@ -1308,12 +1326,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   } = useAddFoodEntryMeal({
     onSuccess: () => {
       invalidateMealCache(selectedDate);
-      const mealReturnDepth = route.params?.returnDepth;
-      navigation.dispatch(
-        mealReturnDepth
-          ? StackActions.pop(mealReturnDepth)
-          : StackActions.popToTop()
-      );
+      dispatchPostSaveNavigation();
     },
   });
 
@@ -2069,6 +2082,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
                 mealTypeId: effectiveMealId ?? undefined,
                 pickerMode: route.params.pickerMode,
                 returnDepth: route.params.returnDepth,
+                returnRoute: route.params.returnRoute,
                 mealPlanTarget,
                 entryNotes,
                 entryTime: entryTimeTouched.current ? entryTime : undefined,

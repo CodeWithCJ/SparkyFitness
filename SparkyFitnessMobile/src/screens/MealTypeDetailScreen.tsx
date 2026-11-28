@@ -280,6 +280,7 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
           navigation.navigate('FoodSearch', {
             date,
             mealTypeId: resolvedType?.id,
+            returnRoute: 'MealTypeDetail',
           }),
         accessibilityLabel: t('mealTypeDetail.accessibility.addFood', {
           defaultValue: 'Add Food',
