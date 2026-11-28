@@ -1087,7 +1087,9 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
                       <Text className="text-accent-primary text-xs font-medium">
                         {t('medications.form.calculatedTotalDose', {
                           defaultValue: 'Total per dose: {{amount}} {{unit}}',
-                          amount: formatLocalizedNumber(total.totalAmount),
+                          amount: formatLocalizedNumber(total.totalAmount, {
+                            maximumSignificantDigits: 7,
+                          }),
                           unit: total.totalUnit,
                         })}
                       </Text>
@@ -1250,7 +1252,12 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
                                 if (total) {
                                   return (
                                     <Text className="text-accent-primary text-[10px] mt-0.5 font-medium">
-                                      {`${formatLocalizedNumber(total.totalAmount)} ${total.totalUnit}`}
+                                      {`${formatLocalizedNumber(
+                                        total.totalAmount,
+                                        {
+                                          maximumSignificantDigits: 7,
+                                        }
+                                      )} ${total.totalUnit}`}
                                     </Text>
                                   );
                                 }

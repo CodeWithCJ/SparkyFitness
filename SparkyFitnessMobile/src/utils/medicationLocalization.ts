@@ -14,14 +14,21 @@ import { formatLocalizedNumber } from '../localization';
  */
 export function formatLocalizedDoseWithTotal(
   med: MedicationDoseFields,
-  schedule?: Pick<SharedScheduleRule, 'dose_amount'> | null
+  schedule?: Pick<SharedScheduleRule, 'dose_amount'> | null,
+  locale?: string
 ): string | null {
   const baseDose = formatDose(med, schedule);
   if (!baseDose) return null;
 
   const total = calculateTotalMedicationDose(med, schedule);
   if (total) {
-    const formattedAmount = formatLocalizedNumber(total.totalAmount);
+    const formattedAmount = locale
+      ? total.totalAmount.toLocaleString(locale, {
+          maximumSignificantDigits: 7,
+        })
+      : formatLocalizedNumber(total.totalAmount, {
+          maximumSignificantDigits: 7,
+        });
     return `${baseDose} (${formattedAmount} ${total.totalUnit})`;
   }
   return baseDose;
