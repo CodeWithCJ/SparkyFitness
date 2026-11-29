@@ -1085,6 +1085,21 @@ describe('log_workout', () => {
     expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
   });
 
+  it('keeps the library searches for a long name bounded', async () => {
+    mockLibrary();
+    mockSession();
+    const name = Array.from(
+      { length: 40 },
+      (_, i) => `${String.fromCharCode(97 + (i % 26))}${i}y`
+    ).join(' ');
+    vi.mocked(exerciseService.searchExercises).mockClear();
+    const result = await logWorkout({ exercises: [{ exercise_name: name }] });
+    expect(result).toContain('Nothing was logged');
+    expect(
+      vi.mocked(exerciseService.searchExercises).mock.calls.length
+    ).toBeLessThanOrEqual(12);
+  });
+
   it('creates a multi-line exercise name on one line', async () => {
     mockLibrary();
     mockSession();

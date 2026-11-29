@@ -451,10 +451,16 @@ async function findOwnFirstExactMatch(
   // Flies" that only the "flies" search finds).
   const words = key.split(' ');
   const [longest] = [...words].sort((x, y) => y.length - x.length);
+  // Only the two longest -y words: a long name must not turn one item into
+  // dozens of library searches.
+  const yWords = words
+    .filter((w) => w.endsWith('y'))
+    .sort((x, y) => y.length - x.length)
+    .slice(0, 2);
   const terms = new Set([
     key,
     longest,
-    ...words.filter((w) => w.endsWith('y')).map((w) => `${w.slice(0, -1)}ies`),
+    ...yWords.map((w) => `${w.slice(0, -1)}ies`),
   ]);
   terms.delete(name.toLowerCase());
   for (const term of terms) found.push(...matching(await search(term)));
