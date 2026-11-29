@@ -50,8 +50,11 @@ describe.skipIf(!RUN)('20261128120000_add_food_health_score_fields', () => {
   });
 
   afterEach(async () => {
-    await client.query('ROLLBACK');
-    client.release();
+    try {
+      await client.query('ROLLBACK');
+    } finally {
+      client.release();
+    }
   });
 
   afterAll(async () => {
