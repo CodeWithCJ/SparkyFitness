@@ -7,6 +7,7 @@ import errorHandler from '../middleware/errorHandler.js';
 import genericHealthRoutes from '../routes/genericHealthRoutes.js';
 import { upsertSamplesByDay } from '../services/healthMetricSampleWriter.js';
 import { isRequestAllowedForReadOnlyKey } from '../utils/apiKeyScope.js';
+import { attachHeartRateToImportedWorkouts } from '../services/importedWorkoutHeartRate.js';
 
 // Toggle for the mocked permission middleware so a test can assert the 403 path.
 // The real middleware logic is covered by checkPermissionMiddleware.test.ts.
@@ -29,6 +30,10 @@ vi.mock('../services/healthMetricSampleWriter.js', () => ({
 
 vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn(async () => 'Europe/Berlin'),
+}));
+
+vi.mock('../services/importedWorkoutHeartRate.js', () => ({
+  attachHeartRateToImportedWorkouts: vi.fn(async () => 0),
 }));
 
 vi.mock('../models/genericHealthRepository.js', () => ({}));
@@ -154,6 +159,44 @@ describe('POST /api/generic-health/samples', () => {
         keepLinked: true,
       }
     );
+  });
+
+  it('fills in heart rate for imported workouts on the days the readings cover', async () => {
+    await request(app)
+      .post('/api/generic-health/samples')
+      .send({
+        ...heartRateBody,
+        samples: [
+          { t: '2026-10-28T23:59:00+01:00', bpm: 58 },
+          { t: '2026-10-29T00:01:00+01:00', bpm: 61 },
+        ],
+        window: {
+          start: '2026-10-28T00:00:00+01:00',
+          end: '2026-10-29T01:00:00+01:00',
+        },
+      });
+
+    expect(attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
+      'user-1',
+      '2026-10-28',
+      '2026-10-29'
+    );
+  });
+
+  it('fills in no workouts for other metrics or an empty merge', async () => {
+    await request(app)
+      .post('/api/generic-health/samples')
+      .send({
+        metric: 'spo2',
+        source: 'xiaomi',
+        mode: 'replace',
+        samples: [{ t: '2026-10-28T06:00:00+01:00', percentage: 97 }],
+      });
+    await request(app)
+      .post('/api/generic-health/samples')
+      .send({ ...heartRateBody, samples: [] });
+
+    expect(attachHeartRateToImportedWorkouts).not.toHaveBeenCalled();
   });
 
   it('lists every day the window touches, also days without samples', async () => {

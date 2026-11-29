@@ -1,0 +1,323 @@
+import { vi, beforeEach, describe, expect, it } from 'vitest';
+import type { HealthMetricSamples } from '@workspace/shared';
+import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
+import {
+  getExistingExerciseEntryIds,
+  getImportedSessionsWithoutHeartRate,
+} from '../models/workoutTelemetryRepository.js';
+import exerciseEntryService from '../services/exerciseEntryService.js';
+import { log } from '../config/logging.js';
+import {
+  attachHeartRateToImportedWorkouts,
+  chooseSource,
+  readingsBySource,
+  SOURCES_WITHOUT_HEART_RATE,
+} from '../services/importedWorkoutHeartRate.js';
+
+vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
+vi.mock('../models/workoutTelemetryRepository.js', () => ({
+  getImportedSessionsWithoutHeartRate: vi.fn(),
+  getExistingExerciseEntryIds: vi.fn(async () => new Set<string>()),
+}));
+vi.mock('../models/genericHealthRepository.js', () => ({
+  getHealthMetricSamples: vi.fn(),
+}));
+vi.mock('../services/exerciseEntryService.js', () => ({
+  default: { attachWatchTelemetryToExerciseEntry: vi.fn() },
+}));
+vi.mock('../utils/timezoneLoader.js', () => ({
+  loadUserTimezone: vi.fn().mockResolvedValue('Europe/Berlin'),
+}));
+
+const userId = 'user-1';
+const NOW = Date.parse('2026-11-26T12:00:00Z');
+
+/** A Liftosaur session at 13:16 Berlin time (12:16 UTC) for 13 minutes. */
+function session(id = 'entry-owner', duration_minutes = 13) {
+  return {
+    id,
+    entry_date: '2026-11-25',
+    entry_time: '13:16:00',
+    record_timezone: null,
+    duration_minutes,
+  };
+}
+
+/** One reading a minute from `fromIso` up to and including `toIso`. */
+function perMinute(fromIso: string, toIso: string, bpm = 115, ex?: string) {
+  const samples = [];
+  for (let ms = Date.parse(fromIso); ms <= Date.parse(toIso); ms += 60_000) {
+    samples.push({
+      t: new Date(ms).toISOString(),
+      bpm,
+      ...(ex ? { ex } : {}),
+    });
+  }
+  return samples;
+}
+
+function bucket(
+  source_provider: string,
+  samples: { t: string; bpm: number; ex?: string }[]
+): HealthMetricSamples {
+  return {
+    id: `${source_provider}-2026-11-25`,
+    user_id: userId,
+    metric: 'heart_rate',
+    entry_date: '2026-11-25',
+    source_provider,
+    device_name: null,
+    samples,
+    created_at: null,
+    updated_at: null,
+  } as unknown as HealthMetricSamples;
+}
+
+const WINDOW = {
+  startMs: Date.parse('2026-11-25T12:16:00Z'),
+  endMs: Date.parse('2026-11-25T12:29:00Z'),
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('readingsBySource', () => {
+  it('keeps each source apart and only untagged readings inside the workout', () => {
+    const sources = readingsBySource(
+      [
+        bucket('SparkyFitness Mobile', [
+          ...perMinute('2026-11-25T12:00:00Z', '2026-11-25T12:40:00Z'),
+        ]),
+        // Readings a recorded workout already owns.
+        bucket(
+          'Health Connect',
+          perMinute(
+            '2026-11-25T12:16:00Z',
+            '2026-11-25T12:29:00Z',
+            130,
+            'other-entry'
+          )
+        ),
+      ],
+      WINDOW,
+      new Set(['other-entry'])
+    );
+
+    const mobile = sources.find((s) => s.provider === 'SparkyFitness Mobile')!;
+    expect(mobile.during).toHaveLength(14);
+    expect(mobile.lastMs).toBe(Date.parse('2026-11-25T12:40:00Z'));
+    const healthConnect = sources.find((s) => s.provider === 'Health Connect')!;
+    expect(healthConnect.during).toHaveLength(0);
+  });
+
+  it('uses readings tagged with an entry that no longer exists', () => {
+    const [source] = readingsBySource(
+      [
+        bucket(
+          'SparkyFitness Mobile',
+          perMinute(
+            '2026-11-25T12:16:00Z',
+            '2026-11-25T12:40:00Z',
+            115,
+            'deleted-entry'
+          )
+        ),
+      ],
+      WINDOW,
+      new Set()
+    );
+
+    expect(source!.during).toHaveLength(14);
+  });
+});
+
+describe('chooseSource', () => {
+  const settled = (provider: string, count: number) => ({
+    provider,
+    during: perMinute(
+      '2026-11-25T12:16:00Z',
+      new Date(WINDOW.startMs + (count - 1) * 60_000).toISOString()
+    ),
+    lastMs: WINDOW.endMs + 60_000,
+  });
+
+  it('picks the source with the most readings instead of mixing them', () => {
+    expect(
+      chooseSource([settled('A', 5), settled('B', 14)], WINDOW)?.provider
+    ).toBe('B');
+  });
+
+  it('waits for a source that has not uploaded through the end', () => {
+    const early = { ...settled('A', 10), lastMs: WINDOW.endMs - 60_000 };
+    expect(chooseSource([early], WINDOW)).toBeNull();
+  });
+
+  it('needs at least two readings for time in zone', () => {
+    expect(chooseSource([settled('A', 1)], WINDOW)).toBeNull();
+  });
+});
+
+describe('attachHeartRateToImportedWorkouts', () => {
+  it('attaches the readings to the session entry under their own source', async () => {
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
+      session(),
+    ]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([
+      bucket(
+        'SparkyFitness Mobile',
+        perMinute('2026-11-25T12:00:00Z', '2026-11-25T12:40:00Z')
+      ),
+    ]);
+
+    const attached = await attachHeartRateToImportedWorkouts(
+      userId,
+      '2026-11-19',
+      '2026-11-26',
+      NOW
+    );
+
+    expect(attached).toBe(1);
+    expect(getImportedSessionsWithoutHeartRate).toHaveBeenCalledWith(
+      userId,
+      '2026-11-19',
+      '2026-11-26',
+      SOURCES_WITHOUT_HEART_RATE
+    );
+    // The days around the workout, for readings filed under a neighbouring day.
+    expect(getHealthMetricSamples).toHaveBeenCalledWith(
+      userId,
+      userId,
+      'heart_rate',
+      '2026-11-24',
+      '2026-11-26'
+    );
+    const call = vi.mocked(
+      exerciseEntryService.attachWatchTelemetryToExerciseEntry
+    ).mock.calls[0]!;
+    expect(call[2]).toBe('entry-owner');
+    expect(call[3]).toHaveLength(14);
+    expect(call[3]![0]).toEqual({ t: '2026-11-25T12:16:00.000Z', bpm: 115 });
+    // No calories: they stay as imported.
+    expect(call[4]).toBeUndefined();
+    expect(call[9]).toBe('SparkyFitness Mobile');
+  });
+
+  it('looks up which tagged entries still exist, by uuid only', async () => {
+    const live = '6f1c2b3a-0000-4000-8000-000000000001';
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
+      session(),
+    ]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([
+      bucket('SparkyFitness Mobile', [
+        ...perMinute('2026-11-25T12:00:00Z', '2026-11-25T12:40:00Z'),
+        { t: '2026-11-25T12:20:30.000Z', bpm: 150, ex: live },
+        { t: '2026-11-25T12:21:30.000Z', bpm: 150, ex: 'not-a-uuid' },
+      ]),
+    ]);
+    vi.mocked(getExistingExerciseEntryIds).mockResolvedValueOnce(
+      new Set([live])
+    );
+
+    await attachHeartRateToImportedWorkouts(
+      userId,
+      '2026-11-25',
+      '2026-11-25',
+      NOW
+    );
+
+    expect(getExistingExerciseEntryIds).toHaveBeenCalledWith(userId, [live]);
+    const readings = vi.mocked(
+      exerciseEntryService.attachWatchTelemetryToExerciseEntry
+    ).mock.calls[0]![3]!;
+    // The live workout's reading is left out; the stray tag counts as none.
+    expect(readings).toHaveLength(15);
+    expect(readings.some((r) => r.t === '2026-11-25T12:20:30.000Z')).toBe(
+      false
+    );
+  });
+
+  it('leaves a workout that has not ended yet for a later pass', async () => {
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
+      session(),
+    ]);
+
+    const attached = await attachHeartRateToImportedWorkouts(
+      userId,
+      '2026-11-25',
+      '2026-11-25',
+      Date.parse('2026-11-25T12:20:00Z')
+    );
+
+    expect(attached).toBe(0);
+    expect(getHealthMetricSamples).not.toHaveBeenCalled();
+  });
+
+  it('attaches nothing without readings and reads no samples without sessions', async () => {
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([]);
+    expect(
+      await attachHeartRateToImportedWorkouts(
+        userId,
+        '2026-11-25',
+        '2026-11-25',
+        NOW
+      )
+    ).toBe(0);
+    expect(getHealthMetricSamples).not.toHaveBeenCalled();
+
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
+      session(),
+    ]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([]);
+    expect(
+      await attachHeartRateToImportedWorkouts(
+        userId,
+        '2026-11-25',
+        '2026-11-25',
+        NOW
+      )
+    ).toBe(0);
+    expect(
+      exerciseEntryService.attachWatchTelemetryToExerciseEntry
+    ).not.toHaveBeenCalled();
+  });
+
+  it('never throws, so it cannot fail the sync or upload that called it', async () => {
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockRejectedValue(
+      new Error('db down')
+    );
+
+    await expect(
+      attachHeartRateToImportedWorkouts(userId, '2026-11-25', '2026-11-25', NOW)
+    ).resolves.toBe(0);
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('db down')
+    );
+  });
+
+  it('keeps going when one workout cannot be attached', async () => {
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
+      session('entry-a'),
+      { ...session('entry-b'), entry_time: '15:00:00', duration_minutes: 10 },
+    ]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([
+      bucket(
+        'SparkyFitness Mobile',
+        perMinute('2026-11-25T12:00:00Z', '2026-11-25T14:30:00Z')
+      ),
+    ]);
+    vi.mocked(exerciseEntryService.attachWatchTelemetryToExerciseEntry)
+      .mockRejectedValueOnce(new Error('gone'))
+      .mockResolvedValueOnce(undefined);
+
+    expect(
+      await attachHeartRateToImportedWorkouts(
+        userId,
+        '2026-11-25',
+        '2026-11-25',
+        NOW
+      )
+    ).toBe(1);
+  });
+});

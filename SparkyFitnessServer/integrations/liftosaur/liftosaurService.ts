@@ -13,7 +13,12 @@ import { decrypt, ENCRYPTION_KEY } from '../../security/encryption.js';
 import { log } from '../../config/logging.js';
 import { logRawResponse } from '../../utils/diagnosticLogger.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
-import { addDays, dayToUtcRange, todayInZone } from '@workspace/shared';
+import {
+  addDays,
+  dayToUtcRange,
+  instantToDay,
+  todayInZone,
+} from '@workspace/shared';
 import { parseLiftohistory } from './liftohistoryParser.js';
 import liftosaurDataProcessor, {
   type LiftosaurCleanupRange,
@@ -27,6 +32,7 @@ import {
 } from './liftosaurTypes.js';
 import { importMeasurementsFromLiftosaur } from './liftosaurMeasurementsService.js';
 import { resolveLiftosaurMuscles } from './liftosaurMuscles.js';
+import { attachHeartRateToImportedWorkouts } from '../../services/importedWorkoutHeartRate.js';
 
 const HISTORY_PAGE_SIZE = 200; // Liftosaur API cap
 
@@ -323,6 +329,27 @@ async function syncLiftosaurData(
     ));
   }
   const workoutsImported = allWorkouts.length - workoutsFailed;
+  // Liftosaur records no heart rate; fill it in from a tracker's stored
+  // readings. Re-run on every sync of these days, so readings that arrive
+  // later are picked up. Best effort: it never fails the sync.
+  const workoutDays = allWorkouts
+    .map((workout) => instantToDay(new Date(workout.date), tz))
+    .sort();
+  const heartRateDays =
+    syncDays ??
+    (workoutDays.length > 0
+      ? {
+          startDate: workoutDays[0]!,
+          endDate: workoutDays[workoutDays.length - 1]!,
+        }
+      : null);
+  if (heartRateDays) {
+    await attachHeartRateToImportedWorkouts(
+      userId,
+      heartRateDays.startDate,
+      heartRateDays.endDate
+    );
+  }
   if (workoutsFailed > 0) {
     log(
       'warn',

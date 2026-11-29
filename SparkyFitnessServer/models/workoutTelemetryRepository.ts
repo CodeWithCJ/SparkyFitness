@@ -415,6 +415,84 @@ export async function getHrZonesForExerciseEntry(
   }
 }
 
+/**
+ * A workout session imported from a lifting app, as the entry that will carry
+ * its heart rate: the session's longest entry, which holds the workout's
+ * duration, with the session's start and its total duration.
+ */
+export interface ImportedSessionWithoutHeartRate {
+  id: string;
+  entry_date: string;
+  entry_time: string;
+  record_timezone: string | null;
+  duration_minutes: number;
+}
+
+/**
+ * Workout sessions imported from apps that record no heart rate of their own
+ * (Liftosaur, Hevy) between two calendar days that carry a start time and a
+ * duration, and of which no entry has heart rate yet. Their entries all start
+ * when the workout starts, and only one of them holds an untimed workout's
+ * duration (a timed exercise keeps its own), so the session, not each entry,
+ * is the span a tracker's readings are matched against.
+ */
+export async function getImportedSessionsWithoutHeartRate(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  sources: readonly string[]
+): Promise<ImportedSessionWithoutHeartRate[]> {
+  const client = await getClient(userId);
+  try {
+    const res = (await client.query(
+      `SELECT id, entry_date, entry_time, record_timezone, duration_minutes
+       FROM (
+         SELECT DISTINCT ON (exercise_preset_entry_id)
+                id,
+                to_char(entry_date, 'YYYY-MM-DD') AS entry_date,
+                (MIN(entry_time) OVER session)::text AS entry_time,
+                record_timezone,
+                (SUM(duration_minutes) OVER session)::float8 AS duration_minutes,
+                BOOL_OR(avg_heart_rate IS NOT NULL) OVER session AS has_heart_rate
+         FROM exercise_entries
+         WHERE user_id = $1
+           AND entry_date BETWEEN $2::date AND $3::date
+           AND source = ANY($4::text[])
+           AND exercise_preset_entry_id IS NOT NULL
+           AND entry_time IS NOT NULL
+         WINDOW session AS (PARTITION BY exercise_preset_entry_id)
+         ORDER BY exercise_preset_entry_id, exercise_entries.duration_minutes DESC NULLS LAST,
+                  sort_order NULLS LAST, id
+       ) sessions
+       WHERE NOT has_heart_rate AND duration_minutes > 0
+       ORDER BY entry_date, entry_time`,
+      [userId, startDate, endDate, [...sources]]
+    )) as { rows: ImportedSessionWithoutHeartRate[] };
+    return res.rows;
+  } finally {
+    client.release();
+  }
+}
+
+/** Which of these exercise entry ids still exist for the user. */
+export async function getExistingExerciseEntryIds(
+  userId: string,
+  ids: readonly string[]
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const client = await getClient(userId);
+  try {
+    const res = (await client.query(
+      `SELECT id FROM exercise_entries
+       WHERE user_id = $1 AND id = ANY($2::uuid[])`,
+      [userId, [...ids]]
+    )) as { rows: { id: string }[] };
+    return new Set(res.rows.map((row) => row.id));
+  } finally {
+    client.release();
+  }
+}
+
 /** A workout logged in SparkyFitness that has no heart rate yet. */
 export interface WorkoutEntryWithoutHeartRate {
   id: string;

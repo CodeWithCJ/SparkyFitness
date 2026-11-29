@@ -9,6 +9,7 @@ import {
   upsertSamplesByDay,
 } from '../services/healthMetricSampleWriter.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { attachHeartRateToImportedWorkouts } from '../services/importedWorkoutHeartRate.js';
 import {
   healthMetricSchema,
   healthMetricSamplesWriteBodySchema,
@@ -282,6 +283,16 @@ const postHealthMetricSamplesHandler: RequestHandler = async (
       flatSamples,
       options
     );
+    // An imported strength workout (Liftosaur, Hevy) on these days may have
+    // been waiting for these readings. Best effort: it never fails the upload.
+    if (body.metric === 'heart_rate' && flatSamples.length > 0) {
+      const days = flatSamples.map((sample) => sample.entry_date).sort();
+      await attachHeartRateToImportedWorkouts(
+        userId,
+        days[0]!,
+        days[days.length - 1]!
+      );
+    }
     res.status(200).json({
       metric: body.metric,
       source: body.source,
