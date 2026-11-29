@@ -209,8 +209,8 @@ function sameKg(a: number, b: number): boolean {
  * working set), else the share itself, rounded down to 0.01 kg.
  *
  * With `options.barWeightKg` (a barbell exercise), a warm-up saved at or under
- * the empty bar is the bar whatever the working weight, and no scaled warm-up
- * goes under the bar. Otherwise the saved weight is returned unchanged when
+ * the empty bar is the bar whatever the working weight (as long as that is
+ * heavier than the bar), and no scaled warm-up goes under the bar. Otherwise the saved weight is returned unchanged when
  * there is nothing to scale by: no saved weight, no weight on the preset's
  * first working set, no working weight today, the same working weight as the
  * preset, or a warm-up saved at or above the working set.
@@ -224,7 +224,15 @@ export function scaleSavedWarmupKg(
 ): number | null {
   if (!usableKg(savedWarmupKg)) return savedWarmupKg ?? null;
   const barKg = usableKg(options.barWeightKg) ? options.barWeightKg : null;
-  if (barKg != null && savedWarmupKg <= barKg + 0.005) return barKg;
+  // A warm-up saved at or under the empty bar is the bar, unless today's
+  // working set is no heavier than the bar; it then scales like any other.
+  if (
+    barKg != null &&
+    savedWarmupKg <= barKg + 0.005 &&
+    (!usableKg(workingKg) || workingKg > barKg + 0.005)
+  ) {
+    return barKg;
+  }
   if (!usableKg(savedWorkingKg) || !usableKg(workingKg)) return savedWarmupKg;
   if (sameKg(savedWorkingKg, workingKg)) return savedWarmupKg;
   const share = savedWarmupKg / savedWorkingKg;

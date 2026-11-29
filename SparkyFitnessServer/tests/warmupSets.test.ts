@@ -207,6 +207,15 @@ describe('scaleSavedWarmupKg', () => {
     expect(scaleSavedWarmupKg(null, 60, 100, 'kg')).toBeNull();
   });
 
+  it('never returns a bar heavier than a working weight under the bar', () => {
+    // 15 kg typed on a barbell: the saved bar warm-up scales (1/3 of 15).
+    expect(scaleSavedWarmupKg(20, 60, 15, 'kg', { barWeightKg: 20 })).toBe(5);
+    // Still the bar when the working weight is unknown.
+    expect(scaleSavedWarmupKg(15, 60, null, 'kg', { barWeightKg: 20 })).toBe(
+      20
+    );
+  });
+
   it('falls back to the bar, never the heavier saved weight, when no step fits', () => {
     // 59.5 before 60 against 22 kg rounds to 22.5, steps down to 20, which is
     // under a 45 lb bar (20.41 kg): the bar, not the 59.5 kg saved weight.
