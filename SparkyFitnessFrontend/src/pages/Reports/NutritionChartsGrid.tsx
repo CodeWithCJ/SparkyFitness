@@ -12,6 +12,7 @@ import {
 } from 'recharts';
 import { Wine, Droplet, TrendingUp, Flame, Activity } from 'lucide-react';
 import ZoomableChart from '@/components/ZoomableChart';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { format } from 'date-fns';
 import {
@@ -23,6 +24,7 @@ import {
   getTimeXAxisProps,
   prepareTimeChartData,
   REPORTS_CHART_SYNC_ID,
+  type WithTimestamp,
 } from '@/utils/chartUtils';
 import type { UserCustomNutrient } from '@/types/customNutrient';
 import { CENTRAL_NUTRIENT_CONFIG } from '@/constants/nutrients';
@@ -171,7 +173,7 @@ interface NutrientChartItem {
 
 interface SingleNutrientChartProps {
   chart: NutrientChartItem;
-  chartData: NutritionData[];
+  chartData: WithTimestamp<NutritionData>[];
   yAxisDomain?: [number, number] | [number, string] | null;
   average: number;
   supplementAverage: number;
@@ -253,6 +255,7 @@ function renderNutrientChart({
                   syncMethod={syncMethod}
                 >
                   <CartesianGrid strokeDasharray="3 3" />
+                  <YearBoundaryLines points={chartData} mode={chartScaleMode} />
                   <XAxis
                     {...getTimeXAxisProps({
                       chartScaleMode,
@@ -397,7 +400,10 @@ export function useNutritionChartWidgets({
 
   const prepareChartData = useMemo(
     () =>
-      (data: NutritionData[], chartKey: string): NutritionData[] => {
+      (
+        data: NutritionData[],
+        chartKey: string
+      ): WithTimestamp<NutritionData>[] => {
         const config = getChartConfig(chartKey);
         let result = config.excludeIncompleteDay
           ? excludeIncompleteDay(data, format(new Date(), 'yyyy-MM-dd'))
