@@ -173,6 +173,70 @@ function toDisplayUnit(kg: number, unit: DropSetWeightUnit): number {
   return Math.round((kg / KG_PER_LB) * 10000) / 10000;
 }
 
+/** A display-unit weight back in kg, as `calculateWarmupSets` stores it. */
+function fromDisplayUnit(weight: number, unit: DropSetWeightUnit): number {
+  return unit === 'kg'
+    ? weight
+    : Math.round(weight * KG_PER_LB * 10000) / 10000;
+}
+
+/** Two kg weights the server would store as the same numeric(10,2) value. */
+function sameKg(a: number, b: number): boolean {
+  return Math.abs(a - b) < 0.01;
+}
+
+const usableKg = (value: number | null | undefined): value is number =>
+  value != null && Number.isFinite(value) && value > 0;
+
+/**
+ * A saved warm-up's weight for today's working weight. A preset stores its
+ * warm-ups as plain weights, and each is read as a share of the preset's first
+ * working set (a 40 kg warm-up before a 60 kg working set is 2/3 of it), so
+ * when progression or the lifter moves the working weight the warm-up moves
+ * with it instead of staying where it was saved. The result is rounded in the
+ * lifter's display unit to `options.increment` (the plate step by default),
+ * as `calculateWarmupSets` rounds, and kept under the working weight.
+ *
+ * With `options.barWeightKg` (a barbell exercise), a warm-up saved at or under
+ * the empty bar is the bar whatever the working weight, and no scaled warm-up
+ * goes under the bar. Otherwise the saved weight is returned unchanged when
+ * there is nothing to scale by: no saved weight, no weight on the preset's
+ * first working set, no working weight today, the same working weight as the
+ * preset, or a warm-up saved at or above the working set.
+ */
+export function scaleSavedWarmupKg(
+  savedWarmupKg: number | null | undefined,
+  savedWorkingKg: number | null | undefined,
+  workingKg: number | null | undefined,
+  unit: DropSetWeightUnit,
+  options: Pick<WarmupOptions, 'increment' | 'barWeightKg'> = {}
+): number | null {
+  if (!usableKg(savedWarmupKg)) return savedWarmupKg ?? null;
+  const barKg = usableKg(options.barWeightKg) ? options.barWeightKg : null;
+  if (barKg != null && savedWarmupKg <= barKg + 0.005) return barKg;
+  if (!usableKg(savedWorkingKg) || !usableKg(workingKg)) return savedWarmupKg;
+  if (sameKg(savedWorkingKg, workingKg)) return savedWarmupKg;
+  const share = savedWarmupKg / savedWorkingKg;
+  if (share >= 1) return savedWarmupKg;
+
+  const step =
+    options.increment != null && options.increment > 0
+      ? options.increment
+      : DEFAULT_WARMUP_PLATE_ROUNDING[unit];
+  const working = toDisplayUnit(workingKg, unit);
+  const bar = barKg != null ? toDisplayUnit(barKg, unit) : 0;
+  // Floating point leaves 41.250000000000007 where 41.25 was meant.
+  let weight = Math.max(
+    Math.round((working * share) / step + 1e-9) * step,
+    bar
+  );
+  // A warm-up is lighter than the working set: step down when rounding up
+  // reached it, and keep the saved weight if even that is not possible.
+  if (weight >= working) weight = Math.floor(working / step - 1e-9) * step;
+  if (weight <= 0 || weight < bar) return savedWarmupKg;
+  return fromDisplayUnit(weight, unit);
+}
+
 export interface WarmupBaseCandidate {
   weight?: number | null;
   set_type?: string | null;

@@ -68,7 +68,7 @@ When last session met the goal, the next workout is pre-filled with the increase
 - **Weight increase**: each working set starts from its own previous weight plus the increment, so pyramid sets keep their shape.
 - **Rep increase**: Fixed Target raises the target on every working set (8 → 9 reps). Total Rep Goal and Step-Load split the new total across the working sets, with earlier sets taking any remainder (26 reps over 3 sets → 9 / 9 / 8).
 
-Warm-up sets are never counted or changed.
+Warm-up sets are never counted. Warm-ups saved in the preset follow the first working set once progression has set it (see [Warm-Up Sets](./warm-up-sets.md#warm-ups-saved-in-a-preset)).
 
 ### Updating the preset after a workout (mobile)
 

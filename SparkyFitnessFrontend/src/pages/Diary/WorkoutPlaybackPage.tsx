@@ -22,6 +22,7 @@ import { useActiveUser } from '@/contexts/ActiveUserContext';
 import {
   distributeProgressionReps,
   evaluateProgression,
+  inventoryConfigFrom,
   type ExerciseProgressionConfig,
   type LastExercisePerformance,
 } from '@workspace/shared';
@@ -35,6 +36,7 @@ import {
   setWorkoutAdaptiveDeclined,
   type WorkoutPlaybackExerciseDraft,
   applyWeightRampToDraftExercise,
+  scaleDraftWarmups,
   decrementRoundFromWorkoutDraft,
   addWorkoutSetToExercise,
   clearWorkoutPlaybackDraftFromStorage,
@@ -60,6 +62,7 @@ import {
   getSetByPointer,
 } from '@/utils/workoutPlayback';
 import { formatSecondsClock } from '@/utils/timeFormatters';
+import { useLoadPlateInventory } from '@/hooks/PlateInventory/usePlateInventory';
 import {
   decideAdaptiveAdjustment,
   localDateTimeToUtc,
@@ -214,6 +217,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
     useState<WorkoutFinishSummary | null>(null);
   const getDraft = useCallback(() => draftRef.current, []);
 
+  const loadPlateInventory = useLoadPlateInventory();
   const { mutateAsync: createPresetSession, isPending: isSaving } =
     useCreatePresetSessionMutation();
   const { mutateAsync: updatePresetSession } = useUpdatePresetSessionMutation();
@@ -408,17 +412,33 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         draft.exercises.map(evaluateEngine)
       );
 
+      // Saved warm-ups follow the first working set (#3835); a barbell's
+      // empty bar comes from the plate inventory (the standard set when none
+      // is saved or it cannot be read).
+      const plateInventory = inventoryConfigFrom(
+        await loadPlateInventory(),
+        weightUnit === 'kg' ? 'kg' : 'lbs'
+      );
+
       // The per-set ramp steps from each exercise's first working set as it
       // now stands (the preset's weight, or the progression-bumped one), so
       // it runs after progression. Standard workouts only: interval/WOD sets
-      // are clock-driven.
-      const ramp = (exercise: WorkoutPlaybackExerciseDraft) =>
-        isStandard && !exercise.sets.some((s) => s.completed)
+      // are clock-driven. Warm-ups then follow that first working set.
+      const ramp = (
+        exercise: WorkoutPlaybackExerciseDraft,
+        saved: WorkoutPlaybackExerciseDraft | undefined
+      ) => {
+        if (exercise.sets.some((s) => s.completed)) return exercise;
+        const ramped = isStandard
           ? applyWeightRampToDraftExercise(exercise, weightUnit)
           : exercise;
+        return saved
+          ? scaleDraftWarmups(ramped, saved, weightUnit, plateInventory)
+          : ramped;
+      };
       const rampedExercises = updatedExercises.map((engineResult, index) => {
-        const usual = ramp(engineResult);
         const original = draft.exercises[index];
+        const usual = ramp(engineResult, original);
         if (!original) return usual;
         const signal =
           original.exercise_id != null
@@ -447,7 +467,8 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
             : adaptiveDefaultIncrementKg(weightUnit)
           : null;
         const adapted = ramp(
-          adaptDraftExerciseSets(base, adjustment, addIncrementKg, weightUnit)
+          adaptDraftExerciseSets(base, adjustment, addIncrementKg, weightUnit),
+          original
         );
         return {
           ...adapted,
@@ -484,7 +505,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
     };
 
     void evaluateDraftProgression();
-  }, [draft, weightUnit]);
+  }, [draft, weightUnit, loadPlateInventory]);
 
   useEffect(() => {
     if (scrubbedRouteStateRef.current || !routeState?.draft) {

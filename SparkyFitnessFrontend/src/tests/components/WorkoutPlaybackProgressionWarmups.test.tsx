@@ -22,6 +22,12 @@ jest.mock('react-router-dom', () => ({
   useSearchParams: () => [new URLSearchParams('date=2026-09-25')],
 }));
 
+// The load pass reads the plate inventory for a barbell's empty bar; the
+// standard set stands in for it here.
+jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
+  useLoadPlateInventory: () => async () => null,
+}));
+
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ activeUserId: 'user-1' }),
 }));
@@ -106,13 +112,38 @@ describe('WorkoutPlaybackPage progression with warm-ups', () => {
     window.localStorage.clear();
   });
 
-  it('progresses working sets from last time and leaves warm-ups alone', async () => {
+  it('progresses working sets from last time; a small step leaves the warm-ups where they round', async () => {
     mockLocationState = {
       draft: createWorkoutPlaybackDraftFromPreset(squatPreset, '2026-09-25'),
     };
     render(<WorkoutPlaybackPage />);
     await waitFor(() =>
       expect(weights()).toEqual(['20', '40', '102.5', '102.5', '102.5'])
+    );
+  });
+
+  it('moves saved warm-ups with the working weight, keeping the empty bar (#3835)', async () => {
+    // Saved at a 60 kg squat: the bar, then 40 kg (2/3 of 60). Last time was
+    // 100 kg, so progression asks for 102.5: the bar stays the bar and the
+    // 40 kg warm-up becomes 2/3 of 102.5, rounded to 67.5.
+    const savedAtSixty = {
+      ...squatPreset,
+      exercises: [
+        {
+          ...squatPreset.exercises[0],
+          equipment: ['Barbell'],
+          sets: squatPreset.exercises[0]!.sets.map((set) =>
+            set.set_type === 'Working Set' ? { ...set, weight: 60 } : set
+          ),
+        },
+      ],
+    } as unknown as WorkoutPreset;
+    mockLocationState = {
+      draft: createWorkoutPlaybackDraftFromPreset(savedAtSixty, '2026-09-25'),
+    };
+    render(<WorkoutPlaybackPage />);
+    await waitFor(() =>
+      expect(weights()).toEqual(['20', '67.5', '102.5', '102.5', '102.5'])
     );
   });
 });

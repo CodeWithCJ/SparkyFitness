@@ -49,7 +49,8 @@ import {
 import { getActiveServerConfig } from '../services/storage';
 import { getTodayDate } from '../utils/dateUtils';
 import { watchDemoFields } from '../utils/watchExerciseImages';
-import { isBodyweightModality } from '@workspace/shared';
+import { inventoryConfigFrom, isBodyweightModality } from '@workspace/shared';
+import { resolveWarmupOptions } from '../utils/warmupSettings';
 import {
   extractPlannedSetValues,
   isDurationModality,
@@ -122,6 +123,54 @@ export interface StartLiveWorkoutArgs {
   timeCapSeconds?: number | null;
 }
 
+/** The saved plate inventory in the query cache; null until one loads. */
+function cachedPlateInventory() {
+  return (
+    queryClient.getQueryData<GetPlateInventoryResponse>(plateInventoryQueryKey)
+      ?.inventory ?? null
+  );
+}
+
+/** The account's weight unit from the cached preferences (kg until known). */
+function cachedWeightUnit(): 'kg' | 'lbs' {
+  const preferences = queryClient.getQueryData<{
+    default_weight_unit?: string;
+  }>(preferencesQueryKey);
+  return preferences?.default_weight_unit === 'lbs' ||
+    preferences?.default_weight_unit === 'st_lbs'
+    ? 'lbs'
+    : 'kg';
+}
+
+/**
+ * Each exercise's live config with how its planned warm-ups follow the
+ * working weight (#3835): the lifter's warm-up rounding step and, for a
+ * barbell exercise, the bar from the plate inventory (the standard set when
+ * none is saved or loaded yet). Positional with `session.exercises`.
+ */
+function withWarmupScaling(
+  configs: LiveExerciseConfig[] | undefined,
+  session: PresetSessionResponse
+): LiveExerciseConfig[] | undefined {
+  if (configs == null) return configs;
+  const unit = cachedWeightUnit();
+  const inventory = inventoryConfigFrom(cachedPlateInventory(), unit);
+  const preferences = useAppPreferencesStore.getState();
+  return configs.map((config, index) => {
+    const options = resolveWarmupOptions(
+      preferences,
+      unit,
+      session.exercises[index]?.exercise_snapshot?.equipment,
+      inventory
+    );
+    return {
+      ...config,
+      warmup_increment: options.increment ?? null,
+      warmup_bar_kg: options.barWeightKg ?? null,
+    };
+  });
+}
+
 /**
  * The equipment line and, for a bar exercise, the plate data the watch's
  * Plates tile needs. The plate inventory comes from the query cache (the
@@ -130,19 +179,10 @@ export interface StartLiveWorkoutArgs {
  */
 function watchPlateFields(equipment: readonly string[] | null | undefined) {
   const label = watchEquipmentLabel(equipment);
-  const stored = queryClient.getQueryData<GetPlateInventoryResponse>(
-    plateInventoryQueryKey
-  )?.inventory;
-  const preferences = queryClient.getQueryData<{
-    default_weight_unit?: string;
-  }>(preferencesQueryKey);
   const plates = buildWatchPlateConfig(
     equipment,
-    stored,
-    preferences?.default_weight_unit === 'lbs' ||
-      preferences?.default_weight_unit === 'st_lbs'
-      ? 'lbs'
-      : 'kg'
+    cachedPlateInventory(),
+    cachedWeightUnit()
   );
   return {
     ...(label ? { equipment: label } : {}),
@@ -497,7 +537,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
           createdByLiveStart: true,
           pendingCreate,
           plannedSetValues,
-          exerciseConfigs,
+          exerciseConfigs: withWarmupScaling(exerciseConfigs, session),
           sourcePresetId,
           sourceServerConfigId,
           workoutFormat,

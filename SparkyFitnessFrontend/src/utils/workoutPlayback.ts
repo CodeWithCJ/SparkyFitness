@@ -3,17 +3,25 @@ import {
   applyAdaptiveLoadFactorKg,
   calculateDropSetWeightsKg,
   calculateRampedWeightKg,
+  DEFAULT_WARMUP_DUMBBELL_ROUNDING,
+  DEFAULT_WARMUP_PLATE_ROUNDING,
   findDropSetBaseIndex,
   instantHourMinute,
+  isWarmupOrDropSetType,
+  isWarmupSetType,
   isWeightRampActive,
   resolveExerciseModality,
+  scaleSavedWarmupKg,
   setsDurationMinutes,
+  usesDumbbells,
+  warmupBarWeightKg,
   weightRampStepIndexes,
   type AdaptiveAdjustment,
   type AdaptiveAdjustmentKind,
   type AdaptiveReason,
   type CreatePresetSessionRequest,
   type ExerciseModality,
+  type PlateInventoryConfig,
   type PresetSessionResponse,
   type UpdatePresetSessionRequest,
   type WorkoutFormat,
@@ -888,6 +896,54 @@ export function applyWeightRampToDraftExercise(
   return changed
     ? { ...exercise, sets, ramp_base_weight: baseWeight }
     : exercise;
+}
+
+/**
+ * Saved warm-ups follow the working weight (#3835). Each warm-up `saved` (the
+ * exercise as the preset loaded it) holds is read as a share of its first
+ * working set and put against that set's weight in `exercise` (after
+ * progression, the ramp or an adaptive change), rounded to the default plate
+ * or dumbbell step. For a barbell exercise, `inventory` gives the empty bar: a
+ * warm-up saved at or under it stays the bar, and none goes under it. Applied
+ * once when the draft loads, never once a set is logged. Returns the same
+ * object when nothing changes.
+ */
+export function scaleDraftWarmups(
+  exercise: WorkoutPlaybackExerciseDraft,
+  saved: WorkoutPlaybackExerciseDraft,
+  weightUnit: string,
+  inventory: Pick<PlateInventoryConfig, 'unit' | 'bars'> | null
+): WorkoutPlaybackExerciseDraft {
+  if (exercise.sets.some((set) => set.completed)) return exercise;
+  const workingIndex = exercise.sets.findIndex(
+    (set) => !isWarmupOrDropSetType(set.set_type)
+  );
+  if (workingIndex < 0) return exercise;
+  const unit = weightUnit === 'kg' ? 'kg' : 'lbs';
+  const options = {
+    increment: usesDumbbells(exercise.equipment)
+      ? DEFAULT_WARMUP_DUMBBELL_ROUNDING[unit]
+      : DEFAULT_WARMUP_PLATE_ROUNDING[unit],
+    barWeightKg: warmupBarWeightKg(exercise.equipment, inventory),
+  };
+  const savedWorkingKg = saved.sets[workingIndex]?.weight;
+  const workingKg = exercise.sets[workingIndex]?.weight;
+  let changed = false;
+  const sets = exercise.sets.map((set, index) => {
+    if (!isWarmupSetType(set.set_type)) return set;
+    const savedWarmupKg = saved.sets[index]?.weight;
+    const weight = scaleSavedWarmupKg(
+      savedWarmupKg,
+      savedWorkingKg,
+      workingKg,
+      unit,
+      options
+    );
+    if (weight == null || weight === set.weight) return set;
+    changed = true;
+    return { ...set, weight };
+  });
+  return changed ? { ...exercise, sets } : exercise;
 }
 
 /**

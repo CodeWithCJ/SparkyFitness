@@ -5,6 +5,7 @@ import {
   findWarmupBaseIndex,
   normalizeWarmupMethod,
   presetInventory,
+  scaleSavedWarmupKg,
   usesDumbbells,
   warmupBarWeightKg,
 } from '@workspace/shared';
@@ -159,6 +160,51 @@ describe('calculateWarmupSets with an empty bar', () => {
     expect(calculateWarmupSets(35, 'kg', { barWeightKg: Number.NaN })).toEqual(
       calculateWarmupSets(35, 'kg')
     );
+  });
+});
+
+describe('scaleSavedWarmupKg', () => {
+  it('moves a saved warm-up with the working weight, by its share', () => {
+    // 40 kg before 60 is 2/3; 2/3 of 102.5 is 68.3, rounded to 67.5.
+    expect(scaleSavedWarmupKg(40, 60, 102.5, 'kg')).toBe(67.5);
+    // ...and down again when the working weight drops.
+    expect(scaleSavedWarmupKg(40, 60, 45, 'kg')).toBe(30);
+  });
+
+  it("rounds to the lifter's step and works in pounds", () => {
+    expect(scaleSavedWarmupKg(40, 60, 102.5, 'kg', { increment: 1.25 })).toBe(
+      68.75
+    );
+    // 65 lb before 135 lb, now 185 lb: 89.1, rounded to 90 lb.
+    const kg = scaleSavedWarmupKg(
+      65 * KG_PER_LB,
+      135 * KG_PER_LB,
+      185 * KG_PER_LB,
+      'lbs'
+    );
+    expect(inLbs(kg!)).toBe(90);
+  });
+
+  it('keeps a barbell warm-up saved at or under the empty bar at the bar', () => {
+    expect(scaleSavedWarmupKg(20, 60, 140, 'kg', { barWeightKg: 20 })).toBe(20);
+    expect(scaleSavedWarmupKg(15, 60, 60, 'kg', { barWeightKg: 20 })).toBe(20);
+    // A share that would land under the bar is raised to it.
+    expect(scaleSavedWarmupKg(25, 100, 60, 'kg', { barWeightKg: 20 })).toBe(20);
+  });
+
+  it('keeps the saved weight when there is nothing to scale by', () => {
+    expect(scaleSavedWarmupKg(42, 60, 60, 'kg')).toBe(42);
+    expect(scaleSavedWarmupKg(40, null, 100, 'kg')).toBe(40);
+    expect(scaleSavedWarmupKg(40, 0, 100, 'kg')).toBe(40);
+    expect(scaleSavedWarmupKg(40, 60, null, 'kg')).toBe(40);
+    expect(scaleSavedWarmupKg(70, 60, 100, 'kg')).toBe(70);
+    expect(scaleSavedWarmupKg(null, 60, 100, 'kg')).toBeNull();
+  });
+
+  it('stays under the working weight', () => {
+    // 57.5 before 60 is 0.958; of 22.5 that rounds up to 22.5, so it steps
+    // down to 20.
+    expect(scaleSavedWarmupKg(57.5, 60, 22.5, 'kg')).toBe(20);
   });
 });
 

@@ -16,6 +16,21 @@ By default the ramp is:
 
 Weights are rounded to a loadable step in your unit. A step that would not climb above the one before it, or that reaches the working weight, is left out, so a lighter lift gets a shorter ramp.
 
+For a barbell, EZ bar or trap bar exercise, no warm-up is lighter than the empty bar. The bar's weight comes from your plates and bars under **Equipment** (20 kg or 45 lb until you save your own), and steps that would be lighter become the bar, once. For example, a 35 kg bench gives 20 kg × 5, then 27.5 kg × 3, rather than starting at 15 kg.
+
+## Warm-ups saved in a preset
+
+Warm-up sets saved in a workout preset (for example after **Update preset?** at the end of a workout) move with your working weight. Each warm-up is kept as its share of the exercise's first working set: a 40 kg warm-up saved before a 60 kg working set is two thirds of it. When a workout starts from the preset, on the web or in the app, every warm-up is worked out again from that day's first working set, after progression has set it, and rounded the same way as the calculator above. In the app, the warm-ups also follow a weight you type into the first working set.
+
+| Saved in the preset | First working set today | Warm-ups today |
+| --- | --- | --- |
+| 20 kg bar, 40 kg, then 60 kg | 60 kg | 20 kg, 40 kg |
+| 20 kg bar, 40 kg, then 60 kg | 102.5 kg | 20 kg, 67.5 kg |
+
+- On a barbell exercise, a warm-up saved at or under the empty bar stays the bar, whatever the working weight.
+- When the working weight is the one saved, or the preset's first working set has no weight, the saved warm-ups are used as they are.
+- Presets saved before this change work the same way, since their warm-up and working weights already give the share. There is nothing to set up or convert.
+
 ## Settings
 
 Under **Settings → Workout Settings → Warm-up calculator**:
