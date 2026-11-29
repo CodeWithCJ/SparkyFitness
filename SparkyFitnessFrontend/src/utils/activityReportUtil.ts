@@ -178,6 +178,8 @@ const PROVIDER_LABEL_EXCEPTIONS: Record<
     key: 'reports.activityReport.provider.appleHealth',
     fallback: 'Apple Health',
   },
+  zeppbridge: { fallback: 'Zepp' },
+  zepp: { fallback: 'Zepp' },
 };
 
 /** "health connect" / "garmin_fit" -> "Health Connect" / "Garmin Fit". */

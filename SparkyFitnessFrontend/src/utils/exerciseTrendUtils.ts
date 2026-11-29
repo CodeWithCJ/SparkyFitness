@@ -283,6 +283,8 @@ export const extractTelemetryActivityEntries = (
     'coros_mcp',
     'healthkit',
     'health connect',
+    'zeppbridge',
+    'zepp',
   ]);
 
   // Mobile sync writes a row for every workout the phone knows about, including
@@ -292,7 +294,12 @@ export const extractTelemetryActivityEntries = (
   // they stay gated on source and keep working against a server too old to send
   // has_telemetry — which is also why this compares to true explicitly: an
   // absent flag must fail closed here rather than pass as truthy.
-  const REQUIRES_TELEMETRY_FLAG = new Set(['healthkit', 'health connect']);
+  const REQUIRES_TELEMETRY_FLAG = new Set([
+    'healthkit',
+    'health connect',
+    'zeppbridge',
+    'zepp',
+  ]);
 
   const processEntry = (entry: ExerciseProgressResponse) => {
     const source = entry.provider_name?.toLowerCase();
