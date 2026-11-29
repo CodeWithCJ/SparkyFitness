@@ -45,6 +45,20 @@ jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: jest.fn(() => ({ preferences: null })),
 }));
 
+// Warm-ups read the bar weight; the standard set stands in for the server's.
+jest.mock('../../src/hooks/usePlateInventory', () => {
+  const { presetInventory } = jest.requireActual('@workspace/shared');
+  return {
+    usePlateInventory: (unit: 'kg' | 'lbs') => ({
+      inventory: presetInventory(unit),
+      hasSaved: false,
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    }),
+  };
+});
+
 jest.mock('../../src/hooks/useExerciseImageSource', () => ({
   useExerciseImageSource: jest.fn(() => ({
     getImageSource: jest.fn(() => null),

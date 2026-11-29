@@ -23,6 +23,21 @@ jest.mock('../../src/components/ActiveWorkoutBar', () => ({
   },
 }));
 
+// The list reads the bar weight for warm-ups; the standard set stands in for
+// the server's plate inventory.
+jest.mock('../../src/hooks/usePlateInventory', () => {
+  const { presetInventory } = jest.requireActual('@workspace/shared');
+  return {
+    usePlateInventory: (unit: 'kg' | 'lbs') => ({
+      inventory: presetInventory(unit),
+      hasSaved: false,
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    }),
+  };
+});
+
 jest.mock('../../src/components/Icon', () => {
   const { View } = require('react-native');
   return {
@@ -478,6 +493,30 @@ describe('WorkoutFormExerciseList', () => {
       const without = renderList([makeExercise('a')]);
       fireEvent.press(without.getByTestId('card-a-overflow'));
       expect(without.queryByTestId('menu-item-warmups')).toBeNull();
+    });
+
+    it('starts a light barbell ramp at the empty bar', () => {
+      const addWarmupSets = jest.fn();
+      const utils = renderList(
+        [
+          makeExercise('a', {
+            exerciseEquipment: ['Barbell'],
+            sets: [{ clientId: 'a-s1', weight: '35', reps: '5', restTime: 90 }],
+          }),
+        ],
+        { addWarmupSets }
+      );
+      fireEvent.press(utils.getByTestId('card-a-overflow'));
+      fireEvent.press(utils.getByTestId('menu-item-warmups'));
+      // 35 kg would ramp 15, 20, 27.5; the 20 kg bar replaces the 15 and the 20.
+      expect(addWarmupSets).toHaveBeenCalledWith(
+        'a',
+        [
+          { weight: '20.0', reps: '5' },
+          { weight: '27.5', reps: '3' },
+        ],
+        60
+      );
     });
 
     it('hides Add warm-ups with no weight on the first working set, or once one is logged', () => {

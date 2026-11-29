@@ -74,6 +74,7 @@ import Button from '../components/ui/Button';
 import { useActiveWorkoutAutosave } from '../hooks/useActiveWorkoutAutosave';
 import { useExerciseImageSource } from '../hooks/useExerciseImageSource';
 import { useNavigationActionGuard } from '../hooks/useNavigationActionGuard';
+import { usePlateInventory } from '../hooks/usePlateInventory';
 import { usePreferences } from '../hooks/usePreferences';
 import { useNativeIOSTabsActive } from '../services/nativeTabBarPreference';
 import { useVerticalBar } from '../hooks/useVerticalBar';
@@ -312,6 +313,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   const warmupDumbbellRounding = useAppPreferencesStore(
     (s) => s.warmupDumbbellRounding
   );
+  // The bar a barbell exercise's warm-ups never go under.
+  const { inventory: plateInventory } = usePlateInventory(weightUnit);
   const canAddWarmups = useCallback(
     (entryId: string): boolean => {
       if (!warmupCalculatorEnabled) return false;
@@ -337,7 +340,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           resolveWarmupOptions(
             { warmupMethod, warmupPlateRounding, warmupDumbbellRounding },
             weightUnit,
-            ex?.exercise_snapshot?.equipment
+            ex?.exercise_snapshot?.equipment,
+            plateInventory
           )
         ).length > 0
       );
@@ -351,6 +355,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       warmupMethod,
       warmupPlateRounding,
       warmupDumbbellRounding,
+      plateInventory,
     ]
   );
   const handleAddWarmups = useCallback(
@@ -367,11 +372,12 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           resolveWarmupOptions(
             useAppPreferencesStore.getState(),
             weightUnit,
-            ex?.exercise_snapshot?.equipment
+            ex?.exercise_snapshot?.equipment,
+            plateInventory
           )
         );
     },
-    [warmupWeightKg, weightUnit, session]
+    [warmupWeightKg, weightUnit, session, plateInventory]
   );
 
   const handleOpenReorder = useCallback(() => {
