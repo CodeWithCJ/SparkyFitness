@@ -351,17 +351,21 @@ export function extractCcdaXml(xmlContent: string): {
       (t) => t.attributes['root'] || ''
     );
 
+    const hasSectionCodeOrDirectTemplate =
+      sectionCode !== '' || templateIds.length > 0;
+
     const isVitals =
       sectionCode === '8716-3' ||
       templateIds.includes('2.16.840.1.113883.10.20.22.2.4') ||
       templateIds.includes('2.16.840.1.113883.10.20.22.2.4.1') ||
-      title.includes('vital');
+      (!hasSectionCodeOrDirectTemplate && title.includes('vital'));
 
     const isResults =
       sectionCode === '30954-2' ||
       templateIds.includes('2.16.840.1.113883.10.20.22.2.3') ||
       templateIds.includes('2.16.840.1.113883.10.20.22.2.3.1') ||
-      (title.includes('result') &&
+      (!hasSectionCodeOrDirectTemplate &&
+        title.includes('result') &&
         !title.includes('radiology') &&
         !title.includes('surgical'));
 

@@ -179,14 +179,14 @@ describe('Clinical Record Parser Service', () => {
     expect(res.labs[0].valueText?.length).toBe(200);
   });
 
-  it('ignores non-lab sections like Radiology or Surgical Results', () => {
+  it('ignores non-lab sections like Radiology, Imaging, Pathology, or Surgical Results', () => {
     const xml = `
       <ClinicalDocument xmlns="urn:hl7-org:v3">
         <component>
           <structuredBody>
             <component>
               <section>
-                <title>Radiology Results</title>
+                <title>Imaging Results</title>
                 <code code="18748-4" displayName="Diagnostic imaging study"/>
                 <entry>
                   <observation classCode="OBS" moodCode="EVN">
@@ -195,6 +195,21 @@ describe('Clinical Record Parser Service', () => {
                     <statusCode code="completed"/>
                     <effectiveTime value="20261023100000"/>
                     <value>Clear</value>
+                  </observation>
+                </entry>
+              </section>
+            </component>
+            <component>
+              <section>
+                <title>Pathology Results</title>
+                <code code="22636-5" displayName="Pathology report"/>
+                <entry>
+                  <observation classCode="OBS" moodCode="EVN">
+                    <templateId root="2.16.840.1.113883.10.20.22.4.2"/>
+                    <code displayName="Biopsy"/>
+                    <statusCode code="completed"/>
+                    <effectiveTime value="20261023100000"/>
+                    <value>Benign</value>
                   </observation>
                 </entry>
               </section>
