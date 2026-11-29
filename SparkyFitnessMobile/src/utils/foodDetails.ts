@@ -536,12 +536,15 @@ function getSelectableVariantGroups<T extends FoodVariantDetail>(
 
     // Keep the reference selectable for gram/ml entry even when a named
     // portion has identical nutrition. Retain equivalents for portion labels.
-    const reference = variants.find(
+    const references = variants.filter(
       (variant) =>
         isReferenceServing(variant.serving_size, variant.serving_unit) &&
         group.equivalents.some((equivalent) => equivalent.id === variant.id)
     );
-    return reference ? [group, { base: reference, equivalents: [] }] : [group];
+    return [
+      group,
+      ...references.map((reference) => ({ base: reference, equivalents: [] })),
+    ];
   });
 }
 

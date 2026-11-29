@@ -329,6 +329,26 @@ describe('formatVariantLabel', () => {
 });
 
 describe('buildLocalVariantOptions', () => {
+  test('keeps both metric references selectable when a portion shares their nutrition', () => {
+    const variants = [
+      makeLocalVariant({ id: 'grams' }),
+      makeLocalVariant({ id: 'milliliters', serving_unit: 'ml' }),
+      makeLocalVariant({
+        id: 'portion',
+        serving_size: 1,
+        serving_unit: 'portion',
+      }),
+    ];
+
+    expect(
+      buildLocalVariantOptions(variants).map((option) => option.id)
+    ).toEqual(['portion', 'grams', 'milliliters']);
+    expect(resolveLocalPickerVariantId(variants, 'grams')).toBe('grams');
+    expect(resolveLocalPickerVariantId(variants, 'milliliters')).toBe(
+      'milliliters'
+    );
+  });
+
   test.each(['g', 'ml'])(
     'keeps a 100 %s reference selectable beside an equally sized saved portion',
     (unit) => {
@@ -489,6 +509,35 @@ describe('convertEquivalentVariantQuantity', () => {
 });
 
 describe('buildExternalVariantOptions', () => {
+  test('keeps both metric references selectable when a portion shares their nutrition', () => {
+    const options = buildExternalVariantOptions([
+      makeExternalVariant({
+        serving_size: 100,
+        serving_unit: 'g',
+        serving_description: '100 g',
+      }),
+      makeExternalVariant({
+        serving_size: 100,
+        serving_unit: 'ml',
+        serving_description: '100 ml',
+      }),
+      makeExternalVariant({
+        serving_unit: 'portion',
+        serving_description: '1 portion (100 ml)',
+      }),
+    ]);
+
+    expect(options.map((option) => option.id)).toEqual([
+      'ext-2',
+      'ext-0',
+      'ext-1',
+    ]);
+    expect(options.slice(1)).toMatchObject([
+      { servingSize: 100, servingUnit: 'g' },
+      { servingSize: 100, servingUnit: 'ml' },
+    ]);
+  });
+
   test.each(['g', 'ml'])(
     'keeps the YAZIO 100 %s reference selectable beside an equally sized portion',
     (unit) => {
