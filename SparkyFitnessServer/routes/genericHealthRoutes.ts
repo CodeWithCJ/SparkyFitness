@@ -215,6 +215,9 @@ const getHealthMetricSamplesHandler: RequestHandler = async (
  *       403:
  *         description: No write permission for the active user, or a read-only API key.
  */
+/** How many of an upload's latest days get their imported workouts filled. */
+const UPLOAD_FILL_DAYS = 31;
+
 /**
  * Fills in heart rate for imported strength workouts (Liftosaur, Hevy) on
  * these days that may have been waiting for these readings. That writes the
@@ -230,11 +233,14 @@ async function fillImportedWorkoutHeartRate(
   try {
     if (!(await canAccessUserData(userId, 'diary', actorUserId))) return;
     const sorted = [...days].sort();
-    await attachHeartRateToImportedWorkouts(
-      userId,
-      sorted[0]!,
-      sorted[sorted.length - 1]!
-    );
+    const lastDay = sorted[sorted.length - 1]!;
+    // An upload can span years (replace mode has no window limit). Only its
+    // latest days are filled here; older workouts are filled by a sync of
+    // their days (a full sync or Sync Range covers them).
+    const earliest = addDays(lastDay, -(UPLOAD_FILL_DAYS - 1));
+    const firstDay =
+      compareDays(sorted[0]!, earliest) < 0 ? earliest : sorted[0]!;
+    await attachHeartRateToImportedWorkouts(userId, firstDay, lastDay);
   } catch (error) {
     log(
       'warn',
@@ -312,13 +318,6 @@ const postHealthMetricSamplesHandler: RequestHandler = async (
       flatSamples,
       options
     );
-    if (body.metric === 'heart_rate' && flatSamples.length > 0) {
-      await fillImportedWorkoutHeartRate(
-        userId,
-        actorUserId,
-        flatSamples.map((sample) => sample.entry_date)
-      );
-    }
     res.status(200).json({
       metric: body.metric,
       source: body.source,
@@ -326,6 +325,14 @@ const postHealthMetricSamplesHandler: RequestHandler = async (
       days_written: daysWritten,
       samples_written: flatSamples.length,
     });
+    // After the response, so the upload never waits on it.
+    if (body.metric === 'heart_rate' && flatSamples.length > 0) {
+      void fillImportedWorkoutHeartRate(
+        userId,
+        actorUserId,
+        flatSamples.map((sample) => sample.entry_date)
+      );
+    }
   } catch (error) {
     next(error);
   }

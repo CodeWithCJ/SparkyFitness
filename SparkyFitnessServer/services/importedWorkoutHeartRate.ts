@@ -158,10 +158,21 @@ export async function attachHeartRateToImportedWorkouts(
       ...taggedIds,
     ]);
 
+    // Each workout reads only the days around its own, so a long span costs
+    // one pass over its readings rather than one per workout.
+    const bucketsByDay = new Map<string, HealthMetricSamples[]>();
+    for (const bucket of buckets) {
+      const day = String(bucket.entry_date).slice(0, 10);
+      bucketsByDay.set(day, [...(bucketsByDay.get(day) ?? []), bucket]);
+    }
+
     let attached = 0;
     for (const { session, window } of timed) {
+      const around = [-1, 0, 1].flatMap(
+        (offset) => bucketsByDay.get(addDays(session.entry_date, offset)) ?? []
+      );
       const source = chooseSource(
-        readingsBySource(buckets, window, liveEntryIds),
+        readingsBySource(around, window, liveEntryIds),
         window
       );
       if (!source) continue;

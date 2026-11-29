@@ -188,10 +188,12 @@ describe('POST /api/generic-health/samples', () => {
         },
       });
 
-    expect(attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
-      'user-1',
-      '2026-10-28',
-      '2026-10-29'
+    await vi.waitFor(() =>
+      expect(attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
+        'user-1',
+        '2026-10-28',
+        '2026-10-29'
+      )
     );
   });
 
@@ -205,6 +207,7 @@ describe('POST /api/generic-health/samples', () => {
 
     expect(res.statusCode).toBe(200);
     expect(upsertMock).toHaveBeenCalledTimes(1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(attachHeartRateToImportedWorkouts).not.toHaveBeenCalled();
   });
 
@@ -213,10 +216,34 @@ describe('POST /api/generic-health/samples', () => {
 
     await request(app).post('/api/generic-health/samples').send(heartRateBody);
 
-    expect(attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
-      'user-1',
-      '2026-10-28',
-      '2026-10-28'
+    await vi.waitFor(() =>
+      expect(attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
+        'user-1',
+        '2026-10-28',
+        '2026-10-28'
+      )
+    );
+  });
+
+  it('fills only the latest 31 days of a long upload', async () => {
+    await request(app)
+      .post('/api/generic-health/samples')
+      .send({
+        metric: 'heart_rate',
+        source: 'xiaomi',
+        mode: 'replace',
+        samples: [
+          { t: '2024-01-01T06:00:00+01:00', bpm: 58 },
+          { t: '2026-10-28T06:00:00+01:00', bpm: 61 },
+        ],
+      });
+
+    await vi.waitFor(() =>
+      expect(attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
+        'user-1',
+        '2026-09-28',
+        '2026-10-28'
+      )
     );
   });
 
@@ -233,6 +260,7 @@ describe('POST /api/generic-health/samples', () => {
       .post('/api/generic-health/samples')
       .send({ ...heartRateBody, samples: [] });
 
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(attachHeartRateToImportedWorkouts).not.toHaveBeenCalled();
   });
 
