@@ -21,7 +21,12 @@ import { invalidateExerciseCache } from '../../src/hooks/invalidateExerciseCache
 import { ensureNotificationPermission } from '../../src/services/notifications';
 import { flushActiveWorkoutBeforeClear } from '../../src/hooks/useActiveWorkoutAutosave';
 import { getActiveServerConfig } from '../../src/services/storage';
-import { serverConnectionQueryKey } from '../../src/hooks/queryKeys';
+import {
+  plateInventoryQueryKey,
+  serverConnectionQueryKey,
+} from '../../src/hooks/queryKeys';
+import { queryClient as appQueryClient } from '../../src/hooks/queryClient';
+import { fetchPlateInventory } from '../../src/services/api/plateInventoryApi';
 import { defaultWorkoutName } from '../../src/hooks/useWorkoutForm';
 import { getTodayDate } from '../../src/utils/dateUtils';
 import { buildSingleExerciseStartPayload } from '../../src/utils/workoutSession';
@@ -39,6 +44,10 @@ import { createQueryWrapper, createTestQueryClient } from './queryTestUtils';
 
 jest.mock('../../src/services/api/exerciseApi', () => ({
   createWorkout: jest.fn(),
+}));
+
+jest.mock('../../src/services/api/plateInventoryApi', () => ({
+  fetchPlateInventory: jest.fn(async () => ({ inventory: null })),
 }));
 
 jest.mock('../../src/hooks/invalidateExerciseCache', () => ({
@@ -175,6 +184,8 @@ describe('useStartLiveWorkout', () => {
     jest.clearAllMocks();
     __resetActiveWorkoutStoreForTests();
     __resetLiveWorkoutStartForTests();
+    // The start reads the plate inventory through the app's query client.
+    appQueryClient.removeQueries({ queryKey: plateInventoryQueryKey });
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     mockCreateWorkout.mockResolvedValue(makeSession());
   });
@@ -478,6 +489,43 @@ describe('useStartLiveWorkout', () => {
       expect.not.objectContaining({ workout_preset_id: expect.anything() }),
       { timeoutMs: 5_000 }
     );
+  });
+
+  it("fixes the person's own bar into the live config on a cold cache (#3835)", async () => {
+    // Nothing cached yet: the start reads the saved inventory (a 15 kg bar)
+    // before it builds the configs, rather than taking the standard 20 kg.
+    jest.mocked(fetchPlateInventory).mockResolvedValueOnce({
+      inventory: {
+        id: 'inv-1',
+        user_id: 'user-1',
+        weight_unit: 'kg',
+        bars: [{ id: 'b1', name: null, kind: 'barbell', weight: 15 }],
+        plates: [],
+        collars_enabled: false,
+        collar_weight: 0,
+        created_at: '2026-11-01T00:00:00Z',
+        updated_at: '2026-11-01T00:00:00Z',
+      },
+    });
+    const session = makeSession();
+    session.exercises[0]!.exercise_snapshot = {
+      ...session.exercises[0]!.exercise_snapshot!,
+      equipment: ['Barbell'],
+    } as never;
+    mockCreateWorkout.mockResolvedValueOnce(session);
+    const { result } = setup();
+
+    await act(async () => {
+      await result.current.startLiveWorkout({
+        exercises: EXERCISES,
+        exerciseConfigs: [{}],
+      });
+    });
+
+    expect(fetchPlateInventory).toHaveBeenCalledTimes(1);
+    expect(
+      useActiveWorkoutStore.getState().exerciseConfigs['ex-uuid-1']
+    ).toMatchObject({ warmup_bar_kg: 15 });
   });
 
   it('defaults the name to the dated workout name when omitted', async () => {
