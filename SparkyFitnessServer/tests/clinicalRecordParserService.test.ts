@@ -14,6 +14,10 @@ describe('Clinical Record Parser Service', () => {
     expect(normalizeVitalValue('weight', 70, 'toString')).toBeNull();
     expect(normalizeVitalValue('height', 175, '__proto__')).toBeNull();
     expect(normalizeVitalValue('weight', 70, 'kg')).toBe(70);
+    // Strips trailing periods from unit strings
+    expect(normalizeVitalValue('weight', 150, 'lbs.')).not.toBeNull();
+    expect(normalizeVitalValue('weight', 150, 'lb.')).not.toBeNull();
+    expect(normalizeVitalValue('height', 68, 'in.')).not.toBeNull();
   });
   it('parses HL7 timestamps correctly with and without timezone offsets', () => {
     const t1 = parseHl7Timestamp('20230514103000-0500');
@@ -173,5 +177,47 @@ describe('Clinical Record Parser Service', () => {
     expect(res.labs).toHaveLength(1);
     expect(res.labs[0].markerName.length).toBe(120);
     expect(res.labs[0].valueText?.length).toBe(200);
+  });
+
+  it('ignores non-lab sections like Radiology or Surgical Results', () => {
+    const xml = `
+      <ClinicalDocument xmlns="urn:hl7-org:v3">
+        <component>
+          <structuredBody>
+            <component>
+              <section>
+                <title>Radiology Results</title>
+                <code code="18748-4" displayName="Diagnostic imaging study"/>
+                <entry>
+                  <observation classCode="OBS" moodCode="EVN">
+                    <templateId root="2.16.840.1.113883.10.20.22.4.2"/>
+                    <code displayName="Chest X-Ray"/>
+                    <statusCode code="completed"/>
+                    <effectiveTime value="20261023100000"/>
+                    <value>Clear</value>
+                  </observation>
+                </entry>
+              </section>
+            </component>
+            <component>
+              <section>
+                <title>Surgical Results</title>
+                <entry>
+                  <observation classCode="OBS" moodCode="EVN">
+                    <code displayName="Appendectomy"/>
+                    <statusCode code="completed"/>
+                    <effectiveTime value="20261023100000"/>
+                    <value>Uncomplicated</value>
+                  </observation>
+                </entry>
+              </section>
+            </component>
+          </structuredBody>
+        </component>
+      </ClinicalDocument>
+    `;
+
+    const res = extractCcdaXml(xml);
+    expect(res.labs).toHaveLength(0);
   });
 });

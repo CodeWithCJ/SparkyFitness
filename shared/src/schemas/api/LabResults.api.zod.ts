@@ -28,17 +28,17 @@ export const dateStringSchema = z
 export const unitSchema = z.string().trim().max(40);
 export const rangeBoundSchema = z.number().finite().nullable().optional();
 
-export type RangeFields = {
+type RangeFields = {
   ref_range_low?: number | null;
   ref_range_high?: number | null;
 };
 
-export const refRangeOrdered = (body: RangeFields): boolean =>
+const refRangeOrdered = (body: RangeFields): boolean =>
   body.ref_range_low == null ||
   body.ref_range_high == null ||
   body.ref_range_low <= body.ref_range_high;
 
-export const refRangeOrderedIssue = {
+const refRangeOrderedIssue = {
   message: 'ref_range_low must not exceed ref_range_high',
   path: ['ref_range_low'],
 };

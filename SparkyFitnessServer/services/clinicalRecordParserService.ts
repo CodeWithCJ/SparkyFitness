@@ -3,6 +3,7 @@ import {
   parseXml,
   findDescendantsByLocalName,
   findFirstChildByLocalName,
+  findChildrenByLocalName,
   getElementText,
 } from '../utils/xmlParser.js';
 
@@ -204,7 +205,8 @@ export function normalizeVitalValue(
     .trim()
     .toLowerCase()
     .replace(/\s+/g, '')
-    .replace('°', 'deg');
+    .replace('°', 'deg')
+    .replace(/\.+$/, '');
   let canon: number = value;
 
   switch (kind) {
@@ -337,21 +339,31 @@ export function extractCcdaXml(xmlContent: string): {
 
   for (const sec of sections) {
     const titleNode = findFirstChildByLocalName(sec, 'title');
-    const title = titleNode ? getElementText(titleNode).trim() : '';
+    const title = titleNode
+      ? getElementText(titleNode).trim().toLowerCase()
+      : '';
 
-    // Check templateIds
-    const templateIds = findDescendantsByLocalName(sec, 'templateId').map(
+    const codeNode = findFirstChildByLocalName(sec, 'code');
+    const sectionCode = codeNode?.attributes['code'] || '';
+
+    // Check direct child templateIds of section only
+    const templateIds = findChildrenByLocalName(sec, 'templateId').map(
       (t) => t.attributes['root'] || ''
     );
+
     const isVitals =
-      title.toLowerCase().includes('vital') ||
+      sectionCode === '8716-3' ||
       templateIds.includes('2.16.840.1.113883.10.20.22.2.4') ||
-      templateIds.includes('2.16.840.1.113883.10.20.22.2.4.1');
+      templateIds.includes('2.16.840.1.113883.10.20.22.2.4.1') ||
+      title.includes('vital');
 
     const isResults =
-      title.toLowerCase().includes('result') ||
+      sectionCode === '30954-2' ||
       templateIds.includes('2.16.840.1.113883.10.20.22.2.3') ||
-      templateIds.includes('2.16.840.1.113883.10.20.22.2.3.1');
+      templateIds.includes('2.16.840.1.113883.10.20.22.2.3.1') ||
+      (title.includes('result') &&
+        !title.includes('radiology') &&
+        !title.includes('surgical'));
 
     if (isVitals) {
       const observations = findDescendantsByLocalName(sec, 'observation');

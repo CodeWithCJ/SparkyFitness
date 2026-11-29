@@ -131,7 +131,7 @@ const ClinicalRecordImportDialog = ({
     if (!preview) return;
 
     const vitalsToImport = includeVitals ? preview.vitals : [];
-    const labsToImport = includeLabs
+    const filteredLabs = includeLabs
       ? preview.labs.filter(
           (l) =>
             typeof l.valueNumeric === 'number' &&
@@ -141,6 +141,10 @@ const ClinicalRecordImportDialog = ({
               l.refRangeLow <= l.refRangeHigh)
         )
       : [];
+    const clientDroppedLabsCount = includeLabs
+      ? preview.labs.length - filteredLabs.length
+      : 0;
+    const labsToImport = filteredLabs;
 
     if (vitalsToImport.length === 0 && labsToImport.length === 0) {
       toast({
@@ -154,11 +158,16 @@ const ClinicalRecordImportDialog = ({
     }
 
     const currentImportGen = ++importGenRef.current;
+    const isUuid =
+      clientRequestId &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        clientRequestId
+      );
     try {
       const result = await importMutation.mutateAsync({
         vitals: vitalsToImport,
         labs: labsToImport,
-        clientRequestId: clientRequestId || undefined,
+        clientRequestId: isUuid ? clientRequestId : undefined,
       });
 
       if (currentImportGen !== importGenRef.current) return;
@@ -172,15 +181,17 @@ const ClinicalRecordImportDialog = ({
         return;
       }
 
+      const totalSkippedLabs =
+        (result.labsSkipped || 0) + clientDroppedLabsCount;
       const successDesc =
-        result.labsSkipped > 0
+        totalSkippedLabs > 0
           ? t(
               'settings.dataImport.clinical.importSuccessWithSkipped',
               'Imported {{vitals}} vital(s) and {{labs}} lab result(s) ({{skippedLabs}} non-numeric lab(s) skipped)',
               {
                 vitals: result.vitalsImported,
                 labs: result.labsImported,
-                skippedLabs: result.labsSkipped,
+                skippedLabs: totalSkippedLabs,
               }
             )
           : t(
