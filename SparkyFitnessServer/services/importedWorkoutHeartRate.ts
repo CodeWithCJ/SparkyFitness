@@ -28,6 +28,12 @@ import { loadUserTimezone } from '../utils/timezoneLoader.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * Calendar days either side that a workout and its readings can be apart:
+ * zones differ by up to 26 hours (UTC+14 against UTC-12).
+ */
+const STORAGE_DAY_MARGIN = 2;
+
 /** Entry sources whose workouts carry no heart rate of their own. */
 export const SOURCES_WITHOUT_HEART_RATE = ['Liftosaur', 'Hevy'] as const;
 
@@ -149,12 +155,15 @@ async function attachOnce(
   nowMs: number
 ): Promise<number> {
   try {
-    // A workout late on the day before can end inside these days, so its
-    // readings may arrive with them.
+    // A workout's logged day is in the zone it was recorded in, while its
+    // readings sit under their day in the user's zone at upload; the two can
+    // be two days apart (UTC+14 against UTC-12), and a workout late the day
+    // before can end inside these days. So workouts two days either side are
+    // looked at; storageDays below decides which readings each one gets.
     const sessions = await getImportedSessionsWithoutHeartRate(
       userId,
-      addDays(startDate, -1),
-      endDate,
+      addDays(startDate, -STORAGE_DAY_MARGIN),
+      addDays(endDate, STORAGE_DAY_MARGIN),
       SOURCES_WITHOUT_HEART_RATE
     );
     if (sessions.length === 0) return 0;
@@ -174,13 +183,19 @@ async function attachOnce(
     // Readings are stored under the day they were taken on in the user's
     // zone when they were uploaded. That follows from the workout's instants,
     // not from the day it was logged on, which is in the zone it was recorded
-    // in and can be two days off after a trip. A day either side covers a
-    // zone that changed between the workout and its upload.
+    // in and can be two days off after a trip. Two days either side cover a
+    // zone that changed between the workout and its upload by up to 26 hours.
     const storageDays = (window: WorkoutClockWindow): string[] => {
-      const last = addDays(instantToDay(new Date(window.endMs), timezone), 1);
+      const last = addDays(
+        instantToDay(new Date(window.endMs), timezone),
+        STORAGE_DAY_MARGIN
+      );
       const days: string[] = [];
       for (
-        let day = addDays(instantToDay(new Date(window.startMs), timezone), -1);
+        let day = addDays(
+          instantToDay(new Date(window.startMs), timezone),
+          -STORAGE_DAY_MARGIN
+        );
         day <= last;
         day = addDays(day, 1)
       ) {

@@ -200,11 +200,11 @@ describe('attachHeartRateToImportedWorkouts', () => {
     );
 
     expect(attached).toBe(1);
-    // From the day before: a workout late that day can end inside the span.
+    // Two days either side: logged and storage days can be that far apart.
     expect(getImportedSessionsWithoutHeartRate).toHaveBeenCalledWith(
       userId,
-      '2026-11-18',
-      '2026-11-26',
+      '2026-11-17',
+      '2026-11-28',
       SOURCES_WITHOUT_HEART_RATE
     );
     // The days around the workout, for readings filed under a neighbouring day.
@@ -212,8 +212,8 @@ describe('attachHeartRateToImportedWorkouts', () => {
       userId,
       userId,
       'heart_rate',
-      '2026-11-24',
-      '2026-11-26'
+      '2026-11-23',
+      '2026-11-27'
     );
     const call = vi.mocked(
       exerciseEntryService.attachWatchTelemetryToExerciseEntry
@@ -281,19 +281,26 @@ describe('attachHeartRateToImportedWorkouts', () => {
       } as HealthMetricSamples,
     ]);
 
+    // An upload of the storage day alone still finds the workout.
     const attached = await attachHeartRateToImportedWorkouts(
       userId,
       '2026-11-23',
-      '2026-11-25',
+      '2026-11-23',
       NOW
     );
 
+    expect(getImportedSessionsWithoutHeartRate).toHaveBeenCalledWith(
+      userId,
+      '2026-11-21',
+      '2026-11-25',
+      SOURCES_WITHOUT_HEART_RATE
+    );
     expect(getHealthMetricSamples).toHaveBeenCalledWith(
       userId,
       userId,
       'heart_rate',
-      '2026-11-22',
-      '2026-11-24'
+      '2026-11-21',
+      '2026-11-25'
     );
     expect(attached).toBe(1);
   });
@@ -338,7 +345,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
     vi.mocked(getImportedSessionsWithoutHeartRate).mockImplementation(
       async (_user, start) => {
         order.push(`start ${start}`);
-        if (start === '2026-11-24') await gate;
+        if (start === '2026-11-23') await gate;
         order.push(`end ${start}`);
         return [];
       }
@@ -357,15 +364,15 @@ describe('attachHeartRateToImportedWorkouts', () => {
       NOW
     );
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(order).toEqual(['start 2026-11-24']);
+    expect(order).toEqual(['start 2026-11-23']);
     release();
     await Promise.all([firstPass, secondPass]);
 
     expect(order).toEqual([
+      'start 2026-11-23',
+      'end 2026-11-23',
       'start 2026-11-24',
       'end 2026-11-24',
-      'start 2026-11-25',
-      'end 2026-11-25',
     ]);
   });
 
