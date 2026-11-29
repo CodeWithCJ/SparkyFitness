@@ -15088,5 +15088,46 @@
     "export": {
       "title": "Export recording"
     }
+  },
+  "mealPlanner": {
+    "title": "Meal planner",
+    "tabPlanner": "Planner",
+    "tabRepeating": "Repeating",
+    "previousWeek": "Previous week",
+    "nextWeek": "Next week",
+    "thisWeek": "This week",
+    "jumpTo": "Go to a date",
+    "weekOf": "{{start}} to {{end}}",
+    "copyLastWeek": "Copy last week",
+    "fillFrom": "Fill from a repeating plan",
+    "fill": "Fill week",
+    "shopWeek": "Add week to shopping list",
+    "plannedOfGoal": "{{planned}} of {{goal}} {{unit}}",
+    "planned": "{{planned}} {{unit}} planned",
+    "addTo": "Add to {{day}}",
+    "addMealToPlan": "Plan {{name}}",
+    "addToPlan": "Add to plan",
+    "addDescription": "Planned meals are not logged until you log them.",
+    "day": "Day",
+    "mealType": "Meal",
+    "pickFood": "Choose a recipe or food",
+    "chooseAmount": "Choose the amount",
+    "orNote": "Or add a note",
+    "notePlaceholder": "e.g. Eating out",
+    "addNote": "Add note",
+    "unavailable": "No longer available",
+    "isLogged": "Logged",
+    "log": "Log",
+    "logDay": "Log day",
+    "remove": "Remove {{name}}",
+    "logged": "Logged to your diary",
+    "loggedDay": "Logged {{number}} to your diary",
+    "loadError": "The meal planner could not be loaded.",
+    "errors": {
+      "alreadyLogged": "Already logged.",
+      "targetNotFound": "That meal or food is no longer available.",
+      "templateNotFound": "That repeating plan was not found.",
+      "generic": "The meal planner could not be changed."
+    }
   }
 }

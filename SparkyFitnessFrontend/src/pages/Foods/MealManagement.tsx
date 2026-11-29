@@ -80,6 +80,7 @@ import { RecipeSourceImportDialog } from '@/components/recipes/RecipeSourceImpor
 import { RecipeDetailsView } from '@/components/recipes/RecipeDetailsView';
 import { ShoppingListDialog } from '@/components/recipes/ShoppingListDialog';
 import { AddMealToShoppingListButton } from '@/components/recipes/AddMealToShoppingListButton';
+import { AddMealToPlanButton } from '@/components/mealPlanner/AddMealToPlanButton';
 
 import { useBulkSelection } from '@/hooks/useBulkSelection';
 import BulkActionToolbar from '@/components/BulkActionToolbar';
@@ -1128,10 +1129,13 @@ const MealManagement: React.FC = () => {
             />
           ) : null}
 
-          {viewingMeal?.id &&
-          !isActingOnBehalf &&
-          (viewingMeal.foods?.length ?? 0) > 0 ? (
-            <AddMealToShoppingListButton mealId={viewingMeal.id} />
+          {viewingMeal?.id ? (
+            <div className="flex flex-wrap gap-2">
+              <AddMealToPlanButton meal={viewingMeal} />
+              {!isActingOnBehalf && (viewingMeal.foods?.length ?? 0) > 0 ? (
+                <AddMealToShoppingListButton mealId={viewingMeal.id} />
+              ) : null}
+            </div>
           ) : null}
 
           {viewingMeal?.id && !isActingOnBehalf && (
