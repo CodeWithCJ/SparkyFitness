@@ -405,6 +405,28 @@ describe('extractTelemetryActivityEntries', () => {
     }
   );
 
+  it('accepts ZeppBridge entries with telemetry and drops ones without', () => {
+    const data: Record<string, ExerciseProgressResponse[]> = {
+      Running: [
+        makeEntry({
+          provider_name: 'ZeppBridge',
+          exercise_entry_id: 'zepp-1',
+          has_telemetry: true,
+        }),
+        makeEntry({
+          provider_name: 'zeppbridge',
+          exercise_entry_id: 'zepp-empty',
+          has_telemetry: false,
+        }),
+      ],
+    };
+    expect(
+      extractTelemetryActivityEntries(data, 'All', parseISO).map(
+        (e) => e.exercise_entry_id
+      )
+    ).toEqual(['zepp-1']);
+  });
+
   it('ignores entries from other providers and entries without an id', () => {
     const data: Record<string, ExerciseProgressResponse[]> = {
       Tennis: [
@@ -435,6 +457,19 @@ describe('providerLabel', () => {
       label: 'Garmin',
       isTranslationKey: false,
       fallback: 'Garmin',
+    });
+  });
+
+  it('collapses zeppbridge onto the "Zepp" brand name', () => {
+    expect(providerLabel('ZeppBridge')).toEqual({
+      label: 'Zepp',
+      isTranslationKey: false,
+      fallback: 'Zepp',
+    });
+    expect(providerLabel('zepp')).toEqual({
+      label: 'Zepp',
+      isTranslationKey: false,
+      fallback: 'Zepp',
     });
   });
 

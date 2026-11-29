@@ -11,6 +11,8 @@ export const SOURCE_LABELS: Record<string, string> = {
   imported: 'Imported',
   csv: 'CSV Import',
   csv_import: 'CSV Import',
+  zeppbridge: 'Zepp',
+  zepp: 'Zepp',
 };
 
 /** Maps a stored `source` tag to a display label, falling back to the raw tag. */
