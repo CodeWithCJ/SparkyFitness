@@ -528,8 +528,24 @@ export function formatVariantLabel(
   return `${servingLabel} (${formatCaloriesForDisplay(values.calories)} cal)`;
 }
 
-function getVisibleLocalVariantGroups(groups: VariantGroup[]) {
-  return groups;
+function getSelectableVariantGroups<T extends FoodVariantDetail>(
+  variants: T[] = []
+): VariantGroup<T>[] {
+  return groupEquivalentVariants(variants).flatMap((group) => {
+    if (isMetricUnit(group.base.serving_unit)) return [group];
+
+    // Keep the reference selectable for gram/ml entry even when a named
+    // portion has identical nutrition. Retain equivalents for portion labels.
+    const references = variants.filter(
+      (variant) =>
+        isReferenceServing(variant.serving_size, variant.serving_unit) &&
+        group.equivalents.some((equivalent) => equivalent.id === variant.id)
+    );
+    return [
+      group,
+      ...references.map((reference) => ({ base: reference, equivalents: [] })),
+    ];
+  });
 }
 
 export function resolveLocalPickerVariantId(
@@ -538,30 +554,20 @@ export function resolveLocalPickerVariantId(
 ): string | undefined {
   if (!selectedVariantId) return undefined;
 
-  const localVariants = variants ?? [];
-  const groups = groupEquivalentVariants(localVariants);
-  const visibleGroups = getVisibleLocalVariantGroups(groups);
-  const selectedGroup = groups.find(
-    ({ base, equivalents }) =>
-      base.id === selectedVariantId ||
+  const groups = getSelectableVariantGroups(variants);
+  const selectedGroup =
+    groups.find(({ base }) => base.id === selectedVariantId) ??
+    groups.find(({ equivalents }) =>
       equivalents.some((equivalent) => equivalent.id === selectedVariantId)
-  );
+    );
 
-  if (selectedGroup && visibleGroups.includes(selectedGroup)) {
-    return selectedGroup.base.id;
-  }
-
-  return undefined;
+  return selectedGroup?.base.id;
 }
 
 export function buildLocalVariantOptions(
   variants?: FoodVariantDetail[]
 ): FoodVariantOptionData[] {
-  const localVariants = variants ?? [];
-
-  return getVisibleLocalVariantGroups(
-    groupEquivalentVariants(localVariants)
-  ).map(({ base, equivalents }) => {
+  return getSelectableVariantGroups(variants).map(({ base, equivalents }) => {
     const values = {
       servingSize: base.serving_size,
       servingUnit: base.serving_unit,
@@ -613,7 +619,7 @@ export function buildExternalVariantOptions(
     })
   );
 
-  return groupEquivalentVariants(optionVariants).map(
+  return getSelectableVariantGroups(optionVariants).map(
     ({ base, equivalents }) => {
       const servingDescription = base.serving_description ?? undefined;
       const values = {
