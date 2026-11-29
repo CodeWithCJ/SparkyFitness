@@ -29,6 +29,7 @@ import {
   toNumber,
   parseCsv,
   DEFAULT_CSV_FORMAT,
+  PROGRESSION_HISTORY_SESSIONS,
   type CreatePresetSessionRequest,
   type PresetSessionExerciseRequest,
   type PresetSessionResponse,
@@ -279,11 +280,13 @@ async function getExerciseStats(
     // Recent sessions feed the live "Previous" placeholders; scoping to the
     // preset that started the workout (when supplied) means those placeholders
     // reflect this preset's own history instead of a different preset's.
+    // Enough of them are returned for progression to count consecutive
+    // failed sessions (#3834).
     exerciseEntryDb.getRecentSessionsForExercise(
       userId,
       exerciseId,
       excludePresetEntryId,
-      undefined,
+      PROGRESSION_HISTORY_SESSIONS,
       presetId
     ),
   ]);

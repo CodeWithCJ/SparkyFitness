@@ -38,6 +38,7 @@ import {
   resolveAssumedSetValues,
   alignPreviousSets,
   resolveLiveAssumedSetValues,
+  liveExerciseConfigFromPreset,
   extractPlannedSetValues,
   stripPlannedSetValues,
   formatSetLoad,
@@ -5060,6 +5061,133 @@ describe('workoutSession', () => {
           );
           expect(result.map((r) => r.reps)).toEqual([10, 9, 9]);
           expect(result.map((r) => r.weight)).toEqual([40, 100, 100]);
+        });
+
+        describe('failure deloads and AMRAP bonus (#3834)', () => {
+          // GreySkull LP: a warm-up, then 3 x 5 with the last set AMRAP
+          // (mobile logs it as a "failure" set).
+          const gslp = {
+            id: 'ex-1',
+            exercise_id: 'lib-1',
+            sets: [
+              makeSet(1, { set_type: 'warmup' }),
+              makeSet(2),
+              makeSet(3),
+              makeSet(4, { set_type: 'failure' }),
+            ],
+          };
+          const session = (weight: number, lastReps: number) => [
+            prev(40, 5, 'warmup'),
+            prev(weight, 5),
+            prev(weight, 5),
+            prev(weight, lastReps, 'failure'),
+          ];
+          const config = (settings: Record<string, number>) => ({
+            'ex-1': {
+              progression_mode: 'fixed' as const,
+              rep_goal: 5,
+              increment_type: 'weight' as const,
+              increment_value: 2.5,
+              ...settings,
+            },
+          });
+
+          it('deloads every working set once the misses exceed the allowance', () => {
+            const sources = {
+              plannedSetValues: {},
+              exerciseConfigs: config({ failures_allowed: 1 }),
+              weightUnit: 'kg' as const,
+              earlierSessionSets: { 'lib-1': [session(62.5, 4)] },
+            };
+            const result = resolveLiveAssumedSetValues(
+              gslp,
+              session(62.5, 3),
+              sources
+            );
+            // 62.5 x 0.9 = 56.25, rounded down to 55; the warm-up keeps 40.
+            expect(result.map((r) => r.weight)).toEqual([40, 55, 55, 55]);
+          });
+
+          it('holds the weight while the misses are within the allowance', () => {
+            const result = resolveLiveAssumedSetValues(gslp, session(62.5, 3), {
+              plannedSetValues: {},
+              exerciseConfigs: config({ failures_allowed: 1 }),
+              weightUnit: 'kg',
+              earlierSessionSets: { 'lib-1': [session(60, 9)] },
+            });
+            expect(result.map((r) => r.weight)).toEqual([40, 62.5, 62.5, 62.5]);
+          });
+
+          it('takes earlier sessions passed in over the captured ones', () => {
+            const result = resolveLiveAssumedSetValues(
+              gslp,
+              session(62.5, 3),
+              {
+                plannedSetValues: {},
+                exerciseConfigs: config({ failures_allowed: 1 }),
+                weightUnit: 'kg',
+              },
+              [session(62.5, 4)]
+            );
+            expect(result.map((r) => r.weight)).toEqual([40, 55, 55, 55]);
+          });
+
+          it('multiplies the increment after a big AMRAP set', () => {
+            const result = resolveLiveAssumedSetValues(
+              gslp,
+              session(62.5, 11),
+              {
+                plannedSetValues: {},
+                exerciseConfigs: config({ amrap_bonus_reps: 10 }),
+                weightUnit: 'kg',
+              }
+            );
+            expect(result.map((r) => r.weight)).toEqual([40, 67.5, 67.5, 67.5]);
+          });
+
+          it('does not stack a pain reduction on a deload', () => {
+            const result = resolveLiveAssumedSetValues(gslp, session(100, 3), {
+              plannedSetValues: {},
+              exerciseConfigs: config({ failures_allowed: 0 }),
+              weightUnit: 'kg',
+              coachingSignals: {
+                'lib-1': {
+                  exercise_id: 'lib-1',
+                  last_performed_date: '2026-11-27',
+                  days_since_last_performed: 2,
+                  last_difficulty: null,
+                  last_pain: 'exercise',
+                  too_easy_streak: 0,
+                  too_hard_streak: 0,
+                  pain_streak: 1,
+                  avg_rpe: null,
+                  avg_rir: null,
+                  sessions_in_variation_window: 1,
+                },
+              },
+            });
+            expect(result.map((r) => r.weight)).toEqual([40, 90, 90, 90]);
+          });
+
+          it('picks the settings up from a preset exercise', () => {
+            expect(
+              liveExerciseConfigFromPreset({
+                failures_allowed: 1,
+                deload_percent: 12.5,
+                amrap_bonus_reps: 10,
+                amrap_bonus_multiplier: 2,
+              })
+            ).toMatchObject({
+              failures_allowed: 1,
+              deload_percent: 12.5,
+              amrap_bonus_reps: 10,
+              amrap_bonus_multiplier: 2,
+            });
+            expect(liveExerciseConfigFromPreset({})).toMatchObject({
+              failures_allowed: null,
+              amrap_bonus_reps: null,
+            });
+          });
         });
 
         describe('adaptive coaching (#1560)', () => {

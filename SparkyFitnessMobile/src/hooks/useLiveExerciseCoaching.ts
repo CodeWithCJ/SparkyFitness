@@ -5,6 +5,7 @@ import {
   shouldSuggestVariation,
   type ExerciseRecentSessionSet,
   type ExerciseStatsResponse,
+  type ProgressionEvaluationResult,
 } from '@workspace/shared';
 import { formatLocalizedNumber } from '../localization';
 import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
@@ -12,6 +13,7 @@ import type { PrSetMap } from '../stores/activeWorkoutStore';
 import { weightFromKg } from '../utils/unitConversions';
 import {
   compareSetRecords,
+  earlierSessionSetsOf,
   evaluateExerciseProgression,
   liveAdaptiveAdjustment,
   resolveLiveAssumedSetValues,
@@ -32,7 +34,8 @@ export function useLiveProgression(
   exercise: WorkoutCardExercise,
   previousSessionSets: readonly ExerciseRecentSessionSet[] | undefined,
   weightUnit: 'kg' | 'lbs',
-  enabled: boolean
+  enabled: boolean,
+  earlierSessions?: readonly (readonly ExerciseRecentSessionSet[])[]
 ) {
   // Live sessions carry no progression/ramp settings on the server entry;
   // they come from the preset, captured into the store at live start.
@@ -45,26 +48,39 @@ export function useLiveProgression(
       config,
       exercise.sets,
       previousSessionSets,
-      weightUnit
+      weightUnit,
+      earlierSessions
     );
-  }, [enabled, liveConfig, exercise, previousSessionSets, weightUnit]);
+  }, [
+    enabled,
+    liveConfig,
+    exercise,
+    previousSessionSets,
+    weightUnit,
+    earlierSessions,
+  ]);
 }
 
-/** Adaptive coaching (#1560) for this exercise, from the store's signals. */
+/**
+ * Adaptive coaching (#1560) for this exercise, from the store's signals. A
+ * progression deload (#3834) turns it off, as the placeholders do.
+ */
 export function useLiveAdaptive(
   exercise: WorkoutCardExercise,
-  enabled: boolean
+  enabled: boolean,
+  progression?: ProgressionEvaluationResult | null
 ) {
+  const deloading = progression?.status === 'DELOAD';
   const coachingSignals = useActiveWorkoutStore((s) => s.coachingSignals);
   const declinedAdaptive = useActiveWorkoutStore((s) => s.declinedAdaptive);
   const workoutFormat = useActiveWorkoutStore((s) => s.workoutFormat);
   const adaptiveDeclined = declinedAdaptive[String(exercise.id)] === true;
   const adaptiveAdjustment = useMemo(
     () =>
-      enabled
+      enabled && !deloading
         ? liveAdaptiveAdjustment(exercise, { coachingSignals, workoutFormat })
         : NO_ADAPTIVE_ADJUSTMENT,
-    [enabled, exercise, coachingSignals, workoutFormat]
+    [enabled, deloading, exercise, coachingSignals, workoutFormat]
   );
   const suggestVariation =
     enabled &&
@@ -96,7 +112,8 @@ export function useLiveAssumedSetValues(
   exercise: WorkoutCardExercise,
   previousSessionSets: readonly ExerciseRecentSessionSet[] | undefined,
   weightUnit: 'kg' | 'lbs',
-  enabled: boolean
+  enabled: boolean,
+  earlierSessions?: readonly (readonly ExerciseRecentSessionSet[])[]
 ) {
   const plannedSetValues = useActiveWorkoutStore((s) => s.plannedSetValues);
   const exerciseConfigs = useActiveWorkoutStore((s) => s.exerciseConfigs);
@@ -106,19 +123,25 @@ export function useLiveAssumedSetValues(
   return useMemo(
     () =>
       enabled
-        ? resolveLiveAssumedSetValues(exercise, previousSessionSets, {
-            plannedSetValues,
-            exerciseConfigs,
-            weightUnit,
-            workoutFormat,
-            coachingSignals,
-            declinedAdaptive,
-          })
+        ? resolveLiveAssumedSetValues(
+            exercise,
+            previousSessionSets,
+            {
+              plannedSetValues,
+              exerciseConfigs,
+              weightUnit,
+              workoutFormat,
+              coachingSignals,
+              declinedAdaptive,
+            },
+            earlierSessions ?? []
+          )
         : null,
     [
       enabled,
       exercise,
       previousSessionSets,
+      earlierSessions,
       plannedSetValues,
       exerciseConfigs,
       weightUnit,
@@ -160,7 +183,8 @@ export function useCaptureLiveHistory(
     // lock-screen complete adopts exactly what the row shows.
     capturePreviousSessionSets(
       exerciseId,
-      stats.recentSessions?.[0]?.sets ?? []
+      stats.recentSessions?.[0]?.sets ?? [],
+      earlierSessionSetsOf(stats)
     );
   }, [
     enabled,

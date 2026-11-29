@@ -6,6 +6,8 @@ import {
   isPlannedEntryRow,
   isWarmupSetType,
   RIR_MIN,
+  DEFAULT_AMRAP_BONUS_MULTIPLIER,
+  DEFAULT_DELOAD_PERCENT,
   decideAdaptiveAdjustment,
   shouldSuggestVariation,
   todayInZone,
@@ -117,6 +119,10 @@ type WorkoutPresetExerciseRow = {
   increment_value?: number | null;
   equipment_brand?: string | null;
   ramp_increment?: number | null;
+  failures_allowed?: number | null;
+  deload_percent?: number | null;
+  amrap_bonus_reps?: number | null;
+  amrap_bonus_multiplier?: number | null;
   sets?: WorkoutPresetSetRow[] | null;
 };
 
@@ -135,6 +141,18 @@ function formatPresetProgression(ex: WorkoutPresetExerciseRow): string | null {
     parts.push(
       `increment_type ${ex.increment_type ?? 'weight'}`,
       `increment_value ${ex.increment_value}${unit}`
+    );
+  }
+  if (isSet(ex.failures_allowed)) {
+    parts.push(
+      `failures_allowed ${ex.failures_allowed}`,
+      `deload_percent ${ex.deload_percent ?? DEFAULT_DELOAD_PERCENT}`
+    );
+  }
+  if (isSet(ex.amrap_bonus_reps)) {
+    parts.push(
+      `amrap_bonus_reps ${ex.amrap_bonus_reps}`,
+      `amrap_bonus_multiplier ${ex.amrap_bonus_multiplier ?? DEFAULT_AMRAP_BONUS_MULTIPLIER}`
     );
   }
   return parts.join(', ');
@@ -289,6 +307,10 @@ const PRESET_PROGRESSION_KEYS = [
   'increment_value',
   'equipment_brand',
   'ramp_increment',
+  'failures_allowed',
+  'deload_percent',
+  'amrap_bonus_reps',
+  'amrap_bonus_multiplier',
 ] as const;
 
 type PresetProgressionSettings = Pick<
@@ -929,7 +951,7 @@ Actions:
 - update_exercise_entry(entry_id, entry_date?, duration_minutes?, calories_burned?, notes?, distance?, avg_heart_rate?, steps?, sets?) — only the provided fields change; sets, when provided, replace all existing sets
 - delete_exercise_entry(entry_id)
 - get_exercise_details(exercise_id?|exercise_name?)
-- create_workout_preset(name, exercises, description?, is_public?, workout_format?, time_cap_seconds?) — exercises: array or JSON string of [{exercise_id, sets?:[{reps,weight,duration,distance,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?}]; items sharing the same superset_group are grouped as a superset; progression_mode/rep_goal/increment_type/increment_value (kg for weight) are between-session overload; ramp_increment (kg, may be negative) pre-fills each successive working set that much heavier within one session — e.g. "+10 lb per set" is 4.54 — distinct from between-session progression
+- create_workout_preset(name, exercises, description?, is_public?, workout_format?, time_cap_seconds?) — exercises: array or JSON string of [{exercise_id, sets?:[{reps,weight,duration,distance,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?}]; items sharing the same superset_group are grouped as a superset; progression_mode/rep_goal/increment_type/increment_value (kg for weight) are between-session overload; ramp_increment (kg, may be negative) pre-fills each successive working set that much heavier within one session — e.g. "+10 lb per set" is 4.54 — distinct from between-session progression
 - update_workout_preset(preset_id, confirmed, name?, description?, is_public?, workout_format?, time_cap_seconds?, exercises?) — only the provided fields change; exercises, when provided, REPLACES the entire exercise list (same shape as create_workout_preset), so call get_workout_preset first and include every exercise that should remain, not just the ones being changed. Progression and ramp fields left out on an exercise keep their current values; send null to clear one. confirmed=true is required to apply; without it the tool returns a prompt and does not change anything. Get the user's go-ahead first, especially if YOU decided what to change (e.g. "review my workouts and improve them").
 - delete_workout_preset(preset_id, confirmed) — permanently deletes the preset. confirmed=true is required; without it the tool returns a prompt and does not delete. Confirm with the user first.
 - get_exercise_progress(exercise_id?|exercise_name?, start_date?, end_date?, limit?, offset?) — returns paginated performance history per day. ${EXERCISE_PROGRESS_FIELDS}

@@ -76,6 +76,7 @@ function WorkoutCompleteScreen({ navigation, route }: Props) {
     presetCheckHandledElsewhere,
     plannedSetValues,
     previousSessionSets,
+    earlierSessionSets,
     exerciseConfigs,
     weightUnit: sessionWeightUnit,
     workoutFormat,
@@ -166,12 +167,19 @@ function WorkoutCompleteScreen({ navigation, route }: Props) {
       previousSessionSets != null && exerciseConfigs != null
         ? {
             previousSessionSets,
+            earlierSessionSets,
             exerciseConfigs,
             weightUnit: sessionWeightUnit,
             workoutFormat,
           }
         : undefined,
-    [previousSessionSets, exerciseConfigs, sessionWeightUnit, workoutFormat]
+    [
+      previousSessionSets,
+      earlierSessionSets,
+      exerciseConfigs,
+      sessionWeightUnit,
+      workoutFormat,
+    ]
   );
   useWorkoutCompletePresetSync({
     session,

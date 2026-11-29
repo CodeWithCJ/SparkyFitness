@@ -412,7 +412,13 @@
       "rampDown": "Down",
       "rampAmountLabel": "Weight added per set ({{unit}})",
       "rampPlaceholder": "Off ({{unit}})",
-      "rampHint": "Each working set after the first pre-fills this much heavier (or lighter) in the same workout. Warm-up and drop sets are skipped."
+      "rampHint": "Each working set after the first pre-fills this much heavier (or lighter) in the same workout. Warm-up and drop sets are skipped.",
+      "deloadAfterMisses": "Misses before deload",
+      "deloadPercent": "Deload %",
+      "amrapBonusReps": "AMRAP bonus at reps",
+      "amrapBonusMultiplier": "Increment multiple",
+      "optionOff": "Off",
+      "failureHint": "A missed session holds the weight; once more sessions in a row miss than allowed, the next one drops by the deload % (10% if empty). An AMRAP (or failure) last set reaching the bonus reps multiplies the next increase (2× if empty)."
     },
     "liveActivity": {
       "rest": "Rest",

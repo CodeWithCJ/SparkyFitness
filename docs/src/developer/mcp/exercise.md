@@ -80,7 +80,7 @@ The `sparky_manage_exercise` tool supports the following actions:
   - `name` (string, optional): New name.
   - `description` (string, optional): New description.
   - `is_public` (boolean, optional): Whether the preset is shared publicly.
-  - `exercises` (array or JSON string, optional): Replacement list of `{exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?}`. A progression or ramp field left out keeps the exercise's current value (matched by `exercise_id`); `null` clears it.
+  - `exercises` (array or JSON string, optional): Replacement list of `{exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?}`. A progression or ramp field left out keeps the exercise's current value (matched by `exercise_id`); `null` clears it.
 
   Progression and ramp fields (also accepted by `create_workout_preset`):
 
@@ -90,6 +90,10 @@ The `sparky_manage_exercise` tool supports the following actions:
   - `increment_value`: amount added once the goal is met; kilograms for `weight`, a rep count for `reps`.
   - `equipment_brand`: optional equipment or machine brand.
   - `ramp_increment`: kilograms added to each successive working set within one workout (negative ramps down). See [Progression & Per-Set Ramp](/features/exercises/progression-and-per-set-ramp).
+  - `failures_allowed`: weight progression only; consecutive sessions (0 to 5) that may miss the goal, holding the weight, before the next one is deloaded. `null` turns it off.
+  - `deload_percent`: percent (1 to 50) taken off each working set's weight on a deload, rounded down to a loadable weight; `null` means 10.
+  - `amrap_bonus_reps`: weight progression only; reps on the last working AMRAP (or failure) set that earn a larger increment. `null` turns it off.
+  - `amrap_bonus_multiplier`: multiple of `increment_value` (above 1, up to 5) the AMRAP bonus adds; `null` means 2.
 
 ### `delete_workout_preset`
 
@@ -131,4 +135,3 @@ The `sparky_manage_exercise` tool supports the following actions:
 - **Parameters:**
   - `exercise_id` / `exercise_name` (string, optional): One exercise.
   - `preset_id` (number) / `preset_name` (string), optional: Every exercise in a workout preset.
-

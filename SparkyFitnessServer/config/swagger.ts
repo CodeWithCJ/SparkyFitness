@@ -1102,6 +1102,38 @@ const options = {
                     description:
                       'Kg added to each successive working set within one session (negative ramps down; warm-up and drop sets skipped). Null = off. Separate from the between-session progression increment.',
                   },
+                  failures_allowed: {
+                    type: 'integer',
+                    nullable: true,
+                    minimum: 0,
+                    maximum: 5,
+                    description:
+                      'Weight progression only: consecutive sessions that may miss the goal before a deload (0 deloads after the first miss). Null = off.',
+                  },
+                  deload_percent: {
+                    type: 'number',
+                    nullable: true,
+                    minimum: 1,
+                    maximum: 50,
+                    description:
+                      'Percent taken off the weight on a deload, rounded down to a loadable weight. Null = 10.',
+                  },
+                  amrap_bonus_reps: {
+                    type: 'integer',
+                    nullable: true,
+                    minimum: 1,
+                    maximum: 100,
+                    description:
+                      'Weight progression only: reps on the last working AMRAP set that earn a larger increment. Null = off.',
+                  },
+                  amrap_bonus_multiplier: {
+                    type: 'number',
+                    nullable: true,
+                    exclusiveMinimum: 1,
+                    maximum: 5,
+                    description:
+                      'Multiple of the increment the AMRAP bonus adds. Null = 2.',
+                  },
                   sets: {
                     type: 'array',
                     items: { $ref: '#/components/schemas/WorkoutSet' },

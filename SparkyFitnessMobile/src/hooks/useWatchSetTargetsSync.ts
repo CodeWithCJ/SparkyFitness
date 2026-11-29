@@ -20,6 +20,7 @@ type ActiveWorkoutState = ReturnType<typeof useActiveWorkoutStore.getState>;
 type TargetSources = Pick<
   ActiveWorkoutState,
   | 'previousSessionSets'
+  | 'earlierSessionSets'
   | 'plannedSetValues'
   | 'exerciseConfigs'
   | 'coachingSignals'

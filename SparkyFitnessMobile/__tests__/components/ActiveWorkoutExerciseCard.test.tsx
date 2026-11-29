@@ -817,6 +817,50 @@ describe('ActiveWorkoutExerciseCard', () => {
       });
     });
 
+    it('commits failure handling and AMRAP bonus settings (#3834)', () => {
+      const onUpdateProgression = jest.fn();
+      const { getByLabelText } = renderCard(true, {
+        mode: 'edit',
+        onUpdateProgression,
+        exercise: { ...makeExercise(), amrap_bonus_reps: 10 },
+      });
+      fireEvent.press(getByLabelText('Toggle progression settings'));
+      fireEvent.changeText(getByLabelText('Misses before deload'), '1');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        failuresAllowed: 1,
+      });
+      fireEvent.changeText(getByLabelText('Deload %'), '12,5');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        deloadPercent: 12.5,
+      });
+      // Held within what the server takes; empty switches it off.
+      fireEvent.changeText(getByLabelText('Misses before deload'), '9');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        failuresAllowed: 5,
+      });
+      fireEvent.changeText(getByLabelText('Misses before deload'), '');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        failuresAllowed: null,
+      });
+      expect(getByLabelText('AMRAP bonus at reps').props.value).toBe('10');
+      fireEvent.changeText(getByLabelText('Increment multiple'), '3');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        amrapBonusMultiplier: 3,
+      });
+    });
+
+    it('offers failure handling for weight progression only', () => {
+      const { getByLabelText, getByText, queryByLabelText } = renderCard(true, {
+        mode: 'edit',
+        onUpdateProgression: jest.fn(),
+      });
+      fireEvent.press(getByLabelText('Toggle progression settings'));
+      expect(getByLabelText('Misses before deload')).toBeTruthy();
+      fireEvent.press(getByText('Step-Load'));
+      expect(queryByLabelText('Misses before deload')).toBeNull();
+      expect(queryByLabelText('AMRAP bonus at reps')).toBeNull();
+    });
+
     it("shows a stored kg ramp in the lifter's unit", () => {
       const { getByLabelText } = renderCard(true, {
         mode: 'edit',
@@ -1317,7 +1361,8 @@ describe('ActiveWorkoutExerciseCard', () => {
       renderCard(true, { mode: 'live' });
       expect(mockCapturePreviousSessionSets).toHaveBeenCalledWith(
         'ex-1',
-        STATS_WITH_HISTORY.data.recentSessions[0].sets
+        STATS_WITH_HISTORY.data.recentSessions[0].sets,
+        STATS_WITH_HISTORY.data.recentSessions.slice(1).map((s) => s.sets)
       );
     });
 
@@ -1347,7 +1392,8 @@ describe('ActiveWorkoutExerciseCard', () => {
       );
       expect(mockCapturePreviousSessionSets).toHaveBeenCalledWith(
         'ex-1',
-        STATS_WITH_HISTORY.data.recentSessions[0].sets
+        STATS_WITH_HISTORY.data.recentSessions[0].sets,
+        STATS_WITH_HISTORY.data.recentSessions.slice(1).map((s) => s.sets)
       );
     });
 
@@ -1356,7 +1402,11 @@ describe('ActiveWorkoutExerciseCard', () => {
         data: { bestSet: null, lastSet: null },
       });
       renderCard(true, { mode: 'live' });
-      expect(mockCapturePreviousSessionSets).toHaveBeenCalledWith('ex-1', []);
+      expect(mockCapturePreviousSessionSets).toHaveBeenCalledWith(
+        'ex-1',
+        [],
+        []
+      );
     });
   });
 

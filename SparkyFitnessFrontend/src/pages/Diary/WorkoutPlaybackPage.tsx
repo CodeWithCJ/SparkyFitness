@@ -20,8 +20,10 @@ import {
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import {
+  applyAdaptiveLoadFactorKg,
   distributeProgressionReps,
   evaluateProgression,
+  type CompletedSetHistory,
   type ExerciseProgressionConfig,
   type LastExercisePerformance,
 } from '@workspace/shared';
@@ -232,8 +234,14 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
       return lower === 'warmup' || lower.includes('warm');
     };
 
+    // Deloads round in the lifter's unit; stone users enter pounds.
+    const progressionUnit = weightUnit === 'kg' ? 'kg' : 'lbs';
+
     const evaluateDraftProgression = async () => {
       let hasChanges = false;
+      // Exercises the engine deloaded (#3834); adaptive coaching leaves them
+      // alone, so a deload is neither undone nor lightened a second time.
+      const deloaded = new Set<WorkoutPlaybackExerciseDraft>();
       const isStandard = (draft.workout_format ?? 'standard') === 'standard';
       // Adaptive coaching (#1560): recent feedback per exercise. A failed
       // fetch just means no adjustments; it never blocks the workout.
@@ -264,46 +272,56 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
               exercise.exercise_id
             );
             if (!stats) return exercise;
-            const allPreviousSets = stats?.recentSessions?.[0]?.sets ?? [];
+            type PreviousSet = {
+              setType?: string | null;
+              set_type?: string | null;
+              reps: number | null;
+              weight: number | null;
+            };
+            const recentSessions: { sets?: PreviousSet[] }[] =
+              stats?.recentSessions ?? [];
+            const allPreviousSets = recentSessions[0]?.sets ?? [];
 
             // Exclude warmup sets from prior session to establish true working baseline.
             // The stats API sends `setType`; without it every warm-up counted as a
             // working set and "progressed" the first working sets from warm-up loads.
-            const workingPreviousSets = allPreviousSets.filter(
-              (s: {
-                setType?: string | null;
-                set_type?: string | null;
-                reps?: number | null;
-                weight?: number | null;
-              }) => !isWarmup(s.setType ?? s.set_type)
-            );
+            const workingSetsOf = (sets: PreviousSet[]) =>
+              sets.filter((s) => !isWarmup(s.setType ?? s.set_type));
+            const workingPreviousSets = workingSetsOf(allPreviousSets);
+            const toHistory = (sets: PreviousSet[]): CompletedSetHistory[] =>
+              sets.map((s, idx) => ({
+                setNumber: idx + 1,
+                reps: Number(s.reps) || 0,
+                weight: s.weight
+                  ? weightFromKg(Number(s.weight), weightUnit)
+                  : 0,
+                setType: s.setType ?? s.set_type ?? null,
+              }));
 
             if (workingPreviousSets.length > 0) {
               const firstWorking = workingPreviousSets[0];
-              const rawKg = firstWorking.weight
-                ? Number(firstWorking.weight)
+              const rawKg = firstWorking?.weight
+                ? Number(firstWorking?.weight)
                 : 0;
               const baseWeightInDisplayUnit =
                 rawKg > 0 ? weightFromKg(rawKg, weightUnit) : 0;
 
+              // Earlier sessions only feed the consecutive-failure count
+              // (#3834); each one's base is its first working set, as here.
+              const earlierSessions = recentSessions
+                .slice(1)
+                .map((session) => workingSetsOf(session.sets ?? []))
+                .filter((sets) => sets.length > 0)
+                .map((sets) => ({
+                  baseWeight: sets[0]?.weight
+                    ? weightFromKg(Number(sets[0].weight), weightUnit)
+                    : 0,
+                  sets: toHistory(sets),
+                }));
               const lastPerf: LastExercisePerformance = {
                 baseWeight: baseWeightInDisplayUnit,
-                sets: workingPreviousSets.map(
-                  (
-                    s: {
-                      set_number?: number;
-                      reps: number | null;
-                      weight: number | null;
-                    },
-                    idx: number
-                  ) => ({
-                    setNumber: idx + 1,
-                    reps: Number(s.reps) || 0,
-                    weight: s.weight
-                      ? weightFromKg(Number(s.weight), weightUnit)
-                      : 0,
-                  })
-                ),
+                sets: toHistory(workingPreviousSets),
+                earlierSessions,
               };
 
               const progressionMode =
@@ -339,9 +357,47 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
                       )
                     : Number(exercise.increment_value) || 2.5,
                 equipmentBrand: exercise.equipment_brand ?? undefined,
+                failuresAllowed: exercise.failures_allowed ?? null,
+                deloadPercent: exercise.deload_percent ?? null,
+                amrapBonusReps: exercise.amrap_bonus_reps ?? null,
+                amrapBonusMultiplier: exercise.amrap_bonus_multiplier ?? null,
+                weightUnit: progressionUnit,
               };
 
               const progression = evaluateProgression(config, lastPerf);
+
+              // Deload (#3834): each working set drops from its own prior
+              // weight, rounded down to a loadable step in the lifter's unit.
+              if (
+                progression.status === 'DELOAD' &&
+                progression.loadFactor != null
+              ) {
+                const loadFactor = progression.loadFactor;
+                hasChanges = true;
+                let workingIndex = 0;
+                const deloadedExercise: WorkoutPlaybackExerciseDraft = {
+                  ...exercise,
+                  sets: exercise.sets.map((s) => {
+                    if (isWarmup(s.set_type)) return s;
+                    const previousSet = workingPreviousSets[workingIndex];
+                    workingIndex += 1;
+                    const previousKg = previousSet?.weight
+                      ? Number(previousSet.weight)
+                      : rawKg;
+                    if (!(previousKg > 0)) return s;
+                    return {
+                      ...s,
+                      weight: applyAdaptiveLoadFactorKg(
+                        previousKg,
+                        loadFactor,
+                        progressionUnit
+                      ),
+                    };
+                  }),
+                };
+                deloaded.add(deloadedExercise);
+                return deloadedExercise;
+              }
 
               if (progression.goalAchieved) {
                 // Case A: Weight Progression -> bump each working set from its
@@ -362,8 +418,11 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
                       const previousWeightInDisplayUnit = previousSet?.weight
                         ? weightFromKg(Number(previousSet.weight), weightUnit)
                         : baseWeightInDisplayUnit;
+                      // An AMRAP bonus multiplies the increment (#3834).
                       const targetKg = weightToKgLocal(
-                        previousWeightInDisplayUnit + config.incrementValue,
+                        previousWeightInDisplayUnit +
+                          config.incrementValue *
+                            (progression.incrementMultiplier ?? 1),
                         weightUnit
                       );
                       return { ...s, weight: targetKg };
@@ -432,6 +491,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
           ? { ...usual, suggest_variation: true }
           : usual;
         if (original.sets.some((s) => s.completed)) return usual;
+        if (deloaded.has(engineResult)) return withVariation;
         const adjustment = decideAdaptiveAdjustment(signal);
         const engineChanged = engineResult !== original;
         // Nothing to add when the engine is already stepping up.

@@ -61,6 +61,7 @@ import {
   type ActiveWorkoutMetricColumn,
 } from '../stores/appPreferencesStore';
 import {
+  earlierSessionSetsOf,
   plateTargetKg,
   resolveSnapshotModality,
 } from '../utils/workoutSession';
@@ -218,23 +219,27 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
     verifiedSourcePresetId
   );
   const previousSessionSets = (stats?.recentSessions ?? [])[0]?.sets;
+  // The sessions before that one count consecutive failures (#3834).
+  const earlierSessions = useMemo(() => earlierSessionSetsOf(stats), [stats]);
   const progressionResult = useLiveProgression(
     exercise,
     previousSessionSets,
     weightUnit,
-    true
+    true,
+    earlierSessions
   );
   const {
     adaptiveAdjustment,
     adaptiveDeclined,
     suggestVariation,
     adaptiveOverridesProgression,
-  } = useLiveAdaptive(exercise, true);
+  } = useLiveAdaptive(exercise, true, progressionResult);
   const assumedSetValues = useLiveAssumedSetValues(
     exercise,
     previousSessionSets,
     weightUnit,
-    true
+    true,
+    earlierSessions
   );
   const { bestDisplay, bestIsPr, bestText } = useExerciseBest(
     exercise,

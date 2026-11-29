@@ -1,0 +1,159 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import WorkoutPlaybackPage from '@/pages/Diary/WorkoutPlaybackPage';
+import type { WorkoutPreset } from '@/types/workout';
+import { createWorkoutPlaybackDraftFromPreset } from '@/utils/workoutPlayback';
+
+let mockLocationState: {
+  returnTo?: string;
+  draft?: unknown;
+  ownerId?: string;
+} | null = null;
+
+jest.mock('react-i18next', () =>
+  jest.requireActual('@/tests/mocks/reactI18next')
+);
+
+jest.mock('react-router-dom', () => ({
+  useNavigate: () => jest.fn(),
+  useLocation: () => ({
+    state: mockLocationState && { ownerId: 'user-1', ...mockLocationState },
+  }),
+  useSearchParams: () => [new URLSearchParams('date=2026-11-29')],
+}));
+
+jest.mock('@/contexts/ActiveUserContext', () => ({
+  useActiveUser: () => ({ activeUserId: 'user-1' }),
+}));
+
+jest.mock('@/contexts/PreferencesContext', () => ({
+  usePreferences: () => ({
+    weightUnit: 'kg',
+    timezone: 'UTC',
+    energyUnit: 'kcal',
+    convertEnergy: (value: number) => value,
+    getEnergyUnitString: () => 'kcal',
+  }),
+}));
+
+type MockSet = {
+  setNumber: number;
+  setType: string;
+  reps: number;
+  weight: number;
+};
+
+// GreySkull-style sessions: a warm-up, then 3 x 5 with the last set AMRAP.
+const greyskullSession = (
+  entryDate: string,
+  weight: number,
+  reps: [number, number, number]
+): { entryDate: string; sets: MockSet[] } => ({
+  entryDate,
+  sets: [
+    { setNumber: 1, setType: 'warmup', reps: 5, weight: 40 },
+    { setNumber: 2, setType: 'Working Set', reps: reps[0], weight },
+    { setNumber: 3, setType: 'Working Set', reps: reps[1], weight },
+    { setNumber: 4, setType: 'AMRAP', reps: reps[2], weight },
+  ],
+});
+
+let mockRecentSessions: { entryDate: string; sets: MockSet[] }[] = [];
+
+jest.mock('@/hooks/Exercises/useExerciseEntries', () => ({
+  useCreatePresetSessionMutation: () => ({
+    mutateAsync: jest.fn(),
+    isPending: false,
+  }),
+  useUpdatePresetSessionMutation: () => ({
+    mutateAsync: jest.fn(),
+    isPending: false,
+  }),
+  useWorkoutLocations: () => ({ data: [] }),
+  fetchExerciseProgressionStats: jest.fn(async () => ({
+    bestSet: null,
+    lastSet: null,
+    recentSessions: mockRecentSessions,
+  })),
+}));
+
+jest.mock('@/utils/workoutSounds', () => ({
+  playIntervalCue: jest.fn(),
+}));
+
+const presetWith = (settings: Record<string, number | null>) =>
+  ({
+    id: 'preset-gslp',
+    user_id: 'user-1',
+    name: 'GreySkull A',
+    exercises: [
+      {
+        exercise_id: 'bench',
+        exercise_name: 'Bench Press',
+        modality: 'weight_reps',
+        progression_mode: 'fixed',
+        rep_goal: 5,
+        increment_type: 'weight',
+        increment_value: 2.5,
+        ...settings,
+        sets: [
+          { set_number: 1, set_type: 'Warm-up', reps: 5, weight: 40 },
+          { set_number: 2, set_type: 'Working Set', reps: 5, weight: 60 },
+          { set_number: 3, set_type: 'Working Set', reps: 5, weight: 60 },
+          { set_number: 4, set_type: 'AMRAP', reps: 5, weight: 60 },
+        ],
+      },
+    ],
+  }) as unknown as WorkoutPreset;
+
+const weights = () =>
+  [1, 2, 3, 4].map(
+    (n) => (screen.getByLabelText(`Weight set ${n}`) as HTMLInputElement).value
+  );
+
+const start = (preset: WorkoutPreset) => {
+  mockLocationState = {
+    draft: createWorkoutPlaybackDraftFromPreset(preset, '2026-11-29'),
+  };
+  render(<WorkoutPlaybackPage />);
+};
+
+describe('WorkoutPlaybackPage failure deloads and AMRAP bonus (#3834)', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('deloads the working sets once the misses exceed the failures allowed', async () => {
+    mockRecentSessions = [
+      greyskullSession('2026-11-27', 62.5, [5, 5, 3]),
+      greyskullSession('2026-11-25', 62.5, [5, 5, 4]),
+    ];
+    start(presetWith({ failures_allowed: 1, deload_percent: 10 }));
+    // 62.5 x 0.9 = 56.25, rounded down to 55; the warm-up is left alone.
+    await waitFor(() => expect(weights()).toEqual(['40', '55', '55', '55']));
+  });
+
+  it('holds the weight while the misses are within the failures allowed', async () => {
+    mockRecentSessions = [
+      greyskullSession('2026-11-27', 62.5, [5, 5, 3]),
+      greyskullSession('2026-11-25', 60, [5, 5, 8]),
+    ];
+    start(presetWith({ failures_allowed: 1 }));
+    // Nothing changes, so the preset's planned weights stay.
+    await waitFor(() => expect(weights()).toEqual(['40', '60', '60', '60']));
+  });
+
+  it('adds the bonus increment after a big AMRAP set', async () => {
+    mockRecentSessions = [greyskullSession('2026-11-27', 62.5, [5, 5, 11])];
+    start(presetWith({ amrap_bonus_reps: 10 }));
+    await waitFor(() =>
+      expect(weights()).toEqual(['40', '67.5', '67.5', '67.5'])
+    );
+  });
+
+  it('keeps the usual increase with the options left empty', async () => {
+    mockRecentSessions = [greyskullSession('2026-11-27', 62.5, [5, 5, 11])];
+    start(presetWith({}));
+    await waitFor(() => expect(weights()).toEqual(['40', '65', '65', '65']));
+  });
+});

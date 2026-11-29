@@ -154,3 +154,230 @@ describe('distributeProgressionReps', () => {
     expect(distributeProgressionReps(repsIncrease(9), 'fixed', 0)).toBeNull();
   });
 });
+
+describe('failure handling and AMRAP bonus (#3834)', () => {
+  // GreySkull LP: 3 sets of 5, the last one AMRAP, +2.5 kg a session.
+  const greyskull: ExerciseProgressionConfig = {
+    progressionMode: 'fixed',
+    targetSets: 3,
+    repGoal: 5,
+    incrementType: 'weight',
+    incrementValue: 2.5,
+    weightUnit: 'kg',
+  };
+
+  const session = (
+    weight: number,
+    reps: [number, number, number],
+    lastType: string | null = 'AMRAP'
+  ) => ({
+    baseWeight: weight,
+    sets: reps.map((r, i) => ({
+      setNumber: i + 1,
+      reps: r,
+      weight,
+      setType: i === 2 ? lastType : 'Working Set',
+    })),
+  });
+
+  const last = (
+    current: ReturnType<typeof session>,
+    ...earlier: ReturnType<typeof session>[]
+  ): LastExercisePerformance => ({ ...current, earlierSessions: earlier });
+
+  it('leaves behaviour unchanged when no option is set', () => {
+    const missed = evaluateProgression(
+      greyskull,
+      last(session(100, [5, 5, 3]), session(100, [5, 5, 4]))
+    );
+    expect(missed.status).toBe('MAINTAIN_TARGET');
+    expect(missed.suggestedWeight).toBe(100);
+
+    const bigAmrap = evaluateProgression(
+      greyskull,
+      last(session(100, [5, 5, 12]))
+    );
+    expect(bigAmrap.status).toBe('PROGRESSION_WEIGHT_INCREASE');
+    expect(bigAmrap.suggestedWeight).toBe(102.5);
+    expect(bigAmrap.incrementMultiplier).toBe(1);
+  });
+
+  it('still increases normally on success with failures allowed', () => {
+    const result = evaluateProgression(
+      { ...greyskull, failuresAllowed: 1 },
+      last(session(100, [5, 5, 7]), session(100, [5, 5, 3]))
+    );
+    expect(result.status).toBe('PROGRESSION_WEIGHT_INCREASE');
+    expect(result.suggestedWeight).toBe(102.5);
+  });
+
+  it('holds the weight while misses are within the failures allowed', () => {
+    const result = evaluateProgression(
+      { ...greyskull, failuresAllowed: 1 },
+      // The miss before last was at a lighter weight, so it does not count.
+      last(session(100, [5, 5, 3]), session(97.5, [5, 5, 4]))
+    );
+    expect(result.status).toBe('FAILURE_HOLD');
+    expect(result.goalAchieved).toBe(false);
+    expect(result.suggestedWeight).toBe(100);
+    expect(result.consecutiveFailures).toBe(1);
+  });
+
+  it('deloads once the misses in a row exceed the failures allowed', () => {
+    const result = evaluateProgression(
+      { ...greyskull, failuresAllowed: 1 },
+      last(session(100, [5, 5, 3]), session(100, [5, 5, 4]))
+    );
+    expect(result.status).toBe('DELOAD');
+    expect(result.consecutiveFailures).toBe(2);
+    expect(result.loadFactor).toBeCloseTo(0.9);
+    expect(result.suggestedWeight).toBe(90);
+  });
+
+  it('deloads at once with no failures allowed', () => {
+    const result = evaluateProgression(
+      { ...greyskull, failuresAllowed: 0, deloadPercent: 15 },
+      last(session(100, [5, 5, 4]))
+    );
+    expect(result.status).toBe('DELOAD');
+    expect(result.suggestedWeight).toBe(85);
+  });
+
+  it('rounds the deload down to a loadable step in the lifter unit', () => {
+    // 62.5 kg x 0.9 = 56.25, which is not loadable in 2.5 kg steps.
+    const kg = evaluateProgression(
+      { ...greyskull, failuresAllowed: 0 },
+      last(session(62.5, [5, 5, 4]))
+    );
+    expect(kg.suggestedWeight).toBe(55);
+
+    // 135 lb x 0.9 = 121.5; plates step 5 lb.
+    const lbs = evaluateProgression(
+      {
+        ...greyskull,
+        incrementValue: 5,
+        weightUnit: 'lbs',
+        failuresAllowed: 0,
+      },
+      last(session(135, [5, 5, 4]))
+    );
+    expect(lbs.suggestedWeight).toBe(120);
+  });
+
+  it('counts the misses only since the last success', () => {
+    const result = evaluateProgression(
+      { ...greyskull, failuresAllowed: 2 },
+      last(
+        session(100, [5, 5, 4]),
+        session(100, [5, 4, 4]),
+        session(100, [5, 5, 5]),
+        session(100, [5, 5, 3])
+      )
+    );
+    expect(result.status).toBe('FAILURE_HOLD');
+    expect(result.consecutiveFailures).toBe(2);
+  });
+
+  it('follows StrongLifts: three misses allowed, deload on the fourth', () => {
+    const config = { ...greyskull, failuresAllowed: 3 };
+    const miss = () => session(100, [5, 5, 4], 'Working Set');
+    expect(
+      evaluateProgression(config, last(miss(), miss(), miss())).status
+    ).toBe('FAILURE_HOLD');
+    expect(
+      evaluateProgression(config, last(miss(), miss(), miss(), miss())).status
+    ).toBe('DELOAD');
+  });
+
+  it('holds instead of deloading a weight too light to drop a step', () => {
+    const result = evaluateProgression(
+      { ...greyskull, failuresAllowed: 0 },
+      last(session(2.5, [5, 5, 4]))
+    );
+    expect(result.status).toBe('FAILURE_HOLD');
+    expect(result.suggestedWeight).toBe(2.5);
+  });
+
+  it('applies failure handling to rep goal mode with a weight increment', () => {
+    const result = evaluateProgression(
+      {
+        targetSets: 3,
+        repGoal: 24,
+        incrementType: 'weight',
+        incrementValue: 5,
+        failuresAllowed: 0,
+      },
+      { baseWeight: 200, sets: session(200, [8, 8, 6]).sets }
+    );
+    expect(result.status).toBe('DELOAD');
+    expect(result.suggestedWeight).toBe(180);
+  });
+
+  it('ignores failure handling for rep progression', () => {
+    const result = evaluateProgression(
+      {
+        ...greyskull,
+        incrementType: 'reps',
+        incrementValue: 1,
+        failuresAllowed: 0,
+      },
+      last(session(100, [5, 5, 4]))
+    );
+    expect(result.status).toBe('MAINTAIN_TARGET');
+  });
+
+  it('adds the bonus increment when the AMRAP set reaches the threshold', () => {
+    const config = { ...greyskull, amrapBonusReps: 10 };
+    const result = evaluateProgression(config, last(session(100, [5, 5, 10])));
+    expect(result.status).toBe('PROGRESSION_BONUS_INCREASE');
+    expect(result.goalAchieved).toBe(true);
+    expect(result.incrementMultiplier).toBe(2);
+    expect(result.suggestedWeight).toBe(105);
+
+    const tripled = evaluateProgression(
+      { ...config, amrapBonusMultiplier: 3 },
+      last(session(100, [5, 5, 11]))
+    );
+    expect(tripled.suggestedWeight).toBe(107.5);
+  });
+
+  it('gives no bonus below the threshold or without an AMRAP last set', () => {
+    const config = { ...greyskull, amrapBonusReps: 10 };
+    expect(
+      evaluateProgression(config, last(session(100, [5, 5, 9]))).status
+    ).toBe('PROGRESSION_WEIGHT_INCREASE');
+    expect(
+      evaluateProgression(config, last(session(100, [5, 5, 12], 'Working Set')))
+        .status
+    ).toBe('PROGRESSION_WEIGHT_INCREASE');
+    // The mobile app logs an AMRAP set as a "failure" set.
+    expect(
+      evaluateProgression(config, last(session(100, [5, 5, 12], 'failure')))
+        .status
+    ).toBe('PROGRESSION_BONUS_INCREASE');
+  });
+
+  it('gives no bonus when the session missed the goal', () => {
+    const result = evaluateProgression(
+      { ...greyskull, amrapBonusReps: 10 },
+      last(session(100, [4, 5, 12]))
+    );
+    expect(result.goalAchieved).toBe(false);
+    expect(result.status).toBe('MAINTAIN_TARGET');
+  });
+
+  it('reads the AMRAP set past a trailing drop set', () => {
+    const current = session(100, [5, 5, 10]);
+    current.sets.push({
+      setNumber: 4,
+      reps: 8,
+      weight: 80,
+      setType: 'Drop Set',
+    });
+    const result = evaluateProgression(
+      { ...greyskull, amrapBonusReps: 10 },
+      last(current)
+    );
+    expect(result.status).toBe('PROGRESSION_BONUS_INCREASE');
+  });
+});

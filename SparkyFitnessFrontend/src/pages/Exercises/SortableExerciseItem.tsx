@@ -45,6 +45,13 @@ import type {
   SortableExerciseItemData,
 } from '@/types/workout';
 import {
+  AMRAP_BONUS_MULTIPLIER_MAX,
+  AMRAP_BONUS_REPS_MAX,
+  DEFAULT_AMRAP_BONUS_MULTIPLIER,
+  DEFAULT_DELOAD_PERCENT,
+  DELOAD_PERCENT_MAX,
+  DELOAD_PERCENT_MIN,
+  FAILURES_ALLOWED_MAX,
   PresetSessionResponse,
   resolveExerciseModality,
 } from '@workspace/shared';
@@ -118,6 +125,10 @@ interface SortableExerciseItemProps {
     increment_value?: number | null;
     equipment_brand?: string | null;
     ramp_increment?: number | null;
+    failures_allowed?: number | null;
+    deload_percent?: number | null;
+    amrap_bonus_reps?: number | null;
+    amrap_bonus_multiplier?: number | null;
     superset_group?: number | null;
   };
   exerciseIndex: number;
@@ -161,6 +172,24 @@ function formatKgIncrementForInput(kg: number, weightUnit: string): string {
 function displayWeightToKg(value: number, weightUnit: string): number {
   return weightUnit === 'kg' ? value : lbsToKg(value);
 }
+
+/**
+ * A typed failure-handling or AMRAP setting: empty or unreadable is null
+ * (off, or the default), anything else is held within what the server takes.
+ */
+function boundedSetting(
+  text: string,
+  min: number,
+  max: number,
+  integer: boolean
+): number | null {
+  const num = integer ? parseInt(text, 10) : parseFloat(text);
+  if (!text.trim() || isNaN(num)) return null;
+  return Math.min(max, Math.max(min, num));
+}
+
+const optionalText = (value: number | null | undefined) =>
+  value == null ? '' : String(value);
 
 export const SortableExerciseItem = ({
   ex,
@@ -206,6 +235,19 @@ export const SortableExerciseItem = ({
     ex.ramp_increment
       ? formatKgIncrementForInput(ex.ramp_increment, weightUnit)
       : ''
+  );
+  // Failure handling and AMRAP bonus (#3834): empty = off / default.
+  const [failuresAllowed, setFailuresAllowed] = useState<string>(() =>
+    optionalText(ex.failures_allowed)
+  );
+  const [deloadPercent, setDeloadPercent] = useState<string>(() =>
+    optionalText(ex.deload_percent)
+  );
+  const [amrapBonusReps, setAmrapBonusReps] = useState<string>(() =>
+    optionalText(ex.amrap_bonus_reps)
+  );
+  const [amrapBonusMultiplier, setAmrapBonusMultiplier] = useState<string>(() =>
+    optionalText(ex.amrap_bonus_multiplier)
   );
   const [equipmentBrand, setEquipmentBrand] = useState<string>(
     ex.equipment_brand ?? ''
@@ -331,6 +373,48 @@ export const SortableExerciseItem = ({
       isNaN(num) || num === 0 ? null : displayWeightToKg(num, weightUnit)
     );
   };
+
+  const handleFailuresAllowedChange = (text: string) => {
+    setFailuresAllowed(text);
+    onExerciseFieldChange?.(
+      exerciseIndex,
+      'failures_allowed',
+      boundedSetting(text, 0, FAILURES_ALLOWED_MAX, true)
+    );
+  };
+
+  const handleDeloadPercentChange = (text: string) => {
+    setDeloadPercent(text);
+    onExerciseFieldChange?.(
+      exerciseIndex,
+      'deload_percent',
+      boundedSetting(text, DELOAD_PERCENT_MIN, DELOAD_PERCENT_MAX, false)
+    );
+  };
+
+  const handleAmrapBonusRepsChange = (text: string) => {
+    setAmrapBonusReps(text);
+    onExerciseFieldChange?.(
+      exerciseIndex,
+      'amrap_bonus_reps',
+      boundedSetting(text, 1, AMRAP_BONUS_REPS_MAX, true)
+    );
+  };
+
+  const handleAmrapBonusMultiplierChange = (text: string) => {
+    setAmrapBonusMultiplier(text);
+    onExerciseFieldChange?.(
+      exerciseIndex,
+      'amrap_bonus_multiplier',
+      // The multiple must be above 1; the column keeps one decimal.
+      boundedSetting(text, 1.1, AMRAP_BONUS_MULTIPLIER_MAX, false)
+    );
+  };
+
+  // Failure handling and the AMRAP bonus apply to weight progression only.
+  const isWeightProgression =
+    (progressionMode === 'rep_goal' || progressionMode === 'fixed') &&
+    incrementType === 'weight';
 
   const handleEquipmentChange = (text: string) => {
     setEquipmentBrand(text);
@@ -651,6 +735,117 @@ export const SortableExerciseItem = ({
                     value={incrementValue}
                     onChange={(e) => handleIncrementValueChange(e.target.value)}
                   />
+                </div>
+              )}
+
+              {/* Deload after repeated misses (weight progression only) */}
+              {isWeightProgression && (
+                <div>
+                  <Label
+                    htmlFor={`failures-allowed-${sortableId}`}
+                    className="text-[11px] font-semibold text-muted-foreground uppercase mb-1 block"
+                    title={t(
+                      'exercises.sortableExerciseItem.deloadHint',
+                      'How many sessions in a row may miss the goal (holding the weight) before the next one drops by the deload percentage. 0 deloads after the first miss. Leave empty to just hold the weight.'
+                    )}
+                  >
+                    {t(
+                      'exercises.sortableExerciseItem.deloadAfterMisses',
+                      'Misses before deload'
+                    )}
+                  </Label>
+                  <div className="flex items-center gap-1">
+                    <Input
+                      id={`failures-allowed-${sortableId}`}
+                      type="number"
+                      min={0}
+                      max={FAILURES_ALLOWED_MAX}
+                      step={1}
+                      className="h-8 text-xs bg-background"
+                      placeholder={t(
+                        'workoutPresetForm.rampPlaceholder',
+                        'Off'
+                      )}
+                      value={failuresAllowed}
+                      onChange={(e) =>
+                        handleFailuresAllowedChange(e.target.value)
+                      }
+                    />
+                    <span className="text-xs text-muted-foreground">−</span>
+                    <Input
+                      type="number"
+                      min={DELOAD_PERCENT_MIN}
+                      max={DELOAD_PERCENT_MAX}
+                      step="any"
+                      className="h-8 w-16 shrink-0 text-xs bg-background"
+                      aria-label={t(
+                        'exercises.sortableExerciseItem.deloadPercent',
+                        'Deload %'
+                      )}
+                      placeholder={String(DEFAULT_DELOAD_PERCENT)}
+                      disabled={failuresAllowed.trim() === ''}
+                      value={deloadPercent}
+                      onChange={(e) =>
+                        handleDeloadPercentChange(e.target.value)
+                      }
+                    />
+                    <span className="text-xs text-muted-foreground">%</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Bigger jump after a strong AMRAP last set */}
+              {isWeightProgression && (
+                <div>
+                  <Label
+                    htmlFor={`amrap-bonus-${sortableId}`}
+                    className="text-[11px] font-semibold text-muted-foreground uppercase mb-1 block"
+                    title={t(
+                      'exercises.sortableExerciseItem.amrapBonusHint',
+                      'When the last working set is an AMRAP set and reaches this many reps, the next increase is the increment times this multiple.'
+                    )}
+                  >
+                    {t(
+                      'exercises.sortableExerciseItem.amrapBonus',
+                      'AMRAP bonus at reps'
+                    )}
+                  </Label>
+                  <div className="flex items-center gap-1">
+                    <Input
+                      id={`amrap-bonus-${sortableId}`}
+                      type="number"
+                      min={1}
+                      max={AMRAP_BONUS_REPS_MAX}
+                      step={1}
+                      className="h-8 text-xs bg-background"
+                      placeholder={t(
+                        'workoutPresetForm.rampPlaceholder',
+                        'Off'
+                      )}
+                      value={amrapBonusReps}
+                      onChange={(e) =>
+                        handleAmrapBonusRepsChange(e.target.value)
+                      }
+                    />
+                    <span className="text-xs text-muted-foreground">×</span>
+                    <Input
+                      type="number"
+                      min={1.5}
+                      max={AMRAP_BONUS_MULTIPLIER_MAX}
+                      step={0.5}
+                      className="h-8 w-16 shrink-0 text-xs bg-background"
+                      aria-label={t(
+                        'exercises.sortableExerciseItem.amrapBonusMultiplier',
+                        'Increment multiple'
+                      )}
+                      placeholder={String(DEFAULT_AMRAP_BONUS_MULTIPLIER)}
+                      disabled={amrapBonusReps.trim() === ''}
+                      value={amrapBonusMultiplier}
+                      onChange={(e) =>
+                        handleAmrapBonusMultiplierChange(e.target.value)
+                      }
+                    />
+                  </div>
                 </div>
               )}
 
@@ -1071,6 +1266,48 @@ export const SortableExerciseItem = ({
                     {t(
                       'exercises.sortableExerciseItem.examplesHammerStrengthLifeFitnessCable',
                       'Examples: Hammer Strength, LifeFitness, Cable Stack, Dumbbell, Power Rack.'
+                    )}
+                  </p>
+                </div>
+
+                <div className="p-2.5 rounded-lg border border-border/50 bg-background space-y-1">
+                  <span className="font-semibold text-foreground">
+                    {t(
+                      'exercises.sortableExerciseItem.deloadAfterMisses',
+                      'Misses before deload'
+                    )}
+                  </span>
+                  <p className="text-muted-foreground">
+                    {t(
+                      'exercises.sortableExerciseItem.deloadGuide',
+                      'Weight progression only. A missed session holds the weight; once more sessions in a row miss than you allow, the next one drops by the deload percentage (10% if left empty), rounded down to a loadable weight. A success or a weight change starts the count again.'
+                    )}
+                  </p>
+                  <p className="text-primary italic">
+                    {t(
+                      'exercises.sortableExerciseItem.deloadGuideExample',
+                      'Examples: 0 deloads after the first miss; 3 and 10% (StrongLifts 5×5).'
+                    )}
+                  </p>
+                </div>
+
+                <div className="p-2.5 rounded-lg border border-border/50 bg-background space-y-1">
+                  <span className="font-semibold text-foreground">
+                    {t(
+                      'exercises.sortableExerciseItem.amrapBonus',
+                      'AMRAP bonus at reps'
+                    )}
+                  </span>
+                  <p className="text-muted-foreground">
+                    {t(
+                      'exercises.sortableExerciseItem.amrapBonusGuide',
+                      'Weight progression only. When the last working set is an AMRAP set and reaches this many reps, the next increase is the increment times the multiple (2× if left empty).'
+                    )}
+                  </p>
+                  <p className="text-primary italic">
+                    {t(
+                      'exercises.sortableExerciseItem.amrapBonusGuideExample',
+                      'Example: 10 reps, 2× (GreySkull LP doubles the jump after 10+ reps on the last set).'
                     )}
                   </p>
                 </div>
