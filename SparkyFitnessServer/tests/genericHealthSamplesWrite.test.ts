@@ -11,8 +11,17 @@ import { attachHeartRateToImportedWorkouts } from '../services/importedWorkoutHe
 
 // Toggle for the mocked permission middleware so a test can assert the 403 path.
 // The real middleware logic is covered by checkPermissionMiddleware.test.ts.
-const { permissionState } = vi.hoisted(() => ({
+const { permissionState, actorState } = vi.hoisted(() => ({
   permissionState: { allow: true },
+  // Set to act as a family delegate on user-1's account.
+  actorState: { originalUserId: undefined as string | undefined, diary: true },
+}));
+
+vi.mock('../utils/permissionUtils.js', () => ({
+  canAccessUserData: vi.fn(
+    async (target: string, permission: string, actor: string) =>
+      target === actor || (permission === 'diary' && actorState.diary)
+  ),
 }));
 
 vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
@@ -41,6 +50,7 @@ vi.mock('../models/workoutTelemetryRepository.js', () => ({}));
 
 const injectUser = (req: Request, _res: Response, next: NextFunction) => {
   req.userId = 'user-1';
+  if (actorState.originalUserId) req.originalUserId = actorState.originalUserId;
   next();
 };
 
@@ -69,6 +79,8 @@ const heartRateBody = {
 beforeEach(() => {
   vi.clearAllMocks();
   permissionState.allow = true;
+  actorState.originalUserId = undefined;
+  actorState.diary = true;
   upsertMock.mockResolvedValue(1);
 });
 
@@ -180,6 +192,31 @@ describe('POST /api/generic-health/samples', () => {
       'user-1',
       '2026-10-28',
       '2026-10-29'
+    );
+  });
+
+  it("stores a delegate's readings but fills no workouts without diary access", async () => {
+    actorState.originalUserId = 'delegate-1';
+    actorState.diary = false;
+
+    const res = await request(app)
+      .post('/api/generic-health/samples')
+      .send(heartRateBody);
+
+    expect(res.statusCode).toBe(200);
+    expect(upsertMock).toHaveBeenCalledTimes(1);
+    expect(attachHeartRateToImportedWorkouts).not.toHaveBeenCalled();
+  });
+
+  it('fills workouts for a delegate with diary access', async () => {
+    actorState.originalUserId = 'delegate-1';
+
+    await request(app).post('/api/generic-health/samples').send(heartRateBody);
+
+    expect(attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
+      'user-1',
+      '2026-10-28',
+      '2026-10-28'
     );
   });
 

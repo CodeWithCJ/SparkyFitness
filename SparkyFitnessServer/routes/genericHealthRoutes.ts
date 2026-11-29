@@ -10,6 +10,7 @@ import {
 } from '../services/healthMetricSampleWriter.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { attachHeartRateToImportedWorkouts } from '../services/importedWorkoutHeartRate.js';
+import { log } from '../config/logging.js';
 import {
   healthMetricSchema,
   healthMetricSamplesWriteBodySchema,
@@ -215,6 +216,34 @@ const getHealthMetricSamplesHandler: RequestHandler = async (
  *         description: No write permission for the active user, or a read-only API key.
  */
 /**
+ * Fills in heart rate for imported strength workouts (Liftosaur, Hevy) on
+ * these days that may have been waiting for these readings. That writes the
+ * owner's diary, which this route's check-in permission does not cover, so a
+ * delegate also needs diary access; without it the readings are stored and
+ * the workouts are left alone. Best effort: it never fails the upload.
+ */
+async function fillImportedWorkoutHeartRate(
+  userId: string,
+  actorUserId: string,
+  days: string[]
+): Promise<void> {
+  try {
+    if (!(await canAccessUserData(userId, 'diary', actorUserId))) return;
+    const sorted = [...days].sort();
+    await attachHeartRateToImportedWorkouts(
+      userId,
+      sorted[0]!,
+      sorted[sorted.length - 1]!
+    );
+  } catch (error) {
+    log(
+      'warn',
+      `Could not fill in heart rate for imported workouts of user ${userId}: ${(error as Error).message}`
+    );
+  }
+}
+
+/**
  * POST /api/generic-health/samples
  *
  * Stores passive readings (all-day heart rate, stress, SpO2, ...) from a
@@ -283,14 +312,11 @@ const postHealthMetricSamplesHandler: RequestHandler = async (
       flatSamples,
       options
     );
-    // An imported strength workout (Liftosaur, Hevy) on these days may have
-    // been waiting for these readings. Best effort: it never fails the upload.
     if (body.metric === 'heart_rate' && flatSamples.length > 0) {
-      const days = flatSamples.map((sample) => sample.entry_date).sort();
-      await attachHeartRateToImportedWorkouts(
+      await fillImportedWorkoutHeartRate(
         userId,
-        days[0]!,
-        days[days.length - 1]!
+        actorUserId,
+        flatSamples.map((sample) => sample.entry_date)
       );
     }
     res.status(200).json({
