@@ -432,10 +432,10 @@ export interface ImportedSessionWithoutHeartRate {
  * Workout sessions imported from apps that record no heart rate of their own
  * (Liftosaur, Hevy) between two calendar days that carry a start time and a
  * duration, and of which no entry has heart rate yet. Their entries all start
- * when the workout starts, and one of them holds the whole workout's duration
- * (Liftosaur gives the others 0; a timed Hevy exercise keeps its own on top,
- * so summing them would overrun the workout), so the session's longest entry
- * gives the span a tracker's readings are matched against.
+ * when the workout starts. The span is the workout's own length from the raw
+ * record kept beside the entries, else the session's longest entry, which
+ * holds an untimed workout's duration (Liftosaur gives the others 0; a timed
+ * Hevy exercise keeps its own on top, so summing them would overrun).
  */
 export async function getImportedSessionsWithoutHeartRate(
   userId: string,
@@ -454,9 +454,33 @@ export async function getImportedSessionsWithoutHeartRate(
                 to_char(entry_date, 'YYYY-MM-DD') AS entry_date,
                 (MIN(entry_time) OVER session)::text AS entry_time,
                 record_timezone,
-                (MAX(duration_minutes) FILTER (WHERE entry_time IS NOT NULL)
-                   OVER session)::float8 AS duration_minutes
-         FROM exercise_entries
+                GREATEST(
+                  MAX(duration_minutes) FILTER (WHERE entry_time IS NOT NULL)
+                    OVER session,
+                  MAX(workout_minutes) OVER session
+                )::float8 AS duration_minutes
+         FROM (
+           SELECT e.*,
+                  -- The workout's own length, from the raw record the import
+                  -- keeps beside each entry: Hevy's start and end, Liftosaur's
+                  -- duration. A Hevy workout of only timed exercises has no
+                  -- entry holding it.
+                  (SELECT MAX(CASE
+                     WHEN d.detail_data #>> '{workout,start_time}' IS NOT NULL
+                      AND d.detail_data #>> '{workout,end_time}' IS NOT NULL
+                     THEN EXTRACT(EPOCH FROM (
+                       (d.detail_data #>> '{workout,end_time}')::timestamptz
+                       - (d.detail_data #>> '{workout,start_time}')::timestamptz
+                     )) / 60
+                     WHEN jsonb_typeof(d.detail_data #> '{workout,durationSeconds}') = 'number'
+                     THEN (d.detail_data #>> '{workout,durationSeconds}')::numeric / 60
+                   END)
+                   FROM exercise_entry_activity_details d
+                   WHERE d.exercise_entry_id = e.id
+                     AND d.provider_name = e.source
+                     AND d.detail_type = 'full_activity_data') AS workout_minutes
+           FROM exercise_entries e
+         ) exercise_entries
          WHERE user_id = $1
            AND entry_date BETWEEN $2::date AND $3::date
            AND source = ANY($4::text[])
