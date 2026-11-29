@@ -31,22 +31,41 @@ import {
  */
 
 /**
- * The sessions before the last one (#3834). Live, the copy captured into the
- * store at live start wins, since completion resolves placeholders against
- * it; the stats-derived sessions only stand in until it is captured.
+ * The exercise's last session (the PREVIOUS column and the progression
+ * baseline) and the sessions before it (#3834, for counting failures). Live,
+ * both come from the snapshot captured into the store at live start, the one
+ * completion resolves placeholders against, so a stats refetch mid-workout
+ * cannot make the row and a logged set disagree. The stats query stands in
+ * until that snapshot is captured, and outside a live workout.
  */
-function useEarlierSessions(
+export function useLiveSessionHistory(
   exercise: WorkoutCardExercise,
-  enabled: boolean,
-  fallback: readonly (readonly ExerciseRecentSessionSet[])[] | undefined
+  stats: ExerciseStatsResponse | null | undefined,
+  enabled: boolean
 ) {
-  const captured = useActiveWorkoutStore((s) =>
-    enabled && exercise.exercise_id != null
-      ? s.earlierSessionSets[exercise.exercise_id]
+  const exerciseId = exercise.exercise_id;
+  const capturedPrevious = useActiveWorkoutStore((s) =>
+    enabled && exerciseId != null
+      ? s.previousSessionSets[exerciseId]
       : undefined
   );
-  return captured ?? fallback;
+  const capturedEarlier = useActiveWorkoutStore((s) =>
+    enabled && exerciseId != null ? s.earlierSessionSets[exerciseId] : undefined
+  );
+  const fetchedEarlier = useMemo(() => earlierSessionSetsOf(stats), [stats]);
+  if (capturedPrevious != null) {
+    return {
+      previousSessionSets: capturedPrevious,
+      earlierSessions: capturedEarlier ?? NO_EARLIER_SESSIONS,
+    };
+  }
+  return {
+    previousSessionSets: stats?.recentSessions?.[0]?.sets,
+    earlierSessions: fetchedEarlier,
+  };
 }
+
+const NO_EARLIER_SESSIONS: ExerciseRecentSessionSet[][] = [];
 
 /** Between-session progression result against last time's sets. */
 export function useLiveProgression(
@@ -61,7 +80,6 @@ export function useLiveProgression(
   const liveConfig = useActiveWorkoutStore((s) =>
     enabled ? s.exerciseConfigs[String(exercise.id)] : undefined
   );
-  const earlier = useEarlierSessions(exercise, enabled, earlierSessions);
   return useMemo(() => {
     const config: LiveExerciseConfig = enabled ? (liveConfig ?? {}) : exercise;
     return evaluateExerciseProgression(
@@ -69,9 +87,16 @@ export function useLiveProgression(
       exercise.sets,
       previousSessionSets,
       weightUnit,
-      earlier
+      earlierSessions
     );
-  }, [enabled, liveConfig, exercise, previousSessionSets, weightUnit, earlier]);
+  }, [
+    enabled,
+    liveConfig,
+    exercise,
+    previousSessionSets,
+    weightUnit,
+    earlierSessions,
+  ]);
 }
 
 /**
@@ -138,7 +163,6 @@ export function useLiveAssumedSetValues(
   const coachingSignals = useActiveWorkoutStore((s) => s.coachingSignals);
   const declinedAdaptive = useActiveWorkoutStore((s) => s.declinedAdaptive);
   const workoutFormat = useActiveWorkoutStore((s) => s.workoutFormat);
-  const earlier = useEarlierSessions(exercise, enabled, earlierSessions);
   return useMemo(
     () =>
       enabled
@@ -153,14 +177,14 @@ export function useLiveAssumedSetValues(
               coachingSignals,
               declinedAdaptive,
             },
-            earlier ?? []
+            earlierSessions ?? []
           )
         : null,
     [
       enabled,
       exercise,
       previousSessionSets,
-      earlier,
+      earlierSessions,
       plannedSetValues,
       exerciseConfigs,
       weightUnit,

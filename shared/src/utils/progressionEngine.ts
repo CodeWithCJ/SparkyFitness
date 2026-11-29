@@ -42,8 +42,16 @@ function isWeightProgression(config: ExerciseProgressionConfig): boolean {
   );
 }
 
+/**
+ * The sets a session's goal is judged on: completed working sets with reps.
+ * Warm-ups and drop sets are not working sets, so a trailing drop set can
+ * neither make up a missed set nor count as an extra target set.
+ */
 function countedSets(sets: readonly CompletedSetHistory[]) {
-  return sets.filter((s) => s.completed !== false && s.reps > 0);
+  return sets.filter(
+    (s) =>
+      s.completed !== false && s.reps > 0 && !isWarmupOrDropSetType(s.setType)
+  );
 }
 
 /**
@@ -84,10 +92,11 @@ export function applyDeloadFactor(
 ): number {
   if (!(weight > 0) || !(loadFactor < 1)) return weight;
   const step = adaptiveWeightStep(unit);
-  // Rounded to 2 decimals first so float noise (62.5 * 0.9) cannot drop a
-  // whole step.
-  const scaled = Math.round(weight * loadFactor * 100) / 100;
-  const rounded = Math.round(Math.floor(scaled / step) * step * 100) / 100;
+  // The tolerance only absorbs float noise (a product that should land on a
+  // step but reads a hair under it); anything genuinely below a step, such
+  // as 87.499, still rounds down to the step beneath.
+  const steps = Math.floor((weight * loadFactor) / step + 1e-9);
+  const rounded = Math.round(steps * step * 100) / 100;
   return rounded > 0 && rounded < weight ? rounded : weight;
 }
 
@@ -124,12 +133,7 @@ function consecutiveFailures(
   let failures = 1;
   for (const session of lastPerformance.earlierSessions ?? []) {
     if (!sameLoad(session.baseWeight, lastPerformance.baseWeight)) break;
-    // A drop set after the working sets is not a working set, so it must
-    // not turn a missed session into a met one.
-    const workingSets = session.sets.filter(
-      (s) => !isWarmupOrDropSetType(s.setType)
-    );
-    if (sessionMeetsGoal(config, workingSets)) break;
+    if (sessionMeetsGoal(config, session.sets)) break;
     failures += 1;
   }
   return failures;
@@ -144,9 +148,7 @@ function amrapBonusMultiplier(
   sets: readonly CompletedSetHistory[]
 ): number {
   if (config.amrapBonusReps == null || !isWeightProgression(config)) return 1;
-  const working = countedSets(sets).filter(
-    (s) => !isWarmupOrDropSetType(s.setType)
-  );
+  const working = countedSets(sets);
   const last = working[working.length - 1];
   if (!last || !isAmrapSetType(last.setType)) return 1;
   if (last.reps < config.amrapBonusReps) return 1;

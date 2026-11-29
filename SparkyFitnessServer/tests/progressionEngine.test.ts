@@ -398,6 +398,19 @@ describe('failure handling and AMRAP bonus (#3834)', () => {
     expect(result.suggestedWeight).toBe(50);
   });
 
+  it('judges the goal on working sets, not a trailing drop set', () => {
+    // 3 x 5 met, then a 3-rep drop set: the session met its goal.
+    const current = session(100, [5, 5, 5], 'Working Set');
+    current.sets.push({ setNumber: 4, reps: 3, weight: 80, setType: 'drop' });
+    const result = evaluateProgression(
+      { ...greyskull, failuresAllowed: 0 },
+      last(current)
+    );
+    expect(result.goalAchieved).toBe(true);
+    expect(result.status).toBe('PROGRESSION_WEIGHT_INCREASE');
+    expect(result.suggestedWeight).toBe(102.5);
+  });
+
   it('reads the AMRAP set past a trailing drop set', () => {
     const current = session(100, [5, 5, 10]);
     current.sets.push({
@@ -420,6 +433,14 @@ describe('applyDeloadFactor (#3834)', () => {
     expect(applyDeloadFactor(62.5, 0.9, 'kg')).toBe(55);
     expect(applyDeloadFactor(51, 0.99, 'kg')).toBe(50);
     expect(applyDeloadFactor(135, 0.9, 'lbs')).toBe(120);
+  });
+
+  it('rounds a load just under a step down, not up (#3834 review)', () => {
+    // 100 kg x (1 - 12.501%) = 87.499 kg: below 87.5, so 85, not 87.5.
+    expect(applyDeloadFactor(100, 1 - 0.12501, 'kg')).toBe(85);
+    // Float noise on an exact step still lands on it.
+    expect(applyDeloadFactor(100, 0.9, 'kg')).toBe(90);
+    expect(applyDeloadFactor(50, 0.95, 'kg')).toBe(47.5);
   });
 
   it('leaves a weight it cannot take a step off unchanged', () => {

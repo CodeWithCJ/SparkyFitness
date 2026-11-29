@@ -144,7 +144,8 @@ jest.mock('../../src/stores/activeWorkoutStore', () => {
     workoutFormat: 'standard',
     coachingSignals: {},
     declinedAdaptive: {},
-    earlierSessionSets: {},
+    previousSessionSets: {} as Record<string, unknown[]>,
+    earlierSessionSets: {} as Record<string, unknown[][]>,
   };
   return {
     __esModule: true,
@@ -152,6 +153,7 @@ jest.mock('../../src/stores/activeWorkoutStore', () => {
       selector(storeState),
     __capturePrBaseline: capturePrBaseline,
     __capturePreviousSessionSets: capturePreviousSessionSets,
+    __storeState: storeState,
   };
 });
 
@@ -1451,6 +1453,31 @@ describe('ActiveWorkoutExerciseCard', () => {
       expect(assumedOf(utils, 102)).toBe('95x6');
       // Beyond history: the row above's resolved placeholder.
       expect(assumedOf(utils, 103)).toBe('95x6');
+    });
+
+    it('reads live rows from the captured snapshot, not a refetch (#3834)', () => {
+      const store = jest.requireMock('../../src/stores/activeWorkoutStore')
+        .__storeState as {
+        previousSessionSets: Record<string, unknown[]>;
+      };
+      // Captured at live start; the stats query has since refetched.
+      store.previousSessionSets = {
+        'ex-1': [
+          { setNumber: 1, setType: null, weight: 80, reps: 5 },
+          { setNumber: 2, setType: null, weight: 80, reps: 5 },
+        ],
+      };
+      try {
+        mockUseExerciseStats.mockReturnValue(STATS_WITH_HISTORY);
+        const utils = renderCard(true, {
+          mode: 'live',
+          exercise: emptySets(),
+        });
+        expect(assumedOf(utils, 101)).toBe('80x5');
+        expect(assumedOf(utils, 102)).toBe('80x5');
+      } finally {
+        store.previousSessionSets = {};
+      }
     });
 
     it('passes no assumed values outside live mode', () => {

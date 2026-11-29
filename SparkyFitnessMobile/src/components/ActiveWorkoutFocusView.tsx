@@ -46,6 +46,7 @@ import {
   useLiveAdaptive,
   useLiveAssumedSetValues,
   useLiveProgression,
+  useLiveSessionHistory,
 } from '../hooks/useLiveExerciseCoaching';
 import { useAppLocale } from '../localization';
 import { localizeExerciseTaxonomyValue } from '../localization/exerciseTaxonomy';
@@ -61,7 +62,6 @@ import {
   type ActiveWorkoutMetricColumn,
 } from '../stores/appPreferencesStore';
 import {
-  earlierSessionSetsOf,
   plateTargetKg,
   resolveSnapshotModality,
 } from '../utils/workoutSession';
@@ -218,9 +218,12 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
     sessionId ?? undefined,
     verifiedSourcePresetId
   );
-  const previousSessionSets = (stats?.recentSessions ?? [])[0]?.sets;
-  // The sessions before that one count consecutive failures (#3834).
-  const earlierSessions = useMemo(() => earlierSessionSetsOf(stats), [stats]);
+  // The captured snapshot completion uses (the stats query until captured).
+  const { previousSessionSets, earlierSessions } = useLiveSessionHistory(
+    exercise,
+    stats,
+    true
+  );
   const progressionResult = useLiveProgression(
     exercise,
     previousSessionSets,

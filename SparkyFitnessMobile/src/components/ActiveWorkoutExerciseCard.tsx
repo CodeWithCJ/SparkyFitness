@@ -49,7 +49,6 @@ import {
   getExerciseVolumeKg,
   alignPreviousSets,
   buildWorkingSetNumbers,
-  earlierSessionSetsOf,
   isDurationModality,
   isMetricClampedToRpe,
   isWeightDistanceModality,
@@ -78,6 +77,7 @@ import {
   useLiveAdaptive,
   useLiveAssumedSetValues,
   useLiveProgression,
+  useLiveSessionHistory,
 } from '../hooks/useLiveExerciseCoaching';
 import type { ExerciseProgressionPatch } from '../hooks/draftExercisesSlice';
 import { useLiveHeartRate } from '../stores/liveHeartRateStore';
@@ -444,16 +444,18 @@ function ActiveWorkoutExerciseCard({
 
   // PREVIOUS column source: the most recent prior session's sets, matched to
   // the current rows by position (Hevy-style).
-  const previousSessionSets = (stats?.recentSessions ?? [])[0]?.sets;
+  // Live, the captured snapshot completion uses; else the stats query.
+  const { previousSessionSets, earlierSessions } = useLiveSessionHistory(
+    exercise,
+    stats,
+    isLive
+  );
   // Warm-ups pair with last time's warm-ups and working sets with its working
   // sets, so warm-ups added ahead of them do not take their history.
   const alignedPreviousSets = useMemo(
     () => alignPreviousSets(exercise.sets, previousSessionSets),
     [exercise.sets, previousSessionSets]
   );
-
-  // The sessions before that one count consecutive failures (#3834).
-  const earlierSessions = useMemo(() => earlierSessionSetsOf(stats), [stats]);
 
   const progressionResult = useLiveProgression(
     exercise,

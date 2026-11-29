@@ -20,6 +20,7 @@ import {
   adaptiveWeightStepKg,
   adaptiveAdjustmentForProgression,
   applyAdaptiveLoadFactorKg,
+  isWarmupOrDropSetType,
   applyDeloadFactorKg,
   carryDistanceFromKm,
   carryDistanceToKm,
@@ -1420,7 +1421,9 @@ export function evaluateExerciseProgression(
   earlierSessions?: readonly (readonly ExerciseRecentSessionSet[])[]
 ): ProgressionEvaluationResult | null {
   if (!config.rep_goal && config.progression_mode !== 'fixed') return null;
-  const workingSets = sets.filter((s) => !isWarmupSetType(s.set_type));
+  // Target sets are working sets: warm-ups and drop sets are left out, as
+  // the engine leaves them out of the goal.
+  const workingSets = sets.filter((s) => !isWarmupOrDropSetType(s.set_type));
   const progressionMode = config.progression_mode ?? 'rep_goal';
   const incrementType = config.increment_type ?? 'weight';
   const incrementValue = config.increment_value ?? 2.5;

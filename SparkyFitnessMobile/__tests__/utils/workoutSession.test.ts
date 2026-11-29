@@ -5205,6 +5205,26 @@ describe('workoutSession', () => {
             expect(result.map((r) => r.weight)).toEqual([40, 50, 50, 50]);
           });
 
+          it('does not count a trailing drop set as a target set', () => {
+            const withDrop = {
+              ...gslp,
+              sets: [...gslp.sets, makeSet(5, { set_type: 'drop' })],
+            };
+            const result = resolveLiveAssumedSetValues(
+              withDrop,
+              [...session(100, 5), prev(80, 3, 'drop')],
+              {
+                plannedSetValues: {},
+                exerciseConfigs: config({ failures_allowed: 0 }),
+                weightUnit: 'kg',
+              }
+            );
+            // 3 x 5 met: the working sets go up, no deload.
+            expect(result.map((r) => r.weight).slice(1, 4)).toEqual([
+              102.5, 102.5, 102.5,
+            ]);
+          });
+
           it('picks the settings up from a preset exercise', () => {
             expect(
               liveExerciseConfigFromPreset({

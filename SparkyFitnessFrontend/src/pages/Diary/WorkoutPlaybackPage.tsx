@@ -22,6 +22,7 @@ import { useActiveUser } from '@/contexts/ActiveUserContext';
 import {
   adaptiveAdjustmentForProgression,
   applyDeloadFactorKg,
+  isWarmupOrDropSetType,
   distributeProgressionReps,
   evaluateProgression,
   type CompletedSetHistory,
@@ -343,7 +344,11 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
               const workingCurrentSets = exercise.sets.filter(
                 (s) => !isWarmup(s.set_type)
               );
-              const targetSets = workingCurrentSets.length || 3;
+              // Drop sets are not target sets either (the engine judges the
+              // goal on working sets only).
+              const targetSets =
+                exercise.sets.filter((s) => !isWarmupOrDropSetType(s.set_type))
+                  .length || 3;
               const effectiveRepGoal = exercise.rep_goal ?? targetSets * 8;
 
               const config: ExerciseProgressionConfig = {
