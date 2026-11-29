@@ -99,6 +99,7 @@ The Complications preview draws the watch's own face, so these do not change wit
 | Watch Face Faint | `text-watch-face-text-faint`                           | white at 50%        | The dot between values in the corner row                                 |
 | Watch Face Chip  | `bg-watch-face-chip`                                   | white at 14%        | The disc and card behind a previewed complication                        |
 | Watch Face Track | `bg-watch-face-track`, `--color-watch-face-track` (JS) | white at 25%        | The empty part of a previewed ring or bar                                |
+
 ### Nutri-Score grades
 
 The five-letter strip on the food detail screen (`NutriScoreBadge`) colours the active grade with the official Nutri-Score palette. It is a regulated mark, so each token has the same value in Light, Dark and AMOLED. Grades B, C and D take dark text (`text-neutral-900`), because white on them falls under 3:1; A and E take white.
