@@ -13637,6 +13637,27 @@
       "finish": "Done cooking"
     }
   },
+  "shoppingList": {
+    "title": "Shopping list",
+    "description": "Add a recipe from its view, or type an item here.",
+    "addPlaceholder": "Add an item, e.g. 2 l milk",
+    "addLabel": "Add an item",
+    "add": "Add",
+    "loadError": "The shopping list could not be loaded.",
+    "empty": "Nothing to buy. Add items here, or add a recipe from its view.",
+    "inBasket": "In the basket ({{number}})",
+    "clearTicked": "Clear ticked",
+    "clearAll": "Clear list",
+    "clearAllConfirm": "Clear the whole list, ticked or not?",
+    "fromRecipe": "For {{recipe}}",
+    "remove": "Remove {{name}}",
+    "addRecipe": "Add ingredients to shopping list",
+    "addedRecipe": "Added to your shopping list",
+    "errors": {
+      "full": "Your shopping list is full.",
+      "generic": "The shopping list could not be changed."
+    }
+  },
   "bloodPressure": {
     "addTitle": "Log a reading",
     "editTitle": "Edit reading",

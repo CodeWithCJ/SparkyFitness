@@ -66,6 +66,7 @@ BEGIN
     'user_webhooks',
     'lab_report_scan_jobs',
     'action_tags',
+    'shopping_list_items',
     'custom_run_programs',
     'fitness_tests',
     'routes',
@@ -945,6 +946,7 @@ SELECT create_owner_policy('lab_report_scan_jobs');
 -- NFC tag actions can span diary, check-in and medication data, so they are
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');
+SELECT create_owner_policy('shopping_list_items');
 -- Custom policy for exercise_entries to allow access if linked to an owned exercise_preset_entry
 CREATE POLICY select_exercise_preset_entry_linked_policy ON public.exercise_entries FOR SELECT TO PUBLIC
 USING (

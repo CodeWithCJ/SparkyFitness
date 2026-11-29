@@ -54,6 +54,7 @@ import {
   SafeRecipeImport,
   SafeRecipeSourceImport,
   SafeCookMode,
+  SafeShoppingList,
   SafeMealPlans,
   SafeImmunizationForm,
   SafeImmunizationImport,
@@ -748,6 +749,14 @@ function AppContent() {
             name="RecipeImport"
             component={SafeRecipeImport}
             options={createStackScreenOptions(t('recipeImport.title', { defaultValue: 'Import recipe ingredients' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="ShoppingList"
+            component={SafeShoppingList}
+            options={createStackScreenOptions(
+              t('shoppingList.title', { defaultValue: 'Shopping list' }),
+              { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) }
+            )}
           />
           <Stack.Screen
             name="CookMode"

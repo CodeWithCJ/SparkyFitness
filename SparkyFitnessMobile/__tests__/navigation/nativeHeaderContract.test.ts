@@ -14,6 +14,7 @@ const NATIVE_TABS_ROUTE_EXCLUSIONS = {
   RecipeSourceImport:
     'Root-stack recipe import drill-in presented above the tab host.',
   CookMode: 'Root-stack full-screen cook mode presented above the tab host.',
+  ShoppingList: 'Root-stack library drill-in presented above the tab host.',
   ExercisesLibrary: 'Root-stack library drill-in presented above the tab host.',
   WorkoutPresetsLibrary:
     'Root-stack library drill-in presented above the tab host.',

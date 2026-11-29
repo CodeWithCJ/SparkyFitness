@@ -26,6 +26,8 @@ export const CACHE_COLLECTIONS = {
   /** Single documents: the account's preferences, plate inventory. */
   preferences: 'preferences',
   plateInventory: 'plate_inventory',
+  /** The shopping list as last loaded (one document). */
+  shoppingList: 'shopping_list',
   profile: 'profile',
   /** The person's foods, keyed by food id, searched by "brand name". */
   food: 'food',
