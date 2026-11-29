@@ -163,6 +163,8 @@ describe('ActiveWorkoutGuidedCard', () => {
     expect(spoken()).toEqual([['Get ready. Starting Push-up.']]);
     expect(screen.getByText('Get ready')).toBeTruthy();
     expect(screen.queryByText('DONE — NEXT')).toBeNull();
+    // The set carries its own values, so no "from your last workout" note.
+    expect(screen.queryByTestId('guided-from-history')).toBeNull();
 
     // Countdown beeps at 3-2-1, then the set is announced with every
     // instruction line (first set of the exercise).

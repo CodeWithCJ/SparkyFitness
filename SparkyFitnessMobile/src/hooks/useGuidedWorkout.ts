@@ -25,6 +25,7 @@ import {
 import { fireSelectionHaptic } from '../services/haptics';
 import { renderGuidedCues } from '../utils/guidedWorkoutSpeech';
 import {
+  describeActiveSet,
   describeActiveSetAssumed,
   isWeightDurationModality,
   resolveSnapshotModality,
@@ -47,6 +48,12 @@ export interface GuidedSetView {
    * "Keep counting" at zero it runs past the plan until DONE.
    */
   hold: boolean;
+  /**
+   * The target came from the person's previous workouts, not from the set
+   * itself (a workout started without "Use planned values as placeholders",
+   * or a set added with no value), so the card says so.
+   */
+  fromHistory: boolean;
   setNumber: number;
   totalSets: number;
 }
@@ -115,6 +122,13 @@ function describeGuidedSet(
     reps: desc?.reps,
     duration: desc?.durationSec,
   });
+  const own = describeActiveSet(session, setId);
+  const fromHistory =
+    target.kind === 'time'
+      ? own?.durationSec == null
+      : target.kind === 'reps'
+        ? own?.reps == null
+        : false;
   return {
     setId,
     exerciseName: desc?.exerciseName ?? snapshot?.name ?? '',
@@ -123,6 +137,7 @@ function describeGuidedSet(
     target,
     stopwatch: target.kind === 'open' && isHold,
     hold: isHold,
+    fromHistory,
     setNumber: desc?.setNumber ?? 1,
     totalSets: desc?.setCount ?? exercise.sets.length,
   };

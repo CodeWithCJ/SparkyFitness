@@ -2092,7 +2092,21 @@ private struct HoldRunning: View {
                     .padding(.top, WatchStyle.m(6))
             }
             .frame(maxWidth: .infinity)
+            // "At zero": log at the plan, or (keep counting) at twice the plan
+            // so a forgotten hold cannot run on. Checked on appear too, for a
+            // hold that already ran out on the phone.
+            .onChange(of: endsItself(remaining: remaining, over: over)) { _, ends in
+                if ends { onEnd() }
+            }
+            .onAppear {
+                if endsItself(remaining: remaining, over: over) { onEnd() }
+            }
         }
+    }
+
+    private func endsItself(remaining: Int, over: Int?) -> Bool {
+        if checkIn.context.logsHoldAtZero { return remaining == 0 && over != nil }
+        return over.map { $0 >= totalSeconds } ?? false
     }
 
     private func remaining(setId: String, now: Date) -> Int {

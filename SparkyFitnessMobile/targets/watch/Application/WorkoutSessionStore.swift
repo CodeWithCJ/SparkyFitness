@@ -1117,9 +1117,11 @@ final class WorkoutSessionStore: ObservableObject {
 
     /// Seconds past the planned length of a countdown that has run out and is
     /// still waiting for the wearer to end it. Nil before 0:00 or with no hold.
+    /// It stops at the plan, so a hold is never logged past twice its length
+    /// (the phone's cap) when the wearer forgets to end it.
     func holdOvertime(for setId: String, now: Date = Date()) -> Int? {
         guard holdSetId == setId, holdStartedAt == nil, let endsAt = holdEndsAt, now >= endsAt else { return nil }
-        return max(0, Int(now.timeIntervalSince(endsAt).rounded(.down)))
+        return min(holdTotalSeconds, max(0, Int(now.timeIntervalSince(endsAt).rounded(.down))))
     }
 
     /// Seconds to log. Nil when the countdown was never started, so the

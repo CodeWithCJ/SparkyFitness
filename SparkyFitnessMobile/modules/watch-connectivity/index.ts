@@ -340,6 +340,13 @@ export interface WatchContextPayload {
    */
   setInputStyle?: 'keypad' | 'crown' | null;
   /**
+   * Workout settings → "At zero" for a timed hold: `log` ends the hold and
+   * logs the set at the plan, `keep` lets it run on, which the watch ends at
+   * twice the plan like the phone. Missing reads as `keep`; the watch carries
+   * the last value forward.
+   */
+  holdAtZero?: 'keep' | 'log';
+  /**
    * Today's progress toward the phone's daily nutrition goals, each already
    * clamped to 0...1 — reaching or passing a goal always reads as 1, same
    * convention the iOS calorie widget already uses. Powers the watch's

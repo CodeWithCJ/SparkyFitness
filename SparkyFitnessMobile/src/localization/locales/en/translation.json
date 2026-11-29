@@ -7927,6 +7927,7 @@
       "nextUp": "Next up",
       "targetReps_one": "{{count}} rep",
       "targetReps_other": "{{count}} reps",
+      "fromHistory": "From your last workout. Plan values need \"Use planned values as placeholders\" in Workout settings.",
       "targetSeconds_one": "{{count}} second",
       "targetSeconds_other": "{{count}} seconds",
       "done": "All sets done. End the workout to save it.",

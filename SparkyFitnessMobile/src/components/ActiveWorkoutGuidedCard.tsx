@@ -241,6 +241,17 @@ export default function ActiveWorkoutGuidedCard({
           {target != null && (
             <Text className="text-base text-text-secondary">{target}</Text>
           )}
+          {target != null && set.fromHistory && (
+            <Text
+              testID="guided-from-history"
+              className="text-xs text-text-muted text-center"
+            >
+              {t('guidedWorkout.card.fromHistory', {
+                defaultValue:
+                  'From your last workout. Plan values need "Use planned values as placeholders" in Workout settings.',
+              })}
+            </Text>
+          )}
         </View>
       )}
 
