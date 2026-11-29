@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import type {
   CreateTestEntryBody,
@@ -138,6 +139,29 @@ async function dismissPrompt(userId: string, key: string) {
   } finally {
     client.release();
   }
+}
+
+/**
+ * Turns cycle tracking on for someone who has no cycle settings yet, the way
+ * finishing the onboarding as Female does (#3487 step 7).
+ *
+ * - It runs on the caller's client, so it is part of the caller's transaction.
+ * - It never changes an existing row, so someone who turned cycle off keeps it
+ *   off (`upsertSettings` would overwrite that).
+ * - It leaves `onboarded_at` unset, so the cycle setup still runs the first time.
+ *
+ * Returns whether it created the row.
+ */
+async function turnOnIfNoSettings(
+  client: PoolClient,
+  userId: string
+): Promise<boolean> {
+  const result = await client.query(
+    `INSERT INTO cycle_settings (user_id, enabled) VALUES ($1, TRUE)
+     ON CONFLICT (user_id) DO NOTHING`,
+    [userId]
+  );
+  return (result.rowCount ?? 0) > 0;
 }
 
 // --- Daily logs -------------------------------------------------------------
@@ -947,6 +971,7 @@ export default {
   getSettings,
   upsertSettings,
   dismissPrompt,
+  turnOnIfNoSettings,
   getCorrelationSources,
   getBbtMap,
   hasBbtCategory,
