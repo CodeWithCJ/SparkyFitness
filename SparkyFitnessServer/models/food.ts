@@ -1950,27 +1950,31 @@ async function backfillMissingComposition(
   );
   const addedSugars = sanitizeAddedSugars(composition.added_sugars);
   if (fruitVegLegumePercent === null && addedSugars === null) {
-    return;
+    return false;
   }
+  let changed = false;
   const client = await getClient(userId);
   try {
     if (fruitVegLegumePercent !== null) {
-      await client.query(
+      const result = await client.query(
         `UPDATE foods SET fruit_veg_legume_percent = $2, updated_at = now()
          WHERE id = $1 AND fruit_veg_legume_percent IS NULL`,
         [foodId, fruitVegLegumePercent]
       );
+      changed = (result.rowCount ?? 0) > 0;
     }
     if (addedSugars !== null) {
-      await client.query(
+      const result = await client.query(
         `UPDATE food_variants SET added_sugars = $2, updated_at = now()
          WHERE food_id = $1 AND is_default = TRUE AND added_sugars IS NULL`,
         [foodId, addedSugars]
       );
+      changed = changed || (result.rowCount ?? 0) > 0;
     }
   } finally {
     client.release();
   }
+  return changed;
 }
 
 export { backfillMissingComposition };

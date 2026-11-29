@@ -217,6 +217,24 @@ describe('foodCoreService.createFood', () => {
     );
   });
 
+  it('returns the stored row after a composition backfill changed it', async () => {
+    const existingFood = makeExistingFood();
+    const storedFood = { ...existingFood, fruit_veg_legume_percent: 30 };
+    vi.mocked(foodRepository.findFoodByBarcode).mockResolvedValue(existingFood);
+    vi.mocked(foodRepository.backfillMissingComposition).mockResolvedValueOnce(
+      true
+    );
+    // @ts-expect-error TS(2339): mock typing on the repository default export
+    foodRepository.getFoodById.mockResolvedValueOnce(storedFood);
+
+    const result = await foodCoreService.createFood(
+      TEST_USER_ID,
+      makeFoodData({ fruit_veg_legume_percent: 30 })
+    );
+
+    expect(result).toEqual(storedFood);
+  });
+
   it('does not overwrite images the existing food already has', async () => {
     const existingFood = makeExistingFood({
       images: ['/uploads/foods/food-existing-456/mine.jpg'],

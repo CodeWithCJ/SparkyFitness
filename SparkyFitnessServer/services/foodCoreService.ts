@@ -172,16 +172,22 @@ async function refreshExistingExternalFoodMetadata(
     metadata.is_quick_food = false;
   }
 
-  if (sameProviderIdentity) {
-    await foodRepository.backfillMissingComposition(
+  const backfilled =
+    sameProviderIdentity &&
+    (await foodRepository.backfillMissingComposition(
       existingFood.id,
       authenticatedUserId,
       foodData
-    );
-  }
+    ));
 
   if (Object.keys(metadata).length === 0) {
-    return existingFood;
+    if (!backfilled) return existingFood;
+    return (
+      (await foodRepository.getFoodById(
+        existingFood.id,
+        authenticatedUserId
+      )) ?? existingFood
+    );
   }
 
   // updateFood localizes the images it just stored and returns the row with
