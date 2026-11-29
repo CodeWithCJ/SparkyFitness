@@ -177,13 +177,20 @@ const HEALTH_SCORE_INPUT_KEYS = [
 ] as const;
 
 /** Rejects out-of-range values with a 400 instead of a CHECK-constraint 500. */
-function sanitizeHealthScoreInputs(foodData: FoodUpdate) {
-  const fvlPercent = sanitizeNumeric(foodData.fruit_veg_legume_percent);
-  if (fvlPercent !== null && (fvlPercent < 0 || fvlPercent > 100)) {
+function sanitizeFruitVegLegumePercent(value: NutrientValue) {
+  const percent = sanitizeNumeric(value);
+  if (percent !== null && (percent < 0 || percent > 100)) {
     throw new ValidationError(
       'fruit_veg_legume_percent must be between 0 and 100.'
     );
   }
+  return percent;
+}
+
+function sanitizeHealthScoreInputs(foodData: FoodUpdate) {
+  const fvlPercent = sanitizeFruitVegLegumePercent(
+    foodData.fruit_veg_legume_percent
+  );
   const category = foodData.nutri_score_category || null;
   if (
     category !== null &&
@@ -1938,7 +1945,7 @@ async function backfillMissingComposition(
   userId: string,
   composition: Pick<FoodInput, 'fruit_veg_legume_percent' | 'added_sugars'>
 ) {
-  const fruitVegLegumePercent = sanitizeNumeric(
+  const fruitVegLegumePercent = sanitizeFruitVegLegumePercent(
     composition.fruit_veg_legume_percent
   );
   const addedSugars = sanitizeAddedSugars(composition.added_sugars);
