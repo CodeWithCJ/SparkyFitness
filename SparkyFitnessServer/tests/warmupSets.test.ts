@@ -215,7 +215,9 @@ describe('scaleSavedWarmupKg', () => {
       scaleSavedWarmupKg(59.5, 60, 22, 'kg', { barWeightKg: bar })
     ).toBeCloseTo(bar, 6);
     // No bar and no step under 2 kg: the share itself.
-    expect(scaleSavedWarmupKg(59.5, 60, 2, 'kg')).toBeCloseTo(1.98, 2);
+    expect(scaleSavedWarmupKg(59.5, 60, 2, 'kg')).toBe(1.98);
+    // Rounded down, so it never reaches the working weight.
+    expect(scaleSavedWarmupKg(59.9, 60, 2, 'kg')).toBe(1.99);
   });
 
   it('stays under the working weight', () => {

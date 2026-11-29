@@ -206,7 +206,7 @@ function sameKg(a: number, b: number): boolean {
  * lifter's display unit to `options.increment` (the plate step by default),
  * as `calculateWarmupSets` rounds, and kept under the working weight: when
  * no loadable step fits under it, the result is the bar (if lighter than the
- * working set), else the share itself, unrounded.
+ * working set), else the share itself, rounded down to 0.01 kg.
  *
  * With `options.barWeightKg` (a barbell exercise), a warm-up saved at or under
  * the empty bar is the bar whatever the working weight, and no scaled warm-up
@@ -249,7 +249,11 @@ export function scaleSavedWarmupKg(
   // still lighter, else the share itself, never the saved weight, which can
   // be heavier than today's working set.
   if (barKg != null && bar < working) return barKg;
-  return Math.round(share * workingKg * 100) / 100;
+  // Rounded down, so it stays under the working weight (59.9/60 of 2 kg is
+  // 1.99, not 2).
+  const scaledKg = share * workingKg;
+  const flooredKg = Math.floor(scaledKg * 100) / 100;
+  return flooredKg > 0 ? flooredKg : scaledKg;
 }
 
 export interface WarmupBaseCandidate {
