@@ -7,36 +7,9 @@ import {
   getElementText,
 } from '../utils/xmlParser.js';
 
-export interface ParsedVital {
-  kind:
-    | 'systolic'
-    | 'diastolic'
-    | 'heart_rate'
-    | 'weight'
-    | 'height'
-    | 'spo2'
-    | 'temperature';
-  sparkyType: string;
-  value: number;
-  unit: string;
-  rawDate: string;
-  isoDate: string; // YYYY-MM-DD
-  recordedAt: string; // ISO 8601 UTC
-}
+import type { ParsedVital, ParsedLab } from '@workspace/shared';
 
-export interface ParsedLab {
-  markerName: string;
-  loinc?: string;
-  entryDate: string; // YYYY-MM-DD
-  recordedAt: string; // ISO 8601
-  valueNumeric?: number;
-  valueText?: string;
-  unit?: string;
-  refRangeLow?: number;
-  refRangeHigh?: number;
-  labName?: string;
-  notes?: string;
-}
+export type { ParsedVital, ParsedLab };
 
 export interface ClinicalRecordPackage {
   vitals: ParsedVital[];
@@ -508,6 +481,16 @@ export function extractCcdaXml(xmlContent: string): {
               if (!isNaN(val)) refRangeHigh = val;
             }
           }
+        }
+
+        if (
+          refRangeLow != null &&
+          refRangeHigh != null &&
+          refRangeLow > refRangeHigh
+        ) {
+          // Inverted reference ranges violate lab marker schemas and DB checks; drop them.
+          refRangeLow = undefined;
+          refRangeHigh = undefined;
         }
 
         labs.push({

@@ -606,6 +606,21 @@ async function getOrCreateCustomCategory(
     }
     return category;
   } else {
+    // Categories with intraday readings (BP, heart rate, oxygen saturation, temperature)
+    // must be created as 'All' so multiple same-day entries are preserved rather than overwritten.
+    const ALL_FREQUENCY_HEALTH_TYPES = new Set([
+      'blood_pressure_systolic',
+      'blood_pressure_diastolic',
+      'heart_rate',
+      'blood_oxygen_saturation',
+      'body_temperature',
+    ]);
+    const defaultFrequency = ALL_FREQUENCY_HEALTH_TYPES.has(
+      categoryName as string
+    )
+      ? 'All'
+      : 'Daily';
+
     // Create new category if it doesn't exist
     const newCategoryData = {
       user_id: userId,
@@ -613,7 +628,7 @@ async function getOrCreateCustomCategory(
       name: categoryName,
       display_name: displayName ?? null,
       measurement_type: measurementType, // Default to numeric for Health Connect data
-      frequency: 'Daily', // Default frequency, can be refined later if needed
+      frequency: defaultFrequency,
       data_type: dataType, // Default to numeric for new categories from health data
     };
     const newCategory =

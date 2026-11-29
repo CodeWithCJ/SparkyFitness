@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { Upload, Loader2, Activity, FlaskConical } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -41,6 +42,9 @@ const ClinicalRecordImportDialog = ({
   const previewGenRef = useRef(0);
   const importGenRef = useRef(0);
 
+  const { isShown } = useWebFeatures();
+  const showLabs = isShown('labResults');
+
   const [dragActive, setDragActive] = useState(false);
   const [preview, setPreview] = useState<ClinicalImportPreviewResponse | null>(
     null
@@ -55,6 +59,8 @@ const ClinicalRecordImportDialog = ({
 
   const loading = previewMutation.isPending;
   const importing = importMutation.isPending;
+
+  const effectiveIncludeLabs = showLabs && includeLabs;
 
   const reset = () => {
     previewGenRef.current++;
@@ -79,7 +85,7 @@ const ClinicalRecordImportDialog = ({
       if (currentGen !== previewGenRef.current) return;
       setPreview(data);
       setIncludeVitals(data.vitals.length > 0);
-      setIncludeLabs(data.labs.length > 0);
+      setIncludeLabs(showLabs && data.labs.length > 0);
       setClientRequestId(generateClientId());
     } catch (err) {
       if (currentGen !== previewGenRef.current) return;
@@ -131,7 +137,7 @@ const ClinicalRecordImportDialog = ({
     if (!preview) return;
 
     const vitalsToImport = includeVitals ? preview.vitals : [];
-    const filteredLabs = includeLabs
+    const filteredLabs = effectiveIncludeLabs
       ? preview.labs.filter(
           (l) =>
             typeof l.valueNumeric === 'number' &&
@@ -141,7 +147,7 @@ const ClinicalRecordImportDialog = ({
               l.refRangeLow <= l.refRangeHigh)
         )
       : [];
-    const clientDroppedLabsCount = includeLabs
+    const clientDroppedLabsCount = effectiveIncludeLabs
       ? preview.labs.length - filteredLabs.length
       : 0;
     const labsToImport = filteredLabs;
@@ -172,15 +178,6 @@ const ClinicalRecordImportDialog = ({
 
       if (currentImportGen !== importGenRef.current) return;
 
-      if (result.errors && result.errors.length > 0) {
-        toast({
-          title: t('common.error', 'Error'),
-          description: result.errors.join(', '),
-          variant: 'destructive',
-        });
-        return;
-      }
-
       const totalSkippedLabs =
         (result.labsSkipped || 0) + clientDroppedLabsCount;
       const successDesc =
@@ -202,6 +199,26 @@ const ClinicalRecordImportDialog = ({
                 labs: result.labsImported,
               }
             );
+
+      const hasPartialSuccess =
+        result.vitalsImported > 0 || result.labsImported > 0;
+
+      if (result.errors && result.errors.length > 0) {
+        toast({
+          title: hasPartialSuccess
+            ? t('common.notice', 'Import Warning')
+            : t('common.error', 'Error'),
+          description: hasPartialSuccess
+            ? `${successDesc}. Errors: ${result.errors.join(', ')}`
+            : result.errors.join(', '),
+          variant: hasPartialSuccess ? 'default' : 'destructive',
+        });
+        if (hasPartialSuccess) {
+          handleOpenChange(false);
+          onImportComplete?.();
+        }
+        return;
+      }
 
       toast({
         title: t('common.success', 'Success'),
@@ -226,9 +243,20 @@ const ClinicalRecordImportDialog = ({
     }
   };
 
+  const validPreviewLabsCount = preview
+    ? preview.labs.filter(
+        (l) =>
+          typeof l.valueNumeric === 'number' &&
+          Number.isFinite(l.valueNumeric) &&
+          (l.refRangeLow == null ||
+            l.refRangeHigh == null ||
+            l.refRangeLow <= l.refRangeHigh)
+      ).length
+    : 0;
+
   const totalSelectedCount =
     (includeVitals && preview ? preview.vitals.length : 0) +
-    (includeLabs && preview ? preview.labs.length : 0);
+    (effectiveIncludeLabs && preview ? validPreviewLabsCount : 0);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -377,42 +405,44 @@ const ClinicalRecordImportDialog = ({
                   />
                 </div>
 
-                <div
-                  className={cn(
-                    'flex items-center justify-between p-3.5 rounded-lg border transition-colors',
-                    includeLabs ? 'border-primary/40 bg-primary/5' : 'bg-card'
-                  )}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 bg-muted rounded-md text-primary">
-                      <FlaskConical className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <div className="text-sm font-medium">
-                        {t(
-                          'settings.dataImport.clinical.labsTab',
-                          'Lab Results'
-                        )}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {t(
-                          'settings.dataImport.clinical.recordsDetected',
-                          '{{count}} records detected',
-                          { count: preview.labs.length }
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  <Switch
-                    checked={includeLabs}
-                    disabled={preview.labs.length === 0}
-                    onCheckedChange={setIncludeLabs}
-                    aria-label={t(
-                      'settings.dataImport.clinical.toggleLabs',
-                      'Toggle labs import'
+                {showLabs && (
+                  <div
+                    className={cn(
+                      'flex items-center justify-between p-3.5 rounded-lg border transition-colors',
+                      includeLabs ? 'border-primary/40 bg-primary/5' : 'bg-card'
                     )}
-                  />
-                </div>
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 bg-muted rounded-md text-primary">
+                        <FlaskConical className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <div className="text-sm font-medium">
+                          {t(
+                            'settings.dataImport.clinical.labsTab',
+                            'Lab Results'
+                          )}
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {t(
+                            'settings.dataImport.clinical.recordsDetected',
+                            '{{count}} records detected',
+                            { count: preview.labs.length }
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <Switch
+                      checked={includeLabs}
+                      disabled={preview.labs.length === 0}
+                      onCheckedChange={setIncludeLabs}
+                      aria-label={t(
+                        'settings.dataImport.clinical.toggleLabs',
+                        'Toggle labs import'
+                      )}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Sampled Preview Tabs */}
@@ -434,15 +464,25 @@ const ClinicalRecordImportDialog = ({
                 </div>
 
                 <Tabs defaultValue="vitals" className="w-full">
-                  <TabsList className="grid w-full grid-cols-2">
+                  <TabsList
+                    className={cn(
+                      'grid w-full',
+                      showLabs ? 'grid-cols-2' : 'grid-cols-1'
+                    )}
+                  >
                     <TabsTrigger value="vitals">
                       {t('settings.dataImport.clinical.vitalsTab', 'Vitals')} (
                       {preview.vitals.length})
                     </TabsTrigger>
-                    <TabsTrigger value="labs">
-                      {t('settings.dataImport.clinical.labsTab', 'Lab Results')}{' '}
-                      ({preview.labs.length})
-                    </TabsTrigger>
+                    {showLabs && (
+                      <TabsTrigger value="labs">
+                        {t(
+                          'settings.dataImport.clinical.labsTab',
+                          'Lab Results'
+                        )}{' '}
+                        ({preview.labs.length})
+                      </TabsTrigger>
+                    )}
                   </TabsList>
 
                   <TabsContent value="vitals" className="mt-2">
@@ -500,68 +540,70 @@ const ClinicalRecordImportDialog = ({
                     )}
                   </TabsContent>
 
-                  <TabsContent value="labs" className="mt-2">
-                    {preview.labs.length === 0 ? (
-                      <p className="text-sm text-muted-foreground p-4 text-center">
-                        {t(
-                          'settings.dataImport.clinical.noLabs',
-                          'No lab results found in document'
-                        )}
-                      </p>
-                    ) : (
-                      <div className="rounded-md border overflow-hidden">
-                        <table className="w-full text-sm">
-                          <thead>
-                            <tr className="border-b bg-muted/40 text-left text-muted-foreground text-xs">
-                              <th className="p-2.5 font-medium">
-                                {t('common.date', 'Date')}
-                              </th>
-                              <th className="p-2.5 font-medium">
-                                {t('labs.testName', 'Test Name')}
-                              </th>
-                              <th className="p-2.5 font-medium">
-                                {t('common.value', 'Value')}
-                              </th>
-                              <th className="p-2.5 font-medium">
-                                {t('labs.refRange', 'Ref Range')}
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {preview.labs
-                              .slice(0, PREVIEW_SAMPLE_LIMIT)
-                              .map((l: ParsedLab, idx: number) => (
-                                <tr
-                                  key={idx}
-                                  className="border-b last:border-0 hover:bg-muted/20"
-                                >
-                                  <td className="p-2.5 text-xs text-muted-foreground">
-                                    {l.entryDate}
-                                  </td>
-                                  <td className="p-2.5 font-medium">
-                                    {l.markerName}
-                                  </td>
-                                  <td className="p-2.5">
-                                    {l.valueNumeric !== undefined
-                                      ? l.valueNumeric
-                                      : (l.valueText ?? '—')}{' '}
-                                    <span className="text-xs text-muted-foreground">
-                                      {l.unit || ''}
-                                    </span>
-                                  </td>
-                                  <td className="p-2.5 text-xs text-muted-foreground">
-                                    {l.refRangeLow !== undefined &&
-                                    l.refRangeHigh !== undefined
-                                      ? `${l.refRangeLow} - ${l.refRangeHigh} ${l.unit || ''}`
-                                      : '—'}
-                                  </td>
-                                </tr>
-                              ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </TabsContent>
+                  {showLabs && (
+                    <TabsContent value="labs" className="mt-2">
+                      {preview.labs.length === 0 ? (
+                        <p className="text-sm text-muted-foreground p-4 text-center">
+                          {t(
+                            'settings.dataImport.clinical.noLabs',
+                            'No lab results found in document'
+                          )}
+                        </p>
+                      ) : (
+                        <div className="rounded-md border overflow-hidden">
+                          <table className="w-full text-sm">
+                            <thead>
+                              <tr className="border-b bg-muted/40 text-left text-muted-foreground text-xs">
+                                <th className="p-2.5 font-medium">
+                                  {t('common.date', 'Date')}
+                                </th>
+                                <th className="p-2.5 font-medium">
+                                  {t('labs.testName', 'Test Name')}
+                                </th>
+                                <th className="p-2.5 font-medium">
+                                  {t('common.value', 'Value')}
+                                </th>
+                                <th className="p-2.5 font-medium">
+                                  {t('labs.refRange', 'Ref Range')}
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {preview.labs
+                                .slice(0, PREVIEW_SAMPLE_LIMIT)
+                                .map((l: ParsedLab, idx: number) => (
+                                  <tr
+                                    key={idx}
+                                    className="border-b last:border-0 hover:bg-muted/20"
+                                  >
+                                    <td className="p-2.5 text-xs text-muted-foreground">
+                                      {l.entryDate}
+                                    </td>
+                                    <td className="p-2.5 font-medium">
+                                      {l.markerName}
+                                    </td>
+                                    <td className="p-2.5">
+                                      {l.valueNumeric !== undefined
+                                        ? l.valueNumeric
+                                        : (l.valueText ?? '—')}{' '}
+                                      <span className="text-xs text-muted-foreground">
+                                        {l.unit || ''}
+                                      </span>
+                                    </td>
+                                    <td className="p-2.5 text-xs text-muted-foreground">
+                                      {l.refRangeLow !== undefined &&
+                                      l.refRangeHigh !== undefined
+                                        ? `${l.refRangeLow} - ${l.refRangeHigh} ${l.unit || ''}`
+                                        : '—'}
+                                    </td>
+                                  </tr>
+                                ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </TabsContent>
+                  )}
                 </Tabs>
               </div>
             </div>

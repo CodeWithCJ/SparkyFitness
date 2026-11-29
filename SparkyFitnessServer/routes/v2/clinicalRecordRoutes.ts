@@ -99,12 +99,15 @@ router.post(
             `Failed to parse clinical record: ${parseError instanceof Error ? parseError.message : String(parseError)}`
           );
         }
+        const importPayload = {
+          vitals: preview.vitals,
+          labs: preview.labs,
+        };
+        const validatedPayload =
+          clinicalImportExecuteRequestSchema.parse(importPayload);
         const result = await executeClinicalImport(
           targetUserId,
-          {
-            vitals: preview.vitals,
-            labs: preview.labs,
-          },
+          validatedPayload,
           authenticatedUserId
         );
         return res.status(201).json(result);

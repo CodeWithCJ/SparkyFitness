@@ -82,7 +82,23 @@ export function parseXml(xmlString: string): XmlNode {
       return null;
     }
 
-    // Check for end tag or DOCTYPE
+    // Check for CDATA
+    if (cleanXml.startsWith('<![CDATA[', pos)) {
+      const cdataEnd = cleanXml.indexOf(']]>', pos + 9);
+      if (cdataEnd !== -1) {
+        const cdataText = cleanXml.slice(pos + 9, cdataEnd);
+        pos = cdataEnd + 3;
+        return {
+          tag: '',
+          localName: '',
+          attributes: {},
+          children: [],
+          text: cdataText,
+        };
+      }
+    }
+
+    // Check for DOCTYPE or other DTD declarations
     if (cleanXml.startsWith('<!', pos)) {
       const close = cleanXml.indexOf('>', pos);
       if (close !== -1) {
@@ -105,15 +121,27 @@ export function parseXml(xmlString: string): XmlNode {
     const localName = colonIdx !== -1 ? fullTag.slice(colonIdx + 1) : fullTag;
     const namespace = colonIdx !== -1 ? fullTag.slice(0, colonIdx) : undefined;
 
-    // Attributes
+    // Attributes - scan properly skipping quotes
     const attrStart = pos;
     let isSelfClosing = false;
+    let inQuote: '"' | "'" | null = null;
 
-    while (pos < len && cleanXml[pos] !== '>') {
-      if (cleanXml[pos] === '/' && cleanXml[pos + 1] === '>') {
-        isSelfClosing = true;
-        pos++;
-        break;
+    while (pos < len) {
+      const ch = cleanXml[pos];
+      if (inQuote) {
+        if (ch === inQuote) {
+          inQuote = null;
+        }
+      } else {
+        if (ch === '"' || ch === "'") {
+          inQuote = ch;
+        } else if (ch === '/' && cleanXml[pos + 1] === '>') {
+          isSelfClosing = true;
+          pos++;
+          break;
+        } else if (ch === '>') {
+          break;
+        }
       }
       pos++;
     }
@@ -158,7 +186,12 @@ export function parseXml(xmlString: string): XmlNode {
       } else if (cleanXml[pos] === '<') {
         const child = parseElement();
         if (child) {
-          node.children.push(child);
+          if (!child.tag && child.text) {
+            // CDATA node text
+            textBuf += child.text;
+          } else {
+            node.children.push(child);
+          }
         } else {
           pos++;
         }

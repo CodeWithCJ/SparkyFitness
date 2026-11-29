@@ -143,7 +143,8 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
     );
     expect(payload.results).toHaveLength(1);
     expect(payload.results[0]).toEqual({
-      marker_name: 'Glucose',
+      marker_key: 'fasting_glucose',
+      marker_name: null,
       value_numeric: 95,
       unit: 'mg/dL',
       ref_range_low: null,

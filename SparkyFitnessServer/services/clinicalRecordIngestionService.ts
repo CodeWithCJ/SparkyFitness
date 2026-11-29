@@ -12,6 +12,7 @@ import type {
   ClinicalImportExecuteRequest,
   ClinicalImportExecuteResponse,
 } from '@workspace/shared';
+import { findLabMarkerPreset } from '@workspace/shared';
 
 export type {
   ClinicalImportPreviewResponse,
@@ -128,33 +129,54 @@ export async function executeClinicalImport(
       }
 
       for (const [entryDate, group] of labsByDate.entries()) {
-        const reportPayload = {
-          client_request_id: buildDateGroupRequestId(baseRequestId, entryDate),
-          lab_name: 'Clinical Health Record Import',
-          entry_date: entryDate,
-          results: group.map((l) => ({
-            marker_name: l.markerName,
-            value_numeric: l.valueNumeric!,
-            unit: l.unit ?? '',
-            ref_range_low: l.refRangeLow ?? null,
-            ref_range_high: l.refRangeHigh ?? null,
-          })),
-        };
+        const MAX_RESULTS_PER_REPORT = 200;
+        const totalChunks = Math.ceil(group.length / MAX_RESULTS_PER_REPORT);
 
-        try {
-          const reportRes = await labResultRepository.importLabReport(
-            userId,
-            reportPayload,
-            actor
+        for (let chunkIdx = 0; chunkIdx < totalChunks; chunkIdx++) {
+          const chunk = group.slice(
+            chunkIdx * MAX_RESULTS_PER_REPORT,
+            (chunkIdx + 1) * MAX_RESULTS_PER_REPORT
           );
-          if (reportRes && reportRes.report) {
-            labReportId = reportRes.report.id;
-            labsImported += (reportRes.results || []).length;
+          const chunkRequestId =
+            totalChunks === 1
+              ? buildDateGroupRequestId(baseRequestId, entryDate)
+              : buildDateGroupRequestId(
+                  baseRequestId,
+                  `${entryDate}_part_${chunkIdx + 1}`
+                );
+
+          const reportPayload = {
+            client_request_id: chunkRequestId,
+            lab_name: 'Clinical Health Record Import',
+            entry_date: entryDate,
+            results: chunk.map((l) => {
+              const preset = findLabMarkerPreset(l.markerName);
+              return {
+                marker_key: preset?.key ?? null,
+                marker_name: preset ? null : l.markerName,
+                value_numeric: l.valueNumeric!,
+                unit: l.unit ?? '',
+                ref_range_low: l.refRangeLow ?? null,
+                ref_range_high: l.refRangeHigh ?? null,
+              };
+            }),
+          };
+
+          try {
+            const reportRes = await labResultRepository.importLabReport(
+              userId,
+              reportPayload,
+              actor
+            );
+            if (reportRes && reportRes.report) {
+              labReportId = reportRes.report.id;
+              labsImported += (reportRes.results || []).length;
+            }
+          } catch (err) {
+            errors.push(
+              `Failed to import lab report for ${entryDate}${totalChunks > 1 ? ` (part ${chunkIdx + 1})` : ''}: ${err instanceof Error ? err.message : String(err)}`
+            );
           }
-        } catch (err) {
-          errors.push(
-            `Failed to import lab report for ${entryDate}: ${err instanceof Error ? err.message : String(err)}`
-          );
         }
       }
     }

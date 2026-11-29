@@ -8,6 +8,12 @@ import type { ClinicalImportPreviewResponse } from '@/api/ClinicalRecords/clinic
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
+jest.mock('@/hooks/Settings/useWebFeatures', () => ({
+  useWebFeatures: () => ({
+    isShown: () => true,
+    isEnabled: () => true,
+  }),
+}));
 jest.mock('@/api/ClinicalRecords/clinicalRecordsApi');
 jest.mock('@/hooks/use-toast', () => ({ toast: jest.fn() }));
 
@@ -163,10 +169,10 @@ describe('ClinicalRecordImportDialog', () => {
     fireEvent.change(input, { target: { files: [file] } });
 
     await waitFor(() => {
-      expect(screen.getByText(/Import 3 Records/i)).toBeInTheDocument();
+      expect(screen.getByText(/Import 2 Records/i)).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByText(/Import 3 Records/i));
+    fireEvent.click(screen.getByText(/Import 2 Records/i));
 
     await waitFor(() => {
       expect(api.executeClinicalImport).toHaveBeenCalledWith({
