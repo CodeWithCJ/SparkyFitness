@@ -81,6 +81,28 @@ jest.mock('@/utils/workoutSounds', () => ({
   playIntervalCue: jest.fn(),
 }));
 
+let mockSignals: unknown[] = [];
+jest.mock('@/hooks/Exercises/useWorkoutCoaching', () => ({
+  fetchWorkoutCoachingSignals: jest.fn(async () => ({
+    signals: mockSignals,
+  })),
+}));
+
+// "Too easy" twice in a row: adaptive coaching would add one increment.
+const tooEasySignal = {
+  exercise_id: 'bench',
+  last_performed_date: '2026-11-27',
+  days_since_last_performed: 2,
+  last_difficulty: 'too_easy',
+  last_pain: null,
+  too_easy_streak: 2,
+  too_hard_streak: 0,
+  pain_streak: 0,
+  avg_rpe: null,
+  avg_rir: null,
+  sessions_in_variation_window: 1,
+};
+
 const presetWith = (settings: Record<string, number | null>) =>
   ({
     id: 'preset-gslp',
@@ -121,6 +143,7 @@ const start = (preset: WorkoutPreset) => {
 describe('WorkoutPlaybackPage failure deloads and AMRAP bonus (#3834)', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    mockSignals = [];
   });
 
   it('deloads the working sets once the misses exceed the failures allowed', async () => {
@@ -141,6 +164,16 @@ describe('WorkoutPlaybackPage failure deloads and AMRAP bonus (#3834)', () => {
     start(presetWith({ failures_allowed: 1 }));
     // Nothing changes, so the preset's planned weights stay.
     await waitFor(() => expect(weights()).toEqual(['40', '60', '60', '60']));
+  });
+
+  it('does not let a "too easy" signal raise the weight during a hold', async () => {
+    mockRecentSessions = [greyskullSession('2026-11-27', 60, [5, 5, 3])];
+    mockSignals = [tooEasySignal];
+    start(presetWith({ failures_allowed: 1 }));
+    // Without the hold, coaching would add 2.5 kg to the planned 60.
+    await waitFor(() => expect(weights()).toEqual(['40', '60', '60', '60']));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(weights()).toEqual(['40', '60', '60', '60']);
   });
 
   it('adds the bonus increment after a big AMRAP set', async () => {

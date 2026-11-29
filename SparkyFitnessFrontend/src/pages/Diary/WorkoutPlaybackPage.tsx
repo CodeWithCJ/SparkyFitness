@@ -20,12 +20,14 @@ import {
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import {
-  applyAdaptiveLoadFactorKg,
+  adaptiveAdjustmentForProgression,
+  applyDeloadFactorKg,
   distributeProgressionReps,
   evaluateProgression,
   type CompletedSetHistory,
   type ExerciseProgressionConfig,
   type LastExercisePerformance,
+  type ProgressionEvaluationResult,
 } from '@workspace/shared';
 import {
   DEFAULT_REST_SECONDS,
@@ -239,9 +241,12 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
 
     const evaluateDraftProgression = async () => {
       let hasChanges = false;
-      // Exercises the engine deloaded (#3834); adaptive coaching leaves them
-      // alone, so a deload is neither undone nor lightened a second time.
-      const deloaded = new Set<WorkoutPlaybackExerciseDraft>();
+      // Each exercise's progression result, so adaptive coaching can respect
+      // a deload or a failure hold (#3834).
+      const progressionResults = new Map<
+        WorkoutPlaybackExerciseDraft,
+        ProgressionEvaluationResult
+      >();
       const isStandard = (draft.workout_format ?? 'standard') === 'standard';
       // Adaptive coaching (#1560): recent feedback per exercise. A failed
       // fetch just means no adjustments; it never blocks the workout.
@@ -365,6 +370,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
               };
 
               const progression = evaluateProgression(config, lastPerf);
+              progressionResults.set(exercise, progression);
 
               // Deload (#3834): each working set drops from its own prior
               // weight, rounded down to a loadable step in the lifter's unit.
@@ -375,7 +381,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
                 const loadFactor = progression.loadFactor;
                 hasChanges = true;
                 let workingIndex = 0;
-                const deloadedExercise: WorkoutPlaybackExerciseDraft = {
+                return {
                   ...exercise,
                   sets: exercise.sets.map((s) => {
                     if (isWarmup(s.set_type)) return s;
@@ -387,7 +393,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
                     if (!(previousKg > 0)) return s;
                     return {
                       ...s,
-                      weight: applyAdaptiveLoadFactorKg(
+                      weight: applyDeloadFactorKg(
                         previousKg,
                         loadFactor,
                         progressionUnit
@@ -395,8 +401,6 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
                     };
                   }),
                 };
-                deloaded.add(deloadedExercise);
-                return deloadedExercise;
               }
 
               if (progression.goalAchieved) {
@@ -491,8 +495,11 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
           ? { ...usual, suggest_variation: true }
           : usual;
         if (original.sets.some((s) => s.completed)) return usual;
-        if (deloaded.has(engineResult)) return withVariation;
-        const adjustment = decideAdaptiveAdjustment(signal);
+        // A deload turns coaching off; a hold cancels a coaching increase.
+        const adjustment = adaptiveAdjustmentForProgression(
+          decideAdaptiveAdjustment(signal),
+          progressionResults.get(original)
+        );
         const engineChanged = engineResult !== original;
         // Nothing to add when the engine is already stepping up.
         if (!adjustment.reason || (adjustment.addIncrement && engineChanged)) {

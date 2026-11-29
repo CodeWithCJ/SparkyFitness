@@ -8,13 +8,15 @@
 -- amrap_bonus_reps: reps on the last working AMRAP set that earn a larger
 -- increment; amrap_bonus_multiplier is that increment's multiple (null = 2).
 -- The ranges match FAILURES_ALLOWED_MAX and friends in
--- shared/src/types/progression.ts.
+-- shared/src/types/progression.ts. The two decimals are unconstrained numeric
+-- so a value the API accepts (a 1.25x multiplier) is stored as sent rather
+-- than rounded, and only the range checks bound them.
 
 ALTER TABLE public.workout_preset_exercises
   ADD COLUMN IF NOT EXISTS failures_allowed smallint,
-  ADD COLUMN IF NOT EXISTS deload_percent numeric(4, 1),
+  ADD COLUMN IF NOT EXISTS deload_percent numeric,
   ADD COLUMN IF NOT EXISTS amrap_bonus_reps smallint,
-  ADD COLUMN IF NOT EXISTS amrap_bonus_multiplier numeric(3, 1);
+  ADD COLUMN IF NOT EXISTS amrap_bonus_multiplier numeric;
 
 DO $$
 BEGIN

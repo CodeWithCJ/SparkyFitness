@@ -1,9 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import {
+  NO_ADAPTIVE_ADJUSTMENT,
+  adaptiveAdjustmentForProgression,
+  applyDeloadFactor,
+  applyDeloadFactorKg,
   distributeProgressionReps,
   evaluateProgression,
   ExerciseProgressionConfig,
   LastExercisePerformance,
+  ProgressionEvaluationResult,
 } from '@workspace/shared';
 
 describe('Progression Engine - Unit Tests', () => {
@@ -366,6 +371,33 @@ describe('failure handling and AMRAP bonus (#3834)', () => {
     expect(result.status).toBe('MAINTAIN_TARGET');
   });
 
+  it('does not count an earlier drop set as a working set', () => {
+    const earlier = session(100, [5, 5, 4], 'Working Set');
+    earlier.sets.push({
+      setNumber: 4,
+      reps: 8,
+      weight: 80,
+      setType: 'Drop Set',
+    });
+    const result = evaluateProgression(
+      { ...greyskull, failuresAllowed: 1 },
+      last(session(100, [5, 5, 4], 'Working Set'), earlier)
+    );
+    // [5, 5, 4] plus an 8-rep drop set is still a miss, so this deloads.
+    expect(result.status).toBe('DELOAD');
+    expect(result.consecutiveFailures).toBe(2);
+  });
+
+  it('deloads onto a loadable step even for a small percentage', () => {
+    // 51 kg x 0.99 = 50.49, rounded down to 50 (not 51 - 2.5 = 48.5).
+    const result = evaluateProgression(
+      { ...greyskull, failuresAllowed: 0, deloadPercent: 1 },
+      last(session(51, [5, 5, 4]))
+    );
+    expect(result.status).toBe('DELOAD');
+    expect(result.suggestedWeight).toBe(50);
+  });
+
   it('reads the AMRAP set past a trailing drop set', () => {
     const current = session(100, [5, 5, 10]);
     current.sets.push({
@@ -379,5 +411,64 @@ describe('failure handling and AMRAP bonus (#3834)', () => {
       last(current)
     );
     expect(result.status).toBe('PROGRESSION_BONUS_INCREASE');
+  });
+});
+
+describe('applyDeloadFactor (#3834)', () => {
+  it('rounds down to a loadable step in the unit', () => {
+    expect(applyDeloadFactor(100, 0.9, 'kg')).toBe(90);
+    expect(applyDeloadFactor(62.5, 0.9, 'kg')).toBe(55);
+    expect(applyDeloadFactor(51, 0.99, 'kg')).toBe(50);
+    expect(applyDeloadFactor(135, 0.9, 'lbs')).toBe(120);
+  });
+
+  it('leaves a weight it cannot take a step off unchanged', () => {
+    expect(applyDeloadFactor(2.5, 0.9, 'kg')).toBe(2.5);
+    expect(applyDeloadFactor(0, 0.9, 'kg')).toBe(0);
+    expect(applyDeloadFactor(100, 1, 'kg')).toBe(100);
+  });
+
+  it('rounds a stored kg weight in pounds for a pounds lifter', () => {
+    const LB = 0.45359237;
+    expect(applyDeloadFactorKg(135 * LB, 0.9, 'lbs')).toBeCloseTo(120 * LB, 3);
+    expect(applyDeloadFactorKg(62.5, 0.9, 'kg')).toBe(55);
+  });
+});
+
+describe('adaptiveAdjustmentForProgression (#3834)', () => {
+  const tooEasy = {
+    ...NO_ADAPTIVE_ADJUSTMENT,
+    reason: 'too_easy_repeated' as const,
+    addIncrement: true,
+  };
+  const pain = {
+    ...NO_ADAPTIVE_ADJUSTMENT,
+    reason: 'pain_reported' as const,
+    blockIncrease: true,
+    loadFactor: 0.9,
+  };
+  const result = (status: ProgressionEvaluationResult['status']) =>
+    ({ status }) as ProgressionEvaluationResult;
+
+  it('turns coaching off on a deload', () => {
+    expect(adaptiveAdjustmentForProgression(pain, result('DELOAD'))).toBe(
+      NO_ADAPTIVE_ADJUSTMENT
+    );
+  });
+
+  it('cancels a coaching increase during a failure hold', () => {
+    expect(
+      adaptiveAdjustmentForProgression(tooEasy, result('FAILURE_HOLD'))
+    ).toBe(NO_ADAPTIVE_ADJUSTMENT);
+  });
+
+  it('keeps other adjustments as they are', () => {
+    expect(adaptiveAdjustmentForProgression(pain, result('FAILURE_HOLD'))).toBe(
+      pain
+    );
+    expect(
+      adaptiveAdjustmentForProgression(tooEasy, result('MAINTAIN_TARGET'))
+    ).toBe(tooEasy);
+    expect(adaptiveAdjustmentForProgression(tooEasy, null)).toBe(tooEasy);
   });
 });

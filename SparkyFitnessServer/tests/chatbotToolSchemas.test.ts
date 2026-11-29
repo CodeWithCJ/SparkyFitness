@@ -12,6 +12,7 @@ import { manageFoodInput, manageFoodSchema } from '../ai/tools/schemas/food.js';
 import {
   manageExerciseInput,
   manageExerciseSchema,
+  presetExerciseSchema,
 } from '../ai/tools/schemas/exercise.js';
 import {
   manageWorkoutPlansInput,
@@ -904,5 +905,31 @@ describe('strict discriminated-union validation schemas', () => {
       plan_name: 'Updated Plan Name',
     });
     expect(result.success).toBe(true);
+  });
+});
+
+describe('preset failure handling fields (#3834)', () => {
+  const exerciseId = '00000000-0000-4000-8000-000000000001';
+  const parse = (failures_allowed: unknown) =>
+    presetExerciseSchema.safeParse({
+      exercise_id: exerciseId,
+      failures_allowed,
+    });
+
+  it('rejects a boolean or empty string rather than reading it as 0', () => {
+    expect(parse(false).success).toBe(false);
+    expect(parse(true).success).toBe(false);
+    expect(parse('').success).toBe(false);
+    expect(parse('  ').success).toBe(false);
+  });
+
+  it('accepts 0, numeric strings, null and leaving it out', () => {
+    expect(parse(0).data?.failures_allowed).toBe(0);
+    expect(parse('2').data?.failures_allowed).toBe(2);
+    expect(parse(null).data?.failures_allowed).toBeNull();
+    expect(
+      presetExerciseSchema.safeParse({ exercise_id: exerciseId }).data
+        ?.failures_allowed
+    ).toBeUndefined();
   });
 });

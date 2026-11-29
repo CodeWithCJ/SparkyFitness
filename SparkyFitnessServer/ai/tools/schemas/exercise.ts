@@ -298,13 +298,23 @@ const presetProgressionFields = {
     .describe(
       'Optional per-set ramp in kg within ONE session: each successive working set is pre-filled this much heavier than the first (negative = back-off sets ramp down). Warm-up and drop sets are skipped. Not the between-session progression increment.'
     ),
-  failures_allowed: z.coerce
-    .number()
-    .int()
-    .min(0)
-    .max(FAILURES_ALLOWED_MAX)
-    .nullable()
-    .optional()
+  // 0 is a real setting (deload after the first miss), so a boolean or an
+  // empty string must not coerce to it; null stays the way to turn it off.
+  failures_allowed: z
+    .preprocess(
+      (value) =>
+        typeof value === 'boolean' ||
+        (typeof value === 'string' && value.trim() === '')
+          ? Number.NaN
+          : value,
+      z.coerce
+        .number()
+        .int()
+        .min(0)
+        .max(FAILURES_ALLOWED_MAX)
+        .nullable()
+        .optional()
+    )
     .describe(
       'Weight progression only: consecutive sessions that may miss the goal (holding the weight) before a deload; 0 deloads after the first miss. Null = off (the weight just holds)'
     ),

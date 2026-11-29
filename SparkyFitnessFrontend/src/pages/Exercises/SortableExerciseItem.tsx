@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -191,6 +191,22 @@ function boundedSetting(
 const optionalText = (value: number | null | undefined) =>
   value == null ? '' : String(value);
 
+/** What each failure-handling field accepts; the multiple must be above 1. */
+const FAILURE_SETTING_BOUNDS = {
+  failures_allowed: { min: 0, max: FAILURES_ALLOWED_MAX, integer: true },
+  deload_percent: {
+    min: DELOAD_PERCENT_MIN,
+    max: DELOAD_PERCENT_MAX,
+    integer: false,
+  },
+  amrap_bonus_reps: { min: 1, max: AMRAP_BONUS_REPS_MAX, integer: true },
+  amrap_bonus_multiplier: {
+    min: 1.1,
+    max: AMRAP_BONUS_MULTIPLIER_MAX,
+    integer: false,
+  },
+} as const;
+
 export const SortableExerciseItem = ({
   ex,
   exerciseIndex,
@@ -374,41 +390,29 @@ export const SortableExerciseItem = ({
     );
   };
 
-  const handleFailuresAllowedChange = (text: string) => {
-    setFailuresAllowed(text);
-    onExerciseFieldChange?.(
-      exerciseIndex,
-      'failures_allowed',
-      boundedSetting(text, 0, FAILURES_ALLOWED_MAX, true)
-    );
-  };
-
-  const handleDeloadPercentChange = (text: string) => {
-    setDeloadPercent(text);
-    onExerciseFieldChange?.(
-      exerciseIndex,
-      'deload_percent',
-      boundedSetting(text, DELOAD_PERCENT_MIN, DELOAD_PERCENT_MAX, false)
-    );
-  };
-
-  const handleAmrapBonusRepsChange = (text: string) => {
-    setAmrapBonusReps(text);
-    onExerciseFieldChange?.(
-      exerciseIndex,
-      'amrap_bonus_reps',
-      boundedSetting(text, 1, AMRAP_BONUS_REPS_MAX, true)
-    );
-  };
-
-  const handleAmrapBonusMultiplierChange = (text: string) => {
-    setAmrapBonusMultiplier(text);
-    onExerciseFieldChange?.(
-      exerciseIndex,
-      'amrap_bonus_multiplier',
-      // The multiple must be above 1; the column keeps one decimal.
-      boundedSetting(text, 1.1, AMRAP_BONUS_MULTIPLIER_MAX, false)
-    );
+  // Typed text is kept while typing and stored bounded; on blur the field
+  // shows the bounded value, so what is shown is what will be saved.
+  const failureSettingInput = (
+    field: keyof typeof FAILURE_SETTING_BOUNDS,
+    text: string,
+    setText: (value: string) => void
+  ) => {
+    const bounds = FAILURE_SETTING_BOUNDS[field];
+    const stored = () =>
+      boundedSetting(text, bounds.min, bounds.max, bounds.integer);
+    return {
+      value: text,
+      onChange: (e: ChangeEvent<HTMLInputElement>) => {
+        const next = e.target.value;
+        setText(next);
+        onExerciseFieldChange?.(
+          exerciseIndex,
+          field,
+          boundedSetting(next, bounds.min, bounds.max, bounds.integer)
+        );
+      },
+      onBlur: () => setText(optionalText(stored())),
+    };
   };
 
   // Failure handling and the AMRAP bonus apply to weight progression only.
@@ -766,10 +770,11 @@ export const SortableExerciseItem = ({
                         'workoutPresetForm.rampPlaceholder',
                         'Off'
                       )}
-                      value={failuresAllowed}
-                      onChange={(e) =>
-                        handleFailuresAllowedChange(e.target.value)
-                      }
+                      {...failureSettingInput(
+                        'failures_allowed',
+                        failuresAllowed,
+                        setFailuresAllowed
+                      )}
                     />
                     <span className="text-xs text-muted-foreground">−</span>
                     <Input
@@ -784,10 +789,11 @@ export const SortableExerciseItem = ({
                       )}
                       placeholder={String(DEFAULT_DELOAD_PERCENT)}
                       disabled={failuresAllowed.trim() === ''}
-                      value={deloadPercent}
-                      onChange={(e) =>
-                        handleDeloadPercentChange(e.target.value)
-                      }
+                      {...failureSettingInput(
+                        'deload_percent',
+                        deloadPercent,
+                        setDeloadPercent
+                      )}
                     />
                     <span className="text-xs text-muted-foreground">%</span>
                   </div>
@@ -822,17 +828,18 @@ export const SortableExerciseItem = ({
                         'workoutPresetForm.rampPlaceholder',
                         'Off'
                       )}
-                      value={amrapBonusReps}
-                      onChange={(e) =>
-                        handleAmrapBonusRepsChange(e.target.value)
-                      }
+                      {...failureSettingInput(
+                        'amrap_bonus_reps',
+                        amrapBonusReps,
+                        setAmrapBonusReps
+                      )}
                     />
                     <span className="text-xs text-muted-foreground">×</span>
                     <Input
                       type="number"
-                      min={1.5}
+                      min={FAILURE_SETTING_BOUNDS.amrap_bonus_multiplier.min}
                       max={AMRAP_BONUS_MULTIPLIER_MAX}
-                      step={0.5}
+                      step={0.1}
                       className="h-8 w-16 shrink-0 text-xs bg-background"
                       aria-label={t(
                         'exercises.sortableExerciseItem.amrapBonusMultiplier',
@@ -840,10 +847,11 @@ export const SortableExerciseItem = ({
                       )}
                       placeholder={String(DEFAULT_AMRAP_BONUS_MULTIPLIER)}
                       disabled={amrapBonusReps.trim() === ''}
-                      value={amrapBonusMultiplier}
-                      onChange={(e) =>
-                        handleAmrapBonusMultiplierChange(e.target.value)
-                      }
+                      {...failureSettingInput(
+                        'amrap_bonus_multiplier',
+                        amrapBonusMultiplier,
+                        setAmrapBonusMultiplier
+                      )}
                     />
                   </div>
                 </div>

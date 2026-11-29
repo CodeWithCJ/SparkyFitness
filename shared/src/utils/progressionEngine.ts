@@ -6,7 +6,11 @@ import {
   LastExercisePerformance,
   ProgressionEvaluationResult,
 } from '../types/progression.ts';
-import { applyAdaptiveLoadFactor } from './adaptiveCoaching.ts';
+import {
+  NO_ADAPTIVE_ADJUSTMENT,
+  adaptiveWeightStep,
+  type AdaptiveAdjustment,
+} from './adaptiveCoaching.ts';
 import { isWarmupOrDropSetType } from './dropSetCalculator.ts';
 
 /**
@@ -65,6 +69,44 @@ function sessionMeetsGoal(
   return total >= (config.repGoal ?? config.targetSets * 8);
 }
 
+const KG_PER_LB = 0.45359237;
+
+/**
+ * A deload of a weight in the lifter's unit: the weight times the factor,
+ * rounded down to a loadable step (2.5 kg / 5 lb). A weight the deload
+ * cannot take a step off (the result would not be lighter, or not above
+ * zero) is returned unchanged, so the lift holds instead.
+ */
+export function applyDeloadFactor(
+  weight: number,
+  loadFactor: number,
+  unit: 'kg' | 'lbs'
+): number {
+  if (!(weight > 0) || !(loadFactor < 1)) return weight;
+  const step = adaptiveWeightStep(unit);
+  // Rounded to 2 decimals first so float noise (62.5 * 0.9) cannot drop a
+  // whole step.
+  const scaled = Math.round(weight * loadFactor * 100) / 100;
+  const rounded = Math.round(Math.floor(scaled / step) * step * 100) / 100;
+  return rounded > 0 && rounded < weight ? rounded : weight;
+}
+
+/**
+ * {@link applyDeloadFactor} for a stored kg weight: rounded in the lifter's
+ * unit, returned in kg.
+ */
+export function applyDeloadFactorKg(
+  weightKg: number,
+  loadFactor: number,
+  unit: 'kg' | 'lbs'
+): number {
+  if (unit === 'kg') return applyDeloadFactor(weightKg, loadFactor, 'kg');
+  const pounds = weightKg / KG_PER_LB;
+  const deloaded = applyDeloadFactor(pounds, loadFactor, 'lbs');
+  if (deloaded === pounds) return weightKg;
+  return Math.round(deloaded * KG_PER_LB * 10000) / 10000;
+}
+
 /** Two base weights in the display unit count as the same load. */
 function sameLoad(a: number, b: number): boolean {
   return Math.abs(a - b) < 0.05;
@@ -82,7 +124,12 @@ function consecutiveFailures(
   let failures = 1;
   for (const session of lastPerformance.earlierSessions ?? []) {
     if (!sameLoad(session.baseWeight, lastPerformance.baseWeight)) break;
-    if (sessionMeetsGoal(config, session.sets)) break;
+    // A drop set after the working sets is not a working set, so it must
+    // not turn a missed session into a met one.
+    const workingSets = session.sets.filter(
+      (s) => !isWarmupOrDropSetType(s.setType)
+    );
+    if (sessionMeetsGoal(config, workingSets)) break;
     failures += 1;
   }
   return failures;
@@ -124,7 +171,7 @@ function failureOutcome(
   if (failures > config.failuresAllowed) {
     const percent = config.deloadPercent ?? DEFAULT_DELOAD_PERCENT;
     const loadFactor = 1 - percent / 100;
-    const deloaded = applyAdaptiveLoadFactor(
+    const deloaded = applyDeloadFactor(
       lastPerformance.baseWeight,
       loadFactor,
       config.weightUnit ?? 'kg'
@@ -318,6 +365,24 @@ export function evaluateProgression(
       message: holdMessage,
     }
   );
+}
+
+/**
+ * Adaptive coaching (#1560) as it applies on top of a progression result:
+ * a deload (#3834) already lightens the day, so coaching neither undoes nor
+ * repeats it, and a failure hold cancels a coaching increase, since the
+ * lifter chose to hold the weight after a miss. Shared so web and mobile
+ * apply the same rules.
+ */
+export function adaptiveAdjustmentForProgression(
+  adjustment: AdaptiveAdjustment,
+  progression: ProgressionEvaluationResult | null | undefined
+): AdaptiveAdjustment {
+  if (progression?.status === 'DELOAD') return NO_ADAPTIVE_ADJUSTMENT;
+  if (progression?.status === 'FAILURE_HOLD' && adjustment.addIncrement) {
+    return NO_ADAPTIVE_ADJUSTMENT;
+  }
+  return adjustment;
 }
 
 /**

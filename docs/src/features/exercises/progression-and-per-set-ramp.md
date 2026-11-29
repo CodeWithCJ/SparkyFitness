@@ -2,12 +2,12 @@
 
 Workout presets have two separate ways to move the weight for you. They sit side by side in the preset editor but answer different questions:
 
-|                                | Progression                                                | Add per set (ramp)             |
-| :----------------------------- | :--------------------------------------------------------- | :----------------------------- |
-| **When it changes the weight** | Next workout                                               | Next set, in the same workout  |
-| **Condition**                  | Only after you hit your rep goal                           | Always                         |
-| **Example**                    | 3 × 5 at 60 kg, all reps hit → next week starts at 62.5 kg | Today: 60 → 62.5 → 65 kg       |
-| **Editor field**               | Progression mode, rep goal, increment                      | **Add per set (this workout)** |
+|                                | Progression                                                                       | Add per set (ramp)             |
+| :----------------------------- | :-------------------------------------------------------------------------------- | :----------------------------- |
+| **When it changes the weight** | Next workout                                                                      | Next set, in the same workout  |
+| **Condition**                  | After you hit your rep goal (or, if you allow it, a deload after repeated misses) | Always                         |
+| **Example**                    | 3 × 5 at 60 kg, all reps hit → next week starts at 62.5 kg                        | Today: 60 → 62.5 → 65 kg       |
+| **Editor field**               | Progression mode, rep goal, increment                                             | **Add per set (this workout)** |
 
 You can use both. Progression sets the weight your first working set starts at, and the ramp steps up (or down) from there.
 

@@ -255,13 +255,35 @@ function formatIncrementForInput(kg: number, unit: 'kg' | 'lbs'): string {
 const optionalText = (value: number | null | undefined) =>
   value == null ? '' : String(value);
 
+/** What each failure-handling field (#3834) accepts; the multiple is above 1. */
+const FAILURE_SETTING_BOUNDS = {
+  failuresAllowed: { min: 0, max: FAILURES_ALLOWED_MAX, integer: true },
+  deloadPercent: {
+    min: DELOAD_PERCENT_MIN,
+    max: DELOAD_PERCENT_MAX,
+    integer: false,
+  },
+  amrapBonusReps: { min: 1, max: AMRAP_BONUS_REPS_MAX, integer: true },
+  amrapBonusMultiplier: {
+    min: 1.1,
+    max: AMRAP_BONUS_MULTIPLIER_MAX,
+    integer: false,
+  },
+} as const;
+
+type FailureSettingField = keyof typeof FAILURE_SETTING_BOUNDS;
+
 /**
- * A typed failure-handling or AMRAP setting (#3834): unreadable or empty is
- * null (off, or the default), anything else is held within what the server
- * takes.
+ * A typed failure-handling or AMRAP setting: unreadable or empty is null
+ * (off, or the default), anything else is held within what the server takes.
  */
-function boundedSetting(num: number, min: number, max: number): number | null {
-  return isNaN(num) ? null : Math.min(max, Math.max(min, num));
+function boundedSetting(
+  text: string,
+  field: FailureSettingField
+): number | null {
+  const bounds = FAILURE_SETTING_BOUNDS[field];
+  const num = bounds.integer ? parseInt(text, 10) : parseDecimalInput(text);
+  return isNaN(num) ? null : Math.min(bounds.max, Math.max(bounds.min, num));
 }
 
 /**
@@ -502,10 +524,6 @@ function ActiveWorkoutExerciseCard({
   const isWeightProgression =
     (editMode === 'rep_goal' || editMode === 'fixed') &&
     editIncrementType === 'weight';
-  const offPlaceholder = t('activeWorkout.progression.optionOff', {
-    defaultValue: 'Off',
-  });
-
   const handleCommitProgression = useCallback(
     (patch: ExerciseProgressionPatch) => {
       onUpdateProgression?.(exercise.id, patch);
@@ -540,6 +558,24 @@ function ActiveWorkoutExerciseCard({
     },
     [handleCommitProgression, weightUnit]
   );
+
+  // Typed text is kept while typing and stored bounded; on blur the field
+  // shows the bounded value, so what is shown is what will be saved.
+  const failureSettingInput = (
+    field: FailureSettingField,
+    text: string,
+    setText: (value: string) => void
+  ) => ({
+    value: text,
+    onChangeText: (val: string) => {
+      setText(val);
+      handleCommitProgression({ [field]: boundedSetting(val, field) });
+    },
+    onBlur: () => setText(optionalText(boundedSetting(text, field))),
+  });
+  const offPlaceholder = t('activeWorkout.progression.optionOff', {
+    defaultValue: 'Off',
+  });
 
   // Assumed (placeholder) weight/reps per row — live only.
   const assumedSetValues = useLiveAssumedSetValues(
@@ -1119,17 +1155,11 @@ function ActiveWorkoutExerciseCard({
                           })}
                         </Text>
                         <FormInput
-                          value={editFailuresAllowed}
-                          onChangeText={(val) => {
-                            setEditFailuresAllowed(val);
-                            handleCommitProgression({
-                              failuresAllowed: boundedSetting(
-                                parseInt(val, 10),
-                                0,
-                                FAILURES_ALLOWED_MAX
-                              ),
-                            });
-                          }}
+                          {...failureSettingInput(
+                            'failuresAllowed',
+                            editFailuresAllowed,
+                            setEditFailuresAllowed
+                          )}
                           keyboardType="number-pad"
                           accessibilityLabel={t(
                             'activeWorkout.progression.deloadAfterMisses',
@@ -1152,17 +1182,11 @@ function ActiveWorkoutExerciseCard({
                           })}
                         </Text>
                         <FormInput
-                          value={editDeloadPercent}
-                          onChangeText={(val) => {
-                            setEditDeloadPercent(val);
-                            handleCommitProgression({
-                              deloadPercent: boundedSetting(
-                                parseDecimalInput(val),
-                                DELOAD_PERCENT_MIN,
-                                DELOAD_PERCENT_MAX
-                              ),
-                            });
-                          }}
+                          {...failureSettingInput(
+                            'deloadPercent',
+                            editDeloadPercent,
+                            setEditDeloadPercent
+                          )}
                           keyboardType="decimal-pad"
                           accessibilityLabel={t(
                             'activeWorkout.progression.deloadPercent',
@@ -1187,17 +1211,11 @@ function ActiveWorkoutExerciseCard({
                           })}
                         </Text>
                         <FormInput
-                          value={editAmrapBonusReps}
-                          onChangeText={(val) => {
-                            setEditAmrapBonusReps(val);
-                            handleCommitProgression({
-                              amrapBonusReps: boundedSetting(
-                                parseInt(val, 10),
-                                1,
-                                AMRAP_BONUS_REPS_MAX
-                              ),
-                            });
-                          }}
+                          {...failureSettingInput(
+                            'amrapBonusReps',
+                            editAmrapBonusReps,
+                            setEditAmrapBonusReps
+                          )}
                           keyboardType="number-pad"
                           accessibilityLabel={t(
                             'activeWorkout.progression.amrapBonusReps',
@@ -1220,17 +1238,11 @@ function ActiveWorkoutExerciseCard({
                           })}
                         </Text>
                         <FormInput
-                          value={editAmrapBonusMultiplier}
-                          onChangeText={(val) => {
-                            setEditAmrapBonusMultiplier(val);
-                            handleCommitProgression({
-                              amrapBonusMultiplier: boundedSetting(
-                                parseDecimalInput(val),
-                                1.1,
-                                AMRAP_BONUS_MULTIPLIER_MAX
-                              ),
-                            });
-                          }}
+                          {...failureSettingInput(
+                            'amrapBonusMultiplier',
+                            editAmrapBonusMultiplier,
+                            setEditAmrapBonusMultiplier
+                          )}
                           keyboardType="decimal-pad"
                           accessibilityLabel={t(
                             'activeWorkout.progression.amrapBonusMultiplier',

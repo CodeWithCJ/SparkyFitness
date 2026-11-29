@@ -18,7 +18,9 @@ import type {
 import {
   NO_ADAPTIVE_ADJUSTMENT,
   adaptiveWeightStepKg,
+  adaptiveAdjustmentForProgression,
   applyAdaptiveLoadFactorKg,
+  applyDeloadFactorKg,
   carryDistanceFromKm,
   carryDistanceToKm,
   carryDistanceUnitLabel,
@@ -1268,7 +1270,7 @@ export function resolveAssumedSetValues(
       tier === 'working' && previous?.weight != null && previous.weight > 0;
     const progressedPreviousWeight =
       hasPreviousWorkingWeight && progressionLoadFactor != null
-        ? applyAdaptiveLoadFactorKg(
+        ? applyDeloadFactorKg(
             previous.weight as number,
             progressionLoadFactor,
             overrides?.weightUnit ?? 'kg'
@@ -1578,10 +1580,10 @@ export function resolveLiveAssumedSetValues(
   // increase, add one step, or lighten the day. Pain never adds load. A
   // deload (#3834) already lightens the day, so coaching leaves it alone
   // rather than undoing it or lightening it twice.
-  const adaptive =
-    progressionLoadFactor != null
-      ? NO_ADAPTIVE_ADJUSTMENT
-      : liveAdaptiveAdjustment(exercise, sources);
+  const adaptive = adaptiveAdjustmentForProgression(
+    liveAdaptiveAdjustment(exercise, sources),
+    progression
+  );
   const engineIncrementKg =
     config == null ? null : progressionIncrementKgFor(config, progression);
   const progressionIncrementKg = adaptive.blockIncrease

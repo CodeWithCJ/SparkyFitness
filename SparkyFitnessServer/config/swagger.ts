@@ -1129,7 +1129,8 @@ const options = {
                   amrap_bonus_multiplier: {
                     type: 'number',
                     nullable: true,
-                    exclusiveMinimum: 1,
+                    minimum: 1,
+                    exclusiveMinimum: true,
                     maximum: 5,
                     description:
                       'Multiple of the increment the AMRAP bonus adds. Null = 2.',

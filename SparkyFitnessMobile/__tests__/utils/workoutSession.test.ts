@@ -5169,6 +5169,42 @@ describe('workoutSession', () => {
             expect(result.map((r) => r.weight)).toEqual([40, 90, 90, 90]);
           });
 
+          it('keeps a "too easy" signal from adding weight during a hold', () => {
+            const result = resolveLiveAssumedSetValues(gslp, session(100, 3), {
+              plannedSetValues: {},
+              exerciseConfigs: config({ failures_allowed: 1 }),
+              weightUnit: 'kg',
+              coachingSignals: {
+                'lib-1': {
+                  exercise_id: 'lib-1',
+                  last_performed_date: '2026-11-27',
+                  days_since_last_performed: 2,
+                  last_difficulty: 'too_easy',
+                  last_pain: null,
+                  too_easy_streak: 2,
+                  too_hard_streak: 0,
+                  pain_streak: 0,
+                  avg_rpe: null,
+                  avg_rir: null,
+                  sessions_in_variation_window: 1,
+                },
+              },
+            });
+            expect(result.map((r) => r.weight)).toEqual([40, 100, 100, 100]);
+          });
+
+          it('deloads onto a loadable step for a small percentage', () => {
+            const result = resolveLiveAssumedSetValues(gslp, session(51, 3), {
+              plannedSetValues: {},
+              exerciseConfigs: config({
+                failures_allowed: 0,
+                deload_percent: 1,
+              }),
+              weightUnit: 'kg',
+            });
+            expect(result.map((r) => r.weight)).toEqual([40, 50, 50, 50]);
+          });
+
           it('picks the settings up from a preset exercise', () => {
             expect(
               liveExerciseConfigFromPreset({

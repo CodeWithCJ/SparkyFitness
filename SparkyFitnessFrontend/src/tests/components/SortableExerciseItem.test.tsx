@@ -348,6 +348,11 @@ describe('SortableExerciseItem replace/duplicate exercise actions', () => {
         null
       );
 
+      // On leaving the field it shows the value that will be saved.
+      fireEvent.change(failures, { target: { value: '9' } });
+      fireEvent.blur(failures);
+      expect(failures).toHaveValue(5);
+
       expect(screen.getByLabelText('AMRAP bonus at reps')).toHaveValue(10);
       fireEvent.change(screen.getByLabelText('Increment multiple'), {
         target: { value: '3' },

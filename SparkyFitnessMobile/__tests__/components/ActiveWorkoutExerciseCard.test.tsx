@@ -144,6 +144,7 @@ jest.mock('../../src/stores/activeWorkoutStore', () => {
     workoutFormat: 'standard',
     coachingSignals: {},
     declinedAdaptive: {},
+    earlierSessionSets: {},
   };
   return {
     __esModule: true,
@@ -838,6 +839,9 @@ describe('ActiveWorkoutExerciseCard', () => {
       expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
         failuresAllowed: 5,
       });
+      // On leaving the field it shows the value that will be saved.
+      fireEvent(getByLabelText('Misses before deload'), 'blur');
+      expect(getByLabelText('Misses before deload').props.value).toBe('5');
       fireEvent.changeText(getByLabelText('Misses before deload'), '');
       expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
         failuresAllowed: null,
