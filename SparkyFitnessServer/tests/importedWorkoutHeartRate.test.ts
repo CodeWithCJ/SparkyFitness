@@ -178,9 +178,10 @@ describe('attachHeartRateToImportedWorkouts', () => {
     );
 
     expect(attached).toBe(1);
+    // From the day before: a workout late that day can end inside the span.
     expect(getImportedSessionsWithoutHeartRate).toHaveBeenCalledWith(
       userId,
-      '2026-11-19',
+      '2026-11-18',
       '2026-11-26',
       SOURCES_WITHOUT_HEART_RATE
     );

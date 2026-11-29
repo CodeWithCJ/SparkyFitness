@@ -113,9 +113,11 @@ export async function attachHeartRateToImportedWorkouts(
   nowMs = Date.now()
 ): Promise<number> {
   try {
+    // A workout late on the day before can end inside these days, so its
+    // readings may arrive with them.
     const sessions = await getImportedSessionsWithoutHeartRate(
       userId,
-      startDate,
+      addDays(startDate, -1),
       endDate,
       SOURCES_WITHOUT_HEART_RATE
     );
