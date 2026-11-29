@@ -394,6 +394,17 @@ describe('workoutSession', () => {
 
     it('returns the trimmed source string as-is for unknown sources', () => {
       expect(getSourceLabel('MyFitnessPal')).toBe('MyFitnessPal');
+      expect(getSourceLabel(' Intervals.icu ')).toBe('Intervals.icu');
+    });
+
+    it('uses the brand name where it differs from the tag', () => {
+      expect(getSourceLabel('ZeppBridge')).toBe('Zepp');
+      expect(getSourceLabel('coros_mcp')).toBe('COROS');
+      expect(getSourceLabel('garmin_fit')).toBe('Garmin');
+    });
+
+    it('capitalizes an unknown lowercase tag', () => {
+      expect(getSourceLabel('suunto')).toBe('Suunto');
     });
   });
 

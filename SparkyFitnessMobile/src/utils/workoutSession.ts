@@ -36,6 +36,7 @@ import {
   resolveExerciseModality,
   setVolumeKg as sharedSetVolumeKg,
   setsDurationMinutes,
+  sourceDisplayName,
   weightRampStepIndexes,
 } from '@workspace/shared';
 import type { IconName } from '../components/Icon';
@@ -162,36 +163,19 @@ export function getWorkoutIcon(session: ExerciseSessionResponse): IconName {
   return 'exercise-default';
 }
 
-const SOURCE_DISPLAY_NAMES: Record<string, string> = {
-  manual: 'Sparky',
-  sparky: 'Sparky',
-  'workout plan': 'Sparky',
-  healthkit: 'Apple Health',
-  'health connect': 'Health Connect',
-  garmin: 'Garmin',
-  garmin_fit: 'Garmin',
-  strava: 'Strava',
-  fitbit: 'Fitbit',
-  withings: 'Withings',
-  coros_mcp: 'COROS',
-  zeppbridge: 'Zepp',
-  zepp: 'Zepp',
-};
+// Workouts made in the app; provider names come from the shared helper.
+const APP_SOURCES = new Set(['manual', 'sparky', 'workout plan']);
 
 /**
  * Present a human-readable label for a workout session source. This function
  * is purely presentational — editability is decided by
- * `canEditGroupedWorkout` from `@workspace/shared`, never by this label map.
+ * `canEditGroupedWorkout` from `@workspace/shared`, never by this label.
  */
 export function getSourceLabel(source: string | null | undefined): string {
-  if (source == null) {
+  if (source == null || APP_SOURCES.has(source.trim().toLowerCase())) {
     return 'Sparky';
   }
-
-  const trimmed = source.trim();
-  const normalized = trimmed.toLowerCase();
-
-  return SOURCE_DISPLAY_NAMES[normalized] ?? trimmed;
+  return sourceDisplayName(source);
 }
 
 export function formatDuration(minutes: number): string {

@@ -656,6 +656,7 @@ export const exerciseProgressResponseSchema = z.object({
   exercise_preset_entry_name: z.string().nullable().optional(),
   /** Format of the logged workout session (standard, amrap, ...), as stored when it was logged; null for an entry outside a session. Kept a plain string so a new format can't fail the whole list. */
   workout_format: z.string().nullable().optional(),
+  /** True when the entry has a route, laps or time in zone to draw, from any source; summary columns alone do not count. */
   has_telemetry: z.boolean().nullable().optional(),
   category: z.string().nullable().optional(),
   /** The entry's modality; `bodyweight_reps` sets add body weight to load. */
