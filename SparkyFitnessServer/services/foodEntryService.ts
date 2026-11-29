@@ -2393,7 +2393,11 @@ async function buildLeafFoodEntries(
         caffeine_mg: (Number(component.caffeine_mg) || 0) * multiplier,
         water_ml: (Number(component.water_ml) || 0) * multiplier,
         alcohol_g: (Number(component.alcohol_g) || 0) * multiplier,
-        added_sugars: (Number(component.added_sugars) || 0) * multiplier,
+        added_sugars:
+          component.added_sugars === null ||
+          component.added_sugars === undefined
+            ? null
+            : Number(component.added_sugars) * multiplier,
         glycemic_index: component.glycemic_index || null,
         custom_nutrients: component.custom_nutrients || null,
       });
@@ -3132,7 +3136,8 @@ async function getFoodEntryMealWithComponents(
     let totalCaffeineMg = 0;
     let totalWaterMl = 0;
     let totalAlcoholG = 0;
-    let totalAddedSugars = 0;
+    // Stays null until a component reports added sugars: unknown is not zero.
+    let totalAddedSugars: number | null = null;
     // Custom nutrient totals, keyed by the user's nutrient name.
     const totalCustomNutrients: Record<string, number> = {};
     let totalCarbsForGI = 0;
@@ -3160,7 +3165,10 @@ async function getFoodEntryMealWithComponents(
       totalCaffeineMg += (entry.caffeine_mg || 0) * ratio;
       totalWaterMl += (entry.water_ml || 0) * ratio;
       totalAlcoholG += (entry.alcohol_g || 0) * ratio;
-      totalAddedSugars += (entry.added_sugars || 0) * ratio;
+      if (entry.added_sugars !== null && entry.added_sugars !== undefined) {
+        totalAddedSugars =
+          (totalAddedSugars ?? 0) + Number(entry.added_sugars) * ratio;
+      }
       // Aggregate custom nutrients
       if (
         entry.custom_nutrients &&
@@ -3309,7 +3317,8 @@ async function getFoodEntryMealsByDate(
       let totalCaffeineMg = 0;
       let totalWaterMl = 0;
       let totalAlcoholG = 0;
-      let totalAddedSugars = 0;
+      // Stays null until a component reports added sugars: unknown is not zero.
+      let totalAddedSugars: number | null = null;
       // Custom nutrient totals, keyed by the user's nutrient name.
       const totalCustomNutrients: Record<string, number> = {};
       let totalProtein = 0;
@@ -3339,7 +3348,10 @@ async function getFoodEntryMealsByDate(
         totalCaffeineMg += (entry.caffeine_mg || 0) * ratio;
         totalWaterMl += (entry.water_ml || 0) * ratio;
         totalAlcoholG += (entry.alcohol_g || 0) * ratio;
-        totalAddedSugars += (entry.added_sugars || 0) * ratio;
+        if (entry.added_sugars !== null && entry.added_sugars !== undefined) {
+          totalAddedSugars =
+            (totalAddedSugars ?? 0) + Number(entry.added_sugars) * ratio;
+        }
         // Aggregate custom nutrients
         if (
           entry.custom_nutrients &&

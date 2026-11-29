@@ -85,6 +85,43 @@ describe('foodEntryMealService', () => {
       expect(
         meal.foods.map((f: { added_sugars: number | null }) => f.added_sugars)
       ).toEqual([null, 0, 5]);
+      expect(meal.added_sugars).toBe(5);
+    });
+
+    it('keeps the meal added sugars total null when no component reports it', async () => {
+      vi.mocked(
+        foodEntryMealRepository.getFoodEntryMealsByDate
+      ).mockResolvedValue([{ id: 'meal-1' }]);
+      vi.mocked(
+        foodRepository.getFoodEntryComponentsByFoodEntryMealId
+      ).mockResolvedValue([
+        { quantity: 50, serving_size: 100, unit: 'g', added_sugars: null },
+      ]);
+
+      const [meal] = await getFoodEntryMealsByDate(
+        'user-1',
+        'user-1',
+        '2026-11-19'
+      );
+
+      expect(meal.added_sugars).toBeNull();
+    });
+  });
+
+  describe('getFoodEntryMealWithComponents', () => {
+    it('keeps the meal added sugars total null when no component reports it', async () => {
+      vi.mocked(foodEntryMealRepository.getFoodEntryMealById).mockResolvedValue(
+        { id: 'meal-1', quantity: 1 }
+      );
+      vi.mocked(
+        foodRepository.getFoodEntryComponentsByFoodEntryMealId
+      ).mockResolvedValue([
+        { quantity: 50, serving_size: 100, unit: 'g', added_sugars: null },
+      ]);
+
+      const meal = await getFoodEntryMealWithComponents('user-1', 'meal-1');
+
+      expect(meal?.added_sugars).toBeNull();
     });
   });
 
