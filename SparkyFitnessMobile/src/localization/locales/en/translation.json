@@ -3666,10 +3666,14 @@
   "whatsNewPage": {
     "title": "What's New",
     "mockup": {
-      "offlinePush": "Push Day",
       "offlineBadge": "Offline",
-      "offlineSets": "12 sets logged",
       "offlineWaiting": "Waiting to upload",
+      "offlineQueueItems": "1 workout, 2 foods, 1 drink",
+      "offlineQueueAction": "Upload now",
+      "certificateTitle": "Client certificate",
+      "certificateBadge": "Experimental",
+      "certificateInstalled": "Certificate installed",
+      "certificateExpires": "Expires in 2028",
       "today": "TODAY",
       "kcalLeft": "kcal left",
       "in": "In",
@@ -3735,10 +3739,16 @@
       "logged": "Logged"
     },
     "features": {
+      "clientCertificate": {
+        "eyebrow": "CLIENT CERTIFICATES",
+        "headline": "Lock your server to your own devices",
+        "body": "If your reverse proxy requires a client certificate (mTLS), import your .p12 file under Server settings → Advanced options and the app presents it when it connects. This is experimental, so remove the certificate if something stops working.",
+        "cta": "Server settings"
+      },
       "offlineWorkouts": {
-        "eyebrow": "OFFLINE WORKOUTS",
-        "headline": "Train with no signal",
-        "body": "Start, log and finish a workout even when your server cannot be reached. It is kept on your phone and uploads by itself once you are back online. Long-press exercises in your library to keep their pictures offline too.",
+        "eyebrow": "OFFLINE",
+        "headline": "Workouts, food and water work offline",
+        "body": "Start, log and finish a workout, or log food and drinks, even when your server cannot be reached. Everything is kept on your phone and uploads by itself once you are back online. Settings → Offline shows what is still waiting, lets you upload now or choose a version when something changed elsewhere, and manages the data saved on this phone. Long-press exercises in your library to keep their pictures offline too.",
         "cta": "Offline settings"
       },
       "labResults": {
