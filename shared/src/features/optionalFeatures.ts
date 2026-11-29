@@ -83,6 +83,8 @@ export const OPTIONAL_FEATURES = {
     storage: 'choices',
     platforms: ['web', 'mobile'],
   },
+  // Regional label, rejected or restricted in several countries: off by default.
+  nutriScore: { group: 'nutrition', defaultEnabled: false, storage: 'choices' },
 } as const satisfies Record<string, FeatureDefinition>;
 
 export type FeatureKey = keyof typeof OPTIONAL_FEATURES;

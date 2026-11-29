@@ -2250,9 +2250,7 @@
       "frontOfPackRegionNone": "None",
       "frontOfPackRegionBrazil": "Brazil (ANVISA)",
       "frontOfPackRegionChile": "Chile",
-      "frontOfPackRegionMexico": "Mexico",
-      "nutriScoreEnabled": "Show Nutri-Score",
-      "nutriScoreEnabledHint": "Show the European Nutri-Score grade (A to E) on foods. It is a regional label, so it is off by default."
+      "frontOfPackRegionMexico": "Mexico"
     },
     "waterTracking": {
       "title": "Water Tracking",
@@ -3705,6 +3703,10 @@
       },
       "aiCoaches": {
         "description": "AI coaches that watch your food, training and sleep and send a short message when something is worth saying. Set them up in Settings → Wellness → Coaches."
+      },
+      "nutriScore": {
+        "title": "Nutri-Score",
+        "description": "Show the Nutri-Score grade (A to E) on foods. It is a European label, so it is off by default."
       }
     }
   },

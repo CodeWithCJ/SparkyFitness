@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { Sparkles, ToggleRight, type LucideIcon } from 'lucide-react';
+import { Apple, Sparkles, ToggleRight, type LucideIcon } from 'lucide-react';
 import {
   FEATURE_GROUPS,
   FEATURE_KEYS,
@@ -239,6 +239,21 @@ function AiCoachesFeatureRow() {
   );
 }
 
+function NutriScoreFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="nutriScore"
+      icon={Apple}
+      label={choiceFeatureLabel(t, 'nutriScore')}
+      description={t(
+        'settings.features.nutriScore.description',
+        'Show the Nutri-Score grade (A to E) on foods. It is a European label, so it is off by default.'
+      )}
+    />
+  );
+}
+
 /** One row per feature. A new registry key needs its own row here. */
 function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
   switch (feature) {
@@ -252,6 +267,8 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <OralCareFeatureRow />;
     case 'aiCoaches':
       return <AiCoachesFeatureRow />;
+    case 'nutriScore':
+      return <NutriScoreFeatureRow />;
   }
 }
 

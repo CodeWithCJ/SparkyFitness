@@ -29,14 +29,22 @@ function keys(count: number, value: boolean | null = true) {
 }
 
 describe('optional features registry', () => {
-  it('lists cycle, stored in cycle_settings, then medications, lab results, oral care and AI coaches, chosen per app', () => {
+  it('lists cycle, stored in cycle_settings, then medications, lab results, oral care, AI coaches and Nutri-Score, chosen per app', () => {
     expect(FEATURE_KEYS).toEqual([
       'cycle',
       'medications',
       'labResults',
       'oralCare',
       'aiCoaches',
+      'nutriScore',
     ]);
+    expect(featureStorage('nutriScore')).toBe('choices');
+    expect(
+      isFeatureEnabled('nutriScore', 'web', {
+        choices: null,
+        cycleEnabled: null,
+      })
+    ).toBe(false);
     expect(featureStorage('cycle')).toBe('cycleSettings');
     expect(featureStorage('medications')).toBe('choices');
     expect(featureStorage('labResults')).toBe('choices');

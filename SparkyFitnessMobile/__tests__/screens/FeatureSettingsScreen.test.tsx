@@ -205,7 +205,7 @@ describe('FeatureSettingsScreen', () => {
     ).toBeTruthy();
   });
 
-  it('lists the Health features in the registry order', () => {
+  it('lists the features by group, in the registry order', () => {
     renderScreen();
     const rows = screen
       .queryAllByTestId(/^feature-row-/)
@@ -215,6 +215,7 @@ describe('FeatureSettingsScreen', () => {
       'feature-row-medications',
       'feature-row-labResults',
       'feature-row-oralCare',
+      'feature-row-nutriScore',
       'feature-row-aiCoaches',
     ]);
   });

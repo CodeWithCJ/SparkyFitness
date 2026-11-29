@@ -56,7 +56,8 @@ day.
 ## Health score
 
 Nutri-Score is a European label, so the badge is off by default. Turn on
-**Settings → Preferences → Show Nutri-Score** to see a grade from A to E on
+**Nutri-Score** in **Settings → Features** (separately on the website and in
+the mobile app) to see a grade from A to E on
 foods, calculated per 100 g or 100 ml with the 2023 algorithm. Foods imported
 from Open Food Facts use the grade Open Food Facts publishes when it has one.
 A food gets no grade when it lacks calories, sugars, saturated fat or sodium

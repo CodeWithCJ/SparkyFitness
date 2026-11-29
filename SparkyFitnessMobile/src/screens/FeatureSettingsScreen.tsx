@@ -277,6 +277,23 @@ function AiCoachesFeatureRows() {
   );
 }
 
+function NutriScoreFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="nutriScore"
+      icon="food"
+      title={t('featureSettings.nutriScore.title', {
+        defaultValue: 'Nutri-Score',
+      })}
+      description={t('featureSettings.nutriScore.description', {
+        defaultValue:
+          'Show the Nutri-Score grade (A to E) on foods. It is a European label, so it is off by default.',
+      })}
+    />
+  );
+}
+
 /** One row per feature. A new registry key needs its own rows here: the
  * return type makes a missing case fail to compile. */
 function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
@@ -291,6 +308,8 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <OralCareFeatureRows />;
     case 'aiCoaches':
       return <AiCoachesFeatureRows />;
+    case 'nutriScore':
+      return <NutriScoreFeatureRows />;
   }
 }
 

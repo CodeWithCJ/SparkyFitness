@@ -77,8 +77,4 @@ COMMENT ON COLUMN public.foods.nutri_score_category IS
 
 ALTER TABLE public.user_preferences
   ADD COLUMN IF NOT EXISTS front_of_pack_region text NOT NULL DEFAULT 'none'
-    CHECK (front_of_pack_region IN ('none', 'brazil', 'chile', 'mexico')),
-  ADD COLUMN IF NOT EXISTS nutri_score_enabled boolean NOT NULL DEFAULT false;
-
-COMMENT ON COLUMN public.user_preferences.nutri_score_enabled IS
-  'Show the Nutri-Score badge. Off by default: the label is regional and rejected or restricted in several countries.';
+    CHECK (front_of_pack_region IN ('none', 'brazil', 'chile', 'mexico'));

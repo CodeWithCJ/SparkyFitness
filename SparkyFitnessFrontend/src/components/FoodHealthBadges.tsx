@@ -11,6 +11,7 @@ import {
 } from '@workspace/shared';
 import { Badge } from '@/components/ui/badge';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { cn } from '@/lib/utils';
 
 const WARNING_LABELS: Record<FrontOfPackWarning, string> = {
@@ -96,12 +97,13 @@ const FoodHealthBadges = ({
   className,
 }: FoodHealthBadgesProps) => {
   const { t } = useTranslation();
-  const { frontOfPackRegion, nutriScoreEnabled } = usePreferences();
+  const { frontOfPackRegion } = usePreferences();
+  const { isEnabled } = useWebFeatures();
   if (!healthScore) return null;
 
   const warnings =
     frontOfPackRegion === 'none' ? [] : healthScore.warnings[frontOfPackRegion];
-  const nutriScore = nutriScoreEnabled ? healthScore.nutri_score : null;
+  const nutriScore = isEnabled('nutriScore') ? healthScore.nutri_score : null;
   if (!nutriScore && warnings.length === 0) return null;
   const WarningIcon =
     frontOfPackRegion === 'none' ? null : REGION_ICONS[frontOfPackRegion];

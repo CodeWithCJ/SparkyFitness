@@ -57,6 +57,7 @@ import AddNfcTagRow from '../components/AddNfcTagRow';
 import { formatLocalizedNumber } from '../localization';
 import { useActionTagsQuery } from '../hooks/useActionTags';
 import { useNfcSupport } from '../hooks/useNfcSupport';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 
 type FoodDetailScreenProps = RootStackScreenProps<'FoodDetail'>;
 
@@ -84,6 +85,7 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
   const { profile } = useProfile();
   const { preferences } = usePreferences({ enabled: isConnected });
   const frontOfPackRegion = preferences?.front_of_pack_region ?? 'none';
+  const { isEnabled: isFeatureEnabled } = useMobileFeatures();
   const showNetCarbs = preferences?.show_net_carbs === true;
   const [food, setFood] = useState(item);
 
@@ -496,7 +498,7 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
           customNutrients={selectedCustomNutrients}
         />
 
-        {preferences?.nutri_score_enabled && food.healthScore?.nutri_score ? (
+        {isFeatureEnabled('nutriScore') && food.healthScore?.nutri_score ? (
           <NutriScoreBadge nutriScore={food.healthScore.nutri_score} />
         ) : null}
 

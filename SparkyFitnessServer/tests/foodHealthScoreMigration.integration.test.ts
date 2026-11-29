@@ -113,14 +113,6 @@ describe.skipIf(!RUN)('20261128120000_add_food_health_score_fields', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('defaults nutri_score_enabled to false', async () => {
-    const { rows } = await client.query(
-      `SELECT column_default, is_nullable FROM information_schema.columns
-        WHERE table_name = 'user_preferences' AND column_name = 'nutri_score_enabled'`
-    );
-    expect(rows[0]).toEqual({ column_default: 'false', is_nullable: 'NO' });
-  });
-
   it('defaults front_of_pack_region to none and rejects unknown regions', async () => {
     const { rows } = await client.query(
       `SELECT column_default, is_nullable FROM information_schema.columns

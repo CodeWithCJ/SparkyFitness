@@ -1635,11 +1635,6 @@ const options = {
               description:
                 'Which regional front-of-pack warning set food views show: none, Brazil (ANVISA), Chile or Mexico. Food responses carry every region in health_score.warnings; this only picks the one displayed.',
             },
-            nutri_score_enabled: {
-              type: 'boolean',
-              description:
-                'Whether web and mobile show the Nutri-Score badge. Off by default: Nutri-Score is a European label and is not the regulation in every region. Food responses still carry health_score.nutri_score either way.',
-            },
             food_search_all_providers_default: {
               type: 'boolean',
               description:

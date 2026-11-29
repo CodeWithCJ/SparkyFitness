@@ -40,7 +40,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(updatePreferences).mockResolvedValue({});
   jest.mocked(usePreferences).mockReturnValue({
-    preferences: { nutri_score_enabled: false, front_of_pack_region: 'none' },
+    preferences: { front_of_pack_region: 'none' },
     isLoading: false,
     isError: false,
   } as ReturnType<typeof usePreferences>);
@@ -58,16 +58,10 @@ function setup() {
   return client;
 }
 
-test('turning the switch on saves nutri_score_enabled', async () => {
+test('offers no Nutri-Score switch: it is an optional feature now', () => {
   const client = setup();
 
-  fireEvent(screen.getByRole('switch'), 'valueChange', true);
-
-  await waitFor(() =>
-    expect(updatePreferences).toHaveBeenCalledWith({
-      nutri_score_enabled: true,
-    })
-  );
+  expect(screen.queryByRole('switch')).toBeNull();
   client.clear();
 });
 

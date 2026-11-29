@@ -12,7 +12,11 @@ let mockNutriScoreEnabled = true;
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
     frontOfPackRegion: mockRegion,
-    nutriScoreEnabled: mockNutriScoreEnabled,
+  }),
+}));
+jest.mock('@/hooks/Settings/useWebFeatures', () => ({
+  useWebFeatures: () => ({
+    isEnabled: (key: string) => key === 'nutriScore' && mockNutriScoreEnabled,
   }),
 }));
 
@@ -30,7 +34,7 @@ describe('FoodHealthBadges', () => {
     mockNutriScoreEnabled = true;
   });
 
-  it('hides the Nutri-Score badge while the preference is off', () => {
+  it('hides the Nutri-Score badge while the feature is off', () => {
     mockRegion = 'none';
     mockNutriScoreEnabled = false;
     const { container } = render(

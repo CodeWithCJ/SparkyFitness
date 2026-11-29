@@ -50,6 +50,12 @@ jest.mock('../../src/hooks', () => ({
   })),
 }));
 
+let mockNutriScoreOn = false;
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({
+    isEnabled: (key: string) => key === 'nutriScore' && mockNutriScoreOn,
+  }),
+}));
 jest.mock('../../src/components/ActiveWorkoutBar', () => ({
   useActiveWorkoutBarPadding: jest.fn(() => 0),
 }));
@@ -548,16 +554,21 @@ describe('FoodDetailScreen', () => {
         refetch: jest.fn(),
       });
 
-    it('hides the badge and the warnings while both preferences are off', () => {
-      withPreferences({ nutri_score_enabled: false });
+    afterEach(() => {
+      mockNutriScoreOn = false;
+    });
+
+    it('hides the badge and the warnings while Nutri-Score and the region are off', () => {
+      withPreferences({});
       const screen = renderScreen({ healthScore });
 
       expect(screen.queryByTestId('nutri-score-badge')).toBeNull();
       expect(screen.queryByTestId('front-of-pack-warnings-brazil')).toBeNull();
     });
 
-    it('shows the badge once Nutri-Score is enabled', () => {
-      withPreferences({ nutri_score_enabled: true });
+    it('shows the badge once the Nutri-Score feature is on', () => {
+      mockNutriScoreOn = true;
+      withPreferences({});
       const screen = renderScreen({ healthScore });
 
       expect(screen.getByTestId('nutri-score-badge')).toBeTruthy();
