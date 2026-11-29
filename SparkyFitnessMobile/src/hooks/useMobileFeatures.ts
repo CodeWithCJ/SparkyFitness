@@ -62,12 +62,10 @@ export function useMobileFeatures() {
 export type CycleSwitchState = 'ready' | 'loading' | 'loadFailed';
 
 /**
- * The cycle tracking switch of Settings → Features, the only switch for cycle
- * in the app (Settings → Cycle & Pregnancy shows its state and links there;
- * the hub offers Turn on once it was set up). The server also turns cycle on,
- * not set up, when someone with no cycle settings finishes the website's
- * onboarding as Female (#3487 step 7). Turning it on the first time opens the
- * setup; after that, cycle comes back as it was.
+ * The cycle tracking switch of Settings → Features, the only place cycle is
+ * turned on or off (Settings → Cycle & Pregnancy shows its state and links
+ * there; the hub offers Turn on once it was set up). Turning it on the first
+ * time opens the setup; after that, cycle comes back as it was.
  */
 export function useCycleSwitch() {
   const navigation =
