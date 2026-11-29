@@ -753,6 +753,45 @@ describe('foodCoreService provenance trust boundary', () => {
     expect(createdFood().provider_nutriscore_grade).toBeUndefined();
   });
 
+  it('does not ask Open Food Facts and keeps the stored grade when the barcode matches an existing food', async () => {
+    const existingFood = makeExistingFood({ provider_nutriscore_grade: 'd' });
+    vi.mocked(foodRepository.findFoodByBarcode).mockResolvedValue(
+      existingFood as never
+    );
+
+    const result = await foodCoreService.createFood(
+      TEST_USER_ID,
+      makeFoodData({ provider_nutriscore_grade: FORGED_GRADE })
+    );
+
+    expect(fetchProviderFoodDetails).not.toHaveBeenCalled();
+    expect(foodRepository.createFood).not.toHaveBeenCalled();
+    expect(foodRepository.updateFood).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ provider_nutriscore_grade: 'd' });
+  });
+
+  it('does not ask Open Food Facts and keeps the stored grade when the provider id matches an existing food', async () => {
+    const existingFood = makeExistingFood({ provider_nutriscore_grade: 'd' });
+    vi.mocked(foodRepository.findFoodByProviderExternalId).mockResolvedValue(
+      existingFood as never
+    );
+
+    await foodCoreService.createFood(
+      TEST_USER_ID,
+      makeFoodData({
+        barcode: undefined,
+        provider_nutriscore_grade: FORGED_GRADE,
+      })
+    );
+
+    expect(fetchProviderFoodDetails).not.toHaveBeenCalled();
+    expect(foodRepository.createFood).not.toHaveBeenCalled();
+    const updates = vi.mocked(foodRepository.updateFood).mock.calls;
+    for (const [, , sent] of updates) {
+      expect(sent).not.toHaveProperty('provider_nutriscore_grade');
+    }
+  });
+
   it('ignores a forged grade and provider_type on update', async () => {
     vi.mocked(foodRepository.getFoodOwnerId).mockResolvedValue(
       TEST_USER_ID as never

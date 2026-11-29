@@ -146,15 +146,6 @@ async function refreshExistingExternalFoodMetadata(
     metadata.provider_verified = true;
   }
 
-  if (
-    sameProviderIdentity &&
-    foodData.provider_nutriscore_grade &&
-    existingFood.provider_nutriscore_grade !==
-      foodData.provider_nutriscore_grade
-  ) {
-    metadata.provider_nutriscore_grade = foodData.provider_nutriscore_grade;
-  }
-
   // Backfill the provider photo onto a food imported before it had one (or
   // imported while the image was being dropped upstream). Only fills a gap —
   // an existing image is the user's, and re-importing must not overwrite it.
@@ -322,10 +313,9 @@ async function createFood(
       );
       if (stored) return stored;
     }
-    const foodData = await withTrustedProvenance(
-      authenticatedUserId,
-      clientFoodData
-    );
+    // An existing food keeps its stored grade; OFF is asked only for a new one.
+    const foodData: FoodInput = { ...clientFoodData };
+    delete foodData.provider_nutriscore_grade;
     if (foodData.barcode) {
       const existingFood = await foodRepository.findFoodByBarcode(
         foodData.barcode,
@@ -362,7 +352,9 @@ async function createFood(
         );
       }
     }
-    const processedFoodData = deriveAlcoholGramsIfMissing(foodData);
+    const processedFoodData = deriveAlcoholGramsIfMissing(
+      await withTrustedProvenance(authenticatedUserId, foodData)
+    );
     try {
       const newFood = await foodRepository.createFood({
         ...processedFoodData,
