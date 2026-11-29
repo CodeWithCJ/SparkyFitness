@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
 import type { GuidedSetTarget } from '@workspace/shared';
 import Icon from './Icon';
+import FocusTimerRing from './FocusTimerRing';
 import SafeImage from './SafeImage';
 import type { GetImageSource } from '../hooks/useExerciseImageSource';
 import {
@@ -10,6 +11,7 @@ import {
   type GuidedSetView,
 } from '../hooks/useGuidedWorkout';
 import { useImageSlideshow } from '../hooks/useImageSlideshow';
+import { withAlpha } from '../utils/colors';
 import { formatRestCountdown } from '../utils/workoutSession';
 import {
   setGuidedSpeechMuted,
@@ -24,6 +26,8 @@ interface Props {
 
 /** Library exercise photos are landscape, roughly 3:2. */
 const IMAGE_ASPECT_RATIO = 3 / 2;
+/** The hold timer's dial, the same one the standard hold uses, a bit smaller. */
+const RING_SIZE = 176;
 
 /**
  * Guided mode (#1507) for standard workouts: one set at a time with the
@@ -39,11 +43,14 @@ export default function ActiveWorkoutGuidedCard({
   onCompleteSet,
 }: Props) {
   const { t } = useTranslation();
-  const [textMuted, textPrimary, restColor] = useCSSVariable([
-    '--color-text-muted',
-    '--color-text-primary',
-    '--color-rest',
-  ]) as [string, string, string];
+  const [textMuted, textPrimary, restColor, holdColor, holdText] =
+    useCSSVariable([
+      '--color-text-muted',
+      '--color-text-primary',
+      '--color-rest',
+      '--color-hold',
+      '--color-hold-text',
+    ]) as [string, string, string, string, string];
   const { phase, finish, paused, pause, resume, replay } =
     useGuidedWorkout(onCompleteSet);
   const muted = useGuidedSpeechMuted();
@@ -237,28 +244,52 @@ export default function ActiveWorkoutGuidedCard({
         </View>
       )}
 
-      {phase.kind === 'timed' && (
-        <Text
-          testID="guided-countdown"
-          accessibilityRole="timer"
-          className="text-5xl font-black text-text-primary text-center mt-3"
-          style={{ fontVariant: ['tabular-nums'] }}
-        >
-          {phase.overtimeSec > 0
-            ? `+${formatRestCountdown(phase.overtimeSec * 1000)}`
-            : formatRestCountdown(phase.remainingSec * 1000)}
-        </Text>
-      )}
-
-      {phase.kind === 'stopwatch' && (
-        <Text
-          testID="guided-stopwatch"
-          accessibilityRole="timer"
-          className="text-5xl font-black text-text-primary text-center mt-3"
-          style={{ fontVariant: ['tabular-nums'] }}
-        >
-          {formatRestCountdown(phase.elapsedSec * 1000)}
-        </Text>
+      {(phase.kind === 'timed' || phase.kind === 'stopwatch') && (
+        <View className="items-center mt-3">
+          <FocusTimerRing
+            size={RING_SIZE}
+            strokeWidth={12}
+            progress={
+              phase.kind === 'timed'
+                ? phase.overtimeSec > 0
+                  ? 1
+                  : phase.totalSec > 0
+                    ? phase.remainingSec / phase.totalSec
+                    : 0
+                : 1
+            }
+            color={holdColor}
+            trackColor={withAlpha(holdColor, 0.22)}
+          >
+            <Text
+              testID={
+                phase.kind === 'timed' ? 'guided-countdown' : 'guided-stopwatch'
+              }
+              accessibilityRole="timer"
+              className="text-5xl font-bold"
+              style={{ color: holdText, fontVariant: ['tabular-nums'] }}
+            >
+              {phase.kind === 'stopwatch'
+                ? formatRestCountdown(phase.elapsedSec * 1000)
+                : phase.overtimeSec > 0
+                  ? `+${formatRestCountdown(phase.overtimeSec * 1000)}`
+                  : formatRestCountdown(phase.remainingSec * 1000)}
+            </Text>
+            <Text className="text-sm text-text-secondary">
+              {phase.kind === 'stopwatch'
+                ? t('activeWorkout.focus.hold.stopwatch', {
+                    defaultValue: 'stopwatch',
+                  })
+                : phase.overtimeSec > 0
+                  ? t('activeWorkout.focus.hold.held', {
+                      defaultValue: 'held',
+                    })
+                  : t('activeWorkout.focus.hold.left', {
+                      defaultValue: 'left',
+                    })}
+            </Text>
+          </FocusTimerRing>
+        </View>
       )}
 
       {(phase.kind === 'reps' ||
