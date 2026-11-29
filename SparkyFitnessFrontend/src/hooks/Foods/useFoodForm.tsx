@@ -150,6 +150,9 @@ function scaleVariantNutrition(
 
   nutrientFields.forEach((nutrient) => {
     if (UNSCALED_NUTRIENT_FIELDS.includes(nutrient)) return;
+    const raw: unknown = variant[nutrient];
+    // Blank or null means unknown; Number() would turn it into 0.
+    if (raw === null || raw === undefined || raw === '') return;
     const originalValue = Number(variant[nutrient]);
     if (!isNaN(originalValue)) {
       scaledVariant[nutrient] = Number(
