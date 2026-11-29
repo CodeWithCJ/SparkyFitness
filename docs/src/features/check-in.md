@@ -52,6 +52,8 @@ A small daily space for breathing and meditation:
 - **Meditation Timer**: run an open or timed session with **Start Timer**, **Pause**, and **Save & Finish**
 - **Today's Sessions**: log a session manually (type: *Meditation* or *Breathwork*, minutes and seconds), or edit and delete past sessions
 
+While Mindfulness is turned off on the website (**Settings → Features**), this tab leaves the page, and a link to it offers to turn it back on.
+
 ## Oral care tab
 
 Log brushing, flossing and the rest of your oral care, run the brushing timer, and set your daily brushing goal. See [Oral Care](/features/oral-care). While Oral care is turned off on the website (**Settings → Features**), this tab leaves the page, and a link to it offers to turn it back on.

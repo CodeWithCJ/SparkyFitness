@@ -3681,6 +3681,9 @@
       "oralCare": {
         "description": "Log brushing, flossing and the rest, with a daily goal and a streak."
       },
+      "mindfulness": {
+        "description": "Log breathing and meditation sessions, with a breathing pacer and a meditation timer."
+      },
       "aiCoaches": {
         "description": "AI coaches that watch your food, training and sleep and send a short message when something is worth saying. Set them up in Settings → Wellness → Coaches."
       }
