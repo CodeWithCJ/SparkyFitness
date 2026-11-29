@@ -722,10 +722,18 @@ const FoodForm: React.FC<FoodFormProps> = ({
   useLayoutEffect(() => {
     const current = latestSelectionRef.current;
     if (!current || current.kind === 'draft') return;
-    preciseNumericValuesRef.current = {
+    const nextPrecise = {
       ...preciseNumericValuesRef.current,
       ...buildPreciseNumericValuesFromVariant(current.variant),
     };
+    // An unknown value on the new variant must not keep the previous one.
+    if (
+      current.variant.added_sugars === null ||
+      current.variant.added_sugars === undefined
+    ) {
+      delete nextPrecise.addedSugars;
+    }
+    preciseNumericValuesRef.current = nextPrecise;
     lastServingSizeRef.current = current.variant.serving_size;
   }, [selectionKey]);
 
