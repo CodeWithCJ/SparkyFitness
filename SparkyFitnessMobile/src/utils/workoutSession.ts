@@ -1281,8 +1281,10 @@ export function resolveAssumedSetValues(
       tier === 'working' && previous?.weight != null && previous.weight > 0;
     const isWorkingSet =
       tier === 'working' && !isWarmupOrDropSetType(set.set_type);
+    // Only a set with no previous weight takes the carry; a recorded weight
+    // (0, or an assisted negative) stays as it was.
     const deloadCarryKg =
-      progressionLoadFactor != null && isWorkingSet && !hasPreviousWorkingWeight
+      progressionLoadFactor != null && isWorkingSet && previous?.weight == null
         ? lastDeloadedWorkingKg
         : null;
     const progressedPreviousWeight =
@@ -1300,7 +1302,8 @@ export function resolveAssumedSetValues(
     if (
       progressionLoadFactor != null &&
       isWorkingSet &&
-      progressedPreviousWeight != null
+      progressedPreviousWeight != null &&
+      progressedPreviousWeight > 0
     ) {
       lastDeloadedWorkingKg = progressedPreviousWeight;
     }

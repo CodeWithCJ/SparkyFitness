@@ -5264,6 +5264,25 @@ describe('workoutSession', () => {
             expect(result.map((r) => r.weight)).toEqual([90, 90]);
           });
 
+          it('keeps a recorded 0 kg working set out of the deload carry', () => {
+            const result = resolveLiveAssumedSetValues(
+              {
+                id: 'ex-1',
+                exercise_id: 'lib-1',
+                sets: [makeSet(1), makeSet(2), makeSet(3)],
+              },
+              [prev(100, 4), prev(0, 5)],
+              {
+                plannedSetValues: {},
+                exerciseConfigs: config({ failures_allowed: 0 }),
+                weightUnit: 'kg',
+              }
+            );
+            // Set 2 keeps its recorded 0; set 3, with no history, carries
+            // set 1's 90 kg, never the 0.
+            expect(result.map((r) => r.weight)).toEqual([90, 0, 90]);
+          });
+
           it('spreads a rep progression over working sets, not a drop set', () => {
             const sets = [
               makeSet(1),
