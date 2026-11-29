@@ -9816,6 +9816,16 @@
       "supersetA": "SUPERSET A",
       "supersetB": "SUPERSET B",
       "supersetC": "SUPERSET C",
+      "deloadAfterMisses": "Misses before deload",
+      "deloadHint": "How many sessions in a row may miss the goal (holding the weight) before the next one drops by the deload percentage. 0 deloads after the first miss. Leave empty to just hold the weight.",
+      "deloadPercent": "Deload %",
+      "amrapBonus": "AMRAP bonus at reps",
+      "amrapBonusHint": "When the last working set is an AMRAP set and reaches this many reps, the next increase is the increment times this multiple.",
+      "amrapBonusMultiplier": "Increment multiple",
+      "deloadGuide": "Weight progression only. A missed session holds the weight; once more sessions in a row miss than you allow, the next one drops by the deload percentage (10% if left empty), rounded down to a loadable weight. A success or a weight change starts the count again.",
+      "deloadGuideExample": "Examples: 0 deloads after the first miss; 3 and 10% (StrongLifts 5×5).",
+      "amrapBonusGuide": "Weight progression only. When the last working set is an AMRAP set and reaches this many reps, the next increase is the increment times the multiple (2× if left empty).",
+      "amrapBonusGuideExample": "Example: 10 reps, 2× (GreySkull LP doubles the jump after 10+ reps on the last set).",
       "supersetD": "SUPERSET D"
     },
     "workoutPlansManager": {

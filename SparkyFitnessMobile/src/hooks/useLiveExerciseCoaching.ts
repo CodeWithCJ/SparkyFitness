@@ -1,10 +1,12 @@
 import { useEffect, useMemo } from 'react';
 import {
   NO_ADAPTIVE_ADJUSTMENT,
+  adaptiveAdjustmentForProgression,
   isBodyweightModality,
   shouldSuggestVariation,
   type ExerciseRecentSessionSet,
   type ExerciseStatsResponse,
+  type ProgressionEvaluationResult,
 } from '@workspace/shared';
 import { formatLocalizedNumber } from '../localization';
 import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
@@ -12,6 +14,7 @@ import type { PrSetMap } from '../stores/activeWorkoutStore';
 import { weightFromKg } from '../utils/unitConversions';
 import {
   compareSetRecords,
+  earlierSessionSetsOf,
   evaluateExerciseProgression,
   liveAdaptiveAdjustment,
   resolveLiveAssumedSetValues,
@@ -27,12 +30,50 @@ import {
  * Every hook takes `enabled` (the card's `isLive`) and idles otherwise.
  */
 
+/**
+ * The exercise's last session (the PREVIOUS column and the progression
+ * baseline) and the sessions before it (#3834, for counting failures). Live,
+ * both come from the snapshot captured into the store at live start, the one
+ * completion resolves placeholders against, so a stats refetch mid-workout
+ * cannot make the row and a logged set disagree. The stats query stands in
+ * until that snapshot is captured, and outside a live workout.
+ */
+export function useLiveSessionHistory(
+  exercise: WorkoutCardExercise,
+  stats: ExerciseStatsResponse | null | undefined,
+  enabled: boolean
+) {
+  const exerciseId = exercise.exercise_id;
+  const capturedPrevious = useActiveWorkoutStore((s) =>
+    enabled && exerciseId != null
+      ? s.previousSessionSets[exerciseId]
+      : undefined
+  );
+  const capturedEarlier = useActiveWorkoutStore((s) =>
+    enabled && exerciseId != null ? s.earlierSessionSets[exerciseId] : undefined
+  );
+  const fetchedEarlier = useMemo(() => earlierSessionSetsOf(stats), [stats]);
+  if (capturedPrevious != null) {
+    return {
+      previousSessionSets: capturedPrevious,
+      earlierSessions: capturedEarlier ?? NO_EARLIER_SESSIONS,
+    };
+  }
+  return {
+    previousSessionSets: stats?.recentSessions?.[0]?.sets,
+    earlierSessions: fetchedEarlier,
+  };
+}
+
+const NO_EARLIER_SESSIONS: ExerciseRecentSessionSet[][] = [];
+
 /** Between-session progression result against last time's sets. */
 export function useLiveProgression(
   exercise: WorkoutCardExercise,
   previousSessionSets: readonly ExerciseRecentSessionSet[] | undefined,
   weightUnit: 'kg' | 'lbs',
-  enabled: boolean
+  enabled: boolean,
+  earlierSessions?: readonly (readonly ExerciseRecentSessionSet[])[]
 ) {
   // Live sessions carry no progression/ramp settings on the server entry;
   // they come from the preset, captured into the store at live start.
@@ -45,15 +86,27 @@ export function useLiveProgression(
       config,
       exercise.sets,
       previousSessionSets,
-      weightUnit
+      weightUnit,
+      earlierSessions
     );
-  }, [enabled, liveConfig, exercise, previousSessionSets, weightUnit]);
+  }, [
+    enabled,
+    liveConfig,
+    exercise,
+    previousSessionSets,
+    weightUnit,
+    earlierSessions,
+  ]);
 }
 
-/** Adaptive coaching (#1560) for this exercise, from the store's signals. */
+/**
+ * Adaptive coaching (#1560) for this exercise, from the store's signals. A
+ * progression deload (#3834) turns it off, as the placeholders do.
+ */
 export function useLiveAdaptive(
   exercise: WorkoutCardExercise,
-  enabled: boolean
+  enabled: boolean,
+  progression?: ProgressionEvaluationResult | null
 ) {
   const coachingSignals = useActiveWorkoutStore((s) => s.coachingSignals);
   const declinedAdaptive = useActiveWorkoutStore((s) => s.declinedAdaptive);
@@ -62,9 +115,15 @@ export function useLiveAdaptive(
   const adaptiveAdjustment = useMemo(
     () =>
       enabled
-        ? liveAdaptiveAdjustment(exercise, { coachingSignals, workoutFormat })
+        ? adaptiveAdjustmentForProgression(
+            liveAdaptiveAdjustment(exercise, {
+              coachingSignals,
+              workoutFormat,
+            }),
+            progression
+          )
         : NO_ADAPTIVE_ADJUSTMENT,
-    [enabled, exercise, coachingSignals, workoutFormat]
+    [enabled, progression, exercise, coachingSignals, workoutFormat]
   );
   const suggestVariation =
     enabled &&
@@ -96,7 +155,8 @@ export function useLiveAssumedSetValues(
   exercise: WorkoutCardExercise,
   previousSessionSets: readonly ExerciseRecentSessionSet[] | undefined,
   weightUnit: 'kg' | 'lbs',
-  enabled: boolean
+  enabled: boolean,
+  earlierSessions?: readonly (readonly ExerciseRecentSessionSet[])[]
 ) {
   const plannedSetValues = useActiveWorkoutStore((s) => s.plannedSetValues);
   const exerciseConfigs = useActiveWorkoutStore((s) => s.exerciseConfigs);
@@ -106,19 +166,25 @@ export function useLiveAssumedSetValues(
   return useMemo(
     () =>
       enabled
-        ? resolveLiveAssumedSetValues(exercise, previousSessionSets, {
-            plannedSetValues,
-            exerciseConfigs,
-            weightUnit,
-            workoutFormat,
-            coachingSignals,
-            declinedAdaptive,
-          })
+        ? resolveLiveAssumedSetValues(
+            exercise,
+            previousSessionSets,
+            {
+              plannedSetValues,
+              exerciseConfigs,
+              weightUnit,
+              workoutFormat,
+              coachingSignals,
+              declinedAdaptive,
+            },
+            earlierSessions ?? []
+          )
         : null,
     [
       enabled,
       exercise,
       previousSessionSets,
+      earlierSessions,
       plannedSetValues,
       exerciseConfigs,
       weightUnit,
@@ -160,7 +226,8 @@ export function useCaptureLiveHistory(
     // lock-screen complete adopts exactly what the row shows.
     capturePreviousSessionSets(
       exerciseId,
-      stats.recentSessions?.[0]?.sets ?? []
+      stats.recentSessions?.[0]?.sets ?? [],
+      earlierSessionSetsOf(stats)
     );
   }, [
     enabled,

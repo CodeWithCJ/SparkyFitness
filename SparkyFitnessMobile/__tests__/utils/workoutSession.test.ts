@@ -38,6 +38,7 @@ import {
   resolveAssumedSetValues,
   alignPreviousSets,
   resolveLiveAssumedSetValues,
+  liveExerciseConfigFromPreset,
   extractPlannedSetValues,
   stripPlannedSetValues,
   formatSetLoad,
@@ -4523,6 +4524,22 @@ describe('workoutSession', () => {
         ]);
       });
 
+      it('pairs drop sets with drop sets, never with a working set (#3834)', () => {
+        const previous = [prev(100, 4), prev(60, 8, 'drop')];
+        // Two working sets today: the second has no working counterpart.
+        expect(alignPreviousSets([makeSet(1), makeSet(2)], previous)).toEqual([
+          previous[0],
+          undefined,
+        ]);
+        // A drop set today takes last time's drop set.
+        expect(
+          alignPreviousSets(
+            [makeSet(1), makeSet(2, { set_type: 'drop' })],
+            previous
+          )
+        ).toEqual([previous[0], previous[1]]);
+      });
+
       it('assumes each set from its same-position previous-session set', () => {
         const result = resolveAssumedSetValues(
           [makeSet(1), makeSet(2), makeSet(3)],
@@ -5075,6 +5092,257 @@ describe('workoutSession', () => {
           );
           expect(result.map((r) => r.reps)).toEqual([10, 9, 9]);
           expect(result.map((r) => r.weight)).toEqual([40, 100, 100]);
+        });
+
+        describe('failure deloads and AMRAP bonus (#3834)', () => {
+          // GreySkull LP: a warm-up, then 3 x 5 with the last set AMRAP
+          // (mobile logs it as a "failure" set).
+          const gslp = {
+            id: 'ex-1',
+            exercise_id: 'lib-1',
+            sets: [
+              makeSet(1, { set_type: 'warmup' }),
+              makeSet(2),
+              makeSet(3),
+              makeSet(4, { set_type: 'failure' }),
+            ],
+          };
+          const session = (weight: number, lastReps: number) => [
+            prev(40, 5, 'warmup'),
+            prev(weight, 5),
+            prev(weight, 5),
+            prev(weight, lastReps, 'failure'),
+          ];
+          const config = (settings: Record<string, number>) => ({
+            'ex-1': {
+              progression_mode: 'fixed' as const,
+              rep_goal: 5,
+              increment_type: 'weight' as const,
+              increment_value: 2.5,
+              ...settings,
+            },
+          });
+
+          it('deloads every working set once the misses exceed the allowance', () => {
+            const sources = {
+              plannedSetValues: {},
+              exerciseConfigs: config({ failures_allowed: 1 }),
+              weightUnit: 'kg' as const,
+              earlierSessionSets: { 'lib-1': [session(62.5, 4)] },
+            };
+            const result = resolveLiveAssumedSetValues(
+              gslp,
+              session(62.5, 3),
+              sources
+            );
+            // 62.5 x 0.9 = 56.25, rounded down to 55; the warm-up keeps 40.
+            expect(result.map((r) => r.weight)).toEqual([40, 55, 55, 55]);
+          });
+
+          it('holds the weight while the misses are within the allowance', () => {
+            const result = resolveLiveAssumedSetValues(gslp, session(62.5, 3), {
+              plannedSetValues: {},
+              exerciseConfigs: config({ failures_allowed: 1 }),
+              weightUnit: 'kg',
+              earlierSessionSets: { 'lib-1': [session(60, 9)] },
+            });
+            expect(result.map((r) => r.weight)).toEqual([40, 62.5, 62.5, 62.5]);
+          });
+
+          it('takes earlier sessions passed in over the captured ones', () => {
+            const result = resolveLiveAssumedSetValues(
+              gslp,
+              session(62.5, 3),
+              {
+                plannedSetValues: {},
+                exerciseConfigs: config({ failures_allowed: 1 }),
+                weightUnit: 'kg',
+              },
+              [session(62.5, 4)]
+            );
+            expect(result.map((r) => r.weight)).toEqual([40, 55, 55, 55]);
+          });
+
+          it('multiplies the increment after a big AMRAP set', () => {
+            const result = resolveLiveAssumedSetValues(
+              gslp,
+              session(62.5, 11),
+              {
+                plannedSetValues: {},
+                exerciseConfigs: config({ amrap_bonus_reps: 10 }),
+                weightUnit: 'kg',
+              }
+            );
+            expect(result.map((r) => r.weight)).toEqual([40, 67.5, 67.5, 67.5]);
+          });
+
+          it('does not stack a pain reduction on a deload', () => {
+            const result = resolveLiveAssumedSetValues(gslp, session(100, 3), {
+              plannedSetValues: {},
+              exerciseConfigs: config({ failures_allowed: 0 }),
+              weightUnit: 'kg',
+              coachingSignals: {
+                'lib-1': {
+                  exercise_id: 'lib-1',
+                  last_performed_date: '2026-11-27',
+                  days_since_last_performed: 2,
+                  last_difficulty: null,
+                  last_pain: 'exercise',
+                  too_easy_streak: 0,
+                  too_hard_streak: 0,
+                  pain_streak: 1,
+                  avg_rpe: null,
+                  avg_rir: null,
+                  sessions_in_variation_window: 1,
+                },
+              },
+            });
+            expect(result.map((r) => r.weight)).toEqual([40, 90, 90, 90]);
+          });
+
+          it('keeps a "too easy" signal from adding weight during a hold', () => {
+            const result = resolveLiveAssumedSetValues(gslp, session(100, 3), {
+              plannedSetValues: {},
+              exerciseConfigs: config({ failures_allowed: 1 }),
+              weightUnit: 'kg',
+              coachingSignals: {
+                'lib-1': {
+                  exercise_id: 'lib-1',
+                  last_performed_date: '2026-11-27',
+                  days_since_last_performed: 2,
+                  last_difficulty: 'too_easy',
+                  last_pain: null,
+                  too_easy_streak: 2,
+                  too_hard_streak: 0,
+                  pain_streak: 0,
+                  avg_rpe: null,
+                  avg_rir: null,
+                  sessions_in_variation_window: 1,
+                },
+              },
+            });
+            expect(result.map((r) => r.weight)).toEqual([40, 100, 100, 100]);
+          });
+
+          it('deloads onto a loadable step for a small percentage', () => {
+            const result = resolveLiveAssumedSetValues(gslp, session(51, 3), {
+              plannedSetValues: {},
+              exerciseConfigs: config({
+                failures_allowed: 0,
+                deload_percent: 1,
+              }),
+              weightUnit: 'kg',
+            });
+            expect(result.map((r) => r.weight)).toEqual([40, 50, 50, 50]);
+          });
+
+          it('does not count a trailing drop set as a target set', () => {
+            const withDrop = {
+              ...gslp,
+              sets: [...gslp.sets, makeSet(5, { set_type: 'drop' })],
+            };
+            const result = resolveLiveAssumedSetValues(
+              withDrop,
+              [...session(100, 5), prev(80, 3, 'drop')],
+              {
+                plannedSetValues: {},
+                exerciseConfigs: config({ failures_allowed: 0 }),
+                weightUnit: 'kg',
+              }
+            );
+            // 3 x 5 met: the working sets go up, no deload.
+            expect(result.map((r) => r.weight).slice(1, 4)).toEqual([
+              102.5, 102.5, 102.5,
+            ]);
+          });
+
+          it('deloads working sets from working sets, not a drop set', () => {
+            const result = resolveLiveAssumedSetValues(
+              {
+                id: 'ex-1',
+                exercise_id: 'lib-1',
+                sets: [makeSet(1), makeSet(2)],
+              },
+              [prev(100, 4), prev(60, 8, 'drop')],
+              {
+                // The preset plans 100 kg for both sets: set 2 has no working
+                // set last time, and must not keep its undeloaded plan.
+                plannedSetValues: {
+                  '1': { weight: 100, reps: 5 },
+                  '2': { weight: 100, reps: 5 },
+                },
+                exerciseConfigs: config({ failures_allowed: 0 }),
+                weightUnit: 'kg',
+              }
+            );
+            // Set 2 carries set 1's 90 kg, never 60 kg x 0.9 nor the plan's 100.
+            expect(result.map((r) => r.weight)).toEqual([90, 90]);
+          });
+
+          it('keeps a recorded 0 kg working set out of the deload carry', () => {
+            const result = resolveLiveAssumedSetValues(
+              {
+                id: 'ex-1',
+                exercise_id: 'lib-1',
+                sets: [makeSet(1), makeSet(2), makeSet(3)],
+              },
+              [prev(100, 4), prev(0, 5)],
+              {
+                plannedSetValues: {},
+                exerciseConfigs: config({ failures_allowed: 0 }),
+                weightUnit: 'kg',
+              }
+            );
+            // Set 2 keeps its recorded 0; set 3, with no history, carries
+            // set 1's 90 kg, never the 0.
+            expect(result.map((r) => r.weight)).toEqual([90, 0, 90]);
+          });
+
+          it('spreads a rep progression over working sets, not a drop set', () => {
+            const sets = [
+              makeSet(1),
+              makeSet(2),
+              makeSet(3),
+              makeSet(4, { set_type: 'drop' }),
+            ];
+            const result = resolveLiveAssumedSetValues(
+              { id: 'ex-1', exercise_id: 'lib-1', sets },
+              [prev(60, 5), prev(60, 5), prev(60, 5), prev(40, 8, 'drop')],
+              {
+                plannedSetValues: {},
+                exerciseConfigs: {
+                  'ex-1': {
+                    progression_mode: 'step_load' as const,
+                    rep_goal: 15,
+                    increment_type: 'reps' as const,
+                    increment_value: 2,
+                  },
+                },
+                weightUnit: 'kg',
+              }
+            );
+            expect(result.map((r) => r.reps)).toEqual([6, 6, 5, 8]);
+          });
+
+          it('picks the settings up from a preset exercise', () => {
+            expect(
+              liveExerciseConfigFromPreset({
+                failures_allowed: 1,
+                deload_percent: 12.5,
+                amrap_bonus_reps: 10,
+                amrap_bonus_multiplier: 2,
+              })
+            ).toMatchObject({
+              failures_allowed: 1,
+              deload_percent: 12.5,
+              amrap_bonus_reps: 10,
+              amrap_bonus_multiplier: 2,
+            });
+            expect(liveExerciseConfigFromPreset({})).toMatchObject({
+              failures_allowed: null,
+              amrap_bonus_reps: null,
+            });
+          });
         });
 
         describe('adaptive coaching (#1560)', () => {

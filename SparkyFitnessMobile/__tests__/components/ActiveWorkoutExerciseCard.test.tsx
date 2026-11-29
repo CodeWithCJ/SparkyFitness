@@ -144,6 +144,8 @@ jest.mock('../../src/stores/activeWorkoutStore', () => {
     workoutFormat: 'standard',
     coachingSignals: {},
     declinedAdaptive: {},
+    previousSessionSets: {} as Record<string, unknown[]>,
+    earlierSessionSets: {} as Record<string, unknown[][]>,
   };
   return {
     __esModule: true,
@@ -151,6 +153,7 @@ jest.mock('../../src/stores/activeWorkoutStore', () => {
       selector(storeState),
     __capturePrBaseline: capturePrBaseline,
     __capturePreviousSessionSets: capturePreviousSessionSets,
+    __storeState: storeState,
   };
 });
 
@@ -817,6 +820,53 @@ describe('ActiveWorkoutExerciseCard', () => {
       });
     });
 
+    it('commits failure handling and AMRAP bonus settings (#3834)', () => {
+      const onUpdateProgression = jest.fn();
+      const { getByLabelText } = renderCard(true, {
+        mode: 'edit',
+        onUpdateProgression,
+        exercise: { ...makeExercise(), amrap_bonus_reps: 10 },
+      });
+      fireEvent.press(getByLabelText('Toggle progression settings'));
+      fireEvent.changeText(getByLabelText('Misses before deload'), '1');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        failuresAllowed: 1,
+      });
+      fireEvent.changeText(getByLabelText('Deload %'), '12,5');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        deloadPercent: 12.5,
+      });
+      // Held within what the server takes; empty switches it off.
+      fireEvent.changeText(getByLabelText('Misses before deload'), '9');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        failuresAllowed: 5,
+      });
+      // On leaving the field it shows the value that will be saved.
+      fireEvent(getByLabelText('Misses before deload'), 'blur');
+      expect(getByLabelText('Misses before deload').props.value).toBe('5');
+      fireEvent.changeText(getByLabelText('Misses before deload'), '');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        failuresAllowed: null,
+      });
+      expect(getByLabelText('AMRAP bonus at reps').props.value).toBe('10');
+      fireEvent.changeText(getByLabelText('Increment multiple'), '3');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        amrapBonusMultiplier: 3,
+      });
+    });
+
+    it('offers failure handling for weight progression only', () => {
+      const { getByLabelText, getByText, queryByLabelText } = renderCard(true, {
+        mode: 'edit',
+        onUpdateProgression: jest.fn(),
+      });
+      fireEvent.press(getByLabelText('Toggle progression settings'));
+      expect(getByLabelText('Misses before deload')).toBeTruthy();
+      fireEvent.press(getByText('Step-Load'));
+      expect(queryByLabelText('Misses before deload')).toBeNull();
+      expect(queryByLabelText('AMRAP bonus at reps')).toBeNull();
+    });
+
     it("shows a stored kg ramp in the lifter's unit", () => {
       const { getByLabelText } = renderCard(true, {
         mode: 'edit',
@@ -1317,7 +1367,8 @@ describe('ActiveWorkoutExerciseCard', () => {
       renderCard(true, { mode: 'live' });
       expect(mockCapturePreviousSessionSets).toHaveBeenCalledWith(
         'ex-1',
-        STATS_WITH_HISTORY.data.recentSessions[0].sets
+        STATS_WITH_HISTORY.data.recentSessions[0].sets,
+        STATS_WITH_HISTORY.data.recentSessions.slice(1).map((s) => s.sets)
       );
     });
 
@@ -1347,7 +1398,8 @@ describe('ActiveWorkoutExerciseCard', () => {
       );
       expect(mockCapturePreviousSessionSets).toHaveBeenCalledWith(
         'ex-1',
-        STATS_WITH_HISTORY.data.recentSessions[0].sets
+        STATS_WITH_HISTORY.data.recentSessions[0].sets,
+        STATS_WITH_HISTORY.data.recentSessions.slice(1).map((s) => s.sets)
       );
     });
 
@@ -1356,7 +1408,11 @@ describe('ActiveWorkoutExerciseCard', () => {
         data: { bestSet: null, lastSet: null },
       });
       renderCard(true, { mode: 'live' });
-      expect(mockCapturePreviousSessionSets).toHaveBeenCalledWith('ex-1', []);
+      expect(mockCapturePreviousSessionSets).toHaveBeenCalledWith(
+        'ex-1',
+        [],
+        []
+      );
     });
   });
 
@@ -1397,6 +1453,31 @@ describe('ActiveWorkoutExerciseCard', () => {
       expect(assumedOf(utils, 102)).toBe('95x6');
       // Beyond history: the row above's resolved placeholder.
       expect(assumedOf(utils, 103)).toBe('95x6');
+    });
+
+    it('reads live rows from the captured snapshot, not a refetch (#3834)', () => {
+      const store = jest.requireMock('../../src/stores/activeWorkoutStore')
+        .__storeState as {
+        previousSessionSets: Record<string, unknown[]>;
+      };
+      // Captured at live start; the stats query has since refetched.
+      store.previousSessionSets = {
+        'ex-1': [
+          { setNumber: 1, setType: null, weight: 80, reps: 5 },
+          { setNumber: 2, setType: null, weight: 80, reps: 5 },
+        ],
+      };
+      try {
+        mockUseExerciseStats.mockReturnValue(STATS_WITH_HISTORY);
+        const utils = renderCard(true, {
+          mode: 'live',
+          exercise: emptySets(),
+        });
+        expect(assumedOf(utils, 101)).toBe('80x5');
+        expect(assumedOf(utils, 102)).toBe('80x5');
+      } finally {
+        store.previousSessionSets = {};
+      }
     });
 
     it('passes no assumed values outside live mode', () => {
