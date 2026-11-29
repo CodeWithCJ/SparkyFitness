@@ -845,6 +845,16 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       }
     }
 
+    if (!isLocalFood && selectedVariantId) {
+      const selectedVariant = externalUnitVariants.find(
+        (variant) => variant.id === selectedVariantId
+      );
+
+      if (selectedVariant) {
+        return selectedVariant.custom_nutrients;
+      }
+    }
+
     if ((selectedVariantId ?? null) === (activeItem.variantId ?? null)) {
       return activeItem.customNutrients ?? null;
     }
@@ -854,6 +864,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     adjustedCustomNutrients,
     activeItem.customNutrients,
     activeItem.variantId,
+    externalUnitVariants,
     isLocalFood,
     selectedVariantId,
     selectedVariantOverride,
@@ -945,8 +956,27 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       caffeine_mg: displayValues.caffeineMg,
       water_ml: displayValues.waterMl,
       alcohol_g: displayValues.alcoholG,
+      custom_nutrients: selectedCustomNutrients,
     };
-  }, [displayValues, selectedVariantOverride]);
+  }, [displayValues, selectedVariantOverride, selectedCustomNutrients]);
+
+  const baseCustomNutrients = useMemo(() => {
+    const option = externalVariantOptions.find(
+      (variant) => variant.id === selectedVariantId
+    );
+
+    if (option) {
+      return externalUnitVariants.find((variant) => variant.id === option.id)
+        ?.custom_nutrients;
+    }
+
+    return activeItem.customNutrients;
+  }, [
+    externalVariantOptions,
+    externalUnitVariants,
+    selectedVariantId,
+    activeItem.customNutrients,
+  ]);
 
   const saveFoodSourceValues = useMemo(() => {
     if (activeItem.source === 'external' && pendingVariantToPersist) {
@@ -1143,7 +1173,10 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       setAdjustedValues(adjustedFromNav);
     }
 
-    if (adjustedCustomNutrientsFromNav !== undefined) {
+    if (
+      adjustedCustomNutrientsFromNav !== undefined ||
+      adjustedUnitSelectionFromNav
+    ) {
       setAdjustedCustomNutrients(adjustedCustomNutrientsFromNav);
     }
 
@@ -1217,6 +1250,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       setSelectedVariantId(variantId);
       setSelectedVariantOverride(null);
       setAdjustedValues(null);
+      setAdjustedCustomNutrients(undefined);
 
       const localVariant = localVariantOptions.find(
         (variant) => variant.id === variantId
@@ -1349,6 +1383,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       cholesterol: saveFoodSourceValues.cholesterol,
       vitamin_a: saveFoodSourceValues.vitaminA,
       vitamin_c: saveFoodSourceValues.vitaminC,
+      custom_nutrients: pendingVariantToPersist
+        ? (baseCustomNutrients ?? undefined)
+        : (selectedCustomNutrients ?? undefined),
       // Carry the provider photo through import. The server localizes remote
       // URLs into /uploads after COMMIT; dropping these here is the exact
       // hand-enumerated-payload trap called out in the food-provider-images
@@ -1370,6 +1407,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     activeItem.image_source_url,
     adjustedValues,
     saveFoodSourceValues,
+    pendingVariantToPersist,
+    baseCustomNutrients,
+    selectedCustomNutrients,
   ]);
 
   const { saveFoodAsync, isPending: isSavePending } = useSaveFood();
@@ -1958,6 +1998,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       setSelectedVariantOverride(nextVariantOverride);
       setSelectedVariantId(nextVariantId);
       setAdjustedValues(null);
+      setAdjustedCustomNutrients(undefined);
       setQuantityText(
         String(nextVariantOverride?.serving_size ?? savedFoodInfo.servingSize)
       );
@@ -2049,7 +2090,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       variantId: isLocalFood ? selectedVariantId : undefined,
       customNutrients: isLocalFood
         ? (selectedCustomNutrients ?? null)
-        : undefined,
+        : selectedCustomNutrients,
       availableUnitVariants: selectorVariants,
       selectedUnitSelection: displayUnitSelection,
       initialValues: {

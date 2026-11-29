@@ -3234,6 +3234,103 @@ describe('FoodEntryAddScreen', () => {
     });
   });
 
+  it('preserves distinct custom nutrients in base food and draft variant payloads', async () => {
+    const screen = renderScreen({
+      item: {
+        ...baseExternalItem,
+        customNutrients: {
+          Magnesium: 65,
+          'Vitamin E': 6.2,
+        },
+      },
+      date: '2026-04-23',
+      adjustedValues: {
+        name: 'Protein Bar',
+        brand: 'Remote Brand',
+        servingSize: '1',
+        servingUnit: 'oz',
+        calories: '120',
+        protein: '10',
+        carbs: '8',
+        fat: '4',
+        fiber: '',
+        saturatedFat: '',
+        sodium: '',
+        sugars: '',
+        transFat: '',
+        potassium: '',
+        calcium: '',
+        iron: '',
+        cholesterol: '',
+        vitaminA: '',
+        vitaminC: '',
+      },
+      adjustedUnitSelection: {
+        kind: 'draft',
+        variant: {
+          serving_size: 1,
+          serving_unit: 'oz',
+          calories: 120,
+          protein: 10,
+          carbs: 8,
+          fat: 4,
+          custom_nutrients: {
+            Magnesium: 39,
+            'Vitamin E': 3.72,
+          },
+        },
+      },
+    });
+
+    await waitFor(() => {
+      expect(navigation.setParams).toHaveBeenCalledWith({
+        adjustedValues: undefined,
+        adjustedUnitSelection: undefined,
+      });
+    });
+
+    fireEvent.press(screen.getByText('Add Food'));
+
+    await waitFor(() => {
+      expect(mockAddEntryAsync).toHaveBeenCalledWith({
+        saveFoodPayload: expect.objectContaining({
+          name: 'Protein Bar',
+          brand: 'Remote Brand',
+          serving_size: 1,
+          serving_unit: 'bar',
+          calories: 200,
+          protein: 20,
+          carbs: 22,
+          fat: 7,
+          custom_nutrients: {
+            Magnesium: 65,
+            'Vitamin E': 6.2,
+          },
+        }),
+        saveThenCreateVariantPayload: expect.objectContaining({
+          serving_size: 1,
+          serving_unit: 'oz',
+          calories: 120,
+          protein: 10,
+          carbs: 8,
+          fat: 4,
+          custom_nutrients: {
+            Magnesium: 39,
+            'Vitamin E': 3.72,
+          },
+        }),
+        createEntryPayload: {
+          meal_type_id: 'meal-1',
+          quantity: 1,
+          unit: 'oz',
+          entry_date: '2026-04-23',
+          entry_time: null,
+          notes: null,
+        },
+      });
+    });
+  });
+
   describe('draft adjustedUnitSelection handling', () => {
     // Use a stable variants array so the useFoodVariants mock doesn't create a
     // new array reference on every render (which would cause the adjustedUnitSelection
