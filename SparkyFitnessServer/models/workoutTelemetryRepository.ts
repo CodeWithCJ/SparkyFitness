@@ -453,19 +453,24 @@ export async function getImportedSessionsWithoutHeartRate(
                 to_char(entry_date, 'YYYY-MM-DD') AS entry_date,
                 (MIN(entry_time) OVER session)::text AS entry_time,
                 record_timezone,
-                (MAX(duration_minutes) OVER session)::float8 AS duration_minutes,
+                (MAX(duration_minutes) FILTER (WHERE entry_time IS NOT NULL)
+                   OVER session)::float8 AS duration_minutes,
+                -- Every entry counts here, also one whose start time was
+                -- cleared, so a session that has heart rate is never filled
+                -- a second time.
                 BOOL_OR(avg_heart_rate IS NOT NULL) OVER session AS has_heart_rate
          FROM exercise_entries
          WHERE user_id = $1
            AND entry_date BETWEEN $2::date AND $3::date
            AND source = ANY($4::text[])
            AND exercise_preset_entry_id IS NOT NULL
-           AND entry_time IS NOT NULL
          WINDOW session AS (PARTITION BY exercise_preset_entry_id)
-         ORDER BY exercise_preset_entry_id, exercise_entries.duration_minutes DESC NULLS LAST,
+         ORDER BY exercise_preset_entry_id, (exercise_entries.entry_time IS NULL),
+                  exercise_entries.duration_minutes DESC NULLS LAST,
                   sort_order NULLS LAST, id
        ) sessions
-       WHERE NOT has_heart_rate AND duration_minutes > 0
+       WHERE NOT has_heart_rate AND entry_time IS NOT NULL
+         AND duration_minutes > 0
        ORDER BY entry_date, entry_time`,
       [userId, startDate, endDate, [...sources]]
     )) as { rows: ImportedSessionWithoutHeartRate[] };
