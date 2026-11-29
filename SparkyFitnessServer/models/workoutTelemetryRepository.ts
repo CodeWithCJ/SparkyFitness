@@ -450,15 +450,12 @@ export async function getImportedSessionsWithoutHeartRate(
        FROM (
          SELECT DISTINCT ON (exercise_preset_entry_id)
                 id,
+                exercise_preset_entry_id AS session_id,
                 to_char(entry_date, 'YYYY-MM-DD') AS entry_date,
                 (MIN(entry_time) OVER session)::text AS entry_time,
                 record_timezone,
                 (MAX(duration_minutes) FILTER (WHERE entry_time IS NOT NULL)
-                   OVER session)::float8 AS duration_minutes,
-                -- Every entry counts here, also one whose start time was
-                -- cleared, so a session that has heart rate is never filled
-                -- a second time.
-                BOOL_OR(avg_heart_rate IS NOT NULL) OVER session AS has_heart_rate
+                   OVER session)::float8 AS duration_minutes
          FROM exercise_entries
          WHERE user_id = $1
            AND entry_date BETWEEN $2::date AND $3::date
@@ -469,8 +466,18 @@ export async function getImportedSessionsWithoutHeartRate(
                   exercise_entries.duration_minutes DESC NULLS LAST,
                   sort_order NULLS LAST, id
        ) sessions
-       WHERE NOT has_heart_rate AND entry_time IS NOT NULL
+       WHERE entry_time IS NOT NULL
          AND duration_minutes > 0
+         -- Every entry of the session counts, whatever its source (a CSV row
+         -- can join a session by its preset) and also one whose start time
+         -- was cleared, so a session that has heart rate is never filled a
+         -- second time.
+         AND NOT EXISTS (
+           SELECT 1 FROM exercise_entries other
+           WHERE other.user_id = $1
+             AND other.exercise_preset_entry_id = sessions.session_id
+             AND other.avg_heart_rate IS NOT NULL
+         )
        ORDER BY entry_date, entry_time`,
       [userId, startDate, endDate, [...sources]]
     )) as { rows: ImportedSessionWithoutHeartRate[] };
