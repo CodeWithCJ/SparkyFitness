@@ -59,7 +59,17 @@ import {
   resolveSnapshotModality,
   type WorkoutCardExercise,
 } from '../utils/workoutSession';
-import { isBodyweightModality, usesBarbell } from '@workspace/shared';
+import {
+  AMRAP_BONUS_MULTIPLIER_MAX,
+  AMRAP_BONUS_REPS_MAX,
+  DEFAULT_AMRAP_BONUS_MULTIPLIER,
+  DEFAULT_DELOAD_PERCENT,
+  DELOAD_PERCENT_MAX,
+  DELOAD_PERCENT_MIN,
+  FAILURES_ALLOWED_MAX,
+  isBodyweightModality,
+  usesBarbell,
+} from '@workspace/shared';
 import { useBodyWeightKg } from '../hooks/useBodyWeightKg';
 import {
   useCaptureLiveHistory,
@@ -67,6 +77,7 @@ import {
   useLiveAdaptive,
   useLiveAssumedSetValues,
   useLiveProgression,
+  useLiveSessionHistory,
 } from '../hooks/useLiveExerciseCoaching';
 import type { ExerciseProgressionPatch } from '../hooks/draftExercisesSlice';
 import { useLiveHeartRate } from '../stores/liveHeartRateStore';
@@ -241,6 +252,40 @@ function formatIncrementForInput(kg: number, unit: 'kg' | 'lbs'): string {
   return String(storedWeightInUnit(kg, unit));
 }
 
+const optionalText = (value: number | null | undefined) =>
+  value == null ? '' : String(value);
+
+/** What each failure-handling field (#3834) accepts; the multiple is above 1. */
+const FAILURE_SETTING_BOUNDS = {
+  failuresAllowed: { min: 0, max: FAILURES_ALLOWED_MAX, integer: true },
+  deloadPercent: {
+    min: DELOAD_PERCENT_MIN,
+    max: DELOAD_PERCENT_MAX,
+    integer: false,
+  },
+  amrapBonusReps: { min: 1, max: AMRAP_BONUS_REPS_MAX, integer: true },
+  amrapBonusMultiplier: {
+    min: 1.1,
+    max: AMRAP_BONUS_MULTIPLIER_MAX,
+    integer: false,
+  },
+} as const;
+
+type FailureSettingField = keyof typeof FAILURE_SETTING_BOUNDS;
+
+/**
+ * A typed failure-handling or AMRAP setting: unreadable or empty is null
+ * (off, or the default), anything else is held within what the server takes.
+ */
+function boundedSetting(
+  text: string,
+  field: FailureSettingField
+): number | null {
+  const bounds = FAILURE_SETTING_BOUNDS[field];
+  const num = bounds.integer ? parseInt(text, 10) : parseDecimalInput(text);
+  return isNaN(num) ? null : Math.min(bounds.max, Math.max(bounds.min, num));
+}
+
 /**
  * Exercise image with a category-icon fallback. Exported so the reorder list
  * can reuse the exact thumbnail treatment.
@@ -399,7 +444,12 @@ function ActiveWorkoutExerciseCard({
 
   // PREVIOUS column source: the most recent prior session's sets, matched to
   // the current rows by position (Hevy-style).
-  const previousSessionSets = (stats?.recentSessions ?? [])[0]?.sets;
+  // Live, the captured snapshot completion uses; else the stats query.
+  const { previousSessionSets, earlierSessions } = useLiveSessionHistory(
+    exercise,
+    stats,
+    isLive
+  );
   // Warm-ups pair with last time's warm-ups and working sets with its working
   // sets, so warm-ups added ahead of them do not take their history.
   const alignedPreviousSets = useMemo(
@@ -411,14 +461,15 @@ function ActiveWorkoutExerciseCard({
     exercise,
     previousSessionSets,
     weightUnit,
-    isLive
+    isLive,
+    earlierSessions
   );
   const {
     adaptiveAdjustment,
     adaptiveDeclined,
     suggestVariation,
     adaptiveOverridesProgression,
-  } = useLiveAdaptive(exercise, isLive);
+  } = useLiveAdaptive(exercise, isLive, progressionResult);
 
   // Apple-style collapsible progression settings (Preset Edit Mode)
   const [progressionEditorOpen, setProgressionEditorOpen] = useState(false);
@@ -460,7 +511,21 @@ function ActiveWorkoutExerciseCard({
   const [editEquipmentBrand, setEditEquipmentBrand] = useState<string>(
     exercise.equipment_brand ?? ''
   );
-
+  // Failure handling and AMRAP bonus (#3834): empty = off / default.
+  const [editFailuresAllowed, setEditFailuresAllowed] = useState<string>(() =>
+    optionalText(exercise.failures_allowed)
+  );
+  const [editDeloadPercent, setEditDeloadPercent] = useState<string>(() =>
+    optionalText(exercise.deload_percent)
+  );
+  const [editAmrapBonusReps, setEditAmrapBonusReps] = useState<string>(() =>
+    optionalText(exercise.amrap_bonus_reps)
+  );
+  const [editAmrapBonusMultiplier, setEditAmrapBonusMultiplier] =
+    useState<string>(() => optionalText(exercise.amrap_bonus_multiplier));
+  const isWeightProgression =
+    (editMode === 'rep_goal' || editMode === 'fixed') &&
+    editIncrementType === 'weight';
   const handleCommitProgression = useCallback(
     (patch: ExerciseProgressionPatch) => {
       onUpdateProgression?.(exercise.id, patch);
@@ -496,12 +561,31 @@ function ActiveWorkoutExerciseCard({
     [handleCommitProgression, weightUnit]
   );
 
+  // Typed text is kept while typing and stored bounded; on blur the field
+  // shows the bounded value, so what is shown is what will be saved.
+  const failureSettingInput = (
+    field: FailureSettingField,
+    text: string,
+    setText: (value: string) => void
+  ) => ({
+    value: text,
+    onChangeText: (val: string) => {
+      setText(val);
+      handleCommitProgression({ [field]: boundedSetting(val, field) });
+    },
+    onBlur: () => setText(optionalText(boundedSetting(text, field))),
+  });
+  const offPlaceholder = t('activeWorkout.progression.optionOff', {
+    defaultValue: 'Off',
+  });
+
   // Assumed (placeholder) weight/reps per row — live only.
   const assumedSetValues = useLiveAssumedSetValues(
     exercise,
     previousSessionSets,
     weightUnit,
-    isLive
+    isLive,
+    earlierSessions
   );
   // Ramp rounding for store-side resolution (lock-screen completes, the HUD)
   // follows the unit the rows render in.
@@ -1058,6 +1142,131 @@ function ActiveWorkoutExerciseCard({
                         }}
                       />
                     </View>
+                  </View>
+                )}
+
+                {/* Failure handling and AMRAP bonus (#3834): weight
+                    progression only; empty is off */}
+                {isWeightProgression && (
+                  <View className="gap-2">
+                    <View className="flex-row items-end gap-3">
+                      <View className="flex-1">
+                        <Text className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1">
+                          {t('activeWorkout.progression.deloadAfterMisses', {
+                            defaultValue: 'Misses before deload',
+                          })}
+                        </Text>
+                        <FormInput
+                          {...failureSettingInput(
+                            'failuresAllowed',
+                            editFailuresAllowed,
+                            setEditFailuresAllowed
+                          )}
+                          keyboardType="number-pad"
+                          accessibilityLabel={t(
+                            'activeWorkout.progression.deloadAfterMisses',
+                            {
+                              defaultValue: 'Misses before deload',
+                            }
+                          )}
+                          placeholder={offPlaceholder}
+                          style={{
+                            height: 38,
+                            fontSize: 14,
+                            paddingHorizontal: 10,
+                          }}
+                        />
+                      </View>
+                      <View className="flex-1">
+                        <Text className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1">
+                          {t('activeWorkout.progression.deloadPercent', {
+                            defaultValue: 'Deload %',
+                          })}
+                        </Text>
+                        <FormInput
+                          {...failureSettingInput(
+                            'deloadPercent',
+                            editDeloadPercent,
+                            setEditDeloadPercent
+                          )}
+                          keyboardType="decimal-pad"
+                          accessibilityLabel={t(
+                            'activeWorkout.progression.deloadPercent',
+                            {
+                              defaultValue: 'Deload %',
+                            }
+                          )}
+                          placeholder={String(DEFAULT_DELOAD_PERCENT)}
+                          style={{
+                            height: 38,
+                            fontSize: 14,
+                            paddingHorizontal: 10,
+                          }}
+                        />
+                      </View>
+                    </View>
+                    <View className="flex-row items-end gap-3">
+                      <View className="flex-1">
+                        <Text className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1">
+                          {t('activeWorkout.progression.amrapBonusReps', {
+                            defaultValue: 'AMRAP bonus at reps',
+                          })}
+                        </Text>
+                        <FormInput
+                          {...failureSettingInput(
+                            'amrapBonusReps',
+                            editAmrapBonusReps,
+                            setEditAmrapBonusReps
+                          )}
+                          keyboardType="number-pad"
+                          accessibilityLabel={t(
+                            'activeWorkout.progression.amrapBonusReps',
+                            {
+                              defaultValue: 'AMRAP bonus at reps',
+                            }
+                          )}
+                          placeholder={offPlaceholder}
+                          style={{
+                            height: 38,
+                            fontSize: 14,
+                            paddingHorizontal: 10,
+                          }}
+                        />
+                      </View>
+                      <View className="flex-1">
+                        <Text className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1">
+                          {t('activeWorkout.progression.amrapBonusMultiplier', {
+                            defaultValue: 'Increment multiple',
+                          })}
+                        </Text>
+                        <FormInput
+                          {...failureSettingInput(
+                            'amrapBonusMultiplier',
+                            editAmrapBonusMultiplier,
+                            setEditAmrapBonusMultiplier
+                          )}
+                          keyboardType="decimal-pad"
+                          accessibilityLabel={t(
+                            'activeWorkout.progression.amrapBonusMultiplier',
+                            {
+                              defaultValue: 'Increment multiple',
+                            }
+                          )}
+                          placeholder={String(DEFAULT_AMRAP_BONUS_MULTIPLIER)}
+                          style={{
+                            height: 38,
+                            fontSize: 14,
+                            paddingHorizontal: 10,
+                          }}
+                        />
+                      </View>
+                    </View>
+                    <Text className="text-[11px] text-text-muted">
+                      {t('activeWorkout.progression.failureHint', {
+                        defaultValue:
+                          'A missed session holds the weight; once more sessions in a row miss than allowed, the next one drops by the deload % (10% if empty). An AMRAP (or failure) last set reaching the bonus reps multiplies the next increase (2× if empty).',
+                      })}
+                    </Text>
                   </View>
                 )}
 

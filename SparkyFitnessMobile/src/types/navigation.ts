@@ -465,6 +465,7 @@ export type RootStackParamList = {
     // The rest of the live placeholder inputs, so the prompt can ignore
     // values the ramp or progression filled in. Optional: older snapshots.
     previousSessionSets?: Record<string, ExerciseRecentSessionSet[]>;
+    earlierSessionSets?: Record<string, ExerciseRecentSessionSet[][]>;
     exerciseConfigs?: Record<string, LiveExerciseConfig>;
     weightUnit?: 'kg' | 'lbs';
     workoutFormat?: WorkoutFormat;

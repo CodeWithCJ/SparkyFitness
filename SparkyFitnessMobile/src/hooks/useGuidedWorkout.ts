@@ -75,6 +75,7 @@ type DescribeSource = Pick<
   ActiveWorkoutState,
   | 'session'
   | 'previousSessionSets'
+  | 'earlierSessionSets'
   | 'plannedSetValues'
   | 'exerciseConfigs'
   | 'weightUnit'
@@ -164,6 +165,7 @@ export function useGuidedWorkout(onCompleteSet: (setId: string) => void): {
   const previousSessionSets = useActiveWorkoutStore(
     (s) => s.previousSessionSets
   );
+  const earlierSessionSets = useActiveWorkoutStore((s) => s.earlierSessionSets);
   const plannedSetValues = useActiveWorkoutStore((s) => s.plannedSetValues);
   const exerciseConfigs = useActiveWorkoutStore((s) => s.exerciseConfigs);
   const weightUnit = useActiveWorkoutStore((s) => s.weightUnit);
@@ -187,6 +189,7 @@ export function useGuidedWorkout(onCompleteSet: (setId: string) => void): {
         {
           session,
           previousSessionSets,
+          earlierSessionSets,
           plannedSetValues,
           exerciseConfigs,
           weightUnit,
@@ -197,6 +200,7 @@ export function useGuidedWorkout(onCompleteSet: (setId: string) => void): {
     [
       session,
       previousSessionSets,
+      earlierSessionSets,
       plannedSetValues,
       exerciseConfigs,
       weightUnit,

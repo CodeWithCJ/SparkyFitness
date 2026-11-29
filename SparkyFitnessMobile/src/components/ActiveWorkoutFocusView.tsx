@@ -46,6 +46,7 @@ import {
   useLiveAdaptive,
   useLiveAssumedSetValues,
   useLiveProgression,
+  useLiveSessionHistory,
 } from '../hooks/useLiveExerciseCoaching';
 import { useAppLocale } from '../localization';
 import { localizeExerciseTaxonomyValue } from '../localization/exerciseTaxonomy';
@@ -217,24 +218,31 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
     sessionId ?? undefined,
     verifiedSourcePresetId
   );
-  const previousSessionSets = (stats?.recentSessions ?? [])[0]?.sets;
+  // The captured snapshot completion uses (the stats query until captured).
+  const { previousSessionSets, earlierSessions } = useLiveSessionHistory(
+    exercise,
+    stats,
+    true
+  );
   const progressionResult = useLiveProgression(
     exercise,
     previousSessionSets,
     weightUnit,
-    true
+    true,
+    earlierSessions
   );
   const {
     adaptiveAdjustment,
     adaptiveDeclined,
     suggestVariation,
     adaptiveOverridesProgression,
-  } = useLiveAdaptive(exercise, true);
+  } = useLiveAdaptive(exercise, true, progressionResult);
   const assumedSetValues = useLiveAssumedSetValues(
     exercise,
     previousSessionSets,
     weightUnit,
-    true
+    true,
+    earlierSessions
   );
   const { bestDisplay, bestIsPr, bestText } = useExerciseBest(
     exercise,

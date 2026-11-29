@@ -5,6 +5,7 @@ import { workoutFormatSchema } from './WorkoutPresets.api.zod.ts';
 import { gpsTrackPointSchema } from '../database/ExerciseEntryGpsPoints.zod.ts';
 import { CALORIE_LINK_RESOLUTIONS } from '../../utils/exerciseCalorieLink.ts';
 import { WORKOUT_SESSION_STATUSES } from '../../constants/exercise.ts';
+import { PROGRESSION_HISTORY_SESSIONS } from '../../types/progression.ts';
 
 export const calorieLinkResolutionSchema = z.enum(CALORIE_LINK_RESOLUTIONS);
 
@@ -815,7 +816,9 @@ export const exerciseStatsResponseSchema = z
   .object({
     bestSet: exerciseSetStatsSchema.nullable(),
     lastSet: exerciseSetStatsSchema.nullable(),
-    recentSessions: z.array(exerciseRecentSessionSchema).max(3),
+    recentSessions: z
+      .array(exerciseRecentSessionSchema)
+      .max(PROGRESSION_HISTORY_SESSIONS),
   })
   .strict();
 
