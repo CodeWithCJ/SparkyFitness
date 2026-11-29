@@ -2106,11 +2106,11 @@ async function getExerciseEntriesByDate(userId: any, selectedDate: any) {
 }
 
 /**
- * Progress rows for the reports dashboard. `has_telemetry` is derived rather
- * than selecting the ~40 telemetry columns, because the only question the
- * dashboard asks is whether an entry has anything chartable. The EXISTS clauses
- * are load-bearing: a provider-synced workout can carry all of its telemetry as
- * GPS/lap rows while every summary column on the entry itself stays null.
+ * Progress rows for the reports dashboard. `has_telemetry` says whether the
+ * web activity card has something to draw: a route, laps or time in zone.
+ * Summary columns (average heart rate, speed, ...) do not count, since a card
+ * with only those is empty, and the source is never consulted, so any
+ * provider or phone-recorded run that stores these rows gets a card.
  */
 async function getExerciseProgressData(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2146,18 +2146,17 @@ async function getExerciseProgressData(
          -- (effectiveLoadKg in @workspace/shared).
          bw.weight::float8 AS body_weight_kg,
          (
-           ee.avg_heart_rate IS NOT NULL
-           OR ee.max_heart_rate IS NOT NULL
-           OR ee.avg_speed_mps IS NOT NULL
-           OR ee.avg_power_watts IS NOT NULL
-           OR ee.elevation_gain_meters IS NOT NULL
-           OR EXISTS (
+           EXISTS (
              SELECT 1 FROM exercise_entry_gps_points eegp
               WHERE eegp.exercise_entry_id = ee.id
            )
            OR EXISTS (
              SELECT 1 FROM exercise_entry_laps eel
               WHERE eel.exercise_entry_id = ee.id
+           )
+           OR EXISTS (
+             SELECT 1 FROM exercise_entry_hr_zones eez
+              WHERE eez.exercise_entry_id = ee.id
            )
          ) AS has_telemetry,
          COALESCE(
