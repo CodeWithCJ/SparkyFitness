@@ -27,8 +27,8 @@ Warm-up sets saved in a workout preset (for example after **Update preset?** at 
 | 20 kg bar, 40 kg, then 60 kg | 60 kg | 20 kg, 40 kg |
 | 20 kg bar, 40 kg, then 60 kg | 102.5 kg | 20 kg, 67.5 kg |
 
-- On a barbell exercise, a warm-up saved at or under the empty bar stays the bar, whatever the working weight.
-- When the working weight is the one saved, or the preset's first working set has no weight, the saved warm-ups are used as they are.
+- On a barbell, EZ bar or trap bar exercise, a warm-up saved at or under the empty bar is the bar, whatever the working weight, even when it is the one saved or the preset's first working set has no weight.
+- Otherwise, when the working weight is the one saved, or the preset's first working set has no weight, the saved warm-ups are used as they are.
 - Presets saved before this change work the same way, since their warm-up and working weights already give the share. There is nothing to set up or convert.
 
 ## Settings

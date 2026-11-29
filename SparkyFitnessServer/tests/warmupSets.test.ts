@@ -133,6 +133,12 @@ describe('calculateWarmupSets with an empty bar', () => {
     expect(calculateWarmupSets(15, 'kg', { barWeightKg: 20 })).toEqual([]);
   });
 
+  it('gives nothing when the working weight equals the bar in pounds', () => {
+    // 15 kg is 33.0693 lb once rounded, a hair under the 33.06934 lb working
+    // weight; compared in kg there is nothing to warm up with.
+    expect(calculateWarmupSets(15, 'lbs', { barWeightKg: 15 })).toEqual([]);
+  });
+
   it('uses the bar as it is when its unit differs from the display unit', () => {
     // A 20 kg bar for someone who reads pounds is 44.1 lb, not 45.
     const sets = calculateWarmupSets(65 * KG_PER_LB, 'lbs', {
@@ -199,6 +205,17 @@ describe('scaleSavedWarmupKg', () => {
     expect(scaleSavedWarmupKg(40, 60, null, 'kg')).toBe(40);
     expect(scaleSavedWarmupKg(70, 60, 100, 'kg')).toBe(70);
     expect(scaleSavedWarmupKg(null, 60, 100, 'kg')).toBeNull();
+  });
+
+  it('falls back to the bar, never the heavier saved weight, when no step fits', () => {
+    // 59.5 before 60 against 22 kg rounds to 22.5, steps down to 20, which is
+    // under a 45 lb bar (20.41 kg): the bar, not the 59.5 kg saved weight.
+    const bar = 45 * KG_PER_LB;
+    expect(
+      scaleSavedWarmupKg(59.5, 60, 22, 'kg', { barWeightKg: bar })
+    ).toBeCloseTo(bar, 6);
+    // No bar and no step under 2 kg: the share itself.
+    expect(scaleSavedWarmupKg(59.5, 60, 2, 'kg')).toBeCloseTo(1.98, 2);
   });
 
   it('stays under the working weight', () => {

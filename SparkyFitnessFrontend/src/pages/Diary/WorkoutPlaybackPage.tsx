@@ -37,6 +37,7 @@ import {
   type WorkoutPlaybackExerciseDraft,
   applyWeightRampToDraftExercise,
   scaleDraftWarmups,
+  mergeLoadAdjustments,
   decrementRoundFromWorkoutDraft,
   addWorkoutSetToExercise,
   clearWorkoutPlaybackDraftFromStorage,
@@ -237,6 +238,9 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
     };
 
     const evaluateDraftProgression = async () => {
+      // The pass awaits the network while the player stays usable; its
+      // results only replace exercises still as they are here.
+      const startedExercises = draft.exercises;
       let hasChanges = false;
       const isStandard = (draft.workout_format ?? 'standard') === 'standard';
       // Adaptive coaching (#1560): recent feedback per exercise. A failed
@@ -497,7 +501,15 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         current
           ? {
               ...current,
-              ...(changed ? { exercises: rampedExercises } : {}),
+              ...(changed
+                ? {
+                    exercises: mergeLoadAdjustments(
+                      current.exercises,
+                      startedExercises,
+                      rampedExercises
+                    ),
+                  }
+                : {}),
               load_adjustments_applied: true,
             }
           : current

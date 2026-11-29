@@ -1,3 +1,4 @@
+import { presetInventory } from '@workspace/shared';
 import type { WorkoutPreset } from '@/types/workout';
 import type { Exercise } from '@/types/exercises';
 import {
@@ -26,6 +27,9 @@ import {
   setWorkoutPlaybackPointer,
   toggleWorkoutSetCompletion,
   updateWorkoutSetAtPointer,
+  mergeLoadAdjustments,
+  scaleDraftWarmups,
+  type WorkoutPlaybackExerciseDraft,
 } from '@/utils/workoutPlayback';
 
 const createPresetFixture = (): WorkoutPreset =>
@@ -970,5 +974,71 @@ describe('#1995 phase 1 resume lifecycle', () => {
     expect((update.exercises as unknown as { id?: string }[])[0]!.id).toBe(
       'entry-1'
     );
+  });
+});
+
+describe('saved warm-ups in the load pass (#3835)', () => {
+  const exercise = (
+    weights: number[],
+    overrides: Partial<WorkoutPlaybackExerciseDraft> = {}
+  ): WorkoutPlaybackExerciseDraft =>
+    ({
+      exercise_id: 'squat',
+      exercise_name: 'Squat',
+      notes: null,
+      equipment: ['Barbell'],
+      sets: weights.map((weight, index) => ({
+        set_number: index + 1,
+        set_type: index < 2 ? 'Warm-up' : 'Working Set',
+        reps: 5,
+        weight,
+        completed: false,
+        completed_at: null,
+      })),
+      ...overrides,
+    }) as unknown as WorkoutPlaybackExerciseDraft;
+
+  it('scales saved warm-ups to the working weight and keeps the bar', () => {
+    const saved = exercise([20, 40, 60]);
+    const progressed = exercise([20, 40, 102.5]);
+    expect(
+      scaleDraftWarmups(
+        progressed,
+        saved,
+        'kg',
+        presetInventory('kg')
+      ).sets.map((s) => s.weight)
+    ).toEqual([20, 67.5, 102.5]);
+    // With no bar known, the 20 kg warm-up scales too (1/3 of 102.5 is 35).
+    expect(
+      scaleDraftWarmups(progressed, saved, 'kg', null).sets.map((s) => s.weight)
+    ).toEqual([35, 67.5, 102.5]);
+  });
+
+  it('leaves the draft alone when nothing moved or a set is logged', () => {
+    const saved = exercise([20, 40, 60]);
+    expect(scaleDraftWarmups(saved, saved, 'kg', null)).toBe(saved);
+    const logged = exercise([20, 40, 102.5]);
+    logged.sets[0]!.completed = true;
+    expect(scaleDraftWarmups(logged, saved, 'kg', null)).toBe(logged);
+  });
+
+  it('applies results only to exercises unchanged since the pass started', () => {
+    const squat = exercise([20, 40, 60]);
+    const bench = exercise([20, 30, 50], { exercise_id: 'bench' });
+    const started = [squat, bench];
+    const adjusted = [exercise([20, 67.5, 102.5]), exercise([20, 50, 82.5])];
+    // The lifter logged a bench set while the pass was waiting.
+    const loggedBench = {
+      ...bench,
+      sets: bench.sets.map((s, i) => (i === 0 ? { ...s, completed: true } : s)),
+    };
+    const merged = mergeLoadAdjustments(
+      [squat, loggedBench],
+      started,
+      adjusted
+    );
+    expect(merged[0]).toBe(adjusted[0]);
+    expect(merged[1]).toBe(loggedBench);
   });
 });

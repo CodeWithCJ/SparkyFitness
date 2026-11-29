@@ -899,6 +899,26 @@ export function applyWeightRampToDraftExercise(
 }
 
 /**
+ * The load pass's results put into the draft as it is now. The pass waits on
+ * the network while the player stays usable, so an exercise the lifter changed
+ * after it started (a set logged or edited, the exercise replaced, moved or
+ * removed) keeps what the lifter did; only exercises still as the pass found
+ * them take its result.
+ */
+export function mergeLoadAdjustments(
+  current: readonly WorkoutPlaybackExerciseDraft[],
+  started: readonly WorkoutPlaybackExerciseDraft[],
+  adjusted: readonly WorkoutPlaybackExerciseDraft[]
+): WorkoutPlaybackExerciseDraft[] {
+  return current.map((exercise, index) => {
+    const result = adjusted[index];
+    return exercise === started[index] && result !== undefined
+      ? result
+      : exercise;
+  });
+}
+
+/**
  * Saved warm-ups follow the working weight (#3835). Each warm-up `saved` (the
  * exercise as the preset loaded it) holds is read as a share of its first
  * working set and put against that set's weight in `exercise` (after
