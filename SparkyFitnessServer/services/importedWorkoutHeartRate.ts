@@ -38,17 +38,24 @@ interface SourceReadings {
   lastMs: number;
 }
 
+/** Identifies one stored reading of a source within a pass. */
+function claimKey(provider: string, ms: number): string {
+  return `${provider}|${ms}`;
+}
+
 /**
  * The readings each source stored during a workout. Readings tagged with a
  * workout that still exists belong to it (one recorded on the watch, say), so
  * they are left out. Deleting an entry leaves its tag on the readings, as when
  * a re-sync replaces an imported entry, so a tag whose entry is gone counts as
- * none.
+ * none. `claimed` holds the readings (`claimKey`) an earlier workout of the
+ * same pass already took, which the snapshot still shows untagged.
  */
 export function readingsBySource(
   buckets: readonly HealthMetricSamples[],
   window: WorkoutClockWindow,
-  liveEntryIds: ReadonlySet<string> = new Set()
+  liveEntryIds: ReadonlySet<string> = new Set(),
+  claimed: ReadonlySet<string> = new Set()
 ): SourceReadings[] {
   const bySource = new Map<string, SourceReadings>();
   for (const bucket of buckets) {
@@ -64,6 +71,7 @@ export function readingsBySource(
       if (!Number.isFinite(ms)) continue;
       if (ms > readings.lastMs) readings.lastMs = ms;
       if (sample.ex && liveEntryIds.has(sample.ex)) continue;
+      if (claimed.has(claimKey(bucket.source_provider, ms))) continue;
       if (ms >= window.startMs && ms <= window.endMs) {
         readings.during.push({
           t: new Date(ms).toISOString(),
@@ -100,17 +108,43 @@ export function chooseSource(
   return best;
 }
 
+/** The pass running for each user, so passes for one user never overlap. */
+const runningByUser = new Map<string, Promise<number>>();
+
 /**
  * Attaches stored heart rate to the imported strength workouts between two
  * calendar days that have none yet. Returns how many workouts were filled in.
  * Best effort: a failure is logged, never thrown, so it cannot fail the sync
  * or upload that called it.
+ *
+ * A sync and an upload can start a pass for the same user at once. Each pass
+ * reads the readings before attaching any, so two overlapping passes could
+ * give one reading to two workouts; a user's passes therefore run one after
+ * another, and each reads what the one before it stored.
  */
 export async function attachHeartRateToImportedWorkouts(
   userId: string,
   startDate: string,
   endDate: string,
   nowMs = Date.now()
+): Promise<number> {
+  const previous = runningByUser.get(userId) ?? Promise.resolve(0);
+  const run = previous.then(() =>
+    attachOnce(userId, startDate, endDate, nowMs)
+  );
+  runningByUser.set(userId, run);
+  try {
+    return await run;
+  } finally {
+    if (runningByUser.get(userId) === run) runningByUser.delete(userId);
+  }
+}
+
+async function attachOnce(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  nowMs: number
 ): Promise<number> {
   try {
     // A workout late on the day before can end inside these days, so its
@@ -166,13 +200,16 @@ export async function attachHeartRateToImportedWorkouts(
       bucketsByDay.set(day, [...(bucketsByDay.get(day) ?? []), bucket]);
     }
 
+    // Readings taken by a workout earlier in this pass: the snapshot above
+    // still shows them untagged, and overlapping workouts must not share them.
+    const claimed = new Set<string>();
     let attached = 0;
     for (const { session, window } of timed) {
       const around = [-1, 0, 1].flatMap(
         (offset) => bucketsByDay.get(addDays(session.entry_date, offset)) ?? []
       );
       const source = chooseSource(
-        readingsBySource(around, window, liveEntryIds),
+        readingsBySource(around, window, liveEntryIds, claimed),
         window
       );
       if (!source) continue;
@@ -192,6 +229,9 @@ export async function attachHeartRateToImportedWorkouts(
           source.provider
         );
         attached += 1;
+        for (const reading of source.during) {
+          claimed.add(claimKey(source.provider, Date.parse(reading.t)));
+        }
       } catch (error) {
         log(
           'warn',

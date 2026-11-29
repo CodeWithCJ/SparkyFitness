@@ -238,6 +238,77 @@ describe('attachHeartRateToImportedWorkouts', () => {
     );
   });
 
+  it('gives a reading to only one of two overlapping workouts', async () => {
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
+      session('entry-a'),
+      // Starts five minutes into the first one.
+      { ...session('entry-b'), entry_time: '13:21:00' },
+    ]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([
+      bucket(
+        'SparkyFitness Mobile',
+        perMinute('2026-11-25T12:00:00Z', '2026-11-25T12:50:00Z')
+      ),
+    ]);
+
+    await attachHeartRateToImportedWorkouts(
+      userId,
+      '2026-11-25',
+      '2026-11-25',
+      NOW
+    );
+
+    const calls = vi.mocked(
+      exerciseEntryService.attachWatchTelemetryToExerciseEntry
+    ).mock.calls;
+    const first = new Set(calls[0]![3]!.map((r) => r.t));
+    const second = calls[1]![3]!.map((r) => r.t);
+    expect(first.size).toBe(14);
+    // 12:21-12:34 overlaps; the second workout keeps only 12:30-12:34.
+    expect(second).toHaveLength(5);
+    expect(second.some((t) => first.has(t))).toBe(false);
+  });
+
+  it("runs one user's passes one after another", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const order: string[] = [];
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockImplementation(
+      async (_user, start) => {
+        order.push(`start ${start}`);
+        if (start === '2026-11-24') await gate;
+        order.push(`end ${start}`);
+        return [];
+      }
+    );
+
+    const firstPass = attachHeartRateToImportedWorkouts(
+      userId,
+      '2026-11-25',
+      '2026-11-25',
+      NOW
+    );
+    const secondPass = attachHeartRateToImportedWorkouts(
+      userId,
+      '2026-11-26',
+      '2026-11-26',
+      NOW
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(order).toEqual(['start 2026-11-24']);
+    release();
+    await Promise.all([firstPass, secondPass]);
+
+    expect(order).toEqual([
+      'start 2026-11-24',
+      'end 2026-11-24',
+      'start 2026-11-25',
+      'end 2026-11-25',
+    ]);
+  });
+
   it('leaves a workout that has not ended yet for a later pass', async () => {
     vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
       session(),
