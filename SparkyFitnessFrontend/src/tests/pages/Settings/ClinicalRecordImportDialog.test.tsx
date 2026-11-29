@@ -133,7 +133,7 @@ describe('ClinicalRecordImportDialog', () => {
       ...previewData,
       labsCount: 2,
       labs: [
-        previewData.labs[0],
+        previewData.labs[0]!,
         {
           markerName: 'COVID-19 Rapid',
           entryDate: '2026-11-27',
