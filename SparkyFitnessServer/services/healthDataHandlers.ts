@@ -26,6 +26,7 @@ import {
   type HrZoneBucket,
 } from '@workspace/shared';
 import heartRateZoneService from './heartRateZoneService.js';
+import { HEALTH_TYPE_DISPLAY_NAMES } from '../utils/healthCategoryDisplayNames.js';
 import {
   deriveLaps,
   deriveWorkoutTelemetry,
@@ -521,14 +522,6 @@ export interface HealthTypeHandler {
 }
 
 // ── Category resolution ─────────────────────────────────────────────────────
-
-// Friendly display names for health-derived categories whose `type` key is technical.
-// Surfaced via custom_categories.display_name, which the web renders as
-// `display_name || name` across check-in, reports, and CSV export.
-export const HEALTH_TYPE_DISPLAY_NAMES: Record<string, string> = {
-  HRV: 'HRV (RMSSD)',
-  HRV_SDNN: 'HRV (SDNN)',
-};
 
 /**
  * Request-scoped category resolver: fetches the user's categories once per

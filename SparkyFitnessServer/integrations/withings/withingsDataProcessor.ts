@@ -4,7 +4,12 @@ import { saveDailyVo2Max } from '../../utils/vo2MaxDailySummary.js';
 import exerciseRepository from '../../models/exercise.js';
 import exerciseEntryRepository from '../../models/exerciseEntry.js';
 import sleepRepository from '../../models/sleepRepository.js';
-import { instantToDay, isValidTimeZone } from '@workspace/shared';
+import {
+  BLOOD_PRESSURE_CATEGORIES,
+  instantToDay,
+  isValidTimeZone,
+} from '@workspace/shared';
+import { HEALTH_TYPE_DISPLAY_NAMES } from '../../utils/healthCategoryDisplayNames.js';
 import activityDetailsRepository from '../../models/activityDetailsRepository.js';
 import type {
   WithingsCustomMeasurement,
@@ -52,18 +57,21 @@ const WITHINGS_METRIC_MAPPING = {
     categoryName: 'Fat Mass Weight',
     frequency: 'Daily',
   },
+  // Systolic and diastolic arrive in the same measure group with the same
+  // timestamp, so each needs its own category or one overwrites the other
+  // (#3844). They use the categories the phone and CSV import already fill.
   9: {
     name: 'Diastolic Blood Pressure',
     unit: 'mmHg',
     type: 'custom_measurement',
-    categoryName: 'Blood Pressure',
+    categoryName: BLOOD_PRESSURE_CATEGORIES.diastolic,
     frequency: 'Hourly',
   },
   10: {
     name: 'Systolic Blood Pressure',
     unit: 'mmHg',
     type: 'custom_measurement',
-    categoryName: 'Blood Pressure',
+    categoryName: BLOOD_PRESSURE_CATEGORIES.systolic,
     frequency: 'Hourly',
   },
   11: {
@@ -801,6 +809,7 @@ async function upsertCustomMeasurementLogic(
     entryTimestamp,
     frequency,
   } = customMeasurement;
+  const displayName = HEALTH_TYPE_DISPLAY_NAMES[categoryName];
   let category = await measurementRepository.getCustomCategories(userId);
   category = category.find(
     (cat: { name: string }) => cat.name === categoryName
@@ -811,8 +820,10 @@ async function upsertCustomMeasurementLogic(
     const newCategoryData = {
       user_id: userId,
       name: categoryName,
+      display_name: displayName ?? null,
       frequency: frequency, // 'Daily', 'Hourly', 'All', 'Unlimited'
-      measurement_type: 'health', // Or a more specific type if available
+      // The UI shows measurement_type as the unit (mmHg, bpm, kg, ...).
+      measurement_type: customMeasurement.unit ?? 'health',
       data_type: typeof value === 'number' ? 'numeric' : 'text',
       created_by_user_id: createdByUserId,
     };
@@ -825,6 +836,15 @@ async function upsertCustomMeasurementLogic(
     );
   } else {
     categoryId = category.id;
+    // Name a category the phone created before display names existed.
+    if (displayName && !category.display_name) {
+      await measurementRepository.updateCustomCategory(
+        categoryId,
+        userId,
+        createdByUserId,
+        { display_name: displayName }
+      );
+    }
   }
   // Upsert the custom measurement entry
   await measurementRepository.upsertCustomMeasurement(

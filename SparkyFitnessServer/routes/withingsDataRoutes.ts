@@ -3,6 +3,15 @@ import { log } from '../config/logging.js';
 import { authenticate } from '../middleware/authMiddleware.js';
 import measurementRepository from '../models/measurementRepository.js';
 import { publicErrorMessage } from '../utils/errors.js';
+import { BLOOD_PRESSURE_CATEGORIES } from '@workspace/shared';
+
+const BLOOD_PRESSURE_CATEGORY_NAMES: readonly string[] = Object.values(
+  BLOOD_PRESSURE_CATEGORIES
+);
+// 'Blood Pressure' is the single category older syncs wrote (#3844).
+const isBloodPressureCategory = (name: string) =>
+  BLOOD_PRESSURE_CATEGORY_NAMES.includes(name) ||
+  name.includes('Blood Pressure');
 const router = express.Router();
 /**
  * @swagger
@@ -60,7 +69,7 @@ router.get('/withings/data', authenticate, async (req, res) => {
       // Filter for categories that might come from Withings
       // This is a simplified check; a more robust solution might involve tagging categories by source
       if (
-        category.name.includes('Blood Pressure') ||
+        isBloodPressureCategory(category.name) ||
         category.name.includes('Heart Rate') ||
         category.name.includes('Sleep')
       ) {
@@ -73,7 +82,7 @@ router.get('/withings/data', authenticate, async (req, res) => {
             // @ts-expect-error TS(2345): Argument of type '"withings"' is not assignable to... Remove this comment to see the full error message
             'withings'
           );
-        if (category.name.includes('Blood Pressure')) {
+        if (isBloodPressureCategory(category.name)) {
           // @ts-expect-error TS(2345): Argument of type 'any' is not assignable to parame... Remove this comment to see the full error message
           withingsData.bloodPressure.push(...entries);
         } else if (category.name.includes('Heart Rate')) {
