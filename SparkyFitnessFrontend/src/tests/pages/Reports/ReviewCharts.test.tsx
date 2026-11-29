@@ -1,5 +1,4 @@
-import { fireEvent, render, waitFor, within } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, waitFor, within } from '@testing-library/react';
 import type { PropsWithChildren, ReactNode } from 'react';
 import {
   PreferencesProvider,
@@ -9,15 +8,27 @@ import { TimeUnderTensionChart } from '@/components/ExerciseCharts/TimeUnderTens
 import { FastingReport } from '@/pages/Reports/FastingReport';
 import StressChart from '@/pages/Reports/StressChart';
 import type { FastingLog } from '@/types/fasting';
+import { renderWithClient } from '@/tests/test-utils';
 
 const mockUser = { id: 'owner' };
+let mockTimeFormat = 'HH:mm';
 jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: mockUser, loading: false }),
 }));
 jest.mock('@/hooks/Settings/usePreferences', () => ({
   preferencesOptions: {
-    user: () => ({ queryKey: ['user'] }),
-    nutrients: () => ({ queryKey: ['nutrients'] }),
+    user: () => ({
+      queryKey: ['user'],
+      queryFn: async () => ({
+        timezone: 'America/Los_Angeles',
+        time_format: mockTimeFormat,
+        date_format: 'yyyy-MM-dd',
+        default_weight_unit: 'kg',
+        default_measurement_unit: 'cm',
+        default_distance_unit: 'km',
+      }),
+    }),
+    nutrients: () => ({ queryKey: ['nutrients'], queryFn: async () => [] }),
   },
   useUpdatePreferencesMutation: () => ({ mutateAsync: jest.fn() }),
 }));
@@ -49,29 +60,13 @@ function ReadyPreferences({
 }
 
 function renderWithPreferences(children: ReactNode, timeFormat = 'HH:mm') {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  jest.spyOn(client, 'fetchQuery').mockImplementation(async (options) =>
-    options.queryKey[0] === 'user'
-      ? {
-          timezone: 'America/Los_Angeles',
-          time_format: timeFormat,
-          date_format: 'yyyy-MM-dd',
-          default_weight_unit: 'kg',
-          default_measurement_unit: 'cm',
-          default_distance_unit: 'km',
-        }
-      : []
-  );
-  return render(
-    <QueryClientProvider client={client}>
-      <PreferencesProvider>
-        <ReadyPreferences expectedTimeFormat={timeFormat}>
-          {children}
-        </ReadyPreferences>
-      </PreferencesProvider>
-    </QueryClientProvider>
+  mockTimeFormat = timeFormat;
+  return renderWithClient(
+    <PreferencesProvider>
+      <ReadyPreferences expectedTimeFormat={timeFormat}>
+        {children}
+      </ReadyPreferences>
+    </PreferencesProvider>
   );
 }
 
