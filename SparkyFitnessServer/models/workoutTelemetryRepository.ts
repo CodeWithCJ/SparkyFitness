@@ -418,7 +418,7 @@ export async function getHrZonesForExerciseEntry(
 /**
  * A workout session imported from a lifting app, as the entry that will carry
  * its heart rate: the session's longest entry, which holds the workout's
- * duration, with the session's start and its total duration.
+ * duration, with the session's start and that duration.
  */
 export interface ImportedSessionWithoutHeartRate {
   id: string;
@@ -432,9 +432,10 @@ export interface ImportedSessionWithoutHeartRate {
  * Workout sessions imported from apps that record no heart rate of their own
  * (Liftosaur, Hevy) between two calendar days that carry a start time and a
  * duration, and of which no entry has heart rate yet. Their entries all start
- * when the workout starts, and only one of them holds an untimed workout's
- * duration (a timed exercise keeps its own), so the session, not each entry,
- * is the span a tracker's readings are matched against.
+ * when the workout starts, and one of them holds the whole workout's duration
+ * (Liftosaur gives the others 0; a timed Hevy exercise keeps its own on top,
+ * so summing them would overrun the workout), so the session's longest entry
+ * gives the span a tracker's readings are matched against.
  */
 export async function getImportedSessionsWithoutHeartRate(
   userId: string,
@@ -452,7 +453,7 @@ export async function getImportedSessionsWithoutHeartRate(
                 to_char(entry_date, 'YYYY-MM-DD') AS entry_date,
                 (MIN(entry_time) OVER session)::text AS entry_time,
                 record_timezone,
-                (SUM(duration_minutes) OVER session)::float8 AS duration_minutes,
+                (MAX(duration_minutes) OVER session)::float8 AS duration_minutes,
                 BOOL_OR(avg_heart_rate IS NOT NULL) OVER session AS has_heart_rate
          FROM exercise_entries
          WHERE user_id = $1
