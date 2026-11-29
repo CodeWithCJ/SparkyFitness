@@ -7,7 +7,7 @@
  * and its call sites pass no options.
  */
 
-import { getClient } from '../db/poolManager.js';
+import { getClient, getSystemClient } from '../db/poolManager.js';
 import * as genericHealthRepo from '../models/genericHealthRepository.js';
 import {
   type HealthMetric,
@@ -50,7 +50,8 @@ export interface SampleWriteOptions {
   /**
    * When set, a merge replaces only this exercise entry's samples inside
    * `window`. A sample tagged with a different entry is kept, so two
-   * overlapping workouts do not erase each other's charts.
+   * overlapping workouts do not erase each other's charts, unless that entry
+   * no longer exists (its tag is left behind when it is deleted).
    */
   ex?: string;
   /**
@@ -75,6 +76,47 @@ export interface SampleWriteOptions {
    * under a source a workout also used cannot erase that workout's samples.
    */
   keepLinked?: boolean;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Entry ids that tag stored samples inside `window` but no longer exist.
+ * `ex` is a plain id, not a foreign key, so deleting an entry leaves its tag
+ * behind; a workout stored again (an imported entry re-created by a sync)
+ * would otherwise keep those copies beside its own. Looked up with the
+ * system client, scoped to the user: under a delegate's RLS a live entry
+ * could look missing, and its samples would be dropped.
+ */
+async function orphanedEntryIds(
+  userId: string,
+  existing: readonly Record<string, unknown>[],
+  window: { startMs: number; endMs: number },
+  ex: string
+): Promise<Set<string>> {
+  const candidates = new Set<string>();
+  for (const sample of existing) {
+    if (typeof sample.ex !== 'string' || sample.ex === ex) continue;
+    if (!UUID.test(sample.ex)) continue;
+    const ms = Date.parse(String(sample.t));
+    if (!Number.isFinite(ms) || ms < window.startMs || ms > window.endMs) {
+      continue;
+    }
+    candidates.add(sample.ex);
+  }
+  if (candidates.size === 0) return candidates;
+  const client = await getSystemClient();
+  try {
+    const res = (await client.query(
+      `SELECT id FROM exercise_entries
+       WHERE user_id = $1 AND id = ANY($2::uuid[])`,
+      [userId, [...candidates]]
+    )) as { rows: { id: string }[] };
+    for (const row of res.rows) candidates.delete(row.id);
+    return candidates;
+  } finally {
+    client.release();
+  }
 }
 
 const isLinked = (sample: Record<string, unknown>): boolean =>
@@ -185,6 +227,10 @@ export async function upsertSamplesByDay(
         // Without a window there is nothing to scope the replacement to, so keep
         // every prior sample and treat the write as purely additive.
         const window = options.window;
+        const orphaned =
+          mode === 'merge' && options.ex && window
+            ? await orphanedEntryIds(userId, existing, window, options.ex)
+            : new Set<string>();
         const retained = existing.filter((sample) => {
           if (options.keepLinked && isLinked(sample)) return true;
           if (mode === 'replace') return false;
@@ -197,13 +243,14 @@ export async function upsertSamplesByDay(
             return true;
           }
           // Without an entry id, the whole span is replaced. With one, another
-          // entry's samples in that span stay.
+          // entry's samples in that span stay, unless that entry is gone.
           const ex = options.ex;
           return (
             ex !== undefined &&
             typeof sample.ex === 'string' &&
             sample.ex.length > 0 &&
-            sample.ex !== ex
+            sample.ex !== ex &&
+            !orphaned.has(sample.ex)
           );
         });
 

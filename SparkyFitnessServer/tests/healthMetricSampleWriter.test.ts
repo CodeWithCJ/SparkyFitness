@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getClient } from '../db/poolManager.js';
+import { getClient, getSystemClient } from '../db/poolManager.js';
 import {
   upsertSamplesByDay,
   type FlatHealthSample,
@@ -7,6 +7,7 @@ import {
 
 vi.mock('../db/poolManager.js', () => ({
   getClient: vi.fn(),
+  getSystemClient: vi.fn(),
 }));
 
 const DAY = '2026-08-04';
@@ -224,6 +225,58 @@ describe('upsertSamplesByDay', () => {
       { t: at('09:00:00'), bpm: 105, ex: 'this-entry' },
       { t: at('09:00:30'), bpm: 180, ex: 'other-entry' },
       { t: at('12:00:00'), bpm: 70 },
+    ]);
+  });
+
+  it('replaces samples of a deleted entry inside the window, keeping a live one', async () => {
+    const live = '11111111-1111-4111-8111-111111111111';
+    const deleted = '22222222-2222-4222-8222-222222222222';
+    const current = '33333333-3333-4333-8333-333333333333';
+    stored = [
+      { t: at('09:00:10'), bpm: 120, ex: deleted },
+      { t: at('09:00:20'), bpm: 180, ex: live },
+      { t: at('10:00:00'), bpm: 90, ex: deleted },
+    ];
+    const systemQuery = vi.fn().mockResolvedValue({ rows: [{ id: live }] });
+    const systemClient = { query: systemQuery, release: vi.fn() };
+    (getSystemClient as ReturnType<typeof vi.fn>).mockResolvedValue(
+      systemClient
+    );
+
+    await upsertSamplesByDay(
+      'user-1',
+      'user-1',
+      'heart_rate',
+      'SparkyFitness Mobile',
+      [
+        {
+          entry_date: DAY,
+          timestamp: new Date(at('09:00:10')),
+          ex: current,
+          bpm: 120,
+        },
+      ],
+      {
+        mode: 'merge',
+        window: {
+          startMs: Date.parse(at('09:00:00')),
+          endMs: Date.parse(at('09:01:00')),
+        },
+        ex: current,
+      }
+    );
+
+    // Only the in-window tags were looked up, scoped to the user.
+    expect(systemQuery).toHaveBeenCalledWith(expect.any(String), [
+      'user-1',
+      [deleted, live],
+    ]);
+    expect(systemClient.release).toHaveBeenCalled();
+    expect(writtenSamples()).toEqual([
+      { t: at('09:00:10'), bpm: 120, ex: current },
+      { t: at('09:00:20'), bpm: 180, ex: live },
+      // Outside the window: left alone.
+      { t: at('10:00:00'), bpm: 90, ex: deleted },
     ]);
   });
 
