@@ -25,8 +25,8 @@ export const foodsSchema = z.object({
   images: z.array(z.string()),
   notes: z.string().nullable(),
   client_id: z.string().uuid().nullable(),
-  fruit_veg_legume_percent: z.number().nullable(),
-  provider_nutriscore_grade: z.string().nullable(),
+  fruit_veg_legume_percent: z.number().min(0).max(100).nullable(),
+  provider_nutriscore_grade: z.enum(['a', 'b', 'c', 'd', 'e']).nullable(),
   nutri_score_category: z.enum(NUTRI_SCORE_CATEGORIES).nullable(),
 });
 
@@ -47,8 +47,11 @@ export const foodsInitializerSchema = z.object({
   images: z.array(z.string()).optional(),
   notes: z.string().optional().nullable(),
   client_id: z.string().uuid().optional().nullable(),
-  fruit_veg_legume_percent: z.number().optional().nullable(),
-  provider_nutriscore_grade: z.string().optional().nullable(),
+  fruit_veg_legume_percent: z.number().min(0).max(100).optional().nullable(),
+  provider_nutriscore_grade: z
+    .enum(['a', 'b', 'c', 'd', 'e'])
+    .optional()
+    .nullable(),
   nutri_score_category: z.enum(NUTRI_SCORE_CATEGORIES).optional().nullable(),
 });
 
@@ -69,8 +72,11 @@ export const foodsMutatorSchema = z.object({
   images: z.array(z.string()).optional(),
   notes: z.string().optional().nullable(),
   client_id: z.string().uuid().optional().nullable(),
-  fruit_veg_legume_percent: z.number().optional().nullable(),
-  provider_nutriscore_grade: z.string().optional().nullable(),
+  fruit_veg_legume_percent: z.number().min(0).max(100).optional().nullable(),
+  provider_nutriscore_grade: z
+    .enum(['a', 'b', 'c', 'd', 'e'])
+    .optional()
+    .nullable(),
   nutri_score_category: z.enum(NUTRI_SCORE_CATEGORIES).optional().nullable(),
 });
 

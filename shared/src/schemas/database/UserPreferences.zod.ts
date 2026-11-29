@@ -118,6 +118,8 @@ export const userPreferencesSchema = z.object({
     .min(MIN_CALORIE_SAFETY_FLOOR)
     .max(MAX_CALORIE_SAFETY_FLOOR),
   chart_scale_mode: z.enum(CHART_SCALE_MODES),
+  front_of_pack_region: z.enum(FRONT_OF_PACK_REGIONS),
+  nutri_score_enabled: z.boolean(),
   // Manually added (#1560; ts-to-zod precedent: UserWaterContainers.zod.ts).
   adaptive_workout_suggestions: z.boolean(),
   intervals_push_nutrition: z.boolean(),
