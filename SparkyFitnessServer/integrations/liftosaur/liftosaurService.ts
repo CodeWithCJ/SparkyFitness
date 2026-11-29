@@ -13,14 +13,10 @@ import { decrypt, ENCRYPTION_KEY } from '../../security/encryption.js';
 import { log } from '../../config/logging.js';
 import { logRawResponse } from '../../utils/diagnosticLogger.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
-import {
-  addDays,
-  dayToUtcRange,
-  instantToDay,
-  todayInZone,
-} from '@workspace/shared';
+import { addDays, dayToUtcRange, todayInZone } from '@workspace/shared';
 import { parseLiftohistory } from './liftohistoryParser.js';
 import liftosaurDataProcessor, {
+  fetchedDayRange,
   type LiftosaurCleanupRange,
 } from './liftosaurDataProcessor.js';
 import {
@@ -332,17 +328,9 @@ async function syncLiftosaurData(
   // Liftosaur records no heart rate; fill it in from a tracker's stored
   // readings. Re-run on every sync of these days, so readings that arrive
   // later are picked up. Best effort: it never fails the sync.
-  const workoutDays = allWorkouts
-    .map((workout) => instantToDay(new Date(workout.date), tz))
-    .sort();
-  const heartRateDays =
-    syncDays ??
-    (workoutDays.length > 0
-      ? {
-          startDate: workoutDays[0]!,
-          endDate: workoutDays[workoutDays.length - 1]!,
-        }
-      : null);
+  // A full sync has no window: the days of the fetched workouts, the same
+  // range its cleanup uses.
+  const heartRateDays = syncDays ?? fetchedDayRange(allWorkouts, tz);
   if (heartRateDays) {
     await attachHeartRateToImportedWorkouts(
       userId,

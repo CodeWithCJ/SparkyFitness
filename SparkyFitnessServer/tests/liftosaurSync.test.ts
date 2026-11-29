@@ -16,11 +16,23 @@ vi.mock('../security/encryption.js', () => ({
 vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
 }));
-vi.mock('../integrations/liftosaur/liftosaurDataProcessor.js', () => ({
-  default: {
-    processLiftosaurWorkouts: vi.fn().mockResolvedValue({ workoutsFailed: 0 }),
-  },
-}));
+vi.mock(
+  '../integrations/liftosaur/liftosaurDataProcessor.js',
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import('../integrations/liftosaur/liftosaurDataProcessor.js')
+      >();
+    return {
+      fetchedDayRange: actual.fetchedDayRange,
+      default: {
+        processLiftosaurWorkouts: vi
+          .fn()
+          .mockResolvedValue({ workoutsFailed: 0 }),
+      },
+    };
+  }
+);
 vi.mock('../services/importedWorkoutHeartRate.js', () => ({
   attachHeartRateToImportedWorkouts: vi.fn().mockResolvedValue(0),
 }));
