@@ -6760,6 +6760,7 @@
     "continue": "Continue",
     "sexQuestion": "What is your sex?",
     "sexDescription": "Used to calculate your base metabolic rate.",
+    "sexCycleHint": "Finishing with Female also turns on cycle tracking. You can turn it off in Settings → Features.",
     "male": "Male",
     "female": "Female",
     "goalQuestion": "What is your primary goal?",

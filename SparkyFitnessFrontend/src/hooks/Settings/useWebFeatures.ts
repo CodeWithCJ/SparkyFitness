@@ -79,10 +79,12 @@ export type CycleSwitchState =
   'ready' | 'loading' | 'loadFailed' | 'actingOnBehalf';
 
 /**
- * The cycle tracking switch of Settings → Features, the only place cycle is
- * turned on or off (Settings → Cycle & Pregnancy reads its state and points
- * there). Turning it on the first time opens the setup wizard on /cycle;
- * after that, cycle comes back as it was.
+ * The cycle tracking switch of Settings → Features, the only switch for cycle
+ * in the website (Settings → Cycle & Pregnancy reads its state and points
+ * there). The server also turns cycle on, not set up, when someone with no
+ * cycle settings finishes the onboarding as Female (#3487 step 7). Turning it
+ * on the first time opens the setup wizard on /cycle; after that, cycle comes
+ * back as it was.
  */
 export function useCycleSwitch() {
   const { isActingOnBehalf } = useActiveUser();
