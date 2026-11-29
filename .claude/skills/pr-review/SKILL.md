@@ -6,5 +6,3 @@ description: Use whenever the user asks to review, vet, or sanity-check a pull r
 # PR Review
 
 See @.agents/skills/pr-review/SKILL.md — that is the canonical skill body. Read it and follow it.
-
-Depth: deep review is the standing default for all PRs. When the author selected `AI, tested and partly understood` or `AI, tested only` (vibecoded), verify twice. Follow with `/code-review high` scoped to the PR and fold its confirmed findings into the same report. `/code-review ultra <PR#>` is user-triggered and billed — mention it, don't launch it.
