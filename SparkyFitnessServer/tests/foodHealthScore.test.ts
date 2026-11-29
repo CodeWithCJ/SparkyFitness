@@ -334,6 +334,30 @@ describe('computeFoodHealthScore', () => {
 });
 
 describe('computeFoodHealthScore edge cases', () => {
+  it('flags Mexico sodium on a 0 kcal solid that contains sodium', () => {
+    const { warnings } = computeFoodHealthScore({
+      default_variant: {
+        serving_size: 100,
+        serving_unit: 'g',
+        calories: 0,
+        sodium: 50,
+      },
+    });
+    expect(warnings.mexico).toContain('sodium');
+  });
+
+  it('leaves Mexico sodium off a 0 kcal solid with no sodium', () => {
+    const { warnings } = computeFoodHealthScore({
+      default_variant: {
+        serving_size: 100,
+        serving_unit: 'g',
+        calories: 0,
+        sodium: 0,
+      },
+    });
+    expect(warnings.mexico).not.toContain('sodium');
+  });
+
   it('returns no grade when a required nutrient is unknown', () => {
     const base = banana.default_variant!;
     for (const missing of [

@@ -398,7 +398,13 @@ function mexicoExcessSodium(n: NutrientsPer100): boolean {
   if (n.isLiquid && n.energyKcal <= 0) {
     return n.sodiumMg >= MEXICO_LIMITS.zeroCalorieBeverageSodiumMg;
   }
-  const perKcal = n.energyKcal > 0 ? n.sodiumMg / n.energyKcal : 0;
+  // A 0 kcal solid with any sodium has an unbounded mg/kcal ratio.
+  const perKcal =
+    n.energyKcal > 0
+      ? n.sodiumMg / n.energyKcal
+      : n.sodiumMg > 0
+        ? Infinity
+        : 0;
   return (
     n.sodiumMg >= MEXICO_LIMITS.sodiumMg ||
     perKcal >= MEXICO_LIMITS.sodiumMgPerKcal
