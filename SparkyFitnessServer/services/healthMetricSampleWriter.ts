@@ -94,10 +94,13 @@ async function orphanedEntryIds(
   window: { startMs: number; endMs: number },
   ex: string
 ): Promise<Set<string>> {
+  // Tags keep the case they were sent in (the watch route accepts an
+  // uppercase id), while the database returns ids in lowercase.
+  const own = ex.toLowerCase();
   const candidates = new Set<string>();
   for (const sample of existing) {
-    if (typeof sample.ex !== 'string' || sample.ex === ex) continue;
-    if (!UUID.test(sample.ex)) continue;
+    if (typeof sample.ex !== 'string' || !UUID.test(sample.ex)) continue;
+    if (sample.ex.toLowerCase() === own) continue;
     const ms = Date.parse(String(sample.t));
     if (!Number.isFinite(ms) || ms < window.startMs || ms > window.endMs) {
       continue;
@@ -110,10 +113,10 @@ async function orphanedEntryIds(
     const res = (await client.query(
       `SELECT id FROM exercise_entries
        WHERE user_id = $1 AND id = ANY($2::uuid[])`,
-      [userId, [...candidates]]
+      [userId, [...new Set([...candidates].map((id) => id.toLowerCase()))]]
     )) as { rows: { id: string }[] };
-    for (const row of res.rows) candidates.delete(row.id);
-    return candidates;
+    const live = new Set(res.rows.map((row) => row.id.toLowerCase()));
+    return new Set([...candidates].filter((id) => !live.has(id.toLowerCase())));
   } finally {
     client.release();
   }
@@ -249,7 +252,7 @@ export async function upsertSamplesByDay(
             ex !== undefined &&
             typeof sample.ex === 'string' &&
             sample.ex.length > 0 &&
-            sample.ex !== ex &&
+            sample.ex.toLowerCase() !== ex.toLowerCase() &&
             !orphaned.has(sample.ex)
           );
         });

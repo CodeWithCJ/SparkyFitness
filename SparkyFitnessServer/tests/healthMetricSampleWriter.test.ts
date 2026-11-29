@@ -280,6 +280,52 @@ describe('upsertSamplesByDay', () => {
     ]);
   });
 
+  it('keeps samples of a live entry tagged in uppercase', async () => {
+    const live = 'AAAAAAAA-1111-4111-8111-111111111111';
+    const current = '33333333-3333-4333-8333-333333333333';
+    stored = [{ t: at('09:00:20'), bpm: 180, ex: live }];
+    // The database returns the id in lowercase.
+    const systemQuery = vi
+      .fn()
+      .mockResolvedValue({ rows: [{ id: live.toLowerCase() }] });
+    (getSystemClient as ReturnType<typeof vi.fn>).mockResolvedValue({
+      query: systemQuery,
+      release: vi.fn(),
+    });
+
+    await upsertSamplesByDay(
+      'user-1',
+      'user-1',
+      'heart_rate',
+      'SparkyFitness Mobile',
+      [
+        {
+          entry_date: DAY,
+          timestamp: new Date(at('09:00:10')),
+          ex: current,
+          bpm: 120,
+        },
+      ],
+      {
+        mode: 'merge',
+        window: {
+          startMs: Date.parse(at('09:00:00')),
+          endMs: Date.parse(at('09:01:00')),
+        },
+        ex: current,
+      }
+    );
+
+    expect(systemQuery).toHaveBeenCalledWith(expect.any(String), [
+      'user-1',
+      [live.toLowerCase()],
+    ]);
+    expect(writtenSamples()).toEqual([
+      { t: at('09:00:10'), bpm: 120, ex: current },
+      { t: at('09:00:20'), bpm: 180, ex: live },
+    ]);
+  });
+
   it('is purely additive when merging without a window', async () => {
     stored = [{ t: at('08:00:00'), bpm: 60 }];
 

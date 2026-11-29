@@ -70,7 +70,8 @@ export function readingsBySource(
       const ms = Date.parse(sample.t);
       if (!Number.isFinite(ms)) continue;
       if (ms > readings.lastMs) readings.lastMs = ms;
-      if (sample.ex && liveEntryIds.has(sample.ex)) continue;
+      // Tags keep the case they were sent in; entry ids come back lowercase.
+      if (sample.ex && liveEntryIds.has(sample.ex.toLowerCase())) continue;
       if (claimed.has(claimKey(bucket.source_provider, ms))) continue;
       if (ms >= window.startMs && ms <= window.endMs) {
         readings.during.push({
@@ -185,7 +186,9 @@ async function attachOnce(
     for (const bucket of buckets) {
       for (const sample of bucket.samples) {
         // Tags are plain ids, not foreign keys; only a uuid can name an entry.
-        if (sample.ex && UUID.test(sample.ex)) taggedIds.add(sample.ex);
+        if (sample.ex && UUID.test(sample.ex)) {
+          taggedIds.add(sample.ex.toLowerCase());
+        }
       }
     }
     const liveEntryIds = await getExistingExerciseEntryIds(userId, [

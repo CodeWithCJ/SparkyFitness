@@ -111,6 +111,27 @@ describe('readingsBySource', () => {
     expect(healthConnect.during).toHaveLength(0);
   });
 
+  it('leaves out readings of a live entry tagged in uppercase', () => {
+    const live = 'aaaaaaaa-1111-4111-8111-111111111111';
+    const [source] = readingsBySource(
+      [
+        bucket(
+          'SparkyFitness Mobile',
+          perMinute(
+            '2026-11-25T12:16:00Z',
+            '2026-11-25T12:40:00Z',
+            115,
+            live.toUpperCase()
+          )
+        ),
+      ],
+      WINDOW,
+      new Set([live])
+    );
+
+    expect(source!.during).toHaveLength(0);
+  });
+
   it('uses readings tagged with an entry that no longer exists', () => {
     const [source] = readingsBySource(
       [
