@@ -368,6 +368,8 @@ describe('providerLabel', () => {
     ['Intervals.icu', 'Intervals.icu'],
     ['Whoop', 'Whoop'],
     ['suunto', 'Suunto'],
+    ['Manual', 'Sparky'],
+    ['Workout Preset', 'Sparky'],
   ])("labels '%s' as '%s' with no translation entry", (source, expected) => {
     expect(providerLabel(source)).toEqual({
       label: expected,

@@ -163,19 +163,13 @@ export function getWorkoutIcon(session: ExerciseSessionResponse): IconName {
   return 'exercise-default';
 }
 
-// Workouts made in the app; provider names come from the shared helper.
-const APP_SOURCES = new Set(['manual', 'sparky', 'workout plan']);
-
 /**
  * Present a human-readable label for a workout session source. This function
  * is purely presentational — editability is decided by
  * `canEditGroupedWorkout` from `@workspace/shared`, never by this label.
  */
 export function getSourceLabel(source: string | null | undefined): string {
-  if (source == null || APP_SOURCES.has(source.trim().toLowerCase())) {
-    return 'Sparky';
-  }
-  return sourceDisplayName(source);
+  return source == null ? 'Sparky' : sourceDisplayName(source);
 }
 
 export function formatDuration(minutes: number): string {

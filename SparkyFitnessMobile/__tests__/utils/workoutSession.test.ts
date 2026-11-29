@@ -403,6 +403,10 @@ describe('workoutSession', () => {
       expect(getSourceLabel('garmin_fit')).toBe('Garmin');
     });
 
+    it('returns Sparky for a logged workout preset', () => {
+      expect(getSourceLabel('Workout Preset')).toBe('Sparky');
+    });
+
     it('capitalizes an unknown lowercase tag', () => {
       expect(getSourceLabel('suunto')).toBe('Suunto');
     });
