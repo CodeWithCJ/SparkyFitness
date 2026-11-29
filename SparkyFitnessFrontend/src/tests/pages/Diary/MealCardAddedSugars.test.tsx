@@ -1,7 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
+import { renderWithClient } from '@/tests/test-utils';
 import type { ComponentProps } from 'react';
 import MealCard from '@/pages/Diary/MealCard';
 import type { FoodEntry } from '@/types/food';
@@ -76,12 +76,10 @@ const renderEntry = (entryAddedSugars: number | null) => {
     energyUnit: 'kcal',
     convertEnergy: (value: number) => value,
   };
-  return render(
-    <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>
-        <MealCard {...props} />
-      </MemoryRouter>
-    </QueryClientProvider>
+  return renderWithClient(
+    <MemoryRouter>
+      <MealCard {...props} />
+    </MemoryRouter>
   );
 };
 
