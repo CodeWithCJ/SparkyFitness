@@ -14,6 +14,7 @@ import { useNfcSupport } from '../hooks/useNfcSupport';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import { getTodayDate } from '../utils/dateUtils';
 import { canUseLiquidGlass } from '../utils/liquidGlass';
+import { isClientCertificateSupported } from '../services/clientCertificate';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type WhatsNewScreenProps = RootStackScreenProps<'WhatsNew'>;
@@ -708,23 +709,45 @@ const NfcTagMockup: React.FC = () => {
   );
 };
 
-const OfflineWorkoutMockup: React.FC = () => {
+const OfflineManagementMockup: React.FC = () => {
   const { t } = useTranslation();
   return (
     <StatCardMockup
-      colorVariable="--color-exercise"
+      colorVariable="--color-hydration"
       icon="cloud-offline"
-      title={t('whatsNewPage.mockup.offlinePush', {
-        defaultValue: 'Push Day',
+      title={t('whatsNewPage.mockup.offlineWaiting', {
+        defaultValue: 'Waiting to upload',
       })}
       badge={t('whatsNewPage.mockup.offlineBadge', {
         defaultValue: 'Offline',
       })}
-      left={t('whatsNewPage.mockup.offlineSets', {
-        defaultValue: '12 sets logged',
+      left={t('whatsNewPage.mockup.offlineQueueItems', {
+        defaultValue: '1 workout, 2 foods, 1 drink',
       })}
-      right={t('whatsNewPage.mockup.offlineWaiting', {
-        defaultValue: 'Waiting to upload',
+      right={t('whatsNewPage.mockup.offlineQueueAction', {
+        defaultValue: 'Upload now',
+      })}
+    />
+  );
+};
+
+const ClientCertificateMockup: React.FC = () => {
+  const { t } = useTranslation();
+  return (
+    <StatCardMockup
+      colorVariable="--color-accent-primary"
+      icon="lock-closed"
+      title={t('whatsNewPage.mockup.certificateTitle', {
+        defaultValue: 'Client certificate',
+      })}
+      badge={t('whatsNewPage.mockup.certificateBadge', {
+        defaultValue: 'Experimental',
+      })}
+      left={t('whatsNewPage.mockup.certificateInstalled', {
+        defaultValue: 'Certificate installed',
+      })}
+      right={t('whatsNewPage.mockup.certificateExpires', {
+        defaultValue: 'Expires in 2028',
       })}
     />
   );
@@ -759,22 +782,45 @@ const WhatsNewScreen: React.FC<WhatsNewScreenProps> = ({ navigation }) => {
   const features: Feature[] = [
     {
       eyebrow: t('whatsNewPage.features.offlineWorkouts.eyebrow', {
-        defaultValue: 'OFFLINE WORKOUTS',
+        defaultValue: 'OFFLINE',
       }),
       headline: t('whatsNewPage.features.offlineWorkouts.headline', {
-        defaultValue: 'Train with no signal',
+        defaultValue: 'Workouts, food and water work offline',
       }),
       body: t('whatsNewPage.features.offlineWorkouts.body', {
         defaultValue:
-          'Start, log and finish a workout even when your server cannot be reached. It is kept on your phone and uploads by itself once you are back online. Long-press exercises in your library to keep their pictures offline too.',
+          'Start, log and finish a workout, or log food and drinks, even when your server cannot be reached. Everything is kept on your phone and uploads by itself once you are back online. Settings → Offline shows what is still waiting, lets you upload now or choose a version when something changed elsewhere, and manages the data saved on this phone. Long-press exercises in your library to keep their pictures offline too.',
       }),
-      hero: <OfflineWorkoutMockup />,
+      hero: <OfflineManagementMockup />,
       cta: {
         label: t('whatsNewPage.features.offlineWorkouts.cta', {
           defaultValue: 'Offline settings',
         }),
         onPress: () => navigation.navigate('OfflineSettings'),
       },
+    },
+    {
+      eyebrow: t('whatsNewPage.features.clientCertificate.eyebrow', {
+        defaultValue: 'CLIENT CERTIFICATES',
+      }),
+      headline: t('whatsNewPage.features.clientCertificate.headline', {
+        defaultValue: 'Lock your server to your own devices',
+      }),
+      body: t('whatsNewPage.features.clientCertificate.body', {
+        defaultValue:
+          'If your reverse proxy requires a client certificate (mTLS), import your .p12 file under Server settings → Advanced options and the app presents it when it connects. This is experimental, so remove the certificate if something stops working.',
+      }),
+      hero: <ClientCertificateMockup />,
+      ...(isClientCertificateSupported()
+        ? {
+            cta: {
+              label: t('whatsNewPage.features.clientCertificate.cta', {
+                defaultValue: 'Server settings',
+              }),
+              onPress: () => navigation.navigate('ServerSettings'),
+            },
+          }
+        : {}),
     },
     {
       eyebrow: t('whatsNewPage.features.labResults.eyebrow', {
