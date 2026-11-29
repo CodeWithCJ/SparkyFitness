@@ -245,10 +245,15 @@ interface VerifiedOffFood {
   nutri_score_category?: string | null;
 }
 
+type OffVerification =
+  | { status: 'verified'; food: VerifiedOffFood }
+  | { status: 'not_found' }
+  | { status: 'unavailable' };
+
 async function fetchVerifiedOffFood(
   userId: string,
   externalId: string
-): Promise<VerifiedOffFood | null> {
+): Promise<OffVerification> {
   try {
     const detail = (await fetchProviderFoodDetails({
       credentialUserId: userId,
@@ -257,23 +262,28 @@ async function fetchVerifiedOffFood(
       externalId,
       signal: AbortSignal.timeout(OFF_VERIFY_TIMEOUT_MS),
     })) as (VerifiedOffFood & { provider_type?: string }) | null;
-    return detail?.provider_type === 'openfoodfacts' ? detail : null;
+    // The OFF adapter answers null only when OFF itself reports the product missing.
+    return detail?.provider_type === 'openfoodfacts'
+      ? { status: 'verified', food: detail }
+      : { status: 'not_found' };
   } catch (error) {
     log(
       'warn',
       `Open Food Facts verification failed for ${externalId}:`,
       error
     );
-    return null;
+    return { status: 'unavailable' };
   }
 }
 
 /**
  * Client payloads never set the provider Nutri-Score grade. A claim to be an
- * Open Food Facts food is re-fetched from OFF and the grade and category are
- * taken from that response; if OFF cannot confirm it, the food is saved as a
- * plain custom food. Other provider types carry no scoring trust and keep the
- * client-supplied identity that dedup and refresh-from-source rely on.
+ * Open Food Facts food is re-fetched from OFF and the grade is taken from that
+ * response. When OFF is down or times out, the identity and the client's
+ * category are kept and only the grade is dropped; the identity is cleared only
+ * when OFF reports the product does not exist. Other provider types carry no
+ * scoring trust and keep the client-supplied identity that dedup and
+ * refresh-from-source rely on.
  */
 async function withTrustedProvenance(
   userId: string,
@@ -283,14 +293,16 @@ async function withTrustedProvenance(
   delete food.provider_nutriscore_grade;
   if (food.provider_type !== 'openfoodfacts') return food;
 
-  const verified = food.provider_external_id
+  const verification: OffVerification = food.provider_external_id
     ? await fetchVerifiedOffFood(userId, String(food.provider_external_id))
-    : null;
-  if (!verified) {
+    : { status: 'not_found' };
+  if (verification.status === 'unavailable') return food;
+  if (verification.status === 'not_found') {
     food.provider_type = null;
     food.provider_external_id = null;
     return food;
   }
+  const verified = verification.food;
   food.provider_nutriscore_grade = verified.provider_nutriscore_grade ?? null;
   food.nutri_score_category ||= verified.nutri_score_category ?? null;
   return food;

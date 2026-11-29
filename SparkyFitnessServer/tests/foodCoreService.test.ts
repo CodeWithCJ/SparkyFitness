@@ -708,7 +708,7 @@ describe('foodCoreService provenance trust boundary', () => {
     expect(createdFood().nutri_score_category).toBe('general');
   });
 
-  it('saves a plain custom food when Open Food Facts cannot confirm the claim', async () => {
+  it('saves a plain custom food when Open Food Facts reports the product missing', async () => {
     vi.mocked(fetchProviderFoodDetails).mockResolvedValue(null);
 
     await foodCoreService.createFood(
@@ -722,16 +722,22 @@ describe('foodCoreService provenance trust boundary', () => {
     expect(saved.provider_external_id).toBeNull();
   });
 
-  it('saves a plain custom food when the Open Food Facts lookup fails', async () => {
+  it('keeps the provider identity and category but drops the grade when the Open Food Facts lookup fails', async () => {
     vi.mocked(fetchProviderFoodDetails).mockRejectedValue(new Error('down'));
 
     await foodCoreService.createFood(
       TEST_USER_ID,
-      makeFoodData({ provider_nutriscore_grade: FORGED_GRADE })
+      makeFoodData({
+        provider_nutriscore_grade: FORGED_GRADE,
+        nutri_score_category: 'beverage',
+      })
     );
 
-    expect(createdFood().provider_type).toBeNull();
-    expect(createdFood().provider_nutriscore_grade).toBeUndefined();
+    const saved = createdFood();
+    expect(saved.provider_type).toBe('openfoodfacts');
+    expect(saved.provider_external_id).toBe('3017620422003');
+    expect(saved.nutri_score_category).toBe('beverage');
+    expect(saved.provider_nutriscore_grade).toBeUndefined();
   });
 
   it('never stores a client grade on a food from another provider', async () => {
