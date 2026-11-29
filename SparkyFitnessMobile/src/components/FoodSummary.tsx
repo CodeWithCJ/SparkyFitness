@@ -209,6 +209,7 @@ const MealSection: React.FC<MealSectionProps> = ({
             accessibilityLabel={
               label + ', ' + t('diary.addFood', { defaultValue: 'Add Food' })
             }
+            hitSlop={8}
             onPress={onAdd}
             className="w-11 h-11 items-center justify-center"
           >

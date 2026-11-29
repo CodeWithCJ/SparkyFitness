@@ -72,6 +72,11 @@ it('opens food search in an empty meal and offers only the matching previous mea
   expect(search).toHaveBeenCalledWith(types[2].id);
   expect(view.getByText('Oats')).toBeTruthy();
   const copy = view.getByText('Copy from yesterday');
+  expect(copy).toHaveProp('numberOfLines', 1);
+  expect(view.getAllByRole('button', { name: /, Add Food$/ })[2]).toHaveProp(
+    'hitSlop',
+    8
+  );
   fireEvent.press(copy);
   fireEvent.press(copy);
   expect(mockCopy).toHaveBeenCalledTimes(1);

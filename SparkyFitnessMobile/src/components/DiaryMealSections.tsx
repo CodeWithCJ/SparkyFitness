@@ -90,7 +90,10 @@ export default function DiaryMealSections({
             className="ml-11 min-h-11 flex-row items-center gap-2 border-t border-border"
           >
             <Icon name="copy" size={16} color={accent} />
-            <Text className="text-sm font-semibold text-accent-primary">
+            <Text
+              className="shrink text-sm font-semibold text-accent-primary"
+              numberOfLines={1}
+            >
               {copyLabel}
             </Text>
             {names ? (
