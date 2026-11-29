@@ -46,6 +46,12 @@ describe('updateFoodVariant added_sugars', () => {
     );
   });
 
+  it('keeps the stored value when a spread payload carries it as undefined', async () => {
+    const { params } = await run({ added_sugars: undefined });
+
+    expect(params[ADDED_SUGARS_PRESENT_PARAM]).toBe(false);
+  });
+
   it('clears the stored value on an explicit null', async () => {
     const { params } = await run({ added_sugars: null });
 

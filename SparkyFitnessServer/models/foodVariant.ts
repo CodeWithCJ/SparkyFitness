@@ -182,8 +182,8 @@ async function updateFoodVariant(id: any, variantData: any, userId: any) {
         variantData.alcohol_g,
         variantData.abv_percent,
         sanitizeAddedSugars(variantData.added_sugars),
-        // Key presence, so an explicit null clears the value and an omitted key keeps it.
-        Object.prototype.hasOwnProperty.call(variantData, 'added_sugars'),
+        // An explicit null clears the value; an omitted or undefined key keeps it.
+        variantData.added_sugars !== undefined,
       ]
     );
     // If this variant is being set as default, ensure all other variants for this food_id are not default
