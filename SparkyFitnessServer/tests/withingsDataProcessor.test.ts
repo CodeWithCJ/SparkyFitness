@@ -344,6 +344,24 @@ describe('Withings blood pressure (#3844)', () => {
     );
   });
 
+  it('labels a category that mixes units with no single unit', async () => {
+    // Metabolism holds basal metabolic rate (kcal) and metabolic age (years).
+    await processWithingsMeasures(UID, CID, [
+      {
+        category: 1,
+        date: timestamp,
+        measures: [{ type: 227, value: 35, unit: 0 }],
+      },
+    ] as Parameters<typeof processWithingsMeasures>[2]);
+
+    expect(measurementRepository.createCustomCategory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Metabolism',
+        measurement_type: 'health',
+      })
+    );
+  });
+
   it('keeps both values from the heart API (BPM Core)', async () => {
     await processWithingsHeartData(UID, CID, [
       { timestamp, bloodpressure: { systole: 138, diastole: 82 } },

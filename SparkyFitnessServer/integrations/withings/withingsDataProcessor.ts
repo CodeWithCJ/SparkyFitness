@@ -315,6 +315,28 @@ const WITHINGS_METRIC_MAPPING = {
     frequency: 'Daily',
   },
 };
+
+// The unit of each category when every metric stored in it uses the same one.
+// Categories that mix units (Metabolism holds kcal and years, Sleep Metrics a
+// count, a score and seconds) are left out, so a new one is labelled 'health'
+// instead of the unit of whichever metric happened to create it.
+const CATEGORY_UNITS: ReadonlyMap<string, string> = (() => {
+  const units = new Map<string, Set<string>>();
+  for (const info of Object.values(WITHINGS_METRIC_MAPPING) as {
+    categoryName?: string;
+    unit?: string;
+  }[]) {
+    if (!info.categoryName || !info.unit) continue;
+    const seen = units.get(info.categoryName) ?? new Set<string>();
+    seen.add(info.unit);
+    units.set(info.categoryName, seen);
+  }
+  return new Map(
+    [...units]
+      .filter(([, seen]) => seen.size === 1)
+      .map(([name, seen]) => [name, [...seen][0]])
+  );
+})();
 async function processWithingsMeasures(
   userId: string,
   createdByUserId: string,
@@ -823,7 +845,7 @@ async function upsertCustomMeasurementLogic(
       display_name: displayName ?? null,
       frequency: frequency, // 'Daily', 'Hourly', 'All', 'Unlimited'
       // The UI shows measurement_type as the unit (mmHg, bpm, kg, ...).
-      measurement_type: customMeasurement.unit ?? 'health',
+      measurement_type: CATEGORY_UNITS.get(categoryName) ?? 'health',
       data_type: typeof value === 'number' ? 'numeric' : 'text',
       created_by_user_id: createdByUserId,
     };
