@@ -141,7 +141,7 @@ async function updateFoodVariant(id: any, variantData: any, userId: any) {
         water_ml = COALESCE($31, water_ml),
         alcohol_g = COALESCE($32, alcohol_g),
         abv_percent = COALESCE($33, abv_percent),
-        added_sugars = COALESCE($34, added_sugars),
+        added_sugars = CASE WHEN $35::boolean THEN $34::numeric ELSE added_sugars END,
         updated_at = now()
       WHERE id = $27
       RETURNING *`,
@@ -182,6 +182,8 @@ async function updateFoodVariant(id: any, variantData: any, userId: any) {
         variantData.alcohol_g,
         variantData.abv_percent,
         sanitizeAddedSugars(variantData.added_sugars),
+        // Key presence, so an explicit null clears the value and an omitted key keeps it.
+        Object.prototype.hasOwnProperty.call(variantData, 'added_sugars'),
       ]
     );
     // If this variant is being set as default, ensure all other variants for this food_id are not default
