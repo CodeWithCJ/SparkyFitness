@@ -32,6 +32,7 @@ SparkyFitness là một nền tảng theo dõi thể chất tự lưu trữ, bao
 - Một máy chủ backend (API + lưu trữ dữ liệu)
 - Một giao diện frontend trên nền web
 - Ứng dụng di động gốc cho iOS và Android
+- Ứng dụng đồng hành cho Apple Watch và Wear OS
 
 Nền tảng lưu trữ và quản lý dữ liệu sức khỏe trên hạ tầng do bạn kiểm soát, không phụ thuộc vào dịch vụ của bên thứ ba.
 
@@ -39,6 +40,7 @@ Nền tảng lưu trữ và quản lý dữ liệu sức khỏe trên hạ tần
 
 - Theo dõi dinh dưỡng, tập luyện, lượng nước uống, giấc ngủ, nhịn ăn, tâm trạng và số đo cơ thể
 - Đặt mục tiêu và check-in hằng ngày
+- [Ứng dụng Apple Watch và Wear OS](https://codewithcj.github.io/SparkyFitness/mobile-app/watch-apps): mục tiêu, nước, cân nặng, nhịn ăn, thuốc, bài tập và complication trên mặt đồng hồ
 - Biểu đồ tương tác và báo cáo dài hạn
 - Nhiều hồ sơ người dùng và quyền truy cập cho gia đình
 - Giao diện sáng và tối
@@ -71,34 +73,63 @@ Hầu hết các ứng dụng chỉ làm một việc. Một ứng dụng dinh d
 
 **[Xem bảng so sánh đầy đủ →](https://codewithcj.github.io/SparkyFitness/features/comparison)** — 17 ứng dụng thuộc các nhóm tự lưu trữ, dinh dưỡng, chuyên biệt và hệ sinh thái thiết bị, cùng những điểm mà mỗi ứng dụng vượt trội hơn chúng tôi.
 
-## Tích hợp sức khỏe và thiết bị
+## Tích hợp sức khỏe, thiết bị và dữ liệu
 
-SparkyFitness có thể đồng bộ dữ liệu từ nhiều nền tảng sức khỏe và thể chất:
+SparkyFitness tích hợp với các nền tảng bên ngoài, thiết bị đeo và cơ sở dữ liệu tham chiếu về sức khỏe, dinh dưỡng và thể hình:
+
+### Thiết bị đeo và nền tảng sức khỏe
 
 - **Apple Health** (iOS)
 - **Google Health Connect** (Android)
-- **Google Health API** 
-- **Fitbit**
+- **Google Health API**
 - **Garmin Connect**
-- **Withings**
-- **Polar Flow** 
+- **Fitbit**
+- **Polar Flow**
 - **Oura**
-- **Hevy**
-- **OpenFoodFacts**
-- **USDA**
-- **Fatsecret**
-- **Nutritionix**
-- **Mealie**
-- **Tandoor**
-- **Strava** (đã thử nghiệm một phần)
+- **Withings**
 - **COROS**
-- **Norish**
-- **Yazio** (dùng API không chính thức)
+- **Amazfit / Zepp** (thử nghiệm, qua ZeppBridge)
+
+### Bài tập và theo dõi hoạt động
+
+- **Strava** (đã thử nghiệm một phần)
+- **Hevy**
+- **Liftosaur**
+- **Intervals.icu**
+
+### Cơ sở dữ liệu thực phẩm và dinh dưỡng
+
+- **Open Food Facts**
+- **USDA FoodData Central**
+- **CookTool** (nguyên liệu tham chiếu của USDA)
+- **NutrientGraph** (cơ sở dữ liệu đồ thị đa ngôn ngữ với bộ dữ liệu USDA và CIQUAL của Pháp)
+- **food-info.org** (bảng thành phần thực phẩm)
+- **FatSecret**
+- **Nutritionix**
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
-- **Free Exercise DB** (Github)
+- **Norish**
+- **Yazio** (dùng API không chính thức)
+
+### Trình quản lý công thức nấu ăn
+
+- **Mealie**
+- **Tandoor**
+
+### Thư viện bài tập
+
+- **Free Exercise DB** (GitHub)
 - **Wger**
+
+### Thực phẩm bổ sung và vi chất dinh dưỡng
+
+- **NIH Dietary Supplement Label Database**
+
+### Lộ trình và thời tiết
+
+- **Valhalla** (phân tích độ cao và lộ trình)
+- **Open-Meteo** (thời tiết lịch sử và dự báo)
 
 Các tích hợp tự động đồng bộ dữ liệu hoạt động như số bước, buổi tập và giấc ngủ, cùng với các chỉ số sức khỏe như cân nặng và số đo cơ thể, về máy chủ SparkyFitness của bạn.
 
@@ -110,7 +141,12 @@ SparkyAI cung cấp giao diện trò chuyện để ghi lại dữ liệu và xe
 - Tải lên ảnh món ăn để tự động ghi lại bữa ăn
 - Lưu lịch sử trò chuyện để hỏi tiếp
 
-Lưu ý: Các tính năng AI hiện đang trong giai đoạn beta.
+### Nhà cung cấp AI được hỗ trợ (BYOK và cục bộ)
+
+- **Cục bộ và tự lưu trữ**: Ollama, tương thích OpenAI (LocalAI, vLLM, LM Studio)
+- **Nhà cung cấp đám mây**: OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Mistral, xAI (Grok), Perplexity
+
+Lưu ý: Các tính năng AI hoàn toàn là tùy chọn.
 
 ## Cài đặt
 

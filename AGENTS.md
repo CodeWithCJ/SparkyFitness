@@ -1,6 +1,6 @@
 # AGENTS.md
 
-*Last updated: 2026-11-26*
+*Last updated: 2026-11-29*
 
 This is the repo-root monorepo guide for SparkyFitness. Use it to choose the right package, understand shared repo-level rules, and find the next guide to read.
 
@@ -36,7 +36,7 @@ For `docs/` and `SparkyFitnessGarmin/`, there is no package-level `AGENTS.md`. `
 - `SparkyFitnessMobile/` - Expo SDK 58 / React Native 0.88 app.
 - `shared/` - source-first TypeScript workspace package for `@workspace/shared` schemas, constants, and timezone/day helpers.
 - `docs/` - VitePress documentation site.
-- `docs/readme/` - translated copies of the root `README.md` (`README_<lang>.md`), outside the VitePress `srcDir`. The language bar at the top of `README.md` links to them; when the root README changes substantially, the translations go stale.
+- `docs/readme/` - translated copies of the root `README.md` (`README_<lang>.md`, 19 languages), outside the VitePress `srcDir`. The language bar at the top of `README.md` links to them. They must mirror the root README; see the README translations rule under Cross-Package Rules.
 - `SparkyFitnessGarmin/` - standalone Python integration service outside the current `pnpm` workspace.
 - `SparkyFitnessTag/` - static site behind `https://tag.sparkyfitness.com` (Cloudflare Workers static assets, deployed from this folder with `wrangler.jsonc`). It serves only Apple's `apple-app-site-association`, Android's `assetlinks.json` and a "get the app" page, so an NFC tag link (`/t/<code>`) opens the mobile app. Holds no secrets and stores no data; a new app ID, Apple team or signing key means editing the two `.well-known` files. Not a `pnpm` workspace package. Do not add a `_redirects` rule for `/t/*`: Cloudflare rejects it as a loop, and `not_found_handling: single-page-application` already serves the page.
 - `SparkyFitnessZeppAuth/` - Cloudflare Worker behind `https://zepp-auth.sparkyfitness.com`, the Zepp (Amazfit) OAuth relay for #301. Zepp grants SparkyFitness one shared client ID, and the token exchange needs a secret that self-hosted servers must not hold, so the relay will keep it; each user's server calls `api-open.zepp.com` directly, so health data never passes through it. Currently registration-only: bare `GET`/`HEAD` on `/api/zepp/oauth/callback` and `/api/zepp/data/callback` return 200, and everything else is refused. Plain JS, deployed with `wrangler deploy` from the folder; not a `pnpm` workspace package. Keep secrets out of `SparkyFitnessTag/`.
@@ -77,6 +77,7 @@ Mealie ingredient meals use `shared/src/schemas/api/RecipeImport.api.zod.ts` and
 
 ## Cross-Package Rules
 
+- **README translations follow the root `README.md`:** any change to the content of the root `README.md` (a section, list item, table row, link or image added, removed, renamed or reordered) is made in the same change to every `docs/readme/README_<lang>.md`, translated, so all of them keep the same headings, items, links and order as the English file. Product, service and dataset names stay untranslated, links and image URLs stay identical (relative repo links get the `../../` prefix), and each file keeps its own language bar. Formatting-only edits (Prettier table alignment, blank lines) need no follow-up. Before finishing, compare the headings, list item counts and URLs of each translation against the root file.
 - Barcode source comparison uses the shared `BarcodeLookup.api.zod.ts` contract and `barcodeNutritionPreview` helper. Web and mobile request alternatives on demand through `SparkyFitnessServer/services/barcodeLookupService.ts`; the initial lookup retains the existing local/default/fallback behavior.
 
 - If you add or change a server migration (such as creating a new table), follow `agent-docs/new-migration-checklist.md`. In short, you MUST:
