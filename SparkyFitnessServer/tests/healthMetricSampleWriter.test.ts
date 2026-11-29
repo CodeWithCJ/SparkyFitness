@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getClient, getSystemClient } from '../db/poolManager.js';
+import { getClient } from '../db/poolManager.js';
 import {
   upsertSamplesByDay,
   type FlatHealthSample,
@@ -7,7 +7,6 @@ import {
 
 vi.mock('../db/poolManager.js', () => ({
   getClient: vi.fn(),
-  getSystemClient: vi.fn(),
 }));
 
 const DAY = '2026-08-04';
@@ -36,10 +35,13 @@ describe('upsertSamplesByDay', () => {
 
   /** What the mocked `SELECT ... FOR UPDATE` reports as already stored. */
   let stored: StoredSample[] | null;
+  /** Exercise entry ids the transaction finds (lowercase, as Postgres returns). */
+  let liveEntries: string[];
 
   beforeEach(() => {
     vi.clearAllMocks();
     stored = null;
+    liveEntries = [];
     (getClient as ReturnType<typeof vi.fn>).mockResolvedValue(mockClient);
     mockQuery.mockImplementation((sql: string) => {
       if (sql.includes('FOR UPDATE')) {
@@ -59,9 +61,19 @@ describe('upsertSamplesByDay', () => {
             : [],
         });
       }
+      if (sql.includes('FROM exercise_entries')) {
+        return Promise.resolve({
+          rows: liveEntries.map((id) => ({ id })),
+        });
+      }
       return Promise.resolve({ rows: [] });
     });
   });
+
+  const entryLookups = () =>
+    mockQuery.mock.calls.filter((call) =>
+      String(call[0]).includes('FROM exercise_entries')
+    );
 
   const wasReadForUpdate = (): boolean =>
     mockQuery.mock.calls.some((call) => String(call[0]).includes('FOR UPDATE'));
@@ -237,11 +249,7 @@ describe('upsertSamplesByDay', () => {
       { t: at('09:00:20'), bpm: 180, ex: live },
       { t: at('10:00:00'), bpm: 90, ex: deleted },
     ];
-    const systemQuery = vi.fn().mockResolvedValue({ rows: [{ id: live }] });
-    const systemClient = { query: systemQuery, release: vi.fn() };
-    (getSystemClient as ReturnType<typeof vi.fn>).mockResolvedValue(
-      systemClient
-    );
+    liveEntries = [live];
 
     await upsertSamplesByDay(
       'user-1',
@@ -266,12 +274,9 @@ describe('upsertSamplesByDay', () => {
       }
     );
 
-    // Only the in-window tags were looked up, scoped to the user.
-    expect(systemQuery).toHaveBeenCalledWith(expect.any(String), [
-      'user-1',
-      [deleted, live],
-    ]);
-    expect(systemClient.release).toHaveBeenCalled();
+    // Only the in-window tags were looked up, in the write's transaction.
+    expect(entryLookups()).toHaveLength(1);
+    expect(entryLookups()[0]![1]).toEqual(['user-1', [deleted, live]]);
     expect(writtenSamples()).toEqual([
       { t: at('09:00:10'), bpm: 120, ex: current },
       { t: at('09:00:20'), bpm: 180, ex: live },
@@ -285,13 +290,7 @@ describe('upsertSamplesByDay', () => {
     const current = '33333333-3333-4333-8333-333333333333';
     stored = [{ t: at('09:00:20'), bpm: 180, ex: live }];
     // The database returns the id in lowercase.
-    const systemQuery = vi
-      .fn()
-      .mockResolvedValue({ rows: [{ id: live.toLowerCase() }] });
-    (getSystemClient as ReturnType<typeof vi.fn>).mockResolvedValue({
-      query: systemQuery,
-      release: vi.fn(),
-    });
+    liveEntries = [live.toLowerCase()];
 
     await upsertSamplesByDay(
       'user-1',
@@ -316,13 +315,46 @@ describe('upsertSamplesByDay', () => {
       }
     );
 
-    expect(systemQuery).toHaveBeenCalledWith(expect.any(String), [
-      'user-1',
-      [live.toLowerCase()],
-    ]);
+    expect(entryLookups()[0]![1]).toEqual(['user-1', [live.toLowerCase()]]);
     expect(writtenSamples()).toEqual([
       { t: at('09:00:10'), bpm: 120, ex: current },
       { t: at('09:00:20'), bpm: 180, ex: live },
+    ]);
+  });
+
+  it("keeps every tagged sample in a delegate's write", async () => {
+    const deleted = '22222222-2222-4222-8222-222222222222';
+    const current = '33333333-3333-4333-8333-333333333333';
+    stored = [{ t: at('09:00:20'), bpm: 120, ex: deleted }];
+
+    await upsertSamplesByDay(
+      'user-1',
+      'delegate-1',
+      'heart_rate',
+      'SparkyFitness Mobile',
+      [
+        {
+          entry_date: DAY,
+          timestamp: new Date(at('09:00:10')),
+          ex: current,
+          bpm: 120,
+        },
+      ],
+      {
+        mode: 'merge',
+        window: {
+          startMs: Date.parse(at('09:00:00')),
+          endMs: Date.parse(at('09:01:00')),
+        },
+        ex: current,
+      }
+    );
+
+    // Its RLS view cannot prove the entry is gone, so nothing is looked up.
+    expect(entryLookups()).toHaveLength(0);
+    expect(writtenSamples()).toEqual([
+      { t: at('09:00:10'), bpm: 120, ex: current },
+      { t: at('09:00:20'), bpm: 120, ex: deleted },
     ]);
   });
 

@@ -475,6 +475,24 @@ export async function getImportedSessionsWithoutHeartRate(
   }
 }
 
+/**
+ * Which of these exercise entry ids still exist for the user, in lowercase,
+ * read through the caller's client (and so its RLS).
+ */
+export async function getExistingExerciseEntryIdsWithClient(
+  client: TelemetryDbClient,
+  userId: string,
+  ids: readonly string[]
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const res = (await client.query(
+    `SELECT id FROM exercise_entries
+     WHERE user_id = $1 AND id = ANY($2::uuid[])`,
+    [userId, [...new Set(ids.map((id) => id.toLowerCase()))]]
+  )) as { rows: { id: string }[] };
+  return new Set(res.rows.map((row) => row.id.toLowerCase()));
+}
+
 /** Which of these exercise entry ids still exist for the user. */
 export async function getExistingExerciseEntryIds(
   userId: string,
@@ -483,12 +501,11 @@ export async function getExistingExerciseEntryIds(
   if (ids.length === 0) return new Set();
   const client = await getClient(userId);
   try {
-    const res = (await client.query(
-      `SELECT id FROM exercise_entries
-       WHERE user_id = $1 AND id = ANY($2::uuid[])`,
-      [userId, [...ids]]
-    )) as { rows: { id: string }[] };
-    return new Set(res.rows.map((row) => row.id));
+    return await getExistingExerciseEntryIdsWithClient(
+      client as unknown as TelemetryDbClient,
+      userId,
+      ids
+    );
   } finally {
     client.release();
   }

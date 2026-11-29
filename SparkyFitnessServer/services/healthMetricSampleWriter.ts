@@ -7,7 +7,12 @@
  * and its call sites pass no options.
  */
 
-import { getClient, getSystemClient } from '../db/poolManager.js';
+import type { PoolClient } from 'pg';
+import { getClient } from '../db/poolManager.js';
+import {
+  getExistingExerciseEntryIdsWithClient,
+  type TelemetryDbClient,
+} from '../models/workoutTelemetryRepository.js';
 import * as genericHealthRepo from '../models/genericHealthRepository.js';
 import {
   type HealthMetric,
@@ -84,16 +89,20 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Entry ids that tag stored samples inside `window` but no longer exist.
  * `ex` is a plain id, not a foreign key, so deleting an entry leaves its tag
  * behind; a workout stored again (an imported entry re-created by a sync)
- * would otherwise keep those copies beside its own. Looked up with the
- * system client, scoped to the user: under a delegate's RLS a live entry
- * could look missing, and its samples would be dropped.
+ * would otherwise keep those copies beside its own. Read through the write's
+ * own transaction client, so only the owner's write can call an entry gone:
+ * under a delegate's RLS a live entry could look missing, so a delegate's
+ * write keeps every tagged sample.
  */
 async function orphanedEntryIds(
+  client: PoolClient,
   userId: string,
+  actingUserId: string,
   existing: readonly Record<string, unknown>[],
   window: { startMs: number; endMs: number },
   ex: string
 ): Promise<Set<string>> {
+  if (actingUserId !== userId) return new Set();
   // Tags keep the case they were sent in (the watch route accepts an
   // uppercase id), while the database returns ids in lowercase.
   const own = ex.toLowerCase();
@@ -108,18 +117,12 @@ async function orphanedEntryIds(
     candidates.add(sample.ex);
   }
   if (candidates.size === 0) return candidates;
-  const client = await getSystemClient();
-  try {
-    const res = (await client.query(
-      `SELECT id FROM exercise_entries
-       WHERE user_id = $1 AND id = ANY($2::uuid[])`,
-      [userId, [...new Set([...candidates].map((id) => id.toLowerCase()))]]
-    )) as { rows: { id: string }[] };
-    const live = new Set(res.rows.map((row) => row.id.toLowerCase()));
-    return new Set([...candidates].filter((id) => !live.has(id.toLowerCase())));
-  } finally {
-    client.release();
-  }
+  const live = await getExistingExerciseEntryIdsWithClient(
+    client as unknown as TelemetryDbClient,
+    userId,
+    [...candidates]
+  );
+  return new Set([...candidates].filter((id) => !live.has(id.toLowerCase())));
 }
 
 const isLinked = (sample: Record<string, unknown>): boolean =>
@@ -232,7 +235,14 @@ export async function upsertSamplesByDay(
         const window = options.window;
         const orphaned =
           mode === 'merge' && options.ex && window
-            ? await orphanedEntryIds(userId, existing, window, options.ex)
+            ? await orphanedEntryIds(
+                client,
+                userId,
+                actingUserId,
+                existing,
+                window,
+                options.ex
+              )
             : new Set<string>();
         const retained = existing.filter((sample) => {
           if (options.keepLinked && isLinked(sample)) return true;
