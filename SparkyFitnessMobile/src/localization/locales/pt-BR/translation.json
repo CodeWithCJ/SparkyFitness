@@ -2239,7 +2239,8 @@
     "logDrinkFailed": "Não foi possível registrar essa bebida",
     "exerciseStatistics": "Estatísticas",
     "reportsLink": "Relatórios",
-    "ofCaloriesWithUnit": "de {{value}} {{unit}}"
+    "ofCaloriesWithUnit": "de {{value}} {{unit}}",
+    "customAmount": "Quantidade personalizada"
   },
   "syncScreen": {
     "healthConnectSettings": "Configurações do Health Connect",
@@ -6512,7 +6513,9 @@
     "configureMobile": "Adicione um recipiente de água para começar a acompanhar a hidratação.",
     "defaultContainer": "Padrão",
     "queued": "Salvo neste celular",
-    "queuedMessage": "Ele será enviado quando o seu servidor estiver acessível."
+    "queuedMessage": "Ele será enviado quando o seu servidor estiver acessível.",
+    "customAmountTitle": "Registrar quantidade personalizada",
+    "logAmount": "Registrar"
   },
   "waterContainers": {
     "title": "Recipientes de água",

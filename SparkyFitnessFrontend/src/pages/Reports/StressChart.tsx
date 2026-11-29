@@ -12,6 +12,8 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 
 import { useTranslation } from 'react-i18next';
 import { useIsMounted } from '@/hooks/useIsMounted';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { dateAxisPoints } from '@/utils/yearBoundaryLines';
 interface StressDataPoint {
   time: string;
   stress_level: number;
@@ -24,7 +26,7 @@ interface StressChartProps {
 
 const StressChart = ({ data, title }: StressChartProps) => {
   const { t } = useTranslation();
-  const { formatTime } = usePreferences();
+  const { formatTime, formatDateInUserTimezone, timezone } = usePreferences();
   const isMounted = useIsMounted();
 
   // Filter out data points where 'data' is -1 or -2 (Garmin's way of indicating no data)
@@ -32,9 +34,11 @@ const StressChart = ({ data, title }: StressChartProps) => {
 
   // Format data for recharts
   const formattedData = filteredData.map((point) => ({
-    name: formatTime(point.time),
+    time: point.time,
     Stress: point.stress_level,
   }));
+  const formatTimestamp = (time: string) =>
+    `${formatDateInUserTimezone(time, 'MMM dd, yyyy', { asInstant: true })} ${formatTime(time, { asInstant: true })}`;
 
   if (!isMounted) {
     return (
@@ -75,9 +79,24 @@ const StressChart = ({ data, title }: StressChartProps) => {
               margin={{ top: 5, right: 20, left: 10, bottom: 5 }}
             >
               <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="name" />
+              <YearBoundaryLines
+                points={dateAxisPoints(
+                  formattedData.map((point) => point.time)
+                )}
+                mode="point"
+                timezone={timezone}
+              />
+              <XAxis
+                dataKey="time"
+                tickFormatter={(time: string) =>
+                  `${formatDateInUserTimezone(time, 'MMM dd', { asInstant: true })} ${formatTime(time, { asInstant: true })}`
+                }
+                minTickGap={24}
+              />
               <YAxis />
-              <Tooltip />
+              <Tooltip
+                labelFormatter={(value) => formatTimestamp(String(value))}
+              />
               <Bar dataKey="Stress" fill="#FC8A15" isAnimationActive={false} />
             </BarChart>
           </ResponsiveContainer>

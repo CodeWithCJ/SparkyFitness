@@ -217,6 +217,7 @@ function _buildExerciseEntryWithSnapshot(
       (entryData.workout_plan_assignment_id as string | number | null) ?? null,
     source: (source as string) ?? null,
     image_url: (entryData.image_url as string) ?? null,
+    shoe_id: (entryData.shoe_id as string | null | undefined) ?? null,
     sets: ((entryData.sets as unknown[]) ?? []) as ExerciseEntrySetResponse[],
     // Wearable telemetry: entryData carries every exercise_entries column (the
     // query behind this builder is SELECT ee.*), but nothing above copies these

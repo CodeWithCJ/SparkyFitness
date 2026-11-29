@@ -12,7 +12,8 @@ import {
 } from 'recharts';
 import { Heart } from 'lucide-react';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { parseISO } from 'date-fns';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { dateAxisPoints } from '@/utils/yearBoundaryLines';
 import { getHRStatus } from '@/utils/reportUtil';
 import { useIsMounted } from '@/hooks/useIsMounted';
 
@@ -42,7 +43,6 @@ const SleepHeartRateCard = ({ data }: SleepHeartRateCardProps) => {
 
     const chartData = validData.map((d) => ({
       date: d.date,
-      displayDate: formatDateInUserTimezone(parseISO(d.date), 'MMM dd'),
       rhr: d.resting_heart_rate,
     }));
 
@@ -58,7 +58,7 @@ const SleepHeartRateCard = ({ data }: SleepHeartRateCardProps) => {
       validData[validData.length - 1]?.resting_heart_rate ?? null;
 
     return { chartData, stats, latestValue };
-  }, [data, formatDateInUserTimezone]);
+  }, [data]);
 
   if (chartData.length === 0 || !stats || latestValue === null) {
     return null;
@@ -140,13 +140,20 @@ const SleepHeartRateCard = ({ data }: SleepHeartRateCardProps) => {
             debounce={100}
           >
             <ComposedChart data={chartData}>
+              <YearBoundaryLines
+                points={dateAxisPoints(chartData.map((d) => d.date))}
+                mode="point"
+              />
               <CartesianGrid
                 strokeDasharray="3 3"
                 vertical={false}
                 stroke="hsl(var(--border))"
               />
               <XAxis
-                dataKey="displayDate"
+                dataKey="date"
+                tickFormatter={(date) =>
+                  formatDateInUserTimezone(date, 'MMM dd')
+                }
                 fontSize={10}
                 tickLine={false}
                 stroke="hsl(var(--muted-foreground))"
@@ -161,6 +168,9 @@ const SleepHeartRateCard = ({ data }: SleepHeartRateCardProps) => {
                 tick={{ fill: 'hsl(var(--muted-foreground))' }}
               />
               <Tooltip
+                labelFormatter={(date) =>
+                  formatDateInUserTimezone(String(date), 'MMM dd, yyyy')
+                }
                 contentStyle={{
                   backgroundColor: 'hsl(var(--background))',
                   border: '1px solid hsl(var(--border))',

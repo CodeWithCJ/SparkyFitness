@@ -3415,7 +3415,7 @@
     "mealsLoadError": "Mahlzeiteneinträge konnten nicht geladen werden.",
     "updateError": "Eintrag konnte nicht aktualisiert werden.",
     "updateSuccess": "Eintrag aktualisiert.",
-    "wearableHealthSummary": "Tägliche Gesundheitsübersicht vom Fitnessgerät",
+    "wearableHealthSummary": "Tägliche Gesundheitsübersicht vom Wearable",
     "entryPhoto": "Fotos für diesen Eintrag",
     "entryPhotoAlt": "Foto des Tagebucheintrags",
     "addEntryPhoto": "Foto hinzufügen",
@@ -7056,7 +7056,7 @@
     "restingHr": "Ruheherzfrequenz",
     "recovery": "Erholung: {{val}}",
     "vo2Max": "VO2 Max",
-    "title": "Tägliche Gesundheitsübersicht vom Fitnessgerät",
+    "title": "Tägliche Gesundheitsübersicht vom Wearable",
     "fitnessAge": "Fitnessalter: {{val}}",
     "readiness": "Trainingsbereitschaft",
     "recHours": "Erh.: {{val}}",
@@ -10618,7 +10618,7 @@
     "openForSet": "Scheibenrechner für Satz {{setNumber}}",
     "barKind": {
       "barbell": "Langhantel",
-      "womens": "Frauenstange",
+      "womens": "Leichte Langhantel",
       "ez": "SZ-Stange",
       "trap": "Trap Bar",
       "other": "Andere Stange"

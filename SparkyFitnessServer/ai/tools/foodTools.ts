@@ -1056,7 +1056,7 @@ Actions:
 - list_meal_types() — lists the user's built-in and custom meal types with IDs, names, and sort order.
 - log_food(quantity, meal_type_id?|meal_type?, food_name?|food_id?, unit?, entry_date?, variant_id?) — use meal_type_id for custom meal types; the legacy meal_type fallback accepts "breakfast"|"lunch"|"dinner"|"snacks". meal_type_id takes precedence when both are supplied. Provide food_name or food_id (an internal food UUID, never a lookup result's External ID); unit defaults to the food's serving unit, entry_date defaults to today. Works only for foods already in the database (source='internal'). When no food has that exact name it logs nothing and lists up to 5 close matches with their food_id; ask the user which one they meant before logging one.
 - log_external_food(food_name, meal_type_id?|meal_type?, quantity?, unit?, entry_date?, external_id?, provider_type?, is_quick_food?) — PREFERRED way to log an external lookup_food_nutrition match (usda/openfoodfacts/...): the server re-fetches the provider result, saves it with full nutrition, and logs it in one call. food_name is searched again, so with provider_type "usda" quote such a name as described under lookup_food_nutrition. quantity is in servings and defaults to 1. Set is_quick_food:true ONLY when the user explicitly asks to quick-add the food or not save it to their food list.
-- create_food(food_name, calories, protein, carbs, fat, brand?, barcode?, notes?, serving_size?, serving_unit?, quantity?, unit?, meal_type_id?, meal_type?, entry_date?, is_quick_food?, saturated_fat?, fiber?, sugar?, sodium?, caffeine_mg?, alcohol_g?, water_ml?, ...) — Run lookup_food_nutrition first, unless the user gave the values (for example from the label) or asked for an estimate of a home-made, restaurant or mixed meal. Use verified label/source values for custom foods, or an estimate only when the user explicitly requests one, and then set estimate_confidence (high|medium|low) so it is saved as an AI estimate; for external lookup matches use log_external_food instead. Set serving_unit (and serving_size; it defaults to 1 for serving, piece, slice, portion, unit, can, bottle, item, pack, packet, scoop and bar, to the count in a unit such as "250 ml", and to 100 otherwise, so give it for other countable units) to the serving the nutrients are for; quantity/unit is then only the amount logged, read like log_food when logging: no quantity logs one serving, no unit counts servings. Example, 380 kcal per piece and 2 eaten: {serving_size:1, serving_unit:"piece", quantity:2, unit:"piece"}. Without serving_unit, nutrients are per quantity × unit. Include meal_type_id (or legacy meal_type) + entry_date to also log the food in the same call. Include source-supported nutrients and omit unknown values; never replace unknown with zero. Set is_quick_food:true ONLY when the user explicitly asks to quick-add the food or not save it to their food list; it then requires meal_type_id (or meal_type) in the same call. Pass notes only when the user gave reference detail worth keeping on the food itself — how they order or prepare it, or a recipe; it is markdown, it is not a nutrition field, and you must never invent one.
+- create_food(food_name, calories, protein, carbs, fat, brand?, barcode?, notes?, serving_size?, serving_unit?, quantity?, unit?, meal_type_id?, meal_type?, entry_date?, is_quick_food?, saturated_fat?, fiber?, sugar?, sodium?, caffeine_mg?, alcohol_g?, water_ml?, ...) — Run lookup_food_nutrition first, unless the user gave the values (for example from the label) or asked for an estimate of a home-made, restaurant or mixed meal. Use verified label/source values for custom foods, or an estimate only when the user explicitly requests one, and then set estimate_confidence (high|medium|low) so it is saved as an AI estimate; for external lookup matches use log_external_food instead. Set serving_unit (and serving_size; it defaults to 1 for serving, piece, slice, portion, unit, can, bottle, item, pack, packet, scoop and bar, to the count in a unit such as "250 ml", and to 100 otherwise, so give it for other countable units) to the serving the nutrients are for; quantity/unit is then only the amount logged, read like log_food when logging: no quantity logs one serving, no unit counts servings. Example, 380 kcal per piece and 2 eaten: {serving_size:1, serving_unit:"piece", quantity:2, unit:"piece"}. Without serving_unit, nutrients are per quantity × unit. Include meal_type_id (or legacy meal_type) + entry_date to also log the food in the same call. Include source-supported nutrients and omit unknown values; never replace unknown with zero. Set is_quick_food:true ONLY when the user explicitly asks to quick-add the food or not save it to their food list; it then requires meal_type_id (or meal_type) in the same call. Pass notes only when the user gave reference detail worth keeping on the food itself — how they order or prepare it, or a recipe; it is markdown, it is not a nutrition field, and you must never invent one. Returns food_id, variant_id (when the food has one) and, when logged, entry_id; with a barcode the user already has, that existing food is reused unchanged, the reply says so, and its IDs are returned.
 - set_food_barcode(food_id, barcode) — updates product metadata only; it never changes variants or diary history.
 - update_food(food_id|food_name, new_name?, brand?) — renames a saved food or sets its brand. The food_id, variants and diary entries stay; past diary entries keep the name they were logged with. Owner-only.
 - search_meal(meal_name)
@@ -2142,6 +2142,11 @@ Actions:
               }
               const rawFoodName = args.food_name?.trim() || 'Food';
               const notes = args.notes ?? null;
+              // createFood hands back the user's food with this barcode as it
+              // is, so look it up first to tell the model which it got.
+              const barcodeFood = args.barcode
+                ? await foodRepository.findFoodByBarcode(args.barcode, userId)
+                : null;
               const food = await foodCoreService.createFood(userId, {
                 user_id: userId,
                 name: rawFoodName,
@@ -2182,10 +2187,16 @@ Actions:
                   : {}),
               });
               const v = food.default_variant;
-              let msg = `Food "${food.name}" created with ${roundEnergy(v?.calories || 0)} kcal per ${formatServing(v?.serving_size || 100, v?.serving_unit || 'g')}.`;
+              const reused = !!barcodeFood && barcodeFood.id === food?.id;
+              const perServing = `${roundEnergy(v?.calories || 0)} kcal per ${formatServing(v?.serving_size || 100, v?.serving_unit || 'g')}`;
+              let msg = reused
+                ? `Food "${food.name}" already exists with that barcode and was reused as it is (${perServing}); the values you sent were not saved.`
+                : `Food "${food.name}" created with ${perServing}.`;
+              const ids = food?.id ? [`food_id: ${food.id}`] : [];
+              if (v?.id) ids.push(`variant_id: ${v.id}`);
               if (mealType) {
                 const entryDate = args.entry_date || todayInZone(tz);
-                await foodEntryService.createFoodEntry(
+                const entry = await foodEntryService.createFoodEntry(
                   userId,
                   actorUserIdFor(userId),
                   {
@@ -2207,8 +2218,9 @@ Actions:
                 msg += usesServingFields
                   ? ` Also logged ${loggedQuantity} ${loggedUnit} to ${mealType.name} for ${entryDate}.`
                   : ` Also logged to ${mealType.name} for ${entryDate}.`;
+                if (entry?.id) ids.push(`entry_id: ${entry.id}`);
               }
-              if (args.is_quick_food) {
+              if (args.is_quick_food && !reused) {
                 msg +=
                   ' Saved as Quick Add — hidden from your food list and search.';
               }
@@ -2219,7 +2231,9 @@ Actions:
                   ? ` The food is an AI estimate (${v.ai_confidence} confidence).`
                   : ' The food is an AI estimate.';
               }
-              return formatConfirmation(msg);
+              return formatConfirmation(
+                ids.length > 0 ? `${msg}\n${ids.join(', ')}` : msg
+              );
             }
 
             case 'search_meal': {

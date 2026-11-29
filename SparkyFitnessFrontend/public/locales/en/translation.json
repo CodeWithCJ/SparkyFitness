@@ -6760,6 +6760,7 @@
     "continue": "Continue",
     "sexQuestion": "What is your sex?",
     "sexDescription": "Used to calculate your base metabolic rate.",
+    "sexCycleHint": "Finishing with Female also turns on cycle tracking. You can turn it off in Settings → Features.",
     "male": "Male",
     "female": "Female",
     "goalQuestion": "What is your primary goal?",
@@ -10064,7 +10065,10 @@
       "last30Days": "Last 30 days",
       "last90Days": "Last 90 days",
       "n6Months": "6 months",
-      "n1Year": "1 year"
+      "n1Year": "1 year",
+      "n2Years": "2 years",
+      "n3Years": "3 years",
+      "n5Years": "5 years"
     },
     "dialog": {
       "closeWindow": "Close Window",

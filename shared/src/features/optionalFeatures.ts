@@ -60,7 +60,9 @@ export type FeatureGroup = (typeof FEATURE_GROUPS)[number];
  * Where a feature's on/off value lives: `choices` is
  * `user_preferences.feature_choices`; `cycleSettings` is
  * `cycle_settings.enabled`, which cycle tracking already had, so the two can
- * never disagree.
+ * never disagree. Cycle is off by default (no row), and the server creates the
+ * row turned on, not set up, when someone with no row finishes the onboarding
+ * as Female (#3487 step 7).
  */
 export type FeatureStorage = 'choices' | 'cycleSettings';
 
