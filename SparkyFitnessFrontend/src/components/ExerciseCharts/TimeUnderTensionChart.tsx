@@ -27,6 +27,11 @@ export const TimeUnderTensionChart = ({
   exerciseName,
 }: TimeUnderTensionChartProps) => {
   const { t } = useTranslation();
+  const chartData = data.map((row, index) => ({
+    ...row,
+    axisKey: `point-${index}`,
+  }));
+  const datesByKey = new Map(chartData.map((row) => [row.axisKey, row.date]));
 
   return (
     <Card>
@@ -55,20 +60,25 @@ export const TimeUnderTensionChart = ({
               debounce={100}
             >
               <BarChart
-                data={data}
+                data={chartData}
                 margin={{ top: 20, right: 30, bottom: 20, left: 20 }}
               >
                 <CartesianGrid strokeDasharray="3 3" />
                 <YearBoundaryLines
                   points={labeledDateAxisPoints(
-                    data.map((row) => ({
+                    chartData.map((row) => ({
                       date: row.entry_date,
-                      label: row.date,
+                      label: row.axisKey,
                     }))
                   )}
                   mode="point"
                 />
-                <XAxis dataKey="date" tickFormatter={withoutYearSuffix} />
+                <XAxis
+                  dataKey="axisKey"
+                  tickFormatter={(key: string) =>
+                    withoutYearSuffix(datesByKey.get(key) ?? '')
+                  }
+                />
                 <YAxis
                   label={{
                     value: t(
@@ -83,6 +93,7 @@ export const TimeUnderTensionChart = ({
                 />
                 <Tooltip
                   contentStyle={{ backgroundColor: 'hsl(var(--background))' }}
+                  labelFormatter={(key) => datesByKey.get(String(key)) ?? ''}
                 />
                 <Legend />
                 <Bar

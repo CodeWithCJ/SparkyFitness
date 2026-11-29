@@ -38,7 +38,7 @@ const StressChart = ({ data, title }: StressChartProps) => {
     Stress: point.stress_level,
   }));
   const formatTimestamp = (time: string) =>
-    `${formatDateInUserTimezone(time, 'MMM dd, yyyy')} ${formatTime(time)}`;
+    `${formatDateInUserTimezone(time, 'MMM dd, yyyy', { asInstant: true })} ${formatTime(time, { asInstant: true })}`;
 
   if (!isMounted) {
     return (
@@ -89,7 +89,7 @@ const StressChart = ({ data, title }: StressChartProps) => {
               <XAxis
                 dataKey="time"
                 tickFormatter={(time: string) =>
-                  `${formatDateInUserTimezone(time, 'MMM dd')} ${formatTime(time)}`
+                  `${formatDateInUserTimezone(time, 'MMM dd', { asInstant: true })} ${formatTime(time, { asInstant: true })}`
                 }
                 minTickGap={24}
               />

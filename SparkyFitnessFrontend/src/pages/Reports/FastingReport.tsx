@@ -100,10 +100,12 @@ export const FastingReport = ({ fastingData }: FastingReportProps) => {
       const mins = f.duration_minutes ?? 0;
       map[date] = (map[date] || 0) + mins / 60; // hours
     });
-    return Object.entries(map).map(([date, hours]) => ({
-      date,
-      hours: Number(hours.toFixed(2)),
-    }));
+    return Object.entries(map)
+      .map(([date, hours]) => ({
+        date,
+        hours: Number(hours.toFixed(2)),
+      }))
+      .sort((a, b) => a.date.localeCompare(b.date));
   }, [fastingData, formatDateInUserTimezone]);
 
   // Chart domain calculation consistent with Charts tab
