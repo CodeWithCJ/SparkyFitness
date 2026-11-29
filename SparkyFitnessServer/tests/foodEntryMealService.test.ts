@@ -485,6 +485,66 @@ describe('foodEntryMealService', () => {
         { client: expect.anything() }
       );
     });
+
+    it('keeps unknown added sugars as null for a deleted sub-meal snapshot', async () => {
+      (mealRepository.getMealById as any).mockImplementation((id: string) =>
+        Promise.resolve(
+          id === 'parent-template'
+            ? {
+                id: 'parent-template',
+                name: 'Big Bowl',
+                serving_size: 1.0,
+                total_servings: 1.0,
+                foods: [
+                  {
+                    item_type: 'meal',
+                    child_meal_id: null,
+                    food_name: 'Gone',
+                    quantity: 1,
+                    unit: 'serving',
+                    calories: 200,
+                    added_sugars: null,
+                  },
+                  {
+                    item_type: 'meal',
+                    child_meal_id: null,
+                    food_name: 'Gone too',
+                    quantity: 1,
+                    unit: 'serving',
+                    calories: 100,
+                    added_sugars: 3,
+                  },
+                ],
+              }
+            : null
+        )
+      );
+      (
+        foodEntryMealRepository.createFoodEntryMealWithClient as any
+      ).mockImplementation((_client: unknown, data: any) => ({
+        id: 'new-meal-entry-id',
+        ...data,
+      }));
+
+      await createFoodEntryMeal('user-1', 'user-1', {
+        meal_template_id: 'parent-template',
+        meal_type_id: 'lunch-id',
+        meal_type: 'lunch',
+        entry_date: '2026-07-01',
+        quantity: 1,
+        unit: 'serving',
+        _clientMealModelVersion: 2,
+      });
+
+      expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({ food_name: 'Gone', added_sugars: null }),
+          expect.objectContaining({ food_name: 'Gone too', added_sugars: 3 }),
+        ],
+        'user-1',
+        { client: expect.anything() }
+      );
+    });
   });
 
   describe('moveFoodEntryMealToMealType', () => {
