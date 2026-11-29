@@ -14,7 +14,8 @@
     "wellness": "Welzijn",
     "symptoms": "Symptomen",
     "sparkyFitnessV": "SparkyFitness v{{version}}",
-    "labs": "Labuitslagen"
+    "labs": "Labuitslagen",
+    "challenges": "Uitdagingen"
   },
   "aboutDialog": {
     "title": "Over SparkyFitness",
@@ -3103,6 +3104,20 @@
         "scope": "één switch voor de website en de mobile app.",
         "setupHint": "Answer a few questions to finish setting it up.",
         "setupAction": "Set up"
+      }
+    },
+    "foodProviders": {
+      "common": {
+        "getApiKey": "Haal API-sleutel op",
+        "terms": "Voorwaarden"
+      },
+      "cooktool": {
+        "help": "Gratis plan bevat 1.000 bevragingen per dag. Accepteer CookTool's voorwaarden onder jouw eigen sleutel. Bevragingen worden 24 uur tijdelijk opgeslagen.",
+        "portalLabel": "CookTool documentatie"
+      },
+      "nutrientgraph": {
+        "help": "Gratis plan bevat 2.500 eenheden per maand. Het bedekt de USDA, Franse CIQUAL en producten uit de VS in vijf talen. Bevragingen worden voor 24 uur tijdelijk opgeslagen.",
+        "portalLabel": "NutrientGraph documentatie"
       }
     }
   },

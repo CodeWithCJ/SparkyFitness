@@ -1599,7 +1599,8 @@
     "logDrinkFailed": "Dieses Getränk konnte nicht erfasst werden",
     "exerciseStatistics": "Statistiken",
     "reportsLink": "Berichte",
-    "ofCaloriesWithUnit": "von {{value}} {{unit}}"
+    "ofCaloriesWithUnit": "von {{value}} {{unit}}",
+    "customAmount": "Eigene Menge"
   },
   "syncScreen": {
     "healthConnectSettings": "Health-Connect-Einstellungen",
@@ -6093,7 +6094,9 @@
     "configureMobile": "Füge einen Wasserbehälter hinzu, um mit dem Erfassen der Flüssigkeitszufuhr zu beginnen.",
     "defaultContainer": "Standard",
     "queued": "Auf diesem Handy gespeichert",
-    "queuedMessage": "Wird hochgeladen, sobald dein Server erreichbar ist."
+    "queuedMessage": "Wird hochgeladen, sobald dein Server erreichbar ist.",
+    "customAmountTitle": "Eigene Menge erfasen",
+    "logAmount": "Erfassen"
   },
   "waterContainers": {
     "title": "Wasserbehälter",
@@ -9710,7 +9713,7 @@
     "tooLarge": "Dieser Bestand ist zu groß für die Suche. Entferne einige Scheiben oder Paare.",
     "barKind": {
       "barbell": "Langhantel",
-      "womens": "Frauenstange",
+      "womens": "Leichte Langhantel",
       "ez": "SZ-Stange",
       "trap": "Trap Bar",
       "other": "Andere Stange"
