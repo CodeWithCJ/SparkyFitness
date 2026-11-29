@@ -1,8 +1,15 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import '@testing-library/jest-dom';
 import WorkoutPlaybackPage from '@/pages/Diary/WorkoutPlaybackPage';
 import type { WorkoutPreset } from '@/types/workout';
 import { createWorkoutPlaybackDraftFromPreset } from '@/utils/workoutPlayback';
+import { fetchExerciseProgressionStats } from '@/hooks/Exercises/useExerciseEntries';
 
 let mockLocationState: {
   returnTo?: string;
@@ -117,6 +124,28 @@ describe('WorkoutPlaybackPage progression with warm-ups', () => {
       draft: createWorkoutPlaybackDraftFromPreset(squatPreset, '2026-09-25'),
     };
     render(<WorkoutPlaybackPage />);
+    await waitFor(() =>
+      expect(weights()).toEqual(['20', '40', '102.5', '102.5', '102.5'])
+    );
+  });
+
+  it('still progresses an exercise whose set was tapped while the stats loaded', async () => {
+    let resolveStats: (stats: typeof mockStats) => void = () => undefined;
+    jest.mocked(fetchExerciseProgressionStats).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStats = resolve;
+        })
+    );
+    mockLocationState = {
+      draft: createWorkoutPlaybackDraftFromPreset(squatPreset, '2026-09-25'),
+    };
+    render(<WorkoutPlaybackPage />);
+    // Moving the pointer within the exercise while the load pass waits.
+    fireEvent.click(await screen.findByLabelText('Select set 3 for Squat'));
+    await act(async () => {
+      resolveStats(mockStats);
+    });
     await waitFor(() =>
       expect(weights()).toEqual(['20', '40', '102.5', '102.5', '102.5'])
     );

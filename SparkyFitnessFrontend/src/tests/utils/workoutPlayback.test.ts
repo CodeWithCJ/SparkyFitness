@@ -1041,4 +1041,16 @@ describe('saved warm-ups in the load pass (#3835)', () => {
     expect(merged[0]).toBe(adjusted[0]);
     expect(merged[1]).toBe(loggedBench);
   });
+
+  it('keeps the results for an exercise only moved within (a set tapped)', () => {
+    const squat = exercise([20, 40, 60]);
+    const adjusted = exercise([20, 67.5, 102.5], { ramp_base_weight: 102.5 });
+    // Selecting a set stamps the exercise's start time: a new object with the
+    // same sets, which is not an edit.
+    const tapped = { ...squat, started_at: '2026-11-30T08:00:00.000Z' };
+    const [merged] = mergeLoadAdjustments([tapped], [squat], [adjusted]);
+    expect(merged!.sets).toBe(adjusted.sets);
+    expect(merged!.ramp_base_weight).toBe(102.5);
+    expect(merged!.started_at).toBe('2026-11-30T08:00:00.000Z');
+  });
 });

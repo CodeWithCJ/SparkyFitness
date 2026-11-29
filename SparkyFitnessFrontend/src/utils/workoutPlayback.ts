@@ -898,12 +898,33 @@ export function applyWeightRampToDraftExercise(
     : exercise;
 }
 
+/** Two set lists with the same sets, field for field. */
+function sameSets(
+  a: readonly WorkoutPlaybackSetDraft[],
+  b: readonly WorkoutPlaybackSetDraft[]
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  return a.every((set, index) => {
+    const other = b[index];
+    if (set === other) return true;
+    if (other === undefined) return false;
+    const keys = new Set([...Object.keys(set), ...Object.keys(other)]);
+    return [...keys].every(
+      (key) =>
+        set[key as keyof WorkoutPlaybackSetDraft] ===
+        other[key as keyof WorkoutPlaybackSetDraft]
+    );
+  });
+}
+
 /**
  * The load pass's results put into the draft as it is now. The pass waits on
- * the network while the player stays usable, so an exercise the lifter changed
- * after it started (a set logged or edited, the exercise replaced, moved or
- * removed) keeps what the lifter did; only exercises still as the pass found
- * them take its result.
+ * the network while the player stays usable. An exercise whose sets the lifter
+ * changed after it started (a set logged or edited, the exercise replaced,
+ * moved or removed) keeps what the lifter did. Any other exercise takes the
+ * fields the pass changed and keeps the rest as they are now, so moving
+ * between its sets (which stamps its start time) loses nothing.
  */
 export function mergeLoadAdjustments(
   current: readonly WorkoutPlaybackExerciseDraft[],
@@ -911,10 +932,23 @@ export function mergeLoadAdjustments(
   adjusted: readonly WorkoutPlaybackExerciseDraft[]
 ): WorkoutPlaybackExerciseDraft[] {
   return current.map((exercise, index) => {
+    const before = started[index];
     const result = adjusted[index];
-    return exercise === started[index] && result !== undefined
-      ? result
-      : exercise;
+    if (before === undefined || result === undefined) return exercise;
+    if (exercise === before) return result;
+    if (
+      exercise.exercise_id !== before.exercise_id ||
+      !sameSets(exercise.sets, before.sets)
+    ) {
+      return exercise;
+    }
+    const merged: WorkoutPlaybackExerciseDraft = { ...exercise };
+    for (const key of Object.keys(result) as (keyof typeof result)[]) {
+      if (result[key] !== before[key]) {
+        Object.assign(merged, { [key]: result[key] });
+      }
+    }
+    return merged;
   });
 }
 
