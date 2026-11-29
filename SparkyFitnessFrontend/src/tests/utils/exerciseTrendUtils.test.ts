@@ -218,22 +218,28 @@ describe('bodyweight exercises', () => {
 });
 
 describe('extractTelemetryActivityEntries', () => {
+  const ids = (entries: ExerciseProgressResponse[]) =>
+    entries.map((e) => e.exercise_entry_id);
+
   const progressData: Record<string, ExerciseProgressResponse[]> = {
     Tennis: [
       makeEntry({
         exercise_entry_id: 'connect-1',
         provider_name: 'garmin',
         entry_date: '2026-06-01',
+        has_telemetry: true,
       }),
       makeEntry({
         exercise_entry_id: 'fit-1',
         provider_name: 'garmin_fit',
         entry_date: '2026-06-05',
+        has_telemetry: true,
       }),
       makeEntry({
-        exercise_entry_id: 'manual-1',
+        exercise_entry_id: 'typed-hr-1',
         provider_name: 'Manual',
         entry_date: '2026-06-03',
+        has_telemetry: false,
       }),
     ],
     Running: [
@@ -241,97 +247,42 @@ describe('extractTelemetryActivityEntries', () => {
         exercise_entry_id: 'fit-2',
         provider_name: 'garmin_fit',
         entry_date: '2026-06-10',
+        has_telemetry: true,
       }),
     ],
   };
 
-  it('accepts both garmin and garmin_fit entries across all exercises', () => {
-    const entries = extractTelemetryActivityEntries(
-      progressData,
-      'All',
-      parseISO
-    );
-    expect(entries.map((e) => e.exercise_entry_id)).toEqual([
-      'fit-2',
-      'fit-1',
-      'connect-1',
-    ]);
-  });
-
-  it('accepts both providers for a single selected exercise', () => {
-    const entries = extractTelemetryActivityEntries(
-      progressData,
-      'Tennis',
-      parseISO
-    );
-    expect(entries.map((e) => e.exercise_entry_id)).toEqual([
-      'fit-1',
-      'connect-1',
-    ]);
-  });
-
-  it('matches telemetry providers regardless of casing', () => {
-    const data: Record<string, ExerciseProgressResponse[]> = {
-      Tennis: [
-        // The Strava pipeline writes 'Strava'; the Garmin ones write lowercase.
-        makeEntry({ provider_name: 'Strava', exercise_entry_id: 'strava-1' }),
-        makeEntry({ provider_name: 'strava', exercise_entry_id: 'strava-2' }),
-      ],
-    };
+  it('returns entries with telemetry across all exercises, newest first', () => {
     expect(
-      extractTelemetryActivityEntries(data, 'All', parseISO).map(
-        (e) => e.exercise_entry_id
-      )
-    ).toEqual(['strava-1', 'strava-2']);
+      ids(extractTelemetryActivityEntries(progressData, 'All', parseISO))
+    ).toEqual(['fit-2', 'fit-1', 'connect-1']);
   });
 
-  it('accepts mobile-synced workouts from HealthKit and Health Connect', () => {
-    // The mobile app writes these exact strings (see healthRecords.ts); the
-    // workout handler persists their GPS/laps/zones, so they belong in the
-    // telemetry list alongside Garmin and Strava.
-    const data: Record<string, ExerciseProgressResponse[]> = {
-      Walking: [
-        makeEntry({
-          provider_name: 'HealthKit',
-          exercise_entry_id: 'hk-1',
-          has_telemetry: true,
-        }),
-        makeEntry({
-          provider_name: 'Health Connect',
-          exercise_entry_id: 'hc-1',
-          has_telemetry: true,
-        }),
-      ],
-    };
+  it('limits the list to the selected exercise', () => {
     expect(
-      extractTelemetryActivityEntries(data, 'All', parseISO)
-        .map((e) => e.exercise_entry_id)
-        .sort()
-    ).toEqual(['hc-1', 'hk-1']);
+      ids(extractTelemetryActivityEntries(progressData, 'Tennis', parseISO))
+    ).toEqual(['fit-1', 'connect-1']);
   });
 
-  it('matches the mobile providers regardless of casing', () => {
-    const data: Record<string, ExerciseProgressResponse[]> = {
-      Walking: [
+  it.each([
+    ['a provider no list knows', 'Polar'],
+    ['a lowercase provider tag', 'suunto'],
+    ['ZeppBridge', 'ZeppBridge'],
+    ['Apple Health', 'HealthKit'],
+    ['a run recorded in the app', 'Manual'],
+    ['no source at all', null],
+  ])('keeps %s when it has telemetry', (_label, providerName) => {
+    const data = {
+      Running: [
         makeEntry({
-          provider_name: 'healthkit',
-          exercise_entry_id: 'hk-2',
-          has_telemetry: true,
-        }),
-        makeEntry({
-          provider_name: 'HEALTHKIT',
-          exercise_entry_id: 'hk-3',
-          has_telemetry: true,
-        }),
-        makeEntry({
-          provider_name: 'health connect',
-          exercise_entry_id: 'hc-2',
+          provider_name: providerName,
+          exercise_entry_id: 'run-1',
           has_telemetry: true,
         }),
       ],
     };
-    expect(extractTelemetryActivityEntries(data, 'All', parseISO)).toHaveLength(
-      3
+    expect(ids(extractTelemetryActivityEntries(data, 'All', parseISO))).toEqual(
+      ['run-1']
     );
   });
 
@@ -340,18 +291,18 @@ describe('extractTelemetryActivityEntries', () => {
     ['null', null],
     ['absent (server predates the flag)', undefined],
   ])(
-    'drops mobile-synced entries whose telemetry flag is %s',
+    'drops entries whose telemetry flag is %s, Garmin included',
     (_label, hasTelemetry) => {
-      const data: Record<string, ExerciseProgressResponse[]> = {
+      const data = {
         Walking: [
           makeEntry({
-            provider_name: 'HealthKit',
-            exercise_entry_id: 'hk-empty',
+            provider_name: 'garmin',
+            exercise_entry_id: 'garmin-empty',
             has_telemetry: hasTelemetry,
           }),
           makeEntry({
-            provider_name: 'Health Connect',
-            exercise_entry_id: 'hc-empty',
+            provider_name: 'HealthKit',
+            exercise_entry_id: 'hk-empty',
             has_telemetry: hasTelemetry,
           }),
         ],
@@ -362,84 +313,39 @@ describe('extractTelemetryActivityEntries', () => {
     }
   );
 
-  it('keeps a mobile entry with telemetry while dropping one without', () => {
-    const data: Record<string, ExerciseProgressResponse[]> = {
-      Walking: [
-        makeEntry({
-          provider_name: 'HealthKit',
-          exercise_entry_id: 'hk-run',
-          has_telemetry: true,
-        }),
-        makeEntry({
-          provider_name: 'HealthKit',
-          exercise_entry_id: 'hk-lifting',
-          has_telemetry: false,
-        }),
-      ],
-    };
-    expect(
-      extractTelemetryActivityEntries(data, 'All', parseISO).map(
-        (e) => e.exercise_entry_id
-      )
-    ).toEqual(['hk-run']);
-  });
-
-  it.each([['garmin'], ['garmin_fit'], ['strava']])(
-    'still cards a %s entry that carries no telemetry flag',
-    (providerName) => {
-      // These pipelines only ever write activities that have telemetry, so they
-      // must keep working against a server that never sends the flag.
-      const data: Record<string, ExerciseProgressResponse[]> = {
-        Cycling: [
-          makeEntry({
-            provider_name: providerName,
-            exercise_entry_id: 'no-flag',
-          }),
-        ],
-      };
-      expect(
-        extractTelemetryActivityEntries(data, 'All', parseISO).map(
-          (e) => e.exercise_entry_id
-        )
-      ).toEqual(['no-flag']);
-    }
-  );
-
-  it('accepts ZeppBridge entries with telemetry and drops ones without', () => {
-    const data: Record<string, ExerciseProgressResponse[]> = {
-      Running: [
-        makeEntry({
-          provider_name: 'ZeppBridge',
-          exercise_entry_id: 'zepp-1',
-          has_telemetry: true,
-        }),
-        makeEntry({
-          provider_name: 'zeppbridge',
-          exercise_entry_id: 'zepp-empty',
-          has_telemetry: false,
-        }),
-      ],
-    };
-    expect(
-      extractTelemetryActivityEntries(data, 'All', parseISO).map(
-        (e) => e.exercise_entry_id
-      )
-    ).toEqual(['zepp-1']);
-  });
-
-  it('ignores entries from other providers and entries without an id', () => {
-    const data: Record<string, ExerciseProgressResponse[]> = {
+  it('drops entries without an id even when they have telemetry', () => {
+    const data = {
       Tennis: [
-        makeEntry({ provider_name: 'fitbit' }),
-        makeEntry({ provider_name: null }),
-        makeEntry({ provider_name: 'manual' }),
         makeEntry({
           provider_name: 'garmin_fit',
           exercise_entry_id: '',
+          has_telemetry: true,
         }),
       ],
     };
     expect(extractTelemetryActivityEntries(data, 'All', parseISO)).toEqual([]);
+  });
+
+  it('shows one card per grouped workout', () => {
+    const data = {
+      Squat: [
+        makeEntry({
+          exercise_entry_id: 'squat-1',
+          exercise_preset_entry_id: 'session-1',
+          has_telemetry: true,
+        }),
+      ],
+      Bench: [
+        makeEntry({
+          exercise_entry_id: 'bench-1',
+          exercise_preset_entry_id: 'session-1',
+          has_telemetry: true,
+        }),
+      ],
+    };
+    expect(ids(extractTelemetryActivityEntries(data, 'All', parseISO))).toEqual(
+      ['squat-1']
+    );
   });
 });
 
@@ -452,42 +358,25 @@ describe('providerLabel', () => {
     });
   });
 
-  it('collapses the garmin_fit alias onto the plain "Garmin" string, untranslated', () => {
-    expect(providerLabel('garmin_fit')).toEqual({
-      label: 'Garmin',
-      isTranslationKey: false,
-      fallback: 'Garmin',
-    });
-  });
-
-  it('collapses zeppbridge onto the "Zepp" brand name', () => {
-    expect(providerLabel('ZeppBridge')).toEqual({
-      label: 'Zepp',
-      isTranslationKey: false,
-      fallback: 'Zepp',
-    });
-    expect(providerLabel('zepp')).toEqual({
-      label: 'Zepp',
-      isTranslationKey: false,
-      fallback: 'Zepp',
-    });
-  });
-
   it.each([
+    ['garmin_fit', 'Garmin'],
+    ['ZeppBridge', 'Zepp'],
+    ['coros_mcp', 'COROS'],
     ['garmin', 'Garmin'],
     ['strava', 'Strava'],
     ['Health Connect', 'Health Connect'],
+    ['Intervals.icu', 'Intervals.icu'],
     ['Whoop', 'Whoop'],
-  ])(
-    "capitalizes '%s' generically, with no translation entry needed",
-    (source, expectedLabel) => {
-      expect(providerLabel(source)).toEqual({
-        label: expectedLabel,
-        isTranslationKey: false,
-        fallback: expectedLabel,
-      });
-    }
-  );
+    ['suunto', 'Suunto'],
+    ['Manual', 'Sparky'],
+    ['Workout Preset', 'Sparky'],
+  ])("labels '%s' as '%s' with no translation entry", (source, expected) => {
+    expect(providerLabel(source)).toEqual({
+      label: expected,
+      isTranslationKey: false,
+      fallback: expected,
+    });
+  });
 
   it('returns null when there is no provider', () => {
     expect(providerLabel(null)).toBeNull();

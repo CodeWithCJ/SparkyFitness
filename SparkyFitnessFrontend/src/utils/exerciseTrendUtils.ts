@@ -265,66 +265,19 @@ export const extractTelemetryActivityEntries = (
   parseISO: (dateString: string) => Date
 ) => {
   const allTelemetryActivityEntries: ExerciseProgressResponse[] = [];
-  const seenPresetIds = new Set<string>();
+  const seenCardIds = new Set<string>();
 
-  // Every provider listed here now writes relational telemetry (laps at minimum) on
-  // sync/import — see garminActivityProcessor.ts, fitImportService.ts,
-  // stravaDataProcessor.ts, and the workout handler in healthDataHandlers.ts —
-  // so the activity detail view has real data to show for all of them.
-  //
-  // Matched case-insensitively: provider_name casing is not consistent across
-  // the ingest paths (Strava writes 'Strava', Garmin writes 'garmin', mobile
-  // writes 'HealthKit'/'Health Connect'), and an exact-match set silently hides
-  // a provider's activities the moment one side changes case.
-  const TELEMETRY_PROVIDERS = new Set([
-    'garmin',
-    'garmin_fit',
-    'strava',
-    'coros_mcp',
-    'healthkit',
-    'health connect',
-    'zeppbridge',
-    'zepp',
-  ]);
-
-  // Mobile sync writes a row for every workout the phone knows about, including
-  // strength sessions and entries that predate telemetry capture, so source
-  // alone would render an empty activity card (~5 queries) for each of them.
-  // Garmin and Strava sync only ever writes activities that carry telemetry, so
-  // they stay gated on source and keep working against a server too old to send
-  // has_telemetry — which is also why this compares to true explicitly: an
-  // absent flag must fail closed here rather than pass as truthy.
-  const REQUIRES_TELEMETRY_FLAG = new Set([
-    'healthkit',
-    'health connect',
-    'zeppbridge',
-    'zepp',
-  ]);
-
+  // The server sets has_telemetry from the data the card draws (route, laps,
+  // time in zone), whatever the source, so a new provider needs no change
+  // here. An absent flag (an older server) shows nothing rather than an empty
+  // card for every workout.
   const processEntry = (entry: ExerciseProgressResponse) => {
-    const source = entry.provider_name?.toLowerCase();
-    if (
-      source &&
-      TELEMETRY_PROVIDERS.has(source) &&
-      entry.exercise_entry_id &&
-      (!REQUIRES_TELEMETRY_FLAG.has(source) || entry.has_telemetry === true)
-    ) {
-      const presetId = (entry as Record<string, unknown>)[
-        'exercise_preset_entry_id'
-      ] as string | undefined;
-
-      if (presetId) {
-        if (!seenPresetIds.has(presetId)) {
-          seenPresetIds.add(presetId);
-          allTelemetryActivityEntries.push(entry);
-        }
-      } else {
-        if (!seenPresetIds.has(entry.exercise_entry_id)) {
-          seenPresetIds.add(entry.exercise_entry_id);
-          allTelemetryActivityEntries.push(entry);
-        }
-      }
-    }
+    if (!entry.exercise_entry_id || entry.has_telemetry !== true) return;
+    // One card per grouped workout: its entries share the session's data.
+    const cardId = entry.exercise_preset_entry_id ?? entry.exercise_entry_id;
+    if (seenCardIds.has(cardId)) return;
+    seenCardIds.add(cardId);
+    allTelemetryActivityEntries.push(entry);
   };
 
   if (selectedExercise === 'All') {
