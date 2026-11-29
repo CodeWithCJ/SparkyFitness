@@ -1,5 +1,6 @@
 import {
   addDays,
+  instantToDay,
   workoutClockWindow,
   type HealthMetricSamples,
   type HeartRateSampleRequest,
@@ -170,16 +171,30 @@ async function attachOnce(
     }
     if (timed.length === 0) return 0;
 
-    // A workout's readings are stored by the day they were taken on in the
-    // user's zone, which can differ from the day it was logged on near
-    // midnight or after a trip, so the days around it are read too.
-    const days = timed.map(({ session }) => session.entry_date).sort();
+    // Readings are stored under the day they were taken on in the user's
+    // zone when they were uploaded. That follows from the workout's instants,
+    // not from the day it was logged on, which is in the zone it was recorded
+    // in and can be two days off after a trip. A day either side covers a
+    // zone that changed between the workout and its upload.
+    const storageDays = (window: WorkoutClockWindow): string[] => {
+      const last = addDays(instantToDay(new Date(window.endMs), timezone), 1);
+      const days: string[] = [];
+      for (
+        let day = addDays(instantToDay(new Date(window.startMs), timezone), -1);
+        day <= last;
+        day = addDays(day, 1)
+      ) {
+        days.push(day);
+      }
+      return days;
+    };
+    const allDays = timed.flatMap(({ window }) => storageDays(window)).sort();
     const buckets = await getHealthMetricSamples(
       userId,
       userId,
       'heart_rate',
-      addDays(days[0]!, -1),
-      addDays(days[days.length - 1]!, 1)
+      allDays[0]!,
+      allDays[allDays.length - 1]!
     );
 
     const taggedIds = new Set<string>();
@@ -208,8 +223,8 @@ async function attachOnce(
     const claimed = new Set<string>();
     let attached = 0;
     for (const { session, window } of timed) {
-      const around = [-1, 0, 1].flatMap(
-        (offset) => bucketsByDay.get(addDays(session.entry_date, offset)) ?? []
+      const around = storageDays(window).flatMap(
+        (day) => bucketsByDay.get(day) ?? []
       );
       const source = chooseSource(
         readingsBySource(around, window, liveEntryIds, claimed),

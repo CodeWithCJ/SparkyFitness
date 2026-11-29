@@ -7,6 +7,7 @@ import {
 } from '../models/workoutTelemetryRepository.js';
 import exerciseEntryService from '../services/exerciseEntryService.js';
 import { log } from '../config/logging.js';
+import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import {
   attachHeartRateToImportedWorkouts,
   chooseSource,
@@ -257,6 +258,44 @@ describe('attachHeartRateToImportedWorkouts', () => {
     expect(readings.some((r) => r.t === '2026-11-25T12:20:30.000Z')).toBe(
       false
     );
+  });
+
+  it('reads the storage days from the workout instants, not the logged day', async () => {
+    // Logged at 00:30 on Nov 25 at UTC+14 (10:30 UTC on Nov 24); the user
+    // is at UTC-12 now, where the readings were stored under Nov 23.
+    vi.mocked(loadUserTimezone).mockResolvedValueOnce('Etc/GMT+12');
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
+      {
+        ...session(),
+        entry_time: '00:30:00',
+        record_timezone: 'Pacific/Kiritimati',
+      },
+    ]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([
+      {
+        ...bucket(
+          'SparkyFitness Mobile',
+          perMinute('2026-11-24T10:20:00Z', '2026-11-24T10:50:00Z')
+        ),
+        entry_date: '2026-11-23',
+      } as HealthMetricSamples,
+    ]);
+
+    const attached = await attachHeartRateToImportedWorkouts(
+      userId,
+      '2026-11-23',
+      '2026-11-25',
+      NOW
+    );
+
+    expect(getHealthMetricSamples).toHaveBeenCalledWith(
+      userId,
+      userId,
+      'heart_rate',
+      '2026-11-22',
+      '2026-11-24'
+    );
+    expect(attached).toBe(1);
   });
 
   it('gives a reading to only one of two overlapping workouts', async () => {
