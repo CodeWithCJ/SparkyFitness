@@ -8,6 +8,7 @@ import {
   type RecipeStep,
 } from '@workspace/shared';
 import Icon from '../Icon';
+import Button from '../ui/Button';
 import { NoteMarkdown } from '../NoteMarkdown';
 import RecipeScaler from './RecipeScaler';
 import type { MealFood } from '../../types/meals';
@@ -18,6 +19,8 @@ interface RecipeDetailsCardProps {
   /** With these, the card offers to scale the amounts to another yield. */
   foods?: readonly MealFood[];
   totalServings?: number;
+  /** Shown as a Start cooking button when the recipe has steps. */
+  onStartCooking?: () => void;
 }
 
 /** Steps grouped by consecutive section, keeping their overall numbering. */
@@ -46,6 +49,7 @@ export default function RecipeDetailsCard({
   images,
   foods,
   totalServings,
+  onStartCooking,
 }: RecipeDetailsCardProps) {
   const { t } = useTranslation();
   const [textMuted, accentColor] = useCSSVariable([
@@ -124,9 +128,20 @@ export default function RecipeDetailsCard({
 
       {steps.length > 0 ? (
         <View className="gap-2">
-          <Text className="text-text-primary text-base font-semibold">
-            {t('recipes.steps', { defaultValue: 'Steps' })}
-          </Text>
+          <View className="flex-row items-center justify-between gap-2">
+            <Text className="text-text-primary text-base font-semibold">
+              {t('recipes.steps', { defaultValue: 'Steps' })}
+            </Text>
+            {onStartCooking ? (
+              <Button
+                variant="primary"
+                onPress={onStartCooking}
+                className="flex-row items-center gap-1.5 px-3 py-1.5"
+              >
+                {t('recipes.cook.start', { defaultValue: 'Start cooking' })}
+              </Button>
+            ) : null}
+          </View>
           {groupSteps(steps).map((group, groupIndex) => (
             <View key={groupIndex} className="gap-2">
               {group.section ? (

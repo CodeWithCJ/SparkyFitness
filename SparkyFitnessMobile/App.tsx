@@ -53,6 +53,7 @@ import {
   SafeLibraryHub,
   SafeRecipeImport,
   SafeRecipeSourceImport,
+  SafeCookMode,
   SafeMealPlans,
   SafeImmunizationForm,
   SafeImmunizationImport,
@@ -747,6 +748,14 @@ function AppContent() {
             name="RecipeImport"
             component={SafeRecipeImport}
             options={createStackScreenOptions(t('recipeImport.title', { defaultValue: 'Import recipe ingredients' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="CookMode"
+            component={SafeCookMode}
+            options={createStackScreenOptions(t('recipes.cook.title', { defaultValue: 'Cook' }), {
+              presentation: 'fullScreenModal',
+              ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+            })}
           />
           <Stack.Screen
             name="RecipeSourceImport"

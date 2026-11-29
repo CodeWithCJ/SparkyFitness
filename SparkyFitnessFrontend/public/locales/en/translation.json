@@ -13620,6 +13620,21 @@
         "IMAGE_UNREADABLE": "That photo could not be read. Try a smaller JPEG, PNG or WebP.",
         "generic": "The recipe could not be read. Try again."
       }
+    },
+    "cook": {
+      "start": "Start cooking",
+      "description": "Cook one step at a time.",
+      "stepsTab": "Steps",
+      "ingredientsTab": "Ingredients",
+      "noSteps": "This recipe has no steps yet.",
+      "stepOf": "Step {{step}} of {{total}}",
+      "startTimer": "Start timer",
+      "stopTimer": "Stop timer",
+      "timerDone": "Time is up",
+      "timerChipShort": "Step {{step}} · {{time}}",
+      "previous": "Previous",
+      "next": "Next",
+      "finish": "Done cooking"
     }
   },
   "bloodPressure": {

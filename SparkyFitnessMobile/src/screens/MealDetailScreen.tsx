@@ -538,6 +538,12 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
           images={usableFoodImages(meal.images)}
           foods={effectiveFoods}
           totalServings={meal.total_servings}
+          onStartCooking={() =>
+            navigation.navigate('CookMode', {
+              mealId: meal.id,
+              initialMeal: meal,
+            })
+          }
         />
 
         {meal.notes ? (

@@ -236,6 +236,8 @@ export type RootStackParamList = {
         selectionNonce?: number;
       };
   MealDetail: { mealId: string; initialMeal?: Meal };
+  /** Cook a saved recipe step by step. */
+  CookMode: { mealId: string; initialMeal?: Meal };
   FoodDetail: {
     item: FoodInfoItem;
     updatedItem?: FoodInfoItem;
