@@ -1251,6 +1251,10 @@ export function resolveAssumedSetValues(
     : null;
   let rampBaseKg: number | null = null;
   let workingIndex = 0;
+  // On a deload day, the last working set's deloaded weight: a working set
+  // with no working counterpart last time takes it rather than its planned
+  // weight, so it is not heavier than the deloaded sets before it (#3834).
+  let lastDeloadedWorkingKg: number | null = null;
   const lastEffective = {
     warmup: {
       weight: null,
@@ -1275,6 +1279,12 @@ export function resolveAssumedSetValues(
     const progressionLoadFactor = overrides?.progressionLoadFactor;
     const hasPreviousWorkingWeight =
       tier === 'working' && previous?.weight != null && previous.weight > 0;
+    const isWorkingSet =
+      tier === 'working' && !isWarmupOrDropSetType(set.set_type);
+    const deloadCarryKg =
+      progressionLoadFactor != null && isWorkingSet && !hasPreviousWorkingWeight
+        ? lastDeloadedWorkingKg
+        : null;
     const progressedPreviousWeight =
       hasPreviousWorkingWeight && progressionLoadFactor != null
         ? applyDeloadFactorKg(
@@ -1286,7 +1296,14 @@ export function resolveAssumedSetValues(
             progressionIncrementKg != null &&
             progressionIncrementKg > 0
           ? (previous.weight as number) + progressionIncrementKg
-          : previous?.weight;
+          : (deloadCarryKg ?? previous?.weight);
+    if (
+      progressionLoadFactor != null &&
+      isWorkingSet &&
+      progressedPreviousWeight != null
+    ) {
+      lastDeloadedWorkingKg = progressedPreviousWeight;
+    }
     // A lighter adaptive day applies to whatever the working set would
     // otherwise start from — history, or the plan when this preset has no
     // history yet — but never to the carried-forward value, which already

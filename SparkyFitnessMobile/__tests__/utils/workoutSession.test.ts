@@ -5250,12 +5250,17 @@ describe('workoutSession', () => {
               },
               [prev(100, 4), prev(60, 8, 'drop')],
               {
-                plannedSetValues: {},
+                // The preset plans 100 kg for both sets: set 2 has no working
+                // set last time, and must not keep its undeloaded plan.
+                plannedSetValues: {
+                  '1': { weight: 100, reps: 5 },
+                  '2': { weight: 100, reps: 5 },
+                },
                 exerciseConfigs: config({ failures_allowed: 0 }),
                 weightUnit: 'kg',
               }
             );
-            // Set 2 carries set 1's 90 kg, never 60 kg x 0.9.
+            // Set 2 carries set 1's 90 kg, never 60 kg x 0.9 nor the plan's 100.
             expect(result.map((r) => r.weight)).toEqual([90, 90]);
           });
 
