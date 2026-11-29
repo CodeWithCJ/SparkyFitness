@@ -110,7 +110,10 @@ export function applyDeloadFactorKg(
   unit: 'kg' | 'lbs'
 ): number {
   if (unit === 'kg') return applyDeloadFactor(weightKg, loadFactor, 'kg');
-  const pounds = weightKg / KG_PER_LB;
+  // Stored kg has two decimals, so 120 lb reads back as 119.9976 lb; rounded
+  // to the 0.1 lb it is shown in, the deload starts from 120 lb as the
+  // lifter sees it rather than one plate step lighter.
+  const pounds = Math.round((weightKg / KG_PER_LB) * 10) / 10;
   const deloaded = applyDeloadFactor(pounds, loadFactor, 'lbs');
   if (deloaded === pounds) return weightKg;
   return Math.round(deloaded * KG_PER_LB * 10000) / 10000;

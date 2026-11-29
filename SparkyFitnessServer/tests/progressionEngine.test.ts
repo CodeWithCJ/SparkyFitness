@@ -453,6 +453,9 @@ describe('applyDeloadFactor (#3834)', () => {
     const LB = 0.45359237;
     expect(applyDeloadFactorKg(135 * LB, 0.9, 'lbs')).toBeCloseTo(120 * LB, 3);
     expect(applyDeloadFactorKg(62.5, 0.9, 'kg')).toBe(55);
+    // 120 lb is stored as 54.43 kg (119.9976 lb): a 25% deload is 90 lb,
+    // not one 5 lb step lighter.
+    expect(applyDeloadFactorKg(54.43, 0.75, 'lbs')).toBeCloseTo(90 * LB, 3);
   });
 });
 

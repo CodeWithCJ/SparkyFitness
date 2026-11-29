@@ -128,6 +128,44 @@ const presetWith = (settings: Record<string, number | null>) =>
     ],
   }) as unknown as WorkoutPreset;
 
+const weightsOf = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, i) =>
+      (screen.getByLabelText(`Weight set ${i + 1}`) as HTMLInputElement).value
+  );
+
+const repsOf = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, i) =>
+      (screen.getByLabelText(`Reps set ${i + 1}`) as HTMLInputElement).value
+  );
+
+// A one-exercise preset with its own settings and sets.
+const presetSets = (
+  settings: Record<string, number | string | null>,
+  sets: Record<string, number | string>[]
+) =>
+  ({
+    id: 'preset-sets',
+    user_id: 'user-1',
+    name: 'Drop set check',
+    exercises: [
+      {
+        exercise_id: 'press',
+        exercise_name: 'Press',
+        modality: 'weight_reps',
+        progression_mode: 'fixed',
+        rep_goal: 5,
+        increment_type: 'weight',
+        increment_value: 2.5,
+        ...settings,
+        sets,
+      },
+    ],
+  }) as unknown as WorkoutPreset;
+
 const weights = () =>
   [1, 2, 3, 4].map(
     (n) => (screen.getByLabelText(`Weight set ${n}`) as HTMLInputElement).value
@@ -182,6 +220,60 @@ describe('WorkoutPlaybackPage failure deloads and AMRAP bonus (#3834)', () => {
     await waitFor(() =>
       expect(weights()).toEqual(['40', '67.5', '67.5', '67.5'])
     );
+  });
+
+  it('deloads each working set from a working set, never a drop set', async () => {
+    // Last time: one working set at 100 kg, then a 60 kg drop set; today
+    // has two working sets.
+    mockRecentSessions = [
+      {
+        entryDate: '2026-11-27',
+        sets: [
+          { setNumber: 1, setType: 'Working Set', reps: 4, weight: 100 },
+          { setNumber: 2, setType: 'Drop Set', reps: 8, weight: 60 },
+        ],
+      },
+    ];
+    start(
+      presetSets({ failures_allowed: 0 }, [
+        { set_number: 1, set_type: 'Working Set', reps: 5, weight: 100 },
+        { set_number: 2, set_type: 'Working Set', reps: 5, weight: 100 },
+      ])
+    );
+    // Both from 100 kg (90), not the second from the 60 kg drop set (52.5).
+    await waitFor(() => expect(weightsOf(2)).toEqual(['90', '90']));
+  });
+
+  it('spreads a rep progression over working sets, not a drop set', async () => {
+    mockRecentSessions = [
+      {
+        entryDate: '2026-11-27',
+        sets: [
+          { setNumber: 1, setType: 'Working Set', reps: 5, weight: 60 },
+          { setNumber: 2, setType: 'Working Set', reps: 5, weight: 60 },
+          { setNumber: 3, setType: 'Working Set', reps: 5, weight: 60 },
+          { setNumber: 4, setType: 'Drop Set', reps: 8, weight: 40 },
+        ],
+      },
+    ];
+    start(
+      presetSets(
+        {
+          progression_mode: 'step_load',
+          rep_goal: 15,
+          increment_type: 'reps',
+          increment_value: 2,
+        },
+        [
+          { set_number: 1, set_type: 'Working Set', reps: 5, weight: 60 },
+          { set_number: 2, set_type: 'Working Set', reps: 5, weight: 60 },
+          { set_number: 3, set_type: 'Working Set', reps: 5, weight: 60 },
+          { set_number: 4, set_type: 'Drop Set', reps: 8, weight: 40 },
+        ]
+      )
+    );
+    // 15 met, new total 17 over the three working sets; the drop set keeps 8.
+    await waitFor(() => expect(repsOf(4)).toEqual(['6', '6', '5', '8']));
   });
 
   it('keeps the usual increase with the options left empty', async () => {

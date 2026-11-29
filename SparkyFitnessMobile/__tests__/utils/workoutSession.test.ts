@@ -4509,6 +4509,22 @@ describe('workoutSession', () => {
         ]);
       });
 
+      it('pairs drop sets with drop sets, never with a working set (#3834)', () => {
+        const previous = [prev(100, 4), prev(60, 8, 'drop')];
+        // Two working sets today: the second has no working counterpart.
+        expect(alignPreviousSets([makeSet(1), makeSet(2)], previous)).toEqual([
+          previous[0],
+          undefined,
+        ]);
+        // A drop set today takes last time's drop set.
+        expect(
+          alignPreviousSets(
+            [makeSet(1), makeSet(2, { set_type: 'drop' })],
+            previous
+          )
+        ).toEqual([previous[0], previous[1]]);
+      });
+
       it('assumes each set from its same-position previous-session set', () => {
         const result = resolveAssumedSetValues(
           [makeSet(1), makeSet(2), makeSet(3)],
@@ -5223,6 +5239,50 @@ describe('workoutSession', () => {
             expect(result.map((r) => r.weight).slice(1, 4)).toEqual([
               102.5, 102.5, 102.5,
             ]);
+          });
+
+          it('deloads working sets from working sets, not a drop set', () => {
+            const result = resolveLiveAssumedSetValues(
+              {
+                id: 'ex-1',
+                exercise_id: 'lib-1',
+                sets: [makeSet(1), makeSet(2)],
+              },
+              [prev(100, 4), prev(60, 8, 'drop')],
+              {
+                plannedSetValues: {},
+                exerciseConfigs: config({ failures_allowed: 0 }),
+                weightUnit: 'kg',
+              }
+            );
+            // Set 2 carries set 1's 90 kg, never 60 kg x 0.9.
+            expect(result.map((r) => r.weight)).toEqual([90, 90]);
+          });
+
+          it('spreads a rep progression over working sets, not a drop set', () => {
+            const sets = [
+              makeSet(1),
+              makeSet(2),
+              makeSet(3),
+              makeSet(4, { set_type: 'drop' }),
+            ];
+            const result = resolveLiveAssumedSetValues(
+              { id: 'ex-1', exercise_id: 'lib-1', sets },
+              [prev(60, 5), prev(60, 5), prev(60, 5), prev(40, 8, 'drop')],
+              {
+                plannedSetValues: {},
+                exerciseConfigs: {
+                  'ex-1': {
+                    progression_mode: 'step_load' as const,
+                    rep_goal: 15,
+                    increment_type: 'reps' as const,
+                    increment_value: 2,
+                  },
+                },
+                weightUnit: 'kg',
+              }
+            );
+            expect(result.map((r) => r.reps)).toEqual([6, 6, 5, 8]);
           });
 
           it('picks the settings up from a preset exercise', () => {

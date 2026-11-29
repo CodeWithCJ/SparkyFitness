@@ -340,15 +340,33 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
               const incrementType =
                 exercise.increment_type === 'reps' ? 'reps' : 'weight';
 
-              // Only count working sets towards targetSets (exclude warmups)
+              // Only working sets are target sets: warm-ups and drop sets are
+              // left out, as the engine leaves them out of the goal.
               const workingCurrentSets = exercise.sets.filter(
-                (s) => !isWarmup(s.set_type)
+                (s) => !isWarmupOrDropSetType(s.set_type)
               );
-              // Drop sets are not target sets either (the engine judges the
-              // goal on working sets only).
-              const targetSets =
-                exercise.sets.filter((s) => !isWarmupOrDropSetType(s.set_type))
-                  .length || 3;
+              const targetSets = workingCurrentSets.length || 3;
+              // Today's sets take their prior weight from last session's set
+              // of the same kind and position: working sets from working
+              // sets, drop sets from drop sets (#3834), so a drop set never
+              // stands in for a working set's baseline.
+              const isDropSet = (setType?: string | null) =>
+                isWarmupOrDropSetType(setType) && !isWarmup(setType);
+              const previousOfKind = {
+                working: workingPreviousSets.filter(
+                  (s) => !isDropSet(s.setType ?? s.set_type)
+                ),
+                drop: workingPreviousSets.filter((s) =>
+                  isDropSet(s.setType ?? s.set_type)
+                ),
+              };
+              const pairPreviousSets = () => {
+                const taken = { working: 0, drop: 0 };
+                return (setType?: string | null) => {
+                  const kind = isDropSet(setType) ? 'drop' : 'working';
+                  return previousOfKind[kind][taken[kind]++];
+                };
+              };
               const effectiveRepGoal = exercise.rep_goal ?? targetSets * 8;
 
               const config: ExerciseProgressionConfig = {
@@ -385,13 +403,14 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
               ) {
                 const loadFactor = progression.loadFactor;
                 hasChanges = true;
-                let workingIndex = 0;
+                const previousFor = pairPreviousSets();
                 return {
                   ...exercise,
                   sets: exercise.sets.map((s) => {
                     if (isWarmup(s.set_type)) return s;
-                    const previousSet = workingPreviousSets[workingIndex];
-                    workingIndex += 1;
+                    const previousSet = previousFor(s.set_type);
+                    // A drop set with no drop set last time keeps its plan.
+                    if (!previousSet && isDropSet(s.set_type)) return s;
                     const previousKg = previousSet?.weight
                       ? Number(previousSet.weight)
                       : rawKg;
@@ -417,13 +436,14 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
                   baseWeightInDisplayUnit > 0
                 ) {
                   hasChanges = true;
-                  let workingIndex = 0;
+                  const previousFor = pairPreviousSets();
                   return {
                     ...exercise,
                     sets: exercise.sets.map((s) => {
                       if (isWarmup(s.set_type)) return s;
-                      const previousSet = workingPreviousSets[workingIndex];
-                      workingIndex += 1;
+                      const previousSet = previousFor(s.set_type);
+                      // A drop set with no drop set last time keeps its plan.
+                      if (!previousSet && isDropSet(s.set_type)) return s;
                       const previousWeightInDisplayUnit = previousSet?.weight
                         ? weightFromKg(Number(previousSet.weight), weightUnit)
                         : baseWeightInDisplayUnit;
@@ -439,9 +459,9 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
                   };
                 }
 
-                // Case B: Rep Progression -> Only update working sets (preserve
-                // warmups). Fixed mode's target is per set; the other modes
-                // split a session total.
+                // Case B: Rep Progression -> Only update working sets (warm-ups
+                // and drop sets keep their reps). Fixed mode's target is per
+                // set; the other modes split a session total.
                 const repTargets = distributeProgressionReps(
                   progression,
                   progressionMode,
@@ -454,7 +474,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
                   return {
                     ...exercise,
                     sets: exercise.sets.map((s) => {
-                      if (isWarmup(s.set_type)) return s;
+                      if (isWarmupOrDropSetType(s.set_type)) return s;
                       const setReps = repTargets[workingSetCounter] ?? s.reps;
                       workingSetCounter++;
                       return { ...s, reps: setReps };

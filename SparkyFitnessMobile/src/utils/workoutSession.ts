@@ -1208,28 +1208,34 @@ export interface AssumedSetOverrides {
  */
 /**
  * Pairs each current set with its counterpart in the last session, warm-ups
- * with warm-ups and working sets with working sets, each in order. Pairing by
- * plain position let warm-ups added ahead of the working sets take their
- * history, leaving the working sets with a dash. A set with no counterpart
- * (more sets than last time, or warm-ups where there were none) is undefined.
+ * with warm-ups, drop sets with drop sets and working sets with working sets,
+ * each in order. Pairing by plain position let warm-ups added ahead of the
+ * working sets take their history, leaving the working sets with a dash, and
+ * let a drop set stand in for a working set's baseline (#3834). A set with no
+ * counterpart (more sets than last time, or warm-ups where there were none)
+ * is undefined.
  */
 export function alignPreviousSets<T extends { setType?: string | null }>(
   sets: readonly { set_type?: string | null }[],
   previousSets: readonly T[] | undefined
 ): (T | undefined)[] {
-  const warmups = (previousSets ?? []).filter((s) =>
-    isWarmupSetType(s.setType)
-  );
-  const working = (previousSets ?? []).filter(
-    (s) => !isWarmupSetType(s.setType)
-  );
-  let warmupIndex = 0;
-  let workingIndex = 0;
-  return sets.map((set) =>
-    isWarmupSetType(set.set_type)
-      ? warmups[warmupIndex++]
-      : working[workingIndex++]
-  );
+  const kindOf = (setType: string | null | undefined) =>
+    isWarmupSetType(setType)
+      ? 'warmup'
+      : isWarmupOrDropSetType(setType)
+        ? 'drop'
+        : 'working';
+  const previousOfKind = {
+    warmup: [] as T[],
+    drop: [] as T[],
+    working: [] as T[],
+  };
+  for (const s of previousSets ?? []) previousOfKind[kindOf(s.setType)].push(s);
+  const taken = { warmup: 0, drop: 0, working: 0 };
+  return sets.map((set) => {
+    const kind = kindOf(set.set_type);
+    return previousOfKind[kind][taken[kind]++];
+  });
 }
 
 export function resolveAssumedSetValues(
@@ -1315,8 +1321,9 @@ export function resolveAssumedSetValues(
       );
     }
 
+    // Rep targets are for working sets only; drop sets keep their own reps.
     const progressionReps =
-      tier === 'working'
+      tier === 'working' && !isWarmupOrDropSetType(set.set_type)
         ? overrides?.progressionRepTargets?.[workingIndex++]
         : undefined;
     const historyReps = progressionReps ?? previous?.reps;
@@ -1599,7 +1606,7 @@ export function resolveLiveAssumedSetValues(
     : distributeProgressionReps(
         progression,
         config?.progression_mode ?? 'rep_goal',
-        exercise.sets.filter((s) => !isWarmupSetType(s.set_type)).length
+        exercise.sets.filter((s) => !isWarmupOrDropSetType(s.set_type)).length
       );
   const rampIncrementKg =
     (sources.workoutFormat ?? 'standard') === 'standard'
