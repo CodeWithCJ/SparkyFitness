@@ -223,16 +223,15 @@ export function scaleSavedWarmupKg(
   options: Pick<WarmupOptions, 'increment' | 'barWeightKg'> = {}
 ): number | null {
   if (!usableKg(savedWarmupKg)) return savedWarmupKg ?? null;
-  const barKg = usableKg(options.barWeightKg) ? options.barWeightKg : null;
-  // A warm-up saved at or under the empty bar is the bar, unless today's
-  // working set is no heavier than the bar; it then scales like any other.
-  if (
-    barKg != null &&
-    savedWarmupKg <= barKg + 0.005 &&
-    (!usableKg(workingKg) || workingKg > barKg + 0.005)
-  ) {
-    return barKg;
-  }
+  // The empty bar is a floor only while today's working set is heavier than
+  // it (or unknown); under the bar, warm-ups scale and round like any other.
+  const barKg =
+    usableKg(options.barWeightKg) &&
+    (!usableKg(workingKg) || workingKg > options.barWeightKg + 0.005)
+      ? options.barWeightKg
+      : null;
+  // A warm-up saved at or under the empty bar is the bar.
+  if (barKg != null && savedWarmupKg <= barKg + 0.005) return barKg;
   if (!usableKg(savedWorkingKg) || !usableKg(workingKg)) return savedWarmupKg;
   if (sameKg(savedWorkingKg, workingKg)) return savedWarmupKg;
   const share = savedWarmupKg / savedWorkingKg;

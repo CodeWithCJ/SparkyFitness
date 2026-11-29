@@ -210,6 +210,10 @@ describe('scaleSavedWarmupKg', () => {
   it('never returns a bar heavier than a working weight under the bar', () => {
     // 15 kg typed on a barbell: the saved bar warm-up scales (1/3 of 15).
     expect(scaleSavedWarmupKg(20, 60, 15, 'kg', { barWeightKg: 20 })).toBe(5);
+    // ...and rounds to the step with no bar floor (1/3 of 16 is 5.33 -> 5).
+    expect(
+      scaleSavedWarmupKg(20, 60, 16, 'kg', { increment: 2.5, barWeightKg: 20 })
+    ).toBe(5);
     // Still the bar when the working weight is unknown.
     expect(scaleSavedWarmupKg(15, 60, null, 'kg', { barWeightKg: 20 })).toBe(
       20
