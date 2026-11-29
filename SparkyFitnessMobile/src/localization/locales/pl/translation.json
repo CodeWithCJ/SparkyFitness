@@ -1027,7 +1027,8 @@
     "logDrinkFailed": "Nie udało się zapisać tego napoju",
     "exerciseStatistics": "Statystyki",
     "reportsLink": "Raporty",
-    "ofCaloriesWithUnit": "z {{value}} {{unit}}"
+    "ofCaloriesWithUnit": "z {{value}} {{unit}}",
+    "customAmount": "Własna ilość"
   },
   "syncScreen": {
     "healthConnectSettings": "ustawieniach Health Connect",
@@ -6096,7 +6097,9 @@
     "configureMobile": "Dodaj pojemnik na wodę, aby rozpocząć śledzenie nawodnienia.",
     "defaultContainer": "Domyślny",
     "queued": "Zapisano na telefonie",
-    "queuedMessage": "Zostanie przesłane, gdy serwer będzie dostępny."
+    "queuedMessage": "Zostanie przesłane, gdy serwer będzie dostępny.",
+    "customAmountTitle": "Zapisz własną ilość",
+    "logAmount": "Zapisz"
   },
   "activeWorkoutAutosave": {
     "failedTitle": "Nie zapisano treningu",
