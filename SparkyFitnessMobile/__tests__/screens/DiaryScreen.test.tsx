@@ -11,6 +11,7 @@ import {
   useDailySummary,
   useCustomNutrients,
   useFamilyUsers,
+  useMealTypes,
   useNutrientDisplayPreferences,
   useServerConnection,
 } from '../../src/hooks';
@@ -885,6 +886,35 @@ describe('DiaryScreen sleep cards', () => {
       waiting: [],
     });
   });
+
+  test.each([false, true])(
+    'offline meal sections follow food cache availability (%s)',
+    (cached) => {
+      mockUseServerConnection.mockReturnValue({
+        isConnected: false,
+        status: 'unreachable',
+        refetch: jest.fn(),
+      } as unknown as ReturnType<typeof useServerConnection>);
+      mockUseDailySummary.mockReturnValue({
+        summary: undefined,
+        isLoading: false,
+        isError: false,
+        refetch: refetchSummary,
+      } as ReturnType<typeof useDailySummary>);
+      (useMealTypes as jest.Mock).mockReturnValueOnce({
+        mealTypes: [{ id: 'breakfast', name: 'Breakfast', is_visible: true }],
+      });
+      (useOfflineDiaryDay as jest.Mock).mockReturnValueOnce({
+        saved: null,
+        waiting: [],
+        savedFood: cached ? [] : null,
+      });
+
+      const { queryByTestId } = renderScreen();
+      expect(Boolean(queryByTestId('food-summary'))).toBe(cached);
+      expect(Boolean(queryByTestId('status-view'))).toBe(!cached);
+    }
+  );
 
   test('while offline the day shows the food kept on the phone, with no way to change it', () => {
     mockUseServerConnection.mockReturnValue({

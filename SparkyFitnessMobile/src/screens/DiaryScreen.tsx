@@ -802,9 +802,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             customNutrients={customNutrients}
           />
         ) : null}
-        {hasFoodDay || mealTypes.length > 0
-          ? renderFoodSection(offlineFood, true)
-          : null}
+        {hasFoodDay ? renderFoodSection(offlineFood, true) : null}
         {offlineDay.saved == null && sessions.length === 0 && !hasFoodDay ? (
           <StatusView
             inline

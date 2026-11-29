@@ -17,12 +17,12 @@ jest.mock('../../src/hooks/useFoodEntriesRange', () => ({
 }));
 jest.mock('../../src/components/SwipeableFoodRow', () => () => null);
 
-const types = ['breakfast', 'lunch', 'dinner', 'snacks'].map(
+const types = ['breakfast', 'Brunch', 'lunch', 'dinner', 'snacks'].map(
   (name, i): MealType => ({
     id: 'meal-' + i,
     name,
-    user_id: null,
-    sort_order: [0, 1, 3, 2][i],
+    user_id: name === 'Brunch' ? 'user-1' : null,
+    sort_order: i,
     is_visible: true,
     show_in_quick_log: true,
     created_at: '',
@@ -66,10 +66,12 @@ it('opens food search in an empty meal and offers only the matching previous mea
     startDate: '2026-02-28',
     endDate: '2026-02-28',
   });
-  expect(view.getAllByRole('button', { name: /, Add Food$/ })).toHaveLength(4);
-  fireEvent.press(view.getAllByRole('button', { name: /, Add Food$/ })[2]);
+  expect(view.getAllByRole('button', { name: /, Add Food$/ })).toHaveLength(
+    types.length
+  );
+  fireEvent.press(view.getAllByRole('button', { name: /, Add Food$/ })[1]);
   expect(view.queryByText('Scan Food')).toBeNull();
-  expect(search).toHaveBeenCalledWith(types[2].id);
+  expect(search).toHaveBeenCalledWith(types[1].id);
   expect(view.getByText('Oats')).toBeTruthy();
   const copy = view.getByText('Copy from yesterday');
   expect(copy).toHaveProp('numberOfLines', 1);
@@ -88,7 +90,9 @@ it('opens food search in an empty meal and offers only the matching previous mea
   view.rerender(content([{ ...oats, entry_date: '2026-03-01' }]));
   expect(view.queryByText('Copy from yesterday')).toBeNull();
   view.rerender(content([], true));
-  expect(view.getAllByRole('button', { name: /, Add Food$/ })).toHaveLength(4);
+  expect(view.getAllByRole('button', { name: /, Add Food$/ })).toHaveLength(
+    types.length
+  );
   expect(view.queryByText('Copy from yesterday')).toBeNull();
   expect(useFoodEntriesRange).toHaveBeenLastCalledWith({
     enabled: false,

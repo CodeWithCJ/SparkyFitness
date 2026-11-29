@@ -6,7 +6,7 @@ import type { FoodEntry } from '../types/foodEntries';
 import type { DailyGoals } from '../types/goals';
 import type { MealType } from '../types/mealTypes';
 import Icon from './Icon';
-import { MEAL_CONFIG, MEAL_TYPES } from '../constants/meals';
+import { MEAL_CONFIG } from '../constants/meals';
 import SwipeableFoodRow, { type FoodRowSelection } from './SwipeableFoodRow';
 import {
   calculateEntryNutrition,
@@ -80,16 +80,6 @@ const EmptyState: React.FC<{ onAddFood?: () => void }> = ({ onAddFood }) => {
     </Pressable>
   );
 };
-
-function diaryMealRank(group: MealGroup) {
-  const name = group.name.toLowerCase();
-  const index = group.isSystem
-    ? MEAL_TYPES.findIndex(
-        (type) => type === (name === 'snack' ? 'snacks' : name)
-      )
-    : -1;
-  return index < 0 ? MEAL_TYPES.length : index;
-}
 
 const MealSection: React.FC<MealSectionProps> = ({
   group,
@@ -261,8 +251,6 @@ const FoodSummary: React.FC<FoodSummaryProps> = ({
     mealTypes,
     Boolean(renderMealActions)
   );
-  if (renderMealActions || getRowSelection)
-    groups.sort((a, b) => diaryMealRank(a) - diaryMealRank(b));
   if (groups.length === 0) {
     return <EmptyState onAddFood={onAddFood} />;
   }
