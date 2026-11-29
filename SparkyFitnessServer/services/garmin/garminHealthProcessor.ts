@@ -10,6 +10,7 @@ import * as genericHealthRepo from '../../models/genericHealthRepository.js';
 import { getClient } from '../../db/poolManager.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import { num, str, toUtcInstant } from './garminTelemetryExtractors.js';
+import { parseGarminBloodPressure } from '../../integrations/garminconnect/garminMeasurementMapping.js';
 // Shared with the generic /api/health-data workout path; Garmin keeps the
 // default 'replace' mode because it re-fetches the whole day on every sync.
 import { upsertSamplesByDay } from '../healthMetricSampleWriter.js';
@@ -878,12 +879,10 @@ export async function processGarminHealthAndWellnessData(
         source_provider: string;
         device_name: string;
       }> = [];
-      // routes.py formats each reading as "systolic/diastolic" or "systolic/diastolic, pulse bpm".
-      const bpPattern = /^(\d+)\/(\d+)/;
       for (const item of healthData.blood_pressure) {
-        if (!item.date || typeof item.value !== 'string') continue;
-        const match = bpPattern.exec(item.value);
-        if (!match) continue;
+        if (!item.date) continue;
+        const reading = parseGarminBloodPressure(item.value);
+        if (!reading) continue;
         // Prefer the reading's own instant (routes.py sends it as
         // `timestamp`, sourced from measurementTimestampGMT — a naive string
         // that toUtcInstant pins to UTC so a non-UTC server can't shift it);
@@ -897,8 +896,8 @@ export async function processGarminHealthAndWellnessData(
           user_id: userId,
           entry_date: item.date,
           timestamp,
-          systolic_mmhg: Number(match[1]),
-          diastolic_mmhg: Number(match[2]),
+          systolic_mmhg: reading.systolic,
+          diastolic_mmhg: reading.diastolic,
           source_provider: 'garmin',
           device_name: 'Garmin Device',
         });
