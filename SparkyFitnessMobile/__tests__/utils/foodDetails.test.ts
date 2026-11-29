@@ -329,6 +329,35 @@ describe('formatVariantLabel', () => {
 });
 
 describe('buildLocalVariantOptions', () => {
+  test.each(['g', 'ml'])(
+    'keeps a 100 %s reference selectable beside an equally sized saved portion',
+    (unit) => {
+      const variants = [
+        makeLocalVariant({ id: 'reference', serving_unit: unit }),
+        makeLocalVariant({
+          id: 'portion',
+          serving_size: 1,
+          serving_unit: 'portion',
+        }),
+      ];
+
+      expect(buildLocalVariantOptions(variants)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: 'portion', servingSize: 1 }),
+          expect.objectContaining({
+            id: 'reference',
+            servingSize: 100,
+            servingUnit: unit,
+            calories: 52,
+          }),
+        ])
+      );
+      expect(resolveLocalPickerVariantId(variants, 'reference')).toBe(
+        'reference'
+      );
+    }
+  );
+
   test('returns an empty list when variants is undefined', () => {
     expect(buildLocalVariantOptions(undefined)).toEqual([]);
   });
@@ -460,6 +489,36 @@ describe('convertEquivalentVariantQuantity', () => {
 });
 
 describe('buildExternalVariantOptions', () => {
+  test.each(['g', 'ml'])(
+    'keeps the YAZIO 100 %s reference selectable beside an equally sized portion',
+    (unit) => {
+      const options = buildExternalVariantOptions([
+        makeExternalVariant({
+          serving_size: 100,
+          serving_unit: unit,
+          serving_description: `100 ${unit}`,
+        }),
+        makeExternalVariant({
+          serving_unit: 'portion',
+          serving_description: `1 portion (100 ${unit})`,
+        }),
+      ]);
+
+      expect(options).toHaveLength(2);
+      expect(options).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: 'ext-1', servingSize: 1 }),
+          expect.objectContaining({
+            id: 'ext-0',
+            servingSize: 100,
+            servingUnit: unit,
+            calories: 95,
+          }),
+        ])
+      );
+    }
+  );
+
   test('returns an empty list when variants is undefined', () => {
     expect(buildExternalVariantOptions(undefined)).toEqual([]);
   });
@@ -564,7 +623,7 @@ describe('buildExternalVariantOptions', () => {
       }),
     ]);
 
-    expect(options).toHaveLength(1);
+    expect(options).toHaveLength(2);
     expect(options[0]).toMatchObject({
       id: 'ext-0',
       label: '1 serving (100 g) (125 cal)',
@@ -611,7 +670,7 @@ describe('buildExternalVariantOptions', () => {
       }),
     ]);
 
-    expect(options).toHaveLength(1);
+    expect(options).toHaveLength(2);
     expect(options[0]).toMatchObject({
       label: '1 serving (100 ml) (0 cal)',
       quantityUnitLabel: 'serving (100 ml)',
