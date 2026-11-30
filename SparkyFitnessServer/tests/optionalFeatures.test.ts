@@ -30,11 +30,12 @@ function keys(count: number, value: boolean | null = true) {
 }
 
 describe('optional features registry', () => {
-  it('lists cycle, stored in cycle_settings, then medications, lab results, oral care, mindfulness and AI coaches, chosen per app', () => {
+  it('lists cycle, stored in cycle_settings, then medications, lab results, blood pressure, oral care, mindfulness and AI coaches, chosen per app', () => {
     expect(FEATURE_KEYS).toEqual([
       'cycle',
       'medications',
       'labResults',
+      'bloodPressure',
       'oralCare',
       'mindfulness',
       'aiCoaches',
@@ -42,6 +43,7 @@ describe('optional features registry', () => {
     expect(featureStorage('cycle')).toBe('cycleSettings');
     expect(featureStorage('medications')).toBe('choices');
     expect(featureStorage('labResults')).toBe('choices');
+    expect(featureStorage('bloodPressure')).toBe('choices');
     expect(featureStorage('oralCare')).toBe('choices');
     expect(featureStorage('mindfulness')).toBe('choices');
   });
@@ -54,6 +56,7 @@ describe('optional features registry', () => {
     expect(isFeatureKey('cycle')).toBe(true);
     expect(isFeatureKey('labResults')).toBe(true);
     expect(isFeatureKey('medications')).toBe(true);
+    expect(isFeatureKey('bloodPressure')).toBe(true);
     expect(isFeatureKey('oralCare')).toBe(true);
     expect(isFeatureKey('mindfulness')).toBe(true);
     expect(isFeatureKey('notAFeature')).toBe(false);

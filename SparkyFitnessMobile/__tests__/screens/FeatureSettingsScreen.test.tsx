@@ -165,6 +165,7 @@ describe('FeatureSettingsScreen', () => {
         /Only this app\. The website has its own switch\./
       )
     ).toBeTruthy();
+    expect(screen.getByLabelText('Blood pressure').props.value).toBe(true);
   });
 
   it('turns lab results off in this app', () => {
@@ -214,6 +215,7 @@ describe('FeatureSettingsScreen', () => {
       'feature-row-cycle',
       'feature-row-medications',
       'feature-row-labResults',
+      'feature-row-bloodPressure',
       'feature-row-oralCare',
       'feature-row-mindfulness',
       'feature-row-aiCoaches',

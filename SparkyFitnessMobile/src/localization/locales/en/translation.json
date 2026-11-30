@@ -940,7 +940,9 @@
       "labResults": "Lab results",
       "labResultsSubtitle": "Blood tests and other markers over time",
       "challenges": "Challenges",
-      "challengesSubtitle": "Group leaderboards with friends and family"
+      "challengesSubtitle": "Group leaderboards with friends and family",
+      "bloodPressure": "Blood pressure",
+      "bloodPressureSubtitle": "Readings, averages and trend"
     },
     "sleep": "Sleep",
     "healthTrendsSettings": "Health Trends",
@@ -994,7 +996,10 @@
     "labResults": "Lab results",
     "labResultDetail": "Lab result",
     "labResultAdd": "Add lab result",
-    "labReportImport": "Import report"
+    "labReportImport": "Import report",
+    "bloodPressure": "Blood pressure",
+    "bloodPressureAdd": "Add reading",
+    "bloodPressureEdit": "Edit reading"
   },
   "activityShare": {
     "title": "Share Activity",
@@ -3165,6 +3170,10 @@
     "aiCoaches": {
       "title": "Coaches",
       "description": "AI coaches that watch your food, training and sleep and send a short message when something is worth saying."
+    },
+    "bloodPressure": {
+      "title": "Blood pressure",
+      "description": "Log blood pressure readings and follow the trend."
     }
   },
   "measurements": {
@@ -12062,5 +12071,66 @@
     "zoomHint": "Pinch to zoom · double-tap to reset",
     "pause": "Pause",
     "play": "Play"
+  },
+  "bloodPressure": {
+    "add": "Add reading",
+    "latest": "Latest",
+    "average": "Average",
+    "morning": "Morning average",
+    "evening": "Evening average",
+    "homeAverage": "Home average",
+    "readingCount_one": "{{count}} reading",
+    "readingCount_other": "{{count}} readings",
+    "lastDays_one": "{{count}} day",
+    "lastDays_other": "{{count}} days",
+    "loadFailed": "Could not load your blood pressure readings.",
+    "empty": "No readings in this period yet. Add one to start following your blood pressure.",
+    "chartEmpty": "No readings yet",
+    "homeAtOrAbove_one": "Home average over {{count}} day (first day left out) is at or above 135/85.",
+    "homeAtOrAbove_other": "Home average over {{count}} days (first day left out) is at or above 135/85.",
+    "homeBelow_one": "Home average over {{count}} day (first day left out) is below 135/85.",
+    "homeBelow_other": "Home average over {{count}} days (first day left out) is below 135/85.",
+    "homeNeedsDays": "The home average needs readings on at least 5 different days.",
+    "hint": "Tap a reading to edit it. Readings from a device or health app keep their values and time, and you can add the arm, position, pulse and a note. Press and hold a reading to delete it.",
+    "disclaimer": "For your information only, not a diagnosis. Talk to a clinician about your readings.",
+    "deleteTitle": "Delete this reading?",
+    "deleteMessage": "A reading that came from a device can come back on the next sync.",
+    "deleteFailed": "Could not delete the reading",
+    "saveFailed": "Could not save the reading",
+    "duplicate": "A reading already exists at this exact time",
+    "systolic": "Systolic",
+    "diastolic": "Diastolic",
+    "pulse": "Pulse (bpm)",
+    "optional": "Optional",
+    "arm": "Arm",
+    "position": "Position",
+    "date": "Date",
+    "time": "Time",
+    "valuesInvalid": "Enter whole numbers in mmHg, with the systolic value above the diastolic one.",
+    "pulseInvalid": "Enter a pulse between 20 and 300.",
+    "dateFuture": "The date cannot be in the future.",
+    "timeFuture": "The time cannot be in the future.",
+    "syncedEditNote": "This reading came from a device or health app. Its values and time stay as measured; you can add the arm, position, pulse and a note.",
+    "note": "Note",
+    "notePlaceholder": "Add a note (optional)",
+    "categories": {
+      "normal": "Normal",
+      "elevated": "Elevated",
+      "stage1": "Stage 1",
+      "stage2": "Stage 2",
+      "severe": "Severe"
+    },
+    "arms": {
+      "left": "Left arm",
+      "right": "Right arm"
+    },
+    "positions": {
+      "sitting": "Sitting",
+      "standing": "Standing",
+      "lying": "Lying down",
+      "reclining": "Reclining"
+    },
+    "unit": "mmHg",
+    "pulseValue": "{{value}} bpm"
   }
 }

@@ -139,6 +139,9 @@ describe('FeatureSettings', () => {
         'Only this website. The mobile app has its own switch.'
       )
     ).toHaveLength(CHOICE_FEATURE_COUNT);
+    expect(
+      screen.getByRole('switch', { name: 'Blood pressure' })
+    ).toBeChecked();
   });
 
   it('lists medications under Health, on by default, for this website only', () => {

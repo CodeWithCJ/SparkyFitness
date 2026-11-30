@@ -78,6 +78,11 @@ export const OPTIONAL_FEATURES = {
   cycle: { group: 'health', defaultEnabled: false, storage: 'cycleSettings' },
   medications: { group: 'health', defaultEnabled: true, storage: 'choices' },
   labResults: { group: 'health', defaultEnabled: true, storage: 'choices' },
+  bloodPressure: {
+    group: 'health',
+    defaultEnabled: true,
+    storage: 'choices',
+  },
   oralCare: { group: 'health', defaultEnabled: true, storage: 'choices' },
   mindfulness: { group: 'wellbeing', defaultEnabled: true, storage: 'choices' },
   aiCoaches: {

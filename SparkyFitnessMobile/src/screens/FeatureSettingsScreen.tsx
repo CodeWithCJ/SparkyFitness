@@ -242,6 +242,22 @@ function MedicationsFeatureRows() {
   );
 }
 
+function BloodPressureFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="bloodPressure"
+      icon="blood-pressure"
+      title={t('featureSettings.bloodPressure.title', {
+        defaultValue: 'Blood pressure',
+      })}
+      description={t('featureSettings.bloodPressure.description', {
+        defaultValue: 'Log blood pressure readings and follow the trend.',
+      })}
+    />
+  );
+}
+
 /** Brushing reminders stop while it is off and come back when it is on; a
  * brushing timer already running is never cut off. */
 function OralCareFeatureRows() {
@@ -309,6 +325,8 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <MedicationsFeatureRows />;
     case 'labResults':
       return <LabResultsFeatureRows />;
+    case 'bloodPressure':
+      return <BloodPressureFeatureRows />;
     case 'oralCare':
       return <OralCareFeatureRows />;
     case 'mindfulness':
