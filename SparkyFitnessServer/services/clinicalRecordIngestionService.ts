@@ -5,6 +5,7 @@ import * as labResultRepository from '../models/labResultRepository.js';
 import {
   parseClinicalRecordBuffer,
   type ClinicalRecordPackage,
+  VITAL_SPECS,
 } from './clinicalRecordParserService.js';
 import type {
   ParsedLab,
@@ -37,11 +38,13 @@ function buildDateGroupRequestId(
  */
 export function previewClinicalRecord(
   fileBuffer: Buffer,
-  filename?: string
+  filename?: string,
+  userTimezone?: string
 ): ClinicalImportPreviewResponse {
   const parsed: ClinicalRecordPackage = parseClinicalRecordBuffer(
     fileBuffer,
-    filename
+    filename,
+    userTimezone
   );
   return {
     vitalsCount: parsed.vitals.length,
@@ -72,14 +75,19 @@ export async function executeClinicalImport(
 
   // 1. Ingest vitals through measurementService.processHealthData
   if (data.vitals && data.vitals.length > 0) {
-    const healthDataArray = data.vitals.map((v) => ({
-      type: v.sparkyType,
-      value: v.value,
-      unit: v.unit,
-      date: v.isoDate,
-      timestamp: v.recordedAt,
-      source: sourceLabel,
-    }));
+    const healthDataArray = data.vitals
+      .filter((v) => v.kind && v.kind in VITAL_SPECS)
+      .map((v) => {
+        const spec = VITAL_SPECS[v.kind as keyof typeof VITAL_SPECS];
+        return {
+          type: spec.sparkyType,
+          value: v.value,
+          unit: spec.unit,
+          date: v.isoDate,
+          timestamp: v.recordedAt,
+          source: sourceLabel,
+        };
+      });
 
     try {
       const result = await measurementService.processHealthData(

@@ -91,7 +91,7 @@ const IGNORED_LAB_NAMES = new Set([
   'collection',
 ]);
 
-const VITAL_SPECS = {
+export const VITAL_SPECS = {
   systolic: {
     sparkyType: 'blood_pressure_systolic',
     unit: 'mmHg',
@@ -129,7 +129,7 @@ const VITAL_SPECS = {
     max: 45,
     decimals: 1,
   },
-};
+} as const;
 
 const WEIGHT_FACTORS: Record<string, number> = {
   kg: 1.0,
@@ -224,8 +224,28 @@ export function normalizeVitalValue(
   return Number(canon.toFixed(spec.decimals));
 }
 
+function getIsoOffsetForDate(date: Date, tz: string): string {
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      timeZoneName: 'longOffset',
+    });
+    const parts = formatter.formatToParts(date);
+    const tzPart = parts.find((p) => p.type === 'timeZoneName')?.value;
+    if (tzPart === 'GMT') return '+00:00';
+    if (tzPart) {
+      const m = tzPart.match(/GMT([+-]\d{2}):?(\d{2})/);
+      if (m) return `${m[1]}:${m[2]}`;
+    }
+  } catch {
+    // Fall back to Z
+  }
+  return 'Z';
+}
+
 export function parseHl7Timestamp(
-  raw?: string
+  raw?: string,
+  defaultTzOrOffset?: string
 ): { isoDate: string; recordedAt: string } | null {
   if (!raw) return null;
   const cleaned = raw.trim();
@@ -284,6 +304,24 @@ export function parseHl7Timestamp(
     const offHours = offsetMatch[1].slice(1);
     const offMins = offsetMatch[2];
     recordedAt = `${isoDate}T${hours}:${minutes}:${seconds}${sign}${offHours}:${offMins}`;
+  } else if (defaultTzOrOffset) {
+    if (/^[+-]\d{2}:?\d{2}$/.test(defaultTzOrOffset)) {
+      const sign = defaultTzOrOffset.startsWith('+') ? '+' : '-';
+      const cleanOffset = defaultTzOrOffset.replace(':', '');
+      recordedAt = `${isoDate}T${hours}:${minutes}:${seconds}${sign}${cleanOffset.slice(1, 3)}:${cleanOffset.slice(3, 5)}`;
+    } else {
+      const offset = getIsoOffsetForDate(
+        new Date(
+          year,
+          month - 1,
+          day,
+          parseInt(hours, 10),
+          parseInt(minutes, 10)
+        ),
+        defaultTzOrOffset
+      );
+      recordedAt = `${isoDate}T${hours}:${minutes}:${seconds}${offset}`;
+    }
   } else {
     recordedAt = `${isoDate}T${hours}:${minutes}:${seconds}Z`;
   }
@@ -300,13 +338,30 @@ export function parseHl7Timestamp(
 /**
  * Extracts vitals and labs from a single C-CDA XML document.
  */
-export function extractCcdaXml(xmlContent: string): {
+export function extractCcdaXml(
+  xmlContent: string,
+  userTimezone?: string
+): {
   vitals: ParsedVital[];
   labs: ParsedLab[];
 } {
   const root = parseXml(xmlContent);
   const vitals: ParsedVital[] = [];
   const labs: ParsedLab[] = [];
+
+  // Look for document-level effectiveTime offset
+  let docOffset: string | undefined;
+  const docEffTime = findFirstChildByLocalName(root, 'effectiveTime');
+  const docEffTimeVal = docEffTime?.attributes['value'];
+  if (docEffTimeVal) {
+    const m = docEffTimeVal.trim().match(/([+-]\d{2}):?(\d{2})$/);
+    if (m) {
+      docOffset = `${m[1]}:${m[2]}`;
+    }
+  }
+
+  // Fallback preference: document offset > userTimezone
+  const defaultTzOrOffset = docOffset || userTimezone;
 
   const sections = findDescendantsByLocalName(root, 'section');
 
@@ -378,7 +433,7 @@ export function extractCcdaXml(xmlContent: string): {
             'value'
           ] ||
           '';
-        const parsedTime = parseHl7Timestamp(timeVal);
+        const parsedTime = parseHl7Timestamp(timeVal, defaultTzOrOffset);
         if (!parsedTime) continue;
 
         const valNode = findFirstChildByLocalName(obs, 'value');
@@ -431,7 +486,7 @@ export function extractCcdaXml(xmlContent: string): {
             'value'
           ] ||
           '';
-        const parsedTime = parseHl7Timestamp(timeVal);
+        const parsedTime = parseHl7Timestamp(timeVal, defaultTzOrOffset);
         if (!parsedTime) continue;
 
         const codeNode = findFirstChildByLocalName(obs, 'code');
@@ -526,7 +581,8 @@ export function extractCcdaXml(xmlContent: string): {
  */
 export function parseClinicalRecordBuffer(
   buffer: Buffer,
-  filename?: string
+  filename?: string,
+  userTimezone?: string
 ): ClinicalRecordPackage {
   const isZip =
     buffer.length >= 4 &&
@@ -573,7 +629,7 @@ export function parseClinicalRecordBuffer(
       try {
         const data = entry.getData();
         totalUncompressedBytes += data.length;
-        const extracted = extractCcdaXml(data.toString('utf-8'));
+        const extracted = extractCcdaXml(data.toString('utf-8'), userTimezone);
         pkg.vitals.push(...extracted.vitals);
         pkg.labs.push(...extracted.labs);
         pkg.sourceDocuments.push(entry.path);
@@ -589,7 +645,7 @@ export function parseClinicalRecordBuffer(
     }
   } else {
     const content = buffer.toString('utf-8');
-    const extracted = extractCcdaXml(content);
+    const extracted = extractCcdaXml(content, userTimezone);
     pkg.vitals.push(...extracted.vitals);
     pkg.labs.push(...extracted.labs);
     pkg.sourceDocuments.push(filename || 'document.xml');

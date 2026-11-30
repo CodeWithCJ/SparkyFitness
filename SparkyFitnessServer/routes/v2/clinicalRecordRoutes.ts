@@ -14,10 +14,24 @@ import {
 } from '../../services/clinicalRecordIngestionService.js';
 import { clinicalImportExecuteRequestSchema } from '@workspace/shared';
 import { ValidationError } from '../../utils/errors.js';
+import { createUserRateLimiter } from '../../utils/userRateLimiter.js';
+import { loadUserTimezone } from '../../utils/timezoneLoader.js';
+
+export const CLINICAL_IMPORT_RATE_LIMIT_MAX = 10;
+export const CLINICAL_IMPORT_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+export const clinicalImportRateLimiter = createUserRateLimiter(
+  CLINICAL_IMPORT_RATE_LIMIT_MAX,
+  CLINICAL_IMPORT_RATE_LIMIT_WINDOW_MS
+);
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 20 * 1024 * 1024 }, // 20MB
+  limits: {
+    fileSize: 20 * 1024 * 1024, // 20MB
+    files: 1,
+    fields: 10,
+    parts: 20,
+  },
 });
 
 const router = express.Router();
@@ -25,6 +39,16 @@ const router = express.Router();
 router.use(authenticate);
 router.use(onBehalfOfMiddleware);
 router.use(checkPermissionMiddleware('checkin'));
+router.use((req: Request, res: Response, next: NextFunction) => {
+  const retryAfter = clinicalImportRateLimiter.hit(req.userId as string);
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    return res
+      .status(429)
+      .json({ error: 'Too many clinical record imports. Try again shortly.' });
+  }
+  next();
+});
 
 function actingUsers(req: Request) {
   const targetUserId = req.userId as string;
@@ -53,11 +77,13 @@ router.post(
 
       let preview;
       try {
+        const userTz = await loadUserTimezone(req.userId);
         preview = previewClinicalRecord(
           // @ts-expect-error TS(2339): Property 'file' added by multer middleware
           req.file.buffer,
           // @ts-expect-error TS(2339): Property 'file' added by multer middleware
-          req.file.originalname
+          req.file.originalname,
+          userTz
         );
       } catch (parseError) {
         throw new ValidationError(
@@ -88,11 +114,13 @@ router.post(
       if (req.file && req.file.buffer) {
         let preview;
         try {
+          const userTz = await loadUserTimezone(targetUserId);
           preview = previewClinicalRecord(
             // @ts-expect-error TS(2339): Property 'file' added by multer middleware
             req.file.buffer,
             // @ts-expect-error TS(2339): Property 'file' added by multer middleware
-            req.file.originalname
+            req.file.originalname,
+            userTz
           );
         } catch (parseError) {
           throw new ValidationError(

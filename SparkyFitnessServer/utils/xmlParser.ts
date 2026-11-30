@@ -64,13 +64,60 @@ export function parseXml(xmlString: string): XmlNode {
 
   function parseAttributes(attrStr: string): Record<string, string> {
     const attrs: Record<string, string> = {};
-    const attrRegex = /([a-zA-Z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-    let match: RegExpExecArray | null;
-    while ((match = attrRegex.exec(attrStr)) !== null) {
-      const name = match[1];
-      const val = match[2] !== undefined ? match[2] : match[3];
+    let i = 0;
+    const n = attrStr.length;
+
+    while (i < n) {
+      // Skip whitespace
+      while (i < n && /\s/.test(attrStr[i])) {
+        i++;
+      }
+      if (i >= n) break;
+
+      // Read attribute name
+      const nameStart = i;
+      while (i < n && /[a-zA-Z0-9_:-]/.test(attrStr[i])) {
+        i++;
+      }
+      if (nameStart === i) {
+        // Skip unexpected character to avoid stalling
+        i++;
+        continue;
+      }
+      const name = attrStr.slice(nameStart, i);
+
+      // Skip whitespace up to '='
+      while (i < n && /\s/.test(attrStr[i])) {
+        i++;
+      }
+      if (i >= n || attrStr[i] !== '=') {
+        continue;
+      }
+      i++; // Skip '='
+
+      // Skip whitespace up to quote
+      while (i < n && /\s/.test(attrStr[i])) {
+        i++;
+      }
+      if (i >= n) break;
+
+      const quote = attrStr[i];
+      if (quote !== '"' && quote !== "'") {
+        continue;
+      }
+      i++; // Skip opening quote
+
+      const valStart = i;
+      while (i < n && attrStr[i] !== quote) {
+        i++;
+      }
+      const val = attrStr.slice(valStart, i);
+      if (i < n && attrStr[i] === quote) {
+        i++; // Skip closing quote
+      }
       attrs[name] = unescapeXml(val);
     }
+
     return attrs;
   }
 

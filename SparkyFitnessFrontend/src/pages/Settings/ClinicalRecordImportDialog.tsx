@@ -86,7 +86,24 @@ const ClinicalRecordImportDialog = ({
       setPreview(data);
       setIncludeVitals(data.vitals.length > 0);
       setIncludeLabs(showLabs && data.labs.length > 0);
-      setClientRequestId(generateClientId());
+
+      // Derive deterministic clientRequestId from file content hash so importing
+      // the same export again does not duplicate records in the database.
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        const digest = await crypto.subtle.digest('SHA-256', arrayBuffer);
+        const hashHex = Array.from(new Uint8Array(digest), (b) =>
+          b.toString(16).padStart(2, '0')
+        ).join('');
+        const p1 = hashHex.slice(0, 8);
+        const p2 = hashHex.slice(8, 12);
+        const p3 = `4${hashHex.slice(13, 16)}`;
+        const p4 = `8${hashHex.slice(17, 20)}`;
+        const p5 = hashHex.slice(20, 32);
+        setClientRequestId(`${p1}-${p2}-${p3}-${p4}-${p5}`);
+      } catch {
+        setClientRequestId(generateClientId());
+      }
     } catch (err) {
       if (currentGen !== previewGenRef.current) return;
       toast({

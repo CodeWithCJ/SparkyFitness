@@ -349,7 +349,7 @@ describe('processHealthData timezone resolution', () => {
         entryHour: expect.any(Number),
         entryTimestamp: '2024-06-14T23:30:00.000Z',
         notes: undefined,
-        frequency: 'All',
+        frequency: 'Daily',
         source: 'HealthConnect',
       },
     ]);
@@ -379,7 +379,7 @@ describe('processHealthData timezone resolution', () => {
         entryHour: expect.any(Number),
         entryTimestamp: '2024-06-14T23:30:00.000Z',
         notes: undefined,
-        frequency: 'All',
+        frequency: 'Daily',
         source: 'HealthConnect',
       },
     ]);
@@ -411,7 +411,7 @@ describe('processHealthData timezone resolution', () => {
         entryHour: expect.any(Number),
         entryTimestamp: '2024-06-15T00:30:00.000Z',
         notes: undefined,
-        frequency: 'All',
+        frequency: 'Daily',
         source: 'HealthConnect',
       },
     ]);

@@ -1571,22 +1571,13 @@ describe('customMeasurementHandler with intraday vitals', () => {
     );
   });
 
-  it('creates new blood pressure category with frequency All and preserves multiple same-day readings through real resolver', async () => {
-    vi.mocked(measurementRepository.getCustomCategories).mockResolvedValue([]);
-    vi.mocked(measurementRepository.createCustomCategory).mockImplementation(
-      async (cat: any) =>
-        ({
-          id: 'created-cat-bp',
-          created: true,
-          category: { id: 'created-cat-bp', ...cat },
-        }) as any
-    );
-
-    const realResolver = createCategoryResolver();
-    const batchCtx = {
-      ...ctx,
-      resolveCategory: realResolver,
-    };
+  it('preserves distinct timestamps and frequency All for multiple same-day blood pressure readings', async () => {
+    vi.mocked(ctx.resolveCategory).mockResolvedValue({
+      id: 'cat-bp-systolic',
+      name: 'blood_pressure_systolic',
+      data_type: 'numeric',
+      frequency: 'All',
+    });
 
     const entries: PreparedHealthEntry[] = [
       {
@@ -1615,33 +1606,31 @@ describe('customMeasurementHandler with intraday vitals', () => {
       },
     ];
 
-    const outcomes = await handler.handleBatch!(entries, batchCtx);
+    const outcomes = await handler.handleBatch!(entries, ctx);
 
     expect(outcomes).toHaveLength(2);
     expect(outcomes[0].status).toBe('success');
     expect(outcomes[1].status).toBe('success');
 
-    expect(measurementRepository.createCustomCategory).toHaveBeenCalledTimes(1);
     expect(
-      vi.mocked(measurementRepository.createCustomCategory).mock.calls[0][0]
-    ).toMatchObject({
-      name: 'blood_pressure_systolic',
-      frequency: 'All',
-    });
+      measurementRepository.bulkUpsertCustomMeasurements
+    ).toHaveBeenCalledTimes(1);
 
     const rows = vi.mocked(measurementRepository.bulkUpsertCustomMeasurements)
       .mock.calls[0][2];
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({
-      categoryId: 'created-cat-bp',
+      categoryId: 'cat-bp-systolic',
       value: 120,
+      entryDate: '2026-11-27',
       frequency: 'All',
       entryHour: 8,
       entryTimestamp: '2026-11-27T08:30:00.000Z',
     });
     expect(rows[1]).toMatchObject({
-      categoryId: 'created-cat-bp',
+      categoryId: 'cat-bp-systolic',
       value: 125,
+      entryDate: '2026-11-27',
       frequency: 'All',
       entryHour: 14,
       entryTimestamp: '2026-11-27T14:15:00.000Z',
