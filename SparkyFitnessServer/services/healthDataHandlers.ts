@@ -2845,7 +2845,12 @@ const bloodPressureHandleBatch: HandleBatchFn = async (entries, ctx) => {
     const part = BLOOD_PRESSURE_PART[String(entry?.type)];
     // A reading needs a real instant of its own; a missing or unreadable one
     // falls back to the start of the day, which would merge separate readings.
-    if (!part || !Number.isFinite(Date.parse(String(entry.timestamp)))) return;
+    // A bare day ("2026-11-20") parses, but only to midnight UTC, so it is
+    // refused too: readings of one day would then join into one record.
+    const stamp = String(entry.timestamp);
+    if (!part || isDayString(stamp) || !Number.isFinite(Date.parse(stamp))) {
+      return;
+    }
     const value = Number(entry.value);
     if (!Number.isFinite(value)) return;
     // Either record of a pair may carry the optional context; the two halves

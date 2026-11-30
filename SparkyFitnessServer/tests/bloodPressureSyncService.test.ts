@@ -171,6 +171,56 @@ describe('context carried by a synced reading', () => {
     ]);
   });
 
+  it('keeps a valid value when a duplicate of the same instant carries an impossible one', async () => {
+    await recordSyncedBloodPressure('u1', 'u1', [
+      {
+        entryDate: '2026-11-20',
+        timestamp: AT,
+        sourceProvider: 'healthkit',
+        systolic: 120,
+        diastolic: 80,
+        pulse: 64,
+      },
+      {
+        entryDate: '2026-11-20',
+        timestamp: AT,
+        sourceProvider: 'healthkit',
+        systolic: 500,
+        diastolic: 900,
+        pulse: 999,
+      },
+    ]);
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toEqual(
+      expect.objectContaining({
+        systolic_mmhg: 120,
+        diastolic_mmhg: 80,
+        pulse_bpm: 64,
+      })
+    );
+  });
+
+  it('keeps a valid value when the impossible one arrives first', async () => {
+    await recordSyncedBloodPressure('u1', 'u1', [
+      {
+        entryDate: '2026-11-20',
+        timestamp: AT,
+        sourceProvider: 'healthkit',
+        systolic: 500,
+      },
+      {
+        entryDate: '2026-11-20',
+        timestamp: AT,
+        sourceProvider: 'healthkit',
+        systolic: 120,
+        diastolic: 80,
+      },
+    ]);
+    expect(rows()[0]).toEqual(
+      expect.objectContaining({ systolic_mmhg: 120, diastolic_mmhg: 80 })
+    );
+  });
+
   it('drops values outside the set the manual routes use', async () => {
     await recordSyncedBloodPressure('u1', 'u1', [
       {

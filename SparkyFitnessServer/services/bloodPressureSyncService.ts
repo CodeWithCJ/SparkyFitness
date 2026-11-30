@@ -65,11 +65,22 @@ function mergeReadings(
   readings: SyncedBloodPressureReading[]
 ): SyncedBloodPressureReading[] {
   const merged = new Map<string, SyncedBloodPressureReading>();
-  for (const reading of readings) {
+  for (const incoming of readings) {
+    // Range-check each value before it can replace another: a duplicate with an
+    // impossible value (500) must not push out a valid one (120) that arrived
+    // for the same instant.
+    const reading: SyncedBloodPressureReading = {
+      ...incoming,
+      systolic: inRange(incoming.systolic, SYSTOLIC) ? incoming.systolic : null,
+      diastolic: inRange(incoming.diastolic, DIASTOLIC)
+        ? incoming.diastolic
+        : null,
+      pulse: inRange(incoming.pulse, PULSE) ? incoming.pulse : null,
+    };
     const key = `${reading.sourceProvider}|${reading.timestamp}`;
     const current = merged.get(key);
     if (!current) {
-      merged.set(key, { ...reading });
+      merged.set(key, reading);
       continue;
     }
     current.systolic = reading.systolic ?? current.systolic;

@@ -1648,6 +1648,38 @@ describe('blood pressure readings', () => {
     expect(genericHealthRepository.bulkUpsertVitals).not.toHaveBeenCalled();
   });
 
+  it('does not write a reading whose timestamp is only a day, even though it parses', async () => {
+    // "2026-11-20" parses to midnight UTC, which would join the day's readings.
+    const midnight = '2026-11-20T00:00:00.000Z';
+    await handler.handleBatch!(
+      [
+        prepared(
+          {
+            type: 'blood_pressure_systolic',
+            value: 122,
+            source: 'Health Connect',
+            timestamp: '2026-11-20',
+          },
+          midnight
+        ),
+        prepared(
+          {
+            type: 'blood_pressure_diastolic',
+            value: 80,
+            source: 'Health Connect',
+            timestamp: '2026-11-20',
+          },
+          midnight
+        ),
+      ],
+      ctx
+    );
+    expect(
+      measurementRepository.bulkUpsertCustomMeasurements
+    ).toHaveBeenCalled();
+    expect(genericHealthRepository.bulkUpsertVitals).not.toHaveBeenCalled();
+  });
+
   it('passes optional context on either record through to the reading', async () => {
     const at = '2026-11-20T13:05:00.000Z';
     await handler.handleBatch!(
