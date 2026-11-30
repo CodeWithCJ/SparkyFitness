@@ -12,13 +12,13 @@ jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
 
 const mockedFetch = jest.mocked(fetchExerciseEntry);
 
-const renderFor = (isRun: boolean) => {
+const renderFor = () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <Vo2EstimateForEntry exerciseEntryId="entry-1" isRun={isRun} />
+      <Vo2EstimateForEntry exerciseEntryId="entry-1" />
     </QueryClientProvider>
   );
 };
@@ -36,36 +36,53 @@ beforeEach(() => {
 describe('Vo2EstimateForEntry', () => {
   it('shows the switch on for a run that counts', async () => {
     mockedFetch.mockResolvedValue({
+      activity_sport: 'running',
       exclude_from_vo2_estimate: false,
     } as never);
-    renderFor(true);
+    renderFor();
     await waitFor(() => expect(toggle().props.value).toBe(true));
   });
 
   it('shows the switch off for a run that was left out', async () => {
     mockedFetch.mockResolvedValue({
+      activity_sport: 'running',
       exclude_from_vo2_estimate: true,
     } as never);
-    renderFor(true);
+    renderFor();
     await waitFor(() => expect(toggle().props.value).toBe(false));
   });
 
-  it('treats an entry from an older server (no field) as counting', async () => {
-    mockedFetch.mockResolvedValue({} as never);
-    renderFor(true);
+  it('treats an entry from an older server (no fields) as counting', async () => {
+    // No activity_sport either: the name decides, as before.
+    mockedFetch.mockResolvedValue({
+      exercise_snapshot: { name: 'Running', category: 'Cardio' },
+    } as never);
+    renderFor();
     await waitFor(() => expect(toggle().props.value).toBe(true));
   });
 
-  it('shows nothing, and asks for nothing, for a ride', async () => {
-    mockedFetch.mockResolvedValue({} as never);
-    renderFor(false);
+  it("follows the server's sport when the name does not say run", async () => {
+    mockedFetch.mockResolvedValue({
+      activity_sport: 'running',
+      exercise_snapshot: { name: 'Morning activity', category: 'Cardio' },
+    } as never);
+    renderFor();
+    await waitFor(() => expect(toggle().props.value).toBe(true));
+  });
+
+  it('shows nothing for a ride', async () => {
+    mockedFetch.mockResolvedValue({
+      activity_sport: 'cycling',
+      exercise_snapshot: { name: 'Road Cycling', category: 'Cardio' },
+    } as never);
+    renderFor();
+    await waitFor(() => expect(mockedFetch).toHaveBeenCalled());
     expect(screen.queryByTestId('vo2-estimate-card')).toBeNull();
-    expect(mockedFetch).not.toHaveBeenCalled();
   });
 
   it('shows nothing until the entry has loaded', () => {
     mockedFetch.mockReturnValue(new Promise(() => {}));
-    renderFor(true);
+    renderFor();
     expect(screen.queryByTestId('vo2-estimate-card')).toBeNull();
   });
 });

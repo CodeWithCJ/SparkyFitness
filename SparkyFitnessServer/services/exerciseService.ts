@@ -30,6 +30,7 @@ import {
   parseCsv,
   DEFAULT_CSV_FORMAT,
   PROGRESSION_HISTORY_SESSIONS,
+  type ActivitySport,
   type CreatePresetSessionRequest,
   type PresetSessionExerciseRequest,
   type PresetSessionResponse,
@@ -38,6 +39,7 @@ import {
 import {
   getGroupedExerciseSessionById,
   getGroupedExerciseSessionByIdWithClient,
+  getActivitySportsByEntryId,
 } from './exerciseEntryHistoryService.js';
 import {
   forceMap,
@@ -530,7 +532,20 @@ async function getExerciseEntryById(authenticatedUserId: any, id: any) {
         authenticatedUserId,
         id
       );
-    return { ...entry, activity_details: activityDetails };
+    // The same reading of the sport as the VO2 max report, so the app shows
+    // the "use in VO2 max estimate" switch for exactly the runs it counts.
+    const client = await getClient(authenticatedUserId);
+    let activitySport: ActivitySport | undefined;
+    try {
+      activitySport = (await getActivitySportsByEntryId(client, [id])).get(id);
+    } finally {
+      client.release();
+    }
+    return {
+      ...entry,
+      activity_details: activityDetails,
+      ...(activitySport ? { activity_sport: activitySport } : {}),
+    };
   } catch (error) {
     log(
       'error',

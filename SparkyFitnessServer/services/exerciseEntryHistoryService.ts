@@ -7,6 +7,7 @@ import {
   presetSessionResponseSchema,
   type PresetSessionResponse,
   type ActivityDetailResponse,
+  type ActivitySport,
   type ExerciseEntryResponse,
   type ExerciseEntrySetResponse,
   type ExerciseHistoryResponse,
@@ -250,36 +251,30 @@ function _buildExerciseEntryWithSnapshot(
 }
 
 /**
- * Sets `activity_sport` on the entries the VO2 max report could count (a
- * distance and a duration), read from the same columns and the same unmasked
- * provider detail row as `reportRepository.getRunCandidates`. List responses
- * strip raw provider dumps, so a client classifying from `activity_details`
- * can miss a Garmin run's sport; this lets it ask the server instead.
+ * The sport of each entry the VO2 max report could count, read with the same
+ * filter, columns and unmasked provider detail row as
+ * `reportRepository.getRunCandidates`, so a client shows the VO2 switch for
+ * exactly the runs the report counts. Entries the report would never consider
+ * (no distance or duration, Active Calories) are left out of the map.
  */
-async function _attachActivitySports(
+export async function getActivitySportsByEntryId(
   // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
   client: { query: Function },
-  entries: Iterable<ExerciseEntryResponse>
-): Promise<void> {
-  const candidates = new Map<string, ExerciseEntryResponse>();
-  for (const entry of entries) {
-    if (
-      (entry.distance ?? 0) > 0 &&
-      (entry.duration_minutes ?? 0) > 0 &&
-      entry.exercise_snapshot?.name !== 'Active Calories'
-    ) {
-      candidates.set(entry.id, entry);
-    }
-  }
-  if (candidates.size === 0) return;
+  entryIds: string[]
+): Promise<Map<string, ActivitySport>> {
+  const sports = new Map<string, ActivitySport>();
+  if (entryIds.length === 0) return sports;
   const result = await client.query(
     `SELECT ee.id, ee.exercise_name, ee.category, ee.notes,
             d.provider_name, d.detail_data, x.source_id AS exercise_source_id
      FROM exercise_entries ee
      LEFT JOIN exercises x ON x.id = ee.exercise_id
      LEFT JOIN LATERAL (${SPORT_DETAIL_LATERAL_SQL}) d ON TRUE
-     WHERE ee.id = ANY($1::uuid[])`,
-    [[...candidates.keys()]]
+     WHERE ee.id = ANY($1::uuid[])
+       AND ee.distance > 0
+       AND ee.duration_minutes > 0
+       AND ee.exercise_name != 'Active Calories'`,
+    [entryIds]
   );
   for (const row of result.rows as Array<{
     id: string;
@@ -290,16 +285,45 @@ async function _attachActivitySports(
     detail_data: unknown;
     exercise_source_id: string | null;
   }>) {
-    const entry = candidates.get(row.id);
-    if (!entry) continue;
-    entry.activity_sport = classifyActivitySport({
-      exerciseName: row.exercise_name,
-      category: row.category,
-      notes: row.notes,
-      providerName: row.provider_name,
-      detailData: row.detail_data,
-      exerciseSourceId: row.exercise_source_id,
-    }).sport;
+    sports.set(
+      row.id,
+      classifyActivitySport({
+        exerciseName: row.exercise_name,
+        category: row.category,
+        notes: row.notes,
+        providerName: row.provider_name,
+        detailData: row.detail_data,
+        exerciseSourceId: row.exercise_source_id,
+      }).sport
+    );
+  }
+  return sports;
+}
+
+/**
+ * Sets `activity_sport` on the listed entries the report could count. List
+ * responses strip raw provider dumps, so a client classifying from
+ * `activity_details` can miss a Garmin run's sport; this lets it ask the
+ * server instead.
+ */
+async function _attachActivitySports(
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
+  client: { query: Function },
+  entries: Iterable<ExerciseEntryResponse>
+): Promise<void> {
+  const candidates = new Map<string, ExerciseEntryResponse>();
+  for (const entry of entries) {
+    // Cheap pre-filter; the query applies the report's exact one.
+    if ((entry.distance ?? 0) > 0 && (entry.duration_minutes ?? 0) > 0) {
+      candidates.set(entry.id, entry);
+    }
+  }
+  const sports = await getActivitySportsByEntryId(client, [
+    ...candidates.keys(),
+  ]);
+  for (const [id, sport] of sports) {
+    const entry = candidates.get(id);
+    if (entry) entry.activity_sport = sport;
   }
 }
 

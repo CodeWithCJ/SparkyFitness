@@ -66,13 +66,14 @@ jest.mock('../../src/components/ShoePickerCard', () => ({
   default: () => null,
 }));
 // The VO2 estimate switch reads the entry and saves through its own mutation;
-// it has its own tests. This stub shows whether the screen offered it for a run.
+// it has its own tests, including which entries count as runs. This stub shows
+// which entry the screen hands it.
 jest.mock('../../src/components/Vo2EstimateForEntry', () => {
   const { Text } = require('react-native');
   return {
     __esModule: true,
-    default: ({ isRun }: { isRun: boolean }) => (
-      <Text testID="vo2-estimate-for-entry">{String(isRun)}</Text>
+    default: ({ exerciseEntryId }: { exerciseEntryId: string }) => (
+      <Text testID="vo2-estimate-for-entry">{exerciseEntryId}</Text>
     ),
   };
 });
@@ -164,30 +165,18 @@ describe('CardioSessionScreen', () => {
     expect(screen.getByText('Best 4:10 /km')).toBeTruthy();
   });
 
-  it('offers the VO2 max estimate switch for a run', () => {
-    mockDetail.mockReturnValue(detail());
-    const screen = render(
-      <CardioSessionScreen
-        {...props({ ...SESSION, exerciseName: 'Running' } as typeof SESSION)}
-      />
-    );
-    expect(screen.getByTestId('vo2-estimate-for-entry').props.children).toBe(
-      'true'
-    );
-  });
-
-  it('does not offer it for a ride', () => {
+  it('hands the VO2 max estimate switch the entry, whatever its name says', () => {
     mockDetail.mockReturnValue(detail());
     const screen = render(
       <CardioSessionScreen
         {...props({
           ...SESSION,
-          exerciseName: 'Road Cycling',
+          exerciseName: 'Morning activity',
         } as typeof SESSION)}
       />
     );
     expect(screen.getByTestId('vo2-estimate-for-entry').props.children).toBe(
-      'false'
+      SESSION.id
     );
   });
 
