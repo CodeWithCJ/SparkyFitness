@@ -33,12 +33,20 @@ const NO_HIDDEN_CATEGORIES: ReadonlySet<string> = new Set();
  * they follow `isEnabled` for the owner, and someone acting for the owner
  * sees them as their permissions allow. For the same reason nothing is in
  * `hiddenCustomCategories` while acting on behalf.
+ *
+ * Nothing is read while nobody is signed in: the chat button, which asks
+ * whether coaches are on, is mounted on the sign-in pages too, and there the
+ * server refuses both reads (the cycle one would also show its error). The
+ * defaults apply, as while loading.
  */
 export function useWebFeatures() {
-  const { isActingOnBehalf } = useActiveUser();
-  const { data: cycleSettings } = useCycleSettings();
+  const { isActingOnBehalf, activeUserId } = useActiveUser();
+  const signedIn = activeUserId !== null;
+  const { data: cycleSettings } = useCycleSettings({ enabled: signedIn });
   const cycleEnabled = cycleSettings?.enabled;
-  const { data: choicesResponse } = useFeatureChoicesQuery();
+  const { data: choicesResponse } = useFeatureChoicesQuery({
+    enabled: signedIn,
+  });
   const choices = choicesResponse?.feature_choices;
   const sources = useMemo(
     () => ({ choices, cycleEnabled }),
