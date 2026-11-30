@@ -119,7 +119,8 @@ export async function recordSyncedBloodPressure(
             actingUserId,
             reading.sourceProvider,
             timestamp,
-            SAME_READING_WINDOW_SECONDS
+            SAME_READING_WINDOW_SECONDS,
+            { systolic, diastolic }
           );
         if (nearby) timestamp = nearby;
       } catch (error) {

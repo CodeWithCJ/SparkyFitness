@@ -510,12 +510,42 @@ export async function deleteBloodPressure(
 ): Promise<boolean> {
   const client = await getClient(actingUserId);
   try {
+    // A row that also holds another vital (glucose, temperature) keeps it: only
+    // the blood pressure values and their context are cleared. Any other row is
+    // removed.
     const res = (await client.query(
-      `DELETE FROM vitals_entries
-       WHERE id = $1 AND user_id = $2 AND systolic_mmhg IS NOT NULL`,
+      `WITH target AS (
+         SELECT id,
+                (blood_glucose_mgdl IS NOT NULL
+                 OR body_temperature_celsius IS NOT NULL) AS keep
+         FROM vitals_entries
+         WHERE id = $1 AND user_id = $2 AND systolic_mmhg IS NOT NULL
+         FOR UPDATE
+       ),
+       cleared AS (
+         UPDATE vitals_entries v
+         SET systolic_mmhg = NULL,
+             diastolic_mmhg = NULL,
+             pulse_bpm = NULL,
+             arm = NULL,
+             body_position = NULL,
+             note = NULL,
+             context_overrides = '{}',
+             updated_at = NOW()
+         FROM target t
+         WHERE v.id = t.id AND t.keep
+         RETURNING v.id
+       ),
+       removed AS (
+         DELETE FROM vitals_entries v
+         USING target t
+         WHERE v.id = t.id AND NOT t.keep
+         RETURNING v.id
+       )
+       SELECT (SELECT count(*) FROM cleared) + (SELECT count(*) FROM removed) AS n`,
       [id, userId]
-    )) as { rowCount: number | null };
-    return (res.rowCount ?? 0) > 0;
+    )) as { rows: { n: string | number }[] };
+    return Number(res.rows[0]?.n ?? 0) > 0;
   } finally {
     client.release();
   }
@@ -524,14 +554,17 @@ export async function deleteBloodPressure(
 /**
  * The stored instant of this source's blood pressure reading closest to `at`
  * within `windowSeconds`, if any. A device that reports one cuff reading
- * through two APIs with slightly different times is then written once.
+ * through two APIs with slightly different times is then written once. A
+ * stored reading whose value differs from `values` is a different reading and
+ * is not returned.
  */
 export async function findNearbyBloodPressureTimestamp(
   userId: string,
   actingUserId: string,
   sourceProvider: string,
   at: Date,
-  windowSeconds: number
+  windowSeconds: number,
+  values: { systolic: number | null; diastolic: number | null }
 ): Promise<Date | null> {
   const client = await getClient(actingUserId);
   try {
@@ -541,9 +574,22 @@ export async function findNearbyBloodPressureTimestamp(
          AND (systolic_mmhg IS NOT NULL OR diastolic_mmhg IS NOT NULL)
          AND timestamp BETWEEN $3::timestamptz - make_interval(secs => $4)
                            AND $3::timestamptz + make_interval(secs => $4)
+         -- Two cuff readings seconds apart are two readings: a stored value
+         -- that differs from the incoming one is not the same reading.
+         AND (systolic_mmhg IS NULL OR $5::numeric IS NULL
+              OR systolic_mmhg = $5::numeric)
+         AND (diastolic_mmhg IS NULL OR $6::numeric IS NULL
+              OR diastolic_mmhg = $6::numeric)
        ORDER BY ABS(EXTRACT(EPOCH FROM (timestamp - $3::timestamptz))) ASC
        LIMIT 1`,
-      [userId, sourceProvider, at, windowSeconds]
+      [
+        userId,
+        sourceProvider,
+        at,
+        windowSeconds,
+        values.systolic,
+        values.diastolic,
+      ]
     )) as { rows: { timestamp: Date }[] };
     const found = res.rows[0];
     return found ? new Date(found.timestamp) : null;

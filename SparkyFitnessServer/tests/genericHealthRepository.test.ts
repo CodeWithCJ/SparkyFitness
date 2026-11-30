@@ -776,7 +776,8 @@ describe('finding a nearby blood pressure reading', () => {
       'user-1',
       'withings',
       new Date('2026-11-20T08:00:12Z'),
-      30
+      30,
+      { systolic: 120, diastolic: 80 }
     );
     expect(found).toEqual(new Date('2026-11-20T08:00:00.000Z'));
     expect(client.query.mock.calls[0]?.[1]).toEqual([
@@ -784,6 +785,57 @@ describe('finding a nearby blood pressure reading', () => {
       'withings',
       new Date('2026-11-20T08:00:12Z'),
       30,
+      120,
+      80,
     ]);
+  });
+
+  it('only matches a stored reading whose values agree with the incoming ones', async () => {
+    const { client } = bloodPressureClient({});
+    client.query.mockResolvedValueOnce({ rows: [] });
+    await genericHealthRepo.findNearbyBloodPressureTimestamp(
+      'user-1',
+      'user-1',
+      'withings',
+      new Date('2026-11-20T08:00:12Z'),
+      30,
+      { systolic: 131, diastolic: null }
+    );
+    const sql = String(client.query.mock.calls[0]?.[0]);
+    // Two cuff readings seconds apart are two readings: a different stored
+    // value is not the same reading, and a missing half does not block a match.
+    expect(sql).toContain('systolic_mmhg IS NULL OR $5::numeric IS NULL');
+    expect(sql).toContain('diastolic_mmhg IS NULL OR $6::numeric IS NULL');
+    expect(client.query.mock.calls[0]?.[1]?.slice(4)).toEqual([131, null]);
+  });
+});
+
+describe('deleting a blood pressure reading', () => {
+  it('clears only the blood pressure of a row that also holds another vital', async () => {
+    const { client } = bloodPressureClient({});
+    client.query.mockResolvedValueOnce({ rows: [{ n: '1' }] });
+    const deleted = await genericHealthRepo.deleteBloodPressure(
+      'v1',
+      'user-1',
+      'user-1'
+    );
+    expect(deleted).toBe(true);
+    const sql = String(client.query.mock.calls[0]?.[0]);
+    // Glucose and temperature rows are cleared, never deleted.
+    expect(sql).toContain('blood_glucose_mgdl IS NOT NULL');
+    expect(sql).toContain('body_temperature_celsius IS NOT NULL');
+    expect(sql).toContain('SET systolic_mmhg = NULL');
+    expect(sql).toContain("context_overrides = '{}'");
+    expect(sql).toContain('WHERE v.id = t.id AND NOT t.keep');
+    expect(client.query.mock.calls[0]?.[1]).toEqual(['v1', 'user-1']);
+  });
+
+  it('answers false when there is no such reading', async () => {
+    const { client } = bloodPressureClient({});
+    client.query.mockResolvedValueOnce({ rows: [{ n: '0' }] });
+    expect(
+      await genericHealthRepo.deleteBloodPressure('v1', 'user-1', 'user-1')
+    ).toBe(false);
+    expect(client.release).toHaveBeenCalled();
   });
 });

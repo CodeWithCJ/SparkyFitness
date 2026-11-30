@@ -122,7 +122,9 @@ describe('one Withings reading reported twice', () => {
       'u1',
       'withings',
       new Date('2026-11-20T08:00:12.000Z'),
-      30
+      30,
+      // The values travel along, so the lookup can refuse a different reading.
+      { systolic: 120, diastolic: 80 }
     );
     expect(rows()[0]?.timestamp).toEqual(new Date('2026-11-20T08:00:00.000Z'));
   });
