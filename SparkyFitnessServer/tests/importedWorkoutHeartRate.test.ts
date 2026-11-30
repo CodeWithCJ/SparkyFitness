@@ -12,7 +12,7 @@ import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import {
   attachHeartRateToImportedWorkouts,
   chooseSource,
-  rawWorkoutMinutes,
+  rawWorkoutWindow,
   readingsBySource,
   sessionWindow,
   SOURCES_WITHOUT_HEART_RATE,
@@ -49,6 +49,7 @@ function session(
     duration_minutes,
     workout_start_time: null,
     workout_end_time: null,
+    workout_date: null,
     workout_duration_seconds: null,
   };
 }
@@ -190,8 +191,26 @@ describe('chooseSource', () => {
 });
 
 describe('sessionWindow', () => {
-  it("uses the raw record's length when it is longer than any entry", () => {
-    // A Hevy workout of only timed exercises: 5 minutes on the longest entry.
+  it("uses Hevy's own start and end, seconds included", () => {
+    // 12:00:00 to 13:00:40 UTC; Hevy stores the entry at 13:00 Berlin time,
+    // to the minute, with 61 rounded minutes.
+    const window = sessionWindow(
+      {
+        ...session('entry-owner', 61),
+        entry_time: '13:00:00',
+        workout_start_time: '2026-11-25T12:00:00Z',
+        workout_end_time: '2026-11-25T13:00:40Z',
+      },
+      'Europe/Berlin'
+    );
+    expect(window).toEqual({
+      startMs: Date.parse('2026-11-25T12:00:00Z'),
+      endMs: Date.parse('2026-11-25T13:00:40Z'),
+    });
+  });
+
+  it('covers a Hevy workout of only timed exercises', () => {
+    // 5 minutes on the longest entry, 60 minutes of workout.
     const window = sessionWindow(
       {
         ...session('entry-timed', 5),
@@ -203,10 +222,31 @@ describe('sessionWindow', () => {
     expect(window!.endMs - window!.startMs).toBe(60 * 60_000);
   });
 
-  it("uses Liftosaur's duration in seconds", () => {
+  it("uses Liftosaur's start and duration in seconds", () => {
     expect(
-      rawWorkoutMinutes({ ...session(), workout_duration_seconds: '2445' })
-    ).toBe(40.75);
+      sessionWindow(
+        {
+          ...session(),
+          workout_date: '2026-11-25T12:16:14.000Z',
+          workout_duration_seconds: '2445',
+        },
+        'Europe/Berlin'
+      )
+    ).toEqual({
+      startMs: Date.parse('2026-11-25T12:16:14Z'),
+      endMs: Date.parse('2026-11-25T12:16:14Z') + 2445_000,
+    });
+  });
+
+  it('starts a raw duration at the entry when the raw start is missing', () => {
+    const window = sessionWindow(
+      { ...session('entry-owner', 0), workout_duration_seconds: '600' },
+      'Europe/Berlin'
+    );
+    expect(window).toEqual({
+      startMs: Date.parse('2026-11-25T12:16:00Z'),
+      endMs: Date.parse('2026-11-25T12:26:00Z'),
+    });
   });
 
   it('ignores raw values that are not times and falls back to the entry', () => {
@@ -217,9 +257,12 @@ describe('sessionWindow', () => {
       { workout_duration_seconds: '-60' },
     ]) {
       const current = { ...session('entry-owner', 13), ...raw };
-      expect(rawWorkoutMinutes(current)).toBeNull();
+      expect(rawWorkoutWindow(current, 0)).toBeNull();
       const window = sessionWindow(current, 'Europe/Berlin');
-      expect(window!.endMs - window!.startMs).toBe(13 * 60_000);
+      expect(window).toEqual({
+        startMs: Date.parse('2026-11-25T12:16:00Z'),
+        endMs: Date.parse('2026-11-25T12:29:00Z'),
+      });
     }
   });
 

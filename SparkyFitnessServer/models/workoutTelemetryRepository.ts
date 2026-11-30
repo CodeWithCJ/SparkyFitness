@@ -429,11 +429,13 @@ export interface ImportedSessionWithoutHeartRate {
   duration_minutes: number;
   /**
    * The workout's own timing from the raw record the import keeps beside its
-   * entries, as stored text (Hevy's start and end, Liftosaur's duration in
-   * seconds). Unvalidated: the caller parses it and ignores what does not.
+   * entries, as stored text (Hevy's start and end, Liftosaur's start and
+   * duration in seconds). Unvalidated: the caller parses it and ignores what
+   * does not.
    */
   workout_start_time: string | null;
   workout_end_time: string | null;
+  workout_date: string | null;
   workout_duration_seconds: string | null;
 }
 
@@ -456,7 +458,8 @@ export async function getImportedSessionsWithoutHeartRate(
   try {
     const res = (await client.query(
       `SELECT id, entry_date, entry_time, record_timezone, duration_minutes,
-              workout_start_time, workout_end_time, workout_duration_seconds
+              workout_start_time, workout_end_time, workout_date,
+              workout_duration_seconds
        FROM (
          SELECT DISTINCT ON (exercise_preset_entry_id)
                 id,
@@ -471,11 +474,13 @@ export async function getImportedSessionsWithoutHeartRate(
                 -- time must not fail the query, so the caller parses it.
                 MAX(raw_start_time) OVER session AS workout_start_time,
                 MAX(raw_end_time) OVER session AS workout_end_time,
+                MAX(raw_date) OVER session AS workout_date,
                 MAX(raw_duration_seconds) OVER session AS workout_duration_seconds
          FROM (
            SELECT e.*,
                   d.detail_data #>> '{workout,start_time}' AS raw_start_time,
                   d.detail_data #>> '{workout,end_time}' AS raw_end_time,
+                  d.detail_data #>> '{workout,date}' AS raw_date,
                   d.detail_data #>> '{workout,durationSeconds}' AS raw_duration_seconds
            FROM exercise_entries e
            LEFT JOIN LATERAL (

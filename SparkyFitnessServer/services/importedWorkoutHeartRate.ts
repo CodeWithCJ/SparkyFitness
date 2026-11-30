@@ -117,48 +117,47 @@ export function chooseSource(
 }
 
 /**
- * The workout's own length in minutes from its raw record, or null when the
- * record has none or holds something that is not a time (a value stored by
- * hand is not validated). Hevy keeps the start and end; Liftosaur the
- * duration in seconds.
+ * A session's span from the raw record the import keeps beside its entries,
+ * or null when it has none or holds something that is not a time (a value
+ * stored by hand is not validated). Hevy keeps the start and end; Liftosaur
+ * the start and the duration in seconds. These carry seconds, where the
+ * entry's start time is to the minute and its duration rounded.
  */
-export function rawWorkoutMinutes(
-  session: ImportedSessionWithoutHeartRate
-): number | null {
+export function rawWorkoutWindow(
+  session: ImportedSessionWithoutHeartRate,
+  entryStartMs: number | null
+): WorkoutClockWindow | null {
   const startMs = Date.parse(session.workout_start_time ?? '');
   const endMs = Date.parse(session.workout_end_time ?? '');
   if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
-    return (endMs - startMs) / 60_000;
+    return { startMs, endMs };
   }
-  const seconds = Number(session.workout_duration_seconds);
-  if (
-    session.workout_duration_seconds &&
-    Number.isFinite(seconds) &&
-    seconds > 0
-  ) {
-    return seconds / 60;
-  }
-  return null;
+  const seconds = session.workout_duration_seconds
+    ? Number(session.workout_duration_seconds)
+    : NaN;
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  const dateMs = Date.parse(session.workout_date ?? '');
+  const from = Number.isFinite(dateMs) ? dateMs : entryStartMs;
+  return from === null ? null : { startMs: from, endMs: from + seconds * 1000 };
 }
 
 /**
- * The span a session's readings are matched against: its start time for the
- * workout's own length, or for its longest entry's when the raw record has
- * none (a Hevy workout of only timed exercises has no entry holding it).
+ * The span a session's readings are matched against: the workout's own start
+ * and end from its raw record, else its start time for its longest entry's
+ * duration (also the fallback for a raw record that does not parse).
  */
 export function sessionWindow(
   session: ImportedSessionWithoutHeartRate,
   timezone: string
 ): WorkoutClockWindow | null {
-  const minutes = Math.max(
-    session.duration_minutes ?? 0,
-    rawWorkoutMinutes(session) ?? 0
-  );
-  if (minutes <= 0) return null;
-  return workoutClockWindow(
-    { ...session, duration_minutes: minutes },
-    timezone
-  );
+  const fromEntry =
+    session.duration_minutes > 0 ? workoutClockWindow(session, timezone) : null;
+  const entryStartMs =
+    fromEntry?.startMs ??
+    workoutClockWindow({ ...session, duration_minutes: 0 }, timezone)
+      ?.startMs ??
+    null;
+  return rawWorkoutWindow(session, entryStartMs) ?? fromEntry;
 }
 
 /** The pass running for each user, so passes for one user never overlap. */
