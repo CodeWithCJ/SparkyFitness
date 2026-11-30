@@ -1491,12 +1491,66 @@ describe('reconcileMedicationReminders', () => {
       });
 
       expect(mockCancel).toHaveBeenCalledWith('listed-snooze');
-      const rebuilt = mockSchedule.mock.calls.find(
+      const rebuiltIndex = mockSchedule.mock.calls.findIndex(
         (c) => c[0].content.data?.key === snoozeKey
       );
-      expect(rebuilt?.[0].trigger).toEqual(
+      expect(mockSchedule.mock.calls[rebuiltIndex]?.[0].trigger).toEqual(
         expect.objectContaining({ date: snoozeFireAt })
       );
+      // The listed copy goes only once its replacement is scheduled.
+      const cancelIndex = mockCancel.mock.calls.findIndex(
+        ([id]) => id === 'listed-snooze'
+      );
+      expect(mockSchedule.mock.invocationCallOrder[rebuiltIndex]).toBeLessThan(
+        mockCancel.mock.invocationCallOrder[cancelIndex]
+      );
+    });
+
+    it('keeps a listed snooze when its replacement cannot be scheduled, and tries again next pass', async () => {
+      asPlatform('android');
+      const snoozeFireAt = new Date('2026-07-28T09:45:00');
+      const snoozeKey = `${BASE_KEY}_snooze_${snoozeFireAt.getTime()}`;
+      mockGetAllScheduled.mockResolvedValue([
+        {
+          identifier: 'listed-snooze',
+          content: {
+            title: 'Medication reminder',
+            body: 'Scheduled dose: Metformin (500 mg)',
+            data: {
+              medicationId: 'med-1',
+              scheduleId: 'sched-1',
+              entryDate: TODAY,
+              key: snoozeKey,
+              baseKey: BASE_KEY,
+              isSnoozed: 'true',
+              hideNames: 'false',
+              locale: 'en',
+            },
+          } as unknown as Notifications.NotificationContent,
+          trigger: {
+            type: 'date',
+            value: snoozeFireAt.getTime(),
+          } as unknown as Notifications.NotificationTrigger,
+        },
+      ]);
+      const meds = [buildMedication()];
+
+      // Scheduling fails: the stored copy must stay, since no stored record
+      // holds its fire time.
+      mockSchedule.mockRejectedValue(new Error('scheduling failed'));
+      await reconcileMedicationReminders(meds, [], { active: true });
+      expect(mockCancel).not.toHaveBeenCalledWith('listed-snooze');
+
+      // Not counted as re-armed: the next pass tries again and succeeds.
+      mockSchedule.mockReset().mockResolvedValue('notif-id' as never);
+      mockCancel.mockClear();
+      await reconcileMedicationReminders(meds, [], { active: true });
+      expect(mockCancel).toHaveBeenCalledWith('listed-snooze');
+      expect(
+        mockSchedule.mock.calls.some(
+          (c) => c[0].content.data?.key === snoozeKey
+        )
+      ).toBe(true);
     });
   });
 

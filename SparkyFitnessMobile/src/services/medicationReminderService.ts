@@ -656,6 +656,13 @@ async function reconcileMedicationRemindersOnce(
   // privacy or language preference changed after the snooze was created.
   const slotBaseKeys = new Set(slotsToSchedule.map((s) => s.baseKey));
   const staleSnoozeFireAt = new Map<string, Date>();
+  // A listed snooze that is stale only because its alarm may be gone (the
+  // first Android pass) is kept until its replacement is scheduled: the stored
+  // snooze record carries no fire time, so one cancelled and not replaced
+  // could never be rebuilt (#3738).
+  const rearmOnlySnoozes = new Set<string>();
+  const deferredSnoozeCancels = new Map<string, string[]>();
+  let rearmFailed = false;
   const staleSnoozeSource = new Map<
     string,
     Record<string, string | undefined>
@@ -666,11 +673,10 @@ async function reconcileMedicationRemindersOnce(
     const baseKey = data.baseKey ?? key;
     if (!data.medicationId || data.isSnoozed !== 'true' || !baseKey) continue;
     if (!snoozedBaseKeys.has(baseKey)) continue;
-    const copyIsStale =
-      rearmAlarms ||
+    const copyMismatched =
       (data.hideNames === 'true') !== hideNames ||
       (data.locale ?? 'en') !== reminderLocale;
-    if (!copyIsStale) continue;
+    if (!copyMismatched && !rearmAlarms) continue;
     const keyMatch =
       typeof key === 'string' ? /_snooze_(\d+)$/.exec(key) : null;
     const trigger = n.trigger as unknown as {
@@ -692,8 +698,31 @@ async function reconcileMedicationRemindersOnce(
     if (Number.isFinite(epochMs) && epochMs > Date.now()) {
       staleSnoozeFireAt.set(baseKey, new Date(epochMs));
       staleSnoozeSource.set(baseKey, data);
+      if (!copyMismatched) {
+        rearmOnlySnoozes.add(baseKey);
+        deferredSnoozeCancels.set(baseKey, [
+          ...(deferredSnoozeCancels.get(baseKey) ?? []),
+          n.identifier,
+        ]);
+      }
     }
   }
+  // Cancels a deferred copy once its replacement is scheduled; a replacement
+  // that failed leaves the copy in place and the pass unmarked, so the next
+  // pass tries again.
+  const settleRearmedSnooze = async (
+    baseKey: string,
+    scheduledId: string | null
+  ) => {
+    const listed = deferredSnoozeCancels.get(baseKey);
+    if (!listed) return;
+    if (scheduledId) {
+      deferredSnoozeCancels.delete(baseKey);
+      await cancelReminders(listed);
+    } else {
+      rearmFailed = true;
+    }
+  };
   const presentedStaleSnoozes = new Set<string>();
   for (const n of presented) {
     const data = n.request.content.data as
@@ -717,6 +746,7 @@ async function reconcileMedicationRemindersOnce(
       const key = n.content.data.key as string | undefined;
       const baseKey = (n.content.data.baseKey ?? key) as string | undefined;
       if (n.content.data.isSnoozed === 'true') {
+        if (baseKey && rearmOnlySnoozes.has(baseKey)) return false;
         return (
           !baseKey ||
           !snoozedBaseKeys.has(baseKey) ||
@@ -897,7 +927,13 @@ async function reconcileMedicationRemindersOnce(
       data.scheduledForMs = String(triggerDate.getTime());
     }
     if (!pendingKeys.has(baseKey) && triggerDate.getTime() > Date.now()) {
-      await scheduleReminder(body, triggerDate, data, categoryIdentifier);
+      const scheduledId = await scheduleReminder(
+        body,
+        triggerDate,
+        data,
+        categoryIdentifier
+      );
+      if (snoozeFireAt) await settleRearmedSnooze(baseKey, scheduledId);
     }
 
     // Checked per key, not per dose: enabling repeats mid-day must still add
@@ -1018,8 +1054,14 @@ async function reconcileMedicationRemindersOnce(
     rebuiltData.hideNames = String(hideNames);
     rebuiltData.locale = reminderLocale;
 
-    await scheduleReminder(body, snoozeFireAt, rebuiltData, categoryIdentifier);
+    const scheduledId = await scheduleReminder(
+      body,
+      snoozeFireAt,
+      rebuiltData,
+      categoryIdentifier
+    );
+    await settleRearmedSnooze(baseKey, scheduledId);
   }
 
-  if (rearmAlarms) markAlarmsRearmed('medication');
+  if (rearmAlarms && !rearmFailed) markAlarmsRearmed('medication');
 }
