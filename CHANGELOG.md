@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.13.1](https://github.com/CodeWithCJ/SparkyFitness/compare/v1.13.0...v1.13.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **build:** cap Android Gradle memory use and move Umbrel port to 3023 ([#3880](https://github.com/CodeWithCJ/SparkyFitness/issues/3880)) ([e1be743](https://github.com/CodeWithCJ/SparkyFitness/commit/e1be7435f4f46969954ba3bdbd26beaa128e8f50))
+
 ## [1.13.0](https://github.com/CodeWithCJ/SparkyFitness/compare/v1.12.1...v1.13.0) (2026-11-30)
 
 
