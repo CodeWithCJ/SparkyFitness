@@ -32,7 +32,8 @@ import {
   useSymptomActions,
 } from '../hooks/useSymptoms';
 import { useAppLocale } from '../localization';
-import { getTodayDate, toLocalDateString } from '../utils/dateUtils';
+import { useToday } from '../hooks/useDeviceClock';
+import { toLocalDateString } from '../utils/dateUtils';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
 import {
@@ -60,7 +61,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
   const [textMuted] = useCSSVariable(['--color-text-muted']) as [string];
   const { entryId, date } = route.params || {};
 
-  const today = getTodayDate();
+  const today = useToday();
   const targetDate = date || today;
 
   const { definitions } = useSymptomDefinitions();

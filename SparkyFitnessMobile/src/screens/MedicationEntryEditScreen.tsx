@@ -22,7 +22,7 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { addLog } from '../services/LogService';
 import type { RootStackScreenProps } from '../types/navigation';
-import { getDeviceTimezone } from '../utils/dateUtils';
+import { useDeviceTimezone } from '../hooks/useDeviceClock';
 import { editedTakenAt, entryTimeOfDay } from '../utils/medicationAdherence';
 import { injectionSiteLabel } from '../utils/medicationLocalization';
 import { formatLocalizedTimeOfDay } from '../utils/medicationScheduleLocalization';
@@ -52,7 +52,7 @@ const MedicationEntryEditScreen: React.FC<MedicationEntryEditScreenProps> = ({
   const usesNativeHeader = useNativeIOSHeadersActive();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const { preferences } = usePreferences();
-  const timezone = getDeviceTimezone();
+  const timezone = useDeviceTimezone();
   const timeSheetRef = useRef<TimeSheetRef>(null);
 
   const updateEntry = useUpdateMedicationEntry();
