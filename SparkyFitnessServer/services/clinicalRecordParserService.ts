@@ -1,6 +1,7 @@
 import { parseZipArchive } from '../utils/zipUtils.js';
 import {
   parseXml,
+  type XmlNode,
   findDescendantsByLocalName,
   findFirstChildByLocalName,
   findChildrenByLocalName,
@@ -359,6 +360,35 @@ export function parseHl7Timestamp(
   return { isoDate, recordedAt };
 }
 
+function findSectionObservations(
+  sectionNode: XmlNode
+): Array<{ obs: XmlNode; fallbackTimeVal: string }> {
+  const result: Array<{ obs: XmlNode; fallbackTimeVal: string }> = [];
+  function walk(curr: XmlNode, inheritedTimeVal: string) {
+    for (const child of curr.children) {
+      const local = child.localName.toLowerCase();
+      if (local === 'section') continue;
+      let nextTimeVal = inheritedTimeVal;
+      if (local === 'organizer') {
+        const orgEffTime = findFirstChildByLocalName(child, 'effectiveTime');
+        const orgVal =
+          orgEffTime?.attributes['value'] ||
+          findFirstChildByLocalName(orgEffTime || child, 'low')?.attributes[
+            'value'
+          ] ||
+          '';
+        if (orgVal) nextTimeVal = orgVal;
+      }
+      if (local === 'observation') {
+        result.push({ obs: child, fallbackTimeVal: nextTimeVal });
+      }
+      walk(child, nextTimeVal);
+    }
+  }
+  walk(sectionNode, '');
+  return result;
+}
+
 /**
  * Extracts vitals and labs from a single C-CDA XML document.
  */
@@ -388,8 +418,13 @@ export function extractCcdaXml(
     }
   }
 
-  // Fallback preference: DST-aware userTimezone > valid document offset
-  const defaultTzOrOffset = userTimezone || docOffset;
+  // Prefer an explicit user IANA timezone (DST-aware) over a fixed docOffset,
+  // but prefer docOffset over the generic 'UTC' fallback when user timezone is unset.
+  const explicitUserTz =
+    userTimezone && userTimezone.toUpperCase() !== 'UTC'
+      ? userTimezone
+      : undefined;
+  const defaultTzOrOffset = explicitUserTz || docOffset || userTimezone;
 
   const sections = findDescendantsByLocalName(root, 'section');
 
@@ -428,12 +463,8 @@ export function extractCcdaXml(
         !title.includes('pathology'));
 
     if (isVitals) {
-      const observations = findDescendantsByLocalName(
-        sec,
-        'observation',
-        'section'
-      );
-      for (const obs of observations) {
+      const observations = findSectionObservations(sec);
+      for (const { obs, fallbackTimeVal } of observations) {
         const negation =
           obs.attributes['negationInd'] || obs.attributes['actionNegationInd'];
         if (negation === 'true') continue;
@@ -460,6 +491,7 @@ export function extractCcdaXml(
           findFirstChildByLocalName(effTime || obs, 'low')?.attributes[
             'value'
           ] ||
+          fallbackTimeVal ||
           '';
         const parsedTime = parseHl7Timestamp(timeVal, defaultTzOrOffset);
         if (!parsedTime) continue;
@@ -486,12 +518,8 @@ export function extractCcdaXml(
     }
 
     if (isResults) {
-      const observations = findDescendantsByLocalName(
-        sec,
-        'observation',
-        'section'
-      );
-      for (const obs of observations) {
+      const observations = findSectionObservations(sec);
+      for (const { obs, fallbackTimeVal } of observations) {
         const negation =
           obs.attributes['negationInd'] || obs.attributes['actionNegationInd'];
         if (negation === 'true') continue;
@@ -513,6 +541,7 @@ export function extractCcdaXml(
           findFirstChildByLocalName(effTime || obs, 'low')?.attributes[
             'value'
           ] ||
+          fallbackTimeVal ||
           '';
         const parsedTime = parseHl7Timestamp(timeVal, defaultTzOrOffset);
         if (!parsedTime) continue;

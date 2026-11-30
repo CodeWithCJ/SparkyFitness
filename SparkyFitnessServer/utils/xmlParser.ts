@@ -164,13 +164,32 @@ export function parseXml(xmlString: string): XmlNode {
       }
     }
 
-    // Check for DOCTYPE or other DTD declarations
-    if (cleanXml.startsWith('<!', pos)) {
-      const close = cleanXml.indexOf('>', pos);
-      if (close !== -1) {
-        pos = close + 1;
-        skipWhitespace();
+    // Check for DOCTYPE or other DTD declarations (handling optional [...] internal subset)
+    while (
+      cleanXml.startsWith('<!', pos) &&
+      !cleanXml.startsWith('<![CDATA[', pos)
+    ) {
+      let i = pos + 2;
+      let bracketDepth = 0;
+      let quote: '"' | "'" | null = null;
+      while (i < len) {
+        const ch = cleanXml[i];
+        if (quote) {
+          if (ch === quote) quote = null;
+        } else if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === '[') {
+          bracketDepth++;
+        } else if (ch === ']' && bracketDepth > 0) {
+          bracketDepth--;
+        } else if (ch === '>' && bracketDepth === 0) {
+          i++;
+          break;
+        }
+        i++;
       }
+      pos = i;
+      skipWhitespace();
     }
 
     if (pos >= len || cleanXml[pos] !== '<' || cleanXml[pos + 1] === '/') {

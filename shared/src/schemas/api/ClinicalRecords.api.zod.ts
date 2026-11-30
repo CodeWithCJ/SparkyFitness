@@ -86,6 +86,7 @@ export const clinicalImportExecuteResponseSchema = z.object({
   vitalsSkipped: z.number().int().nonnegative(),
   labsImported: z.number().int().nonnegative(),
   labsSkipped: z.number().int().nonnegative(),
+  labsDuplicateSkipped: z.number().int().nonnegative().optional(),
   labReportId: z.string().uuid().optional(),
   errors: z.array(z.string()),
 });

@@ -84,6 +84,7 @@ export async function executeClinicalImport(
   let vitalsSkipped = 0;
   let labsImported = 0;
   let labsSkipped = 0;
+  let labsDuplicateSkipped = 0;
   let labReportId: string | undefined;
 
   // 1. Ingest vitals through measurementService.processHealthData
@@ -144,12 +145,14 @@ export async function executeClinicalImport(
           findLabMarkerPreset(lab.markerName)
         );
       };
+      const normUnit = (unit?: string | null) =>
+        (unit ?? '').trim().toLowerCase();
       const labSignature = (lab: ParsedLab) => {
         const preset = resolvePreset(lab);
         const markerToken = preset
           ? `key:${preset.key}`
           : `name:${lab.markerName.trim().toLowerCase()}`;
-        return `${markerToken}|${lab.entryDate}|${Number(lab.valueNumeric)}`;
+        return `${markerToken}|${lab.entryDate}|${Number(lab.valueNumeric)}|${normUnit(lab.unit)}`;
       };
 
       const seenLabSignatures = new Set<string>();
@@ -189,7 +192,7 @@ export async function executeClinicalImport(
               : null;
           if (markerToken) {
             seenLabSignatures.add(
-              `${markerToken}|${r.entry_date}|${Number(r.value_numeric)}`
+              `${markerToken}|${r.entry_date}|${Number(r.value_numeric)}|${normUnit(r.unit)}`
             );
           }
         }
@@ -200,6 +203,7 @@ export async function executeClinicalImport(
         const sig = labSignature(lab);
         if (seenLabSignatures.has(sig)) {
           labsSkipped += 1;
+          labsDuplicateSkipped += 1;
           continue;
         }
         seenLabSignatures.add(sig);
@@ -280,6 +284,7 @@ export async function executeClinicalImport(
     vitalsSkipped,
     labsImported,
     labsSkipped,
+    labsDuplicateSkipped,
     labReportId,
     errors,
   };

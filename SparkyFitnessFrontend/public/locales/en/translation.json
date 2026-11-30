@@ -2929,6 +2929,7 @@
         "importSuccess": "Imported {{vitals}} vital(s) and {{labs}} lab result(s)",
         "importSuccessWithReasons": "Imported {{vitals}} vital(s) and {{labs}} lab result(s) ({{reasons}} skipped)",
         "launcherDescriptionVitalsOnly": "Import vitals from MyChart C-CDA XML or Lucy .zip packages.",
+        "duplicatesSkipped": "{{count}} duplicate",
         "nonNumericSkipped": "{{count}} non-numeric",
         "rangeInvalidSkipped": "{{count}} invalid range",
         "partialImportWithErrors": "{{success}}. Errors: {{errors}}",

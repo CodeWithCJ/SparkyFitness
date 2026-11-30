@@ -205,11 +205,27 @@ const ClinicalRecordImportDialog = ({
 
       if (currentImportGen !== importGenRef.current) return;
 
+      const serverDuplicateLabsSkipped = result.labsDuplicateSkipped || 0;
+      const serverNonNumericSkipped = Math.max(
+        0,
+        (result.labsSkipped || 0) - serverDuplicateLabsSkipped
+      );
       const totalNonNumericSkipped =
-        (result.labsSkipped || 0) + nonNumericDropped;
+        serverNonNumericSkipped + nonNumericDropped;
       const totalRangeInvalidSkipped = rangeInvalidDropped;
+      const totalDuplicateSkipped =
+        serverDuplicateLabsSkipped + (result.vitalsSkipped || 0);
 
       const skipReasons: string[] = [];
+      if (totalDuplicateSkipped > 0) {
+        skipReasons.push(
+          t(
+            'settings.dataImport.clinical.duplicatesSkipped',
+            '{{count}} duplicate',
+            { count: totalDuplicateSkipped }
+          )
+        );
+      }
       if (totalNonNumericSkipped > 0) {
         skipReasons.push(
           t(
