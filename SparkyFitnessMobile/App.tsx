@@ -35,6 +35,7 @@ import { useOfflineUploads } from './src/hooks/useOfflineUploads';
 import { useAppBootstrap } from './src/hooks/useAppBootstrap';
 import { useAppLanguageForegroundSync } from './src/hooks/useAppLanguageForegroundSync';
 import { useDiaryDateRolloverSync } from './src/hooks/useDiaryDateRolloverSync';
+import { useCycleSettingsForegroundRefresh } from './src/hooks/useCycleSettings';
 import { useAutoSyncOnOpen } from './src/hooks/useAutoSyncOnOpen';
 import { useAddSheetActions } from './src/hooks/useAddSheetActions';
 import { useCopyFromYesterday } from './src/hooks/useCopyFromYesterday';
@@ -404,6 +405,9 @@ function AppContent() {
   // tab that stayed focused across an overnight background session shows
   // today (not yesterday) when the app is reopened in the morning.
   useDiaryDateRolloverSync();
+  // Cycle is one switch for the whole account; pick up a change made on the
+  // website or another phone when the app comes back (#3864).
+  useCycleSettingsForegroundRefresh();
 
   // Keep the native surfaces (Android Glance widgets, iOS WidgetKit, Workout
   // Live Activity) in sync with the effective app locale. These hooks listen

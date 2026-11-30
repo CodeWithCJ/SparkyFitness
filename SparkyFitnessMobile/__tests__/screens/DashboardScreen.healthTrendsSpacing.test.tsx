@@ -1,5 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { RefreshControl } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
@@ -9,6 +10,13 @@ import {
 } from '../../src/hooks';
 import { useWaitingWaterSummary } from '../../src/hooks/useWaitingWaterSummary';
 import DashboardScreen from '../../src/screens/DashboardScreen';
+import {
+  cycleSettingsQueryKey,
+  cyclesQueryKey,
+  pregnancyCurrentQueryKey,
+  pregnancyOverviewQueryKey,
+  serverConnectionQueryKey,
+} from '../../src/hooks/queryKeys';
 import {
   useAppPreferencesStore,
   __resetAppPreferencesStoreForTests,
@@ -228,10 +236,12 @@ jest.mock('@react-navigation/native', () => {
 const insets = { top: 0, bottom: 0, left: 0, right: 0 };
 const frame = { x: 0, y: 0, width: 390, height: 844 };
 
-const renderDashboard = () => {
-  const queryClient = new QueryClient({
+const createQueryClient = () =>
+  new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+
+const renderDashboard = (queryClient: QueryClient = createQueryClient()) => {
   return render(
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider initialMetrics={{ frame, insets }}>
@@ -369,5 +379,49 @@ describe('DashboardScreen with the server unreachable', () => {
     renderDashboard();
 
     expect(screen.getByTestId('calorie-ring-card')).toBeTruthy();
+  });
+});
+
+// #3864: cycle is one switch for the whole account; the website or another
+// phone can turn it on or off while this one shows the Dashboard.
+describe('DashboardScreen pull to refresh', () => {
+  beforeEach(() => {
+    __resetAppPreferencesStoreForTests();
+    const store = useAppPreferencesStore.getState();
+    store.setDashboardCardOrder(['healthTrends']);
+    store.setCalorieRingCardVisible(false);
+    store.setMacrosCardVisible(false);
+    store.setExerciseCardVisible(false);
+    store.setHydrationCardVisible(false);
+    store.setCaffeineCardVisible(false);
+    store.setBloodAlcoholCardVisible(false);
+    store.setFastingCardVisible(false);
+    store.setCycleCardVisible(false);
+    store.setMedicationsCardVisible(false);
+    store.setProgressPhotosCardVisible(false);
+  });
+
+  it('reloads the cycle settings and what the cycle card shows', async () => {
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(serverConnectionQueryKey, true);
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+    const { UNSAFE_getByType } = renderDashboard(queryClient);
+
+    const refresh = UNSAFE_getByType(RefreshControl);
+    await act(async () => {
+      await refresh.props.onRefresh();
+    });
+
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: cycleSettingsQueryKey, exact: true },
+      { cancelRefetch: false }
+    );
+    for (const queryKey of [
+      cyclesQueryKey,
+      pregnancyCurrentQueryKey,
+      pregnancyOverviewQueryKey,
+    ]) {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey });
+    }
   });
 });
