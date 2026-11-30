@@ -40,7 +40,10 @@ ALTER TABLE vitals_entries
         (systolic_mmhg IS NULL OR systolic_mmhg BETWEEN 30 AND 300)
         AND (diastolic_mmhg IS NULL OR diastolic_mmhg BETWEEN 10 AND 200)
     ) NOT VALID;
-ALTER TABLE vitals_entries VALIDATE CONSTRAINT chk_vitals_bp_range;
+-- Left NOT VALID on purpose: the UPDATEs above already cleared every row that
+-- breaks it, and VALIDATE CONSTRAINT would scan the table a second time while
+-- this file's transaction still holds the exclusive lock from the ALTERs.
+-- New and updated rows are checked either way.
 
 -- Readings synced from Health Connect and Apple Health before blood pressure
 -- had its own home were stored as two custom measurements (systolic and

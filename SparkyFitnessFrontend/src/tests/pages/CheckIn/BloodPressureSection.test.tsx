@@ -216,12 +216,50 @@ describe('BloodPressureSection', () => {
     expect(body?.note).toBe('seated');
   });
 
-  it('starts a new reading at a time that is not in the future', async () => {
-    // Another day than today starts at noon, never a fixed 08:00 that today
-    // could still be before.
-    renderSection('2026-11-24');
-    await screen.findByText('Log a reading');
-    expect(screen.getByLabelText('Time')).toHaveValue('12:00');
+  describe('the time a new reading starts at', () => {
+    // Only Date is faked: timers stay real so waitFor and findBy still work.
+    beforeEach(() => {
+      jest.useFakeTimers({
+        now: new Date('2026-11-24T08:15:30.000Z'),
+        doNotFake: [
+          'setTimeout',
+          'clearTimeout',
+          'setInterval',
+          'clearInterval',
+          'setImmediate',
+          'clearImmediate',
+          'nextTick',
+          'queueMicrotask',
+        ],
+      });
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('is the current minute for today', async () => {
+      renderSection('2026-11-24');
+      await screen.findByText('Log a reading');
+      expect(screen.getByLabelText('Time')).toHaveValue('08:15');
+    });
+
+    it('is noon for another day, never a time that could be in the future', async () => {
+      renderSection('2026-11-20');
+      await screen.findByText('Log a reading');
+      expect(screen.getByLabelText('Time')).toHaveValue('12:00');
+    });
+
+    it('follows the selected day until the person sets a time', async () => {
+      const { rerender } = renderSection('2026-11-20');
+      await screen.findByText('Log a reading');
+      rerender(<BloodPressureSection selectedDate="2026-11-24" />);
+      expect(screen.getByLabelText('Time')).toHaveValue('08:15');
+      fireEvent.change(screen.getByLabelText('Time'), {
+        target: { value: '06:45' },
+      });
+      rerender(<BloodPressureSection selectedDate="2026-11-20" />);
+      expect(screen.getByLabelText('Time')).toHaveValue('06:45');
+    });
   });
 
   it('blocks a time in the future', async () => {
