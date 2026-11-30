@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import ClinicalRecordImportDialog from '@/pages/Settings/ClinicalRecordImportDialog';
 import { useTranslation } from 'react-i18next';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { toast } from '@/hooks/use-toast';
 import FoodImportFromCSV from '@/pages/Foods/FoodImportFromCSV';
 import FoodDiaryImportCSV from '@/pages/Diary/FoodDiaryImportCSV';
@@ -103,7 +104,9 @@ const ImportLauncher = ({
 
 export const DataImportSettings = () => {
   const { t } = useTranslation();
+  const { isShown } = useWebFeatures();
   const queryClient = useQueryClient();
+  const showLabs = isShown('labResults');
   const { mutateAsync: importFoodsCsv } = useImportCsvMutation();
   const { mutateAsync: importFoodDiaryCsv } = useImportFoodDiaryCsvMutation();
   const { mutateAsync: importExercisesJson } = useImportExercisesJsonMutation();
@@ -272,10 +275,17 @@ export const DataImportSettings = () => {
             'settings.dataImport.clinical.launcherTitle',
             'C-CDA Health Records'
           )}
-          description={t(
-            'settings.dataImport.clinical.launcherDescription',
-            'Import vitals and lab panels from MyChart C-CDA XML or Lucy .zip packages.'
-          )}
+          description={
+            showLabs
+              ? t(
+                  'settings.dataImport.clinical.launcherDescription',
+                  'Import vitals and lab panels from MyChart C-CDA XML or Lucy .zip packages.'
+                )
+              : t(
+                  'settings.dataImport.clinical.launcherDescriptionVitalsOnly',
+                  'Import vitals from MyChart C-CDA XML or Lucy .zip packages.'
+                )
+          }
         >
           {(close) => (
             <ClinicalRecordImportDialog
