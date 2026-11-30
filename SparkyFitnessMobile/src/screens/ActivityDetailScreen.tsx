@@ -357,7 +357,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
       invalidateEntryCache(submission.entryDate);
       if (dateChanged) invalidateEntryCache(normalizedDate);
       const updatedSession = {
-        ...session,
+        ...latestSessionRef.current,
         ...updatedEntry,
         name: submission.exerciseName,
         notes: submission.notes,
@@ -369,6 +369,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         entry_date: submission.entryDate,
       };
       syncExerciseSessionInCache(queryClient, updatedSession);
+      latestSessionRef.current = updatedSession;
       setSession(updatedSession);
       setIsEditing(false);
       setActiveField(null);

@@ -34,7 +34,7 @@ function entryRow(id: string, name: string, distance: number | null) {
   };
 }
 
-describe('diary activity_sport', () => {
+describe('diary activity_sport and VO2 flag', () => {
   it('reads the sport from the unmasked provider row, only for distance entries', async () => {
     const sportQueries: unknown[][] = [];
     const client = {
@@ -60,7 +60,10 @@ describe('diary activity_sport', () => {
         if (/FROM exercise_entries ee/.test(sql)) {
           return Promise.resolve({
             rows: [
-              entryRow(RUN_ID, 'Morning activity', 5),
+              {
+                ...entryRow(RUN_ID, 'Morning activity', 5),
+                exclude_from_vo2_estimate: true,
+              },
               entryRow(LIFT_ID, 'Bench Press', null),
             ],
           });
@@ -75,7 +78,14 @@ describe('diary activity_sport', () => {
     const byId = new Map(sessions.map((s) => [s.id, s]));
 
     expect(sportQueries).toEqual([[[RUN_ID]]]);
-    expect(byId.get(RUN_ID)).toMatchObject({ activity_sport: 'running' });
+    expect(byId.get(RUN_ID)).toMatchObject({
+      activity_sport: 'running',
+      exclude_from_vo2_estimate: true,
+    });
     expect(byId.get(LIFT_ID)).not.toHaveProperty('activity_sport');
+    // A row without the column (older data) reads as included.
+    expect(byId.get(LIFT_ID)).toMatchObject({
+      exclude_from_vo2_estimate: false,
+    });
   });
 });

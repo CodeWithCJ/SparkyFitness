@@ -227,6 +227,8 @@ function _buildExerciseEntryWithSnapshot(
     // the DB and the response schema both have them.
     ...telemetryNumbers,
     ...telemetryText,
+    // Not a telemetry column; a missing value (older row) means included.
+    exclude_from_vo2_estimate: entryData.exclude_from_vo2_estimate === true,
     exercise_snapshot: {
       id: entryData.exercise_id as string,
       name: exercise_name as string,

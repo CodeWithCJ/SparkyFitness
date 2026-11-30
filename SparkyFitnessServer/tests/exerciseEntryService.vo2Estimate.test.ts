@@ -37,7 +37,9 @@ describe('setExerciseEntryVo2Estimate', () => {
     expect(getClient).toHaveBeenCalledWith(userId, userId);
     expect(client.query).toHaveBeenCalledTimes(1);
     const [sql, params] = client.query.mock.calls[0];
-    expect(String(sql)).toContain('exclude_from_vo2_estimate = $2');
+    expect(String(sql)).toContain(
+      'exclude_from_vo2_estimate = NULLIF($2::boolean, false)'
+    );
     expect(String(sql)).not.toContain('exercise_preset_entry_id');
     expect(params).toEqual([entryId, true, userId]);
     expect(client.release).toHaveBeenCalled();

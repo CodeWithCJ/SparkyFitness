@@ -915,7 +915,8 @@ async function setExerciseEntryVo2Estimate(
   try {
     await client.query(
       `UPDATE exercise_entries
-          SET exclude_from_vo2_estimate = $2, updated_at = NOW()
+          SET exclude_from_vo2_estimate = NULLIF($2::boolean, false),
+              updated_at = NOW()
         WHERE id = $1 AND user_id = $3`,
       [exerciseEntryId, body.excluded, userId]
     );
