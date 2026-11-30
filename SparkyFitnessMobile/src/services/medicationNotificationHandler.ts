@@ -26,7 +26,7 @@ import type { MedicationEntry, MedicationEntryStatus } from '@workspace/shared';
 import { addDays } from '../utils/dateUtils';
 import {
   belongsToOtherServer,
-  currentServerId,
+  currentServerConfig,
 } from './notificationServerScope';
 import { isDoseLogged } from '../utils/medications';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
@@ -580,10 +580,17 @@ export async function flushPendingMedicationNotificationActions(): Promise<boole
   // account. Queued records belonging to another account must be retained in
   // storage so they can be replayed when that account is active again, while
   // never writing another account's doses into the current account.
+  //
+  // The account is taken once here and every request below is sent with it. A
+  // request without it goes to whichever account is signed in when it goes
+  // out, so a switch on the same server mid-replay would write a press checked
+  // against one account with another's credentials.
+  const serverConfig = await currentServerConfig();
+  if (!serverConfig) return false;
   let ownedMedicationIds: Set<string>;
   let activeUserIds: Set<string>;
   try {
-    const medications = await listMedications();
+    const medications = await listMedications({ serverConfig });
     ownedMedicationIds = new Set(medications.map((m) => m.id));
     activeUserIds = new Set(
       medications
@@ -598,7 +605,7 @@ export async function flushPendingMedicationNotificationActions(): Promise<boole
 
   const resolvedIds = new Set<string>();
   let anySucceeded = false;
-  const activeServerId = await currentServerId();
+  const activeServerId = serverConfig.id;
 
   for (const record of pending) {
     const dedupeKey = actionDedupeId(record);
@@ -643,6 +650,7 @@ export async function flushPendingMedicationNotificationActions(): Promise<boole
           ...(ownedDoses.length === 1
             ? { medicationId: ownedDoses[0].medicationId }
             : {}),
+          serverConfig,
         });
 
         const unlogged = ownedDoses.filter(
@@ -656,13 +664,16 @@ export async function flushPendingMedicationNotificationActions(): Promise<boole
               : undefined;
           await Promise.all(
             unlogged.map((d) =>
-              createEntry({
-                medication_id: d.medicationId,
-                schedule_id: d.scheduleId,
-                status: record.status,
-                entry_date: record.entryDate,
-                taken_at: takenAt,
-              })
+              createEntry(
+                {
+                  medication_id: d.medicationId,
+                  schedule_id: d.scheduleId,
+                  status: record.status,
+                  entry_date: record.entryDate,
+                  taken_at: takenAt,
+                },
+                serverConfig
+              )
             )
           );
         }
@@ -1180,7 +1191,10 @@ async function handleNotificationAction(
 
     // A reminder made for another saved server is not written to this one:
     // keep it queued until that server is active again.
-    if (belongsToOtherServer(serverId, await currentServerId())) {
+    // The account is taken once: the check below and every request after it
+    // use the same one, even if the signed-in account changes meanwhile.
+    const serverConfig = await currentServerConfig();
+    if (belongsToOtherServer(serverId, serverConfig?.id ?? null)) {
       await enqueuePendingAction({
         key,
         notificationId,
@@ -1202,7 +1216,8 @@ async function handleNotificationAction(
     // the signed-in account owns, whether or not the reminder carries identity
     // fields; if ownership cannot be checked (offline) the press is queued, and
     // the replay checks it the same way.
-    const medications = await listMedications();
+    if (!serverConfig) throw new Error('Server configuration not found.');
+    const medications = await listMedications({ serverConfig });
     const ownedIds = new Set(medications.map((m) => m.id));
     const activeUserIds = new Set(
       medications
@@ -1245,6 +1260,7 @@ async function handleNotificationAction(
       fromDate: entryDate,
       toDate: entryDate,
       ...(doses.length === 1 ? { medicationId: doses[0].medicationId } : {}),
+      serverConfig,
     });
 
     const unlogged = doses.filter(
@@ -1261,13 +1277,16 @@ async function handleNotificationAction(
 
     await Promise.all(
       unlogged.map((d) =>
-        createEntry({
-          medication_id: d.medicationId,
-          schedule_id: d.scheduleId,
-          status,
-          entry_date: entryDate,
-          taken_at: takenAt,
-        })
+        createEntry(
+          {
+            medication_id: d.medicationId,
+            schedule_id: d.scheduleId,
+            status,
+            entry_date: entryDate,
+            taken_at: takenAt,
+          },
+          serverConfig
+        )
       )
     );
 
