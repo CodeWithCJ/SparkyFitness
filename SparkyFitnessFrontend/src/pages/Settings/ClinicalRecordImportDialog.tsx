@@ -402,14 +402,20 @@ const ClinicalRecordImportDialog = ({
                     )}
                   </div>
                   <div className="text-xs text-muted-foreground mt-0.5">
-                    {t(
-                      'settings.dataImport.clinical.countsSummary',
-                      '{{vitals}} vitals · {{labs}} lab results',
-                      {
-                        vitals: preview.vitalsCount,
-                        labs: preview.labsCount,
-                      }
-                    )}
+                    {showLabs
+                      ? t(
+                          'settings.dataImport.clinical.countsSummary',
+                          '{{vitals}} vitals · {{labs}} lab results',
+                          {
+                            vitals: preview.vitalsCount,
+                            labs: preview.labsCount,
+                          }
+                        )
+                      : t(
+                          'settings.dataImport.clinical.recordsDetected',
+                          '{{count}} records detected',
+                          { count: preview.vitalsCount }
+                        )}
                   </div>
                 </div>
                 <Button
@@ -647,10 +653,14 @@ const ClinicalRecordImportDialog = ({
                                       </span>
                                     </td>
                                     <td className="p-2.5 text-xs text-muted-foreground">
-                                      {l.refRangeLow !== undefined &&
-                                      l.refRangeHigh !== undefined
-                                        ? `${l.refRangeLow} - ${l.refRangeHigh} ${l.unit || ''}`
-                                        : '—'}
+                                      {l.refRangeLow != null &&
+                                      l.refRangeHigh != null
+                                        ? `${l.refRangeLow} - ${l.refRangeHigh} ${l.unit || ''}`.trim()
+                                        : l.refRangeLow != null
+                                          ? `>= ${l.refRangeLow} ${l.unit || ''}`.trim()
+                                          : l.refRangeHigh != null
+                                            ? `<= ${l.refRangeHigh} ${l.unit || ''}`.trim()
+                                            : '—'}
                                     </td>
                                   </tr>
                                 ))}

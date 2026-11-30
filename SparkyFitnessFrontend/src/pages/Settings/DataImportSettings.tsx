@@ -107,6 +107,7 @@ export const DataImportSettings = () => {
   const { isShown } = useWebFeatures();
   const queryClient = useQueryClient();
   const showLabs = isShown('labResults');
+  const [clinicalImportOpen, setClinicalImportOpen] = useState(false);
   const { mutateAsync: importFoodsCsv } = useImportCsvMutation();
   const { mutateAsync: importFoodDiaryCsv } = useImportFoodDiaryCsvMutation();
   const { mutateAsync: importExercisesJson } = useImportExercisesJsonMutation();
@@ -269,37 +270,47 @@ export const DataImportSettings = () => {
           )}
         </ImportLauncher>
 
-        <ImportLauncher
-          icon={FileSpreadsheet}
-          title={t(
-            'settings.dataImport.clinical.launcherTitle',
-            'C-CDA Health Records'
-          )}
-          description={
-            showLabs
-              ? t(
-                  'settings.dataImport.clinical.launcherDescription',
-                  'Import vitals and lab panels from MyChart C-CDA XML or Lucy .zip packages.'
-                )
-              : t(
-                  'settings.dataImport.clinical.launcherDescriptionVitalsOnly',
-                  'Import vitals from MyChart C-CDA XML or Lucy .zip packages.'
-                )
-          }
-        >
-          {(close) => (
-            <ClinicalRecordImportDialog
-              open={true}
-              onOpenChange={(open) => {
-                if (!open) close();
-              }}
-              onImportComplete={() => {
-                invalidateClinicalRecords(queryClient);
-                close();
-              }}
-            />
-          )}
-        </ImportLauncher>
+        <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+          <div className="flex items-start gap-3">
+            <FileSpreadsheet className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
+            <div className="space-y-1">
+              <p className="font-medium">
+                {t(
+                  'settings.dataImport.clinical.launcherTitle',
+                  'C-CDA Health Records'
+                )}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {showLabs
+                  ? t(
+                      'settings.dataImport.clinical.launcherDescription',
+                      'Import vitals and lab panels from MyChart C-CDA XML or Lucy .zip packages.'
+                    )
+                  : t(
+                      'settings.dataImport.clinical.launcherDescriptionVitalsOnly',
+                      'Import vitals from MyChart C-CDA XML or Lucy .zip packages.'
+                    )}
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            className="flex shrink-0 items-center gap-2"
+            onClick={() => setClinicalImportOpen(true)}
+          >
+            <Upload className="h-4 w-4" />
+            {t('settings.dataImport.importButton', 'Import')}
+          </Button>
+        </div>
+        {clinicalImportOpen && (
+          <ClinicalRecordImportDialog
+            open={clinicalImportOpen}
+            onOpenChange={setClinicalImportOpen}
+            onImportComplete={() => {
+              invalidateClinicalRecords(queryClient);
+            }}
+          />
+        )}
       </div>
     </div>
   );

@@ -40,7 +40,10 @@ router.use(authenticate);
 router.use(onBehalfOfMiddleware);
 router.use(checkPermissionMiddleware('checkin'));
 router.use((req: Request, res: Response, next: NextFunction) => {
-  const retryAfter = clinicalImportRateLimiter.hit(req.userId as string);
+  const actorId = (req.originalUserId ||
+    req.authenticatedUserId ||
+    req.userId) as string;
+  const retryAfter = clinicalImportRateLimiter.hit(actorId);
   if (retryAfter > 0) {
     res.set('Retry-After', String(retryAfter));
     return res

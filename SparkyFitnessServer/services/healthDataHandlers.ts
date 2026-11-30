@@ -2436,7 +2436,8 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
         String(ctx.userId),
         clinicalDates[0],
         clinicalDates[clinicalDates.length - 1],
-        String(ctx.actingUserId)
+        String(ctx.actingUserId),
+        'clinical_import'
       )) ?? [];
     for (const row of existingRows) {
       if (row.source !== 'clinical_import' || !row.entry_timestamp) continue;

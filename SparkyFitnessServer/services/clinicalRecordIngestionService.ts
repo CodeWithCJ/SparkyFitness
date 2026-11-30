@@ -5,6 +5,7 @@ import * as labResultRepository from '../models/labResultRepository.js';
 import {
   parseClinicalRecordBuffer,
   type ClinicalRecordPackage,
+  LOINC_TO_LAB_NAME,
   VITAL_SPECS,
 } from './clinicalRecordParserService.js';
 import type {
@@ -136,67 +137,138 @@ export async function executeClinicalImport(
     labsSkipped = data.labs.length - numericLabs.length;
 
     if (numericLabs.length > 0) {
-      // Generate or use deterministic clientRequestId for idempotency
-      const baseRequestId =
-        data.clientRequestId || deriveLabsFingerprintRequestId(numericLabs);
+      const resolvePreset = (lab: ParsedLab) => {
+        const loincName = lab.loinc ? LOINC_TO_LAB_NAME[lab.loinc] : undefined;
+        return (
+          (loincName ? findLabMarkerPreset(loincName) : undefined) ??
+          findLabMarkerPreset(lab.markerName)
+        );
+      };
+      const labSignature = (lab: ParsedLab) => {
+        const preset = resolvePreset(lab);
+        const markerToken = preset
+          ? `key:${preset.key}`
+          : `name:${lab.markerName.trim().toLowerCase()}`;
+        return `${markerToken}|${lab.entryDate}|${Number(lab.valueNumeric)}`;
+      };
 
-      // Group labs by entryDate to preserve each lab's historical date
-      const labsByDate = new Map<string, ParsedLab[]>();
-      for (const lab of numericLabs) {
-        const dateKey = lab.entryDate;
-        const group = labsByDate.get(dateKey) || [];
-        group.push(lab);
-        labsByDate.set(dateKey, group);
+      const seenLabSignatures = new Set<string>();
+      if (
+        typeof labResultRepository.listLabResults === 'function' &&
+        typeof labResultRepository.listLabMarkers === 'function'
+      ) {
+        const sortedDates = numericLabs
+          .map((l) => l.entryDate)
+          .sort((a, b) => a.localeCompare(b));
+        const [existingMarkers, existingResults] = await Promise.all([
+          labResultRepository.listLabMarkers(userId, actor),
+          labResultRepository.listLabResults(
+            userId,
+            {
+              startDate: sortedDates[0],
+              endDate: sortedDates[sortedDates.length - 1],
+              limit: 5000,
+            },
+            actor
+          ),
+        ]);
+        const customNameById = new Map<string, string>(
+          (existingMarkers || []).map((m) => [
+            m.id,
+            m.name.trim().toLowerCase(),
+          ])
+        );
+        for (const r of existingResults || []) {
+          if (r.value_numeric === null || r.value_numeric === undefined) {
+            continue;
+          }
+          const markerToken = r.marker_key
+            ? `key:${r.marker_key}`
+            : r.custom_marker_id && customNameById.has(r.custom_marker_id)
+              ? `name:${customNameById.get(r.custom_marker_id)}`
+              : null;
+          if (markerToken) {
+            seenLabSignatures.add(
+              `${markerToken}|${r.entry_date}|${Number(r.value_numeric)}`
+            );
+          }
+        }
       }
 
-      for (const [entryDate, group] of labsByDate.entries()) {
-        const MAX_RESULTS_PER_REPORT = 200;
-        const totalChunks = Math.ceil(group.length / MAX_RESULTS_PER_REPORT);
+      const dedupedLabs: ParsedLab[] = [];
+      for (const lab of numericLabs) {
+        const sig = labSignature(lab);
+        if (seenLabSignatures.has(sig)) {
+          labsSkipped += 1;
+          continue;
+        }
+        seenLabSignatures.add(sig);
+        dedupedLabs.push(lab);
+      }
 
-        for (let chunkIdx = 0; chunkIdx < totalChunks; chunkIdx++) {
-          const chunk = group.slice(
-            chunkIdx * MAX_RESULTS_PER_REPORT,
-            (chunkIdx + 1) * MAX_RESULTS_PER_REPORT
-          );
-          const chunkRequestId =
-            totalChunks === 1
-              ? buildDateGroupRequestId(baseRequestId, entryDate)
-              : buildDateGroupRequestId(
-                  baseRequestId,
-                  `${entryDate}_part_${chunkIdx + 1}`
-                );
+      if (dedupedLabs.length > 0) {
+        // Generate or use deterministic clientRequestId for idempotency
+        const baseRequestId =
+          data.clientRequestId || deriveLabsFingerprintRequestId(dedupedLabs);
 
-          const reportPayload = {
-            client_request_id: chunkRequestId,
-            lab_name: 'Clinical Health Record Import',
-            entry_date: entryDate,
-            results: chunk.map((l) => {
-              const preset = findLabMarkerPreset(l.markerName);
-              return {
-                marker_key: preset?.key ?? null,
-                marker_name: preset ? null : l.markerName,
-                value_numeric: l.valueNumeric!,
-                unit: l.unit ?? '',
-                ref_range_low: l.refRangeLow ?? null,
-                ref_range_high: l.refRangeHigh ?? null,
-              };
-            }),
-          };
+        // Group labs by entryDate to preserve each lab's historical date
+        const labsByDate = new Map<string, ParsedLab[]>();
+        for (const lab of dedupedLabs) {
+          const dateKey = lab.entryDate;
+          const group = labsByDate.get(dateKey) || [];
+          group.push(lab);
+          labsByDate.set(dateKey, group);
+        }
 
-          try {
-            const reportRes = await labResultRepository.importLabReport(
-              userId,
-              reportPayload,
-              actor
+        for (const [entryDate, group] of labsByDate.entries()) {
+          const MAX_RESULTS_PER_REPORT = 200;
+          const totalChunks = Math.ceil(group.length / MAX_RESULTS_PER_REPORT);
+
+          for (let chunkIdx = 0; chunkIdx < totalChunks; chunkIdx++) {
+            const chunk = group.slice(
+              chunkIdx * MAX_RESULTS_PER_REPORT,
+              (chunkIdx + 1) * MAX_RESULTS_PER_REPORT
             );
-            if (reportRes && reportRes.report) {
-              labReportId = reportRes.report.id;
-              labsImported += (reportRes.results || []).length;
+            const chunkRequestId =
+              totalChunks === 1
+                ? buildDateGroupRequestId(baseRequestId, entryDate)
+                : buildDateGroupRequestId(
+                    baseRequestId,
+                    `${entryDate}_part_${chunkIdx + 1}`
+                  );
+
+            const reportPayload = {
+              client_request_id: chunkRequestId,
+              lab_name: 'Clinical Health Record Import',
+              entry_date: entryDate,
+              results: chunk.map((l) => {
+                const preset = resolvePreset(l);
+                return {
+                  marker_key: preset?.key ?? null,
+                  marker_name: preset ? null : l.markerName,
+                  value_numeric: l.valueNumeric!,
+                  unit: l.unit ?? '',
+                  ref_range_low: l.refRangeLow ?? null,
+                  ref_range_high: l.refRangeHigh ?? null,
+                };
+              }),
+            };
+
+            try {
+              const reportRes = await labResultRepository.importLabReport(
+                userId,
+                reportPayload,
+                actor
+              );
+              if (reportRes && reportRes.report) {
+                labReportId = reportRes.report.id;
+                labsImported += (reportRes.results || []).length;
+              }
+            } catch (err) {
+              errors.push(
+                `Failed to import lab report for ${entryDate}${totalChunks > 1 ? ` (part ${chunkIdx + 1})` : ''}: ${err instanceof Error ? err.message : String(err)}`
+              );
             }
-          } catch (err) {
-            errors.push(
-              `Failed to import lab report for ${entryDate}${totalChunks > 1 ? ` (part ${chunkIdx + 1})` : ''}: ${err instanceof Error ? err.message : String(err)}`
-            );
           }
         }
       }

@@ -28,11 +28,8 @@ export function parseXml(xmlString: string): XmlNode {
       break;
     }
     cleanXml += xmlString.slice(cursor, lt);
-    if (
-      xmlString.startsWith('<?xml', lt) ||
-      xmlString.startsWith('<?XML', lt)
-    ) {
-      const piEnd = xmlString.indexOf('?>', lt);
+    if (xmlString.startsWith('<?', lt)) {
+      const piEnd = xmlString.indexOf('?>', lt + 2);
       cursor = piEnd === -1 ? xmlString.length : piEnd + 2;
       continue;
     }
@@ -123,6 +120,14 @@ export function parseXml(xmlString: string): XmlNode {
 
   function unescapeXml(str: string): string {
     return str
+      .replace(/&#(\d+);/g, (_m, dec: string) => {
+        const code = parseInt(dec, 10);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : _m;
+      })
+      .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex: string) => {
+        const code = parseInt(hex, 16);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : _m;
+      })
       .replace(/&lt;/g, '<')
       .replace(/&gt;/g, '>')
       .replace(/&quot;/g, '"')
@@ -130,7 +135,14 @@ export function parseXml(xmlString: string): XmlNode {
       .replace(/&amp;/g, '&');
   }
 
-  function parseElement(): XmlNode | null {
+  const MAX_ELEMENT_DEPTH = 128;
+
+  function parseElement(depth = 0): XmlNode | null {
+    if (depth > MAX_ELEMENT_DEPTH) {
+      throw new Error(
+        'Failed to parse XML: document exceeds maximum nesting depth'
+      );
+    }
     skipWhitespace();
     if (pos >= len || cleanXml[pos] !== '<') {
       return null;
@@ -238,7 +250,7 @@ export function parseXml(xmlString: string): XmlNode {
           break;
         }
       } else if (cleanXml[pos] === '<') {
-        const child = parseElement();
+        const child = parseElement(depth + 1);
         if (child) {
           if (!child.tag && child.text !== undefined) {
             // CDATA node text - literal, bypasses unescapeXml

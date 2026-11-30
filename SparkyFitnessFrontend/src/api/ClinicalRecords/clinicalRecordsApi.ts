@@ -26,6 +26,7 @@ export async function previewClinicalRecords(
       method: 'POST',
       body: formData,
       isFormData: true,
+      suppressErrorToast: true,
     }
   );
 }
@@ -36,5 +37,6 @@ export async function executeClinicalImport(
   return apiCall<ClinicalImportExecuteResponse>('/v2/clinical-records/import', {
     method: 'POST',
     body: payload,
+    suppressErrorToast: true,
   });
 }

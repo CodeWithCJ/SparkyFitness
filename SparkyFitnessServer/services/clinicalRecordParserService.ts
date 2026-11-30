@@ -33,13 +33,14 @@ export const LOINC_TO_LAB_NAME: Record<string, string> = {
   '2951-2': 'Sodium',
   '2823-3': 'Potassium',
   '2075-0': 'Chloride',
-  '2028-9': 'CO2',
+  '2028-9': 'Bicarbonate (CO2)',
   '2160-0': 'Creatinine',
-  '3094-0': 'Blood Urea Nitrogen',
-  '17861-6': 'Calcium, Total',
+  '3094-0': 'BUN',
+  '17861-6': 'Calcium',
   '2345-7': 'Glucose',
-  '6690-2': 'WBC Count',
-  '789-8': 'RBC Count',
+  '4548-4': 'HbA1c',
+  '6690-2': 'White Blood Cells',
+  '789-8': 'Red Blood Cells',
   '718-7': 'Hemoglobin',
   '4544-3': 'Hematocrit',
   '787-2': 'MCV',
@@ -53,25 +54,45 @@ export const LOINC_TO_LAB_NAME: Record<string, string> = {
   '5905-5': '% Monocytes',
   '711-2': '% Eosinophils',
   '704-7': '% Basophils',
-  '751-8': 'Abs Neutrophils',
-  '731-0': 'Abs Lymphocytes',
-  '742-7': 'Abs Monocytes',
-  '713-8': 'Abs Eosinophils',
+  '751-8': 'Neutrophils',
+  '731-0': 'Lymphocytes',
+  '742-7': 'Monocytes',
+  '713-8': 'Eosinophils',
   '706-2': 'Abs Basophils',
-  '2093-3': 'Cholesterol',
+  '2093-3': 'Total Cholesterol',
   '2571-8': 'Triglycerides',
-  '13457-7': 'Cholesterol, LDL (Calculated)',
-  '2085-9': 'Cholesterol, HDL',
-  '13458-5': 'Cholesterol, vLDL',
+  '13457-7': 'LDL Cholesterol',
+  '2085-9': 'HDL Cholesterol',
+  '13458-5': 'VLDL Cholesterol',
   '1751-7': 'Albumin',
   '2885-2': 'Total Protein',
   '10834-0': 'Globulin',
   '1759-0': 'Albumin/Globulin Ratio',
-  '1920-8': 'Aspartate Aminotransferase (AST)',
-  '1742-6': 'Alanine Aminotransferase (ALT)',
+  '1920-8': 'AST',
+  '1742-6': 'ALT',
   '6768-6': 'Alkaline Phosphatase',
-  '1975-2': 'Bilirubin, Total',
-  '1968-7': 'Bilirubin, Direct',
+  '1975-2': 'Total Bilirubin',
+  '1968-7': 'Direct Bilirubin',
+  '3016-3': 'TSH',
+  '2276-4': 'Ferritin',
+  '2132-9': 'Vitamin B12',
+  '1989-3': 'Vitamin D (25-OH)',
+  '33914-3': 'eGFR',
+  '48642-3': 'eGFR',
+  '19123-9': 'Magnesium',
+  '2777-1': 'Phosphorus',
+  '3084-1': 'Uric Acid',
+  '2324-2': 'GGT',
+  '3024-7': 'Free T4',
+  '3051-0': 'Free T3',
+  '2498-4': 'Iron',
+  '2500-7': 'TIBC',
+  '2502-3': 'Transferrin Saturation',
+  '2284-8': 'Folate',
+  '30522-7': 'hs-CRP',
+  '1988-5': 'hs-CRP',
+  '4537-7': 'ESR',
+  '2857-1': 'PSA',
   '77348-1': 'Tacrolimus',
   '11277-1': 'Protein, Urine',
   '2161-8': 'Creatinine, Urine',
@@ -359,12 +380,16 @@ export function extractCcdaXml(
   if (docEffTimeVal) {
     const m = docEffTimeVal.trim().match(/([+-]\d{2}):?(\d{2})$/);
     if (m) {
-      docOffset = `${m[1]}:${m[2]}`;
+      const offH = parseInt(m[1].slice(1), 10);
+      const offM = parseInt(m[2], 10);
+      if (offH <= 14 && offM <= 59) {
+        docOffset = `${m[1]}:${m[2]}`;
+      }
     }
   }
 
-  // Fallback preference: document offset > userTimezone
-  const defaultTzOrOffset = docOffset || userTimezone;
+  // Fallback preference: DST-aware userTimezone > valid document offset
+  const defaultTzOrOffset = userTimezone || docOffset;
 
   const sections = findDescendantsByLocalName(root, 'section');
 
@@ -629,15 +654,24 @@ export function parseClinicalRecordBuffer(
         );
       }
 
+      const data = entry.getData();
+      totalUncompressedBytes += data.length;
+      if (totalUncompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+        throw new Error(
+          'Archive exceeds the maximum total uncompressed size for clinical records'
+        );
+      }
+
       try {
-        const data = entry.getData();
-        totalUncompressedBytes += data.length;
         const extracted = extractCcdaXml(data.toString('utf-8'), userTimezone);
         pkg.vitals.push(...extracted.vitals);
         pkg.labs.push(...extracted.labs);
         pkg.sourceDocuments.push(entry.path);
-      } catch {
-        // Ignore invalid XML entries inside archive
+      } catch (err) {
+        if (err instanceof Error && err.message.includes('exceeds maximum')) {
+          throw err;
+        }
+        // Ignore non-C-CDA or metadata XML entries inside archive
       }
 
       if (pkg.vitals.length + pkg.labs.length > MAX_EXTRACTED_RECORDS) {

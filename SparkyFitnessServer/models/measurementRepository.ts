@@ -1034,10 +1034,17 @@ async function getCustomMeasurementEntriesByDateRange(
   userId: string,
   startDate: string,
   endDate: string,
-  actingUserId: string = userId
+  actingUserId: string = userId,
+  source?: string
 ) {
   const client = await getClient(userId, actingUserId);
   try {
+    const params: unknown[] = [userId, startDate, endDate];
+    let sourceClause = '';
+    if (source) {
+      params.push(source);
+      sourceClause = ` AND cm.source = $${params.length}`;
+    }
     const result = await client.query(
       `SELECT cm.id, cm.category_id, cm.value, cm.notes, cm.source,
               cm.entry_date::TEXT, cm.entry_hour, cm.entry_timestamp,
@@ -1051,9 +1058,9 @@ async function getCustomMeasurementEntriesByDateRange(
        FROM custom_measurements cm
        JOIN custom_categories cc ON cm.category_id = cc.id
        WHERE cm.user_id = $1
-         AND cm.entry_date BETWEEN $2 AND $3
+         AND cm.entry_date BETWEEN $2 AND $3${sourceClause}
        ORDER BY cm.entry_date ASC, cm.entry_timestamp ASC, cm.id ASC`,
-      [userId, startDate, endDate]
+      params
     );
     return result.rows;
   } finally {
