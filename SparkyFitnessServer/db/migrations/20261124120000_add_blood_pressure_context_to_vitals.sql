@@ -1,7 +1,7 @@
 -- Blood pressure tracking: vitals_entries becomes the single home for readings.
 -- Adds the optional context a reading can carry (the same values Health Connect's
--- BloodPressureRecord uses, so synced readings keep them) and range checks for
--- new rows. Existing rows are untouched.
+-- BloodPressureRecord uses, so synced readings keep them) and range checks.
+-- Only impossible stored systolic/diastolic values are cleared; other rows are untouched.
 
 ALTER TABLE vitals_entries
     ADD COLUMN IF NOT EXISTS arm TEXT,
@@ -21,7 +21,18 @@ ALTER TABLE vitals_entries
     ADD CONSTRAINT chk_vitals_body_position
     CHECK (body_position IS NULL OR body_position IN ('sitting', 'standing', 'lying', 'reclining')) NOT VALID;
 
--- Plausible ranges for new rows only (NOT VALID leaves any existing synced rows alone).
+-- Plausible blood pressure ranges. An impossible stored value (a device bug)
+-- is cleared first: Postgres checks even a NOT VALID constraint against the new
+-- version of any row that is updated, so a leftover 310 would make every later
+-- update of that row fail, including a sync that only adds another vital.
+UPDATE vitals_entries
+SET systolic_mmhg = NULL
+WHERE systolic_mmhg IS NOT NULL AND systolic_mmhg NOT BETWEEN 30 AND 300;
+
+UPDATE vitals_entries
+SET diastolic_mmhg = NULL
+WHERE diastolic_mmhg IS NOT NULL AND diastolic_mmhg NOT BETWEEN 10 AND 200;
+
 ALTER TABLE vitals_entries DROP CONSTRAINT IF EXISTS chk_vitals_bp_range;
 ALTER TABLE vitals_entries
     ADD CONSTRAINT chk_vitals_bp_range
@@ -29,6 +40,7 @@ ALTER TABLE vitals_entries
         (systolic_mmhg IS NULL OR systolic_mmhg BETWEEN 30 AND 300)
         AND (diastolic_mmhg IS NULL OR diastolic_mmhg BETWEEN 10 AND 200)
     ) NOT VALID;
+ALTER TABLE vitals_entries VALIDATE CONSTRAINT chk_vitals_bp_range;
 
 -- Readings synced from Health Connect and Apple Health before blood pressure
 -- had its own home were stored as two custom measurements (systolic and

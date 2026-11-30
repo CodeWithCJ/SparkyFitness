@@ -1,5 +1,6 @@
 import React from 'react';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import Toast from 'react-native-toast-message';
 import BloodPressureAddScreen from '../../src/screens/BloodPressureAddScreen';
 import {
   useCreateBloodPressure,
@@ -7,6 +8,12 @@ import {
 } from '../../src/hooks/useBloodPressure';
 
 jest.mock('react-native-toast-message', () => ({ show: jest.fn() }));
+// The footer button's own time-window guard would hide the screen's re-entry
+// check, so let every press through and test the screen on its own.
+jest.mock('../../src/utils/duplicatePress', () => ({
+  ...jest.requireActual('../../src/utils/duplicatePress'),
+  createDuplicatePressGuard: () => () => true,
+}));
 jest.mock('../../src/components/CalendarSheet', () => 'CalendarSheet');
 jest.mock('../../src/components/TimeSheet', () => 'TimeSheet');
 const mockFeatures = { on: true };
@@ -70,6 +77,52 @@ describe('BloodPressureAddScreen', () => {
       })
     );
     expect(navigation.goBack).toHaveBeenCalled();
+  });
+
+  it('saves once when the button is pressed twice in the same frame', async () => {
+    const { getByLabelText, getByRole } = renderScreen();
+    fireEvent.changeText(getByLabelText('Systolic'), '122');
+    fireEvent.changeText(getByLabelText('Diastolic'), '79');
+    const save = getByRole('button', { name: 'Save' });
+    fireEvent.press(save);
+    fireEvent.press(save);
+    await waitFor(() => expect(createAsync).toHaveBeenCalled());
+    expect(createAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a failed save be tried again', async () => {
+    createAsync.mockRejectedValueOnce(new Error('offline'));
+    const { getByLabelText, getByRole } = renderScreen();
+    fireEvent.changeText(getByLabelText('Systolic'), '122');
+    fireEvent.changeText(getByLabelText('Diastolic'), '79');
+    fireEvent.press(getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(Toast.show).toHaveBeenCalled());
+    fireEvent.press(getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(createAsync).toHaveBeenCalledTimes(2));
+  });
+
+  it('labels the pulse and note fields and marks locked date and time', () => {
+    const { getByLabelText } = renderScreen({
+      reading: {
+        id: 'v1',
+        synced: true,
+        at: Date.parse('2026-11-25T07:28:00Z'),
+        systolic: 126,
+        diastolic: 88,
+        pulse: null,
+        arm: null,
+        bodyPosition: null,
+        note: null,
+      },
+    });
+    expect(getByLabelText('Pulse (bpm)')).toBeTruthy();
+    expect(getByLabelText('Note')).toBeTruthy();
+    expect(getByLabelText('Date').props.accessibilityState).toEqual(
+      expect.objectContaining({ disabled: true })
+    );
+    expect(getByLabelText('Time').props.accessibilityState).toEqual(
+      expect.objectContaining({ disabled: true })
+    );
   });
 
   it('does not save while systolic is not above diastolic', () => {

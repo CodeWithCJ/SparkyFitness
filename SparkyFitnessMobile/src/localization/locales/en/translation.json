@@ -11241,6 +11241,7 @@
     "dateFuture": "The date cannot be in the future.",
     "timeFuture": "The time cannot be in the future.",
     "syncedEditNote": "This reading came from a device or health app. Its values and time stay as measured; you can add the arm, position, pulse and a note.",
+    "note": "Note",
     "notePlaceholder": "Add a note (optional)",
     "categories": {
       "normal": "Normal",

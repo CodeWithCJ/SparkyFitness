@@ -187,12 +187,41 @@ describe('BloodPressureSection', () => {
     fireEvent.change(screen.getByLabelText('Pulse (bpm)'), {
       target: { value: '70' },
     });
+    fireEvent.change(screen.getByLabelText('Time'), {
+      target: { value: '09:30' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(updateBp).toHaveBeenCalled());
     const body = updateBp.mock.calls[0]?.[1];
     // The selected day is 2026-11-24; the reading belongs to the 20th.
     expect(body?.timestamp?.startsWith('2026-11-20')).toBe(true);
     expect(body?.pulse_bpm).toBe(70);
+  });
+
+  it('does not resend the time when only another field of a manual reading changes', async () => {
+    api.fetchVitals.mockResolvedValue([row({ id: 'manual-1' })]);
+    updateBp.mockResolvedValue(row());
+    renderSection();
+    await screen.findAllByText('138/86');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
+    fireEvent.change(screen.getByLabelText('Note'), {
+      target: { value: 'seated' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updateBp).toHaveBeenCalled());
+    const body = updateBp.mock.calls[0]?.[1];
+    // Whole minutes only: an unchanged time must not be written back, or the
+    // seconds a reading was logged with are lost.
+    expect(body).not.toHaveProperty('timestamp');
+    expect(body?.note).toBe('seated');
+  });
+
+  it('starts a new reading at a time that is not in the future', async () => {
+    // Another day than today starts at noon, never a fixed 08:00 that today
+    // could still be before.
+    renderSection('2026-11-24');
+    await screen.findByText('Log a reading');
+    expect(screen.getByLabelText('Time')).toHaveValue('12:00');
   });
 
   it('blocks a time in the future', async () => {

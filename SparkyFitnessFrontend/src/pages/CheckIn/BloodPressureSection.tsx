@@ -125,7 +125,16 @@ export const BloodPressureSection = ({
   const updateReading = useUpdateBloodPressureMutation();
   const deleteReading = useDeleteBloodPressureMutation();
 
-  const [form, setForm] = useState<FormState>(() => emptyForm('08:00'));
+  // The time a new reading starts at: now for today, noon for another day, so
+  // a new reading never starts in the future.
+  const defaultTimeFor = (day: string) => {
+    if (day !== todayInZone(timezone)) return '12:00';
+    const { hour, minute } = instantHourMinute(new Date(), timezone);
+    return `${pad(hour)}:${pad(minute)}`;
+  };
+  const [form, setForm] = useState<FormState>(() =>
+    emptyForm(defaultTimeFor(selectedDate))
+  );
   const [editingId, setEditingId] = useState<string | null>(null);
   // The day of the reading being edited: it keeps its own day, whichever day
   // is selected above.
@@ -146,15 +155,26 @@ export const BloodPressureSection = ({
   const editSession = useRef(0);
   const patchForm = (patch: Partial<FormState>) => {
     draftVersion.current += 1;
+    if (patch.time !== undefined) setTimeTouched(true);
     setForm((current) => ({ ...current, ...patch }));
   };
   const [toDelete, setToDelete] = useState<string | null>(null);
 
-  const defaultTime = () => {
-    if (selectedDate !== todayInZone(timezone)) return '12:00';
-    const { hour, minute } = instantHourMinute(new Date(), timezone);
-    return `${pad(hour)}:${pad(minute)}`;
-  };
+  const defaultTime = () => defaultTimeFor(selectedDate);
+  // Another day was picked: a new reading's untouched time follows it. Set
+  // during render (the documented way to reset state when a prop changes), not
+  // in an effect, so the form never shows the old day's time for a frame.
+  const [formDay, setFormDay] = useState(selectedDate);
+  const [timeTouched, setTimeTouched] = useState(false);
+  if (formDay !== selectedDate) {
+    setFormDay(selectedDate);
+    if (!editingId && !timeTouched) {
+      setForm((current) => ({
+        ...current,
+        time: defaultTimeFor(selectedDate),
+      }));
+    }
+  }
 
   const readings = useMemo<Reading[]>(() => {
     const rows: Reading[] = [];
@@ -192,6 +212,7 @@ export const BloodPressureSection = ({
   const resetForm = () => {
     draftVersion.current += 1;
     editSession.current += 1;
+    setTimeTouched(false);
     setForm(emptyForm(defaultTime()));
     setEditingId(null);
     setEditingDate(null);
@@ -298,16 +319,30 @@ export const BloodPressureSection = ({
           }
         }
       } else {
-        const body = {
-          timestamp: formInstant.toISOString(),
+        const values = {
           systolic_mmhg: systolicValue,
           diastolic_mmhg: diastolicValue,
           ...context,
         };
         if (editingId) {
-          await updateReading.mutateAsync({ id: editingId, body });
+          // Only a changed time moves the reading: the form holds whole
+          // minutes, so resending an unchanged time would drop the seconds a
+          // reading was logged with and could collide with another reading.
+          const timeChanged = !originalForm || form.time !== originalForm.time;
+          await updateReading.mutateAsync({
+            id: editingId,
+            body: timeChanged
+              ? { ...values, timestamp: formInstant.toISOString() }
+              : values,
+          });
+          if (editSession.current === submittedSession) {
+            setOriginalForm(form);
+          }
         } else {
-          await createReading.mutateAsync(body);
+          await createReading.mutateAsync({
+            ...values,
+            timestamp: formInstant.toISOString(),
+          });
         }
       }
     } catch {

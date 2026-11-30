@@ -122,8 +122,13 @@ const BloodPressureAddScreen: React.FC<Props> = ({ navigation, route }) => {
     ? pulseValid && !saving
     : valuesValid && pulseValid && dateValid && timeValid && !saving;
 
+  // `saving` is state, so two taps in the same frame can both see it false; a
+  // ref closes the gap, or the second create answers 409 after the screen has
+  // already closed.
+  const submitting = useRef(false);
   const handleSave = async () => {
-    if (!canSave) return;
+    if (!canSave || submitting.current) return;
+    submitting.current = true;
     const context = {
       pulse_bpm: pulse,
       arm,
@@ -166,6 +171,7 @@ const BloodPressureAddScreen: React.FC<Props> = ({ navigation, route }) => {
       }
       navigation.goBack();
     } catch (error) {
+      submitting.current = false;
       Toast.show({
         type: 'error',
         text1:
@@ -300,6 +306,9 @@ const BloodPressureAddScreen: React.FC<Props> = ({ navigation, route }) => {
             placeholder={t('bloodPressure.optional', {
               defaultValue: 'Optional',
             })}
+            accessibilityLabel={t('bloodPressure.pulse', {
+              defaultValue: 'Pulse (bpm)',
+            })}
           />
           {!pulseValid && (
             <Text className="text-xs text-text-danger-subtle">
@@ -351,6 +360,7 @@ const BloodPressureAddScreen: React.FC<Props> = ({ navigation, route }) => {
             disabled={editingSynced}
             className="flex-row items-center px-3 py-2.5 rounded-lg border border-border-subtle bg-raised min-h-11"
             accessibilityRole="button"
+            accessibilityState={{ disabled: editingSynced }}
             accessibilityLabel={t('bloodPressure.date', {
               defaultValue: 'Date',
             })}
@@ -377,6 +387,7 @@ const BloodPressureAddScreen: React.FC<Props> = ({ navigation, route }) => {
             disabled={editingSynced}
             className="flex-row items-center px-3 py-2.5 rounded-lg border border-border-subtle bg-raised min-h-11"
             accessibilityRole="button"
+            accessibilityState={{ disabled: editingSynced }}
             accessibilityLabel={t('bloodPressure.time', {
               defaultValue: 'Time',
             })}
@@ -399,6 +410,9 @@ const BloodPressureAddScreen: React.FC<Props> = ({ navigation, route }) => {
           onChangeText={setNote}
           placeholder={t('bloodPressure.notePlaceholder', {
             defaultValue: 'Add a note (optional)',
+          })}
+          accessibilityLabel={t('bloodPressure.note', {
+            defaultValue: 'Note',
           })}
           multiline
           maxLength={500}
