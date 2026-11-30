@@ -33,7 +33,7 @@ import {
 } from '../hooks/useSymptoms';
 import { useAppLocale } from '../localization';
 import { useToday } from '../hooks/useDeviceClock';
-import { toLocalDateString } from '../utils/dateUtils';
+import { getTodayDate, toLocalDateString } from '../utils/dateUtils';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
 import {
@@ -62,7 +62,10 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
   const { entryId, date } = route.params || {};
 
   const today = useToday();
-  const targetDate = date || today;
+  // A new entry's day is the day the form opened on, like `openedAt` below, so
+  // a form saved after midnight does not pair the new day with an old start.
+  const [openedOn] = useState(getTodayDate);
+  const targetDate = date || openedOn;
 
   const { definitions } = useSymptomDefinitions();
   const { entries } = useSymptomEntriesDetailed({
