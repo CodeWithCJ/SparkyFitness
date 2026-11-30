@@ -216,6 +216,21 @@ describe('sessionWindow', () => {
     });
   });
 
+  it("keeps Hevy's start seconds instead of the entry's minute", () => {
+    // Started 12:00:20 UTC; the entry stores 13:00 Berlin time, to the minute.
+    const window = sessionWindow(
+      {
+        ...session('entry-owner', 60),
+        entry_time: '13:00:00',
+        workout_start_time: '2026-11-25T12:00:20Z',
+        workout_end_time: '2026-11-25T13:00:40Z',
+      },
+      'Europe/Berlin'
+    );
+    expect(window!.startMs).toBe(Date.parse('2026-11-25T12:00:20Z'));
+    expect(window!.endMs).toBe(Date.parse('2026-11-25T13:00:40Z'));
+  });
+
   it('covers a Hevy workout of only timed exercises', () => {
     // 5 minutes on the longest entry, 60 minutes of workout.
     const window = sessionWindow(
