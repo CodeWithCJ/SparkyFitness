@@ -239,6 +239,22 @@ function OralCareFeatureRow() {
   );
 }
 
+/** Named and drawn like its Check-In tab. */
+function MindfulnessFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="mindfulness"
+      icon={Sparkles}
+      label={choiceFeatureLabel(t, 'mindfulness')}
+      description={t(
+        'settings.features.mindfulness.description',
+        'Log breathing and meditation sessions, with a breathing pacer and a meditation timer.'
+      )}
+    />
+  );
+}
+
 function AiCoachesFeatureRow() {
   const { t } = useTranslation();
   return (
@@ -267,6 +283,8 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <BloodPressureFeatureRow />;
     case 'oralCare':
       return <OralCareFeatureRow />;
+    case 'mindfulness':
+      return <MindfulnessFeatureRow />;
     case 'aiCoaches':
       return <AiCoachesFeatureRow />;
   }

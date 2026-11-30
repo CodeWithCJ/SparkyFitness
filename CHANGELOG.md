@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.13.2](https://github.com/CodeWithCJ/SparkyFitness/compare/v1.13.1...v1.13.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **build:** run the EAS Android build serially so a cold compile fits in memory ([#3891](https://github.com/CodeWithCJ/SparkyFitness/issues/3891)) ([db15e2d](https://github.com/CodeWithCJ/SparkyFitness/commit/db15e2d0834e3a1b935f49137e6862ba59e706fe))
+* **mobile:** remove Android NotificationListenerService to unblock Play Protect sideloading ([#3896](https://github.com/CodeWithCJ/SparkyFitness/issues/3896)) ([b34d252](https://github.com/CodeWithCJ/SparkyFitness/commit/b34d252ffba2923825d863e9c69ccc95931f054d))
+* **web:** don't read feature switches or cycle settings while signed out ([#3887](https://github.com/CodeWithCJ/SparkyFitness/issues/3887)) ([fc03bfd](https://github.com/CodeWithCJ/SparkyFitness/commit/fc03bfd6e24074be88b42b61077f99cda0fb989a))
+
 ## [1.13.1](https://github.com/CodeWithCJ/SparkyFitness/compare/v1.13.0...v1.13.1) (2026-11-30)
 
 

@@ -16,8 +16,8 @@ const NO_HIDDEN_CATEGORIES: ReadonlySet<string> = new Set();
  * Which optional features (#3487) show on this website, from the shared
  * registry. Every entry point to one (tab, + menu item, link) asks this
  * instead of reading where the switch is stored: the website's own
- * `feature_choices` (medications, lab results, oral care, AI coaches), or for
- * cycle its account-wide switch in `cycle_settings.enabled`.
+ * `feature_choices` (medications, lab results, oral care, mindfulness, AI
+ * coaches), or for cycle its account-wide switch in `cycle_settings.enabled`.
  *
  * While a value is loading or could not be read, or the server is older than
  * Features, `isEnabled` gives the feature's default (cycle off, as before
@@ -33,12 +33,20 @@ const NO_HIDDEN_CATEGORIES: ReadonlySet<string> = new Set();
  * they follow `isEnabled` for the owner, and someone acting for the owner
  * sees them as their permissions allow. For the same reason nothing is in
  * `hiddenCustomCategories` while acting on behalf.
+ *
+ * Nothing is read while nobody is signed in: the chat button, which asks
+ * whether coaches are on, is mounted on the sign-in pages too, and there the
+ * server refuses both reads (the cycle one would also show its error). The
+ * defaults apply, as while loading.
  */
 export function useWebFeatures() {
-  const { isActingOnBehalf } = useActiveUser();
-  const { data: cycleSettings } = useCycleSettings();
+  const { isActingOnBehalf, activeUserId } = useActiveUser();
+  const signedIn = activeUserId !== null;
+  const { data: cycleSettings } = useCycleSettings({ enabled: signedIn });
   const cycleEnabled = cycleSettings?.enabled;
-  const { data: choicesResponse } = useFeatureChoicesQuery();
+  const { data: choicesResponse } = useFeatureChoicesQuery({
+    enabled: signedIn,
+  });
   const choices = choicesResponse?.feature_choices;
   const sources = useMemo(
     () => ({ choices, cycleEnabled }),

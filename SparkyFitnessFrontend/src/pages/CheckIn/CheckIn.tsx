@@ -132,6 +132,7 @@ const CheckIn = () => {
       id: 'mindfulness',
       label: t('checkIn.tabs.mindfulness', 'Mindfulness'),
       icon: Sparkles,
+      feature: 'mindfulness',
     },
     {
       id: 'oralCare',
@@ -310,7 +311,9 @@ const CheckIn = () => {
         </TabsContent>
 
         <TabsContent value="mindfulness" className="focus-visible:outline-none">
-          <MindfulnessSection selectedDate={selectedDate} />
+          <FeatureRoute feature="mindfulness">
+            <MindfulnessSection selectedDate={selectedDate} />
+          </FeatureRoute>
         </TabsContent>
 
         <TabsContent value="oralCare" className="focus-visible:outline-none">

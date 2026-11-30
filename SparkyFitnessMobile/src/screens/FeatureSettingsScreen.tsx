@@ -277,6 +277,28 @@ function OralCareFeatureRows() {
   );
 }
 
+/**
+ * The breathing and meditation timers live on MindfulnessDetail and
+ * MindfulnessLog, which the switch does not guard (the Dashboard card shows
+ * insights only), so a timer already open is never cut off.
+ */
+function MindfulnessFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="mindfulness"
+      icon="exercise-yoga"
+      title={t('featureSettings.mindfulness.title', {
+        defaultValue: 'Mindfulness',
+      })}
+      description={t('featureSettings.mindfulness.description', {
+        defaultValue:
+          'Log breathing and meditation sessions, with a breathing pacer and a meditation timer.',
+      })}
+    />
+  );
+}
+
 /** AI coaches (#2013): messages from coaches in Sparky chat. Off by default. */
 function AiCoachesFeatureRows() {
   const { t } = useTranslation();
@@ -307,6 +329,8 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <BloodPressureFeatureRows />;
     case 'oralCare':
       return <OralCareFeatureRows />;
+    case 'mindfulness':
+      return <MindfulnessFeatureRows />;
     case 'aiCoaches':
       return <AiCoachesFeatureRows />;
   }

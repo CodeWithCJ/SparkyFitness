@@ -104,6 +104,9 @@ export function choiceFeatureLabel(
     case 'oralCare':
       // No tab of its own: it lives on Check-In and Reports.
       return t('oralCare.title', 'Oral care');
+    case 'mindfulness':
+      // No module tab: named like its Check-In tab, its only place.
+      return t('checkIn.tabs.mindfulness', 'Mindfulness');
     case 'aiCoaches':
       return t('coaches.settings.title', 'Coaches');
   }
