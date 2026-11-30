@@ -37,6 +37,7 @@ export const ADD_MENU_ITEM_FEATURES: Partial<
 > = {
   wellness: 'cycle',
   oralCare: 'oralCare',
+  mindfulness: 'mindfulness',
 };
 
 /** How many big cards the sheet has room for: two rows of two. */
