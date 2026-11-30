@@ -82,11 +82,19 @@ export function resolveWatchSetTargets(
             modality
           )
         : null;
-      // Only a length typed on the phone makes the watch count down. The gray
-      // value from last time is a hint, not a target: the phone runs a
-      // stopwatch from zero for it, so the watch must too.
-      const durationSec =
-        ownDuration != null && ownDuration > 0 ? ownDuration : null;
+      // A set started from a plan or saved workout keeps its length in the
+      // planned values until it is edited, and the phone's focus view counts
+      // that down (`timedTargetForSet`), so the watch must too.
+      const planned = durationLike
+        ? sources.plannedSetValues[String(set.id)]
+        : undefined;
+      const plannedDuration =
+        planned != null ? effectiveSetDurationSec(planned, modality) : null;
+      // Only a length typed on the phone or planned makes the watch count
+      // down. The gray value from last time is a hint, not a target: the
+      // phone runs a stopwatch from zero for it, so the watch must too.
+      const target = ownDuration ?? plannedDuration;
+      const durationSec = target != null && target > 0 ? target : null;
       // Last time's length, shown in gray on the idle stopwatch like the
       // phone's gray value. Only when no length was typed for this set.
       const previousDurationSec =

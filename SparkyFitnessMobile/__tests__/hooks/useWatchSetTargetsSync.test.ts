@@ -463,6 +463,32 @@ describe('useWatchSetTargetsSync', () => {
     expect(targets[1]).not.toHaveProperty('targetReps');
   });
 
+  it("counts down a hold's planned length from a saved workout", () => {
+    const session = makeSession();
+    session.exercises[0].exercise_snapshot = {
+      id: 'ex-1',
+      name: 'Plank',
+      modality: 'duration',
+    } as (typeof session.exercises)[0]['exercise_snapshot'];
+    act(() => {
+      useActiveWorkoutStore.setState({
+        session,
+        sessionId: 'session-1',
+        watchArmedAt: ARMED_AT,
+        // The set itself is empty: the plan keeps its length until an edit.
+        plannedSetValues: {
+          '101': { weight: null, reps: null, duration: 51, distance: null },
+          '102': { weight: null, reps: null, duration: 64, distance: null },
+        },
+      });
+    });
+    renderHook(() => useWatchSetTargetsSync(true));
+    expect(mockUpdateSetTargets.mock.calls[0][0].targets).toEqual([
+      { setId: '101', targetDurationSec: 51 },
+      { setId: '102', targetDurationSec: 64 },
+    ]);
+  });
+
   it("does not turn last time's hold into a countdown", () => {
     const session = makeSession();
     session.exercises[0].exercise_snapshot = {
