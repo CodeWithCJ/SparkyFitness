@@ -1,5 +1,6 @@
 /**
- * GET /exercise-entries/:id carries the same `activity_sport` as the diary
+ * GET /exercise-entries/:id answers the VO2 flag as a boolean and carries the
+ * same `activity_sport` as the diary
  * lists, so the app's cardio session screen shows the VO2 max switch for
  * exactly the runs the report counts, whatever the entry is named.
  */
@@ -76,4 +77,24 @@ describe('getExerciseEntryById activity_sport', () => {
     const entry = await exerciseService.getExerciseEntryById(USER_ID, ENTRY_ID);
     expect(entry).not.toHaveProperty('activity_sport');
   });
+
+  it.each([
+    [null, false],
+    [undefined, false],
+    [true, true],
+  ])(
+    'answers the stored VO2 flag %s as the boolean %s',
+    async (stored, expected) => {
+      vi.mocked(getActivitySportsByEntryId).mockResolvedValue(new Map());
+      vi.mocked(exerciseEntryDb.getExerciseEntryById).mockResolvedValue({
+        id: ENTRY_ID,
+        exclude_from_vo2_estimate: stored,
+      } as never);
+      const entry = await exerciseService.getExerciseEntryById(
+        USER_ID,
+        ENTRY_ID
+      );
+      expect(entry).toMatchObject({ exclude_from_vo2_estimate: expected });
+    }
+  );
 });

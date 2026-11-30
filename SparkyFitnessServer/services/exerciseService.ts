@@ -543,6 +543,9 @@ async function getExerciseEntryById(authenticatedUserId: any, id: any) {
     }
     return {
       ...entry,
+      // Only true is stored (NULL counts), so answer the boolean the response
+      // schema declares, as the diary and history lists do.
+      exclude_from_vo2_estimate: entry?.exclude_from_vo2_estimate === true,
       activity_details: activityDetails,
       ...(activitySport ? { activity_sport: activitySport } : {}),
     };
