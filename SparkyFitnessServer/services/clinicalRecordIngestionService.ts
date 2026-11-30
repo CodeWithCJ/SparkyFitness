@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import { v5 as uuidv5 } from 'uuid';
+import { log } from '../config/logging.js';
+import { describeError, publicErrorMessage } from '../utils/errors.js';
 import measurementService from './measurementService.js';
 import * as labResultRepository from '../models/labResultRepository.js';
 import {
@@ -36,12 +38,21 @@ function deriveLabsFingerprintRequestId(labs: ParsedLab[]): string {
   return uuidv5(hash, CLINICAL_IMPORT_UUID_NAMESPACE);
 }
 
+function parseIsoOffsetMinutes(isoTimestamp: string): number | null {
+  if (/Z$/i.test(isoTimestamp)) return 0;
+  const m = isoTimestamp.match(/([+-])(\d{2}):(\d{2})$/);
+  if (!m) return null;
+  const sign = m[1] === '-' ? -1 : 1;
+  return sign * (parseInt(m[2], 10) * 60 + parseInt(m[3], 10));
+}
+
 function buildDateGroupRequestId(
   baseRequestId: string,
-  entryDate: string
+  entryDate: string,
+  chunkFingerprint: string
 ): string {
   return uuidv5(
-    `${baseRequestId}_${entryDate}`,
+    `${baseRequestId}_${entryDate}_${chunkFingerprint}`,
     CLINICAL_IMPORT_UUID_NAMESPACE
   );
 }
@@ -89,19 +100,24 @@ export async function executeClinicalImport(
 
   // 1. Ingest vitals through measurementService.processHealthData
   if (data.vitals && data.vitals.length > 0) {
-    const healthDataArray = data.vitals
-      .filter((v) => v.kind && v.kind in VITAL_SPECS)
-      .map((v) => {
-        const spec = VITAL_SPECS[v.kind as keyof typeof VITAL_SPECS];
-        return {
-          type: spec.sparkyType,
-          value: v.value,
-          unit: spec.unit,
-          date: v.isoDate,
-          timestamp: v.recordedAt,
-          source: sourceLabel,
-        };
-      });
+    const sortedVitals = [...data.vitals]
+      .filter((v) => v.kind && Object.hasOwn(VITAL_SPECS, v.kind))
+      .sort((a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt));
+    const healthDataArray = sortedVitals.map((v) => {
+      const spec = VITAL_SPECS[v.kind as keyof typeof VITAL_SPECS];
+      const offsetMinutes = parseIsoOffsetMinutes(v.recordedAt);
+      return {
+        type: spec.sparkyType,
+        value: v.value,
+        unit: spec.unit,
+        date: v.isoDate,
+        timestamp: v.recordedAt,
+        ...(offsetMinutes !== null
+          ? { record_utc_offset_minutes: offsetMinutes }
+          : {}),
+        source: sourceLabel,
+      };
+    });
 
     try {
       const result = await measurementService.processHealthData(
@@ -121,9 +137,11 @@ export async function executeClinicalImport(
         }
       }
     } catch (err) {
-      errors.push(
-        `Failed to process vitals: ${err instanceof Error ? err.message : String(err)}`
+      log(
+        'error',
+        `Error processing vitals during clinical record import: ${describeError(err)}`
       );
+      errors.push(`Failed to process vitals: ${publicErrorMessage(err)}`);
     }
   }
 
@@ -139,7 +157,10 @@ export async function executeClinicalImport(
 
     if (numericLabs.length > 0) {
       const resolvePreset = (lab: ParsedLab) => {
-        const loincName = lab.loinc ? LOINC_TO_LAB_NAME[lab.loinc] : undefined;
+        const loincName =
+          lab.loinc && Object.hasOwn(LOINC_TO_LAB_NAME, lab.loinc)
+            ? LOINC_TO_LAB_NAME[lab.loinc]
+            : undefined;
         return (
           (loincName ? findLabMarkerPreset(loincName) : undefined) ??
           findLabMarkerPreset(lab.markerName)
@@ -156,45 +177,37 @@ export async function executeClinicalImport(
       };
 
       const seenLabSignatures = new Set<string>();
-      if (
-        typeof labResultRepository.listLabResults === 'function' &&
-        typeof labResultRepository.listLabMarkers === 'function'
-      ) {
-        const sortedDates = numericLabs
-          .map((l) => l.entryDate)
-          .sort((a, b) => a.localeCompare(b));
-        const [existingMarkers, existingResults] = await Promise.all([
-          labResultRepository.listLabMarkers(userId, actor),
-          labResultRepository.listLabResults(
-            userId,
-            {
-              startDate: sortedDates[0],
-              endDate: sortedDates[sortedDates.length - 1],
-              limit: 5000,
-            },
-            actor
-          ),
-        ]);
-        const customNameById = new Map<string, string>(
-          (existingMarkers || []).map((m) => [
-            m.id,
-            m.name.trim().toLowerCase(),
-          ])
-        );
-        for (const r of existingResults || []) {
-          if (r.value_numeric === null || r.value_numeric === undefined) {
-            continue;
-          }
-          const markerToken = r.marker_key
-            ? `key:${r.marker_key}`
-            : r.custom_marker_id && customNameById.has(r.custom_marker_id)
-              ? `name:${customNameById.get(r.custom_marker_id)}`
-              : null;
-          if (markerToken) {
-            seenLabSignatures.add(
-              `${markerToken}|${r.entry_date}|${Number(r.value_numeric)}|${normUnit(r.unit)}`
-            );
-          }
+      const sortedDates = numericLabs
+        .map((l) => l.entryDate)
+        .sort((a, b) => a.localeCompare(b));
+      const [existingMarkers, existingResults] = await Promise.all([
+        labResultRepository.listLabMarkers(userId, actor),
+        labResultRepository.listLabResults(
+          userId,
+          {
+            startDate: sortedDates[0],
+            endDate: sortedDates[sortedDates.length - 1],
+            limit: 5000,
+          },
+          actor
+        ),
+      ]);
+      const customNameById = new Map<string, string>(
+        (existingMarkers || []).map((m) => [m.id, m.name.trim().toLowerCase()])
+      );
+      for (const r of existingResults || []) {
+        if (r.value_numeric === null || r.value_numeric === undefined) {
+          continue;
+        }
+        const markerToken = r.marker_key
+          ? `key:${r.marker_key}`
+          : r.custom_marker_id && customNameById.has(r.custom_marker_id)
+            ? `name:${customNameById.get(r.custom_marker_id)}`
+            : null;
+        if (markerToken) {
+          seenLabSignatures.add(
+            `${markerToken}|${r.entry_date}|${Number(r.value_numeric)}|${normUnit(r.unit)}`
+          );
         }
       }
 
@@ -233,12 +246,18 @@ export async function executeClinicalImport(
               chunkIdx * MAX_RESULTS_PER_REPORT,
               (chunkIdx + 1) * MAX_RESULTS_PER_REPORT
             );
+            const chunkFingerprint = deriveLabsFingerprintRequestId(chunk);
             const chunkRequestId =
               totalChunks === 1
-                ? buildDateGroupRequestId(baseRequestId, entryDate)
+                ? buildDateGroupRequestId(
+                    baseRequestId,
+                    entryDate,
+                    chunkFingerprint
+                  )
                 : buildDateGroupRequestId(
                     baseRequestId,
-                    `${entryDate}_part_${chunkIdx + 1}`
+                    `${entryDate}_part_${chunkIdx + 1}`,
+                    chunkFingerprint
                   );
 
             const reportPayload = {
@@ -269,8 +288,12 @@ export async function executeClinicalImport(
                 labsImported += (reportRes.results || []).length;
               }
             } catch (err) {
+              log(
+                'error',
+                `Error importing lab report during clinical record import: ${describeError(err)}`
+              );
               errors.push(
-                `Failed to import lab report for ${entryDate}${totalChunks > 1 ? ` (part ${chunkIdx + 1})` : ''}: ${err instanceof Error ? err.message : String(err)}`
+                `Failed to import lab report for ${entryDate}${totalChunks > 1 ? ` (part ${chunkIdx + 1})` : ''}: ${publicErrorMessage(err)}`
               );
             }
           }

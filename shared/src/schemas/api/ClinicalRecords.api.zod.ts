@@ -73,8 +73,8 @@ export type ClinicalImportVitalInput = z.infer<
 >;
 
 export const clinicalImportExecuteRequestSchema = z.object({
-  vitals: z.array(clinicalImportVitalInputSchema).optional(),
-  labs: z.array(parsedLabSchema).optional(),
+  vitals: z.array(clinicalImportVitalInputSchema).max(50000).optional(),
+  labs: z.array(parsedLabSchema).max(50000).optional(),
   clientRequestId: z.string().uuid().optional(),
 });
 export type ClinicalImportExecuteRequest = z.infer<

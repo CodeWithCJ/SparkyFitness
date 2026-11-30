@@ -2426,11 +2426,7 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
     ),
   ].sort();
   const seenClinicalKeys = new Set<string>();
-  if (
-    clinicalDates.length > 0 &&
-    typeof measurementRepository.getCustomMeasurementEntriesByDateRange ===
-      'function'
-  ) {
+  if (clinicalDates.length > 0) {
     const existingRows =
       (await measurementRepository.getCustomMeasurementEntriesByDateRange(
         String(ctx.userId),

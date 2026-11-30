@@ -343,4 +343,45 @@ describe('Clinical Record Parser Service', () => {
     expect(res.labs).toHaveLength(1);
     expect(res.labs[0].markerName).toBe('Glucose');
   });
+
+  it('ignores Object.prototype code keys and non-finite numeric values', () => {
+    const xml = `
+      <ClinicalDocument xmlns="urn:hl7-org:v3">
+        <component>
+          <structuredBody>
+            <component>
+              <section>
+                <code code="8716-3"/>
+                <entry>
+                  <observation classCode="OBS" moodCode="EVN">
+                    <code code="toString"/>
+                    <statusCode code="completed"/>
+                    <effectiveTime value="20261127100000"/>
+                    <value value="120" unit="mmHg"/>
+                  </observation>
+                </entry>
+              </section>
+            </component>
+            <component>
+              <section>
+                <code code="30954-2"/>
+                <entry>
+                  <observation classCode="OBS" moodCode="EVN">
+                    <code code="toString"/>
+                    <statusCode code="completed"/>
+                    <effectiveTime value="20261127100000"/>
+                    <value value="Infinity" unit="mg/dL"/>
+                  </observation>
+                </entry>
+              </section>
+            </component>
+          </structuredBody>
+        </component>
+      </ClinicalDocument>
+    `;
+
+    const res = extractCcdaXml(xml);
+    expect(res.vitals).toHaveLength(0);
+    expect(res.labs).toHaveLength(0);
+  });
 });

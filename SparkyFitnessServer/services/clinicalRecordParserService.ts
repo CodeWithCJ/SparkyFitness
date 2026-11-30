@@ -482,7 +482,9 @@ export function extractCcdaXml(
 
         const codeNode = findFirstChildByLocalName(obs, 'code');
         const code = codeNode?.attributes['code'] || '';
-        const kind = LOINC_TO_VITAL_KIND[code];
+        const kind = Object.hasOwn(LOINC_TO_VITAL_KIND, code)
+          ? LOINC_TO_VITAL_KIND[code]
+          : undefined;
         if (!kind) continue;
 
         const effTime = findFirstChildByLocalName(obs, 'effectiveTime');
@@ -499,7 +501,7 @@ export function extractCcdaXml(
         const valNode = findFirstChildByLocalName(obs, 'value');
         if (!valNode) continue;
         const rawVal = parseFloat(valNode.attributes['value'] || '');
-        if (isNaN(rawVal)) continue;
+        if (!Number.isFinite(rawVal)) continue;
 
         const unit = valNode.attributes['unit'] || '';
         const normalized = normalizeVitalValue(kind, rawVal, unit);
@@ -549,7 +551,9 @@ export function extractCcdaXml(
         const codeNode = findFirstChildByLocalName(obs, 'code');
         const code = codeNode?.attributes['code'] || '';
 
-        let markerName = LOINC_TO_LAB_NAME[code];
+        let markerName = Object.hasOwn(LOINC_TO_LAB_NAME, code)
+          ? LOINC_TO_LAB_NAME[code]
+          : undefined;
         if (!markerName) {
           const origText = findFirstChildByLocalName(
             codeNode || obs,
@@ -572,7 +576,7 @@ export function extractCcdaXml(
 
         if (valNode) {
           const rawNum = parseFloat(valNode.attributes['value'] || '');
-          if (!isNaN(rawNum)) {
+          if (Number.isFinite(rawNum)) {
             valueNumeric = rawNum;
           } else {
             const rawText = getElementText(valNode).trim();
@@ -596,11 +600,11 @@ export function extractCcdaXml(
             const high = findDescendantsByLocalName(obsRange, 'high')[0];
             if (low && low.attributes['value']) {
               const val = parseFloat(low.attributes['value']);
-              if (!isNaN(val)) refRangeLow = val;
+              if (Number.isFinite(val)) refRangeLow = val;
             }
             if (high && high.attributes['value']) {
               const val = parseFloat(high.attributes['value']);
-              if (!isNaN(val)) refRangeHigh = val;
+              if (Number.isFinite(val)) refRangeHigh = val;
             }
           }
         }

@@ -53,6 +53,22 @@ router.use((req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
+function handleFileUpload(req: Request, res: Response, next: NextFunction) {
+  upload.single('file')(req, res, (err: unknown) => {
+    if (!err) {
+      next();
+      return;
+    }
+    if (err instanceof multer.MulterError) {
+      const multerErr = err as Error & { code?: string };
+      const status = multerErr.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+      res.status(status).json({ error: multerErr.message });
+      return;
+    }
+    next(err);
+  });
+}
+
 function actingUsers(req: Request) {
   const targetUserId = req.userId as string;
   const authenticatedUserId = (req.originalUserId ||
@@ -68,7 +84,7 @@ function actingUsers(req: Request) {
  */
 router.post(
   '/preview',
-  upload.single('file'),
+  handleFileUpload,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       // @ts-expect-error TS(2339): Property 'file' added by multer middleware
@@ -102,47 +118,13 @@ router.post(
 
 /**
  * POST /api/v2/clinical-records/import
- * Accepts JSON body with selected vitals and labs to import.
- * Or multipart/form-data with "file" to directly ingest all contents.
+ * Accepts JSON body with reviewed vitals and labs to import.
  */
 router.post(
   '/import',
-  upload.single('file'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { targetUserId, authenticatedUserId } = actingUsers(req);
-
-      // If file uploaded directly:
-      // @ts-expect-error TS(2339): Property 'file' added by multer middleware
-      if (req.file && req.file.buffer) {
-        let preview;
-        try {
-          const userTz = await loadUserTimezone(targetUserId);
-          preview = previewClinicalRecord(
-            // @ts-expect-error TS(2339): Property 'file' added by multer middleware
-            req.file.buffer,
-            // @ts-expect-error TS(2339): Property 'file' added by multer middleware
-            req.file.originalname,
-            userTz
-          );
-        } catch (parseError) {
-          throw new ValidationError(
-            `Failed to parse clinical record: ${parseError instanceof Error ? parseError.message : String(parseError)}`
-          );
-        }
-        const importPayload = {
-          vitals: preview.vitals,
-          labs: preview.labs,
-        };
-        const validatedPayload =
-          clinicalImportExecuteRequestSchema.parse(importPayload);
-        const result = await executeClinicalImport(
-          targetUserId,
-          validatedPayload,
-          authenticatedUserId
-        );
-        return res.status(201).json(result);
-      }
 
       // JSON payload containing confirmed/reviewed entries:
       if (!req.body || typeof req.body !== 'object') {
