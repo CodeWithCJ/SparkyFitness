@@ -85,7 +85,10 @@ export function resolveWatchSetTargets(
       // A set started from a plan or saved workout keeps its length in the
       // planned values until it is edited, and the phone's focus view counts
       // that down (`timedTargetForSet`), so the watch must too.
-      const planned = durationLike
+      // Holds only: a cardio set's planned time is no countdown on the phone.
+      const plannedHold =
+        modality === 'duration' || isWeightDurationModality(modality);
+      const planned = plannedHold
         ? sources.plannedSetValues[String(set.id)]
         : undefined;
       const plannedDuration =

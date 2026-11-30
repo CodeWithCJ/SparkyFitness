@@ -463,6 +463,28 @@ describe('useWatchSetTargetsSync', () => {
     expect(targets[1]).not.toHaveProperty('targetReps');
   });
 
+  it("does not count down a cardio set's planned time", () => {
+    const session = makeSession();
+    session.exercises[0].exercise_snapshot = {
+      id: 'ex-1',
+      name: 'Run',
+      modality: 'duration_distance',
+    } as (typeof session.exercises)[0]['exercise_snapshot'];
+    act(() => {
+      useActiveWorkoutStore.setState({
+        session,
+        sessionId: 'session-1',
+        watchArmedAt: ARMED_AT,
+        plannedSetValues: {
+          '101': { weight: null, reps: null, duration: 600, distance: null },
+        },
+      });
+    });
+    renderHook(() => useWatchSetTargetsSync(true));
+    const targets = mockUpdateSetTargets.mock.calls[0][0].targets;
+    expect(targets[0]).not.toHaveProperty('targetDurationSec');
+  });
+
   it("counts down a hold's planned length from a saved workout", () => {
     const session = makeSession();
     session.exercises[0].exercise_snapshot = {
