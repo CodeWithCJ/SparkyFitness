@@ -46,7 +46,8 @@
       "scheduleHint": "設定呢隻藥一日之內幾多次、幾點食.",
       "doseOverride": "劑量",
       "addTimeSlot": "再加一個時間",
-      "removeTimeSlot": "移除時段 {{index}}"
+      "removeTimeSlot": "移除時段 {{index}}",
+      "calculatedTotalDose": "每次總劑量：{{amount}} {{unit}}"
     },
     "detail": {
       "deleteTitle": "刪除藥物",
@@ -1427,7 +1428,13 @@
       "rampDown": "減輕",
       "rampAmountLabel": "每組增加嘅重量（{{unit}}）",
       "rampPlaceholder": "關閉（{{unit}}）",
-      "rampHint": "喺同一場訓練入面，第一組之後嘅每組正式組會自動預填加重（或減輕）呢個量，熱身組同降重組會跳過."
+      "rampHint": "喺同一場訓練入面，第一組之後嘅每組正式組會自動預填加重（或減輕）呢個量，熱身組同降重組會跳過.",
+      "deloadAfterMisses": "減載前可以有幾次唔達標",
+      "deloadPercent": "減載 %",
+      "amrapBonusReps": "AMRAP 額外次數門檻",
+      "amrapBonusMultiplier": "加幅倍數",
+      "optionOff": "關",
+      "failureHint": "一次達唔到目標會維持重量；當連續達唔到目標嘅次數超過上限，下一次就會按減載 % 降重（留空即 10%）。最後一組做 AMRAP（或者做到力竭）而又達到額外次數，就會將下次加幅乘以倍數（留空即 2×）."
     },
     "failedToDeleteWorkout": "無法由日誌刪除已放棄嘅訓練時段.",
     "now": {
@@ -1450,7 +1457,8 @@
         "pauseLabel": "暫停 {{name}} 動畫",
         "playLabel": "播放 {{name}} 動畫",
         "openFullScreen": "全螢幕睇 {{name}} 圖片",
-        "openFullScreenHint": "開張圖俾您放大睇"
+        "openFullScreenHint": "開張圖俾您放大睇",
+        "expandFullScreen": "全螢幕打開 {{name}} 圖片"
       },
       "sets": {
         "weightHeader": "重量（{{unit}}）",
@@ -1466,7 +1474,9 @@
         "label": "第 {{number}} 個動作，共 {{total}} 個，{{name}}，{{status}}",
         "done": "已完成",
         "inProgress": "進行緊",
-        "todo": "未開始"
+        "todo": "未開始",
+        "add": "加入",
+        "addExercise": "加入動作"
       },
       "plan": "計劃：{{sets}} × {{reps}}",
       "lastTime": "上次：{{sets}}",
@@ -1474,7 +1484,178 @@
       "next": "下一項",
       "previousLabel": "上一個動作，{{name}}",
       "nextLabel": "下一個動作，{{name}}",
-      "backToCurrent": "返去而家"
+      "backToCurrent": "返去而家",
+      "header": {
+        "position": "動作 {{position}}／{{total}}",
+        "list": "動作清單",
+        "heartRate": "心率 {{bpm}} bpm",
+        "calories": "能量 {{value}} {{unit}}"
+      },
+      "now": {
+        "label": "而家 · {{name}}",
+        "set": "第 {{number}}／{{total}} 組",
+        "tapBack": "撳一下：返回",
+        "a11y": "返回目前動作"
+      },
+      "preview": {
+        "set": "組",
+        "prev": "上次",
+        "reps": "次數",
+        "doNow": "即刻做",
+        "doNowLabel": "即刻做 {{name}}",
+        "doNowHeld": "要先完成或者取消目前嘅計時"
+      },
+      "superset": {
+        "title": "超級組 {{letter}}",
+        "summary_other": "{{count}} 輪 · {{order}}，{{last}} 之後休息",
+        "then": "然後",
+        "round": "第 {{round}} 輪 · {{badge}}",
+        "prev": "上次 {{value}}",
+        "log": "記錄本組",
+        "logGoTo": "記錄本組 · 去 {{badge}}",
+        "seconds": "秒",
+        "addRound": "加一輪",
+        "matchRounds_other": "將組數配合 {{count}} 輪",
+        "done": "超級組完成"
+      },
+      "hero": {
+        "label": "第 {{setNumber}}／{{total}} 組",
+        "setNumber": "第 {{setNumber}} 組",
+        "typedSet": "第 {{letter}} 組",
+        "fill": "上次 {{value}}",
+        "fillLabel": "用 {{value}} 填第 {{setNumber}} 組",
+        "planReps_other": "計劃 {{count}} 次",
+        "logSet": "記錄本組"
+      },
+      "plates": {
+        "perSide": "每邊：",
+        "onBar": "裝喺 {{bar}} {{unit}} 嘅槓鈴上面",
+        "nearest": "最接近 {{weight}} {{unit}}",
+        "perSideLower": "每邊",
+        "calculator": "槓片計算器"
+      },
+      "planShort": "計劃 {{sets}} × {{reps}}",
+      "lastTimeShort": "上次 {{sets}}",
+      "bestLabel": "最佳",
+      "rest": {
+        "skip": "跳過休息",
+        "next": "下一組：{{value}}",
+        "pausedTarget": "休息暫停 · 目標 {{time}}",
+        "labelTarget": "休息 · 目標 {{time}}",
+        "minus15": "−15 秒",
+        "plus15": "+15 秒",
+        "resumeButton": "繼續",
+        "pauseButton": "暫停",
+        "skipShort": "跳過"
+      },
+      "hold": {
+        "startNow": "即刻開始計時",
+        "end": "結束計時並記錄本組",
+        "getReady": "準備",
+        "holding": "保持緊",
+        "plan": "計劃 {{time}}",
+        "left": "剩",
+        "held": "已保持",
+        "startNowButton": "即刻開始",
+        "cancel": "取消",
+        "endButton": "結束計時",
+        "setNumber": "第 {{number}} 組",
+        "ready": "準備好",
+        "planWord": "計劃",
+        "stopwatch": "計時器",
+        "timeSeconds": "時間（秒）",
+        "timeInput": "保持時間（秒）",
+        "decreaseTime": "減少保持時間",
+        "increaseTime": "增加保持時間",
+        "startHold": "開始計時",
+        "startsInShort": "幾耐後開始",
+        "pastPlan": "超出計劃",
+        "cap": "上限 {{time}}",
+        "overPlan": "超出計劃",
+        "logs": "記錄 {{time}}"
+      },
+      "exercises": {
+        "title": "動作",
+        "add": "加入動作",
+        "undo": "撤銷本組",
+        "back": "返回運動",
+        "end": "結束運動",
+        "superset": "超級組",
+        "supersetHeader": "超級組",
+        "supersetMember": "超級組 {{badge}}",
+        "setsProgress": "{{done}}／{{total}} 組"
+      },
+      "setOptions": {
+        "title": "第 {{number}} 組選項",
+        "metricColumn": "指標欄",
+        "metricHint": "訓練量、1RM 同 10RM 都係由重量同次數計出嚟.",
+        "volume": "訓練量",
+        "e1rm": "1RM",
+        "tenrm": "10RM"
+      },
+      "menu": {
+        "viewHint": "說明同歷史紀錄",
+        "restTimer": "休息計時 · {{duration}}",
+        "warmupsHint": "由您嘅正式組重量計出嚟"
+      },
+      "setTypes": {
+        "title": "組別類型",
+        "link": "呢啲類型係咩意思？",
+        "intro": "撳一下組號就可以改類型。只有正式組先會有編號.",
+        "normal": "正式組。會編做 1、2、3，漸進超負荷就係計呢組.",
+        "warmup": "正式組之前嘅熱身組。冇編號，唔計漸進.",
+        "drop": "正式組之後即刻做嘅遞減組。選單入面「加 {{sets}} 組遞減組」會每次減 {{percent}}% 加 {{sets}} 組.",
+        "failure": "做到力竭嘅一組。標記 F，冇編號.",
+        "inTheTable": "表格入面",
+        "colSet": "組",
+        "colPrev": "上次",
+        "colReps": "次數",
+        "colVolume": "訓練量"
+      },
+      "effort": {
+        "maxEffort": "極限",
+        "noneLeft": "一啲都冇剩",
+        "repsLeft_other": "仲剩 {{count}} 次",
+        "scaleRpe": "同 RPE 同一把尺，1 至 10",
+        "scaleRir": "儲備次數，0 至 5",
+        "question": "呢一組有幾吃力？",
+        "questionHold": "呢次計時有幾吃力？",
+        "questionCardio": "頭先嗰下幾吃力？",
+        "easy": "輕鬆",
+        "max": "極限",
+        "lower": "調低",
+        "higher": "調高",
+        "skip": "跳過",
+        "save": "儲存",
+        "rest": "休息 {{time}}",
+        "footer": "只喺開咗「問努力程度」先會出。記錄本組嗰陣休息已經開始計."
+      },
+      "pr": {
+        "label": "個人最佳紀錄",
+        "title": "新個人最佳！",
+        "over": "比您之前最佳嘅 {{previous}} 多咗 {{gain}}",
+        "continue": "繼續 · {{seconds}} 秒",
+        "autoClose": "大約 5 秒後自動關閉"
+      },
+      "settings": {
+        "title": "運動設定",
+        "askEffortSubtitle": "喺呢度同手錶記錄本組之後都會彈出努力程度表（同手錶設定係同一個開關）。休息照樣喺記錄本組就開始計。指標欄喺組別表格入面揀.",
+        "restTimer": "休息計時",
+        "restTimerSubtitle": "預設時長。休息列上面有 ±15 秒按鈕.",
+        "restShorter": "縮短預設休息",
+        "restLonger": "延長預設休息",
+        "nowCard": "「而家」橫幅",
+        "nowCardSubtitle": "只喺您睇緊第二個動作先會出。撳一下就會返去目前動作.",
+        "largeImage": "第一組前顯示大圖",
+        "largeImageSubtitle": "第 1 組之前會用大圖顯示示範，之後縮細成縮圖。想放大隨時撳一下張圖.",
+        "holdAtZero": "計時去到零嘅時候",
+        "holdAtZeroSubtitle": "繼續做：計時過咗零就會向上計，可以保持耐啲；撳一下完結，或者去到計劃時間嘅兩倍就自己停（45 秒嘅計劃會喺 1:30 停）。零嘅時候記錄：計時即刻結束，並以計劃時間記錄.",
+        "holdKeep": "繼續做",
+        "holdLog": "零嘅時候記錄",
+        "previousValues": "上次數值",
+        "previousValuesSubtitle": "表格每一行只會顯示一次.",
+        "footnote": "一屏一個動作。頂部嘅條用嚟切換動作."
+      }
     }
   },
   "addSheet": {
@@ -2305,7 +2486,7 @@
     "treadmillStride": "跑步機同步幅",
     "treadmillStrideSubtitle": "睇同設定用嚟估算室內距離嘅步幅，同校正讀長咗或者短咗嘅跑步機.",
     "focusMedia": "動作相片",
-    "focusMediaSubtitle": "用大相卡或者細縮圖打開專注檢視。運動途中都可以改.",
+    "focusMediaSubtitle": "用大圖或者細縮圖顯示動作相片。運動途中都可以改.",
     "focusMediaLarge": "大",
     "focusMediaSmall": "細"
   },
@@ -3541,7 +3722,13 @@
       "deskTag": "枱頭標籤",
       "tapped": "已感應",
       "tagWater": "飲水 • 500 mL",
-      "logged": "已記錄"
+      "logged": "已記錄",
+      "offlineQueueItems": "1 個運動、2 樣食物、1 杯飲品",
+      "offlineQueueAction": "即刻上傳",
+      "certificateTitle": "用戶端憑證",
+      "certificateBadge": "實驗性",
+      "certificateInstalled": "憑證已安裝",
+      "certificateExpires": "2028 年到期"
     },
     "features": {
       "medications": {
@@ -3584,9 +3771,9 @@
         "cta": "試吓"
       },
       "offlineWorkouts": {
-        "eyebrow": "離線運動",
-        "headline": "冇訊號都練到",
-        "body": "即使連唔到伺服器，都可以開始、記錄同完成運動。紀錄會留喺您部手機，一有網就自己上傳。喺動作庫長按動作，仲可以連相片一齊離線保存.",
+        "eyebrow": "離線",
+        "headline": "運動、食物同水分離線都用得",
+        "body": "即使連唔到伺服器，都可以開始、記錄同完成運動，或者記錄食物同飲品。所有資料會留喺您部手機，一有網就自己上傳。設定 → 離線可以睇到仲有咩等緊上傳、即刻上傳或者喺其他地方改過之後揀版本，亦可以管理留喺呢部手機嘅資料。喺動作庫長按動作，仲可以將動作相片都留低離線用.",
         "cta": "離線設定"
       },
       "labResults": {
@@ -3648,6 +3835,12 @@
         "headline": "設定每週體重目標",
         "body": "揀您每星期想減或者增幾多，Sparky 就會計出您嘅每日熱量目標.",
         "cta": "打開熱量設定"
+      },
+      "clientCertificate": {
+        "eyebrow": "用戶端憑證",
+        "headline": "只准自己嘅裝置連您嘅伺服器",
+        "body": "如果反向代理要求用戶端憑證（mTLS），喺伺服器設定 → 進階選項匯入您嘅 .p12 檔案，App 連線時就會出示。呢個功能仲係實驗性，如果出現問題就移除憑證.",
+        "cta": "伺服器設定"
       }
     }
   },
@@ -4230,7 +4423,12 @@
       "noMuscles": "{{name}} 未有記錄肌肉",
       "noMusclesHint": "喺動作庫加入主要肌肉，先會得到建議.",
       "empty": "搵唔到替代動作",
-      "catalogUnavailable": "免費動作資料庫暫不可用，所以淨係顯示您嘅動作庫."
+      "catalogUnavailable": "免費動作資料庫暫不可用，所以淨係顯示您嘅動作庫.",
+      "replaceWith": "用 {{name}} 取代",
+      "replace": "取代",
+      "cardsHint": "換一個類似嘅動作。已記錄嘅組會跟住新動作.",
+      "similarHeading": "類似動作",
+      "otherEquipmentHeading": "其他器材"
     }
   },
   "foodSearch": {
@@ -4527,6 +4725,30 @@
     },
     "units": {
       "bpm": "次(bpm)/分鐘"
+    },
+    "changes": {
+      "added": "已加入 {{name}}.",
+      "removed": "已移除 {{name}}.",
+      "setTypes": "{{name}} 嘅組別類型已改.",
+      "superset": "{{name}} 嘅超級組已改.",
+      "order": "動作次序已改.",
+      "sets_other": "{{name}} {{count}} 組，之前係 {{before}}."
+    },
+    "effort": {
+      "easy": "輕鬆",
+      "moderate": "中等",
+      "hard": "吃力",
+      "allOut": "全力以赴"
+    },
+    "focus": {
+      "niceWork": "做得好",
+      "setsDone": "完成 {{done}}／{{total}} 組",
+      "time": "時間",
+      "avgBpm": "平均 bpm",
+      "zoneLegend": "心率會用所屬心率區間嘅顏色（區間 1–5）",
+      "howHard": "努力程度",
+      "changedTitle": "您改過呢次運動",
+      "keepOriginal": "保留原本"
     }
   },
   "createFood": {
@@ -5560,7 +5782,16 @@
     "roundRest": "每圈休息",
     "rest": "休息",
     "round": "圈",
-    "set": "組"
+    "set": "組",
+    "allSets": "所有組",
+    "roundRestPeriod": "將休息時間取整",
+    "restPeriod": "休息時間",
+    "pageHint": "可以一次過設定所有組，或者逐組設定。新動作會由您嘅預設休息開始.",
+    "lessLabel": "減 15 秒",
+    "moreLabel": "加 15 秒",
+    "less": "−15 秒",
+    "more": "+15 秒",
+    "pageFootnote": "休息期間，計時器會變成一條較高嘅橫條喺運動畫面入面，組別仍然會喺下面顯示."
   },
   "pregnancyDueDate": {
     "errors": {
@@ -5648,7 +5879,9 @@
     "sets_other": "{{count}} 組",
     "drag": "拖動重新排序",
     "title": "重新排序動作",
-    "doneHint": "攪掂重新排序"
+    "doneHint": "攪掂重新排序",
+    "moveUp": "上移",
+    "moveDown": "下移"
   },
   "ranges": {
     "7d": "7 日",
@@ -6922,7 +7155,8 @@
       "replay": "重播指示",
       "doneNext": "完成 — 下一個",
       "doneHintReps_other": "做完 {{count}} 下就撳一下",
-      "doneHint": "做完就撳一下"
+      "doneHint": "做完就撳一下",
+      "fromHistory": "根據您上一次運動。要顯示計劃數值，需喺運動設定開啟「用計劃數值做預填」."
     },
     "settings": {
       "section": "引導訓練",
@@ -6939,7 +7173,7 @@
     }
   },
   "workoutFeedback": {
-    "title": "感覺點呀？",
+    "title": "下次嘅備註",
     "subtitle": "之後嘅建議會根據呢個調整.",
     "difficulty": {
       "tooEasy": "太輕鬆",
@@ -9570,7 +9804,26 @@
     "calculatorShort": "計算機",
     "barCard": "槓 {{number}}：{{name}}",
     "removeBarShort": "移除",
-    "barWeightUnit": "重量（{{unit}}）"
+    "barWeightUnit": "重量（{{unit}}）",
+    "editInventory": "編輯槓片庫存",
+    "targetWeightLabel": "目標重量",
+    "setOf": "{{name}} · 第 {{number}} 組",
+    "perSideSummary": "{{plates}} · 每邊 {{weight}} {{unit}}",
+    "drawingLabel": "每邊：{{plates}} {{unit}}",
+    "drawingEmpty": "每邊：冇槓片，空槓",
+    "setNumber": "第 {{number}} 組",
+    "barsHint": "槓鈴嚟自您嘅器材清單.",
+    "nearbyWeights": "附近可以裝到嘅重量",
+    "lighter": "上一個重量",
+    "heavier": "下一個重量",
+    "lighterWeight": "輕啲：{{weight}} {{unit}}",
+    "heavierWeight": "重啲：{{weight}} {{unit}}",
+    "useWeight": "用 {{weight}} {{unit}}",
+    "unitKg": "kg",
+    "unitLb": "lb",
+    "cantBeMade": "裝唔到嘅重量嗰陣",
+    "oneSide": "槓鈴一邊",
+    "sheetBreakdown": "{{bar}} {{unit}} 槓鈴 + {{plates}} {{unit}} 槓片."
   },
   "barcodeSources": {
     "currentSource": "來源：{{name}}",
@@ -9624,6 +9877,16 @@
     "aiCoaches": {
       "title": "教練",
       "description": "AI 教練會睇您嘅食物、訓練同睡眠，有值得講嘅事就發一條短訊息."
+    },
+    "off": {
+      "title": "{{name}} 已關閉",
+      "description": "您嘅紀錄會保留。再開啟就會喺呢度見到.",
+      "turnOn": "開啟",
+      "openFeatures": "打開功能"
+    },
+    "oralCare": {
+      "title": "口腔護理",
+      "description": "記錄擦牙、用牙線等等，有每日目標同連續紀錄。關閉期間擦牙提醒會停，開啟之後就會返嚟."
     }
   },
   "addMenuSettings": {
@@ -11549,5 +11812,10 @@
     "moveTitle": "移動紀錄",
     "moveTo": "移到",
     "moving": "移動緊…"
+  },
+  "imageLightbox": {
+    "zoomHint": "雙指縮放 · 雙擊還原",
+    "pause": "暫停",
+    "play": "播放"
   }
 }

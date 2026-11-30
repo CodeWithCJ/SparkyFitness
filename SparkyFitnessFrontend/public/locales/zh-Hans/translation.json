@@ -422,7 +422,8 @@
       "todayTab": "今日",
       "adherenceDescriptionAfter": "标签页记录每日摄入.",
       "drPrescriber": "{{prescriber}} 医生",
-      "schedulesAndDailyChecklistsFor": "非 GLP-1 药物的服药时间和每日清单已全面启用。请在下方管理时间规则，并从<strong>今日</strong>标签记录每日摄入。"
+      "schedulesAndDailyChecklistsFor": "非 GLP-1 药物的服药时间和每日清单已全面启用。请在下方管理时间规则，并从<strong>今日</strong>标签记录每日摄入。",
+      "calculatedTotalDose": "每次总剂量：{{amount}} {{unit}}"
     },
     "schedule": {
       "heading": "服药计划与提醒配置",
@@ -3177,6 +3178,9 @@
       },
       "aiCoaches": {
         "description": "AI 教练会关注你的食物、训练和睡眠，有值得说的事就发一条短消息。请在“设置 → 健康 → 教练”中设置。"
+      },
+      "oralCare": {
+        "description": "记录刷牙、使用牙线等，附每日目标与连续记录。"
       }
     },
     "foodProviders": {
@@ -6353,7 +6357,8 @@
       "off": "关闭",
       "calorieBuyback2": "热量回补：<span>{{addBurnedCalories}}</span>",
       "perDay": "{{unit}}／天"
-    }
+    },
+    "sexCycleHint": "选择「女性」完成设置会同时开启周期追踪。你可以在设置 → 功能中关闭。"
   },
   "cycle": {
     "hub": "经期与孕期总面板",
@@ -9580,7 +9585,17 @@
       "supersetA": "超级组 A",
       "supersetB": "超级组 B",
       "supersetC": "超级组 C",
-      "supersetD": "超级组 D"
+      "supersetD": "超级组 D",
+      "deloadAfterMisses": "减载前的未达标次数",
+      "deloadHint": "连续几次训练可以未达标（保持同一重量），下一次才按减载百分比降重。填 0 表示第一次未达标就减载。留空则只保持重量。",
+      "deloadPercent": "减载 %",
+      "amrapBonus": "AMRAP 额外次数门槛",
+      "amrapBonusHint": "当最后一组正式组为 AMRAP 且达到此次数，下一次加幅为递增量乘以这个倍数。",
+      "amrapBonusMultiplier": "加幅倍数",
+      "deloadGuide": "仅适用于重量递增。一次未达标会保持重量；当连续未达标次数超过你允许的上限，下一次会按减载百分比降重（留空为 10%），并向下取整到可装载的重量。成功或改变重量会重新计数。",
+      "deloadGuideExample": "示例：填 0 即第一次未达标就减载；3 配 10%（StrongLifts 5×5）。",
+      "amrapBonusGuide": "仅适用于重量递增。当最后一组正式组为 AMRAP 且达到此次数，下一次加幅为递增量乘以这个倍数（留空为 2×）。",
+      "amrapBonusGuideExample": "示例：10 次、2×（GreySkull LP 在最后一组达 10 次以上会加倍加幅）。"
     },
     "workoutPlansManager": {
       "openMenu": "打开菜单"
@@ -9829,7 +9844,10 @@
       "last30Days": "最近 30 天",
       "last90Days": "最近 90 天",
       "n6Months": "6 个月",
-      "n1Year": "1 年"
+      "n1Year": "1 年",
+      "n2Years": "2 年",
+      "n3Years": "3 年",
+      "n5Years": "5 年"
     },
     "dialog": {
       "closeWindow": "关闭窗口",
