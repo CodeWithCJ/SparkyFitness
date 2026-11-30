@@ -241,7 +241,14 @@ const ClinicalRecordImportDialog = ({
             ? t('common.notice', 'Import Warning')
             : t('common.error', 'Error'),
           description: hasPartialSuccess
-            ? `${successDesc}. Errors: ${result.errors.join(', ')}`
+            ? t(
+                'settings.dataImport.clinical.partialImportWithErrors',
+                '{{success}}. Errors: {{errors}}',
+                {
+                  success: successDesc,
+                  errors: result.errors.join(', '),
+                }
+              )
             : result.errors.join(', '),
           variant: hasPartialSuccess ? 'default' : 'destructive',
         });

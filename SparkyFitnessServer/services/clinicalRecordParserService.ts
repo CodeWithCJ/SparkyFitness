@@ -340,10 +340,16 @@ export function extractCcdaXml(xmlContent: string): {
       (!hasSectionCodeOrDirectTemplate &&
         title.includes('result') &&
         !title.includes('radiology') &&
-        !title.includes('surgical'));
+        !title.includes('surgical') &&
+        !title.includes('imaging') &&
+        !title.includes('pathology'));
 
     if (isVitals) {
-      const observations = findDescendantsByLocalName(sec, 'observation');
+      const observations = findDescendantsByLocalName(
+        sec,
+        'observation',
+        'section'
+      );
       for (const obs of observations) {
         const negation =
           obs.attributes['negationInd'] || obs.attributes['actionNegationInd'];
@@ -397,7 +403,11 @@ export function extractCcdaXml(xmlContent: string): {
     }
 
     if (isResults) {
-      const observations = findDescendantsByLocalName(sec, 'observation');
+      const observations = findDescendantsByLocalName(
+        sec,
+        'observation',
+        'section'
+      );
       for (const obs of observations) {
         const negation =
           obs.attributes['negationInd'] || obs.attributes['actionNegationInd'];

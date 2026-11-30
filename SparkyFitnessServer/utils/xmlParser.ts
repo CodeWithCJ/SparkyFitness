@@ -36,6 +36,13 @@ export function parseXml(xmlString: string): XmlNode {
       cursor = piEnd === -1 ? xmlString.length : piEnd + 2;
       continue;
     }
+    if (xmlString.startsWith('<![CDATA[', lt)) {
+      const cdataEnd = xmlString.indexOf(']]>', lt + 9);
+      const end = cdataEnd === -1 ? xmlString.length : cdataEnd + 3;
+      cleanXml += xmlString.slice(lt, end);
+      cursor = end;
+      continue;
+    }
     if (xmlString.startsWith('<!--', lt)) {
       const commentEnd = xmlString.indexOf('-->', lt + 4);
       cursor = commentEnd === -1 ? xmlString.length : commentEnd + 3;
@@ -186,8 +193,8 @@ export function parseXml(xmlString: string): XmlNode {
       } else if (cleanXml[pos] === '<') {
         const child = parseElement();
         if (child) {
-          if (!child.tag && child.text) {
-            // CDATA node text
+          if (!child.tag && child.text !== undefined) {
+            // CDATA node text - literal, bypasses unescapeXml
             textBuf += child.text;
           } else {
             node.children.push(child);
@@ -197,17 +204,14 @@ export function parseXml(xmlString: string): XmlNode {
         }
       } else {
         const nextTag = cleanXml.indexOf('<', pos);
-        if (nextTag === -1) {
-          textBuf += cleanXml.slice(pos);
-          pos = len;
-        } else {
-          textBuf += cleanXml.slice(pos, nextTag);
-          pos = nextTag;
-        }
+        const rawText =
+          nextTag === -1 ? cleanXml.slice(pos) : cleanXml.slice(pos, nextTag);
+        textBuf += unescapeXml(rawText);
+        pos = nextTag === -1 ? len : nextTag;
       }
     }
 
-    node.text = unescapeXml(textBuf.trim());
+    node.text = textBuf.trim();
     return node;
   }
 
@@ -241,7 +245,8 @@ export function findFirstChildByLocalName(
 
 export function findDescendantsByLocalName(
   node: XmlNode,
-  localName: string
+  localName: string,
+  stopAtLocalName?: string
 ): XmlNode[] {
   const result: XmlNode[] = [];
   function recurse(curr: XmlNode) {
@@ -249,7 +254,12 @@ export function findDescendantsByLocalName(
       if (child.localName.toLowerCase() === localName.toLowerCase()) {
         result.push(child);
       }
-      recurse(child);
+      if (
+        !stopAtLocalName ||
+        child.localName.toLowerCase() !== stopAtLocalName.toLowerCase()
+      ) {
+        recurse(child);
+      }
     }
   }
   recurse(node);

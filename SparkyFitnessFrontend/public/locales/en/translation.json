@@ -2933,6 +2933,7 @@
         "launcherDescriptionVitalsOnly": "Import vitals from MyChart C-CDA XML or Lucy .zip packages.",
         "nonNumericSkipped": "{{count}} non-numeric",
         "rangeInvalidSkipped": "{{count}} invalid range",
+        "partialImportWithErrors": "{{success}}. Errors: {{errors}}",
         "importFailed": "Failed to import clinical records",
         "readFailed": "Failed to read clinical health document"
       },

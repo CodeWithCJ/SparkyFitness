@@ -216,6 +216,32 @@ describe('Clinical Record Parser Service', () => {
             </component>
             <component>
               <section>
+                <title>Pathology Results</title>
+                <entry>
+                  <observation classCode="OBS" moodCode="EVN">
+                    <code displayName="Tissue Sample"/>
+                    <statusCode code="completed"/>
+                    <effectiveTime value="20261023100000"/>
+                    <value>Benign</value>
+                  </observation>
+                </entry>
+              </section>
+            </component>
+            <component>
+              <section>
+                <title>Imaging Results</title>
+                <entry>
+                  <observation classCode="OBS" moodCode="EVN">
+                    <code displayName="MRI Brain"/>
+                    <statusCode code="completed"/>
+                    <effectiveTime value="20261023100000"/>
+                    <value>Normal</value>
+                  </observation>
+                </entry>
+              </section>
+            </component>
+            <component>
+              <section>
                 <title>Surgical Results</title>
                 <entry>
                   <observation classCode="OBS" moodCode="EVN">
@@ -249,11 +275,13 @@ describe('Clinical Record Parser Service', () => {
                 <entry>
                   <observation classCode="OBS" moodCode="EVN">
                     <templateId root="2.16.840.1.113883.10.20.22.4.2"/>
-                    <code displayName="Glucose &gt; Fasting" originalText="val > 100"/>
+                    <code originalText="val > 100">
+                      <originalText><![CDATA[Glucose &amp; Ketones]]></originalText>
+                    </code>
                     <statusCode code="completed"/>
                     <effectiveTime value="20261127100000"/>
                     <value value="98" unit="mg/dL"/>
-                    <text><![CDATA[Fasting glucose reading > normal range]]></text>
+                    <text><![CDATA[Fasting glucose reading <!-- comment inside cdata --> > normal range]]></text>
                   </observation>
                 </entry>
               </section>
@@ -265,7 +293,52 @@ describe('Clinical Record Parser Service', () => {
 
     const res = extractCcdaXml(xml);
     expect(res.labs).toHaveLength(1);
-    expect(res.labs[0].markerName).toBe('Glucose > Fasting');
+    expect(res.labs[0].markerName).toBe('Glucose &amp; Ketones');
     expect(res.labs[0].valueNumeric).toBe(98);
+  });
+
+  it('stops observation traversal at nested section boundaries', () => {
+    const xml = `
+      <ClinicalDocument xmlns="urn:hl7-org:v3">
+        <component>
+          <structuredBody>
+            <component>
+              <section>
+                <templateId root="2.16.840.1.113883.10.20.22.2.3.1"/>
+                <code code="30954-2"/>
+                <title>Laboratory Results</title>
+                <entry>
+                  <observation classCode="OBS" moodCode="EVN">
+                    <templateId root="2.16.840.1.113883.10.20.22.4.2"/>
+                    <code displayName="Glucose"/>
+                    <statusCode code="completed"/>
+                    <effectiveTime value="20261127100000"/>
+                    <value value="90" unit="mg/dL"/>
+                  </observation>
+                </entry>
+                <component>
+                  <section>
+                    <title>Nested Non-Lab Section</title>
+                    <entry>
+                      <observation classCode="OBS" moodCode="EVN">
+                        <code displayName="Nested Other Observation"/>
+                        <statusCode code="completed"/>
+                        <effectiveTime value="20261127100000"/>
+                        <value value="50" unit="mg/dL"/>
+                      </observation>
+                    </entry>
+                  </section>
+                </component>
+              </section>
+            </component>
+          </structuredBody>
+        </component>
+      </ClinicalDocument>
+    `;
+
+    const res = extractCcdaXml(xml);
+    // Should only have Glucose, not the observation inside the nested section
+    expect(res.labs).toHaveLength(1);
+    expect(res.labs[0].markerName).toBe('Glucose');
   });
 });
