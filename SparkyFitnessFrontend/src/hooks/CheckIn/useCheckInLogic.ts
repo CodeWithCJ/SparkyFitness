@@ -47,6 +47,8 @@ import {
   UpdateCheckInMeasurementsRequest,
   UpdateCustomMeasurementsRequest,
   calculateAge,
+  isRawSeriesCategory,
+  isRawSeriesValue,
   withoutHiddenCategories,
 } from '@workspace/shared';
 import { useAuth } from '../useAuth';
@@ -196,9 +198,16 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   // The reproductive Health categories leave the check-in while cycle is
   // turned off (Settings > Features). Saving only touches listed categories,
   // so their data is kept; Settings > Custom Categories still lists them.
+  // Raw data series (Garmin's "Raw Stress Data") are never check-in fields:
+  // a sync writes a whole day of readings there for the stress chart, and a
+  // value saved here would be a second, manual series for the same day.
   const { hiddenCustomCategories } = useWebFeatures();
   const customCategories = useMemo(
-    () => withoutHiddenCategories(allCustomCategories, hiddenCustomCategories),
+    () =>
+      withoutHiddenCategories(
+        allCustomCategories,
+        hiddenCustomCategories
+      ).filter((category) => !isRawSeriesCategory(category)),
     [allCustomCategories, hiddenCustomCategories]
   );
   // Form values come from what was actually recorded on the selected date;
@@ -409,6 +418,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
 
     recentCustom.forEach((m) => {
       if (hiddenCustomCategories.has(m.custom_categories?.name ?? '')) return;
+      if (isRawSeriesValue(m.value, m.custom_categories)) return;
       const category = customCategories.find((c) => c.id === m.category_id);
       allMeasurements.push({
         id: m.id,

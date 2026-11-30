@@ -277,6 +277,29 @@ describe('MeasurementsSummary', () => {
     expect(toJSON()).toBeNull();
   });
 
+  test('Diary leaves out a manual copy of a raw data series (#3848)', () => {
+    const { toJSON } = render(
+      <MeasurementsSummary
+        measurements={undefined}
+        customMeasurements={[
+          {
+            id: 'entry-raw',
+            category_id: 'cat-raw',
+            value: '[{"timestamp":1780000000000,"stressLevel":30}]',
+            entry_date: '2024-06-15',
+            source: 'manual',
+            custom_categories: {
+              name: 'Raw Stress Data',
+              measurement_type: 'JSON',
+              frequency: 'Daily',
+            },
+          },
+        ]}
+      />
+    );
+    expect(toJSON()).toBeNull();
+  });
+
   test('manual entry with value 0 still appears', () => {
     const { getByText } = render(
       <MeasurementsSummary

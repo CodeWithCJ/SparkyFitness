@@ -26,6 +26,7 @@ import {
 import { CustomCategoriesResponse } from '@workspace/shared';
 import { formatHeight, formatWeight } from './unitConversions';
 import type { DailyCalorieBalanceRow } from '@workspace/shared';
+import { toCsvLine } from './csvLine';
 
 /**
  * The day's real calorie budget from a server-computed balance row.
@@ -565,9 +566,7 @@ export const exportFoodDiary = async ({
         ]);
       });
 
-    const csvContent = [csvHeaders, ...csvRows]
-      .map((row) => row.map((cell) => `"${cell}"`).join(','))
-      .join('\n');
+    const csvContent = [csvHeaders, ...csvRows].map(toCsvLine).join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -701,11 +700,7 @@ export const exportExerciseEntries = async ({
       entry.exercises.secondary_muscles?.join(', ') || '',
     ]);
 
-    const csvContent = [csvHeaders, ...csvRows]
-      .map((row) =>
-        row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')
-      )
-      .join('\n');
+    const csvContent = [csvHeaders, ...csvRows].map(toCsvLine).join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -864,11 +859,7 @@ export const exportBodyMeasurements = async ({
           : '',
       ]);
 
-    const csvContent = [csvHeaders, ...csvRows]
-      .map((row) =>
-        row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')
-      )
-      .join('\n');
+    const csvContent = [csvHeaders, ...csvRows].map(toCsvLine).join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -979,9 +970,7 @@ export const exportCustomMeasurement = async ({
       ];
     });
 
-    const csvContent = [csvHeaders, ...csvRows]
-      .map((row) => row.map((cell) => `"${cell}"`).join(','))
-      .join('\n');
+    const csvContent = [csvHeaders, ...csvRows].map(toCsvLine).join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);

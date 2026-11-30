@@ -48,6 +48,7 @@ import {
   MAX_MEASURED_BMR_KCAL,
   calculateAge,
   energyFromKcal,
+  isRawSeriesCategory,
   normalizeEnergyUnit,
   withoutHiddenCategories,
 } from '@workspace/shared';
@@ -156,11 +157,18 @@ const UseLastButton: React.FC<{
  * typed inside the collapsed "More categories" section still saves with
  * source 'manual'. Presentation (primary vs More) is partitioned separately
  * from the form model.
+ *
+ * Raw data series (Garmin's "Raw Stress Data", `isRawSeriesCategory`) are the
+ * one exception: a sync writes a whole day of readings there for the stress
+ * chart, so they are never something to type in, and a value saved here would
+ * be a second, manual series for that day (#3848).
  */
 function isDailyCustomCategory(category: {
+  name: string;
   frequency: string | null | undefined;
+  measurement_type: string | null | undefined;
 }): boolean {
-  return category.frequency === 'Daily';
+  return category.frequency === 'Daily' && !isRawSeriesCategory(category);
 }
 
 const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {

@@ -26,6 +26,7 @@ import {
   HIGH_DEBT_THRESHOLD_HOURS,
   GOOD_SLEEP_SCORE_THRESHOLD,
 } from '@/constants/sleep';
+import { toCsvLine } from '@/utils/csvLine';
 import SleepAnalyticsCharts from './SleepAnalyticsCharts';
 import SleepAnalyticsTable from './SleepAnalyticsTable';
 
@@ -101,9 +102,7 @@ const SleepReport = ({ startDate, endDate }: SleepReportProps) => {
       ];
     });
 
-    const csvContent = [csvHeaders, ...csvRows]
-      .map((row) => row.map((cell) => `"${cell}"`).join(','))
-      .join('\n');
+    const csvContent = [csvHeaders, ...csvRows].map(toCsvLine).join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);

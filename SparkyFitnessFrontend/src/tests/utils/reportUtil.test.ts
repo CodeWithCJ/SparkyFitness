@@ -1,11 +1,18 @@
+import Papa from 'papaparse';
 import {
   exportBodyMeasurements,
+  exportCustomMeasurement,
   exportExerciseEntries,
   exportFoodDiary,
 } from '@/utils/reportUtil';
+import { toCsvLine } from '@/utils/csvLine';
 import { DailyExerciseEntry, DailyFoodEntry } from '@/types/reports';
 import { UserCustomNutrient } from '@/types/customNutrient';
-import type { CheckInMeasurementsResponse } from '@workspace/shared';
+import type {
+  CheckInMeasurementsResponse,
+  CustomCategoriesResponse,
+  CustomMeasurementsResponse,
+} from '@workspace/shared';
 
 // Mock dependencies
 jest.mock('@/i18n', () => ({
@@ -321,5 +328,63 @@ describe('exportExerciseEntries', () => {
 
     expect(csv).toContain('"Weight (lbs)"');
     expect(csv).toContain('"200","felt ""strong"", PR"');
+  });
+});
+
+describe('toCsvLine', () => {
+  it('quotes every cell and doubles the quotes inside one', () => {
+    expect(toCsvLine(['12" sub', 'plain', 3, 0])).toBe(
+      '"12"" sub","plain","3","0"'
+    );
+  });
+
+  it('writes an empty cell for null and undefined', () => {
+    expect(toCsvLine([null, undefined, ''])).toBe('"","",""');
+  });
+});
+
+// #3848: Garmin's "Raw Stress Data" is full of quotes, which used to end the
+// value cell early and break the file.
+describe('exportCustomMeasurement', () => {
+  it('keeps a stored data series as one cell, whole', async () => {
+    let csv = '';
+    jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    jest.spyOn(global, 'Blob').mockImplementation((parts) => {
+      csv = String(parts?.[0]);
+      return {} as Blob;
+    });
+    global.URL.createObjectURL = jest.fn(() => 'blob:test-url');
+    global.URL.revokeObjectURL = jest.fn();
+
+    const series =
+      '{"{\\"timestamp\\":1780000000000,\\"stressLevel\\":30}",' +
+      '"{\\"timestamp\\":1780000180000,\\"stressLevel\\":32}"}';
+
+    await exportCustomMeasurement({
+      loggingLevel: 'ERROR',
+      startDate: '2026-05-15',
+      endDate: '2026-05-15',
+      category: {
+        id: 'cat-stress',
+        name: 'Raw Stress Data',
+        measurement_type: 'JSON',
+      } as unknown as CustomCategoriesResponse,
+      customMeasurementsData: [
+        {
+          category_id: 'cat-stress',
+          entry_date: '2026-05-15',
+          entry_timestamp: undefined,
+          value: series,
+        } as unknown as CustomMeasurementsResponse,
+      ],
+      formatDateInUserTimezone: () => 'May 15, 2026',
+    });
+
+    const parsed = Papa.parse<string[]>(csv, { skipEmptyLines: true });
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.data).toHaveLength(2);
+    expect(parsed.data[1]).toEqual(['May 15, 2026', '', series]);
   });
 });

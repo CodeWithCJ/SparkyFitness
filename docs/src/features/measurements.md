@@ -28,6 +28,7 @@ The built-in fields don't cover everything you track. Create your own categories
 - Every category then appears on the Measurements tab with its own input (and a **Use Last** button when empty if a previous value exists)
 - Numeric entries can carry a short note (for example, the machine or circumstances of the reading)
 - Each custom category gets its own trend chart in Reports
+- **Raw Stress Data**, which Garmin syncs create to hold each day's stress readings for the Reports stress chart, is not a field to fill in: the check-in (and the app's measurement entry) leaves it out, and the recent list and the app's Diary do not show it
 
 ## Recent measurements
 

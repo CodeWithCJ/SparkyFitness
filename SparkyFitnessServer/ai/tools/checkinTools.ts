@@ -13,6 +13,8 @@ import {
   instantToDay,
   instantToDayWithOffset,
   resolveRecordZone,
+  isRawSeriesValue,
+  type RawSeriesCategoryLike,
   type RecordZone,
 } from '@workspace/shared';
 import { log } from '../../config/logging.js';
@@ -146,23 +148,19 @@ function formatLocalDateTime(ts: Date | string, zone: RecordZone): string {
 }
 
 // Integrations store whole-day series as one text metric (Garmin's "Raw Stress
-// Data" is ~20 KB a day, measurement type "JSON"). Only charts use them; in a
-// tool result they crowd out everything else, so they are left out.
+// Data" is ~20 KB a day, measurement type "JSON"; the shared isRawSeriesValue
+// recognises them). Only charts use them; in a tool result they crowd out
+// everything else, so they are left out.
 const RAW_SERIES_PLACEHOLDER = '(raw data series, not shown)';
-const RAW_SERIES_MIN_LENGTH = 200;
-
-function isRawSeries(value: unknown, measurementType?: string): boolean {
-  if (measurementType?.toUpperCase() === 'JSON') return true;
-  if (typeof value !== 'string') return false;
-  const text = value.trim();
-  return text.length > RAW_SERIES_MIN_LENGTH && /^[[{]/.test(text);
-}
 
 // A custom metric value as the model should see it: raw series left out, long
 // decimals rounded, long text cut short.
-function formatCustomValue(value: unknown, measurementType?: string): string {
+function formatCustomValue(
+  value: unknown,
+  category?: RawSeriesCategoryLike | null
+): string {
   if (!isSet(value)) return '';
-  if (isRawSeries(value, measurementType)) return RAW_SERIES_PLACEHOLDER;
+  if (isRawSeriesValue(value, category)) return RAW_SERIES_PLACEHOLDER;
   const text = String(value).trim();
   if (/^-?\d+\.\d{3,}$/.test(text)) {
     const rounded = Math.round(Number(text) * 100) / 100;
@@ -874,7 +872,7 @@ Actions:
               if (customs.length > 0) {
                 text += '## Custom Metrics\n';
                 for (const c of customs) {
-                  let line = `- **${c.category_name}**: ${formatCustomValue(c.value, c.measurement_type)}`;
+                  let line = `- **${c.category_name}**: ${formatCustomValue(c.value, { name: c.category_name, measurement_type: c.measurement_type })}`;
                   if (c.notes) line += ` — ${c.notes}`;
                   text += line + '\n';
                 }
@@ -982,9 +980,9 @@ Actions:
                 custom_measurements: customMeasurements.map(
                   (measurement: CustomMeasurementEntryRow) => ({
                     ...measurement,
-                    ...(isRawSeries(
+                    ...(isRawSeriesValue(
                       measurement.value,
-                      measurement.custom_categories?.measurement_type
+                      measurement.custom_categories
                     )
                       ? { value: RAW_SERIES_PLACEHOLDER }
                       : {}),
@@ -1084,10 +1082,7 @@ Actions:
                   category?.display_name?.trim() ||
                   category?.name?.trim() ||
                   'Unknown';
-                const value = formatCustomValue(
-                  row.value,
-                  category?.measurement_type
-                );
+                const value = formatCustomValue(row.value, category);
                 const unit =
                   value === RAW_SERIES_PLACEHOLDER
                     ? ''
