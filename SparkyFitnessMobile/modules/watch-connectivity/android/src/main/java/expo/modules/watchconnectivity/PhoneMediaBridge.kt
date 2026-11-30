@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
+import android.view.ViewConfiguration
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -22,13 +23,29 @@ private const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
 private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
 private const val AUTO_STOP_OBSERVING_MS = 15 * 60_000L
 private const val FOLLOW_UP_SYNC_DELAY_MS = 350L
+private const val PLAY_PAUSE_DOUBLE_TAP_BUFFER_MS = 100L
 
 /**
- * Bridges active phone media playback state and transport/volume controls to
- * the Wear OS companion app using [AudioManager] with zero extra permissions.
+ * Bridges handset media playback state and transport/volume controls to the
+ * Wear OS companion app using [AudioManager] with zero extra permissions.
+ *
+ * Scope & intentional Android limitations (without Notification Access or
+ * `MEDIA_CONTENT_CONTROL`, which are omitted so GitHub sideload APKs are not
+ * blocked by Google Play Protect Enhanced Fraud Protection):
+ * - Volume adjustments and volume snapshots target local handset `STREAM_MUSIC`
+ *   only; remote/Cast `VolumeProvider` routes and remote playback state are not
+ *   observable without Notification Access (use Wear OS system media controls
+ *   for remote Cast playback).
+ * - Transport commands dispatch media key events via [AudioManager]; direct
+ *   session-aware `pause()` during `STATE_BUFFERING` is unavailable without
+ *   Notification Access. Rapid `playPause` taps inside Android's media-button
+ *   double-tap window are suppressed so two taps never trigger `onSkipToNext()`.
  */
 internal object PhoneMediaBridge {
   private val mainHandler = Handler(Looper.getMainLooper())
+  private val playPauseDoubleTapGuardMs: Long
+    get() = maxOf(ViewConfiguration.getDoubleTapTimeout().toLong(), 300L) +
+      PLAY_PAUSE_DOUBLE_TAP_BUFFER_MS
 
   private var observing = false
   private var observationGeneration = 0L
@@ -39,6 +56,7 @@ internal object PhoneMediaBridge {
   private var snapshotSeq = 0L
   private var followUpSeq = 0L
   private var lastSnapshotTimestampMs = 0L
+  private var lastPlayPauseDispatchUptimeMs = 0L
   private var observedAppContext: Context? = null
   private var volumeReceiver: BroadcastReceiver? = null
   private var autoStopRunnable: Runnable? = null
@@ -148,15 +166,29 @@ internal object PhoneMediaBridge {
         "playPause", "play", "pause", "next", "previous" -> {
           isTransport = true
           if (audioManager != null) {
-            val keyCode = when (action) {
-              "playPause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-              "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
-              "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
-              "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
-              "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
-              else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            if (action == "playPause") {
+              val now = SystemClock.uptimeMillis()
+              val elapsed = now - lastPlayPauseDispatchUptimeMs
+              if (
+                lastPlayPauseDispatchUptimeMs > 0L &&
+                elapsed in 0L until playPauseDoubleTapGuardMs
+              ) {
+                return@post
+              }
+              if (dispatchMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, now)) {
+                lastPlayPauseDispatchUptimeMs = now
+              }
+            } else {
+              lastPlayPauseDispatchUptimeMs = 0L
+              val keyCode = when (action) {
+                "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+                "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+                "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+                "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                else -> return@post
+              }
+              dispatchMediaKey(audioManager, keyCode)
             }
-            dispatchMediaKey(audioManager, keyCode)
           }
         }
         "volumeUp", "volumeDown" -> {
@@ -195,13 +227,22 @@ internal object PhoneMediaBridge {
     }
   }
 
-  private fun dispatchMediaKey(audioManager: AudioManager, keyCode: Int) {
-    try {
-      val now = SystemClock.uptimeMillis()
-      audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
-      audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+  private fun dispatchMediaKey(
+    audioManager: AudioManager,
+    keyCode: Int,
+    eventTimeMs: Long = SystemClock.uptimeMillis()
+  ): Boolean {
+    return try {
+      audioManager.dispatchMediaKeyEvent(
+        KeyEvent(eventTimeMs, eventTimeMs, KeyEvent.ACTION_DOWN, keyCode, 0)
+      )
+      audioManager.dispatchMediaKeyEvent(
+        KeyEvent(eventTimeMs, eventTimeMs, KeyEvent.ACTION_UP, keyCode, 0)
+      )
+      true
     } catch (e: Throwable) {
       Log.w(MEDIA_TAG, "dispatchMediaKeyEvent($keyCode) failed: ${e.message}")
+      false
     }
   }
 
