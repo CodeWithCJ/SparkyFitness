@@ -807,15 +807,31 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       : undefined;
   }, [selectedVariantId, selectedVariantOverride, selectorVariants]);
 
+  const selectedExternalVariant = useMemo(
+    () =>
+      !isLocalFood && selectedVariantId
+        ? externalUnitVariants.find(
+            (variant) => variant.id === selectedVariantId
+          )
+        : undefined,
+    [externalUnitVariants, isLocalFood, selectedVariantId]
+  );
+
   const selectedBaseVariant = useMemo(
     () =>
-      resolveFoodDisplayValues({
-        item: activeItem,
-        selectedVariantId,
-        localVariantOptions,
-        externalVariantOptions,
-      }),
-    [activeItem, selectedVariantId, localVariantOptions, externalVariantOptions]
+      selectedExternalVariant
+        ? unitVariantToDisplayValues(selectedExternalVariant)
+        : resolveFoodDisplayValues({
+            item: activeItem,
+            selectedVariantId,
+            localVariantOptions,
+          }),
+    [
+      activeItem,
+      selectedVariantId,
+      localVariantOptions,
+      selectedExternalVariant,
+    ]
   );
 
   const activeVariant = useMemo(
@@ -845,14 +861,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       }
     }
 
-    if (!isLocalFood && selectedVariantId) {
-      const selectedVariant = externalUnitVariants.find(
-        (variant) => variant.id === selectedVariantId
-      );
-
-      if (selectedVariant) {
-        return selectedVariant.custom_nutrients;
-      }
+    if (selectedExternalVariant) {
+      return selectedExternalVariant.custom_nutrients;
     }
 
     if ((selectedVariantId ?? null) === (activeItem.variantId ?? null)) {
@@ -864,7 +874,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     adjustedCustomNutrients,
     activeItem.customNutrients,
     activeItem.variantId,
-    externalUnitVariants,
+    selectedExternalVariant,
     isLocalFood,
     selectedVariantId,
     selectedVariantOverride,
@@ -960,23 +970,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     };
   }, [displayValues, selectedVariantOverride, selectedCustomNutrients]);
 
-  const baseCustomNutrients = useMemo(() => {
-    const option = externalVariantOptions.find(
-      (variant) => variant.id === selectedVariantId
-    );
-
-    if (option) {
-      return externalUnitVariants.find((variant) => variant.id === option.id)
-        ?.custom_nutrients;
-    }
-
-    return activeItem.customNutrients;
-  }, [
-    externalVariantOptions,
-    externalUnitVariants,
-    selectedVariantId,
-    activeItem.customNutrients,
-  ]);
+  const baseCustomNutrients = selectedExternalVariant
+    ? selectedExternalVariant.custom_nutrients
+    : activeItem.customNutrients;
 
   const saveFoodSourceValues = useMemo(() => {
     if (activeItem.source === 'external' && pendingVariantToPersist) {
@@ -1270,9 +1266,12 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         return;
       }
 
-      const externalVariant = externalVariantOptions.find(
+      const externalUnitVariant = externalUnitVariants.find(
         (variant) => variant.id === variantId
       );
+      const externalVariant = externalUnitVariant
+        ? unitVariantToDisplayValues(externalUnitVariant)
+        : undefined;
       if (externalVariant) {
         if (recipeImportTarget && recipeUnit === externalVariant.servingUnit)
           return;
@@ -1288,7 +1287,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       }
     },
     [
-      externalVariantOptions,
+      externalUnitVariants,
       localVariantOptions,
       recipeImportTarget,
       recipeUnit,

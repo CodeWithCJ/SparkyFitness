@@ -3234,6 +3234,65 @@ describe('FoodEntryAddScreen', () => {
     });
   });
 
+  it('keeps standard and custom nutrients aligned for a grouped external variant', async () => {
+    const originalVariant = {
+      serving_size: 1,
+      serving_unit: 'bar',
+      calories: 200,
+      protein: 20,
+      carbs: 22,
+      fat: 7,
+      is_default: true,
+      custom_nutrients: { Magnesium: 65 },
+    };
+
+    const groupedVariant = {
+      ...originalVariant,
+      calories: 195,
+      is_default: false,
+      custom_nutrients: { Magnesium: 60 },
+    };
+
+    const screen = renderScreen({
+      item: {
+        ...baseExternalItem,
+        variantId: 'ext-0',
+        customNutrients: originalVariant.custom_nutrients,
+        externalVariants: [originalVariant, groupedVariant],
+      },
+      date: '2026-04-23',
+      adjustedUnitSelection: {
+        kind: 'existing',
+        variant: {
+          ...groupedVariant,
+          id: 'ext-1',
+        },
+      },
+    });
+
+    await waitFor(() => {
+      expect(navigation.setParams).toHaveBeenCalledWith({
+        adjustedValues: undefined,
+        adjustedUnitSelection: undefined,
+      });
+    });
+
+    fireEvent.press(screen.getByText('Add Food'));
+
+    await waitFor(() => {
+      expect(mockAddEntry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          saveFoodPayload: expect.objectContaining({
+            serving_size: 1,
+            serving_unit: 'bar',
+            calories: 195,
+            custom_nutrients: { Magnesium: 60 },
+          }),
+        })
+      );
+    });
+  });
+
   it('preserves distinct custom nutrients in base food and draft variant payloads', async () => {
     const screen = renderScreen({
       item: {
