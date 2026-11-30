@@ -23,6 +23,18 @@ export type {
 
 const CLINICAL_IMPORT_UUID_NAMESPACE = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
 
+function deriveLabsFingerprintRequestId(labs: ParsedLab[]): string {
+  const canonical = labs
+    .map(
+      (l) =>
+        `${l.markerName}|${l.entryDate}|${l.recordedAt}|${l.valueNumeric ?? ''}|${l.unit ?? ''}`
+    )
+    .sort()
+    .join('\n');
+  const hash = crypto.createHash('sha256').update(canonical).digest('hex');
+  return uuidv5(hash, CLINICAL_IMPORT_UUID_NAMESPACE);
+}
+
 function buildDateGroupRequestId(
   baseRequestId: string,
   entryDate: string
@@ -124,8 +136,9 @@ export async function executeClinicalImport(
     labsSkipped = data.labs.length - numericLabs.length;
 
     if (numericLabs.length > 0) {
-      // Generate or use clientRequestId for idempotency
-      const baseRequestId = data.clientRequestId || crypto.randomUUID();
+      // Generate or use deterministic clientRequestId for idempotency
+      const baseRequestId =
+        data.clientRequestId || deriveLabsFingerprintRequestId(numericLabs);
 
       // Group labs by entryDate to preserve each lab's historical date
       const labsByDate = new Map<string, ParsedLab[]>();

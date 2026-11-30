@@ -2414,6 +2414,39 @@ const sleepEntryHandler: HealthTypeHandler = {
 const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
   const outcomes: HandlerOutcome[] = new Array(entries.length);
   const writes: CustomMeasurementWrite[] = [];
+
+  // For clinical_import entries, preserve distinct intraday timestamps even when
+  // the category itself uses the shared 'Daily' default, and skip readings that
+  // already exist for the same (category, timestamp, source).
+  const clinicalDates = [
+    ...new Set(
+      entries
+        .filter((e) => e.entry?.source === 'clinical_import' && e.parsedDate)
+        .map((e) => e.parsedDate)
+    ),
+  ].sort();
+  const seenClinicalKeys = new Set<string>();
+  if (
+    clinicalDates.length > 0 &&
+    typeof measurementRepository.getCustomMeasurementEntriesByDateRange ===
+      'function'
+  ) {
+    const existingRows =
+      (await measurementRepository.getCustomMeasurementEntriesByDateRange(
+        String(ctx.userId),
+        clinicalDates[0],
+        clinicalDates[clinicalDates.length - 1],
+        String(ctx.actingUserId)
+      )) ?? [];
+    for (const row of existingRows) {
+      if (row.source !== 'clinical_import' || !row.entry_timestamp) continue;
+      const tsMs = new Date(row.entry_timestamp).getTime();
+      if (Number.isFinite(tsMs)) {
+        seenClinicalKeys.add(`${row.category_id}|${tsMs}|${row.source}`);
+      }
+    }
+  }
+
   for (let i = 0; i < entries.length; i++) {
     const { entry, parsedDate, entryTimestamp, entryHour } = entries[i];
     const { value, type, source = 'manual', dataType } = entry;
@@ -2465,6 +2498,22 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
       }
       processedValue = numericValue;
     }
+    const isClinicalImport = source === 'clinical_import';
+    if (isClinicalImport) {
+      const tsMs = Date.parse(entryTimestamp);
+      if (Number.isFinite(tsMs)) {
+        const clinicalKey = `${category.id}|${tsMs}|${source}`;
+        if (seenClinicalKeys.has(clinicalKey)) {
+          outcomes[i] = {
+            status: 'skipped',
+            reason:
+              'Reading already exists for the same category, time, and source.',
+          };
+          continue;
+        }
+        seenClinicalKeys.add(clinicalKey);
+      }
+    }
     // If data_type is 'text', we use the value as is.
     writes.push({
       index: i,
@@ -2475,7 +2524,7 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
         entryHour,
         entryTimestamp,
         notes: entry.notes, // Pass notes if available
-        frequency: category.frequency, // Pass the frequency from the category
+        frequency: isClinicalImport ? 'All' : category.frequency, // Pass the frequency from the category
         source, // Pass the source
       },
     });

@@ -38,6 +38,8 @@ describe('Clinical Record Parser Service', () => {
 
     // Invalid timestamps should be rejected
     expect(parseHl7Timestamp('2024XXXX')).toBeNull();
+    expect(parseHl7Timestamp('20240115abc')).toBeNull(); // Trailing non-time characters
+    expect(parseHl7Timestamp('20240115103000+99')).toBeNull(); // Malformed offset
     expect(parseHl7Timestamp('20240115250000-0500')).toBeNull(); // Hour 25
     expect(parseHl7Timestamp('20240115103000+1500')).toBeNull(); // Offset +15
     expect(parseHl7Timestamp('20241301')).toBeNull(); // Month 13

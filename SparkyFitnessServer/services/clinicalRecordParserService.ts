@@ -249,13 +249,15 @@ export function parseHl7Timestamp(
 ): { isoDate: string; recordedAt: string } | null {
   if (!raw) return null;
   const cleaned = raw.trim();
-  // HL7 timestamp starts with YYYYMMDD (at least 8 digits)
-  const dateMatch = cleaned.match(/^(\d{4})(\d{2})(\d{2})/);
-  if (!dateMatch) return null;
+  // Anchored HL7 timestamp: YYYYMMDD[HH[MM[SS[.S+]]]][Z|[+-]HH[:]?MM]
+  const hl7Match = cleaned.match(
+    /^(\d{4})(\d{2})(\d{2})(?:(\d{2})(?:(\d{2})(?:(\d{2})(?:\.\d+)?)?)?)?(?:(Z)|([+-]\d{2}):?(\d{2}))?$/i
+  );
+  if (!hl7Match) return null;
 
-  const year = parseInt(dateMatch[1], 10);
-  const month = parseInt(dateMatch[2], 10);
-  const day = parseInt(dateMatch[3], 10);
+  const year = parseInt(hl7Match[1], 10);
+  const month = parseInt(hl7Match[2], 10);
+  const day = parseInt(hl7Match[3], 10);
 
   if (month < 1 || month > 12 || day < 1 || day > 31) {
     return null;
@@ -271,38 +273,37 @@ export function parseHl7Timestamp(
     return null;
   }
 
-  const isoDate = `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}`;
+  const isoDate = `${hl7Match[1]}-${hl7Match[2]}-${hl7Match[3]}`;
 
   let hours = '00';
   let minutes = '00';
   let seconds = '00';
 
-  const timeMatch = cleaned.slice(8).match(/^(\d{2})(?:(\d{2})(?:(\d{2}))?)?/);
-  if (timeMatch) {
-    const h = parseInt(timeMatch[1], 10);
-    const m = timeMatch[2] ? parseInt(timeMatch[2], 10) : 0;
-    const s = timeMatch[3] ? parseInt(timeMatch[3], 10) : 0;
+  if (hl7Match[4]) {
+    const h = parseInt(hl7Match[4], 10);
+    const m = hl7Match[5] ? parseInt(hl7Match[5], 10) : 0;
+    const s = hl7Match[6] ? parseInt(hl7Match[6], 10) : 0;
     // Explicitly provided time components must be within valid bounds
     if (h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59) {
       return null;
     }
-    hours = timeMatch[1];
-    minutes = timeMatch[2] || '00';
-    seconds = timeMatch[3] || '00';
+    hours = hl7Match[4];
+    minutes = hl7Match[5] || '00';
+    seconds = hl7Match[6] || '00';
   }
 
-  // Check offset [+-]HHMM or [+-]HH:MM
-  const offsetMatch = cleaned.match(/([+-]\d{2}):?(\d{2})$/);
   let recordedAt: string;
-  if (offsetMatch) {
-    const offH = parseInt(offsetMatch[1].slice(1), 10);
-    const offM = parseInt(offsetMatch[2], 10);
+  if (hl7Match[7]) {
+    recordedAt = `${isoDate}T${hours}:${minutes}:${seconds}Z`;
+  } else if (hl7Match[8] && hl7Match[9]) {
+    const offH = parseInt(hl7Match[8].slice(1), 10);
+    const offM = parseInt(hl7Match[9], 10);
     if (offH > 14 || offM > 59) {
       return null;
     }
-    const sign = offsetMatch[1].startsWith('+') ? '+' : '-';
-    const offHours = offsetMatch[1].slice(1);
-    const offMins = offsetMatch[2];
+    const sign = hl7Match[8].startsWith('+') ? '+' : '-';
+    const offHours = hl7Match[8].slice(1);
+    const offMins = hl7Match[9];
     recordedAt = `${isoDate}T${hours}:${minutes}:${seconds}${sign}${offHours}:${offMins}`;
   } else if (defaultTzOrOffset) {
     if (/^[+-]\d{2}:?\d{2}$/.test(defaultTzOrOffset)) {
@@ -312,11 +313,13 @@ export function parseHl7Timestamp(
     } else {
       const offset = getIsoOffsetForDate(
         new Date(
-          year,
-          month - 1,
-          day,
-          parseInt(hours, 10),
-          parseInt(minutes, 10)
+          Date.UTC(
+            year,
+            month - 1,
+            day,
+            parseInt(hours, 10),
+            parseInt(minutes, 10)
+          )
         ),
         defaultTzOrOffset
       );

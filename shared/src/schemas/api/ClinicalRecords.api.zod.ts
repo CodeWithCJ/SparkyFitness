@@ -64,8 +64,16 @@ export type ClinicalImportPreviewResponse = z.infer<
   typeof clinicalImportPreviewResponseSchema
 >;
 
+export const clinicalImportVitalInputSchema = parsedVitalSchema.omit({
+  sparkyType: true,
+  unit: true,
+});
+export type ClinicalImportVitalInput = z.infer<
+  typeof clinicalImportVitalInputSchema
+>;
+
 export const clinicalImportExecuteRequestSchema = z.object({
-  vitals: z.array(parsedVitalSchema).optional(),
+  vitals: z.array(clinicalImportVitalInputSchema).optional(),
   labs: z.array(parsedLabSchema).optional(),
   clientRequestId: z.string().uuid().optional(),
 });

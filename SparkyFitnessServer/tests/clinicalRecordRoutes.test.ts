@@ -1,5 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
-import express from 'express';
+import express, {
+  type Request,
+  type Response,
+  type NextFunction,
+} from 'express';
 // @ts-expect-error TS(7016): supertest does not publish declarations in this workspace
 import request from 'supertest';
 import path from 'node:path';
@@ -8,7 +12,7 @@ import clinicalRecordRoutes from '../routes/v2/clinicalRecordRoutes.js';
 
 // Mock auth & permissions middlewares
 vi.mock('../middleware/authMiddleware.js', () => ({
-  authenticate: (req: any, res: any, next: any) => {
+  authenticate: (req: Request, _res: Response, next: NextFunction) => {
     req.userId = 'test-user-123';
     req.authenticatedUserId = 'test-user-123';
     next();
@@ -16,11 +20,11 @@ vi.mock('../middleware/authMiddleware.js', () => ({
 }));
 
 vi.mock('../middleware/onBehalfOfMiddleware.js', () => ({
-  default: (req: any, res: any, next: any) => next(),
+  default: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
 
 vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
-  default: () => (req: any, res: any, next: any) => next(),
+  default: () => (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
 
 // Mock measurementService & labResultRepository
@@ -45,7 +49,7 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
   const app = express();
   app.use(express.json());
   app.use('/api/v2/clinical-records', clinicalRecordRoutes);
-  app.use((err: any, _req: any, res: any, _next: any) => {
+  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
     res
       .status(err.name === 'ValidationError' ? 400 : 500)
       .json({ error: err.message });

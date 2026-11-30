@@ -26,6 +26,7 @@ vi.mock('../models/measurementRepository.js', () => ({
     getCustomCategories: vi.fn(),
     createCustomCategory: vi.fn(),
     updateCustomCategory: vi.fn(),
+    getCustomMeasurementEntriesByDateRange: vi.fn(),
     upsertWaterIntakeSamples: vi.fn(),
     deleteWaterIntakeSamplesBySourceIds: vi.fn(),
     bulkUpsertCustomMeasurements: vi.fn(),
@@ -1543,26 +1544,32 @@ describe('toothbrushingHandler', () => {
 
 describe('customMeasurementHandler with intraday vitals', () => {
   const handler = customMeasurementHandler;
-  const ctx = {
-    userId: 'user-1',
-    actingUserId: 'actor-1',
-    resolveCategory: vi.fn(),
-    fallbackTimezone: 'UTC',
-    userTimezone: 'UTC',
-    accountTimezone: 'UTC',
-    timezones: {
-      accountTimezone: 'UTC',
-      effectiveTimezone: 'UTC',
-      recordTimezone: 'UTC',
-    },
-    today: '2026-11-27',
-    getContainer: vi.fn(),
-    getScaleFormula: vi.fn(),
-    getSleepContext: vi.fn(),
-  } as unknown as HealthBatchContext;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(measurementRepository.getCustomCategories).mockResolvedValue([]);
+    vi.mocked(measurementRepository.createCustomCategory).mockImplementation(
+      async (categoryData: {
+        name: string;
+        frequency: string;
+        data_type: string;
+        measurement_type: string;
+      }) => ({
+        id: `cat-${categoryData.name}`,
+        created: true,
+        category: {
+          id: `cat-${categoryData.name}`,
+          name: categoryData.name,
+          display_name: null,
+          frequency: categoryData.frequency,
+          data_type: categoryData.data_type,
+          measurement_type: categoryData.measurement_type,
+        },
+      })
+    );
+    vi.mocked(
+      measurementRepository.getCustomMeasurementEntriesByDateRange
+    ).mockResolvedValue([]);
     vi.mocked(
       measurementRepository.bulkUpsertCustomMeasurements
     ).mockImplementation(
@@ -1571,13 +1578,24 @@ describe('customMeasurementHandler with intraday vitals', () => {
     );
   });
 
-  it('preserves distinct timestamps and frequency All for multiple same-day blood pressure readings', async () => {
-    vi.mocked(ctx.resolveCategory).mockResolvedValue({
-      id: 'cat-bp-systolic',
-      name: 'blood_pressure_systolic',
-      data_type: 'numeric',
-      frequency: 'All',
-    });
+  it('keeps shared category default Daily while preserving distinct intraday timestamps and skipping existing clinical_import readings', async () => {
+    const ctx = {
+      userId: 'user-1',
+      actingUserId: 'actor-1',
+      resolveCategory: createCategoryResolver(),
+      fallbackTimezone: 'UTC',
+      userTimezone: 'UTC',
+      accountTimezone: 'UTC',
+      timezones: {
+        accountTimezone: 'UTC',
+        effectiveTimezone: 'UTC',
+        recordTimezone: 'UTC',
+      },
+      today: '2026-11-27',
+      getContainer: vi.fn(),
+      getScaleFormula: vi.fn(),
+      getSleepContext: vi.fn(),
+    } as unknown as HealthBatchContext;
 
     const entries: PreparedHealthEntry[] = [
       {
@@ -1608,6 +1626,14 @@ describe('customMeasurementHandler with intraday vitals', () => {
 
     const outcomes = await handler.handleBatch!(entries, ctx);
 
+    // Real createCategoryResolver creates the category with 'Daily' default
+    expect(measurementRepository.createCustomCategory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'blood_pressure_systolic',
+        frequency: 'Daily',
+      })
+    );
+
     expect(outcomes).toHaveLength(2);
     expect(outcomes[0].status).toBe('success');
     expect(outcomes[1].status).toBe('success');
@@ -1620,7 +1646,7 @@ describe('customMeasurementHandler with intraday vitals', () => {
       .mock.calls[0][2];
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({
-      categoryId: 'cat-bp-systolic',
+      categoryId: 'cat-blood_pressure_systolic',
       value: 120,
       entryDate: '2026-11-27',
       frequency: 'All',
@@ -1628,11 +1654,41 @@ describe('customMeasurementHandler with intraday vitals', () => {
       entryTimestamp: '2026-11-27T08:30:00.000Z',
     });
     expect(rows[1]).toMatchObject({
-      categoryId: 'cat-bp-systolic',
+      categoryId: 'cat-blood_pressure_systolic',
       value: 125,
       entryDate: '2026-11-27',
       frequency: 'All',
       entryHour: 14,
+      entryTimestamp: '2026-11-27T14:15:00.000Z',
+    });
+
+    // Re-importing when 08:30 already exists in custom_measurements skips 08:30 and writes only 14:15
+    vi.mocked(measurementRepository.bulkUpsertCustomMeasurements).mockClear();
+    vi.mocked(
+      measurementRepository.getCustomMeasurementEntriesByDateRange
+    ).mockResolvedValueOnce([
+      {
+        id: 'existing-1',
+        category_id: 'cat-blood_pressure_systolic',
+        entry_date: '2026-11-27',
+        entry_timestamp: '2026-11-27T08:30:00.000Z',
+        source: 'clinical_import',
+      },
+    ]);
+
+    const secondOutcomes = await handler.handleBatch!(entries, ctx);
+    expect(secondOutcomes[0].status).toBe('skipped');
+    expect(secondOutcomes[1].status).toBe('success');
+    expect(
+      measurementRepository.bulkUpsertCustomMeasurements
+    ).toHaveBeenCalledTimes(1);
+    const secondRows = vi.mocked(
+      measurementRepository.bulkUpsertCustomMeasurements
+    ).mock.calls[0][2];
+    expect(secondRows).toHaveLength(1);
+    expect(secondRows[0]).toMatchObject({
+      categoryId: 'cat-blood_pressure_systolic',
+      value: 125,
       entryTimestamp: '2026-11-27T14:15:00.000Z',
     });
   });

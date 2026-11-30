@@ -1033,9 +1033,10 @@ async function getLatestManualCustomEntriesOnOrBeforeDate(
 async function getCustomMeasurementEntriesByDateRange(
   userId: string,
   startDate: string,
-  endDate: string
+  endDate: string,
+  actingUserId: string = userId
 ) {
-  const client = await getClient(userId);
+  const client = await getClient(userId, actingUserId);
   try {
     const result = await client.query(
       `SELECT cm.id, cm.category_id, cm.value, cm.notes, cm.source,
