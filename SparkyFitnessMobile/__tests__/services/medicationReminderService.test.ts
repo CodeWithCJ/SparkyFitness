@@ -13,6 +13,7 @@ import {
   accountGeneration,
   bumpAccountGeneration,
 } from '../../src/offline/accountGeneration';
+import { __resetAlarmRearmForTests } from '../../src/services/reminderRearm';
 import * as storage from '../../src/services/storage';
 import type { ServerConfig } from '../../src/services/storage';
 import {
@@ -204,6 +205,7 @@ describe('reconcileMedicationReminders', () => {
     mockCancel.mockReset().mockResolvedValue(undefined);
     mockGetAllScheduled.mockReset().mockResolvedValue([]);
     mockSetChannel.mockClear();
+    __resetAlarmRearmForTests();
     Object.defineProperty(Platform, 'OS', {
       get: () => 'ios',
       configurable: true,
@@ -1388,6 +1390,167 @@ describe('reconcileMedicationReminders', () => {
         (c) => c[0].content.data?.key === BASE_KEY
       );
       expect(base?.[0].content.body).toBe('Scheduled dose: Metformin (500 mg)');
+    });
+  });
+
+  // Android drops a force-stopped app's alarms but expo-notifications still
+  // lists the requests, so a pass that trusts the list never re-arms them (#3738).
+  describe('after an Android force stop (#3738)', () => {
+    const asPlatform = (os: 'android' | 'ios') =>
+      Object.defineProperty(Platform, 'OS', {
+        get: () => os,
+        configurable: true,
+      });
+
+    it('schedules the listed reminders again in the first pass of a process, then leaves them alone', async () => {
+      asPlatform('android');
+      const scheduled = notificationStore();
+      const meds = [buildMedication()];
+
+      await reconcileMedicationReminders(meds, [], { active: true });
+      const armed = scheduled.size;
+      expect(armed).toBeGreaterThan(0);
+
+      // A new process: the list still holds every reminder.
+      __resetAlarmRearmForTests();
+      mockSchedule.mockClear();
+      mockCancel.mockClear();
+      await reconcileMedicationReminders(meds, [], { active: true });
+
+      expect(mockCancel).toHaveBeenCalledTimes(armed);
+      expect(mockSchedule).toHaveBeenCalledTimes(armed);
+      expect(scheduled.size).toBe(armed);
+
+      // The same process again: nothing to do.
+      mockSchedule.mockClear();
+      mockCancel.mockClear();
+      await reconcileMedicationReminders(meds, [], { active: true });
+      expect(mockCancel).not.toHaveBeenCalled();
+      expect(mockSchedule).not.toHaveBeenCalled();
+    });
+
+    it('leaves the listed reminders alone on iOS, where they survive a force quit', async () => {
+      asPlatform('ios');
+      const scheduled = notificationStore();
+      const meds = [buildMedication()];
+
+      await reconcileMedicationReminders(meds, [], { active: true });
+      __resetAlarmRearmForTests();
+      mockSchedule.mockClear();
+      mockCancel.mockClear();
+      await reconcileMedicationReminders(meds, [], { active: true });
+
+      expect(scheduled.size).toBeGreaterThan(0);
+      expect(mockCancel).not.toHaveBeenCalled();
+      expect(mockSchedule).not.toHaveBeenCalled();
+    });
+
+    it('does not count a pass that scheduled nothing as re-armed', async () => {
+      asPlatform('android');
+      const scheduled = notificationStore();
+      const meds = [buildMedication()];
+      useAppPreferencesStore.setState({ medicationRemindersEnabled: false });
+      await reconcileMedicationReminders(meds, [], { active: true });
+      expect(scheduled.size).toBe(0);
+
+      useAppPreferencesStore.setState({ medicationRemindersEnabled: true });
+      await reconcileMedicationReminders(meds, [], { active: true });
+      expect(scheduled.size).toBeGreaterThan(0);
+    });
+
+    it('rebuilds a listed snooze at the time it was due', async () => {
+      asPlatform('android');
+      const snoozeFireAt = new Date('2026-07-28T09:45:00');
+      const snoozeKey = `${BASE_KEY}_snooze_${snoozeFireAt.getTime()}`;
+      mockGetAllScheduled.mockResolvedValue([
+        {
+          identifier: 'listed-snooze',
+          content: {
+            title: 'Medication reminder',
+            body: 'Scheduled dose: Metformin (500 mg)',
+            data: {
+              medicationId: 'med-1',
+              scheduleId: 'sched-1',
+              entryDate: TODAY,
+              key: snoozeKey,
+              baseKey: BASE_KEY,
+              isSnoozed: 'true',
+              hideNames: 'false',
+              locale: 'en',
+            },
+          } as unknown as Notifications.NotificationContent,
+          trigger: {
+            type: 'date',
+            value: snoozeFireAt.getTime(),
+          } as unknown as Notifications.NotificationTrigger,
+        },
+      ]);
+
+      await reconcileMedicationReminders([buildMedication()], [], {
+        active: true,
+      });
+
+      expect(mockCancel).toHaveBeenCalledWith('listed-snooze');
+      const rebuiltIndex = mockSchedule.mock.calls.findIndex(
+        (c) => c[0].content.data?.key === snoozeKey
+      );
+      expect(mockSchedule.mock.calls[rebuiltIndex]?.[0].trigger).toEqual(
+        expect.objectContaining({ date: snoozeFireAt })
+      );
+      // The listed copy goes only once its replacement is scheduled.
+      const cancelIndex = mockCancel.mock.calls.findIndex(
+        ([id]) => id === 'listed-snooze'
+      );
+      expect(mockSchedule.mock.invocationCallOrder[rebuiltIndex]).toBeLessThan(
+        mockCancel.mock.invocationCallOrder[cancelIndex]
+      );
+    });
+
+    it('keeps a listed snooze when its replacement cannot be scheduled, and tries again next pass', async () => {
+      asPlatform('android');
+      const snoozeFireAt = new Date('2026-07-28T09:45:00');
+      const snoozeKey = `${BASE_KEY}_snooze_${snoozeFireAt.getTime()}`;
+      mockGetAllScheduled.mockResolvedValue([
+        {
+          identifier: 'listed-snooze',
+          content: {
+            title: 'Medication reminder',
+            body: 'Scheduled dose: Metformin (500 mg)',
+            data: {
+              medicationId: 'med-1',
+              scheduleId: 'sched-1',
+              entryDate: TODAY,
+              key: snoozeKey,
+              baseKey: BASE_KEY,
+              isSnoozed: 'true',
+              hideNames: 'false',
+              locale: 'en',
+            },
+          } as unknown as Notifications.NotificationContent,
+          trigger: {
+            type: 'date',
+            value: snoozeFireAt.getTime(),
+          } as unknown as Notifications.NotificationTrigger,
+        },
+      ]);
+      const meds = [buildMedication()];
+
+      // Scheduling fails: the stored copy must stay, since no stored record
+      // holds its fire time.
+      mockSchedule.mockRejectedValue(new Error('scheduling failed'));
+      await reconcileMedicationReminders(meds, [], { active: true });
+      expect(mockCancel).not.toHaveBeenCalledWith('listed-snooze');
+
+      // Not counted as re-armed: the next pass tries again and succeeds.
+      mockSchedule.mockReset().mockResolvedValue('notif-id' as never);
+      mockCancel.mockClear();
+      await reconcileMedicationReminders(meds, [], { active: true });
+      expect(mockCancel).toHaveBeenCalledWith('listed-snooze');
+      expect(
+        mockSchedule.mock.calls.some(
+          (c) => c[0].content.data?.key === snoozeKey
+        )
+      ).toBe(true);
     });
   });
 
