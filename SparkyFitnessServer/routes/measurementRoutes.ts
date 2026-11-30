@@ -1254,6 +1254,8 @@ router.delete(
  *                 nullable: true
  *               frequency:
  *                 type: string
+ *                 enum: [All, Daily, Hourly]
+ *                 description: Tracking frequency. An empty string leaves it unchanged.
  *               measurement_type:
  *                 type: string
  *               data_type:

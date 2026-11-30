@@ -666,4 +666,21 @@ describe('Measurement Routes - POST /api/measurements/custom-categories', () => 
 
     expect(res.statusCode).toBe(400);
   });
+
+  it('still accepts a frequency padded with spaces', async () => {
+    vi.mocked(measurementService.createCustomCategory).mockResolvedValue({
+      id: 'c1',
+    } as never);
+
+    const res = await request(app)
+      .post('/api/measurements/custom-categories')
+      .send({ name: 'Pad', frequency: ' All ', measurement_type: 'unit' });
+
+    expect(res.statusCode).toBe(201);
+    expect(measurementService.createCustomCategory).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ frequency: 'All' })
+    );
+  });
 });
