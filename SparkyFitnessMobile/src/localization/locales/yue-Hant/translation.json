@@ -41,7 +41,12 @@
       "invalidNumber": "無效數字",
       "invalidNumberMessage": "請為強度同劑量輸入有效嘅數字.",
       "updateFailed": "更新藥物失敗： {{error}}",
-      "createFailed": "建立藥物失敗： {{error}}"
+      "createFailed": "建立藥物失敗： {{error}}",
+      "scheduleAndFrequency": "時間表同時段",
+      "scheduleHint": "設定呢隻藥一日之內幾多次、幾點食.",
+      "doseOverride": "劑量",
+      "addTimeSlot": "再加一個時間",
+      "removeTimeSlot": "移除時段 {{index}}"
     },
     "detail": {
       "deleteTitle": "刪除藥物",
@@ -497,6 +502,14 @@
       "saved": "劑量已更新",
       "saveFailed": "儲存失敗：{{error}}",
       "site": "注射部位"
+    },
+    "frequency": {
+      "onceDaily": "每日一次",
+      "bid": "每日兩次（BID）",
+      "tid": "每日三次（TID）",
+      "qid": "每日四次（QID）",
+      "prn": "有需要時食",
+      "custom": "自訂"
     }
   },
   "common": {
@@ -1851,7 +1864,8 @@
     "logDrinkFailed": "記錄唔到嗰杯飲品",
     "exerciseStatistics": "統計",
     "reportsLink": "報告",
-    "ofCaloriesWithUnit": "共 {{value}} {{unit}}"
+    "ofCaloriesWithUnit": "共 {{value}} {{unit}}",
+    "customAmount": "自訂數量"
   },
   "syncScreen": {
     "healthConnectSettings": "Health Connect 設定",
@@ -2290,13 +2304,6 @@
     "plannedPlaceholdersAccessibility": "用計劃值做提示",
     "treadmillStride": "跑步機同步幅",
     "treadmillStrideSubtitle": "睇同設定用嚟估算室內距離嘅步幅，同校正讀長咗或者短咗嘅跑步機.",
-    "nowCard": "「而家」卡片",
-    "nowCardSubtitle": "釘住要即刻做嗰組喺動作清單上面：大隻字嘅目標、動作相片、下一項，同「交換」去做另一個動作.",
-    "workoutView": "運動檢視",
-    "workoutViewSubtitle": "「清單」會用一個可滾動清單顯示所有動作；「專注」一次顯示一個動作，配大張相卡.",
-    "workoutViewGuidedSubtitle": "引導式運動一定用清單。關咗引導模式先會用「專注」.",
-    "workoutViewList": "清單",
-    "workoutViewFocus": "專注",
     "focusMedia": "動作相片",
     "focusMediaSubtitle": "用大相卡或者細縮圖打開專注檢視。運動途中都可以改.",
     "focusMediaLarge": "大",
@@ -3493,9 +3500,7 @@
       "caloriesOutValue": "255",
       "eightAm": "早上 8:00",
       "eyebrow": "iOS 26",
-      "offlinePush": "推日",
       "offlineBadge": "離線",
-      "offlineSets": "已記錄 12 組",
       "offlineWaiting": "等緊上傳",
       "zoneTwoBase": "Zone 2 基礎",
       "weekThree": "第 3 星期",
@@ -4139,7 +4144,18 @@
       "enterEaten": "輸入您食咗嘅熟重."
     },
     "queued": "已儲存喺呢部手機",
-    "queuedMessage": "連到您嘅伺服器時就會上載."
+    "queuedMessage": "連到您嘅伺服器時就會上載.",
+    "quantity": {
+      "chips": {
+        "toolbar": "數量運算符",
+        "plus": "加",
+        "minus": "減",
+        "multiply": "乘",
+        "divide": "除",
+        "parenOpen": "開括號",
+        "parenClose": "關括號"
+      }
+    }
   },
   "exerciseSearch": {
     "title": "動作",
@@ -5983,7 +5999,9 @@
     "configureMobile": "加個水容器先可以開始追蹤水份.",
     "defaultContainer": "預設",
     "queued": "已儲存喺呢部手機",
-    "queuedMessage": "連到您嘅伺服器時就會上載."
+    "queuedMessage": "連到您嘅伺服器時就會上載.",
+    "customAmountTitle": "記錄自訂數量",
+    "logAmount": "記錄"
   },
   "activeWorkoutAutosave": {
     "failedTitle": "訓練未儲存",
@@ -9504,8 +9522,6 @@
     "calculatorTitle": "槓片計算器",
     "enterWeight": "請先輸入呢組嘅重量.",
     "collarsWeight": "卡扣 {{weight}} {{unit}}",
-    "loadSummary": "每邊 {{perSide}} {{unit}} · 合共 {{total}} {{unit}}",
-    "cannotLoad": "您嘅槓片砌唔到啱啱 {{weight}} {{unit}}.",
     "nearestBelow": "最接近（低過）：{{weight}} {{unit}}",
     "nearestAbove": "最接近（高過）：{{weight}} {{unit}}",
     "shortBy": "差 {{diff}} {{unit}} 先到目標",
@@ -9535,7 +9551,6 @@
     "collarWeight": "一個卡扣重量（{{unit}}）",
     "resetToStandard": "回復標準",
     "invalid": "檢查重量同對數：重量最多三位小數，每種槓片只列一次，對數係 1 至 20 嘅整數.",
-    "dismiss": "關閉槓片計算機",
     "startFrom": "由……開始",
     "fewerPairs": "少一對 {{weight}}",
     "morePairs": "多一對 {{weight}}",
@@ -9552,11 +9567,6 @@
     "graphicNotExact": "您嘅槓片砌唔到啱啱 {{weight}} {{unit}}.",
     "graphicNearest": "槓片：最接近 {{weight}} {{unit}}",
     "graphicBelowBar": "槓片：比槓重更輕",
-    "targetWeight": "目標重量：{{weight}} {{unit}}",
-    "availableEquipment": "可用器材",
-    "manage": "管理",
-    "platesUnit": "槓片（{{unit}}）",
-    "barUnit": "槓（{{unit}}）",
     "calculatorShort": "計算機",
     "barCard": "槓 {{number}}：{{name}}",
     "removeBarShort": "移除",
@@ -11528,5 +11538,16 @@
       "all": "通知我教練嘅訊息",
       "coach": "通知我 {{name}} 嘅訊息"
     }
+  },
+  "diarySelection": {
+    "count_other": "已選 {{count}} 項",
+    "deleteConfirm_other": "刪除已選嘅 {{count}} 項紀錄？",
+    "deleteFailed": "有啲紀錄刪除唔到",
+    "move": "移動",
+    "moveFailed": "移動唔到紀錄",
+    "moveMeal": "移動餐",
+    "moveTitle": "移動紀錄",
+    "moveTo": "移到",
+    "moving": "移動緊…"
   }
 }

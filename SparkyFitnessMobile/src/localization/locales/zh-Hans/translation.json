@@ -41,7 +41,12 @@
       "invalidNumber": "无效数字",
       "invalidNumberMessage": "请为规格和剂量输入有效的数值。",
       "updateFailed": "更新药物失败：{{error}}",
-      "createFailed": "创建药物失败：{{error}}"
+      "createFailed": "创建药物失败：{{error}}",
+      "scheduleAndFrequency": "时间表与时段",
+      "scheduleHint": "设置该药物在一天内的服用频率和时间。",
+      "doseOverride": "剂量",
+      "addTimeSlot": "添加另一个时间",
+      "removeTimeSlot": "移除时段 {{index}}"
     },
     "detail": {
       "deleteTitle": "删除药物",
@@ -497,6 +502,14 @@
       "saved": "剂量已更新",
       "saveFailed": "保存失败：{{error}}",
       "site": "注射部位"
+    },
+    "frequency": {
+      "onceDaily": "每日一次",
+      "bid": "每日两次（BID）",
+      "tid": "每日三次（TID）",
+      "qid": "每日四次（QID）",
+      "prn": "按需服用",
+      "custom": "自定义"
     }
   },
   "common": {
@@ -1851,7 +1864,8 @@
     "logDrinkFailed": "无法记录该饮品",
     "exerciseStatistics": "统计",
     "reportsLink": "报告",
-    "ofCaloriesWithUnit": "共 {{value}} {{unit}}"
+    "ofCaloriesWithUnit": "共 {{value}} {{unit}}",
+    "customAmount": "自定义数量"
   },
   "syncScreen": {
     "healthConnectSettings": "Health Connect 设置",
@@ -2290,13 +2304,6 @@
     "plannedPlaceholdersAccessibility": "使用计划值作为提示",
     "treadmillStride": "跑步机与步幅",
     "treadmillStrideSubtitle": "查看并设置用于估算室内距离的步幅，并校正读数偏长或偏短的跑步机。",
-    "nowCard": "「现在」卡片",
-    "nowCardSubtitle": "将当前要做的组置顶在动作列表上方：大字显示的目标、动作照片、下一步，以及「替换」以先做另一个动作。",
-    "workoutView": "运动视图",
-    "workoutViewSubtitle": "「列表」用单一可滚动列表显示所有动作；「专注」一次显示一个动作，配大图卡片。",
-    "workoutViewGuidedSubtitle": "引导式运动一律使用列表。关闭引导模式时才应用「专注」。",
-    "workoutViewList": "列表",
-    "workoutViewFocus": "专注",
     "focusMedia": "动作照片",
     "focusMediaSubtitle": "用大图卡片或小缩略图打开专注视图。运动中也可以更改。",
     "focusMediaLarge": "大",
@@ -3493,9 +3500,7 @@
       "caloriesOutValue": "255",
       "eightAm": "上午 8:00",
       "eyebrow": "iOS 26",
-      "offlinePush": "推日",
       "offlineBadge": "离线",
-      "offlineSets": "已记录 12 组",
       "offlineWaiting": "等待上传",
       "zoneTwoBase": "Zone 2 基础",
       "weekThree": "第 3 周",
@@ -4139,7 +4144,18 @@
       "enterEaten": "请输入你吃掉的熟重。"
     },
     "queued": "已保存在此手机",
-    "queuedMessage": "连接到你的服务器时就会上传。"
+    "queuedMessage": "连接到你的服务器时就会上传。",
+    "quantity": {
+      "chips": {
+        "toolbar": "数量运算符",
+        "plus": "加",
+        "minus": "减",
+        "multiply": "乘",
+        "divide": "除",
+        "parenOpen": "左括号",
+        "parenClose": "右括号"
+      }
+    }
   },
   "exerciseSearch": {
     "title": "动作",
@@ -5983,7 +5999,9 @@
     "configureMobile": "添加水容器以开始追踪水分。",
     "defaultContainer": "默认",
     "queued": "已保存在此手机",
-    "queuedMessage": "连接到你的服务器时就会上传。"
+    "queuedMessage": "连接到你的服务器时就会上传。",
+    "customAmountTitle": "记录自定义数量",
+    "logAmount": "记录"
   },
   "activeWorkoutAutosave": {
     "failedTitle": "训练未保存",
@@ -9504,8 +9522,6 @@
     "calculatorTitle": "杠铃片计算器",
     "enterWeight": "请先输入该组的重量。",
     "collarsWeight": "卡扣 {{weight}} {{unit}}",
-    "loadSummary": "每侧 {{perSide}} {{unit}} · 共 {{total}} {{unit}}",
-    "cannotLoad": "你的杠铃片无法刚好组成 {{weight}} {{unit}}。",
     "nearestBelow": "最接近且低于：{{weight}} {{unit}}",
     "nearestAbove": "最接近且高于：{{weight}} {{unit}}",
     "shortBy": "距目标尚差 {{diff}} {{unit}}",
@@ -9535,7 +9551,6 @@
     "collarWeight": "单个卡扣重量（{{unit}}）",
     "resetToStandard": "恢复标准",
     "invalid": "请检查重量与对数：重量最多三位小数，每种杠铃片只列一次，对数为 1 至 20 的整数。",
-    "dismiss": "关闭杠片计算器",
     "startFrom": "从……开始",
     "fewerPairs": "少一对 {{weight}}",
     "morePairs": "多一对 {{weight}}",
@@ -9552,11 +9567,6 @@
     "graphicNotExact": "你的杠片无法刚好组成 {{weight}} {{unit}}。",
     "graphicNearest": "杠片：最接近 {{weight}} {{unit}}",
     "graphicBelowBar": "杠片：轻于杠重",
-    "targetWeight": "目标重量：{{weight}} {{unit}}",
-    "availableEquipment": "可用器材",
-    "manage": "管理",
-    "platesUnit": "杠片（{{unit}}）",
-    "barUnit": "杠（{{unit}}）",
     "calculatorShort": "计算器",
     "barCard": "杠 {{number}}：{{name}}",
     "removeBarShort": "移除",
@@ -11528,5 +11538,16 @@
       "all": "通知我教练的消息",
       "coach": "通知我 {{name}} 的消息"
     }
+  },
+  "diarySelection": {
+    "count_other": "已选 {{count}} 项",
+    "deleteConfirm_other": "删除已选的 {{count}} 条记录？",
+    "deleteFailed": "部分记录无法删除",
+    "move": "移动",
+    "moveFailed": "无法移动记录",
+    "moveMeal": "移动餐点",
+    "moveTitle": "移动记录",
+    "moveTo": "移至",
+    "moving": "移动中…"
   }
 }

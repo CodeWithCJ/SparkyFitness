@@ -5783,7 +5783,9 @@
       "startDateRequired": "Data de início (obrigatória)",
       "time": "Horário",
       "weekdays": "Selecionar dias",
-      "supplementDoseScalingEnergy": "Cada registro conta {{dose}} porções: {{dose}} x {{perDose}} {{unit}} = {{total}} {{unit}}."
+      "supplementDoseScalingEnergy": "Cada registro conta {{dose}} porções: {{dose}} x {{perDose}} {{unit}} = {{total}} {{unit}}.",
+      "editRule": "Editar regra",
+      "saveRule": "Salvar regra"
     },
     "disclaimer": {
       "accept": "Concordar e continuar",
@@ -5919,12 +5921,29 @@
     "scheduleManager": {
       "eGForPainFor": "ex.: Para dor, Para dor de cabeça",
       "noScheduleRulesConfiguredYet": "Nenhuma regra de horário configurada ainda.",
-      "deleteScheduleRule": "Excluir regra de horário"
+      "deleteScheduleRule": "Excluir regra de horário",
+      "editScheduleRule": "Editar regra de horário"
     },
     "todayMedications": {
       "prn": "SOS"
     },
-    "glp1Name": "GLP-1"
+    "glp1Name": "GLP-1",
+    "form": {
+      "scheduleAndFrequency": "Horários e frequência",
+      "scheduleHint": "Configure com que frequência e em quais horários este medicamento é tomado ao longo do dia.",
+      "doseOverride": "Dose",
+      "defaultDosePlaceholder": "{{dose}} (padrão)",
+      "addTimeSlot": "Adicionar outro horário",
+      "timeSlotLabel": "Horário {{index}}"
+    },
+    "frequency": {
+      "onceDaily": "1x ao dia",
+      "bid": "2x ao dia (de 12 em 12 h)",
+      "tid": "3x ao dia (de 8 em 8 h)",
+      "qid": "4x ao dia (de 6 em 6 h)",
+      "prn": "Se necessário (SOS)",
+      "custom": "Personalizado"
+    }
   },
   "layout": {
     "welcome": "Bem-vindo {{activeUserName}}",
@@ -9446,7 +9465,9 @@
       "couldNotAddSchedule": "Não foi possível adicionar o horário.",
       "scheduleAdded": "Horário adicionado.",
       "couldNotDeleteSchedule": "Não foi possível excluir o horário.",
-      "scheduleDeleted": "Horário excluído."
+      "scheduleDeleted": "Horário excluído.",
+      "couldNotUpdateSchedule": "Não foi possível atualizar o horário.",
+      "scheduleUpdated": "Horário atualizado."
     },
     "usePregnancy": {
       "failedToLoadAppointments": "Falha ao carregar as consultas.",

@@ -5852,7 +5852,9 @@
       "startDateRequired": "Data rozpoczęcia (wymagana)",
       "time": "Pora dnia",
       "weekdays": "Wybierz dni",
-      "supplementDoseScalingEnergy": "Każdy zapis liczy {{dose}} porcje: {{dose}} x {{perDose}} {{unit}} = {{total}} {{unit}}."
+      "supplementDoseScalingEnergy": "Każdy zapis liczy {{dose}} porcje: {{dose}} x {{perDose}} {{unit}} = {{total}} {{unit}}.",
+      "editRule": "Edytuj regułę",
+      "saveRule": "Zapisz regułę"
     },
     "reports": {
       "logTableTitle": "Tabela przyjmowania leków",
@@ -6087,12 +6089,29 @@
     "scheduleManager": {
       "eGForPainFor": "np. Na ból, Na ból głowy",
       "noScheduleRulesConfiguredYet": "Nie skonfigurowano jeszcze żadnych reguł harmonogramu.",
-      "deleteScheduleRule": "Usuń regułę harmonogramu"
+      "deleteScheduleRule": "Usuń regułę harmonogramu",
+      "editScheduleRule": "Edytuj regułę harmonogramu"
     },
     "todayMedications": {
       "prn": "PRN"
     },
-    "glp1Name": "GLP-1"
+    "glp1Name": "GLP-1",
+    "form": {
+      "scheduleAndFrequency": "Harmonogram i pory",
+      "scheduleHint": "Skonfiguruj, jak często i o jakich porach ten lek jest przyjmowany w ciągu dnia.",
+      "doseOverride": "Dawka",
+      "defaultDosePlaceholder": "{{dose}} (domyślna)",
+      "addTimeSlot": "Dodaj kolejną porę",
+      "timeSlotLabel": "Pora {{index}}"
+    },
+    "frequency": {
+      "onceDaily": "Raz dziennie",
+      "bid": "2x dziennie (BID)",
+      "tid": "3x dziennie (TID)",
+      "qid": "4x dziennie (QID)",
+      "prn": "W razie potrzeby",
+      "custom": "Niestandardowa"
+    }
   },
   "cycle": {
     "hub": "Centrum cyklu i ciąży",
@@ -9469,7 +9488,9 @@
       "couldNotAddSchedule": "Nie udało się dodać harmonogramu.",
       "scheduleAdded": "Harmonogram dodany.",
       "couldNotDeleteSchedule": "Nie udało się usunąć harmonogramu.",
-      "scheduleDeleted": "Harmonogram usunięty."
+      "scheduleDeleted": "Harmonogram usunięty.",
+      "couldNotUpdateSchedule": "Nie udało się zaktualizować harmonogramu.",
+      "scheduleUpdated": "Harmonogram zaktualizowany."
     },
     "usePregnancy": {
       "failedToLoadAppointments": "Nie udało się wczytać wizyt.",
