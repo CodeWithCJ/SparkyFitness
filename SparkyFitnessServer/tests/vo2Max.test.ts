@@ -47,6 +47,25 @@ describe('typicalVo2Max', () => {
 });
 
 describe('vo2MaxFitnessAge', () => {
+  it('gives back every age from 20 to 79 for its typical value', () => {
+    for (const sex of ['male', 'female'] as const) {
+      for (let age = 20; age <= 79; age += 1) {
+        const typical = typicalVo2Max(age, sex)!;
+        expect(vo2MaxFitnessAge(typical, sex)).toEqual({ age, limit: null });
+      }
+    }
+  });
+
+  it('keeps falling across the whole range', () => {
+    for (const sex of ['male', 'female'] as const) {
+      for (let age = 21; age <= 79; age += 1) {
+        expect(typicalVo2Max(age, sex)!).toBeLessThan(
+          typicalVo2Max(age - 1, sex)!
+        );
+      }
+    }
+  });
+
   it('matches the age whose typical value it is given', () => {
     const typical = typicalVo2Max(45, 'female')!;
     expect(vo2MaxFitnessAge(typical, 'female')).toEqual({

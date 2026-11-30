@@ -90,7 +90,8 @@ export function rateVo2Max(
 /**
  * The typical (about 50th percentile) VO2 max for one age and sex: halfway
  * between the fair (40th) and good (60th) thresholds, read between the
- * centres of the ten-year bands so it changes smoothly from year to year.
+ * centres of the ten-year bands (and on in a straight line past the first and
+ * last centre) so it changes smoothly from year to year.
  */
 export function typicalVo2Max(age: number, sex: Vo2MaxSex): number | null {
   if (!Number.isFinite(age)) return null;
@@ -105,17 +106,46 @@ export function typicalVo2Max(age: number, sex: Vo2MaxSex): number | null {
     const hi = points[i];
     const lo = points[i - 1];
     if (!hi || !lo || age > hi.age) continue;
-    const share = (age - lo.age) / (hi.age - lo.age);
-    return lo.value + share * (hi.value - lo.value);
+    return alongLine(lo, hi, age);
   }
   return null;
 }
 
-function typicalPoints(sex: Vo2MaxSex): { age: number; value: number }[] {
-  return bandsFor(sex).map((b) => ({
+interface TypicalPoint {
+  age: number;
+  value: number;
+}
+
+/** The point on the line through `a` and `b` at `age`. */
+function alongLine(a: TypicalPoint, b: TypicalPoint, age: number): number {
+  return a.value + ((age - a.age) / (b.age - a.age)) * (b.value - a.value);
+}
+
+/**
+ * The band centres, plus the first and last segments carried on in a straight
+ * line to the ends of the norms (20 and 79), so the typical value keeps
+ * falling across the whole range and `vo2MaxFitnessAge` is its exact inverse.
+ */
+function typicalPoints(sex: Vo2MaxSex): TypicalPoint[] {
+  const centres = bandsFor(sex).map((b) => ({
     age: b.from + 4.5,
     value: (b.fair + b.good) / 2,
   }));
+  const [first, second] = centres;
+  const last = centres[centres.length - 1];
+  const beforeLast = centres[centres.length - 2];
+  if (!first || !second || !last || !beforeLast) return centres;
+  return [
+    {
+      age: VO2_MAX_NORM_MIN_AGE,
+      value: alongLine(first, second, VO2_MAX_NORM_MIN_AGE),
+    },
+    ...centres,
+    {
+      age: VO2_MAX_NORM_MAX_AGE,
+      value: alongLine(beforeLast, last, VO2_MAX_NORM_MAX_AGE),
+    },
+  ];
 }
 
 export interface Vo2MaxFitnessAge {
