@@ -2928,7 +2928,11 @@
         "noLabs": "No lab results found in document",
         "noRowsSelected": "No vitals or labs selected for import",
         "importSuccess": "Imported {{vitals}} vital(s) and {{labs}} lab result(s)",
+        "importSuccessWithReasons": "Imported {{vitals}} vital(s) and {{labs}} lab result(s) ({{reasons}} skipped)",
         "importSuccessWithSkipped": "Imported {{vitals}} vital(s) and {{labs}} lab result(s) ({{skippedLabs}} non-numeric lab(s) skipped)",
+        "launcherDescriptionVitalsOnly": "Import vitals from MyChart C-CDA XML or Lucy .zip packages.",
+        "nonNumericSkipped": "{{count}} non-numeric",
+        "rangeInvalidSkipped": "{{count}} invalid range",
         "importFailed": "Failed to import clinical records",
         "readFailed": "Failed to read clinical health document"
       },

@@ -484,8 +484,8 @@ export function extractCcdaXml(xmlContent: string): {
         }
 
         if (
-          refRangeLow != null &&
-          refRangeHigh != null &&
+          refRangeLow !== undefined &&
+          refRangeHigh !== undefined &&
           refRangeLow > refRangeHigh
         ) {
           // Inverted reference ranges violate lab marker schemas and DB checks; drop them.
