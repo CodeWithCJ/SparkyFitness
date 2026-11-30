@@ -141,6 +141,9 @@ export const BloodPressureSection = ({
   // Counts every change to the draft, so a save that finishes after the person
   // moved on can tell the draft is no longer the one it saved.
   const draftVersion = useRef(0);
+  // Counts the edit sessions (a reading picked, or the form reset), so a save
+  // that finishes later only moves the baseline of the edit it belongs to.
+  const editSession = useRef(0);
   const patchForm = (patch: Partial<FormState>) => {
     draftVersion.current += 1;
     setForm((current) => ({ ...current, ...patch }));
@@ -188,6 +191,7 @@ export const BloodPressureSection = ({
 
   const resetForm = () => {
     draftVersion.current += 1;
+    editSession.current += 1;
     setForm(emptyForm(defaultTime()));
     setEditingId(null);
     setEditingDate(null);
@@ -198,6 +202,7 @@ export const BloodPressureSection = ({
   const startEdit = (reading: Reading) => {
     const { hour, minute } = instantHourMinute(reading.at, timezone);
     draftVersion.current += 1;
+    editSession.current += 1;
     setEditingId(reading.id);
     setEditingDate(reading.date);
     setEditingSynced(!reading.manual);
@@ -249,6 +254,7 @@ export const BloodPressureSection = ({
     event.preventDefault();
     if (!formValid || isActingOnBehalf) return;
     const submittedVersion = draftVersion.current;
+    const submittedSession = editSession.current;
     const context = {
       pulse_bpm: pulseValue,
       arm: form.arm === 'none' ? null : form.arm,
@@ -269,6 +275,27 @@ export const BloodPressureSection = ({
         // Nothing changed: there is nothing to save.
         if (Object.keys(changed).length > 0) {
           await updateReading.mutateAsync({ id: editingId, body: changed });
+          // The saved values are now what the reading holds, so the next
+          // comparison in this same edit starts from them (a draft kept after
+          // this save, such as a note cleared meanwhile, still counts as a
+          // change). Another edit's baseline is left alone.
+          if (editSession.current === submittedSession) {
+            setOriginalForm((current) =>
+              current
+                ? {
+                    ...current,
+                    ...(changed.pulse_bpm !== undefined && {
+                      pulse: form.pulse,
+                    }),
+                    ...(changed.arm !== undefined && { arm: form.arm }),
+                    ...(changed.body_position !== undefined && {
+                      bodyPosition: form.bodyPosition,
+                    }),
+                    ...(changed.note !== undefined && { note: form.note }),
+                  }
+                : current
+            );
+          }
         }
       } else {
         const body = {

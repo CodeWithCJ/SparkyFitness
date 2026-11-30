@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import '@testing-library/jest-dom';
 import type { VitalsEntries } from '@workspace/shared';
 import * as bpApi from '@/api/CheckIn/bloodPressureService';
@@ -297,6 +303,42 @@ describe('BloodPressureSection', () => {
       expect(body).toEqual(expect.objectContaining({ note: 'kept locked' }));
       expect(body).not.toHaveProperty('systolic_mmhg');
       expect(body).not.toHaveProperty('timestamp');
+    });
+
+    it('advances the synced edit baseline after a save, so a later clear is sent', async () => {
+      api.fetchVitals.mockResolvedValue([
+        row({ id: 'sync', source_provider: 'healthkit', note: null }),
+      ]);
+      let finishSave: (value: VitalsEntries) => void = () => undefined;
+      updateBp.mockReturnValueOnce(
+        new Promise<VitalsEntries>((resolve) => {
+          finishSave = resolve;
+        })
+      );
+      updateBp.mockResolvedValueOnce(row());
+      renderSection();
+      await screen.findAllByText('138/86');
+      fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
+      fireEvent.change(screen.getByLabelText('Note'), {
+        target: { value: 'A' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      await waitFor(() => expect(updateBp).toHaveBeenCalledTimes(1));
+      expect(updateBp.mock.calls[0]?.[1]).toEqual({ note: 'A' });
+
+      // The note is cleared while the first save is still pending.
+      fireEvent.change(screen.getByLabelText('Note'), {
+        target: { value: '' },
+      });
+      await act(async () => {
+        finishSave(row());
+      });
+
+      // Saving again sends the clear: the baseline moved to "A", not to the
+      // empty note the edit started with.
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      await waitFor(() => expect(updateBp).toHaveBeenCalledTimes(2));
+      expect(updateBp.mock.calls[1]?.[1]).toEqual({ note: null });
     });
 
     it('keeps a newer draft when an earlier save completes', async () => {
