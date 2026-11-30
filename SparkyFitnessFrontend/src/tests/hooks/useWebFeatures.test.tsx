@@ -28,8 +28,12 @@ jest.mock('@/api/Settings/featureChoices', () => ({
 }));
 
 let mockActingOnBehalf = false;
+let mockSignedIn = true;
 jest.mock('@/contexts/ActiveUserContext', () => ({
-  useActiveUser: () => ({ isActingOnBehalf: mockActingOnBehalf }),
+  useActiveUser: () => ({
+    isActingOnBehalf: mockActingOnBehalf,
+    activeUserId: mockSignedIn ? 'user-1' : null,
+  }),
 }));
 
 const mockNavigate = jest.fn();
@@ -72,6 +76,19 @@ function setup() {
   return { ...rendered, client };
 }
 
+// Only the hook the chat button reaches on every page, the sign-in ones
+// included; `useCycleSwitch` belongs to Settings, behind the sign-in.
+function setupFeaturesOnly() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const rendered = renderHook(() => useWebFeatures(), { wrapper });
+  return { ...rendered, client };
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((res) => {
@@ -84,7 +101,54 @@ describe('useWebFeatures', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     mockActingOnBehalf = false;
+    mockSignedIn = true;
     getChoicesMock.mockResolvedValue({ feature_choices: {} });
+  });
+
+  it('asks the server for nothing while nobody is signed in', async () => {
+    mockSignedIn = false;
+    getMock.mockResolvedValue(cycleRow());
+    getChoicesMock.mockResolvedValue({
+      feature_choices: { web: { labResults: false } },
+    });
+    const { result, client } = setupFeaturesOnly();
+    // Let a request that should not have started show itself.
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(getMock).not.toHaveBeenCalled();
+    expect(getChoicesMock).not.toHaveBeenCalled();
+    expect(client.getQueryState(cycleKeys.settings())?.fetchStatus).toBe(
+      'idle'
+    );
+    expect(client.getQueryState(['featureChoices'])?.fetchStatus).toBe('idle');
+    // Every feature is at its default, as while the choices load.
+    expect(result.current.isEnabled('cycle')).toBe(false);
+    expect(result.current.isEnabled('labResults')).toBe(true);
+    expect(result.current.isEnabled('aiCoaches')).toBe(false);
+    expect(result.current.hiddenCustomCategories.size).toBe(0);
+  });
+
+  it('reads the switches once someone signs in', async () => {
+    mockSignedIn = false;
+    getMock.mockResolvedValue(cycleRow());
+    getChoicesMock.mockResolvedValue({
+      feature_choices: { web: { labResults: false } },
+    });
+    const { result, rerender } = setupFeaturesOnly();
+    expect(getMock).not.toHaveBeenCalled();
+    expect(getChoicesMock).not.toHaveBeenCalled();
+
+    mockSignedIn = true;
+    rerender();
+
+    await waitFor(() =>
+      expect(result.current.isEnabled('labResults')).toBe(false)
+    );
+    await waitFor(() => expect(result.current.isEnabled('cycle')).toBe(true));
+    expect(getMock).toHaveBeenCalledTimes(1);
+    expect(getChoicesMock).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -293,6 +357,7 @@ describe('useCycleSwitch', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     mockActingOnBehalf = false;
+    mockSignedIn = true;
   });
 
   it('turns cycle on without marking it set up, and opens the setup the first time', async () => {
@@ -374,6 +439,7 @@ describe('useUpsertCycleSettingsMutation', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     mockActingOnBehalf = false;
+    mockSignedIn = true;
     getMock.mockResolvedValue(null);
   });
 
