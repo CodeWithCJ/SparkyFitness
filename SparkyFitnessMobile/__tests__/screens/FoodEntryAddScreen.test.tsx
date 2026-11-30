@@ -3234,6 +3234,109 @@ describe('FoodEntryAddScreen', () => {
     });
   });
 
+  it.each([
+    {
+      label: 'populated nutrients',
+      nutrients: { Magnesium: 60, 'Vitamin E': 3.72 },
+    },
+    {
+      label: 'zero and small values',
+      nutrients: { Magnesium: 0, Selenium: 0.000042 },
+    },
+    {
+      label: 'missing nutrients',
+      nutrients: null,
+    },
+  ])(
+    'preserves custom nutrients in deferred equivalent variants: $label',
+    async ({ nutrients }) => {
+      const create = jest
+        .spyOn(foodsApi, 'createFoodVariant')
+        .mockResolvedValue({
+          id: 'equivalent-variant',
+          food_id: 'saved-food',
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: 200,
+          protein: 20,
+          carbs: 22,
+          fat: 7,
+        });
+
+      try {
+        const screen = renderScreen({
+          item: {
+            ...baseExternalItem,
+            customNutrients: { Magnesium: 65 },
+          },
+          date: '2026-04-23',
+          adjustedCustomNutrients: nutrients,
+          pendingEquivalents: [
+            { serving_size: 100, serving_unit: 'g' },
+            { serving_size: 0.1, serving_unit: 'kg' },
+          ],
+        });
+
+        await waitFor(() => {
+          expect(navigation.setParams).toHaveBeenCalledWith({
+            pendingEquivalents: undefined,
+          });
+        });
+
+        fireEvent.press(screen.getByText('Add Food'));
+
+        await waitFor(() => {
+          expect(mockAddEntry).toHaveBeenCalledTimes(1);
+        });
+
+        const options = mockUseAddFoodEntry.mock.lastCall?.[0];
+
+        expect(options?.onSuccess).toBeDefined();
+
+        await act(async () => {
+          await options?.onSuccess?.({
+            id: 'entry-1',
+            food_id: 'saved-food',
+            variant_id: 'saved-variant',
+            entry_date: '2026-04-23',
+            meal_type: 'breakfast',
+            quantity: 1,
+            unit: 'bar',
+            serving_size: 1,
+            calories: 200,
+            protein: 20,
+            carbs: 22,
+            fat: 7,
+          });
+        });
+
+        expect(create).toHaveBeenCalledTimes(2);
+
+        if (nutrients === null) {
+          for (const [payload] of create.mock.calls) {
+            expect(payload.custom_nutrients).toBeUndefined();
+          }
+        }
+
+        for (const equivalent of [
+          { serving_size: 100, serving_unit: 'g' },
+          { serving_size: 0.1, serving_unit: 'kg' },
+        ]) {
+          expect(create).toHaveBeenCalledWith(
+            expect.objectContaining({
+              food_id: 'saved-food',
+              ...equivalent,
+              calories: 200,
+              ...(nutrients === null ? {} : { custom_nutrients: nutrients }),
+            })
+          );
+        }
+      } finally {
+        create.mockRestore();
+      }
+    }
+  );
+
   it('keeps standard and custom nutrients aligned for a grouped external variant', async () => {
     const originalVariant = {
       serving_size: 1,

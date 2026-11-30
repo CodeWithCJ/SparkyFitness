@@ -1572,6 +1572,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
                 cholesterol: displayValues.cholesterol,
                 vitamin_a: displayValues.vitaminA,
                 vitamin_c: displayValues.vitaminC,
+                custom_nutrients: selectedCustomNutrients ?? undefined,
               } as CreateFoodVariantPayload)
             )
           );
