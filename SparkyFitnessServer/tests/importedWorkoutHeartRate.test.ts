@@ -181,8 +181,15 @@ describe('chooseSource', () => {
   });
 
   it('waits for a source that has not uploaded through the end', () => {
-    const early = { ...settled('A', 10), lastMs: WINDOW.endMs - 60_000 };
+    const early = { ...settled('A', 10), lastMs: WINDOW.endMs - 3 * 60_000 };
     expect(chooseSource([early], WINDOW)).toBeNull();
+  });
+
+  it('accepts readings a minute apart that stop just before the end', () => {
+    // The workout ends at 12:29:59; the last minute reading is at 12:29:00.
+    const window = { ...WINDOW, endMs: WINDOW.endMs + 59_000 };
+    const stopped = { ...settled('A', 14), lastMs: WINDOW.endMs };
+    expect(chooseSource([stopped], window)?.provider).toBe('A');
   });
 
   it('needs at least two readings for time in zone', () => {

@@ -96,10 +96,19 @@ export function readingsBySource(
 }
 
 /**
+ * How far before a workout's end a source's last reading may be and still
+ * count as uploaded through it. Trackers often store a reading a minute, and
+ * the workout's end has seconds, so a watch that stops recording with the
+ * workout leaves its last reading up to a minute short of the end; without
+ * this the next pass would wait for a later reading that never comes.
+ */
+const END_TOLERANCE_MS = 2 * 60_000;
+
+/**
  * The source whose readings a workout gets: one that has uploaded through the
- * workout's end (readings that stop earlier may still be on their way, so the
- * next pass retries) and has at least two readings in it (time in zone comes
- * from the gaps between them). Readings are never mixed: two sources often
+ * workout's end, give or take END_TOLERANCE_MS (readings that stop earlier may
+ * still be on their way, so the next pass retries) and has at least two
+ * readings in it (time in zone comes from the gaps between them). Readings are never mixed: two sources often
  * carry the same watch, and merging them would count it twice. The source with
  * the most readings wins.
  */
@@ -109,7 +118,7 @@ export function chooseSource(
 ): SourceReadings | null {
   let best: SourceReadings | null = null;
   for (const source of sources) {
-    if (source.lastMs < window.endMs) continue;
+    if (source.lastMs < window.endMs - END_TOLERANCE_MS) continue;
     if (source.during.length < 2) continue;
     if (!best || source.during.length > best.during.length) best = source;
   }
