@@ -137,19 +137,29 @@ const ClinicalRecordImportDialog = ({
     if (!preview) return;
 
     const vitalsToImport = includeVitals ? preview.vitals : [];
+    let nonNumericDropped = 0;
+    let rangeInvalidDropped = 0;
+
     const filteredLabs = effectiveIncludeLabs
-      ? preview.labs.filter(
-          (l) =>
+      ? preview.labs.filter((l) => {
+          const isNumeric =
             typeof l.valueNumeric === 'number' &&
-            Number.isFinite(l.valueNumeric) &&
-            (l.refRangeLow == null ||
-              l.refRangeHigh == null ||
-              l.refRangeLow <= l.refRangeHigh)
-        )
+            Number.isFinite(l.valueNumeric);
+          if (!isNumeric) {
+            nonNumericDropped++;
+            return false;
+          }
+          const isRangeValid =
+            l.refRangeLow == null ||
+            l.refRangeHigh == null ||
+            l.refRangeLow <= l.refRangeHigh;
+          if (!isRangeValid) {
+            rangeInvalidDropped++;
+            return false;
+          }
+          return true;
+        })
       : [];
-    const clientDroppedLabsCount = effectiveIncludeLabs
-      ? preview.labs.length - filteredLabs.length
-      : 0;
     const labsToImport = filteredLabs;
 
     if (vitalsToImport.length === 0 && labsToImport.length === 0) {
@@ -178,17 +188,39 @@ const ClinicalRecordImportDialog = ({
 
       if (currentImportGen !== importGenRef.current) return;
 
-      const totalSkippedLabs =
-        (result.labsSkipped || 0) + clientDroppedLabsCount;
+      const totalNonNumericSkipped =
+        (result.labsSkipped || 0) + nonNumericDropped;
+      const totalRangeInvalidSkipped = rangeInvalidDropped;
+
+      const skipReasons: string[] = [];
+      if (totalNonNumericSkipped > 0) {
+        skipReasons.push(
+          t(
+            'settings.dataImport.clinical.nonNumericSkipped',
+            '{{count}} non-numeric',
+            { count: totalNonNumericSkipped }
+          )
+        );
+      }
+      if (totalRangeInvalidSkipped > 0) {
+        skipReasons.push(
+          t(
+            'settings.dataImport.clinical.rangeInvalidSkipped',
+            '{{count}} invalid range',
+            { count: totalRangeInvalidSkipped }
+          )
+        );
+      }
+
       const successDesc =
-        totalSkippedLabs > 0
+        skipReasons.length > 0
           ? t(
-              'settings.dataImport.clinical.importSuccessWithSkipped',
-              'Imported {{vitals}} vital(s) and {{labs}} lab result(s) ({{skippedLabs}} non-numeric lab(s) skipped)',
+              'settings.dataImport.clinical.importSuccessWithReasons',
+              'Imported {{vitals}} vital(s) and {{labs}} lab result(s) ({{reasons}} skipped)',
               {
                 vitals: result.vitalsImported,
                 labs: result.labsImported,
-                skippedLabs: totalSkippedLabs,
+                reasons: skipReasons.join(', '),
               }
             )
           : t(
