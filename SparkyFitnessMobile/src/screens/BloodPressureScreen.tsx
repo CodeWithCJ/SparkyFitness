@@ -33,6 +33,7 @@ import {
   bloodPressurePositionLabel,
   bloodPressureCategoryTextClass,
 } from '../utils/bloodPressureCopy';
+import { formatLocalizedNumber, useAppLocale } from '../localization';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'BloodPressure'>;
@@ -40,9 +41,12 @@ type Props = RootStackScreenProps<'BloodPressure'>;
 const RANGE_DAYS = [7, 30, 90] as const;
 
 const BloodPressureScreen: React.FC<Props> = ({ navigation }) => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
+  const dateLocale = useAppLocale();
+  const num = (value: number) => formatLocalizedNumber(value);
+  const pair = (systolic: number, diastolic: number) =>
+    `${num(systolic)}/${num(diastolic)}`;
   const [days, setDays] = useState<(typeof RANGE_DAYS)[number]>(30);
   const today = getTodayDate();
   const { readings, isLoading, isError, refetch } = useBloodPressureRange(
@@ -113,7 +117,7 @@ const BloodPressureScreen: React.FC<Props> = ({ navigation }) => {
     <View className="bg-surface rounded-xl p-3 flex-1 min-w-[45%]">
       <Text className="text-xs text-text-muted">{label}</Text>
       <Text className="text-lg font-bold text-text-primary mt-0.5">
-        {average ? `${average.systolic}/${average.diastolic}` : '-'}
+        {average ? pair(average.systolic, average.diastolic) : '-'}
       </Text>
       {average && (
         <Text className="text-xs text-text-muted">
@@ -216,7 +220,7 @@ const BloodPressureScreen: React.FC<Props> = ({ navigation }) => {
                           classifyBloodPressure(latest)
                         )}`}
                       >
-                        {latest.systolic}/{latest.diastolic}
+                        {pair(latest.systolic, latest.diastolic)}
                       </Text>
                       <Text className="text-sm text-text-muted">
                         {t('bloodPressure.unit', { defaultValue: 'mmHg' })}
@@ -294,7 +298,7 @@ const BloodPressureScreen: React.FC<Props> = ({ navigation }) => {
                       reading.pulse !== null
                         ? t('bloodPressure.pulseValue', {
                             defaultValue: '{{value}} bpm',
-                            value: reading.pulse,
+                            value: num(reading.pulse),
                           })
                         : null,
                       reading.arm ? armLabel(reading.arm) : null,
@@ -335,7 +339,7 @@ const BloodPressureScreen: React.FC<Props> = ({ navigation }) => {
                             category
                           )}`}
                         >
-                          {reading.systolic}/{reading.diastolic}{' '}
+                          {pair(reading.systolic, reading.diastolic)}{' '}
                           <Text className="text-sm font-normal text-text-secondary">
                             {bloodPressureCategoryLabel(t, category)}
                           </Text>

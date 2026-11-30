@@ -513,6 +513,10 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({ navigation }) => {
             className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
             onPress={() => navigation.navigate('BloodPressure')}
             style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
+            accessibilityRole="button"
+            accessibilityLabel={t('screens.library.bloodPressure', {
+              defaultValue: 'Blood pressure',
+            })}
           >
             <View className="flex-1 mr-3">
               <Text className="text-base font-semibold text-text-primary">

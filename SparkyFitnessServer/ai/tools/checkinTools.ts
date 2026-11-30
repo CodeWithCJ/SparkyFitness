@@ -293,6 +293,15 @@ Actions:
           tz,
           VALID_ACTIONS,
           (args) => {
+            // Blood pressure first: a reading with a note (`notes`) would
+            // otherwise read as a mood check-in, whose schema then rejects the
+            // pressure fields.
+            if (
+              args.systolic_mmhg !== undefined ||
+              args.diastolic_mmhg !== undefined
+            ) {
+              return 'log_blood_pressure';
+            }
             if (
               args.mood_value !== undefined ||
               args.energy_value !== undefined ||
@@ -308,12 +317,6 @@ Actions:
               args.wake_time !== undefined
             ) {
               return 'log_sleep';
-            }
-            if (
-              args.systolic_mmhg !== undefined ||
-              args.diastolic_mmhg !== undefined
-            ) {
-              return 'log_blood_pressure';
             }
             if (
               args.start_time !== undefined ||

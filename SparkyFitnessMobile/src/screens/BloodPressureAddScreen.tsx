@@ -1,13 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  ScrollView,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { useCSSVariable } from 'uniwind';
 import Toast from 'react-native-toast-message';
 import {
   bloodPressureBodyPositionSchema,
@@ -18,6 +11,7 @@ import {
   type BloodPressureArm,
   type BloodPressureBodyPosition,
 } from '@workspace/shared';
+import FormInput from '../components/FormInput';
 import CalendarSheet, {
   type CalendarSheetRef,
 } from '../components/CalendarSheet';
@@ -43,12 +37,10 @@ import {
   bloodPressureArmLabel,
   bloodPressurePositionLabel,
 } from '../utils/bloodPressureCopy';
+import { useAppLocale } from '../localization';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'BloodPressureAdd'>;
-
-const INPUT_CLASS =
-  'bg-surface border border-border rounded-xl px-3.5 py-2.5 text-sm text-text-primary';
 
 const parseWhole = (text: string): number | null => {
   const trimmed = text.trim();
@@ -57,10 +49,9 @@ const parseWhole = (text: string): number | null => {
 };
 
 const BloodPressureAddScreen: React.FC<Props> = ({ navigation, route }) => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const usesNativeHeader = useNativeIOSHeadersActive();
-  const [textMuted] = useCSSVariable(['--color-text-muted']) as [string];
-  const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
+  const dateLocale = useAppLocale();
   const calendarRef = useRef<CalendarSheetRef>(null);
   const timeSheetRef = useRef<TimeSheetRef>(null);
   const { preferences } = usePreferences();
@@ -239,14 +230,12 @@ const BloodPressureAddScreen: React.FC<Props> = ({ navigation, route }) => {
             <Text className="text-text-secondary text-sm font-medium">
               {t('bloodPressure.systolic', { defaultValue: 'Systolic' })}
             </Text>
-            <TextInput
+            <FormInput
               value={systolicText}
               editable={!editingSynced}
               onChangeText={setSystolicText}
               keyboardType="number-pad"
               placeholder="120"
-              placeholderTextColor={textMuted}
-              className={INPUT_CLASS}
               accessibilityLabel={t('bloodPressure.systolic', {
                 defaultValue: 'Systolic',
               })}
@@ -256,14 +245,12 @@ const BloodPressureAddScreen: React.FC<Props> = ({ navigation, route }) => {
             <Text className="text-text-secondary text-sm font-medium">
               {t('bloodPressure.diastolic', { defaultValue: 'Diastolic' })}
             </Text>
-            <TextInput
+            <FormInput
               value={diastolicText}
               editable={!editingSynced}
               onChangeText={setDiastolicText}
               keyboardType="number-pad"
               placeholder="80"
-              placeholderTextColor={textMuted}
-              className={INPUT_CLASS}
               accessibilityLabel={t('bloodPressure.diastolic', {
                 defaultValue: 'Diastolic',
               })}
@@ -294,15 +281,13 @@ const BloodPressureAddScreen: React.FC<Props> = ({ navigation, route }) => {
           <Text className="text-text-secondary text-sm font-medium">
             {t('bloodPressure.pulse', { defaultValue: 'Pulse (bpm)' })}
           </Text>
-          <TextInput
+          <FormInput
             value={pulseText}
             onChangeText={setPulseText}
             keyboardType="number-pad"
             placeholder={t('bloodPressure.optional', {
               defaultValue: 'Optional',
             })}
-            placeholderTextColor={textMuted}
-            className={INPUT_CLASS}
           />
           {!pulseValid && (
             <Text className="text-xs text-text-danger-subtle">
@@ -397,17 +382,16 @@ const BloodPressureAddScreen: React.FC<Props> = ({ navigation, route }) => {
           )}
         </View>
 
-        <TextInput
+        <FormInput
           value={note}
           onChangeText={setNote}
           placeholder={t('bloodPressure.notePlaceholder', {
             defaultValue: 'Add a note (optional)',
           })}
-          placeholderTextColor={textMuted}
           multiline
           maxLength={500}
           textAlignVertical="top"
-          className={`${INPUT_CLASS} min-h-20`}
+          className="min-h-20"
         />
       </ScrollView>
       {!usesNativeHeader && (

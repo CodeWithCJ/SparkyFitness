@@ -6,7 +6,10 @@
 ALTER TABLE vitals_entries
     ADD COLUMN IF NOT EXISTS arm TEXT,
     ADD COLUMN IF NOT EXISTS body_position TEXT,
-    ADD COLUMN IF NOT EXISTS note TEXT;
+    ADD COLUMN IF NOT EXISTS note TEXT,
+    -- Context fields (pulse_bpm, arm, body_position, note) the person set or
+    -- cleared themselves. A later sync leaves those as the person left them.
+    ADD COLUMN IF NOT EXISTS context_overrides TEXT[] NOT NULL DEFAULT '{}';
 
 ALTER TABLE vitals_entries DROP CONSTRAINT IF EXISTS chk_vitals_arm;
 ALTER TABLE vitals_entries

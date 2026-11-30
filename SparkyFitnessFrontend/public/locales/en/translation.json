@@ -11629,6 +11629,7 @@
     "systolic": "Systolic",
     "diastolic": "Diastolic",
     "pulse": "Pulse (bpm)",
+    "pulseValue": "{{value}} bpm",
     "time": "Time",
     "arm": "Arm",
     "position": "Position",

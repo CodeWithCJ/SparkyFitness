@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pencil, Trash2 } from 'lucide-react';
 import {
@@ -130,6 +130,17 @@ export const BloodPressureSection = ({
   // The day of the reading being edited: it keeps its own day, whichever day
   // is selected above.
   const [editingDate, setEditingDate] = useState<string | null>(null);
+  // Whether the reading being edited came from a device or health app. It is
+  // kept with the edit, not looked up in the list, so changing the range the
+  // list shows cannot flip it.
+  const [editingSynced, setEditingSynced] = useState(false);
+  // Counts every change to the draft, so a save that finishes after the person
+  // moved on can tell the draft is no longer the one it saved.
+  const draftVersion = useRef(0);
+  const patchForm = (patch: Partial<FormState>) => {
+    draftVersion.current += 1;
+    setForm((current) => ({ ...current, ...patch }));
+  };
   const [toDelete, setToDelete] = useState<string | null>(null);
 
   const defaultTime = () => {
@@ -172,15 +183,19 @@ export const BloodPressureSection = ({
   const latest = readings.length ? readings[readings.length - 1] : null;
 
   const resetForm = () => {
+    draftVersion.current += 1;
     setForm(emptyForm(defaultTime()));
     setEditingId(null);
     setEditingDate(null);
+    setEditingSynced(false);
   };
 
   const startEdit = (reading: Reading) => {
     const { hour, minute } = instantHourMinute(reading.at, timezone);
+    draftVersion.current += 1;
     setEditingId(reading.id);
     setEditingDate(reading.date);
+    setEditingSynced(!reading.manual);
     setForm({
       systolic: String(reading.systolic),
       diastolic: String(reading.diastolic),
@@ -204,14 +219,16 @@ export const BloodPressureSection = ({
   const pulseValue = form.pulse.trim() === '' ? null : Number(form.pulse);
   // A reading from a device keeps its values and time (the next sync would
   // write them back); only the context the person adds can change.
-  const editingSynced =
-    editingId !== null && readings.some((r) => r.id === editingId && !r.manual);
   const formDate = editingId && editingDate ? editingDate : selectedDate;
   const formInstant = localDateTimeToUtc(`${formDate}T${form.time}`, timezone);
-  const inFuture = isBloodPressureInFuture(formInstant);
+  // Clearing the time field leaves an incomplete date-time, which is an
+  // Invalid Date; it must not reach toISOString().
+  const timeValid = form.time !== '' && Number.isFinite(formInstant.getTime());
+  const inFuture = timeValid && isBloodPressureInFuture(formInstant);
   const formValid = editingSynced
     ? pulseValue === null || (pulseValue >= 20 && pulseValue <= 300)
-    : !inFuture &&
+    : timeValid &&
+      !inFuture &&
       form.systolic.trim() !== '' &&
       form.diastolic.trim() !== '' &&
       systolicValue >= 30 &&
@@ -224,27 +241,37 @@ export const BloodPressureSection = ({
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!formValid || isActingOnBehalf) return;
+    const submittedVersion = draftVersion.current;
     const context = {
       pulse_bpm: pulseValue,
       arm: form.arm === 'none' ? null : form.arm,
       body_position: form.bodyPosition === 'none' ? null : form.bodyPosition,
       note: form.note.trim() === '' ? null : form.note.trim(),
     };
-    const body = {
-      timestamp: formInstant.toISOString(),
-      systolic_mmhg: systolicValue,
-      diastolic_mmhg: diastolicValue,
-      ...context,
-    };
-    if (editingId) {
-      await updateReading.mutateAsync({
-        id: editingId,
-        body: editingSynced ? context : body,
-      });
-    } else {
-      await createReading.mutateAsync(body);
+    try {
+      if (editingId && editingSynced) {
+        await updateReading.mutateAsync({ id: editingId, body: context });
+      } else {
+        const body = {
+          timestamp: formInstant.toISOString(),
+          systolic_mmhg: systolicValue,
+          diastolic_mmhg: diastolicValue,
+          ...context,
+        };
+        if (editingId) {
+          await updateReading.mutateAsync({ id: editingId, body });
+        } else {
+          await createReading.mutateAsync(body);
+        }
+      }
+    } catch {
+      // The mutation reports the failure; the draft stays for another try.
+      return;
     }
-    resetForm();
+    // Reset only if the draft is still the one that was saved: a reading picked
+    // for editing, or a field changed, while the save ran is the person's new
+    // draft and is kept.
+    if (draftVersion.current === submittedVersion) resetForm();
   };
 
   const chartData = readings.map((r) => ({
@@ -331,9 +358,7 @@ export const BloodPressureSection = ({
                   inputMode="numeric"
                   disabled={editingSynced}
                   value={form.systolic}
-                  onChange={(e) =>
-                    setForm({ ...form, systolic: e.target.value })
-                  }
+                  onChange={(e) => patchForm({ systolic: e.target.value })}
                 />
               </div>
               <div className="space-y-1">
@@ -345,9 +370,7 @@ export const BloodPressureSection = ({
                   inputMode="numeric"
                   disabled={editingSynced}
                   value={form.diastolic}
-                  onChange={(e) =>
-                    setForm({ ...form, diastolic: e.target.value })
-                  }
+                  onChange={(e) => patchForm({ diastolic: e.target.value })}
                 />
               </div>
               <div className="space-y-1">
@@ -358,7 +381,7 @@ export const BloodPressureSection = ({
                   id="bp-pulse"
                   inputMode="numeric"
                   value={form.pulse}
-                  onChange={(e) => setForm({ ...form, pulse: e.target.value })}
+                  onChange={(e) => patchForm({ pulse: e.target.value })}
                 />
               </div>
               <div className="space-y-1">
@@ -369,18 +392,18 @@ export const BloodPressureSection = ({
                   aria-labelledby="bp-time-label"
                   disabled={editingSynced}
                   value={form.time}
-                  onChange={(value) => setForm({ ...form, time: value })}
+                  onChange={(value) => patchForm({ time: value })}
                 />
               </div>
               <div className="space-y-1">
-                <Label>{t('bloodPressure.arm', 'Arm')}</Label>
+                <Label htmlFor="bp-arm">{t('bloodPressure.arm', 'Arm')}</Label>
                 <Select
                   value={form.arm}
                   onValueChange={(value) =>
-                    setForm({ ...form, arm: value as FormState['arm'] })
+                    patchForm({ arm: value as FormState['arm'] })
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="bp-arm">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -393,17 +416,18 @@ export const BloodPressureSection = ({
                 </Select>
               </div>
               <div className="space-y-1">
-                <Label>{t('bloodPressure.position', 'Position')}</Label>
+                <Label htmlFor="bp-position">
+                  {t('bloodPressure.position', 'Position')}
+                </Label>
                 <Select
                   value={form.bodyPosition}
                   onValueChange={(value) =>
-                    setForm({
-                      ...form,
+                    patchForm({
                       bodyPosition: value as FormState['bodyPosition'],
                     })
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="bp-position">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -427,7 +451,7 @@ export const BloodPressureSection = ({
                   rows={1}
                   maxLength={500}
                   value={form.note}
-                  onChange={(e) => setForm({ ...form, note: e.target.value })}
+                  onChange={(e) => patchForm({ note: e.target.value })}
                 />
               </div>
               {editingSynced && (
@@ -632,7 +656,9 @@ export const BloodPressureSection = ({
                     {categoryBadge(reading)}
                     {reading.pulse !== null && (
                       <span className="text-xs text-muted-foreground">
-                        {reading.pulse} bpm
+                        {t('bloodPressure.pulseValue', '{{value}} bpm', {
+                          value: reading.pulse,
+                        })}
                       </span>
                     )}
                   </div>

@@ -61,12 +61,12 @@ export function bloodPressureCategoryTextClass(
 ): string {
   switch (category) {
     case 'normal':
-      return 'text-text-primary';
+      return 'text-icon-success';
     case 'elevated':
     case 'stage1':
-      return 'text-text-warning';
+      return 'text-icon-warning';
     case 'stage2':
     case 'severe':
-      return 'text-text-danger-subtle';
+      return 'text-icon-danger';
   }
 }

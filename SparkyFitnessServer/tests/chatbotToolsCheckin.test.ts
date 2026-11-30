@@ -2228,6 +2228,38 @@ describe('blood pressure actions', () => {
     expect(bloodPressureService.logBloodPressure).toHaveBeenCalled();
   });
 
+  it('reads a reading with a note as blood pressure, not as a mood check-in', async () => {
+    vi.mocked(bloodPressureService.logBloodPressure).mockClear();
+    vi.mocked(bloodPressureService.logBloodPressure).mockResolvedValue({
+      status: 'ok',
+      reading: view,
+    });
+    const result = await tools.sparky_manage_checkin.execute!(
+      { systolic_mmhg: 122, diastolic_mmhg: 79, notes: 'After breakfast' },
+      opts
+    );
+    expect(bloodPressureService.logBloodPressure).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      expect.any(String),
+      expect.any(Date),
+      expect.objectContaining({ note: 'After breakfast' })
+    );
+    expect(String(result)).toContain('122/79 mmHg');
+    expect(String(result)).not.toContain('Error');
+  });
+
+  it('still reads a note without pressure values as a mood check-in', async () => {
+    vi.mocked(bloodPressureService.logBloodPressure).mockClear();
+    vi.mocked(moodRepository.createCheckin).mockResolvedValue(moodRow());
+    await tools.sparky_manage_checkin.execute!(
+      { notes: 'Feeling calm today' },
+      opts
+    );
+    expect(moodRepository.createCheckin).toHaveBeenCalled();
+    expect(bloodPressureService.logBloodPressure).not.toHaveBeenCalled();
+  });
+
   it('refuses a reading whose systolic is not above diastolic', async () => {
     vi.mocked(bloodPressureService.logBloodPressure).mockClear();
     const result = await tools.sparky_manage_checkin.execute!(

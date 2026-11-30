@@ -9,6 +9,27 @@ jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
 jest.mock('@/api/CheckIn/bloodPressureService');
+// The real field is a multi-part control; a plain input lets a test clear it.
+jest.mock('@/components/ui/TimeInput', () => ({
+  TimeInput: ({
+    value,
+    onChange,
+    disabled,
+    'aria-labelledby': labelledBy,
+  }: {
+    value?: string;
+    onChange?: (value: string) => void;
+    disabled?: boolean;
+    'aria-labelledby'?: string;
+  }) => (
+    <input
+      aria-labelledby={labelledBy}
+      value={value}
+      disabled={disabled}
+      onChange={(e) => onChange?.(e.target.value)}
+    />
+  ),
+}));
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
     timezone: 'UTC',
@@ -61,6 +82,15 @@ const renderSection = (selectedDate = '2026-11-24') => {
   const { Wrapper } = wrapper();
   return render(<BloodPressureSection selectedDate={selectedDate} />, {
     wrapper: Wrapper,
+  });
+};
+
+const fill = (systolic: string, diastolic: string) => {
+  fireEvent.change(screen.getByLabelText('Systolic'), {
+    target: { value: systolic },
+  });
+  fireEvent.change(screen.getByLabelText('Diastolic'), {
+    target: { value: diastolic },
   });
 };
 
@@ -194,5 +224,138 @@ describe('BloodPressureSection', () => {
     expect(body).not.toHaveProperty('systolic_mmhg');
     expect(body).not.toHaveProperty('diastolic_mmhg');
     expect(body).not.toHaveProperty('timestamp');
+  });
+
+  describe('review fixes', () => {
+    it('names the Arm and Position selectors for assistive technology', async () => {
+      renderSection();
+      await screen.findAllByText('138/86');
+      expect(screen.getByRole('combobox', { name: 'Arm' })).toBeInTheDocument();
+      expect(
+        screen.getByRole('combobox', { name: 'Position' })
+      ).toBeInTheDocument();
+    });
+
+    it('translates the pulse together with its unit', async () => {
+      renderSection();
+      expect(await screen.findByText('64 bpm')).toBeInTheDocument();
+    });
+
+    it('does not submit, or throw, when the time is cleared', async () => {
+      renderSection();
+      await screen.findAllByText('138/86');
+      fill('122', '79');
+      fireEvent.change(screen.getByLabelText('Time'), {
+        target: { value: '' },
+      });
+      expect(
+        screen.getByRole('button', { name: 'Save reading' })
+      ).toBeDisabled();
+      // Submitting the form directly (Enter in a field) is refused too.
+      fireEvent.submit(screen.getByRole('button', { name: 'Save reading' }));
+      await Promise.resolve();
+      expect(api.createBloodPressure).not.toHaveBeenCalled();
+    });
+
+    it('keeps a synced reading locked when the list it came from changes', async () => {
+      api.fetchVitals.mockImplementation(async (start: string) =>
+        start === '2026-10-26'
+          ? [row({ id: 'sync', source_provider: 'healthkit' })]
+          : []
+      );
+      updateBp.mockResolvedValue(row());
+      const { rerender } = renderSection('2026-11-24');
+      await screen.findAllByText('138/86');
+      fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
+      expect(screen.getByLabelText('Systolic')).toBeDisabled();
+
+      // A different range no longer lists the reading being edited.
+      rerender(<BloodPressureSection selectedDate="2026-12-30" />);
+      await waitFor(() =>
+        expect(screen.queryByText('138/86')).not.toBeInTheDocument()
+      );
+      expect(screen.getByLabelText('Systolic')).toBeDisabled();
+
+      fireEvent.change(screen.getByLabelText('Note'), {
+        target: { value: 'kept locked' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      await waitFor(() => expect(updateBp).toHaveBeenCalled());
+      const body = updateBp.mock.calls.at(-1)?.[1];
+      expect(body).toEqual(expect.objectContaining({ note: 'kept locked' }));
+      expect(body).not.toHaveProperty('systolic_mmhg');
+      expect(body).not.toHaveProperty('timestamp');
+    });
+
+    it('keeps a newer draft when an earlier save completes', async () => {
+      api.fetchVitals.mockResolvedValue([
+        row({
+          id: 'a',
+          systolic_mmhg: 120,
+          diastolic_mmhg: 80,
+          timestamp: new Date('2026-11-24T07:00:00.000Z'),
+        }),
+        row({
+          id: 'b',
+          systolic_mmhg: 130,
+          diastolic_mmhg: 85,
+          timestamp: new Date('2026-11-24T08:00:00.000Z'),
+        }),
+      ]);
+      let finishSave: (value: VitalsEntries) => void = () => undefined;
+      updateBp.mockReturnValueOnce(
+        new Promise<VitalsEntries>((resolve) => {
+          finishSave = resolve;
+        })
+      );
+      renderSection();
+      await screen.findAllByText('130/85');
+
+      // The list is newest first: b, then a. Save an edit of b ...
+      const edits = screen.getAllByRole('button', { name: 'Edit' });
+      fireEvent.click(edits[0]!);
+      fireEvent.change(screen.getByLabelText('Note'), {
+        target: { value: 'first' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      await waitFor(() => expect(updateBp).toHaveBeenCalledTimes(1));
+
+      // ... and pick another reading before that save finishes.
+      fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1]!);
+      expect(screen.getByLabelText('Systolic')).toHaveValue('120');
+      finishSave(row());
+
+      await waitFor(() => expect(updateBp).toHaveBeenCalledTimes(1));
+      await Promise.resolve();
+      // The finished save did not wipe the draft the person moved on to.
+      expect(screen.getByLabelText('Systolic')).toHaveValue('120');
+      expect(
+        screen.getByRole('button', { name: 'Save changes' })
+      ).toBeVisible();
+    });
+
+    it('still resets the form after a save with no change in between', async () => {
+      api.createBloodPressure.mockResolvedValue(row());
+      renderSection();
+      await screen.findAllByText('138/86');
+      fill('122', '79');
+      fireEvent.click(screen.getByRole('button', { name: 'Save reading' }));
+      await waitFor(() => expect(api.createBloodPressure).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(screen.getByLabelText('Systolic')).toHaveValue('')
+      );
+    });
+
+    it('keeps the draft when the save fails', async () => {
+      api.createBloodPressure.mockRejectedValue(new Error('offline'));
+      renderSection();
+      await screen.findAllByText('138/86');
+      fill('122', '79');
+      fireEvent.click(screen.getByRole('button', { name: 'Save reading' }));
+      await waitFor(() => expect(api.createBloodPressure).toHaveBeenCalled());
+      await Promise.resolve();
+      expect(screen.getByLabelText('Systolic')).toHaveValue('122');
+      expect(screen.getByLabelText('Diastolic')).toHaveValue('79');
+    });
   });
 });

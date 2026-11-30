@@ -203,6 +203,17 @@ export async function bulkUpsertVitals(
 
     for (const rawEntry of entries) {
       const entry = withoutImpossibleBloodPressure(rawEntry);
+      if (
+        typeof entry.systolic_mmhg === 'number' &&
+        typeof entry.diastolic_mmhg === 'number' &&
+        entry.systolic_mmhg <= entry.diastolic_mmhg
+      ) {
+        log(
+          'warn',
+          `vitals: skipped ${entry.systolic_mmhg}/${entry.diastolic_mmhg} from ${entry.source_provider}, systolic is not above diastolic.`
+        );
+        continue;
+      }
       const res = (await client.query(
         `INSERT INTO vitals_entries
           (user_id, entry_date, timestamp, systolic_mmhg, diastolic_mmhg, blood_glucose_mgdl, body_temperature_celsius, pulse_bpm, meal_context, source_provider, device_name, external_id, arm, body_position, note)
@@ -213,14 +224,31 @@ export async function bulkUpsertVitals(
            diastolic_mmhg = COALESCE(EXCLUDED.diastolic_mmhg, vitals_entries.diastolic_mmhg),
            blood_glucose_mgdl = COALESCE(EXCLUDED.blood_glucose_mgdl, vitals_entries.blood_glucose_mgdl),
            body_temperature_celsius = COALESCE(EXCLUDED.body_temperature_celsius, vitals_entries.body_temperature_celsius),
-           pulse_bpm = COALESCE(EXCLUDED.pulse_bpm, vitals_entries.pulse_bpm),
            meal_context = COALESCE(EXCLUDED.meal_context, vitals_entries.meal_context),
            device_name = COALESCE(EXCLUDED.device_name, vitals_entries.device_name),
            external_id = COALESCE(EXCLUDED.external_id, vitals_entries.external_id),
-           -- What the person added to a synced reading wins over a sync.
-           arm = COALESCE(vitals_entries.arm, EXCLUDED.arm),
-           body_position = COALESCE(vitals_entries.body_position, EXCLUDED.body_position),
-           note = COALESCE(vitals_entries.note, EXCLUDED.note)
+           -- A field the person set or cleared themselves (context_overrides)
+           -- keeps their answer, even when it is empty; any other takes the
+           -- source's value when it sends one.
+           pulse_bpm = CASE WHEN 'pulse_bpm' = ANY(vitals_entries.context_overrides)
+             THEN vitals_entries.pulse_bpm
+             ELSE COALESCE(EXCLUDED.pulse_bpm, vitals_entries.pulse_bpm) END,
+           arm = CASE WHEN 'arm' = ANY(vitals_entries.context_overrides)
+             THEN vitals_entries.arm
+             ELSE COALESCE(EXCLUDED.arm, vitals_entries.arm) END,
+           body_position = CASE WHEN 'body_position' = ANY(vitals_entries.context_overrides)
+             THEN vitals_entries.body_position
+             ELSE COALESCE(EXCLUDED.body_position, vitals_entries.body_position) END,
+           note = CASE WHEN 'note' = ANY(vitals_entries.context_overrides)
+             THEN vitals_entries.note
+             ELSE COALESCE(EXCLUDED.note, vitals_entries.note) END
+         -- One half of a pair merged into the stored other half must still
+         -- leave systolic above diastolic. A merge that would not is skipped
+         -- here, in the statement, so it cannot stop the rest of the batch.
+         WHERE COALESCE(EXCLUDED.systolic_mmhg, vitals_entries.systolic_mmhg) IS NULL
+            OR COALESCE(EXCLUDED.diastolic_mmhg, vitals_entries.diastolic_mmhg) IS NULL
+            OR COALESCE(EXCLUDED.systolic_mmhg, vitals_entries.systolic_mmhg)
+               > COALESCE(EXCLUDED.diastolic_mmhg, vitals_entries.diastolic_mmhg)
          RETURNING *`,
         [
           userId,
@@ -242,7 +270,14 @@ export async function bulkUpsertVitals(
           entry.note || null,
         ]
       )) as { rows: VitalsEntries[] };
-      if (res.rows[0]) results.push(res.rows[0]);
+      if (res.rows[0]) {
+        results.push(res.rows[0]);
+      } else {
+        log(
+          'warn',
+          `vitals: left a stored ${entry.source_provider} reading unchanged, the merge would not keep systolic above diastolic.`
+        );
+      }
     }
     return results;
   } finally {
@@ -356,77 +391,115 @@ export async function updateBloodPressure(
 ): Promise<BloodPressureWriteResult> {
   const client = await getClient(actingUserId);
   try {
-    const existing = (await client.query(
-      `SELECT source_provider, systolic_mmhg, diastolic_mmhg FROM vitals_entries
-       WHERE id = $1 AND user_id = $2 AND systolic_mmhg IS NOT NULL`,
-      [id, userId]
-    )) as {
-      rows: {
-        source_provider: string;
-        systolic_mmhg: string | number;
-        diastolic_mmhg: string | number | null;
-      }[];
-    };
-    const stored = existing.rows[0];
-    if (!stored) return { status: 'not_found' };
-    if (
-      stored.source_provider !== MANUAL_VITALS_PROVIDER &&
-      (changes.systolic_mmhg !== undefined ||
-        changes.diastolic_mmhg !== undefined ||
-        changes.timestamp !== undefined ||
-        changes.entry_date !== undefined)
-    ) {
-      return { status: 'not_editable' };
+    // The pair check reads the stored row and the update changes it, so both
+    // run in one transaction with the row locked: two overlapping edits to one
+    // reading take turns instead of both passing the check.
+    await client.query('BEGIN');
+    try {
+      const result = await updateBloodPressureLocked(
+        client,
+        id,
+        userId,
+        changes
+      );
+      await client.query(result.status === 'ok' ? 'COMMIT' : 'ROLLBACK');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      if (isUniqueViolationOn(error, 'uq_vitals_entry')) {
+        return { status: 'duplicate' };
+      }
+      throw error;
     }
-    // The two values must still make sense together once the change is
-    // applied, whichever of them the change leaves alone.
-    const systolic = changes.systolic_mmhg ?? Number(stored.systolic_mmhg);
-    const diastolic =
-      changes.diastolic_mmhg ??
-      (stored.diastolic_mmhg === null ? null : Number(stored.diastolic_mmhg));
-    if (diastolic !== null && systolic <= diastolic) {
-      return {
-        status: 'invalid',
-        reason: 'Systolic must be higher than diastolic',
-      };
-    }
-
-    const columns: [string, unknown][] = [];
-    if (changes.entry_date !== undefined)
-      columns.push(['entry_date', changes.entry_date]);
-    if (changes.timestamp !== undefined)
-      columns.push(['timestamp', changes.timestamp]);
-    if (changes.systolic_mmhg !== undefined)
-      columns.push(['systolic_mmhg', changes.systolic_mmhg]);
-    if (changes.diastolic_mmhg !== undefined)
-      columns.push(['diastolic_mmhg', changes.diastolic_mmhg]);
-    if (changes.pulse_bpm !== undefined)
-      columns.push([
-        'pulse_bpm',
-        changes.pulse_bpm === null ? null : Math.round(changes.pulse_bpm),
-      ]);
-    if (changes.arm !== undefined) columns.push(['arm', changes.arm]);
-    if (changes.body_position !== undefined)
-      columns.push(['body_position', changes.body_position]);
-    if (changes.note !== undefined) columns.push(['note', changes.note]);
-
-    const sets = columns.map(([name], i) => `${name} = $${i + 3}`);
-    sets.push('updated_at = NOW()');
-    const res = (await client.query(
-      `UPDATE vitals_entries SET ${sets.join(', ')}
-       WHERE id = $1 AND user_id = $2
-       RETURNING *`,
-      [id, userId, ...columns.map(([, value]) => value)]
-    )) as { rows: VitalsEntries[] };
-    return { status: 'ok', entry: res.rows[0] };
-  } catch (error) {
-    if (isUniqueViolationOn(error, 'uq_vitals_entry')) {
-      return { status: 'duplicate' };
-    }
-    throw error;
   } finally {
     client.release();
   }
+}
+
+/** The context fields a change names, remembered so a later sync leaves them as the person left them. */
+const CONTEXT_FIELDS = ['pulse_bpm', 'arm', 'body_position', 'note'] as const;
+
+async function updateBloodPressureLocked(
+  client: HealthMetricSamplesDbClient,
+  id: string,
+  userId: string,
+  changes: BloodPressureUpdateInput
+): Promise<BloodPressureWriteResult> {
+  const existing = (await client.query(
+    `SELECT source_provider, systolic_mmhg, diastolic_mmhg FROM vitals_entries
+     WHERE id = $1 AND user_id = $2 AND systolic_mmhg IS NOT NULL
+     FOR UPDATE`,
+    [id, userId]
+  )) as {
+    rows: {
+      source_provider: string;
+      systolic_mmhg: string | number;
+      diastolic_mmhg: string | number | null;
+    }[];
+  };
+  const stored = existing.rows[0];
+  if (!stored) return { status: 'not_found' };
+  if (
+    stored.source_provider !== MANUAL_VITALS_PROVIDER &&
+    (changes.systolic_mmhg !== undefined ||
+      changes.diastolic_mmhg !== undefined ||
+      changes.timestamp !== undefined ||
+      changes.entry_date !== undefined)
+  ) {
+    return { status: 'not_editable' };
+  }
+  // The two values must still make sense together once the change is
+  // applied, whichever of them the change leaves alone.
+  const systolic = changes.systolic_mmhg ?? Number(stored.systolic_mmhg);
+  const diastolic =
+    changes.diastolic_mmhg ??
+    (stored.diastolic_mmhg === null ? null : Number(stored.diastolic_mmhg));
+  if (diastolic !== null && systolic <= diastolic) {
+    return {
+      status: 'invalid',
+      reason: 'Systolic must be higher than diastolic',
+    };
+  }
+
+  const columns: [string, unknown][] = [];
+  if (changes.entry_date !== undefined)
+    columns.push(['entry_date', changes.entry_date]);
+  if (changes.timestamp !== undefined)
+    columns.push(['timestamp', changes.timestamp]);
+  if (changes.systolic_mmhg !== undefined)
+    columns.push(['systolic_mmhg', changes.systolic_mmhg]);
+  if (changes.diastolic_mmhg !== undefined)
+    columns.push(['diastolic_mmhg', changes.diastolic_mmhg]);
+  if (changes.pulse_bpm !== undefined)
+    columns.push([
+      'pulse_bpm',
+      changes.pulse_bpm === null ? null : Math.round(changes.pulse_bpm),
+    ]);
+  if (changes.arm !== undefined) columns.push(['arm', changes.arm]);
+  if (changes.body_position !== undefined)
+    columns.push(['body_position', changes.body_position]);
+  if (changes.note !== undefined) columns.push(['note', changes.note]);
+
+  const sets = columns.map(([name], i) => `${name} = $${i + 3}`);
+  const touched = CONTEXT_FIELDS.filter(
+    (field) => changes[field] !== undefined
+  );
+  const params: unknown[] = [id, userId, ...columns.map(([, value]) => value)];
+  if (touched.length > 0) {
+    // A cleared field counts too: the person's empty answer is an answer.
+    params.push(touched);
+    sets.push(
+      `context_overrides = ARRAY(SELECT DISTINCT unnest(context_overrides || $${params.length}::text[]))`
+    );
+  }
+  sets.push('updated_at = NOW()');
+  const res = (await client.query(
+    `UPDATE vitals_entries SET ${sets.join(', ')}
+     WHERE id = $1 AND user_id = $2
+     RETURNING *`,
+    params
+  )) as { rows: VitalsEntries[] };
+  return { status: 'ok', entry: res.rows[0] as VitalsEntries };
 }
 
 /** Deletes one blood pressure reading, manual or synced (a sync can bring a synced one back). */
