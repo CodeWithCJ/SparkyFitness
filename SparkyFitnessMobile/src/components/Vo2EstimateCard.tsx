@@ -16,7 +16,10 @@ interface Vo2EstimateCardProps {
   exerciseEntryId: string;
   /** The run is currently left out of the estimated VO2 max. */
   excluded: boolean;
-  /** Called with the new choice once the server has saved it. */
+  /**
+   * Called with the new choice once the server has saved it. It may be the
+   * callback from when the save started, so merge into current state.
+   */
   onChanged: (excluded: boolean) => void;
 }
 
@@ -32,7 +35,10 @@ const Vo2EstimateCard: React.FC<Vo2EstimateCardProps> = ({
 }) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const [shownExcluded, setShownExcluded] = useState(excluded);
+  // The choice being saved, shown until the save settles; otherwise the switch
+  // follows the saved value, so a refreshed entry moves it too.
+  const [pendingExcluded, setPendingExcluded] = useState<boolean | null>(null);
+  const shownExcluded = pendingExcluded ?? excluded;
   const mutation = useMutation({
     mutationFn: (next: boolean) =>
       setExerciseEntryVo2Estimate(exerciseEntryId, next),
@@ -41,8 +47,8 @@ const Vo2EstimateCard: React.FC<Vo2EstimateCardProps> = ({
       queryClient.invalidateQueries({ queryKey: runEstimatesRootQueryKey });
       queryClient.invalidateQueries({ queryKey: vo2MaxRangeQueryKeyRoot });
     },
-    onError: (error, next) => {
-      setShownExcluded(!next);
+    onSettled: () => setPendingExcluded(null),
+    onError: (error) => {
       addLog(`Failed to update the VO2 max estimate: ${error}`, 'ERROR');
       Toast.show({
         type: 'error',
@@ -72,7 +78,7 @@ const Vo2EstimateCard: React.FC<Vo2EstimateCardProps> = ({
           value={!shownExcluded}
           disabled={mutation.isPending}
           onValueChange={(include) => {
-            setShownExcluded(!include);
+            setPendingExcluded(!include);
             mutation.mutate(!include);
           }}
         />

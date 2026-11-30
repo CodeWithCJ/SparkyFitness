@@ -594,4 +594,19 @@ describe('EditExerciseEntryDialog VO2 max estimate switch', () => {
       screen.queryByRole('switch', { name: 'Use in VO₂ max estimate' })
     ).not.toBeInTheDocument();
   });
+
+  it("follows the server's sport when the name does not say run", () => {
+    renderEntry({
+      exercise_snapshot: {
+        id: 'ex-3',
+        name: 'Morning activity',
+        category: 'Cardio',
+        modality: 'duration_distance',
+      },
+      activity_sport: 'running',
+    } as Partial<ExerciseEntry>);
+    expect(
+      screen.getByRole('switch', { name: 'Use in VO₂ max estimate' })
+    ).toBeInTheDocument();
+  });
 });

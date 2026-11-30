@@ -23,16 +23,21 @@ const renderCard = (excluded: boolean, onChanged = jest.fn()) => {
     defaultOptions: { queries: { retry: false } },
   });
   const spy = jest.spyOn(client, 'invalidateQueries');
-  render(
+  const tree = (value: boolean) => (
     <QueryClientProvider client={client}>
       <Vo2EstimateCard
         exerciseEntryId="entry-1"
-        excluded={excluded}
+        excluded={value}
         onChanged={onChanged}
       />
     </QueryClientProvider>
   );
-  return { onChanged, spy };
+  const { rerender } = render(tree(excluded));
+  return {
+    onChanged,
+    spy,
+    rerender: (value: boolean) => rerender(tree(value)),
+  };
 };
 
 const toggle = () => screen.getByLabelText('Use in VO2 max estimate');
@@ -53,6 +58,13 @@ describe('Vo2EstimateCard', () => {
 
   it('is off for a run that was left out', () => {
     renderCard(true);
+    expect(toggle().props.value).toBe(false);
+  });
+
+  it('follows the saved value when the entry refreshes', () => {
+    const { rerender } = renderCard(false);
+    expect(toggle().props.value).toBe(true);
+    rerender(true);
     expect(toggle().props.value).toBe(false);
   });
 

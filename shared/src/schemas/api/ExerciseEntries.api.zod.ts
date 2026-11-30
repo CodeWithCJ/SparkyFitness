@@ -6,6 +6,7 @@ import { gpsTrackPointSchema } from '../database/ExerciseEntryGpsPoints.zod.ts';
 import { CALORIE_LINK_RESOLUTIONS } from '../../utils/exerciseCalorieLink.ts';
 import { WORKOUT_SESSION_STATUSES } from '../../constants/exercise.ts';
 import { PROGRESSION_HISTORY_SESSIONS } from '../../types/progression.ts';
+import { ACTIVITY_SPORTS } from '../../utils/activitySport.ts';
 
 export const calorieLinkResolutionSchema = z.enum(CALORIE_LINK_RESOLUTIONS);
 
@@ -625,6 +626,12 @@ export const exerciseEntryResponseSchema = z.object({
   calories_applied: z.number().nullable().optional(),
   /** The person left this run out of the estimated VO2 max. */
   exclude_from_vo2_estimate: z.boolean().optional(),
+  /**
+   * The sport the reports read this entry as, worked out on the server from
+   * the unmasked provider data (list responses strip it). Set by the diary and
+   * history lists only for entries with a distance and a duration.
+   */
+  activity_sport: z.enum(ACTIVITY_SPORTS).optional(),
   /** Shared by the two sides of a calorie link; null when not linked. */
   calorie_link_id: z.string().nullable().optional(),
   calorie_link_resolution: calorieLinkResolutionSchema.nullable().optional(),

@@ -50,7 +50,7 @@ import {
   useSetVo2EstimateMutation,
   useUpdateExerciseEntryMutation,
 } from '@/hooks/Exercises/useExerciseEntries';
-import { classifyActivitySport } from '@workspace/shared';
+import { exerciseEntrySport } from '@workspace/shared';
 import { Switch } from '@/components/ui/switch';
 import {
   DndContext,
@@ -305,15 +305,9 @@ const EditExerciseEntryDialog = ({
     entry.exercise_snapshot?.category
   );
   const isCardio = modality === 'duration_distance';
-  const detail = entry.activity_details?.[0];
-  const isRun =
-    classifyActivitySport({
-      exerciseName: entry.exercise_snapshot?.name,
-      category: entry.exercise_snapshot?.category,
-      notes: entry.notes,
-      providerName: detail?.provider_name,
-      detailData: detail?.detail_data,
-    }).sport === 'running';
+  // The server's reading of the sport, from the same provider data as the
+  // VO2 max report; the diary's own copy of that data is stripped.
+  const isRun = exerciseEntrySport(entry) === 'running';
 
   // Laps/GPS only exist for cardio (duration_distance) entries; skip the request
   // entirely for strength-set edits instead of firing two calls that always come back

@@ -3,6 +3,7 @@ import { CalendarEntryLimitError } from '../utils/errors.js';
 import type { FoodVariantNutrientField } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
+import { SPORT_DETAIL_LATERAL_SQL } from './activityDetailsRepository.js';
 import {
   doseScale,
   supplementCountable,
@@ -1150,13 +1151,7 @@ async function getRunCandidates(
               x.source_id AS exercise_source_id
        FROM exercise_entries ee
        LEFT JOIN exercises x ON x.id = ee.exercise_id
-       LEFT JOIN LATERAL (
-         SELECT provider_name, detail_data
-         FROM exercise_entry_activity_details
-         WHERE exercise_entry_id = ee.id
-         ORDER BY CASE WHEN detail_type LIKE '%activity_data%' THEN 0 ELSE 1 END
-         LIMIT 1
-       ) d ON TRUE
+       LEFT JOIN LATERAL (${SPORT_DETAIL_LATERAL_SQL}) d ON TRUE
        WHERE ee.user_id = $1
          AND ee.entry_date BETWEEN $2 AND $3
          AND ee.distance > 0

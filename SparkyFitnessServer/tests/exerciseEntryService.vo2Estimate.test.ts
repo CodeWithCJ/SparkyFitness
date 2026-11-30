@@ -29,12 +29,12 @@ beforeEach(() => {
 });
 
 describe('setExerciseEntryVo2Estimate', () => {
-  it('sets the flag on this entry only, as the acting user', async () => {
-    await setExerciseEntryVo2Estimate(userId, 'actor-1', entryId, {
+  it('sets the flag on this entry only, as the owner', async () => {
+    await setExerciseEntryVo2Estimate(userId, userId, entryId, {
       excluded: true,
     });
 
-    expect(getClient).toHaveBeenCalledWith(userId, 'actor-1');
+    expect(getClient).toHaveBeenCalledWith(userId, userId);
     expect(client.query).toHaveBeenCalledTimes(1);
     const [sql, params] = client.query.mock.calls[0];
     expect(String(sql)).toContain('exclude_from_vo2_estimate = $2');
@@ -44,7 +44,7 @@ describe('setExerciseEntryVo2Estimate', () => {
   });
 
   it('puts a run back', async () => {
-    await setExerciseEntryVo2Estimate(userId, 'actor-1', entryId, {
+    await setExerciseEntryVo2Estimate(userId, userId, entryId, {
       excluded: false,
     });
     expect(client.query.mock.calls[0][1]).toEqual([entryId, false, userId]);
@@ -56,10 +56,20 @@ describe('setExerciseEntryVo2Estimate', () => {
     ).mockResolvedValue('someone-else');
 
     await expect(
-      setExerciseEntryVo2Estimate(userId, 'actor-1', entryId, {
+      setExerciseEntryVo2Estimate(userId, userId, entryId, {
         excluded: true,
       })
     ).rejects.toMatchObject({ status: 404 });
+    expect(client.query).not.toHaveBeenCalled();
+  });
+
+  it("refuses someone acting on the owner's behalf, writing nothing", async () => {
+    await expect(
+      setExerciseEntryVo2Estimate(userId, 'delegate-1', entryId, {
+        excluded: true,
+      })
+    ).rejects.toMatchObject({ status: 404 });
+    expect(getClient).not.toHaveBeenCalled();
     expect(client.query).not.toHaveBeenCalled();
   });
 });

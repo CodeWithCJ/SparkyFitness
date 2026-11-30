@@ -1,4 +1,5 @@
 import {
+  classifyActivitySport,
   compareByEntryTime,
   deriveWorkoutSessionStatus,
   earliestEntryTime,
@@ -17,6 +18,7 @@ import {
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import { EXERCISE_ENTRY_TELEMETRY_COLUMNS } from '../models/exerciseEntry.js';
+import { SPORT_DETAIL_LATERAL_SQL } from '../models/activityDetailsRepository.js';
 
 /** Convert a pg date value to a YYYY-MM-DD string, or return null. */
 function _dateToString(value: unknown): string | null {
@@ -245,6 +247,60 @@ function _buildExerciseEntryWithSnapshot(
   } satisfies ExerciseEntryResponse;
 }
 
+/**
+ * Sets `activity_sport` on the entries the VO2 max report could count (a
+ * distance and a duration), read from the same columns and the same unmasked
+ * provider detail row as `reportRepository.getRunCandidates`. List responses
+ * strip raw provider dumps, so a client classifying from `activity_details`
+ * can miss a Garmin run's sport; this lets it ask the server instead.
+ */
+async function _attachActivitySports(
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
+  client: { query: Function },
+  entries: Iterable<ExerciseEntryResponse>
+): Promise<void> {
+  const candidates = new Map<string, ExerciseEntryResponse>();
+  for (const entry of entries) {
+    if (
+      (entry.distance ?? 0) > 0 &&
+      (entry.duration_minutes ?? 0) > 0 &&
+      entry.exercise_snapshot?.name !== 'Active Calories'
+    ) {
+      candidates.set(entry.id, entry);
+    }
+  }
+  if (candidates.size === 0) return;
+  const result = await client.query(
+    `SELECT ee.id, ee.exercise_name, ee.category, ee.notes,
+            d.provider_name, d.detail_data, x.source_id AS exercise_source_id
+     FROM exercise_entries ee
+     LEFT JOIN exercises x ON x.id = ee.exercise_id
+     LEFT JOIN LATERAL (${SPORT_DETAIL_LATERAL_SQL}) d ON TRUE
+     WHERE ee.id = ANY($1::uuid[])`,
+    [[...candidates.keys()]]
+  );
+  for (const row of result.rows as Array<{
+    id: string;
+    exercise_name: string | null;
+    category: string | null;
+    notes: string | null;
+    provider_name: string | null;
+    detail_data: unknown;
+    exercise_source_id: string | null;
+  }>) {
+    const entry = candidates.get(row.id);
+    if (!entry) continue;
+    entry.activity_sport = classifyActivitySport({
+      exerciseName: row.exercise_name,
+      category: row.category,
+      notes: row.notes,
+      providerName: row.provider_name,
+      detailData: row.detail_data,
+      exerciseSourceId: row.exercise_source_id,
+    }).sport;
+  }
+}
+
 /** Count the total number of "sessions" (preset entries + standalone exercise entries). */
 async function countExerciseEntrySessions(
   // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
@@ -468,6 +524,11 @@ async function getExerciseEntryHistorySessions(
       }));
     }
   }
+
+  await _attachActivitySports(client, [
+    ...[...presetChildrenMap.values()].flat(),
+    ...individualMap.values(),
+  ]);
 
   // Phase 3: Assemble sessions in stub order
   const sessions: ExerciseSessionResponse[] = [];
@@ -729,6 +790,11 @@ async function _getExerciseEntriesByDateWithClient(
       entryActivityMap.get(entry.id) ?? []
     );
   }
+
+  await _attachActivitySports(client, [
+    ...[...presetChildrenMap.values()].flat(),
+    ...individualMap.values(),
+  ]);
 
   const getPresetEarliestTime = (presetId: string) =>
     earliestEntryTime(presetChildrenMap.get(presetId) || []);
