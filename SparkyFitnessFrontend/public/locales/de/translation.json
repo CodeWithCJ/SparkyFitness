@@ -5820,7 +5820,9 @@
       "doseAmount": "Dosismenge (abweichend)",
       "startDateRequired": "Startdatum (erforderlich)",
       "time": "Tageszeit",
-      "supplementDoseScalingEnergy": "Jeder Eintrag umfasst {{dose}} Portionen: {{dose}} x {{perDose}} {{unit}} = {{total}} {{unit}}."
+      "supplementDoseScalingEnergy": "Jeder Eintrag umfasst {{dose}} Portionen: {{dose}} x {{perDose}} {{unit}} = {{total}} {{unit}}.",
+      "editRule": "Regel bearbeiten",
+      "saveRule": "Regel speichern"
     },
     "checkin": {
       "subtitle": "Verfolge, wie die Medikation dich beeinflusst – wird in deinen täglichen Messungen gespeichert und erscheint daher auch unter Check-in & Berichte.",
@@ -6068,12 +6070,29 @@
     "scheduleManager": {
       "eGForPainFor": "z. B. Bei Schmerzen, Bei Kopfschmerzen",
       "noScheduleRulesConfiguredYet": "Noch keine Zeitplanregeln eingerichtet.",
-      "deleteScheduleRule": "Zeitplanregel löschen"
+      "deleteScheduleRule": "Zeitplanregel löschen",
+      "editScheduleRule": "Zeitplanregel bearbeiten"
     },
     "todayMedications": {
       "prn": "Nach Bedarf"
     },
-    "glp1Name": "GLP-1"
+    "glp1Name": "GLP-1",
+    "form": {
+      "scheduleAndFrequency": "Einnahmeplan & Zeiten",
+      "scheduleHint": "Lege fest, wie oft und wann dieses Medikament über den Tag verteilt eingenommen wird.",
+      "doseOverride": "Dosis",
+      "addTimeSlot": "Weitere Uhrzeit hinzufügen",
+      "defaultDosePlaceholder": "{{dose}} (Standard)",
+      "timeSlotLabel": "Zeitfenster {{index}}"
+    },
+    "frequency": {
+      "onceDaily": "1x täglich",
+      "bid": "2x täglich",
+      "tid": "3x täglich",
+      "qid": "4x täglich",
+      "prn": "Bei Bedarf",
+      "custom": "Benutzerdefiniert"
+    }
   },
   "onboarding": {
     "completeSetup": "Einrichtung abschließen",
@@ -9435,7 +9454,9 @@
       "couldNotAddSchedule": "Einnahmeplan konnte nicht hinzugefügt werden.",
       "scheduleAdded": "Einnahmeplan hinzugefügt.",
       "couldNotDeleteSchedule": "Einnahmeplan konnte nicht gelöscht werden.",
-      "scheduleDeleted": "Einnahmeplan gelöscht."
+      "scheduleDeleted": "Einnahmeplan gelöscht.",
+      "couldNotUpdateSchedule": "Zeitplan konnte nicht aktualisiert werden.",
+      "scheduleUpdated": "Zeitplan aktualisiert."
     },
     "usePregnancy": {
       "failedToLoadAppointments": "Termine konnten nicht geladen werden.",

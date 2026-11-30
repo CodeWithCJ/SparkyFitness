@@ -1465,13 +1465,6 @@
     "duckMusicAccessibility": "Ściszaj muzykę podczas sygnałów",
     "warmupCalculator": "Kalkulator rozgrzewki",
     "warmupCalculatorSubtitle": "Ramp i ciężary, do których zaokrągla, dla serii rozgrzewkowych dodawanych do ćwiczenia.",
-    "nowCard": "Karta „Teraz”",
-    "nowCardSubtitle": "Przypnij serię do wykonania nad listą ćwiczeń: cel dużą czcionką, zdjęcie ćwiczenia, co będzie dalej i przycisk Zamień, aby najpierw zrobić inne ćwiczenie.",
-    "workoutView": "Widok treningu",
-    "workoutViewSubtitle": "Lista pokazuje wszystkie ćwiczenia w jednej przewijanej liście; Tryb skupienia pokazuje jedno ćwiczenie naraz z dużą kartą zdjęcia.",
-    "workoutViewGuidedSubtitle": "Treningi z narracją zawsze używają listy. Tryb skupienia obowiązuje, gdy tryb prowadzony jest wyłączony.",
-    "workoutViewList": "Lista",
-    "workoutViewFocus": "Tryb skupienia",
     "focusMedia": "Zdjęcie ćwiczenia",
     "focusMediaSubtitle": "Otwiera widok skupienia z dużą kartą zdjęcia lub małą miniaturą. Możesz to zmienić w trakcie treningu.",
     "focusMediaLarge": "Duże",
@@ -1543,7 +1536,12 @@
       "invalidNumber": "Nieprawidłowa liczba",
       "invalidNumberMessage": "Wpisz prawidłowe wartości liczbowe mocy i dawki.",
       "updateFailed": "Nie udało się zaktualizować leku: {{error}}",
-      "createFailed": "Nie udało się utworzyć leku: {{error}}"
+      "createFailed": "Nie udało się utworzyć leku: {{error}}",
+      "scheduleAndFrequency": "Harmonogram i pory",
+      "scheduleHint": "Skonfiguruj, jak często i o jakich porach ten lek jest przyjmowany w ciągu dnia.",
+      "doseOverride": "Dawka",
+      "addTimeSlot": "Dodaj kolejną porę",
+      "removeTimeSlot": "Usuń porę {{index}}"
     },
     "detail": {
       "deleteTitle": "Usuń lek",
@@ -2052,6 +2050,14 @@
       "saved": "Dawka zaktualizowana",
       "saveFailed": "Nie udało się zapisać: {{error}}",
       "site": "Miejsce wstrzyknięcia"
+    },
+    "frequency": {
+      "onceDaily": "Raz dziennie",
+      "bid": "2x dziennie (BID)",
+      "tid": "3x dziennie (TID)",
+      "qid": "4x dziennie (QID)",
+      "prn": "W razie potrzeby",
+      "custom": "Niestandardowa"
     }
   },
   "scheduleSummary": {
@@ -3650,9 +3656,7 @@
       "tapped": "Dotknięto",
       "tagWater": "Woda • 500 mL",
       "logged": "Zapisano",
-      "offlinePush": "Trening push",
       "offlineBadge": "Offline",
-      "offlineSets": "Zapisano 12 serii",
       "offlineWaiting": "Czeka na przesłanie"
     },
     "features": {
@@ -4169,7 +4173,18 @@
       "enterEaten": "Wprowadź zjedzoną masę po ugotowaniu."
     },
     "queued": "Zapisano na telefonie",
-    "queuedMessage": "Zostanie przesłane, gdy serwer będzie dostępny."
+    "queuedMessage": "Zostanie przesłane, gdy serwer będzie dostępny.",
+    "quantity": {
+      "chips": {
+        "toolbar": "Operatory ilości",
+        "plus": "Plus",
+        "minus": "Minus",
+        "multiply": "Mnożenie",
+        "divide": "Dzielenie",
+        "parenOpen": "Nawias otwierający",
+        "parenClose": "Nawias zamykający"
+      }
+    }
   },
   "exerciseSearch": {
     "title": "Ćwiczenia",
@@ -9897,8 +9912,6 @@
     "calculatorTitle": "Kalkulator talerzy",
     "enterWeight": "Najpierw wprowadź ciężar dla serii.",
     "collarsWeight": "zaczepy {{weight}} {{unit}}",
-    "loadSummary": "{{perSide}} {{unit}} na stronę · {{total}} {{unit}} łącznie",
-    "cannotLoad": "Twoje talerze nie pozwalają ułożyć dokładnie {{weight}} {{unit}}.",
     "nearestBelow": "Najbliższe poniżej: {{weight}} {{unit}}",
     "nearestAbove": "Najbliższe powyżej: {{weight}} {{unit}}",
     "shortBy": "{{diff}} {{unit}} do celu",
@@ -9928,7 +9941,6 @@
     "collarWeight": "Waga jednego zaczepu ({{unit}})",
     "resetToStandard": "Przywróć standardowe",
     "invalid": "Sprawdź wagi i pary: wagi mają najwyżej 3 miejsca dziesiętne, każdy rozmiar talerza jest podany raz, a pary to liczby całkowite do 20.",
-    "dismiss": "Zamknij kalkulator talerzy",
     "startFrom": "Zacznij od",
     "fewerPairs": "Mniej par po {{weight}}",
     "morePairs": "Więcej par po {{weight}}",
@@ -9949,11 +9961,6 @@
     "graphicNotExact": "Twoje talerze nie pozwalają ułożyć dokładnie {{weight}} {{unit}}.",
     "graphicNearest": "Talerze: najbliższe {{weight}} {{unit}}",
     "graphicBelowBar": "Talerze: lżejsze niż sztanga",
-    "targetWeight": "Cel: {{weight}} {{unit}}",
-    "availableEquipment": "Dostępny sprzęt",
-    "manage": "Zarządzaj",
-    "platesUnit": "Talerze ({{unit}})",
-    "barUnit": "Sztanga ({{unit}})",
     "calculatorShort": "Kalkulator",
     "barCard": "Sztanga {{number}}: {{name}}",
     "removeBarShort": "Usuń",
@@ -12019,5 +12026,20 @@
       "all": "Powiadamiaj mnie o wiadomościach trenerów",
       "coach": "Powiadamiaj mnie o {{name}}"
     }
+  },
+  "diarySelection": {
+    "count_one": "{{count}} zaznaczony",
+    "count_few": "{{count}} zaznaczone",
+    "count_many": "{{count}} zaznaczonych",
+    "deleteConfirm_one": "Usunąć {{count}} zaznaczony wpis?",
+    "deleteConfirm_few": "Usunąć {{count}} zaznaczone wpisy?",
+    "deleteConfirm_many": "Usunąć {{count}} zaznaczonych wpisów?",
+    "deleteFailed": "Nie udało się usunąć części wpisów",
+    "move": "Przenieś",
+    "moveFailed": "Nie udało się przenieść wpisów",
+    "moveMeal": "Przenieś posiłek",
+    "moveTitle": "Przenieś wpisy",
+    "moveTo": "Przenieś do",
+    "moving": "Przenoszenie…"
   }
 }

@@ -412,7 +412,9 @@
       "startDateRequired": "開始日期（必填）",
       "time": "一日嘅時間",
       "weekdays": "揀日期",
-      "supplementDoseScalingEnergy": "每次記錄計 {{dose}} 份：{{dose}} x {{perDose}} {{unit}} = {{total}} {{unit}}."
+      "supplementDoseScalingEnergy": "每次記錄計 {{dose}} 份：{{dose}} x {{perDose}} {{unit}} = {{total}} {{unit}}.",
+      "editRule": "編輯規則",
+      "saveRule": "儲存規則"
     },
     "reports": {
       "logTableTitle": "用藥記錄表",
@@ -645,12 +647,29 @@
     "scheduleManager": {
       "eGForPainFor": "例如：止痛用、頭痛用",
       "noScheduleRulesConfiguredYet": "未設定任何服藥時間規則.",
-      "deleteScheduleRule": "刪除服藥時間規則"
+      "deleteScheduleRule": "刪除服藥時間規則",
+      "editScheduleRule": "編輯時間表規則"
     },
     "todayMedications": {
       "prn": "PRN"
     },
-    "glp1Name": "GLP-1"
+    "glp1Name": "GLP-1",
+    "form": {
+      "scheduleAndFrequency": "時間表同時段",
+      "scheduleHint": "設定呢隻藥一日之內幾多次、幾點食.",
+      "doseOverride": "劑量",
+      "defaultDosePlaceholder": "{{dose}}（預設）",
+      "addTimeSlot": "再加一個時間",
+      "timeSlotLabel": "時段 {{index}}"
+    },
+    "frequency": {
+      "onceDaily": "每日一次",
+      "bid": "每日兩次（BID）",
+      "tid": "每日三次（TID）",
+      "qid": "每日四次（QID）",
+      "prn": "有需要時食",
+      "custom": "自訂"
+    }
   },
   "nav": {
     "diary": "每日摘要",
@@ -9378,7 +9397,9 @@
       "couldNotAddSchedule": "加唔到時間表.",
       "scheduleAdded": "時間表已加入.",
       "couldNotDeleteSchedule": "刪除唔到時間表.",
-      "scheduleDeleted": "時間表已刪除."
+      "scheduleDeleted": "時間表已刪除.",
+      "couldNotUpdateSchedule": "更新唔到時間表.",
+      "scheduleUpdated": "時間表已更新."
     },
     "usePregnancy": {
       "failedToLoadAppointments": "載入唔到預約.",
