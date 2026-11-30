@@ -11,6 +11,7 @@ import {
   ORAL_CARE_REMINDER_KIND,
 } from '../utils/checkinReminderTimes';
 import { addLog } from './LogService';
+import { markAlarmsRearmed, needsAlarmRearm } from './reminderRearm';
 import i18n from '../localization/i18n';
 
 function reminderIdentifier(index: number): string {
@@ -147,12 +148,22 @@ export function reconcileOralCareReminders(
       ) {
         const scheduled = await scheduledOralCareReminders();
         if (plan.mode === 'keep' && scheduled.length === 0) return;
-        if (plan.skipWhenCurrent && isCurrent(scheduled, plan.times)) return;
+        // The list can be current while Android has dropped the alarms behind
+        // it (a force stop), so the first pass of a process schedules again.
+        if (
+          plan.skipWhenCurrent &&
+          !needsAlarmRearm('oralCare') &&
+          isCurrent(scheduled, plan.times)
+        )
+          return;
       }
       await cancelOralCareReminders();
       if (plan.dismissDelivered) await dismissDeliveredOralCareReminders();
-      if (plan.mode !== 'off' && (await hasNotificationPermission())) {
-        await scheduleOralCareReminders(plan.times);
+      if (plan.mode === 'off') {
+        markAlarmsRearmed('oralCare');
+      } else if (await hasNotificationPermission()) {
+        const ids = await scheduleOralCareReminders(plan.times);
+        if (ids.length > 0) markAlarmsRearmed('oralCare');
       }
     })
     .catch((error: unknown) => {

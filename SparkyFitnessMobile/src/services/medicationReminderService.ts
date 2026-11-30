@@ -19,6 +19,7 @@ import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import type { MedicationDetail, MedicationEntry } from '@workspace/shared';
 import { isDoseLogged } from '../utils/medications';
 import { addLog } from './LogService';
+import { markAlarmsRearmed, needsAlarmRearm } from './reminderRearm';
 import { accountGeneration } from '../offline/accountGeneration';
 import { getActiveServerConfig, getActiveServerConfigId } from './storage';
 import { belongsToOtherServer } from './notificationServerScope';
@@ -616,6 +617,10 @@ async function reconcileMedicationRemindersOnce(
   }
 
   const allPending = await Notifications.getAllScheduledNotificationsAsync();
+  // The pending list can name reminders whose alarms Android dropped on a
+  // force stop (#3738), so in the first pass of a process every listed
+  // reminder counts as stale: cancelled and scheduled again below.
+  const rearmAlarms = needsAlarmRearm('medication');
   const presented = await Notifications.getPresentedNotificationsAsync().catch(
     () => []
   );
@@ -662,6 +667,7 @@ async function reconcileMedicationRemindersOnce(
     if (!data.medicationId || data.isSnoozed !== 'true' || !baseKey) continue;
     if (!snoozedBaseKeys.has(baseKey)) continue;
     const copyIsStale =
+      rearmAlarms ||
       (data.hideNames === 'true') !== hideNames ||
       (data.locale ?? 'en') !== reminderLocale;
     if (!copyIsStale) continue;
@@ -718,6 +724,7 @@ async function reconcileMedicationRemindersOnce(
         );
       }
       if (baseKey && snoozedBaseKeys.has(baseKey)) return true;
+      if (rearmAlarms) return true;
       if (!key || !desiredKeys.has(key)) return true;
       // DATE triggers are anchored to a fixed UTC epoch instant at scheduling
       // time, so travel across timezones (or legacy unstamped reminders) must
@@ -1013,4 +1020,6 @@ async function reconcileMedicationRemindersOnce(
 
     await scheduleReminder(body, snoozeFireAt, rebuiltData, categoryIdentifier);
   }
+
+  if (rearmAlarms) markAlarmsRearmed('medication');
 }
