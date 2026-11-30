@@ -116,6 +116,51 @@ export function chooseSource(
   return best;
 }
 
+/**
+ * The workout's own length in minutes from its raw record, or null when the
+ * record has none or holds something that is not a time (a value stored by
+ * hand is not validated). Hevy keeps the start and end; Liftosaur the
+ * duration in seconds.
+ */
+export function rawWorkoutMinutes(
+  session: ImportedSessionWithoutHeartRate
+): number | null {
+  const startMs = Date.parse(session.workout_start_time ?? '');
+  const endMs = Date.parse(session.workout_end_time ?? '');
+  if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
+    return (endMs - startMs) / 60_000;
+  }
+  const seconds = Number(session.workout_duration_seconds);
+  if (
+    session.workout_duration_seconds &&
+    Number.isFinite(seconds) &&
+    seconds > 0
+  ) {
+    return seconds / 60;
+  }
+  return null;
+}
+
+/**
+ * The span a session's readings are matched against: its start time for the
+ * workout's own length, or for its longest entry's when the raw record has
+ * none (a Hevy workout of only timed exercises has no entry holding it).
+ */
+export function sessionWindow(
+  session: ImportedSessionWithoutHeartRate,
+  timezone: string
+): WorkoutClockWindow | null {
+  const minutes = Math.max(
+    session.duration_minutes ?? 0,
+    rawWorkoutMinutes(session) ?? 0
+  );
+  if (minutes <= 0) return null;
+  return workoutClockWindow(
+    { ...session, duration_minutes: minutes },
+    timezone
+  );
+}
+
 /** The pass running for each user, so passes for one user never overlap. */
 const runningByUser = new Map<string, Promise<number>>();
 
@@ -173,7 +218,7 @@ async function attachOnce(
       window: WorkoutClockWindow;
     }[] = [];
     for (const session of sessions) {
-      const window = workoutClockWindow(session, timezone);
+      const window = sessionWindow(session, timezone);
       if (window && window.endMs > window.startMs && window.endMs <= nowMs) {
         timed.push({ session, window });
       }

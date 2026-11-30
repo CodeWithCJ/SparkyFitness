@@ -425,7 +425,16 @@ export interface ImportedSessionWithoutHeartRate {
   entry_date: string;
   entry_time: string;
   record_timezone: string | null;
+  /** The session's longest entry with a start time. */
   duration_minutes: number;
+  /**
+   * The workout's own timing from the raw record the import keeps beside its
+   * entries, as stored text (Hevy's start and end, Liftosaur's duration in
+   * seconds). Unvalidated: the caller parses it and ignores what does not.
+   */
+  workout_start_time: string | null;
+  workout_end_time: string | null;
+  workout_duration_seconds: string | null;
 }
 
 /**
@@ -446,7 +455,8 @@ export async function getImportedSessionsWithoutHeartRate(
   const client = await getClient(userId);
   try {
     const res = (await client.query(
-      `SELECT id, entry_date, entry_time, record_timezone, duration_minutes
+      `SELECT id, entry_date, entry_time, record_timezone, duration_minutes,
+              workout_start_time, workout_end_time, workout_duration_seconds
        FROM (
          SELECT DISTINCT ON (exercise_preset_entry_id)
                 id,
@@ -454,32 +464,27 @@ export async function getImportedSessionsWithoutHeartRate(
                 to_char(entry_date, 'YYYY-MM-DD') AS entry_date,
                 (MIN(entry_time) OVER session)::text AS entry_time,
                 record_timezone,
-                GREATEST(
-                  MAX(duration_minutes) FILTER (WHERE entry_time IS NOT NULL)
-                    OVER session,
-                  MAX(workout_minutes) OVER session
-                )::float8 AS duration_minutes
+                (MAX(duration_minutes) FILTER (WHERE entry_time IS NOT NULL)
+                   OVER session)::float8 AS duration_minutes,
+                -- The workout's own timing from the raw record the import
+                -- keeps beside each entry, as text: a value that is not a
+                -- time must not fail the query, so the caller parses it.
+                MAX(raw_start_time) OVER session AS workout_start_time,
+                MAX(raw_end_time) OVER session AS workout_end_time,
+                MAX(raw_duration_seconds) OVER session AS workout_duration_seconds
          FROM (
            SELECT e.*,
-                  -- The workout's own length, from the raw record the import
-                  -- keeps beside each entry: Hevy's start and end, Liftosaur's
-                  -- duration. A Hevy workout of only timed exercises has no
-                  -- entry holding it.
-                  (SELECT MAX(CASE
-                     WHEN d.detail_data #>> '{workout,start_time}' IS NOT NULL
-                      AND d.detail_data #>> '{workout,end_time}' IS NOT NULL
-                     THEN EXTRACT(EPOCH FROM (
-                       (d.detail_data #>> '{workout,end_time}')::timestamptz
-                       - (d.detail_data #>> '{workout,start_time}')::timestamptz
-                     )) / 60
-                     WHEN jsonb_typeof(d.detail_data #> '{workout,durationSeconds}') = 'number'
-                     THEN (d.detail_data #>> '{workout,durationSeconds}')::numeric / 60
-                   END)
-                   FROM exercise_entry_activity_details d
-                   WHERE d.exercise_entry_id = e.id
-                     AND d.provider_name = e.source
-                     AND d.detail_type = 'full_activity_data') AS workout_minutes
+                  d.detail_data #>> '{workout,start_time}' AS raw_start_time,
+                  d.detail_data #>> '{workout,end_time}' AS raw_end_time,
+                  d.detail_data #>> '{workout,durationSeconds}' AS raw_duration_seconds
            FROM exercise_entries e
+           LEFT JOIN LATERAL (
+             SELECT detail_data FROM exercise_entry_activity_details
+             WHERE exercise_entry_id = e.id
+               AND provider_name = e.source
+               AND detail_type = 'full_activity_data'
+             LIMIT 1
+           ) d ON TRUE
          ) exercise_entries
          WHERE user_id = $1
            AND entry_date BETWEEN $2::date AND $3::date
@@ -491,7 +496,6 @@ export async function getImportedSessionsWithoutHeartRate(
                   sort_order NULLS LAST, id
        ) sessions
        WHERE entry_time IS NOT NULL
-         AND duration_minutes > 0
          -- Every entry of the session counts, whatever its source (a CSV row
          -- can join a session by its preset) and also one whose start time
          -- was cleared, so a session that has heart rate is never filled a

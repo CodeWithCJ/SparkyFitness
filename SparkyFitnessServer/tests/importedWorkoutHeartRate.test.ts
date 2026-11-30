@@ -4,6 +4,7 @@ import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
 import {
   getExistingExerciseEntryIds,
   getImportedSessionsWithoutHeartRate,
+  type ImportedSessionWithoutHeartRate,
 } from '../models/workoutTelemetryRepository.js';
 import exerciseEntryService from '../services/exerciseEntryService.js';
 import { log } from '../config/logging.js';
@@ -11,7 +12,9 @@ import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import {
   attachHeartRateToImportedWorkouts,
   chooseSource,
+  rawWorkoutMinutes,
   readingsBySource,
+  sessionWindow,
   SOURCES_WITHOUT_HEART_RATE,
 } from '../services/importedWorkoutHeartRate.js';
 
@@ -34,13 +37,19 @@ const userId = 'user-1';
 const NOW = Date.parse('2026-11-26T12:00:00Z');
 
 /** A Liftosaur session at 13:16 Berlin time (12:16 UTC) for 13 minutes. */
-function session(id = 'entry-owner', duration_minutes = 13) {
+function session(
+  id = 'entry-owner',
+  duration_minutes = 13
+): ImportedSessionWithoutHeartRate {
   return {
     id,
     entry_date: '2026-11-25',
     entry_time: '13:16:00',
     record_timezone: null,
     duration_minutes,
+    workout_start_time: null,
+    workout_end_time: null,
+    workout_duration_seconds: null,
   };
 }
 
@@ -177,6 +186,47 @@ describe('chooseSource', () => {
 
   it('needs at least two readings for time in zone', () => {
     expect(chooseSource([settled('A', 1)], WINDOW)).toBeNull();
+  });
+});
+
+describe('sessionWindow', () => {
+  it("uses the raw record's length when it is longer than any entry", () => {
+    // A Hevy workout of only timed exercises: 5 minutes on the longest entry.
+    const window = sessionWindow(
+      {
+        ...session('entry-timed', 5),
+        workout_start_time: '2026-11-25T12:16:00Z',
+        workout_end_time: '2026-11-25T13:16:00Z',
+      },
+      'Europe/Berlin'
+    );
+    expect(window!.endMs - window!.startMs).toBe(60 * 60_000);
+  });
+
+  it("uses Liftosaur's duration in seconds", () => {
+    expect(
+      rawWorkoutMinutes({ ...session(), workout_duration_seconds: '2445' })
+    ).toBe(40.75);
+  });
+
+  it('ignores raw values that are not times and falls back to the entry', () => {
+    for (const raw of [
+      { workout_start_time: '2026-11-25T12:16:00Z', workout_end_time: '' },
+      { workout_start_time: 'soon', workout_end_time: 'later' },
+      { workout_duration_seconds: 'abc' },
+      { workout_duration_seconds: '-60' },
+    ]) {
+      const current = { ...session('entry-owner', 13), ...raw };
+      expect(rawWorkoutMinutes(current)).toBeNull();
+      const window = sessionWindow(current, 'Europe/Berlin');
+      expect(window!.endMs - window!.startMs).toBe(13 * 60_000);
+    }
+  });
+
+  it('has no window without any duration', () => {
+    expect(
+      sessionWindow(session('entry-owner', 0), 'Europe/Berlin')
+    ).toBeNull();
   });
 });
 
