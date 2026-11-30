@@ -24,6 +24,9 @@ describe('rateVo2Max', () => {
   it('is null outside the norms or for a bad value', () => {
     expect(rateVo2Max(50, 19, 'male')).toBeNull();
     expect(rateVo2Max(50, 80, 'female')).toBeNull();
+    expect(rateVo2Max(40, 79.5, 'male')).toBeNull();
+    expect(rateVo2Max(40, 19.9, 'male')).toBeNull();
+    expect(rateVo2Max(40.5, 39.9, 'male')).toBe('fair');
     expect(rateVo2Max(0, 30, 'male')).toBeNull();
     expect(rateVo2Max(Number.NaN, 30, 'male')).toBeNull();
     expect(rateVo2Max(40, Number.NaN, 'male')).toBeNull();

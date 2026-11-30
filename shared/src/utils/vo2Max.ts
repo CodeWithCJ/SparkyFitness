@@ -61,8 +61,8 @@ function bandsFor(sex: Vo2MaxSex): readonly Vo2MaxBand[] {
 
 function bandForAge(sex: Vo2MaxSex, age: number): Vo2MaxBand | null {
   if (!Number.isFinite(age)) return null;
+  if (age < VO2_MAX_NORM_MIN_AGE || age > VO2_MAX_NORM_MAX_AGE) return null;
   const whole = Math.floor(age);
-  if (whole < VO2_MAX_NORM_MIN_AGE || whole > VO2_MAX_NORM_MAX_AGE) return null;
   return (
     bandsFor(sex).find((b) => whole >= b.from && whole < b.from + 10) ?? null
   );
