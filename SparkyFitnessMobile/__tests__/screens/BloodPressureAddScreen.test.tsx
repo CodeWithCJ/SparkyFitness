@@ -156,7 +156,9 @@ describe('BloodPressureAddScreen', () => {
       body: Record<string, unknown>;
     };
     expect(call.id).toBe('v1');
-    expect(call.body.arm).toBe('left');
+    // Only the field the person changed is sent, so an untouched pulse or
+    // position is not recorded as a deliberate choice.
+    expect(call.body).toEqual({ arm: 'left' });
     expect(call.body).not.toHaveProperty('systolic_mmhg');
     expect(call.body).not.toHaveProperty('diastolic_mmhg');
     expect(call.body).not.toHaveProperty('timestamp');

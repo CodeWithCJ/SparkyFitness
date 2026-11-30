@@ -86,13 +86,15 @@ const BloodPressureAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const [pulseText, setPulseText] = useState(
     editing?.pulse != null ? String(editing.pulse) : ''
   );
-  const [arm, setArm] = useState<BloodPressureArm | null>(
-    editing?.arm === 'left' || editing?.arm === 'right' ? editing.arm : null
-  );
-  const [position, setPosition] = useState<BloodPressureBodyPosition | null>(
+  const originalArm: BloodPressureArm | null =
+    editing?.arm === 'left' || editing?.arm === 'right' ? editing.arm : null;
+  const originalPosition: BloodPressureBodyPosition | null =
     bloodPressureBodyPositionSchema.safeParse(editing?.bodyPosition).success
       ? (editing?.bodyPosition as BloodPressureBodyPosition)
-      : null
+      : null;
+  const [arm, setArm] = useState<BloodPressureArm | null>(originalArm);
+  const [position, setPosition] = useState<BloodPressureBodyPosition | null>(
+    originalPosition
   );
   const [note, setNote] = useState(editing?.note ?? '');
   const [date, setDate] = useState(originalDate ?? getTodayDate());
@@ -130,7 +132,17 @@ const BloodPressureAddScreen: React.FC<Props> = ({ navigation, route }) => {
     };
     try {
       if (editing && editingSynced) {
-        await update.mutateAsync({ id: editing.id, body: context });
+        // Send only what the person changed: the server treats every key it
+        // receives as a deliberate choice that a later sync must not overwrite.
+        const changed: Partial<typeof context> = {};
+        if (pulse !== (editing.pulse ?? null)) changed.pulse_bpm = pulse;
+        if (arm !== originalArm) changed.arm = arm;
+        if (position !== originalPosition) changed.body_position = position;
+        if (context.note !== (editing.note?.trim() || null))
+          changed.note = context.note;
+        if (Object.keys(changed).length > 0) {
+          await update.mutateAsync({ id: editing.id, body: changed });
+        }
       } else if (editing && systolic !== null && diastolic !== null) {
         await update.mutateAsync({
           id: editing.id,

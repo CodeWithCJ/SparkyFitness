@@ -134,6 +134,10 @@ export const BloodPressureSection = ({
   // kept with the edit, not looked up in the list, so changing the range the
   // list shows cannot flip it.
   const [editingSynced, setEditingSynced] = useState(false);
+  // The context fields as the edit started, so a synced reading sends only
+  // what the person changed: the server treats every key it receives as a
+  // deliberate choice that a later sync must not overwrite.
+  const [originalForm, setOriginalForm] = useState<FormState | null>(null);
   // Counts every change to the draft, so a save that finishes after the person
   // moved on can tell the draft is no longer the one it saved.
   const draftVersion = useRef(0);
@@ -188,6 +192,7 @@ export const BloodPressureSection = ({
     setEditingId(null);
     setEditingDate(null);
     setEditingSynced(false);
+    setOriginalForm(null);
   };
 
   const startEdit = (reading: Reading) => {
@@ -196,7 +201,7 @@ export const BloodPressureSection = ({
     setEditingId(reading.id);
     setEditingDate(reading.date);
     setEditingSynced(!reading.manual);
-    setForm({
+    const startForm: FormState = {
       systolic: String(reading.systolic),
       diastolic: String(reading.diastolic),
       pulse: reading.pulse === null ? '' : String(reading.pulse),
@@ -211,7 +216,9 @@ export const BloodPressureSection = ({
         ? (reading.bodyPosition as BloodPressureBodyPosition)
         : 'none',
       note: reading.note ?? '',
-    });
+    };
+    setOriginalForm(startForm);
+    setForm(startForm);
   };
 
   const systolicValue = Number(form.systolic);
@@ -250,7 +257,19 @@ export const BloodPressureSection = ({
     };
     try {
       if (editingId && editingSynced) {
-        await updateReading.mutateAsync({ id: editingId, body: context });
+        const was = originalForm;
+        const changed: Partial<typeof context> = {};
+        if (!was || form.pulse.trim() !== was.pulse.trim())
+          changed.pulse_bpm = context.pulse_bpm;
+        if (!was || form.arm !== was.arm) changed.arm = context.arm;
+        if (!was || form.bodyPosition !== was.bodyPosition)
+          changed.body_position = context.body_position;
+        if (!was || form.note.trim() !== was.note.trim())
+          changed.note = context.note;
+        // Nothing changed: there is nothing to save.
+        if (Object.keys(changed).length > 0) {
+          await updateReading.mutateAsync({ id: editingId, body: changed });
+        }
       } else {
         const body = {
           timestamp: formInstant.toISOString(),

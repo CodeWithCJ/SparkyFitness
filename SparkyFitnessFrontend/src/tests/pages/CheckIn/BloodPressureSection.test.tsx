@@ -220,13 +220,25 @@ describe('BloodPressureSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(updateBp).toHaveBeenCalled());
     const body = updateBp.mock.calls.at(-1)?.[1];
-    expect(body?.note).toBe('after coffee');
+    expect(body).toEqual({ note: 'after coffee' });
     expect(body).not.toHaveProperty('systolic_mmhg');
     expect(body).not.toHaveProperty('diastolic_mmhg');
     expect(body).not.toHaveProperty('timestamp');
   });
 
   describe('review fixes', () => {
+    it('sends nothing when a synced reading is saved unchanged', async () => {
+      api.fetchVitals.mockResolvedValue([
+        row({ id: 'sync', source_provider: 'healthkit' }),
+      ]);
+      renderSection();
+      await screen.findAllByText('138/86');
+      fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      await Promise.resolve();
+      expect(updateBp).not.toHaveBeenCalled();
+    });
+
     it('names the Arm and Position selectors for assistive technology', async () => {
       renderSection();
       await screen.findAllByText('138/86');
