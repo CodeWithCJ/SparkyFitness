@@ -5,6 +5,7 @@ import { workoutFormatSchema } from './WorkoutPresets.api.zod.ts';
 import { gpsTrackPointSchema } from '../database/ExerciseEntryGpsPoints.zod.ts';
 import { CALORIE_LINK_RESOLUTIONS } from '../../utils/exerciseCalorieLink.ts';
 import { WORKOUT_SESSION_STATUSES } from '../../constants/exercise.ts';
+import { PROGRESSION_HISTORY_SESSIONS } from '../../types/progression.ts';
 
 export const calorieLinkResolutionSchema = z.enum(CALORIE_LINK_RESOLUTIONS);
 
@@ -654,13 +655,37 @@ export const exerciseProgressResponseSchema = z.object({
   provider_name: z.string().nullable(),
   exercise_preset_entry_id: z.string().nullable().optional(),
   exercise_preset_entry_name: z.string().nullable().optional(),
+  /** Format of the logged workout session (standard, amrap, ...), as stored when it was logged; null for an entry outside a session. Kept a plain string so a new format can't fail the whole list. */
+  workout_format: z.string().nullable().optional(),
+  /** True when the entry has a route, laps or time in zone to draw, from any source; summary columns alone do not count. */
   has_telemetry: z.boolean().nullable().optional(),
   category: z.string().nullable().optional(),
   /** The entry's modality; `bodyweight_reps` sets add body weight to load. */
   modality: exerciseModalitySchema.nullable().optional(),
+  /** The entry's own stored modality (null when unset), as training_review reads it. */
+  entry_modality: z.string().nullable().optional(),
+  exercise_name: z.string().nullable().optional(),
   /** The lifter's body weight that day (kg), null with no check-ins. */
   body_weight_kg: z.number().nullable().optional(),
   sets: z.array(exerciseProgressSetSchema),
+  /** The member changed the row after it was created (isPlannedEntryRow). */
+  edited: z.boolean().optional(),
+  /** The grouped session the row belongs to, for isPlannedEntryRow. */
+  session: z
+    .object({
+      source: z.string().nullable(),
+      finished_at: z.string().nullable(),
+      edited: z.boolean(),
+      has_plan_assignment: z.boolean(),
+      sets: z.array(
+        z.object({
+          completed_at: z.string().nullable().optional(),
+          started_at: z.string().nullable().optional(),
+        })
+      ),
+    })
+    .nullable()
+    .optional(),
 });
 
 // --- Session types (discriminated by "type") ---
@@ -791,7 +816,9 @@ export const exerciseStatsResponseSchema = z
   .object({
     bestSet: exerciseSetStatsSchema.nullable(),
     lastSet: exerciseSetStatsSchema.nullable(),
-    recentSessions: z.array(exerciseRecentSessionSchema).max(3),
+    recentSessions: z
+      .array(exerciseRecentSessionSchema)
+      .max(PROGRESSION_HISTORY_SESSIONS),
   })
   .strict();
 

@@ -52,7 +52,7 @@ dependencies: []
 repo: https://github.com/CodeWithCJ/SparkyFitness
 support: https://github.com/CodeWithCJ/SparkyFitness/issues
 
-port: 3019
+port: 3023
 gallery: []
 path: ""
 

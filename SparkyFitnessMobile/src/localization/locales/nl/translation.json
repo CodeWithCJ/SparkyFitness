@@ -6556,8 +6556,6 @@
     "calculatorTitle": "Schijf calculator",
     "enterWeight": "Enter a gewicht voor the set first.",
     "collarsWeight": "collars {{weight}} {{unit}}",
-    "loadSummary": "{{perSide}} {{unit}} per side · {{total}} {{unit}} total",
-    "cannotLoad": "Uw plates cannot make exactly {{weight}} {{unit}}.",
     "nearestBelow": "Dichtstbijzijnde lagere waarde: {{weight}} {{unit}}",
     "nearestAbove": "Dichtstbijzijnde hogere waarde: {{weight}} {{unit}}",
     "shortBy": "{{diff}} {{unit}} short of de doel",

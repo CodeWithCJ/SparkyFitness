@@ -34,7 +34,9 @@ export const DASHBOARD_CARD_FEATURES: Partial<
   Record<DashboardCardKey, FeatureKey>
 > = {
   cycle: 'cycle',
+  medications: 'medications',
   labResults: 'labResults',
+  oralCare: 'oralCare',
 };
 
 export const DASHBOARD_CARD_TITLES: Record<

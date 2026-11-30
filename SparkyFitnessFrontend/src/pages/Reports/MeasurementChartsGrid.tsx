@@ -21,6 +21,7 @@ import {
 } from '@/utils/healthMetricLabels';
 import { useTranslation } from 'react-i18next';
 import ZoomableChart from '@/components/ZoomableChart';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { info, error } from '@/utils/logging';
 import { formatWeight, formatMeasurement } from '@/utils/numberFormatting';
@@ -646,6 +647,12 @@ export function useMeasurementChartWidgets({
                       )}
                     >
                       <CartesianGrid strokeDasharray="3 3" />
+                      <YearBoundaryLines
+                        points={chartData.filter(
+                          (d) => d[metric.dataKey as keyof typeof d]
+                        )}
+                        mode={chartScaleMode}
+                      />
                       <XAxis
                         {...getTimeXAxisProps({
                           chartScaleMode,
@@ -770,6 +777,12 @@ export function useMeasurementChartWidgets({
                       maxBarSize={getTimeAwareMaxBarSize(chartScaleMode)}
                     >
                       <CartesianGrid strokeDasharray="3 3" />
+                      <YearBoundaryLines
+                        points={chartData.filter(
+                          (d) => d.steps !== undefined && d.steps !== null
+                        )}
+                        mode={chartScaleMode}
+                      />
                       <XAxis
                         {...getTimeXAxisProps({
                           chartScaleMode,

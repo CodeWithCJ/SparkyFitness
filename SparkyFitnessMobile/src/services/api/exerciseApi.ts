@@ -12,7 +12,11 @@ import {
 } from '../../offline/collections';
 import { withOfflineFallback } from '../../offline/withOfflineFallback';
 import { ApiError } from './errors';
-import { getActiveServerConfig, proxyHeadersToRecord } from '../storage';
+import {
+  getActiveServerConfig,
+  proxyHeadersToRecord,
+  type ServerConfig,
+} from '../storage';
 import { getAuthHeaders, notifySessionExpired } from './authService';
 import { addLog } from '../LogService';
 import { UPLOAD_TIMEOUT_MS, fetchWithTimeout } from '../../utils/concurrency';
@@ -27,6 +31,7 @@ import type {
   ExerciseHistoryResponse,
   ExerciseModality,
   ExerciseStatsResponse,
+  ExerciseProgressResponse,
   CreatePresetSessionRequest,
   UpdatePresetSessionRequest,
   PresetSessionResponse,
@@ -107,6 +112,24 @@ export const fetchExerciseStats = async (
       );
       return row ? (row.payload as ExerciseStatsResponse) : null;
     },
+  });
+};
+
+/**
+ * Every entry of one exercise between two calendar days, with its sets and
+ * the day's body weight, oldest first. The web's Exercise Progress charts read
+ * the same route.
+ */
+export const fetchExerciseProgress = (
+  exerciseId: string,
+  startDate: string,
+  endDate: string
+): Promise<ExerciseProgressResponse[]> => {
+  const params = new URLSearchParams({ startDate, endDate });
+  return apiFetch<ExerciseProgressResponse[]>({
+    endpoint: `/api/exercise-entries/progress/${encodeURIComponent(exerciseId)}?${params.toString()}`,
+    serviceName: 'Exercise API',
+    operation: 'fetch exercise progress',
   });
 };
 
@@ -764,7 +787,9 @@ export const attachExerciseEntryWatchTelemetry = async (
  */
 export const setExerciseEntryEffort = async (
   exerciseEntryId: string,
-  rating: number
+  rating: number,
+  /** Pins a write that starts later to the server the entry belongs to. */
+  serverConfig?: ServerConfig
 ): Promise<void> => {
   return apiFetch<void>({
     endpoint: `/api/exercise-entries/${exerciseEntryId}/effort`,
@@ -772,6 +797,7 @@ export const setExerciseEntryEffort = async (
     operation: 'set exercise entry effort',
     method: 'POST',
     body: { rating },
+    serverConfig,
   });
 };
 

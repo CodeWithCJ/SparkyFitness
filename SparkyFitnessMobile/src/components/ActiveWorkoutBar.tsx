@@ -358,6 +358,7 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
   const previousSessionSets = useActiveWorkoutStore(
     (s) => s.previousSessionSets
   );
+  const earlierSessionSets = useActiveWorkoutStore((s) => s.earlierSessionSets);
   const plannedSetValues = useActiveWorkoutStore((s) => s.plannedSetValues);
   const exerciseConfigs = useActiveWorkoutStore((s) => s.exerciseConfigs);
   const workoutFormat = useActiveWorkoutStore((s) => s.workoutFormat);
@@ -552,6 +553,7 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
     activeSetId,
     {
       previousSessionSets,
+      earlierSessionSets,
       plannedSetValues,
       exerciseConfigs,
       weightUnit,

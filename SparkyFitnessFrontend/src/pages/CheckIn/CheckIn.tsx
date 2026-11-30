@@ -26,12 +26,15 @@ import {
   HeartPulse,
   Sparkles,
   Gauge,
+  type LucideIcon,
 } from 'lucide-react';
+import { filterByFeature, type FeatureKey } from '@workspace/shared';
 import Tooth from '@/components/icons/Tooth';
 import { useTranslation } from 'react-i18next';
 import { MindfulnessSection } from './MindfulnessSection';
 import { OralCareSection } from './OralCareSection';
 import { BloodPressureSection } from './BloodPressureSection';
+import { FeatureRoute } from '@/components/FeatureRoute';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 
 const CheckIn = () => {
@@ -104,13 +107,60 @@ const CheckIn = () => {
     }
   };
 
-  const { isEnabled } = useWebFeatures();
-  const bloodPressureOn = isEnabled('bloodPressure');
-  const requestedTab = searchParams.get('tab') || 'measurements';
-  const activeTab =
-    requestedTab === 'bloodPressure' && !bloodPressureOn
-      ? 'measurements'
-      : requestedTab;
+  const activeTab = searchParams.get('tab') || 'measurements';
+  const { isShown } = useWebFeatures();
+
+  // A tab of an optional feature names it in `feature`; its button leaves
+  // while that feature is off (Settings > Features).
+  const checkInTabs: {
+    id: string;
+    label: string;
+    icon: LucideIcon;
+    feature?: FeatureKey;
+  }[] = [
+    {
+      id: 'measurements',
+      label: t('checkIn.tabs.measurements', 'Measurements'),
+      icon: Activity,
+    },
+    {
+      id: 'fasting',
+      label: t('checkIn.tabs.fasting', 'Fasting & Mood'),
+      icon: Timer,
+    },
+    {
+      id: 'mindfulness',
+      label: t('checkIn.tabs.mindfulness', 'Mindfulness'),
+      icon: Sparkles,
+    },
+    {
+      id: 'oralCare',
+      label: t('checkIn.tabs.oralCare', 'Oral care'),
+      icon: Tooth,
+      feature: 'oralCare',
+    },
+    {
+      id: 'bloodPressure',
+      label: t('checkIn.tabs.bloodPressure', 'Blood pressure'),
+      icon: Gauge,
+      feature: 'bloodPressure',
+    },
+    {
+      id: 'sleep',
+      label: t('checkIn.tabs.sleep', 'Sleep'),
+      icon: Moon,
+    },
+    {
+      id: 'photos',
+      label: t('checkIn.tabs.photos', 'Photos'),
+      icon: Camera,
+    },
+    {
+      id: 'symptoms',
+      label: t('checkIn.tabs.symptoms', 'Symptoms'),
+      icon: HeartPulse,
+    },
+  ];
 
   const handleTabChange = (value: string) => {
     setSearchParams((prev) => {
@@ -129,52 +179,7 @@ const CheckIn = () => {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 pb-2 border-b">
           {/* Tab Selector on the Left */}
           <div className="flex flex-wrap items-center justify-center lg:justify-start gap-1">
-            {[
-              {
-                id: 'measurements',
-                label: t('checkIn.tabs.measurements', 'Measurements'),
-                icon: Activity,
-              },
-              {
-                id: 'fasting',
-                label: t('checkIn.tabs.fasting', 'Fasting & Mood'),
-                icon: Timer,
-              },
-              {
-                id: 'mindfulness',
-                label: t('checkIn.tabs.mindfulness', 'Mindfulness'),
-                icon: Sparkles,
-              },
-              {
-                id: 'oralCare',
-                label: t('checkIn.tabs.oralCare', 'Oral care'),
-                icon: Tooth,
-              },
-              ...(bloodPressureOn
-                ? [
-                    {
-                      id: 'bloodPressure',
-                      label: t('checkIn.tabs.bloodPressure', 'Blood pressure'),
-                      icon: Gauge,
-                    },
-                  ]
-                : []),
-              {
-                id: 'sleep',
-                label: t('checkIn.tabs.sleep', 'Sleep'),
-                icon: Moon,
-              },
-              {
-                id: 'photos',
-                label: t('checkIn.tabs.photos', 'Photos'),
-                icon: Camera,
-              },
-              {
-                id: 'symptoms',
-                label: t('checkIn.tabs.symptoms', 'Symptoms'),
-                icon: HeartPulse,
-              },
-            ].map((tab) => {
+            {filterByFeature(checkInTabs, isShown).map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
               return (
@@ -309,17 +314,19 @@ const CheckIn = () => {
         </TabsContent>
 
         <TabsContent value="oralCare" className="focus-visible:outline-none">
-          <OralCareSection selectedDate={selectedDate} />
+          <FeatureRoute feature="oralCare">
+            <OralCareSection selectedDate={selectedDate} />
+          </FeatureRoute>
         </TabsContent>
 
-        {bloodPressureOn && (
-          <TabsContent
-            value="bloodPressure"
-            className="focus-visible:outline-none"
-          >
+        <TabsContent
+          value="bloodPressure"
+          className="focus-visible:outline-none"
+        >
+          <FeatureRoute feature="bloodPressure">
             <BloodPressureSection selectedDate={selectedDate} />
-          </TabsContent>
-        )}
+          </FeatureRoute>
+        </TabsContent>
 
         <TabsContent value="sleep" className="focus-visible:outline-none">
           <SleepEntrySection key={selectedDate} selectedDate={selectedDate} />

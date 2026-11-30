@@ -12,6 +12,7 @@ import {
   hiddenFeatureCustomCategories,
   isFeatureEnabled,
   isFeatureEnabledAnywhere,
+  isFeatureOffered,
   isFeatureExplicitlyOff,
   isFeatureKey,
   platformFeatureChoicesSchema,
@@ -28,11 +29,20 @@ function keys(count: number, value: boolean | null = true) {
 }
 
 describe('optional features registry', () => {
-  it('lists cycle, stored in cycle_settings, and lab results and blood pressure, chosen per app', () => {
-    expect(FEATURE_KEYS).toEqual(['cycle', 'labResults', 'bloodPressure']);
+  it('lists cycle, stored in cycle_settings, then medications, lab results, blood pressure, oral care and AI coaches, chosen per app', () => {
+    expect(FEATURE_KEYS).toEqual([
+      'cycle',
+      'medications',
+      'labResults',
+      'bloodPressure',
+      'oralCare',
+      'aiCoaches',
+    ]);
     expect(featureStorage('cycle')).toBe('cycleSettings');
+    expect(featureStorage('medications')).toBe('choices');
     expect(featureStorage('labResults')).toBe('choices');
     expect(featureStorage('bloodPressure')).toBe('choices');
+    expect(featureStorage('oralCare')).toBe('choices');
   });
 
   it('keeps choices for the website and the mobile app', () => {
@@ -42,7 +52,9 @@ describe('optional features registry', () => {
   it('recognises only its own keys', () => {
     expect(isFeatureKey('cycle')).toBe(true);
     expect(isFeatureKey('labResults')).toBe(true);
+    expect(isFeatureKey('medications')).toBe(true);
     expect(isFeatureKey('bloodPressure')).toBe(true);
+    expect(isFeatureKey('oralCare')).toBe(true);
     expect(isFeatureKey('notAFeature')).toBe(false);
     // Inherited object members are not features.
     expect(isFeatureKey('toString')).toBe(false);
@@ -56,6 +68,15 @@ describe('optional features registry', () => {
       'ovulation_test',
       'cervical_mucus',
       'intermenstrual_bleeding',
+    ]);
+  });
+
+  it('names the GLP-1 check-in categories for medications', () => {
+    expect(FEATURE_CUSTOM_CATEGORIES.medications).toEqual([
+      'GLP Hunger',
+      'GLP Food Noise',
+      'GLP Fullness',
+      'GLP Energy',
     ]);
   });
 });
@@ -135,6 +156,82 @@ describe('lab results on and off', () => {
   });
 });
 
+describe('medications on and off', () => {
+  it.each(FEATURE_PLATFORMS)('is on by default (%s)', (platform) => {
+    for (const choices of [undefined, null, {}, { web: {}, mobile: {} }]) {
+      expect(
+        isFeatureEnabled('medications', platform, {
+          choices,
+          cycleEnabled: undefined,
+        })
+      ).toBe(true);
+      expect(
+        isFeatureExplicitlyOff('medications', platform, {
+          choices,
+          cycleEnabled: undefined,
+        })
+      ).toBe(false);
+    }
+  });
+
+  it('is turned off in one app only', () => {
+    const sources = {
+      choices: { web: { medications: false } },
+      cycleEnabled: undefined,
+    };
+    expect(isFeatureEnabled('medications', 'web', sources)).toBe(false);
+    expect(isFeatureExplicitlyOff('medications', 'web', sources)).toBe(true);
+    expect(isFeatureEnabled('medications', 'mobile', sources)).toBe(true);
+    expect(isFeatureEnabledAnywhere('medications', sources)).toBe(true);
+  });
+
+  it('is off everywhere only when both apps turned it off', () => {
+    expect(
+      isFeatureEnabledAnywhere('medications', {
+        choices: {
+          web: { medications: false },
+          mobile: { medications: false },
+        },
+        cycleEnabled: undefined,
+      })
+    ).toBe(false);
+  });
+});
+
+describe('oral care on and off', () => {
+  it.each(FEATURE_PLATFORMS)('is on by default (%s)', (platform) => {
+    for (const choices of [undefined, null, {}, { web: {}, mobile: {} }]) {
+      expect(
+        isFeatureEnabled('oralCare', platform, {
+          choices,
+          cycleEnabled: undefined,
+        })
+      ).toBe(true);
+      expect(
+        isFeatureExplicitlyOff('oralCare', platform, {
+          choices,
+          cycleEnabled: undefined,
+        })
+      ).toBe(false);
+    }
+  });
+
+  it('is turned off in one app only', () => {
+    const sources = {
+      choices: { mobile: { oralCare: false } },
+      cycleEnabled: undefined,
+    };
+    expect(isFeatureEnabled('oralCare', 'mobile', sources)).toBe(false);
+    expect(isFeatureExplicitlyOff('oralCare', 'mobile', sources)).toBe(true);
+    expect(isFeatureEnabled('oralCare', 'web', sources)).toBe(true);
+    expect(isFeatureEnabledAnywhere('oralCare', sources)).toBe(true);
+  });
+
+  it('owns no custom measurement categories', () => {
+    expect(FEATURE_CUSTOM_CATEGORIES.oralCare).toBeUndefined();
+  });
+});
+
 describe('filterByFeature', () => {
   const items: { id: string; feature?: FeatureKey }[] = [
     { id: 'diary' },
@@ -172,6 +269,37 @@ describe('hiddenFeatureCustomCategories', () => {
       }
     }
   );
+
+  it('hides the GLP-1 check-in categories only where medications is turned off on purpose', () => {
+    const sources = {
+      choices: { mobile: { medications: false }, web: { medications: true } },
+      cycleEnabled: true,
+    };
+    expect(hiddenFeatureCustomCategories('mobile', sources)).toEqual(
+      new Set(FEATURE_CUSTOM_CATEGORIES.medications)
+    );
+    expect(hiddenFeatureCustomCategories('web', sources).size).toBe(0);
+    expect(
+      hiddenFeatureCustomCategories('web', {
+        choices: {},
+        cycleEnabled: undefined,
+      }).size
+    ).toBe(0);
+  });
+
+  it('hides the categories of both features when both are turned off', () => {
+    expect(
+      hiddenFeatureCustomCategories('web', {
+        choices: { web: { medications: false } },
+        cycleEnabled: false,
+      })
+    ).toEqual(
+      new Set([
+        ...(FEATURE_CUSTOM_CATEGORIES.cycle ?? []),
+        ...(FEATURE_CUSTOM_CATEGORIES.medications ?? []),
+      ])
+    );
+  });
 });
 
 describe('withoutHiddenCategories', () => {
@@ -342,5 +470,40 @@ describe('featureChoicesPatchSchema', () => {
     expect(featureChoicesPatchSchema.safeParse({ web: keys(65) }).success).toBe(
       false
     );
+  });
+});
+
+describe('AI coaches', () => {
+  it('is off until someone turns it on, and both apps offer it', () => {
+    expect(
+      isFeatureEnabled('aiCoaches', 'web', {
+        choices: null,
+        cycleEnabled: null,
+      })
+    ).toBe(false);
+    expect(isFeatureOffered('aiCoaches', 'web')).toBe(true);
+    expect(isFeatureOffered('aiCoaches', 'mobile')).toBe(true);
+  });
+
+  it('is on for the server when either app turned it on', () => {
+    expect(
+      isFeatureEnabledAnywhere('aiCoaches', {
+        choices: { web: { aiCoaches: true } },
+        cycleEnabled: null,
+      })
+    ).toBe(true);
+    expect(
+      isFeatureEnabledAnywhere('aiCoaches', {
+        choices: { web: { aiCoaches: false } },
+        cycleEnabled: null,
+      })
+    ).toBe(false);
+  });
+
+  it('offers every other feature on both platforms', () => {
+    for (const key of ['cycle', 'medications', 'labResults'] as const) {
+      expect(isFeatureOffered(key, 'web')).toBe(true);
+      expect(isFeatureOffered(key, 'mobile')).toBe(true);
+    }
   });
 });

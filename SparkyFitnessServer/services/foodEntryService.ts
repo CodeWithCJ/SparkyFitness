@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import foodRepository from '../models/foodRepository.js';
+import { moveDiaryEntries } from '../models/foodEntryMove.js';
 import foodEntryMealRepository, {
   type MealEntryMoveResult,
 } from '../models/foodEntryMealRepository.js';
@@ -1044,7 +1045,8 @@ async function updateFoodEntry(
     ) {
       await removeOrphanedImages(
         existingEntry.images,
-        updatedEntry.images ?? []
+        updatedEntry.images ?? [],
+        { domain: 'food_entries', entityId: entryId }
       ).catch((unlinkError) =>
         log('warn', 'Error removing replaced food entry image:', unlinkError)
       );
@@ -4330,6 +4332,7 @@ export { copySelectedFoodEntriesFromUser };
 export { copySelectedFoodEntriesToUser };
 export { importFoodDiaryEntriesInBulk };
 export default {
+  moveDiaryEntries,
   getLastCookedFoodEntry,
   createFoodEntry,
   deleteFoodEntry,

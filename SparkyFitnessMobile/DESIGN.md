@@ -32,12 +32,13 @@ Token classes follow Tailwind v4 naming: the utility prefix plus the token name.
 
 ### Surfaces and chrome
 
-| Role                | Token class     | Light hex | Dark hex | Usage                                                                                                                                       |
-| ------------------- | --------------- | --------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cool Mist Canvas    | `bg-background` | #F2F4F7   | #0C0E12  | Screen background (`flex-1 bg-background` on almost every screen), navigation card color, sticky section headers, footer bars               |
-| Porcelain Card      | `bg-surface`    | #F9FAFB   | #13161B  | Cards, grouped settings rows, bottom sheets, popover menus, swipeable rows                                                                  |
-| Bright Control Fill | `bg-raised`     | #FFFFFF   | #1C1F26  | Controls, on a card or directly on the canvas: text inputs, search bars, segmented-control track, picker triggers, secondary buttons, chips |
-| Chrome Bar          | `bg-chrome`     | #FFFFFF   | #0E1116  | Persistent bars only: custom tab bar, docked active-workout bar, What's New banner, non-glass fallback for Liquid Glass pills               |
+| Role                 | Token class     | Light hex | Dark hex | Usage                                                                                                                                              |
+| -------------------- | --------------- | --------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cool Mist Canvas     | `bg-background` | #F2F4F7   | #0C0E12  | Screen background (`flex-1 bg-background` on almost every screen), navigation card color, sticky section headers, footer bars                      |
+| Porcelain Card       | `bg-surface`    | #F9FAFB   | #13161B  | Cards, grouped settings rows, bottom sheets, popover menus, swipeable rows                                                                         |
+| Bright Control Fill  | `bg-raised`     | #FFFFFF   | #1C1F26  | Controls, on a card or directly on the canvas: text inputs, search bars, segmented-control track, picker triggers, secondary buttons, chips        |
+| Control on a Control | `bg-control`    | #EAECF1   | #2A2E37  | Buttons and fields set on a `bg-raised` card or control, one step off it: the focus view's stepper buttons and metric tiles on the active-set card |
+| Chrome Bar           | `bg-chrome`     | #FFFFFF   | #0E1116  | Persistent bars only: custom tab bar, docked active-workout bar, What's New banner, non-glass fallback for Liquid Glass pills                      |
 
 In Light, the canvas is the darkest surface and controls are white. In Dark, raised is the lightest surface, so a control on a card always looks lifted.
 
@@ -66,7 +67,9 @@ In Light, the canvas is the darkest surface and controls are white. In Dark, rai
 | ---------------- | ------------------------------------------------------------------- | --------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Sparky Blue      | `bg-accent-primary`, `text-accent-primary`, `border-accent-primary` | #5087F7   | #427CF0  | Primary buttons, selected chips and days, focused input border, action glyphs, card "Details" links, center Add button, primary chart series                            |
 | Muted Accent     | `--color-accent-muted` (JS only)                                    | #547AC4   | #7096E1  | Read into `useWellnessTokens().accentMuted` but never drawn (no consumer)                                                                                               |
+| Accent Ink       | `--color-accent-ink` (JS only)                                      | #1043B1   | #427CF0  | Focus view current-set card "Set N" heading (accent on the pale-blue card needs a darker blue in light)                                                                 |
 | Pale Accent Text | `--color-accent-text` (JS only)                                     | #E2EBFD   | #F0F5FF  | On-accent text in the Log screen's active filter chips and the What's New chat mockup (2 reads); elsewhere content on accent uses `text-white`                          |
+| On Accent        | `text-on-accent`, `--color-on-accent`                               | #FFFFFF   | #081430  | Label on the focus view's Log set pill: white on the light accent, ink navy on the lighter dark-theme blue                                                              |
 | Active Tab       | `--color-tab-active` (JS only)                                      | #5087F7   | #427CF0  | Focused tab icon and label (equal to Sparky Blue)                                                                                                                       |
 | Inactive Tab     | `--color-tab-inactive` (JS only)                                    | #65718B   | #7B899D  | Unfocused tab icon and label                                                                                                                                            |
 | Switch On Track  | `--color-form-enabled` (JS only)                                    | #7384A5   | #8194BB  | Switch track when on: a muted slate blue, deliberately not the accent                                                                                                   |
@@ -74,33 +77,62 @@ In Light, the canvas is the darkest surface and controls are white. In Dark, rai
 
 ### Nutrition and activity metrics
 
-| Role                 | Token class                       | Light hex | Dark hex | Usage                                                                                         |
-| -------------------- | --------------------------------- | --------- | -------- | --------------------------------------------------------------------------------------------- |
-| Calorie Indigo       | `--color-calories` (JS only)      | #506CF7   | #8792E3  | Calorie ring, diary calorie bar, "other" calories segment; also reused for the verified badge |
-| Protein Apricot      | `--color-macro-protein` (JS only) | #F6B151   | #E3AE63  | Protein bars, ring arcs, chart segments                                                       |
-| Carb Leaf Green      | `--color-macro-carbs` (JS only)   | #7AD680   | #89C88D  | Carbohydrate bars, ring arcs, chart segments                                                  |
-| Fat Sky Cyan         | `--color-macro-fat` (JS only)     | #6DCAE9   | #78C4DD  | Fat bars, ring arcs, chart segments                                                           |
-| Fiber Moss           | `--color-macro-fiber` (JS only)   | #47944F   | #568F5C  | Fiber bar                                                                                     |
-| Hydration Steel Blue | `--color-hydration` (JS only)     | #70A7C2   | #4799C2  | Water-bottle gauge fill, hydration settings icon                                              |
-| Exercise Mint        | `bg-exercise`                     | #6DE3A0   | #3EB68A  | Training-load and training-consistency bars                                                   |
-| PR Gold              | `--color-pr` (JS only)            | #D78509   | #F4C452  | Personal-record cards, rows and confetti; kept distinct from Category Amber                   |
-| Heart-Rate Red       | `--color-heart-rate` (JS only)    | #E2363C   | #E96367  | Watch-measured heart rate on workouts and charts; also the finish marker on route maps        |
-| Active-Energy Orange | `--color-active-energy` (JS only) | #F36F16   | #E79055  | Watch-measured active energy; separate from dietary Calorie Indigo                            |
+| Role                 | Token class                       | Light hex | Dark hex | Usage                                                                                                                                             |
+| -------------------- | --------------------------------- | --------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Calorie Indigo       | `--color-calories` (JS only)      | #506CF7   | #8792E3  | Calorie ring, diary calorie bar, "other" calories segment; also reused for the verified badge                                                     |
+| Protein Apricot      | `--color-macro-protein` (JS only) | #F6B151   | #E3AE63  | Protein bars, ring arcs, chart segments                                                                                                           |
+| Carb Leaf Green      | `--color-macro-carbs` (JS only)   | #7AD680   | #89C88D  | Carbohydrate bars, ring arcs, chart segments                                                                                                      |
+| Fat Sky Cyan         | `--color-macro-fat` (JS only)     | #6DCAE9   | #78C4DD  | Fat bars, ring arcs, chart segments                                                                                                               |
+| Fiber Moss           | `--color-macro-fiber` (JS only)   | #47944F   | #568F5C  | Fiber bar                                                                                                                                         |
+| Hydration Steel Blue | `--color-hydration` (JS only)     | #70A7C2   | #4799C2  | Water-bottle gauge fill, hydration settings icon                                                                                                  |
+| Exercise Mint        | `bg-exercise`                     | #6DE3A0   | #3EB68A  | Training-load and training-consistency bars                                                                                                       |
+| PR Gold              | `--color-pr` (JS only)            | #D78509   | #F4C452  | Personal-record cards, rows and confetti; kept distinct from Category Amber                                                                       |
+| Plate Red            | `--color-plate-red` (JS only)     | #E2363C   | #E5484D  | 25 kg and 55 lb plates; competition colours, shared by the plate calculator and the Active set plate strip                                        |
+| Plate Blue           | `--color-plate-blue` (JS only)    | #2163DE   | #2E6DE0  | 20 kg and 45 lb plates; competition colours, shared by the plate calculator and the Active set plate strip                                        |
+| Plate Yellow         | `--color-plate-yellow` (JS only)  | #EEBA2B   | #EABF48  | 15 kg and 35 lb plates; competition colours, shared by the plate calculator and the Active set plate strip                                        |
+| Plate Green          | `--color-plate-green` (JS only)   | #36A162   | #3CB46E  | 10 kg and 25 lb plates; competition colours, shared by the plate calculator and the Active set plate strip                                        |
+| Plate White          | `--color-plate-white` (JS only)   | #DCDFE5   | #F2F2F2  | 5 kg and 10 lb plates; competition colours, shared by the plate calculator and the Active set plate strip                                         |
+| Plate Grey           | `--color-plate-grey` (JS only)    | #8B929C   | #8B9098  | Any other plate weight; competition colours, shared by the plate calculator and the Active set plate strip                                        |
+| Plate Steel          | `--color-plate-steel` (JS only)   | #9196A1   | #A5A8B1  | Bar and inner collar in the bar drawing; competition colours, shared by the plate calculator and the Active set plate strip                       |
+| Plate Sleeve         | `--color-plate-sleeve` (JS only)  | #636974   | #55585E  | Bar sleeve end in the bar drawing; competition colours, shared by the plate calculator and the Active set plate strip                             |
+| Plate Label          | `--color-plate-label` (JS only)   | #04122F   | #04122F  | Weight label on the light plates (white, yellow, green, grey); competition colours, shared by the plate calculator and the Active set plate strip |
+| Heart-Rate Red       | `--color-heart-rate` (JS only)    | #E2363C   | #E96367  | Watch-measured heart rate on workouts and charts; also the finish marker on route maps                                                            |
+| Active-Energy Orange | `--color-active-energy` (JS only) | #F36F16   | #E79055  | Watch-measured active energy; separate from dietary Calorie Indigo                                                                                |
+
+### Watch face preview
+
+The Complications preview draws the watch's own face, so these do not change with the theme. Phone-side controls on the same screens use the shared tokens: the selected-swatch border is Sparky Blue, the unselected one Strong Border, and the delete glyph the Danger Glyph.
+
+| Role             | Token class                                            | Value (every theme) | Usage                                                                    |
+| ---------------- | ------------------------------------------------------ | ------------------- | ------------------------------------------------------------------------ |
+| Watch Face       | `bg-watch-face`                                        | #000000             | Black backdrop of the preview, the icon picker tiles and the list badges |
+| Watch Face Text  | `text-watch-face-text`                                 | #FFFFFF             | Values and names on the previewed face                                   |
+| Watch Face Muted | `text-watch-face-text-muted`                           | white at 60%        | The detail line under a value                                            |
+| Watch Face Faint | `text-watch-face-text-faint`                           | white at 50%        | The dot between values in the corner row                                 |
+| Watch Face Chip  | `bg-watch-face-chip`                                   | white at 14%        | The disc and card behind a previewed complication                        |
+| Watch Face Track | `bg-watch-face-track`, `--color-watch-face-track` (JS) | white at 25%        | The empty part of a previewed ring or bar                                |
 
 ### Category palette
 
 Eight balanced hues for things that need a distinct color but no fixed meaning. Seven of them (all but amber) tint Settings row icons, and all eight color workout superset rails and the workout-complete confetti.
 
-| Role            | Token class                    | Light hex | Dark hex | Usage                                                   |
-| --------------- | ------------------------------ | --------- | -------- | ------------------------------------------------------- |
-| Category Slate  | `--color-cat-slate` (JS only)  | #6B7280   | #6E7687  | Neutral settings icons, superset rail                   |
-| Category Pink   | `--color-cat-pink` (JS only)   | #E23670   | #CC6688  | Fat-burning fasting stage, provider badges              |
-| Category Violet | `--color-cat-violet` (JS only) | #8D52E0   | #9166CC  | REM sleep stage, ketosis fasting stage, provider badges |
-| Category Orange | `--color-cat-orange` (JS only) | #F89054   | #D18A61  | Awake sleep stage, hard RPE, catabolic fasting stage    |
-| Category Green  | `--color-cat-green` (JS only)  | #2D9534   | #6AA46F  | Provider badges                                         |
-| Category Blue   | `--color-cat-blue` (JS only)   | #236EE7   | #6992D3  | Light sleep stage, provider badges                      |
-| Category Teal   | `--color-cat-teal` (JS only)   | #1E868A   | #5AADAF  | Deep sleep stage, provider badges                       |
-| Category Amber  | `--color-cat-amber` (JS only)  | #CE8E0D   | #D4A954  | Favorite star, moderate RPE, provider badges            |
+| Role            | Token class                    | Light hex | Dark hex | Usage                                                                                                        |
+| --------------- | ------------------------------ | --------- | -------- | ------------------------------------------------------------------------------------------------------------ |
+| Category Slate  | `--color-cat-slate` (JS only)  | #6B7280   | #6E7687  | Neutral settings icons, superset rail                                                                        |
+| Category Pink   | `--color-cat-pink` (JS only)   | #E23670   | #CC6688  | Fat-burning fasting stage, provider badges                                                                   |
+| Category Violet | `--color-cat-violet` (JS only) | #8D52E0   | #9166CC  | REM sleep stage, ketosis fasting stage, provider badges                                                      |
+| Category Orange | `--color-cat-orange` (JS only) | #F89054   | #D18A61  | Awake sleep stage, hard RPE, catabolic fasting stage                                                         |
+| Category Green  | `--color-cat-green` (JS only)  | #2D9534   | #6AA46F  | Provider badges                                                                                              |
+| Category Blue   | `--color-cat-blue` (JS only)   | #236EE7   | #6992D3  | Light sleep stage, provider badges                                                                           |
+| Category Teal   | `--color-cat-teal` (JS only)   | #1E868A   | #5AADAF  | Deep sleep stage, provider badges                                                                            |
+| Category Amber  | `--color-cat-amber` (JS only)  | #CE8E0D   | #D4A954  | Favorite star, moderate RPE, provider badges                                                                 |
+| Superset Lilac  | `--color-superset` (JS only)   | #9739C6   | #CC86EA  | Focus view superset group (first run; later runs use the category colors from Orange on, as the watch does)  |
+| Effort Lilac    | `--color-effort` (JS only)     | #9739C6   | #CC86EA  | Focus view post-set effort sheet (number, filled segments, Save)                                             |
+| Rest Orange     | `--color-rest` (JS only)       | #E16009   | #FF9A52  | Focus view rest card, ring and Skip rest button                                                              |
+| Hold Amber      | `--color-hold` (JS only)       | #C47F08   | #F5B13D  | Focus view timed hold card, ring and End hold button                                                         |
+| Hold Text       | `--color-hold-text` (JS only)  | #7C4C03   | #F5B13D  | Focus view hold digits and Ready / Set heading (Hold Amber is too light as text on the tinted card in light) |
+| On Rest         | `--color-on-rest` (JS only)    | #1F1100   | #1F1100  | Label and icon on a Rest Orange fill (Skip rest)                                                             |
+| On Hold         | `--color-on-hold` (JS only)    | #291A00   | #291A00  | Label on a Hold Amber fill (End hold, Start hold)                                                            |
 
 ### Progress tracks
 
@@ -155,13 +187,14 @@ The training calendar and the Load by Sport card colour each sport group with it
 
 ### AMOLED differences
 
-AMOLED uses the Dark values for 54 of the 67 color tokens. Only these 13 change:
+AMOLED uses the Dark values for 63 of the 76 color tokens. Only these 13 change:
 
 | Token                    | AMOLED hex             | Dark hex |
 | ------------------------ | ---------------------- | -------- |
 | `--color-background`     | #000000 (pure black)   | #0C0E12  |
 | `--color-surface`        | #080A0C                | #13161B  |
 | `--color-raised`         | #111318                | #1C1F26  |
+| `--color-control`        | #1F2229                | #2A2E37  |
 | `--color-chrome`         | #000000 at 90% opacity | #0E1116  |
 | `--color-border`         | #1C1F26                | #272C35  |
 | `--color-border-subtle`  | #16181D                | #1E2229  |
@@ -322,6 +355,7 @@ Radius classes in sections 1–5 use the app's remapped scale, not web Tailwind'
 - Keyboard accessory bar (set entry Done / Next / Log, 52pt): hidden behind the keyboard and rising with it.
 - Floating summary bar (food search basket): `absolute left-4 right-4 rounded-xl bg-raised border border-border-subtle px-4 py-3`, 12pt above the bottom inset.
 - Active workout bar: docked above the custom tab bar as a Chrome Bar strip (at least 66pt tall) with a 3px progress line in Sparky Blue on Progress Track. On Liquid Glass it becomes a frosted pill (fully rounded, 20pt side margins, 6pt above the tab bar, hairline border, soft shadow).
+- Focus view (iPhone workout): 44 pt `bg-raised` round or pill controls (`h-11 rounded-full`; 17px bold accent numerals in the header pills), 44 pt exercise circles with a superset wrapped in one `rounded-[28px]` group tinted 14% in its color, table cells `h-11 rounded-[14px] bg-raised` with 19px bold values, a dashed `border-border-strong` Prev cell, and the active set as a `rounded-[14px] bg-accent-primary/10` card (no border) with a bold accent "Set 2" header, and weight and reps fields that are 46 pt `rounded-[14px] bg-control` pills holding a 34 pt round [−], a 24px bold value and a [+] (the pill with the keyboard tints to `bg-accent-primary/20`), under 10px uppercase labels, then a 44 pt `bg-accent-primary` `text-on-accent` Log set pill (18px bold). Sheets and pages (3c): the Exercises sheet is a `bg-surface` bottom card with 56 pt `bg-raised` rows (a 28 pt status circle, a lilac group box with A1 / A2 pills, 48 pt handles), the Rest period and effort pages are full-screen (Set options and Plate calculator are `FocusPage variant="sheet"` bottom sheets) with a 44 pt close button and a title pill, `bg-surface rounded-3xl` cards with 13px uppercase headings, 56 pt `rounded-full` footer buttons (`FocusPageButton`), the effort sheet's number is 120px in Effort Lilac and the PR card is a 120 pt `--color-pr` trophy disc with a Continue button that fills over 5 s. The plate calculator page and the Active set plate strip share one side-view bar drawing (`PlateBarDrawing`: sleeve, collar and plates as vertical bars as tall as their weight, coloured by the `--color-plate-*` tokens: kg 25 red, 20 blue, 15 yellow, 10 green, 5 white; lb 55 red, 45 blue, 35 yellow, 25 green, 10 white; any other weight grey), with a bold "25 + 5 + 1.25 per side" line and "bar 20 kg · 62.5 kg of plates" under it, a two-bar segmented picker plus a "More bars" chip, and a colour key under Plates you own. Units read "kg" and "lb". Thumbnails and previews are still images; only the enlarged demo animates. The bottom bar is a 56 pt back circle beside a 56 pt `rounded-full` accent Log set button (20px bold, the rest in 16px at 75%), in `FooterActionBar`.
 - Rest bar (`ActiveWorkoutRestBar`): docked `bg-surface border-t border-border-subtle px-4 pt-2` with a 4px (`h-1`) progress track, a `text-3xl font-bold` countdown and round `bg-raised` controls.
 
 ### Badges, pills and chips
@@ -786,7 +820,7 @@ The watches are native, not React Native, so sections 2–9 (Uniwind tokens, `gl
 | Surface                              | Code                                                                                                                                                         | UI toolkit                                         |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
 | Apple Watch app                      | `targets/watch` (`Presentation/`, `Domain/`, `Application/`, `Infrastructure/`, `Adapters/`)                                                                 | SwiftUI                                            |
-| Apple Watch complications            | `targets/watch-widget` (`index.swift` lists them: Energy, Water, Protein, Carbs, Fat, Fasting, Steps)                                                        | WidgetKit                                          |
+| Apple Watch complications            | `targets/watch-widget` (`index.swift` lists them: Energy, Calorie Goal, Water, Protein, Carbs, Fat, Fasting, Steps, and the wearer's Custom Complication)    | WidgetKit                                          |
 | Wear OS app, complications and tiles | `targets/wearos/src/main/java/com/sparkyapps/sparkyfitness/wear` (`Screens.kt`, `WorkoutScreens.kt`, `NewWorkoutScreens.kt`, `Complications.kt`, `Tiles.kt`) | Compose for Wear OS (`MaterialTheme`), ProtoLayout |
 
 Android home-screen widgets (`targets/android-widget`) and the iOS phone widget (`targets/widget`) are separate from these.
@@ -841,10 +875,11 @@ Take macro and nutrient colors from `GoalPalette` (`GoalPalette.color(forNutrien
 - Refresh differs by complication. Steps, Water, Energy and the macros reload after 15 minutes or at midnight, whichever is first. Fasting reloads hourly when no fast is active; during an active fast it provides a run of 15-minute entries and reloads `.atEnd`.
 - Each Apple Watch complication opens the app on its page through the `sparkyfitness-watch` URL scheme (`ComplicationLinks.swift`). The scheme is declared in three copies that must stay in step: `targets/watch/expo-target.config.js`, `WatchDeepLink.scheme` and `ComplicationLink.scheme`. Wear OS complications instead tap through a `PendingIntent` carrying a `target_page` extra (`ComplicationUpdater.tapPendingIntent`); Wear OS also accepts a separate `sparkyfitness://watch` deep link in `MainActivity`.
 - Tints: Water cyan (`GoalPalette.water`), Steps mint, Fasting orange. The Energy and macro complications use the `GoalPalette` calorie and macro colors through the `ComplicationPalette` mirror in `EnergyGoalComplication.swift`; if `GoalPalette` changes, change the mirror too.
+- Custom complications (`CustomComplication.swift`) are made on the phone: Settings → Apple Watch → Complications (`WatchComplicationsScreen`, and `WatchComplicationEditScreen` for one). The editor previews the circular, corner, rectangular and inline sizes on a sample day with `ComplicationPreview` (approximate, since the real corner label follows the screen's curve), and offers the twelve colours in `COMPLICATION_COLOR_HEX` (indigo for sleep, pink for heart and bright green for exercise are the system colours) and seventeen SF Symbols in `COMPLICATION_ICONS`. A complication can show up to three values together: concentric rings (circular and corner, the corner with a curved row of coloured numbers beside them, like Daily Energy), a row each (rectangular) or the values joined on one line (inline). The colour list mirrors the watch's own colours (`ComplicationPalette` plus the system cyan, mint, orange and teal in `CustomComplication.swift`); change one side and change the other.
 
 ### 10.5 Wear OS app
 
-- Dark Compose for Wear OS under `MaterialTheme`; there is no light theme. Colors are the fixed `SparkyColors` object in `Screens.kt`.
+- Dark Wear Compose Material 3 Expressive (`androidx.wear.compose.material3`, `SparkyWearTheme` in `Screens.kt`, using explicit dark `SparkyDefaultColorScheme` tonal containers over a pure black OLED background so Wear OS 6 dynamic pastel palettes never reduce text/icon contrast); there is no light theme. Semantic metric accents live in `SparkyColors` (`Screens.kt`).
 
 | Name   | Value   | Use             |
 | ------ | ------- | --------------- |
@@ -857,9 +892,9 @@ Take macro and nutrient colors from `GoalPalette` (`GoalPalette.color(forNutrien
 | CardBg | #1E293B | Cards and rows  |
 | Muted  | #94A3B8 | Secondary text  |
 
-- Cards are `RoundedCornerShape(10.dp)` on `CardBg` with 10dp by 6dp padding; macro rows are a label (11sp medium, white), a value and a progress bar in the nutrient color.
-- Complications are `SuspendingComplicationDataSourceService` classes in `Complications.kt` (Energy, Protein, Carbs, Fat, Water, Fasting, Steps), registered in `AndroidManifest.xml`, with monochrome icons in `res/drawable/ic_complication_*.xml`.
-- Tiles are ProtoLayout `TileService` subclasses in `Tiles.kt` (`NutritionTileService`, `SleepTileService`, `MedicationsTileService`, `ExerciseTileService`), wrapped in `buildTileShell` (pure black background, a 300° progress arc on a `CardBg` track anchored at `-150°`, and up to three compact pill rows), registered in `AndroidManifest.xml` with preview images in `res/drawable-nodpi/tile_preview_*.png` and icons in `res/drawable/ic_tile_*.xml`. Nutrition tile macro rows use `nutrientColor` (`SparkyColors`) from `Screens.kt`. Tapping a tile launches `MainActivity` with a `target_page` extra (`goals`, `sleep`, `meds`, `workout`).
+- Root navigation (`MainActivity.kt`) wraps a single `AppScaffold` around `HorizontalPagerScaffold` + `AnimatedPage` + per-page `ScreenScaffold`, with curved-morphing `TransformingLazyColumn` (`SurfaceTransformation` + `transformedHeight`), `CircularProgressIndicator` 300° open-bottom gauges, M3 `Card` / `Button` / `FilledTonalButton` / `FilledIconButton` controls, and rounded Material vector icons. `TrendChartPage` (`TrendModels.buildTrendPageModel`) shows Weight only and hides the toggle when no body-fat readings exist; once at least one body-fat reading is present, it displays a dual-metric Weight + Body Fat % hero card and enables selecting `Weight | Body Fat` so synced smart-scale body fat remains visible even when the Weight Check-In (`entry`) page is hidden (plotting the curve itself requires ≥2 dated samples).
+- Complications are `SuspendingComplicationDataSourceService` (and `SuspendingTimelineComplicationDataSourceService` for `Fasting`) classes in `Complications.kt` (`EnergyGoal`, `CaloriesRemaining`, `ProteinGoal`, `CarbsGoal`, `FatGoal`, `WaterGoal`, `Fasting`, `Steps`, `Sleep`, `Medications`, `Exercise`, `Weight`), registered in `AndroidManifest.xml` with `RANGED_VALUE`, `GOAL_PROGRESS` (Wear OS 4+ / Watch Face Format unclamped target progress), `SHORT_TEXT`, and `LONG_TEXT` (wide summary banners for nutrition budget + protein, active/next workout, sleep score, next dose, and weight delta) support (`Weight` exposes `SHORT_TEXT` and `LONG_TEXT`), using monochrome icons in `res/drawable/ic_complication_*.xml` and `res/drawable/ic_tile_*.xml`.
+- Tiles are ProtoLayout Material 3 Expressive `TileService` subclasses in `Tiles.kt` (`androidx.wear.protolayout:protolayout-material3:1.4.2` + `androidx.wear.tiles:tiles:1.6.2`: `NutritionTileService`, `WaterTileService`, `SleepTileService`, `MedicationsTileService`, `ExerciseTileService`, `WeightTileService`), built inside `materialScope(..., allowDynamicTheme = false, defaultColorScheme = ...)` with per-tile dark OLED M3 `ColorScheme` tokens, `primaryLayout`, a gapped M3 `circularProgressIndicator` in `outerContent`, tonal `card` rows / `buttonGroup` + `textDataCard` 2×2 grids / a 7-bar weight sparkline card, and a curved bezel-hugging `textEdgeButton` in `bottomSlot`, registered in `AndroidManifest.xml` with preview images in `res/drawable-nodpi/tile_preview_*.png` and icons in `res/drawable/ic_tile_*.xml` / `ic_complication_*.xml`. `WaterTileService` orders the primary water container + Quick Add presets (`isQuickAdd`) first in a 2×2 `buttonGroup` / `textDataCard` grid with inline `LoadAction` `textEdgeButton` page cycling when >4 drinks exist (plus hidden-page sync retry), and `MedicationsTileService` switches to a 2×2 `buttonGroup` / `textDataCard` grid when 3+ daily doses exist with inline `LoadAction` `textEdgeButton` page cycling when >4 doses exist so all daily medications are visible and uniquely identifiable pending dose rows/cards whose numeric strength fits intact can log mutations directly in `CheckInStore` without opening the app (duplicate or strength-truncated items open the app instead); tapping tile chrome or app-opening `textEdgeButton`s launches `MainActivity` with a `target_page` extra: pager targets (`goals`, `water`, `medications`, `workout`, `entry`) are resolved by `MainActivity` against `enabledPages` at launch time (`entry` → `trend` → first enabled page, `workout` → `steps` → first enabled page), whereas `target_page=sleep` routes directly to the Sleep detail screen via `requestSleepDetail()` rather than the `enabledPages` pager, and tapping the trend sparkline card or fallback row on `WeightTileService` launches `MainActivity` with `target_page` set to `trend` when the Trend page is enabled (and `WeightTileService` hides its check-in action when the Weight Entry page is hidden).
 - The phone finds the watch by the `sparky_wear_companion` capability in `res/values/wear.xml`.
 - The optional **New workout view** (`NewWorkoutScreens.kt`, toggled via Settings → Wear OS → New workout view) matches the Apple Watch dark workout palette (`SetTint` / `SetSupersetPalette`), vertical page layout (`VerticalPager`: Demo when photos are synced → Metrics → Set → More), rest/hold countdown rings with audible+haptic cues (`CountdownCues.kt`), barbell plate calculator (`WatchPlates` + `BarbellDrawing`), previous-set editing (`LoggedSetOrder`), RPE/effort track, full-screen New PR celebration, and single scrolling finish summary with workout effort rating and inline preset update confirmation.
 - `WearOsParityTest` and `WorkoutDomainTest` cover Wear OS payload parsing, builders, and workout domain rules against hard-coded expectations. They do not read the Swift definitions directly, so keep both watches in step by hand.
@@ -868,6 +903,7 @@ Take macro and nutrient colors from `GoalPalette` (`GoalPalette.color(forNutrien
 
 - The Wear OS non-workout palette is a Tailwind-style set unrelated to the Apple Watch `GoalPalette`, so the same macro is a different color on each watch: protein is amber on Apple Watch and cyan on Wear OS, and carbs is green on Apple Watch and amber on Wear OS.
 - Neither watch palette is derived from `global.css`; the superset palette is the only hand-copied mirror.
+- Wear OS ships five additional complications (`CaloriesRemaining`, `Sleep`, `Medications`, `Exercise`, and `Weight`), `LONG_TEXT` / `GOAL_PROGRESS` complication slot representations, and all six ProtoLayout tiles as Wear OS-only exceptions not yet mirrored in `targets/watch-widget/index.swift` on Apple Watch.
 
 ### 10.7 Checklist for a watch change
 
@@ -875,6 +911,6 @@ Take macro and nutrient colors from `GoalPalette` (`GoalPalette.color(forNutrien
 - [ ] Took colors from `GoalPalette` / `SparkyColors` and updated the table above if a value changed.
 - [ ] Fired Apple Watch haptics through `Haptics`, never `WKInterfaceDevice` directly (the one exception is the rest-finished buzz in `WatchAppDelegate`, which uses `effectiveRestBuzzEnabled` to honor the rest-alerts setting as well), and kept pages working with no phone connection.
 - [ ] A new page is added to `WatchPage`, `WATCH_PAGE_KEYS` and the phone's Apple Watch settings together.
-- [ ] A new complication is added on both Apple Watch (`index.swift`) and Wear OS (service plus manifest entry), with its tap target (URL scheme on Apple Watch, `target_page` on Wear OS).
+- [ ] A new complication is added on both Apple Watch (`index.swift`) and Wear OS (service plus manifest entry), with its tap target (URL scheme on Apple Watch, `target_page` on Wear OS), unless documented as an intentional platform-specific exception in Section 10.6.
 - [ ] Payload or context changes are made on both watches and the phone by hand, and the Wear OS parity test still passes.
 - [ ] New Apple Watch strings are localized with `String(localized:defaultValue:)` and added to `en.lproj/Localizable.strings`.

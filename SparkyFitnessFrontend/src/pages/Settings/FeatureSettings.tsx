@@ -1,11 +1,12 @@
 import type { ReactElement } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { Gauge, ToggleRight, type LucideIcon } from 'lucide-react';
+import { Gauge, Sparkles, ToggleRight, type LucideIcon } from 'lucide-react';
 import {
   FEATURE_GROUPS,
   FEATURE_KEYS,
   OPTIONAL_FEATURES,
+  isFeatureOffered,
   type ChoiceFeatureKey,
   type FeatureGroup,
   type FeatureKey,
@@ -26,6 +27,7 @@ import {
   cycleTabLabel,
   webTabIcon,
 } from '@/constants/webTabs';
+import Tooth from '@/components/icons/Tooth';
 import { CycleSetupPrompt } from './CycleSetupPrompt';
 
 function FeatureIcon({ icon: Icon }: { icon: LucideIcon }) {
@@ -177,6 +179,21 @@ function ChoiceFeatureRow({
   );
 }
 
+function MedicationsFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="medications"
+      icon={webTabIcon('medications')}
+      label={choiceFeatureLabel(t, 'medications')}
+      description={t(
+        'settings.features.medications.description',
+        'Medications, supplements and GLP-1 tracking. Supplement nutrients still count in your totals.'
+      )}
+    />
+  );
+}
+
 function LabResultsFeatureRow() {
   const { t } = useTranslation();
   return (
@@ -207,15 +224,51 @@ function BloodPressureFeatureRow() {
   );
 }
 
+function OralCareFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="oralCare"
+      icon={Tooth}
+      label={choiceFeatureLabel(t, 'oralCare')}
+      description={t(
+        'settings.features.oralCare.description',
+        'Log brushing, flossing and the rest, with a daily goal and a streak.'
+      )}
+    />
+  );
+}
+
+function AiCoachesFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="aiCoaches"
+      icon={Sparkles}
+      label={choiceFeatureLabel(t, 'aiCoaches')}
+      description={t(
+        'settings.features.aiCoaches.description',
+        'AI coaches that watch your food, training and sleep and send a short message when something is worth saying. Set them up in Settings → Wellness → Coaches.'
+      )}
+    />
+  );
+}
+
 /** One row per feature. A new registry key needs its own row here. */
 function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
   switch (feature) {
     case 'cycle':
       return <CycleFeatureRow />;
+    case 'medications':
+      return <MedicationsFeatureRow />;
     case 'labResults':
       return <LabResultsFeatureRow />;
     case 'bloodPressure':
       return <BloodPressureFeatureRow />;
+    case 'oralCare':
+      return <OralCareFeatureRow />;
+    case 'aiCoaches':
+      return <AiCoachesFeatureRow />;
   }
 }
 
@@ -251,7 +304,9 @@ export const FeatureSettings = () => {
         ) : (
           FEATURE_GROUPS.map((group) => {
             const keys = FEATURE_KEYS.filter(
-              (key) => OPTIONAL_FEATURES[key].group === group
+              (key) =>
+                OPTIONAL_FEATURES[key].group === group &&
+                isFeatureOffered(key, 'web')
             );
             if (keys.length === 0) return null;
             return (

@@ -37,7 +37,12 @@ interface ModuleTabDefinition {
 const MODULE_TABS: readonly ModuleTabDefinition[] = [
   { id: 'checkin', path: '/checkin', inPlusMenu: true },
   { id: 'cycle', path: '/cycle', inPlusMenu: true, feature: 'cycle' },
-  { id: 'medications', path: '/medications', inPlusMenu: true },
+  {
+    id: 'medications',
+    path: '/medications',
+    inPlusMenu: true,
+    feature: 'medications',
+  },
   { id: 'labs', path: '/labs', inPlusMenu: true, feature: 'labResults' },
   { id: 'reports', path: '/reports', inPlusMenu: false },
   { id: 'foods', path: '/foods', inPlusMenu: true },
@@ -84,16 +89,23 @@ export function webTabIcon(id: WebHideableTabId): LucideIcon {
   return TAB_ICONS[id];
 }
 
-/** A feature switched per platform, named like its tab. */
+/** A feature switched per platform, named like its tab where it has one. */
 export function choiceFeatureLabel(
   t: TFunction,
   feature: ChoiceFeatureKey
 ): string {
   switch (feature) {
+    case 'medications':
+      return webTabLabel(t, 'medications');
     case 'labResults':
       return webTabLabel(t, 'labs');
     case 'bloodPressure':
       return t('checkIn.tabs.bloodPressure', 'Blood pressure');
+    case 'oralCare':
+      // No tab of its own: it lives on Check-In and Reports.
+      return t('oralCare.title', 'Oral care');
+    case 'aiCoaches':
+      return t('coaches.settings.title', 'Coaches');
   }
 }
 

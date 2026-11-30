@@ -7,7 +7,7 @@ import type { DailyGoals } from '../types/goals';
 import type { MealType } from '../types/mealTypes';
 import Icon from './Icon';
 import { MEAL_CONFIG } from '../constants/meals';
-import SwipeableFoodRow from './SwipeableFoodRow';
+import SwipeableFoodRow, { type FoodRowSelection } from './SwipeableFoodRow';
 import {
   calculateEntryNutrition,
   calculateMealNutrition,
@@ -22,12 +22,15 @@ import { formatTimeLabel } from '../utils/entryTimeDisplay';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 
 interface FoodSummaryProps {
+  onAddToMeal?: (id: string) => void;
+  renderMealActions?: (group: MealGroup) => React.ReactNode;
   foodEntries: FoodEntry[];
   mealTypes: MealType[];
   goals?: DailyGoals;
   calorieGoal?: number;
   onAddFood?: () => void;
   onAdjustServing?: (entry: FoodEntry) => void;
+  getRowSelection?: (entry: FoodEntry) => FoodRowSelection | undefined;
   onPressMealType?: (
     mealTypeId: string | null,
     mealTypeName: string,
@@ -44,9 +47,12 @@ const MEAL_EMOJIS: Record<string, string> = {
 };
 
 interface MealSectionProps {
+  onAdd?: () => void;
+  actions?: React.ReactNode;
   group: MealGroup;
   goals?: DailyGoals;
   calorieGoal?: number;
+  getRowSelection?: FoodSummaryProps['getRowSelection'];
   onAdjustServing?: (entry: FoodEntry) => void;
   onPressMealType?: (
     mealTypeId: string | null,
@@ -77,10 +83,13 @@ const EmptyState: React.FC<{ onAddFood?: () => void }> = ({ onAddFood }) => {
 
 const MealSection: React.FC<MealSectionProps> = ({
   group,
+  actions,
+  onAdd,
   goals,
   calorieGoal,
   onAdjustServing,
   onPressMealType,
+  getRowSelection,
   isFirst = false,
   isLast = false,
 }: MealSectionProps) => {
@@ -153,7 +162,7 @@ const MealSection: React.FC<MealSectionProps> = ({
   );
 
   return (
-    <View className="bg-surface rounded-xl p-4 shadow-sm relative">
+    <View className="bg-surface rounded-xl px-4 py-2 shadow-sm relative">
       {/* Timeline vertical rail: runs through the header and entries, bridging across the gap to the next meal card */}
       <View
         className="absolute bg-border"
@@ -164,25 +173,42 @@ const MealSection: React.FC<MealSectionProps> = ({
           bottom: isLast ? 28 : -8,
         }}
       />
-      {onPressMealType ? (
-        <Pressable
-          onPress={() =>
-            onPressMealType(group.mealTypeId, group.name, group.entries)
-          }
-          className="flex-row gap-2 mb-3 items-center"
-          accessibilityRole="button"
-          accessibilityLabel={t('foodSummary.nutritionBreakdown', {
-            defaultValue: '{{label}} nutrition breakdown',
-            label,
-          })}
-        >
-          {headerContent}
-        </Pressable>
-      ) : (
-        <View className="flex-row gap-2 mb-3 items-center">
-          {headerContent}
-        </View>
-      )}
+      <View className="flex-row items-center gap-2">
+        {onPressMealType ? (
+          <Pressable
+            onPress={() =>
+              onPressMealType(group.mealTypeId, group.name, group.entries)
+            }
+            className="flex-1 flex-row gap-2 items-center"
+            accessibilityRole="button"
+            accessibilityLabel={t('foodSummary.nutritionBreakdown', {
+              defaultValue: '{{label}} nutrition breakdown',
+              label,
+            })}
+          >
+            {headerContent}
+          </Pressable>
+        ) : (
+          <View className="flex-1 flex-row gap-2 items-center">
+            {headerContent}
+          </View>
+        )}
+        {onAdd && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              label + ', ' + t('diary.addFood', { defaultValue: 'Add Food' })
+            }
+            hitSlop={8}
+            onPress={onAdd}
+            className="w-11 h-11 items-center justify-center"
+          >
+            <View className="h-7 w-7 rounded-full bg-accent-primary/10 items-center justify-center">
+              <Icon name="add" size={19} color={accentPrimary} />
+            </View>
+          </Pressable>
+        )}
+      </View>
       <View>
         {group.entries.map((entry, index) => {
           const nutrition = calculateEntryNutrition(entry);
@@ -196,17 +222,21 @@ const MealSection: React.FC<MealSectionProps> = ({
                   entry={entry}
                   nutrition={nutrition}
                   onAdjustServing={onAdjustServing}
+                  selection={getRowSelection?.(entry)}
                 />
               </View>
             </View>
           );
         })}
+        {actions}
       </View>
     </View>
   );
 };
 
 const FoodSummary: React.FC<FoodSummaryProps> = ({
+  renderMealActions,
+  onAddToMeal,
   foodEntries,
   mealTypes,
   goals,
@@ -214,15 +244,13 @@ const FoodSummary: React.FC<FoodSummaryProps> = ({
   onAddFood,
   onAdjustServing,
   onPressMealType,
+  getRowSelection,
 }) => {
-  if (foodEntries.length === 0) {
-    return <EmptyState onAddFood={onAddFood} />;
-  }
-
-  // groupFoodEntriesByMealType only creates groups that have entries, so the
-  // previous visibleGroups re-filter was redundant.
-  const groups = groupFoodEntriesByMealType(foodEntries, mealTypes);
-
+  const groups = groupFoodEntriesByMealType(
+    foodEntries,
+    mealTypes,
+    Boolean(renderMealActions)
+  );
   if (groups.length === 0) {
     return <EmptyState onAddFood={onAddFood} />;
   }
@@ -237,10 +265,19 @@ const FoodSummary: React.FC<FoodSummaryProps> = ({
               : `historical:${group.name.toLowerCase()}`
           }
           group={group}
+          onAdd={
+            onAddToMeal &&
+            mealTypes.some((meal) => meal.id === group.mealTypeId) &&
+            group.mealTypeId
+              ? onAddToMeal.bind(null, group.mealTypeId)
+              : undefined
+          }
+          actions={renderMealActions?.(group)}
           goals={goals}
           calorieGoal={calorieGoal}
           onAdjustServing={onAdjustServing}
-          onPressMealType={onPressMealType}
+          onPressMealType={group.entries.length ? onPressMealType : undefined}
+          getRowSelection={getRowSelection}
           isFirst={index === 0}
           isLast={index === groups.length - 1}
         />

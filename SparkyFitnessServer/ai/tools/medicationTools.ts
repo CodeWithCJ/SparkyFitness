@@ -3,6 +3,7 @@ import { todayInZone } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import medicationRepository from '../../models/medicationRepository.js';
 import medicationEntryRepository from '../../models/medicationEntryRepository.js';
+import { MedicationEntryReferenceError } from '../../utils/medicationEntryErrors.js';
 import injectionRepository from '../../models/injectionRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
 import { dayString, formatConfirmation, formatList } from './formatting.js';
@@ -347,8 +348,9 @@ Actions:
             case 'log': {
               if (!args.entry_date) args.entry_date = todayInZone(tz);
               if (!args.taken_at) args.taken_at = new Date().toISOString();
-              const entry: MedicationEntryRow =
-                await medicationEntryRepository.createEntry(userId, {
+              let entry: MedicationEntryRow;
+              try {
+                entry = await medicationEntryRepository.createEntry(userId, {
                   medication_id: args.medication_id!,
                   status: args.status,
                   taken_at: args.taken_at,
@@ -357,6 +359,13 @@ Actions:
                   dose_unit_snapshot: args.dose_unit_snapshot ?? undefined,
                   notes: args.notes ?? null,
                 });
+              } catch (error) {
+                // Not the caller's medication: say so, instead of a database error.
+                if (error instanceof MedicationEntryReferenceError) {
+                  return ERRORS.NOT_FOUND('Medication', args.medication_id!);
+                }
+                throw error;
+              }
               let detail = `"${entry.status}"`;
               if (entry.dose_amount_snapshot) {
                 detail += ` (${entry.dose_amount_snapshot} ${entry.dose_unit_snapshot || ''})`;
