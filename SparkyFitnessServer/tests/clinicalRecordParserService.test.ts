@@ -235,4 +235,37 @@ describe('Clinical Record Parser Service', () => {
     const res = extractCcdaXml(xml);
     expect(res.labs).toHaveLength(0);
   });
+
+  it('correctly parses elements with CDATA blocks and attributes containing raw greater-than characters', () => {
+    const xml = `
+      <ClinicalDocument xmlns="urn:hl7-org:v3">
+        <component>
+          <structuredBody>
+            <component>
+              <section>
+                <templateId root="2.16.840.1.113883.10.20.22.2.3.1"/>
+                <code code="30954-2"/>
+                <title>Laboratory Results</title>
+                <entry>
+                  <observation classCode="OBS" moodCode="EVN">
+                    <templateId root="2.16.840.1.113883.10.20.22.4.2"/>
+                    <code displayName="Glucose &gt; Fasting" originalText="val > 100"/>
+                    <statusCode code="completed"/>
+                    <effectiveTime value="20261127100000"/>
+                    <value value="98" unit="mg/dL"/>
+                    <text><![CDATA[Fasting glucose reading > normal range]]></text>
+                  </observation>
+                </entry>
+              </section>
+            </component>
+          </structuredBody>
+        </component>
+      </ClinicalDocument>
+    `;
+
+    const res = extractCcdaXml(xml);
+    expect(res.labs).toHaveLength(1);
+    expect(res.labs[0].markerName).toBe('Glucose > Fasting');
+    expect(res.labs[0].valueNumeric).toBe(98);
+  });
 });
