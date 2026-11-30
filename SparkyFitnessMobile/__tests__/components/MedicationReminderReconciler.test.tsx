@@ -286,8 +286,9 @@ describe('MedicationReminderReconciler', () => {
       expect(mockUseMedicationEntries).toHaveBeenCalledWith(
         expect.objectContaining({ enabled: false })
       );
-      // Only the feature choices listener; the clock poll stays off.
-      expect(appStateSpy).toHaveBeenCalledTimes(1);
+      // The shared clock and the feature choices listeners; no foreground
+      // refetch listener while the reminders are off.
+      expect(appStateSpy).toHaveBeenCalledTimes(2);
     }
   );
 
@@ -356,11 +357,10 @@ describe('MedicationReminderReconciler', () => {
 
     render(<MedicationReminderReconciler />);
 
-    const handler = appStateSpy.mock.calls[0][1] as (state: string) => void;
-    act(() => handler('background'));
+    act(() => emitAppState('background'));
     expect(refetchMeds).not.toHaveBeenCalled();
 
-    act(() => handler('active'));
+    act(() => emitAppState('active'));
     expect(refetchMeds).toHaveBeenCalledTimes(1);
     expect(refetchEntries).toHaveBeenCalledTimes(1);
   });
@@ -404,6 +404,33 @@ describe('MedicationReminderReconciler', () => {
         firstWeekday: 1,
       },
     ]);
+  });
+
+  it('re-runs reconciliation for the new day when midnight passes while the app stays open', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-11-30T23:59:40'));
+    try {
+      mockQueries({
+        meds: medications,
+        medEntries: entries,
+      });
+      render(<MedicationReminderReconciler />);
+      expect(mockReconcile).toHaveBeenCalledTimes(1);
+      expect(mockUseMedicationEntries).toHaveBeenLastCalledWith(
+        expect.objectContaining({ fromDate: '2026-11-30' })
+      );
+
+      act(() => {
+        jest.advanceTimersByTime(30_000);
+      });
+
+      expect(mockUseMedicationEntries).toHaveBeenLastCalledWith(
+        expect.objectContaining({ fromDate: '2026-12-01' })
+      );
+      expect(mockReconcile).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('re-runs reconciliation while staying open in the foreground when the device timezone changes without a calendar event', () => {
@@ -650,7 +677,8 @@ describe('MedicationReminderReconciler', () => {
       expect(refetchEntries).not.toHaveBeenCalled();
 
       unmount();
-      expect(removeSubscription).toHaveBeenCalledTimes(1);
+      // The shared clock's and the feature choices' listeners.
+      expect(removeSubscription).toHaveBeenCalledTimes(2);
     });
   });
 });

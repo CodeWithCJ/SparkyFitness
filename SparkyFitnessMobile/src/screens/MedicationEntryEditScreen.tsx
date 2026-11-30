@@ -52,7 +52,9 @@ const MedicationEntryEditScreen: React.FC<MedicationEntryEditScreenProps> = ({
   const usesNativeHeader = useNativeIOSHeadersActive();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const { preferences } = usePreferences();
-  const timezone = getDeviceTimezone();
+  // Pinned at open: the time shown in the form and the zone it is saved in
+  // must stay a pair, or a zone change mid-edit would shift the saved instant.
+  const [timezone] = useState(getDeviceTimezone);
   const timeSheetRef = useRef<TimeSheetRef>(null);
 
   const updateEntry = useUpdateMedicationEntry();
