@@ -153,6 +153,23 @@ export type RootStackParamList = {
   /** `marker` is a `LabMarker` id: `builtin:<key>` or `custom:<uuid>`. */
   LabResultDetail: { marker: string; name?: string };
   LabResultAdd: { marker?: string };
+  BloodPressure: undefined;
+  BloodPressureAdd: {
+    /** A reading to edit. */
+    reading?: {
+      id: string;
+      /** From a device or health app: values and time stay, context can change. */
+      synced?: boolean;
+      /** Epoch ms of the reading. */
+      at: number;
+      systolic: number;
+      diastolic: number;
+      pulse: number | null;
+      arm: string | null;
+      bodyPosition: string | null;
+      note: string | null;
+    };
+  };
   LabReportImport: undefined;
   Routes: undefined;
   RouteDetail: { id: string };

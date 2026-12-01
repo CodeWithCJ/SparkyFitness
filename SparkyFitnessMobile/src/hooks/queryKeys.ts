@@ -427,8 +427,9 @@ export const trainingLoadRootQueryKey = ['trainingLoad'] as const;
 export const trainingLoadQueryKey = (today: string) =>
   [...trainingLoadRootQueryKey, today] as const;
 
+export const runEstimatesRootQueryKey = ['runEstimates'] as const;
 export const runEstimatesQueryKey = (today: string) =>
-  ['runEstimates', today] as const;
+  [...runEstimatesRootQueryKey, today] as const;
 export const fitnessFatigueRootQueryKey = ['fitnessFatigue'] as const;
 export const fitnessFatigueQueryKey = (today: string) =>
   [...fitnessFatigueRootQueryKey, today] as const;
@@ -580,3 +581,10 @@ export const glucoseSamplesQueryKeyRoot = ['glucoseSamples'] as const;
 export const glucoseContextQueryKeyRoot = ['glucoseContext'] as const;
 
 export const chatMcpServersQueryKey = ['chatMcpServers'] as const;
+
+/** Every blood pressure range read; a write refreshes the whole family. */
+export const bloodPressureRootQueryKey = ['bloodPressure'] as const;
+export const bloodPressureRangeQueryKey = (
+  startDate: string,
+  endDate: string
+) => [...bloodPressureRootQueryKey, 'range', startDate, endDate] as const;

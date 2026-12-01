@@ -515,3 +515,34 @@ export function classifyActivitySport(
 
   return { sport: 'other', confidence: 'inferred' };
 }
+
+/** The fields of an exercise entry response the client-side sport check reads. */
+export interface ExerciseEntrySportFields {
+  /** Set by the server from the unmasked provider data, when it has it. */
+  activity_sport?: ActivitySport | null;
+  notes?: string | null;
+  exercise_snapshot?: { name?: string | null; category?: string | null } | null;
+  activity_details?: ReadonlyArray<{
+    provider_name?: string | null;
+    detail_data?: unknown;
+  }> | null;
+}
+
+/**
+ * An entry's sport on web and mobile: the server's `activity_sport`, which
+ * reads the same provider data as the reports, else (an older server, or an
+ * entry the server did not classify) the entry's own fields.
+ */
+export function exerciseEntrySport(
+  entry: ExerciseEntrySportFields
+): ActivitySport {
+  if (entry.activity_sport) return entry.activity_sport;
+  const detail = entry.activity_details?.[0];
+  return classifyActivitySport({
+    exerciseName: entry.exercise_snapshot?.name,
+    category: entry.exercise_snapshot?.category,
+    notes: entry.notes,
+    providerName: detail?.provider_name,
+    detailData: detail?.detail_data,
+  }).sport;
+}

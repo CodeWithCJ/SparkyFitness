@@ -65,6 +65,18 @@ jest.mock('../../src/components/ShoePickerCard', () => ({
   __esModule: true,
   default: () => null,
 }));
+// The VO2 estimate switch reads the entry and saves through its own mutation;
+// it has its own tests, including which entries count as runs. This stub shows
+// which entry the screen hands it.
+jest.mock('../../src/components/Vo2EstimateForEntry', () => {
+  const { Text } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({ exerciseEntryId }: { exerciseEntryId: string }) => (
+      <Text testID="vo2-estimate-for-entry">{exerciseEntryId}</Text>
+    ),
+  };
+});
 // The chart draws with Skia; its data handling is covered by the hook tests.
 jest.mock('../../src/components/exerciseStats/HeartRateChart', () => {
   const { View } = require('react-native');
@@ -151,6 +163,21 @@ describe('CardioSessionScreen', () => {
     expect(screen.getAllByText('Pace').length).toBeGreaterThan(1);
     expect(screen.getByTestId('pace-chart')).toBeTruthy();
     expect(screen.getByText('Best 4:10 /km')).toBeTruthy();
+  });
+
+  it('hands the VO2 max estimate switch the entry, whatever its name says', () => {
+    mockDetail.mockReturnValue(detail());
+    const screen = render(
+      <CardioSessionScreen
+        {...props({
+          ...SESSION,
+          exerciseName: 'Morning activity',
+        } as typeof SESSION)}
+      />
+    );
+    expect(screen.getByTestId('vo2-estimate-for-entry').props.children).toBe(
+      SESSION.id
+    );
   });
 
   it('leaves out the pace card when the route is too short to read a pace from', () => {
