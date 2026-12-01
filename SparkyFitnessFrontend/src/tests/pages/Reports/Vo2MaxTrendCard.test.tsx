@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
+import { renderWithClient } from '@/tests/test-utils';
 import '@testing-library/jest-dom';
 import Vo2MaxTrendCard from '@/pages/Reports/Vo2MaxTrendCard';
 import { vo2MaxPoints } from '@/pages/Reports/vo2MaxTrend';
@@ -67,7 +68,7 @@ describe('Vo2MaxTrendCard', () => {
   const today = '2026-11-24';
 
   it('shows the latest reading, rating, fitness age and change', () => {
-    render(
+    renderWithClient(
       <Vo2MaxTrendCard
         metrics={metrics}
         profile={{ date_of_birth: '1991-05-01', gender: 'male' }}
@@ -81,7 +82,7 @@ describe('Vo2MaxTrendCard', () => {
   });
 
   it('asks for a date of birth and sex instead of guessing a rating', () => {
-    render(
+    renderWithClient(
       <Vo2MaxTrendCard
         metrics={metrics}
         profile={{ date_of_birth: null, gender: 'other' }}
@@ -94,7 +95,7 @@ describe('Vo2MaxTrendCard', () => {
   });
 
   it('hides the rating and fitness age without a date of birth', () => {
-    render(
+    renderWithClient(
       <Vo2MaxTrendCard
         metrics={metrics}
         profile={{ date_of_birth: null, gender: 'female' }}
@@ -107,7 +108,7 @@ describe('Vo2MaxTrendCard', () => {
   });
 
   it('renders nothing without a reading', () => {
-    const { container } = render(
+    const { container } = renderWithClient(
       <Vo2MaxTrendCard
         metrics={[{ entry_date: '2026-11-20', vo2_max: null }]}
         profile={undefined}
