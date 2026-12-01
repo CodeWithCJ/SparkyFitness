@@ -14,6 +14,9 @@ jest.mock('@/contexts/PreferencesContext', () => ({
   }),
 }));
 
+jest.mock('@/hooks/Settings/useWebFeatures', () => ({
+  useWebFeatures: () => ({ isShown: () => true }),
+}));
 jest.mock('@/api/api', () => ({ apiCall: jest.fn() }));
 let mockActiveUserId = 'test-user-id';
 jest.mock('@/hooks/useAuth', () => ({

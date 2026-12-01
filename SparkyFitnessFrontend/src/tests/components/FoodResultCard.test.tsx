@@ -16,6 +16,9 @@ jest.mock('@/contexts/PreferencesContext', () => ({
   ...jest.requireActual('@/contexts/PreferencesContext'),
   usePreferences: () => ({ frontOfPackRegion: 'none' }),
 }));
+jest.mock('@/hooks/Settings/useWebFeatures', () => ({
+  useWebFeatures: () => ({ isShown: () => true }),
+}));
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({
     activeUserId: 'user-1',
