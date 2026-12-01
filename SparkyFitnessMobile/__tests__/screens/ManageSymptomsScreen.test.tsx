@@ -84,7 +84,10 @@ describe('ManageSymptomsScreen', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    (useSymptomDefinitions as jest.Mock).mockReturnValue({ definitions: [] });
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [],
+      isLoaded: true,
+    });
     (useSymptomActions as jest.Mock).mockReturnValue({
       saveDefinition: { mutate: saveMutate },
       updateDefinition: { mutate: updateMutate },
@@ -103,6 +106,7 @@ describe('ManageSymptomsScreen', () => {
 
   it('hides a saved definition with an update', () => {
     (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      isLoaded: true,
       definitions: [definition({})],
     });
     const screen = renderScreen();
@@ -117,6 +121,7 @@ describe('ManageSymptomsScreen', () => {
 
   it('lists a hidden symptom once, under Hidden, and shows it again', () => {
     (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      isLoaded: true,
       definitions: [definition({ is_archived: true })],
     });
     const screen = renderScreen();
@@ -129,5 +134,17 @@ describe('ManageSymptomsScreen', () => {
       id: 'def-1',
       body: { is_archived: false },
     });
+  });
+
+  it('does not hide a built-in before the saved definitions have loaded', () => {
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [],
+      isLoaded: false,
+    });
+    const screen = renderScreen();
+
+    fireEvent.press(screen.getByLabelText('Hide Headache'));
+
+    expect(saveMutate).not.toHaveBeenCalled();
   });
 });

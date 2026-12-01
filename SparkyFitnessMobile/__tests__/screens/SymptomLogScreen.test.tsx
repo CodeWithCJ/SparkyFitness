@@ -130,7 +130,10 @@ describe('SymptomLogScreen back-dating', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    (useSymptomDefinitions as jest.Mock).mockReturnValue({ definitions: [] });
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [],
+      isLoaded: true,
+    });
     (useSymptomEntriesDetailed as jest.Mock).mockReturnValue({ entries: [] });
     (useSymptomEntry as jest.Mock).mockReturnValue({
       entry: null,
@@ -341,6 +344,7 @@ describe('SymptomLogScreen symptom chips', () => {
 
   it('leaves hidden symptoms out and lists each symptom once, pinned first', () => {
     (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      isLoaded: true,
       definitions: [
         definition({
           id: 'def-hay',
@@ -370,7 +374,10 @@ describe('SymptomLogScreen symptom chips', () => {
   });
 
   it('saves a built-in as a definition on its first log and sends its id', async () => {
-    (useSymptomDefinitions as jest.Mock).mockReturnValue({ definitions: [] });
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [],
+      isLoaded: true,
+    });
     saveDefinitionMutateAsync.mockResolvedValue({ id: 'new-def' });
     const screen = renderScreen();
 
@@ -386,5 +393,48 @@ describe('SymptomLogScreen symptom chips', () => {
         symptom_name_snapshot: 'Headache',
       })
     );
+  });
+
+  it('does not save a built-in as a definition before the saved ones have loaded', async () => {
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [],
+      isLoaded: false,
+    });
+    const screen = renderScreen();
+
+    fireEvent.press(screen.getByText('Headache'));
+    await save(screen);
+
+    expect(saveDefinitionMutateAsync).not.toHaveBeenCalled();
+    expect(logMutateAsync.mock.calls[0][0].symptom_id).toBeNull();
+  });
+
+  it('saves the definition once when Save is pressed again while it is pending', async () => {
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [],
+      isLoaded: true,
+    });
+    let finish: (v: { id: string }) => void = () => {};
+    saveDefinitionMutateAsync.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    const screen = renderScreen();
+
+    fireEvent.press(screen.getByText('Headache'));
+    const button = screen.getAllByText('Log Symptom').slice(-1)[0];
+    fireEvent.press(button);
+    // Past the footer's 700 ms press window, so only the in-flight guard stops it.
+    const realNow = Date.now();
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(realNow + 5000);
+    fireEvent.press(button);
+    nowSpy.mockRestore();
+    await act(async () => {
+      finish({ id: 'new-def' });
+    });
+
+    expect(saveDefinitionMutateAsync).toHaveBeenCalledTimes(1);
+    expect(logMutateAsync).toHaveBeenCalledTimes(1);
   });
 });

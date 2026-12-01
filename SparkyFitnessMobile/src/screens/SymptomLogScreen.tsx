@@ -33,6 +33,7 @@ import {
 } from '../hooks/useSymptoms';
 import { useAppLocale } from '../localization';
 import { useToday } from '../hooks/useDeviceClock';
+import { createInFlightGuard } from '../utils/duplicatePress';
 import { getTodayDate, toLocalDateString } from '../utils/dateUtils';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
@@ -71,7 +72,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
   const [openedOn] = useState(getTodayDate);
   const targetDate = date || openedOn;
 
-  const { definitions } = useSymptomDefinitions();
+  const { definitions, isLoaded: definitionsLoaded } = useSymptomDefinitions();
   // The same list the web offers: hidden symptoms left out, one chip each.
   const choices = sortSymptomChoices(buildSymptomChoices(definitions));
   const { entries } = useSymptomEntriesDetailed({
@@ -266,7 +267,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
     }
   };
 
-  const handleSave = async () => {
+  const saveEntry = async () => {
     if (!symptomName.trim()) {
       Alert.alert(
         t('common.error', { defaultValue: 'Error' }),
@@ -282,7 +283,9 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
     let entrySymptomId = symptomId;
     if (!entrySymptomId && !existingEntry && selectedChoice) {
       entrySymptomId = selectedChoice.definitionId;
-      if (!entrySymptomId) {
+      // Saving a built-in overwrites a saved definition of the same name, so
+      // wait until the saved ones have loaded; until then log without an id.
+      if (!entrySymptomId && definitionsLoaded) {
         try {
           const def = await saveDefinition.mutateAsync(
             definitionBodyFromChoice(selectedChoice)
@@ -328,6 +331,17 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       await logEntry.mutateAsync(payload);
     }
     navigation.goBack();
+  };
+
+  // One save at a time, covering the definition request and the log together.
+  const [saveGuard] = useState(createInFlightGuard);
+  const handleSave = async () => {
+    if (!saveGuard.tryEnter()) return;
+    try {
+      await saveEntry();
+    } finally {
+      saveGuard.leave();
+    }
   };
 
   const handleEndNow = async () => {
@@ -396,6 +410,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
             onPress: handleSave,
             busy:
               Boolean(entryId && !existingEntry && isEntryLoading) ||
+              saveDefinition.isPending ||
               logEntry.isPending ||
               updateEntry.isPending,
             identifier: 'symptom-log-save',
@@ -421,6 +436,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
             onPress: handleSave,
             busy:
               Boolean(entryId && !existingEntry && isEntryLoading) ||
+              saveDefinition.isPending ||
               logEntry.isPending ||
               updateEntry.isPending,
             identifier: 'symptom-log-save',
@@ -823,6 +839,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
             onPress={handleSave}
             busy={
               Boolean(entryId && !existingEntry && isEntryLoading) ||
+              saveDefinition.isPending ||
               logEntry.isPending ||
               updateEntry.isPending
             }

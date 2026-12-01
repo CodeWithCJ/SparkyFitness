@@ -12,6 +12,8 @@ import {
 } from '@workspace/shared';
 import {
   getBuiltInSymptomLabels,
+  getSymptomCategoryLabel,
+  getSymptomScaleLabel,
   translateBuiltInSymptomLabel,
 } from '../utils/symptomLabels';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -22,7 +24,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'ManageSymptoms'>;
 export default function ManageSymptomsScreen({ navigation }: Props) {
   const { t } = useTranslation();
   const builtInLabels = getBuiltInSymptomLabels(t);
-  const { definitions } = useSymptomDefinitions();
+  const { definitions, isLoaded } = useSymptomDefinitions();
   const { saveDefinition, updateDefinition } = useSymptomActions();
   const builtInNames = new Set(BUILT_IN_SYMPTOM_DEFINITIONS.map((d) => d.name));
   const choices = sortSymptomChoices(buildSymptomChoices(definitions));
@@ -101,13 +103,18 @@ export default function ManageSymptomsScreen({ navigation }: Props) {
                     )}
                   </View>
                   <Text className="text-xs text-text-muted">
-                    {c.category} · {c.scaleType}
+                    {getSymptomCategoryLabel(t, c.category)} ·{' '}
+                    {getSymptomScaleLabel(t, c.scaleType)}
                     {c.isEpisodic
                       ? ` · ${t('symptoms.isEpisodic', { defaultValue: 'Duration-based episodes' })}`
                       : ''}
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
+                  // A built-in with no saved definition is hidden by saving
+                  // it, which would overwrite a saved one the app has not
+                  // loaded yet.
+                  disabled={!c.definitionId && !isLoaded}
                   onPress={() => hide(c)}
                   accessibilityRole="button"
                   accessibilityLabel={t('symptoms.hideA11y', {
