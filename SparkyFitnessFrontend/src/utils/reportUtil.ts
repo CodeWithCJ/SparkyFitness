@@ -54,11 +54,6 @@ export const effectiveCalorieGoal = (
 ): number | undefined =>
   balance ? (eatenCalories ?? balance.eaten) + balance.remaining : undefined;
 
-interface StressDataPoint {
-  time: string;
-  stress_level: number;
-}
-
 interface NutrientTotals {
   calories?: number;
   protein?: number;
@@ -1100,50 +1095,6 @@ export const formatCustomChartData = (
         notes: d.notes,
       };
     });
-  }
-};
-
-export const parseStressMeasurement = (
-  value: string | number
-): StressDataPoint[] => {
-  if (typeof value !== 'string') return [];
-
-  let cleaned = value.trim();
-
-  if (cleaned.startsWith('{"{') || cleaned.startsWith('{"{\\"')) {
-    cleaned = `[${cleaned.substring(1, cleaned.length - 1)}]`;
-  }
-
-  cleaned = cleaned.replace(/\\"/g, '"');
-
-  cleaned = cleaned.replace(/"(\{.*?\})"/g, '$1');
-
-  if (cleaned.match(/\}\s*\{/)) {
-    cleaned = `[${cleaned.replace(/\}\s*\{/g, '},{')}]`;
-  }
-
-  try {
-    const parsed: unknown = JSON.parse(cleaned);
-
-    if (Array.isArray(parsed)) {
-      const result: StressDataPoint[] = [];
-      parsed.forEach((val) => {
-        if (Array.isArray(val)) {
-          result.push(...(val as StressDataPoint[]));
-        } else if (typeof val === 'object' && val !== null) {
-          result.push(val as StressDataPoint);
-        }
-      });
-      return result;
-    }
-
-    if (typeof parsed === 'object' && parsed !== null) {
-      return [parsed as StressDataPoint];
-    }
-
-    return [];
-  } catch (error) {
-    return [];
   }
 };
 

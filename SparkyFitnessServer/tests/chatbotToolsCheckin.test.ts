@@ -1729,7 +1729,8 @@ describe('check-in tool output size and local times', () => {
     ).mockResolvedValue([
       {
         id: 'm1',
-        value: '[[1780000000000,30]]',
+        value:
+          '{"{\\"time\\":\\"2026-06-01T00:00:00+00:00\\",\\"stress_level\\":30}"}',
         notes: null,
         entry_date: '2026-06-01',
         created_at: '2026-06-01T09:00:00Z',

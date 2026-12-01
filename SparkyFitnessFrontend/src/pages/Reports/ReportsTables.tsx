@@ -52,11 +52,10 @@ import {
   entryCaloriesCounted,
   isBodyweightModality,
   isRawSeriesCategory,
-  isRawSeriesValue,
   resolveExerciseModality,
   setVolumeKg,
 } from '@workspace/shared';
-import { parseStressMeasurement } from '@/utils/reportUtil';
+import { rawSeriesSummary } from '@/utils/rawStressSeries';
 
 /** Timed sets carry no reps, so an entry made only of them has no range. */
 const formatRepRange = (sets: DailyExerciseEntry['sets']) => {
@@ -450,20 +449,6 @@ const ReportsTables = ({
       (a, b) =>
         new Date(b.entry_date).getTime() - new Date(a.entry_date).getTime()
     );
-
-  // A raw data series (Garmin's "Raw Stress Data") is a whole day of readings
-  // for the stress chart: its table cell says how many readings the day has
-  // instead of printing them. The CSV export keeps the full value.
-  const rawSeriesCellText = (value: string): string => {
-    const readings = parseStressMeasurement(value).length;
-    return readings > 0
-      ? t('reportsTables.rawSeriesReadings', {
-          count: readings,
-          defaultValue_one: 'Data series, {{count}} reading',
-          defaultValue_other: 'Data series, {{count}} readings',
-        })
-      : t('reportsTables.rawSeries', 'Data series');
-  };
 
   return (
     <div className="space-y-6">
@@ -1102,11 +1087,8 @@ const ReportsTables = ({
                         );
 
                         const numericValue = parseFloat(measurement.value);
-                        const displayValue = isRawSeriesValue(
-                          measurement.value,
-                          category
-                        )
-                          ? rawSeriesCellText(measurement.value)
+                        const displayValue = holdsRawSeries
+                          ? rawSeriesSummary(t, measurement.value)
                           : Number.isNaN(numericValue)
                             ? measurement.value
                             : isWeight

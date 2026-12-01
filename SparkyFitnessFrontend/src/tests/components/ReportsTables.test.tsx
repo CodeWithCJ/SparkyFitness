@@ -31,8 +31,6 @@ jest.mock('react-i18next', () => ({
       return text.replace('{{count}}', String(count));
     },
   }),
-  // ReportsTables reads the stress parser from reportUtil, which sets up i18n.
-  initReactI18next: { type: '3rdParty', init: () => {} },
 }));
 
 jest.mock('@/contexts/PreferencesContext', () => ({
@@ -262,9 +260,9 @@ describe('ReportsTables raw data series', () => {
   } as unknown as CustomCategoriesResponse;
   // The PostgreSQL array literal Garmin syncs store today.
   const storedSeries =
-    '{"{\\"timestamp\\":1780000000000,\\"stressLevel\\":30}",' +
-    '"{\\"timestamp\\":1780000180000,\\"stressLevel\\":32}",' +
-    '"{\\"timestamp\\":1780000360000,\\"stressLevel\\":25}"}';
+    '{"{\\"time\\":\\"2026-05-15T00:00:00+00:00\\",\\"stress_level\\":30}",' +
+    '"{\\"time\\":\\"2026-05-15T00:03:00+00:00\\",\\"stress_level\\":32}",' +
+    '"{\\"time\\":\\"2026-05-15T00:06:00+00:00\\",\\"stress_level\\":25}"}';
 
   const renderStressTable = (values: string[]) =>
     render(
@@ -299,7 +297,7 @@ describe('ReportsTables raw data series', () => {
     renderStressTable([storedSeries]);
 
     expect(screen.getByText('Data series, 3 readings')).toBeInTheDocument();
-    expect(screen.queryByText(/stressLevel/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/stress_level/)).not.toBeInTheDocument();
     expect(screen.getByText('Source: Garmin')).toBeInTheDocument();
   });
 
@@ -310,6 +308,47 @@ describe('ReportsTables raw data series', () => {
     expect(
       screen.getByRole('columnheader', { name: 'Value' })
     ).toBeInTheDocument();
+  });
+
+  it('prints a long bracketed note of an ordinary text category as it is', () => {
+    const journal = {
+      id: 'cat-journal',
+      name: 'Journal',
+      display_name: null,
+      measurement_type: 'N/A',
+      data_type: 'text',
+    } as unknown as CustomCategoriesResponse;
+    const note = `[Morning] ${'slept badly and woke up twice. '.repeat(10)}`;
+    render(
+      <ReportsTables
+        tabularData={[]}
+        exerciseEntries={[]}
+        measurementData={[]}
+        customCategories={[journal]}
+        customMeasurementsData={[
+          {
+            id: 'j1',
+            category_id: 'cat-journal',
+            entry_date: '2026-05-15',
+            entry_timestamp: null,
+            value: note,
+            notes: null,
+          } as unknown as CustomMeasurementsResponse,
+        ]}
+        prData={undefined}
+        selectedTable="category:cat-journal"
+        onSelectedTableChange={() => {}}
+        onExportFoodDiary={() => {}}
+        onExportBodyMeasurements={() => {}}
+        onExportCustomMeasurements={() => {}}
+        onExportExerciseEntries={() => {}}
+        customNutrients={[]}
+      />
+    );
+
+    expect(note.length).toBeGreaterThan(200);
+    expect(screen.getByText(note.trim())).toBeInTheDocument();
+    expect(screen.queryByText(/Data series/)).not.toBeInTheDocument();
   });
 
   it('says data series when no readings can be read', () => {

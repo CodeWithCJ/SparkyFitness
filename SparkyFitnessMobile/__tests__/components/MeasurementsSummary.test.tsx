@@ -285,7 +285,8 @@ describe('MeasurementsSummary', () => {
           {
             id: 'entry-raw',
             category_id: 'cat-raw',
-            value: '[{"timestamp":1780000000000,"stressLevel":30}]',
+            value:
+              '{"{\\"time\\":\\"2024-06-15T08:00:00+00:00\\",\\"stress_level\\":30}"}',
             entry_date: '2024-06-15',
             source: 'manual',
             custom_categories: {
@@ -298,6 +299,32 @@ describe('MeasurementsSummary', () => {
       />
     );
     expect(toJSON()).toBeNull();
+  });
+
+  test('Diary still shows a long note that starts with a bracket in an ordinary text category', () => {
+    const note = `[Morning] ${'slept badly and woke up twice. '.repeat(10)}`;
+    const { getByText } = render(
+      <MeasurementsSummary
+        measurements={undefined}
+        customMeasurements={[
+          {
+            id: 'entry-journal',
+            category_id: 'cat-journal',
+            value: note,
+            entry_date: '2024-06-15',
+            source: 'manual',
+            custom_categories: {
+              name: 'Journal',
+              measurement_type: 'N/A',
+              frequency: 'Daily',
+              data_type: 'text',
+            },
+          },
+        ]}
+      />
+    );
+    expect(note.length).toBeGreaterThan(200);
+    expect(getByText('Journal')).toBeTruthy();
   });
 
   test('manual entry with value 0 still appears', () => {

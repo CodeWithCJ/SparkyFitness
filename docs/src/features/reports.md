@@ -177,7 +177,7 @@ The **Table** tab gives you the raw data behind everything above:
 - **Table switcher:** select between **All**, **Food Diary**, **Exercise Entries**, **Body Measurements**, and any **custom measurement category** you've created.
 - **Filters:** the **Exercise Entries** table can be filtered by exercise name and by set type.
 - **Download (CSV):** every table has a download button, so you can export your food diary, exercise entries, body measurements, or custom measurement data to use in a spreadsheet or any other tool.
-- **Raw Stress Data:** the Garmin stress series is a whole day of readings, so its table shows how many readings each day has (for example *Data series, 412 readings*) instead of printing them. Its CSV download keeps the full series.
+- **Raw Stress Data:** the Garmin stress series is a whole day of readings, so its table shows how many readings each stored series has (for example *Data series, 412 readings*, or just *Data series* when none can be read) instead of printing them. A copy saved by an older version of the check-in, or a row logged by hand, is listed as its own row. The CSV download keeps the full series.
 
 
 ## Related pages

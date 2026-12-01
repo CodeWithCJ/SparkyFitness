@@ -359,8 +359,8 @@ describe('exportCustomMeasurement', () => {
     global.URL.revokeObjectURL = jest.fn();
 
     const series =
-      '{"{\\"timestamp\\":1780000000000,\\"stressLevel\\":30}",' +
-      '"{\\"timestamp\\":1780000180000,\\"stressLevel\\":32}"}';
+      '{"{\\"time\\":\\"2026-05-15T00:00:00+00:00\\",\\"stress_level\\":30}",' +
+      '"{\\"time\\":\\"2026-05-15T00:03:00+00:00\\",\\"stress_level\\":32}"}';
 
     await exportCustomMeasurement({
       loggingLevel: 'ERROR',

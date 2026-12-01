@@ -4,16 +4,18 @@ import { useCheckInLogic } from '@/hooks/CheckIn/useCheckInLogic';
 // #3848: Garmin syncs store each day's stress readings as one text value of
 // the "Raw Stress Data" category, for the stress chart. The check-in must not
 // offer it as a field (a value saved there would be a second series for the
-// day) nor list it among recent measurements.
+// day) nor list the synced series among recent measurements, but a manual
+// copy an older check-in saved stays listed so it can be deleted.
 
-const stressCategory = {
-  id: 'cat-stress',
+// A recent row carries its category as the server joins it: without an id.
+const stressJoined = {
   name: 'Raw Stress Data',
   display_name: null,
   measurement_type: 'JSON',
   data_type: 'text',
   frequency: 'Daily',
 };
+const stressCategory = { id: 'cat-stress', ...stressJoined };
 const moodCategory = {
   id: 'cat-mood',
   name: 'Mood notes',
@@ -22,20 +24,22 @@ const moodCategory = {
   data_type: 'text',
   frequency: 'Daily',
 };
-const hrvCategory = {
-  id: 'cat-hrv',
+const hrvJoined = {
   name: 'HRV',
   display_name: null,
   measurement_type: 'ms',
   data_type: 'numeric',
   frequency: 'Daily',
 };
+const hrvCategory = { id: 'cat-hrv', ...hrvJoined };
 const series = `{${Array.from(
   { length: 20 },
-  (_, i) => `"{\\"timestamp\\":${1780000000000 + i * 180000},\\"value\\":30}"`
+  (_, i) =>
+    `"{\\"time\\":\\"2026-05-15T00:${String(i).padStart(2, '0')}:00+00:00\\",\\"stress_level\\":30}"`
 ).join(',')}}`;
 
-const mockCustomCategories = [stressCategory, moodCategory, hrvCategory];
+const allCategories = [stressCategory, moodCategory, hrvCategory];
+let mockCustomCategories: typeof allCategories = allCategories;
 const mockExistingCustom = [
   { id: 'e1', category_id: 'cat-stress', value: series, notes: '' },
   { id: 'e2', category_id: 'cat-mood', value: 'calm', notes: '' },
@@ -48,7 +52,19 @@ const mockRecentCustom = [
     entry_hour: null,
     entry_timestamp: '2026-05-15T12:00:00.000Z',
     value: series,
-    custom_categories: stressCategory,
+    source: 'garmin',
+    custom_categories: stressJoined,
+  },
+  // The manual copy the old check-in form saved next to Garmin's series.
+  {
+    id: 'r4',
+    category_id: 'cat-stress',
+    entry_date: '2026-05-15',
+    entry_hour: null,
+    entry_timestamp: '2026-05-15T10:00:00.000Z',
+    value: series,
+    source: 'manual',
+    custom_categories: stressJoined,
   },
   {
     id: 'r2',
@@ -57,9 +73,11 @@ const mockRecentCustom = [
     entry_hour: null,
     entry_timestamp: '2026-05-15T08:00:00.000Z',
     value: '41',
-    custom_categories: hrvCategory,
+    source: 'manual',
+    custom_categories: hrvJoined,
   },
-  // A series under a category whose name and unit were changed by hand.
+  // A long text that starts with a bracket, in a category of the person's
+  // own: screens decide by category, so it is shown like any other value.
   {
     id: 'r3',
     category_id: 'cat-renamed',
@@ -67,8 +85,8 @@ const mockRecentCustom = [
     entry_hour: null,
     entry_timestamp: '2026-05-14T12:00:00.000Z',
     value: series,
+    source: 'manual',
     custom_categories: {
-      id: 'cat-renamed',
       name: 'My stress',
       measurement_type: 'text',
       data_type: 'text',
@@ -134,6 +152,10 @@ jest.mock('@/hooks/Fasting/useFasting', () => ({
 }));
 
 describe('useCheckInLogic with a raw data series', () => {
+  beforeEach(() => {
+    mockCustomCategories = allCategories;
+  });
+
   it('does not offer the series category as a check-in field', () => {
     const { result } = renderHook(() => useCheckInLogic('u1'));
 
@@ -144,9 +166,24 @@ describe('useCheckInLogic with a raw data series', () => {
     expect(result.current.customValues).toEqual({ 'cat-mood': 'calm' });
   });
 
-  it('leaves series out of the recent measurements', () => {
+  it('lists a manual copy of the series, not the synced series, among recent measurements', () => {
     const { result } = renderHook(() => useCheckInLogic('u1'));
 
-    expect(result.current.recentMeasurements.map((m) => m.id)).toEqual(['r2']);
+    const recent = result.current.recentMeasurements;
+    expect(recent.map((m) => m.id).sort()).toEqual(['r2', 'r3', 'r4']);
+    // The copy keeps its category, which RecentActivity summarises.
+    expect(recent.find((m) => m.id === 'r4')?.custom_categories?.name).toBe(
+      'Raw Stress Data'
+    );
+  });
+
+  it('keeps the copy summarised while the category list is not loaded', () => {
+    mockCustomCategories = [];
+    const { result } = renderHook(() => useCheckInLogic('u1'));
+
+    const copy = result.current.recentMeasurements.find((m) => m.id === 'r4');
+    expect(copy?.custom_categories?.name).toBe('Raw Stress Data');
+    expect(copy?.custom_categories?.measurement_type).toBe('JSON');
+    expect(copy?.custom_categories?.id).toBe('cat-stress');
   });
 });

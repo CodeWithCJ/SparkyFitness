@@ -158,10 +158,11 @@ const UseLastButton: React.FC<{
  * source 'manual'. Presentation (primary vs More) is partitioned separately
  * from the form model.
  *
- * Raw data series (Garmin's "Raw Stress Data", `isRawSeriesCategory`) are the
- * one exception: a sync writes a whole day of readings there for the stress
- * chart, so they are never something to type in, and a value saved here would
- * be a second, manual series for that day (#3848).
+ * Raw data series (`isRawSeriesCategory`: Garmin's "Raw Stress Data", or any
+ * category with the JSON unit) are left out: Garmin syncs write a whole day of
+ * readings into "Raw Stress Data" for the stress chart, a JSON unit marks a
+ * category as holding such series, and a value saved here would be a second,
+ * manual series for that day (#3848).
  */
 function isDailyCustomCategory(category: {
   name: string;
@@ -314,10 +315,12 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     });
 
   // Filter BEFORE presentation: the manual Daily editor only exposes eligible
-  // Daily categories. Health-sync categories (and Hourly/All/Unlimited) never
-  // reach the form state, so they cannot flood the screen. Memoized so the
+  // Daily categories. Hourly/All/Unlimited categories and raw data series never
+  // reach the form state; health-sync names do, collapsed under "More
+  // categories" so they cannot flood the screen. Memoized so the
   // reconciliation effect below has a stable identity across renders.
-  /** FORM MODEL: every Daily category (health-sync names included). Used by
+  /** FORM MODEL: every Daily category (health-sync names included), except
+   * raw data series (see `isDailyCustomCategory`). Used by
    * syncCustomForm / reconciliation / dirty preservation — never the
    * presentation partition, so a value typed inside "More categories" is
    * always part of the form regardless of expansion. Saving goes through
@@ -1390,8 +1393,8 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     clear: t('common.clear', { defaultValue: 'Clear' }),
   };
 
-  // Daily manual editor: exactly one editable row per category. Health-sync
-  // categories and Hourly/All/Unlimited never reach this renderer.
+  // Daily manual editor: exactly one editable row per category. Hourly/All/
+  // Unlimited categories and raw data series never reach this renderer.
   const renderCustomCategory = (
     cat: NonNullable<typeof customCategories>[number]
   ) => {

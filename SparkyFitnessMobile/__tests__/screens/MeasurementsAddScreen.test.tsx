@@ -1305,7 +1305,8 @@ describe('MeasurementsAddScreen — custom measurements', () => {
       customEntry({
         id: 'e-raw',
         category_id: 'stress-raw',
-        value: '[{"timestamp":1780000000000,"stressLevel":30}]',
+        value:
+          '{"{\\"time\\":\\"2024-06-15T08:00:00+00:00\\",\\"stress_level\\":30}"}',
         source: 'manual',
       }),
     ]);

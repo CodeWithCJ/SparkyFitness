@@ -5,14 +5,21 @@ import {
   isRawSeriesValue,
 } from '@workspace/shared';
 
-// What Garmin stores today: a JS array written straight into a text column,
-// which PostgreSQL turns into an array literal of quoted JSON objects.
+// What Garmin stores today: a JS array of {time, stress_level} readings
+// written straight into a text column, which becomes a PostgreSQL array
+// literal of quoted JSON objects.
+const readingTime = (i: number) =>
+  `2026-06-01T00:${String(i * 3).padStart(2, '0')}:00+00:00`;
 const postgresArrayLiteral = `{${Array.from(
   { length: 20 },
-  (_, i) => `"{\\"timestamp\\":${1780000000000 + i * 180000},\\"value\\":30}"`
+  (_, i) => `"{\\"time\\":\\"${readingTime(i)}\\",\\"stress_level\\":30}"`
 ).join(',')}}`;
+// The same readings as a plain JSON array.
 const jsonSeries = JSON.stringify(
-  Array.from({ length: 20 }, (_, i) => [1780000000000 + i * 180000, 30])
+  Array.from({ length: 20 }, (_, i) => ({
+    time: readingTime(i),
+    stress_level: 30,
+  }))
 );
 
 describe('isRawSeriesCategory', () => {
