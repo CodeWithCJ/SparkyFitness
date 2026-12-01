@@ -6686,6 +6686,12 @@
     "noCustomSymptoms": "No custom symptoms created yet.",
     "createFirst": "+ Create Custom Symptom",
     "builtInTemplates": "Standard Templates",
+    "yourSymptoms": "Your Symptoms",
+    "hide": "Hide",
+    "hideA11y": "Hide {{name}}",
+    "show": "Show",
+    "showA11y": "Show {{name}}",
+    "hiddenSection": "Hidden",
     "namePlaceholder": "e.g. Migraine, Knee Pain, Acid Reflux",
     "categories": {
       "general": "General",

@@ -41,8 +41,12 @@ import {
   translateBuiltInSymptomLabel,
 } from '../utils/symptomLabels';
 import {
-  BUILT_IN_SYMPTOM_DEFINITIONS,
   BUILT_IN_OPTIONS,
+  buildSymptomChoices,
+  definitionBodyFromChoice,
+  slugifySymptomName,
+  sortSymptomChoices,
+  type SymptomChoice,
   type SymptomScaleType,
   type SymptomImpact,
   type CreateSymptomEntryBody,
@@ -68,6 +72,8 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
   const targetDate = date || openedOn;
 
   const { definitions } = useSymptomDefinitions();
+  // The same list the web offers: hidden symptoms left out, one chip each.
+  const choices = sortSymptomChoices(buildSymptomChoices(definitions));
   const { entries } = useSymptomEntriesDetailed({
     fromDate: targetDate,
     toDate: targetDate,
@@ -86,6 +92,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
   const [symptomId, setSymptomId] = useState<string | null>(
     existingEntry?.symptom_id ?? null
   );
+  const [pickedName, setPickedName] = useState<string | null>(null);
   const [isEpisodic, setIsEpisodic] = useState(
     Boolean(existingEntry?.started_at)
   );
@@ -165,8 +172,15 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
     }
   }
 
-  const { logEntry, updateEntry, endEpisode, removeEntry } =
+  const { logEntry, updateEntry, endEpisode, removeEntry, saveDefinition } =
     useSymptomActions();
+
+  const matchesChoice = (c: SymptomChoice) =>
+    symptomName === c.displayName ||
+    symptomName === c.name ||
+    (symptomName.trim() !== '' && slugifySymptomName(symptomName) === c.name);
+  // Only a tapped chip counts as a pick; typed text stays free text.
+  const selectedChoice = choices.find((c) => c.name === pickedName);
 
   const getImpactLabel = (imp: SymptomImpact) => {
     switch (imp) {
@@ -263,10 +277,30 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       return;
     }
 
+    // A built-in becomes a saved definition the first time it is logged, as on
+    // the web, so the entry can point at it.
+    let entrySymptomId = symptomId;
+    if (!entrySymptomId && !existingEntry && selectedChoice) {
+      entrySymptomId = selectedChoice.definitionId;
+      if (!entrySymptomId) {
+        try {
+          const def = await saveDefinition.mutateAsync(
+            definitionBodyFromChoice(selectedChoice)
+          );
+          entrySymptomId = def.id;
+        } catch {
+          return;
+        }
+      }
+    }
+
     const effectiveDate = existingEntry?.entry_date ?? targetDate;
     const payload: CreateSymptomEntryBody = {
-      symptom_name_snapshot: symptomName.trim(),
-      symptom_id: symptomId,
+      symptom_name_snapshot:
+        !existingEntry && selectedChoice
+          ? selectedChoice.displayName
+          : symptomName.trim(),
+      symptom_id: entrySymptomId,
       severity,
       // A moved start re-derives the day on the server, in the profile timezone.
       entry_date: isEpisodic && startMoved ? undefined : effectiveDate,
@@ -420,19 +454,22 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                 {t('symptoms.symptom', { defaultValue: 'Symptom' })}
               </Text>
               <View className="flex-row flex-wrap gap-1.5">
-                {definitions.map((def) => {
-                  const selected = symptomName === def.name;
+                {choices.map((choice) => {
+                  const selected = symptomId
+                    ? choice.definitionId === symptomId
+                    : matchesChoice(choice);
                   return (
                     <TouchableOpacity
-                      key={def.id}
-                      onPress={() =>
+                      key={choice.name}
+                      onPress={() => {
                         handleSelectSymptom(
-                          def.name,
-                          def.id,
-                          def.scale_type,
-                          def.is_episodic
-                        )
-                      }
+                          choice.displayName,
+                          choice.definitionId ?? undefined,
+                          choice.scaleType,
+                          choice.isEpisodic
+                        );
+                        setPickedName(choice.name);
+                      }}
                       className={`px-3 py-2 rounded-xl border ${
                         selected
                           ? 'bg-accent-primary border-accent-primary'
@@ -444,39 +481,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                           selected ? 'text-white' : 'text-text-primary'
                         }`}
                       >
-                        {def.name}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-
-                {BUILT_IN_SYMPTOM_DEFINITIONS.map((builtIn) => {
-                  const selected =
-                    symptomName === builtIn.displayName ||
-                    symptomName === builtIn.name;
-                  return (
-                    <TouchableOpacity
-                      key={builtIn.name}
-                      onPress={() =>
-                        handleSelectSymptom(
-                          builtIn.displayName,
-                          undefined,
-                          builtIn.scaleType,
-                          builtIn.isEpisodic
-                        )
-                      }
-                      className={`px-3 py-2 rounded-xl border ${
-                        selected
-                          ? 'bg-accent-primary border-accent-primary'
-                          : 'bg-surface border-border'
-                      }`}
-                    >
-                      <Text
-                        className={`text-xs font-semibold ${
-                          selected ? 'text-white' : 'text-text-primary'
-                        }`}
-                      >
-                        {tr(builtIn.displayName)}
+                        {tr(choice.displayName)}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -490,7 +495,10 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                 })}
                 placeholderTextColor={textMuted || '#94a3b8'}
                 value={symptomName}
-                onChangeText={(text) => handleSelectSymptom(text)}
+                onChangeText={(text) => {
+                  handleSelectSymptom(text);
+                  setPickedName(null);
+                }}
                 className="bg-surface border border-border rounded-xl px-3.5 py-2.5 text-sm text-text-primary mt-2"
               />
             </View>

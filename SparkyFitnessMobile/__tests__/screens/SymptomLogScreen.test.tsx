@@ -92,6 +92,7 @@ jest.mock('@react-navigation/native', () => ({
 }));
 
 const logMutateAsync = jest.fn().mockResolvedValue(undefined);
+const saveDefinitionMutateAsync = jest.fn();
 
 const insets = { top: 0, bottom: 0, left: 0, right: 0 };
 const frame = { x: 0, y: 0, width: 390, height: 844 };
@@ -136,6 +137,10 @@ describe('SymptomLogScreen back-dating', () => {
       isLoading: false,
     });
     (useSymptomActions as jest.Mock).mockReturnValue({
+      saveDefinition: {
+        mutateAsync: saveDefinitionMutateAsync,
+        isPending: false,
+      },
       logEntry: { mutateAsync: logMutateAsync, isPending: false },
       updateEntry: { mutateAsync: jest.fn(), isPending: false },
       endEpisode: { mutateAsync: jest.fn(), isPending: false },
@@ -291,5 +296,95 @@ describe('SymptomLogScreen back-dating', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('SymptomLogScreen symptom chips', () => {
+  beforeAll(async () => {
+    await initializeI18n('en');
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (useSymptomEntriesDetailed as jest.Mock).mockReturnValue({ entries: [] });
+    (useSymptomEntry as jest.Mock).mockReturnValue({
+      entry: null,
+      isLoading: false,
+    });
+    (useSymptomActions as jest.Mock).mockReturnValue({
+      saveDefinition: {
+        mutateAsync: saveDefinitionMutateAsync,
+        isPending: false,
+      },
+      logEntry: { mutateAsync: logMutateAsync, isPending: false },
+      updateEntry: { mutateAsync: jest.fn(), isPending: false },
+      endEpisode: { mutateAsync: jest.fn(), isPending: false },
+      removeEntry: { mutateAsync: jest.fn(), isPending: false },
+    });
+  });
+
+  const definition = (over: Record<string, unknown>) => ({
+    id: 'def-1',
+    name: 'migraine',
+    display_name: 'Migraine',
+    template: 'pain',
+    category: 'head',
+    scale_type: '1-10',
+    is_episodic: true,
+    is_glp1_flagged: false,
+    is_pinned: false,
+    is_archived: false,
+    sections: null,
+    custom_field_defs: [],
+    ...over,
+  });
+
+  it('leaves hidden symptoms out and lists each symptom once, pinned first', () => {
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [
+        definition({
+          id: 'def-hay',
+          name: 'hay_fever',
+          display_name: 'Hay fever',
+          is_archived: true,
+        }),
+        definition({
+          id: 'def-rash',
+          name: 'rash',
+          display_name: 'Rash',
+          is_pinned: true,
+        }),
+      ],
+    });
+    const screen = renderScreen();
+
+    expect(screen.queryByText('Hay fever')).toBeNull();
+    expect(screen.queryByText('hay_fever')).toBeNull();
+    expect(screen.getAllByText('Rash')).toHaveLength(1);
+    expect(screen.getAllByText('Headache')).toHaveLength(1);
+    // The pinned symptom comes first among the chips.
+    const labels = screen
+      .getAllByText(/^(Rash|Headache|Migraine)$/)
+      .map((n) => n.props.children);
+    expect(labels[0]).toBe('Rash');
+  });
+
+  it('saves a built-in as a definition on its first log and sends its id', async () => {
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({ definitions: [] });
+    saveDefinitionMutateAsync.mockResolvedValue({ id: 'new-def' });
+    const screen = renderScreen();
+
+    fireEvent.press(screen.getByText('Headache'));
+    await save(screen);
+
+    expect(saveDefinitionMutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'headache', display_name: 'Headache' })
+    );
+    expect(logMutateAsync.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        symptom_id: 'new-def',
+        symptom_name_snapshot: 'Headache',
+      })
+    );
   });
 });
