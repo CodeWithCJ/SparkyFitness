@@ -145,6 +145,7 @@ import {
   equivalentQuantityOnSwitch,
   foodInfoToUnitVariant,
   formatQuantityUnitLabel,
+  formatConvertedQuantity,
   formatServingSizeDisplay,
   formatVariantLabel,
   nutritionMatches,
@@ -1068,11 +1069,13 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   // ones like the web's unit list. Saved foods only: a draft or adjusted
   // serving, a recipe import, a cooked-weight entry and the pick-an-item modes
   // (which hand back a variant id) keep their own flows.
+  // Only a saved unit: while the food's units load, the shown serving is a
+  // stand-in, and converting from it could offer a unit the food already has.
   const shownUnitVariant = useMemo(
     () =>
-      selectorVariants.find((variant) => variant.id === selectedVariantId) ??
+      localUnitVariants.find((variant) => variant.id === selectedVariantId) ??
       null,
-    [selectedVariantId, selectorVariants]
+    [localUnitVariants, selectedVariantId]
   );
   const { buildConvertedVariant } = useUnitConversion({
     variants: localUnitVariants,
@@ -1305,7 +1308,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       setQuantityText(
         amount === undefined
           ? String(converted.serving_size)
-          : formatServingSizeDisplay(amount)
+          : formatConvertedQuantity(amount)
       );
     },
     [buildConvertedVariant, quantity, shownUnitVariant]
@@ -1337,7 +1340,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
               displayValues
             );
         if (sameFoodAmount !== undefined) {
-          setQuantityText(formatServingSizeDisplay(sameFoodAmount));
+          setQuantityText(formatConvertedQuantity(sameFoodAmount));
           return;
         }
         const amount = recipeImportTarget

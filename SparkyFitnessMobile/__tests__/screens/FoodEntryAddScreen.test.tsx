@@ -733,6 +733,17 @@ describe('FoodEntryAddScreen', () => {
       expect(screen.queryByText('mg')).toBeTruthy();
     });
 
+    it("offers nothing to convert to while the food's units are still loading", () => {
+      mockUseFoodVariants.mockReturnValue({
+        variants: undefined,
+        isLoading: true,
+        isError: false,
+      });
+      const screen = renderScreen({ item: gramFood, mealTypeId: 'meal-1' });
+      expect(screen.queryByText('oz')).toBeNull();
+      expect(screen.queryByText('kg')).toBeNull();
+    });
+
     it('does not offer units to convert to when the screen only picks an item', () => {
       const screen = renderScreen({
         item: gramFood,
