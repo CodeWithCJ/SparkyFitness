@@ -10,7 +10,7 @@
  * The metrics endpoint carries each source's last reading forward onto later
  * days, so a day can hold a stale value next to a fresh one. Readings are
  * therefore never averaged: the custom measurement wins on a day that has one,
- * else the first daily metrics row with a reading.
+ * else one daily metrics row does (see `pickDailyRow`).
  */
 
 /** The custom measurement category health sync files VO2 max under. */
@@ -25,6 +25,8 @@ export interface Vo2MaxCustomEntry {
 export interface Vo2MaxDailyRow {
   entry_date: string;
   vo2_max: number | string | null;
+  /** The provider the row belongs to; rows of one day differ by it. */
+  source_provider?: string | null;
 }
 
 export interface Vo2MaxDayReading {
@@ -39,6 +41,64 @@ function positiveNumber(
   if (raw === null || raw === undefined || raw === '') return null;
   const value = Number(raw);
   return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+interface DailyCandidate {
+  day: string;
+  value: number;
+  source: string;
+  /** Same value as this source's previous reading: likely carried forward. */
+  carried: boolean;
+}
+
+/**
+ * One value per day from the daily metrics rows. The endpoint returns a row
+ * per source and day, and fills a row's missing VO2 max with that source's
+ * latest earlier reading without saying so. A row whose value equals the same
+ * source's previous reading is therefore treated as carried forward, and a
+ * fresh reading on the day wins over it. Ties go to the source whose name
+ * sorts first, so the result never depends on the order rows arrive in. A
+ * source's first row in the window counts as fresh: whether it was carried in
+ * from before the window cannot be told.
+ */
+function pickDailyRows(rows: readonly Vo2MaxDailyRow[]): Map<string, number> {
+  const bySource = new Map<string, DailyCandidate[]>();
+  for (const row of rows) {
+    const value = positiveNumber(row.vo2_max);
+    if (value === null) continue;
+    const source = row.source_provider ?? '';
+    const list = bySource.get(source) ?? [];
+    list.push({
+      day: row.entry_date.slice(0, 10),
+      value,
+      source,
+      carried: false,
+    });
+    bySource.set(source, list);
+  }
+
+  const candidates: DailyCandidate[] = [];
+  for (const list of bySource.values()) {
+    list.sort((a, b) => a.day.localeCompare(b.day));
+    list.forEach((candidate, i) => {
+      const previous = list[i - 1];
+      candidate.carried =
+        previous !== undefined && previous.value === candidate.value;
+      candidates.push(candidate);
+    });
+  }
+  candidates.sort(
+    (a, b) =>
+      a.day.localeCompare(b.day) ||
+      Number(a.carried) - Number(b.carried) ||
+      a.source.localeCompare(b.source)
+  );
+
+  const picked = new Map<string, number>();
+  for (const candidate of candidates) {
+    if (!picked.has(candidate.day)) picked.set(candidate.day, candidate.value);
+  }
+  return picked;
 }
 
 /**
@@ -61,10 +121,7 @@ export function dailyVo2MaxReadings(
 
   const byDay = new Map<string, number>();
   for (const [day, { value }] of latestCustom) byDay.set(day, value);
-  for (const row of daily ?? []) {
-    const value = positiveNumber(row.vo2_max);
-    if (value === null) continue;
-    const day = row.entry_date.slice(0, 10);
+  for (const [day, value] of pickDailyRows(daily ?? [])) {
     if (!byDay.has(day)) byDay.set(day, value);
   }
 

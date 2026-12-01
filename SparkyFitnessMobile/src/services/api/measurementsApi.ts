@@ -460,9 +460,15 @@ export const fetchCustomMeasurementsRange = async (
 export const fetchDailyVo2Max = async (
   startDate: string,
   endDate: string
-): Promise<{ entry_date: string; vo2_max: number | null }[]> => {
+): Promise<
+  { entry_date: string; vo2_max: number | null; source_provider?: string }[]
+> => {
   const response = await apiFetch<{
-    data: { entry_date: string; vo2_max: number | null }[];
+    data: {
+      entry_date: string;
+      vo2_max: number | null;
+      source_provider?: string;
+    }[];
   }>({
     endpoint: `/api/generic-health/metrics?startDate=${startDate}&endDate=${endDate}`,
     serviceName: 'Measurements API',

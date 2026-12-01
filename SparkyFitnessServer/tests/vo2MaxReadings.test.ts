@@ -19,16 +19,34 @@ describe('dailyVo2MaxReadings', () => {
     expect(dailyVo2MaxReadings(undefined, undefined)).toEqual([]);
   });
 
-  it('never averages sources: a stale carried-forward reading is not mixed into a fresh one', () => {
-    expect(
-      dailyVo2MaxReadings(
-        [],
-        [
-          { entry_date: '2026-11-21', vo2_max: 52 },
-          { entry_date: '2026-11-21', vo2_max: 40 },
-        ]
-      )
-    ).toEqual([{ day: '2026-11-21', value: 52 }]);
+  it('never averages sources: a carried-forward reading loses to a fresh one, in any row order', () => {
+    const rows = [
+      // garmin read 40 on the 20th and 52 on the 21st; withings has nothing new
+      // on the 21st, so its row only repeats the 40 it carried forward.
+      { entry_date: '2026-11-20', vo2_max: 40, source_provider: 'withings' },
+      { entry_date: '2026-11-20', vo2_max: 40, source_provider: 'garmin' },
+      { entry_date: '2026-11-21', vo2_max: 40, source_provider: 'withings' },
+      { entry_date: '2026-11-21', vo2_max: 52, source_provider: 'garmin' },
+    ];
+    const expected = [
+      { day: '2026-11-20', value: 40 },
+      { day: '2026-11-21', value: 52 },
+    ];
+    expect(dailyVo2MaxReadings([], rows)).toEqual(expected);
+    expect(dailyVo2MaxReadings([], [...rows].reverse())).toEqual(expected);
+  });
+
+  it('breaks a tie between fresh readings by source name, not row order', () => {
+    const rows = [
+      { entry_date: '2026-11-21', vo2_max: 52, source_provider: 'garmin' },
+      { entry_date: '2026-11-21', vo2_max: 40, source_provider: 'withings' },
+    ];
+    expect(dailyVo2MaxReadings([], rows)).toEqual([
+      { day: '2026-11-21', value: 52 },
+    ]);
+    expect(dailyVo2MaxReadings([], [...rows].reverse())).toEqual([
+      { day: '2026-11-21', value: 52 },
+    ]);
   });
 
   it('prefers the phone reading on a day that has both', () => {
