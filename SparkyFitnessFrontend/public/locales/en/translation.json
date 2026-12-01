@@ -9605,6 +9605,9 @@
       "failedToLoadWorkoutGPS": "Failed to load workout GPS points.",
       "failedToLoadHeartRate": "Failed to load heart rate zones."
     },
+    "useVo2MaxReadings": {
+      "failedToLoad": "Failed to load VO2 max readings."
+    },
     "useMedications": {
       "failedToLoadMedications": "Failed to load medications.",
       "failedToLoadPensVials": "Failed to load pens/vials.",

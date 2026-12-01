@@ -13,16 +13,17 @@ import {
 import {
   ageFromDateOfBirth,
   rateVo2Max,
+  type Vo2MaxDayReading,
   vo2MaxFitnessAge,
   type Vo2MaxRating,
   type Vo2MaxSex,
 } from '@workspace/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { vo2MaxPoints } from './vo2MaxTrend';
 
 interface Vo2MaxTrendCardProps {
-  metrics: Parameters<typeof vo2MaxPoints>[0];
+  /** One reading per day, oldest first (`useVo2MaxReadings`). */
+  readings: readonly Vo2MaxDayReading[];
   /** Date of birth and gender from the profile; both are needed for a rating. */
   profile: { date_of_birth: string | null; gender: string | null } | undefined;
   /** Today in the person's timezone (YYYY-MM-DD). */
@@ -43,22 +44,24 @@ const RATING_LABELS: Record<Vo2MaxRating, string> = {
  * the fitness age come from population norms and are a rough comparison, not
  * medical advice. Nothing shows without a reading.
  */
-const Vo2MaxTrendCard = ({ metrics, profile, today }: Vo2MaxTrendCardProps) => {
+const Vo2MaxTrendCard = ({
+  readings,
+  profile,
+  today,
+}: Vo2MaxTrendCardProps) => {
   const { t } = useTranslation();
   const { formatDateInUserTimezone } = usePreferences();
-  const points = useMemo(() => vo2MaxPoints(metrics), [metrics]);
-
   const chartData = useMemo(
     () =>
-      points.map((point) => ({
+      readings.map((point) => ({
         ...point,
-        label: formatDateInUserTimezone(parseISO(point.date), 'MMM dd'),
+        label: formatDateInUserTimezone(parseISO(point.day), 'MMM dd'),
       })),
-    [points, formatDateInUserTimezone]
+    [readings, formatDateInUserTimezone]
   );
 
-  const latest = points[points.length - 1];
-  const first = points[0];
+  const latest = readings[readings.length - 1];
+  const first = readings[0];
   if (!latest || !first) return null;
 
   const sex: Vo2MaxSex | null =
@@ -71,7 +74,7 @@ const Vo2MaxTrendCard = ({ metrics, profile, today }: Vo2MaxTrendCardProps) => {
   const fitnessAge =
     sex && age !== null ? vo2MaxFitnessAge(latest.value, sex) : null;
   const change =
-    points.length > 1
+    readings.length > 1
       ? Math.round((latest.value - first.value) * 10) / 10
       : null;
   const decimal = (value: number) =>

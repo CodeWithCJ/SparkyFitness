@@ -171,6 +171,19 @@ export const getMostRecentMeasurement = async (
   return recentCheckInMeasurementsSchema.parse(response);
 };
 
+/** One category's custom measurements between two days (inclusive). */
+export const fetchCustomMeasurementsRange = async (
+  categoryId: string,
+  startDate: string,
+  endDate: string
+): Promise<CustomMeasurementsResponse[]> => {
+  const response = await apiCall(
+    `/measurements/custom-measurements-range/${encodeURIComponent(categoryId)}/${startDate}/${endDate}`,
+    { method: 'GET' }
+  );
+  return z.array(customMeasurementsResponseSchema).parse(response);
+};
+
 export const fetchCustomEntries = async (
   categoryId: string,
   userId?: string

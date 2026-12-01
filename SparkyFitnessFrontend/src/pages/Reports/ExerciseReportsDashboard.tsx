@@ -68,7 +68,7 @@ import {
   type ExerciseProgressResponse,
 } from '@workspace/shared';
 import { useRunningTrends } from '@/hooks/Reports/useRunningTrends';
-import { useDailyHealthMetrics } from '@/hooks/useGenericHealth';
+import { useVo2MaxReadings } from '@/hooks/Reports/useVo2MaxReadings';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { RunningTrendsCard } from '@/components/ExerciseCharts/RunningTrendsCard';
 import { FitnessTestsCard } from '@/components/ExerciseCharts/FitnessTestsCard';
@@ -188,7 +188,7 @@ const ExerciseReportsDashboard = ({
   const { data: runEstimates } = useRunEstimates(activeUserId);
   const { data: profile } = useProfileQuery(activeUserId ?? undefined);
   // The report's dates, or the last year when it has none.
-  const { data: dailyMetrics } = useDailyHealthMetrics(
+  const vo2MaxReadings = useVo2MaxReadings(
     startDate ?? addDays(heatmapToday, -364),
     endDate ?? heatmapToday,
     activeUserId ?? undefined
@@ -887,7 +887,7 @@ const ExerciseReportsDashboard = ({
           <FitnessFatigueCard data={fitnessFatigue} />
           <RunEstimatesCard data={runEstimates} />
           <Vo2MaxTrendCard
-            metrics={dailyMetrics}
+            readings={vo2MaxReadings}
             profile={profile}
             today={heatmapToday}
           />
