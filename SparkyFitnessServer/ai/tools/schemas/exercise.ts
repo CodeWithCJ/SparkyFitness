@@ -137,27 +137,31 @@ const createExerciseSchema = z
   })
   .strict();
 
-// A model sends null or "" for a set field it doesn't know. The published
-// schema lets both through; drop them here, before the strict check, so the
-// field stays not set: z.coerce would turn either into 0, and rir 0 means
-// "to failure". A blank string only on known keys: a blank "weigth" must
-// still fail the strict schema.
+// Models send null or "" for fields they don't use; both mean "not set".
+// Drop them before a strict check: z.coerce would turn either into 0, and
+// rir 0 means "to failure". null is dropped for any key; a blank string only
+// for the given keys, so a blank "weigth" still fails the strict schema.
+export function dropNotSetFields(
+  value: unknown,
+  keys: ReadonlySet<string>
+): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      ([key, field]) =>
+        field !== null &&
+        !(keys.has(key) && typeof field === 'string' && field.trim() === '')
+    )
+  );
+}
+
+// The published schema lets null and "" through on a log_exercise or
+// update_exercise_entry set.
 const SET_KEYS = new Set(Object.keys(exerciseSetSchema.shape));
 const exerciseSetInput = z.preprocess(
-  (value) =>
-    value && typeof value === 'object' && !Array.isArray(value)
-      ? Object.fromEntries(
-          Object.entries(value).filter(
-            ([key, field]) =>
-              field !== null &&
-              !(
-                SET_KEYS.has(key) &&
-                typeof field === 'string' &&
-                field.trim() === ''
-              )
-          )
-        )
-      : value,
+  (value) => dropNotSetFields(value, SET_KEYS),
   exerciseSetSchema
 );
 

@@ -60,6 +60,7 @@ import {
   workoutExerciseSchema,
   workoutExercisesSchema,
   workoutSetSchema,
+  dropNotSetFields,
   type WorkoutExerciseInput,
 } from './schemas/exercise.js';
 import { optionalDateSchema } from './schemas/common.js';
@@ -298,7 +299,7 @@ const setValue = <T>(value: T | null | undefined) =>
 function toRepoSets(sets: ExerciseSetInput[]) {
   return sets.map((s, i) => ({
     set_number: i + 1,
-    set_type: s.set_type || 'Working Set',
+    set_type: setValue(s.set_type) || 'Working Set',
     reps: setValue(s.reps),
     weight: setValue(s.weight),
     // Sets may arrive as a JSON string that bypasses schema validation, so
@@ -764,36 +765,24 @@ const LOG_ONLY_ITEM_KEYS = [
 ] as const;
 const LOG_ONLY_SET_KEYS = ['rpe', 'rir'] as const;
 
-// Models send null or "" for fields they don't use. On log_workout items and
-// sets both mean "not set": the strict schema would reject a null note or an
-// empty exercise_name next to an ID, and z.coerce turns a null or "" rir into
-// 0 (to failure).
-// null is dropped for any key, as the MCP route already does for arrays.
-// A blank string only for known keys: a blank "weigth" must still fail the
-// strict schema.
+// On log_workout items and sets, null and "" mean "not set" (see
+// dropNotSetFields): the strict schema would reject a null note or an empty
+// exercise_name next to an ID, and z.coerce turns a null or "" rir into 0.
 const WORKOUT_ITEM_KEYS = new Set(Object.keys(workoutExerciseSchema.shape));
 const WORKOUT_SET_KEYS = new Set(Object.keys(workoutSetSchema.shape));
 
 function dropNullFields(items: unknown): unknown {
   if (!Array.isArray(items)) return items;
-  const strip = (value: unknown, keys: Set<string>): unknown => {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      return value;
-    }
-    const copy = Object.fromEntries(
-      Object.entries(value).filter(
-        ([key, v]) =>
-          v !== null &&
-          !(keys.has(key) && typeof v === 'string' && v.trim() === '')
-      )
-    );
-    return copy;
-  };
   // Only items carry sets; a set is filtered without looking inside it.
   return items.map((item) => {
-    const copy = strip(item, WORKOUT_ITEM_KEYS) as Record<string, unknown>;
+    const copy = dropNotSetFields(item, WORKOUT_ITEM_KEYS) as Record<
+      string,
+      unknown
+    >;
     if (copy && Array.isArray(copy.sets)) {
-      copy.sets = copy.sets.map((set) => strip(set, WORKOUT_SET_KEYS));
+      copy.sets = copy.sets.map((set) =>
+        dropNotSetFields(set, WORKOUT_SET_KEYS)
+      );
     }
     return copy;
   });

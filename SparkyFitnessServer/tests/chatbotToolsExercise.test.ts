@@ -795,7 +795,7 @@ describe('log_exercise', () => {
         action: 'log_exercise',
         exercise_id: EXERCISE_ID,
         entry_date: '2026-06-10',
-        sets: '[{"reps":5,"weight":"","rpe":"","rir":null,"distance":" ","notes":""},{"reps":0,"weight":0}]',
+        sets: '[{"reps":5,"weight":"","rpe":"","rir":null,"distance":" ","notes":"","set_type":" "},{"reps":0,"weight":0}]',
       },
       opts
     );
@@ -809,6 +809,7 @@ describe('log_exercise', () => {
       rir: null,
       distance: null,
       notes: null,
+      set_type: 'Working Set',
     });
     expect(call.sets[1]).toMatchObject({ reps: 0, weight: 0 });
   });
