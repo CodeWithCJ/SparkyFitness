@@ -85,7 +85,7 @@ export const VO2_IDS_KEY_PREFIX = 'writebackVo2MaxIds:';
 /**
  * Write the estimate for one day. Skips an unchanged day, waits for noon on
  * today, writes nothing when another app already has a reading on the day (only
- * checked with read access, `canReadOthers`), and removes what it wrote before
+ * checked with read access, `canReadOthers`; rechecked every run), and removes what it wrote before
  * when the estimate changed or is gone. Errors propagate so the caller can stop
  * on a quota error.
  */
@@ -103,7 +103,22 @@ export const writeVo2MaxForDate = async (
     return;
   }
 
-  const signature = bodyWriteSignature(value, time);
+  // Another app's reading is checked on every run, before the signature
+  // shortcut: a reading that appears after this app wrote must remove the
+  // estimate, and one that goes away must let it be written. The signature
+  // describes what ends up stored, so a day skipped for another app is "none".
+  // Without read access (`canReadOthers` false) the check cannot run and the
+  // estimate is written beside another app's reading. A failed read propagates
+  // before anything is changed.
+  let target = value;
+  if (value !== null && canReadOthers) {
+    if (hasOtherAppVo2Reading(await otherAppReadings(date))) {
+      addLog(`${label}: another app has a reading — skipped`, 'INFO');
+      target = null;
+    }
+  }
+
+  const signature = bodyWriteSignature(target, target === null ? null : time);
   if (signature === (await loadHealthPreference<string>(sigKey(date)))) {
     addLog(`${label}: unchanged — skipped`, 'DEBUG');
     return;
@@ -114,14 +129,8 @@ export const writeVo2MaxForDate = async (
   await saveHealthPreference(sigKey(date), '');
 
   const records: HealthConnectRecord[] = [];
-  if (value !== null && time !== null) {
-    const measured =
-      canReadOthers && hasOtherAppVo2Reading(await otherAppReadings(date));
-    if (measured) {
-      addLog(`${label}: another app has a reading — skipped`, 'INFO');
-    } else {
-      records.push(vo2ValueToRecord(date, value, time, version));
-    }
+  if (target !== null && time !== null) {
+    records.push(vo2ValueToRecord(date, target, time, version));
   }
 
   const previous = (await loadHealthPreference<string[]>(idsKey(date))) ?? [];

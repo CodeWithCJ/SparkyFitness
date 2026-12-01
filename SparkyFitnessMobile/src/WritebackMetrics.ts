@@ -141,7 +141,7 @@ const ALL_WRITEBACK_METRICS: WritebackMetric[] = [
   {
     // The run-based VO2 max estimate, one record per run day. A model from pace
     // and heart rate, never a watch reading, so it is off by default, skips a
-    // day another app already has a reading on, and is never imported back
+    // day another app already has a reading on (when read access allows), and is never imported back
     // (the read side skips its own records, see shared/vo2Writeback.ts).
     id: 'vo2Max',
     labelKey: 'writebackVo2Max.label',

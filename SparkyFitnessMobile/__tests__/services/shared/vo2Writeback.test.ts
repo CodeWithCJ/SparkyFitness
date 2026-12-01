@@ -37,15 +37,18 @@ describe('vo2SeriesByDay', () => {
         { day: '2026-10-04', value: 10 },
       ],
     });
-    expect([...map.keys()]).toEqual(['2026-10-04']);
+    expect([...(map ?? [])].map(([day]) => day)).toEqual(['2026-10-04']);
   });
 
-  it('is empty without an estimate or a series', () => {
-    expect(vo2SeriesByDay(null).size).toBe(0);
-    expect(vo2SeriesByDay(undefined).size).toBe(0);
+  it('is empty without an estimate', () => {
+    expect(vo2SeriesByDay(null)?.size).toBe(0);
+    expect(vo2SeriesByDay(undefined)?.size).toBe(0);
+  });
+
+  it('is null when the server sent an estimate without a series', () => {
     expect(
-      vo2SeriesByDay({ value: 48, runs: 2, from: 'a', to: 'b' }).size
-    ).toBe(0);
+      vo2SeriesByDay({ value: 48, runs: 2, from: 'a', to: 'b' })
+    ).toBeNull();
   });
 });
 

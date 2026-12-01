@@ -68,7 +68,29 @@ export const writeVo2MaxForDate = async (
     return;
   }
 
-  const signature = bodyWriteSignature(value, time);
+  // Another app's reading is checked on every run, before the signature
+  // shortcut: a reading that appears after this app wrote must remove the
+  // estimate, and one that goes away must let it be written. The signature
+  // describes what ends up stored, so a day skipped for another app is "none".
+  // A failed read stops the day before anything is deleted or saved (it is not
+  // an empty read), keeping the stored signature and UUIDs for the next run.
+  let target = value;
+  if (value !== null) {
+    try {
+      if (hasOtherAppVo2Reading(await otherAppReadings(date))) {
+        addLog(`${label}: another app has a reading — skipped`, 'INFO');
+        target = null;
+      }
+    } catch (error) {
+      addLog(
+        `${label}: could not read other apps' readings — left unchanged: ${error instanceof Error ? error.message : String(error)}`,
+        'WARNING'
+      );
+      return;
+    }
+  }
+
+  const signature = bodyWriteSignature(target, target === null ? null : time);
   if (signature === (await loadHealthPreference<string>(sigKey(date)))) {
     addLog(`${label}: unchanged — skipped`, 'DEBUG');
     return;
@@ -77,22 +99,6 @@ export const writeVo2MaxForDate = async (
   // old sample is touched, so a failure part way never leaves it matching a
   // sample that is gone.
   await saveHealthPreference(sigKey(date), '');
-
-  let save = value !== null && time !== null;
-  if (save) {
-    try {
-      if (hasOtherAppVo2Reading(await otherAppReadings(date))) {
-        addLog(`${label}: another app has a reading — skipped`, 'INFO');
-        save = false;
-      }
-    } catch (error) {
-      // Without the read the day is written, as without read access.
-      addLog(
-        `${label}: could not read other apps' readings: ${error instanceof Error ? error.message : String(error)}`,
-        'WARNING'
-      );
-    }
-  }
 
   const previous = (await loadHealthPreference<string[]>(uuidsKey(date))) ?? [];
   if (previous.length > 0) {
@@ -110,11 +116,11 @@ export const writeVo2MaxForDate = async (
 
   const tracked: string[] = [];
   let saved = true;
-  if (save && value !== null && time !== null) {
+  if (target !== null && time !== null) {
     const result = await saveQuantitySample(
       VO2_IDENTIFIER,
       VO2_UNIT,
-      value,
+      target,
       time,
       time,
       { [VO2_WRITEBACK_METADATA_KEY]: `${date}-${version}` }

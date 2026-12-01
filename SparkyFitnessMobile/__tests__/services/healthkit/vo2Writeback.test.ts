@@ -124,9 +124,31 @@ describe('writeVo2MaxForDate', () => {
     expect(mockSave).toHaveBeenCalledTimes(1);
   });
 
-  it('saves anyway when the read of other readings fails', async () => {
-    mockQuery.mockRejectedValue(new Error('denied'));
+  it('changes nothing when the read of other readings fails', async () => {
     await writeVo2MaxForDate(DATE, 47.5, 1, AFTER);
+    mockQuery.mockRejectedValue(new Error('locked'));
+    await writeVo2MaxForDate(DATE, 48.1, 2, AFTER);
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    expect(store[`writebackVo2MaxUuids:${DATE}`]).toEqual(['u1']);
+    expect(store[`writebackVo2MaxSig:${DATE}`]).not.toBe('');
+  });
+
+  it('removes its sample when another app adds a reading later', async () => {
+    await writeVo2MaxForDate(DATE, 47.5, 1, AFTER);
+    mockQuery.mockResolvedValue([{ quantity: 52, metadata: {} }]);
+    await writeVo2MaxForDate(DATE, 47.5, 2, AFTER);
+    expect(mockDelete).toHaveBeenCalledTimes(1);
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    expect(store[`writebackVo2MaxUuids:${DATE}`]).toEqual([]);
+  });
+
+  it('writes once the other app reading is gone', async () => {
+    mockQuery.mockResolvedValue([{ quantity: 52, metadata: {} }]);
+    await writeVo2MaxForDate(DATE, 47.5, 1, AFTER);
+    expect(mockSave).not.toHaveBeenCalled();
+    mockQuery.mockResolvedValue([]);
+    await writeVo2MaxForDate(DATE, 47.5, 2, AFTER);
     expect(mockSave).toHaveBeenCalledTimes(1);
   });
 });

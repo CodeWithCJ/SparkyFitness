@@ -187,4 +187,38 @@ describe('writeVo2MaxForDate', () => {
     expect(mockRead).not.toHaveBeenCalled();
     expect(mockInsert).toHaveBeenCalledTimes(1);
   });
+
+  const OTHER = {
+    records: [{ vo2MillilitersPerMinuteKilogram: 52, metadata: {} }],
+  };
+
+  it('removes its record when another app adds a reading later', async () => {
+    await writeVo2MaxForDate(DATE, 47.5, 1, true, AFTER);
+    mockRead.mockResolvedValue(OTHER);
+    await writeVo2MaxForDate(DATE, 47.5, 2, true, AFTER);
+    expect(mockDelete).toHaveBeenCalledTimes(1);
+    expect(mockInsert).toHaveBeenCalledTimes(1);
+    expect(store[`writebackVo2MaxIds:${DATE}`]).toEqual([]);
+  });
+
+  it('writes once the other app reading is gone', async () => {
+    mockRead.mockResolvedValue(OTHER);
+    await writeVo2MaxForDate(DATE, 47.5, 1, true, AFTER);
+    expect(mockInsert).not.toHaveBeenCalled();
+    mockRead.mockResolvedValue({ records: [] });
+    await writeVo2MaxForDate(DATE, 47.5, 2, true, AFTER);
+    expect(mockInsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('changes nothing when the read of other readings fails', async () => {
+    await writeVo2MaxForDate(DATE, 47.5, 1, true, AFTER);
+    mockRead.mockRejectedValue(new Error('boom'));
+    await expect(
+      writeVo2MaxForDate(DATE, 48.1, 2, true, AFTER)
+    ).rejects.toThrow('boom');
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(store[`writebackVo2MaxIds:${DATE}`]).toEqual([
+      `sparky-vo2-${DATE}-1`,
+    ]);
+  });
 });

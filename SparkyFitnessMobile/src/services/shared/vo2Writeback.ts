@@ -20,12 +20,19 @@ export const VO2_WRITEBACK_METADATA_KEY = 'SparkyVo2MaxWriteback';
 const MIN_VO2_MAX = 10;
 const MAX_VO2_MAX = 100;
 
-/** The estimate's value per run day, from the server's `vo2Max.series`. */
+/**
+ * The estimate's value per run day, from the server's `vo2Max.series`. An empty
+ * map means there is no estimate (every tracked day is cleared). `null` means
+ * the server did not send a series (an older server), which says nothing about
+ * the estimate: the caller skips the window instead of clearing written records.
+ */
 export const vo2SeriesByDay = (
   estimate: RunningEstimatesResponse['vo2Max'] | null | undefined
-): Map<string, number> => {
+): Map<string, number> | null => {
   const byDay = new Map<string, number>();
-  for (const point of estimate?.series ?? []) {
+  if (!estimate) return byDay;
+  if (!estimate.series) return null;
+  for (const point of estimate.series) {
     if (
       Number.isFinite(point.value) &&
       point.value >= MIN_VO2_MAX &&
