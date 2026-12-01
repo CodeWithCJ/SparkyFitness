@@ -10500,7 +10500,8 @@
       "strengthVolume": "Strength volume",
       "trainingLoad": "Training load",
       "weightTrend": "Weight trend",
-      "steps": "Steps"
+      "steps": "Steps",
+      "vo2Max": "VO2 max"
     },
     "phrase": {
       "lastNights": "last night's {{metric}}",
