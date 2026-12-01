@@ -422,9 +422,10 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       // A synced raw data series (Garmin's "Raw Stress Data") is chart data
       // and stays out. A row saved by hand (source 'manual': a copy the
       // check-in field saved before #3848, or a value from the app or the chat
-      // tools) is listed, summarised by RecentActivity, so it can be deleted. Its category comes with the row, so it is summarised,
-      // never printed, even before the category list has loaded, when that
-      // list failed or when it lacks the category.
+      // tools) is listed, summarised by RecentActivity, so it can be deleted.
+      // Its category comes with the row, so it is summarised, never printed,
+      // even before the category list has loaded, when that list failed or
+      // when it lacks the category.
       const rawSeries = isRawSeriesCategory(m.custom_categories);
       if (rawSeries && !isManualSeriesRow(m)) return;
       const category = rawSeries
