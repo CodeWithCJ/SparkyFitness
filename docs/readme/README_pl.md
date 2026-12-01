@@ -99,7 +99,7 @@ SparkyFitness integruje się z zewnętrznymi platformami, urządzeniami ubieraln
 
 ### Bazy danych żywności i żywienia
 
-W aplikacji można przeszukiwać trzynastu dostawców: poniższe bazy danych (z wyjątkiem Nutritionix), a także Mealie i Tandoor w sekcji Menedżery przepisów.
+W aplikacji dostępnych jest trzynastu dostawców: poniższe bazy danych (z wyjątkiem Nutritionix), a także Mealie i Tandoor w sekcji Menedżery przepisów.
 
 - **Open Food Facts**
 - **USDA FoodData Central**

@@ -99,7 +99,7 @@ SparkyFitness lässt sich mit externen Plattformen, Wearables und Referenzdatenb
 
 ### Lebensmittel- und Nährwertdatenbanken
 
-Dreizehn Anbieter sind in der App durchsuchbar: die Datenbanken unten außer Nutritionix, plus Mealie und Tandoor unter Rezeptverwaltung.
+Dreizehn Anbieter stehen in der App zur Verfügung: die Datenbanken unten (außer Nutritionix) sowie Mealie und Tandoor unter Rezeptverwaltung.
 
 - **Open Food Facts**
 - **USDA FoodData Central**

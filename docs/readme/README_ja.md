@@ -99,7 +99,7 @@ SparkyFitness は、健康・栄養・フィットネスの分野で、外部プ
 
 ### 食品・栄養データベース
 
-アプリで検索できるプロバイダーは13件です。以下のデータベース（Nutritionix を除く）と、レシピマネージャーの Mealie と Tandoor が対象です。
+アプリで利用できるプロバイダーは13件です。以下のデータベース（Nutritionix を除く）と、レシピマネージャーの Mealie と Tandoor が対象です。
 
 - **Open Food Facts**
 - **USDA FoodData Central**

@@ -99,7 +99,7 @@ SparkyFitness는 건강, 영양, 피트니스 분야의 외부 플랫폼, 웨어
 
 ### 식품 및 영양 데이터베이스
 
-앱에서 검색할 수 있는 제공자는 13개입니다. 아래 데이터베이스(Nutritionix 제외)와 레시피 관리자의 Mealie, Tandoor입니다.
+앱에서 사용할 수 있는 제공자는 13개입니다. 아래 데이터베이스(Nutritionix 제외)와 레시피 관리자의 Mealie, Tandoor입니다.
 
 - **Open Food Facts**
 - **USDA FoodData Central**

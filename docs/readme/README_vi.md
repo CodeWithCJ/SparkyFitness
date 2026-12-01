@@ -99,7 +99,7 @@ SparkyFitness tích hợp với các nền tảng bên ngoài, thiết bị đeo
 
 ### Cơ sở dữ liệu thực phẩm và dinh dưỡng
 
-Có thể tìm kiếm mười ba nhà cung cấp trong ứng dụng: các cơ sở dữ liệu bên dưới trừ Nutritionix, cùng Mealie và Tandoor trong mục Trình quản lý công thức.
+Ứng dụng có mười ba nhà cung cấp: các cơ sở dữ liệu bên dưới (trừ Nutritionix), cùng Mealie và Tandoor trong mục Trình quản lý công thức.
 
 - **Open Food Facts**
 - **USDA FoodData Central**

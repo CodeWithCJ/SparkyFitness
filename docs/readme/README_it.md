@@ -99,7 +99,7 @@ SparkyFitness si integra con piattaforme esterne, dispositivi indossabili e data
 
 ### Database di alimenti e nutrizione
 
-Nell'app si possono cercare tredici provider: i database qui sotto tranne Nutritionix, più Mealie e Tandoor tra i gestori di ricette.
+Nell'app sono disponibili tredici provider: i database qui sotto (tranne Nutritionix), più Mealie e Tandoor tra i gestori di ricette.
 
 - **Open Food Facts**
 - **USDA FoodData Central**

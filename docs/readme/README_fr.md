@@ -99,7 +99,7 @@ SparkyFitness s'intègre à des plateformes externes, des objets connectés et d
 
 ### Bases de données alimentaires et nutritionnelles
 
-Treize fournisseurs sont consultables dans l'application : les bases ci-dessous sauf Nutritionix, plus Mealie et Tandoor dans Gestionnaires de recettes.
+Treize fournisseurs sont disponibles dans l'application : les bases ci-dessous (sauf Nutritionix), ainsi que Mealie et Tandoor dans Gestionnaires de recettes.
 
 - **Open Food Facts**
 - **USDA FoodData Central**

@@ -99,7 +99,7 @@ SparkyFitness terintegrasi dengan platform eksternal, perangkat wearable, dan ba
 
 ### Basis Data Makanan & Nutrisi
 
-Tiga belas penyedia dapat dicari di aplikasi: basis data di bawah ini kecuali Nutritionix, ditambah Mealie dan Tandoor di bawah Pengelola Resep.
+Tiga belas penyedia tersedia di aplikasi: basis data di bawah ini (kecuali Nutritionix), ditambah Mealie dan Tandoor di bawah Pengelola Resep.
 
 - **Open Food Facts**
 - **USDA FoodData Central**

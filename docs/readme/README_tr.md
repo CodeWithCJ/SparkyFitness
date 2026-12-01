@@ -99,7 +99,7 @@ SparkyFitness; sağlık, beslenme ve fitness alanlarında harici platformlar, gi
 
 ### Gıda ve Beslenme Veritabanları
 
-Uygulamada on üç sağlayıcıda arama yapılabilir: aşağıdaki veritabanları (Nutritionix hariç) ile Tarif Yöneticileri altındaki Mealie ve Tandoor.
+Uygulamada on üç sağlayıcı kullanılabilir: aşağıdaki veritabanları (Nutritionix hariç) ile Tarif Yöneticileri altındaki Mealie ve Tandoor.
 
 - **Open Food Facts**
 - **USDA FoodData Central**
