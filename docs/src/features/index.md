@@ -54,6 +54,7 @@ SparkyFitness tracks the parts of your life that move your body and your health:
 ## Connect & share
 
 - [Family & Friends Sharing](/features/family-friends-sharing): invite family and friends with granular permissions
+- [Challenges](/features/challenges): compete or work towards a group goal with friends on your server
 - [Sharing](/features/sharing): export your data, create API keys, and connect external apps
 - [MCP Server](/features/mcp-server): let AI assistants read and write your data
 - [AI Nutrition Assistant](/features/ai-assistant): Sparky Buddy for photo logging and questions

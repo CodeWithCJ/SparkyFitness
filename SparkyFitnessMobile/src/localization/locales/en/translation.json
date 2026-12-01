@@ -1018,6 +1018,9 @@
     "share": "Share image",
     "shareFailed": "Could not create the image"
   },
+  "writebackVo2Max": {
+    "label": "Estimated VO2 max"
+  },
   "healthMetrics": {
     "steps": "Steps",
     "calories": "Active Calories",
@@ -10503,7 +10506,8 @@
       "strengthVolume": "Strength volume",
       "trainingLoad": "Training load",
       "weightTrend": "Weight trend",
-      "steps": "Steps"
+      "steps": "Steps",
+      "vo2Max": "VO2 max"
     },
     "phrase": {
       "lastNights": "last night's {{metric}}",

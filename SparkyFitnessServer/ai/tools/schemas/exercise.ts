@@ -137,6 +137,34 @@ const createExerciseSchema = z
   })
   .strict();
 
+// Models send null or "" for fields they don't use; both mean "not set".
+// Drop them before a strict check: z.coerce would turn either into 0, and
+// rir 0 means "to failure". null is dropped for any key; a blank string only
+// for the given keys, so a blank "weigth" still fails the strict schema.
+export function dropNotSetFields(
+  value: unknown,
+  keys: ReadonlySet<string>
+): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      ([key, field]) =>
+        field !== null &&
+        !(keys.has(key) && typeof field === 'string' && field.trim() === '')
+    )
+  );
+}
+
+// The published schema lets null and "" through on a log_exercise or
+// update_exercise_entry set.
+const SET_KEYS = new Set(Object.keys(exerciseSetSchema.shape));
+const exerciseSetInput = z.preprocess(
+  (value) => dropNotSetFields(value, SET_KEYS),
+  exerciseSetSchema
+);
+
 const logExerciseSchema = z
   .object({
     action: z.literal('log_exercise'),
@@ -181,8 +209,8 @@ const logExerciseSchema = z
       .optional()
       .describe('Step count for the activity'),
     sets: z
-      .union([z.array(exerciseSetSchema), z.string()])
-      .optional()
+      .union([z.array(exerciseSetInput), z.string()])
+      .nullish()
       .describe('Set details as array or JSON string'),
   })
   .strict();
@@ -608,8 +636,8 @@ const updateExerciseEntrySchema = z
       .optional()
       .describe('Step count for the activity'),
     sets: z
-      .union([z.array(exerciseSetSchema), z.string()])
-      .optional()
+      .union([z.array(exerciseSetInput), z.string()])
+      .nullish()
       .describe(
         'Replacement set details as array or JSON string; replaces all existing sets when provided'
       ),
@@ -1120,23 +1148,33 @@ export const manageExerciseInput = z.object({
   sets: z
     .union([
       z.array(
+        // null or "" means not set; the action schemas drop them, since
+        // z.coerce would make either 0.
         z.object({
-          reps: z.coerce.number().int().min(0).optional(),
-          weight: z.coerce.number().min(0).optional(),
-          duration: z.coerce.number().int().min(0).optional(),
-          distance: z.coerce.number().min(0).optional(),
-          rest_time: z.coerce.number().min(0).optional(),
-          set_type: setTypeEnum.optional(),
-          rpe: z.coerce.number().min(0).max(10).optional(),
-          rir: z.coerce.number().min(RIR_MIN).max(RIR_MAX).optional(),
-          notes: z.string().max(1000).optional(),
+          reps: z
+            .union([blankSchema, z.coerce.number().int().min(0)])
+            .nullish(),
+          weight: z.union([blankSchema, z.coerce.number().min(0)]).nullish(),
+          duration: z
+            .union([blankSchema, z.coerce.number().int().min(0)])
+            .nullish(),
+          distance: z.union([blankSchema, z.coerce.number().min(0)]).nullish(),
+          rest_time: z.union([blankSchema, z.coerce.number().min(0)]).nullish(),
+          set_type: z.union([setTypeEnum, blankSchema]).nullish(),
+          rpe: z
+            .union([blankSchema, z.coerce.number().min(0).max(10)])
+            .nullish(),
+          rir: z
+            .union([blankSchema, z.coerce.number().min(RIR_MIN).max(RIR_MAX)])
+            .nullish(),
+          notes: z.string().max(1000).nullish(),
         })
       ),
       z.string(),
     ])
-    .optional()
+    .nullish()
     .describe(
-      'Set details as array of objects or JSON string; per-set fields include rpe, rir and notes'
+      'Set details as array of objects or JSON string; per-set fields include rpe, rir and notes; a null or "" field means not set'
     ),
   // presets
   preset_id: z.coerce

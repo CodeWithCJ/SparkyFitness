@@ -86,7 +86,8 @@ describe('compareMetricSections', () => {
     );
     expect(values).toContain('meditationSessions7d');
     expect(values).not.toContain('weightTrend');
-    expect(values).toHaveLength(COMPARE_METRIC_KEYS.length - 1);
+    expect(values).not.toContain('vo2Max');
+    expect(values).toHaveLength(COMPARE_METRIC_KEYS.length - 2);
   });
 
   test('leaves out the Meditation group while mindfulness is off (#3487)', () => {
