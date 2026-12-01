@@ -222,6 +222,38 @@ describe('useAddFoodEntry creating a food while the server is unreachable', () =
     expect(onSuccess).not.toHaveBeenCalled();
   });
 
+  it('does not queue a new food whose equivalent servings need the server', async () => {
+    mockSaveFood.mockRejectedValue(new TypeError('Network request failed'));
+    mockQueueFoodCreate.mockResolvedValue(true);
+    const { result, onSuccess } = setup();
+
+    await act(async () => {
+      result.current.addEntry({
+        saveFoodPayload: food,
+        deferredEquivalentVariants: [
+          {
+            serving_size: 0.05,
+            serving_unit: 'kg',
+            calories: food.calories,
+            protein: food.protein,
+            carbs: food.carbs,
+            fat: food.fat,
+          },
+        ],
+        createEntryPayload: entry,
+      });
+    });
+
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error' })
+      )
+    );
+    expect(mockQueueFoodCreate).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
   it('does not queue a food that carries a picture', async () => {
     mockSaveFood.mockRejectedValue(new TypeError('Network request failed'));
     const { result } = setup();

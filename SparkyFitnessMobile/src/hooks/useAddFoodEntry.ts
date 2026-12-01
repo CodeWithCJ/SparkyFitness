@@ -14,6 +14,7 @@ import {
 } from '../services/api/foodEntriesApi';
 import type { ImageUploadArgs } from '../utils/pickerImages';
 import { invalidateFoodCache } from './invalidateFoodCache';
+import { foodDetailQueryKey, foodVariantsQueryKey } from './queryKeys';
 import { invalidateMealUsageCaches } from './useMeals';
 import type { FoodEntry } from '../types/foodEntries';
 import type { ExternalFoodVariant } from '../types/externalFoods';
@@ -127,6 +128,8 @@ export interface AddFoodEntryInput {
   saveFoodPayload?: SaveFoodPayload;
   /** The form has equivalent servings to save after the food: that needs the server. */
   hasEquivalentServings?: boolean;
+  /** Complete serving snapshots captured by the form when Add was pressed. */
+  deferredEquivalentVariants?: Omit<CreateFoodVariantPayload, 'food_id'>[];
   /** Reuse the food saved by this form's earlier attempt without another POST. */
   savedFood?: FoodItem;
   /**
@@ -239,6 +242,7 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
             hasExtraServings: Boolean(
               input.saveThenCreateVariantPayload ||
               input.hasEquivalentServings ||
+              input.deferredEquivalentVariants?.length ||
               (input.externalVariants && input.externalVariants.length > 0)
             ),
           });
@@ -331,7 +335,49 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
       }
       return createOrQueueFoodEntry(input.createEntryPayload);
     },
-    onSuccess: (entry) => {
+    onMutate: () => accountGeneration(),
+    onSuccess: async (entry, input, startedUnder) => {
+      const equivalents = input.deferredEquivalentVariants;
+      if (equivalents?.length) {
+        if (startedUnder !== accountGeneration()) return;
+        const foodId = entry.food_id;
+        // The diary entry already succeeded. Wait for every extra serving,
+        // but do not report the diary write as failed if an extra write fails.
+        const results =
+          foodId && !isPendingFoodId(foodId)
+            ? await Promise.allSettled(
+                equivalents.map(async (variant) =>
+                  createFoodVariant({ ...variant, food_id: foodId })
+                )
+              )
+            : [];
+        if (startedUnder !== accountGeneration()) return;
+
+        // A failed response may still represent a committed write.
+        // Mark every affected food read cache stale after all requests settle.
+        if (foodId && !isPendingFoodId(foodId)) {
+          for (const queryKey of [
+            foodVariantsQueryKey(foodId),
+            foodDetailQueryKey(foodId),
+            ['foodSearch'],
+            ['foodsLibrary'],
+          ]) {
+            void queryClient.invalidateQueries({ queryKey });
+          }
+        }
+
+        if (
+          results.length !== equivalents.length ||
+          results.some((result) => result.status === 'rejected')
+        ) {
+          Toast.show({
+            type: 'error',
+            text1: t('foodEntryAdd.errors.equivalentsNotSaved', {
+              defaultValue: 'Some equivalent units could not be saved',
+            }),
+          });
+        }
+      }
       if (isPendingEntry(entry)) {
         Toast.show({
           type: 'info',

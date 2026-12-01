@@ -122,10 +122,6 @@ import type {
   FoodUnitVariant,
 } from '../types/foodUnitVariants';
 import {
-  createFoodVariant,
-  type CreateFoodVariantPayload,
-} from '../services/api/foodsApi';
-import {
   type FoodInfoItem,
   foodItemToFoodInfo,
   toFormString,
@@ -941,11 +937,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     matchedLabelOption?.perServingLabel ??
     formatVariantServingLabel(displayValues);
 
-  const pendingVariantToPersist = useMemo<FoodUnitVariant | null>(() => {
-    if (!selectedVariantOverride) return null;
-
-    return {
-      ...selectedVariantOverride,
+  const displayVariantNutrition = useMemo<FoodUnitVariant>(
+    () => ({
       serving_size: displayValues.servingSize,
       serving_unit: displayValues.servingUnit,
       calories: displayValues.calories,
@@ -967,8 +960,14 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       water_ml: displayValues.waterMl,
       alcohol_g: displayValues.alcoholG,
       custom_nutrients: selectedCustomNutrients,
-    };
-  }, [displayValues, selectedVariantOverride, selectedCustomNutrients]);
+    }),
+    [displayValues, selectedCustomNutrients]
+  );
+
+  const pendingVariantToPersist = useMemo<FoodUnitVariant | null>(() => {
+    if (!selectedVariantOverride) return null;
+    return { ...selectedVariantOverride, ...displayVariantNutrition };
+  }, [selectedVariantOverride, displayVariantNutrition]);
 
   const baseCustomNutrients = selectedExternalVariant
     ? selectedExternalVariant.custom_nutrients
@@ -1181,25 +1180,29 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     }
   }
   useEffect(() => {
-    if (!hasAdjustedFromNav) return;
+    if (!hasAdjustedFromNav && pendingEquivalentsFromNav === undefined) return;
+    // A completed adjustment replaces the previous draft, including an empty list.
+    pendingEquivalentsRef.current = pendingEquivalentsFromNav ?? null;
     navigation.setParams({
-      adjustedValues: undefined,
-      adjustedUnitSelection: undefined,
-      adjustedCustomNutrients: undefined,
+      ...(hasAdjustedFromNav
+        ? {
+            adjustedValues: undefined,
+            adjustedUnitSelection: undefined,
+            adjustedCustomNutrients: undefined,
+          }
+        : {}),
+      ...(pendingEquivalentsFromNav !== undefined
+        ? { pendingEquivalents: undefined }
+        : {}),
     });
   }, [
     hasAdjustedFromNav,
     adjustedFromNav,
     adjustedUnitSelectionFromNav,
     adjustedCustomNutrientsFromNav,
+    pendingEquivalentsFromNav,
     navigation,
   ]);
-
-  useEffect(() => {
-    if (!pendingEquivalentsFromNav) return;
-    pendingEquivalentsRef.current = pendingEquivalentsFromNav;
-    navigation.setParams({ pendingEquivalents: undefined });
-  }, [pendingEquivalentsFromNav, navigation]);
 
   if (
     resolvedLocalPickerVariantId &&
@@ -1247,6 +1250,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       setSelectedVariantOverride(null);
       setAdjustedValues(null);
       setAdjustedCustomNutrients(undefined);
+      pendingEquivalentsRef.current = null;
 
       const localVariant = localVariantOptions.find(
         (variant) => variant.id === variantId
@@ -1509,7 +1513,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   // root. Falls back to the diary root when neither is set. Read the params
   // directly — the `returnDepth` local above defaults to 1 for the picker-mode
   // flows, and using it here would turn every plain add into a one-screen pop.
-  const dispatchPostSaveNavigation = () => {
+  const dispatchPostSaveNavigation = (date = selectedDate) => {
     if (route.params?.returnDepth) {
       navigation.dispatch(StackActions.pop(route.params.returnDepth));
       return;
@@ -1525,11 +1529,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         // Merge the saved date so the returned screen shows the day the entry
         // was written to (the user may have changed it before saving).
         navigation.dispatch(
-          StackActions.popTo(
-            returnDestination,
-            { date: selectedDate },
-            { merge: true }
-          )
+          StackActions.popTo(returnDestination, { date }, { merge: true })
         );
         return;
       }
@@ -1541,52 +1541,10 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     addEntry,
     addEntryAsync,
     isPending: isAddPending,
-    invalidateCache,
   } = useAddFoodEntry({
-    onSuccess: async (entry) => {
-      if (entry.food_id && pendingEquivalentsRef.current) {
-        const equivalents = pendingEquivalentsRef.current;
-        pendingEquivalentsRef.current = null;
-        try {
-          await Promise.all(
-            equivalents.map((eq) =>
-              createFoodVariant({
-                food_id: entry.food_id!,
-                serving_size: eq.serving_size,
-                serving_unit: eq.serving_unit,
-                calories: displayValues.calories,
-                protein: displayValues.protein,
-                carbs: displayValues.carbs,
-                fat: displayValues.fat,
-                dietary_fiber: displayValues.fiber,
-                saturated_fat: displayValues.saturatedFat,
-                sodium: displayValues.sodium,
-                sugars: displayValues.sugars,
-                trans_fat: displayValues.transFat,
-                potassium: displayValues.potassium,
-                calcium: displayValues.calcium,
-                iron: displayValues.iron,
-                caffeine_mg: displayValues.caffeineMg,
-                water_ml: displayValues.waterMl,
-                alcohol_g: displayValues.alcoholG,
-                cholesterol: displayValues.cholesterol,
-                vitamin_a: displayValues.vitaminA,
-                vitamin_c: displayValues.vitaminC,
-                custom_nutrients: selectedCustomNutrients ?? undefined,
-              } as CreateFoodVariantPayload)
-            )
-          );
-        } catch {
-          Toast.show({
-            type: 'error',
-            text1: t('foodEntryAdd.errors.equivalentsNotSaved', {
-              defaultValue: 'Some equivalent units could not be saved',
-            }),
-          });
-        }
-      }
-      invalidateCache(selectedDate);
-      dispatchPostSaveNavigation();
+    onSuccess: (entry) => {
+      pendingEquivalentsRef.current = null;
+      dispatchPostSaveNavigation(entry.entry_date);
     },
   });
 
@@ -2047,36 +2005,11 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   // Navigate to FoodForm in adjust-nutrition mode. Shared by the inline header
   // edit button (Android) and the native header Edit item (iOS).
   const handleAdjustNutrition = useCallback(() => {
-    // Build selectedUnitSelection from displayValues so FoodForm's
-    // variant-sync effect uses the current displayed nutrition rather
-    // than overwriting initialValues with DB variant defaults.
-    // Spread the existing variant's metadata (source, ai_confidence,
-    // custom_nutrients, etc.) then override only the nutrition fields
-    // with displayValues so FoodForm's variant-sync effect uses the
-    // current displayed nutrition, not DB variant defaults.
+    // Keep the variant metadata, but use the current form's nutrition for
+    // both the variant selection and the separate custom-nutrient prop.
     const displayVariant: FoodUnitVariant = {
-      ...(selectedUnitSelection?.variant ?? {}),
-      id: selectedUnitSelection?.variant.id,
-      serving_size: displayValues.servingSize,
-      serving_unit: displayValues.servingUnit,
-      calories: displayValues.calories,
-      protein: displayValues.protein,
-      carbs: displayValues.carbs,
-      fat: displayValues.fat,
-      dietary_fiber: displayValues.fiber,
-      saturated_fat: displayValues.saturatedFat,
-      sodium: displayValues.sodium,
-      sugars: displayValues.sugars,
-      trans_fat: displayValues.transFat,
-      potassium: displayValues.potassium,
-      calcium: displayValues.calcium,
-      iron: displayValues.iron,
-      caffeine_mg: displayValues.caffeineMg,
-      water_ml: displayValues.waterMl,
-      alcohol_g: displayValues.alcoholG,
-      cholesterol: displayValues.cholesterol,
-      vitamin_a: displayValues.vitaminA,
-      vitamin_c: displayValues.vitaminC,
+      ...selectedUnitSelection?.variant,
+      ...displayVariantNutrition,
     };
     const displayUnitSelection: FoodUnitSelectionResult | undefined =
       selectedUnitSelection
@@ -2093,6 +2026,13 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         : selectedCustomNutrients,
       availableUnitVariants: selectorVariants,
       selectedUnitSelection: displayUnitSelection,
+      ...(!isLocalFood && pendingEquivalentsRef.current?.length
+        ? {
+            initialEquivalents: pendingEquivalentsRef.current.map((eq) => ({
+              ...eq,
+            })),
+          }
+        : {}),
       initialValues: {
         name: adjustedValues?.name || activeItem.name,
         brand: adjustedValues?.brand ?? activeItem.brand ?? '',
@@ -2131,6 +2071,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     selectedUnitSelection,
     adjustedValues,
     displayValues,
+    displayVariantNutrition,
   ]);
 
   const showHeaderActions = activeItem.source !== 'meal' && !recipeImportTarget;
@@ -2857,8 +2798,26 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
             addMeal(buildFoodEntryMealPayload());
             return;
           }
+          // Build independent payloads at submit, not from a later render.
+          const equivalents = pendingEquivalentsRef.current;
+          const deferredEquivalents = equivalents?.length
+            ? {
+                deferredEquivalentVariants: equivalents.map((eq) =>
+                  buildCreateFoodVariantInput({
+                    ...displayVariantNutrition,
+                    serving_size: eq.serving_size,
+                    serving_unit: eq.serving_unit,
+                    custom_nutrients:
+                      selectedCustomNutrients == null
+                        ? undefined
+                        : { ...selectedCustomNutrients },
+                  })
+                ),
+              }
+            : {};
           if (activeItem.source === 'external' && pendingVariantToPersist) {
             void addEntryAsync({
+              ...deferredEquivalents,
               saveFoodPayload: buildSaveFoodPayload(),
               saveThenCreateVariantPayload: buildCreateFoodVariantInput(
                 pendingVariantToPersist
@@ -2876,6 +2835,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
               ? buildSaveFoodPayload()
               : undefined;
           addEntry({
+            ...deferredEquivalents,
             saveFoodPayload,
             ...(activeItem.source === 'external'
               ? { externalVariants: activeItem.externalVariants }

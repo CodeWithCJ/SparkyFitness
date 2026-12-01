@@ -350,6 +350,8 @@ export type RootStackParamList = {
         customNutrients?: Record<string, string | number> | null;
         availableUnitVariants?: FoodUnitVariant[];
         selectedUnitSelection?: FoodUnitSelectionResult;
+        /** Unsaved equivalent servings from the external add-food draft. */
+        initialEquivalents?: EquivalentUnit[];
       }
     | {
         mode: 'edit-food';
