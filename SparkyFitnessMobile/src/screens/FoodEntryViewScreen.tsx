@@ -682,7 +682,8 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
         variants,
         selectedVariantId,
         variantId,
-        parseDecimalInput(quantityText) || 0
+        parseDecimalInput(quantityText) || 0,
+        displayValues
       );
       updateEdit({
         selectedVariantId: variantId,
@@ -695,7 +696,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
             : {}),
       });
     },
-    [updateEdit, variants, selectedVariantId, quantityText]
+    [updateEdit, variants, selectedVariantId, quantityText, displayValues]
   );
 
   const updateQuantityText = (text: string) => {

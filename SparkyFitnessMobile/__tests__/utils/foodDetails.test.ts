@@ -1354,13 +1354,60 @@ describe('every saved unit is its own picker option', () => {
   });
 
   test('converts the amount between equal units only', () => {
-    expect(equivalentQuantityOnSwitch(snowballs, 'g28', 'piece', 56)).toBe(50);
-    expect(equivalentQuantityOnSwitch(snowballs, 'g28', 'serving', 56)).toBe(2);
+    const shown = (size: number, unit: string) => ({
+      servingSize: size,
+      servingUnit: unit,
+    });
     expect(
-      equivalentQuantityOnSwitch(snowballs, 'g28', 'g100', 28)
+      equivalentQuantityOnSwitch(snowballs, 'g28', 'piece', 56, shown(28, 'g'))
+    ).toBe(50);
+    expect(
+      equivalentQuantityOnSwitch(
+        snowballs,
+        'g28',
+        'serving',
+        56,
+        shown(28, 'g')
+      )
+    ).toBe(2);
+    expect(
+      equivalentQuantityOnSwitch(snowballs, 'g28', 'g100', 28, shown(28, 'g'))
     ).toBeUndefined();
     expect(
-      equivalentQuantityOnSwitch(snowballs, undefined, 'oz', 1)
+      equivalentQuantityOnSwitch(snowballs, undefined, 'oz', 1, shown(28, 'g'))
     ).toBeUndefined();
+  });
+
+  test('does not convert from a unit that is not the one shown', () => {
+    // The adjust screen changed the shown unit to 1 kg; the saved row is 28 g.
+    expect(
+      equivalentQuantityOnSwitch(snowballs, 'g28', 'piece', 1, {
+        servingSize: 1,
+        servingUnit: 'kg',
+      })
+    ).toBeUndefined();
+  });
+
+  test('converts between a named portion and its gram weight', () => {
+    const rows = [
+      makeLocalVariant({
+        id: 'portion',
+        serving_size: 1,
+        serving_unit: 'portion',
+        calories: 180,
+      }),
+      makeLocalVariant({
+        id: 'grams',
+        serving_size: 150,
+        serving_unit: 'g',
+        calories: 180,
+      }),
+    ];
+    expect(
+      equivalentQuantityOnSwitch(rows, 'portion', 'grams', 2, {
+        servingSize: 1,
+        servingUnit: 'portion',
+      })
+    ).toBe(300);
   });
 });

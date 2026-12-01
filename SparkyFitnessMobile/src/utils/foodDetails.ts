@@ -568,25 +568,37 @@ function getSelectableVariantGroups<T extends FoodVariantDetail>(
 
 /**
  * The amount that keeps the same food when the picker moves between two units
- * saved as equal (0.5 cup to 2 servings or 56 g). Undefined when the units are
- * not equivalents of each other, so the caller keeps its own default.
+ * saved as equal (0.5 cup to 2 servings or 56 g). `shownServing` is the serving
+ * the quantity is currently in; the amount is only converted when it is the
+ * `from` unit as saved, so a unit changed on the adjust screen or since the
+ * entry was logged is never converted through the wrong size. Undefined when
+ * the units are not equal, so the caller keeps its own default.
  */
 export function equivalentQuantityOnSwitch(
   variants: FoodVariantDetail[] | undefined,
   fromVariantId: string | undefined,
   toVariantId: string,
-  quantity: number
+  quantity: number,
+  shownServing: { servingSize?: number; servingUnit?: string }
 ): number | undefined {
   if (!fromVariantId || fromVariantId === toVariantId || !(quantity > 0))
     return undefined;
   const from = variants?.find((variant) => variant.id === fromVariantId);
   const to = variants?.find((variant) => variant.id === toVariantId);
   if (!from || !to) return undefined;
-  const sameGroup = groupEquivalentVariants(variants).some((group) => {
-    const ids = [group.base.id, ...group.equivalents.map((eq) => eq.id)];
-    return ids.includes(from.id) && ids.includes(to.id);
-  });
-  if (!sameGroup) return undefined;
+  if (
+    from.serving_size !== shownServing.servingSize ||
+    from.serving_unit !== shownServing.servingUnit
+  ) {
+    return undefined;
+  }
+  // Same nutrition means the same amount of food, whether the saved rows are
+  // grouped (a named portion and its gram weight are not) or not.
+  if (
+    !nutritionMatches(from, to) ||
+    hasConflictingMetricServingContext(from, to)
+  )
+    return undefined;
   return convertEquivalentVariantQuantity(
     quantity,
     from.serving_size,

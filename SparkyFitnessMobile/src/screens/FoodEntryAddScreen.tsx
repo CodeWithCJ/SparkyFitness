@@ -1233,7 +1233,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
               variants,
               previousVariantId,
               variantId,
-              quantity
+              quantity,
+              displayValues
             );
         if (sameFoodAmount !== undefined) {
           setQuantityText(formatServingSizeDisplay(sameFoodAmount));
@@ -1277,6 +1278,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       quantity,
       selectedVariantId,
       variants,
+      displayValues,
     ]
   );
 
