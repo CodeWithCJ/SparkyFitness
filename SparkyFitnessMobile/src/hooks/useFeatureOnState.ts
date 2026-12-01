@@ -10,6 +10,10 @@ import { useFeatureChoicesQuery } from './useFeatureChoices';
  * and gives the default while the choices load.
  */
 export function useFeatureOnState(feature: ChoiceFeatureKey) {
-  const { data, refetch } = useFeatureChoicesQuery();
-  return { state: featureOnState(feature, data), refetch };
+  const { data, dataUpdatedAt, refetch } = useFeatureChoicesQuery();
+  return {
+    state: featureOnState(feature, data),
+    readAt: dataUpdatedAt,
+    refetch,
+  };
 }

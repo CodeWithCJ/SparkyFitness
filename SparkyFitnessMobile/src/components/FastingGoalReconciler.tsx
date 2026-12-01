@@ -21,8 +21,11 @@ import { subscribeAccountChanged } from '../offline/events';
  * other `useCurrentFast` consumer (the card, the detail screen) is read-only.
  */
 const FastingGoalReconciler: React.FC = () => {
-  const { state: featureState, refetch: refetchFeatureState } =
-    useFeatureOnState('fasting');
+  const {
+    state: featureState,
+    readAt: choicesReadAt,
+    refetch: refetchFeatureState,
+  } = useFeatureOnState('fasting');
   const { isConnected } = useServerConnection();
   // While fasting is not known to be off the fast is read, so an alert kept
   // while the switch is unknown still follows it (cancelled when the fast
@@ -49,6 +52,7 @@ const FastingGoalReconciler: React.FC = () => {
     currentFast,
     preEndMinutes: preferences?.pre_end_alert_minutes,
     featureState,
+    choicesReadAt,
     refetch,
   });
 

@@ -609,36 +609,32 @@ describe('useFastingGoalReconciler and the Fasting switch (#3487)', () => {
     );
   });
 
-  test('schedules the alerts again on resume when the background task stopped them meanwhile', async () => {
-    const listeners: ((state: AppStateStatus) => void)[] = [];
-    const spy = jest
-      .spyOn(AppState, 'addEventListener')
-      .mockImplementation((_type, listener) => {
-        listeners.push(listener as (state: AppStateStatus) => void);
-        return { remove: jest.fn() } as never;
-      });
-    renderReconciler(input({ currentFast: activeFast() }));
+  test('schedules the alerts again once a fresh read of the choices answers, when the background task stopped them meanwhile', async () => {
+    const fast = activeFast();
+    const refetch = jest.fn();
+    const view = renderReconciler(
+      input({ currentFast: fast, choicesReadAt: 1000, refetch })
+    );
     await waitFor(() => expect(mockSchedule).toHaveBeenCalledTimes(1));
 
     // While the app was away, the background task read Fasting off (turned
     // off on another device) and stopped the alerts; it was then turned back
-    // on, so on resume the app still reads it on and the same fast.
+    // on, so the read on resume still says on.
     await act(async () => {
       await stopFastGoalNotifications();
     });
     expect(await storedRecord()).toBeNull();
 
     mockSchedule.mockResolvedValueOnce('notif-2');
-    act(() => listeners.forEach((listener) => listener('active')));
+    view.rerender(input({ currentFast: fast, choicesReadAt: 2000, refetch }));
 
     await waitFor(() => expect(mockSchedule).toHaveBeenCalledTimes(2));
     await waitFor(async () =>
       expect(await storedRecord()).toMatchObject({ notificationId: 'notif-2' })
     );
-    spy.mockRestore();
   });
 
-  test('changes nothing on resume while the alert is still on record', async () => {
+  test('schedules nothing on resume while the choices have not been read again (offline, or the read failed)', async () => {
     const listeners: ((state: AppStateStatus) => void)[] = [];
     const spy = jest
       .spyOn(AppState, 'addEventListener')
@@ -646,14 +642,39 @@ describe('useFastingGoalReconciler and the Fasting switch (#3487)', () => {
         listeners.push(listener as (state: AppStateStatus) => void);
         return { remove: jest.fn() } as never;
       });
-    renderReconciler(input({ currentFast: activeFast() }));
+    renderReconciler(input({ currentFast: activeFast(), choicesReadAt: 1000 }));
     await waitFor(() => expect(mockSchedule).toHaveBeenCalledTimes(1));
 
+    // Fasting was turned off elsewhere and the background task stopped the
+    // alerts; the app comes back with only the cached "on".
+    await act(async () => {
+      await stopFastGoalNotifications();
+    });
     act(() => listeners.forEach((listener) => listener('active')));
     await afterQueuedChanges();
 
     expect(mockSchedule).toHaveBeenCalledTimes(1);
+    expect(await storedRecord()).toBeNull();
+    spy.mockRestore();
+  });
+
+  test('changes nothing when the choices are read again and the alert is still on record', async () => {
+    const spy = jest
+      .spyOn(AppState, 'addEventListener')
+      .mockImplementation(() => ({ remove: jest.fn() }) as never);
+    const fast = activeFast();
+    const refetch = jest.fn();
+    const view = renderReconciler(
+      input({ currentFast: fast, choicesReadAt: 1000, refetch })
+    );
+    await waitFor(() => expect(mockSchedule).toHaveBeenCalledTimes(1));
+
+    view.rerender(input({ currentFast: fast, choicesReadAt: 2000, refetch }));
+    await afterQueuedChanges();
+
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
     expect(mockCancel).not.toHaveBeenCalled();
+    view.unmount();
     spy.mockRestore();
   });
 

@@ -1,4 +1,4 @@
-import { useEffect, useReducer } from 'react';
+import { useEffect } from 'react';
 import { useAppLocale } from '../localization';
 import { AppState } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -460,6 +460,11 @@ interface FastingGoalReconcilerInput {
   preEndMinutes: number | undefined;
   /** Fasting's switch in Settings → Features (#3487). */
   featureState: FeatureOnState;
+  /** When the feature choices were last read (the query's `dataUpdatedAt`,
+   * 0 before any answer). A fresh answer reconciles again even when the
+   * switch reads the same: the background task may have stopped the alerts
+   * meanwhile (fasting turned off, then on again, on another device). */
+  choicesReadAt?: number;
   /** Reads the active fast again; the caller makes it do nothing while the
    * fast must not be read (fasting off, no server connection). */
   refetch: () => void;
@@ -478,6 +483,7 @@ export function useFastingGoalReconciler({
   currentFast,
   preEndMinutes,
   featureState,
+  choicesReadAt = 0,
   refetch,
 }: FastingGoalReconcilerInput): void {
   const notificationsEnabled = useAppPreferencesStore(
@@ -492,14 +498,6 @@ export function useFastingGoalReconciler({
   // No answer yet (or a failed read, or offline) is not "no active fast":
   // nothing is cancelled because a read has not answered.
   const fastKnown = currentFast !== undefined;
-  // Bumped when the app comes back, so the alerts are reconciled again even
-  // when nothing read on resume has changed: the background task may have
-  // stopped them meanwhile (fasting turned off, then on again, on another
-  // device). Reconciling an alert that is still on record changes nothing.
-  const [resumeRevision, bumpResumeRevision] = useReducer(
-    (n: number) => n + 1,
-    0
-  );
 
   useEffect(() => {
     // Disabling the toggle cancels a goal ping that may be scheduled days out;
@@ -538,17 +536,17 @@ export function useFastingGoalReconciler({
     currentFast?.is_eating_window,
     appLocale,
     preEndMinutes,
-    resumeRevision,
+    choicesReadAt,
   ]);
 
   // On resume, refetch so a fast started/edited on another device is seen; the
   // fresh data then flows through the effect above. The effect also runs once
-  // more right away (see `resumeRevision`), with what is cached.
+  // more once the feature choices read on resume have answered (see
+  // `choicesReadAt`), never on the cached switch alone.
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       refetch();
-      bumpResumeRevision();
     });
     return () => subscription.remove();
   }, [refetch]);
