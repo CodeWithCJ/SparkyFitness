@@ -5,10 +5,10 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.content.ContextCompat
 
 /**
  * Zero-permission resolver and safe launcher for Wear OS's built-in system Media Controls
@@ -41,25 +41,55 @@ object SystemMediaControls {
     Target.PackageLaunch(PACKAGE_WEAR_MEDIA_SESSIONS)
   )
 
+  internal data class ResolvedActivityCandidate(
+    val exported: Boolean,
+    val applicationFlags: Int,
+    val packageName: String?,
+    val className: String?,
+    val requiredPermission: String? = null
+  )
+
   /**
-   * Ensures resolved media controls intents only bind to exported preinstalled or Play-updated
-   * system activities (and, for explicit package fallbacks, match [expectedPackageName]),
-   * blocking arbitrary third-party apps from intercepting or impersonating system Media Controls.
+   * Ensures resolved media controls intents only bind to exported, launchable preinstalled or
+   * Play-updated system activities (and, for explicit package fallbacks, match
+   * [expectedPackageName]), blocking third-party apps and skipping permission-protected system
+   * activities our process is not granted to start.
    */
   internal fun isTrustedSystemActivity(
     exported: Boolean,
     applicationFlags: Int,
     packageName: String?,
     className: String?,
-    expectedPackageName: String? = null
+    expectedPackageName: String? = null,
+    requiredPermission: String? = null,
+    hasPermission: (String) -> Boolean = { false }
   ): Boolean {
     if (!exported) return false
     if (packageName.isNullOrBlank() || className.isNullOrBlank()) return false
     if (expectedPackageName != null && packageName != expectedPackageName) return false
     val isSystemApp =
       (applicationFlags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
-    return isSystemApp
+    if (!isSystemApp) return false
+    if (!requiredPermission.isNullOrBlank() && !hasPermission(requiredPermission)) return false
+    return true
   }
+
+  internal fun selectFirstTrustedActivity(
+    candidates: Sequence<ResolvedActivityCandidate>,
+    expectedPackageName: String? = null,
+    hasPermission: (String) -> Boolean = { false }
+  ): ResolvedActivityCandidate? =
+    candidates.firstOrNull { candidate ->
+      isTrustedSystemActivity(
+        exported = candidate.exported,
+        applicationFlags = candidate.applicationFlags,
+        packageName = candidate.packageName,
+        className = candidate.className,
+        expectedPackageName = expectedPackageName,
+        requiredPermission = candidate.requiredPermission,
+        hasPermission = hasPermission
+      )
+    }
 
   /**
    * Computes task flags for any resolved system Media Controls intent (both implicit actions
@@ -145,10 +175,11 @@ private fun Context.findActivity(): Activity? {
 }
 
 private fun PackageManager.resolveTrustedSystemActivity(
+  context: Context,
   intent: Intent,
   matchFlags: Int,
   expectedPackageName: String? = null
-): ActivityInfo? {
+): SystemMediaControls.ResolvedActivityCandidate? {
   val candidates = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
     queryIntentActivities(
       intent,
@@ -158,47 +189,56 @@ private fun PackageManager.resolveTrustedSystemActivity(
     @Suppress("DEPRECATION")
     queryIntentActivities(intent, matchFlags)
   }
-  return candidates
-    .asSequence()
-    .mapNotNull { it.activityInfo }
-    .firstOrNull { ai ->
-      SystemMediaControls.isTrustedSystemActivity(
-        exported = ai.exported,
-        applicationFlags = ai.applicationInfo?.flags ?: 0,
-        packageName = ai.packageName,
-        className = ai.name,
-        expectedPackageName = expectedPackageName
-      )
+  return SystemMediaControls.selectFirstTrustedActivity(
+    candidates = candidates.asSequence().mapNotNull { info ->
+      info.activityInfo?.let { ai ->
+        SystemMediaControls.ResolvedActivityCandidate(
+          exported = ai.exported,
+          applicationFlags = ai.applicationInfo?.flags ?: 0,
+          packageName = ai.packageName,
+          className = ai.name,
+          requiredPermission = ai.permission
+        )
+      }
+    },
+    expectedPackageName = expectedPackageName,
+    hasPermission = { permission ->
+      ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     }
+  )
 }
 
 private fun buildImplicitMediaIntent(
+  context: Context,
   pm: PackageManager,
   action: String,
   isActivityContext: Boolean
 ): Intent? {
   val intent = Intent(action)
-  val ai = pm.resolveTrustedSystemActivity(
+  val target = pm.resolveTrustedSystemActivity(
+    context = context,
     intent = intent,
     matchFlags = PackageManager.MATCH_DEFAULT_ONLY
   ) ?: return null
-  intent.setClassName(ai.packageName, ai.name)
+  intent.setClassName(target.packageName!!, target.className!!)
   intent.flags = SystemMediaControls.applyTaskFlags(intent.flags, isActivityContext)
   return intent
 }
 
 private fun buildPackageMediaIntent(
+  context: Context,
   pm: PackageManager,
   packageName: String,
   isActivityContext: Boolean
 ): Intent? {
   val intent = pm.getLaunchIntentForPackage(packageName) ?: return null
-  val ai = pm.resolveTrustedSystemActivity(
+  val target = pm.resolveTrustedSystemActivity(
+    context = context,
     intent = intent,
     matchFlags = 0,
     expectedPackageName = packageName
   ) ?: return null
-  intent.setClassName(ai.packageName, ai.name)
+  intent.setClassName(target.packageName!!, target.className!!)
   intent.flags = SystemMediaControls.applyTaskFlags(intent.flags, isActivityContext)
   return intent
 }
@@ -213,10 +253,10 @@ fun resolveSystemMediaControlsIntent(context: Context): Intent? {
   return SystemMediaControls.resolveFirst(
     isActivityContext = isActivity,
     resolveImplicit = { action, activityCtx ->
-      buildImplicitMediaIntent(pm, action, activityCtx)
+      buildImplicitMediaIntent(context, pm, action, activityCtx)
     },
     resolvePackage = { packageName, activityCtx ->
-      buildPackageMediaIntent(pm, packageName, activityCtx)
+      buildPackageMediaIntent(context, pm, packageName, activityCtx)
     }
   )
 }
@@ -237,10 +277,10 @@ fun launchSystemMediaControls(context: Context): Boolean {
   return SystemMediaControls.launchFirst(
     isActivityContext = isActivity,
     resolveImplicit = { action, activityCtx ->
-      buildImplicitMediaIntent(pm, action, activityCtx)
+      buildImplicitMediaIntent(launchContext, pm, action, activityCtx)
     },
     resolvePackage = { packageName, activityCtx ->
-      buildPackageMediaIntent(pm, packageName, activityCtx)
+      buildPackageMediaIntent(launchContext, pm, packageName, activityCtx)
     },
     start = { intent -> launchContext.startActivity(intent) }
   )

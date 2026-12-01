@@ -2215,13 +2215,97 @@ class WearDataListenerService : WearableListenerService() {
   }
 }
 
+enum class WorkoutSensorOwner(val priority: Int) {
+  RECORDING(1),
+  WORKOUT_SESSION(2),
+  WATCH_RUN(3)
+}
+
+internal data class SensorAccumulators(
+  val accumulatedDistanceMeters: Double = 0.0,
+  val accumulatedCalories: Double = 0.0,
+  val reportedCalories: Double = 0.0
+)
+
+internal object WorkoutSensorArbitrator {
+  enum class Decision {
+    ACTIVATE,
+    DEFERRED,
+    STOP_ALL,
+    HANDOFF,
+    NOOP
+  }
+
+  fun selectWinningOwner(activeOwners: Set<WorkoutSensorOwner>): WorkoutSensorOwner? =
+    activeOwners.maxByOrNull { it.priority }
+
+  fun shouldApplyStatusUpdate(
+    caller: WorkoutSensorOwner,
+    activeOwners: Set<WorkoutSensorOwner>
+  ): Boolean = selectWinningOwner(activeOwners) == caller
+
+  fun onStartDecision(
+    caller: WorkoutSensorOwner,
+    activeOwnersBefore: Set<WorkoutSensorOwner>
+  ): Decision =
+    if (selectWinningOwner(activeOwnersBefore + caller) == caller) {
+      Decision.ACTIVATE
+    } else {
+      Decision.DEFERRED
+    }
+
+  fun onStopDecision(
+    caller: WorkoutSensorOwner,
+    activeOwnersBefore: Set<WorkoutSensorOwner>
+  ): Pair<Decision, WorkoutSensorOwner?> {
+    val previousWinner = selectWinningOwner(activeOwnersBefore)
+    val nextWinner = selectWinningOwner(activeOwnersBefore - caller)
+    return when {
+      previousWinner != caller -> Pair(Decision.NOOP, previousWinner)
+      nextWinner == null -> Pair(Decision.STOP_ALL, null)
+      else -> Pair(Decision.HANDOFF, nextWinner)
+    }
+  }
+
+  /**
+   * Returns the previously active owner whose live [SensorAccumulators] should be snapshotted
+   * before activating [nextOwner]: only when a different owner was preempted and remains
+   * registered, so resuming it on [Decision.HANDOFF] restores exact cumulative totals while a
+   * fresh session for the same owner starts cleanly at `0.0`.
+   */
+  fun ownerToSnapshotOnSwitch(
+    currentActiveOwner: WorkoutSensorOwner?,
+    nextOwner: WorkoutSensorOwner,
+    stillRegisteredOwners: Set<WorkoutSensorOwner>
+  ): WorkoutSensorOwner? =
+    currentActiveOwner?.takeIf { it != nextOwner && stillRegisteredOwners.contains(it) }
+}
+
 class WatchSensorsController(
   private val context: Context,
   private val transport: WearSessionTransport
 ) {
+  private data class ActiveSensorRegistration(
+    val owner: WorkoutSensorOwner,
+    val sessionId: String,
+    val exerciseEntryIdProvider: () -> String,
+    val enableGps: Boolean,
+    val indoorStrideMeters: Double,
+    val sendAsRecordingHr: Boolean,
+    val ongoingConfig: WorkoutOngoingConfig,
+    val onHeartRate: (Double) -> Unit,
+    val onCalories: (Double) -> Unit,
+    val onDistance: (Double) -> Unit,
+    val onLocationPoint: ((Double, Double, Long) -> Unit)?,
+    val accumulators: SensorAccumulators = SensorAccumulators()
+  )
+
   private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
   private val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  private val ownerLock = Any()
+  private val activeRegistrations = LinkedHashMap<WorkoutSensorOwner, ActiveSensorRegistration>()
+  private var currentActiveOwner: WorkoutSensorOwner? = null
 
   private var hrListener: SensorEventListener? = null
   private var passiveStepListener: SensorEventListener? = null
@@ -2232,9 +2316,9 @@ class WatchSensorsController(
 
   private val pendingHrSamples = mutableListOf<HeartRateSample>()
   private var lastLocation: Location? = null
-  private var accumulatedDistanceMeters = 0.0
-  private var accumulatedCalories = 0.0
-  private var reportedCalories = 0.0
+  @Volatile private var accumulatedDistanceMeters = 0.0
+  @Volatile private var accumulatedCalories = 0.0
+  @Volatile private var reportedCalories = 0.0
   private var latestHrBpm: Double? = null
 
   private val _gpsAccuracyMeters = MutableStateFlow<Double?>(null)
@@ -2281,6 +2365,7 @@ class WatchSensorsController(
 
   @SuppressLint("MissingPermission")
   fun startWorkoutSensors(
+    owner: WorkoutSensorOwner,
     sessionId: String,
     exerciseEntryIdProvider: () -> String,
     enableGps: Boolean,
@@ -2295,13 +2380,63 @@ class WatchSensorsController(
     onDistance: (Double) -> Unit,
     onLocationPoint: ((Double, Double, Long) -> Unit)? = null
   ) {
-    stopWorkoutSensors()
-    WorkoutSensorForegroundService.start(context, enableGps, ongoingConfig)
+    val registration = ActiveSensorRegistration(
+      owner = owner,
+      sessionId = sessionId,
+      exerciseEntryIdProvider = exerciseEntryIdProvider,
+      enableGps = enableGps,
+      indoorStrideMeters = indoorStrideMeters,
+      sendAsRecordingHr = sendAsRecordingHr,
+      ongoingConfig = ongoingConfig,
+      onHeartRate = onHeartRate,
+      onCalories = onCalories,
+      onDistance = onDistance,
+      onLocationPoint = onLocationPoint
+    )
+    synchronized(ownerLock) {
+      val decision = WorkoutSensorArbitrator.onStartDecision(owner, activeRegistrations.keys.toSet())
+      activeRegistrations[owner] = registration
+      if (decision != WorkoutSensorArbitrator.Decision.ACTIVATE) {
+        return
+      }
+      activateRegistrationLocked(registration)
+    }
+  }
+
+  @SuppressLint("MissingPermission")
+  private fun activateRegistrationLocked(registration: ActiveSensorRegistration) {
+    stopHardwareListenersOnlyLocked()
+    WorkoutSensorArbitrator.ownerToSnapshotOnSwitch(
+      currentActiveOwner = currentActiveOwner,
+      nextOwner = registration.owner,
+      stillRegisteredOwners = activeRegistrations.keys.toSet()
+    )?.let { preemptedOwner ->
+      activeRegistrations[preemptedOwner]?.let { existing ->
+        activeRegistrations[preemptedOwner] = existing.copy(
+          accumulators = SensorAccumulators(
+            accumulatedDistanceMeters = accumulatedDistanceMeters,
+            accumulatedCalories = accumulatedCalories,
+            reportedCalories = reportedCalories
+          )
+        )
+      }
+    }
+    currentActiveOwner = registration.owner
+    WorkoutSensorForegroundService.start(context, registration.enableGps, registration.ongoingConfig)
+    val sessionId = registration.sessionId
+    val exerciseEntryIdProvider = registration.exerciseEntryIdProvider
+    val enableGps = registration.enableGps
+    val indoorStrideMeters = registration.indoorStrideMeters
+    val sendAsRecordingHr = registration.sendAsRecordingHr
+    val onHeartRate = registration.onHeartRate
+    val onCalories = registration.onCalories
+    val onDistance = registration.onDistance
+    val onLocationPoint = registration.onLocationPoint
     pendingHrSamples.clear()
     lastLocation = null
-    accumulatedDistanceMeters = 0.0
-    accumulatedCalories = 0.0
-    reportedCalories = 0.0
+    accumulatedDistanceMeters = registration.accumulators.accumulatedDistanceMeters
+    accumulatedCalories = registration.accumulators.accumulatedCalories
+    reportedCalories = registration.accumulators.reportedCalories
     latestHrBpm = null
     _gpsAccuracyMeters.value = null
     _currentSpeedMps.value = 0.0
@@ -2450,7 +2585,7 @@ class WatchSensorsController(
     }
   }
 
-  fun stopWorkoutSensors() {
+  private fun stopHardwareListenersOnlyLocked() {
     batchFlushJob?.cancel()
     batchFlushJob = null
     calorieTickerJob?.cancel()
@@ -2479,11 +2614,56 @@ class WatchSensorsController(
     _gpsAccuracyMeters.value = null
     _currentSpeedMps.value = 0.0
     lastSpeedUpdateMs = 0L
-    WorkoutSensorForegroundService.stop(context)
   }
 
-  fun updateWorkoutOngoingStatus(ongoingConfig: WorkoutOngoingConfig) {
-    WorkoutSensorForegroundService.updateStatus(context, ongoingConfig)
+  fun stopWorkoutSensors(owner: WorkoutSensorOwner? = null) {
+    synchronized(ownerLock) {
+      if (owner == null) {
+        activeRegistrations.clear()
+        currentActiveOwner = null
+        stopHardwareListenersOnlyLocked()
+        WorkoutSensorForegroundService.stop(context)
+        return
+      }
+      val (decision, nextOwner) = WorkoutSensorArbitrator.onStopDecision(
+        caller = owner,
+        activeOwnersBefore = activeRegistrations.keys.toSet()
+      )
+      activeRegistrations.remove(owner)
+      when (decision) {
+        WorkoutSensorArbitrator.Decision.NOOP -> return
+        WorkoutSensorArbitrator.Decision.STOP_ALL -> {
+          currentActiveOwner = null
+          stopHardwareListenersOnlyLocked()
+          WorkoutSensorForegroundService.stop(context)
+        }
+        WorkoutSensorArbitrator.Decision.HANDOFF -> {
+          val nextRegistration = nextOwner?.let { activeRegistrations[it] }
+          if (nextRegistration != null) {
+            activateRegistrationLocked(nextRegistration)
+          } else {
+            currentActiveOwner = null
+            stopHardwareListenersOnlyLocked()
+            WorkoutSensorForegroundService.stop(context)
+          }
+        }
+        WorkoutSensorArbitrator.Decision.ACTIVATE,
+        WorkoutSensorArbitrator.Decision.DEFERRED -> Unit
+      }
+    }
+  }
+
+  fun updateWorkoutOngoingStatus(owner: WorkoutSensorOwner, ongoingConfig: WorkoutOngoingConfig) {
+    synchronized(ownerLock) {
+      val existing = activeRegistrations[owner]
+      if (existing != null) {
+        activeRegistrations[owner] = existing.copy(ongoingConfig = ongoingConfig)
+      }
+      if (!WorkoutSensorArbitrator.shouldApplyStatusUpdate(owner, activeRegistrations.keys.toSet())) {
+        return
+      }
+      WorkoutSensorForegroundService.updateStatus(context, ongoingConfig)
+    }
   }
 }
 
@@ -2528,7 +2708,6 @@ class WorkoutSensorForegroundService : Service() {
       // is pending and re-post any replacement fallback workout notification.
       val transientPromoted = if (requiresForeground) {
         completeTransientForegroundHandshake(
-          enableGps = enableGpsFromIntent,
           config = null,
           computedFgsType = computeForegroundServiceTypes(this, enableGpsFromIntent)
         )
@@ -2574,7 +2753,6 @@ class WorkoutSensorForegroundService : Service() {
         if (fallbackSnapshot != null) {
           postFallbackOngoingNotification(
             applicationContext,
-            fallbackSnapshot.enableGps,
             fallbackSnapshot.config,
             fallbackSnapshot.generation
           )
@@ -2630,7 +2808,6 @@ class WorkoutSensorForegroundService : Service() {
     if (fallbackSnapshot != null) {
       postFallbackOngoingNotification(
         applicationContext,
-        fallbackSnapshot.enableGps,
         fallbackSnapshot.config,
         fallbackSnapshot.generation
       )
@@ -2656,7 +2833,6 @@ class WorkoutSensorForegroundService : Service() {
     if (fallbackSnapshot != null) {
       postFallbackOngoingNotification(
         applicationContext,
-        fallbackSnapshot.enableGps,
         fallbackSnapshot.config,
         fallbackSnapshot.generation
       )
@@ -2665,14 +2841,13 @@ class WorkoutSensorForegroundService : Service() {
   }
 
   private fun completeTransientForegroundHandshake(
-    enableGps: Boolean,
     config: WorkoutOngoingConfig?,
     computedFgsType: Int
   ): Boolean {
     val primaryType = transientHandshakeForegroundType(Build.VERSION.SDK_INT, computedFgsType)
     runCatching { ensureNotificationChannel(this) }
     val notification = if (config != null) {
-      runCatching { buildWorkoutNotification(this, enableGps, config) }
+      runCatching { buildWorkoutNotification(this, config) }
         .getOrElse { buildMinimalTransientNotification(this) }
     } else {
       buildMinimalTransientNotification(this)
@@ -2703,7 +2878,6 @@ class WorkoutSensorForegroundService : Service() {
   }
 
   private fun demoteAndFallback(
-    enableGps: Boolean,
     ongoingConfig: WorkoutOngoingConfig,
     generation: Long,
     startId: Int,
@@ -2721,7 +2895,6 @@ class WorkoutSensorForegroundService : Service() {
       // Fulfill Android's startForegroundService() contract via a transient SHORT_SERVICE
       // handshake and immediately demote so the service never stays running as SHORT_SERVICE.
       completeTransientForegroundHandshake(
-        enableGps = enableGps,
         config = ongoingConfig,
         computedFgsType = 0
       )
@@ -2737,7 +2910,7 @@ class WorkoutSensorForegroundService : Service() {
     if (shouldSelfStop) {
       stopSelf(startId)
     }
-    postFallbackOngoingNotification(applicationContext, enableGps, ongoingConfig, generation)
+    postFallbackOngoingNotification(applicationContext, ongoingConfig, generation)
   }
 
   private fun promoteToForeground(
@@ -2750,11 +2923,11 @@ class WorkoutSensorForegroundService : Service() {
     return try {
       val fgsType = computeForegroundServiceTypes(this, enableGps)
       if (!canStartForegroundService(Build.VERSION.SDK_INT, fgsType)) {
-        demoteAndFallback(enableGps, ongoingConfig, generation, startId, requiresForeground)
+        demoteAndFallback(ongoingConfig, generation, startId, requiresForeground)
         return false
       }
       ensureNotificationChannel(this)
-      val notification = buildWorkoutNotification(this, enableGps, ongoingConfig)
+      val notification = buildWorkoutNotification(this, ongoingConfig)
       ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
       true
     } catch (_: Throwable) {
@@ -2762,7 +2935,7 @@ class WorkoutSensorForegroundService : Service() {
       // toggles change mid-flight. Satisfy any pending startForegroundService() contract via a
       // transient SHORT_SERVICE handshake, demote immediately, and preserve the OngoingActivity
       // chip via direct notification while this workout session remains active.
-      demoteAndFallback(enableGps, ongoingConfig, generation, startId, requiresForeground)
+      demoteAndFallback(ongoingConfig, generation, startId, requiresForeground)
       false
     }
   }
@@ -2994,6 +3167,14 @@ class WorkoutSensorForegroundService : Service() {
         R.string.ongoing_activity_workout_cd
       }
 
+    @StringRes
+    internal fun workoutNotificationTextRes(isPaused: Boolean): Int =
+      if (isPaused) {
+        R.string.notification_workout_paused
+      } else {
+        R.string.notification_recording_workout
+      }
+
     internal fun canPostNotifications(
       sdkInt: Int,
       hasPostNotificationsPermission: Boolean
@@ -3071,7 +3252,6 @@ class WorkoutSensorForegroundService : Service() {
 
     private fun buildWorkoutNotification(
       context: Context,
-      enableGps: Boolean,
       config: WorkoutOngoingConfig
     ): Notification {
       val appCtx = context.applicationContext
@@ -3087,10 +3267,10 @@ class WorkoutSensorForegroundService : Service() {
         launchIntent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
       )
-      val contentText = when {
-        config.isPaused -> appCtx.getString(R.string.notification_workout_paused, safeLabel)
-        enableGps -> appCtx.getString(R.string.notification_recording_run_hr)
-        else -> appCtx.getString(R.string.notification_recording_workout)
+      val contentText = if (config.isPaused) {
+        appCtx.getString(workoutNotificationTextRes(isPaused = true), safeLabel)
+      } else {
+        appCtx.getString(workoutNotificationTextRes(isPaused = false))
       }
       // Redacted lock-screen version avoids exposing custom user-defined workout names when
       // the watch is configured to hide sensitive notification content while locked.
@@ -3129,14 +3309,13 @@ class WorkoutSensorForegroundService : Service() {
     @SuppressLint("MissingPermission")
     private fun postFallbackOngoingNotification(
       appCtx: Context,
-      enableGps: Boolean,
       config: WorkoutOngoingConfig,
       generation: Long
     ) {
       if (!canPostNotifications(appCtx)) return
       try {
         ensureNotificationChannel(appCtx)
-        val notification = buildWorkoutNotification(appCtx, enableGps, config)
+        val notification = buildWorkoutNotification(appCtx, config)
         synchronized(stateLock) {
           if (!isOngoingSessionActive(activeOngoingConfig != null, generation, sessionGeneration)) {
             return
@@ -3228,7 +3407,7 @@ class WorkoutSensorForegroundService : Service() {
           appCtx.stopService(Intent(appCtx, WorkoutSensorForegroundService::class.java))
         } catch (_: Throwable) {}
       }
-      postFallbackOngoingNotification(appCtx, enableGps, ongoingConfig, generation)
+      postFallbackOngoingNotification(appCtx, ongoingConfig, generation)
     }
 
     @SuppressLint("MissingPermission")
@@ -3242,7 +3421,7 @@ class WorkoutSensorForegroundService : Service() {
       if (!canPostNotifications(appCtx)) return
       try {
         ensureNotificationChannel(appCtx)
-        val notification = buildWorkoutNotification(appCtx, snapshot.enableGps, snapshot.config)
+        val notification = buildWorkoutNotification(appCtx, snapshot.config)
         synchronized(stateLock) {
           if (!isOngoingSessionActive(activeOngoingConfig != null, snapshot.generation, sessionGeneration)) {
             return
@@ -3285,7 +3464,7 @@ class WorkoutSensorForegroundService : Service() {
         return
       }
       if (repostFallbackIfNotPromoted) {
-        postFallbackOngoingNotification(appCtx, snapshot.enableGps, snapshot.config, snapshot.generation)
+        postFallbackOngoingNotification(appCtx, snapshot.config, snapshot.generation)
       }
     }
 

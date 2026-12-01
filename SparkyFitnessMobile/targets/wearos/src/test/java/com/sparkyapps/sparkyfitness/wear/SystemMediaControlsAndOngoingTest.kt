@@ -335,6 +335,51 @@ class SystemMediaControlsAndOngoingTest {
         )
     }
 
+    @Test
+    fun `selectFirstTrustedActivity skips permission-protected system handler when ungranted so usable fallback resolves`() {
+        val protectedHandler = SystemMediaControls.ResolvedActivityCandidate(
+            exported = true,
+            applicationFlags = ApplicationInfo.FLAG_SYSTEM,
+            packageName = SystemMediaControls.PACKAGE_WEAR_MEDIA_SESSIONS,
+            className = "com.google.android.clockwork.media.umo.PrivilegedActivity",
+            requiredPermission = "com.google.android.wearable.permission.INTERNAL_MEDIA"
+        )
+        val openHandler = SystemMediaControls.ResolvedActivityCandidate(
+            exported = true,
+            applicationFlags = ApplicationInfo.FLAG_SYSTEM,
+            packageName = SystemMediaControls.PACKAGE_WEAR_MEDIA_SESSIONS,
+            className = "com.google.android.clockwork.media.umo.UmoActivity",
+            requiredPermission = null
+        )
+
+        // When our process lacks the first handler's required permission, fall through to the usable second handler.
+        assertEquals(
+            openHandler,
+            SystemMediaControls.selectFirstTrustedActivity(
+                candidates = sequenceOf(protectedHandler, openHandler),
+                hasPermission = { false }
+            )
+        )
+
+        // When our process holds the required permission, the first handler is accepted.
+        assertEquals(
+            protectedHandler,
+            SystemMediaControls.selectFirstTrustedActivity(
+                candidates = sequenceOf(protectedHandler, openHandler),
+                hasPermission = { it == "com.google.android.wearable.permission.INTERNAL_MEDIA" }
+            )
+        )
+
+        // Package fallback also rejects a permission-protected activity when ungranted.
+        assertNull(
+            SystemMediaControls.selectFirstTrustedActivity(
+                candidates = sequenceOf(protectedHandler),
+                expectedPackageName = SystemMediaControls.PACKAGE_WEAR_MEDIA_SESSIONS,
+                hasPermission = { false }
+            )
+        )
+    }
+
     // ---- OngoingActivity monotonic clock conversion ----
 
     @Test
@@ -751,6 +796,167 @@ class SystemMediaControlsAndOngoingTest {
         assertEquals(R.string.ongoing_activity_workout_cd, activeRes)
         assertEquals(R.string.ongoing_activity_workout_paused_cd, pausedRes)
         assertNotEquals(activeRes, pausedRes)
+    }
+
+    @Test
+    fun `workoutNotificationTextRes uses generic recording workout text when active and paused label when paused`() {
+        val activeText = WorkoutSensorForegroundService.workoutNotificationTextRes(isPaused = false)
+        val pausedText = WorkoutSensorForegroundService.workoutNotificationTextRes(isPaused = true)
+        assertEquals(R.string.notification_recording_workout, activeText)
+        assertEquals(R.string.notification_workout_paused, pausedText)
+        assertNotEquals(activeText, pausedText)
+    }
+
+    @Test
+    fun `WorkoutSensorArbitrator protects active watch workouts from phone recording interference and hands off cleanly`() {
+        // Standalone watch run starts -> ACTIVATE.
+        assertEquals(
+            WorkoutSensorArbitrator.Decision.ACTIVATE,
+            WorkoutSensorArbitrator.onStartDecision(
+                caller = WorkoutSensorOwner.WATCH_RUN,
+                activeOwnersBefore = emptySet()
+            )
+        )
+        // Incoming phone recording while watch run is active -> DEFERRED (does not disrupt GPS/HR/ongoing).
+        assertEquals(
+            WorkoutSensorArbitrator.Decision.DEFERRED,
+            WorkoutSensorArbitrator.onStartDecision(
+                caller = WorkoutSensorOwner.RECORDING,
+                activeOwnersBefore = setOf(WorkoutSensorOwner.WATCH_RUN)
+            )
+        )
+        // Phone recording status updates while watch run owns sensors -> ignored for live notification.
+        assertFalse(
+            WorkoutSensorArbitrator.shouldApplyStatusUpdate(
+                caller = WorkoutSensorOwner.RECORDING,
+                activeOwners = setOf(WorkoutSensorOwner.WATCH_RUN, WorkoutSensorOwner.RECORDING)
+            )
+        )
+        assertTrue(
+            WorkoutSensorArbitrator.shouldApplyStatusUpdate(
+                caller = WorkoutSensorOwner.WATCH_RUN,
+                activeOwners = setOf(WorkoutSensorOwner.WATCH_RUN, WorkoutSensorOwner.RECORDING)
+            )
+        )
+        // Phone recording ending while watch run is active -> NOOP (watch run keeps sensors & FGS).
+        assertEquals(
+            Pair(WorkoutSensorArbitrator.Decision.NOOP, WorkoutSensorOwner.WATCH_RUN),
+            WorkoutSensorArbitrator.onStopDecision(
+                caller = WorkoutSensorOwner.RECORDING,
+                activeOwnersBefore = setOf(WorkoutSensorOwner.WATCH_RUN, WorkoutSensorOwner.RECORDING)
+            )
+        )
+        // Strength workout preempts phone recording and hands off back to phone recording when finished.
+        assertEquals(
+            WorkoutSensorArbitrator.Decision.ACTIVATE,
+            WorkoutSensorArbitrator.onStartDecision(
+                caller = WorkoutSensorOwner.WORKOUT_SESSION,
+                activeOwnersBefore = setOf(WorkoutSensorOwner.RECORDING)
+            )
+        )
+        assertEquals(
+            Pair(WorkoutSensorArbitrator.Decision.HANDOFF, WorkoutSensorOwner.RECORDING),
+            WorkoutSensorArbitrator.onStopDecision(
+                caller = WorkoutSensorOwner.WORKOUT_SESSION,
+                activeOwnersBefore = setOf(WorkoutSensorOwner.WORKOUT_SESSION, WorkoutSensorOwner.RECORDING)
+            )
+        )
+        // Final active owner stopping -> STOP_ALL.
+        assertEquals(
+            Pair(WorkoutSensorArbitrator.Decision.STOP_ALL, null),
+            WorkoutSensorArbitrator.onStopDecision(
+                caller = WorkoutSensorOwner.RECORDING,
+                activeOwnersBefore = setOf(WorkoutSensorOwner.RECORDING)
+            )
+        )
+    }
+
+    @Test
+    fun `ownerToSnapshotOnSwitch preserves accumulators across preemption and handoff while resetting fresh same-owner starts`() {
+        // Preemption: WORKOUT_SESSION is active and remains registered while WATCH_RUN takes over -> snapshot WORKOUT_SESSION.
+        assertEquals(
+            WorkoutSensorOwner.WORKOUT_SESSION,
+            WorkoutSensorArbitrator.ownerToSnapshotOnSwitch(
+                currentActiveOwner = WorkoutSensorOwner.WORKOUT_SESSION,
+                nextOwner = WorkoutSensorOwner.WATCH_RUN,
+                stillRegisteredOwners = setOf(WorkoutSensorOwner.WORKOUT_SESSION, WorkoutSensorOwner.WATCH_RUN)
+            )
+        )
+        // Handoff after stop: WATCH_RUN was already removed from registrations -> do not snapshot WATCH_RUN.
+        assertNull(
+            WorkoutSensorArbitrator.ownerToSnapshotOnSwitch(
+                currentActiveOwner = WorkoutSensorOwner.WATCH_RUN,
+                nextOwner = WorkoutSensorOwner.WORKOUT_SESSION,
+                stillRegisteredOwners = setOf(WorkoutSensorOwner.WORKOUT_SESSION)
+            )
+        )
+        // Fresh session for the same owner -> do not carry previous totals into the new registration.
+        assertNull(
+            WorkoutSensorArbitrator.ownerToSnapshotOnSwitch(
+                currentActiveOwner = WorkoutSensorOwner.WORKOUT_SESSION,
+                nextOwner = WorkoutSensorOwner.WORKOUT_SESSION,
+                stillRegisteredOwners = setOf(WorkoutSensorOwner.WORKOUT_SESSION)
+            )
+        )
+        // First activation from idle -> nothing to snapshot.
+        assertNull(
+            WorkoutSensorArbitrator.ownerToSnapshotOnSwitch(
+                currentActiveOwner = null,
+                nextOwner = WorkoutSensorOwner.WATCH_RUN,
+                stillRegisteredOwners = setOf(WorkoutSensorOwner.WATCH_RUN)
+            )
+        )
+        // Default SensorAccumulators starts clean at zero, while saved totals round-trip intact.
+        val defaults = SensorAccumulators()
+        assertEquals(0.0, defaults.accumulatedDistanceMeters, 0.0)
+        assertEquals(0.0, defaults.accumulatedCalories, 0.0)
+        assertEquals(0.0, defaults.reportedCalories, 0.0)
+        val saved = SensorAccumulators(
+            accumulatedDistanceMeters = 1250.5,
+            accumulatedCalories = 54.2,
+            reportedCalories = 48.0
+        )
+        assertEquals(1250.5, saved.accumulatedDistanceMeters, 0.0)
+        assertEquals(54.2, saved.accumulatedCalories, 0.0)
+        assertEquals(48.0, saved.reportedCalories, 0.0)
+    }
+
+    @Test
+    fun `WorkoutSessionStore shouldApplyPresetStartResult ignores stale callbacks after account cleanup`() {
+        assertTrue(
+            WorkoutSessionStore.shouldApplyPresetStartResult(
+                requestToken = 1L,
+                currentToken = 1L,
+                activeStartingPresetId = "preset-a",
+                expectedPresetId = "preset-a"
+            )
+        )
+        // Account cleanup (or arming a workout) bumps the token -> stale callback is ignored.
+        assertFalse(
+            WorkoutSessionStore.shouldApplyPresetStartResult(
+                requestToken = 1L,
+                currentToken = 2L,
+                activeStartingPresetId = "preset-a",
+                expectedPresetId = "preset-a"
+            )
+        )
+        // Cleared or superseded startingPresetId -> ignored.
+        assertFalse(
+            WorkoutSessionStore.shouldApplyPresetStartResult(
+                requestToken = 1L,
+                currentToken = 1L,
+                activeStartingPresetId = null,
+                expectedPresetId = "preset-a"
+            )
+        )
+        assertFalse(
+            WorkoutSessionStore.shouldApplyPresetStartResult(
+                requestToken = 1L,
+                currentToken = 1L,
+                activeStartingPresetId = "preset-b",
+                expectedPresetId = "preset-a"
+            )
+        )
     }
 
     @Test

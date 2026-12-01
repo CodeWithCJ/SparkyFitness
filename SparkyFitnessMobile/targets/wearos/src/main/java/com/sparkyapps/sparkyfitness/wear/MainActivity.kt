@@ -215,20 +215,16 @@ fun SparkyWearRoot(sessionManager: WearSessionManager) {
   val density = LocalDensity.current
   val enabledPages by sessionManager.checkInStore.enabledPages.collectAsState()
   val workoutActive by sessionManager.checkInStore.workoutActive.collectAsState()
+  val workoutPinnedForMediaControls by sessionManager.checkInStore.workoutPinnedForMediaControls.collectAsState()
   val requestedPage by sessionManager.requestedPage.collectAsState()
   val showSleepDetail by sessionManager.showSleepDetail.collectAsState()
   val pages = if (enabledPages.isNotEmpty()) enabledPages else WatchPage.defaultOrder
 
   var hasWorkoutOverlay by remember { mutableStateOf(false) }
-  var systemMediaControlsAvailable by remember(context) {
-    mutableStateOf(isSystemMediaControlsAvailable(context))
-  }
   var overswipeState by remember { mutableStateOf(WorkoutMediaOverswipe.State()) }
 
   LaunchedEffect(workoutActive) {
-    if (workoutActive) {
-      systemMediaControlsAvailable = isSystemMediaControlsAvailable(context)
-    } else {
+    if (!workoutActive) {
       hasWorkoutOverlay = false
     }
   }
@@ -236,14 +232,8 @@ fun SparkyWearRoot(sessionManager: WearSessionManager) {
   DisposableEffect(context) {
     val lifecycle = (context as? LifecycleOwner)?.lifecycle
     val observer = LifecycleEventObserver { _, event ->
-      when (event) {
-        Lifecycle.Event.ON_PAUSE -> {
-          overswipeState = WorkoutMediaOverswipe.resetGesture(overswipeState)
-        }
-        Lifecycle.Event.ON_RESUME -> {
-          systemMediaControlsAvailable = isSystemMediaControlsAvailable(context)
-        }
-        else -> Unit
+      if (event == Lifecycle.Event.ON_PAUSE) {
+        overswipeState = WorkoutMediaOverswipe.resetGesture(overswipeState)
       }
     }
     lifecycle?.addObserver(observer)
@@ -295,7 +285,7 @@ fun SparkyWearRoot(sessionManager: WearSessionManager) {
 
   val overswipeEnabled = !showSleepDetail && WorkoutMediaOverswipe.isEnabled(
     workoutActive = workoutActive,
-    systemMediaControlsAvailable = systemMediaControlsAvailable,
+    systemMediaControlsAvailable = workoutPinnedForMediaControls,
     hasActiveOverlay = hasWorkoutOverlay,
     currentPage = pages.getOrNull(pagerState.currentPage),
     currentPageIndex = pagerState.currentPage,

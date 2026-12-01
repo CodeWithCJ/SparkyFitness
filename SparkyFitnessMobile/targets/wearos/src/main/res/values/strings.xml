@@ -282,7 +282,6 @@
 
     <!-- Workout Foreground Service Notification -->
     <string name="notification_channel_workout_tracking">Workout Tracking</string>
-    <string name="notification_recording_run_hr">Recording run &amp; heart rate</string>
     <string name="notification_recording_workout">Recording workout</string>
     <string name="notification_workout_paused">%1$s · Paused</string>
     <string name="ongoing_activity_workout_cd">%1$s in progress, tap to return</string>

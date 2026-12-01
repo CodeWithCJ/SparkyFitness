@@ -239,6 +239,9 @@ class CheckInStore(private val context: Context) {
   private val _workoutActive = MutableStateFlow(false)
   val workoutActive: StateFlow<Boolean> = _workoutActive.asStateFlow()
 
+  private val _workoutPinnedForMediaControls = MutableStateFlow(false)
+  val workoutPinnedForMediaControls: StateFlow<Boolean> = _workoutPinnedForMediaControls.asStateFlow()
+
   private val _localDay = MutableStateFlow(CheckInDate.today())
   val localDay: StateFlow<String> = _localDay.asStateFlow()
 
@@ -355,6 +358,7 @@ class CheckInStore(private val context: Context) {
   private var userEditedBodyFat = false
   private var lastDraftSeedDay: String = ""
   private var workoutPageActive = false
+  private val activeWorkoutOwners = mutableSetOf<WorkoutSensorOwner>()
   private var baseWatchContext: WatchContext = WatchContext.empty
   private var baseHistory: List<HistoryPoint> = emptyList()
   private var baseMedications: MedicationSnapshot? = null
@@ -518,24 +522,34 @@ class CheckInStore(private val context: Context) {
     return _scheduledWorkouts.value
   }
 
-  fun setWorkoutPageActive(active: Boolean) {
-    if (workoutPageActive != active) {
-      workoutPageActive = active
-      _workoutActive.value = active
-      _enabledPages.value = _watchContext.value.visiblePages(
-        workoutActive = active,
-        pinWorkoutLast = active && isSystemMediaControlsAvailable(context)
-      )
+  private fun updateEnabledPages(ctx: WatchContext = _watchContext.value) {
+    val active = workoutPageActive
+    val pinned = active && isSystemMediaControlsAvailable(context)
+    _workoutPinnedForMediaControls.value = pinned
+    _enabledPages.value = ctx.visiblePages(
+      workoutActive = active,
+      pinWorkoutLast = pinned
+    )
+  }
+
+  fun setWorkoutPageActive(owner: WorkoutSensorOwner, active: Boolean) {
+    val nowActive = synchronized(activeWorkoutOwners) {
+      if (active) activeWorkoutOwners.add(owner) else activeWorkoutOwners.remove(owner)
+      activeWorkoutOwners.isNotEmpty()
+    }
+    if (workoutPageActive != nowActive) {
+      workoutPageActive = nowActive
+      _workoutActive.value = nowActive
+      updateEnabledPages()
       ComplicationUpdater.requestAll(context)
     }
   }
 
   fun refreshWorkoutPagePinning() {
     if (workoutPageActive) {
-      _enabledPages.value = _watchContext.value.visiblePages(
-        workoutActive = true,
-        pinWorkoutLast = isSystemMediaControlsAvailable(context)
-      )
+      updateEnabledPages()
+    } else {
+      _workoutPinnedForMediaControls.value = false
     }
   }
 
@@ -2063,8 +2077,12 @@ class CheckInStore(private val context: Context) {
     _steps.value = null
     _sleep.value = null
     _exerciseSummary.value = null
+    synchronized(activeWorkoutOwners) {
+      activeWorkoutOwners.clear()
+    }
     workoutPageActive = false
     _workoutActive.value = false
+    _workoutPinnedForMediaControls.value = false
     _enabledPages.value = WatchPage.defaultOrder
     WorkoutSensorForegroundService.stop(context)
     _draftWeight.value = 75.0
@@ -2309,10 +2327,7 @@ class CheckInStore(private val context: Context) {
     effectiveBaseCtx.stepGoal?.let { _stepGoal.value = it }
     _sleep.value = effectiveBaseCtx.sleep?.takeIf { it.isToday }
     _exerciseSummary.value = effectiveBaseCtx.exerciseSummary?.takeIf { it.isToday }
-    _enabledPages.value = effectiveBaseCtx.visiblePages(
-      workoutActive = workoutPageActive,
-      pinWorkoutLast = workoutPageActive && isSystemMediaControlsAvailable(context)
-    )
+    updateEnabledPages(effectiveBaseCtx)
 
     if (rawJson != null) {
       if (incomingOwner != null) {
@@ -5372,6 +5387,7 @@ class WorkoutSessionStore(private val context: Context) {
   private var holdTimerJob: Job? = null
   private var prBannerJob: Job? = null
   private var startTimeoutJob: Job? = null
+  private val presetStartRequestSeq = AtomicLong(0L)
   private val completedSetIds = mutableSetOf<String>()
   private val wristLoggedSetIds = mutableSetOf<String>()
   private val phoneConfirmedSetIds = mutableSetOf<String>()
@@ -5565,6 +5581,7 @@ class WorkoutSessionStore(private val context: Context) {
 
   fun requestStartPreset(presetId: String) {
     if (_startingPresetId.value != null) return
+    val requestToken = presetStartRequestSeq.incrementAndGet()
     _startingPresetId.value = presetId
     _startErrorMessage.value = null
     startTimeoutJob?.cancel()
@@ -5573,7 +5590,15 @@ class WorkoutSessionStore(private val context: Context) {
       OutboundPayloads.workoutStartRequest(presetId, serverId)
     ) { delivered ->
       scope.launch {
-        if (!delivered) {
+        if (
+          !delivered &&
+          shouldApplyPresetStartResult(
+            requestToken = requestToken,
+            currentToken = presetStartRequestSeq.get(),
+            activeStartingPresetId = _startingPresetId.value,
+            expectedPresetId = presetId
+          )
+        ) {
           _startingPresetId.value = null
           _startErrorMessage.value = context.getString(R.string.workout_error_phone_unreachable)
           Haptics.failure()
@@ -5582,7 +5607,14 @@ class WorkoutSessionStore(private val context: Context) {
     }
     startTimeoutJob = scope.launch {
       delay(12000)
-      if (_startingPresetId.value == presetId && _phase.value == Phase.IDLE) {
+      if (
+        shouldApplyPresetStartResult(
+          requestToken = requestToken,
+          currentToken = presetStartRequestSeq.get(),
+          activeStartingPresetId = _startingPresetId.value,
+          expectedPresetId = presetId
+        ) && _phase.value == Phase.IDLE
+      ) {
         _startingPresetId.value = null
         _startErrorMessage.value = context.getString(R.string.workout_error_start_failed)
         Haptics.failure()
@@ -5595,6 +5627,7 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun startOrUpdatePlan(incoming: ActiveWorkoutPlan) {
+    presetStartRequestSeq.incrementAndGet()
     startTimeoutJob?.cancel()
     _startingPresetId.value = null
     _startErrorMessage.value = null
@@ -5652,10 +5685,11 @@ class WorkoutSessionStore(private val context: Context) {
       _activePrBanner.value = null
       _stepIndex.value = 0
       _phase.value = Phase.ACTIVE_SET
-      checkInStore?.setWorkoutPageActive(true)
+      checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WORKOUT_SESSION, true)
       seedDraftsForCurrentStep()
       startTicker()
       sensors?.startWorkoutSensors(
+        owner = WorkoutSensorOwner.WORKOUT_SESSION,
         sessionId = incoming.sessionId,
         exerciseEntryIdProvider = { currentStep?.exerciseEntryId ?: "workout" },
         enableGps = false,
@@ -5696,7 +5730,10 @@ class WorkoutSessionStore(private val context: Context) {
         prevPlan?.excludedPauseSeconds != normalizedIncoming.excludedPauseSeconds ||
         prevPlan?.workoutName != normalizedIncoming.workoutName
       )) {
-        sensors?.updateWorkoutOngoingStatus(buildOngoingConfig(normalizedIncoming))
+        sensors?.updateWorkoutOngoingStatus(
+          WorkoutSensorOwner.WORKOUT_SESSION,
+          buildOngoingConfig(normalizedIncoming)
+        )
       }
     }
   }
@@ -5721,7 +5758,10 @@ class WorkoutSessionStore(private val context: Context) {
     )
     _plan.value = updated
     if (isWorkoutActive && (cur.pausedAtMs != updated.pausedAtMs || cur.excludedPauseSeconds != updated.excludedPauseSeconds)) {
-      sensors?.updateWorkoutOngoingStatus(buildOngoingConfig(updated))
+      sensors?.updateWorkoutOngoingStatus(
+        WorkoutSensorOwner.WORKOUT_SESSION,
+        buildOngoingConfig(updated)
+      )
     }
   }
 
@@ -6672,8 +6712,8 @@ class WorkoutSessionStore(private val context: Context) {
     stopRestInternal()
     setTimerJob?.cancel()
     _setTimerRunning.value = false
-    sensors?.stopWorkoutSensors()
-    checkInStore?.setWorkoutPageActive(false)
+    sensors?.stopWorkoutSensors(WorkoutSensorOwner.WORKOUT_SESSION)
+    checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WORKOUT_SESSION, false)
 
     val duration = _elapsedSeconds.value
     val avgHr = _averageHeartRate.value
@@ -6756,8 +6796,8 @@ class WorkoutSessionStore(private val context: Context) {
     stopRestInternal()
     setTimerJob?.cancel()
     _setTimerRunning.value = false
-    sensors?.stopWorkoutSensors()
-    checkInStore?.setWorkoutPageActive(false)
+    sensors?.stopWorkoutSensors(WorkoutSensorOwner.WORKOUT_SESSION)
+    checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WORKOUT_SESSION, false)
     if (notifyPhone && plan != null) {
       session?.sendMessageOrQueue(
         OutboundPayloads.workoutDiscard(plan.sessionId, plan.armedAtMs),
@@ -6778,6 +6818,7 @@ class WorkoutSessionStore(private val context: Context) {
    * accounts, without emitting phone network commands or triggering haptics.
    */
   fun resetForAccountClear() {
+    presetStartRequestSeq.incrementAndGet()
     clearPendingRpeQueue()
     unconfirmedCompletions.clear()
     completedSetIds.clear()
@@ -6832,8 +6873,8 @@ class WorkoutSessionStore(private val context: Context) {
     _loggedSetOrder.value = emptyList()
     _setValues.value = emptyMap()
     _phase.value = Phase.IDLE
-    sensors?.stopWorkoutSensors()
-    checkInStore?.setWorkoutPageActive(false)
+    sensors?.stopWorkoutSensors(WorkoutSensorOwner.WORKOUT_SESSION)
+    checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WORKOUT_SESSION, false)
   }
 
   fun dismissSummary() {
@@ -6950,6 +6991,13 @@ class WorkoutSessionStore(private val context: Context) {
 
   companion object {
     const val GET_READY_SECONDS = 3
+
+    internal fun shouldApplyPresetStartResult(
+      requestToken: Long,
+      currentToken: Long,
+      activeStartingPresetId: String?,
+      expectedPresetId: String
+    ): Boolean = requestToken == currentToken && activeStartingPresetId == expectedPresetId
   }
 }
 
@@ -6990,19 +7038,20 @@ class RecordingStore(private val context: Context? = null) {
     if (next.status == "ended" || next.status == "finished") {
       _state.value = null
       _liveHeartRate.value = null
-      checkInStore?.setWorkoutPageActive(false)
+      checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.RECORDING, false)
       if (streamingSessionId != null) {
         streamingSessionId = null
-        sensors?.stopWorkoutSensors()
+        sensors?.stopWorkoutSensors(WorkoutSensorOwner.RECORDING)
       }
     } else {
       val prev = _state.value
       _state.value = next
-      checkInStore?.setWorkoutPageActive(true)
+      checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.RECORDING, true)
       val ongoingConfig = buildOngoingConfig(next)
       if (streamingSessionId != next.sessionId) {
         streamingSessionId = next.sessionId
         sensors?.startWorkoutSensors(
+          owner = WorkoutSensorOwner.RECORDING,
           sessionId = next.sessionId,
           exerciseEntryIdProvider = { "recording" },
           enableGps = false,
@@ -7017,7 +7066,7 @@ class RecordingStore(private val context: Context? = null) {
         prev?.activity != next.activity ||
         prev?.startedAtMs != next.startedAtMs
       ) {
-        sensors?.updateWorkoutOngoingStatus(ongoingConfig)
+        sensors?.updateWorkoutOngoingStatus(WorkoutSensorOwner.RECORDING, ongoingConfig)
       }
     }
   }
@@ -7032,10 +7081,10 @@ class RecordingStore(private val context: Context? = null) {
   fun resetForAccountClear() {
     _state.value = null
     _liveHeartRate.value = null
-    checkInStore?.setWorkoutPageActive(false)
+    checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.RECORDING, false)
     if (streamingSessionId != null) {
       streamingSessionId = null
-      sensors?.stopWorkoutSensors()
+      sensors?.stopWorkoutSensors(WorkoutSensorOwner.RECORDING)
     }
   }
 }
@@ -7172,7 +7221,7 @@ class WatchRunStore(private val context: Context) {
     lastAlertAtSec = -60
     startedAtMs = System.currentTimeMillis()
     _phase.value = RunPhase.RUNNING
-    checkInStore?.setWorkoutPageActive(true)
+    checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WATCH_RUN, true)
 
     val scale = getIndoorScale(incoming.kind)
     val baseStrideMeters = if (incoming.kind == "walk") 0.74 else 1.02
@@ -7180,6 +7229,7 @@ class WatchRunStore(private val context: Context) {
 
     var lastSensorMeters = 0.0
     sensors?.startWorkoutSensors(
+      owner = WorkoutSensorOwner.WATCH_RUN,
       sessionId = incoming.requestId,
       exerciseEntryIdProvider = { incoming.kind },
       enableGps = incoming.place == "outdoor",
@@ -7233,7 +7283,7 @@ class WatchRunStore(private val context: Context) {
 
   fun discardRun() {
     tickerJob?.cancel()
-    sensors?.stopWorkoutSensors()
+    sensors?.stopWorkoutSensors(WorkoutSensorOwner.WATCH_RUN)
     dismiss()
   }
 
@@ -7377,7 +7427,10 @@ class WatchRunStore(private val context: Context) {
 
   private fun updateRunOngoingStatus(isPaused: Boolean) {
     val req = _request.value ?: return
-    sensors?.updateWorkoutOngoingStatus(buildOngoingConfig(req.kind, isPaused = isPaused))
+    sensors?.updateWorkoutOngoingStatus(
+      WorkoutSensorOwner.WATCH_RUN,
+      buildOngoingConfig(req.kind, isPaused = isPaused)
+    )
   }
 
   fun pause() {
@@ -7414,7 +7467,7 @@ class WatchRunStore(private val context: Context) {
   fun finish() {
     val req = _request.value ?: return
     tickerJob?.cancel()
-    sensors?.stopWorkoutSensors()
+    sensors?.stopWorkoutSensors(WorkoutSensorOwner.WATCH_RUN)
     if (req.place == "indoor" && _distanceMeters.value > 10.0) {
       _phase.value = RunPhase.CONFIRMING_DISTANCE
       Haptics.stop()
@@ -7429,7 +7482,7 @@ class WatchRunStore(private val context: Context) {
 
   private fun completeAndSendRun(actualDistanceMeters: Double?) {
     val req = _request.value ?: return
-    checkInStore?.setWorkoutPageActive(false)
+    checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WATCH_RUN, false)
     val estimated = _distanceMeters.value
     val finalMeters = actualDistanceMeters?.takeIf { it > 0.0 } ?: estimated
     val prevScale = getIndoorScale(req.kind)
@@ -7470,7 +7523,7 @@ class WatchRunStore(private val context: Context) {
 
   fun dismiss() {
     tickerJob?.cancel()
-    checkInStore?.setWorkoutPageActive(false)
+    checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WATCH_RUN, false)
     _request.value = null
     _phase.value = RunPhase.IDLE
   }
@@ -7498,8 +7551,8 @@ class WatchRunStore(private val context: Context) {
     laps.clear()
     lapDistances.clear()
     _phase.value = RunPhase.IDLE
-    sensors?.stopWorkoutSensors()
-    checkInStore?.setWorkoutPageActive(false)
+    sensors?.stopWorkoutSensors(WorkoutSensorOwner.WATCH_RUN)
+    checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WATCH_RUN, false)
   }
 
   private fun emitVoiceCue(text: String) {

@@ -31,8 +31,12 @@ function collectFiles(dir: string, predicate: (filePath: string) => boolean) {
   return results;
 }
 
+function stripXmlComments(xml: string): string {
+  return xml.replace(/<!--[\s\S]*?-->/g, '');
+}
+
 function extractActiveQueriesBlock(xml: string): string {
-  const withoutComments = xml.replace(/<!--[\s\S]*?-->/g, '');
+  const withoutComments = stripXmlComments(xml);
   const match = withoutComments.match(/<queries\b[^>]*>([\s\S]*?)<\/queries>/);
   return match ? match[1] : '';
 }
@@ -99,12 +103,13 @@ describe('Android sideloading Play Protect permission guard', () => {
       'targets/wearos/src/main/AndroidManifest.xml'
     );
     const wearManifest = fs.readFileSync(wearManifestPath, 'utf8');
+    const wearManifestWithoutComments = stripXmlComments(wearManifest);
 
     for (const token of [
       ...PLAY_PROTECT_BLOCKED_TOKENS,
       'QUERY_ALL_PACKAGES',
     ]) {
-      expect(wearManifest).not.toContain(token);
+      expect(wearManifestWithoutComments).not.toContain(token);
     }
 
     // Specific active (uncommented) zero-permission <queries> entries replace QUERY_ALL_PACKAGES.
