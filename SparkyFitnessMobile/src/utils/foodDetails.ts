@@ -529,23 +529,69 @@ export function formatVariantLabel(
 }
 
 function getSelectableVariantGroups<T extends FoodVariantDetail>(
-  variants: T[] = []
+  variants: T[] = [],
+  { expandEquivalents = false }: { expandEquivalents?: boolean } = {}
 ): VariantGroup<T>[] {
   return groupEquivalentVariants(variants).flatMap((group) => {
-    if (isMetricUnit(group.base.serving_unit)) return [group];
+    if (!expandEquivalents) {
+      // Provider foods fold a serving's weight into its label ("3 oz (85 g)");
+      // only a 100 g/ml reference stays selectable beside a named portion.
+      if (isMetricUnit(group.base.serving_unit)) return [group];
+      const references = variants.filter(
+        (variant) =>
+          isReferenceServing(variant.serving_size, variant.serving_unit) &&
+          group.equivalents.some((equivalent) => equivalent.id === variant.id)
+      );
+      return [
+        group,
+        ...references.map((reference) => ({
+          base: reference,
+          equivalents: [],
+        })),
+      ];
+    }
 
-    // Keep the reference selectable for gram/ml entry even when a named
-    // portion has identical nutrition. Retain equivalents for portion labels.
-    const references = variants.filter(
-      (variant) =>
-        isReferenceServing(variant.serving_size, variant.serving_unit) &&
-        group.equivalents.some((equivalent) => equivalent.id === variant.id)
-    );
-    return [
-      group,
-      ...references.map((reference) => ({ base: reference, equivalents: [] })),
-    ];
+    // Saved foods list every saved unit, as the web does: the main unit keeps
+    // its metric equivalent in the label, and each equivalent follows as a row
+    // of its own so "1 serving" or "28 g" can be picked and logged. A row that
+    // only restates one already listed is left out.
+    const rows: VariantGroup<T>[] = [group];
+    for (const variant of variants) {
+      if (!group.equivalents.some((equivalent) => equivalent.id === variant.id))
+        continue;
+      if (rows.some((row) => isSameVariant(row.base, variant))) continue;
+      rows.push({ base: variant, equivalents: [] });
+    }
+    return rows;
   });
+}
+
+/**
+ * The amount that keeps the same food when the picker moves between two units
+ * saved as equal (0.5 cup to 2 servings or 56 g). Undefined when the units are
+ * not equivalents of each other, so the caller keeps its own default.
+ */
+export function equivalentQuantityOnSwitch(
+  variants: FoodVariantDetail[] | undefined,
+  fromVariantId: string | undefined,
+  toVariantId: string,
+  quantity: number
+): number | undefined {
+  if (!fromVariantId || fromVariantId === toVariantId || !(quantity > 0))
+    return undefined;
+  const from = variants?.find((variant) => variant.id === fromVariantId);
+  const to = variants?.find((variant) => variant.id === toVariantId);
+  if (!from || !to) return undefined;
+  const sameGroup = groupEquivalentVariants(variants).some((group) => {
+    const ids = [group.base.id, ...group.equivalents.map((eq) => eq.id)];
+    return ids.includes(from.id) && ids.includes(to.id);
+  });
+  if (!sameGroup) return undefined;
+  return convertEquivalentVariantQuantity(
+    quantity,
+    from.serving_size,
+    to.serving_size
+  );
 }
 
 export function resolveLocalPickerVariantId(
@@ -554,7 +600,9 @@ export function resolveLocalPickerVariantId(
 ): string | undefined {
   if (!selectedVariantId) return undefined;
 
-  const groups = getSelectableVariantGroups(variants);
+  const groups = getSelectableVariantGroups(variants, {
+    expandEquivalents: true,
+  });
   const selectedGroup =
     groups.find(({ base }) => base.id === selectedVariantId) ??
     groups.find(({ equivalents }) =>
@@ -567,7 +615,9 @@ export function resolveLocalPickerVariantId(
 export function buildLocalVariantOptions(
   variants?: FoodVariantDetail[]
 ): FoodVariantOptionData[] {
-  return getSelectableVariantGroups(variants).map(({ base, equivalents }) => {
+  return getSelectableVariantGroups(variants, {
+    expandEquivalents: true,
+  }).map(({ base, equivalents }) => {
     const values = {
       servingSize: base.serving_size,
       servingUnit: base.serving_unit,
