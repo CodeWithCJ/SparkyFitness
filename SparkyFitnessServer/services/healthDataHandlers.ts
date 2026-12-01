@@ -842,6 +842,59 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     ? todayInZone(await loadUserTimezone(ctx.userId))
     : null;
   const bodyWaterPercentages = await resolveBodyWaterPercentages(entries, ctx);
+
+  // For clinical_import entries, skip weight and height on days that already
+  // have a value in check_in_measurements (or from another entry on that day)
+  // so a multi-year clinical export never silently overwrites a person's own
+  // check-in readings.
+  const clinicalDates = [
+    ...new Set(
+      entries
+        .filter((e) => {
+          if (e.entry?.source !== 'clinical_import' || !e.parsedDate) {
+            return false;
+          }
+          const canonical = TYPE_ALIASES[e.entry?.type] ?? e.entry?.type;
+          return canonical === 'weight' || canonical === 'height';
+        })
+        .map((e) => e.parsedDate)
+    ),
+  ].sort();
+  const occupiedWeightDates = new Set<string>();
+  const occupiedHeightDates = new Set<string>();
+  if (clinicalDates.length > 0) {
+    const existingRows =
+      (await measurementRepository.getCheckInMeasurementsByDateRange(
+        ctx.userId,
+        clinicalDates[0],
+        clinicalDates[clinicalDates.length - 1],
+        ctx.actingUserId ?? null
+      )) ?? [];
+    for (const row of existingRows) {
+      const dateKey =
+        row.entry_date instanceof Date
+          ? row.entry_date.toISOString().slice(0, 10)
+          : String(row.entry_date).slice(0, 10);
+      if (Number(row.weight) > 0) {
+        occupiedWeightDates.add(dateKey);
+      }
+      if (Number(row.height) > 0) {
+        occupiedHeightDates.add(dateKey);
+      }
+    }
+    for (const { entry, parsedDate } of entries) {
+      if (!parsedDate || entry?.source === 'clinical_import') continue;
+      const preparedNonClinical = prepareCheckInMeasurement(entry);
+      if ('error' in preparedNonClinical) continue;
+      if (preparedNonClinical.measurements.weight !== undefined) {
+        occupiedWeightDates.add(parsedDate);
+      }
+      if (preparedNonClinical.measurements.height !== undefined) {
+        occupiedHeightDates.add(parsedDate);
+      }
+    }
+  }
+
   for (let i = 0; i < entries.length; i++) {
     const prepared =
       bodyWaterPercentages.get(i) ??
@@ -857,6 +910,29 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     if ('error' in prepared) {
       outcomes[i] = { status: 'error', error: prepared.error };
       continue;
+    }
+    if (entries[i].entry?.source === 'clinical_import') {
+      const dateKey = entries[i].parsedDate;
+      if (prepared.measurements.weight !== undefined) {
+        if (occupiedWeightDates.has(dateKey)) {
+          outcomes[i] = {
+            status: 'skipped',
+            reason: 'Weight already exists for this day.',
+          };
+          continue;
+        }
+        occupiedWeightDates.add(dateKey);
+      }
+      if (prepared.measurements.height !== undefined) {
+        if (occupiedHeightDates.has(dateKey)) {
+          outcomes[i] = {
+            status: 'skipped',
+            reason: 'Height already exists for this day.',
+          };
+          continue;
+        }
+        occupiedHeightDates.add(dateKey);
+      }
     }
     if (
       prepared.measurements.bmr !== undefined &&
@@ -2429,7 +2505,7 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
         String(ctx.userId),
         clinicalDates[0],
         clinicalDates[clinicalDates.length - 1],
-        String(ctx.actingUserId),
+        ctx.actingUserId ?? null,
         'clinical_import'
       )) ?? [];
     for (const row of existingRows) {

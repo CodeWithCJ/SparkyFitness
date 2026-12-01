@@ -1929,3 +1929,160 @@ describe('customMeasurementHandler with intraday vitals', () => {
     });
   });
 });
+
+describe('check-in handlers with clinical_import weight and height', () => {
+  const weightHandler = HEALTH_TYPE_HANDLERS.weight;
+  const ctx = {
+    userId: 'user-1',
+    actingUserId: 'actor-1',
+    resolveCategory: vi.fn(),
+    getSleepContext: vi.fn(),
+    processSleepEntry: vi.fn(),
+  } as unknown as HealthBatchContext;
+
+  const prepared = (
+    entry: Record<string, unknown>,
+    parsedDate = '2026-11-27'
+  ): PreparedHealthEntry => ({
+    entry,
+    parsedDate,
+    entryTimestamp: `${parsedDate}T10:00:00.000Z`,
+    entryHour: 10,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(
+      measurementRepository.getCheckInMeasurementsByDateRange
+    ).mockResolvedValue([] as never);
+    vi.mocked(
+      measurementRepository.bulkUpsertCheckInMeasurements
+    ).mockImplementation(
+      async (_userId: string, _actingUserId: string, rows: unknown[]) =>
+        rows.map((_, i) => ({ id: `checkin-${i}` })) as never
+    );
+  });
+
+  it('skips clinical_import weight on days with an existing weight while still importing height and unoccupied days', async () => {
+    vi.mocked(
+      measurementRepository.getCheckInMeasurementsByDateRange
+    ).mockResolvedValueOnce([
+      { entry_date: '2026-11-27', weight: '80.5', height: null },
+      { entry_date: '2026-11-28', weight: null, height: '178.0' },
+    ] as never);
+
+    const outcomes = await weightHandler.handleBatch!(
+      [
+        prepared(
+          { type: 'weight', value: 81.2, source: 'clinical_import' },
+          '2026-11-27'
+        ),
+        prepared(
+          { type: 'height', value: 178, unit: 'cm', source: 'clinical_import' },
+          '2026-11-27'
+        ),
+        prepared(
+          { type: 'weight', value: 80.9, source: 'clinical_import' },
+          '2026-11-28'
+        ),
+        prepared(
+          { type: 'height', value: 179, unit: 'cm', source: 'clinical_import' },
+          '2026-11-28'
+        ),
+      ],
+      ctx
+    );
+
+    expect(
+      measurementRepository.getCheckInMeasurementsByDateRange
+    ).toHaveBeenCalledWith('user-1', '2026-11-27', '2026-11-28', 'actor-1');
+    expect(outcomes.map((o) => o.status)).toEqual([
+      'skipped',
+      'success',
+      'success',
+      'skipped',
+    ]);
+    expect(
+      measurementRepository.bulkUpsertCheckInMeasurements
+    ).toHaveBeenCalledWith('user-1', 'actor-1', [
+      { entryDate: '2026-11-27', measurements: { height: 178 } },
+      { entryDate: '2026-11-28', measurements: { weight: 80.9 } },
+    ]);
+  });
+
+  it('skips duplicate same-day clinical_import weights and defers to non-clinical entries in the same batch', async () => {
+    const outcomes = await weightHandler.handleBatch!(
+      [
+        prepared(
+          { type: 'weight', value: 81.0, source: 'clinical_import' },
+          '2026-11-27'
+        ),
+        prepared(
+          { type: 'weight', value: 81.5, source: 'clinical_import' },
+          '2026-11-27'
+        ),
+        prepared(
+          { type: 'weight', value: 82.0, source: 'clinical_import' },
+          '2026-11-28'
+        ),
+        prepared(
+          { type: 'weight', value: 80.0, source: 'manual' },
+          '2026-11-28'
+        ),
+      ],
+      ctx
+    );
+
+    expect(outcomes.map((o) => o.status)).toEqual([
+      'success',
+      'skipped',
+      'skipped',
+      'success',
+    ]);
+    expect(
+      measurementRepository.bulkUpsertCheckInMeasurements
+    ).toHaveBeenCalledWith('user-1', 'actor-1', [
+      { entryDate: '2026-11-27', measurements: { weight: 81.0 } },
+      { entryDate: '2026-11-28', measurements: { weight: 80.0 } },
+    ]);
+  });
+
+  it('does not query existing check-ins for non-clinical weight writes', async () => {
+    const outcomes = await weightHandler.handleBatch!(
+      [prepared({ type: 'weight', value: 80.0, source: 'Health Connect' })],
+      ctx
+    );
+
+    expect(outcomes[0].status).toBe('success');
+    expect(
+      measurementRepository.getCheckInMeasurementsByDateRange
+    ).not.toHaveBeenCalled();
+  });
+
+  it('still reports validation errors for invalid clinical_import values on occupied days', async () => {
+    vi.mocked(
+      measurementRepository.getCheckInMeasurementsByDateRange
+    ).mockResolvedValueOnce([
+      { entry_date: '2026-11-27', weight: '80.5', height: '178.0' },
+    ] as never);
+
+    const outcomes = await weightHandler.handleBatch!(
+      [
+        prepared(
+          { type: 'weight', value: -5, source: 'clinical_import' },
+          '2026-11-27'
+        ),
+        prepared(
+          { type: 'height', value: 0, unit: 'cm', source: 'clinical_import' },
+          '2026-11-27'
+        ),
+      ],
+      ctx
+    );
+
+    expect(outcomes.map((o) => o.status)).toEqual(['error', 'error']);
+    expect(
+      measurementRepository.bulkUpsertCheckInMeasurements
+    ).not.toHaveBeenCalled();
+  });
+});
