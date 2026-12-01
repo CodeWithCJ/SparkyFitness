@@ -349,6 +349,7 @@ export function externalVariantToUnitVariant(
     caffeine_mg: variant.caffeine_mg,
     water_ml: variant.water_ml,
     alcohol_g: variant.alcohol_g,
+    custom_nutrients: variant.custom_nutrients ?? undefined,
   };
 }
 

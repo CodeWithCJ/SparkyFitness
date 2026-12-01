@@ -3235,6 +3235,495 @@ describe('FoodEntryAddScreen', () => {
     });
   });
 
+  it.each([
+    'unchanged',
+    'switch-before-submit',
+    'switch-during-submit',
+    'removed-equivalents',
+    'no-equivalents',
+    'pending-variant-writes',
+  ] as const)(
+    'deferred equivalent submission lifecycle: %s',
+    async (scenario) => {
+      mockUseAddFoodEntry.mockImplementation(
+        jest.requireActual<typeof import('../../src/hooks/useAddFoodEntry')>(
+          '../../src/hooks/useAddFoodEntry'
+        ).useAddFoodEntry
+      );
+
+      const foodEntriesApi = jest.requireActual<
+        typeof import('../../src/services/api/foodEntriesApi')
+      >('../../src/services/api/foodEntriesApi');
+
+      const first = {
+        serving_size: 1,
+        serving_unit: 'bar',
+        calories: 200,
+        protein: 20,
+        carbs: 22,
+        fat: 7,
+        sodium: 20,
+        custom_nutrients: {
+          Magnesium: 60,
+          'Vitamin E': 3.72,
+          Selenium: 0.000042,
+        },
+      };
+
+      const second = {
+        ...first,
+        serving_size: 100,
+        serving_unit: 'g',
+        calories: 400,
+        protein: 40,
+        carbs: 44,
+        fat: 14,
+        sodium: 80,
+        custom_nutrients: {
+          Magnesium: 120,
+          'Vitamin E': 7.44,
+          Selenium: 0.000084,
+        },
+      };
+
+      const storedFirst = {
+        ...first,
+        id: 'saved-variant-a',
+        food_id: 'saved-food',
+      };
+
+      const storedSecond = {
+        ...second,
+        id: 'saved-variant-b',
+        food_id: 'saved-food',
+      };
+
+      const savedFood: FoodItem = {
+        id: 'saved-food',
+        name: 'Protein Bar',
+        brand: 'Remote Brand',
+        is_custom: true,
+        default_variant: storedFirst,
+      };
+
+      const equivalents = [
+        { serving_size: 50, serving_unit: 'g' },
+        { serving_size: 0.05, serving_unit: 'kg' },
+      ];
+
+      let finishSave!: (food: FoodItem) => void;
+      const finishVariantWrites: (() => void)[] = [];
+
+      const save = jest.spyOn(foodsApi, 'saveFood').mockImplementation(
+        () =>
+          new Promise<FoodItem>((resolve) => {
+            finishSave = resolve;
+          })
+      );
+
+      const fetchVariants = jest
+        .spyOn(foodsApi, 'fetchFoodVariants')
+        .mockResolvedValue([storedFirst, storedSecond]);
+
+      const create = jest
+        .spyOn(foodsApi, 'createFoodVariant')
+        .mockImplementation((payload) => {
+          const variant = {
+            ...payload,
+            id: `equivalent-${payload.serving_unit}`,
+          };
+
+          if (scenario === 'pending-variant-writes') {
+            return new Promise((resolve) => {
+              finishVariantWrites.push(() => resolve(variant));
+            });
+          }
+
+          return Promise.resolve(variant);
+        });
+
+      const createEntry = jest
+        .spyOn(foodEntriesApi, 'createFoodEntry')
+        .mockImplementation(async (payload) => ({
+          id: 'entry-1',
+          food_id: payload.food_id,
+          variant_id: payload.variant_id,
+          entry_date: payload.entry_date,
+          meal_type: 'breakfast',
+          quantity: payload.quantity,
+          unit: payload.unit,
+          serving_size: 1,
+          calories: 200,
+        }));
+
+      const params: RootStackParamList['FoodEntryAdd'] = {
+        item: {
+          ...baseExternalItem,
+          variantId: 'ext-0',
+          customNutrients: first.custom_nutrients,
+          externalVariants: [first, second],
+        },
+        date: '2026-04-23',
+        adjustedCustomNutrients: first.custom_nutrients,
+        pendingEquivalents:
+          scenario === 'no-equivalents' ? undefined : equivalents,
+      };
+
+      const tree = (nextParams: RootStackParamList['FoodEntryAdd']) => (
+        <QueryClientProvider client={mockRecipeClient}>
+          <SafeAreaProvider initialMetrics={{ insets, frame }}>
+            <FoodEntryAddScreen
+              navigation={navigation}
+              route={{
+                key: 'FoodEntryAdd-key',
+                name: 'FoodEntryAdd',
+                params: nextParams,
+              }}
+            />
+          </SafeAreaProvider>
+        </QueryClientProvider>
+      );
+
+      try {
+        const view = render(tree(params));
+
+        if (scenario === 'removed-equivalents') {
+          // Simulate clearing consumed navigation params, then
+          // returning from a second edit with no equivalents.
+          view.rerender(
+            tree({
+              ...params,
+              adjustedCustomNutrients: undefined,
+              pendingEquivalents: undefined,
+            })
+          );
+          view.rerender(
+            tree({
+              ...params,
+              adjustedCustomNutrients: {
+                ...first.custom_nutrients,
+              },
+              pendingEquivalents: undefined,
+            })
+          );
+        }
+
+        const switchServing = () => {
+          fireEvent.press(view.getAllByText('100 g (400 cal)')[0]);
+        };
+
+        if (scenario === 'switch-before-submit') {
+          switchServing();
+        }
+
+        fireEvent.press(view.getByText('Add Food'));
+
+        await waitFor(() => {
+          expect(save).toHaveBeenCalledTimes(1);
+        });
+
+        const submitted = scenario === 'switch-before-submit' ? second : first;
+
+        expect(save.mock.calls[0]?.[0]).toEqual(
+          expect.objectContaining({
+            calories: submitted.calories,
+            protein: submitted.protein,
+            custom_nutrients: submitted.custom_nutrients,
+          })
+        );
+
+        if (scenario === 'switch-during-submit') {
+          switchServing();
+        }
+
+        await act(async () => {
+          finishSave(savedFood);
+        });
+
+        await waitFor(() => {
+          expect(createEntry).toHaveBeenCalledTimes(1);
+        });
+
+        if (scenario === 'pending-variant-writes') {
+          await waitFor(() => {
+            expect(create).toHaveBeenCalledTimes(2);
+          });
+
+          await act(async () => {});
+
+          expect(
+            mockRecipeClient
+              .getMutationCache()
+              .getAll()
+              .some((mutation) => mutation.state.status === 'pending')
+          ).toBe(true);
+
+          await act(async () => {
+            finishVariantWrites.forEach((finish) => finish());
+          });
+        }
+
+        await waitFor(() => {
+          expect(navigation.dispatch).toHaveBeenCalled();
+        });
+
+        if (
+          scenario === 'switch-before-submit' ||
+          scenario === 'removed-equivalents' ||
+          scenario === 'no-equivalents'
+        ) {
+          expect(create).not.toHaveBeenCalled();
+        } else {
+          expect(create).toHaveBeenCalledTimes(2);
+
+          for (const equivalent of equivalents) {
+            expect(create).toHaveBeenCalledWith(
+              expect.objectContaining({
+                food_id: 'saved-food',
+                ...equivalent,
+                calories: first.calories,
+                protein: first.protein,
+                carbs: first.carbs,
+                fat: first.fat,
+                sodium: first.sodium,
+                custom_nutrients: first.custom_nutrients,
+              })
+            );
+          }
+        }
+      } finally {
+        await act(async () => {
+          finishVariantWrites.forEach((finish) => finish());
+        });
+        save.mockRestore();
+        fetchVariants.mockRestore();
+        create.mockRestore();
+        createEntry.mockRestore();
+      }
+    }
+  );
+
+  it.each([
+    {
+      label: 'populated nutrients',
+      nutrients: { Magnesium: 60, 'Vitamin E': 3.72 },
+    },
+    {
+      label: 'zero and small values',
+      nutrients: { Magnesium: 0, Selenium: 0.000042 },
+    },
+    {
+      label: 'missing nutrients',
+      nutrients: null,
+    },
+  ])(
+    'preserves custom nutrients in deferred equivalent variants: $label',
+    async ({ nutrients }) => {
+      const equivalents = [
+        { serving_size: 100, serving_unit: 'g' },
+        { serving_size: 0.1, serving_unit: 'kg' },
+      ];
+      const screen = renderScreen({
+        item: {
+          ...baseExternalItem,
+          customNutrients: { Magnesium: 65 },
+        },
+        date: '2026-04-23',
+        adjustedCustomNutrients: nutrients,
+        pendingEquivalents: equivalents,
+      });
+
+      await waitFor(() => {
+        expect(navigation.setParams).toHaveBeenCalledWith(
+          expect.objectContaining({ pendingEquivalents: undefined })
+        );
+      });
+      pressActionByAccessibilityLabel(screen, navigation, 'Adjust nutrition');
+      expect(navigation.navigate).toHaveBeenCalledWith(
+        'FoodForm',
+        expect.objectContaining({
+          initialEquivalents: equivalents,
+          customNutrients: nutrients,
+          selectedUnitSelection: expect.objectContaining({
+            variant: expect.objectContaining({ custom_nutrients: nutrients }),
+          }),
+        })
+      );
+      fireEvent.press(screen.getByText('Add Food'));
+
+      await waitFor(() => {
+        expect(mockAddEntry).toHaveBeenCalledTimes(1);
+        expect(mockAddEntry).toHaveBeenCalledWith(
+          expect.objectContaining({
+            deferredEquivalentVariants: equivalents.map((equivalent) =>
+              expect.objectContaining({
+                ...equivalent,
+                calories: 200,
+                custom_nutrients: nutrients ?? undefined,
+              })
+            ),
+          })
+        );
+      });
+    }
+  );
+
+  it('keeps standard and custom nutrients aligned for a grouped external variant', async () => {
+    const originalVariant = {
+      serving_size: 1,
+      serving_unit: 'bar',
+      calories: 200,
+      protein: 20,
+      carbs: 22,
+      fat: 7,
+      is_default: true,
+      custom_nutrients: { Magnesium: 65 },
+    };
+
+    const groupedVariant = {
+      ...originalVariant,
+      calories: 195,
+      is_default: false,
+      custom_nutrients: { Magnesium: 60 },
+    };
+
+    const screen = renderScreen({
+      item: {
+        ...baseExternalItem,
+        variantId: 'ext-0',
+        customNutrients: originalVariant.custom_nutrients,
+        externalVariants: [originalVariant, groupedVariant],
+      },
+      date: '2026-04-23',
+      adjustedUnitSelection: {
+        kind: 'existing',
+        variant: {
+          ...groupedVariant,
+          id: 'ext-1',
+        },
+      },
+    });
+
+    await waitFor(() => {
+      expect(navigation.setParams).toHaveBeenCalledWith({
+        adjustedValues: undefined,
+        adjustedUnitSelection: undefined,
+      });
+    });
+
+    fireEvent.press(screen.getByText('Add Food'));
+
+    await waitFor(() => {
+      expect(mockAddEntry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          saveFoodPayload: expect.objectContaining({
+            serving_size: 1,
+            serving_unit: 'bar',
+            calories: 195,
+            custom_nutrients: { Magnesium: 60 },
+          }),
+        })
+      );
+    });
+  });
+
+  it('preserves distinct custom nutrients in base food and draft variant payloads', async () => {
+    const screen = renderScreen({
+      item: {
+        ...baseExternalItem,
+        customNutrients: {
+          Magnesium: 65,
+          'Vitamin E': 6.2,
+        },
+      },
+      date: '2026-04-23',
+      adjustedValues: {
+        name: 'Protein Bar',
+        brand: 'Remote Brand',
+        servingSize: '1',
+        servingUnit: 'oz',
+        calories: '120',
+        protein: '10',
+        carbs: '8',
+        fat: '4',
+        fiber: '',
+        saturatedFat: '',
+        sodium: '',
+        sugars: '',
+        transFat: '',
+        potassium: '',
+        calcium: '',
+        iron: '',
+        cholesterol: '',
+        vitaminA: '',
+        vitaminC: '',
+      },
+      adjustedUnitSelection: {
+        kind: 'draft',
+        variant: {
+          serving_size: 1,
+          serving_unit: 'oz',
+          calories: 120,
+          protein: 10,
+          carbs: 8,
+          fat: 4,
+          custom_nutrients: {
+            Magnesium: 39,
+            'Vitamin E': 3.72,
+          },
+        },
+      },
+    });
+
+    await waitFor(() => {
+      expect(navigation.setParams).toHaveBeenCalledWith({
+        adjustedValues: undefined,
+        adjustedUnitSelection: undefined,
+      });
+    });
+
+    fireEvent.press(screen.getByText('Add Food'));
+
+    await waitFor(() => {
+      expect(mockAddEntryAsync).toHaveBeenCalledWith({
+        saveFoodPayload: expect.objectContaining({
+          name: 'Protein Bar',
+          brand: 'Remote Brand',
+          serving_size: 1,
+          serving_unit: 'bar',
+          calories: 200,
+          protein: 20,
+          carbs: 22,
+          fat: 7,
+          custom_nutrients: {
+            Magnesium: 65,
+            'Vitamin E': 6.2,
+          },
+        }),
+        saveThenCreateVariantPayload: expect.objectContaining({
+          serving_size: 1,
+          serving_unit: 'oz',
+          calories: 120,
+          protein: 10,
+          carbs: 8,
+          fat: 4,
+          custom_nutrients: {
+            Magnesium: 39,
+            'Vitamin E': 3.72,
+          },
+        }),
+        createEntryPayload: {
+          meal_type_id: 'meal-1',
+          quantity: 1,
+          unit: 'oz',
+          entry_date: '2026-04-23',
+          entry_time: null,
+          notes: null,
+        },
+      });
+    });
+  });
+
   describe('draft adjustedUnitSelection handling', () => {
     // Use a stable variants array so the useFoodVariants mock doesn't create a
     // new array reference on every render (which would cause the adjustedUnitSelection
