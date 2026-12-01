@@ -294,6 +294,21 @@ describe('AddMenuSettingsScreen', () => {
         1
       );
     });
+
+    test('leave out Mindfulness while mindfulness is off (#3487)', () => {
+      Object.assign(mockCycle, { enabled: true });
+      renderScreen();
+      expect(screen.getByTestId('add-menu-row-mindfulness')).toBeTruthy();
+      screen.unmount();
+
+      mockFeaturesOff = new Set(['mindfulness']);
+      renderScreen();
+      expect(screen.queryByTestId('add-menu-row-mindfulness')).toBeNull();
+      expect(screen.getByTestId('add-menu-row-oralCare')).toBeTruthy();
+      expect(screen.getAllByText('Some features are turned off')).toHaveLength(
+        1
+      );
+    });
   });
 
   test('reset clears the style choices', () => {

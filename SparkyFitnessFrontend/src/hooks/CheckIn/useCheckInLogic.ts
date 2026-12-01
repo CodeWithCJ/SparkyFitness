@@ -54,6 +54,7 @@ import { useAuth } from '../useAuth';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { useSearchParams } from 'react-router-dom';
 import { addDays, todayInZone } from '@workspace/shared';
+import { sortRecentMeasurements } from '@/utils/recentMeasurements';
 
 /**
  * Builds the check-in upsert payload with per-field edit semantics:
@@ -540,14 +541,9 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       });
     });
 
-    allMeasurements.sort((a, b) => {
-      return (
-        new Date(b.entry_timestamp).getTime() -
-        new Date(a.entry_timestamp).getTime()
-      );
-    });
-
-    return allMeasurements.slice(0, 20);
+    return sortRecentMeasurements(allMeasurements, (timestamp) =>
+      formatDateInUserTimezone(timestamp, 'HH:mm:ss')
+    ).slice(0, 20);
   }, [
     recentCustom,
     recentStandard,

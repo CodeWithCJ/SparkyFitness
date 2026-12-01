@@ -1408,6 +1408,11 @@
       "bmrMeasured": "BMR: {{bmr}} {{energyUnit}} (Measured)",
       "bmrAlgorithm": "BMR: {{bmr}} {{energyUnit}} (Algorithm)"
     },
+    "vo2Estimate": {
+      "include": "Use in VO₂ max estimate",
+      "hint": "Turn off for a race, a trail run or a run with a bad heart rate reading. It still counts as a run everywhere else.",
+      "saveError": "Failed to update the VO2 max estimate."
+    },
     "calorieLink": {
       "action": "Link a synced workout",
       "badge": "Linked",
@@ -3684,8 +3689,14 @@
       "fasting": {
         "description": "Time your fasts, with a goal, a history and a report. Mood check-ins stay in Check-In, and a fast already running keeps running."
       },
+      "mindfulness": {
+        "description": "Log breathing and meditation sessions, with a breathing pacer and a meditation timer."
+      },
       "aiCoaches": {
         "description": "AI coaches that watch your food, training and sleep and send a short message when something is worth saying. Set them up in Settings → Wellness → Coaches."
+      },
+      "bloodPressure": {
+        "description": "Log blood pressure readings and follow the trend in Check-In."
       }
     }
   },
@@ -4896,7 +4907,8 @@
       "photos": "Photos",
       "sleep": "Sleep",
       "symptoms": "Symptoms",
-      "oralCare": "Oral care"
+      "oralCare": "Oral care",
+      "bloodPressure": "Blood pressure"
     },
     "noRecentActivity": "No recent activity found.",
     "healthDataImportCSV": {
@@ -12035,6 +12047,61 @@
         "limit_reached": "Today's message limit is already reached.",
         "nothing_to_say": "Nothing to say right now: no rule matches today's data, or the coaches already said it today."
       }
+    }
+  },
+  "bloodPressure": {
+    "addTitle": "Log a reading",
+    "editTitle": "Edit reading",
+    "addDescription": "Logged on the selected day. mmHg.",
+    "actingOnBehalf": "Readings can only be logged on your own account.",
+    "systolic": "Systolic",
+    "diastolic": "Diastolic",
+    "pulse": "Pulse (bpm)",
+    "pulseValue": "{{value}} bpm",
+    "time": "Time",
+    "arm": "Arm",
+    "position": "Position",
+    "note": "Note",
+    "notSet": "Not set",
+    "save": "Save reading",
+    "futureTime": "The time cannot be in the future.",
+    "syncedEditNote": "This reading came from a device or health app. Its values and time stay as measured; you can add the arm, position, pulse and a note.",
+    "trendTitle": "Trend",
+    "disclaimer": "For your information only, not a diagnosis. Talk to a clinician about your readings.",
+    "lastDays": "Last {{count}} days",
+    "loadFailed": "Could not load your blood pressure readings.",
+    "empty": "No readings in this period yet.",
+    "average": "Average",
+    "morning": "Morning average",
+    "evening": "Evening average",
+    "homeAverage": "Home average",
+    "readingCount": "{{count}} readings",
+    "homeAtOrAbove": "Home average over {{count}} days (first day left out) is at or above 135/85.",
+    "homeBelow": "Home average over {{count}} days (first day left out) is below 135/85.",
+    "homeNeedsDays": "The home average needs readings on at least 5 different days.",
+    "history": "History",
+    "deleteTitle": "Delete this reading?",
+    "deleteDescription": "A reading that came from a device can come back on the next sync.",
+    "categories": {
+      "normal": "Normal",
+      "elevated": "Elevated",
+      "stage1": "Stage 1",
+      "stage2": "Stage 2",
+      "severe": "Severe"
+    },
+    "arms": {
+      "left": "Left arm",
+      "right": "Right arm"
+    },
+    "positions": {
+      "sitting": "Sitting",
+      "standing": "Standing",
+      "lying": "Lying down",
+      "reclining": "Reclining"
+    },
+    "errors": {
+      "save": "Could not save the reading.",
+      "delete": "Could not delete the reading."
     }
   }
 }

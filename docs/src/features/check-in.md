@@ -52,11 +52,28 @@ A small daily space for breathing and meditation:
 
   Press **Begin Breathing**, follow the Inhale / Hold / Exhale / Rest prompts, and the session is logged when you press **Complete**.
 - **Meditation Timer**: run an open or timed session with **Start Timer**, **Pause**, and **Save & Finish**
-- **Today's Sessions**: log a session manually (type: *Meditation* or *Breathwork*, minutes and seconds), or edit and delete past sessions
+- **Today's Sessions**: log a session manually (type: *Meditation*, *Breathwork*, *Reflection*, *Mindful Walking*, *Yoga* or *Other*, minutes and seconds), or edit and delete past sessions
+
+While Mindfulness is turned off on the website (**Settings → Features**), this tab leaves the page, and a link to it offers to turn it back on.
 
 ## Oral care tab
 
 Log brushing, flossing and the rest of your oral care, run the brushing timer, and set your daily brushing goal. See [Oral Care](/features/oral-care). While Oral care is turned off on the website (**Settings → Features**), this tab leaves the page, and a link to it offers to turn it back on.
+
+## Blood pressure tab
+
+Log blood pressure readings by hand and follow them over time. Readings that arrive from a connected device or from Health Connect, Apple Health, Withings or Garmin appear in the same list.
+
+- **Log a reading:** systolic, diastolic (mmHg) and optionally pulse, time, arm, body position and a note. It is saved on the day you have selected.
+- **Category:** each reading shows a category (Normal, Elevated, Stage 1, Stage 2, Severe) from the AHA/ACC adult thresholds. When systolic and diastolic fall in different categories, the higher one is shown. This is information, not a diagnosis.
+- **Trend:** the last 7, 30 or 90 days, with the average, a morning average (before noon), an evening average (from 17:00) and a **home average**.
+- **Home average:** follows the usual home-monitoring approach: the first day of readings is left out and the rest averaged, and it needs readings on at least 5 different days. A home average at or above 135/85 is flagged, because the home cutoff is lower than the clinic one.
+- **Editing:** any reading can be edited or deleted. A reading you logged by hand can change in full. A reading that came from a device or health app keeps its values and time, because the next sync would write the originals back; you can add the arm, body position, pulse and a note to it, and those stay across syncs. A deleted device reading can come back when it syncs again.
+- **Family access:** a profile you view through Family Access shows the readings, but only the account owner can log them here.
+
+On the mobile app, open **Library → Blood pressure** for the same list, averages and trend, and use **+** to add a reading. Press and hold a reading to delete it.
+
+You can hide it in **Settings → Profile & Account → Features → Blood pressure** on the website and **Settings → Features** in the app. Each app has its own switch. This only hides it; nothing is deleted. While it is off on the website, the tab leaves the page, and a link to it offers to turn it back on.
 
 ## Sleep tab
 

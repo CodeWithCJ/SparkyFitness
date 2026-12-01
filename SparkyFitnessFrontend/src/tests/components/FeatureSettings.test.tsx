@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import {
   FEATURE_KEYS,
@@ -139,6 +139,9 @@ describe('FeatureSettings', () => {
         'Only this website. The mobile app has its own switch.'
       )
     ).toHaveLength(CHOICE_FEATURE_COUNT);
+    expect(
+      screen.getByRole('switch', { name: 'Blood pressure' })
+    ).toBeChecked();
   });
 
   it('lists medications under Health, on by default, for this website only', () => {
@@ -219,6 +222,36 @@ describe('FeatureSettings', () => {
     expect(toggle).not.toBeChecked();
     fireEvent.click(toggle);
     expect(mockSetFeatureOn).toHaveBeenLastCalledWith('fasting', true);
+  });
+
+  it('lists mindfulness under Wellbeing, on by default, for this website only', () => {
+    renderSettings();
+    const wellbeing = screen.getByText('Wellbeing').closest('section');
+    expect(wellbeing).not.toBeNull();
+    const toggle = within(wellbeing as HTMLElement).getByRole('switch', {
+      name: 'Mindfulness',
+    });
+    expect(toggle).toBeChecked();
+    expect(toggle).toBeEnabled();
+    expect(
+      screen.getByText(
+        'Log breathing and meditation sessions, with a breathing pacer and a meditation timer.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('turns mindfulness off on this website, and back on', () => {
+    const { unmount } = renderSettings();
+    fireEvent.click(screen.getByRole('switch', { name: 'Mindfulness' }));
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('mindfulness', false);
+    unmount();
+
+    mockFeaturesOff = new Set<FeatureKey>(['mindfulness']);
+    renderSettings();
+    const toggle = screen.getByRole('switch', { name: 'Mindfulness' });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(mockSetFeatureOn).toHaveBeenLastCalledWith('mindfulness', true);
   });
 
   it('lists AI coaches under Wellbeing, for this website only, and turns them on', () => {

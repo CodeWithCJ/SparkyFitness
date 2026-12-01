@@ -332,7 +332,7 @@ describe('FoodEntryViewScreen', () => {
     expect(screen.getByTestId('verified-badge')).toBeTruthy();
   });
 
-  it('offers the 100 g reference when editing a grouped local entry', () => {
+  it('offers every saved unit when editing a grouped local entry', () => {
     mockUseFoodVariants.mockReturnValue({
       variants: [
         {
@@ -391,7 +391,7 @@ describe('FoodEntryViewScreen', () => {
 
     expect(screen.getByText('1 portion (150 g) (183 cal)')).toBeTruthy();
     expect(screen.getByText('100 g (122 cal)')).toBeTruthy();
-    expect(screen.queryByText('150 g (183 cal)')).toBeNull();
+    expect(screen.getByText('150 g (183 cal)')).toBeTruthy();
   });
 
   it('applies the unit returned from adjust nutrition and saves against that variant', async () => {

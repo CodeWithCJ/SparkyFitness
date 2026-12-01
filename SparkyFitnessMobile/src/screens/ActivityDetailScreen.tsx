@@ -1,7 +1,8 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, Text, TouchableOpacity } from 'react-native';
 import FadeView from '../components/FadeView';
+import Vo2EstimateCard from '../components/Vo2EstimateCard';
 import EditableSetList from '../components/EditableSetList';
 import LinkSyncedWorkoutSheet, {
   type LinkSyncedWorkoutSheetRef,
@@ -60,6 +61,7 @@ import type { WorkoutDraftSet } from '../types/drafts';
 import type { ExerciseEntrySetResponse } from '@workspace/shared';
 import {
   canEditGroupedWorkout,
+  exerciseEntrySport,
   isCalorieLinkWorkoutSource,
   energyFromKcal,
 } from '@workspace/shared';
@@ -84,6 +86,11 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     ? 'pl-PL'
     : 'en-US';
   const [session, setSession] = useState(route.params.session);
+  // The session as last rendered, for callbacks that finish after a later save.
+  const latestSessionRef = useRef(session);
+  useEffect(() => {
+    latestSessionRef.current = session;
+  }, [session]);
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
@@ -113,6 +120,9 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const canLinkSynced =
     isCalorieLinkWorkoutSource(session.source) &&
     session.exercise_snapshot?.name !== 'Active Calories';
+
+  // Only a run feeds the estimated VO2 max, so only a run offers the switch.
+  const isRun = exerciseEntrySport(session) === 'running';
 
   const firstImage = session.exercise_snapshot?.images?.[0];
   const firstImageSource = firstImage ? getImageSource(firstImage) : null;
@@ -347,7 +357,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
       invalidateEntryCache(submission.entryDate);
       if (dateChanged) invalidateEntryCache(normalizedDate);
       const updatedSession = {
-        ...session,
+        ...latestSessionRef.current,
         ...updatedEntry,
         name: submission.exerciseName,
         notes: submission.notes,
@@ -359,6 +369,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         entry_date: submission.entryDate,
       };
       syncExerciseSessionInCache(queryClient, updatedSession);
+      latestSessionRef.current = updatedSession;
       setSession(updatedSession);
       setIsEditing(false);
       setActiveField(null);
@@ -823,6 +834,24 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           <View className="mt-4">
             <ShoePickerCard exerciseEntryId={session.id} />
           </View>
+        )}
+
+        {!isEditing && isCardioModality(modality) && isRun && (
+          <Vo2EstimateCard
+            exerciseEntryId={session.id}
+            excluded={session.exclude_from_vo2_estimate === true}
+            onChanged={(excluded) => {
+              // Merge into the latest session so an edit saved while this was
+              // pending keeps its fields; only the flag changes.
+              const updatedSession = {
+                ...latestSessionRef.current,
+                exclude_from_vo2_estimate: excluded,
+              };
+              latestSessionRef.current = updatedSession;
+              syncExerciseSessionInCache(queryClient, updatedSession);
+              setSession(updatedSession);
+            }}
+          />
         )}
 
         {/* Sets section */}

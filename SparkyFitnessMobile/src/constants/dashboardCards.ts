@@ -38,6 +38,7 @@ export const DASHBOARD_CARD_FEATURES: Partial<
   labResults: 'labResults',
   oralCare: 'oralCare',
   fasting: 'fasting',
+  mindfulness: 'mindfulness',
 };
 
 export const DASHBOARD_CARD_TITLES: Record<

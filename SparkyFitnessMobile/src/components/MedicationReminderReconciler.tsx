@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { useCalendars } from 'expo-localization';
 
@@ -6,7 +6,7 @@ import { useMedications, useMedicationEntries } from '../hooks/useMedications';
 import { useFeatureOnState } from '../hooks/useFeatureOnState';
 import { useServerConfigs } from '../hooks/useServerConfigs';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
-import { getDeviceTimezone, getTodayDate } from '../utils/dateUtils';
+import { useDeviceTimezone, useToday } from '../hooks/useDeviceClock';
 import {
   cancelMedicationRemindersOfOtherServers,
   reconcileMedicationReminders,
@@ -22,8 +22,6 @@ import { addLog } from '../services/LogService';
 import { accountGeneration } from '../offline/accountGeneration';
 import { subscribeAccountChanged } from '../offline/events';
 import i18n from '../localization/i18n';
-
-const FOREGROUND_CLOCK_POLL_MS = 30_000;
 
 const MedicationReminderReconciler: React.FC = () => {
   const medicationRemindersEnabled = useAppPreferencesStore(
@@ -63,7 +61,6 @@ const MedicationReminderReconciler: React.FC = () => {
   const remindersActive =
     featureState === 'on' && medicationRemindersEnabled && notificationsEnabled;
   const [languageRevision, setLanguageRevision] = useState(0);
-  const [, bumpResumeRevision] = useReducer((n: number) => n + 1, 0);
   // The account this render's data were read for. An effect runs after its
   // render, so one that runs only once an account change has started would
   // reconcile the previous account's medications; the queue drops it.
@@ -82,12 +79,13 @@ const MedicationReminderReconciler: React.FC = () => {
   );
 
   // `useCalendars()` re-renders on iOS `significantTimeChangeNotification`,
-  // while the foreground poll below covers Android (`expo-localization` 57.0.2
-  // only observes configuration changes, not `ACTION_TIMEZONE_CHANGED`) and
-  // open-app midnight rollovers.
+  // while the shared foreground poll behind the two hooks covers Android
+  // (`expo-localization` 57.0.2 only observes configuration changes, not
+  // `ACTION_TIMEZONE_CHANGED`) and open-app midnight rollovers. They are hooks
+  // because React Compiler would otherwise memoize a plain call once per mount.
   useCalendars();
-  const timezone = getDeviceTimezone();
-  const today = getTodayDate();
+  const timezone = useDeviceTimezone();
+  const today = useToday();
 
   const {
     data: medications,
@@ -205,45 +203,13 @@ const MedicationReminderReconciler: React.FC = () => {
 
   useEffect(() => {
     if (!remindersActive) return;
-    let intervalId: ReturnType<typeof setInterval> | null = null;
-
-    const checkClock = () => {
-      if (getDeviceTimezone() !== timezone || getTodayDate() !== today) {
-        bumpResumeRevision();
-      }
-    };
-
-    const startPolling = () => {
-      if (intervalId !== null) return;
-      intervalId = setInterval(checkClock, FOREGROUND_CLOCK_POLL_MS);
-    };
-
-    const stopPolling = () => {
-      if (intervalId === null) return;
-      clearInterval(intervalId);
-      intervalId = null;
-    };
-
-    if (AppState.currentState !== 'background') {
-      startPolling();
-    }
-
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') {
-        stopPolling();
-        return;
-      }
-      checkClock();
-      startPolling();
+      if (state !== 'active') return;
       void refetchMeds();
       void refetchEntries();
     });
-
-    return () => {
-      stopPolling();
-      subscription.remove();
-    };
-  }, [refetchMeds, refetchEntries, remindersActive, timezone, today]);
+    return () => subscription.remove();
+  }, [refetchMeds, refetchEntries, remindersActive]);
 
   // A switch made on another phone applies when the app comes back, whether
   // Medications was on, off or not known yet.

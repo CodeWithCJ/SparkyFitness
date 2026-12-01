@@ -1,5 +1,11 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
@@ -13,7 +19,6 @@ import {
   useAppPreferencesStore,
   __resetAppPreferencesStoreForTests,
 } from '../../src/stores/appPreferencesStore';
-import { featureChoicesQueryKey } from '../../src/hooks/queryKeys';
 import type { DailySummary } from '../../src/types/dailySummary';
 import type { UserPreferences } from '../../src/types/preferences';
 
@@ -211,6 +216,22 @@ jest.mock('../../src/hooks/useCheckInPhotos', () => ({
   useCheckInPhotoDates: jest.fn(() => ({ dates: [], isLoading: false })),
 }));
 
+// The app's feature choices, so the real useMobileFeatures runs on them.
+let mockMobileChoices: Record<string, boolean> = {};
+jest.mock('../../src/hooks/useFeatureChoices', () => ({
+  ...jest.requireActual('../../src/hooks/useFeatureChoices'),
+  useFeatureChoicesQuery: () => ({
+    data: { feature_choices: { web: {}, mobile: mockMobileChoices } },
+  }),
+}));
+
+const mockFetchMindfulnessDay = jest.fn();
+jest.mock('../../src/services/api/mindfulnessApi', () => ({
+  ...jest.requireActual('../../src/services/api/mindfulnessApi'),
+  fetchMindfulnessDaySummary: (...args: unknown[]) =>
+    mockFetchMindfulnessDay(...args),
+}));
+
 jest.mock('../../src/hooks/useHeaderActionColors', () => ({
   useHeaderActionColors: jest.fn(() => ({ defaultColor: '#000000' })),
 }));
@@ -298,15 +319,14 @@ describe('DashboardScreen Health Trends spacing', () => {
 });
 
 describe('DashboardScreen while fasting is turned off in Features', () => {
-  // The app's own choices, as the server would answer them.
-  const withFastingChoice = (on: boolean) => (queryClient: QueryClient) => {
-    queryClient.setQueryDefaults(featureChoicesQueryKey, {
-      staleTime: Infinity,
-    });
-    queryClient.setQueryData(featureChoicesQueryKey, {
-      feature_choices: { mobile: { fasting: on } },
-    });
+  // The app's own choices, as the server would answer them (read through the
+  // mocked useFeatureChoicesQuery).
+  const withFastingChoice = (on: boolean) => (_queryClient: QueryClient) => {
+    mockMobileChoices = { fasting: on };
   };
+  afterEach(() => {
+    mockMobileChoices = {};
+  });
 
   beforeEach(() => {
     __resetAppPreferencesStoreForTests();
@@ -435,5 +455,58 @@ describe('DashboardScreen with the server unreachable', () => {
     renderDashboard();
 
     expect(screen.getByTestId('calorie-ring-card')).toBeTruthy();
+  });
+});
+
+describe('DashboardScreen Mindfulness card (#3487)', () => {
+  beforeEach(() => {
+    __resetAppPreferencesStoreForTests();
+    const store = useAppPreferencesStore.getState();
+    // Only the Mindfulness card among the cards with data of their own.
+    store.setDashboardCardOrder(['mindfulness']);
+    store.setCalorieRingCardVisible(false);
+    store.setMacrosCardVisible(false);
+    store.setExerciseCardVisible(false);
+    store.setHydrationCardVisible(false);
+    store.setCaffeineCardVisible(false);
+    store.setBloodAlcoholCardVisible(false);
+    store.setFastingCardVisible(false);
+    store.setCycleCardVisible(false);
+    store.setMedicationsCardVisible(false);
+    store.setProgressPhotosCardVisible(false);
+    store.setMindfulnessCardVisible(true);
+    mockMobileChoices = {};
+    mockFetchMindfulnessDay.mockReset();
+    mockFetchMindfulnessDay.mockResolvedValue({
+      sessions: [],
+      total_mindful_minutes: 0,
+    });
+  });
+
+  const card = () => screen.queryByLabelText('Open mindfulness details');
+
+  it('shows the card and fetches the day while mindfulness is on', async () => {
+    renderDashboard();
+
+    expect(card()).toBeTruthy();
+    await waitFor(() => expect(mockFetchMindfulnessDay).toHaveBeenCalled());
+  });
+
+  it('neither shows the card nor fetches the day while mindfulness is off in the app', async () => {
+    mockMobileChoices = { mindfulness: false };
+    renderDashboard();
+    await act(async () => {});
+
+    expect(card()).toBeNull();
+    expect(mockFetchMindfulnessDay).not.toHaveBeenCalled();
+  });
+
+  it('does not fetch the day while the card is hidden in Dashboard settings', async () => {
+    useAppPreferencesStore.getState().setMindfulnessCardVisible(false);
+    renderDashboard();
+    await act(async () => {});
+
+    expect(card()).toBeNull();
+    expect(mockFetchMindfulnessDay).not.toHaveBeenCalled();
   });
 });

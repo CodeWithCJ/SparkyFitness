@@ -19,6 +19,15 @@ import { CombinedMeasurement } from '@/types/checkin';
 import { formatWeight, formatHeight } from '@/utils/numberFormatting';
 import { healthMetricLabel } from '@/utils/healthMetricLabels';
 
+// Every row shows the day it belongs to (entry_date). Standard check-in values
+// and Daily custom measurements hold one value per day and their timestamp is
+// only when the row was last written (a sync rewrites every day in its range),
+// so they show no time (#3849).
+const isDayOnlyMeasurement = (measurement: CombinedMeasurement) =>
+  measurement.type === 'standard' ||
+  (measurement.type === 'custom' &&
+    measurement.custom_categories?.frequency?.toLowerCase() === 'daily');
+
 interface RecentActivityProps {
   convertMeasurement: (
     value: number,
@@ -198,10 +207,19 @@ export const RecentActivity: React.FC<RecentActivityProps> = ({
                             : measurementName}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {formatTime(measurement.entry_timestamp)} &middot;{' '}
-                          {formatDateInUserTimezone(
-                            measurement.entry_timestamp,
-                            'MMM d'
+                          {isDayOnlyMeasurement(measurement) ? (
+                            formatDateInUserTimezone(
+                              measurement.entry_date,
+                              'MMM d'
+                            )
+                          ) : (
+                            <>
+                              {formatTime(measurement.entry_timestamp)} &middot;{' '}
+                              {formatDateInUserTimezone(
+                                measurement.entry_date,
+                                'MMM d'
+                              )}
+                            </>
                           )}
                         </p>
                       </div>

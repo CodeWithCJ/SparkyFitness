@@ -57,6 +57,7 @@ let mockMedicationsOn = true;
 let mockLabResultsOn = true;
 let mockOralCareOn = true;
 let mockFastingOn = true;
+let mockMindfulnessOn = true;
 let mockDiscreet = false;
 jest.mock('../../src/hooks/useMobileFeatures', () => ({
   useMobileFeatures: () => ({
@@ -71,7 +72,9 @@ jest.mock('../../src/hooks/useMobileFeatures', () => ({
               ? mockOralCareOn
               : key === 'fasting'
                 ? mockFastingOn
-                : true,
+                : key === 'mindfulness'
+                  ? mockMindfulnessOn
+                  : true,
   }),
 }));
 jest.mock('../../src/hooks/useDiscreetMode', () => ({
@@ -120,6 +123,7 @@ describe('DashboardSettingsScreen', () => {
     mockLabResultsOn = true;
     mockOralCareOn = true;
     mockFastingOn = true;
+    mockMindfulnessOn = true;
     mockDiscreet = false;
   });
 
@@ -217,6 +221,23 @@ describe('DashboardSettingsScreen', () => {
       DASHBOARD_CARD_KEYS.indexOf('fasting')
     );
     expect(order.indexOf('cycle')).toBeLessThan(order.indexOf('bloodAlcohol'));
+  });
+
+  test('leaves out the Mindfulness card while mindfulness is off, and keeps its choices (#3487)', () => {
+    mockCycleOn = true;
+    mockMindfulnessOn = false;
+    useAppPreferencesStore.setState({ mindfulnessCardVisible: false });
+    renderScreen();
+
+    expect(orderedRowKeys()).toEqual(
+      DASHBOARD_CARD_KEYS.filter((key) => key !== 'mindfulness')
+    );
+    expect(screen.getAllByText('Some features are turned off')).toHaveLength(1);
+    const state = useAppPreferencesStore.getState();
+    expect(state.mindfulnessCardVisible).toBe(false);
+    expect(state.dashboardCardOrder.indexOf('mindfulness')).toBe(
+      DASHBOARD_CARD_KEYS.indexOf('mindfulness')
+    );
   });
 
   test('the Medications card keeps its place while the cards around it move', () => {

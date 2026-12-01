@@ -29,7 +29,8 @@ import {
   type CustomRange,
   type TimelapseRange,
 } from '@workspace/shared';
-import { formatShortDate, getTodayDate } from '../utils/dateUtils';
+import { useToday } from '../hooks/useDeviceClock';
+import { formatShortDate } from '../utils/dateUtils';
 import { type WeightDisplayMode } from '../utils/unitConversions';
 import type { PhotoType } from '../types/checkInPhotos';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -99,7 +100,7 @@ const ProgressPhotoTimelapseScreen: React.FC<Props> = ({
   // to all time, a custom range never widening) live in @workspace/shared and
   // are the web player's too. Memoized so the identity only changes with the
   // frame set: the prefetch effect below lists `frames` as a dependency.
-  const today = getTodayDate();
+  const today = useToday();
   const { frames, widened } = useMemo(
     () => framesInRange(allFrames, range, today, custom),
     [allFrames, range, today, custom]

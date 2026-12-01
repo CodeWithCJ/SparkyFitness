@@ -1,4 +1,8 @@
 import { energyFromKcal, type EnergyUnit } from '../utils/energyUnit.ts';
+import {
+  isShownByFeature,
+  type FeatureKey,
+} from '../features/optionalFeatures.ts';
 // The metrics Compare can pair, and how each one is measured. Apps translate the keys.
 
 export type CompareMetricKind = 'continuous' | 'ordinal' | 'binary';
@@ -126,6 +130,32 @@ export function offeredInMode(
   if (mode === 'week') return COMPARE_METRICS[key].weekly !== null;
   if (mode === 'since') return COMPARE_METRICS[key].since;
   return true;
+}
+
+/**
+ * Compare groups that belong to an optional feature (#3487). While that
+ * feature is off in an app, its metrics leave the metric pickers there, and
+ * so does any suggested or recent question that uses one. The website asks
+ * `useWebFeatures().isShown` (so someone acting on behalf sees them) and the
+ * app `useMobileFeatures().isEnabled`. Stored recents are never rewritten: a
+ * hidden question keeps its place and comes back with the feature, unless
+ * newer questions push it out. The route and the AI compare tool still answer.
+ */
+export const COMPARE_GROUP_FEATURES: Partial<
+  Record<CompareMetricDef['group'], FeatureKey>
+> = {
+  meditation: 'mindfulness',
+};
+
+/** Whether a metric is offered under the app's feature switches (`isShown`, as in `isShownByFeature`). */
+export function isCompareMetricShown(
+  key: CompareMetricKey,
+  isShown: (feature: FeatureKey) => boolean
+): boolean {
+  return isShownByFeature(
+    COMPARE_GROUP_FEATURES[COMPARE_METRICS[key].group],
+    isShown
+  );
 }
 
 /** Sleep metrics are dated by the day the person woke, so a sleep metric's day is the night before it. */

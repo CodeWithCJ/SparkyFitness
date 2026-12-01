@@ -165,6 +165,7 @@ describe('FeatureSettingsScreen', () => {
         /Only this app\. The website has its own switch\./
       )
     ).toBeTruthy();
+    expect(screen.getByLabelText('Blood pressure').props.value).toBe(true);
   });
 
   it('turns lab results off in this app', () => {
@@ -214,8 +215,10 @@ describe('FeatureSettingsScreen', () => {
       'feature-row-cycle',
       'feature-row-medications',
       'feature-row-labResults',
+      'feature-row-bloodPressure',
       'feature-row-oralCare',
       'feature-row-fasting',
+      'feature-row-mindfulness',
       'feature-row-aiCoaches',
     ]);
   });
@@ -276,6 +279,36 @@ describe('FeatureSettingsScreen', () => {
     expect(screen.getByTestId('feature-switch-fasting').props.disabled).toBe(
       true
     );
+  });
+
+  it('lists mindfulness, on by default', () => {
+    renderScreen();
+    const toggle = screen.getByLabelText('Mindfulness');
+    expect(toggle.props.value).toBe(true);
+    expect(toggle.props.disabled).toBe(false);
+    expect(
+      featureRow('mindfulness').getByText(
+        /Log breathing and meditation sessions, with a breathing pacer and a meditation timer\./
+      )
+    ).toBeTruthy();
+  });
+
+  it('turns mindfulness off in this app, and back on', () => {
+    const { unmount } = renderScreen();
+    fireEvent(
+      screen.getByTestId('feature-switch-mindfulness'),
+      'valueChange',
+      false
+    );
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('mindfulness', false);
+    unmount();
+
+    mockFeaturesOff = new Set<FeatureKey>(['mindfulness']);
+    renderScreen();
+    const toggle = screen.getByTestId('feature-switch-mindfulness');
+    expect(toggle.props.value).toBe(false);
+    fireEvent(toggle, 'valueChange', true);
+    expect(mockSetFeatureOn).toHaveBeenLastCalledWith('mindfulness', true);
   });
 
   it('lists oral care, on by default, and says brushing reminders follow it', () => {

@@ -26,6 +26,7 @@ import {
   HeartPulse,
   Smile,
   Sparkles,
+  Gauge,
   type LucideIcon,
 } from 'lucide-react';
 import { filterByFeature, type FeatureKey } from '@workspace/shared';
@@ -33,6 +34,7 @@ import Tooth from '@/components/icons/Tooth';
 import { useTranslation } from 'react-i18next';
 import { MindfulnessSection } from './MindfulnessSection';
 import { OralCareSection } from './OralCareSection';
+import { BloodPressureSection } from './BloodPressureSection';
 import { FeatureRoute } from '@/components/FeatureRoute';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 
@@ -137,12 +139,19 @@ const CheckIn = () => {
       id: 'mindfulness',
       label: t('checkIn.tabs.mindfulness', 'Mindfulness'),
       icon: Sparkles,
+      feature: 'mindfulness',
     },
     {
       id: 'oralCare',
       label: t('checkIn.tabs.oralCare', 'Oral care'),
       icon: Tooth,
       feature: 'oralCare',
+    },
+    {
+      id: 'bloodPressure',
+      label: t('checkIn.tabs.bloodPressure', 'Blood pressure'),
+      icon: Gauge,
+      feature: 'bloodPressure',
     },
     {
       id: 'sleep',
@@ -312,12 +321,23 @@ const CheckIn = () => {
         </TabsContent>
 
         <TabsContent value="mindfulness" className="focus-visible:outline-none">
-          <MindfulnessSection selectedDate={selectedDate} />
+          <FeatureRoute feature="mindfulness">
+            <MindfulnessSection selectedDate={selectedDate} />
+          </FeatureRoute>
         </TabsContent>
 
         <TabsContent value="oralCare" className="focus-visible:outline-none">
           <FeatureRoute feature="oralCare">
             <OralCareSection selectedDate={selectedDate} />
+          </FeatureRoute>
+        </TabsContent>
+
+        <TabsContent
+          value="bloodPressure"
+          className="focus-visible:outline-none"
+        >
+          <FeatureRoute feature="bloodPressure">
+            <BloodPressureSection selectedDate={selectedDate} />
           </FeatureRoute>
         </TabsContent>
 

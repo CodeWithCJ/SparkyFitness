@@ -242,6 +242,22 @@ function MedicationsFeatureRows() {
   );
 }
 
+function BloodPressureFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="bloodPressure"
+      icon="blood-pressure"
+      title={t('featureSettings.bloodPressure.title', {
+        defaultValue: 'Blood pressure',
+      })}
+      description={t('featureSettings.bloodPressure.description', {
+        defaultValue: 'Log blood pressure readings and follow the trend.',
+      })}
+    />
+  );
+}
+
 /** Brushing reminders stop while it is off and come back when it is on; a
  * brushing timer already running is never cut off. */
 function OralCareFeatureRows() {
@@ -280,6 +296,28 @@ function FastingFeatureRows() {
   );
 }
 
+/**
+ * The breathing and meditation timers live on MindfulnessDetail and
+ * MindfulnessLog, which the switch does not guard (the Dashboard card shows
+ * insights only), so a timer already open is never cut off.
+ */
+function MindfulnessFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="mindfulness"
+      icon="exercise-yoga"
+      title={t('featureSettings.mindfulness.title', {
+        defaultValue: 'Mindfulness',
+      })}
+      description={t('featureSettings.mindfulness.description', {
+        defaultValue:
+          'Log breathing and meditation sessions, with a breathing pacer and a meditation timer.',
+      })}
+    />
+  );
+}
+
 /** AI coaches (#2013): messages from coaches in Sparky chat. Off by default. */
 function AiCoachesFeatureRows() {
   const { t } = useTranslation();
@@ -306,10 +344,14 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <MedicationsFeatureRows />;
     case 'labResults':
       return <LabResultsFeatureRows />;
+    case 'bloodPressure':
+      return <BloodPressureFeatureRows />;
     case 'oralCare':
       return <OralCareFeatureRows />;
     case 'fasting':
       return <FastingFeatureRows />;
+    case 'mindfulness':
+      return <MindfulnessFeatureRows />;
     case 'aiCoaches':
       return <AiCoachesFeatureRows />;
   }
