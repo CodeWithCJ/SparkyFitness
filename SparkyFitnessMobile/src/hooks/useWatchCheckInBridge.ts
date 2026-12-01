@@ -635,6 +635,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   const watchSetInputStyle = useAppPreferencesStore(
     (s) => s.watchSetInputStyle
   );
+  const focusHoldAtZero = useAppPreferencesStore((s) => s.focusHoldAtZero);
   const { t } = useTranslation();
   // Units for the custom nutrients the Goals page may list. Rides the same
   // cached query the nutrition screens use.
@@ -1477,6 +1478,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
           ? { hiddenPages: watchHiddenPages, offFeatures: watchFeaturesOff }
           : {}),
         setInputStyle: watchSetInputStyle,
+        holdAtZero: focusHoldAtZero,
         ...figures,
       };
 
@@ -1554,6 +1556,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
     watchHiddenPages,
     watchFeaturesOff,
     watchSetInputStyle,
+    focusHoldAtZero,
     summaryDate,
     figuresForSummaryDate,
     watchContainers,

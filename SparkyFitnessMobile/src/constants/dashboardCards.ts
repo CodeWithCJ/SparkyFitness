@@ -36,6 +36,8 @@ export const DASHBOARD_CARD_FEATURES: Partial<
   cycle: 'cycle',
   medications: 'medications',
   labResults: 'labResults',
+  oralCare: 'oralCare',
+  mindfulness: 'mindfulness',
 };
 
 export const DASHBOARD_CARD_TITLES: Record<

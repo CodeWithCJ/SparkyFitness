@@ -89,7 +89,7 @@ export function webTabIcon(id: WebHideableTabId): LucideIcon {
   return TAB_ICONS[id];
 }
 
-/** A feature switched per platform, named like its tab. */
+/** A feature switched per platform, named like its tab where it has one. */
 export function choiceFeatureLabel(
   t: TFunction,
   feature: ChoiceFeatureKey
@@ -99,6 +99,14 @@ export function choiceFeatureLabel(
       return webTabLabel(t, 'medications');
     case 'labResults':
       return webTabLabel(t, 'labs');
+    case 'bloodPressure':
+      return t('checkIn.tabs.bloodPressure', 'Blood pressure');
+    case 'oralCare':
+      // No tab of its own: it lives on Check-In and Reports.
+      return t('oralCare.title', 'Oral care');
+    case 'mindfulness':
+      // No module tab: named like its Check-In tab, its only place.
+      return t('checkIn.tabs.mindfulness', 'Mindfulness');
     case 'aiCoaches':
       return t('coaches.settings.title', 'Coaches');
   }

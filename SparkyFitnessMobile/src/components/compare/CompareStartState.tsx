@@ -2,9 +2,14 @@ import React from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
+import { useMobileFeatures } from '../../hooks/useMobileFeatures';
 import { sentenceText } from '../../utils/compareCopy';
 import { sinceSentence } from '../../utils/compareSinceCopy';
-import { SUGGESTED_QUESTIONS, type CompareQuestion } from '@workspace/shared';
+import {
+  SUGGESTED_QUESTIONS,
+  type CompareQuestion,
+  isCompareQuestionShown,
+} from '@workspace/shared';
 
 interface CompareStartStateProps {
   recent: readonly CompareQuestion[];
@@ -16,6 +21,15 @@ const CompareStartState: React.FC<CompareStartStateProps> = ({
   onPick,
 }) => {
   const { t } = useTranslation();
+  // A question on a feature turned off here leaves both lists; the stored
+  // recents are kept, so it comes back with the feature.
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  const suggestions = SUGGESTED_QUESTIONS.filter((q) =>
+    isCompareQuestionShown(q, isFeatureOn)
+  );
+  const shownRecent = recent.filter((q) =>
+    isCompareQuestionShown(q, isFeatureOn)
+  );
 
   const renderRows = (questions: readonly CompareQuestion[], prefix: string) =>
     questions.map((q) => (
@@ -40,15 +54,15 @@ const CompareStartState: React.FC<CompareStartStateProps> = ({
           defaultValue: 'Try one of these',
         })}
       </Text>
-      {renderRows(SUGGESTED_QUESTIONS, 'compare-suggestion')}
-      {recent.length > 0 ? (
+      {renderRows(suggestions, 'compare-suggestion')}
+      {shownRecent.length > 0 ? (
         <>
           <Text className="text-text-secondary text-sm font-semibold mt-4 mb-2">
             {t('compareReport.start.recent', {
               defaultValue: 'Your recent questions',
             })}
           </Text>
-          {renderRows(recent, 'compare-recent')}
+          {renderRows(shownRecent, 'compare-recent')}
         </>
       ) : null}
     </View>

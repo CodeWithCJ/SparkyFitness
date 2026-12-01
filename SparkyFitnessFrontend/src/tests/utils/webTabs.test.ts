@@ -137,6 +137,18 @@ describe('choiceFeatureLabel', () => {
     expect(choiceFeatureLabel(t, 'labResults')).toBe('Lab results');
     expect(choiceFeatureLabel(t, 'medications')).toBe('Medications');
   });
+
+  it('names oral care, which has no tab of its own', () => {
+    expect(choiceFeatureLabel(t, 'oralCare')).toBe('Oral care');
+  });
+
+  it('names mindfulness like its Check-In tab', () => {
+    expect(choiceFeatureLabel(t, 'mindfulness')).toBe('Mindfulness');
+    const keyOf = ((key: string) => key) as unknown as TFunction;
+    expect(choiceFeatureLabel(keyOf, 'mindfulness')).toBe(
+      'checkIn.tabs.mindfulness'
+    );
+  });
 });
 
 describe('cycleTabLabel', () => {

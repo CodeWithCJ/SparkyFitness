@@ -111,10 +111,8 @@ import { DASHBOARD_CARD_FEATURES } from '../constants/dashboardCards';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import type { RootStackParamList, TabParamList } from '../types/navigation';
 import { formatDateLabel, getDateRelationToToday } from '../utils/dateUtils';
-import {
-  setNativeHeaderDatePickerOptions,
-  type NativeHeaderDatePickerNavigation,
-} from '../utils/nativeHeaderDatePicker';
+import { setNativeHeaderDatePickerOptions } from '../utils/nativeHeaderDatePicker';
+import type { NativeHeaderNavigation } from '../utils/nativeHeaderItems';
 import { getNetCarbsValue } from '../utils/nutrientUtils';
 import { weightFromKg } from '../utils/unitConversions';
 import { resolveWeightGoal } from '../utils/healthTrendGoals';
@@ -257,7 +255,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           : nativeHeaderActionColor;
 
     setNativeHeaderDatePickerOptions(
-      navigation as unknown as NativeHeaderDatePickerNavigation,
+      navigation as unknown as NativeHeaderNavigation,
       {
         selectedDate,
         onPreviousDate: goToPreviousDay,
@@ -520,14 +518,18 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     (s) => s.trainingLoadCardVisible
   );
 
-  const { sessions: mindfulSessions, totalMindfulMinutes } =
-    useMindfulnessDay(selectedDate);
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  // The card's day is fetched only while the card can show.
+  const { sessions: mindfulSessions, totalMindfulMinutes } = useMindfulnessDay(
+    selectedDate,
+    undefined,
+    { enabled: mindfulnessCardVisible && isFeatureOn('mindfulness') }
+  );
   const {
     saveSession: saveMindfulSession,
     deleteSession: deleteMindfulSession,
   } = useMindfulnessMutations(selectedDate);
 
-  const { isEnabled: isFeatureOn } = useMobileFeatures();
   const orderedDashboardCards = useMemo(
     () =>
       resolveDashboardCardOrder(dashboardCardOrder).filter((cardKey) =>

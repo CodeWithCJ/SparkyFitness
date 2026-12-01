@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { NOTES_MAX_LENGTH } from '@workspace/shared';
 import {
   dateSchema,
+  flagSchema,
   optionalDateSchema,
   optionalEntryTimeSchema,
   uuidSchema,
@@ -11,6 +12,7 @@ import {
   entryTypeEnum,
   giIndexEnum,
   paginationSchema,
+  withDayNote,
 } from './common.js';
 
 // Freeform markdown note on a food or meal template. Shared by the strict
@@ -164,6 +166,13 @@ const logExternalFoodSchema = z
     is_quick_food: quickFoodSchema,
   })
   .strict();
+
+const estimateConfidenceSchema = z
+  .enum(['high', 'medium', 'low'])
+  .optional()
+  .describe(
+    'Set only when the values are an estimate the user asked for (a home-made, restaurant or mixed meal): how sure the estimate is. The food is then saved as an AI estimate and the app labels it so. Leave out for label or source values.'
+  );
 
 const createFoodSchema = z
   .object({
@@ -349,10 +358,11 @@ const createFoodSchema = z
         'Optional meal type UUID for automatic logging, including custom meal types'
       ),
     entry_date: optionalDateSchema.describe(
-      'Optional: Date for automatic log (YYYY-MM-DD)'
+      withDayNote('Optional: Date for automatic log (YYYY-MM-DD)')
     ),
     entry_time: optionalEntryTimeSchema,
     is_quick_food: quickFoodSchema,
+    estimate_confidence: estimateConfidenceSchema,
   })
   .strict();
 
@@ -425,7 +435,11 @@ const deleteEntrySchema = z
       ),
     entry_date: dateSchema
       .optional()
-      .describe('Diary date food_name is resolved against (defaults to today)'),
+      .describe(
+        withDayNote(
+          'Diary date food_name is resolved against (defaults to today)'
+        )
+      ),
     meal_type: mealTypeEnum
       .optional()
       .describe(
@@ -464,7 +478,11 @@ const updateEntrySchema = z
       ),
     entry_date: dateSchema
       .optional()
-      .describe('Diary date food_name is resolved against (defaults to today)'),
+      .describe(
+        withDayNote(
+          'Diary date food_name is resolved against (defaults to today)'
+        )
+      ),
     quantity: z.coerce.number().min(0).optional().describe('New amount'),
     unit: z
       .string()
@@ -500,6 +518,36 @@ const setFoodBarcodeSchema = z
     barcode: foodBarcodeSchema.describe(
       'Product barcode; stored as a string, including leading zeroes'
     ),
+  })
+  .strict();
+
+const updateFoodSchema = z
+  .object({
+    action: z.literal('update_food'),
+    food_id: uuidSchema
+      .optional()
+      .describe('UUID of the food to rename or rebrand (or food_name)'),
+    food_name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('Current name of the food (alternative to food_id)'),
+    new_name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('New name for the food'),
+    brand: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('New brand for the food'),
   })
   .strict();
 
@@ -622,8 +670,7 @@ const updateFoodVariantSchema = z
     gi: giIndexEnum
       .optional()
       .describe('Updated Glycemic Index classification'),
-    update_existing_entries: z.coerce
-      .boolean()
+    update_existing_entries: flagSchema
       .optional()
       .default(false)
       .describe(
@@ -636,10 +683,10 @@ const copyFromYesterdaySchema = z
   .object({
     action: z.literal('copy_from_yesterday'),
     target_date: optionalDateSchema.describe(
-      'Date to copy entries to (defaults to today)'
+      withDayNote('Date to copy entries to (defaults to today)')
     ),
     source_date: optionalDateSchema.describe(
-      'Date to copy entries from (defaults to yesterday)'
+      withDayNote('Date to copy entries from (defaults to yesterday)')
     ),
     meal_type_id: uuidSchema
       .optional()
@@ -726,15 +773,19 @@ const logWaterSchema = z
       .number()
       .min(0)
       .describe('Amount of water in milliliters'),
-    entry_date: dateSchema.describe('Date to log the water for'),
+    entry_date: dateSchema.describe(withDayNote('Date to log the water for')),
   })
   .strict();
 
 const getNutritionalSummarySchema = z
   .object({
     action: z.literal('get_nutritional_summary'),
-    start_date: dateSchema.describe('Start date for the summary range'),
-    end_date: dateSchema.describe('End date for the summary range'),
+    start_date: dateSchema.describe(
+      withDayNote('Start date for the summary range')
+    ),
+    end_date: dateSchema.describe(
+      withDayNote('End date for the summary range')
+    ),
   })
   .strict();
 
@@ -743,8 +794,10 @@ const getWaterHistorySchema = z
     action: z.literal('get_water_history'),
     start_date: dateSchema
       .optional()
-      .describe('Start date for the history range'),
-    end_date: dateSchema.optional().describe('End date for the history range'),
+      .describe(withDayNote('Start date for the history range')),
+    end_date: dateSchema
+      .optional()
+      .describe(withDayNote('End date for the history range')),
   })
   .strict();
 
@@ -763,6 +816,7 @@ export const manageFoodSchema = z.discriminatedUnion('action', [
   deleteFoodSchema,
   updateEntrySchema,
   setFoodBarcodeSchema,
+  updateFoodSchema,
   updateFoodVariantSchema,
   copyFromYesterdaySchema,
   saveAsMealTemplateSchema,
@@ -794,6 +848,7 @@ export const manageFoodInput = z.object({
       'update_entry',
       'set_food_notes',
       'set_food_barcode',
+      'update_food',
       'update_food_variant',
       'copy_from_yesterday',
       'save_as_meal_template',
@@ -836,8 +891,7 @@ export const manageFoodInput = z.object({
     .describe(
       "For log_external_food: the lookup result's External ID pinning the exact provider item"
     ),
-  update_existing_entries: z.coerce
-    .boolean()
+  update_existing_entries: flagSchema
     .optional()
     .describe(
       'For update_food_variant: if true, also updates existing diary entries referencing this variant'
@@ -861,7 +915,14 @@ export const manageFoodInput = z.object({
     .string()
     .max(200)
     .optional()
-    .describe('Brand name — for create_food'),
+    .describe('Brand name — for create_food, or the new brand for update_food'),
+  new_name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('New food name — for update_food'),
   barcode: foodBarcodeSchema
     .optional()
     .describe('Product barcode for create_food or set_food_barcode'),
@@ -890,9 +951,12 @@ export const manageFoodInput = z.object({
     .describe(
       'Meal type UUID for logging or moving entries, including custom meal types'
     ),
-  entry_date: dateSchema.optional().describe('Date for the entry (YYYY-MM-DD)'),
+  entry_date: dateSchema
+    .optional()
+    .describe(withDayNote('Date for the entry (YYYY-MM-DD)')),
   entry_time: optionalEntryTimeSchema,
   is_quick_food: quickFoodSchema,
+  estimate_confidence: estimateConfidenceSchema,
   meal_id: uuidSchema.optional().describe('Meal template UUID'),
   meal_name: z
     .string()
@@ -997,9 +1061,11 @@ export const manageFoodInput = z.object({
     'Markdown reference note (for create_food / save_as_meal_template / set_food_notes; empty string clears it)'
   ),
   // copy_from_yesterday
-  target_date: optionalDateSchema.describe('Target date (defaults to today)'),
+  target_date: optionalDateSchema.describe(
+    withDayNote('Target date (defaults to today)')
+  ),
   source_date: optionalDateSchema.describe(
-    'Source date (defaults to yesterday)'
+    withDayNote('Source date (defaults to yesterday)')
   ),
   // water
   amount_ml: z.coerce
@@ -1008,8 +1074,12 @@ export const manageFoodInput = z.object({
     .optional()
     .describe('Water amount in milliliters'),
   // range queries
-  start_date: dateSchema.optional().describe('Start date for range queries'),
-  end_date: dateSchema.optional().describe('End date for range queries'),
+  start_date: dateSchema
+    .optional()
+    .describe(withDayNote('Start date for range queries')),
+  end_date: dateSchema
+    .optional()
+    .describe(withDayNote('End date for range queries')),
   // explicit search provider
   provider_type: foodProviderTypeEnum
     .optional()

@@ -10,6 +10,7 @@ import {
 } from 'recharts';
 import { Activity } from 'lucide-react';
 import ZoomableChart from '@/components/ZoomableChart';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
 import { useTranslation } from 'react-i18next';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { formatCustomChartData } from '@/utils/reportUtil';
@@ -138,6 +139,7 @@ export default function CustomMeasurementChart({
                   syncMethod={syncMethod}
                 >
                   <CartesianGrid strokeDasharray="3 3" />
+                  <YearBoundaryLines points={chartData} mode={chartScaleMode} />
                   <XAxis
                     {...getTimeXAxisProps({
                       chartScaleMode,

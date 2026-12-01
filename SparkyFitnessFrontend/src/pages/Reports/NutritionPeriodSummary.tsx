@@ -24,6 +24,7 @@ import {
   ReferenceLine,
   ReferenceArea,
 } from 'recharts';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
 import ZoomableChart from '@/components/ZoomableChart';
 import { format } from 'date-fns';
 import { TrendingUp, BarChart3, ChevronDown } from 'lucide-react';
@@ -627,6 +628,13 @@ const NutritionPeriodSummary = ({
                         syncMethod={syncMethod}
                       >
                         <CartesianGrid strokeDasharray="3 3" />
+                        <YearBoundaryLines
+                          points={dailyChartData.map((point) => ({
+                            date: String(point['date']),
+                            timestamp: point.timestamp,
+                          }))}
+                          mode={chartScaleMode}
+                        />
                         <XAxis
                           {...getTimeXAxisProps({
                             chartScaleMode,
@@ -851,6 +859,13 @@ const NutritionPeriodSummary = ({
                         </linearGradient>
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" />
+                      <YearBoundaryLines
+                        points={cumulativeData.map((point) => ({
+                          date: String(point['date']),
+                          timestamp: point.timestamp,
+                        }))}
+                        mode={chartScaleMode}
+                      />
                       <XAxis
                         {...getTimeXAxisProps({
                           chartScaleMode,

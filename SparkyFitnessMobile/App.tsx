@@ -22,7 +22,6 @@ import { Uniwind, useUniwind, useCSSVariable } from 'uniwind';
 
 import { queryClient, serverConnectionQueryKey, serverConfigsQueryKey, useSyncHealthData, useServerConnection, drainQuickActionNavigation, useControlRouteHandoff, useQuickActions, useWatchCheckInBridge, useWatchFastingBridge, useWatchComplicationSync, useWatchPlanSync, useWatchRecordingBridge, useWatchSetTargetsSync, useWatchWorkoutBridge, useWatchWorkoutEdit, useWatchRunBridge, useWatchRouteBridge, usePreferences } from './src/hooks';
 import { useCycleSheetLabel } from './src/hooks/useAddMenuItemLabel';
-import { useAddMenuItemAvailable } from './src/hooks/useAddMenuItemAvailable';
 import { configureRunLiveActivity } from './src/services/runLiveActivity';
 import { useWatchWorkoutStart } from './src/hooks/useWatchWorkoutStart';
 import { useLiveWorkoutInputsCapture } from './src/hooks/useLiveWorkoutInputsCapture';
@@ -35,6 +34,7 @@ import { useAppStartup } from './src/hooks/useAppStartup';
 import { useOfflineUploads } from './src/hooks/useOfflineUploads';
 import { useAppBootstrap } from './src/hooks/useAppBootstrap';
 import { useAppLanguageForegroundSync } from './src/hooks/useAppLanguageForegroundSync';
+import { useDiaryDateRolloverSync } from './src/hooks/useDiaryDateRolloverSync';
 import { useAutoSyncOnOpen } from './src/hooks/useAutoSyncOnOpen';
 import { useAddSheetActions } from './src/hooks/useAddSheetActions';
 import { useCopyFromYesterday } from './src/hooks/useCopyFromYesterday';
@@ -51,6 +51,8 @@ import {
   SafeRecipeImport,
   SafeMealPlans,
   SafeLabReportImport,
+  SafeBloodPressure,
+  SafeBloodPressureAdd,
   SafeLabResultAdd,
   SafeLabResultDetail,
   SafeLabResults,
@@ -400,6 +402,11 @@ function AppContent() {
   // the app returns to the foreground.
   useAppLanguageForegroundSync();
 
+  // Re-anchor the diary date to the real today on foreground return, so a
+  // tab that stayed focused across an overnight background session shows
+  // today (not yesterday) when the app is reopened in the morning.
+  useDiaryDateRolloverSync();
+
   // Keep the native surfaces (Android Glance widgets, iOS WidgetKit, Workout
   // Live Activity) in sync with the effective app locale. These hooks listen
   // to i18n 'languageChanged' and reload/update the native surfaces without
@@ -445,7 +452,6 @@ function AppContent() {
       copyFromYesterdaySheetRef.current?.present(date),
   });
 
-  const isAddMenuItemAvailable = useAddMenuItemAvailable();
   const cycleSheetLabel = useCycleSheetLabel();
 
   const [primary, chromeBorder, bgPrimary, textPrimary] = useCSSVariable([
@@ -758,6 +764,20 @@ function AppContent() {
             name="TrainingCalendar"
             component={SafeTrainingCalendar}
             options={createStackScreenOptions(t('screens.trainingCalendar', { defaultValue: 'Training calendar' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
+          />
+          <Stack.Screen
+            name="BloodPressure"
+            component={SafeBloodPressure}
+            options={createStackScreenOptions(t('screens.bloodPressure', { defaultValue: 'Blood pressure' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
+          />
+          <Stack.Screen
+            name="BloodPressureAdd"
+            component={SafeBloodPressureAdd}
+            options={createStackScreenOptions(t('screens.bloodPressureAdd', { defaultValue: 'Add reading' }), {
+              presentation: 'modal',
+              headerBackButtonDisplayMode: 'minimal',
+              ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+            })}
           />
           <Stack.Screen
             name="LabResults"
@@ -1168,7 +1188,9 @@ function AppContent() {
             component={SafeWorkoutComplete}
             options={{
               headerShown: false,
-              gestureEnabled: true,
+              // Swiping back would skip the post-workout actions, and it
+              // fights the effort slider's drag; Done leaves the screen.
+              gestureEnabled: false,
             }}
           />
           <Stack.Screen
@@ -1638,7 +1660,6 @@ function AppContent() {
           onAskSparky={handleAskSparky}
           onStartCheckIn={handleStartCheckIn}
           onOpenCycle={handleOpenCycle}
-          showCycleCard={isAddMenuItemAvailable('wellness')}
           cycleLabel={cycleSheetLabel}
           onDismissWithoutAction={handleAddSheetDismissWithoutAction}
         />

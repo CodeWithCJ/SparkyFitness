@@ -34,3 +34,7 @@
 "widget.control.search_food.description" = "Открывает SparkyFitness для поиска продуктов.";
 "widget.control.remove_water.description" = "Уменьшает сегодняшнее количество выпитой воды на один напиток, не открывая SparkyFitness.";
 "widget.control.calories_left.description" = "Показывает количество калорий, которое у вас осталось на сегодня. Нажмите, чтобы открыть дневник питания.";
+"widget.kj_left" = "кДж осталось";
+"widget.kj" = "кДж";
+"widget.a11y.kj_left" = "осталось %@ кДж";
+"widget.a11y.kj" = "%@ кДж";

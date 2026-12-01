@@ -3,7 +3,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
-import { checkInKeys } from '@/api/keys/checkin';
+import { bloodPressureKeys, checkInKeys } from '@/api/keys/checkin';
 import { dailyProgressKeys } from '@/api/keys/diary';
 import { reportKeys } from '@/api/keys/reports';
 import { invalidateLabs } from '@/hooks/Labs/useLabResults';
@@ -28,6 +28,7 @@ export type {
 export const invalidateClinicalRecords = (queryClient: QueryClient) => {
   invalidateLabs(queryClient);
   queryClient.invalidateQueries({ queryKey: checkInKeys.all });
+  queryClient.invalidateQueries({ queryKey: bloodPressureKeys.all });
   queryClient.invalidateQueries({ queryKey: reportKeys.all });
   queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
 };

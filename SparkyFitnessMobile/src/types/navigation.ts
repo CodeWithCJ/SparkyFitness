@@ -153,6 +153,23 @@ export type RootStackParamList = {
   /** `marker` is a `LabMarker` id: `builtin:<key>` or `custom:<uuid>`. */
   LabResultDetail: { marker: string; name?: string };
   LabResultAdd: { marker?: string };
+  BloodPressure: undefined;
+  BloodPressureAdd: {
+    /** A reading to edit. */
+    reading?: {
+      id: string;
+      /** From a device or health app: values and time stay, context can change. */
+      synced?: boolean;
+      /** Epoch ms of the reading. */
+      at: number;
+      systolic: number;
+      diastolic: number;
+      pulse: number | null;
+      arm: string | null;
+      bodyPosition: string | null;
+      note: string | null;
+    };
+  };
   LabReportImport: undefined;
   Routes: undefined;
   RouteDetail: { id: string };
@@ -232,6 +249,12 @@ export type RootStackParamList = {
         /** Optional canonical meal type id to pre-select when logging. */
         mealTypeId?: string;
         mealPlanTarget?: MealPlanPickerTarget;
+        /**
+         * Route to pop back to after a logged food/meal is saved, so the
+         * entry returns to the screen it came from (e.g. a meal-type view)
+         * rather than the diary root. Threaded through to FoodEntryAdd.
+         */
+        returnRoute?: keyof RootStackParamList;
       }
     | undefined;
   FoodEntryAdd: {
@@ -249,6 +272,8 @@ export type RootStackParamList = {
     ingredientIndex?: number;
     recipeImportTarget?: RecipeImportPickerTarget;
     returnDepth?: number;
+    /** Route to pop back to after a logged food/meal is saved. */
+    returnRoute?: keyof RootStackParamList;
     /** Optional canonical meal type id to pre-select when logging. */
     mealTypeId?: string;
     mealPlanTarget?: MealPlanPickerTarget;
@@ -372,6 +397,8 @@ export type RootStackParamList = {
         /** Preserved when the scan was started from a meal detail screen. */
         mealTypeId?: string;
         mealPlanTarget?: MealPlanPickerTarget;
+        /** Route to pop back to after a logged food/meal is saved. */
+        returnRoute?: keyof RootStackParamList;
       }
     | {
         mode: 'capture-barcode';
@@ -400,6 +427,8 @@ export type RootStackParamList = {
     returnKey: string;
     /** Set when replacing an exercise: opens on ranked alternatives. */
     replaceFor?: ExerciseReplaceContext;
+    /** Opened from the focus view: draws the suggestions as the Replace page's cards. */
+    focusStyle?: boolean;
   };
   PresetSearch:
     { selectedExercise?: Exercise; selectionNonce?: number } | undefined;
@@ -455,6 +484,7 @@ export type RootStackParamList = {
     // The rest of the live placeholder inputs, so the prompt can ignore
     // values the ramp or progression filled in. Optional: older snapshots.
     previousSessionSets?: Record<string, ExerciseRecentSessionSet[]>;
+    earlierSessionSets?: Record<string, ExerciseRecentSessionSet[][]>;
     exerciseConfigs?: Record<string, LiveExerciseConfig>;
     weightUnit?: 'kg' | 'lbs';
     workoutFormat?: WorkoutFormat;
@@ -463,6 +493,8 @@ export type RootStackParamList = {
     intervalRepsCompleted?: number;
     intervalStatus?: 'rx' | 'scaled';
     intervalScalingNotes?: string;
+    /** Finished from the focus view: the summary is drawn as the Phone-Summary board. */
+    focusStyle?: boolean;
   };
   ActivityDetail: { session: IndividualSessionResponse };
   FastingDetail: undefined;

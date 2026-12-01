@@ -18,6 +18,10 @@ import * as mindfulnessRepository from '../models/mindfulnessRepository.js';
 import * as oralCareRepository from '../models/oralCareRepository.js';
 import { resolveActivityMapping } from './workoutActivityMapping.js';
 import {
+  recordSyncedBloodPressure,
+  type SyncedBloodPressureReading,
+} from './bloodPressureSyncService.js';
+import {
   computeTimeInZones,
   bucketsFromAppleWorkoutZones,
   appleWorkoutZonesFromWire,
@@ -26,6 +30,7 @@ import {
   type HrZoneBucket,
 } from '@workspace/shared';
 import heartRateZoneService from './heartRateZoneService.js';
+import { HEALTH_TYPE_DISPLAY_NAMES } from '../utils/healthCategoryDisplayNames.js';
 import {
   deriveLaps,
   deriveWorkoutTelemetry,
@@ -521,14 +526,6 @@ export interface HealthTypeHandler {
 }
 
 // ── Category resolution ─────────────────────────────────────────────────────
-
-// Friendly display names for health-derived categories whose `type` key is technical.
-// Surfaced via custom_categories.display_name, which the web renders as
-// `display_name || name` across check-in, reports, and CSV export.
-export const HEALTH_TYPE_DISPLAY_NAMES: Record<string, string> = {
-  HRV: 'HRV (RMSSD)',
-  HRV_SDNN: 'HRV (SDNN)',
-};
 
 /**
  * Request-scoped category resolver: fetches the user's categories once per
@@ -2870,6 +2867,83 @@ const toothbrushingHandler: HealthTypeHandler = {
   },
 };
 
+// ── Blood pressure ──────────────────────────────────────────────────────────
+
+// Health Connect and Apple Health deliver systolic and diastolic as two
+// records of the same instant; a record may also carry `pulse_bpm`, `arm`
+// (left or right), `body_position` (sitting, standing, lying or reclining) and
+// a `note`, which are kept with the reading. Each is still stored as a custom measurement
+// exactly as before; a record that carries its own `timestamp` is also written
+// to `vitals_entries`, the single home of blood pressure. Records of one
+// instant join into one row; a record without an instant (an older app sends
+// only the day) is not written there, since the day alone would pair readings
+// that were not taken together.
+const BLOOD_PRESSURE_PART: Record<string, 'systolic' | 'diastolic'> = {
+  blood_pressure_systolic: 'systolic',
+  blood_pressure_diastolic: 'diastolic',
+};
+
+const bloodPressureHandleBatch: HandleBatchFn = async (entries, ctx) => {
+  const outcomes = await customMeasurementHandleBatch(entries, ctx);
+  const readings: SyncedBloodPressureReading[] = [];
+  entries.forEach(({ entry, parsedDate, entryTimestamp }, i) => {
+    if (outcomes[i]?.status !== 'success') return;
+    const part = BLOOD_PRESSURE_PART[String(entry?.type)];
+    // A reading needs a real instant of its own; a missing or unreadable one
+    // falls back to the start of the day, which would merge separate readings.
+    // A bare day ("2026-11-20") parses, but only to midnight UTC, so it is
+    // refused too: readings of one day would then join into one record.
+    const stamp = String(entry.timestamp);
+    if (!part || isDayString(stamp) || !Number.isFinite(Date.parse(stamp))) {
+      return;
+    }
+    const value = Number(entry.value);
+    if (!Number.isFinite(value)) return;
+    // Either record of a pair may carry the optional context; the two halves
+    // are merged by instant and source, and values that are not in the set the
+    // manual routes use are dropped by `recordSyncedBloodPressure`.
+    const rawPulse =
+      entry.pulse_bpm === undefined || entry.pulse_bpm === null
+        ? null
+        : Number(entry.pulse_bpm);
+    readings.push({
+      entryDate: parsedDate,
+      timestamp: entryTimestamp,
+      sourceProvider: normalizeHealthSourceProvider(entry.source),
+      [part]: value,
+      pulse: rawPulse !== null && Number.isFinite(rawPulse) ? rawPulse : null,
+      arm: typeof entry.arm === 'string' ? entry.arm : null,
+      bodyPosition:
+        typeof entry.body_position === 'string' ? entry.body_position : null,
+      note: typeof entry.note === 'string' ? entry.note : null,
+    });
+  });
+  await recordSyncedBloodPressure(
+    String(ctx.userId),
+    String(ctx.actingUserId),
+    readings
+  );
+  return outcomes;
+};
+
+const bloodPressureHandler: HealthTypeHandler = {
+  handle: async (entry, ctx) => {
+    const [outcome] = await bloodPressureHandleBatch(
+      [
+        {
+          entry,
+          parsedDate: ctx.parsedDate,
+          entryTimestamp: ctx.entryTimestamp,
+          entryHour: ctx.entryHour,
+        },
+      ],
+      ctx
+    );
+    return outcome;
+  },
+  handleBatch: bloodPressureHandleBatch,
+};
+
 // ── Registry ────────────────────────────────────────────────────────────────
 
 // Handlers keyed by canonical type name.
@@ -2900,6 +2974,8 @@ export const HEALTH_TYPE_HANDLERS: Record<string, HealthTypeHandler> = {
   resting_heart_rate: restingHeartRateHandler,
   vo2_max: vo2MaxHandler,
   skin_temperature: skinTemperatureHandler,
+  blood_pressure_systolic: bloodPressureHandler,
+  blood_pressure_diastolic: bloodPressureHandler,
 };
 
 // Lookup-only normalization of incoming type spellings to canonical handler

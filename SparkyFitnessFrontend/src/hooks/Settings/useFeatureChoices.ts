@@ -17,10 +17,11 @@ import { startedOn } from '@/utils/queryOwner';
  * own (the server answers 403 when their grant does not cover settings, and
  * the defaults apply).
  */
-export function useFeatureChoicesQuery() {
+export function useFeatureChoicesQuery(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: featureChoicesKeys.all,
     queryFn: getFeatureChoices,
+    enabled: options?.enabled ?? true,
   });
 }
 

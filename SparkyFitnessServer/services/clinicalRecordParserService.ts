@@ -8,7 +8,11 @@ import {
   getElementText,
 } from '../utils/xmlParser.js';
 
-import type { ParsedVital, ParsedLab } from '@workspace/shared';
+import {
+  BLOOD_PRESSURE_CATEGORIES,
+  type ParsedVital,
+  type ParsedLab,
+} from '@workspace/shared';
 
 export type { ParsedVital, ParsedLab };
 
@@ -115,14 +119,14 @@ const IGNORED_LAB_NAMES = new Set([
 
 export const VITAL_SPECS = {
   systolic: {
-    sparkyType: 'blood_pressure_systolic',
+    sparkyType: BLOOD_PRESSURE_CATEGORIES.systolic,
     unit: 'mmHg',
     min: 40,
     max: 300,
     decimals: 0,
   },
   diastolic: {
-    sparkyType: 'blood_pressure_diastolic',
+    sparkyType: BLOOD_PRESSURE_CATEGORIES.diastolic,
     unit: 'mmHg',
     min: 20,
     max: 200,

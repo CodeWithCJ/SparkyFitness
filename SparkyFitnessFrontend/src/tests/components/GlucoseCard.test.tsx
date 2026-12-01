@@ -39,6 +39,8 @@ jest.mock('@/contexts/PreferencesContext', () => ({
   })),
 }));
 jest.mock('recharts', () => ({
+  useXAxisScale: () => undefined,
+  usePlotArea: () => undefined,
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) =>
     children,
   LineChart: ({

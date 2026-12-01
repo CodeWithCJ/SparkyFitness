@@ -41,7 +41,13 @@
       "invalidNumber": "无效数字",
       "invalidNumberMessage": "请为规格和剂量输入有效的数值。",
       "updateFailed": "更新药物失败：{{error}}",
-      "createFailed": "创建药物失败：{{error}}"
+      "createFailed": "创建药物失败：{{error}}",
+      "scheduleAndFrequency": "时间表与时段",
+      "scheduleHint": "设置该药物在一天内的服用频率和时间。",
+      "doseOverride": "剂量",
+      "addTimeSlot": "添加另一个时间",
+      "removeTimeSlot": "移除时段 {{index}}",
+      "calculatedTotalDose": "每次总剂量：{{amount}} {{unit}}"
     },
     "detail": {
       "deleteTitle": "删除药物",
@@ -497,6 +503,14 @@
       "saved": "剂量已更新",
       "saveFailed": "保存失败：{{error}}",
       "site": "注射部位"
+    },
+    "frequency": {
+      "onceDaily": "每日一次",
+      "bid": "每日两次（BID）",
+      "tid": "每日三次（TID）",
+      "qid": "每日四次（QID）",
+      "prn": "按需服用",
+      "custom": "自定义"
     }
   },
   "common": {
@@ -1172,7 +1186,8 @@
       "moodCheckin": "心情打卡",
       "oralCare": "刷牙提醒",
       "mindfulness": "冥想计时器",
-      "challenges": "挑战"
+      "challenges": "挑战",
+      "coaches": "教练"
     },
     "actions": {
       "completeSet": "完成该组",
@@ -1413,7 +1428,13 @@
       "rampDown": "减少",
       "rampAmountLabel": "每组增加的重量（{{unit}}）",
       "rampPlaceholder": "关闭（{{unit}}）",
-      "rampHint": "同一场训练中，第一组之后的每个正式组会自动预填加重（或减轻）这个量。热身组和降重组会跳过。"
+      "rampHint": "同一场训练中，第一组之后的每个正式组会自动预填加重（或减轻）这个量。热身组和降重组会跳过。",
+      "deloadAfterMisses": "减载前的未达标次数",
+      "deloadPercent": "减载 %",
+      "amrapBonusReps": "AMRAP 额外次数门槛",
+      "amrapBonusMultiplier": "加幅倍数",
+      "optionOff": "关闭",
+      "failureHint": "一次未达标会保持重量；当连续未达标次数超过上限，下一次会按减载 % 降重（留空为 10%）。最后一组做 AMRAP（或力竭）且达到额外次数，会将下次加幅乘以倍数（留空为 2×）。"
     },
     "failedToDeleteWorkout": "无法从日志中删除已放弃的训练时段。",
     "now": {
@@ -1436,7 +1457,8 @@
         "pauseLabel": "暂停 {{name}} 动画",
         "playLabel": "播放 {{name}} 动画",
         "openFullScreen": "全屏查看 {{name}} 图片",
-        "openFullScreenHint": "打开图片以便放大查看"
+        "openFullScreenHint": "打开图片以便放大查看",
+        "expandFullScreen": "全屏打开 {{name}} 图片"
       },
       "sets": {
         "weightHeader": "重量（{{unit}}）",
@@ -1452,7 +1474,9 @@
         "label": "第 {{number}} 个动作，共 {{total}} 个，{{name}}，{{status}}",
         "done": "已完成",
         "inProgress": "进行中",
-        "todo": "尚未开始"
+        "todo": "尚未开始",
+        "add": "添加",
+        "addExercise": "添加动作"
       },
       "plan": "计划：{{sets}} × {{reps}}",
       "lastTime": "上次：{{sets}}",
@@ -1460,7 +1484,178 @@
       "next": "下一个",
       "previousLabel": "上一个动作，{{name}}",
       "nextLabel": "下一个动作，{{name}}",
-      "backToCurrent": "回到当前"
+      "backToCurrent": "回到当前",
+      "header": {
+        "position": "动作 {{position}}／{{total}}",
+        "list": "动作列表",
+        "heartRate": "心率 {{bpm}} bpm",
+        "calories": "能量 {{value}} {{unit}}"
+      },
+      "now": {
+        "label": "现在 · {{name}}",
+        "set": "第 {{number}}／{{total}} 组",
+        "tapBack": "点击：返回",
+        "a11y": "返回当前动作"
+      },
+      "preview": {
+        "set": "组",
+        "prev": "上次",
+        "reps": "次数",
+        "doNow": "立即做",
+        "doNowLabel": "立即做 {{name}}",
+        "doNowHeld": "需先完成或取消当前的计时"
+      },
+      "superset": {
+        "title": "超级组 {{letter}}",
+        "summary_other": "{{count}} 轮 · {{order}}，{{last}} 后休息",
+        "then": "然后",
+        "round": "第 {{round}} 轮 · {{badge}}",
+        "prev": "上次 {{value}}",
+        "log": "记录本组",
+        "logGoTo": "记录本组 · 前往 {{badge}}",
+        "seconds": "秒",
+        "addRound": "添加一轮",
+        "matchRounds_other": "将组数配合 {{count}} 轮",
+        "done": "超级组完成"
+      },
+      "hero": {
+        "label": "第 {{setNumber}}／{{total}} 组",
+        "setNumber": "第 {{setNumber}} 组",
+        "typedSet": "第 {{letter}} 组",
+        "fill": "上次 {{value}}",
+        "fillLabel": "用 {{value}} 填第 {{setNumber}} 组",
+        "planReps_other": "计划 {{count}} 次",
+        "logSet": "记录本组"
+      },
+      "plates": {
+        "perSide": "每侧：",
+        "onBar": "装在 {{bar}} {{unit}} 的杠铃上",
+        "nearest": "最接近 {{weight}} {{unit}}",
+        "perSideLower": "每侧",
+        "calculator": "杠片计算器"
+      },
+      "planShort": "计划 {{sets}} × {{reps}}",
+      "lastTimeShort": "上次 {{sets}}",
+      "bestLabel": "最佳",
+      "rest": {
+        "skip": "跳过休息",
+        "next": "下一组：{{value}}",
+        "pausedTarget": "休息暂停 · 目标 {{time}}",
+        "labelTarget": "休息 · 目标 {{time}}",
+        "minus15": "−15 秒",
+        "plus15": "+15 秒",
+        "resumeButton": "继续",
+        "pauseButton": "暂停",
+        "skipShort": "跳过"
+      },
+      "hold": {
+        "startNow": "立即开始计时",
+        "end": "结束计时并记录本组",
+        "getReady": "准备",
+        "holding": "保持中",
+        "plan": "计划 {{time}}",
+        "left": "剩余",
+        "held": "已保持",
+        "startNowButton": "立即开始",
+        "cancel": "取消",
+        "endButton": "结束计时",
+        "setNumber": "第 {{number}} 组",
+        "ready": "准备就绪",
+        "planWord": "计划",
+        "stopwatch": "计时器",
+        "timeSeconds": "时间（秒）",
+        "timeInput": "保持时间（秒）",
+        "decreaseTime": "减少保持时间",
+        "increaseTime": "增加保持时间",
+        "startHold": "开始计时",
+        "startsInShort": "几秒后开始",
+        "pastPlan": "超出计划",
+        "cap": "上限 {{time}}",
+        "overPlan": "超出计划",
+        "logs": "记录 {{time}}"
+      },
+      "exercises": {
+        "title": "动作",
+        "add": "添加动作",
+        "undo": "撤销本组",
+        "back": "返回运动",
+        "end": "结束运动",
+        "superset": "超级组",
+        "supersetHeader": "超级组",
+        "supersetMember": "超级组 {{badge}}",
+        "setsProgress": "{{done}}／{{total}} 组"
+      },
+      "setOptions": {
+        "title": "第 {{number}} 组选项",
+        "metricColumn": "指标栏",
+        "metricHint": "训练量、1RM 和 10RM 都由重量和次数计算得出。",
+        "volume": "训练量",
+        "e1rm": "1RM",
+        "tenrm": "10RM"
+      },
+      "menu": {
+        "viewHint": "说明和历史记录",
+        "restTimer": "休息计时 · {{duration}}",
+        "warmupsHint": "根据你的正式组重量计算"
+      },
+      "setTypes": {
+        "title": "组别类型",
+        "link": "这些类型是什么意思？",
+        "intro": "点击组号即可更改类型。只有正式组才会有编号。",
+        "normal": "正式组。会编为 1、2、3，渐进超负荷即以此组计算。",
+        "warmup": "正式组之前的热身组。没有编号，不计渐进。",
+        "drop": "正式组之后立即做的递减组。菜单中「添加 {{sets}} 组递减组」会每次降 {{percent}}% 添加 {{sets}} 组。",
+        "failure": "做到力竭的一组。标记 F，没有编号。",
+        "inTheTable": "表格中",
+        "colSet": "组",
+        "colPrev": "上次",
+        "colReps": "次数",
+        "colVolume": "训练量"
+      },
+      "effort": {
+        "maxEffort": "极限",
+        "noneLeft": "完全没有余力",
+        "repsLeft_other": "还剩 {{count}} 次",
+        "scaleRpe": "与 RPE 同一尺度，1 至 10",
+        "scaleRir": "储备次数，0 至 5",
+        "question": "这一组有多吃力？",
+        "questionHold": "这次计时有多吃力？",
+        "questionCardio": "刚才有多吃力？",
+        "easy": "轻松",
+        "max": "极限",
+        "lower": "降低",
+        "higher": "提高",
+        "skip": "跳过",
+        "save": "保存",
+        "rest": "休息 {{time}}",
+        "footer": "仅在开启「询问努力程度」时显示。记录本组时休息已开始计时。"
+      },
+      "pr": {
+        "label": "个人最佳纪录",
+        "title": "新的个人最佳！",
+        "over": "比你此前最佳的 {{previous}} 多出 {{gain}}",
+        "continue": "继续 · {{seconds}} 秒",
+        "autoClose": "约 5 秒后自动关闭"
+      },
+      "settings": {
+        "title": "运动设置",
+        "askEffortSubtitle": "在这里和手表记录本组后都会显示努力程度表（与手表设置为同一开关）。休息仍在记录本组时开始。指标栏在组别表格中选择。",
+        "restTimer": "休息计时",
+        "restTimerSubtitle": "预设长度。休息栏上有 ±15 秒按钮。",
+        "restShorter": "缩短预设休息",
+        "restLonger": "延长预设休息",
+        "nowCard": "「现在」横条",
+        "nowCardSubtitle": "仅在你查看另一个动作时显示。点击即可返回当前动作。",
+        "largeImage": "第一组前显示大图",
+        "largeImageSubtitle": "第 1 组前以大型图片显示示范，之后缩为缩略图。随时点击图片即可放大。",
+        "holdAtZero": "计时归零时",
+        "holdAtZeroSubtitle": "继续做：计时越过零后持续计时，可保持更久；点击即可结束，或达计划时间两倍时自动停止（45 秒计划会在 1:30 停止）。归零时记录：计时立即结束，并以计划时间记录。",
+        "holdKeep": "继续做",
+        "holdLog": "归零时记录",
+        "previousValues": "上次数值",
+        "previousValuesSubtitle": "表格每一行仅显示一次。",
+        "footnote": "一屏一个动作。顶部的横条用来切换动作。"
+      }
     }
   },
   "addSheet": {
@@ -1850,7 +2045,8 @@
     "logDrinkFailed": "无法记录该饮品",
     "exerciseStatistics": "统计",
     "reportsLink": "报告",
-    "ofCaloriesWithUnit": "共 {{value}} {{unit}}"
+    "ofCaloriesWithUnit": "共 {{value}} {{unit}}",
+    "customAmount": "自定义数量"
   },
   "syncScreen": {
     "healthConnectSettings": "Health Connect 设置",
@@ -2289,15 +2485,8 @@
     "plannedPlaceholdersAccessibility": "使用计划值作为提示",
     "treadmillStride": "跑步机与步幅",
     "treadmillStrideSubtitle": "查看并设置用于估算室内距离的步幅，并校正读数偏长或偏短的跑步机。",
-    "nowCard": "「现在」卡片",
-    "nowCardSubtitle": "将当前要做的组置顶在动作列表上方：大字显示的目标、动作照片、下一步，以及「替换」以先做另一个动作。",
-    "workoutView": "运动视图",
-    "workoutViewSubtitle": "「列表」用单一可滚动列表显示所有动作；「专注」一次显示一个动作，配大图卡片。",
-    "workoutViewGuidedSubtitle": "引导式运动一律使用列表。关闭引导模式时才应用「专注」。",
-    "workoutViewList": "列表",
-    "workoutViewFocus": "专注",
     "focusMedia": "动作照片",
-    "focusMediaSubtitle": "用大图卡片或小缩略图打开专注视图。运动中也可以更改。",
+    "focusMediaSubtitle": "以大型图片或小缩略图显示动作照片。运动途中均可更改。",
     "focusMediaLarge": "大",
     "focusMediaSmall": "小"
   },
@@ -2689,7 +2878,8 @@
   "foodSummary": {
     "tapToAddFood": "点按以添加食物",
     "caloriesShort": "千卡",
-    "nutritionBreakdown": "{{label}} 营养明细"
+    "nutritionBreakdown": "{{label}} 营养明细",
+    "fromTime": "从 {{time}} 起"
   },
   "exerciseSummary": {
     "tapToAdd": "点按以添加训练",
@@ -3491,9 +3681,7 @@
       "caloriesOutValue": "255",
       "eightAm": "上午 8:00",
       "eyebrow": "iOS 26",
-      "offlinePush": "推日",
       "offlineBadge": "离线",
-      "offlineSets": "已记录 12 组",
       "offlineWaiting": "等待上传",
       "zoneTwoBase": "Zone 2 基础",
       "weekThree": "第 3 周",
@@ -3534,7 +3722,13 @@
       "deskTag": "桌面标签",
       "tapped": "已触碰",
       "tagWater": "饮水 • 500 mL",
-      "logged": "已记录"
+      "logged": "已记录",
+      "offlineQueueItems": "1 个运动、2 样食物、1 杯饮品",
+      "offlineQueueAction": "立即上传",
+      "certificateTitle": "客户端证书",
+      "certificateBadge": "实验性",
+      "certificateInstalled": "证书已安装",
+      "certificateExpires": "2028 年到期"
     },
     "features": {
       "medications": {
@@ -3577,9 +3771,9 @@
         "cta": "试试看"
       },
       "offlineWorkouts": {
-        "eyebrow": "离线运动",
-        "headline": "没有信号也能训练",
-        "body": "即使无法连接服务器，也能开始、记录与完成运动。记录会保存在你的手机，恢复联网后自动上传。在动作库长按动作，还能连同照片一起离线保存。",
+        "eyebrow": "离线",
+        "headline": "运动、食物和水分离线都可使用",
+        "body": "即使无法连接服务器，也能开始、记录并完成运动，或记录食物和饮品。所有数据会保存在你的手机，恢复网络后自动上传。设置 → 离线可查看仍待上传的项目、立即上传或在其他位置变更后选择版本，并管理保存在此手机的数据。在动作库长按动作，还可将动作照片保留供离线使用。",
         "cta": "离线设置"
       },
       "labResults": {
@@ -3641,6 +3835,12 @@
         "headline": "设置每周体重目标",
         "body": "选择你每周想减掉或增加多少体重，Sparky 就会算出你的每日热量目标。",
         "cta": "打开热量设置"
+      },
+      "clientCertificate": {
+        "eyebrow": "客户端证书",
+        "headline": "只允许自己的设备连接你的服务器",
+        "body": "若反向代理要求客户端证书（mTLS），请在服务器设置 → 高级选项导入你的 .p12 文件，App 连接时会出示。该功能仍属实验性，若出现问题请移除证书。",
+        "cta": "服务器设置"
       }
     }
   },
@@ -3880,7 +4080,21 @@
     "duplicate": "复制动作",
     "viewImages": "全屏查看图片",
     "duplicateName": "{{name}}（副本）",
-    "caloriesPerHourWithUnit": "{{unit}} / 小时"
+    "caloriesPerHourWithUnit": "{{unit}} / 小时",
+    "progress": {
+      "title": "进度",
+      "weeks": "周",
+      "months": "月",
+      "years": "年",
+      "estimated1RM": "估算 1RM",
+      "heaviest": "最大重量",
+      "volume": "总量",
+      "volumeUnit": "{{unit}} × 次",
+      "weekOf": "{{date}} 起的那一周",
+      "loadFailed": "无法加载进度",
+      "empty": "该期间没有记录",
+      "footnote": "每期最佳。圆点代表新高。"
+    }
   },
   "mealTypeSettings": {
     "reorder": "重新排序 {{name}}",
@@ -4123,7 +4337,18 @@
       "enterEaten": "请输入你吃掉的熟重。"
     },
     "queued": "已保存在此手机",
-    "queuedMessage": "连接到你的服务器时就会上传。"
+    "queuedMessage": "连接到你的服务器时就会上传。",
+    "quantity": {
+      "chips": {
+        "toolbar": "数量运算符",
+        "plus": "加",
+        "minus": "减",
+        "multiply": "乘",
+        "divide": "除",
+        "parenOpen": "左括号",
+        "parenClose": "右括号"
+      }
+    }
   },
   "exerciseSearch": {
     "title": "动作",
@@ -4198,7 +4423,12 @@
       "noMuscles": "{{name}} 没有记录肌肉",
       "noMusclesHint": "在动作库中添加主要肌肉，即可获得建议。",
       "empty": "找不到替代动作",
-      "catalogUnavailable": "免费动作数据库目前不可用，因此仅显示你的动作库。"
+      "catalogUnavailable": "免费动作数据库目前不可用，因此仅显示你的动作库。",
+      "replaceWith": "用 {{name}} 替换",
+      "replace": "替换",
+      "cardsHint": "换成类似的动作。已记录的组会保留在新动作下。",
+      "similarHeading": "类似动作",
+      "otherEquipmentHeading": "其他器材"
     }
   },
   "foodSearch": {
@@ -4495,6 +4725,30 @@
     },
     "units": {
       "bpm": "次/分钟"
+    },
+    "changes": {
+      "added": "已添加 {{name}}。",
+      "removed": "已移除 {{name}}。",
+      "setTypes": "{{name}} 的组别类型已变更。",
+      "superset": "{{name}} 的超级组已变更。",
+      "order": "动作顺序已变更。",
+      "sets_other": "{{name}} {{count}} 组，原为 {{before}}。"
+    },
+    "effort": {
+      "easy": "轻松",
+      "moderate": "中等",
+      "hard": "吃力",
+      "allOut": "全力以赴"
+    },
+    "focus": {
+      "niceWork": "做得很好",
+      "setsDone": "完成 {{done}}／{{total}} 组",
+      "time": "时间",
+      "avgBpm": "平均 bpm",
+      "zoneLegend": "心率会按所属心率区间显示颜色（区间 1–5）",
+      "howHard": "努力程度",
+      "changedTitle": "你更改过这次运动",
+      "keepOriginal": "保留原始"
     }
   },
   "createFood": {
@@ -5379,6 +5633,11 @@
       "rangeLabel": "范围",
       "loadFailed": "心率数据加载失败",
       "empty": "该期间没有心率数据"
+    },
+    "mood": {
+      "title": "心情",
+      "loadFailed": "无法加载心情数据",
+      "empty": "该期间没有心情记录"
     }
   },
   "exerciseLibrary": {
@@ -5523,7 +5782,16 @@
     "roundRest": "轮休息",
     "rest": "休息",
     "round": "轮",
-    "set": "组"
+    "set": "组",
+    "allSets": "所有组",
+    "roundRestPeriod": "将休息时间取整",
+    "restPeriod": "休息时间",
+    "pageHint": "可一次设置所有组，或逐组设置。新动作会从你的预设休息开始。",
+    "lessLabel": "减 15 秒",
+    "moreLabel": "加 15 秒",
+    "less": "−15 秒",
+    "more": "+15 秒",
+    "pageFootnote": "休息期间，计时器会变成较高的横条置于运动画面中，组别仍会显示在下方。"
   },
   "pregnancyDueDate": {
     "errors": {
@@ -5611,7 +5879,9 @@
     "sets_other": "{{count}} 组",
     "drag": "拖拽以重新排序",
     "title": "重新排序动作",
-    "doneHint": "完成重新排序"
+    "doneHint": "完成重新排序",
+    "moveUp": "上移",
+    "moveDown": "下移"
   },
   "ranges": {
     "7d": "7 天",
@@ -5962,7 +6232,9 @@
     "configureMobile": "添加水容器以开始追踪水分。",
     "defaultContainer": "默认",
     "queued": "已保存在此手机",
-    "queuedMessage": "连接到你的服务器时就会上传。"
+    "queuedMessage": "连接到你的服务器时就会上传。",
+    "customAmountTitle": "记录自定义数量",
+    "logAmount": "记录"
   },
   "activeWorkoutAutosave": {
     "failedTitle": "训练未保存",
@@ -6404,7 +6676,7 @@
     "cm": "{{value}} 厘米",
     "mmolL": "{{value}} mmol/L",
     "ms": "{{value}} 毫秒",
-    "vo2": "{{value}} ml/min/kg",
+    "vo2": "{{value}} ml/kg/min",
     "minutes": "{{count}} 分钟",
     "meters": "{{value}} 米",
     "watts": "{{value}} 瓦",
@@ -6822,7 +7094,37 @@
     "mediaAccessDisclosureBody": "Android 需要通知访问权限，Wear OS 手表才能读取当前播放的歌曲和歌手。SparkyFitness 只会读取使用中的媒体会话，不会读取你的消息和其他通知。",
     "mediaAccessOpenSettings": "打开设置",
     "mediaAccessOpenErrorTitle": "无法打开设置",
-    "mediaAccessOpenErrorBody": "前往 Android 设置 → 通知 → 通知读取、回复与控制，然后开启 SparkyFitness 媒体控制。"
+    "mediaAccessOpenErrorBody": "前往 Android 设置 → 通知 → 通知读取、回复与控制，然后开启 SparkyFitness 媒体控制。",
+    "complicationsTitle": "复杂功能",
+    "complicationsRow": "你的复杂功能",
+    "complicationsSubtitle": "自己制作复杂功能放到表盘，并可导入和导出。",
+    "complications": {
+      "sources": {
+        "calories": "热量",
+        "caloriesRemaining": "剩余热量",
+        "caloriesBurned": "消耗热量",
+        "protein": "蛋白质",
+        "carbs": "碳水",
+        "fat": "脂肪",
+        "water": "水分",
+        "steps": "步数",
+        "fasting": "断食",
+        "weight": "体重",
+        "bodyFat": "体脂",
+        "deepSleep": "深度睡眠",
+        "exerciseCalories": "运动热量",
+        "exerciseMinutes": "运动分钟",
+        "hrv": "夜间 HRV",
+        "lightSleep": "浅睡",
+        "remSleep": "REM 睡眠",
+        "restingHeartRate": "静息心率",
+        "sleepDuration": "睡眠时长",
+        "sleepScore": "睡眠分数",
+        "spo2": "血氧",
+        "timeInBed": "卧床时间",
+        "workouts": "今天运动"
+      }
+    }
   },
   "guidedWorkout": {
     "cue": {
@@ -6853,7 +7155,8 @@
       "replay": "重播指示",
       "doneNext": "完成 — 下一个",
       "doneHintReps_other": "做完 {{count}} 次时点击",
-      "doneHint": "完成时点击"
+      "doneHint": "完成时点击",
+      "fromHistory": "依据你上一次运动。要显示计划数值，需在运动设置开启「使用计划数值作为预填」。"
     },
     "settings": {
       "section": "引导训练",
@@ -6870,7 +7173,7 @@
     }
   },
   "workoutFeedback": {
-    "title": "感觉如何？",
+    "title": "下次的备注",
     "subtitle": "后续建议会据此调整。",
     "difficulty": {
       "tooEasy": "太轻松",
@@ -9453,8 +9756,6 @@
     "calculatorTitle": "杠铃片计算器",
     "enterWeight": "请先输入该组的重量。",
     "collarsWeight": "卡扣 {{weight}} {{unit}}",
-    "loadSummary": "每侧 {{perSide}} {{unit}} · 共 {{total}} {{unit}}",
-    "cannotLoad": "你的杠铃片无法刚好组成 {{weight}} {{unit}}。",
     "nearestBelow": "最接近且低于：{{weight}} {{unit}}",
     "nearestAbove": "最接近且高于：{{weight}} {{unit}}",
     "shortBy": "距目标尚差 {{diff}} {{unit}}",
@@ -9484,7 +9785,6 @@
     "collarWeight": "单个卡扣重量（{{unit}}）",
     "resetToStandard": "恢复标准",
     "invalid": "请检查重量与对数：重量最多三位小数，每种杠铃片只列一次，对数为 1 至 20 的整数。",
-    "dismiss": "关闭杠片计算器",
     "startFrom": "从……开始",
     "fewerPairs": "少一对 {{weight}}",
     "morePairs": "多一对 {{weight}}",
@@ -9501,15 +9801,29 @@
     "graphicNotExact": "你的杠片无法刚好组成 {{weight}} {{unit}}。",
     "graphicNearest": "杠片：最接近 {{weight}} {{unit}}",
     "graphicBelowBar": "杠片：轻于杠重",
-    "targetWeight": "目标重量：{{weight}} {{unit}}",
-    "availableEquipment": "可用器材",
-    "manage": "管理",
-    "platesUnit": "杠片（{{unit}}）",
-    "barUnit": "杠（{{unit}}）",
     "calculatorShort": "计算器",
     "barCard": "杠 {{number}}：{{name}}",
     "removeBarShort": "移除",
-    "barWeightUnit": "重量（{{unit}}）"
+    "barWeightUnit": "重量（{{unit}}）",
+    "editInventory": "编辑杠片库存",
+    "targetWeightLabel": "目标重量",
+    "setOf": "{{name}} · 第 {{number}} 组",
+    "perSideSummary": "{{plates}} · 每侧 {{weight}} {{unit}}",
+    "drawingLabel": "每侧：{{plates}} {{unit}}",
+    "drawingEmpty": "每侧：无杠片，空杠",
+    "setNumber": "第 {{number}} 组",
+    "barsHint": "杠铃来自你的器材列表。",
+    "nearbyWeights": "附近可装载的重量",
+    "lighter": "上一个重量",
+    "heavier": "下一个重量",
+    "lighterWeight": "较轻：{{weight}} {{unit}}",
+    "heavierWeight": "较重：{{weight}} {{unit}}",
+    "useWeight": "使用 {{weight}} {{unit}}",
+    "unitKg": "kg",
+    "unitLb": "lb",
+    "cantBeMade": "无法凑出该重量时",
+    "oneSide": "杠铃一侧",
+    "sheetBreakdown": "{{bar}} {{unit}} 杠铃 + {{plates}} {{unit}} 杠片。"
   },
   "barcodeSources": {
     "currentSource": "来源：{{name}}",
@@ -9555,7 +9869,25 @@
       "description": "记录验血并随时间追踪每个指标。"
     },
     "someOff": "部分功能已关闭",
-    "manage": "管理"
+    "manage": "管理",
+    "medications": {
+      "title": "药物",
+      "description": "药物、补充剂和 GLP-1 追踪。关闭期间提醒会停止，重新开启后恢复；补充剂的营养素仍会计入你的总量。"
+    },
+    "aiCoaches": {
+      "title": "教练",
+      "description": "AI 教练会关注你的食物、训练和睡眠，有值得说的事就发一条短消息。"
+    },
+    "off": {
+      "title": "{{name}} 已关闭",
+      "description": "你的记录会保留。重新开启即可在此再次查看。",
+      "turnOn": "开启",
+      "openFeatures": "打开功能"
+    },
+    "oralCare": {
+      "title": "口腔护理",
+      "description": "记录刷牙、使用牙线等，附每日目标与连续记录。关闭期间刷牙提醒会停止，开启后会恢复。"
+    }
   },
   "addMenuSettings": {
     "reorder": "重排 {{name}}",
@@ -9648,7 +9980,24 @@
       "serverTooOld": "你的服务器尚不支持 NFC 标签",
       "failed": "无法记录",
       "serverTooOldSubtitle": "请更新你的 SparkyFitness 服务器后再试。",
-      "failedSubtitle": "没有记录任何内容。请检查连接后再试。"
+      "failedSubtitle": "没有记录任何内容。请检查连接后再试。",
+      "amountAndUnit": "数量和单位",
+      "configureTag": "标签设置",
+      "confirmWithCalories": "记录（+{{calories}} kcal）",
+      "customTime": "时间（HH:MM）",
+      "invalidTime": "请输入有效时间（例如 08:30 或 8:30 PM）。",
+      "lastUsedAmount": "上次：{{value}} {{unit}}",
+      "mealContext": "餐点",
+      "ofGoal": "占每日目标",
+      "quickAmounts": "快速数量",
+      "tapToLogActive": "点击立即记录",
+      "kcalUnit": "kcal",
+      "proteinShort": "蛋：",
+      "carbsShort": "碳：",
+      "fatShort": "脂：",
+      "timePlaceholder": "HH:MM",
+      "unitOz": "oz",
+      "unitLiter": "升"
     },
     "form": {
       "errors": {
@@ -9692,7 +10041,16 @@
       "mealType": "记录到",
       "mealTypeHint": "按一天时间会使用各餐类的惯常时间，与快速记录相同。",
       "foodOrMeal": "食物或餐",
-      "foodOrMealPlaceholder": "选择一项食物或一个餐"
+      "foodOrMealPlaceholder": "选择一项食物或一个餐",
+      "allowAmountAdjustment": "确认时可调整数量／倍数",
+      "allowAmountAdjustmentHint": "在确认提示中可选择快速预设或自定义数量，同时保留预设已选。",
+      "advancedMode": "高级预设和 ml 模式",
+      "allowCustomTimestamp": "扫描时可自定义时间",
+      "allowCustomTimestampHint": "关闭时会以当前时间即时记录。开启时，扫描期间会显示时间字段。",
+      "presetAmountsLabel": "预设数量（饮品用 ml，或件数）",
+      "tapToLog": "点击数量立即记录",
+      "tooManyPresets": "最多输入 8 个预设数量",
+      "invalidPresetAmount": "每个预设数量必须是大于 0 且最多 10000 的有效数字"
     },
     "unsupportedTitle": "这台手机无法使用 NFC 标签",
     "unsupportedSubtitle": "NFC 标签需要支持 NFC 的手机。",
@@ -10953,5 +11311,511 @@
       "workoutDays_other": "{{count}} 天"
     },
     "youHost": "你是主办"
+  },
+  "watchComplications": {
+    "deleteTitle": "删除复杂功能",
+    "deleteMessage": "删除 {{name}}？表盘上显示它的位置会变空白。",
+    "exportFailed": "无法导出你的复杂功能",
+    "importTooLarge": "该文件太大",
+    "importFailed": "无法读取该文件",
+    "importInvalid": "不是复杂功能文件",
+    "importInvalidSubtitle": "请选择从“复杂功能”页面导出的文件。",
+    "importTitle": "导入复杂功能",
+    "importAdd": "添加",
+    "importReplace": "替换",
+    "resetTitle": "重置为预设",
+    "resetMessage": "要将你的复杂功能替换为预设组合吗？你自己做的会丢失。",
+    "resetConfirm": "重置",
+    "title": "复杂功能",
+    "add": "添加复杂功能",
+    "menu": "复杂功能选项",
+    "reload": "重新加载复杂功能",
+    "reloadHint": "将你的复杂功能发送到 Apple Watch 并刷新。",
+    "reloaded": "已发送到你的手表",
+    "reloadedSubtitle": "如果选择器仍显示旧列表，请打开手表 App。",
+    "reloadFailed": "无法发送到你的手表",
+    "builtInTitle": "内置复杂功能",
+    "builtInHelp": "这些是 App 内置的。可以更改它们的颜色和图标。",
+    "changeBuiltIn": "更改 {{name}}",
+    "builtInReset": "恢复原本外观",
+    "builtInDailyEnergy": "每日能量目标",
+    "builtInEnergyReset": "恢复原本颜色",
+    "builtIn": {
+      "calorieGoal": "热量目标",
+      "proteinGoal": "蛋白质目标",
+      "carbsGoal": "碳水目标",
+      "fatGoal": "脂肪目标",
+      "water": "水分摄入",
+      "fasting": "断食",
+      "steps": "步数"
+    },
+    "export": "导出",
+    "import": "导入",
+    "reset": "重置为预设",
+    "withGauge": "仪表环",
+    "editNamed": "编辑 {{name}}",
+    "moveUp": "将 {{name}} 上移",
+    "moveDown": "将 {{name}} 下移",
+    "deleteNamed": "删除 {{name}}",
+    "intro": "自己制作复杂功能放到表盘。每个显示你一天中的一个数字。在手表上，将“自定义复杂功能”添加到一个位置，再选择其中一个。",
+    "starterNote": "这些是预设复杂功能。更改或添加一个，列表就会变成你自己的。",
+    "emptyTitle": "暂无复杂功能",
+    "emptySubtitle": "添加一个，例如“今天剩余蛋白质”，或导入文件。",
+    "nameRequired": "给它起个名称",
+    "nameRequiredSubtitle": "这个名称就是你在表盘上挑选的名称。",
+    "saved": "复杂功能已保存",
+    "editTitle": "编辑复杂功能",
+    "createTitle": "添加复杂功能",
+    "previewNote": "每个尺寸都用同一天示例预览。最终外观由表盘决定。",
+    "preview": {
+      "left": "剩",
+      "leftUnit": "剩 {{unit}}",
+      "ofGoal": "共 {{goal}}"
+    },
+    "name": "名称",
+    "namePlaceholder": "例如“剩余蛋白质”",
+    "source": "显示",
+    "sourceHelp": "你在手表“目标”页面显示的营养素也会列出。",
+    "format": "显示方式",
+    "noGoalNote": "此项没有目标，因此只能显示数值。",
+    "gauge": "仪表环",
+    "gaugeSubtitle": "用圆环或条形显示目标完成了多少。",
+    "color": "颜色",
+    "icon": "图标",
+    "formats": {
+      "value": "数值",
+      "percent": "百分比",
+      "remaining": "剩余"
+    },
+    "colors": {
+      "calories": "紫罗兰",
+      "protein": "金色",
+      "carbs": "绿色",
+      "fat": "天蓝色",
+      "water": "青色",
+      "steps": "薄荷绿",
+      "fasting": "橙色",
+      "weight": "蓝绿色",
+      "neutral": "白色",
+      "exercise": "亮绿色",
+      "heart": "粉红色",
+      "sleep": "靛蓝色"
+    },
+    "icons": {
+      "flame": "火焰",
+      "fish": "鱼",
+      "leaf": "叶",
+      "drop": "水滴",
+      "walk": "步行",
+      "timer": "计时器",
+      "scale": "体重秤",
+      "heart": "心形",
+      "bolt": "闪电",
+      "fork": "刀叉",
+      "chart": "柱状图",
+      "gauge": "仪表环",
+      "bed": "床",
+      "dumbbell": "哑铃",
+      "heartbeat": "心跳",
+      "lungs": "肺",
+      "moon": "月亮"
+    },
+    "importDone_other": "已导入 {{count}} 个复杂功能",
+    "importMessage_other": "在文件中找到 {{count}} 个复杂功能。要添加到你的列表，还是用它们替换你的列表？",
+    "importSkipped_other": "{{count}} 项无法使用。",
+    "addValue": "添加另一个数值",
+    "moreValues": "更多数值",
+    "moreValuesHelp": "最多可同时显示三个数值：圆形和角落尺寸用圆环，矩形尺寸每个一行。",
+    "remove": "移除",
+    "removeValue": "移除数值 {{number}}",
+    "ringsNote": "超过一个数值时，每个有目标的数值都有自己的圆环或条形。",
+    "starters": {
+      "macros": "三大营养素"
+    },
+    "valueNumber": "数值 {{number}}",
+    "reloadHintWearOs": "将你的复杂功能发送到 Wear OS 手表并刷新。"
+  },
+  "coaches": {
+    "saved": "已保存。",
+    "saveFailed": "无法保存你的教练设置。",
+    "previewFailed": "无法检查该教练。",
+    "because": "原因：{{reason}}",
+    "rulesToggle": "何时会发声",
+    "settings": {
+      "title": "教练",
+      "description": "AI 教练会查看你的数据，重要时会发声",
+      "turnOn": "开启教练",
+      "loadError": "无法加载你的教练。",
+      "weekday": "运行日",
+      "focusHabit": "要专注的习惯",
+      "noHabit": "暂无",
+      "off": "教练已关闭。开启后即可收到查看你食物、训练和睡眠的教练发来的短消息。",
+      "openFeatures": "打开功能"
+    },
+    "aboutMe": {
+      "title": "关于我",
+      "description": "你的教练和 Sparky 对话会使用这些数据。你可以随时更改或清除。",
+      "diet": "饮食",
+      "tone": "语气",
+      "notSet": "未设置",
+      "foodsAvoid": "要避免的食物",
+      "foodsPrefer": "我喜欢的食物",
+      "notes": "教练还应该知道什么",
+      "allergies": "过敏",
+      "noAllergies": "未保存任何项目。",
+      "allergiesHint": "在“设置 → 营养与饮食 → 过敏原偏好”中管理。",
+      "clear": "全部清除"
+    },
+    "diets": {
+      "omnivore": "无限制",
+      "vegetarian": "素食",
+      "vegan": "纯素",
+      "pescatarian": "鱼素",
+      "keto": "生酮",
+      "halal": "清真",
+      "kosher": "犹太洁食",
+      "other": "其他"
+    },
+    "tones": {
+      "friendly": "友善且简短",
+      "direct": "直接",
+      "encouraging": "鼓励",
+      "neutral": "中性"
+    },
+    "schedule": {
+      "title": "教练何时查看",
+      "description": "教练只会在这些时间（你自己的时区）查看你的数据，且只在有值得说的事时才发声。",
+      "checkInTime": "查看时间",
+      "removeTime": "删除此时间",
+      "addTime": "添加一个时间",
+      "maxMessages": "每天最多多少条消息",
+      "maxMessagesLabel": "每日上限",
+      "checkIn": "查看 {{number}}",
+      "checkInAccessibility": "查看 {{number}}，{{time}}",
+      "removeCheckIn": "删除查看 {{number}}"
+    },
+    "pause": {
+      "title": "暂停教练",
+      "description": "生病、旅行或受伤了？教练会保持静默，直到你选择的日期。",
+      "until": "暂停至 {{date}}。",
+      "untilLabel": "至",
+      "reason": "原因",
+      "pause": "暂停",
+      "resume": "立即恢复",
+      "reasons": {
+        "sick": "生病",
+        "travel": "旅行",
+        "injury": "受伤",
+        "other": "其他"
+      },
+      "days_other": "{{count}} 天"
+    },
+    "list": {
+      "title": "你的教练",
+      "cost": "教练只在有规则匹配时才使用你的 AI 提供商。没有提供商时，会改为收到一条固定短消息。",
+      "create": "自己创建一个教练",
+      "limit": "你自己的教练已达到 {{count}} 个上限。",
+      "aiDecides": "由 AI 决定何时发声。",
+      "customRules_other": "{{count}} 条规则"
+    },
+    "preview": {
+      "button": "现在会发声吗？",
+      "yes": "会，它会发声：",
+      "no": "不会。当前没有匹配项，因此它会保持静默。",
+      "today": "预览今天",
+      "aiDecides": "每次查看都由 AI 决定，因此这里无法预先检查。"
+    },
+    "thread": {
+      "sparky": "Sparky",
+      "label": "对话对象",
+      "readOnly": "请在设置中添加 AI 提供商，才能回复你的教练。",
+      "unread_other": "{{count}} 条未读"
+    },
+    "names": {
+      "recovery": "恢复",
+      "consistency": "持续",
+      "nutrition": "营养",
+      "sleep_recovery": "睡眠与恢复",
+      "custom": "教练",
+      "daily_outlook": "每日展望",
+      "weekly_review": "每周回顾",
+      "training": "训练",
+      "habits": "习惯"
+    },
+    "descriptions": {
+      "recovery": "同时查看训练和食物，让你在辛苦训练后吃够蛋白质和碳水。",
+      "consistency": "留意记录空档和连续记录，帮你温和地重新开始。",
+      "nutrition": "查看今天的蛋白质、纤维、热量和水分与目标的差距。",
+      "sleep_recovery": "对比昨晚睡眠与你的平常水平，以及近期训练。",
+      "daily_outlook": "每天早上：根据睡眠和近期训练，说明今天可以冲、正常或放松。",
+      "weekly_review": "每周一次：这一周表现如何，若体重趋势允许，建议新的热量目标。",
+      "training": "查看你的举重，在重量可以上调或放松时提出计划调整。",
+      "habits": "一次帮一个习惯，晚上有温和提醒。"
+    },
+    "when": {
+      "morning": "早上",
+      "evening": "晚上",
+      "any": "任何查看",
+      "first_morning": "第一次早上查看",
+      "weekday": "每周一次",
+      "after_workout": "运动之后"
+    },
+    "units": {
+      "percent": "%",
+      "hours": "小时",
+      "minutes": "分钟",
+      "days": "天"
+    },
+    "directions": {
+      "toward": "趋向目标",
+      "away": "远离目标",
+      "flat": "平稳",
+      "fertile": "受孕期",
+      "ovulation": "排卵期",
+      "menstrual": "月经期",
+      "follicular": "卵泡期",
+      "luteal": "黄体期"
+    },
+    "ops": {
+      "lt": "低于",
+      "lte": "最多为",
+      "gt": "高于",
+      "gte": "至少为",
+      "eq": "等于"
+    },
+    "signals": {
+      "protein_pct_of_goal": "蛋白质（占目标 %）",
+      "carbs_pct_of_goal": "碳水（占目标 %）",
+      "fiber_pct_of_goal": "纤维（占目标 %）",
+      "calories_pct_of_goal": "热量（占目标 %）",
+      "water_pct_of_goal": "水分（占目标 %）",
+      "hours_since_strength": "距离上次力量训练多少小时",
+      "hours_since_hard_cardio": "距离上次高强度有氧多少小时",
+      "sleep_minutes_vs_avg": "睡眠相对你的平常水平",
+      "training_load_ratio": "训练负荷对比 4 周平均",
+      "weight_trend_direction": "体重趋势",
+      "days_since_last_log": "距离上次记录多少天",
+      "logging_streak_days": "连续记录天数",
+      "new_prs_since_last_checkin": "新个人记录",
+      "protein_goal_hit_streak_days": "连续达到蛋白质目标的天数",
+      "calorie_goal_hit_streak_days": "连续达到热量目标的天数",
+      "stalled_lifts": "停滞不前的举重项目",
+      "mood_checkin_today": "今天心情记录（1 = 有）",
+      "focus_habit_done_today": "今天完成专注习惯（1 = 有）",
+      "focus_habit_streak_days": "专注习惯连续天数",
+      "cycle_phase": "月经周期阶段",
+      "workout_is_strength": "运动属于力量训练（1 = 是）",
+      "workout_is_cardio": "运动属于有氧（1 = 是）",
+      "workout_duration_min": "运动时长",
+      "workout_hard": "运动属于高强度（1 = 是）",
+      "workout_new_pr": "运动创下记录（1 = 是）"
+    },
+    "rules": {
+      "recovery": {
+        "protein_after_strength": "力量训练后蛋白质偏低",
+        "carbs_after_hard_cardio": "高强度有氧后碳水偏低",
+        "after_strength_session": "完成一次辛苦力量训练",
+        "new_pr": "你创下记录"
+      },
+      "consistency": {
+        "logging_gap": "你有一段时间没有记录",
+        "nothing_logged_today": "今天暂无任何记录",
+        "streak_7": "连续记录一周",
+        "streak_30": "连续记录一个月",
+        "energy_question": "问我今天精神如何"
+      },
+      "nutrition": {
+        "fiber_low": "纤维偏低",
+        "protein_low": "蛋白质偏低",
+        "water_low": "水分偏低",
+        "protein_streak": "连续几天达到蛋白质目标"
+      },
+      "sleep_recovery": {
+        "short_sleep_high_load": "高负荷一周前睡眠不足",
+        "short_sleep": "睡眠比平常短很多"
+      },
+      "daily_outlook": {
+        "outlook": "早上展望"
+      },
+      "weekly_review": {
+        "weekly": "每周回顾"
+      },
+      "training": {
+        "weekly_plan_review": "每周训练计划回顾",
+        "stall": "有举重项目停滞",
+        "after_workout_review": "运动之后"
+      },
+      "habits": {
+        "not_done_evening": "今天尚未完成习惯",
+        "streak_win": "习惯连续记录"
+      }
+    },
+    "templates": {
+      "recovery": {
+        "protein_after_strength": "你完成力量训练 {{hours_since_strength}} 小时，蛋白质达到目标的 {{protein_pct_of_goal}}%。吃一餐高蛋白食物有助恢复。",
+        "carbs_after_hard_cardio": "完成高强度有氧后，碳水达到目标的 {{carbs_pct_of_goal}}%。补充一些碳水有助恢复体力。",
+        "after_strength_session": "这次练得不错（{{workout_minutes}} 分钟）。接下来几小时内吃一餐高蛋白食物有助恢复。",
+        "new_pr": "你创下新个人记录。做得很好。"
+      },
+      "consistency": {
+        "logging_gap": "你已经 {{days_since_last_log}} 天没有记录。不必补齐，记录下一餐就能回到正轨。",
+        "nothing_logged_today": "今天暂无任何记录。记录下一餐就足以开始。",
+        "streak_7": "你已经连续记录 {{logging_streak_days}} 天。保持得很好。",
+        "streak_30": "连续 {{logging_streak_days}} 天都有记录。这是真正的习惯。"
+      },
+      "nutrition": {
+        "fiber_low": "纤维达到目标的 {{fiber_pct_of_goal}}%。蔬菜、水果、豆类或燕麦都会有帮助。",
+        "protein_low": "今天蛋白质达到目标的 {{protein_pct_of_goal}}%。可以考虑吃一餐高蛋白食物。",
+        "water_low": "水分达到目标的 {{water_pct_of_goal}}%。喝一两杯会有帮助。",
+        "protein_streak": "你已经连续 {{protein_goal_hit_streak_days}} 天达到蛋白质目标。"
+      },
+      "sleep_recovery": {
+        "short_sleep_high_load": "你睡得比平常少，而训练负荷偏高。今天可以考虑做轻松一点。",
+        "short_sleep": "你睡得比平常少很多。今天放松一点，保住今晚的睡眠。"
+      },
+      "daily_outlook": {
+        "outlook": {
+          "push": "今天可以冲：近期训练负荷轻，你也休息充足。",
+          "normal": "正常训练日：睡眠和训练负荷都比较稳定。",
+          "easy": "今天放松一点：睡眠不足或训练周负荷重，都表示需要恢复。"
+        }
+      },
+      "weekly_review": {
+        "weekly": "你这一周：在 {{days_logged}} 个有记录的日子，大约 {{followed_target_percent}}% 达到目标。"
+      },
+      "training": {
+        "weekly_plan_review": "每周查看你的训练计划。",
+        "stall": "你有 {{stalled_lifts}} 个举重项目已经停滞。",
+        "after_workout_review": "这次练得不错（{{workout_minutes}} 分钟）。"
+      },
+      "habits": {
+        "streak_win": "专注习惯连续 {{focus_habit_streak_days}} 天。继续保持。"
+      }
+    },
+    "answerFailed": "无法保存你的答案。",
+    "kind": {
+      "win": "成果",
+      "outlook": "展望"
+    },
+    "weekdays": {
+      "0": "星期日",
+      "1": "星期一",
+      "2": "星期二",
+      "3": "星期三",
+      "4": "星期四",
+      "5": "星期五",
+      "6": "星期六"
+    },
+    "editor": {
+      "created": "教练已创建。",
+      "deleted": "教练已删除。",
+      "newTitle": "自己创建一个教练",
+      "editTitle": "编辑教练",
+      "description": "选择它谈论什么、可以查看什么，以及何时发声。",
+      "name": "名称",
+      "instructions": "它应该如何跟我说话",
+      "access": "它可以查看什么",
+      "when": "它应该何时发声",
+      "modeRules": "只在这些规则匹配时",
+      "modeRulesHint": "在没有规则匹配之前，不会使用 AI。",
+      "modeAi": "交给 AI 决定",
+      "modeAiHint": "每次查看使用一次 AI 调用（一天最多 {{count}} 次）来决定是否发声。",
+      "modeAiNeedsProvider": "需要 AI 提供商。请先在设置中添加一个。",
+      "aiRule": "它应该留意什么？",
+      "aiRulePlaceholder": "如果 3 月 14 日半马之前有什么不对劲，告诉我。",
+      "addRule": "添加一条规则",
+      "removeRule": "删除这条规则",
+      "addCondition": "添加另一个条件",
+      "removeCondition": "删除该条件",
+      "whenLabel": "何时",
+      "signalLabel": "要留意的数字",
+      "valueLabel": "数值",
+      "opLabel": "比较",
+      "deleteTitle": "删除该教练？",
+      "deleteBody": "其设置会被移除。它已经发送的消息会留在对话中。"
+    },
+    "suggestion": {
+      "goalDayProtein": "今天蛋白质目标提高到 {{to}} g（原本 {{from}} g）？明天会回到你平时的设置。",
+      "calorieTarget": "从今天起新的每日热量目标：{{to}} {{unit}}（当前 {{from}}）。",
+      "planChanges": "训练计划调整：{{up}} 次加重、{{down}} 天放松。",
+      "apply": "应用",
+      "dismiss": "不用了",
+      "applyFailed": "无法应用。可能已处理，或当前已不适用。",
+      "status": {
+        "applied": "已应用。",
+        "dismissed": "未应用。",
+        "expired": "这是另一天的建议。"
+      }
+    },
+    "feedback": {
+      "helpful": "有帮助",
+      "notHelpful": "没有帮助"
+    },
+    "knowledge": {
+      "title": "我的教练知道什么",
+      "nothing": "“关于我”尚未保存任何内容。",
+      "avoids": "避免：{{foods}}",
+      "likes": "喜欢：{{foods}}",
+      "allergies": "过敏：{{list}}",
+      "noCoaches": "没有教练开启。",
+      "muted": "已停止提及：{{rule}}",
+      "unmute": "重新开启"
+    },
+    "questions": {
+      "answer": "你的答案",
+      "low": "低",
+      "high": "高",
+      "yes": "是",
+      "notYetButton": "尚未",
+      "markedDone": "已标记完成。",
+      "notYet": "记下了。今天尚未完成。",
+      "saved": "已保存到你的查看记录。",
+      "energy": {
+        "ask": "你今天精神如何？"
+      },
+      "mood": {
+        "ask": "你今天心情如何？"
+      },
+      "focus": {
+        "ask": "你今天专注力如何？"
+      },
+      "habit_done": {
+        "ask": "你今天有做专注习惯吗？"
+      }
+    },
+    "checkInNow": {
+      "title": "立即查看",
+      "button": "立即查看",
+      "openChat": "打开对话",
+      "last": "上次查看：{{when}}。",
+      "never": "尚未执行过查看。教练会在你设置的查看时间执行。",
+      "sent_other": "{{count}} 条新消息。打开对话查看。",
+      "reasonPaused": "教练已暂停。",
+      "reasonNoCoaches": "没有教练开启。请在下方列表开启一个。",
+      "reasonLimit": "今天的消息上限已达到。",
+      "reasonNothing": "当前没有要说的：没有规则匹配今天数据，或教练今天已经说过。"
+    },
+    "notifications": {
+      "title": "手机通知",
+      "description": "教练写消息时会发出通知。在 iPhone 上，通知可能会比查看时间稍晚。",
+      "all": "通知我教练的消息",
+      "coach": "通知我 {{name}} 的消息"
+    }
+  },
+  "diarySelection": {
+    "count_other": "已选 {{count}} 项",
+    "deleteConfirm_other": "删除已选的 {{count}} 条记录？",
+    "deleteFailed": "部分记录无法删除",
+    "move": "移动",
+    "moveFailed": "无法移动记录",
+    "moveMeal": "移动餐点",
+    "moveTitle": "移动记录",
+    "moveTo": "移至",
+    "moving": "移动中…"
+  },
+  "imageLightbox": {
+    "zoomHint": "双指缩放 · 双击还原",
+    "pause": "暂停",
+    "play": "播放"
   }
 }

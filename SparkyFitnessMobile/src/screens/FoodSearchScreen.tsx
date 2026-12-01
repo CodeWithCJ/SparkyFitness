@@ -122,6 +122,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
     (recipeImportTarget ? 'meal-builder' : 'log-entry');
   const mealTypeId = route.params?.mealTypeId;
   const mealPlanTarget = route.params?.mealPlanTarget;
+  const returnRoute = route.params?.returnRoute;
   const isMealBuilderMode = pickerMode === 'meal-builder';
   const selectionPickerMode = isFoodSelectionMode(pickerMode)
     ? pickerMode
@@ -488,6 +489,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
         returnDepth: basketTapReturnDepth,
         mealTypeId,
         mealPlanTarget,
+        returnRoute,
       });
     },
     [
@@ -498,6 +500,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
       selectionPickerMode,
       recipeImportTarget,
       basketTapReturnDepth,
+      returnRoute,
     ]
   );
 
@@ -534,6 +537,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
       // Preserve the originating meal type (MealTypeDetail → FoodSearch → scan).
       mealTypeId: mealTypeId ?? undefined,
       mealPlanTarget,
+      returnRoute,
       // Deliberately no providerId. The food-search provider is not the barcode
       // provider, and the server treats an explicit providerId as winning over
       // default_barcode_provider_id, so forwarding it here silently overrode the
@@ -548,6 +552,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
     selectionPickerMode,
     basketTapReturnDepth,
     recipeImportTarget,
+    returnRoute,
   ]);
 
   // Only the custom-header path opens the JS menu; on the native path the

@@ -140,6 +140,18 @@ async function getActivityDetailsByEntryOrPresetId(
     client.release();
   }
 }
+/**
+ * The activity-details row whose `detail_data` the shared `classifyActivitySport`
+ * reads for an entry: a provider's activity data first. A LATERAL subquery over
+ * the outer `ee` (exercise_entries) row. The VO2 max report and the diary's
+ * `activity_sport` both use it, so they read an entry as the same sport.
+ */
+export const SPORT_DETAIL_LATERAL_SQL = `SELECT provider_name, detail_data
+         FROM exercise_entry_activity_details
+         WHERE exercise_entry_id = ee.id
+         ORDER BY CASE WHEN detail_type LIKE '%activity_data%' THEN 0 ELSE 1 END
+         LIMIT 1`;
+
 // Raw provider sync dumps (the JSON "backup" of everything Garmin returned for an
 // activity). These are large (can include thousands of GPS points) and are meant to be
 // fetched on demand via getActivityDetailsByEntryOrPresetId/the activity-details route,
