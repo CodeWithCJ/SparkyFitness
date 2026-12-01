@@ -93,6 +93,19 @@ describe('Vo2MaxTrendCard', () => {
     expect(screen.queryByTestId('vo2-fitness-age')).not.toBeInTheDocument();
   });
 
+  it('hides the rating and fitness age without a date of birth', () => {
+    render(
+      <Vo2MaxTrendCard
+        metrics={metrics}
+        profile={{ date_of_birth: null, gender: 'female' }}
+        today={today}
+      />
+    );
+    expect(screen.queryByTestId('vo2-rating')).not.toBeInTheDocument();
+    expect(screen.getByTestId('vo2-no-rating')).toBeInTheDocument();
+    expect(screen.queryByTestId('vo2-fitness-age')).not.toBeInTheDocument();
+  });
+
   it('renders nothing without a reading', () => {
     const { container } = render(
       <Vo2MaxTrendCard

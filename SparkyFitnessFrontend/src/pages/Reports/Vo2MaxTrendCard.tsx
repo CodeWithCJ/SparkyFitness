@@ -68,7 +68,8 @@ const Vo2MaxTrendCard = ({ metrics, profile, today }: Vo2MaxTrendCardProps) => {
   const age = ageFromDateOfBirth(profile?.date_of_birth, today);
   const rating =
     sex && age !== null ? rateVo2Max(latest.value, age, sex) : null;
-  const fitnessAge = sex ? vo2MaxFitnessAge(latest.value, sex) : null;
+  const fitnessAge =
+    sex && age !== null ? vo2MaxFitnessAge(latest.value, sex) : null;
   const change =
     points.length > 1
       ? Math.round((latest.value - first.value) * 10) / 10
