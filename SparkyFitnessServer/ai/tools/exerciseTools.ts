@@ -291,24 +291,28 @@ interface ExerciseSetInput {
 
 // The set rows the exercise-entry repository expects: 1-based set_number plus
 // explicit nulls for absent fields (mirrors MCP's per-set INSERT defaults).
+// JSON-string sets skip the schema, so a blank value can still arrive here.
+const setValue = <T>(value: T | null | undefined) =>
+  typeof value === 'string' && value.trim() === '' ? null : (value ?? null);
+
 function toRepoSets(sets: ExerciseSetInput[]) {
   return sets.map((s, i) => ({
     set_number: i + 1,
     set_type: s.set_type || 'Working Set',
-    reps: s.reps ?? null,
-    weight: s.weight ?? null,
+    reps: setValue(s.reps),
+    weight: setValue(s.weight),
     // Sets may arrive as a JSON string that bypasses schema validation, so
     // round here to keep the integer-seconds duration column safe.
     duration: typeof s.duration === 'number' ? Math.round(s.duration) : null,
-    distance: s.distance ?? null,
-    rest_time: s.rest_time ?? null,
-    rpe: s.rpe ?? null,
+    distance: setValue(s.distance),
+    rest_time: setValue(s.rest_time),
+    rpe: setValue(s.rpe),
     // JSON-string sets skip the schema, so clamp to the column's range here.
     rir:
       typeof s.rir === 'number'
         ? Math.min(RIR_MAX, Math.max(RIR_MIN, s.rir))
         : null,
-    notes: s.notes ?? null,
+    notes: setValue(s.notes),
   }));
 }
 
@@ -1736,7 +1740,7 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                   parsedSets = undefined;
                 }
               } else {
-                parsedSets = args.sets;
+                parsedSets = args.sets ?? undefined;
               }
               let exerciseId = args.exercise_id;
               if (!exerciseId && args.exercise_name) {
@@ -2203,7 +2207,7 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                   return ERRORS.VALIDATION('Invalid JSON format for sets');
                 }
               } else {
-                parsedSets = args.sets;
+                parsedSets = args.sets ?? undefined;
               }
               try {
                 await exerciseService.updateExerciseEntry(

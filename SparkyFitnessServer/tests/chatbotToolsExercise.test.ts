@@ -716,6 +716,123 @@ describe('log_exercise', () => {
     expect(call.sets.map((set) => set.rir)).toEqual([2, 10]);
   });
 
+  it('keeps a null set field as not set instead of 0', async () => {
+    vi.mocked(exerciseService.createExerciseEntry).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+    // The published schema runs first, as in the MCP and chat paths.
+    const args = manageExerciseInput.parse({
+      action: 'log_exercise',
+      exercise_id: EXERCISE_ID,
+      entry_date: '2026-06-10',
+      sets: [
+        {
+          reps: 5,
+          weight: 100,
+          duration: null,
+          distance: null,
+          rest_time: null,
+          rpe: null,
+          rir: null,
+          notes: null,
+        },
+      ],
+    });
+
+    await tools.sparky_manage_exercise.execute!(args, opts);
+
+    const call = vi.mocked(exerciseService.createExerciseEntry).mock
+      .calls[0]![2] as { sets: Record<string, unknown>[] };
+    // rir 0 would mean "to failure".
+    expect(call.sets[0]).toMatchObject({
+      reps: 5,
+      weight: 100,
+      duration: null,
+      distance: null,
+      rest_time: null,
+      rpe: null,
+      notes: null,
+    });
+    expect(call.sets[0].rir).toBeNull();
+  });
+
+  it('keeps a blank set field as not set and an explicit 0 as 0', async () => {
+    vi.mocked(exerciseService.createExerciseEntry).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+    const args = manageExerciseInput.parse({
+      action: 'log_exercise',
+      exercise_id: EXERCISE_ID,
+      entry_date: '2026-06-10',
+      sets: [
+        { reps: 5, weight: '', rpe: ' ', rir: '', set_type: null, notes: '' },
+        { reps: 0, weight: 0, rir: 0 },
+      ],
+    });
+
+    await tools.sparky_manage_exercise.execute!(args, opts);
+
+    const call = vi.mocked(exerciseService.createExerciseEntry).mock
+      .calls[0]![2] as { sets: Record<string, unknown>[] };
+    expect(call.sets[0]).toMatchObject({
+      reps: 5,
+      weight: null,
+      rpe: null,
+      set_type: 'Working Set',
+      notes: null,
+    });
+    expect(call.sets[0].rir).toBeNull();
+    expect(call.sets[1]).toMatchObject({ reps: 0, weight: 0, rir: 0 });
+  });
+
+  it('keeps a blank field as not set in JSON-string sets', async () => {
+    vi.mocked(exerciseService.createExerciseEntry).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+
+    await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'log_exercise',
+        exercise_id: EXERCISE_ID,
+        entry_date: '2026-06-10',
+        sets: '[{"reps":5,"weight":"","rpe":"","rir":null,"distance":" ","notes":""},{"reps":0,"weight":0}]',
+      },
+      opts
+    );
+
+    const call = vi.mocked(exerciseService.createExerciseEntry).mock
+      .calls[0]![2] as { sets: Record<string, unknown>[] };
+    expect(call.sets[0]).toMatchObject({
+      reps: 5,
+      weight: null,
+      rpe: null,
+      rir: null,
+      distance: null,
+      notes: null,
+    });
+    expect(call.sets[1]).toMatchObject({ reps: 0, weight: 0 });
+  });
+
+  it('logs without sets when sets is null', async () => {
+    vi.mocked(exerciseService.createExerciseEntry).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+    const args = manageExerciseInput.parse({
+      action: 'log_exercise',
+      exercise_id: EXERCISE_ID,
+      entry_date: '2026-06-10',
+      duration_minutes: 30,
+      sets: null,
+    });
+
+    const result = await tools.sparky_manage_exercise.execute!(args, opts);
+
+    expect(result).toContain('Exercise logged');
+    const call = vi.mocked(exerciseService.createExerciseEntry).mock
+      .calls[0]![2] as { sets?: unknown[] };
+    expect(call.sets ?? []).toEqual([]);
+  });
+
   it('persists per-set distance for cardio sets', async () => {
     vi.mocked(exerciseService.createExerciseEntry).mockResolvedValue({
       id: ENTRY_ID,
@@ -3894,6 +4011,25 @@ describe('workout presets', () => {
 });
 
 describe('update_exercise_entry / delete_exercise_entry', () => {
+  it('keeps a null set field as not set when it replaces sets', async () => {
+    vi.mocked(exerciseService.updateExerciseEntry).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+    const args = manageExerciseInput.parse({
+      action: 'update_exercise_entry',
+      entry_id: ENTRY_ID,
+      sets: [{ reps: null, weight: null, rpe: null, rir: null }],
+    });
+
+    await tools.sparky_manage_exercise.execute!(args, opts);
+
+    const [, , , data] = vi.mocked(exerciseService.updateExerciseEntry).mock
+      .calls[0]!;
+    expect((data as { sets: Record<string, unknown>[] }).sets[0]).toMatchObject(
+      { reps: null, weight: null, rpe: null, rir: null }
+    );
+  });
+
   it('updates only the provided fields and replaces sets', async () => {
     vi.mocked(exerciseService.updateExerciseEntry).mockResolvedValue({
       id: ENTRY_ID,
