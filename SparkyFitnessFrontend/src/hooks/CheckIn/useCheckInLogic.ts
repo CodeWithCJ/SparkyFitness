@@ -530,12 +530,18 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       });
     });
 
-    allMeasurements.sort((a, b) => {
-      return (
-        new Date(b.entry_timestamp).getTime() -
-        new Date(a.entry_timestamp).getTime()
-      );
-    });
+    // Newest day first, then newest time within a day. Standard values are
+    // one per day and stamped with the row's updated_at, which every sync
+    // bumps, so ordering by that timestamp alone would let a re-synced old
+    // day jump above newer ones (#3849).
+    const timeOf = (m: CombinedMeasurement) => {
+      const time = new Date(m.entry_timestamp).getTime();
+      return Number.isNaN(time) ? 0 : time;
+    };
+    allMeasurements.sort(
+      (a, b) =>
+        b.entry_date.localeCompare(a.entry_date) || timeOf(b) - timeOf(a)
+    );
 
     return allMeasurements.slice(0, 20);
   }, [

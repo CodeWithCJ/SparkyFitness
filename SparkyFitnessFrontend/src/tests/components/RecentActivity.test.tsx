@@ -13,8 +13,8 @@ const mockPreferences = {
   weightUnit: 'kg',
   measurementUnit: 'cm',
   measurementDecimalPlaces: 0,
-  formatTime: () => '12:00',
-  formatDateInUserTimezone: () => 'Jun 22',
+  formatTime: (date: string) => `time(${date})`,
+  formatDateInUserTimezone: (date: string) => `day(${date})`,
 };
 
 jest.mock('@/contexts/PreferencesContext', () => ({
@@ -219,5 +219,87 @@ describe('RecentActivity', () => {
     expect(screen.getByText('23.7')).toBeInTheDocument();
 
     mockPreferences.measurementDecimalPlaces = 0;
+  });
+
+  describe('when each row says it happened (#3849)', () => {
+    const syncedAt = '2026-06-25T09:15:00Z';
+
+    it('shows a standard value with its own day, not the last sync time', () => {
+      render(
+        <RecentActivity
+          {...defaultProps}
+          recentMeasurements={[
+            {
+              ...baseMeasurement,
+              type: 'standard',
+              display_name: 'Weight',
+              value: 80,
+              display_unit: 'kg',
+              entry_date: '2026-06-20',
+              entry_hour: null,
+              entry_timestamp: syncedAt,
+            },
+          ]}
+        />
+      );
+
+      expect(screen.getByText('day(2026-06-20)')).toBeInTheDocument();
+      expect(screen.queryByText(/time\(/)).not.toBeInTheDocument();
+      expect(screen.queryByText(new RegExp(syncedAt))).not.toBeInTheDocument();
+    });
+
+    it('shows a Daily custom measurement with its own day only', () => {
+      render(
+        <RecentActivity
+          {...defaultProps}
+          recentMeasurements={[
+            {
+              ...baseMeasurement,
+              entry_date: '2026-06-21',
+              entry_timestamp: syncedAt,
+              custom_categories: {
+                id: 'daily',
+                name: 'Body Battery Charged',
+                measurement_type: 'N/A',
+                frequency: 'Daily',
+                data_type: null,
+                display_name: 'Body Battery Charged',
+              },
+            },
+          ]}
+        />
+      );
+
+      expect(screen.getByText('day(2026-06-21)')).toBeInTheDocument();
+      expect(screen.queryByText(/time\(/)).not.toBeInTheDocument();
+    });
+
+    it('keeps the time for an Hourly custom measurement', () => {
+      render(
+        <RecentActivity
+          {...defaultProps}
+          recentMeasurements={[
+            {
+              ...baseMeasurement,
+              custom_categories: {
+                id: 'hourly',
+                name: 'Stress',
+                measurement_type: 'N/A',
+                frequency: 'Hourly',
+                data_type: null,
+                display_name: 'Stress',
+              },
+            },
+          ]}
+        />
+      );
+
+      expect(
+        screen.getByText(/time\(2026-06-22T14:00:00Z\)/)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/day\(2026-06-22T14:00:00Z\)/)
+      ).toBeInTheDocument();
+    });
   });
 });
