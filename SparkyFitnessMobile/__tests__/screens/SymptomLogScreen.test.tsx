@@ -441,4 +441,37 @@ describe('SymptomLogScreen symptom chips', () => {
     expect(saveDefinitionMutateAsync).toHaveBeenCalledTimes(1);
     expect(logMutateAsync).toHaveBeenCalledTimes(1);
   });
+
+  it('refuses to log a picked symptom that was hidden while the list loaded', async () => {
+    const mock = useSymptomDefinitions as jest.Mock;
+    mock.mockReturnValue({ definitions: [], isLoaded: false });
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const screen = renderScreen();
+
+    fireEvent.press(screen.getByText('Headache'));
+    mock.mockReturnValue({
+      definitions: [
+        definition({
+          id: 'def-h',
+          name: 'headache',
+          display_name: 'Headache',
+          is_archived: true,
+        }),
+      ],
+      isLoaded: true,
+    });
+    screen.rerender(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <SymptomLogScreen
+          navigation={mockNavigation}
+          route={{ key: 'SymptomLog', name: 'SymptomLog', params: undefined }}
+        />
+      </SafeAreaProvider>
+    );
+    await save(screen);
+
+    expect(alertSpy).toHaveBeenCalled();
+    expect(logMutateAsync).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
+  });
 });

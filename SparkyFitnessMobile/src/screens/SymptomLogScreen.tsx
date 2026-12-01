@@ -278,6 +278,17 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       return;
     }
 
+    // A tapped chip can disappear while the symptoms load (hidden elsewhere).
+    if (!existingEntry && pickedName !== null && !selectedChoice) {
+      Alert.alert(
+        t('common.error', { defaultValue: 'Error' }),
+        t('symptoms.pickedUnavailable', {
+          defaultValue: 'That symptom is no longer available. Pick another.',
+        })
+      );
+      return;
+    }
+
     // A built-in becomes a saved definition the first time it is logged, as on
     // the web, so the entry can point at it.
     let entrySymptomId = symptomId;
