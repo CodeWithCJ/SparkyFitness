@@ -1943,12 +1943,25 @@ async function updateFoodVariantNutrition(
 async function backfillMissingComposition(
   foodId: string,
   userId: string,
-  composition: Pick<FoodInput, 'fruit_veg_legume_percent' | 'added_sugars'>
+  composition: Pick<
+    FoodInput,
+    | 'fruit_veg_legume_percent'
+    | 'added_sugars'
+    | 'serving_size'
+    | 'serving_unit'
+  >
 ) {
   const fruitVegLegumePercent = sanitizeFruitVegLegumePercent(
     composition.fruit_veg_legume_percent
   );
-  const addedSugars = sanitizeAddedSugars(composition.added_sugars);
+  const servingSize = Number(composition.serving_size);
+  const servingUnit = composition.serving_unit?.trim();
+  // Added sugars are per serving, so they can only be moved onto the stored
+  // serving when both servings share a unit.
+  const addedSugars =
+    servingSize > 0 && servingUnit
+      ? sanitizeAddedSugars(composition.added_sugars)
+      : null;
   if (fruitVegLegumePercent === null && addedSugars === null) {
     return false;
   }
@@ -1965,9 +1978,11 @@ async function backfillMissingComposition(
     }
     if (addedSugars !== null) {
       const result = await client.query(
-        `UPDATE food_variants SET added_sugars = $2, updated_at = now()
-         WHERE food_id = $1 AND is_default = TRUE AND added_sugars IS NULL`,
-        [foodId, addedSugars]
+        `UPDATE food_variants
+         SET added_sugars = $2::numeric * serving_size / $3::numeric, updated_at = now()
+         WHERE food_id = $1 AND is_default = TRUE AND added_sugars IS NULL
+           AND lower(serving_unit) = lower($4)`,
+        [foodId, addedSugars, servingSize, servingUnit]
       );
       changed = changed || (result.rowCount ?? 0) > 0;
     }
