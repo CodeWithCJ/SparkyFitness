@@ -344,7 +344,7 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
         // The diary entry already succeeded. Wait for every extra serving,
         // but do not report the diary write as failed if an extra write fails.
         const results =
-          foodId && !isPendingFoodId(foodId)
+          foodId && !isPendingFoodId(foodId) && !isPendingEntry(entry)
             ? await Promise.allSettled(
                 equivalents.map(async (variant) =>
                   createFoodVariant({ ...variant, food_id: foodId })
@@ -354,7 +354,9 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
         if (startedUnder !== accountGeneration()) return;
 
         // A failed response may still represent a committed write.
-        // Mark every affected food read cache stale after all requests settle.
+        // Refresh the food's serving list and detail cache. Invalidate search
+        // and library roots because the food may appear under multiple terms.
+        // invalidateCache below also invalidates the general foods cache.
         if (foodId && !isPendingFoodId(foodId)) {
           for (const queryKey of [
             foodVariantsQueryKey(foodId),
