@@ -1,4 +1,5 @@
 import React from 'react';
+import { Alert } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import SymptomLogScreen from '../../src/screens/SymptomLogScreen';
@@ -395,18 +396,21 @@ describe('SymptomLogScreen symptom chips', () => {
     );
   });
 
-  it('does not save a built-in as a definition before the saved ones have loaded', async () => {
+  it('waits for the saved symptoms to load before logging a picked built-in', async () => {
     (useSymptomDefinitions as jest.Mock).mockReturnValue({
       definitions: [],
       isLoaded: false,
     });
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     const screen = renderScreen();
 
     fireEvent.press(screen.getByText('Headache'));
     await save(screen);
 
+    expect(alertSpy).toHaveBeenCalled();
     expect(saveDefinitionMutateAsync).not.toHaveBeenCalled();
-    expect(logMutateAsync.mock.calls[0][0].symptom_id).toBeNull();
+    expect(logMutateAsync).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
   });
 
   it('saves the definition once when Save is pressed again while it is pending', async () => {

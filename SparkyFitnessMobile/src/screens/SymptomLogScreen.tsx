@@ -284,8 +284,19 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
     if (!entrySymptomId && !existingEntry && selectedChoice) {
       entrySymptomId = selectedChoice.definitionId;
       // Saving a built-in overwrites a saved definition of the same name, so
-      // wait until the saved ones have loaded; until then log without an id.
-      if (!entrySymptomId && definitionsLoaded) {
+      // it waits until the saved ones have loaded; a later load could not link
+      // an entry already logged without its id.
+      if (!entrySymptomId && !definitionsLoaded) {
+        Alert.alert(
+          t('common.error', { defaultValue: 'Error' }),
+          t('symptoms.definitionsNotLoaded', {
+            defaultValue:
+              'Your symptoms have not finished loading. Try again in a moment.',
+          })
+        );
+        return;
+      }
+      if (!entrySymptomId) {
         try {
           const def = await saveDefinition.mutateAsync(
             definitionBodyFromChoice(selectedChoice)

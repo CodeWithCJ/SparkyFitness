@@ -6692,6 +6692,7 @@
     "show": "Show",
     "showA11y": "Show {{name}}",
     "hiddenSection": "Hidden",
+    "definitionsNotLoaded": "Your symptoms have not finished loading. Try again in a moment.",
     "namePlaceholder": "e.g. Migraine, Knee Pain, Acid Reflux",
     "categories": {
       "general": "General",
