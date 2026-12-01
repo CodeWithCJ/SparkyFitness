@@ -26,6 +26,7 @@ import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { addLog } from '../services/LogService';
 import type { RootStackScreenProps } from '../types/navigation';
 import { getAppLocale } from '../localization';
+import { useToday } from '../hooks/useDeviceClock';
 import { formatDateLabel, getTodayDate } from '../utils/dateUtils';
 
 type MedicationAdherenceScreenProps =
@@ -44,7 +45,7 @@ const MedicationAdherenceScreen: React.FC<MedicationAdherenceScreenProps> = ({
   const [selectedDate, setSelectedDate] = useState(getTodayDate);
   const [subtype, setSubtype] = useState<MedSubtype>('all');
   const [refreshing, setRefreshing] = useState(false);
-  const today = getTodayDate();
+  const today = useToday();
   const isToday = selectedDate === today;
 
   const adherence = useMedicationAdherence(selectedDate, subtype);

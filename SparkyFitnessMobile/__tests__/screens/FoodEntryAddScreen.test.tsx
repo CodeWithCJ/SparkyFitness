@@ -634,7 +634,7 @@ describe('FoodEntryAddScreen', () => {
     expect(screen.getByDisplayValue('600')).toBeTruthy();
   });
 
-  it('converts a late equivalent recipe variant exactly once before returning it', () => {
+  it('keeps the chosen recipe unit when its equivalents load late', () => {
     consumePendingRecipeImportSelection();
     mockUseFoodVariants.mockReturnValue({
       variants: undefined,
@@ -681,10 +681,11 @@ describe('FoodEntryAddScreen', () => {
         />
       </SafeAreaProvider>
     );
-    expect(screen.getByDisplayValue('800')).toBeTruthy();
+    // kg is a saved unit of its own, so it is not swapped for its 1000 g twin.
+    expect(screen.getByDisplayValue('0.8')).toBeTruthy();
     fireEvent.press(screen.getByText('Add Food'));
     expect(consumePendingRecipeImportSelection()).toMatchObject({
-      ingredient: { quantity: 800, unit: 'g', variant_id: 'grams' },
+      ingredient: { quantity: 0.8, unit: 'kg', variant_id: 'variant-1' },
     });
   });
 
@@ -3899,7 +3900,7 @@ describe('FoodEntryAddScreen', () => {
       );
     });
 
-    it('converts an expression through recipe-unit conversion (not clearing it)', () => {
+    it("keeps an expression when the chosen unit's equivalents load (not clearing it)", () => {
       mockUseRealStepperInput = true;
       mockUseFoodVariants.mockReturnValue({
         variants: undefined,
@@ -3918,8 +3919,8 @@ describe('FoodEntryAddScreen', () => {
       const screen = renderScreen(params);
       // Seed the expression while the default variant (kg) is active.
       fireEvent.changeText(screen.getByTestId('quantity-input'), '1/2');
-      // A g variant arrives; the unit change must convert 0.5 kg → 500 g
-      // rather than clearing the field (parseDecimalInput would return NaN).
+      // A g twin of the kg unit arrives; kg stays selected, so the
+      // expression must survive rather than be cleared.
       const nutrition = { calories: 100, protein: 15, carbs: 6, fat: 0 };
       mockUseFoodVariants.mockReturnValue({
         variants: [
@@ -3949,8 +3950,7 @@ describe('FoodEntryAddScreen', () => {
           />
         </SafeAreaProvider>
       );
-      // The g variant is active; 1/2 = 0.5 kg converts to 500 g.
-      expect(screen.getByDisplayValue('500')).toBeTruthy();
+      expect(screen.getByDisplayValue('1/2')).toBeTruthy();
     });
   });
 });

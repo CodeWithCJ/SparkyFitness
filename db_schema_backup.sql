@@ -2568,6 +2568,7 @@ CREATE TABLE public.exercise_entries (
     calorie_link_id uuid,
     calorie_link_resolution text,
     health_activity_type text,
+    exclude_from_vo2_estimate boolean,
     CONSTRAINT chk_exercise_entries_calorie_link_resolution CHECK (((calorie_link_resolution IS NULL) OR (calorie_link_resolution = ANY (ARRAY['sparkyfitness'::text, 'synced'::text, 'higher'::text, 'lower'::text, 'average'::text, 'custom'::text])))),
     CONSTRAINT chk_exercise_entries_calories_applied CHECK (((calories_applied IS NULL) OR (calories_applied >= (0)::numeric))),
     CONSTRAINT chk_exercise_entries_workout_effort CHECK (((workout_effort IS NULL) OR ((workout_effort >= 1) AND (workout_effort <= 10)))),
@@ -6203,6 +6204,10 @@ CREATE TABLE public.vitals_entries (
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
     pulse_bpm smallint,
+    arm text,
+    body_position text,
+    note text,
+    context_overrides text[] DEFAULT '{}'::text[] NOT NULL,
     CONSTRAINT vitals_entries_pulse_bpm_check CHECK (((pulse_bpm IS NULL) OR ((pulse_bpm >= 25) AND (pulse_bpm <= 250))))
 );
 
@@ -6971,6 +6976,30 @@ ALTER TABLE ONLY public.check_in_photos
 
 ALTER TABLE ONLY public.check_in_photos
     ADD CONSTRAINT check_in_photos_user_date_type_unique UNIQUE (user_id, entry_date, photo_type);
+
+
+--
+-- Name: vitals_entries chk_vitals_arm; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.vitals_entries
+    ADD CONSTRAINT chk_vitals_arm CHECK (((arm IS NULL) OR (arm = ANY (ARRAY['left'::text, 'right'::text])))) NOT VALID;
+
+
+--
+-- Name: vitals_entries chk_vitals_body_position; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.vitals_entries
+    ADD CONSTRAINT chk_vitals_body_position CHECK (((body_position IS NULL) OR (body_position = ANY (ARRAY['sitting'::text, 'standing'::text, 'lying'::text, 'reclining'::text])))) NOT VALID;
+
+
+--
+-- Name: vitals_entries chk_vitals_bp_range; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.vitals_entries
+    ADD CONSTRAINT chk_vitals_bp_range CHECK ((((systolic_mmhg IS NULL) OR ((systolic_mmhg >= (30)::numeric) AND (systolic_mmhg <= (300)::numeric))) AND ((diastolic_mmhg IS NULL) OR ((diastolic_mmhg >= (10)::numeric) AND (diastolic_mmhg <= (200)::numeric))))) NOT VALID;
 
 
 --

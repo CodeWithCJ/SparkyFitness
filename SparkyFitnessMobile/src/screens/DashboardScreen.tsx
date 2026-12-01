@@ -522,14 +522,18 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     (s) => s.trainingLoadCardVisible
   );
 
-  const { sessions: mindfulSessions, totalMindfulMinutes } =
-    useMindfulnessDay(selectedDate);
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  // The card's day is fetched only while the card can show.
+  const { sessions: mindfulSessions, totalMindfulMinutes } = useMindfulnessDay(
+    selectedDate,
+    undefined,
+    { enabled: mindfulnessCardVisible && isFeatureOn('mindfulness') }
+  );
   const {
     saveSession: saveMindfulSession,
     deleteSession: deleteMindfulSession,
   } = useMindfulnessMutations(selectedDate);
 
-  const { isEnabled: isFeatureOn } = useMobileFeatures();
   const orderedDashboardCards = useMemo(
     () =>
       resolveDashboardCardOrder(dashboardCardOrder).filter((cardKey) =>

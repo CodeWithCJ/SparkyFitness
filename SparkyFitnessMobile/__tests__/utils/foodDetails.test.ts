@@ -6,6 +6,7 @@ import {
   buildExternalVariantOptions,
   buildLocalVariantOptions,
   convertEquivalentVariantQuantity,
+  equivalentQuantityOnSwitch,
   diffSiblingRows,
   foodInfoToDisplayValues,
   formatVariantLabel,
@@ -410,7 +411,7 @@ describe('buildLocalVariantOptions', () => {
     });
   });
 
-  test('reconstructs local provider portion labels from equivalent metric variants', () => {
+  test('keeps the metric equivalent in the label and as its own option', () => {
     const options = buildLocalVariantOptions([
       makeLocalVariant({
         id: 'v-piece',
@@ -434,7 +435,7 @@ describe('buildLocalVariantOptions', () => {
       servingUnit: 'piece',
       calories: 50,
     });
-    expect(options).toHaveLength(1);
+    expect(options.map((option) => option.id)).toEqual(['v-piece', 'v-grams']);
   });
 
   test('keeps the 100g reference visible when a named provider portion is available', () => {
@@ -465,13 +466,17 @@ describe('buildLocalVariantOptions', () => {
         label: '1 portion (150 g) (180 cal)',
       }),
       expect.objectContaining({
+        id: 'v-portion-grams',
+        label: '150 g (180 cal)',
+      }),
+      expect.objectContaining({
         id: 'v-reference',
         label: '100 g (120 cal)',
       }),
     ]);
   });
 
-  test('maps a selected hidden metric sibling to its visible named portion', () => {
+  test('keeps a selected metric sibling of a named portion as its own option', () => {
     const variants = [
       makeLocalVariant({
         id: 'v-portion',
@@ -488,7 +493,7 @@ describe('buildLocalVariantOptions', () => {
     ];
 
     expect(resolveLocalPickerVariantId(variants, 'v-portion-grams')).toBe(
-      'v-portion'
+      'v-portion-grams'
     );
   });
 });
@@ -1296,5 +1301,113 @@ describe('diffSiblingRows', () => {
     expect(creates).toEqual([]);
     expect(updates).toEqual([]);
     expect(deletes).toEqual(['b']);
+  });
+});
+
+describe('every saved unit is its own picker option', () => {
+  const snowballs = [
+    makeLocalVariant({
+      id: 'g28',
+      serving_size: 28,
+      serving_unit: 'g',
+      calories: 150,
+    }),
+    makeLocalVariant({
+      id: 'serving',
+      serving_size: 1,
+      serving_unit: 'serving',
+      calories: 150,
+    }),
+    makeLocalVariant({
+      id: 'oz',
+      serving_size: 1,
+      serving_unit: 'oz',
+      calories: 150,
+    }),
+    makeLocalVariant({
+      id: 'piece',
+      serving_size: 25,
+      serving_unit: 'piece',
+      calories: 150,
+    }),
+    makeLocalVariant({
+      id: 'g100',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 536,
+    }),
+  ];
+
+  test('lists the equivalents of a gram serving (#3868)', () => {
+    expect(buildLocalVariantOptions(snowballs).map((o) => o.id)).toEqual([
+      'g28',
+      'serving',
+      'oz',
+      'piece',
+      'g100',
+    ]);
+  });
+
+  test('keeps a selected equivalent instead of snapping to the main unit', () => {
+    expect(resolveLocalPickerVariantId(snowballs, 'serving')).toBe('serving');
+    expect(resolveLocalPickerVariantId(snowballs, 'piece')).toBe('piece');
+  });
+
+  test('converts the amount between equal units only', () => {
+    const shown = (size: number, unit: string) => ({
+      servingSize: size,
+      servingUnit: unit,
+    });
+    expect(
+      equivalentQuantityOnSwitch(snowballs, 'g28', 'piece', 56, shown(28, 'g'))
+    ).toBe(50);
+    expect(
+      equivalentQuantityOnSwitch(
+        snowballs,
+        'g28',
+        'serving',
+        56,
+        shown(28, 'g')
+      )
+    ).toBe(2);
+    expect(
+      equivalentQuantityOnSwitch(snowballs, 'g28', 'g100', 28, shown(28, 'g'))
+    ).toBeUndefined();
+    expect(
+      equivalentQuantityOnSwitch(snowballs, undefined, 'oz', 1, shown(28, 'g'))
+    ).toBeUndefined();
+  });
+
+  test('does not convert from a unit that is not the one shown', () => {
+    // The adjust screen changed the shown unit to 1 kg; the saved row is 28 g.
+    expect(
+      equivalentQuantityOnSwitch(snowballs, 'g28', 'piece', 1, {
+        servingSize: 1,
+        servingUnit: 'kg',
+      })
+    ).toBeUndefined();
+  });
+
+  test('converts between a named portion and its gram weight', () => {
+    const rows = [
+      makeLocalVariant({
+        id: 'portion',
+        serving_size: 1,
+        serving_unit: 'portion',
+        calories: 180,
+      }),
+      makeLocalVariant({
+        id: 'grams',
+        serving_size: 150,
+        serving_unit: 'g',
+        calories: 180,
+      }),
+    ];
+    expect(
+      equivalentQuantityOnSwitch(rows, 'portion', 'grams', 2, {
+        servingSize: 1,
+        servingUnit: 'portion',
+      })
+    ).toBe(300);
   });
 });
