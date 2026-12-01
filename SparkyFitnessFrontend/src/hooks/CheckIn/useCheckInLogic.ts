@@ -33,6 +33,7 @@ import {
   useDeleteFastMutation,
 } from '@/hooks/Fasting/useFasting';
 import { CheckInPlaceholders, CombinedMeasurement } from '@/types/checkin';
+import type { FastingLog } from '@/types/fasting';
 import type { MoodEntry } from '@/types/mood';
 import {
   buildCheckinCreateBody,
@@ -122,6 +123,8 @@ export function buildCheckInMeasurementsPayload(
   return payload;
 }
 
+const NO_FASTS: FastingLog[] = [];
+
 function useDerivedState<T>(derivedValue: T, selectedDate: string) {
   const [stateMap, setStateMap] = useState<Record<string, T>>({});
 
@@ -196,7 +199,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   // The reproductive Health categories leave the check-in while cycle is
   // turned off (Settings > Features). Saving only touches listed categories,
   // so their data is kept; Settings > Custom Categories still lists them.
-  const { hiddenCustomCategories } = useWebFeatures();
+  const { hiddenCustomCategories, isShown } = useWebFeatures();
   const customCategories = useMemo(
     () => withoutHiddenCategories(allCustomCategories, hiddenCustomCategories),
     [allCustomCategories, hiddenCustomCategories]
@@ -220,7 +223,14 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     startDate,
     endDate
   );
-  const { data: recentFasting = [] } = useFastingHistory(10, 0);
+  // Recent Fasts leaves the check-in while fasting is turned off (Settings >
+  // Features): the history is not fetched, and fasts already cached take no
+  // rows from the list below.
+  const showFasting = isShown('fasting');
+  const { data: fastingHistory = NO_FASTS } = useFastingHistory(10, 0, {
+    enabled: showFasting,
+  });
+  const recentFasting = showFasting ? fastingHistory : NO_FASTS;
 
   /**
    * Per-category previous values, keyed by category id.

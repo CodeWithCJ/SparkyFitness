@@ -261,6 +261,25 @@ function OralCareFeatureRows() {
   );
 }
 
+/** Goal alerts stop while it is off and come back when it is on; a fast that
+ * is running keeps running, as it lives on the server. */
+function FastingFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="fasting"
+      icon="timer"
+      title={t('featureSettings.fasting.title', {
+        defaultValue: 'Fasting',
+      })}
+      description={t('featureSettings.fasting.description', {
+        defaultValue:
+          'Time your fasts, with a goal, a history and a report. While it is off, goal alerts stop and come back when you turn it on; a fast already running keeps running.',
+      })}
+    />
+  );
+}
+
 /** AI coaches (#2013): messages from coaches in Sparky chat. Off by default. */
 function AiCoachesFeatureRows() {
   const { t } = useTranslation();
@@ -289,6 +308,8 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <LabResultsFeatureRows />;
     case 'oralCare':
       return <OralCareFeatureRows />;
+    case 'fasting':
+      return <FastingFeatureRows />;
     case 'aiCoaches':
       return <AiCoachesFeatureRows />;
   }

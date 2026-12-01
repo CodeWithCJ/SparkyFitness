@@ -69,7 +69,7 @@ export const RecentActivity: React.FC<RecentActivityProps> = ({
             {description ||
               t(
                 'checkIn.recentMeasurementsDescription',
-                'Your latest logs including measurements, completed fasts, and synced health data.'
+                'Your latest logged weight, body metrics, and custom categories.'
               )}
           </CardDescription>
         </CardHeader>

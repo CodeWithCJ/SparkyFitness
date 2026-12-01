@@ -13,6 +13,7 @@ import {
   useAppPreferencesStore,
   __resetAppPreferencesStoreForTests,
 } from '../../src/stores/appPreferencesStore';
+import { featureChoicesQueryKey } from '../../src/hooks/queryKeys';
 import type { DailySummary } from '../../src/types/dailySummary';
 import type { UserPreferences } from '../../src/types/preferences';
 
@@ -196,6 +197,13 @@ jest.mock('../../src/components/HydrationGauge', () => {
     ),
   };
 });
+jest.mock('../../src/components/FastingCard', () => {
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: () => <View testID="fasting-card" />,
+  };
+});
 jest.mock('../../src/hooks/useWaitingWaterSummary', () => ({
   useWaitingWaterSummary: jest.fn(() => undefined),
 }));
@@ -228,10 +236,11 @@ jest.mock('@react-navigation/native', () => {
 const insets = { top: 0, bottom: 0, left: 0, right: 0 };
 const frame = { x: 0, y: 0, width: 390, height: 844 };
 
-const renderDashboard = () => {
+const renderDashboard = (seed?: (queryClient: QueryClient) => void) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  seed?.(queryClient);
   return render(
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider initialMetrics={{ frame, insets }}>
@@ -285,6 +294,63 @@ describe('DashboardScreen Health Trends spacing', () => {
     fireEvent.press(screen.getByTestId('dashboard-reports-link'));
 
     expect(mockNavigation.navigate).toHaveBeenCalledWith('Reports');
+  });
+});
+
+describe('DashboardScreen while fasting is turned off in Features', () => {
+  // The app's own choices, as the server would answer them.
+  const withFastingChoice = (on: boolean) => (queryClient: QueryClient) => {
+    queryClient.setQueryDefaults(featureChoicesQueryKey, {
+      staleTime: Infinity,
+    });
+    queryClient.setQueryData(featureChoicesQueryKey, {
+      feature_choices: { mobile: { fasting: on } },
+    });
+  };
+
+  beforeEach(() => {
+    __resetAppPreferencesStoreForTests();
+    const store = useAppPreferencesStore.getState();
+    store.setDashboardCardOrder(['fasting', 'askSparky']);
+    store.setCalorieRingCardVisible(false);
+    store.setMacrosCardVisible(false);
+    store.setExerciseCardVisible(false);
+    store.setHydrationCardVisible(false);
+    store.setCaffeineCardVisible(false);
+    store.setBloodAlcoholCardVisible(false);
+    store.setFastingCardVisible(true);
+    store.setCycleCardVisible(false);
+    store.setMedicationsCardVisible(false);
+    store.setProgressPhotosCardVisible(false);
+  });
+
+  it('shows the Fasting card while fasting is on', () => {
+    renderDashboard(withFastingChoice(true));
+    expect(screen.getByTestId('fasting-card')).toBeTruthy();
+  });
+
+  it('reads the running fast again when shown, with the Fasting card hidden too', () => {
+    useAppPreferencesStore.getState().setFastingCardVisible(false);
+    let refetch: jest.SpyInstance | undefined;
+    renderDashboard((queryClient) => {
+      withFastingChoice(true)(queryClient);
+      refetch = jest.spyOn(queryClient, 'refetchQueries');
+    });
+
+    expect(screen.queryByTestId('fasting-card')).toBeNull();
+    expect(refetch).toHaveBeenCalledWith(
+      { queryKey: ['fasting', 'current'], type: 'active' },
+      { cancelRefetch: false }
+    );
+  });
+
+  it('leaves the Fasting card out, and keeps its place and switch', () => {
+    renderDashboard(withFastingChoice(false));
+
+    expect(screen.queryByTestId('fasting-card')).toBeNull();
+    const state = useAppPreferencesStore.getState();
+    expect(state.fastingCardVisible).toBe(true);
+    expect(state.dashboardCardOrder.indexOf('fasting')).toBe(0);
   });
 });
 

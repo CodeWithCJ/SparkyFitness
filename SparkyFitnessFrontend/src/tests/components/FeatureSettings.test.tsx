@@ -193,6 +193,34 @@ describe('FeatureSettings', () => {
     expect(mockSetFeatureOn).toHaveBeenLastCalledWith('oralCare', true);
   });
 
+  it('lists fasting under Nutrition, on by default, for this website only', () => {
+    renderSettings();
+    const nutrition = screen.getByRole('heading', { name: 'Nutrition' });
+    const toggle = screen.getByRole('switch', { name: 'Fasting' });
+    expect(nutrition.closest('section')).toContainElement(toggle);
+    expect(toggle).toBeChecked();
+    expect(toggle).toBeEnabled();
+    expect(
+      screen.getByText(
+        'Time your fasts, with a goal, a history and a report. Mood check-ins stay in Check-In, and a fast already running keeps running.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('turns fasting off on this website, and back on', () => {
+    const { unmount } = renderSettings();
+    fireEvent.click(screen.getByRole('switch', { name: 'Fasting' }));
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('fasting', false);
+    unmount();
+
+    mockFeaturesOff = new Set<FeatureKey>(['fasting']);
+    renderSettings();
+    const toggle = screen.getByRole('switch', { name: 'Fasting' });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(mockSetFeatureOn).toHaveBeenLastCalledWith('fasting', true);
+  });
+
   it('lists AI coaches under Wellbeing, for this website only, and turns them on', () => {
     mockFeaturesOff = new Set<FeatureKey>(['aiCoaches']);
     renderSettings();

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FEATURE_CUSTOM_CATEGORIES,
   FEATURE_KEYS,
+  OPTIONAL_FEATURES,
   FEATURE_PLATFORMS,
   MAX_FEATURE_CHOICES,
   featureChoicesPatchSchema,
@@ -29,18 +30,20 @@ function keys(count: number, value: boolean | null = true) {
 }
 
 describe('optional features registry', () => {
-  it('lists cycle, stored in cycle_settings, then medications, lab results, oral care and AI coaches, chosen per app', () => {
+  it('lists cycle, stored in cycle_settings, then medications, lab results, oral care, fasting and AI coaches, chosen per app', () => {
     expect(FEATURE_KEYS).toEqual([
       'cycle',
       'medications',
       'labResults',
       'oralCare',
+      'fasting',
       'aiCoaches',
     ]);
     expect(featureStorage('cycle')).toBe('cycleSettings');
     expect(featureStorage('medications')).toBe('choices');
     expect(featureStorage('labResults')).toBe('choices');
     expect(featureStorage('oralCare')).toBe('choices');
+    expect(featureStorage('fasting')).toBe('choices');
   });
 
   it('keeps choices for the website and the mobile app', () => {
@@ -52,6 +55,7 @@ describe('optional features registry', () => {
     expect(isFeatureKey('labResults')).toBe(true);
     expect(isFeatureKey('medications')).toBe(true);
     expect(isFeatureKey('oralCare')).toBe(true);
+    expect(isFeatureKey('fasting')).toBe(true);
     expect(isFeatureKey('notAFeature')).toBe(false);
     // Inherited object members are not features.
     expect(isFeatureKey('toString')).toBe(false);
@@ -226,6 +230,56 @@ describe('oral care on and off', () => {
 
   it('owns no custom measurement categories', () => {
     expect(FEATURE_CUSTOM_CATEGORIES.oralCare).toBeUndefined();
+  });
+});
+
+describe('fasting on and off', () => {
+  it('sits in the Nutrition group, on by default, stored in feature_choices', () => {
+    expect(OPTIONAL_FEATURES.fasting).toMatchObject({
+      group: 'nutrition',
+      defaultEnabled: true,
+      storage: 'choices',
+    });
+    expect(isFeatureOffered('fasting', 'web')).toBe(true);
+    expect(isFeatureOffered('fasting', 'mobile')).toBe(true);
+  });
+
+  it.each(FEATURE_PLATFORMS)('is on by default (%s)', (platform) => {
+    for (const choices of [undefined, null, {}, { web: {}, mobile: {} }]) {
+      expect(
+        isFeatureEnabled('fasting', platform, {
+          choices,
+          cycleEnabled: undefined,
+        })
+      ).toBe(true);
+      expect(
+        isFeatureExplicitlyOff('fasting', platform, {
+          choices,
+          cycleEnabled: undefined,
+        })
+      ).toBe(false);
+    }
+  });
+
+  it('is turned off in one app only', () => {
+    const sources = {
+      choices: { web: { fasting: false } },
+      cycleEnabled: undefined,
+    };
+    expect(isFeatureEnabled('fasting', 'web', sources)).toBe(false);
+    expect(isFeatureExplicitlyOff('fasting', 'web', sources)).toBe(true);
+    expect(isFeatureEnabled('fasting', 'mobile', sources)).toBe(true);
+    expect(isFeatureEnabledAnywhere('fasting', sources)).toBe(true);
+    expect(
+      isFeatureEnabledAnywhere('fasting', {
+        choices: { web: { fasting: false }, mobile: { fasting: false } },
+        cycleEnabled: undefined,
+      })
+    ).toBe(false);
+  });
+
+  it('owns no custom measurement categories', () => {
+    expect(FEATURE_CUSTOM_CATEGORIES.fasting).toBeUndefined();
   });
 });
 
