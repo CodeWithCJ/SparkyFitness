@@ -244,19 +244,34 @@ jest.mock('../../src/components/BottomSheetPicker', () => {
   const { Pressable, Text, View } = require('react-native');
   return {
     __esModule: true,
-    default: ({ options, value, onSelect, renderTrigger }: any) => (
-      <View>
-        {renderTrigger?.({
-          onPress: () => {},
-          selectedOption: options.find((option: any) => option.value === value),
-        })}
-        {options.map((option: any) => (
-          <Pressable key={option.value} onPress={() => onSelect(option.value)}>
-            <Text>{option.label}</Text>
-          </Pressable>
-        ))}
-      </View>
-    ),
+    default: ({
+      options: flatOptions,
+      sections,
+      value,
+      onSelect,
+      renderTrigger,
+    }: any) => {
+      const options =
+        flatOptions ?? sections.flatMap((section: any) => section.options);
+      return (
+        <View>
+          {renderTrigger?.({
+            onPress: () => {},
+            selectedOption: options.find(
+              (option: any) => option.value === value
+            ),
+          })}
+          {options.map((option: any) => (
+            <Pressable
+              key={option.value}
+              onPress={() => onSelect(option.value)}
+            >
+              <Text>{option.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      );
+    },
   };
 });
 
@@ -686,6 +701,85 @@ describe('FoodEntryAddScreen', () => {
     fireEvent.press(screen.getByText('Add Food'));
     expect(consumePendingRecipeImportSelection()).toMatchObject({
       ingredient: { quantity: 0.8, unit: 'kg', variant_id: 'variant-1' },
+    });
+  });
+
+  describe('converting to a unit the food does not have', () => {
+    const gramFood = { ...baseLocalItem, servingSize: 100, servingUnit: 'g' };
+    const gramVariant = {
+      id: 'variant-1',
+      food_id: 'food-1',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 200,
+      protein: 20,
+      carbs: 10,
+      fat: 5,
+    };
+
+    beforeEach(() => {
+      mockUseFoodVariants.mockReturnValue({
+        variants: [gramVariant] as any,
+        isLoading: false,
+        isError: false,
+      });
+    });
+
+    it('offers units the shown serving converts to, leaving out the ones it has', () => {
+      const screen = renderScreen({ item: gramFood, mealTypeId: 'meal-1' });
+      expect(screen.getByText('oz')).toBeTruthy();
+      expect(screen.getByText('kg')).toBeTruthy();
+      expect(screen.queryByText('cups')).toBeNull();
+      expect(screen.queryByText('mg')).toBeTruthy();
+    });
+
+    it('converts the amount, saves the unit, then logs the entry against it', async () => {
+      mockCreateVariant.mockResolvedValue({
+        id: 'variant-oz',
+        food_id: 'food-1',
+        serving_size: 1,
+        serving_unit: 'oz',
+      });
+      const screen = renderScreen({
+        item: gramFood,
+        mealTypeId: 'meal-1',
+        date: '2026-04-23',
+      });
+      fireEvent.press(screen.getByText('oz'));
+      expect(screen.getByDisplayValue(/^3\.5/)).toBeTruthy();
+
+      fireEvent.press(screen.getByText('Add Food'));
+
+      await waitFor(() => expect(mockAddEntry).toHaveBeenCalledTimes(1));
+      expect(mockCreateVariant).toHaveBeenCalledWith(
+        expect.objectContaining({
+          food_id: 'food-1',
+          serving_size: 1,
+          serving_unit: 'oz',
+        })
+      );
+      expect(mockAddEntry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          createEntryPayload: expect.objectContaining({
+            food_id: 'food-1',
+            variant_id: 'variant-oz',
+            unit: 'oz',
+          }),
+        })
+      );
+    });
+
+    it('logs nothing when the unit cannot be saved', async () => {
+      mockCreateVariant.mockRejectedValue(new Error('offline'));
+      const screen = renderScreen({
+        item: gramFood,
+        mealTypeId: 'meal-1',
+        date: '2026-04-23',
+      });
+      fireEvent.press(screen.getByText('oz'));
+      fireEvent.press(screen.getByText('Add Food'));
+      await waitFor(() => expect(mockCreateVariant).toHaveBeenCalledTimes(1));
+      expect(mockAddEntry).not.toHaveBeenCalled();
     });
   });
 

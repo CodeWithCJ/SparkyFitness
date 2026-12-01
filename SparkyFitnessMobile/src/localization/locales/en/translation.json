@@ -4618,6 +4618,8 @@
       "selectFoodInstead": "Select a food instead of another meal.",
       "savedFoodUnitFailed": "Saved food, but not the new unit",
       "savedFoodUnitFailedDetails": "You can still add the food, then try saving that unit again.",
+      "unitNotSaved": "Couldn't save the new unit",
+      "unitNotSavedDetails": "Check your connection and try again.",
       "chooseDifferentServing": "Choose a different serving.",
       "tagNeedsSavedServing": "Choose one of this food's servings",
       "tagNeedsSavedServingDetails": "A tag logs a saved serving each time, so a serving changed here cannot be used."
@@ -4649,6 +4651,7 @@
     },
     "pickers": {
       "selectServing": "Select Serving",
+      "convertTo": "Convert to",
       "selectMeal": "Select Meal"
     },
     "quantity": {
