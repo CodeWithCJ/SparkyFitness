@@ -99,13 +99,15 @@ SparkyFitness는 건강, 영양, 피트니스 분야의 외부 플랫폼, 웨어
 
 ### 식품 및 영양 데이터베이스
 
+앱에서 사용할 수 있는 제공자는 13개입니다. 아래 데이터베이스(Nutritionix 제외)와 레시피 관리자의 Mealie, Tandoor입니다.
+
 - **Open Food Facts**
 - **USDA FoodData Central**
 - **CookTool** (USDA 기준 식재료)
 - **NutrientGraph** (USDA 및 프랑스 CIQUAL 데이터셋을 담은 다국어 그래프 데이터베이스)
 - **food-info.org** (식품 성분 패널)
 - **FatSecret**
-- **Nutritionix**
+- **Nutritionix** (레거시, 활성 Nutritionix 제공자가 이미 설정된 경우 계속 검색 가능, 13개에는 포함되지 않음)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
