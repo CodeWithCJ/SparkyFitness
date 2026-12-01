@@ -733,6 +733,14 @@ describe('FoodEntryAddScreen', () => {
       expect(screen.queryByText('mg')).toBeTruthy();
     });
 
+    it('does not offer units to convert to when the screen only picks an item', () => {
+      const screen = renderScreen({
+        item: gramFood,
+        pickerMode: 'meal-builder',
+      });
+      expect(screen.queryByText('oz')).toBeNull();
+    });
+
     it('converts the amount, saves the unit, then logs the entry against it', async () => {
       mockCreateVariant.mockResolvedValue({
         id: 'variant-oz',

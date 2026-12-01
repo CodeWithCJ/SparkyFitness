@@ -1081,6 +1081,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   const convertibleUnits = useMemo(
     () =>
       isLocalFood &&
+      !isSelectionMode &&
       !selectedVariantOverride &&
       !adjustedValues &&
       !recipeImportTarget &&
@@ -1090,6 +1091,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     [
       adjustedValues,
       isLocalFood,
+      isSelectionMode,
       localUnitVariants,
       quantityLocked,
       recipeImportTarget,
@@ -2032,7 +2034,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     // until the variants list includes it, so a retry after a failed entry
     // reuses it instead of saving the same unit twice.
     setSelectedVariantId(created.id);
-    setSelectedVariantOverride(null);
+    setSelectedVariantOverride(created);
     addEntry({
       createEntryPayload: {
         ...buildFoodEntryPayload(),
