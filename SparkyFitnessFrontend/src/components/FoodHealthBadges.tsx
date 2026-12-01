@@ -98,12 +98,12 @@ const FoodHealthBadges = ({
 }: FoodHealthBadgesProps) => {
   const { t } = useTranslation();
   const { frontOfPackRegion } = usePreferences();
-  const { isEnabled } = useWebFeatures();
+  const { isShown } = useWebFeatures();
   if (!healthScore) return null;
 
   const warnings =
     frontOfPackRegion === 'none' ? [] : healthScore.warnings[frontOfPackRegion];
-  const nutriScore = isEnabled('nutriScore') ? healthScore.nutri_score : null;
+  const nutriScore = isShown('nutriScore') ? healthScore.nutri_score : null;
   if (!nutriScore && warnings.length === 0) return null;
   const WarningIcon =
     frontOfPackRegion === 'none' ? null : REGION_ICONS[frontOfPackRegion];

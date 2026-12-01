@@ -9,14 +9,17 @@ jest.mock('react-i18next', () =>
 
 let mockRegion: FrontOfPackRegion = 'none';
 let mockNutriScoreEnabled = true;
+let mockActingOnBehalf = false;
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
     frontOfPackRegion: mockRegion,
   }),
 }));
+// Mirrors useWebFeatures.isShown: the owner's switch, ignored for a delegate.
 jest.mock('@/hooks/Settings/useWebFeatures', () => ({
   useWebFeatures: () => ({
-    isEnabled: (key: string) => key === 'nutriScore' && mockNutriScoreEnabled,
+    isShown: (key: string) =>
+      key === 'nutriScore' && (mockNutriScoreEnabled || mockActingOnBehalf),
   }),
 }));
 
@@ -32,6 +35,15 @@ const healthScore: FoodHealthScore = {
 describe('FoodHealthBadges', () => {
   beforeEach(() => {
     mockNutriScoreEnabled = true;
+    mockActingOnBehalf = false;
+  });
+
+  it("shows the grade to a delegate even while the owner's switch is off", () => {
+    mockRegion = 'none';
+    mockNutriScoreEnabled = false;
+    mockActingOnBehalf = true;
+    render(<FoodHealthBadges healthScore={healthScore} />);
+    expect(screen.getByTestId('nutri-score-badge')).toBeInTheDocument();
   });
 
   it('hides the Nutri-Score badge while the feature is off', () => {
