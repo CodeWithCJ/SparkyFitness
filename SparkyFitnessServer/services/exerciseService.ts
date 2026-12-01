@@ -29,6 +29,8 @@ import {
   toNumber,
   parseCsv,
   DEFAULT_CSV_FORMAT,
+  PROGRESSION_HISTORY_SESSIONS,
+  type ActivitySport,
   type CreatePresetSessionRequest,
   type PresetSessionExerciseRequest,
   type PresetSessionResponse,
@@ -37,6 +39,7 @@ import {
 import {
   getGroupedExerciseSessionById,
   getGroupedExerciseSessionByIdWithClient,
+  getActivitySportsByEntryId,
 } from './exerciseEntryHistoryService.js';
 import {
   forceMap,
@@ -279,11 +282,13 @@ async function getExerciseStats(
     // Recent sessions feed the live "Previous" placeholders; scoping to the
     // preset that started the workout (when supplied) means those placeholders
     // reflect this preset's own history instead of a different preset's.
+    // Enough of them are returned for progression to count consecutive
+    // failed sessions (#3834).
     exerciseEntryDb.getRecentSessionsForExercise(
       userId,
       exerciseId,
       excludePresetEntryId,
-      undefined,
+      PROGRESSION_HISTORY_SESSIONS,
       presetId
     ),
   ]);
@@ -527,7 +532,23 @@ async function getExerciseEntryById(authenticatedUserId: any, id: any) {
         authenticatedUserId,
         id
       );
-    return { ...entry, activity_details: activityDetails };
+    // The same reading of the sport as the VO2 max report, so the app shows
+    // the "use in VO2 max estimate" switch for exactly the runs it counts.
+    const client = await getClient(authenticatedUserId);
+    let activitySport: ActivitySport | undefined;
+    try {
+      activitySport = (await getActivitySportsByEntryId(client, [id])).get(id);
+    } finally {
+      client.release();
+    }
+    return {
+      ...entry,
+      // Only true is stored (NULL counts), so answer the boolean the response
+      // schema declares, as the diary and history lists do.
+      exclude_from_vo2_estimate: entry?.exclude_from_vo2_estimate === true,
+      activity_details: activityDetails,
+      ...(activitySport ? { activity_sport: activitySport } : {}),
+    };
   } catch (error) {
     log(
       'error',

@@ -549,7 +549,12 @@
       "invalidNumber": "Número inválido",
       "invalidNumberMessage": "Informe valores numéricos válidos para concentração e dose.",
       "updateFailed": "Falha ao atualizar o medicamento: {{error}}",
-      "createFailed": "Falha ao criar o medicamento: {{error}}"
+      "createFailed": "Falha ao criar o medicamento: {{error}}",
+      "scheduleAndFrequency": "Horários e frequência",
+      "scheduleHint": "Configure com que frequência e em quais horários este medicamento é tomado ao longo do dia.",
+      "doseOverride": "Dose",
+      "addTimeSlot": "Adicionar outro horário",
+      "removeTimeSlot": "Remover horário {{index}}"
     },
     "detail": {
       "deleteTitle": "Excluir medicamento",
@@ -994,6 +999,14 @@
       "saved": "Dose atualizada",
       "saveFailed": "Falha ao salvar: {{error}}",
       "site": "Local de aplicação"
+    },
+    "frequency": {
+      "onceDaily": "1x ao dia",
+      "bid": "2x ao dia (de 12 em 12 h)",
+      "tid": "3x ao dia (de 8 em 8 h)",
+      "qid": "4x ao dia (de 6 em 6 h)",
+      "prn": "Se necessário (SOS)",
+      "custom": "Personalizado"
     }
   },
   "mealBuilder": {
@@ -2239,7 +2252,8 @@
     "logDrinkFailed": "Não foi possível registrar essa bebida",
     "exerciseStatistics": "Estatísticas",
     "reportsLink": "Relatórios",
-    "ofCaloriesWithUnit": "de {{value}} {{unit}}"
+    "ofCaloriesWithUnit": "de {{value}} {{unit}}",
+    "customAmount": "Quantidade personalizada"
   },
   "syncScreen": {
     "healthConnectSettings": "Configurações do Health Connect",
@@ -2676,17 +2690,10 @@
     "duckMusicAccessibility": "Abaixar a música durante os avisos",
     "warmupCalculator": "Calculadora de aquecimento",
     "warmupCalculatorSubtitle": "A progressão, e os pesos para os quais ela arredonda, das séries de aquecimento que você adiciona a um exercício.",
-    "nowCard": "Cartão Agora",
-    "nowCardSubtitle": "Fixa a série a fazer agora acima da lista de exercícios: a meta em letras grandes, a foto do exercício, o que vem depois e Trocar para fazer outro exercício antes.",
-    "workoutView": "Visualização do treino",
-    "workoutViewSubtitle": "Lista mostra todos os exercícios em uma lista rolável; Foco mostra um exercício por vez, com um cartão de foto grande.",
-    "workoutViewGuidedSubtitle": "Treinos guiados sempre usam a lista. O Foco vale quando o modo guiado está desligado.",
     "focusMedia": "Foto do exercício",
     "focusMediaSubtitle": "Abre a visualização Foco com o cartão de foto grande ou uma miniatura pequena. Dá para mudar durante o treino.",
     "focusMediaLarge": "Grande",
     "focusMediaSmall": "Pequena",
-    "workoutViewList": "Lista",
-    "workoutViewFocus": "Foco",
     "plannedPlaceholders": "Usar os valores planejados como sugestão",
     "plannedPlaceholdersSubtitle": "Treinos iniciados a partir de um plano ou de um treino salvo sugerem o peso e as repetições planejados, em vez dos da última sessão. Vale a partir do próximo treino que você iniciar.",
     "plannedPlaceholdersAccessibility": "Usar os valores planejados como sugestão",
@@ -4259,9 +4266,7 @@
       "tapped": "Tocada",
       "tagWater": "Água • 500 mL",
       "logged": "Registrado",
-      "offlinePush": "Treino A",
       "offlineBadge": "Offline",
-      "offlineSets": "12 séries registradas",
       "offlineWaiting": "Esperando envio"
     },
     "features": {
@@ -4885,7 +4890,18 @@
       "enterEaten": "Informe o peso cozido que você comeu."
     },
     "queued": "Salvo neste celular",
-    "queuedMessage": "Ele será enviado quando o seu servidor estiver acessível."
+    "queuedMessage": "Ele será enviado quando o seu servidor estiver acessível.",
+    "quantity": {
+      "chips": {
+        "toolbar": "Operadores de quantidade",
+        "plus": "Mais",
+        "minus": "Menos",
+        "multiply": "Multiplicar",
+        "divide": "Dividir",
+        "parenOpen": "Abrir parênteses",
+        "parenClose": "Fechar parênteses"
+      }
+    }
   },
   "foodEntryMultiAdd": {
     "title": "Revisar",
@@ -6512,7 +6528,9 @@
     "configureMobile": "Adicione um recipiente de água para começar a acompanhar a hidratação.",
     "defaultContainer": "Padrão",
     "queued": "Salvo neste celular",
-    "queuedMessage": "Ele será enviado quando o seu servidor estiver acessível."
+    "queuedMessage": "Ele será enviado quando o seu servidor estiver acessível.",
+    "customAmountTitle": "Registrar quantidade personalizada",
+    "logAmount": "Registrar"
   },
   "waterContainers": {
     "title": "Recipientes de água",
@@ -9894,8 +9912,6 @@
     "calculatorTitle": "Calculadora de anilhas",
     "enterWeight": "Digite primeiro um peso para a série.",
     "collarsWeight": "presilhas {{weight}} {{unit}}",
-    "loadSummary": "{{perSide}} {{unit}} por lado · {{total}} {{unit}} no total",
-    "cannotLoad": "As suas anilhas não conseguem formar exatamente {{weight}} {{unit}}.",
     "nearestBelow": "Mais próximo abaixo: {{weight}} {{unit}}",
     "nearestAbove": "Mais próximo acima: {{weight}} {{unit}}",
     "shortBy": "{{diff}} {{unit}} abaixo da meta",
@@ -9925,7 +9941,6 @@
     "collarWeight": "Peso de uma presilha ({{unit}})",
     "resetToStandard": "Voltar ao padrão",
     "invalid": "Confira os pesos e os pares: os pesos têm no máximo 3 casas decimais, cada tamanho de anilha aparece uma vez só, e os pares são números inteiros até 20.",
-    "dismiss": "Fechar a calculadora de anilhas",
     "startFrom": "Começar de",
     "fewerPairs": "Menos pares de {{weight}}",
     "morePairs": "Mais pares de {{weight}}",
@@ -9946,11 +9961,6 @@
     "graphicNotExact": "As suas anilhas não conseguem formar exatamente {{weight}} {{unit}}.",
     "graphicNearest": "Anilhas: mais próximo {{weight}} {{unit}}",
     "graphicBelowBar": "Anilhas: mais leve que a barra",
-    "targetWeight": "Peso-alvo: {{weight}} {{unit}}",
-    "availableEquipment": "Equipamento disponível",
-    "manage": "Gerenciar",
-    "platesUnit": "Anilhas ({{unit}})",
-    "barUnit": "Barra ({{unit}})",
     "calculatorShort": "Calculadora",
     "barCard": "Barra {{number}}: {{name}}",
     "removeBarShort": "Remover",
@@ -12016,5 +12026,20 @@
       "all": "Avisar sobre mensagens dos coaches",
       "coach": "Avisar sobre {{name}}"
     }
+  },
+  "diarySelection": {
+    "count_one": "{{count}} selecionado",
+    "count_many": "{{count}} selecionados",
+    "count_other": "{{count}} selecionados",
+    "deleteConfirm_one": "Excluir {{count}} registro selecionado?",
+    "deleteConfirm_many": "Excluir {{count}} registros selecionados?",
+    "deleteConfirm_other": "Excluir {{count}} registros selecionados?",
+    "deleteFailed": "Não foi possível excluir alguns registros",
+    "move": "Mover",
+    "moveFailed": "Não foi possível mover os registros",
+    "moveMeal": "Mover refeição",
+    "moveTitle": "Mover registros",
+    "moveTo": "Mover para",
+    "moving": "Movendo…"
   }
 }

@@ -422,7 +422,13 @@
       "rampDown": "Down",
       "rampAmountLabel": "Weight added per set ({{unit}})",
       "rampPlaceholder": "Off ({{unit}})",
-      "rampHint": "Each working set after the first pre-fills this much heavier (or lighter) in the same workout. Warm-up and drop sets are skipped."
+      "rampHint": "Each working set after the first pre-fills this much heavier (or lighter) in the same workout. Warm-up and drop sets are skipped.",
+      "deloadAfterMisses": "Misses before deload",
+      "deloadPercent": "Deload %",
+      "amrapBonusReps": "AMRAP bonus at reps",
+      "amrapBonusMultiplier": "Increment multiple",
+      "optionOff": "Off",
+      "failureHint": "A missed session holds the weight; once more sessions in a row miss than allowed, the next one drops by the deload % (10% if empty). An AMRAP (or failure) last set reaching the bonus reps multiplies the next increase (2× if empty)."
     },
     "liveActivity": {
       "rest": "Rest",
@@ -598,7 +604,8 @@
         "pauseLabel": "Pause {{name}} animation",
         "playLabel": "Play {{name}} animation",
         "openFullScreen": "View {{name}} image full screen",
-        "openFullScreenHint": "Opens the image so you can zoom in"
+        "openFullScreenHint": "Opens the image so you can zoom in",
+        "expandFullScreen": "Open {{name}} image full screen"
       },
       "sets": {
         "weightHeader": "Weight ({{unit}})",
@@ -614,7 +621,9 @@
         "label": "Exercise {{number}} of {{total}}, {{name}}, {{status}}",
         "done": "done",
         "inProgress": "in progress",
-        "todo": "not started"
+        "todo": "not started",
+        "add": "Add",
+        "addExercise": "Add exercise"
       },
       "plan": "Plan: {{sets}} × {{reps}}",
       "lastTime": "Last time: {{sets}}",
@@ -622,7 +631,182 @@
       "next": "Next",
       "previousLabel": "Previous exercise, {{name}}",
       "nextLabel": "Next exercise, {{name}}",
-      "backToCurrent": "Back to current"
+      "backToCurrent": "Back to current",
+      "header": {
+        "position": "Exercise {{position}} of {{total}}",
+        "list": "Exercise list",
+        "heartRate": "Heart rate {{bpm}} bpm",
+        "calories": "Energy {{value}} {{unit}}"
+      },
+      "now": {
+        "label": "Now · {{name}}",
+        "set": "Set {{number}}/{{total}}",
+        "tapBack": "Tap: back",
+        "a11y": "Back to the current exercise"
+      },
+      "preview": {
+        "set": "Set",
+        "prev": "Prev",
+        "reps": "Reps",
+        "doNow": "Do it now",
+        "doNowLabel": "Do {{name}} now",
+        "doNowHeld": "Finish or cancel the hold first"
+      },
+      "superset": {
+        "title": "Superset {{letter}}",
+        "summary_one": "{{count}} round · {{order}}, rest after {{last}}",
+        "summary_other": "{{count}} rounds · {{order}}, rest after {{last}}",
+        "then": "then",
+        "round": "Round {{round}} · {{badge}}",
+        "prev": "Prev {{value}}",
+        "log": "Log set",
+        "logGoTo": "Log set · go to {{badge}}",
+        "seconds": "Sec",
+        "addRound": "Add round",
+        "matchRounds_one": "Match sets to {{count}} round",
+        "matchRounds_other": "Match sets to {{count}} rounds",
+        "done": "Superset done"
+      },
+      "hero": {
+        "label": "Set {{setNumber}} of {{total}}",
+        "setNumber": "Set {{setNumber}}",
+        "typedSet": "Set {{letter}}",
+        "fill": "Prev {{value}}",
+        "fillLabel": "Fill set {{setNumber}} with {{value}}",
+        "planReps_one": "Plan {{count}} rep",
+        "planReps_other": "Plan {{count}} reps",
+        "logSet": "Log set"
+      },
+      "plates": {
+        "perSide": "Per side:",
+        "onBar": "on a {{bar}} {{unit}} bar",
+        "nearest": "Nearest {{weight}} {{unit}}",
+        "perSideLower": "per side",
+        "calculator": "Plate calculator"
+      },
+      "planShort": "Plan {{sets}} × {{reps}}",
+      "lastTimeShort": "Last time {{sets}}",
+      "bestLabel": "Best",
+      "rest": {
+        "skip": "Skip rest",
+        "next": "Next: {{value}}",
+        "pausedTarget": "Rest paused · Target {{time}}",
+        "labelTarget": "Rest · Target {{time}}",
+        "minus15": "−15 s",
+        "plus15": "+15 s",
+        "resumeButton": "Resume",
+        "pauseButton": "Pause",
+        "skipShort": "Skip"
+      },
+      "hold": {
+        "startNow": "Start the hold now",
+        "end": "End the hold and log the set",
+        "getReady": "Get ready",
+        "holding": "Holding",
+        "plan": "Plan {{time}}",
+        "left": "left",
+        "held": "held",
+        "startNowButton": "Start now",
+        "cancel": "Cancel",
+        "endButton": "End hold",
+        "setNumber": "Set {{number}}",
+        "ready": "Ready",
+        "planWord": "plan",
+        "stopwatch": "stopwatch",
+        "timeSeconds": "Time (s)",
+        "timeInput": "Hold time in seconds",
+        "decreaseTime": "Decrease hold time",
+        "increaseTime": "Increase hold time",
+        "startHold": "Start hold",
+        "startsInShort": "starts in",
+        "pastPlan": "Past the plan",
+        "cap": "Cap {{time}}",
+        "overPlan": "over plan",
+        "logs": "logs {{time}}"
+      },
+      "exercises": {
+        "title": "Exercises",
+        "add": "Add exercise",
+        "undo": "Undo set",
+        "back": "Back to workout",
+        "end": "End workout",
+        "superset": "Superset",
+        "supersetHeader": "Superset",
+        "supersetMember": "superset {{badge}}",
+        "setsProgress": "{{done}}/{{total}} sets"
+      },
+      "setOptions": {
+        "title": "Set {{number}} options",
+        "metricColumn": "Metric column",
+        "metricHint": "Vol, 1RM and 10RM are calculated from weight and reps.",
+        "volume": "Vol",
+        "e1rm": "1RM",
+        "tenrm": "10RM"
+      },
+      "menu": {
+        "viewHint": "Instructions and history",
+        "restTimer": "Rest timer · {{duration}}",
+        "warmupsHint": "Calculated from your working weight"
+      },
+      "setTypes": {
+        "title": "Set types",
+        "link": "What do the types mean?",
+        "intro": "Tap the number of a set to change its type. Only normal sets are numbered.",
+        "normal": "A working set. Numbered 1, 2, 3 and the one overload progression applies to.",
+        "warmup": "A lighter set before the working sets. No number, no progression.",
+        "drop": "A lighter set right after a working set. \"Add {{sets}} drop sets\" in the menu adds {{sets}} at -{{percent}}% each.",
+        "failure": "A set taken to failure. Marked F, no number.",
+        "inTheTable": "In the table",
+        "colSet": "Set",
+        "colPrev": "Prev",
+        "colReps": "Reps",
+        "colVolume": "Vol"
+      },
+      "effort": {
+        "maxEffort": "Max effort",
+        "noneLeft": "Nothing left",
+        "repsLeft_one": "{{count}} rep left",
+        "repsLeft_other": "{{count}} reps left",
+        "scaleRpe": "Same scale as RPE, 1 to 10",
+        "scaleRir": "Reps in reserve, 0 to 5",
+        "question": "How hard was that set?",
+        "questionHold": "How hard was that hold?",
+        "questionCardio": "How hard was that?",
+        "easy": "Easy",
+        "max": "Max",
+        "lower": "Lower",
+        "higher": "Higher",
+        "skip": "Skip",
+        "save": "Save",
+        "rest": "Rest {{time}}",
+        "footer": "Only when Ask for effort is on. Rest already started at Log set."
+      },
+      "pr": {
+        "label": "Personal record",
+        "title": "New PR!",
+        "over": "{{gain}} over your previous best of {{previous}}",
+        "continue": "Continue · {{seconds}} s",
+        "autoClose": "Closes on its own after about 5 s"
+      },
+      "settings": {
+        "title": "Workout settings",
+        "askEffortSubtitle": "Shows the effort sheet after Log set here and on the watch (the same setting as Watch settings). Rest still starts at Log set. The metric column is chosen in the set table.",
+        "restTimer": "Rest timer",
+        "restTimerSubtitle": "Default length. ±15 s buttons on the rest bar.",
+        "restShorter": "Shorter default rest",
+        "restLonger": "Longer default rest",
+        "nowCard": "Now banner",
+        "nowCardSubtitle": "Shown only while you view another exercise. Tap it to return to the current one.",
+        "largeImage": "Large image on first set",
+        "largeImageSubtitle": "Shows the demo big before set 1, then minimizes to the thumbnail. Tap the image to enlarge it any time.",
+        "holdAtZero": "Timed hold at zero",
+        "holdAtZeroSubtitle": "Keep going: the timer counts up past zero so you can hold longer; tap to finish, or it stops by itself at 2× the plan time (a 45 s plan stops at 1:30). Log at zero: the hold ends and logs the plan time.",
+        "holdKeep": "Keep going",
+        "holdLog": "Log at zero",
+        "previousValues": "Previous values",
+        "previousValuesSubtitle": "Shown once per row in the table.",
+        "footnote": "One exercise per screen. The strip on top moves between exercises."
+      }
     }
   },
   "addSheet": {
@@ -766,7 +950,9 @@
       "labResults": "Lab results",
       "labResultsSubtitle": "Blood tests and other markers over time",
       "challenges": "Challenges",
-      "challengesSubtitle": "Group leaderboards with friends and family"
+      "challengesSubtitle": "Group leaderboards with friends and family",
+      "bloodPressure": "Blood pressure",
+      "bloodPressureSubtitle": "Readings, averages and trend"
     },
     "sleep": "Sleep",
     "healthTrendsSettings": "Health Trends",
@@ -820,7 +1006,10 @@
     "labResults": "Lab results",
     "labResultDetail": "Lab result",
     "labResultAdd": "Add lab result",
-    "labReportImport": "Import report"
+    "labReportImport": "Import report",
+    "bloodPressure": "Blood pressure",
+    "bloodPressureAdd": "Add reading",
+    "bloodPressureEdit": "Edit reading"
   },
   "activityShare": {
     "title": "Share Activity",
@@ -1541,15 +1730,8 @@
     "warmupCalculatorSubtitle": "The ramp, and the weights it rounds to, for warm-up sets you add to an exercise.",
     "treadmillStride": "Treadmill & stride",
     "treadmillStrideSubtitle": "See and set the stride used to estimate indoor distance, and correct a treadmill that reads long or short.",
-    "nowCard": "Now card",
-    "nowCardSubtitle": "Pin the set to do now above the exercise list: its target in large type, the exercise photo, what comes next, and Swap to do another exercise first.",
-    "workoutView": "Workout view",
-    "workoutViewSubtitle": "List shows every exercise in one scrolling list; Focus shows one exercise at a time with a large photo card.",
-    "workoutViewGuidedSubtitle": "Guided workouts always use the list. Focus applies when guided mode is off.",
-    "workoutViewList": "List",
-    "workoutViewFocus": "Focus",
     "focusMedia": "Exercise photo",
-    "focusMediaSubtitle": "Open the focus view with the large photo card or a small thumbnail. You can change it during the workout.",
+    "focusMediaSubtitle": "Show the exercise photo large or as a small thumbnail. You can change it during the workout.",
     "focusMediaLarge": "Large",
     "focusMediaSmall": "Small"
   },
@@ -2991,6 +3173,10 @@
       "title": "Oral care",
       "description": "Log brushing, flossing and the rest, with a daily goal and a streak. While it is off, brushing reminders stop and come back when you turn it on."
     },
+    "mindfulness": {
+      "title": "Mindfulness",
+      "description": "Log breathing and meditation sessions, with a breathing pacer and a meditation timer."
+    },
     "aiCoaches": {
       "title": "Coaches",
       "description": "AI coaches that watch your food, training and sleep and send a short message when something is worth saying."
@@ -2998,6 +3184,10 @@
     "nutriScore": {
       "title": "Nutri-Score",
       "description": "Show the Nutri-Score grade (A to E) on foods. It is a European label, so it is off by default."
+    },
+    "bloodPressure": {
+      "title": "Blood pressure",
+      "description": "Log blood pressure readings and follow the trend."
     }
   },
   "measurements": {
@@ -3688,10 +3878,14 @@
   "whatsNewPage": {
     "title": "What's New",
     "mockup": {
-      "offlinePush": "Push Day",
       "offlineBadge": "Offline",
-      "offlineSets": "12 sets logged",
       "offlineWaiting": "Waiting to upload",
+      "offlineQueueItems": "1 workout, 2 foods, 1 drink",
+      "offlineQueueAction": "Upload now",
+      "certificateTitle": "Client certificate",
+      "certificateBadge": "Experimental",
+      "certificateInstalled": "Certificate installed",
+      "certificateExpires": "Expires in 2028",
       "today": "TODAY",
       "kcalLeft": "kcal left",
       "in": "In",
@@ -3757,10 +3951,16 @@
       "logged": "Logged"
     },
     "features": {
+      "clientCertificate": {
+        "eyebrow": "CLIENT CERTIFICATES",
+        "headline": "Lock your server to your own devices",
+        "body": "If your reverse proxy requires a client certificate (mTLS), import your .p12 file under Server settings → Advanced options and the app presents it when it connects. This is experimental, so remove the certificate if something stops working.",
+        "cta": "Server settings"
+      },
       "offlineWorkouts": {
-        "eyebrow": "OFFLINE WORKOUTS",
-        "headline": "Train with no signal",
-        "body": "Start, log and finish a workout even when your server cannot be reached. It is kept on your phone and uploads by itself once you are back online. Long-press exercises in your library to keep their pictures offline too.",
+        "eyebrow": "OFFLINE",
+        "headline": "Workouts, food and water work offline",
+        "body": "Start, log and finish a workout, or log food and drinks, even when your server cannot be reached. Everything is kept on your phone and uploads by itself once you are back online. Settings → Offline shows what is still waiting, lets you upload now or choose a version when something changed elsewhere, and manages the data saved on this phone. Long-press exercises in your library to keep their pictures offline too.",
         "cta": "Offline settings"
       },
       "labResults": {
@@ -4610,7 +4810,12 @@
       "noMuscles": "No muscles recorded for {{name}}",
       "noMusclesHint": "Add its primary muscles in the exercise library to get suggestions.",
       "empty": "No alternatives found",
-      "catalogUnavailable": "Free Exercise DB is unavailable, so only your library is shown."
+      "catalogUnavailable": "Free Exercise DB is unavailable, so only your library is shown.",
+      "replaceWith": "Replace with {{name}}",
+      "replace": "Replace",
+      "cardsHint": "Swap for something similar. Logged sets stay with the new exercise.",
+      "similarHeading": "Similar exercises",
+      "otherEquipmentHeading": "Other equipment"
     }
   },
   "foodSearch": {
@@ -4784,6 +4989,11 @@
       "deleteWorkout": "Delete Workout"
     }
   },
+  "vo2Estimate": {
+    "include": "Use in VO2 max estimate",
+    "hint": "Turn off for a race, a trail run or a run with a bad heart rate reading. It still counts as a run everywhere else.",
+    "saveFailed": "Failed to update the VO2 max estimate"
+  },
   "calorieLink": {
     "action": "Link a synced workout",
     "linked": "Linked to a synced workout",
@@ -4942,6 +5152,31 @@
     "sections": {
       "exercises": "Exercises",
       "volume": "Volume"
+    },
+    "changes": {
+      "added": "{{name}} added.",
+      "removed": "{{name}} removed.",
+      "setTypes": "{{name}} set types changed.",
+      "superset": "{{name}} superset changed.",
+      "order": "Exercise order changed.",
+      "sets_one": "{{name}} {{count}} set, was {{before}}.",
+      "sets_other": "{{name}} {{count}} sets, was {{before}}."
+    },
+    "effort": {
+      "easy": "Easy",
+      "moderate": "Moderate",
+      "hard": "Hard",
+      "allOut": "All Out"
+    },
+    "focus": {
+      "niceWork": "Nice work",
+      "setsDone": "{{done}} of {{total}} sets done",
+      "time": "Time",
+      "avgBpm": "Avg bpm",
+      "zoneLegend": "Heart rate takes its zone colour (Zone 1–5)",
+      "howHard": "How hard",
+      "changedTitle": "You changed this workout",
+      "keepOriginal": "Keep original"
     }
   },
   "createFood": {
@@ -6067,7 +6302,16 @@
     "roundRest": "Round Rest",
     "rest": "Rest",
     "round": "Round",
-    "set": "Set"
+    "set": "Set",
+    "allSets": "All sets",
+    "roundRestPeriod": "Round rest period",
+    "restPeriod": "Rest period",
+    "pageHint": "Set it for every set, or one set at a time. New exercises start from your default rest.",
+    "lessLabel": "Subtract 15 seconds",
+    "moreLabel": "Add 15 seconds",
+    "less": "− 15 s",
+    "more": "+ 15 s",
+    "pageFootnote": "While resting, the timer is a taller bar inside the workout screen, and sets stay visible below it."
   },
   "pregnancyDueDate": {
     "errors": {
@@ -6168,6 +6412,8 @@
     "sets_one": "{{count}} set",
     "sets_other": "{{count}} sets",
     "drag": "Drag to reorder",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
     "title": "Reorder exercises",
     "doneHint": "Done reordering"
   },
@@ -6472,6 +6718,14 @@
     "noCustomSymptoms": "No custom symptoms created yet.",
     "createFirst": "+ Create Custom Symptom",
     "builtInTemplates": "Standard Templates",
+    "yourSymptoms": "Your Symptoms",
+    "hide": "Hide",
+    "hideA11y": "Hide {{name}}",
+    "show": "Show",
+    "showA11y": "Show {{name}}",
+    "hiddenSection": "Hidden",
+    "pickedUnavailable": "That symptom is no longer available. Pick another.",
+    "definitionsNotLoaded": "Your symptoms have not finished loading. Try again in a moment.",
     "namePlaceholder": "e.g. Migraine, Knee Pain, Acid Reflux",
     "categories": {
       "general": "General",
@@ -7588,19 +7842,7 @@
     "countdownOff": "Off",
     "countdownSeconds": "{{seconds}} s",
     "holdCountdownTitle": "Countdown before holds",
-    "holdCountdownSubtitle": "A 3, 2, 1 Get ready screen before a timed hold starts, so you can get into position. Tap it to skip.",
-    "mediaControlsTitle": "Media controls",
-    "mediaAccessTitle": "Now Playing track info",
-    "mediaAccessEnabledSubtitle": "Your watch shows the current song and artist while controlling phone media during workouts.",
-    "mediaAccessDisabledSubtitle": "Play, skip and volume controls work automatically. Allow Notification Access so your watch can also show the current song and artist. Other notifications are ignored.",
-    "mediaAccessEnabled": "Enabled",
-    "mediaAccessSetup": "Set up",
-    "mediaAccessA11yLabel": "{{title}}, {{status}}",
-    "mediaAccessDisclosureTitle": "Allow Notification Access?",
-    "mediaAccessDisclosureBody": "Android requires Notification Access to read the currently playing song and artist for your Wear OS watch. SparkyFitness only reads active media sessions and ignores your messages and other notifications.",
-    "mediaAccessOpenSettings": "Open Settings",
-    "mediaAccessOpenErrorTitle": "Unable to open Settings",
-    "mediaAccessOpenErrorBody": "Open Android Settings → Notifications → Notification read, reply & control and enable SparkyFitness Media Controls."
+    "holdCountdownSubtitle": "A 3, 2, 1 Get ready screen before a timed hold starts, so you can get into position. Tap it to skip."
   },
   "progressPhotos": {
     "card": {
@@ -7731,6 +7973,7 @@
       "nextUp": "Next up",
       "targetReps_one": "{{count}} rep",
       "targetReps_other": "{{count}} reps",
+      "fromHistory": "From your last workout. Plan values need \"Use planned values as placeholders\" in Workout settings.",
       "targetSeconds_one": "{{count}} second",
       "targetSeconds_other": "{{count}} seconds",
       "done": "All sets done. End the workout to save it.",
@@ -7761,7 +8004,7 @@
     }
   },
   "workoutFeedback": {
-    "title": "How did it feel?",
+    "title": "Notes for next time",
     "subtitle": "Your next suggestions adjust to this.",
     "difficulty": {
       "tooEasy": "Too easy",
@@ -10512,11 +10755,8 @@
   "plates": {
     "title": "Plates & bars",
     "calculatorTitle": "Plate calculator",
-    "dismiss": "Close plate calculator",
     "enterWeight": "Enter a weight for the set first.",
     "collarsWeight": "collars {{weight}} {{unit}}",
-    "loadSummary": "{{perSide}} {{unit}} per side · {{total}} {{unit}} total",
-    "cannotLoad": "Your plates cannot make exactly {{weight}} {{unit}}.",
     "nearestBelow": "Nearest below: {{weight}} {{unit}}",
     "nearestAbove": "Nearest above: {{weight}} {{unit}}",
     "shortBy": "{{diff}} {{unit}} short of the target",
@@ -10564,15 +10804,29 @@
     "graphicNotExact": "Your plates cannot make exactly {{weight}} {{unit}}.",
     "graphicNearest": "Plates: nearest {{weight}} {{unit}}",
     "graphicBelowBar": "Plates: lighter than the bar",
-    "targetWeight": "Target weight: {{weight}} {{unit}}",
-    "availableEquipment": "Available equipment",
-    "manage": "Manage",
-    "platesUnit": "Plates ({{unit}})",
-    "barUnit": "Bar ({{unit}})",
     "calculatorShort": "Calculator",
     "barCard": "Bar {{number}}: {{name}}",
     "removeBarShort": "Remove",
-    "barWeightUnit": "Weight ({{unit}})"
+    "barWeightUnit": "Weight ({{unit}})",
+    "editInventory": "Edit plate inventory",
+    "targetWeightLabel": "Target weight",
+    "setOf": "{{name}} · set {{number}}",
+    "perSideSummary": "{{plates}} · {{weight}} {{unit}} per side",
+    "drawingLabel": "Per side: {{plates}} {{unit}}",
+    "drawingEmpty": "Per side: no plates, empty bar",
+    "setNumber": "set {{number}}",
+    "barsHint": "Bars come from your equipment list.",
+    "nearbyWeights": "Nearby weights you can load",
+    "lighter": "Previous weight",
+    "heavier": "Next weight",
+    "lighterWeight": "Lighter: {{weight}} {{unit}}",
+    "heavierWeight": "Heavier: {{weight}} {{unit}}",
+    "useWeight": "Use {{weight}} {{unit}}",
+    "unitKg": "kg",
+    "unitLb": "lb",
+    "cantBeMade": "When the weight can't be made",
+    "oneSide": "One side of the bar",
+    "sheetBreakdown": "{{bar}} {{unit}} bar + {{plates}} {{unit}} of plates."
   },
   "trainingCalendar": {
     "load": {
@@ -11858,5 +12112,71 @@
       "reasonLimit": "Today's message limit is already reached.",
       "reasonNothing": "Nothing to say right now: no rule matches today's data, or the coaches already said it today."
     }
+  },
+  "imageLightbox": {
+    "zoomHint": "Pinch to zoom · double-tap to reset",
+    "pause": "Pause",
+    "play": "Play"
+  },
+  "bloodPressure": {
+    "add": "Add reading",
+    "latest": "Latest",
+    "average": "Average",
+    "morning": "Morning average",
+    "evening": "Evening average",
+    "homeAverage": "Home average",
+    "readingCount_one": "{{count}} reading",
+    "readingCount_other": "{{count}} readings",
+    "lastDays_one": "{{count}} day",
+    "lastDays_other": "{{count}} days",
+    "loadFailed": "Could not load your blood pressure readings.",
+    "empty": "No readings in this period yet. Add one to start following your blood pressure.",
+    "chartEmpty": "No readings yet",
+    "homeAtOrAbove_one": "Home average over {{count}} day (first day left out) is at or above 135/85.",
+    "homeAtOrAbove_other": "Home average over {{count}} days (first day left out) is at or above 135/85.",
+    "homeBelow_one": "Home average over {{count}} day (first day left out) is below 135/85.",
+    "homeBelow_other": "Home average over {{count}} days (first day left out) is below 135/85.",
+    "homeNeedsDays": "The home average needs readings on at least 5 different days.",
+    "hint": "Tap a reading to edit it. Readings from a device or health app keep their values and time, and you can add the arm, position, pulse and a note. Press and hold a reading to delete it.",
+    "disclaimer": "For your information only, not a diagnosis. Talk to a clinician about your readings.",
+    "deleteTitle": "Delete this reading?",
+    "deleteMessage": "A reading that came from a device can come back on the next sync.",
+    "deleteFailed": "Could not delete the reading",
+    "saveFailed": "Could not save the reading",
+    "duplicate": "A reading already exists at this exact time",
+    "systolic": "Systolic",
+    "diastolic": "Diastolic",
+    "pulse": "Pulse (bpm)",
+    "optional": "Optional",
+    "arm": "Arm",
+    "position": "Position",
+    "date": "Date",
+    "time": "Time",
+    "valuesInvalid": "Enter whole numbers in mmHg, with the systolic value above the diastolic one.",
+    "pulseInvalid": "Enter a pulse between 20 and 300.",
+    "dateFuture": "The date cannot be in the future.",
+    "timeFuture": "The time cannot be in the future.",
+    "syncedEditNote": "This reading came from a device or health app. Its values and time stay as measured; you can add the arm, position, pulse and a note.",
+    "note": "Note",
+    "notePlaceholder": "Add a note (optional)",
+    "categories": {
+      "normal": "Normal",
+      "elevated": "Elevated",
+      "stage1": "Stage 1",
+      "stage2": "Stage 2",
+      "severe": "Severe"
+    },
+    "arms": {
+      "left": "Left arm",
+      "right": "Right arm"
+    },
+    "positions": {
+      "sitting": "Sitting",
+      "standing": "Standing",
+      "lying": "Lying down",
+      "reclining": "Reclining"
+    },
+    "unit": "mmHg",
+    "pulseValue": "{{value}} bpm"
   }
 }

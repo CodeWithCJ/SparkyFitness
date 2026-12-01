@@ -1,3 +1,4 @@
+import DiaryMealSections from '../components/DiaryMealSections';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -716,6 +717,35 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     }
   };
 
+  const renderFoodSection = (entries: FoodEntry[], offline = false) => {
+    const foodProps = {
+      foodEntries: entries,
+      mealTypes,
+      goals: summary?.goals,
+      calorieGoal: summary?.calorieGoal,
+      onAddFood: () =>
+        navigation.navigate('FoodSearch', { date: selectedDate }),
+      onAdjustServing: (entry: FoodEntry) =>
+        servingSheetRef.current?.present(entry),
+      onPressMealType:
+        offline || diarySelection.isSelecting ? undefined : openMealTypeDetail,
+      getRowSelection: offline ? undefined : diarySelection.rowSelection,
+    };
+    if (!mealTypes.length || diarySelection.isSelecting)
+      return <FoodSummary {...foodProps} />;
+    return (
+      <DiaryMealSections
+        key={selectedDate}
+        {...foodProps}
+        date={selectedDate}
+        offline={offline}
+        onSearch={(mealTypeId) =>
+          navigation.navigate('FoodSearch', { date: selectedDate, mealTypeId })
+        }
+      />
+    );
+  };
+
   const renderOfflineDay = () => {
     const sessions = mergeWaitingWorkouts(
       offlineDay.saved ?? [],
@@ -772,18 +802,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             customNutrients={customNutrients}
           />
         ) : null}
-        {hasFoodDay ? (
-          <FoodSummary
-            foodEntries={offlineFood}
-            mealTypes={mealTypes}
-            goals={summary?.goals}
-            calorieGoal={summary?.calorieGoal}
-            onAdjustServing={(entry) => servingSheetRef.current?.present(entry)}
-            onAddFood={() =>
-              navigation.navigate('FoodSearch', { date: selectedDate })
-            }
-          />
-        ) : null}
+        {hasFoodDay ? renderFoodSection(offlineFood, true) : null}
         {offlineDay.saved == null && sessions.length === 0 && !hasFoodDay ? (
           <StatusView
             inline
@@ -890,7 +909,9 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             customNutrients={customNutrients}
           />
         )}
-        {isDayEmpty ? (
+        {isDayEmpty && mealTypes.length > 0 ? (
+          renderFoodSection(summary.foodEntries)
+        ) : isDayEmpty ? (
           <>
             <EmptyDayIllustration />
             <Button
@@ -910,22 +931,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
               day={selectedDate}
               navigation={navigation}
             />
-            <FoodSummary
-              foodEntries={summary.foodEntries}
-              mealTypes={mealTypes}
-              goals={summary.goals}
-              calorieGoal={summary.calorieGoal}
-              onAddFood={() =>
-                navigation.navigate('FoodSearch', { date: selectedDate })
-              }
-              onAdjustServing={(entry) =>
-                servingSheetRef.current?.present(entry)
-              }
-              onPressMealType={
-                diarySelection.isSelecting ? undefined : openMealTypeDetail
-              }
-              getRowSelection={diarySelection.rowSelection}
-            />
+            {renderFoodSection(summary.foodEntries)}
             <ExerciseSummary
               exerciseEntries={mergeWaitingWorkouts(
                 summary.exerciseEntries,

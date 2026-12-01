@@ -84,9 +84,13 @@ async function createWorkoutPreset(
             increment_type,
             increment_value,
             equipment_brand,
-            ramp_increment
+            ramp_increment,
+            failures_allowed,
+            deload_percent,
+            amrap_bonus_reps,
+            amrap_bonus_multiplier
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
           [
             newPreset.id,
             exercise.exercise_id,
@@ -99,6 +103,10 @@ async function createWorkoutPreset(
             exercise.increment_value ?? 5.0,
             exercise.equipment_brand ?? null,
             exercise.ramp_increment ?? null,
+            exercise.failures_allowed ?? null,
+            exercise.deload_percent ?? null,
+            exercise.amrap_bonus_reps ?? null,
+            exercise.amrap_bonus_multiplier ?? null,
           ]
         );
         const newExerciseId = exerciseResult.rows[0].id;
@@ -182,6 +190,10 @@ async function getWorkoutPresetByName(
                wpe.increment_value,
                wpe.equipment_brand,
                wpe.ramp_increment,
+               wpe.failures_allowed,
+               wpe.deload_percent,
+               wpe.amrap_bonus_reps,
+               wpe.amrap_bonus_multiplier,
                e.name as exercise_name,
                e.category as category,
                e.modality as modality,
@@ -251,6 +263,10 @@ async function getWorkoutPresets(userId: any, page = 1, limit = 10) {
                 wpe.increment_value,
                 wpe.equipment_brand,
                 wpe.ramp_increment,
+                wpe.failures_allowed,
+                wpe.deload_percent,
+                wpe.amrap_bonus_reps,
+                wpe.amrap_bonus_multiplier,
                 e.name as exercise_name,
                 e.category as category,
                 e.modality as modality,
@@ -313,6 +329,10 @@ async function getWorkoutPresetById(
                 wpe.increment_value,
                 wpe.equipment_brand,
                 wpe.ramp_increment,
+                wpe.failures_allowed,
+                wpe.deload_percent,
+                wpe.amrap_bonus_reps,
+                wpe.amrap_bonus_multiplier,
                 e.name as exercise_name,
                 e.category as category,
                 e.modality as modality,
@@ -397,9 +417,13 @@ async function updateWorkoutPreset(
               increment_type,
               increment_value,
               equipment_brand,
-              ramp_increment
+              ramp_increment,
+              failures_allowed,
+              deload_percent,
+              amrap_bonus_reps,
+              amrap_bonus_multiplier
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
             [
               presetId,
               exercise.exercise_id,
@@ -412,6 +436,10 @@ async function updateWorkoutPreset(
               exercise.increment_value ?? 5.0,
               exercise.equipment_brand ?? null,
               exercise.ramp_increment ?? null,
+              exercise.failures_allowed ?? null,
+              exercise.deload_percent ?? null,
+              exercise.amrap_bonus_reps ?? null,
+              exercise.amrap_bonus_multiplier ?? null,
             ]
           );
           const newExerciseId = exerciseResult.rows[0].id;
@@ -651,6 +679,10 @@ async function searchWorkoutPresets(
                wpe.increment_value,
                wpe.equipment_brand,
                wpe.ramp_increment,
+               wpe.failures_allowed,
+               wpe.deload_percent,
+               wpe.amrap_bonus_reps,
+               wpe.amrap_bonus_multiplier,
                e.name as exercise_name,
                e.category as category,
                e.modality as modality,

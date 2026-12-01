@@ -3,6 +3,7 @@ import { CalendarEntryLimitError } from '../utils/errors.js';
 import type { FoodVariantNutrientField } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
+import { SPORT_DETAIL_LATERAL_SQL } from './activityDetailsRepository.js';
 import {
   doseScale,
   supplementCountable,
@@ -1132,6 +1133,7 @@ interface RunCandidateRow {
   providerName: string | null;
   detailData: unknown;
   exerciseSourceId: string | null;
+  excludeFromVo2: boolean;
 }
 
 /**
@@ -1149,18 +1151,13 @@ async function getRunCandidates(
     const result = await client.query(
       `SELECT TO_CHAR(ee.entry_date, 'YYYY-MM-DD') AS day,
               ee.distance, ee.duration_minutes, ee.avg_heart_rate,
-              ee.elevation_gain_meters, ee.exercise_name, ee.category, ee.notes,
+              ee.elevation_gain_meters, ee.exclude_from_vo2_estimate,
+              ee.exercise_name, ee.category, ee.notes,
               d.provider_name, d.detail_data,
               x.source_id AS exercise_source_id
        FROM exercise_entries ee
        LEFT JOIN exercises x ON x.id = ee.exercise_id
-       LEFT JOIN LATERAL (
-         SELECT provider_name, detail_data
-         FROM exercise_entry_activity_details
-         WHERE exercise_entry_id = ee.id
-         ORDER BY CASE WHEN detail_type LIKE '%activity_data%' THEN 0 ELSE 1 END
-         LIMIT 1
-       ) d ON TRUE
+       LEFT JOIN LATERAL (${SPORT_DETAIL_LATERAL_SQL}) d ON TRUE
        WHERE ee.user_id = $1
          AND ee.entry_date BETWEEN $2 AND $3
          AND ee.distance > 0
@@ -1182,6 +1179,7 @@ async function getRunCandidates(
         provider_name: string | null;
         detail_data: unknown;
         exercise_source_id: string | null;
+        exclude_from_vo2_estimate: boolean | null;
       }) => ({
         day: row.day,
         distanceKm: Number(row.distance),
@@ -1194,6 +1192,7 @@ async function getRunCandidates(
         providerName: row.provider_name,
         detailData: row.detail_data,
         exerciseSourceId: row.exercise_source_id,
+        excludeFromVo2: row.exclude_from_vo2_estimate === true,
       })
     );
   } finally {

@@ -315,7 +315,12 @@
       "invalidNumber": "Ungültige Zahl",
       "invalidNumberMessage": "Bitte gib gültige numerische Werte für Stärke und Dosis ein.",
       "updateFailed": "Die Aktualisierung der Medikation ist fehlgeschlagen: {{error}}",
-      "createFailed": "Das Anlegen des Medikaments ist fehlgeschlagen: {{error}}"
+      "createFailed": "Das Anlegen des Medikaments ist fehlgeschlagen: {{error}}",
+      "scheduleAndFrequency": "Einnahmeplan & Zeiten",
+      "scheduleHint": "Lege fest, wie oft und wann dieses Medikament über den Tag verteilt eingenommen wird.",
+      "doseOverride": "Dosis",
+      "addTimeSlot": "Weitere Uhrzeit hinzufügen",
+      "removeTimeSlot": "Zeitfenster {{index}} entfernen"
     },
     "detail": {
       "deleteTitle": "Medikament löschen",
@@ -708,6 +713,14 @@
       "saved": "Dosis aktualisiert",
       "saveFailed": "Speichern fehlgeschlagen: {{error}}",
       "site": "Injektionsstelle"
+    },
+    "frequency": {
+      "onceDaily": "1x täglich",
+      "bid": "2x täglich",
+      "tid": "3x täglich",
+      "qid": "4x täglich",
+      "prn": "Bei Bedarf",
+      "custom": "Benutzerdefiniert"
     }
   },
   "mealBuilder": {
@@ -1599,7 +1612,8 @@
     "logDrinkFailed": "Dieses Getränk konnte nicht erfasst werden",
     "exerciseStatistics": "Statistiken",
     "reportsLink": "Berichte",
-    "ofCaloriesWithUnit": "von {{value}} {{unit}}"
+    "ofCaloriesWithUnit": "von {{value}} {{unit}}",
+    "customAmount": "Eigene Menge"
   },
   "syncScreen": {
     "healthConnectSettings": "Health-Connect-Einstellungen",
@@ -2033,13 +2047,6 @@
     "duckMusicAccessibility": "Musik bei Ansagen leiser stellen",
     "warmupCalculator": "Aufwärmrechner",
     "warmupCalculatorSubtitle": "Die Steigerung und die Gewichte, auf die gerundet wird, für Aufwärmsätze, die du einer Übung hinzufügst.",
-    "nowCard": "Jetzt-Karte",
-    "nowCardSubtitle": "Heftet den aktuellen Satz über die Übungsliste: Ziel in großer Schrift, Übungsfoto, was als Nächstes kommt, und „Tauschen“, um zuerst eine andere Übung zu machen.",
-    "workoutView": "Workout-Ansicht",
-    "workoutViewSubtitle": "„Liste“ zeigt alle Übungen in einer scrollbaren Liste; „Fokus“ zeigt jeweils eine Übung mit großer Fotokarte.",
-    "workoutViewGuidedSubtitle": "Geführte Workouts nutzen immer die Liste. „Fokus“ gilt, wenn der geführte Modus deaktiviert ist.",
-    "workoutViewList": "Liste",
-    "workoutViewFocus": "Fokus",
     "focusMedia": "Übungsfoto",
     "focusMediaSubtitle": "Öffne die Fokus-Ansicht mit der großen Fotokarte oder einer kleinen Vorschau. Du kannst dies während des Workouts anpassen.",
     "focusMediaLarge": "Groß",
@@ -3592,9 +3599,7 @@
       "logged": "Erfasst",
       "vitaminD": "Vitamin D",
       "offlineBadge": "Offline",
-      "offlineSets": "12 Sätze geloggt",
-      "offlineWaiting": "Wartet auf Upload",
-      "offlinePush": "Push-Tag"
+      "offlineWaiting": "Wartet auf Upload"
     },
     "features": {
       "medications": {
@@ -4207,7 +4212,18 @@
       "enterEaten": "Gib das gegessene Kochgewicht ein."
     },
     "queued": "Auf diesem Handy gespeichert",
-    "queuedMessage": "Wird hochgeladen, sobald dein Server erreichbar ist."
+    "queuedMessage": "Wird hochgeladen, sobald dein Server erreichbar ist.",
+    "quantity": {
+      "chips": {
+        "toolbar": "Mengenoperatoren",
+        "plus": "Plus",
+        "minus": "Minus",
+        "multiply": "Mal",
+        "divide": "Geteilt",
+        "parenOpen": "Klammer auf",
+        "parenClose": "Klammer zu"
+      }
+    }
   },
   "exerciseSearch": {
     "title": "Übungen",
@@ -6093,7 +6109,9 @@
     "configureMobile": "Füge einen Wasserbehälter hinzu, um mit dem Erfassen der Flüssigkeitszufuhr zu beginnen.",
     "defaultContainer": "Standard",
     "queued": "Auf diesem Handy gespeichert",
-    "queuedMessage": "Wird hochgeladen, sobald dein Server erreichbar ist."
+    "queuedMessage": "Wird hochgeladen, sobald dein Server erreichbar ist.",
+    "customAmountTitle": "Eigene Menge erfasen",
+    "logAmount": "Erfassen"
   },
   "waterContainers": {
     "title": "Wasserbehälter",
@@ -9699,8 +9717,6 @@
     "calculatorTitle": "Scheibenrechner",
     "enterWeight": "Gib zuerst ein Gewicht für den Satz ein.",
     "collarsWeight": "Verschlüsse {{weight}} {{unit}}",
-    "loadSummary": "{{perSide}} {{unit}} pro Seite · {{total}} {{unit}} gesamt",
-    "cannotLoad": "Mit deinen Scheiben lassen sich nicht genau {{weight}} {{unit}} auflegen.",
     "nearestBelow": "Nächster Wert darunter: {{weight}} {{unit}}",
     "nearestAbove": "Nächster Wert darüber: {{weight}} {{unit}}",
     "shortBy": "{{diff}} {{unit}} unter dem Ziel",
@@ -9710,7 +9726,7 @@
     "tooLarge": "Dieser Bestand ist zu groß für die Suche. Entferne einige Scheiben oder Paare.",
     "barKind": {
       "barbell": "Langhantel",
-      "womens": "Frauenstange",
+      "womens": "Leichte Langhantel",
       "ez": "SZ-Stange",
       "trap": "Trap Bar",
       "other": "Andere Stange"
@@ -9730,7 +9746,6 @@
     "collarWeight": "Gewicht eines Verschlusses ({{unit}})",
     "resetToStandard": "Auf Standard zurücksetzen",
     "invalid": "Prüfe Gewichte und Paare: Gewichte haben höchstens 3 Nachkommastellen, jede Scheibengröße kommt nur einmal vor, und Paare sind ganze Zahlen bis 20.",
-    "dismiss": "Scheibenrechner schließen",
     "startFrom": "Ausgangspunkt",
     "fewerPairs": "Weniger Paare zu {{weight}}",
     "morePairs": "Mehr Paare zu {{weight}}",
@@ -9749,11 +9764,6 @@
     "graphicNotExact": "Mit deinen Scheiben lassen sich nicht genau {{weight}} {{unit}} zusammenstellen.",
     "graphicNearest": "Scheiben: nächster Wert {{weight}} {{unit}}",
     "graphicBelowBar": "Scheiben: leichter als die Stange",
-    "targetWeight": "Zielgewicht: {{weight}} {{unit}}",
-    "availableEquipment": "Verfügbare Ausrüstung",
-    "manage": "Verwalten",
-    "platesUnit": "Scheiben ({{unit}})",
-    "barUnit": "Stange ({{unit}})",
     "calculatorShort": "Rechner",
     "barCard": "Stange {{number}}: {{name}}",
     "removeBarShort": "Entfernen",
@@ -11772,5 +11782,18 @@
       "sent_one": "{{count}} neue Nachricht. Öffne den Chat zum Lesen.",
       "sent_other": "{{count}} neue Nachrichten. Öffne den Chat zum Lesen."
     }
+  },
+  "diarySelection": {
+    "deleteFailed": "Einige Einträge konnten nicht gelöscht werden",
+    "move": "Verschieben",
+    "moveFailed": "Einträge konnten nicht verschoben werden",
+    "moveMeal": "Mahlzeit verschieben",
+    "moveTitle": "Einträge verschieben",
+    "moveTo": "Verschieben nach",
+    "moving": "Wird verschoben…",
+    "count_one": "{{count}} ausgewählt",
+    "count_other": "{{count}} ausgewählt",
+    "deleteConfirm_one": "{{count}} ausgewählten Eintrag löschen?",
+    "deleteConfirm_other": "{{count}} ausgewählte Einträge löschen?"
   }
 }

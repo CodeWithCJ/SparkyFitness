@@ -51,6 +51,8 @@ import {
   SafeRecipeImport,
   SafeMealPlans,
   SafeLabReportImport,
+  SafeBloodPressure,
+  SafeBloodPressureAdd,
   SafeLabResultAdd,
   SafeLabResultDetail,
   SafeLabResults,
@@ -764,6 +766,20 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.trainingCalendar', { defaultValue: 'Training calendar' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
           />
           <Stack.Screen
+            name="BloodPressure"
+            component={SafeBloodPressure}
+            options={createStackScreenOptions(t('screens.bloodPressure', { defaultValue: 'Blood pressure' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
+          />
+          <Stack.Screen
+            name="BloodPressureAdd"
+            component={SafeBloodPressureAdd}
+            options={createStackScreenOptions(t('screens.bloodPressureAdd', { defaultValue: 'Add reading' }), {
+              presentation: 'modal',
+              headerBackButtonDisplayMode: 'minimal',
+              ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+            })}
+          />
+          <Stack.Screen
             name="LabResults"
             component={SafeLabResults}
             options={createStackScreenOptions(t('screens.labResults', { defaultValue: 'Lab results' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
@@ -1172,7 +1188,9 @@ function AppContent() {
             component={SafeWorkoutComplete}
             options={{
               headerShown: false,
-              gestureEnabled: true,
+              // Swiping back would skip the post-workout actions, and it
+              // fights the effort slider's drag; Done leaves the screen.
+              gestureEnabled: false,
             }}
           />
           <Stack.Screen

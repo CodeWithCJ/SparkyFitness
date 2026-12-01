@@ -32,6 +32,7 @@ SparkyFitness adalah platform pelacakan kebugaran self-hosted yang terdiri dari:
 - Server backend (API + penyimpanan data)
 - Frontend berbasis web
 - Aplikasi seluler native untuk iOS dan Android
+- Aplikasi pendamping untuk Apple Watch dan Wear OS
 
 Platform ini menyimpan dan mengelola data kesehatan di infrastruktur yang Anda kendalikan, tanpa bergantung pada layanan pihak ketiga.
 
@@ -39,6 +40,7 @@ Platform ini menyimpan dan mengelola data kesehatan di infrastruktur yang Anda k
 
 - Pelacakan nutrisi, olahraga, hidrasi, tidur, puasa, suasana hati, dan ukuran tubuh
 - Penetapan target dan check-in harian
+- [Aplikasi Apple Watch dan Wear OS](https://codewithcj.github.io/SparkyFitness/mobile-app/watch-apps): target, air, berat badan, puasa, obat, latihan, dan komplikasi tampilan jam
 - Grafik interaktif dan laporan jangka panjang
 - Beberapa profil pengguna dan akses keluarga
 - Tema terang dan gelap
@@ -71,34 +73,63 @@ Sebagian besar aplikasi hanya melakukan satu hal. Satu aplikasi nutrisi yang bag
 
 **[Lihat perbandingan lengkapnya →](https://codewithcj.github.io/SparkyFitness/features/comparison)** — 17 aplikasi dari kategori self-hosted, nutrisi, spesialis, dan ekosistem perangkat, beserta di mana masing-masing mengungguli kami.
 
-## Integrasi Kesehatan & Perangkat
+## Integrasi Kesehatan, Perangkat & Data
 
-SparkyFitness dapat menyinkronkan data dari berbagai platform kesehatan dan kebugaran:
+SparkyFitness terintegrasi dengan platform eksternal, perangkat wearable, dan basis data referensi di bidang kesehatan, nutrisi, dan kebugaran:
+
+### Wearable & Platform Kesehatan
 
 - **Apple Health** (iOS)
 - **Google Health Connect** (Android)
-- **Google Health API** 
-- **Fitbit**
+- **Google Health API**
 - **Garmin Connect**
-- **Withings**
-- **Polar Flow** 
+- **Fitbit**
+- **Polar Flow**
 - **Oura**
-- **Hevy**
-- **OpenFoodFacts**
-- **USDA**
-- **Fatsecret**
-- **Nutritionix**
-- **Mealie**
-- **Tandoor**
-- **Strava** (diuji sebagian)
+- **Withings**
 - **COROS**
-- **Norish**
-- **Yazio** (menggunakan API tidak resmi)
+- **Amazfit / Zepp** (eksperimental, melalui ZeppBridge)
+
+### Latihan & Pelacakan Aktivitas
+
+- **Strava** (diuji sebagian)
+- **Hevy**
+- **Liftosaur**
+- **Intervals.icu**
+
+### Basis Data Makanan & Nutrisi
+
+- **Open Food Facts**
+- **USDA FoodData Central**
+- **CookTool** (bahan referensi USDA)
+- **NutrientGraph** (basis data graf multibahasa dengan dataset USDA & CIQUAL Prancis)
+- **food-info.org** (panel komposisi makanan)
+- **FatSecret**
+- **Nutritionix**
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
-- **Free Exercise DB** (Github)
+- **Norish**
+- **Yazio** (menggunakan API tidak resmi)
+
+### Pengelola Resep
+
+- **Mealie**
+- **Tandoor**
+
+### Pustaka Latihan
+
+- **Free Exercise DB** (GitHub)
 - **Wger**
+
+### Suplemen & Mikronutrien
+
+- **NIH Dietary Supplement Label Database**
+
+### Rute & Cuaca
+
+- **Valhalla** (analisis elevasi & rute)
+- **Open-Meteo** (cuaca historis & prakiraan)
 
 Integrasi secara otomatis menyinkronkan data aktivitas seperti langkah, sesi latihan, dan tidur, beserta metrik kesehatan seperti berat badan dan ukuran tubuh, ke server SparkyFitness Anda.
 
@@ -110,7 +141,12 @@ SparkyAI menyediakan antarmuka percakapan untuk mencatat data dan meninjau kemaj
 - Unggah foto makanan untuk pencatatan makanan otomatis
 - Menyimpan riwayat percakapan untuk pertanyaan lanjutan
 
-Catatan: Fitur AI saat ini masih dalam tahap beta.
+### Penyedia AI yang Didukung (BYOK & Lokal)
+
+- **Lokal & Self-Hosted**: Ollama, kompatibel dengan OpenAI (LocalAI, vLLM, LM Studio)
+- **Penyedia Cloud**: OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Mistral, xAI (Grok), Perplexity
+
+Catatan: Fitur AI sepenuhnya opsional.
 
 ## Instalasi
 

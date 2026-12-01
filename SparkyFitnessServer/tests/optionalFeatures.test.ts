@@ -4,6 +4,7 @@ import {
   FEATURE_KEYS,
   FEATURE_PLATFORMS,
   MAX_FEATURE_CHOICES,
+  OPTIONAL_FEATURES,
   featureChoicesPatchSchema,
   featureChoicesResponseSchema,
   featureChoicesSchema,
@@ -29,12 +30,14 @@ function keys(count: number, value: boolean | null = true) {
 }
 
 describe('optional features registry', () => {
-  it('lists cycle, stored in cycle_settings, then medications, lab results, oral care, AI coaches and Nutri-Score, chosen per app', () => {
+  it('lists cycle, stored in cycle_settings, then medications, lab results, blood pressure, oral care, mindfulness, AI coaches and Nutri-Score, chosen per app', () => {
     expect(FEATURE_KEYS).toEqual([
       'cycle',
       'medications',
       'labResults',
+      'bloodPressure',
       'oralCare',
+      'mindfulness',
       'aiCoaches',
       'nutriScore',
     ]);
@@ -48,7 +51,9 @@ describe('optional features registry', () => {
     expect(featureStorage('cycle')).toBe('cycleSettings');
     expect(featureStorage('medications')).toBe('choices');
     expect(featureStorage('labResults')).toBe('choices');
+    expect(featureStorage('bloodPressure')).toBe('choices');
     expect(featureStorage('oralCare')).toBe('choices');
+    expect(featureStorage('mindfulness')).toBe('choices');
   });
 
   it('keeps choices for the website and the mobile app', () => {
@@ -59,7 +64,9 @@ describe('optional features registry', () => {
     expect(isFeatureKey('cycle')).toBe(true);
     expect(isFeatureKey('labResults')).toBe(true);
     expect(isFeatureKey('medications')).toBe(true);
+    expect(isFeatureKey('bloodPressure')).toBe(true);
     expect(isFeatureKey('oralCare')).toBe(true);
+    expect(isFeatureKey('mindfulness')).toBe(true);
     expect(isFeatureKey('notAFeature')).toBe(false);
     // Inherited object members are not features.
     expect(isFeatureKey('toString')).toBe(false);
@@ -234,6 +241,48 @@ describe('oral care on and off', () => {
 
   it('owns no custom measurement categories', () => {
     expect(FEATURE_CUSTOM_CATEGORIES.oralCare).toBeUndefined();
+  });
+});
+
+describe('mindfulness on and off', () => {
+  it('sits in the Wellbeing group, stored in feature_choices', () => {
+    expect(OPTIONAL_FEATURES.mindfulness).toMatchObject({
+      group: 'wellbeing',
+      defaultEnabled: true,
+      storage: 'choices',
+    });
+  });
+
+  it.each(FEATURE_PLATFORMS)('is on by default (%s)', (platform) => {
+    for (const choices of [undefined, null, {}, { web: {}, mobile: {} }]) {
+      expect(
+        isFeatureEnabled('mindfulness', platform, {
+          choices,
+          cycleEnabled: undefined,
+        })
+      ).toBe(true);
+      expect(
+        isFeatureExplicitlyOff('mindfulness', platform, {
+          choices,
+          cycleEnabled: undefined,
+        })
+      ).toBe(false);
+    }
+  });
+
+  it('is turned off in one app only', () => {
+    const sources = {
+      choices: { web: { mindfulness: false } },
+      cycleEnabled: undefined,
+    };
+    expect(isFeatureEnabled('mindfulness', 'web', sources)).toBe(false);
+    expect(isFeatureExplicitlyOff('mindfulness', 'web', sources)).toBe(true);
+    expect(isFeatureEnabled('mindfulness', 'mobile', sources)).toBe(true);
+    expect(isFeatureEnabledAnywhere('mindfulness', sources)).toBe(true);
+  });
+
+  it('owns no custom measurement categories', () => {
+    expect(FEATURE_CUSTOM_CATEGORIES.mindfulness).toBeUndefined();
   });
 });
 

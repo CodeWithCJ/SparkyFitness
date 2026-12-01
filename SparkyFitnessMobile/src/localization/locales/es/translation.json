@@ -542,13 +542,6 @@
     "duckMusicAccessibility": "Bajar música durante los avisos",
     "warmupCalculator": "Calculadora de calentamiento",
     "warmupCalculatorSubtitle": "La progresión y el redondeo de pesos para las series de calentamiento que añadas a un ejercicio.",
-    "nowCard": "Tarjeta 'Ahora'",
-    "nowCardSubtitle": "Fija la serie a realizar ahora sobre la lista de ejercicios: su objetivo en letra grande, la foto del ejercicio, lo que sigue y Cambiar para hacer otro ejercicio primero.",
-    "workoutView": "Vista de entrenamiento",
-    "workoutViewSubtitle": "Lista muestra todos los ejercicios en un desplazamiento continuo; Enfoque muestra un ejercicio a la vez con una tarjeta grande de foto.",
-    "workoutViewGuidedSubtitle": "Los entrenamientos guiados siempre usan la lista. Enfoque se aplica cuando el modo guiado está desactivado.",
-    "workoutViewList": "Lista",
-    "workoutViewFocus": "Enfoque",
     "focusMedia": "Foto del ejercicio",
     "focusMediaSubtitle": "Abre la vista de enfoque con la tarjeta de foto grande o una miniatura pequeña. Puedes cambiarlo durante el entrenamiento.",
     "focusMediaLarge": "Grande",
@@ -1145,6 +1138,10 @@
       "selected_one": "{{count}} seleccionado",
       "selected_many": "{{count}} seleccionados",
       "selected_other": "{{count}} seleccionados"
+    },
+    "foodResultCard": {
+      "tapForFullNutrition": "Toca para ver la nutrición completa",
+      "tapForNutrition": "Toca para ver la nutrición"
     }
   },
   "foodForm": {
@@ -6187,9 +6184,7 @@
       "tapped": "Escaneada",
       "tagWater": "Agua • 500 mL",
       "logged": "Registrado",
-      "offlinePush": "Día de empuje",
       "offlineBadge": "Sin conexión",
-      "offlineSets": "12 series registradas",
       "offlineWaiting": "Pendiente de subida"
     },
     "features": {
@@ -9808,8 +9803,6 @@
     "calculatorTitle": "Calculadora de discos",
     "enterWeight": "Primero introduce un peso para la serie.",
     "collarsWeight": "topes {{weight}} {{unit}}",
-    "loadSummary": "{{perSide}} {{unit}} por lado · {{total}} {{unit}} en total",
-    "cannotLoad": "Tus discos no pueden sumar exactamente {{weight}} {{unit}}.",
     "nearestBelow": "Más cercano por debajo: {{weight}} {{unit}}",
     "nearestAbove": "Más cercano por encima: {{weight}} {{unit}}",
     "shortBy": "Te faltan {{diff}} {{unit}} para alcanzar el objetivo",
@@ -9839,7 +9832,6 @@
     "collarWeight": "Peso de un tope ({{unit}})",
     "resetToStandard": "Restablecer a estándar",
     "invalid": "Comprueba los pesos y pares: los pesos tienen como máximo 3 decimales, cada tamaño de disco aparece una sola vez y los pares son números enteros de hasta 20.",
-    "dismiss": "Cerrar calculadora de discos",
     "startFrom": "Empezar desde",
     "fewerPairs": "Menos pares de {{weight}}",
     "morePairs": "Más pares de {{weight}}",
@@ -9854,11 +9846,6 @@
     "graphicNotExact": "Tus discos no permiten alcanzar exactamente {{weight}} {{unit}}.",
     "graphicNearest": "Discos: valor más cercano {{weight}} {{unit}}",
     "graphicBelowBar": "Discos: más ligeros que la barra",
-    "targetWeight": "Peso objetivo: {{weight}} {{unit}}",
-    "availableEquipment": "Equipamiento disponible",
-    "manage": "Gestionar",
-    "platesUnit": "Discos ({{unit}})",
-    "barUnit": "Barra ({{unit}})",
     "calculatorShort": "Calculadora",
     "barCard": "Barra {{number}}: {{name}}",
     "removeBarShort": "Eliminar",
@@ -11232,5 +11219,128 @@
     "selectedCount_one": "{{count}} seleccionado",
     "selectedCount_many": "{{count}} seleccionados",
     "selectedCount_other": "{{count}} seleccionados"
+  },
+  "coaches": {
+    "saved": "Guardado.",
+    "saveFailed": "No se pudieron guardar tus ajustes de entrenadores.",
+    "previewFailed": "No se pudo comprobar este entrenador.",
+    "because": "Motivo: {{reason}}",
+    "rulesToggle": "Cuándo interviene",
+    "settings": {
+      "title": "Entrenadores",
+      "description": "Entrenadores de IA que analizan tus datos e intervienen cuando importa",
+      "turnOn": "Activar entrenadores",
+      "loadError": "No se pudieron cargar tus entrenadores.",
+      "weekday": "Se ejecuta en",
+      "focusHabit": "Hábito en el que enfocarse",
+      "noHabit": "Ninguno aún"
+    },
+    "aboutMe": {
+      "title": "Sobre mí",
+      "description": "Tus entrenadores y el chat con Sparky usan esta información. Puedes cambiarla o borrarla en cualquier momento.",
+      "diet": "Dieta",
+      "tone": "Tono",
+      "notSet": "No definido",
+      "foodsAvoid": "Alimentos a evitar",
+      "foodsPrefer": "Alimentos que me gustan",
+      "notes": "Cualquier otra cosa que los entrenadores deban saber",
+      "allergies": "Alergias",
+      "noAllergies": "Ninguna guardada.",
+      "allergiesHint": "Se gestiona en Ajustes → Nutrición y Dieta → Preferencias de alérgenos.",
+      "clear": "Borrar todo"
+    },
+    "diets": {
+      "omnivore": "Sin restricciones",
+      "vegetarian": "Vegetariana",
+      "vegan": "Vegana",
+      "pescatarian": "Pescetariana",
+      "keto": "Keto",
+      "halal": "Halal",
+      "kosher": "Kosher",
+      "other": "Otra"
+    },
+    "tones": {
+      "friendly": "Cercano y breve",
+      "direct": "Directo",
+      "encouraging": "Motivador",
+      "neutral": "Neutral"
+    },
+    "schedule": {
+      "title": "Cuándo revisan los entrenadores",
+      "description": "Los entrenadores solo revisan tus datos en estas horas, en tu propia zona horaria, y solo intervienen si hay algo que valga la pena comentar.",
+      "checkInTime": "Hora de revisión",
+      "removeTime": "Eliminar esta hora",
+      "addTime": "Añadir una hora",
+      "maxMessages": "Como máximo este número de mensajes al día"
+    },
+    "pause": {
+      "title": "Pausar entrenadores",
+      "description": "¿Enfermedad, viaje o lesión? Los entrenadores se mantendrán en silencio hasta la fecha que elijas.",
+      "until": "Pausado hasta {{date}}.",
+      "untilLabel": "Hasta",
+      "reason": "Motivo",
+      "pause": "Pausar",
+      "resume": "Reanudar ahora",
+      "reasons": {
+        "sick": "Enfermedad",
+        "travel": "De viaje",
+        "injury": "Lesión",
+        "other": "Otro"
+      }
+    },
+    "list": {
+      "title": "Tus entrenadores",
+      "cost": "Los entrenadores solo usan tu proveedor de IA cuando coincide una regla. Sin uno, recibirás un mensaje fijo breve en su lugar.",
+      "create": "Crea tu propio entrenador",
+      "limit": "Has alcanzado el límite de {{count}} entrenadores propios.",
+      "aiDecides": "La IA decide cuándo interviene."
+    },
+    "preview": {
+      "button": "¿Intervendría en este momento?",
+      "yes": "Sí, diría esto:",
+      "no": "No. Nada coincide en este momento, así que se mantendría en silencio.",
+      "today": "Vista previa de hoy",
+      "aiDecides": "La IA decide en cada revisión, así que no hay nada que comprobar aquí."
+    },
+    "thread": {
+      "sparky": "Sparky",
+      "label": "Chatear con",
+      "readOnly": "Añade un proveedor de IA en Ajustes para responder a tus entrenadores."
+    },
+    "names": {
+      "recovery": "Recuperación",
+      "consistency": "Constancia",
+      "nutrition": "Nutrición",
+      "sleep_recovery": "Sueño y recuperación",
+      "custom": "Entrenador",
+      "daily_outlook": "Perspectiva diaria",
+      "weekly_review": "Resumen semanal",
+      "training": "Entrenamiento",
+      "habits": "Hábitos"
+    },
+    "descriptions": {
+      "recovery": "Supervisa el entrenamiento y la comida juntos para garantizar que consumas suficiente proteína y carbohidratos tras sesiones intensas.",
+      "consistency": "Detecta días sin registrar y rachas, y te ayuda a retomar la rutina de forma suave.",
+      "nutrition": "Analiza la proteína, fibra, calorías y agua de hoy respecto a tus objetivos.",
+      "sleep_recovery": "Compara el sueño de anoche con tu promedio habitual y tu entrenamiento reciente.",
+      "daily_outlook": "Cada mañana: exige más, mantén el nivel o tómatelo con calma hoy, según tu sueño y entrenamiento reciente.",
+      "weekly_review": "Una vez a la semana: cómo fue la semana y, si tu tendencia de peso lo sugiere, un nuevo objetivo de calorías para aplicar.",
+      "training": "Analiza tus levantes y propone cambios en el plan cuando sea momento de aumentar peso o aflojar.",
+      "habits": "Te ayuda con un pequeño hábito a la vez, con una breve revisión por la noche."
+    },
+    "when": {
+      "morning": "Mañana",
+      "evening": "Noche",
+      "any": "Cualquier revisión",
+      "first_morning": "Primera revisión matutina",
+      "weekday": "Una vez a la semana",
+      "after_workout": "Después de un entrenamiento"
+    },
+    "units": {
+      "percent": "%",
+      "hours": "h",
+      "minutes": "min",
+      "days": "días"
+    }
   }
 }

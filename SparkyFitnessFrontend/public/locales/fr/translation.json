@@ -5847,12 +5847,14 @@
       "startDateRequired": "Date de début (Obligatoire)",
       "weekdays": "Sélectionner des jours",
       "supplementDoseScaling": "Chaque entrée correspond à {{dose}} portions ; les valeurs nutritionnelles saisies par portion sont donc multipliées par {{dose}}.",
-      "servingsPerLog": "Portions par bûche",
-      "cycleOff": "Jours de congé",
-      "cycleOn": "Jours de travail",
+      "servingsPerLog": "Portions par prise",
+      "cycleOff": "Jours d'arrêt",
+      "cycleOn": "Jours de prise",
       "doseAmount": "Quantité de la dose (priorité manuelle)",
       "time": "Moment de la journée",
-      "supplementDoseScalingEnergy": "Chaque prise compte {{dose}} portions : {{dose}} × {{perDose}} {{unit}} = {{total}} {{unit}}."
+      "supplementDoseScalingEnergy": "Chaque prise compte {{dose}} portions : {{dose}} × {{perDose}} {{unit}} = {{total}} {{unit}}.",
+      "editRule": "Modifier la règle",
+      "saveRule": "Enregistrer la règle"
     },
     "reports": {
       "logTableTitle": "Tableau du journal des médicaments",
@@ -6087,12 +6089,29 @@
     "scheduleManager": {
       "eGForPainFor": "ex. Contre la douleur, contre le mal de tête",
       "noScheduleRulesConfiguredYet": "Aucune règle de programme configurée pour l'instant.",
-      "deleteScheduleRule": "Supprimer la règle de programme"
+      "deleteScheduleRule": "Supprimer la règle de programme",
+      "editScheduleRule": "Modifier la règle de prise"
     },
     "todayMedications": {
       "prn": "PRN"
     },
-    "glp1Name": "GLP-1"
+    "glp1Name": "GLP-1",
+    "form": {
+      "scheduleAndFrequency": "Fréquence et horaires",
+      "scheduleHint": "Indiquez à quelle fréquence et à quelles heures ce médicament est pris dans la journée.",
+      "doseOverride": "Dose",
+      "addTimeSlot": "Ajouter un horaire",
+      "defaultDosePlaceholder": "{{dose}} (par défaut)",
+      "timeSlotLabel": "Horaire {{index}}"
+    },
+    "frequency": {
+      "onceDaily": "Une fois par jour",
+      "bid": "2 fois par jour (BID)",
+      "tid": "3 fois par jour (TID)",
+      "qid": "4 fois par jour (QID)",
+      "prn": "Au besoin",
+      "custom": "Personnalisée"
+    }
   },
   "chat": {
     "toolCategories": {
@@ -10044,7 +10063,9 @@
       "couldNotAddSchedule": "Impossible d'ajouter le programme.",
       "scheduleAdded": "Programme ajouté.",
       "couldNotDeleteSchedule": "Impossible de supprimer le programme.",
-      "scheduleDeleted": "Programme supprimé."
+      "scheduleDeleted": "Programme supprimé.",
+      "couldNotUpdateSchedule": "Impossible de mettre à jour le programme.",
+      "scheduleUpdated": "Programme mis à jour."
     },
     "usePregnancy": {
       "failedToLoadAppointments": "Échec du chargement des rendez-vous.",

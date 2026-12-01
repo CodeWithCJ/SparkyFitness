@@ -283,6 +283,8 @@ describe('WorkoutPresetDetailScreen', () => {
           increment_value: 2.5,
           equipment_brand: 'Rogue',
           ramp_increment: -4.54,
+          failures_allowed: 1,
+          amrap_bonus_reps: 10,
           sets: [buildSet({ id: 's-1', set_number: 1, reps: 5, weight: 100 })],
         },
       ],
@@ -310,6 +312,10 @@ describe('WorkoutPresetDetailScreen', () => {
           increment_value: 2.5,
           equipment_brand: 'Rogue',
           ramp_increment: -4.54,
+          failures_allowed: 1,
+          deload_percent: null,
+          amrap_bonus_reps: 10,
+          amrap_bonus_multiplier: null,
           sets: [
             {
               set_number: 1,

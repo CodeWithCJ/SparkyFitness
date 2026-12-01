@@ -235,6 +235,33 @@ describe('foodCoreService.createFood', () => {
     expect(result).toEqual(storedFood);
   });
 
+  it('keeps the default variant when it backfills an image', async () => {
+    const defaultVariant = { id: 'variant-1', calories: 250 };
+    const existingFood = makeExistingFood({
+      images: [],
+      default_variant: defaultVariant,
+    });
+    // @ts-expect-error TS(2339): mock typing on the repository default export
+    foodRepository.findFoodByBarcode.mockResolvedValue(existingFood);
+    // The UPDATE ... RETURNING row has no joined default_variant.
+    const { default_variant: _dropped, ...bareRow } = existingFood;
+    // @ts-expect-error TS(2339): mock typing on the repository default export
+    foodRepository.updateFood.mockResolvedValue({
+      ...bareRow,
+      images: ['/uploads/foods/food-existing-456/f.jpg'],
+    });
+
+    const result = await foodCoreService.createFood(
+      TEST_USER_ID,
+      makeFoodData({ image_url: 'https://images.openfoodfacts.org/f.jpg' })
+    );
+
+    expect(result).toMatchObject({
+      default_variant: defaultVariant,
+      images: ['/uploads/foods/food-existing-456/f.jpg'],
+    });
+  });
+
   it('does not overwrite images the existing food already has', async () => {
     const existingFood = makeExistingFood({
       images: ['/uploads/foods/food-existing-456/mine.jpg'],

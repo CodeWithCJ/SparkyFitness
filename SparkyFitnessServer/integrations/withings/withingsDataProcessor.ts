@@ -4,8 +4,14 @@ import { saveDailyVo2Max } from '../../utils/vo2MaxDailySummary.js';
 import exerciseRepository from '../../models/exercise.js';
 import exerciseEntryRepository from '../../models/exerciseEntry.js';
 import sleepRepository from '../../models/sleepRepository.js';
-import { instantToDay, isValidTimeZone } from '@workspace/shared';
+import {
+  BLOOD_PRESSURE_CATEGORIES,
+  instantToDay,
+  isValidTimeZone,
+} from '@workspace/shared';
+import { HEALTH_TYPE_DISPLAY_NAMES } from '../../utils/healthCategoryDisplayNames.js';
 import activityDetailsRepository from '../../models/activityDetailsRepository.js';
+import { recordSyncedBloodPressure } from '../../services/bloodPressureSyncService.js';
 import type {
   WithingsCustomMeasurement,
   WithingsMeasureGroup,
@@ -52,18 +58,21 @@ const WITHINGS_METRIC_MAPPING = {
     categoryName: 'Fat Mass Weight',
     frequency: 'Daily',
   },
+  // Systolic and diastolic arrive in the same measure group with the same
+  // timestamp, so each needs its own category or one overwrites the other
+  // (#3844). They use the categories the phone and CSV import already fill.
   9: {
     name: 'Diastolic Blood Pressure',
     unit: 'mmHg',
     type: 'custom_measurement',
-    categoryName: 'Blood Pressure',
+    categoryName: BLOOD_PRESSURE_CATEGORIES.diastolic,
     frequency: 'Hourly',
   },
   10: {
     name: 'Systolic Blood Pressure',
     unit: 'mmHg',
     type: 'custom_measurement',
-    categoryName: 'Blood Pressure',
+    categoryName: BLOOD_PRESSURE_CATEGORIES.systolic,
     frequency: 'Hourly',
   },
   11: {
@@ -307,6 +316,28 @@ const WITHINGS_METRIC_MAPPING = {
     frequency: 'Daily',
   },
 };
+
+// The unit of each category when every metric stored in it uses the same one.
+// Categories that mix units (Metabolism holds kcal and years, Sleep Metrics a
+// count, a score and seconds) are left out, so a new one is labelled 'health'
+// instead of the unit of whichever metric happened to create it.
+const CATEGORY_UNITS: ReadonlyMap<string, string> = (() => {
+  const units = new Map<string, Set<string>>();
+  for (const info of Object.values(WITHINGS_METRIC_MAPPING) as {
+    categoryName?: string;
+    unit?: string;
+  }[]) {
+    if (!info.categoryName || !info.unit) continue;
+    const seen = units.get(info.categoryName) ?? new Set<string>();
+    seen.add(info.unit);
+    units.set(info.categoryName, seen);
+  }
+  return new Map(
+    [...units]
+      .filter(([, seen]) => seen.size === 1)
+      .map(([name, seen]) => [name, [...seen][0]])
+  );
+})();
 async function processWithingsMeasures(
   userId: string,
   createdByUserId: string,
@@ -338,6 +369,13 @@ async function processWithingsMeasures(
     const entryDate = instantToDay(timestamp * 1000, timezone); // Convert Unix timestamp to YYYY-MM-DD
     const measurementsToUpsert = {};
     const customMeasurementsToUpsert = [];
+    // Withings measure types 10 (systolic), 9 (diastolic) and 11 (pulse) of one
+    // group are one blood pressure reading.
+    const bloodPressure: {
+      systolic?: number;
+      diastolic?: number;
+      pulse?: number;
+    } = {};
     for (const measure of group.measures) {
       // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message
       const metricInfo = WITHINGS_METRIC_MAPPING[measure.type];
@@ -345,6 +383,9 @@ async function processWithingsMeasures(
         // Withings measures often come with a 'unit' field which is a power of 10.
         // E.g., weight in kg with unit 0 means actual kg, unit -1 means 0.1 kg.
         let value = measure.value * Math.pow(10, measure.unit); // Use measure.unit from Withings API for scaling
+        if (measure.type === 10) bloodPressure.systolic = value;
+        if (measure.type === 9) bloodPressure.diastolic = value;
+        if (measure.type === 11) bloodPressure.pulse = value;
         // Apply unit conversions for check_in_measurement types if needed
         if (
           metricInfo.type === 'check_in_measurement' &&
@@ -409,6 +450,20 @@ async function processWithingsMeasures(
           'withings'
         );
       }
+    }
+    // Blood pressure also goes to vitals_entries, the single home of readings.
+    if (
+      bloodPressure.systolic !== undefined ||
+      bloodPressure.diastolic !== undefined
+    ) {
+      await recordSyncedBloodPressure(userId, createdByUserId, [
+        {
+          entryDate,
+          timestamp: new Date(timestamp * 1000).toISOString(),
+          sourceProvider: 'withings',
+          ...bloodPressure,
+        },
+      ]);
     }
   }
 }
@@ -526,6 +581,17 @@ async function processWithingsHeartData(
           'Withings'
         );
       }
+      await recordSyncedBloodPressure(userId, createdByUserId, [
+        {
+          entryDate,
+          timestamp: entryTimestamp,
+          // @ts-expect-error TS(2339): Property 'bloodpressure' does not exist on type 'n... Remove this comment to see the full error message
+          systolic: Number(series.bloodpressure.systole),
+          // @ts-expect-error TS(2339): Property 'bloodpressure' does not exist on type 'n... Remove this comment to see the full error message
+          diastolic: Number(series.bloodpressure.diastole),
+          sourceProvider: 'withings',
+        },
+      ]);
       log(
         'info',
         `Upserted Withings heart-rate-sync blood pressure for user ${userId} on ${entryDate}.`
@@ -801,6 +867,7 @@ async function upsertCustomMeasurementLogic(
     entryTimestamp,
     frequency,
   } = customMeasurement;
+  const displayName = HEALTH_TYPE_DISPLAY_NAMES[categoryName];
   let category = await measurementRepository.getCustomCategories(userId);
   category = category.find(
     (cat: { name: string }) => cat.name === categoryName
@@ -811,8 +878,10 @@ async function upsertCustomMeasurementLogic(
     const newCategoryData = {
       user_id: userId,
       name: categoryName,
+      display_name: displayName ?? null,
       frequency: frequency, // 'Daily', 'Hourly', 'All', 'Unlimited'
-      measurement_type: 'health', // Or a more specific type if available
+      // The UI shows measurement_type as the unit (mmHg, bpm, kg, ...).
+      measurement_type: CATEGORY_UNITS.get(categoryName) ?? 'health',
       data_type: typeof value === 'number' ? 'numeric' : 'text',
       created_by_user_id: createdByUserId,
     };
@@ -825,6 +894,15 @@ async function upsertCustomMeasurementLogic(
     );
   } else {
     categoryId = category.id;
+    // Name a category the phone created before display names existed.
+    if (displayName && !category.display_name) {
+      await measurementRepository.updateCustomCategory(
+        categoryId,
+        userId,
+        createdByUserId,
+        { display_name: displayName }
+      );
+    }
   }
   // Upsert the custom measurement entry
   await measurementRepository.upsertCustomMeasurement(

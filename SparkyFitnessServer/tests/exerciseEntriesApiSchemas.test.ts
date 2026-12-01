@@ -355,7 +355,7 @@ describe('Exercise entry API schemas', () => {
     expect(result.success).toBe(false);
   });
 
-  it('rejects more than 3 recent sessions', () => {
+  it('accepts up to 6 recent sessions and rejects more', () => {
     const session = {
       entryDate: '2026-05-19',
       sets: [{ setNumber: 1, setType: null, weight: 100, reps: 5 }],
@@ -363,9 +363,15 @@ describe('Exercise entry API schemas', () => {
     const result = runSchema('exerciseStatsResponseSchema', {
       bestSet: null,
       lastSet: null,
-      recentSessions: [session, session, session, session],
+      recentSessions: Array.from({ length: 7 }, () => session),
     });
     expect(result.success).toBe(false);
+    const six = runSchema('exerciseStatsResponseSchema', {
+      bestSet: null,
+      lastSet: null,
+      recentSessions: Array.from({ length: 6 }, () => session),
+    });
+    expect(six.success).toBe(true);
   });
 
   it('keeps workout_format on progress rows', () => {

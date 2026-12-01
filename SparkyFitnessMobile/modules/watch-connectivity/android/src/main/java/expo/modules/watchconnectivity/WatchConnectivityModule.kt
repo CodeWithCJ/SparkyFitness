@@ -7078,18 +7078,6 @@ class WatchConnectivityModule : Module() {
     AsyncFunction("takeDroppedHeartRateBatchCount") {
       WatchConnectivityHub.takeDroppedHeartRateBatchCount()
     }
-
-    AsyncFunction("isMediaAccessEnabled") {
-      val ctx = appContext.reactContext ?: return@AsyncFunction false
-      PhoneMediaBridge.isMediaAccessEnabled(ctx)
-    }
-
-    AsyncFunction("openMediaAccessSettings") {
-      val ctx = appContext.reactContext
-      if (ctx != null) {
-        PhoneMediaBridge.openMediaAccessSettings(ctx)
-      }
-    }
   }
 
   private fun registerWearListeners(context: Context) {

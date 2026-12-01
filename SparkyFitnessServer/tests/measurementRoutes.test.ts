@@ -646,4 +646,41 @@ describe('Measurement Routes - POST /api/measurements/custom-categories', () => 
       error: 'A category named "Waist" already exists.',
     });
   });
+
+  it('answers 400 with the allowed values for an unknown frequency', async () => {
+    const res = await request(app)
+      .post('/api/measurements/custom-categories')
+      .send({ name: 'Bad', frequency: 'Unlimited', measurement_type: 'unit' });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toContain('All, Daily, Hourly');
+    expect(measurementService.createCustomCategory).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 for an unknown frequency on update', async () => {
+    const res = await request(app)
+      .put(
+        '/api/measurements/custom-categories/3fa85f64-5717-4562-b3fc-2c963f66afa6'
+      )
+      .send({ frequency: 'Weekly' });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('still accepts a frequency padded with spaces', async () => {
+    vi.mocked(measurementService.createCustomCategory).mockResolvedValue({
+      id: 'c1',
+    } as never);
+
+    const res = await request(app)
+      .post('/api/measurements/custom-categories')
+      .send({ name: 'Pad', frequency: ' All ', measurement_type: 'unit' });
+
+    expect(res.statusCode).toBe(201);
+    expect(measurementService.createCustomCategory).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ frequency: 'All' })
+    );
+  });
 });

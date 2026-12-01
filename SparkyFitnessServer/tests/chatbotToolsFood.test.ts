@@ -71,6 +71,7 @@ vi.mock('../models/foodRepository', () => ({
     getFoodsWithPagination: vi.fn(),
     countFoods: vi.fn(),
     getFoodById: vi.fn(),
+    findFoodByBarcode: vi.fn(),
     getFoodEntryById: vi.fn(),
     getFoodVariantById: vi.fn(),
     updateFoodVariant: vi.fn(),
@@ -3596,7 +3597,7 @@ describe('create_food', () => {
     );
 
     expect(result).toBe(
-      '✅ Food "Chicken Fingers" created with 520 kcal per 4 pieces.'
+      '✅ Food "Chicken Fingers" created with 520 kcal per 4 pieces.\nfood_id: 11111111-1111-4111-8111-111111111111, variant_id: 22222222-2222-4222-8222-222222222222'
     );
     expect(foodCoreService.createFood).toHaveBeenCalledWith(
       'user-1',
@@ -3676,7 +3677,7 @@ describe('create_food', () => {
     );
 
     expect(result).toBe(
-      '✅ Food "Protein Bar" created with 220 kcal per 1 serving.'
+      '✅ Food "Protein Bar" created with 220 kcal per 1 serving.\nfood_id: 11111111-1111-4111-8111-111111111111, variant_id: 22222222-2222-4222-8222-222222222222'
     );
     expect(foodCoreService.createFood).toHaveBeenCalledWith('user-1', {
       user_id: 'user-1',
@@ -3814,7 +3815,7 @@ describe('create_food', () => {
     );
 
     expect(result).toBe(
-      '✅ Food "Rice" created with 130 kcal per 100 g. Also logged to Lunch for 2026-06-10.'
+      '✅ Food "Rice" created with 130 kcal per 100 g. Also logged to Lunch for 2026-06-10.\nfood_id: 11111111-1111-4111-8111-111111111111, variant_id: 22222222-2222-4222-8222-222222222222, entry_id: 33333333-3333-4333-8333-333333333333'
     );
     expect(foodCoreService.createFood).toHaveBeenCalledWith(
       'user-1',
@@ -3867,7 +3868,7 @@ describe('create_food', () => {
     );
 
     expect(result).toBe(
-      '✅ Food "Tasting Menu" created with 1200 kcal per 1 serving. Also logged to Dinner for 2026-06-10. Saved as Quick Add — hidden from your food list and search.'
+      '✅ Food "Tasting Menu" created with 1200 kcal per 1 serving. Also logged to Dinner for 2026-06-10. Saved as Quick Add — hidden from your food list and search.\nfood_id: 11111111-1111-4111-8111-111111111111, variant_id: 22222222-2222-4222-8222-222222222222, entry_id: 33333333-3333-4333-8333-333333333333'
     );
     expect(foodCoreService.createFood).toHaveBeenCalledWith(
       'user-1',
@@ -3926,7 +3927,9 @@ describe('create_food', () => {
       opts
     );
 
-    expect(result).toBe('✅ Food "Oats" created with 380 kcal per 100 g.');
+    expect(result).toBe(
+      '✅ Food "Oats" created with 380 kcal per 100 g.\nfood_id: 11111111-1111-4111-8111-111111111111, variant_id: 22222222-2222-4222-8222-222222222222'
+    );
     expect(foodCoreService.createFood).toHaveBeenCalledWith(
       'user-1',
       expect.objectContaining({ is_quick_food: false })
@@ -3971,7 +3974,7 @@ describe('create_food', () => {
     );
 
     expect(result).toBe(
-      '✅ Food "Dumpling" created with 380 kcal per 1 piece. Also logged 2 piece to Dinner for 2026-06-10.'
+      '✅ Food "Dumpling" created with 380 kcal per 1 piece. Also logged 2 piece to Dinner for 2026-06-10.\nfood_id: 11111111-1111-4111-8111-111111111111, variant_id: 22222222-2222-4222-8222-222222222222, entry_id: 33333333-3333-4333-8333-333333333333'
     );
     expect(foodCoreService.createFood).toHaveBeenCalledWith(
       'user-1',
@@ -7691,7 +7694,7 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
       expect.objectContaining({ source: 'ai_estimate', ai_confidence: 'low' })
     );
     expect(result).toBe(
-      '✅ Food "Wiener Schnitzel mit Kartoffeln" created with 850 kcal per 1 serving. The food is an AI estimate (low confidence).'
+      '✅ Food "Wiener Schnitzel mit Kartoffeln" created with 850 kcal per 1 serving. The food is an AI estimate (low confidence).\nfood_id: 11111111-1111-4111-8111-111111111111, variant_id: 22222222-2222-4222-8222-222222222222'
     );
   });
 
@@ -8171,6 +8174,9 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
   });
 
   it('does not report an estimate when an existing food came back unchanged', async () => {
+    vi.mocked(foodRepository.findFoodByBarcode).mockResolvedValue({
+      id: FOOD_ID,
+    } as never);
     vi.mocked(foodCoreService.createFood).mockResolvedValue({
       id: FOOD_ID,
       name: 'Skyr',
@@ -8196,8 +8202,65 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
       opts
     );
 
-    expect(result).toContain('✅ Food "Skyr" created');
+    expect(result).toContain(
+      'Food "Skyr" already exists with that barcode and was reused as it is'
+    );
+    expect(result).toContain('the values you sent were not saved');
+    expect(result).not.toContain('created');
     expect(result).not.toContain('AI estimate');
+    expect(result).toContain(`food_id: ${FOOD_ID}, variant_id: ${VARIANT_ID}`);
+  });
+
+  it('does not call a reused barcode food Quick Add', async () => {
+    vi.mocked(foodRepository.findFoodByBarcode).mockResolvedValue({
+      id: FOOD_ID,
+    } as never);
+    vi.mocked(foodCoreService.createFood).mockResolvedValue({
+      id: FOOD_ID,
+      name: 'Skyr',
+      default_variant: { id: VARIANT_ID, serving_size: 100, serving_unit: 'g' },
+    });
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_food',
+        food_name: 'Skyr',
+        calories: 63,
+        protein: 11,
+        carbs: 4,
+        fat: 0.2,
+        barcode: '4001234567890',
+        is_quick_food: true,
+        meal_type: 'snacks',
+      },
+      opts
+    );
+
+    expect(result).toContain('was reused as it is');
+    expect(result).not.toContain('Quick Add');
+  });
+
+  it('leaves out variant_id when the created food has no variant', async () => {
+    vi.mocked(foodCoreService.createFood).mockResolvedValue({
+      id: FOOD_ID,
+      name: 'Skyr',
+      default_variant: null,
+    } as never);
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_food',
+        food_name: 'Skyr',
+        calories: 63,
+        protein: 11,
+        carbs: 4,
+        fat: 0.2,
+      },
+      opts
+    );
+
+    expect(result).toContain(`food_id: ${FOOD_ID}`);
+    expect(result).not.toContain('variant_id');
   });
 
   it('marks a returned estimate even when the request sent no confidence', async () => {

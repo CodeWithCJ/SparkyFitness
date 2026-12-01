@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import workoutPresetService from '../services/workoutPresetService.js';
 import workoutPresetRoutes from '../routes/workoutPresetRoutes.js';
@@ -231,6 +233,95 @@ describe('workoutPresetRoutes request validation', () => {
     const body = {
       ...base,
       exercises: [{ ...base.exercises[0], ramp_increment: 10000 }],
+    };
+
+    const { statusCode } = await invokeRoute('post', '/', { body });
+
+    expect(statusCode).toBe(400);
+    expect(workoutPresetService.createWorkoutPreset).not.toHaveBeenCalled();
+  });
+
+  it('passes failure handling and AMRAP bonus settings through on create', async () => {
+    const base = validCreateBody();
+    const body = {
+      ...base,
+      exercises: [
+        {
+          ...base.exercises[0],
+          failures_allowed: 1,
+          deload_percent: 10,
+          amrap_bonus_reps: 10,
+          amrap_bonus_multiplier: 2,
+        },
+      ],
+    };
+
+    const { statusCode } = await invokeRoute('post', '/', { body });
+
+    expect(statusCode).toBe(201);
+    const [, data] = vi.mocked(workoutPresetService.createWorkoutPreset).mock
+      .calls[0];
+    expect(data.exercises[0]).toMatchObject({
+      failures_allowed: 1,
+      deload_percent: 10,
+      amrap_bonus_reps: 10,
+      amrap_bonus_multiplier: 2,
+    });
+  });
+
+  it('keeps a decimal deload and multiplier as sent', async () => {
+    const base = validCreateBody();
+    const body = {
+      ...base,
+      exercises: [
+        {
+          ...base.exercises[0],
+          deload_percent: 12.5,
+          amrap_bonus_multiplier: 1.25,
+        },
+      ],
+    };
+
+    const { statusCode } = await invokeRoute('post', '/', { body });
+
+    expect(statusCode).toBe(201);
+    const [, data] = vi.mocked(workoutPresetService.createWorkoutPreset).mock
+      .calls[0];
+    expect(data.exercises[0]).toMatchObject({
+      deload_percent: 12.5,
+      amrap_bonus_multiplier: 1.25,
+    });
+  });
+
+  it('stores the decimals in unconstrained numeric columns', () => {
+    // numeric(p, s) would round 1.25 to 1.3, and 1.01 to 1.0, which fails
+    // the multiplier check and rolls the preset save back.
+    const sql = readFileSync(
+      fileURLToPath(
+        new URL(
+          '../db/migrations/20261129120000_add_failure_handling_to_workout_preset_exercises.sql',
+          import.meta.url
+        )
+      ),
+      'utf8'
+    );
+    expect(sql).toMatch(/deload_percent numeric,/);
+    expect(sql).toMatch(/amrap_bonus_multiplier numeric;/);
+  });
+
+  it.each([
+    ['failures_allowed', 6],
+    ['failures_allowed', 1.5],
+    ['deload_percent', 0],
+    ['deload_percent', 60],
+    ['amrap_bonus_reps', 0],
+    ['amrap_bonus_multiplier', 1],
+    ['amrap_bonus_multiplier', 6],
+  ])('rejects %s = %s with 400', async (field, value) => {
+    const base = validCreateBody();
+    const body = {
+      ...base,
+      exercises: [{ ...base.exercises[0], [field]: value }],
     };
 
     const { statusCode } = await invokeRoute('post', '/', { body });

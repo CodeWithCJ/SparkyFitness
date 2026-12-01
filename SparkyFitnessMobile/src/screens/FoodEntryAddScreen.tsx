@@ -140,6 +140,7 @@ import {
   buildLocalUnitVariants,
   buildLocalVariantOptions,
   convertEquivalentVariantQuantity,
+  equivalentQuantityOnSwitch,
   foodInfoToUnitVariant,
   formatQuantityUnitLabel,
   formatServingSizeDisplay,
@@ -1219,6 +1220,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
 
   const handleVariantChange = useCallback(
     (variantId: string) => {
+      const previousVariantId = selectedVariantId;
       setSelectedVariantId(variantId);
       setSelectedVariantOverride(null);
       setAdjustedValues(null);
@@ -1229,6 +1231,20 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       if (localVariant) {
         if (recipeImportTarget && recipeUnit === localVariant.servingUnit)
           return;
+        // Between units saved as equal, keep the same amount of food.
+        const sameFoodAmount = recipeImportTarget
+          ? undefined
+          : equivalentQuantityOnSwitch(
+              variants,
+              previousVariantId,
+              variantId,
+              quantity,
+              displayValues
+            );
+        if (sameFoodAmount !== undefined) {
+          setQuantityText(formatServingSizeDisplay(sameFoodAmount));
+          return;
+        }
         const amount = recipeImportTarget
           ? recipeImportInitialQuantity(
               parseQuantityInput(quantityText),
@@ -1264,6 +1280,10 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       recipeImportTarget,
       recipeUnit,
       quantityText,
+      quantity,
+      selectedVariantId,
+      variants,
+      displayValues,
     ]
   );
 

@@ -2603,7 +2603,7 @@ fun NowPlayingPage(store: MediaControlStore, isCurrentPage: Boolean = true) {
         primaryText = stringResource(
           if (remote.isPlaying) R.string.now_playing_playing_on_phone else R.string.now_playing_phone_media
         )
-        secondaryText = stringResource(R.string.now_playing_enable_track_info)
+        secondaryText = null
         primaryColor = SparkyColors.Cyan
       }
       remote != null && remote.hasMetadataAccess -> {
