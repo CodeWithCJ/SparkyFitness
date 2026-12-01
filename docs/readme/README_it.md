@@ -107,7 +107,7 @@ Nell'app si possono cercare tredici provider: i database qui sotto tranne Nutrit
 - **NutrientGraph** (database a grafo multilingue con i dataset USDA e del CIQUAL francese)
 - **food-info.org** (pannello di composizione degli alimenti)
 - **FatSecret**
-- **Nutritionix** (obsoleto; non è tra i 13 provider ricercabili)
+- **Nutritionix** (obsoleto; ancora ricercabile dove è già configurato un provider Nutritionix attivo, non incluso nei 13)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

@@ -107,7 +107,7 @@ SparkyFitness는 건강, 영양, 피트니스 분야의 외부 플랫폼, 웨어
 - **NutrientGraph** (USDA 및 프랑스 CIQUAL 데이터셋을 담은 다국어 그래프 데이터베이스)
 - **food-info.org** (식품 성분 패널)
 - **FatSecret**
-- **Nutritionix** (레거시, 검색 가능한 13개 제공자에 포함되지 않음)
+- **Nutritionix** (레거시, 활성 Nutritionix 제공자가 이미 설정된 경우 계속 검색 가능, 13개에는 포함되지 않음)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

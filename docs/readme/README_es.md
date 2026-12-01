@@ -107,7 +107,7 @@ En la aplicación se pueden buscar trece proveedores: las bases de datos de abaj
 - **NutrientGraph** (base de datos en grafo multilingüe con los conjuntos de datos del USDA y del CIQUAL francés)
 - **food-info.org** (panel de composición de alimentos)
 - **FatSecret**
-- **Nutritionix** (heredado; no es uno de los 13 proveedores con búsqueda)
+- **Nutritionix** (heredado; sigue permitiendo búsquedas donde ya hay un proveedor Nutritionix activo; no se cuenta entre los 13)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

@@ -107,7 +107,7 @@ SparkyFitness は、健康・栄養・フィットネスの分野で、外部プ
 - **NutrientGraph**（USDA とフランスの CIQUAL のデータセットを収録した多言語グラフデータベース）
 - **food-info.org**（食品成分パネル）
 - **FatSecret**
-- **Nutritionix** （旧式。検索可能な13プロバイダーには含まれません）
+- **Nutritionix** （旧式。有効な Nutritionix プロバイダーが設定済みの場合は引き続き検索できますが、13には含まれません）
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

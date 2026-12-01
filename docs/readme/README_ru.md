@@ -107,7 +107,7 @@ SparkyFitness интегрируется с внешними платформа�
 - **NutrientGraph** (многоязычная графовая база данных с наборами данных USDA и французской CIQUAL)
 - **food-info.org** (панель состава продуктов)
 - **FatSecret**
-- **Nutritionix** (устаревший; не входит в 13 провайдеров с поиском)
+- **Nutritionix** (устаревший; поиск по нему работает там, где уже настроен активный провайдер Nutritionix; в число 13 не входит)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

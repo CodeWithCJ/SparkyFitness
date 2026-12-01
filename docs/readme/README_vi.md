@@ -107,7 +107,7 @@ Có thể tìm kiếm mười ba nhà cung cấp trong ứng dụng: các cơ s�
 - **NutrientGraph** (cơ sở dữ liệu đồ thị đa ngôn ngữ với bộ dữ liệu USDA và CIQUAL của Pháp)
 - **food-info.org** (bảng thành phần thực phẩm)
 - **FatSecret**
-- **Nutritionix** (cũ; không nằm trong 13 nhà cung cấp có thể tìm kiếm)
+- **Nutritionix** (cũ; vẫn tìm kiếm được nếu đã cấu hình nhà cung cấp Nutritionix đang hoạt động, không tính trong 13)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

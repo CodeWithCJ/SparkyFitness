@@ -107,7 +107,7 @@ Treze provedores podem ser pesquisados no app: os bancos de dados abaixo, exceto
 - **NutrientGraph** (banco de dados em grafo multilíngue com os conjuntos de dados do USDA e do CIQUAL francês)
 - **food-info.org** (painel de composição de alimentos)
 - **FatSecret**
-- **Nutritionix** (legado; não é um dos 13 provedores pesquisáveis)
+- **Nutritionix** (legado; ainda pesquisável onde já há um provedor Nutritionix ativo configurado, não contado entre os 13)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

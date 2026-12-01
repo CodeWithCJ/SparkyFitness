@@ -107,7 +107,7 @@ Tiga belas penyedia dapat dicari di aplikasi: basis data di bawah ini kecuali Nu
 - **NutrientGraph** (basis data graf multibahasa dengan dataset USDA & CIQUAL Prancis)
 - **food-info.org** (panel komposisi makanan)
 - **FatSecret**
-- **Nutritionix** (lama; bukan salah satu dari 13 penyedia yang dapat dicari)
+- **Nutritionix** (lama; masih dapat dicari jika penyedia Nutritionix aktif sudah dikonfigurasi, tidak termasuk dalam 13)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

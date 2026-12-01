@@ -151,7 +151,7 @@ They are split into three groups, because comparing a fasting timer against a fo
 | First-party telemetry documented | None found | Yes | Yes | Yes | Yes | Yes |
 | **Nutrition** | | | | | | |
 | Food database breadth & restaurant coverage | 🟡 | ⭐ | ✅ | ✅ | ✅ | ✅ |
-| Choice of food database provider | ✅ 13 searchable providers | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Choice of food database provider | ✅ 13 providers | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Barcode scanning | ✅ | 💰 | ✅ | ✅ | ✅ | ✅ |
 | Micronutrient depth | ✅ | 🟡 | ⭐ 95 nutrients | 🟡 | 🟡 | 🟡 |
 | Per-meal macro breakdown in the diary | ✅ | 💰 | ✅ | ✅ | ? | ? |
@@ -299,7 +299,7 @@ US list prices, before tax, on 14 August 2026. Taken from each app's own App Sto
 - **Real household support.** [Family & Friends Sharing](/features/family-friends-sharing) grants seven independent permissions to a partner, parent, trainer, or coach, with an access end date revoked automatically at the database level. The boundaries are enforced by PostgreSQL Row-Level Security, not by application code that can be bypassed.
 - **Goals that bend to you.** Per-nutrient direction (minimum, maximum, or target range), saved goal presets you can switch between, weekly plans with different targets per weekday, user-defined custom nutrients, five BMR formulas, and Adaptive TDEE that regresses intake against your weight trend.
 - **Deep analytics without a subscription.** Sleep staging, HRV, respiration and body battery; muscle-group recovery and exercise-variety scoring; personal-record and 1RM progression; lap splits and GPS route maps; fasting and medication reports; correlation analysis across measurements. Much of the underlying device data is imported rather than measured by SparkyFitness, but the analysis on top of it is yours, and free.
-- **Provider choice instead of provider lock-in.** Thirteen searchable food and recipe providers: Open Food Facts, USDA, FatSecret, Mealie, Tandoor, YAZIO, Norish, the Swiss Food Database, the Canadian Nutrient File, the Swedish Food Agency, CookTool, NutrientGraph and food-info.org; health data from Garmin, Fitbit, Google Health, Oura, Polar, Strava, Withings, COROS, or Hevy; plus Apple Health and Health Connect through the mobile apps.
+- **Provider choice instead of provider lock-in.** Thirteen food and recipe providers (plus legacy Nutritionix where it is already configured): Open Food Facts, USDA, FatSecret, Mealie, Tandoor, YAZIO, Norish, the Swiss Food Database, the Canadian Nutrient File, the Swedish Food Agency, CookTool, NutrientGraph and food-info.org; health data from Garmin, Fitbit, Google Health, Oura, Polar, Strava, Withings, COROS, or Hevy; plus Apple Health and Health Connect through the mobile apps.
 - **Bring your history with you.** CSV import covers foods, exercises, exercise history, the food diary, and health data, so switching in does not mean starting from zero.
 - **An MCP server, and your choice of AI provider.** Point Claude, Cursor, or any MCP-capable assistant at your own health data over an RLS-scoped API key. See [MCP Server](/features/mcp-server). AI features can run against OpenAI, Anthropic, Google, Mistral, Groq, OpenRouter, any OpenAI-compatible endpoint, or a fully local Ollama model, so they need not mean sending your food diary to a third party.
 
@@ -313,7 +313,7 @@ We would rather you pick the right tool than the one on this page.
 - **Choose MyFitnessPal** if restaurant and packaged-goods coverage matters most, particularly in the US, or if you want a large social community.
 - **Choose Hevy** if strength-training UX, smartwatch logging, and a large social feed of shared routines are your priority. SparkyFitness [integrates with Hevy](/features/settings/external-providers) rather than competing with it.
 - **Choose Strong** if you want serious strength tracking without a social layer. Its muscle heat map, RPE tracking, Apple Watch app, and free CSV export are excellent.
-- **Choose Zero** if fasting is your primary use case. Protocol guidance, streaks, and timely notifications beat logging a fast as one more metric, which is what SparkyFitness does.
+- **Choose Zero** if fasting is your primary use case. Protocol guidance and streaks are its whole product. SparkyFitness has a fasting timer, reports, and goal and pre-end alerts on mobile, but fasting is one feature among many.
 - **Choose Flo** if reproductive health is your primary use case. Its dedicated content ecosystem and community go well beyond [Cycle Hub](/features/cycle-hub/), and postpartum and menopause are only selectable modes here, without dedicated trackers.
 - **Choose YAZIO** if you want a large curated recipe library with fasting bundled in. SparkyFitness [reads food data from YAZIO](/features/settings/external-providers) rather than replacing it.
 - **Choose Apple Health & Fitness** if you are all-in on iPhone and want zero setup. It is free, already installed, holds your medical records, and logs medications *with reminders*. SparkyFitness also has [medication reminders](/features/medications) in the mobile app, with Taken / Skip / Snooze on the notification, but Apple's are built into the system. Its mental-health assessments are also more thorough than our mood tracking. It just will not log a meal or hold your data anywhere you control.

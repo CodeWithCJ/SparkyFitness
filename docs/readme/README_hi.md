@@ -107,7 +107,7 @@ SparkyFitness स्वास्थ्य, पोषण और फ़िटन�
 - **NutrientGraph** (USDA और फ़्रांसीसी CIQUAL डेटासेट वाला बहुभाषी ग्राफ़ डेटाबेस)
 - **food-info.org** (खाद्य संरचना पैनल)
 - **FatSecret**
-- **Nutritionix** (पुराना; 13 खोज-योग्य प्रदाताओं में शामिल नहीं)
+- **Nutritionix** (पुराना; जहाँ सक्रिय Nutritionix प्रदाता पहले से कॉन्फ़िगर है वहाँ अब भी खोज-योग्य, 13 में गिना नहीं गया)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

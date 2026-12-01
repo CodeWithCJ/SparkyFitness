@@ -107,7 +107,7 @@ SparkyFitness 可與健康、營養和健身領域的外部平台、穿戴式裝
 - **NutrientGraph**（包含 USDA 與法國 CIQUAL 資料集的多語言圖形資料庫）
 - **food-info.org**（食品成分面板）
 - **FatSecret**
-- **Nutritionix** （舊版；不屬於 13 個可搜尋的提供者）
+- **Nutritionix** （舊版；若已設定並啟用 Nutritionix 提供者，仍可搜尋，不計入這 13 個）
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

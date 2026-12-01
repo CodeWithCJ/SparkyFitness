@@ -107,7 +107,7 @@ Uygulamada on üç sağlayıcıda arama yapılabilir: aşağıdaki veritabanlar�
 - **NutrientGraph** (USDA ve Fransız CIQUAL veri setlerini içeren çok dilli graf veritabanı)
 - **food-info.org** (gıda bileşimi paneli)
 - **FatSecret**
-- **Nutritionix** (eski; aranabilir 13 sağlayıcıdan biri değil)
+- **Nutritionix** (eski; etkin bir Nutritionix sağlayıcısının zaten yapılandırıldığı yerde hâlâ aranabilir, 13'e dahil değildir)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

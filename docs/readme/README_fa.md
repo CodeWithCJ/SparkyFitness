@@ -107,7 +107,7 @@ SparkyFitness با پلتفرم‌های خارجی، دستگاه‌های پو
 - **NutrientGraph** (پایگاه دادهٔ گرافی چندزبانه با مجموعه‌داده‌های USDA و CIQUAL فرانسه)
 - **food-info.org** (پنل ترکیبات غذایی)
 - **FatSecret**
-- **Nutritionix** (قدیمی؛ جزو ۱۳ ارائه‌دهندهٔ قابل جست‌وجو نیست)
+- **Nutritionix** (قدیمی؛ در جایی که ارائه‌دهندهٔ فعال Nutritionix از قبل پیکربندی شده باشد هنوز جست‌وجو می‌کند و جزو ۱۳ مورد نیست)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

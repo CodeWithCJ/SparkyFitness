@@ -107,7 +107,7 @@ Dertien aanbieders zijn doorzoekbaar in de app: de databases hieronder behalve N
 - **NutrientGraph** (meertalige grafendatabase met datasets van de USDA en het Franse CIQUAL)
 - **food-info.org** (paneel voor voedingssamenstelling)
 - **FatSecret**
-- **Nutritionix** (verouderd; niet een van de 13 doorzoekbare aanbieders)
+- **Nutritionix** (verouderd; nog doorzoekbaar waar al een actieve Nutritionix-aanbieder is ingesteld, niet meegeteld in de 13)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

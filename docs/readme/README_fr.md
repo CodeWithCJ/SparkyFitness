@@ -107,7 +107,7 @@ Treize fournisseurs sont consultables dans l'application : les bases ci-dessous 
 - **NutrientGraph** (base de données en graphe multilingue avec les jeux de données de l'USDA et du CIQUAL français)
 - **food-info.org** (panneau de composition des aliments)
 - **FatSecret**
-- **Nutritionix** (ancien ; ne fait pas partie des 13 fournisseurs consultables)
+- **Nutritionix** (ancien ; toujours consultable là où un fournisseur Nutritionix actif est déjà configuré, non compté parmi les 13)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

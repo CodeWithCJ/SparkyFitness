@@ -107,7 +107,7 @@ SparkyFitness منصة مُستضافة ذاتيًا لتتبّع اللياقة
 - **NutrientGraph** (قاعدة بيانات رسومية متعددة اللغات تضم مجموعات بيانات USDA وCIQUAL الفرنسية)
 - **food-info.org** (لوحة تركيب الأطعمة)
 - **FatSecret**
-- **Nutritionix** (قديم؛ ليس ضمن المزوّدين الثلاثة عشر القابلين للبحث)
+- **Nutritionix** (قديم؛ ما زال البحث متاحًا حيث يوجد مزوّد Nutritionix نشط مُعدّ مسبقًا، ولا يُحتسب ضمن الثلاثة عشر)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

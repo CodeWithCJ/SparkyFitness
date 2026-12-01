@@ -107,7 +107,7 @@ SparkyFitness เชื่อมต่อกับแพลตฟอร์มภ
 - **NutrientGraph** (ฐานข้อมูลกราฟหลายภาษาที่มีชุดข้อมูล USDA และ CIQUAL ของฝรั่งเศส)
 - **food-info.org** (แผงองค์ประกอบอาหาร)
 - **FatSecret**
-- **Nutritionix** (รุ่นเก่า ไม่รวมอยู่ใน 13 ผู้ให้บริการที่ค้นหาได้)
+- **Nutritionix** (รุ่นเก่า ยังค้นหาได้ในที่ที่ตั้งค่าผู้ให้บริการ Nutritionix ที่ใช้งานอยู่ไว้แล้ว และไม่นับรวมใน 13 ราย)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

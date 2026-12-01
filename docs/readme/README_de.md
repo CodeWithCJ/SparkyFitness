@@ -107,7 +107,7 @@ Dreizehn Anbieter sind in der App durchsuchbar: die Datenbanken unten außer Nut
 - **NutrientGraph** (mehrsprachige Graphdatenbank mit Datensätzen von USDA und dem französischen CIQUAL)
 - **food-info.org** (Panel zur Lebensmittelzusammensetzung)
 - **FatSecret**
-- **Nutritionix** (veraltet; keiner der 13 durchsuchbaren Anbieter)
+- **Nutritionix** (veraltet; durchsuchbar, wo bereits ein aktiver Nutritionix-Anbieter eingerichtet ist; nicht in den 13 enthalten)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
