@@ -76,10 +76,10 @@ import {
   confirmVariantOverwrite,
   equivalentsDiffer,
   hasFoodFormChanges,
-  invalidateFoodCaches,
   isBlankEquivalent,
   validateFoodForm,
 } from './persistence';
+import { invalidateFoodCaches } from '../../hooks/invalidateFoodCache';
 
 type EditFoodParams = Extract<
   FoodFormScreenProps['route']['params'],

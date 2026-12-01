@@ -36,7 +36,14 @@ import Icon from '../components/Icon';
 import StepperInput from '../components/StepperInput';
 import MarkdownNotesField from '../components/MarkdownNotesField';
 import { NoteMarkdown } from '../components/NoteMarkdown';
-import { usableFoodImages } from '../utils/foodImages';
+import { externalFoodImage, usableFoodImages } from '../utils/foodImages';
+import {
+  splitPickerImages,
+  type ImageUploadArgs,
+  type PickerImage,
+} from '../utils/pickerImages';
+import FoodImagePicker from '../components/FoodImagePicker';
+import Switch from '../components/ui/Switch';
 import BottomSheetPicker from '../components/BottomSheetPicker';
 import { localizeFoodUnit } from '../utils/foodUnitLocalization';
 import {
@@ -92,6 +99,7 @@ import {
   useFavorites,
   useMealTypes,
   usePreferences,
+  useProfile,
   useServerConnection,
   useToggleFavorite,
 } from '../hooks';
@@ -345,6 +353,7 @@ const EXTERNAL_DRAFT_VARIANT_ID = '__draft-external-unit__';
 const FORM_DRAFT_UNIT_ID = '__food-form-draft-unit__';
 // Picker value of a unit to convert to, as opposed to a saved unit's id.
 const CONVERT_UNIT_PREFIX = '__convert-unit__:';
+const MAX_ENTRY_PHOTOS = 4;
 
 const NUTRITION_FIELDS = [
   'fiber',
@@ -615,6 +624,36 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   // The note for THIS diary entry. The food's own note is shown read-only
   // beside it and is never copied in.
   const [entryNotes, setEntryNotes] = useState(route.params.entryNotes ?? '');
+  // Photos of this serving. They belong to the diary entry; the switch under
+  // them also makes them the food's own photos.
+  const [entryPhotos, setEntryPhotos] = useState<PickerImage[]>([]);
+  // null follows the default, so the switch tracks the food on screen when it
+  // changes (a barcode source switch) until the user sets it by hand.
+  const [foodPhotoChoice, setFoodPhotoChoice] = useState<boolean | null>(null);
+  const { profile } = useProfile();
+  const foodHasPicture =
+    activeItem.source === 'external'
+      ? externalFoodImage(activeItem) !== null
+      : usableFoodImages(activeItem.images).length > 0;
+  // A barcode-scanned local food arrives without its owner, so an unknown
+  // owner is allowed and the server has the final say.
+  const canSetFoodPhoto =
+    activeItem.source === 'external' ||
+    (activeItem.source === 'local' &&
+      (activeItem.userId == null ||
+        profile?.id == null ||
+        activeItem.userId === profile.id));
+  const alsoFoodPhoto = canSetFoodPhoto && (foodPhotoChoice ?? !foodHasPicture);
+  const entryPhotoInput = (): {
+    entryImages?: ImageUploadArgs;
+    alsoSetFoodImages?: boolean;
+  } =>
+    entryPhotos.length > 0
+      ? {
+          entryImages: splitPickerImages(entryPhotos),
+          alsoSetFoodImages: alsoFoodPhoto,
+        }
+      : {};
   // "Weighed it cooked" (#3534), only when logging a single food by weight.
   const [cookedEnabled, setCookedEnabled] = useState(false);
   const [cookedResult, setCookedResult] = useState<CookedWeightResult | null>(
@@ -2895,6 +2934,37 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
                 })}
               />
             </View>
+
+            {activeItem.source !== 'meal' ? (
+              <View className="mt-3">
+                <FoodImagePicker
+                  items={entryPhotos}
+                  onItemsChange={setEntryPhotos}
+                  label={t('foodEntryAdd.labels.photo', {
+                    defaultValue: 'Photo',
+                  })}
+                  maxImages={MAX_ENTRY_PHOTOS}
+                  disabled={isActionPending}
+                />
+                {canSetFoodPhoto && entryPhotos.length > 0 ? (
+                  <View className="flex-row items-center justify-between mt-1.5">
+                    <Text className="text-text-secondary text-base flex-1 mr-3">
+                      {t('foodEntryAdd.labels.alsoFoodPhoto', {
+                        defaultValue: "Also use as this food's photo",
+                      })}
+                    </Text>
+                    <Switch
+                      accessibilityLabel={t(
+                        'foodEntryAdd.labels.alsoFoodPhoto',
+                        { defaultValue: "Also use as this food's photo" }
+                      )}
+                      value={alsoFoodPhoto}
+                      onValueChange={setFoodPhotoChoice}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
           </>
         ) : null}
 
@@ -3007,6 +3077,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
                 ? { externalVariants: activeItem.externalVariants }
                 : {}),
               createEntryPayload: buildFoodEntryPayload(),
+              ...entryPhotoInput(),
             }).catch(() => undefined);
             return;
           }
@@ -3022,6 +3093,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
               ? { externalVariants: activeItem.externalVariants }
               : {}),
             createEntryPayload: buildFoodEntryPayload(),
+            ...entryPhotoInput(),
           });
         }}
       />
