@@ -99,13 +99,15 @@ SparkyFitness lässt sich mit externen Plattformen, Wearables und Referenzdatenb
 
 ### Lebensmittel- und Nährwertdatenbanken
 
+Dreizehn Anbieter sind in der App durchsuchbar: die Datenbanken unten außer Nutritionix, plus Mealie und Tandoor unter Rezeptverwaltung.
+
 - **Open Food Facts**
 - **USDA FoodData Central**
 - **CookTool** (USDA-Referenzzutaten)
 - **NutrientGraph** (mehrsprachige Graphdatenbank mit Datensätzen von USDA und dem französischen CIQUAL)
 - **food-info.org** (Panel zur Lebensmittelzusammensetzung)
 - **FatSecret**
-- **Nutritionix**
+- **Nutritionix** (veraltet; keiner der 13 durchsuchbaren Anbieter)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

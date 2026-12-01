@@ -99,13 +99,15 @@ SparkyFitness स्वास्थ्य, पोषण और फ़िटन�
 
 ### भोजन और पोषण डेटाबेस
 
+ऐप में तेरह प्रदाता खोजे जा सकते हैं: नीचे दिए गए डेटाबेस (Nutritionix को छोड़कर), साथ ही रेसिपी मैनेजर में Mealie और Tandoor।
+
 - **Open Food Facts**
 - **USDA FoodData Central**
 - **CookTool** (USDA संदर्भ सामग्री)
 - **NutrientGraph** (USDA और फ़्रांसीसी CIQUAL डेटासेट वाला बहुभाषी ग्राफ़ डेटाबेस)
 - **food-info.org** (खाद्य संरचना पैनल)
 - **FatSecret**
-- **Nutritionix**
+- **Nutritionix** (पुराना; 13 खोज-योग्य प्रदाताओं में शामिल नहीं)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

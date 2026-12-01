@@ -99,13 +99,15 @@ SparkyFitness integruje się z zewnętrznymi platformami, urządzeniami ubieraln
 
 ### Bazy danych żywności i żywienia
 
+W aplikacji można przeszukiwać trzynastu dostawców: poniższe bazy danych z wyjątkiem Nutritionix oraz Mealie i Tandoor w sekcji Menedżery przepisów.
+
 - **Open Food Facts**
 - **USDA FoodData Central**
 - **CookTool** (referencyjne składniki USDA)
 - **NutrientGraph** (wielojęzyczna grafowa baza danych z zestawami danych USDA i francuskiego CIQUAL)
 - **food-info.org** (panel składu żywności)
 - **FatSecret**
-- **Nutritionix**
+- **Nutritionix** (przestarzały; nie należy do 13 przeszukiwalnych dostawców)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

@@ -99,13 +99,15 @@ SparkyFitness は、健康・栄養・フィットネスの分野で、外部プ
 
 ### 食品・栄養データベース
 
+アプリで検索できるプロバイダーは13件です。以下のデータベース（Nutritionix を除く）と、レシピマネージャーの Mealie と Tandoor が対象です。
+
 - **Open Food Facts**
 - **USDA FoodData Central**
 - **CookTool**（USDA の基準食材）
 - **NutrientGraph**（USDA とフランスの CIQUAL のデータセットを収録した多言語グラフデータベース）
 - **food-info.org**（食品成分パネル）
 - **FatSecret**
-- **Nutritionix**
+- **Nutritionix** （旧式。検索可能な13プロバイダーには含まれません）
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

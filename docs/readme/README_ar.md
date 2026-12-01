@@ -99,13 +99,15 @@ SparkyFitness منصة مُستضافة ذاتيًا لتتبّع اللياقة
 
 ### قواعد بيانات الأطعمة والتغذية
 
+يمكن البحث في 13 مزوّدًا داخل التطبيق: قواعد البيانات أدناه باستثناء Nutritionix، إضافةً إلى Mealie وTandoor ضمن مديري الوصفات.
+
 - **Open Food Facts**
 - **USDA FoodData Central**
 - **CookTool** (مكونات مرجعية من USDA)
 - **NutrientGraph** (قاعدة بيانات رسومية متعددة اللغات تضم مجموعات بيانات USDA وCIQUAL الفرنسية)
 - **food-info.org** (لوحة تركيب الأطعمة)
 - **FatSecret**
-- **Nutritionix**
+- **Nutritionix** (قديم؛ ليس ضمن المزوّدين الثلاثة عشر القابلين للبحث)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

@@ -99,13 +99,15 @@ SparkyFitness; sağlık, beslenme ve fitness alanlarında harici platformlar, gi
 
 ### Gıda ve Beslenme Veritabanları
 
+Uygulamada on üç sağlayıcıda arama yapılabilir: aşağıdaki veritabanları (Nutritionix hariç) ile Tarif Yöneticileri altındaki Mealie ve Tandoor.
+
 - **Open Food Facts**
 - **USDA FoodData Central**
 - **CookTool** (USDA referans malzemeleri)
 - **NutrientGraph** (USDA ve Fransız CIQUAL veri setlerini içeren çok dilli graf veritabanı)
 - **food-info.org** (gıda bileşimi paneli)
 - **FatSecret**
-- **Nutritionix**
+- **Nutritionix** (eski; aranabilir 13 sağlayıcıdan biri değil)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
