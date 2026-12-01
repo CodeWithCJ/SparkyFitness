@@ -274,13 +274,15 @@ describe('RecentActivity', () => {
       expect(screen.queryByText(/time\(/)).not.toBeInTheDocument();
     });
 
-    it('keeps the time for an Hourly custom measurement', () => {
+    it('keeps the time for an Hourly custom measurement, dated by its own day', () => {
       render(
         <RecentActivity
           {...defaultProps}
           recentMeasurements={[
             {
               ...baseMeasurement,
+              // Backdated from the form: saved on a later day.
+              entry_timestamp: '2026-06-24T14:00:00Z',
               custom_categories: {
                 id: 'hourly',
                 name: 'Stress',
@@ -295,11 +297,12 @@ describe('RecentActivity', () => {
       );
 
       expect(
-        screen.getByText(/time\(2026-06-22T14:00:00Z\)/)
+        screen.getByText(/time\(2026-06-24T14:00:00Z\)/)
       ).toBeInTheDocument();
+      expect(screen.getByText(/day\(2026-06-22\)/)).toBeInTheDocument();
       expect(
-        screen.getByText(/day\(2026-06-22T14:00:00Z\)/)
-      ).toBeInTheDocument();
+        screen.queryByText(/day\(2026-06-24T14:00:00Z\)/)
+      ).not.toBeInTheDocument();
     });
   });
 });

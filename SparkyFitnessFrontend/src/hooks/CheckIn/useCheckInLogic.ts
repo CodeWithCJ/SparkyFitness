@@ -53,6 +53,7 @@ import { useAuth } from '../useAuth';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { useSearchParams } from 'react-router-dom';
 import { addDays, todayInZone } from '@workspace/shared';
+import { sortRecentMeasurements } from '@/utils/recentMeasurements';
 
 /**
  * Builds the check-in upsert payload with per-field edit semantics:
@@ -530,20 +531,9 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       });
     });
 
-    // Newest day first, then newest time within a day. Standard values are
-    // one per day and stamped with the row's updated_at, which every sync
-    // bumps, so ordering by that timestamp alone would let a re-synced old
-    // day jump above newer ones (#3849).
-    const timeOf = (m: CombinedMeasurement) => {
-      const time = new Date(m.entry_timestamp).getTime();
-      return Number.isNaN(time) ? 0 : time;
-    };
-    allMeasurements.sort(
-      (a, b) =>
-        b.entry_date.localeCompare(a.entry_date) || timeOf(b) - timeOf(a)
-    );
-
-    return allMeasurements.slice(0, 20);
+    return sortRecentMeasurements(allMeasurements, (timestamp) =>
+      formatDateInUserTimezone(timestamp, 'HH:mm:ss')
+    ).slice(0, 20);
   }, [
     recentCustom,
     recentStandard,
