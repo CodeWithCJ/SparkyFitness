@@ -5634,6 +5634,7 @@
         "diastolic": "Blood pressure (bottom number)"
       },
       "showTrend": "Draw a straight trend line through this series",
+      "daysUnit": "days",
       "summary": {
         "title": "Summary",
         "series": "Series",
@@ -5729,7 +5730,7 @@
       },
       "templates": {
         "proteinPerWeight": {
-          "name": "Protein per {{unit}} of body weight",
+          "title": "Protein per body weight",
           "description": "Weekly protein divided by weekly weight, to see whether intake keeps up as you lose or gain."
         },
         "intakeVsExpenditure": {

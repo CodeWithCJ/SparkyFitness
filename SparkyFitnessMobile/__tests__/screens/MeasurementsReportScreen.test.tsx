@@ -55,7 +55,9 @@ jest.mock('../../src/hooks/useWeightTrendOptions', () => ({
 jest.mock('../../src/components/reports/ExpenditureReportCard', () => {
   const { View } = require('react-native');
   const React = require('react');
-  return () => React.createElement(View, { testID: 'expenditure-report-card' });
+  return function MockExpenditureReportCard() {
+    return React.createElement(View, { testID: 'expenditure-report-card' });
+  };
 });
 jest.mock('../../src/hooks/useMeasurementsReport', () => ({
   useMeasurementsReport: (args: unknown) => mockUseMeasurementsReport(args),

@@ -154,3 +154,54 @@ test("an unrelated save leaves the stored smoothing alone, so another device's c
   expect(sent).not.toHaveProperty('weight_trend_ema_alpha');
   client.clear();
 });
+
+const sentMethods = () =>
+  mockSave.mock.calls.map(
+    (call) => (call[0] as Record<string, unknown>)['weight_trend_smoothing']
+  );
+
+test('a revert queued behind a slow save still reaches the server', async () => {
+  const { result, client } = await setup();
+  let release: () => void = () => undefined;
+  mockSave.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      })
+  );
+
+  act(() => result.current.setWeightTrendSmoothing('ema'));
+  act(() => {
+    void result.current.saveAllPreferences();
+  });
+  await waitFor(() => expect(mockSave).toHaveBeenCalledTimes(1));
+  // Back to the value the screen loaded with, while the first save is still out.
+  act(() => result.current.setWeightTrendSmoothing('sma'));
+  act(() => {
+    void result.current.saveAllPreferences();
+  });
+  act(() => release());
+
+  await waitFor(() => expect(mockSave).toHaveBeenCalledTimes(2));
+  expect(sentMethods()).toEqual(['ema', 'sma']);
+  client.clear();
+});
+
+test('a revert after a save whose reload failed still reaches the server', async () => {
+  const { result, client } = await setup();
+  jest.spyOn(client, 'fetchQuery').mockRejectedValue(new Error('offline'));
+
+  act(() => result.current.setWeightTrendSmoothing('ema'));
+  act(() => {
+    void result.current.saveAllPreferences();
+  });
+  await waitFor(() => expect(mockSave).toHaveBeenCalledTimes(1));
+  act(() => result.current.setWeightTrendSmoothing('sma'));
+  act(() => {
+    void result.current.saveAllPreferences();
+  });
+
+  await waitFor(() => expect(mockSave).toHaveBeenCalledTimes(2));
+  expect(sentMethods()).toEqual(['ema', 'sma']);
+  client.clear();
+});

@@ -36,7 +36,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { usePreferences } from '@/contexts/PreferencesContext';
 import {
   customReportSaveErrorKind,
   useSaveCustomReport,
@@ -97,7 +96,6 @@ export function CustomReportBuilderDialog({
   onSaved,
 }: CustomReportBuilderDialogProps) {
   const { t } = useTranslation();
-  const { weightUnit } = usePreferences();
   const { isShown } = useWebFeatures();
   const save = useSaveCustomReport();
 
@@ -133,7 +131,6 @@ export function CustomReportBuilderDialog({
     }
   }
 
-  const displayWeightUnit = weightUnit === 'kg' ? 'kg' : 'lb';
   const usedMetrics = config.series.flatMap((s) =>
     s.source.kind === 'metric' ? [s.source.metric] : []
   );
@@ -299,8 +296,8 @@ export function CustomReportBuilderDialog({
   ) => {
     const template = CUSTOM_REPORT_TEMPLATES.find((tpl) => tpl.id === id);
     if (!template) return;
-    setName(template.name(t, displayWeightUnit));
-    setConfig(template.config(t, displayWeightUnit));
+    setName(template.name(t));
+    setConfig(template.config(t));
     setNameError(null);
     setFormError(null);
   };
@@ -391,7 +388,7 @@ export function CustomReportBuilderDialog({
                   title={template.description(t)}
                   onClick={() => applyTemplate(template.id)}
                 >
-                  {template.name(t, displayWeightUnit)}
+                  {template.name(t)}
                 </Button>
               ))}
             </div>

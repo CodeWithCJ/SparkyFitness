@@ -1220,20 +1220,6 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         measurement_decimal_places:
           edits.measurementDecimalPlaces ?? measurementDecimalPlaces,
         chart_scale_mode: edits.chartScaleMode ?? chartScaleMode,
-        ...((edits.weightTrendSmoothing ?? weightTrendSmoothing) !==
-        loadedWeightTrendSmoothing.current
-          ? {
-              weight_trend_smoothing:
-                edits.weightTrendSmoothing ?? weightTrendSmoothing,
-            }
-          : {}),
-        ...((edits.weightTrendEmaAlpha ?? weightTrendEmaAlpha) !==
-        loadedWeightTrendEmaAlpha.current
-          ? {
-              weight_trend_ema_alpha:
-                edits.weightTrendEmaAlpha ?? weightTrendEmaAlpha,
-            }
-          : {}),
         default_temperature_unit: edits.temperatureUnit ?? temperatureUnit,
         ...((edits.glucoseUnit ?? glucoseUnit) !== loadedGlucoseUnit.current
           ? { default_glucose_unit: edits.glucoseUnit ?? glucoseUnit }
@@ -1275,6 +1261,10 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         bac_display_unit: edits.bacDisplayUnit ?? bacDisplayUnit,
       };
 
+      const smoothingMethod =
+        edits.weightTrendSmoothing ?? weightTrendSmoothing;
+      const smoothingAlpha = edits.weightTrendEmaAlpha ?? weightTrendEmaAlpha;
+
       try {
         // The reload stays in the queue too, so the last reload always runs
         // after the last save and the screen ends on the saved values.
@@ -1282,7 +1272,23 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         await runInOrder(async () => {
           try {
             if (currentAccount.current !== account) return;
-            await updatePreferences(prefsToSave);
+            // Decided here, not when the save was asked for: an earlier save in the
+            // queue may have changed what the server holds since.
+            const smoothing: Partial<DefaultPreferences> = {
+              ...(smoothingMethod !== loadedWeightTrendSmoothing.current
+                ? { weight_trend_smoothing: smoothingMethod }
+                : {}),
+              ...(smoothingAlpha !== loadedWeightTrendEmaAlpha.current
+                ? { weight_trend_ema_alpha: smoothingAlpha }
+                : {}),
+            };
+            await updatePreferences({ ...prefsToSave, ...smoothing });
+            // The server accepted it, so it is the new baseline even if the reload
+            // below fails.
+            if (currentAccount.current === account) {
+              loadedWeightTrendSmoothing.current = smoothingMethod;
+              loadedWeightTrendEmaAlpha.current = smoothingAlpha;
+            }
             // A save queued while the reload waits has newer edits and
             // reloads itself, so this answer is dropped then.
             if (queuedSaves.current === 1)

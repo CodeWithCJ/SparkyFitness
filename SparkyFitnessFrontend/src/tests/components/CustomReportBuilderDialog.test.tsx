@@ -167,7 +167,7 @@ describe('CustomReportBuilderDialog', () => {
 
   it('saves the definition and hands back the saved report', async () => {
     renderDialog();
-    pickTemplate(/Protein per kg of body weight/);
+    pickTemplate(/Protein per body weight/);
     fireEvent.click(save());
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
     const call = mutateAsync.mock.calls[0]![0] as {
@@ -175,7 +175,7 @@ describe('CustomReportBuilderDialog', () => {
       id?: string;
     };
     expect(call.id).toBeUndefined();
-    expect(call.body.name).toBe('Protein per kg of body weight');
+    expect(call.body.name).toBe('Protein per body weight');
     expect(call.body.config.version).toBe(1);
     expect(call.body.config.bucket).toBe('week');
     expect(call.body.config.series.map((s) => s.id)).toEqual([
@@ -237,7 +237,7 @@ describe('CustomReportBuilderDialog', () => {
     renderDialog(saved);
     expect(screen.getByLabelText('Report name')).toHaveValue(saved.name);
     expect(
-      screen.queryByRole('button', { name: /Protein per kg of body weight/ })
+      screen.queryByRole('button', { name: /Protein per body weight/ })
     ).not.toBeInTheDocument();
     expect(screen.getByText('Edit report')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Report name'), {
@@ -257,7 +257,7 @@ describe('CustomReportBuilderDialog', () => {
 
   it('shows formulas their own series names to use, in the order they are listed', () => {
     renderDialog();
-    pickTemplate(/Protein per kg of body weight/);
+    pickTemplate(/Protein per body weight/);
     const rows = seriesRows();
     expect(
       within(rows[2]!).getByDisplayValue('protein / weight')

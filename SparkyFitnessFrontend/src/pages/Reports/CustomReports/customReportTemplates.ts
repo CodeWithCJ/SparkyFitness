@@ -10,18 +10,18 @@ export interface CustomReportTemplate {
     | 'intakeVsExpenditure'
     | 'weightAndCalories'
     | 'bloodPressure';
-  name: (t: Translator, weightUnit: string) => string;
+  name: (t: Translator) => string;
   description: (t: Translator) => string;
-  config: (t: Translator, weightUnit: string) => CustomReportConfig;
+  config: (t: Translator) => CustomReportConfig;
 }
 
 export const CUSTOM_REPORT_TEMPLATES: CustomReportTemplate[] = [
   {
     id: 'proteinPerWeight',
-    name: (t, unit) =>
-      t('reports.custom.templates.proteinPerWeight.name', {
-        defaultValue: 'Protein per {{unit}} of body weight',
-        unit,
+    // No unit in the name: it is saved with the report, and the person may switch units.
+    name: (t) =>
+      t('reports.custom.templates.proteinPerWeight.title', {
+        defaultValue: 'Protein per body weight',
       }),
     description: (t) =>
       t('reports.custom.templates.proteinPerWeight.description', {

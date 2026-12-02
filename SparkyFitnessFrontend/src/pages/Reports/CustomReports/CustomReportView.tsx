@@ -88,13 +88,21 @@ export function CustomReportView({
   const unitById = React.useMemo(() => {
     const out: Record<string, string> = {};
     for (const series of config.series) {
+      if (series.source.kind !== 'metric') {
+        out[series.id] = '';
+        continue;
+      }
+      const unit = customReportUnitLabel(
+        series.source.metric,
+        units,
+        config.bucket
+      );
+      // The one unit that is a word rather than a symbol, so it is translated here.
       out[series.id] =
-        series.source.kind === 'metric'
-          ? customReportUnitLabel(series.source.metric, units, config.bucket)
-          : '';
+        unit === 'days' ? t('reports.custom.daysUnit', 'days') : unit;
     }
     return out;
-  }, [config.series, config.bucket, units]);
+  }, [config.series, config.bucket, units, t]);
 
   const bucketText = {
     day: t('reports.custom.bucket.day', 'Day'),
