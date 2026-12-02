@@ -320,7 +320,8 @@
       "scheduleHint": "Lege fest, wie oft und wann dieses Medikament über den Tag verteilt eingenommen wird.",
       "doseOverride": "Dosis",
       "addTimeSlot": "Weitere Uhrzeit hinzufügen",
-      "removeTimeSlot": "Zeitfenster {{index}} entfernen"
+      "removeTimeSlot": "Zeitfenster {{index}} entfernen",
+      "calculatedTotalDose": "Gesamt pro Dosis: {{amount}} {{unit}}"
     },
     "detail": {
       "deleteTitle": "Medikament löschen",
@@ -1175,7 +1176,13 @@
       "rampDown": "Runter",
       "rampAmountLabel": "Zusätzliches Gewicht pro Satz ({{unit}})",
       "rampPlaceholder": "Aus ({{unit}})",
-      "rampHint": "Jeder Arbeitssatz nach dem ersten wird im selben Training um diesen Betrag schwerer (oder leichter) vorausgefüllt. Aufwärm- und Dropsätze werden übersprungen."
+      "rampHint": "Jeder Arbeitssatz nach dem ersten wird im selben Training um diesen Betrag schwerer (oder leichter) vorausgefüllt. Aufwärm- und Dropsätze werden übersprungen.",
+      "deloadAfterMisses": "Fehlversuche vor Entlastung",
+      "deloadPercent": "Entlastung %",
+      "amrapBonusReps": "AMRAP-Bonus ab Wdh.",
+      "amrapBonusMultiplier": "Steigerungsfaktor",
+      "optionOff": "Aus",
+      "failureHint": "Bei einer verpassten Einheit bleibt das Gewicht gleich; werden mehr Einheiten in Folge als erlaubt verpasst, sinkt es beim nächsten Mal um die Entlastung in % (10 %, falls leer). Erreicht ein letzter AMRAP-Satz (oder Satz bis zum Muskelversagen) die Bonus-Wiederholungen, wird die nächste Steigerung multipliziert (2×, falls leer)."
     },
     "failedToDeleteWorkout": "Verworfene Trainingseinheit konnte nicht aus dem Tagebuch gelöscht werden.",
     "now": {
@@ -1198,7 +1205,8 @@
         "pauseLabel": "Animation von {{name}} anhalten",
         "playLabel": "Animation „{{name}}“ abspielen",
         "openFullScreen": "Bild {{name}} im Vollbildmodus anzeigen",
-        "openFullScreenHint": "Öffnet das Bild, damit Sie es vergrößern können"
+        "openFullScreenHint": "Öffnet das Bild, damit Sie es vergrößern können",
+        "expandFullScreen": "Bild zu {{name}} im Vollbild öffnen"
       },
       "sets": {
         "weightHeader": "Gewicht ({{unit}})",
@@ -1214,7 +1222,9 @@
         "label": "Übung {{number}} von {{total}}, {{name}}, {{status}}",
         "done": "erledigt",
         "inProgress": "in Bearbeitung",
-        "todo": "nicht begonnen"
+        "todo": "nicht begonnen",
+        "add": "Hinzufügen",
+        "addExercise": "Übung hinzufügen"
       },
       "plan": "Plan: {{sets}} × {{reps}}",
       "lastTime": "Letztes Mal: {{sets}}",
@@ -1222,7 +1232,174 @@
       "next": "Nächste",
       "previousLabel": "Vorherige Übung, {{name}}",
       "nextLabel": "Nächste Übung, {{name}}",
-      "backToCurrent": "Zurück zur aktuellen Übung"
+      "backToCurrent": "Zurück zur aktuellen Übung",
+      "header": {
+        "position": "Übung {{position}} von {{total}}",
+        "list": "Übungsliste",
+        "heartRate": "Herzfrequenz {{bpm}} bpm",
+        "calories": "Energie {{value}} {{unit}}"
+      },
+      "now": {
+        "label": "Jetzt · {{name}}",
+        "set": "Satz {{number}}/{{total}}",
+        "tapBack": "Tippen: zurück",
+        "a11y": "Zurück zur aktuellen Übung"
+      },
+      "preview": {
+        "set": "Satz",
+        "prev": "Vorher",
+        "reps": "Wdh.",
+        "doNow": "Jetzt ausführen",
+        "doNowLabel": "{{name}} jetzt ausführen",
+        "doNowHeld": "Beende oder brich das Halten zuerst ab"
+      },
+      "superset": {
+        "title": "Supersatz {{letter}}",
+        "then": "dann",
+        "round": "Runde {{round}} · {{badge}}",
+        "prev": "Vorher {{value}}",
+        "log": "Satz eintragen",
+        "logGoTo": "Satz eintragen · zu {{badge}}",
+        "seconds": "Sek.",
+        "addRound": "Runde hinzufügen",
+        "done": "Supersatz erledigt"
+      },
+      "hero": {
+        "label": "Satz {{setNumber}} von {{total}}",
+        "setNumber": "Satz {{setNumber}}",
+        "typedSet": "Satz {{letter}}",
+        "fill": "Vorher {{value}}",
+        "fillLabel": "Satz {{setNumber}} mit {{value}} füllen",
+        "logSet": "Satz eintragen"
+      },
+      "plates": {
+        "perSide": "Pro Seite:",
+        "onBar": "an einer {{bar}}-{{unit}}-Stange",
+        "nearest": "Nächster Wert {{weight}} {{unit}}",
+        "perSideLower": "pro Seite",
+        "calculator": "Hantelscheiben-Rechner"
+      },
+      "planShort": "Plan {{sets}} × {{reps}}",
+      "lastTimeShort": "Zuletzt {{sets}}",
+      "bestLabel": "Bestwert",
+      "rest": {
+        "skip": "Pause überspringen",
+        "next": "Als Nächstes: {{value}}",
+        "pausedTarget": "Pause pausiert · Ziel {{time}}",
+        "labelTarget": "Pause · Ziel {{time}}",
+        "minus15": "−15 s",
+        "plus15": "+15 s",
+        "resumeButton": "Fortsetzen",
+        "pauseButton": "Pausieren",
+        "skipShort": "Überspringen"
+      },
+      "hold": {
+        "startNow": "Halten jetzt starten",
+        "end": "Halten beenden und Satz eintragen",
+        "getReady": "Mach dich bereit",
+        "holding": "Wird gehalten",
+        "plan": "Plan {{time}}",
+        "left": "übrig",
+        "held": "gehalten",
+        "startNowButton": "Jetzt starten",
+        "cancel": "Abbrechen",
+        "endButton": "Halten beenden",
+        "setNumber": "Satz {{number}}",
+        "ready": "Bereit",
+        "planWord": "Plan",
+        "stopwatch": "Stoppuhr",
+        "timeSeconds": "Zeit (s)",
+        "timeInput": "Haltezeit in Sekunden",
+        "decreaseTime": "Haltezeit verkürzen",
+        "increaseTime": "Haltezeit verlängern",
+        "startHold": "Halten starten",
+        "startsInShort": "startet in",
+        "pastPlan": "Über dem Plan",
+        "cap": "Limit {{time}}",
+        "overPlan": "über Plan",
+        "logs": "trägt {{time}} ein"
+      },
+      "exercises": {
+        "title": "Übungen",
+        "add": "Übung hinzufügen",
+        "undo": "Satz rückgängig",
+        "back": "Zurück zum Workout",
+        "end": "Workout beenden",
+        "superset": "Supersatz",
+        "supersetHeader": "Supersatz",
+        "supersetMember": "Supersatz {{badge}}",
+        "setsProgress": "{{done}}/{{total}} Sätze"
+      },
+      "setOptions": {
+        "title": "Optionen für Satz {{number}}",
+        "metricColumn": "Kennzahlenspalte",
+        "metricHint": "Vol, 1RM und 10RM werden aus Gewicht und Wiederholungen berechnet.",
+        "volume": "Vol",
+        "e1rm": "1RM",
+        "tenrm": "10RM"
+      },
+      "menu": {
+        "viewHint": "Anleitung und Verlauf",
+        "restTimer": "Pausentimer · {{duration}}",
+        "warmupsHint": "Aus deinem Arbeitsgewicht berechnet"
+      },
+      "setTypes": {
+        "title": "Satztypen",
+        "link": "Was bedeuten die Typen?",
+        "intro": "Tippe auf die Satznummer, um den Typ zu ändern. Nur normale Sätze sind nummeriert.",
+        "normal": "Ein Arbeitssatz. Nummeriert mit 1, 2, 3. Hier greift die Progression.",
+        "warmup": "Ein leichterer Satz vor den Arbeitssätzen. Keine Nummer, keine Progression.",
+        "drop": "Ein leichterer Satz direkt nach einem Arbeitssatz. „{{sets}} Dropsätze hinzufügen“ im Menü fügt je {{sets}} mit -{{percent}} % hinzu.",
+        "failure": "Ein Satz bis zum Muskelversagen. Mit F markiert, keine Nummer.",
+        "inTheTable": "In der Tabelle",
+        "colSet": "Satz",
+        "colPrev": "Vorher",
+        "colReps": "Wdh.",
+        "colVolume": "Vol"
+      },
+      "effort": {
+        "maxEffort": "Maximaler Einsatz",
+        "noneLeft": "Nichts mehr übrig",
+        "scaleRpe": "Gleiche Skala wie RPE, 1 bis 10",
+        "scaleRir": "Wiederholungen im Tank (RIR), 0 bis 5",
+        "question": "Wie anstrengend war der Satz?",
+        "questionHold": "Wie anstrengend war das Halten?",
+        "questionCardio": "Wie anstrengend war das?",
+        "easy": "Leicht",
+        "max": "Max",
+        "lower": "Niedriger",
+        "higher": "Höher",
+        "skip": "Überspringen",
+        "save": "Speichern",
+        "rest": "Pause {{time}}",
+        "footer": "Nur wenn „Nach Anstrengung fragen“ aktiv ist. Die Pause startete bereits beim Eintragen des Satzes."
+      },
+      "pr": {
+        "label": "Persönlicher Rekord",
+        "title": "Neuer PR!",
+        "over": "+{{gain}} über deinem bisherigen Bestwert von {{previous}}",
+        "continue": "Weiter · {{seconds}} s",
+        "autoClose": "Schließt nach ca. 5 s automatisch"
+      },
+      "settings": {
+        "title": "Workout-Einstellungen",
+        "askEffortSubtitle": "Zeigt nach dem Eintragen eines Satzes hier und auf der Uhr die Anstrengungsabfrage (identisch mit den Uhren-Einstellungen). Die Pause startet weiterhin beim Eintragen. Die Kennzahlenspalte wird in der Satztabelle gewählt.",
+        "restTimer": "Pausentimer",
+        "restTimerSubtitle": "Standarddauer. ±15-s-Tasten auf der Pausenleiste.",
+        "restShorter": "Kürzere Standardpause",
+        "restLonger": "Längere Standardpause",
+        "nowCard": "Jetzt-Banner",
+        "nowCardSubtitle": "Wird nur angezeigt, während du eine andere Übung ansiehst. Antippen, um zur aktuellen zurückzukehren.",
+        "largeImage": "Großes Bild beim ersten Satz",
+        "largeImageSubtitle": "Zeigt die Demo vor Satz 1 groß und verkleinert sie danach zur Vorschau. Tippe jederzeit auf das Bild zum Vergrößern.",
+        "holdAtZero": "Halte-Timer bei null",
+        "holdAtZeroSubtitle": "Weiterlaufen: Der Timer zählt über null hinaus weiter, damit du länger halten kannst; zum Beenden tippen oder er stoppt automatisch bei der 2-fachen Planzeit (45 s Plan stoppt bei 1:30). Bei null eintragen: Das Halten endet und trägt die Planzeit ein.",
+        "holdKeep": "Weiterlaufen",
+        "holdLog": "Bei null eintragen",
+        "previousValues": "Vorherige Werte",
+        "previousValuesSubtitle": "Wird einmal pro Zeile in der Tabelle angezeigt.",
+        "footnote": "Eine Übung pro Bildschirm. Die Leiste oben wechselt zwischen den Übungen."
+      }
     }
   },
   "addSheet": {
@@ -2048,7 +2225,7 @@
     "warmupCalculator": "Aufwärmrechner",
     "warmupCalculatorSubtitle": "Die Steigerung und die Gewichte, auf die gerundet wird, für Aufwärmsätze, die du einer Übung hinzufügst.",
     "focusMedia": "Übungsfoto",
-    "focusMediaSubtitle": "Öffne die Fokus-Ansicht mit der großen Fotokarte oder einer kleinen Vorschau. Du kannst dies während des Workouts anpassen.",
+    "focusMediaSubtitle": "Zeigt das Übungsfoto groß oder als kleine Vorschau. Kann während des Workouts geändert werden.",
     "focusMediaLarge": "Groß",
     "focusMediaSmall": "Klein",
     "plannedPlaceholders": "Geplante Werte als Platzhalter verwenden",
@@ -3599,7 +3776,13 @@
       "logged": "Erfasst",
       "vitaminD": "Vitamin D",
       "offlineBadge": "Offline",
-      "offlineWaiting": "Wartet auf Upload"
+      "offlineWaiting": "Wartet auf Upload",
+      "offlineQueueItems": "1 Workout, 2 Mahlzeiten, 1 Getränk",
+      "offlineQueueAction": "Jetzt hochladen",
+      "certificateTitle": "Client-Zertifikat",
+      "certificateBadge": "Experimentell",
+      "certificateInstalled": "Zertifikat installiert",
+      "certificateExpires": "Läuft 2028 ab"
     },
     "features": {
       "medications": {
@@ -3702,10 +3885,16 @@
         "cta": "NFC-Tags einrichten"
       },
       "offlineWorkouts": {
-        "eyebrow": "OFFLINE-WORKOUTS",
-        "headline": "Trainieren ohne Empfang",
-        "body": "Starte, logge und beende ein Workout, selbst wenn dein Server nicht erreichbar ist. Es wird auf deinem Smartphone gespeichert und automatisch hochgeladen, sobald du wieder online bist. Halte Übungen in deiner Bibliothek gedrückt, um auch ihre Bilder offline zu speichern.",
+        "eyebrow": "OFFLINE",
+        "headline": "Workouts, Essen und Getränke funktionieren offline",
+        "body": "Starte, erfasse und beende ein Workout oder trage Essen und Getränke ein, auch wenn dein Server nicht erreichbar ist. Alles bleibt auf deinem Handy und lädt automatisch hoch, sobald du wieder online bist. Einstellungen → Offline zeigt ausstehende Einträge, lässt dich sofort hochladen oder bei Änderungen an anderer Stelle eine Version wählen und verwaltet die lokal gespeicherten Daten. Halte Übungen in deiner Bibliothek gedrückt, um auch deren Bilder offline zu behalten.",
         "cta": "Offline-Einstellungen"
+      },
+      "clientCertificate": {
+        "eyebrow": "CLIENT-ZERTIFIKATE",
+        "headline": "Beschränke deinen Server auf eigene Geräte",
+        "body": "Erfordert dein Reverse Proxy ein Client-Zertifikat (mTLS), importiere deine .p12-Datei unter Server-Einstellungen → Erweiterte Optionen – die App sendet es beim Verbinden. Experimentell: Entferne das Zertifikat, falls etwas nicht mehr funktioniert.",
+        "cta": "Server-Einstellungen"
       }
     }
   },
@@ -4298,7 +4487,12 @@
       "noMuscles": "Keine Muskeln für {{name}} hinterlegt",
       "noMusclesHint": "Füge die Hauptmuskeln in der Übungsbibliothek hinzu, um Vorschläge zu erhalten.",
       "empty": "Keine Alternativen gefunden",
-      "catalogUnavailable": "Free Exercise DB ist nicht verfügbar, daher wird nur deine Bibliothek angezeigt."
+      "catalogUnavailable": "Free Exercise DB ist nicht verfügbar, daher wird nur deine Bibliothek angezeigt.",
+      "replaceWith": "Durch {{name}} ersetzen",
+      "replace": "Ersetzen",
+      "cardsHint": "Gegen eine ähnliche Übung tauschen. Eingetragene Sätze bleiben bei der neuen Übung.",
+      "similarHeading": "Ähnliche Übungen",
+      "otherEquipmentHeading": "Anderes Equipment"
     }
   },
   "foodSearch": {
@@ -4604,6 +4798,29 @@
     },
     "units": {
       "bpm": "bpm"
+    },
+    "changes": {
+      "added": "{{name}} hinzugefügt.",
+      "removed": "{{name}} entfernt.",
+      "setTypes": "Satztypen für {{name}} geändert.",
+      "superset": "Supersatz für {{name}} geändert.",
+      "order": "Übungsreihenfolge geändert."
+    },
+    "effort": {
+      "easy": "Leicht",
+      "moderate": "Moderat",
+      "hard": "Schwer",
+      "allOut": "Alles gegeben"
+    },
+    "focus": {
+      "niceWork": "Stark gemacht",
+      "setsDone": "{{done}} von {{total}} Sätzen erledigt",
+      "time": "Zeit",
+      "avgBpm": "Ø bpm",
+      "zoneLegend": "Herzfrequenz in Zonenfarbe (Zone 1–5)",
+      "howHard": "Anstrengung",
+      "changedTitle": "Du hast dieses Workout geändert",
+      "keepOriginal": "Original behalten"
     }
   },
   "createFood": {
@@ -5665,7 +5882,16 @@
     "roundRest": "Rundenpause",
     "rest": "Pause",
     "round": "Runde",
-    "set": "Satz"
+    "set": "Satz",
+    "allSets": "Alle Sätze",
+    "roundRestPeriod": "Rundenpause",
+    "restPeriod": "Pausendauer",
+    "pageHint": "Für jeden Satz oder einzeln festlegen. Neue Übungen starten mit deiner Standardpause.",
+    "lessLabel": "15 Sekunden abziehen",
+    "moreLabel": "15 Sekunden hinzufügen",
+    "less": "− 15 s",
+    "more": "+ 15 s",
+    "pageFootnote": "Während der Pause erscheint der Timer als höhere Leiste im Workout-Screen, die Sätze bleiben darunter sichtbar."
   },
   "pregnancyDueDate": {
     "errors": {
@@ -5756,7 +5982,9 @@
     "sets_other": "{{count}} Sätze",
     "drag": "Zum Neuanordnen ziehen",
     "title": "Übungen neu anordnen",
-    "doneHint": "Neuanordnung fertig"
+    "doneHint": "Neuanordnung fertig",
+    "moveUp": "Nach oben",
+    "moveDown": "Nach unten"
   },
   "ranges": {
     "7d": "7 Tage",
@@ -7063,7 +7291,8 @@
       "doneHintReps_one": "Tippe, wenn du {{count}} Wiederholung geschafft hast",
       "doneHintReps_other": "Tippe, wenn du {{count}} Wiederholungen geschafft hast",
       "doneHint": "Tippe, wenn du fertig bist",
-      "done": "Alle Sätze erledigt. Beende das Training, um es zu speichern."
+      "done": "Alle Sätze erledigt. Beende das Training, um es zu speichern.",
+      "fromHistory": "Aus deinem letzten Workout. Planwerte erfordern „Geplante Werte als Platzhalter nutzen“ in den Workout-Einstellungen."
     },
     "settings": {
       "section": "Geführte Trainings",
@@ -7081,7 +7310,7 @@
     }
   },
   "workoutFeedback": {
-    "title": "Wie hat es sich angefühlt?",
+    "title": "Notizen fürs nächste Mal",
     "subtitle": "Deine nächsten Vorschläge passen sich daran an.",
     "difficulty": {
       "tooEasy": "Zu leicht",
@@ -7173,18 +7402,6 @@
     "countdownSeconds": "{{seconds}} s",
     "holdCountdownTitle": "Countdown vor Halteübungen",
     "holdCountdownSubtitle": "Ein „3, 2, 1 Bereitmachen“-Bildschirm vor dem Start einer zeitgesteuerten Halteübung, damit du dich in Position bringen kannst. Zum Überspringen tippen.",
-    "mediaControlsTitle": "Mediensteuerung",
-    "mediaAccessTitle": "Titelinfo (Aktuelle Wiedergabe)",
-    "mediaAccessEnabledSubtitle": "Deine Uhr zeigt Song und Interpret, während du beim Workout die Medien des Handys steuerst.",
-    "mediaAccessDisabledSubtitle": "Wiedergabe, Titelwechsel und Lautstärke funktionieren automatisch. Erlaube den Benachrichtigungszugriff, damit deine Uhr auch Song und Interpret anzeigt. Andere Benachrichtigungen werden ignoriert.",
-    "mediaAccessEnabled": "Aktiviert",
-    "mediaAccessSetup": "Einrichten",
-    "mediaAccessA11yLabel": "{{title}}, {{status}}",
-    "mediaAccessDisclosureTitle": "Benachrichtigungszugriff erlauben?",
-    "mediaAccessDisclosureBody": "Android benötigt Benachrichtigungszugriff, um Song und Interpret für deine Wear-OS-Uhr auszulesen. SparkyFitness liest nur aktive Mediensitzungen und ignoriert Nachrichten sowie andere Benachrichtigungen.",
-    "mediaAccessOpenSettings": "Einstellungen öffnen",
-    "mediaAccessOpenErrorTitle": "Einstellungen konnten nicht geöffnet werden",
-    "mediaAccessOpenErrorBody": "Öffne in den Android-Einstellungen → Benachrichtigungen → Benachrichtigungszugriff (Lesen, Antworten & Steuern) und aktiviere SparkyFitness Media Controls.",
     "complicationsTitle": "Komplikationen",
     "complicationsRow": "Deine Komplikationen",
     "complicationsSubtitle": "Eigene Komplikationen fürs Zifferblatt erstellen, importieren oder exportieren.",
@@ -9767,7 +9984,26 @@
     "calculatorShort": "Rechner",
     "barCard": "Stange {{number}}: {{name}}",
     "removeBarShort": "Entfernen",
-    "barWeightUnit": "Gewicht ({{unit}})"
+    "barWeightUnit": "Gewicht ({{unit}})",
+    "editInventory": "Hantelscheiben bearbeiten",
+    "targetWeightLabel": "Zielgewicht",
+    "setOf": "{{name}} · Satz {{number}}",
+    "perSideSummary": "{{plates}} · {{weight}} {{unit}} pro Seite",
+    "drawingLabel": "Pro Seite: {{plates}} {{unit}}",
+    "drawingEmpty": "Pro Seite: keine Scheiben, leere Stange",
+    "setNumber": "Satz {{number}}",
+    "barsHint": "Stangen stammen aus deiner Equipment-Liste.",
+    "nearbyWeights": "Naheliegende Gewichte zum Auflegen",
+    "lighter": "Vorheriges Gewicht",
+    "heavier": "Nächstes Gewicht",
+    "lighterWeight": "Leichter: {{weight}} {{unit}}",
+    "heavierWeight": "Schwerer: {{weight}} {{unit}}",
+    "useWeight": "{{weight}} {{unit}} verwenden",
+    "unitKg": "kg",
+    "unitLb": "lb",
+    "cantBeMade": "Wenn das Gewicht nicht steckbar ist",
+    "oneSide": "Eine Seite der Stange",
+    "sheetBreakdown": "{{bar}}-{{unit}}-Stange + {{plates}} {{unit}} Scheiben."
   },
   "barcodeSources": {
     "currentSource": "Quelle: {{name}}",
@@ -10883,6 +11119,16 @@
     "aiCoaches": {
       "title": "Coaches",
       "description": "KI-Coaches, die dein Essen, Training und deinen Schlaf im Blick behalten und eine kurze Nachricht senden, wenn es etwas Wichtiges gibt."
+    },
+    "off": {
+      "title": "{{name}} ist deaktiviert",
+      "description": "Dein Verlauf bleibt erhalten. Aktiviere es wieder, um ihn hier erneut zu sehen.",
+      "turnOn": "Aktivieren",
+      "openFeatures": "Funktionen öffnen"
+    },
+    "oralCare": {
+      "title": "Mundpflege",
+      "description": "Erfasse Zähneputzen, Zahnseide und mehr mit Tagesziel und Serie. Ist die Funktion aus, pausieren die Erinnerungen und sind beim Aktivieren wieder da."
     }
   },
   "bloodAlcohol": {
@@ -11795,5 +12041,10 @@
     "count_other": "{{count}} ausgewählt",
     "deleteConfirm_one": "{{count}} ausgewählten Eintrag löschen?",
     "deleteConfirm_other": "{{count}} ausgewählte Einträge löschen?"
+  },
+  "imageLightbox": {
+    "zoomHint": "Zuziehen zum Zoomen · Doppeltippen zum Zurücksetzen",
+    "pause": "Pause",
+    "play": "Abspielen"
   }
 }

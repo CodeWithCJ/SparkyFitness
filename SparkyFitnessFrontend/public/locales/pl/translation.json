@@ -570,6 +570,11 @@
       "unlinked": "Treningi odwiązane. Każdy znów liczy własne kalorie.",
       "unlinkError": "Nie udało się odwiązać treningów.",
       "loadError": "Nie udało się wczytać treningów z urządzeń."
+    },
+    "vo2Estimate": {
+      "include": "Uwzględnij w szacowaniu VO₂ max",
+      "hint": "Wyłącz dla zawodów, biegu terenowego lub biegu z błędnym odczytem tętna. Nadal będzie liczony jako bieg wszędzie indziej.",
+      "saveError": "Nie udało się zaktualizować szacowania VO2 max."
     }
   },
   "documentationViewer": {
@@ -3179,6 +3184,15 @@
       },
       "aiCoaches": {
         "description": "Trenerzy AI, którzy śledzą Twoje jedzenie, trening i sen oraz wysyłają krótką wiadomość, gdy warto coś powiedzieć. Skonfiguruj ich w Ustawienia → Samopoczucie → Trenerzy."
+      },
+      "oralCare": {
+        "description": "Rejestruj szczotkowanie, nitkowanie i pozostałe czynności, z dziennym celem i serią dni."
+      },
+      "mindfulness": {
+        "description": "Rejestruj sesje oddechowe i medytacji z przewodnikiem oddechu i minutnikiem medytacji."
+      },
+      "bloodPressure": {
+        "description": "Rejestruj pomiary ciśnienia krwi i śledź trend w sekcji Wpis dnia."
       }
     },
     "foodProviders": {
@@ -4332,7 +4346,8 @@
       "sleep": "Sen",
       "mindfulness": "Uważność",
       "symptoms": "Objawy",
-      "oralCare": "Higiena jamy ustnej"
+      "oralCare": "Higiena jamy ustnej",
+      "bloodPressure": "Ciśnienie krwi"
     },
     "bmr": "BMR (kcal)",
     "failedToLoadPreviousCustom": "Nie udało się wczytać poprzednich własnych wartości.",
@@ -5812,7 +5827,8 @@
       "todayTab": "Dziś",
       "adherenceDescriptionAfter": "”.",
       "drPrescriber": "lek. {{prescriber}}",
-      "schedulesAndDailyChecklistsFor": "Harmonogramy i codzienne listy kontrolne dla leków innych niż GLP-1 są w pełni aktywne. Zarządzaj regułami harmonogramu poniżej i zapisuj codzienne przyjmowanie z karty <strong>Dzisiaj</strong>."
+      "schedulesAndDailyChecklistsFor": "Harmonogramy i codzienne listy kontrolne dla leków innych niż GLP-1 są w pełni aktywne. Zarządzaj regułami harmonogramu poniżej i zapisuj codzienne przyjmowanie z karty <strong>Dzisiaj</strong>.",
+      "calculatedTotalDose": "Łącznie na dawkę: {{amount}} {{unit}}"
     },
     "schedule": {
       "heading": "Harmonogramy i przypomnienia",
@@ -6739,7 +6755,8 @@
       "off": "WYŁ.",
       "calorieBuyback2": "Odzyskiwanie kalorii: <span>{{addBurnedCalories}}</span>",
       "perDay": "{{unit}} / dzień"
-    }
+    },
+    "sexCycleHint": "Wybranie opcji Kobieta włącza też śledzenie cyklu. Możesz to wyłączyć w Ustawienia → Funkcje."
   },
   "chat": {
     "toolCategories": {
@@ -9671,7 +9688,17 @@
       "supersetA": "SUPERSERIA A",
       "supersetB": "SUPERSERIA B",
       "supersetC": "SUPERSERIA C",
-      "supersetD": "SUPERSERIA D"
+      "supersetD": "SUPERSERIA D",
+      "deloadAfterMisses": "Nieudane sesje przed deloadem",
+      "deloadHint": "Ile kolejnych sesji może nie osiągnąć celu (z utrzymaniem ciężaru), zanim kolejna obniży ciężar o procent deloadu. 0 oznacza deload po pierwszej nieudanej sesji. Pozostaw puste, aby tylko utrzymywać ciężar.",
+      "deloadPercent": "Deload (%)",
+      "amrapBonus": "Bonus AMRAP od powtórzeń",
+      "amrapBonusHint": "Gdy ostatnia seria robocza to seria AMRAP i osiągnie tyle powtórzeń, kolejny wzrost wyniesie przyrost pomnożony przez ten mnożnik.",
+      "amrapBonusMultiplier": "Mnożnik przyrostu",
+      "deloadGuide": "Dotyczy tylko progresji ciężaru. Nieudana sesja utrzymuje ciężar; gdy więcej kolejnych sesji niż dozwolono nie osiągnie celu, kolejna obniża ciężar o procent deloadu (10%, jeśli puste), zaokrąglony w dół do możliwego do założenia ciężaru. Udana sesja lub zmiana ciężaru zeruje licznik.",
+      "deloadGuideExample": "Przykłady: 0 oznacza deload po pierwszej nieudanej sesji; 3 i 10% (StrongLifts 5×5).",
+      "amrapBonusGuide": "Dotyczy tylko progresji ciężaru. Gdy ostatnia seria robocza to seria AMRAP i osiągnie tyle powtórzeń, kolejny wzrost wyniesie przyrost pomnożony przez mnożnik (2×, jeśli puste).",
+      "amrapBonusGuideExample": "Przykład: 10 powt., 2× (GreySkull LP podwaja skok po 10+ powtórzeniach w ostatniej serii)."
     },
     "workoutPlansManager": {
       "openMenu": "Otwórz menu"
@@ -9920,7 +9947,10 @@
       "last30Days": "Ostatnie 30 dni",
       "last90Days": "Ostatnie 90 dni",
       "n6Months": "6 miesięcy",
-      "n1Year": "1 rok"
+      "n1Year": "1 rok",
+      "n2Years": "2 lata",
+      "n3Years": "3 lata",
+      "n5Years": "5 lat"
     },
     "dialog": {
       "closeWindow": "Zamknij okno",
@@ -12063,6 +12093,61 @@
         "limit_reached": "Dzisiejszy limit wiadomości został już osiągnięty.",
         "nothing_to_say": "Nic do powiedzenia w tej chwili: żadna reguła nie pasuje do dzisiejszych danych lub trenerzy powiedzieli to już dzisiaj."
       }
+    }
+  },
+  "bloodPressure": {
+    "addTitle": "Zapisz pomiar",
+    "editTitle": "Edytuj pomiar",
+    "addDescription": "Zapisano w wybranym dniu. mmHg.",
+    "actingOnBehalf": "Pomiary można zapisywać wyłącznie na własnym koncie.",
+    "systolic": "Skurczowe",
+    "diastolic": "Rozkurczowe",
+    "pulse": "Tętno (bpm)",
+    "pulseValue": "{{value}} bpm",
+    "time": "Godzina",
+    "arm": "Ramię",
+    "position": "Pozycja",
+    "note": "Notatka",
+    "notSet": "Nie ustawiono",
+    "save": "Zapisz pomiar",
+    "futureTime": "Godzina nie może być w przyszłości.",
+    "syncedEditNote": "Ten pomiar pochodzi z urządzenia lub aplikacji zdrowotnej. Jego wartości i godzina pozostają bez zmian; możesz dodać ramię, pozycję, tętno i notatkę.",
+    "trendTitle": "Trend",
+    "disclaimer": "Wyłącznie informacyjnie, to nie jest diagnoza. Omów swoje wyniki z lekarzem.",
+    "lastDays": "Ostatnie {{count}} dni",
+    "loadFailed": "Nie udało się wczytać pomiarów ciśnienia krwi.",
+    "empty": "Brak pomiarów w tym okresie.",
+    "average": "Średnia",
+    "morning": "Średnia poranna",
+    "evening": "Średnia wieczorna",
+    "homeAverage": "Średnia domowa",
+    "readingCount": "{{count}} pom.",
+    "homeAtOrAbove": "Średnia domowa z {{count}} dni (bez pierwszego dnia) wynosi co najmniej 135/85.",
+    "homeBelow": "Średnia domowa z {{count}} dni (bez pierwszego dnia) jest poniżej 135/85.",
+    "homeNeedsDays": "Średnia domowa wymaga pomiarów z co najmniej 5 różnych dni.",
+    "history": "Historia",
+    "deleteTitle": "Usunąć ten pomiar?",
+    "deleteDescription": "Pomiar pochodzący z urządzenia może wrócić przy następnej synchronizacji.",
+    "categories": {
+      "normal": "Prawidłowe",
+      "elevated": "Podwyższone",
+      "stage1": "Stopień 1",
+      "stage2": "Stopień 2",
+      "severe": "Ciężkie"
+    },
+    "arms": {
+      "left": "Lewe ramię",
+      "right": "Prawe ramię"
+    },
+    "positions": {
+      "sitting": "Siedząca",
+      "standing": "Stojąca",
+      "lying": "Leżąca",
+      "reclining": "Półleżąca"
+    },
+    "errors": {
+      "save": "Nie udało się zapisać pomiaru.",
+      "delete": "Nie udało się usunąć pomiaru."
     }
   }
 }
