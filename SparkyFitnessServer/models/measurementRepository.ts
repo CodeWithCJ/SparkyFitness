@@ -1033,10 +1033,18 @@ async function getLatestManualCustomEntriesOnOrBeforeDate(
 async function getCustomMeasurementEntriesByDateRange(
   userId: string,
   startDate: string,
-  endDate: string
+  endDate: string,
+  actingUserId: string | null = null,
+  source?: string
 ) {
-  const client = await getClient(userId);
+  const client = await getClient(userId, actingUserId);
   try {
+    const params: unknown[] = [userId, startDate, endDate];
+    let sourceClause = '';
+    if (source) {
+      params.push(source);
+      sourceClause = ` AND cm.source = $${params.length}`;
+    }
     const result = await client.query(
       `SELECT cm.id, cm.category_id, cm.value, cm.notes, cm.source,
               cm.entry_date::TEXT, cm.entry_hour, cm.entry_timestamp,
@@ -1050,9 +1058,9 @@ async function getCustomMeasurementEntriesByDateRange(
        FROM custom_measurements cm
        JOIN custom_categories cc ON cm.category_id = cc.id
        WHERE cm.user_id = $1
-         AND cm.entry_date BETWEEN $2 AND $3
+         AND cm.entry_date BETWEEN $2 AND $3${sourceClause}
        ORDER BY cm.entry_date ASC, cm.entry_timestamp ASC, cm.id ASC`,
-      [userId, startDate, endDate]
+      params
     );
     return result.rows;
   } finally {
@@ -1066,13 +1074,14 @@ async function getCheckInMeasurementsByDateRange(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   startDate: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  endDate: any
+  endDate: any,
+  actingUserId: string | null = null
 ) {
   log(
     'debug',
     `[measurementRepository] getCheckInMeasurementsByDateRange called for userId: ${userId}, startDate: ${startDate}, endDate: ${endDate}`
   );
-  const client = await getClient(userId); // User-specific operation
+  const client = await getClient(userId, actingUserId); // User-specific operation
   try {
     const result = await client.query(
       'SELECT *, entry_date::TEXT, updated_at FROM check_in_measurements WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3 ORDER BY check_in_measurements.entry_date DESC, updated_at DESC',
@@ -1088,20 +1097,16 @@ async function getCheckInMeasurementsByDateRange(
   }
 }
 async function getCustomMeasurementsByDateRange(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  categoryId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  startDate: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  endDate: any,
-  source = null
+  userId: string,
+  categoryId: string,
+  startDate: string,
+  endDate: string,
+  source: string | null = null
 ) {
   const client = await getClient(userId); // User-specific operation
   try {
     let query =
-      'SELECT category_id, entry_date AS date, entry_hour AS hour, value, entry_timestamp AS timestamp FROM custom_measurements WHERE user_id = $1 AND category_id = $2 AND entry_date BETWEEN $3 AND $4';
+      'SELECT category_id, entry_date, entry_timestamp, entry_date AS date, entry_hour AS hour, value, entry_timestamp AS timestamp FROM custom_measurements WHERE user_id = $1 AND category_id = $2 AND entry_date BETWEEN $3 AND $4';
     const queryParams = [userId, categoryId, startDate, endDate];
     if (source) {
       query += ' AND source = $5';

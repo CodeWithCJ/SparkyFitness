@@ -13,6 +13,11 @@ import {
   type QueryClient,
 } from './queryTestUtils';
 import type { FoodItem, FoodVariantDetail } from '../../src/types/foods';
+import * as account from '../../src/offline/accountGeneration';
+import {
+  foodDetailQueryKey,
+  foodVariantsQueryKey,
+} from '../../src/hooks/queryKeys';
 
 jest.mock('../../src/services/api/foodEntriesApi', () => ({
   createFoodEntry: jest.fn(),
@@ -70,6 +75,233 @@ describe('useAddFoodEntry', () => {
 
   afterEach(() => {
     queryClient.clear();
+  });
+
+  test('awaits all deferred servings even when one fails, without failing the saved diary entry', async () => {
+    const entry = {
+      id: 'entry-1',
+      food_id: 'food-1',
+      variant_id: 'variant-1',
+      meal_type: 'breakfast',
+      quantity: 1,
+      unit: 'bar',
+      entry_date: '2026-04-23',
+      serving_size: 1,
+      calories: 200,
+    };
+    mockCreateFoodEntry.mockResolvedValue(entry);
+    const variant = makeStoredVariant('equivalent-2', 'kg', 200);
+    const cachedKeys = [
+      foodVariantsQueryKey(entry.food_id),
+      foodDetailQueryKey(entry.food_id),
+      ['foodSearch', 'cached-foods'],
+      ['foodsLibrary', 'cached-foods'],
+    ] as const;
+
+    for (const queryKey of cachedKeys) {
+      queryClient.setQueryData(queryKey, []);
+    }
+    let finish!: (value: FoodVariantDetail) => void;
+    mockCreateFoodVariant
+      .mockRejectedValueOnce(new Error('variant failed'))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          })
+      );
+    const onSuccess = jest.fn();
+    const { result } = renderHook(() => useAddFoodEntry({ onSuccess }), {
+      wrapper: createQueryWrapper(queryClient),
+    });
+    const nutrition = {
+      calories: 200,
+      protein: 20,
+      carbs: 22,
+      fat: 7,
+      custom_nutrients: { Magnesium: 0, Selenium: 0.000042 },
+    };
+    try {
+      await act(async () => {
+        result.current.addEntry({
+          createEntryPayload: {
+            food_id: entry.food_id,
+            variant_id: entry.variant_id,
+            meal_type_id: 'breakfast',
+            quantity: 1,
+            unit: 'bar',
+            entry_date: entry.entry_date,
+          },
+          deferredEquivalentVariants: [
+            { ...nutrition, serving_size: 50, serving_unit: 'g' },
+            { ...nutrition, serving_size: 0.05, serving_unit: 'kg' },
+          ],
+        });
+      });
+      await waitFor(() => {
+        expect(mockCreateFoodVariant).toHaveBeenCalledTimes(2);
+
+        const mutations = queryClient.getMutationCache().getAll();
+        expect(mutations).toHaveLength(1);
+        expect(mutations[0]?.state.status).toBe('pending');
+
+        expect(result.current.isPending).toBe(true);
+        expect(onSuccess).not.toHaveBeenCalled();
+      });
+
+      for (const queryKey of cachedKeys) {
+        expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(false);
+      }
+      await act(async () => {
+        finish(variant);
+      });
+      await waitFor(() => {
+        expect(onSuccess).toHaveBeenCalledWith(entry);
+
+        const mutations = queryClient.getMutationCache().getAll();
+        expect(mutations).toHaveLength(1);
+        expect(mutations[0]?.state.status).toBe('success');
+
+        expect(result.current.isPending).toBe(false);
+      });
+
+      for (const queryKey of cachedKeys) {
+        expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
+      }
+      expect(mockCreateFoodEntry).toHaveBeenCalledTimes(1);
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'error',
+          text1: 'Some equivalent units could not be saved',
+        })
+      );
+      expect(Toast.show).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          text1: 'Failed to add food',
+        })
+      );
+    } finally {
+      if (finish)
+        await act(async () => {
+          finish(variant);
+        });
+    }
+  });
+
+  test('does not create deferred servings until a diary submission succeeds', async () => {
+    const entry = {
+      id: 'entry-1',
+      food_id: 'food-1',
+      variant_id: 'variant-1',
+      meal_type: 'breakfast',
+      quantity: 1,
+      unit: 'bar',
+      entry_date: '2026-04-23',
+      serving_size: 1,
+      calories: 200,
+    };
+    mockCreateFoodEntry
+      .mockRejectedValueOnce(new Error('entry failed'))
+      .mockResolvedValueOnce(entry);
+    mockCreateFoodVariant.mockResolvedValue(
+      makeStoredVariant('equivalent', 'g', 200)
+    );
+    const onSuccess = jest.fn();
+    const { result } = renderHook(() => useAddFoodEntry({ onSuccess }), {
+      wrapper: createQueryWrapper(queryClient),
+    });
+    const input: Parameters<typeof result.current.addEntryAsync>[0] = {
+      createEntryPayload: {
+        food_id: entry.food_id,
+        variant_id: entry.variant_id,
+        meal_type_id: 'breakfast',
+        quantity: 1,
+        unit: 'bar',
+        entry_date: entry.entry_date,
+      },
+      deferredEquivalentVariants: [
+        {
+          serving_size: 50,
+          serving_unit: 'g',
+          calories: 200,
+          protein: 20,
+          carbs: 22,
+          fat: 7,
+          custom_nutrients: { Magnesium: 60 },
+        },
+      ],
+    };
+    await act(async () => {
+      await expect(result.current.addEntryAsync(input)).rejects.toThrow(
+        'entry failed'
+      );
+    });
+    expect(mockCreateFoodVariant).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    await act(async () => {
+      await expect(result.current.addEntryAsync(input)).resolves.toEqual(entry);
+    });
+    expect(mockCreateFoodVariant).toHaveBeenCalledTimes(1);
+    expect(mockCreateFoodVariant).toHaveBeenCalledWith({
+      ...input.deferredEquivalentVariants?.[0],
+      food_id: entry.food_id,
+    });
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  test('does not start deferred variant writes after the account changes', async () => {
+    const entry = {
+      id: 'entry-1',
+      food_id: 'food-1',
+      variant_id: 'variant-1',
+      meal_type: 'breakfast',
+      quantity: 1,
+      unit: 'bar',
+      entry_date: '2026-04-23',
+      serving_size: 1,
+      calories: 200,
+    };
+    const generation = jest
+      .spyOn(account, 'accountGeneration')
+      .mockReturnValue(1);
+    const onSuccess = jest.fn();
+    mockCreateFoodEntry.mockImplementationOnce(async () => {
+      generation.mockReturnValue(2);
+      return entry;
+    });
+    const { result } = renderHook(() => useAddFoodEntry({ onSuccess }), {
+      wrapper: createQueryWrapper(queryClient),
+    });
+    try {
+      await act(async () => {
+        await expect(
+          result.current.addEntryAsync({
+            createEntryPayload: {
+              food_id: entry.food_id,
+              variant_id: entry.variant_id,
+              meal_type_id: 'breakfast',
+              quantity: 1,
+              unit: 'bar',
+              entry_date: entry.entry_date,
+            },
+            deferredEquivalentVariants: [
+              {
+                serving_size: 50,
+                serving_unit: 'g',
+                calories: 200,
+                protein: 20,
+                carbs: 22,
+                fat: 7,
+              },
+            ],
+          })
+        ).resolves.toEqual(entry);
+      });
+      expect(mockCreateFoodVariant).not.toHaveBeenCalled();
+      expect(onSuccess).not.toHaveBeenCalled();
+    } finally {
+      generation.mockRestore();
+    }
   });
 
   test.each(['fresh', 'failed', 'cached'] as const)(

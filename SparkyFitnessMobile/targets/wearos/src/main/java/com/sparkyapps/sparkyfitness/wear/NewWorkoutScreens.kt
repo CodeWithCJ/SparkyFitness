@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -152,7 +153,8 @@ private enum class ConfirmAction {
 fun NewActiveWorkoutView(
   checkInStore: CheckInStore,
   workoutStore: WorkoutSessionStore,
-  isCurrentPage: Boolean
+  isCurrentPage: Boolean,
+  onOverlayChanged: (Boolean) -> Unit = {}
 ) {
   val plan by workoutStore.plan.collectAsState()
   val steps by workoutStore.steps.collectAsState()
@@ -217,17 +219,42 @@ fun NewActiveWorkoutView(
     }
   }
 
-  val anyOverlayOpen = showingExercises || editingPrevious || showingPlates ||
-    showingSetType || showingSwap || showingAddExercise || showingWater ||
-    confirmAction != null || keypadField != null || pendingRpe != null || prExercise != null
+  LaunchedEffect(currentStep?.plates) {
+    if (currentStep?.plates == null && showingPlates) {
+      showingPlates = false
+    }
+  }
+  LaunchedEffect(currentStep == null) {
+    if (currentStep == null) {
+      showingSetType = false
+      showingSwap = false
+      keypadField = null
+    }
+  }
+
+  val platesOverlayVisible = showingPlates && currentStep?.plates != null
+  val setTypeOverlayVisible = showingSetType && currentStep != null
+  val swapOverlayVisible = showingSwap && currentStep != null
+  val keypadOverlayVisible = keypadField != null && currentStep != null
+
+  val anyOverlayOpen = showingExercises || editingPrevious || platesOverlayVisible ||
+    setTypeOverlayVisible || swapOverlayVisible || showingAddExercise || showingWater ||
+    confirmAction != null || keypadOverlayVisible || pendingRpe != null || prExercise != null
+
+  LaunchedEffect(anyOverlayOpen) {
+    onOverlayChanged(anyOverlayOpen)
+  }
+  DisposableEffect(Unit) {
+    onDispose { onOverlayChanged(false) }
+  }
 
   BackHandler(enabled = anyOverlayOpen) {
     when {
-      keypadField != null -> keypadField = null
+      keypadOverlayVisible -> keypadField = null
       confirmAction != null -> confirmAction = null
-      showingPlates -> showingPlates = false
-      showingSetType -> showingSetType = false
-      showingSwap -> showingSwap = false
+      platesOverlayVisible -> showingPlates = false
+      setTypeOverlayVisible -> showingSetType = false
+      swapOverlayVisible -> showingSwap = false
       showingAddExercise -> showingAddExercise = false
       showingWater -> showingWater = false
       editingPrevious -> editingPrevious = false
@@ -336,7 +363,7 @@ fun NewActiveWorkoutView(
       )
     }
 
-    if (showingPlates && currentStep?.plates != null) {
+    if (platesOverlayVisible && currentStep?.plates != null) {
       val vals = workoutStore.valuesFor(currentStep)
       val curWeightKg = vals.weightKg ?: currentStep.plates.barWeight.let {
         WatchPlates.toKg(it, currentStep.plates)
@@ -352,7 +379,7 @@ fun NewActiveWorkoutView(
       )
     }
 
-    if (showingSetType && currentStep != null) {
+    if (setTypeOverlayVisible) {
       SetTypeOverlay(
         currentType = currentStep.setType,
         onPick = { type ->
@@ -363,7 +390,7 @@ fun NewActiveWorkoutView(
       )
     }
 
-    if (showingSwap && currentStep != null) {
+    if (swapOverlayVisible) {
       SwapExerciseOverlay(
         workoutStore = workoutStore,
         anchorEntryId = currentStep.exerciseEntryId,
@@ -407,7 +434,7 @@ fun NewActiveWorkoutView(
       }
     }
 
-    if (keypadField != null && currentStep != null) {
+    if (keypadOverlayVisible) {
       val field = keypadField!!
       val vals = workoutStore.valuesFor(currentStep)
       val unit = workoutStore.weightUnit
