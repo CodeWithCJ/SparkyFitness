@@ -24,6 +24,7 @@ import {
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useCustomReportData } from '@/hooks/Reports/useCustomReports';
 import { CustomReportChart } from './CustomReportChart';
+import { CustomReportSummary } from './CustomReportSummary';
 import { seriesColor } from './customReportPalette';
 import { downloadTextFile, fileNameStem } from '@/utils/downloadFile';
 
@@ -213,6 +214,11 @@ export function CustomReportView({
               ))}
             </div>
             <CustomReportChart
+              config={config}
+              rows={rows}
+              unitById={unitById}
+            />
+            <CustomReportSummary
               config={config}
               rows={rows}
               unitById={unitById}

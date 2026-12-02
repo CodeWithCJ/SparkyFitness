@@ -16,11 +16,63 @@ import { weekStartOf } from './trainingConsistency.ts';
 // stored by the server and everything below runs in the apps; the server never
 // evaluates a formula.
 
-/** Metrics a report can plot beyond Compare's: the adaptive TDEE estimate and the raw scale weight. */
+/**
+ * Metrics a report can plot beyond Compare's: the adaptive TDEE estimate, the raw scale
+ * weight, more food nutrients, water, body measurements and blood pressure.
+ */
 export const CUSTOM_REPORT_EXTRA_METRIC_KEYS = [
   'expenditure',
   'weight',
+  'fiber',
+  'sugars',
+  'sodium',
+  'saturatedFat',
+  'cholesterol',
+  'potassium',
+  'calcium',
+  'iron',
+  'water',
+  'bodyFat',
+  'waist',
+  'systolic',
+  'diastolic',
 ] as const;
+export type CustomReportExtraMetricKey =
+  (typeof CUSTOM_REPORT_EXTRA_METRIC_KEYS)[number];
+
+export interface CustomReportExtraMetricDef {
+  /** The unit a value is stored in. */
+  unit: string;
+  /** Which picker group it sits under (Compare's food and body groups). */
+  group: 'food' | 'body';
+}
+
+export const CUSTOM_REPORT_EXTRA_METRICS: Record<
+  CustomReportExtraMetricKey,
+  CustomReportExtraMetricDef
+> = {
+  expenditure: { unit: 'kcal', group: 'body' },
+  weight: { unit: 'kg', group: 'body' },
+  fiber: { unit: 'g', group: 'food' },
+  sugars: { unit: 'g', group: 'food' },
+  sodium: { unit: 'mg', group: 'food' },
+  saturatedFat: { unit: 'g', group: 'food' },
+  cholesterol: { unit: 'mg', group: 'food' },
+  potassium: { unit: 'mg', group: 'food' },
+  calcium: { unit: 'mg', group: 'food' },
+  iron: { unit: 'mg', group: 'food' },
+  water: { unit: 'ml', group: 'food' },
+  bodyFat: { unit: '%', group: 'body' },
+  waist: { unit: 'cm', group: 'body' },
+  systolic: { unit: 'mmHg', group: 'body' },
+  diastolic: { unit: 'mmHg', group: 'body' },
+};
+
+export function isCustomReportExtraMetric(
+  key: CustomReportMetricKey
+): key is CustomReportExtraMetricKey {
+  return (CUSTOM_REPORT_EXTRA_METRIC_KEYS as readonly string[]).includes(key);
+}
 
 export const CUSTOM_REPORT_METRIC_KEYS = [
   ...COMPARE_METRIC_KEYS,
@@ -64,6 +116,8 @@ export interface CustomReportSeriesDef {
   chart: CustomReportChartType;
   color: number;
   smoothing: CustomReportSmoothing;
+  /** Draws a straight line fitted through the series' points. */
+  trend?: boolean;
 }
 
 export interface CustomReportConfigDef {
@@ -85,8 +139,9 @@ export interface CustomReportMetricMeta {
 export function customReportMetricMeta(
   key: CustomReportMetricKey
 ): CustomReportMetricMeta {
-  if (key === 'expenditure') return { key, unit: 'kcal', rule: 'mean' };
-  if (key === 'weight') return { key, unit: 'kg', rule: 'mean' };
+  if (isCustomReportExtraMetric(key)) {
+    return { key, unit: CUSTOM_REPORT_EXTRA_METRICS[key].unit, rule: 'mean' };
+  }
   const def = COMPARE_METRICS[key as CompareMetricKey];
   // A metric Compare has no weekly form for (a 7-day count) is averaged.
   return { key, unit: def.unit, rule: def.weekly ?? 'mean' };
@@ -327,4 +382,92 @@ export function customReportDailyToCsv(
     ].join(',')
   );
   return [header, ...lines].join('\n') + '\n';
+}
+
+/** What a series shows over the buckets that have a value, for the summary under the chart. */
+export interface CustomReportSeriesStats {
+  count: number;
+  mean: number;
+  min: number;
+  max: number;
+  first: number;
+  last: number;
+  /** `last - first`. */
+  change: number;
+}
+
+export function customReportSeriesStats(
+  rows: readonly CustomReportRow[],
+  id: string
+): CustomReportSeriesStats | null {
+  const values: number[] = [];
+  for (const row of rows) {
+    const value = row.values[id];
+    if (value !== null && value !== undefined && Number.isFinite(value)) {
+      values.push(value);
+    }
+  }
+  if (values.length === 0) return null;
+  const first = values[0]!;
+  const last = values[values.length - 1]!;
+  return {
+    count: values.length,
+    mean: values.reduce((a, b) => a + b, 0) / values.length,
+    min: Math.min(...values),
+    max: Math.max(...values),
+    first,
+    last,
+    change: last - first,
+  };
+}
+
+/** Points a straight line needs before it says anything. */
+export const CUSTOM_REPORT_MIN_TREND_POINTS = 3;
+
+export interface CustomReportTrend {
+  /** The change per bucket (per day, week or month, as the report groups). */
+  slopePerBucket: number;
+  /** The fitted value on each row's date; null where the series has no value. */
+  fitted: Record<string, number | null>;
+}
+
+/**
+ * A least-squares straight line through a series, placed by bucket position so an empty
+ * bucket does not stretch the line. Null with fewer than three points.
+ */
+export function customReportTrend(
+  rows: readonly CustomReportRow[],
+  id: string
+): CustomReportTrend | null {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  rows.forEach((row, index) => {
+    const value = row.values[id];
+    if (value !== null && value !== undefined && Number.isFinite(value)) {
+      xs.push(index);
+      ys.push(value);
+    }
+  });
+  const n = xs.length;
+  if (n < CUSTOM_REPORT_MIN_TREND_POINTS) return null;
+  const meanX = xs.reduce((a, b) => a + b, 0) / n;
+  const meanY = ys.reduce((a, b) => a + b, 0) / n;
+  let covariance = 0;
+  let variance = 0;
+  for (let i = 0; i < n; i++) {
+    covariance += (xs[i]! - meanX) * (ys[i]! - meanY);
+    variance += (xs[i]! - meanX) ** 2;
+  }
+  if (variance === 0) return null;
+  const slope = covariance / variance;
+  const intercept = meanY - slope * meanX;
+  const fitted: Record<string, number | null> = {};
+  rows.forEach((row, index) => {
+    const value = row.values[id];
+    fitted[row.date] =
+      value !== null && value !== undefined && Number.isFinite(value)
+        ? intercept + slope * index
+        : null;
+  });
+  return { slopePerBucket: slope, fitted };
 }

@@ -177,8 +177,15 @@ While Oral care is turned off on the website (**Settings → Features**), the **
 
 The **Custom** tab (web only) lets you build your own chart instead of waiting for one to be added:
 
-- **Pick up to six series.** Each is either one of the tracked metrics (the same ones [Compare](/features/comparison) uses, plus expenditure and weight) or a **formula** over them, for example `calories / steps` or `protein * 4 / calories * 100`. Metrics are referred to by their keys; the builder lists them.
-- **Choose how it looks:** line, bar or area per series, the left or right axis, a colour, an optional smoothing (none, 7-day average or exponential), and whether to group days into **days, weeks or months**.
+- **Pick up to six series.** Each is either a tracked metric or a **formula** over them, for example `calories / steps` or `protein * 4 / calories * 100`. The metrics are the ones [Compare](/features/comparison) uses, plus:
+  - estimated **expenditure** and raw scale **weight**,
+  - more food nutrients: **fibre, sugars, sodium, saturated fat, cholesterol, potassium, calcium, iron**,
+  - **water drunk**, **body fat** and **waist** (as entered in Check-In, waist in cm), and **blood pressure** (top and bottom numbers, the day's average of manual and synced readings).
+
+  A nutrient on a day whose foods recorded none of it is left out, not drawn as zero, because a food with no data for a nutrient cannot be told apart from one that has none. Formulas refer to a series by its name in the builder, for example `protein / weight`.
+- **Choose how it looks:** line, bar or area per series, the left or right axis, a colour, an optional smoothing (none, 7-day average or exponential), an optional **straight trend line** fitted through the series (a dashed line, with the change per day, week or month in the summary), and whether to group days into **days, weeks or months**.
+- **A summary under the chart** gives each series' average, lowest, highest and change from the first group to the last.
+- **A week or month combines its days** like this: minutes and training volume add up; levels, food, body measurements and blood pressure are averaged over the days that have a value, so a week with three food days is the average of those three, not the total divided by seven.
 - **Formulas are worked out per group.** A weekly ratio is computed from the week's totals (or averages for rate-style metrics), never by averaging seven daily ratios, so it is not skewed by days with little data. Formulas support `+ - * / ^`, parentheses and `abs round floor ceil sqrt ln exp pow min max`, and are evaluated in your browser only; they are never run on the server.
 - **Save it.** A saved report appears in the picker at the top of the tab and is private to you (up to 50). Start from a template, then edit or delete it.
 - **Export** the chart's computed rows, or the underlying daily rows, as CSV.

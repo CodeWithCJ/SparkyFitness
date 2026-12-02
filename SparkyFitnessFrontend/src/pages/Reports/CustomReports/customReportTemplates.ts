@@ -5,7 +5,11 @@ import type { Translator } from '@/pages/Reports/Compare/compareCopy';
 // picked, so a saved report keeps the labels it was made with.
 
 export interface CustomReportTemplate {
-  id: 'proteinPerWeight' | 'intakeVsExpenditure' | 'weightAndCalories';
+  id:
+    | 'proteinPerWeight'
+    | 'intakeVsExpenditure'
+    | 'weightAndCalories'
+    | 'bloodPressure';
   name: (t: Translator, weightUnit: string) => string;
   description: (t: Translator) => string;
   config: (t: Translator, weightUnit: string) => CustomReportConfig;
@@ -152,6 +156,48 @@ export const CUSTOM_REPORT_TEMPLATES: CustomReportTemplate[] = [
           chart: 'area',
           color: 2,
           smoothing: 'none',
+        },
+      ],
+    }),
+  },
+  {
+    id: 'bloodPressure',
+    name: (t) =>
+      t('reports.custom.templates.bloodPressure.name', {
+        defaultValue: 'Blood pressure over time',
+      }),
+    description: (t) =>
+      t('reports.custom.templates.bloodPressure.description', {
+        defaultValue:
+          'Both blood pressure numbers by week, each with a straight trend line.',
+      }),
+    config: (t) => ({
+      version: 1,
+      bucket: 'week',
+      series: [
+        {
+          id: 'systolic',
+          label: t('reports.custom.metrics.systolic', {
+            defaultValue: 'Blood pressure (top number)',
+          }),
+          source: { kind: 'metric', metric: 'systolic' },
+          axis: 'left',
+          chart: 'line',
+          color: 3,
+          smoothing: 'none',
+          trend: true,
+        },
+        {
+          id: 'diastolic',
+          label: t('reports.custom.metrics.diastolic', {
+            defaultValue: 'Blood pressure (bottom number)',
+          }),
+          source: { kind: 'metric', metric: 'diastolic' },
+          axis: 'left',
+          chart: 'line',
+          color: 0,
+          smoothing: 'none',
+          trend: true,
         },
       ],
     }),

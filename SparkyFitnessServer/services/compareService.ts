@@ -472,16 +472,39 @@ async function loadFood(
   from: string,
   to: string
 ): Promise<DaySeries> {
+  return loadFoodNutrientDays(userId, FOOD_COLUMNS[key], from, to);
+}
+
+/**
+ * The key a nutrient's total sits under in a `getDailyNutritionTotalsRange` row: most use
+ * their column name, these two are aliased there (`RANGE_COL_ALIASES` in reportRepository).
+ */
+const NUTRITION_ROW_KEYS: Partial<Record<FoodVariantNutrientField, string>> = {
+  dietary_fiber: 'fiber',
+  sugars: 'sugar',
+};
+
+/**
+ * One nutrient's total per day, on days with food logged (a day with only a supplement
+ * is not a food day, so it reads as missing, not as a near-zero intake).
+ */
+export async function loadFoodNutrientDays(
+  userId: string,
+  column: FoodVariantNutrientField,
+  from: string,
+  to: string
+): Promise<DaySeries> {
   const [rows, foodDays]: [NutritionTotalsRow[], string[]] = await Promise.all([
     reportRepository.getDailyNutritionTotalsRange(userId, from, to),
     compareRepository.getFoodLoggedDays(userId, from, to),
   ]);
   const logged = new Set(foodDays);
-  const column = FOOD_COLUMNS[key];
   const out: DaySeries = {};
   for (const row of rows) {
     if (!logged.has(row.entry_date)) continue;
-    const value = Number(row[column] ?? 0);
+    const rowKey = (NUTRITION_ROW_KEYS[column] ??
+      column) as FoodVariantNutrientField;
+    const value = Number(row[rowKey] ?? 0);
     out[row.entry_date] = Number.isFinite(value) ? value : 0;
   }
   return out;

@@ -45,6 +45,8 @@ export const customReportSeriesSchema = z.object({
     .min(0)
     .max(CUSTOM_REPORT_COLOR_COUNT - 1),
   smoothing: z.enum(CUSTOM_REPORT_SMOOTHING),
+  /** Draw a fitted straight line through the series. Reports saved before it existed read as off. */
+  trend: z.boolean().optional(),
 });
 export type CustomReportSeries = z.infer<typeof customReportSeriesSchema>;
 

@@ -10,7 +10,11 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import type { CustomReportConfig, CustomReportRow } from '@workspace/shared';
+import {
+  customReportTrend,
+  type CustomReportConfig,
+  type CustomReportRow,
+} from '@workspace/shared';
 import { YearBoundaryLines } from '@/components/YearBoundaryLines';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import {
@@ -42,6 +46,8 @@ const roundBound = (value: number, direction: 'down' | 'up'): number => {
     : Math.ceil(value / step) * step;
 };
 
+const trendKey = (id: string): string => `${seriesKey(id)}__trend`;
+
 const formatNumber = (value: number): string =>
   value.toLocaleString(undefined, { maximumFractionDigits: 2 });
 
@@ -57,10 +63,17 @@ export function CustomReportChart({
   const { chartScaleMode, formatDateInUserTimezone } = usePreferences();
 
   const chartRows = React.useMemo(() => {
+    const trends = new Map(
+      config.series
+        .filter((series) => series.trend)
+        .map((series) => [series.id, customReportTrend(rows, series.id)])
+    );
     const flat: ChartRow[] = rows.map((row) => {
       const out: ChartRow = { date: row.date };
       for (const series of config.series) {
         out[seriesKey(series.id)] = row.values[series.id] ?? null;
+        const trend = trends.get(series.id);
+        if (trend) out[trendKey(series.id)] = trend.fitted[row.date] ?? null;
       }
       return out;
     });
@@ -192,6 +205,24 @@ export function CustomReportChart({
               />
             );
           })}
+          {config.series
+            .filter((series) => series.trend)
+            .map((series) => (
+              <Line
+                key={`${series.id}-trend`}
+                yAxisId={series.axis}
+                dataKey={trendKey(series.id)}
+                name={`${series.label} (trend)`}
+                stroke={seriesColor(series.color)}
+                strokeWidth={1.5}
+                strokeDasharray="6 4"
+                dot={false}
+                connectNulls
+                legendType="none"
+                activeDot={false}
+                isAnimationActive={false}
+              />
+            ))}
         </ComposedChart>
       </ResponsiveContainer>
     </div>

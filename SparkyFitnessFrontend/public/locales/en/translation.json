@@ -5618,7 +5618,34 @@
       "deleteFailed": "Couldn't delete this report.",
       "metrics": {
         "expenditure": "Estimated expenditure",
-        "weight": "Weight"
+        "weight": "Weight",
+        "fiber": "Fibre",
+        "sugars": "Sugars",
+        "sodium": "Sodium",
+        "saturatedFat": "Saturated fat",
+        "cholesterol": "Cholesterol",
+        "potassium": "Potassium",
+        "calcium": "Calcium",
+        "iron": "Iron",
+        "water": "Water drunk",
+        "bodyFat": "Body fat",
+        "waist": "Waist",
+        "systolic": "Blood pressure (top number)",
+        "diastolic": "Blood pressure (bottom number)"
+      },
+      "showTrend": "Draw a straight trend line through this series",
+      "summary": {
+        "title": "Summary",
+        "series": "Series",
+        "average": "Average",
+        "lowest": "Lowest",
+        "highest": "Highest",
+        "change": "Change",
+        "trend": "Trend",
+        "perDay": "{{value}} per day",
+        "perWeek": "{{value}} per week",
+        "perMonth": "{{value}} per month",
+        "needsMore": "Needs at least 3 points"
       },
       "bucket": {
         "day": "Day",
@@ -5712,6 +5739,10 @@
         "weightAndCalories": {
           "name": "Weight and calories",
           "description": "Your scale weight beside your average intake, to see how one follows the other."
+        },
+        "bloodPressure": {
+          "name": "Blood pressure over time",
+          "description": "Both blood pressure numbers by week, each with a straight trend line."
         },
         "labels": {
           "protein": "Protein",

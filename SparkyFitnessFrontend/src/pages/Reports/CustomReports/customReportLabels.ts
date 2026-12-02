@@ -1,9 +1,12 @@
 import {
   COMPARE_METRICS,
+  CUSTOM_REPORT_EXTRA_METRICS,
   CUSTOM_REPORT_METRIC_KEYS,
+  isCustomReportExtraMetric,
   isCompareMetricShown,
   type CompareMetricDef,
   type CompareMetricKey,
+  type CustomReportExtraMetricKey,
   type CustomReportMetricKey,
   type FeatureKey,
 } from '@workspace/shared';
@@ -13,7 +16,7 @@ import {
   COMPARE_METRIC_LABELS,
 } from '@/pages/Reports/Compare/compareMetricLabels';
 
-// A report plots the metrics Compare knows, named the same way, plus two of its own.
+// A report plots the metrics Compare knows, named the same way, plus some of its own.
 
 type MetricGroup = CompareMetricDef['group'];
 
@@ -21,23 +24,58 @@ function isCompareKey(key: CustomReportMetricKey): key is CompareMetricKey {
   return key in COMPARE_METRICS;
 }
 
+const EXTRA_METRIC_LABELS: Record<
+  CustomReportExtraMetricKey,
+  (t: Translator) => string
+> = {
+  expenditure: (t) =>
+    t('reports.custom.metrics.expenditure', {
+      defaultValue: 'Estimated expenditure',
+    }),
+  weight: (t) => t('reports.custom.metrics.weight', { defaultValue: 'Weight' }),
+  fiber: (t) => t('reports.custom.metrics.fiber', { defaultValue: 'Fibre' }),
+  sugars: (t) => t('reports.custom.metrics.sugars', { defaultValue: 'Sugars' }),
+  sodium: (t) => t('reports.custom.metrics.sodium', { defaultValue: 'Sodium' }),
+  saturatedFat: (t) =>
+    t('reports.custom.metrics.saturatedFat', {
+      defaultValue: 'Saturated fat',
+    }),
+  cholesterol: (t) =>
+    t('reports.custom.metrics.cholesterol', { defaultValue: 'Cholesterol' }),
+  potassium: (t) =>
+    t('reports.custom.metrics.potassium', { defaultValue: 'Potassium' }),
+  calcium: (t) =>
+    t('reports.custom.metrics.calcium', { defaultValue: 'Calcium' }),
+  iron: (t) => t('reports.custom.metrics.iron', { defaultValue: 'Iron' }),
+  water: (t) =>
+    t('reports.custom.metrics.water', { defaultValue: 'Water drunk' }),
+  bodyFat: (t) =>
+    t('reports.custom.metrics.bodyFat', { defaultValue: 'Body fat' }),
+  waist: (t) => t('reports.custom.metrics.waist', { defaultValue: 'Waist' }),
+  systolic: (t) =>
+    t('reports.custom.metrics.systolic', {
+      defaultValue: 'Blood pressure (top number)',
+    }),
+  diastolic: (t) =>
+    t('reports.custom.metrics.diastolic', {
+      defaultValue: 'Blood pressure (bottom number)',
+    }),
+};
+
 export function customMetricLabel(
   key: CustomReportMetricKey,
   t: Translator
 ): string {
-  if (key === 'expenditure') {
-    return t('reports.custom.metrics.expenditure', {
-      defaultValue: 'Estimated expenditure',
-    });
-  }
-  if (key === 'weight') {
-    return t('reports.custom.metrics.weight', { defaultValue: 'Weight' });
-  }
+  if (isCustomReportExtraMetric(key)) return EXTRA_METRIC_LABELS[key](t);
   return COMPARE_METRIC_LABELS[key](t);
 }
 
 export function customMetricGroup(key: CustomReportMetricKey): MetricGroup {
-  return isCompareKey(key) ? COMPARE_METRICS[key].group : 'body';
+  return isCompareKey(key)
+    ? COMPARE_METRICS[key].group
+    : isCustomReportExtraMetric(key)
+      ? CUSTOM_REPORT_EXTRA_METRICS[key].group
+      : 'body';
 }
 
 export function customGroupLabel(group: MetricGroup, t: Translator): string {

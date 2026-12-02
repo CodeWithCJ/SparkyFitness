@@ -3,11 +3,20 @@ import { getCustomReportData } from '../services/customReportService.js';
 import compareRepository from '../models/compareRepository.js';
 import * as compareService from '../services/compareService.js';
 import * as rangeService from '../services/adaptiveTdeeRangeService.js';
+import * as metricsRepo from '../models/customReportMetricsRepository.js';
 
 vi.mock('../models/compareRepository.js', () => ({
   default: { getCheckInDays: vi.fn() },
 }));
-vi.mock('../services/compareService.js', () => ({ loadMetricDays: vi.fn() }));
+vi.mock('../services/compareService.js', () => ({
+  loadMetricDays: vi.fn(),
+  loadFoodNutrientDays: vi.fn(),
+}));
+vi.mock('../models/customReportMetricsRepository.js', () => ({
+  getWaterDays: vi.fn(),
+  getBodyMeasurementDays: vi.fn(),
+  getBloodPressureDays: vi.fn(),
+}));
 vi.mock('../services/heartRateZoneService.js', () => ({
   default: {
     resolveZonesForUser: vi
@@ -159,6 +168,68 @@ describe('getCustomReportData', () => {
       expect.anything(),
       expect.anything(),
       expect.objectContaining({ zoneFloors: [100, 120, 140, 160, 180] })
+    );
+  });
+
+  it('reads the extra food nutrients through the nutrient loader with their own columns', async () => {
+    vi.mocked(compareService.loadFoodNutrientDays).mockImplementation(
+      async (_u, column) => ({ '2026-11-12': column === 'sodium' ? 2300 : 31 })
+    );
+    const result = await getCustomReportData('u1', {
+      ...base,
+      metrics: ['fiber', 'sodium', 'saturatedFat'],
+    });
+    expect(result.metrics).toEqual({
+      fiber: { '2026-11-12': 31 },
+      sodium: { '2026-11-12': 2300 },
+      saturatedFat: { '2026-11-12': 31 },
+    });
+    const columns = vi
+      .mocked(compareService.loadFoodNutrientDays)
+      .mock.calls.map((call) => call[1])
+      .sort();
+    expect(columns).toEqual(['dietary_fiber', 'saturated_fat', 'sodium']);
+    expect(compareService.loadMetricDays).not.toHaveBeenCalled();
+  });
+
+  it('leaves out a day whose foods recorded none of a micronutrient, rather than charting 0', async () => {
+    vi.mocked(compareService.loadFoodNutrientDays).mockResolvedValue({
+      '2026-11-11': 0,
+      '2026-11-12': 18,
+    });
+    const result = await getCustomReportData('u1', {
+      ...base,
+      metrics: ['fiber'],
+    });
+    expect(result.metrics.fiber).toEqual({ '2026-11-12': 18 });
+  });
+
+  it('reads water, body measurements and blood pressure from their own readers', async () => {
+    vi.mocked(metricsRepo.getWaterDays).mockResolvedValue({
+      '2026-11-11': 1800,
+    });
+    vi.mocked(metricsRepo.getBodyMeasurementDays).mockImplementation(
+      async (_u, column) => ({ '2026-11-12': column === 'waist' ? 92 : 24.5 })
+    );
+    vi.mocked(metricsRepo.getBloodPressureDays).mockImplementation(
+      async (_u, part) => ({ '2026-11-13': part === 'systolic' ? 121 : 79 })
+    );
+    const result = await getCustomReportData('u1', {
+      ...base,
+      metrics: ['water', 'bodyFat', 'waist', 'systolic', 'diastolic'],
+    });
+    expect(result.metrics).toEqual({
+      water: { '2026-11-11': 1800 },
+      bodyFat: { '2026-11-12': 24.5 },
+      waist: { '2026-11-12': 92 },
+      systolic: { '2026-11-13': 121 },
+      diastolic: { '2026-11-13': 79 },
+    });
+    expect(metricsRepo.getBodyMeasurementDays).toHaveBeenCalledWith(
+      'u1',
+      'body_fat_percentage',
+      base.startDate,
+      base.endDate
     );
   });
 });

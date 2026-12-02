@@ -6,6 +6,12 @@ import {
   customReportDailyToCsv,
   customReportDataQuerySchema,
   customReportDisplayValue,
+  customReportMetricMeta,
+  customReportSeriesStats,
+  customReportTrend,
+  CUSTOM_REPORT_EXTRA_METRIC_KEYS,
+  CUSTOM_REPORT_METRIC_KEYS,
+  type CustomReportRow,
   customReportToCsv,
   customReportUnitLabel,
   saveCustomReportBodySchema,
@@ -440,5 +446,91 @@ describe('customReportDataQuerySchema', () => {
         endDate: '2026-11-01',
       }).success
     ).toBe(false);
+  });
+});
+
+describe('extra metrics', () => {
+  it('lists every extra among the metrics a report can plot, once', () => {
+    for (const key of CUSTOM_REPORT_EXTRA_METRIC_KEYS) {
+      expect(CUSTOM_REPORT_METRIC_KEYS.filter((k) => k === key)).toHaveLength(
+        1
+      );
+    }
+  });
+
+  it('gives each extra its stored unit and averages its days into a bucket', () => {
+    expect(customReportMetricMeta('sodium')).toEqual({
+      key: 'sodium',
+      unit: 'mg',
+      rule: 'mean',
+    });
+    expect(customReportMetricMeta('systolic').unit).toBe('mmHg');
+    expect(customReportMetricMeta('bodyFat').unit).toBe('%');
+    expect(customReportUnitLabel('water', UNITS)).toBe('ml');
+    expect(customReportDisplayValue('sodium', 2300, UNITS)).toBe(2300);
+  });
+
+  it('accepts a saved report that plots an extra, and one with a trend flag', () => {
+    const config = {
+      version: 1,
+      bucket: 'week',
+      series: [
+        {
+          ...series('bp', { kind: 'metric', metric: 'systolic' }),
+          trend: true,
+        },
+      ],
+    };
+    expect(customReportConfigSchema.safeParse(config).success).toBe(true);
+    const without = {
+      ...config,
+      series: [series('bp', { kind: 'metric', metric: 'systolic' })],
+    };
+    expect(customReportConfigSchema.safeParse(without).success).toBe(true);
+  });
+});
+
+const rowsOf = (values: (number | null)[]): CustomReportRow[] =>
+  values.map((value, i) => ({
+    date: `2026-11-${String(i + 1).padStart(2, '0')}`,
+    values: { a: value },
+  }));
+
+describe('customReportSeriesStats', () => {
+  it('summarises the buckets that have a value', () => {
+    expect(customReportSeriesStats(rowsOf([10, null, 30, 20]), 'a')).toEqual({
+      count: 3,
+      mean: 20,
+      min: 10,
+      max: 30,
+      first: 10,
+      last: 20,
+      change: 10,
+    });
+  });
+
+  it('is null for a series with nothing', () => {
+    expect(customReportSeriesStats(rowsOf([null, null]), 'a')).toBeNull();
+    expect(customReportSeriesStats(rowsOf([1]), 'missing')).toBeNull();
+  });
+});
+
+describe('customReportTrend', () => {
+  it('fits a straight line and reports the change per bucket', () => {
+    const trend = customReportTrend(rowsOf([1, 3, 5, 7]), 'a');
+    expect(trend?.slopePerBucket).toBeCloseTo(2, 10);
+    expect(trend?.fitted['2026-11-01']).toBeCloseTo(1, 10);
+    expect(trend?.fitted['2026-11-04']).toBeCloseTo(7, 10);
+  });
+
+  it('places points by bucket so an empty bucket does not bend the line', () => {
+    const trend = customReportTrend(rowsOf([0, null, 2, null, 4]), 'a');
+    expect(trend?.slopePerBucket).toBeCloseTo(1, 10);
+    expect(trend?.fitted['2026-11-02']).toBeNull();
+  });
+
+  it('needs three points and some spread', () => {
+    expect(customReportTrend(rowsOf([1, 2]), 'a')).toBeNull();
+    expect(customReportTrend(rowsOf([5, 5, 5]), 'a')?.slopePerBucket).toBe(0);
   });
 });

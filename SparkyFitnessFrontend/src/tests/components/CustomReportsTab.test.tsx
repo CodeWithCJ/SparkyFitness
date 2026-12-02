@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
 import type { CustomReportResponse } from '@workspace/shared';
@@ -211,8 +211,13 @@ describe('CustomReportsTab', () => {
       isError: false,
     });
     renderTab();
-    const cells = screen.getAllByRole('cell').map((cell) => cell.textContent);
+    // The summary sits above the data table, so read the cells of the last table.
+    const tables = screen.getAllByRole('table');
+    const cells = within(tables[tables.length - 1]!)
+      .getAllByRole('cell')
+      .map((cell) => cell.textContent);
     expect(cells).toEqual(['2026-11-30', '120', '–', '–']);
+    expect(screen.getByTestId('custom-report-summary')).toBeInTheDocument();
   });
 
   it('exports the table and the daily values as CSV files named after the report', () => {

@@ -16,6 +16,7 @@ import {
   type CustomReportSeries,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -666,6 +667,22 @@ export function CustomReportBuilderDialog({
                 {rowIdError && (
                   <p className="text-sm text-destructive">{rowIdError}</p>
                 )}
+
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id={`series-trend-${index}`}
+                    checked={series.trend === true}
+                    onCheckedChange={(checked) =>
+                      updateSeries(index, { trend: checked === true })
+                    }
+                  />
+                  <Label htmlFor={`series-trend-${index}`}>
+                    {t(
+                      'reports.custom.showTrend',
+                      'Draw a straight trend line through this series'
+                    )}
+                  </Label>
+                </div>
 
                 <div
                   className="flex flex-wrap items-center gap-2"

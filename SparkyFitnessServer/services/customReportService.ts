@@ -1,6 +1,7 @@
 import compareRepository from '../models/compareRepository.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
-import { loadMetricDays } from './compareService.js';
+import * as repo from '../models/customReportMetricsRepository.js';
+import { loadFoodNutrientDays, loadMetricDays } from './compareService.js';
 import heartRateZoneService from './heartRateZoneService.js';
 import { getAdaptiveTdeeRange } from './adaptiveTdeeRangeService.js';
 import {
@@ -13,11 +14,27 @@ import {
   type CustomReportDataQuery,
   type CustomReportDataResponse,
   type CustomReportMetricKey,
+  type CustomReportExtraMetricKey,
   type DaySeries,
+  type FoodVariantNutrientField,
 } from '@workspace/shared';
 
 /** A rolling metric reads the 7 days ending on the day, so it needs 6 days before the range to be whole on its first day. */
 const ROLLING_LEAD_IN_DAYS = 6;
+
+/** The nutrient column behind each food metric Compare does not have. */
+const NUTRIENT_COLUMNS: Partial<
+  Record<CustomReportExtraMetricKey, FoodVariantNutrientField>
+> = {
+  fiber: 'dietary_fiber',
+  sugars: 'sugars',
+  sodium: 'sodium',
+  saturatedFat: 'saturated_fat',
+  cholesterol: 'cholesterol',
+  potassium: 'potassium',
+  calcium: 'calcium',
+  iron: 'iron',
+};
 
 function isCompareMetric(key: CustomReportMetricKey): key is CompareMetricKey {
   return key in COMPARE_METRICS;
@@ -88,6 +105,42 @@ export async function getCustomReportData(
       }
       if (key === 'expenditure') {
         return [key, await loadExpenditureDays(userId, startDate, endDate)];
+      }
+      const nutrient = NUTRIENT_COLUMNS[key as CustomReportExtraMetricKey];
+      if (nutrient) {
+        // Foods often carry no value for a micronutrient, and a total of 0 on a day with
+        // food logged cannot tell "none" from "not recorded". Charting it as 0 would draw
+        // a dip that is not real, so such a day is left out instead.
+        const days = await loadFoodNutrientDays(
+          userId,
+          nutrient,
+          startDate,
+          endDate
+        );
+        return [
+          key,
+          Object.fromEntries(Object.entries(days).filter(([, v]) => v > 0)),
+        ];
+      }
+      if (key === 'water') {
+        return [key, await repo.getWaterDays(userId, startDate, endDate)];
+      }
+      if (key === 'bodyFat' || key === 'waist') {
+        return [
+          key,
+          await repo.getBodyMeasurementDays(
+            userId,
+            key === 'bodyFat' ? 'body_fat_percentage' : 'waist',
+            startDate,
+            endDate
+          ),
+        ];
+      }
+      if (key === 'systolic' || key === 'diastolic') {
+        return [
+          key,
+          await repo.getBloodPressureDays(userId, key, startDate, endDate),
+        ];
       }
       if (!ctx) return [key, {}];
       const from = COMPARE_METRICS[key as CompareMetricKey].rolling
