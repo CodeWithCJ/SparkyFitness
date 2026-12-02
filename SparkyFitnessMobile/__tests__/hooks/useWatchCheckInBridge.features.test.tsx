@@ -847,6 +847,9 @@ describe('useWatchCheckInBridge direct water sync ack coordination', () => {
     const invalidateSpy = jest
       .spyOn(queryClient, 'invalidateQueries')
       .mockResolvedValue(undefined);
+    const cancelSpy = jest
+      .spyOn(queryClient, 'cancelQueries')
+      .mockResolvedValue(undefined);
     // While Fasting is off nothing reads the current fast, so no query of it
     // is active.
     const cache = queryClient.getQueryCache();
@@ -896,6 +899,11 @@ describe('useWatchCheckInBridge direct water sync ack coordination', () => {
     expect(await AsyncStorage.getItem('sparky.watch.ackState.v1')).toContain(
       'direct-fast-off'
     );
+    // A read of the fast started before the write is dropped, so it cannot
+    // confirm the write by ending after it.
+    expect(cancelSpy).toHaveBeenCalledWith({
+      queryKey: fastingCurrentQueryKey,
+    });
     // The push says there is no fast, so it cannot confirm the watch's write.
     expect(lastContext().fastKnown).toBe(true);
     expect(lastContext().fast).toBeNull();

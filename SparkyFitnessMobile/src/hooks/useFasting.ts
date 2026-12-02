@@ -500,19 +500,26 @@ export function useFastingGoalReconciler({
   const fastKnown = currentFast !== undefined;
 
   useEffect(() => {
+    // Fasting turned off stops the alerts and clears those shown, whatever
+    // the alert preferences say. It needs no read, so it never waits for one:
+    // the queries are off then.
+    if (featureState === 'off') {
+      void stopFastGoalNotifications();
+      return;
+    }
     // Disabling the toggle cancels a goal ping that may be scheduled days out;
     // re-enabling reschedules it for the still-active fast.
     if (!goalNotificationsActive) {
       void cancelFastGoalNotification();
       return;
     }
-    // Needs no read, so it never waits for one: the queries are off then.
-    if (featureState === 'off') {
-      void stopFastGoalNotifications();
-      return;
-    }
     if (currentFast === undefined) return;
-    if (featureState === 'unknown') {
+    // While it is not known whether fasting is on, or while the preferences
+    // are not known (a failed load with nothing cached would otherwise
+    // schedule the 30-minute default pre-goal warning), an alert already set
+    // still follows its fast (cancelled when it ends, moved when its goal
+    // changes) but none is scheduled.
+    if (featureState === 'unknown' || preEndMinutes === undefined) {
       void reconcileFastGoalNotification(
         currentFast,
         appLocale,
@@ -521,9 +528,6 @@ export function useFastingGoalReconciler({
       );
       return;
     }
-    // Scheduling waits for the preferences, so a failed load with nothing
-    // cached does not schedule the 30-minute default pre-goal warning.
-    if (preEndMinutes === undefined) return;
     void reconcileFastGoalNotification(currentFast, appLocale, preEndMinutes);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [

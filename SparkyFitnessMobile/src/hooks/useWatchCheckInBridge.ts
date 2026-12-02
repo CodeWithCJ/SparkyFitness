@@ -3247,9 +3247,16 @@ export function useWatchCheckInBridge(enabled: boolean): void {
             // While Fasting is off nothing reads the current fast, so there is
             // no refetch to wait for: the ack then waits for a fast read after
             // this write, not for the one already cached when Fasting is
-            // turned back on.
-            const fastWatermark =
-              maxActiveUpdatedAt(fastingCurrentQueryKey) || Date.now();
+            // turned back on. A read still on its way started before the
+            // write and could end after it, so it is dropped first (the cache
+            // keeps its older answer).
+            let fastWatermark = maxActiveUpdatedAt(fastingCurrentQueryKey);
+            if (fastWatermark === 0) {
+              await queryClient.cancelQueries({
+                queryKey: fastingCurrentQueryKey,
+              });
+              fastWatermark = Date.now();
+            }
             const recorded = await recordDirectAck({
               clientId: directClientId,
               ownerId: expectedOwnerId ?? '',

@@ -595,6 +595,31 @@ describe('useFastingGoalReconciler and the Fasting switch (#3487)', () => {
     }
   );
 
+  test('clears the alerts shown when fasting is turned off, also with the goal alerts setting off', async () => {
+    useAppPreferencesStore.setState({ fastingGoalNotificationsEnabled: false });
+    renderReconciler(off);
+    await afterQueuedChanges();
+
+    expect(mockDismissAllShown).toHaveBeenCalled();
+    // The setting is left as it was.
+    expect(
+      useAppPreferencesStore.getState().fastingGoalNotificationsEnabled
+    ).toBe(false);
+  });
+
+  test('cancels the alerts of a fast that ended while the fasting preferences are not known', async () => {
+    const fast = activeFast();
+    const view = renderReconciler(input({ currentFast: fast }));
+    await waitFor(() => expect(mockSchedule).toHaveBeenCalledTimes(1));
+
+    // The fast ends, and the preferences cannot be read (nothing cached).
+    view.rerender(input({ currentFast: null, preEndMinutes: undefined }));
+
+    await waitFor(() => expect(mockCancel).toHaveBeenCalledWith('notif-1'));
+    expect(mockCancel).toHaveBeenCalledWith('notif-pre-1');
+    expect(await storedRecord()).toBeNull();
+  });
+
   test('waits for the fasting preferences before scheduling', async () => {
     const fast = activeFast();
     const view = renderReconciler(
