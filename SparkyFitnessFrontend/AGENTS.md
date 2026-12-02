@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-11-30_
+_Last updated: 2026-12-02_
 
 SparkyFitness Frontend is the React web app for the SparkyFitness monorepo. Use this file as the primary guide for work inside `SparkyFitnessFrontend/`.
 
@@ -93,6 +93,7 @@ When searching, ignore `node_modules/`, `dist/`, and every locale except `public
 - Use `src/utils/logging.ts` helpers instead of bare `console.*`; verbosity follows the user's logging-level preference.
 - Personal data kept in the browser (`localStorage`) is keyed by the person it belongs to (`activeUserId`), so a browser a family shares never shows one person's data to another: workout playback drafts (`utils/workoutPlayback.ts`), the birth plan and hospital bag (`pages/Cycle/care/BirthPrep.tsx`), Compare recents and the chat conversation id. A page holding such data in state is keyed on `activeUserId`, so another account or profile taking over starts from its own, and the workout player only takes a draft handed over in route state when its `ownerId` is the person on screen; a Diary resume (`ExercisePresetEntryDisplay`) that answers after someone else took over, or after the person left the Diary, neither saves the draft nor opens the player. Entries saved before this without an owner are never shown and are removed.
 - Keep `YYYY-MM-DD` values as calendar-day strings; use the shared timezone/day helpers from `@workspace/shared` instead of `toISOString().split('T')[0]`.
+- CSV exports written with `Papa.unparse` (the Symptoms report and the Medication prescriber CSV) pass `{ quotes: true, escapeFormulae: SPREADSHEET_FORMULA }` from `@workspace/shared` (see the root guide's CSV rule); the Symptoms export's lists joined into one cell (locations, triggers, treatments, foods) escape each item with `escapeSpreadsheetFormula` (`listCell`). The hand-built Reports exports in `utils/reportUtil.ts` and `pages/Reports/SleepReport.tsx` do not go through Papa and are not covered by it. Import templates (fixed sample data, or the person's own meal type and nutrient names in the food diary template) are left as they are.
 - To learn a database table's shape, read `../shared/src/schemas/database/<Table>.zod.ts` - do not read `../db_schema_backup.sql` or the migrations.
 - Auth flows go through `src/lib/auth-client.ts` and `useAuth`; acting-user (family access) state lives in `ActiveUserContext` and affects most data hooks.
 - New UI should reuse `src/components/ui/` primitives and existing shared components before adding new ones.

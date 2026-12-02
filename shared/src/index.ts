@@ -196,6 +196,7 @@ export * from './utils/calorieCalculations.ts';
 export * from './utils/energyUnit.ts';
 export * from './utils/sleepSameNight.ts';
 export * from './utils/oralCare.ts';
+export * from './utils/spreadsheetFormula.ts';
 export * from './challenges/rules.ts';
 export * from './challenges/presets.ts';
 export * from './challenges/periods.ts';
