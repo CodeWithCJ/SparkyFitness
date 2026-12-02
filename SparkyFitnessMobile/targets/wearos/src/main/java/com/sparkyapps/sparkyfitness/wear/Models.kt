@@ -13,7 +13,6 @@ enum class WatchPage(val key: String, val label: String) {
   ENTRY("entry", "Weight"),
   TREND("trend", "Trend"),
   WORKOUT("workout", "Workout"),
-  NOW_PLAYING("nowPlaying", "Now Playing"),
   FASTING("fasting", "Fasting"),
   STEPS("steps", "Steps");
 
@@ -452,13 +451,19 @@ data class WatchContext(
   /**
    * The pages to swipe between. A page of a feature that is off never shows; the phone hides it in
    * `hiddenPages` too, and keeps Goals when that page was the only one shown.
+   *
+   * When [workoutActive] and [pinWorkoutLast] are both true, [WatchPage.WORKOUT] is pinned to the
+   * rightmost slot (`lastIndex`) so a leftward swipe from the active workout opens Wear OS's
+   * built-in system Media Controls directly without getting blocked by trailing pages.
    */
-  fun visiblePages(workoutActive: Boolean): List<WatchPage> {
+  fun visiblePages(
+    workoutActive: Boolean,
+    pinWorkoutLast: Boolean = false
+  ): List<WatchPage> {
     val hidden = (hiddenPages ?: emptyList()).map { it.lowercase() }.toSet()
     val ordered = mutableListOf<WatchPage>()
     for (raw in (pageOrder ?: emptyList())) {
       val p = WatchPage.fromKey(raw) ?: continue
-      if (p == WatchPage.NOW_PLAYING) continue
       if (!ordered.contains(p)) ordered.add(p)
     }
     for (p in WatchPage.defaultOrder) {
@@ -469,11 +474,8 @@ data class WatchContext(
       if (workoutActive && page == WatchPage.WORKOUT) true
       else !hidden.contains(page.key)
     }.toMutableList()
-    if (workoutActive) {
-      val workoutIdx = filtered.indexOf(WatchPage.WORKOUT)
-      if (workoutIdx >= 0 && !filtered.contains(WatchPage.NOW_PLAYING)) {
-        filtered.add(workoutIdx + 1, WatchPage.NOW_PLAYING)
-      }
+    if (workoutActive && pinWorkoutLast && filtered.remove(WatchPage.WORKOUT)) {
+      filtered.add(WatchPage.WORKOUT)
     }
     return filtered.ifEmpty { listOf(WatchPage.GOALS) }
   }
@@ -881,79 +883,24 @@ data class EnergyDisplay(val isKj: Boolean) {
   }
 }
 
-// ---- Phone Media Control Models ----
-
-enum class MediaTarget {
-  PHONE,
-  WATCH
-}
-
-enum class MediaTransportAction(val wireValue: String) {
-  PLAY_PAUSE("playPause"),
-  NEXT("next"),
-  PREVIOUS("previous")
-}
-
-data class PhoneMediaState(
-  val title: String? = null,
-  val artist: String? = null,
-  val album: String? = null,
-  val appName: String? = null,
-  val isPlaying: Boolean = false,
-  val volume: Int = 0,
-  val maxVolume: Int = 0,
-  val hasSession: Boolean = false,
-  val hasMetadataAccess: Boolean = false,
-  val epoch: Long = 0L,
-  val seq: Long = 0L,
-  val updatedAtMs: Long = 0L
-) {
-  val volumePercent: Int?
-    get() = if (maxVolume > 0) ((volume.coerceIn(0, maxVolume) * 100f) / maxVolume).roundToInt() else null
-
-  val secondaryLabel: String?
-    get() = artist?.takeIf { it.isNotBlank() } ?: appName?.takeIf { it.isNotBlank() }
-}
-
-object MediaControlLogic {
-  /**
-   * Resolves whether the Now Playing page should target the paired phone or
-   * local watch audio:
-   * - If the user explicitly picked a target and it is reachable, honor it.
-   * - If the phone is not reachable, fall back to local watch audio.
-   * - If the watch itself is actively playing local audio while the phone is
-   *   not playing, automatically target local watch audio.
-   * - Otherwise default to controlling the paired phone.
-   */
-  fun resolveEffectiveTarget(
-    manualTarget: MediaTarget?,
-    phoneReachable: Boolean,
-    watchMusicActive: Boolean,
-    phoneMedia: PhoneMediaState?
-  ): MediaTarget {
-    if (!phoneReachable) return MediaTarget.WATCH
-    if (manualTarget != null) return manualTarget
-    if (watchMusicActive && phoneMedia?.isPlaying != true) return MediaTarget.WATCH
-    return MediaTarget.PHONE
+/**
+ * Preserves the user's logical [WatchPage] when [newPages] reorders (for example, when
+ * [WatchPage.WORKOUT] moves to the last slot while a workout is active or returns to its
+ * configured position afterward). Returns the target index to scroll to, or `null` when
+ * the pager is already positioned on the right index.
+ */
+internal fun resolveReorderedPageIndex(
+  newPages: List<WatchPage>,
+  previousPage: WatchPage?,
+  currentIndex: Int
+): Int? {
+  if (newPages.isEmpty() || previousPage == null) return null
+  val newIndex = newPages.indexOf(previousPage)
+  if (newIndex >= 0) {
+    return if (newIndex != currentIndex) newIndex else null
   }
-
-  /**
-   * Accepts newer or equal snapshots while dropping stale/reordered deliveries:
-   * - When either snapshot carries a producer [PhoneMediaState.epoch], compares
-   *   by `(epoch, seq)` so a phone process restart cleanly advances the epoch
-   *   even if the system clock moved backward, while reordered deliveries in
-   *   the same or older epoch are still rejected.
-   * - Falls back to [PhoneMediaState.updatedAtMs] for legacy payloads without
-   *   an epoch.
-   */
-  fun shouldAcceptSnapshot(incoming: PhoneMediaState, current: PhoneMediaState?): Boolean {
-    if (current == null) return true
-    if (incoming.epoch > 0L || current.epoch > 0L) {
-      if (incoming.epoch != current.epoch) return incoming.epoch > current.epoch
-      return incoming.seq >= current.seq
-    }
-    return incoming.updatedAtMs >= current.updatedAtMs
-  }
+  val clamped = currentIndex.coerceIn(0, newPages.lastIndex)
+  return if (clamped != currentIndex) clamped else null
 }
 
 fun formatWaterAmount(

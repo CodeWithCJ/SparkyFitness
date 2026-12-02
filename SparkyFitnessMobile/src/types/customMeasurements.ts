@@ -46,6 +46,21 @@ export interface CustomMeasurementEntry {
   custom_categories?: CustomCategoryEntryInfo;
 }
 
+/**
+ * A row of `/api/measurements/custom-measurements-range`: only the columns the
+ * endpoint selects. The day and time arrive as `date` / `timestamp`; newer
+ * servers also send `entry_date` / `entry_timestamp`.
+ */
+export interface CustomMeasurementRangeRow {
+  category_id: string;
+  value: string;
+  hour?: number | null;
+  date?: string;
+  timestamp?: string;
+  entry_date?: string;
+  entry_timestamp?: string;
+}
+
 export interface SaveCustomMeasurementPayload {
   category_id: string;
   value: string | number | boolean;

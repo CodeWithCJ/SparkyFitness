@@ -5,7 +5,7 @@ import {
   useAddFoodEntry,
 } from '../../src/hooks/useAddFoodEntry';
 import { createFoodEntry } from '../../src/services/api/foodEntriesApi';
-import { saveFood } from '../../src/services/api/foodsApi';
+import { createFoodVariant, saveFood } from '../../src/services/api/foodsApi';
 import { ApiError } from '../../src/services/api/errors';
 import { TimeoutError } from '../../src/utils/concurrency';
 import { createTestQueryClient, createQueryWrapper } from './queryTestUtils';
@@ -97,6 +97,57 @@ describe('useAddFoodEntry while the server is unreachable', () => {
     );
     expect(Toast.show).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: 'error' })
+    );
+  });
+
+  test('does not create deferred variants for a pending diary entry with a server food ID', async () => {
+    mockCreate.mockRejectedValue(new TypeError('Network request failed'));
+    mockQueueFoodEntry.mockResolvedValue(true);
+    const { result, onSuccess } = setup();
+
+    await act(async () => {
+      const entry = await result.current.addEntryAsync({
+        createEntryPayload: libraryFood,
+        deferredEquivalentVariants: [
+          {
+            serving_size: 50,
+            serving_unit: 'g',
+            calories: 200,
+            protein: 20,
+            carbs: 22,
+            fat: 7,
+            custom_nutrients: { Magnesium: 60 },
+          },
+        ],
+      });
+
+      expect(isPendingEntry(entry)).toBe(true);
+      expect(entry.food_id).toBe(libraryFood.food_id);
+    });
+
+    expect(mockQueueFoodEntry).toHaveBeenCalledWith(
+      expect.any(String),
+      libraryFood
+    );
+    expect(createFoodVariant).not.toHaveBeenCalled();
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(isPendingEntry(onSuccess.mock.calls[0][0])).toBe(true);
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'error',
+        text1: 'Some equivalent units could not be saved',
+      })
+    );
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'info',
+        text1: 'Saved on this phone',
+      })
+    );
+    expect(Toast.show).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        text1: 'Failed to add food',
+      })
     );
   });
 
@@ -219,6 +270,38 @@ describe('useAddFoodEntry creating a food while the server is unreachable', () =
       )
     );
     expect(mockQueueFoodCreate).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it('does not queue a new food whose equivalent servings need the server', async () => {
+    mockSaveFood.mockRejectedValue(new TypeError('Network request failed'));
+    mockQueueFoodCreate.mockResolvedValue(true);
+    const { result, onSuccess } = setup();
+
+    await act(async () => {
+      result.current.addEntry({
+        saveFoodPayload: food,
+        deferredEquivalentVariants: [
+          {
+            serving_size: 0.05,
+            serving_unit: 'kg',
+            calories: food.calories,
+            protein: food.protein,
+            carbs: food.carbs,
+            fat: food.fat,
+          },
+        ],
+        createEntryPayload: entry,
+      });
+    });
+
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error' })
+      )
+    );
+    expect(mockQueueFoodCreate).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
     expect(onSuccess).not.toHaveBeenCalled();
   });
 

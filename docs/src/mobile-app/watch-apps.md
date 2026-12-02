@@ -48,6 +48,8 @@ Start a saved workout from the phone, or from the Workout page on the watch. The
 
 Walks and runs can be recorded on the watch alone with **Cardio**: outdoors with the watch's GPS or indoors on a treadmill. Training-program workouts can be followed on the watch, with pace and heart-rate alerts and buzzing or spoken cues. See [GPS activity recording](/features/exercises/gps-activity-recording) for the full behavior, including the Apple Watch details.
 
+**Wear OS media controls and ongoing activity:** On supported Wear OS watches, start a workout first; while a workout is active, close any open workout sheet or prompt and swipe past the last Workout page (swipe left in LTR layouts, or right in RTL layouts) to open the watch's built-in system Media Controls for playback, track details, output switching, and volume, then swipe back to return straight to your workout. When notifications are enabled on Wear OS 4+, you can also tap the watch-face Ongoing Activity chip at any time during an active workout to jump back into SparkyFitness (otherwise return via the app launcher).
+
 **Apple Watch only:** a saved route can be followed (and kept on the watch) during an outdoor run. See [Following a Route on Apple Watch](/features/exercises/route-following-on-watch).
 
 ## Wear OS tiles

@@ -31,6 +31,16 @@ function collectFiles(dir: string, predicate: (filePath: string) => boolean) {
   return results;
 }
 
+function stripXmlComments(xml: string): string {
+  return xml.replace(/<!--[\s\S]*?-->/g, '');
+}
+
+function extractActiveQueriesBlock(xml: string): string {
+  const withoutComments = stripXmlComments(xml);
+  const match = withoutComments.match(/<queries\b[^>]*>([\s\S]*?)<\/queries>/);
+  return match ? match[1] : '';
+}
+
 describe('Android sideloading Play Protect permission guard', () => {
   it('does not declare Play Protect Enhanced Fraud Protection permissions in phone manifests, plugins, or config', () => {
     const manifestFiles = collectFiles(
@@ -65,7 +75,7 @@ describe('Android sideloading Play Protect permission guard', () => {
     }
   });
 
-  it('keeps SparkyWearListenerService and the AudioManager phone media bridge without NotificationListenerService', () => {
+  it('keeps SparkyWearListenerService and omits NotificationListenerService and custom phone media bridge', () => {
     const watchManifestPath = path.join(
       MOBILE_ROOT,
       'modules/watch-connectivity/android/src/main/AndroidManifest.xml'
@@ -84,10 +94,46 @@ describe('Android sideloading Play Protect permission guard', () => {
       MOBILE_ROOT,
       'modules/watch-connectivity/android/src/main/java/expo/modules/watchconnectivity/PhoneMediaBridge.kt'
     );
-    const bridgeSource = fs.readFileSync(bridgePath, 'utf8');
-    expect(bridgeSource).not.toContain('NotificationListenerService');
-    expect(bridgeSource).not.toContain('ACTION_NOTIFICATION_LISTENER_');
-    expect(bridgeSource).toContain('dispatchMediaKeyEvent');
-    expect(bridgeSource).toContain('adjustStreamVolume');
+    expect(fs.existsSync(bridgePath)).toBe(false);
+  });
+
+  it('keeps the Wear OS manifest free of Play Protect blocked permissions and QUERY_ALL_PACKAGES', () => {
+    const wearManifestPath = path.join(
+      MOBILE_ROOT,
+      'targets/wearos/src/main/AndroidManifest.xml'
+    );
+    const wearManifest = fs.readFileSync(wearManifestPath, 'utf8');
+    const wearManifestWithoutComments = stripXmlComments(wearManifest);
+
+    for (const token of [
+      ...PLAY_PROTECT_BLOCKED_TOKENS,
+      'QUERY_ALL_PACKAGES',
+    ]) {
+      expect(wearManifestWithoutComments).not.toContain(token);
+    }
+
+    // Specific active (uncommented) zero-permission <queries> entries replace QUERY_ALL_PACKAGES.
+    expect(
+      extractActiveQueriesBlock(
+        '<!-- <queries><package android:name="com.samsung.android.mediacontroller" /></queries> -->'
+      )
+    ).toBe('');
+
+    const queriesBlock = extractActiveQueriesBlock(wearManifest);
+    expect(queriesBlock).toMatch(
+      /<intent\b[^>]*>[\s\S]*?<action\s+android:name="com\.google\.android\.wearable\.action\.MEDIA_CONTROLS"\s*\/>[\s\S]*?<\/intent>/
+    );
+    expect(queriesBlock).toMatch(
+      /<intent\b[^>]*>[\s\S]*?<action\s+android:name="com\.google\.android\.wearable\.action\.MEDIA_CONTROLS_GATEWAY"\s*\/>[\s\S]*?<\/intent>/
+    );
+    expect(queriesBlock).toMatch(
+      /<package\s+android:name="com\.google\.android\.wearable\.media\.sessions"\s*\/>/
+    );
+    expect(queriesBlock).toMatch(
+      /<package\s+android:name="com\.samsung\.android\.mediacontroller"\s*\/>/
+    );
+    expect(queriesBlock).toMatch(
+      /<package\s+android:name="com\.google\.android\.wearable\.app"\s*\/>/
+    );
   });
 });

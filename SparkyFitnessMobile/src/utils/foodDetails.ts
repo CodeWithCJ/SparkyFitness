@@ -146,6 +146,20 @@ export function formatServingSizeDisplay(value: number): string {
   return formatPreciseNumber(value, 4);
 }
 
+/**
+ * An amount for the quantity box after a unit conversion. Keeps six significant
+ * digits, so 0.06 g in kg stays 0.00006 instead of rounding to 0.0001 as the
+ * four-decimal display does, and never uses exponent notation, which the
+ * quantity parser cannot read.
+ */
+export function formatConvertedQuantity(value: number): string {
+  if (!Number.isFinite(value)) return '0';
+  return Number(value.toPrecision(6))
+    .toFixed(12)
+    .replace(/(\.\d*?)0+$/, '$1')
+    .replace(/\.$/, '');
+}
+
 export function formatFoodFormNumber(
   value: number | undefined,
   kind: 'servingSize' | 'calories' | 'nutrient' = 'nutrient'
@@ -349,6 +363,7 @@ export function externalVariantToUnitVariant(
     caffeine_mg: variant.caffeine_mg,
     water_ml: variant.water_ml,
     alcohol_g: variant.alcohol_g,
+    custom_nutrients: variant.custom_nutrients ?? undefined,
   };
 }
 

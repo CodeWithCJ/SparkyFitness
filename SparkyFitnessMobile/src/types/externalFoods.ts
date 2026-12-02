@@ -20,6 +20,7 @@ export interface ExternalFoodVariant {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  custom_nutrients?: Record<string, string | number>;
 }
 
 export interface ExternalFoodSearchPagination {
@@ -65,6 +66,7 @@ export interface ExternalFoodItem {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  custom_nutrients?: Record<string, string | number>;
   allergens?: string[] | null;
   traces?: string[] | null;
   serving_size: number;

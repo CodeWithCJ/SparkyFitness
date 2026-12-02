@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -108,27 +109,39 @@ fun WorkoutContainerPage(
   workoutStore: WorkoutSessionStore,
   recordingStore: RecordingStore,
   runStore: WatchRunStore,
-  isCurrentPage: Boolean = true
+  isCurrentPage: Boolean = true,
+  onOverlayChanged: (Boolean) -> Unit = {}
 ) {
   val runPhase by runStore.phase.collectAsState()
   val recordingState by recordingStore.state.collectAsState()
   val workoutPhase by workoutStore.phase.collectAsState()
 
+  DisposableEffect(Unit) {
+    onDispose { onOverlayChanged(false) }
+  }
+
   when {
     runPhase != WatchRunStore.RunPhase.IDLE -> {
-      WatchRunActiveView(runStore = runStore, isCurrentPage = isCurrentPage)
+      WatchRunActiveView(
+        runStore = runStore,
+        isCurrentPage = isCurrentPage,
+        onOverlayChanged = onOverlayChanged
+      )
     }
     recordingState != null && workoutPhase == WorkoutSessionStore.Phase.IDLE -> {
+      LaunchedEffect(Unit) { onOverlayChanged(false) }
       RecordingRemoteView(recordingStore = recordingStore, state = recordingState!!)
     }
     workoutPhase != WorkoutSessionStore.Phase.IDLE -> {
       ActiveWorkoutView(
         checkInStore = checkInStore,
         workoutStore = workoutStore,
-        isCurrentPage = isCurrentPage
+        isCurrentPage = isCurrentPage,
+        onOverlayChanged = onOverlayChanged
       )
     }
     else -> {
+      LaunchedEffect(Unit) { onOverlayChanged(false) }
       WorkoutIdlePickerView(
         checkInStore = checkInStore,
         workoutStore = workoutStore,
@@ -558,7 +571,8 @@ private fun CardioChoicesView(
 private fun ActiveWorkoutView(
   checkInStore: CheckInStore,
   workoutStore: WorkoutSessionStore,
-  isCurrentPage: Boolean
+  isCurrentPage: Boolean,
+  onOverlayChanged: (Boolean) -> Unit = {}
 ) {
   val phase by workoutStore.phase.collectAsState()
   val plan by workoutStore.plan.collectAsState()
@@ -581,6 +595,23 @@ private fun ActiveWorkoutView(
 
   var showOptionsSheet by remember { mutableStateOf(false) }
   var showKeypadFor by remember { mutableStateOf<String?>(null) }
+
+  val usesNewWorkout = watchCtx.effectiveNewWorkout && !(steps.isEmpty() && plan != null)
+  val isModalPhase = phase == WorkoutSessionStore.Phase.ASKING_PRESET_UPDATE ||
+    phase == WorkoutSessionStore.Phase.COMPLETED
+  val classicOverlayOpen = isModalPhase ||
+    phase == WorkoutSessionStore.Phase.RPE_PROMPT ||
+    showOptionsSheet ||
+    showKeypadFor != null
+
+  LaunchedEffect(usesNewWorkout, isModalPhase, classicOverlayOpen) {
+    if (!usesNewWorkout || isModalPhase) {
+      onOverlayChanged(classicOverlayOpen)
+    }
+  }
+  DisposableEffect(Unit) {
+    onDispose { onOverlayChanged(false) }
+  }
 
   if (phase == WorkoutSessionStore.Phase.ASKING_PRESET_UPDATE) {
     PresetUpdatePromptView(
@@ -611,12 +642,13 @@ private fun ActiveWorkoutView(
   }
 
   // Keep custom New Workout View HUD intact inside a clean ScreenScaffold
-  if (watchCtx.effectiveNewWorkout && !(steps.isEmpty() && plan != null)) {
+  if (usesNewWorkout) {
     ScreenScaffold {
       NewActiveWorkoutView(
         checkInStore = checkInStore,
         workoutStore = workoutStore,
-        isCurrentPage = isCurrentPage
+        isCurrentPage = isCurrentPage,
+        onOverlayChanged = onOverlayChanged
       )
     }
     return
@@ -1771,7 +1803,11 @@ private fun RecordingRemoteView(
 }
 
 @Composable
-private fun WatchRunActiveView(runStore: WatchRunStore, isCurrentPage: Boolean) {
+private fun WatchRunActiveView(
+  runStore: WatchRunStore,
+  isCurrentPage: Boolean,
+  onOverlayChanged: (Boolean) -> Unit = {}
+) {
   val phase by runStore.phase.collectAsState()
   val req by runStore.request.collectAsState()
   val settings by runStore.settings.collectAsState()
@@ -1788,6 +1824,17 @@ private fun WatchRunActiveView(runStore: WatchRunStore, isCurrentPage: Boolean) 
   val gpsAcc = runStore.sensors?.gpsAccuracyMeters?.collectAsState()?.value
 
   var showSettings by remember { mutableStateOf(false) }
+
+  val overlayOpen = showSettings ||
+    phase == WatchRunStore.RunPhase.CONFIRMING_DISTANCE ||
+    phase == WatchRunStore.RunPhase.COMPLETED
+
+  LaunchedEffect(overlayOpen) {
+    onOverlayChanged(overlayOpen)
+  }
+  DisposableEffect(Unit) {
+    onDispose { onOverlayChanged(false) }
+  }
 
   if (phase == WatchRunStore.RunPhase.CONFIRMING_DISTANCE) {
     TreadmillDistanceView(

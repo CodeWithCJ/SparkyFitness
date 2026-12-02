@@ -105,6 +105,7 @@ export async function persistExternalVariants(
           cholesterol: variant.cholesterol,
           vitamin_a: variant.vitamin_a,
           vitamin_c: variant.vitamin_c,
+          custom_nutrients: variant.custom_nutrients ?? undefined,
         } satisfies CreateFoodVariantPayload);
       } catch {
         // Non-blocking: one provider variant failing should not prevent logging.

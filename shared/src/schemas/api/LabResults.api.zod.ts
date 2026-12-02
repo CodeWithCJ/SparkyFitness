@@ -21,12 +21,12 @@ const isCalendarDay = (value: string): boolean => {
   );
 };
 
-const dateStringSchema = z
+export const dateStringSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'must be YYYY-MM-DD')
   .refine(isCalendarDay, 'must be a real calendar date');
-const unitSchema = z.string().trim().max(40);
-const rangeBoundSchema = z.number().finite().nullable().optional();
+export const unitSchema = z.string().trim().max(40);
+export const rangeBoundSchema = z.number().finite().nullable().optional();
 
 type RangeFields = {
   ref_range_low?: number | null;

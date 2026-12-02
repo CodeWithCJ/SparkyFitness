@@ -6281,17 +6281,6 @@ internal object WatchConnectivityHub {
         rememberFinishedRun(context, event)
         activeModule?.emitEvent("onRunFinished", event)
       }
-      "mediaControl" -> {
-        val action = payload["action"] as? String ?: return
-        val steps = asInt(payload["steps"]) ?: 1
-        PhoneMediaBridge.handleCommand(context, action, steps)
-      }
-      "mediaStateRequest" -> {
-        val active = payload["active"] as? Boolean ?: true
-        val epoch = asDouble(payload["epoch"])?.toLong()?.takeIf { it > 0L }
-        val visitId = asDouble(payload["visitId"])?.toLong()?.takeIf { it > 0L }
-        PhoneMediaBridge.setWatchObserving(context, active, epoch, visitId)
-      }
     }
   }
 

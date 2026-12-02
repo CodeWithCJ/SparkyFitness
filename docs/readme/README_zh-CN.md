@@ -99,13 +99,15 @@ SparkyFitness 可与健康、营养和健身领域的外部平台、可穿戴设
 
 ### 食品与营养数据库
 
+应用内提供 13 个提供商：下列数据库（Nutritionix 除外），以及食谱管理器中的 Mealie 和 Tandoor。
+
 - **Open Food Facts**
 - **USDA FoodData Central**
 - **CookTool**（USDA 参考食材）
 - **NutrientGraph**（包含 USDA 与法国 CIQUAL 数据集的多语言图数据库）
 - **food-info.org**（食品成分面板）
 - **FatSecret**
-- **Nutritionix**
+- **Nutritionix** （旧版；若已配置并启用 Nutritionix 提供商，仍可搜索，不计入这 13 个）
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

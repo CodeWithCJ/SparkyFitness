@@ -98,13 +98,15 @@ SparkyFitness integrates with external platforms, wearables, and reference datab
 
 ### Food & Nutrition Databases
 
+Thirteen providers are available in the app: the databases below except Nutritionix, plus Mealie and Tandoor under Recipe Managers.
+
 - **Open Food Facts**
 - **USDA FoodData Central**
 - **CookTool** (USDA reference ingredients)
 - **NutrientGraph** (Multilingual graph database with USDA & French CIQUAL datasets)
 - **food-info.org** (Food composition panel)
 - **FatSecret**
-- **Nutritionix**
+- **Nutritionix** (legacy; still searchable where an active Nutritionix provider is already configured, not counted in the 13)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
