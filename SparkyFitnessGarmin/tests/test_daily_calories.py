@@ -98,33 +98,60 @@ class ProjectDailyCalorieMetricsTests(unittest.TestCase):
 
 class TotalsCapturedAtTests(unittest.TestCase):
     FETCHED_AT = datetime(2026, 12, 1, 15, 0, tzinfo=timezone.utc)  # 11 pm Perth
+    DAY_START = "2026-11-30T16:00:00.0"  # midnight Perth, 1 Dec
 
-    def test_uses_the_watch_upload_time_when_it_is_earlier_than_the_fetch(self):
+    def test_uses_the_watch_upload_time_for_a_day_in_progress(self):
         # Watch last uploaded at 5:46 pm Perth, sync ran at 11 pm.
-        summary = {"wellnessEndTimeGmt": "2026-12-01T09:46:00.0"}
+        summary = {
+            "wellnessStartTimeGmt": self.DAY_START,
+            "wellnessEndTimeGmt": "2026-12-01T09:46:00.0",
+        }
 
         self.assertEqual(
             totals_captured_at(summary, self.FETCHED_AT),
             datetime(2026, 12, 1, 9, 46, tzinfo=timezone.utc),
         )
 
+    def test_keeps_the_fetch_time_once_the_day_is_complete(self):
+        # Synced after midnight: the day is final, so a stamp at its end
+        # would lose to any older fetch-time stamp already stored.
+        fetched_after_midnight = datetime(2026, 12, 1, 16, 15, tzinfo=timezone.utc)
+        summary = {
+            "wellnessStartTimeGmt": self.DAY_START,
+            "wellnessEndTimeGmt": "2026-12-01T16:00:00.0",
+        }
+
+        self.assertEqual(
+            totals_captured_at(summary, fetched_after_midnight),
+            fetched_after_midnight,
+        )
+
     def test_falls_back_to_the_fetch_time_when_garmin_omits_it(self):
         self.assertEqual(totals_captured_at({}, self.FETCHED_AT), self.FETCHED_AT)
         self.assertEqual(totals_captured_at(None, self.FETCHED_AT), self.FETCHED_AT)
+        self.assertEqual(
+            totals_captured_at(
+                {"wellnessEndTimeGmt": "2026-12-01T09:46:00.0"}, self.FETCHED_AT
+            ),
+            self.FETCHED_AT,
+        )
 
     def test_falls_back_to_the_fetch_time_for_unusable_values(self):
         for raw in ("not a date", 1796118360000, ""):
             with self.subTest(raw=raw):
+                summary = {"wellnessStartTimeGmt": self.DAY_START, "wellnessEndTimeGmt": raw}
                 self.assertEqual(
-                    totals_captured_at({"wellnessEndTimeGmt": raw}, self.FETCHED_AT),
-                    self.FETCHED_AT,
+                    totals_captured_at(summary, self.FETCHED_AT), self.FETCHED_AT
                 )
 
     def test_never_returns_a_time_after_the_fetch(self):
-        summary = {"wellnessEndTimeGmt": "2026-12-01T16:00:00.0"}
+        summary = {
+            "wellnessStartTimeGmt": self.DAY_START,
+            "wellnessEndTimeGmt": "2026-12-01T15:30:00.0",
+        }
+        fetched_earlier = datetime(2026, 12, 1, 15, 0, tzinfo=timezone.utc)
 
-        self.assertEqual(totals_captured_at(summary, self.FETCHED_AT), self.FETCHED_AT)
-
+        self.assertEqual(totals_captured_at(summary, fetched_earlier), fetched_earlier)
 
 if __name__ == "__main__":
     unittest.main()
