@@ -36,7 +36,11 @@ const FastingGoalReconciler: React.FC = () => {
   // read the new account's fast and switch.
   useSyncExternalStore(subscribeAccountChanged, accountGeneration);
 
-  const { data: currentFast, refetch: refetchCurrentFast } = useCurrentFast({
+  const {
+    data: currentFast,
+    dataUpdatedAt: currentFastReadAt,
+    refetch: refetchCurrentFast,
+  } = useCurrentFast({
     enabled: queriesEnabled,
   });
   const { data: preferences } = useFastingPreferences({
@@ -50,6 +54,7 @@ const FastingGoalReconciler: React.FC = () => {
 
   useFastingGoalReconciler({
     currentFast,
+    currentFastReadAt,
     preEndMinutes: preferences?.pre_end_alert_minutes,
     featureState,
     choicesReadAt,

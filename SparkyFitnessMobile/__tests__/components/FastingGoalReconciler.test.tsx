@@ -60,10 +60,15 @@ function activeFast(overrides: Partial<FastingLog> = {}): FastingLog {
   };
 }
 
-/** What the fast read gives: undefined until it has answered. */
-function mockFast(data: FastingLog | null | undefined) {
+/** What the fast read gives: undefined until it has answered, and when it
+ * answered (`dataUpdatedAt`). */
+function mockFast(data: FastingLog | null | undefined, readAt?: number) {
   const refetch = jest.fn(async () => undefined);
-  mockUseCurrentFast.mockReturnValue({ data, refetch } as never);
+  mockUseCurrentFast.mockReturnValue({
+    data,
+    dataUpdatedAt: readAt,
+    refetch,
+  } as never);
   return refetch;
 }
 
@@ -207,6 +212,42 @@ describe('FastingGoalReconciler', () => {
       notificationsEnabled: true,
       fastingGoalNotificationsEnabled: true,
     });
+  });
+
+  it('after fasting is turned back on, schedules nothing from the fast read before it was off and reads it again', async () => {
+    const readBeforeOff = Date.now() - 1000;
+    mockFast(activeFast(), readBeforeOff);
+    const view = render(<FastingGoalReconciler />);
+    await waitFor(async () => expect(await storedRecord()).not.toBeNull());
+
+    // Off: the alerts stop. The fast read before stays in the cache.
+    mockFeatureState('off');
+    view.rerender(<FastingGoalReconciler />);
+    await waitFor(async () => expect(await storedRecord()).toBeNull());
+    mockNotifications.scheduleNotificationAsync.mockClear();
+
+    // On again, with only that cached fast: it may have ended meanwhile (on
+    // the web), so it is read again and nothing is scheduled from it.
+    mockFeatureState('on');
+    const refetchFast = mockFast(activeFast(), readBeforeOff);
+    view.rerender(<FastingGoalReconciler />);
+    await afterQueuedChanges();
+    expect(mockNotifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+    expect(await storedRecord()).toBeNull();
+    expect(refetchFast).toHaveBeenCalled();
+
+    // That read: the fast ended while fasting was off.
+    mockFast(null, Date.now() + 1000);
+    view.rerender(<FastingGoalReconciler />);
+    await afterQueuedChanges();
+    expect(mockNotifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+
+    // A fast started since is scheduled as usual once it is read.
+    mockFast(activeFast({ id: 'fast-2' }), Date.now() + 2000);
+    view.rerender(<FastingGoalReconciler />);
+    await waitFor(async () =>
+      expect(await storedRecord()).toMatchObject({ fastId: 'fast-2' })
+    );
   });
 
   it.each(['off', 'unknown'] as const)(

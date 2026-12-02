@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useAppLocale } from '../localization';
 import { AppState } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -455,6 +455,11 @@ interface FastingGoalReconcilerInput {
   /** The active fast, null when there is none, undefined while no read of it
    * has answered (loading, failed, offline, or not read at all). */
   currentFast: FastingLog | null | undefined;
+  /** When the active fast was last read (the query's `dataUpdatedAt`). Once
+   * fasting has been off, nothing is scheduled from a fast read before it was
+   * turned back on: that fast may have ended meanwhile (on the web or another
+   * phone). */
+  currentFastReadAt?: number;
   /** The saved pre-goal warning, undefined while the fasting preferences are
    * not known. */
   preEndMinutes: number | undefined;
@@ -481,6 +486,7 @@ interface FastingGoalReconcilerInput {
  */
 export function useFastingGoalReconciler({
   currentFast,
+  currentFastReadAt = 0,
   preEndMinutes,
   featureState,
   choicesReadAt = 0,
@@ -498,12 +504,15 @@ export function useFastingGoalReconciler({
   // No answer yet (or a failed read, or offline) is not "no active fast":
   // nothing is cancelled because a read has not answered.
   const fastKnown = currentFast !== undefined;
+  // When fasting was last seen off since this mounted (0: not yet).
+  const offSeenAtRef = useRef(0);
 
   useEffect(() => {
     // Fasting turned off stops the alerts and clears those shown, whatever
     // the alert preferences say. It needs no read, so it never waits for one:
     // the queries are off then.
     if (featureState === 'off') {
+      offSeenAtRef.current = Date.now();
       void stopFastGoalNotifications();
       return;
     }
@@ -514,12 +523,22 @@ export function useFastingGoalReconciler({
       return;
     }
     if (currentFast === undefined) return;
+    // The fast cached while fasting was off may have ended meanwhile (on the
+    // web or another phone), so it is read again, and nothing is scheduled
+    // from it until that read answers.
+    const readSinceOff =
+      offSeenAtRef.current === 0 || currentFastReadAt > offSeenAtRef.current;
+    if (!readSinceOff) refetch();
     // While it is not known whether fasting is on, or while the preferences
     // are not known (a failed load with nothing cached would otherwise
-    // schedule the 30-minute default pre-goal warning), an alert already set
-    // still follows its fast (cancelled when it ends, moved when its goal
-    // changes) but none is scheduled.
-    if (featureState === 'unknown' || preEndMinutes === undefined) {
+    // schedule the 30-minute default pre-goal warning), or until that read,
+    // an alert already set still follows its fast (cancelled when it ends,
+    // moved when its goal changes) but none is scheduled.
+    if (
+      featureState === 'unknown' ||
+      preEndMinutes === undefined ||
+      !readSinceOff
+    ) {
       void reconcileFastGoalNotification(
         currentFast,
         appLocale,
@@ -541,6 +560,8 @@ export function useFastingGoalReconciler({
     appLocale,
     preEndMinutes,
     choicesReadAt,
+    currentFastReadAt,
+    refetch,
   ]);
 
   // On resume, refetch so a fast started/edited on another device is seen; the

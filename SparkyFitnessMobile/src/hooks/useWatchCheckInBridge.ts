@@ -3249,11 +3249,17 @@ export function useWatchCheckInBridge(enabled: boolean): void {
             // this write, not for the one already cached when Fasting is
             // turned back on. A read still on its way started before the
             // write and could end after it, so it is dropped first (the cache
-            // keeps its older answer).
+            // keeps its older answer). Dropping it puts back the state from
+            // before that read, invalidation included, so the fast is marked
+            // again: turning Fasting back on then reads it.
             let fastWatermark = maxActiveUpdatedAt(fastingCurrentQueryKey);
             if (fastWatermark === 0) {
               await queryClient.cancelQueries({
                 queryKey: fastingCurrentQueryKey,
+              });
+              await queryClient.invalidateQueries({
+                queryKey: fastingCurrentQueryKey,
+                refetchType: 'none',
               });
               fastWatermark = Date.now();
             }

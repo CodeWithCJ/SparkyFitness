@@ -537,8 +537,23 @@ describe('useFastingGoalReconciler and the Fasting switch (#3487)', () => {
       fastingGoalNotificationsEnabled: true,
     });
 
+    // Back on: the fast cached from before is read again first, and nothing
+    // is scheduled from it.
+    const refetch = jest.fn();
+    view.rerender(input({ currentFast: fast, refetch }));
+    await afterQueuedChanges();
+    expect(refetch).toHaveBeenCalled();
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
+
+    // That read answers: the alerts come back.
     mockSchedule.mockResolvedValueOnce('notif-2');
-    view.rerender(input({ currentFast: fast }));
+    view.rerender(
+      input({
+        currentFast: fast,
+        currentFastReadAt: Date.now() + 1000,
+        refetch,
+      })
+    );
     await waitFor(() => expect(mockSchedule).toHaveBeenCalledTimes(2));
     expect(await storedRecord()).toMatchObject({ notificationId: 'notif-2' });
   });

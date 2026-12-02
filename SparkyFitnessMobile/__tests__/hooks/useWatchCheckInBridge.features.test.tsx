@@ -938,6 +938,53 @@ describe('useWatchCheckInBridge direct water sync ack coordination', () => {
     );
   });
 
+  it('keeps the fast marked for a new read when a read still on its way is dropped for a direct write while Fasting is off', async () => {
+    // A read of the fast started while Fasting was on and is still on its
+    // way; nothing reads the fast any more (no active query).
+    queryClient.setQueryData(fastingCurrentQueryKey, null);
+    void queryClient
+      .fetchQuery({
+        queryKey: fastingCurrentQueryKey,
+        queryFn: () => new Promise<null>(() => {}),
+        staleTime: 0,
+      })
+      .catch(() => undefined);
+    expect(queryClient.getQueryState(fastingCurrentQueryKey)?.fetchStatus).toBe(
+      'fetching'
+    );
+
+    try {
+      const off = { feature_choices: { mobile: { fasting: false } } };
+      mockFetchChoices.mockResolvedValue(off);
+      renderBridge(off);
+      await waitFor(() =>
+        expect(lastContext().offFeatures).toEqual(['fasting'])
+      );
+
+      act(() => {
+        mockWatchListeners.get('onWatchServerSynced')?.({
+          domain: 'fasting',
+          ownerId: 'server-a',
+          clientId: 'direct-fast-in-flight',
+        });
+      });
+      await waitFor(async () =>
+        expect(
+          await AsyncStorage.getItem('sparky.watch.ackState.v1')
+        ).toContain('direct-fast-in-flight')
+      );
+
+      // The read was dropped, which put back the state from before it; the
+      // fast is still marked, so turning Fasting back on reads it and the
+      // held ack can be given.
+      const state = queryClient.getQueryState(fastingCurrentQueryKey);
+      expect(state?.fetchStatus).toBe('idle');
+      expect(state?.isInvalidated).toBe(true);
+    } finally {
+      queryClient.removeQueries({ queryKey: fastingCurrentQueryKey });
+    }
+  });
+
   it('persists direct acks with provenance separately from ackedClientIds and re-gates hydrated direct acks across restarts', async () => {
     const today = getTodayDate();
     await AsyncStorage.setItem(
