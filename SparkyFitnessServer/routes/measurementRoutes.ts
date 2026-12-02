@@ -1043,7 +1043,8 @@ router.get(
  *                 nullable: true
  *               frequency:
  *                 type: string
- *                 description: Tracking frequency (e.g. daily, hourly).
+ *                 enum: [All, Daily, Hourly]
+ *                 description: Tracking frequency. All is shown as Unlimited in the apps.
  *               measurement_type:
  *                 type: string
  *               data_type:
@@ -1253,6 +1254,8 @@ router.delete(
  *                 nullable: true
  *               frequency:
  *                 type: string
+ *                 enum: [All, Daily, Hourly]
+ *                 description: Tracking frequency. An empty string leaves it unchanged.
  *               measurement_type:
  *                 type: string
  *               data_type:

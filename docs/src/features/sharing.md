@@ -6,6 +6,8 @@ SparkyFitness gives you several ways to share your data: with people you trust, 
 
 **Family & friends**: invite family members and friends to view or log data on your behalf. Each invitation has its own permission level, from read-only access to full diary management (including managing your symptoms). Set up invitations under **Settings → Family Access**, and see the full permission matrix in [Family & Friends Sharing](/features/family-friends-sharing).
 
+**Challenges**: compete with friends on the same server, sharing only your scores, display name and workout summaries. See [Challenges](/features/challenges).
+
 **Public sharing**: individual foods and exercises can be shared with everyone:
 
 - In the [Food Database Manager](/features/food/food-database-manager), open a food's actions and choose **Share with public** (or **Make private**)

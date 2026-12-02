@@ -247,3 +247,32 @@ describe('measurementRepository.getLatestWeightHeight', () => {
     expect(client.release).toHaveBeenCalledOnce();
   });
 });
+
+describe('measurementRepository.getCustomMeasurementsByDateRange', () => {
+  it('selects entry_date and entry_timestamp next to the older date and timestamp aliases', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [] });
+    vi.mocked(getClient).mockResolvedValue({
+      query,
+      release: vi.fn(),
+    } as never);
+
+    await measurementRepository.getCustomMeasurementsByDateRange(
+      'user-1',
+      'cat-1',
+      '2026-08-01',
+      '2026-08-30'
+    );
+
+    const sql = String(query.mock.calls[0][0]);
+    const columns = sql.slice(sql.indexOf('SELECT') + 6, sql.indexOf(' FROM '));
+    const selected = columns.split(',').map((c) => c.trim());
+    expect(selected).toEqual(
+      expect.arrayContaining([
+        'entry_date',
+        'entry_timestamp',
+        'entry_date AS date',
+        'entry_timestamp AS timestamp',
+      ])
+    );
+  });
+});

@@ -85,11 +85,15 @@ import {
 import { useCheckInPhotoDates } from '../hooks/useCheckInPhotos';
 import { invalidateIntakeKinetics } from '../hooks/invalidateIntakeKinetics';
 import {
+  cyclesQueryKey,
   moodEntriesRootQueryKey,
   labLatestQueryKey,
   labMarkersQueryKey,
+  pregnancyCurrentQueryKey,
+  pregnancyOverviewQueryKey,
   trainingLoadRootQueryKey,
 } from '../hooks/queryKeys';
+import { refreshCycleSettings } from '../hooks/useCycleSettings';
 import { useDateColumnCollapsed } from '../hooks/useDateColumnCollapsed';
 import { crossfadeHeaderColumn } from '../../modules/side-bar-metrics';
 import { useHeaderActionColors } from '../hooks/useHeaderActionColors';
@@ -576,6 +580,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       queryClient.invalidateQueries({ queryKey: labMarkersQueryKey }),
       queryClient.invalidateQueries({ queryKey: labLatestQueryKey }),
       queryClient.invalidateQueries({ queryKey: oralCareQueryKeyRoot }),
+      // Cycle is one switch for the whole account, which the website or
+      // another phone can turn on or off (#3864); CycleCard also owns its
+      // cycles and pregnancy queries.
+      refreshCycleSettings(queryClient),
+      queryClient.invalidateQueries({ queryKey: cyclesQueryKey }),
+      queryClient.invalidateQueries({ queryKey: pregnancyCurrentQueryKey }),
+      queryClient.invalidateQueries({ queryKey: pregnancyOverviewQueryKey }),
       // ChallengesCard owns its queries.
       challengesCardVisible
         ? queryClient.invalidateQueries({ queryKey: challengesQueryKeyRoot })

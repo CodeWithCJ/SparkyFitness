@@ -546,6 +546,7 @@ export function _transformNormalizedFood(
     alcohol_g: v.alcohol_g,
     vitamin_a: v.vitamin_a,
     vitamin_c: v.vitamin_c,
+    custom_nutrients: v.custom_nutrients ?? undefined,
   });
 
   // FoodEntryAddScreen selects ext-0 (first variant) by default. Prefer the

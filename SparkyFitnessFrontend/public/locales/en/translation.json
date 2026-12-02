@@ -2930,6 +2930,37 @@
         "description": "Import workouts and activity data from binary .fit files.",
         "title": "Workout Activities (FIT)"
       },
+      "clinical": {
+        "launcherTitle": "C-CDA Health Records",
+        "launcherDescription": "Import vitals and lab panels from MyChart C-CDA XML or Lucy .zip packages.",
+        "title": "Import C-CDA Clinical Records",
+        "description": "Upload a C-CDA XML export (e.g. Epic MyChart DOC*.XML) or a Lucy .zip archive to import vitals and historical lab panels.",
+        "selectFilePrompt": "Drag & drop or choose an uncompressed C-CDA .xml file or MyChart Lucy .zip archive",
+        "dropPrompt": "Drop your C-CDA file here",
+        "chooseFile": "Choose File",
+        "documentsDetected": "{{count}} document(s) detected",
+        "countsSummary": "{{vitals}} vitals · {{labs}} lab results",
+        "recordsDetected": "{{count}} records detected",
+        "toggleVitals": "Toggle vitals import",
+        "toggleLabs": "Toggle labs import",
+        "vitalsTab": "Vitals",
+        "labsTab": "Lab Results",
+        "samplePreviewTitle": "Data Sample Preview",
+        "samplePreviewHint": "Showing first {{count}} records",
+        "importCountButton": "Import {{count}} Records",
+        "noVitals": "No vitals found in document",
+        "noLabs": "No lab results found in document",
+        "noRowsSelected": "No vitals or labs selected for import",
+        "importSuccess": "Imported {{vitals}} vital(s) and {{labs}} lab result(s)",
+        "importSuccessWithReasons": "Imported {{vitals}} vital(s) and {{labs}} lab result(s) ({{reasons}} skipped)",
+        "launcherDescriptionVitalsOnly": "Import vitals from MyChart C-CDA XML or Lucy .zip packages.",
+        "duplicatesSkipped": "{{count}} duplicate",
+        "nonNumericSkipped": "{{count}} non-numeric",
+        "rangeInvalidSkipped": "{{count}} invalid range",
+        "partialImportWithErrors": "{{success}}. Errors: {{errors}}",
+        "importFailed": "Failed to import clinical records",
+        "readFailed": "Failed to read clinical health document"
+      },
       "importButton": "Import",
       "title": "Data Import"
     },
@@ -4183,7 +4214,13 @@
     "previousDay": "Previous Day",
     "nextDay": "Next Day",
     "average": "Avg",
-    "range": "Range"
+    "range": "Range",
+    "changeFile": "Change File",
+    "importing": "Importing...",
+    "notice": "Notice",
+    "type": "Type",
+    "unit": "Unit",
+    "value": "Value"
   },
   "diary": {
     "nutritionSummary": "Nutrition Summary",
@@ -9605,6 +9642,9 @@
       "failedToLoadWorkoutGPS": "Failed to load workout GPS points.",
       "failedToLoadHeartRate": "Failed to load heart rate zones."
     },
+    "useVo2MaxReadings": {
+      "failedToLoad": "Failed to load VO2 max readings."
+    },
     "useMedications": {
       "failedToLoadMedications": "Failed to load medications.",
       "failedToLoadPensVials": "Failed to load pens/vials.",
@@ -10199,6 +10239,24 @@
     "powerBasis_one": "Average of {{count}} run in the last 4 weeks",
     "powerBasis_other": "Average of {{count}} runs in the last 4 weeks"
   },
+  "vo2MaxTrend": {
+    "title": "VO₂ max",
+    "subtitle": "Readings from your watch or health source. The rating and fitness age compare you with the general population and are not medical advice.",
+    "unit": "ml/kg/min",
+    "ratingFor": "For your age and sex",
+    "noRating": "Add your date of birth and sex (male or female) in your profile for a rating. Ratings cover ages 20 to 79.",
+    "fitnessAge": "Fitness age (estimate)",
+    "fitnessAgeYounger": "{{age}} or younger",
+    "fitnessAgeOlder": "{{age}} or older",
+    "change": "Change over the dates shown",
+    "rating": {
+      "poor": "Poor",
+      "fair": "Fair",
+      "good": "Good",
+      "excellent": "Excellent",
+      "superior": "Superior"
+    }
+  },
   "shoes": {
     "title": "Shoes",
     "subtitle": "Keep track of the mileage on each pair of running shoes.",
@@ -10516,7 +10574,8 @@
       "strengthVolume": "Strength volume",
       "trainingLoad": "Training load",
       "weightTrend": "Weight trend",
-      "steps": "Steps"
+      "steps": "Steps",
+      "vo2Max": "VO2 max"
     },
     "metricNouns": {
       "meditated": "meditating"
@@ -11058,6 +11117,9 @@
       },
       "chooseAnother": "Choose a different report",
       "cta": "Import from a report",
+      "dataCta": "Import data",
+      "fromReport": "From a report (PDF / image)",
+      "clinicalRecord": "From C-CDA (XML / zip)",
       "includeRow": "Include {{name}}",
       "newMarker": "New marker",
       "reading": "Reading your report...",
@@ -11095,7 +11157,9 @@
     "notes": "Notes",
     "valueInvalid": "Enter a marker and a numeric result.",
     "historyCutOff": "History shows at most the newest {{count}} results.",
-    "dateInvalid": "Enter the date of the test."
+    "dateInvalid": "Enter the date of the test.",
+    "refRange": "Ref Range",
+    "testName": "Test Name"
   },
   "oralCare": {
     "title": "Oral care",
