@@ -13,7 +13,11 @@ import { BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
 import Button from './ui/Button';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import Icon from './Icon';
 import { useMealTypes } from '../hooks/useMealTypes';
 import { getLocalizedMealLabel } from '../constants/meals';
@@ -70,6 +74,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       : 'en-US';
     const { presentation } = useCalendarPresentation();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
+    const { topInset, sheetStyle } = useSheetEdgeInsets();
 
     const [surfaceBg, textMuted, accentPrimary, textPrimary, textSecondary] =
       useCSSVariable([
@@ -280,6 +285,8 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
+        topInset={topInset}
+        style={sheetStyle}
         enableDynamicSizing
         onDismiss={move?.onDismiss}
         enablePanDownToClose={!move || !isPending}

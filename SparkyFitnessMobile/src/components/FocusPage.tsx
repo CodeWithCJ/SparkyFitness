@@ -14,6 +14,7 @@ import { useCSSVariable } from 'uniwind';
 
 import FullScreenModalBody from './FullScreenModalBody';
 import Icon from './Icon';
+import { useSideInsets } from '../hooks/useVerticalBar';
 
 interface FocusPageProps {
   visible: boolean;
@@ -60,6 +61,7 @@ function FocusPage({
   const { t } = useTranslation();
   const textPrimary = String(useCSSVariable('--color-text-primary'));
   const insets = useSafeAreaInsets();
+  const side = useSideInsets();
   const { height: windowHeight } = useWindowDimensions();
   if (variant === 'sheet') {
     return (
@@ -83,8 +85,17 @@ function FocusPage({
             testID="focus-sheet"
             className="rounded-t-3xl bg-background px-4 pt-2"
             style={{
-              maxHeight: windowHeight * SHEET_MAX_HEIGHT_RATIO,
+              // Capped by the usable height, not a share of the window: in the
+              // Duo's wide pose a share of the window runs under the status strip.
+              maxHeight: Math.min(
+                windowHeight * SHEET_MAX_HEIGHT_RATIO,
+                windowHeight - insets.top - insets.bottom - 24
+              ),
               paddingBottom: Math.max(insets.bottom, 16),
+              // The whole sheet (background and grabber too) dodges the status
+              // strip beside a vertical bar; the backdrop stays full width.
+              marginLeft: side.left,
+              marginRight: side.right,
             }}
           >
             <View className="mb-2 h-1 w-9 self-center rounded-full bg-text-secondary/40" />

@@ -1,6 +1,14 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { type LayoutChangeEvent, Pressable, Text, View } from 'react-native';
+import {
+  type LayoutChangeEvent,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 
@@ -16,6 +24,8 @@ interface FocusRestCardProps {
   nextText: string | null;
   /** The card's measured height, so the page can pad its scroll content clear of it. */
   onHeightChange?: (height: number) => void;
+  /** Margins that keep the card off the exercise column beside a vertical bar. */
+  insetStyle?: StyleProp<ViewStyle>;
 }
 
 const BOTTOM_PADDING = 12;
@@ -27,7 +37,11 @@ const BOTTOM_PADDING = 12;
  * +15 s / Skip. The lead-in beeps themselves live in the rest bar, which
  * stays mounted. Render it inside a relatively positioned parent.
  */
-function FocusRestCard({ nextText, onHeightChange }: FocusRestCardProps) {
+function FocusRestCard({
+  nextText,
+  onHeightChange,
+  insetStyle,
+}: FocusRestCardProps) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { state, remainingMs, progress } = useRestCountdown({
@@ -106,6 +120,7 @@ function FocusRestCard({ nextText, onHeightChange }: FocusRestCardProps) {
         left: 0,
         right: 0,
         bottom: 0,
+        ...StyleSheet.flatten(insetStyle),
         paddingBottom: insets.bottom + BOTTOM_PADDING,
         borderTopLeftRadius: 24,
         borderTopRightRadius: 24,
