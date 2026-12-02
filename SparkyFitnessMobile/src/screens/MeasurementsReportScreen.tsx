@@ -352,14 +352,25 @@ const MeasurementsReportScreen: React.FC<
         />
       )}
       {!hasAnything ? (
-        <StatusView
-          icon="chart-bar"
-          iconTone="muted"
-          inline
-          title={t('measurementTimeline.noBodyMeasurements', {
-            defaultValue: 'No body measurements in this period',
-          })}
-        />
+        <>
+          <StatusView
+            icon="chart-bar"
+            iconTone="muted"
+            inline
+            title={t('measurementTimeline.noBodyMeasurements', {
+              defaultValue: 'No body measurements in this period',
+            })}
+          />
+          {/* The estimate comes from earlier weights and food, so a window with no
+              check-ins of its own can still have one worth showing. */}
+          {isSectionShown('measurements.expenditureChart') ? (
+            <ExpenditureReportCard
+              startDate={reportWindow.startDate}
+              endDate={reportWindow.endDate}
+              chartRange={reportWindow.chartRange}
+            />
+          ) : null}
+        </>
       ) : (
         <>
           {isSectionShown('measurements.overview') && highlights.length > 0 ? (

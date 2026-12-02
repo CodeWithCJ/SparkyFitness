@@ -52,10 +52,11 @@ jest.mock('../../src/components/DateRangeSheet', () => {
 jest.mock('../../src/hooks/useWeightTrendOptions', () => ({
   useWeightTrendOptions: () => ({ method: 'sma', alpha: 0.25 }),
 }));
-jest.mock(
-  '../../src/components/reports/ExpenditureReportCard',
-  () => () => null
-);
+jest.mock('../../src/components/reports/ExpenditureReportCard', () => {
+  const { View } = require('react-native');
+  const React = require('react');
+  return () => React.createElement(View, { testID: 'expenditure-report-card' });
+});
 jest.mock('../../src/hooks/useMeasurementsReport', () => ({
   useMeasurementsReport: (args: unknown) => mockUseMeasurementsReport(args),
 }));
@@ -212,6 +213,8 @@ describe('MeasurementsReportScreen', () => {
     expect(getByTestId('measurement-timeline')).toBeTruthy();
 
     expect(getByText('No body measurements in this period')).toBeTruthy();
+    // The estimate is worked out from earlier weights and food, so it stays.
+    expect(getByTestId('expenditure-report-card')).toBeTruthy();
   });
 });
 

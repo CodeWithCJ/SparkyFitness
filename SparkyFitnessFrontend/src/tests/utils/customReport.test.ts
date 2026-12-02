@@ -534,3 +534,75 @@ describe('customReportTrend', () => {
     expect(customReportTrend(rowsOf([5, 5, 5]), 'a')?.slopePerBucket).toBe(0);
   });
 });
+
+describe('review follow-ups', () => {
+  it('counts meditation days, not yes or no, once days are grouped', () => {
+    expect(customReportUnitLabel('meditated', UNITS)).toBe('yes/no');
+    expect(customReportUnitLabel('meditated', UNITS, 'day')).toBe('yes/no');
+    expect(customReportUnitLabel('meditated', UNITS, 'week')).toBe('days');
+    expect(customReportUnitLabel('meditated', UNITS, 'month')).toBe('days');
+    expect(customReportUnitLabel('sodium', UNITS, 'week')).toBe('mg');
+  });
+
+  it('keeps a series name that looks like a spreadsheet formula from running', () => {
+    const config: CustomReportConfig = {
+      version: 1,
+      bucket: 'day',
+      series: [
+        series(
+          'a',
+          { kind: 'metric', metric: 'protein' },
+          { label: '=HYPERLINK("http://x","go")' }
+        ),
+        series('b', { kind: 'metric', metric: 'weight' }, { label: '-5 plan' }),
+        series('c', { kind: 'metric', metric: 'steps' }, { label: 'Steps' }),
+      ],
+    };
+    const header = customReportToCsv(config, []).split('\n')[0];
+    expect(header).toBe(
+      'date,"\'=HYPERLINK(""http://x"",""go"")",\'-5 plan,Steps'
+    );
+  });
+
+  it('keeps a negative number as a number in the CSV', () => {
+    const config: CustomReportConfig = {
+      version: 1,
+      bucket: 'day',
+      series: [series('a', { kind: 'metric', metric: 'protein' })],
+    };
+    const csv = customReportToCsv(config, [
+      { date: '2026-11-01', values: { a: -3.5 } },
+    ]);
+    expect(csv).toContain('2026-11-01,-3.5');
+  });
+
+  it('places trend points by real dates, so an empty bucket does not change the slope', () => {
+    // Weights fall 0.5 a day; November 2 and 4 have no row, only 1, 3 and 5 do.
+    const rows: CustomReportRow[] = [
+      { date: '2026-11-01', values: { a: 80 } },
+      { date: '2026-11-03', values: { a: 79 } },
+      { date: '2026-11-05', values: { a: 78 } },
+    ];
+    expect(customReportTrend(rows, 'a', 'day')?.slopePerBucket).toBeCloseTo(
+      -0.5,
+      10
+    );
+    const weekly: CustomReportRow[] = [
+      { date: '2026-11-02', values: { a: 10 } },
+      { date: '2026-11-16', values: { a: 14 } },
+      { date: '2026-11-30', values: { a: 18 } },
+    ];
+    expect(customReportTrend(weekly, 'a', 'week')?.slopePerBucket).toBeCloseTo(
+      2,
+      10
+    );
+    const monthly: CustomReportRow[] = [
+      { date: '2026-01-01', values: { a: 1 } },
+      { date: '2026-03-01', values: { a: 3 } },
+      { date: '2026-05-01', values: { a: 5 } },
+    ];
+    expect(
+      customReportTrend(monthly, 'a', 'month')?.slopePerBucket
+    ).toBeCloseTo(1, 10);
+  });
+});

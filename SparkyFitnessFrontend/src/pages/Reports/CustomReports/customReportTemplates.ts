@@ -28,7 +28,7 @@ export const CUSTOM_REPORT_TEMPLATES: CustomReportTemplate[] = [
         defaultValue:
           'Weekly protein divided by weekly weight, to see whether intake keeps up as you lose or gain.',
       }),
-    config: (t, unit) => ({
+    config: (t) => ({
       version: 1,
       bucket: 'week',
       series: [
@@ -56,9 +56,10 @@ export const CUSTOM_REPORT_TEMPLATES: CustomReportTemplate[] = [
         },
         {
           id: 'protein_per_weight',
-          label: t('reports.custom.templates.proteinPerWeight.name', {
-            defaultValue: 'Protein per {{unit}} of body weight',
-            unit,
+          // No unit here: the formula runs on whatever weight unit the person uses when
+          // they open the report, so a unit saved in the label would go stale.
+          label: t('reports.custom.templates.labels.proteinPerWeight', {
+            defaultValue: 'Protein per body weight',
           }),
           source: { kind: 'formula', expression: 'protein / weight' },
           axis: 'right',

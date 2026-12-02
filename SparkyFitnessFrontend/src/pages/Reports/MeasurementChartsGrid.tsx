@@ -27,6 +27,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import { info, error } from '@/utils/logging';
 import { formatWeight, formatMeasurement } from '@/utils/numberFormatting';
 import {
+  computeDailyWeightTrend,
   computeWeightTrend,
   forecastGoalDate,
   getPrecision,
@@ -240,6 +241,21 @@ export function useMeasurementChartWidgets({
   const trendByDate = React.useMemo(
     () => new Map(trendPoints.map((p) => [p.date, p.trend])),
     [trendPoints]
+  );
+  // The expenditure chart has a point for days without a weigh-in, so its weight line
+  // needs the trend on every day between the first and last weigh-in, not only the
+  // logged ones.
+  const dailyTrendByDate = React.useMemo(
+    () =>
+      new Map(
+        computeDailyWeightTrend(
+          measurementData.flatMap((d) =>
+            d.weight ? [{ date: d.entry_date, weight: Number(d.weight) }] : []
+          ),
+          { method: weightTrendSmoothing, alpha: weightTrendEmaAlpha }
+        ).map((p) => [p.date, p.trend])
+      ),
+    [measurementData, weightTrendSmoothing, weightTrendEmaAlpha]
   );
 
   const displayWeightUnit = weightUnit === 'st_lbs' ? 'lbs' : weightUnit;
@@ -770,7 +786,7 @@ export function useMeasurementChartWidgets({
         <ExpenditureCard
           startDate={startDate}
           endDate={endDate}
-          weightTrendKgByDate={trendByDate}
+          weightTrendKgByDate={dailyTrendByDate}
         />
       ),
     };
@@ -906,6 +922,7 @@ export function useMeasurementChartWidgets({
     ];
   }, [
     isMounted,
+    dailyTrendByDate,
     metrics,
     chartData,
     weightTrendSummary,
@@ -921,6 +938,5 @@ export function useMeasurementChartWidgets({
     customCategories,
     customMeasurementsData,
     measurementUnit,
-    trendByDate,
   ]);
 }

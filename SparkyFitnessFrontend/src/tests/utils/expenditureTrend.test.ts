@@ -33,9 +33,16 @@ describe('sampling', () => {
     expect(resolveExpenditureGranularity('2026-01-01', '2026-07-06')).toBe(
       'weekly'
     );
+    // Asking for daily over a long range does not skip the budget `auto` applies.
     expect(
       resolveExpenditureGranularity('2026-01-01', '2026-12-31', 'daily')
+    ).toBe('weekly');
+    expect(
+      resolveExpenditureGranularity('2026-01-01', '2026-03-01', 'daily')
     ).toBe('daily');
+    expect(
+      expenditureSampleDays('2021-01-01', '2026-12-31', 'daily').length
+    ).toBeLessThan(400);
     expect(
       resolveExpenditureGranularity('2026-12-01', '2026-12-02', 'weekly')
     ).toBe('weekly');

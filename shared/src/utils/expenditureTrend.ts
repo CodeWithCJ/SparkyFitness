@@ -12,13 +12,17 @@ import { addDays, compareDays, daysBetween } from './timezone.ts';
 // range is sampled on, and how each answered day is drawn. One implementation, so
 // the two apps can never disagree about what counts as a measured estimate.
 
-/** `daily` or `weekly`: what `auto` resolves to for this range. */
+/**
+ * `daily` or `weekly`: what a request resolves to for this range. Daily is only ever
+ * served within the budget the server can compute without stalling (`auto` applies it
+ * too), so a caller who asks for `daily` over a longer range gets the weekly sampling.
+ */
 export function resolveExpenditureGranularity(
   startDate: string,
   endDate: string,
   granularity: AdaptiveTdeeRangeGranularity = 'auto'
 ): 'daily' | 'weekly' {
-  if (granularity !== 'auto') return granularity;
+  if (granularity === 'weekly') return 'weekly';
   return daysBetween(startDate, endDate) + 1 <= EXPENDITURE_DAILY_MAX_DAYS
     ? 'daily'
     : 'weekly';

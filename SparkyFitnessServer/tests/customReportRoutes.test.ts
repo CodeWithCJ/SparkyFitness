@@ -25,6 +25,10 @@ vi.mock('../models/customReportRepository.js', async () => {
 vi.mock('../services/customReportService.js', () => ({
   getCustomReportData: vi.fn(),
 }));
+vi.mock('../middleware/ipRateLimit.js', () => ({
+  makeIpRateLimit: () => (_req: unknown, _res: unknown, next: () => void) =>
+    next(),
+}));
 vi.mock('../middleware/authMiddleware.js', () => ({
   authenticate: (
     req: express.Request,

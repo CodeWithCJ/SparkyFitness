@@ -5,6 +5,7 @@ import {
   saveCustomReportBodySchema,
 } from '@workspace/shared';
 import { authenticate } from '../../middleware/authMiddleware.js';
+import { makeIpRateLimit } from '../../middleware/ipRateLimit.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import { createRequireSelfActor } from '../../middleware/requireSelfMiddleware.js';
 import {
@@ -21,6 +22,8 @@ const router = express.Router();
 
 router.use(authenticate);
 router.use(onBehalfOfMiddleware);
+// The data route reads many days of several metrics, so the whole family has a per-address cap.
+router.use(makeIpRateLimit('custom-reports', 300, 60_000));
 // Saved reports can reference any metric the owner tracks, so they stay with the owner.
 router.use(
   createRequireSelfActor({
@@ -66,6 +69,10 @@ router.get('/', async (req, res, next) => {
  *     description: >
  *       Each requested metric's stored value by day (mood 10-100, energy in kcal, weights
  *       in kg); a day with none is absent. At most 6 metrics and 1830 days.
+ *       The estimated `expenditure` is only ever a measured estimate (a day that fell back
+ *       to the formula baseline is absent), and over a range longer than 186 days it has one
+ *       value a week, on the sampled days, not one per day. A nutrient total of 0 on a day
+ *       with food logged is left out as not recorded.
  *     tags: [Wellness & Metrics]
  *     security:
  *       - cookieAuth: []

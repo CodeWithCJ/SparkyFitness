@@ -184,6 +184,30 @@ describe('ExpenditureLineChart', () => {
     );
   });
 
+  test('describes the newest point in every tile, never mixing in an older estimate', () => {
+    renderChart([
+      row('2026-11-02', { tdee: 2500, avgIntake: 2400 }),
+      row('2026-11-03', {
+        tdee: 2200,
+        avgIntake: 2100,
+        isFallback: true,
+        estimateStatus: 'fallback',
+      }),
+    ]);
+    expect(screen.getByTestId('expenditure-now')).toHaveTextContent(/^—/);
+    expect(screen.getByTestId('expenditure-now')).not.toHaveTextContent(
+      /2,500/
+    );
+    // A formula-baseline day carries no intake either: nothing here is from an older day.
+    expect(screen.getByTestId('expenditure-intake')).toHaveTextContent(/^—/);
+    expect(screen.getByTestId('expenditure-intake')).not.toHaveTextContent(
+      /2,400/
+    );
+    expect(screen.getByTestId('expenditure-status')).toHaveTextContent(
+      /formula/i
+    );
+  });
+
   test('explains what is needed instead of drawing a formula line when nothing is learned', () => {
     renderChart([
       row('2026-11-01', {

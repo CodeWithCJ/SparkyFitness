@@ -58,7 +58,9 @@ export function CustomReportSummary({
   const entries = config.series.map((series) => ({
     series,
     stats: customReportSeriesStats(rows, series.id),
-    trend: series.trend ? customReportTrend(rows, series.id) : null,
+    trend: series.trend
+      ? customReportTrend(rows, series.id, config.bucket)
+      : null,
   }));
   if (entries.every((entry) => entry.stats === null)) return null;
   const showTrend = config.series.some((series) => series.trend);

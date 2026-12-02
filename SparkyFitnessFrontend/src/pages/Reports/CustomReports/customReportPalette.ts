@@ -19,3 +19,5 @@ export const seriesColor = (index: number): string =>
 
 /** A chart row's key for a series; prefixed so a series called `date` cannot clobber the date. */
 export const seriesKey = (id: string): string => `s_${id}`;
+/** The fitted trend line of a series, under a prefix apart from `seriesKey` so no id can collide. */
+export const trendKey = (id: string): string => `t_${id}`;

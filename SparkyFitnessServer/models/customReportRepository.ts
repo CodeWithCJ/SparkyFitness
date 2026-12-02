@@ -62,6 +62,12 @@ export async function createCustomReport(
 ): Promise<CustomReportResponse> {
   const client = await getClient(userId, authenticatedUserId);
   try {
+    await client.query('BEGIN');
+    // One person's creates run one at a time. Without this two requests can both count 49
+    // reports before either insert commits and the person ends up with 51.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `custom_reports:${userId}`,
+    ]);
     const result = await client.query(
       `INSERT INTO custom_reports (user_id, name, config)
        SELECT $1, $2, $3::jsonb
@@ -74,9 +80,16 @@ export async function createCustomReport(
         CUSTOM_REPORT_MAX_REPORTS,
       ]
     );
-    if (!result.rows[0]) throw new CustomReportLimitError();
+    if (!result.rows[0]) {
+      await client.query('ROLLBACK');
+      throw new CustomReportLimitError();
+    }
+    await client.query('COMMIT');
     return mapRow(result.rows[0]);
   } catch (error) {
+    if (!(error instanceof CustomReportLimitError)) {
+      await client.query('ROLLBACK').catch(() => undefined);
+    }
     if (isUniqueViolationOn(error, CUSTOM_REPORT_NAME_INDEX)) {
       throw new CustomReportNameTakenError();
     }

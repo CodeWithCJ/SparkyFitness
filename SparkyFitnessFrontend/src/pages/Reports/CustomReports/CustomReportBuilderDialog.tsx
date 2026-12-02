@@ -110,9 +110,17 @@ export function CustomReportBuilderDialog({
 
   // Start fresh each time the dialog opens, for the report being edited or a new one.
   const [openedFor, setOpenedFor] = React.useState<string | null>(null);
+  // Counts the times the dialog was opened or closed, so a save that finishes after the
+  // person moved on to another draft can tell and leave that draft alone.
+  const [session, setSession] = React.useState(0);
+  const sessionRef = React.useRef(session);
+  React.useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
   const openKey = open ? (report?.id ?? 'new') : null;
   if (openKey !== openedFor) {
     setOpenedFor(openKey);
+    setSession((value) => value + 1);
     if (openKey !== null) {
       setName(report?.name ?? '');
       setConfig(
@@ -300,14 +308,19 @@ export function CustomReportBuilderDialog({
   const submit = async () => {
     setNameError(null);
     setFormError(null);
+    const startedIn = sessionRef.current;
     try {
       const saved = await save.mutateAsync({
         body: { name: trimmedName, config },
         id: report?.id,
       });
+      // The report is saved either way (the list refreshes); only close and select it
+      // when this dialog is still the one the save was made from.
+      if (sessionRef.current !== startedIn) return;
       onSaved(saved);
       onOpenChange(false);
     } catch (error) {
+      if (sessionRef.current !== startedIn) return;
       const kind = customReportSaveErrorKind(error);
       if (kind === 'nameTaken') {
         setNameError(

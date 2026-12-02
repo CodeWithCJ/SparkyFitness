@@ -23,7 +23,7 @@ import {
   getTimeXAxisProps,
   prepareTimeChartData,
 } from '@/utils/chartUtils';
-import { seriesColor, seriesKey } from './customReportPalette';
+import { seriesColor, seriesKey, trendKey } from './customReportPalette';
 
 interface ChartRow {
   date: string;
@@ -46,8 +46,6 @@ const roundBound = (value: number, direction: 'down' | 'up'): number => {
     : Math.ceil(value / step) * step;
 };
 
-const trendKey = (id: string): string => `${seriesKey(id)}__trend`;
-
 const formatNumber = (value: number): string =>
   value.toLocaleString(undefined, { maximumFractionDigits: 2 });
 
@@ -66,7 +64,10 @@ export function CustomReportChart({
     const trends = new Map(
       config.series
         .filter((series) => series.trend)
-        .map((series) => [series.id, customReportTrend(rows, series.id)])
+        .map((series) => [
+          series.id,
+          customReportTrend(rows, series.id, config.bucket),
+        ])
     );
     const flat: ChartRow[] = rows.map((row) => {
       const out: ChartRow = { date: row.date };
@@ -78,7 +79,7 @@ export function CustomReportChart({
       return out;
     });
     return prepareTimeChartData(flat, chartScaleMode);
-  }, [rows, config.series, chartScaleMode]);
+  }, [rows, config.series, config.bucket, chartScaleMode]);
 
   const dateLabel = createDateTickFormatter(
     formatDateInUserTimezone,

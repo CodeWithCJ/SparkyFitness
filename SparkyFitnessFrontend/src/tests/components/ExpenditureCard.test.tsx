@@ -291,4 +291,36 @@ describe('ExpenditureCard', () => {
     ).toBeInTheDocument();
     expect(screen.queryByTestId('composed')).not.toBeInTheDocument();
   });
+
+  it('says so instead of asking the server for a range over the limit', () => {
+    arrange([row('2026-11-02')]);
+    renderWithClient(
+      <ExpenditureCard
+        startDate="2020-01-01"
+        endDate="2026-11-03"
+        weightTrendKgByDate={trend}
+      />
+    );
+    expect(
+      screen.getByText(
+        'Pick a range of up to 1830 days to see the expenditure estimate.'
+      )
+    ).toBeInTheDocument();
+    expect((useAdaptiveTdeeRange as jest.Mock).mock.calls.at(-1)?.[3]).toBe(
+      false
+    );
+    expect(screen.queryByTestId('composed')).not.toBeInTheDocument();
+  });
+
+  it('shows the clamp bound in the account energy unit', () => {
+    mockPreferences.energyUnit = 'kJ';
+    arrange([
+      row('2026-11-02'),
+      row('2026-11-03', { wasClamped: true, estimateStatus: 'learning' }),
+    ]);
+    renderCard();
+    const legend = screen.getByTestId('expenditure-legend');
+    expect(legend).toHaveTextContent(/Held within \d[\d,]* kJ of the formula/);
+    expect(legend).not.toHaveTextContent('500 kcal');
+  });
 });

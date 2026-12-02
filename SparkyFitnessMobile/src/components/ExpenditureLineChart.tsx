@@ -211,9 +211,8 @@ const ExpenditureLineChart: React.FC<ExpenditureLineChartProps> = ({
   const handleClearSelection = useCallback(() => setSelectedIndex(null), []);
 
   const last = data.length > 0 ? data[data.length - 1] : undefined;
-  const lastMeasured = [...points]
-    .reverse()
-    .find((point) => point.measured !== null);
+  // All three summary tiles describe the newest point, so they never mix two dates.
+  const lastPoint = points.length > 0 ? points[points.length - 1] : undefined;
   const statesPresent = new Set(points.map((point) => point.state));
   const nothingToShow = data.length === 0 || hasNoMeasuredExpenditure(data);
 
@@ -373,8 +372,8 @@ const ExpenditureLineChart: React.FC<ExpenditureLineChartProps> = ({
               testID={`${testIDPrefix}-now`}
               label={t('charts.expenditure.now', { defaultValue: 'Now' })}
               value={
-                lastMeasured?.measured != null
-                  ? `${formatEnergyNumber(lastMeasured.measured, energyUnit)} ${unitText}`
+                lastPoint?.measured != null
+                  ? `${formatEnergyNumber(lastPoint.measured, energyUnit)} ${unitText}`
                   : '—'
               }
             />
@@ -384,8 +383,8 @@ const ExpenditureLineChart: React.FC<ExpenditureLineChartProps> = ({
                 defaultValue: 'Average intake',
               })}
               value={
-                lastMeasured?.avgIntake != null
-                  ? `${formatEnergyNumber(lastMeasured.avgIntake, energyUnit)} ${unitText}`
+                lastPoint?.avgIntake != null
+                  ? `${formatEnergyNumber(lastPoint.avgIntake, energyUnit)} ${unitText}`
                   : '—'
               }
             />
@@ -394,7 +393,7 @@ const ExpenditureLineChart: React.FC<ExpenditureLineChartProps> = ({
               label={t('charts.expenditure.status', {
                 defaultValue: 'Status',
               })}
-              value={last ? stateText[points[points.length - 1]!.state] : '—'}
+              value={lastPoint ? stateText[lastPoint.state] : '—'}
             />
           </View>
 

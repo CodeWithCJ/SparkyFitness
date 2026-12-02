@@ -8,7 +8,7 @@ import { energyFromKcal, type EnergyUnit } from './energyUnit.ts';
 import { KG_PER_LB } from './exerciseLoad.ts';
 import { evaluateFormula, parseFormula, type FormulaNode } from './formula.ts';
 import { exponentialMovingAverage, trailingMean } from './smoothing.ts';
-import { compareDays } from './timezone.ts';
+import { compareDays, daysBetween } from './timezone.ts';
 import { weekStartOf } from './trainingConsistency.ts';
 
 // Custom reports (#2275): a person's own saved chart. Which series it plots, how the
@@ -170,12 +170,15 @@ export function customReportDisplayValue(
   return value;
 }
 
-/** The unit text for a metric as displayed (kcal or kJ, kg or lbs, 1-10 for mood, otherwise as stored). */
+/** The unit text for a metric as displayed (kcal or kJ, kg or lbs, 1-10 for mood, days for a bucketed yes/no, otherwise as stored). */
 export function customReportUnitLabel(
   key: CustomReportMetricKey,
-  units: CustomReportDisplayUnits
+  units: CustomReportDisplayUnits,
+  bucket: CustomReportBucket = 'day'
 ): string {
   if (key === 'mood') return '1-10';
+  // A week or month of meditation counts the days meditated, not a yes or no.
+  if (key === 'meditated' && bucket !== 'day') return 'days';
   const { unit } = customReportMetricMeta(key);
   if (unit === 'kcal') return units.energyUnit;
   if (unit === 'kg') return units.weightUnit;
@@ -330,12 +333,21 @@ function csvCell(value: string): string {
   return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
 
+/**
+ * A text cell a person wrote (a series name). A spreadsheet runs a cell that starts with
+ * `=`, `+`, `-`, `@`, a tab or a carriage return as a formula, so such a name gets a
+ * leading apostrophe. Numbers never go through here, so a negative value keeps its sign.
+ */
+function csvText(value: string): string {
+  return csvCell(/^[=+\-@\t\r]/.test(value) ? `'${value}` : value);
+}
+
 /** The report's table as CSV: a `date` column then one column per series, empty where there is no value. */
 export function customReportToCsv(
   config: CustomReportConfigDef,
   rows: readonly CustomReportRow[]
 ): string {
-  const header = ['date', ...config.series.map((s) => csvCell(s.label))].join(
+  const header = ['date', ...config.series.map((s) => csvText(s.label))].join(
     ','
   );
   const lines = rows.map((row) =>
@@ -431,23 +443,44 @@ export interface CustomReportTrend {
   fitted: Record<string, number | null>;
 }
 
+/** How many buckets after `first` a bucket starting on `date` sits: whole for days and months, in sevenths for weeks. */
+function bucketPosition(
+  first: string,
+  date: string,
+  bucket: CustomReportBucket
+): number {
+  if (bucket === 'day') return daysBetween(first, date);
+  if (bucket === 'week') return daysBetween(first, date) / 7;
+  return (
+    (Number(date.slice(0, 4)) - Number(first.slice(0, 4))) * 12 +
+    (Number(date.slice(5, 7)) - Number(first.slice(5, 7)))
+  );
+}
+
 /**
- * A least-squares straight line through a series, placed by bucket position so an empty
- * bucket does not stretch the line. Null with fewer than three points.
+ * A least-squares straight line through a series, placed by where each bucket sits in
+ * time, so a calendar bucket with no data at all does not squeeze the points together and
+ * the slope is the true change per day, week or month. Null with fewer than three points.
  */
 export function customReportTrend(
   rows: readonly CustomReportRow[],
-  id: string
+  id: string,
+  bucket: CustomReportBucket = 'day'
 ): CustomReportTrend | null {
+  const first = rows[0]?.date;
+  if (first === undefined) return null;
   const xs: number[] = [];
   const ys: number[] = [];
-  rows.forEach((row, index) => {
+  const xByDate = new Map<string, number>();
+  for (const row of rows) {
     const value = row.values[id];
     if (value !== null && value !== undefined && Number.isFinite(value)) {
-      xs.push(index);
+      const x = bucketPosition(first, row.date, bucket);
+      xs.push(x);
       ys.push(value);
+      xByDate.set(row.date, x);
     }
-  });
+  }
   const n = xs.length;
   if (n < CUSTOM_REPORT_MIN_TREND_POINTS) return null;
   const meanX = xs.reduce((a, b) => a + b, 0) / n;
@@ -462,12 +495,9 @@ export function customReportTrend(
   const slope = covariance / variance;
   const intercept = meanY - slope * meanX;
   const fitted: Record<string, number | null> = {};
-  rows.forEach((row, index) => {
-    const value = row.values[id];
-    fitted[row.date] =
-      value !== null && value !== undefined && Number.isFinite(value)
-        ? intercept + slope * index
-        : null;
-  });
+  for (const row of rows) {
+    const x = xByDate.get(row.date);
+    fitted[row.date] = x === undefined ? null : intercept + slope * x;
+  }
   return { slopePerBucket: slope, fitted };
 }

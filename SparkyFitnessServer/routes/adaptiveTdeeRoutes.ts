@@ -1,6 +1,7 @@
 import express from 'express';
 import { authenticate } from '../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
+import { makeIpRateLimit } from '../middleware/ipRateLimit.js';
 import adaptiveTdeeService from '../services/AdaptiveTdeeService.js';
 import { getAdaptiveTdeeRange } from '../services/adaptiveTdeeRangeService.js';
 import { adaptiveTdeeRangeQuerySchema } from '@workspace/shared';
@@ -80,6 +81,8 @@ router.get(
 router.get(
   '/range',
   authenticate,
+  // Each request recomputes the estimate for every sampled day, so it has its own per-address cap.
+  makeIpRateLimit('adaptive-tdee-range', 120, 60_000),
   checkPermissionMiddleware('checkin'),
   async (req, res, next) => {
     try {

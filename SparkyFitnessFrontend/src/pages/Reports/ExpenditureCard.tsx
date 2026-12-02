@@ -18,6 +18,9 @@ import {
   hasNoMeasuredExpenditure,
   type ExpenditureChartPoint,
   type ExpenditureDisplayState,
+  ADAPTIVE_TDEE_CLAMP_KCAL,
+  daysBetween,
+  EXPENDITURE_RANGE_MAX_DAYS,
 } from '@workspace/shared';
 import { AdaptiveEstimateStatus } from '@/components/CalorieTargetBreakdown/AdaptiveEstimateStatus';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -198,10 +201,15 @@ export default function ExpenditureCard({
       writeOverlays(userId, next);
     };
 
+  // The server answers up to 1,830 days; a longer span (the date picker has no limit)
+  // gets a message that says so instead of a failed request.
+  const rangeTooLong =
+    daysBetween(startDate, endDate) + 1 > EXPENDITURE_RANGE_MAX_DAYS;
   const { data, isLoading, isError } = useAdaptiveTdeeRange(
     startDate,
     endDate,
-    userId ?? null
+    userId ?? null,
+    !rangeTooLong
   );
   const { data: balanceByDate } = useCalorieBalanceRange(
     startDate,
@@ -211,6 +219,9 @@ export default function ExpenditureCard({
   );
 
   const energyUnitText = getEnergyUnitString(energyUnit);
+  const clampBound = Math.round(
+    convertEnergy(ADAPTIVE_TDEE_CLAMP_KCAL, 'kcal', energyUnit)
+  );
   const displayWeightUnit = weightUnit === 'st_lbs' ? 'lbs' : weightUnit;
   const syncMethod = React.useMemo(() => createTimeSyncMethod(), []);
 
@@ -345,10 +356,12 @@ export default function ExpenditureCard({
         <div className="text-muted-foreground">{stateText[row.state]}</div>
         {row.wasClamped && (
           <div className="text-muted-foreground">
-            {t(
-              'reports.expenditure.capped',
-              'Held to within 500 kcal of the formula estimate'
-            )}
+            {t('reports.expenditure.capped', {
+              defaultValue:
+                'Held to within {{value}} {{unit}} of the formula estimate',
+              value: clampBound,
+              unit: energyUnitText,
+            })}
           </div>
         )}
         {overlays.intake &&
@@ -396,6 +409,23 @@ export default function ExpenditureCard({
           <div className="h-64 flex items-center justify-center text-sm text-muted-foreground">
             {t('common.loading', 'Loading...')}
           </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (rangeTooLong) {
+    return (
+      <Card>
+        {header}
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            {t('reports.expenditure.rangeTooLong', {
+              defaultValue:
+                'Pick a range of up to {{days}} days to see the expenditure estimate.',
+              days: EXPENDITURE_RANGE_MAX_DAYS,
+            })}
+          </p>
         </CardContent>
       </Card>
     );
@@ -690,10 +720,12 @@ export default function ExpenditureCard({
                     className="inline-block h-3 w-3 rounded-full border"
                     style={{ borderColor: COLORS.clamped }}
                   />
-                  {t(
-                    'reports.expenditure.cappedLegend',
-                    'Held within 500 kcal of the formula'
-                  )}
+                  {t('reports.expenditure.cappedLegend', {
+                    defaultValue:
+                      'Held within {{value}} {{unit}} of the formula',
+                    value: clampBound,
+                    unit: energyUnitText,
+                  })}
                 </span>
               )}
             </div>

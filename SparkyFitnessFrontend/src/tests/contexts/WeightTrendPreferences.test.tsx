@@ -93,7 +93,7 @@ test('falls back on a method it does not know and keeps a strength inside the su
   tiny.client.clear();
 });
 
-test('saves the chosen method and strength, and sends the current ones with any other save', async () => {
+test('saves the chosen method and strength, and sends the changed ones with any other save', async () => {
   const { result, client } = await setup();
 
   act(() => {
@@ -136,5 +136,21 @@ test('an explicit edit passed to the save wins over what is on screen', async ()
       })
     )
   );
+  client.clear();
+});
+
+test("an unrelated save leaves the stored smoothing alone, so another device's choice is not overwritten", async () => {
+  const { result, client } = await setup({
+    weight_trend_smoothing: 'ema',
+    weight_trend_ema_alpha: 0.2,
+  });
+  act(() => {
+    void result.current.saveAllPreferences({ firstDayOfWeek: 1 });
+  });
+  await waitFor(() => expect(mockSave).toHaveBeenCalled());
+  const sent = mockSave.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+  expect(sent['first_day_of_week']).toBe(1);
+  expect(sent).not.toHaveProperty('weight_trend_smoothing');
+  expect(sent).not.toHaveProperty('weight_trend_ema_alpha');
   client.clear();
 });

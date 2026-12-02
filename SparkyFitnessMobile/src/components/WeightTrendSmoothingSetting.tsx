@@ -16,6 +16,7 @@ import { usePreferences } from '../hooks/usePreferences';
 import { useServerConnection } from '../hooks/useServerConnection';
 import { preferencesQueryKey } from '../hooks/queryKeys';
 import { updatePreferences } from '../services/api/preferencesApi';
+import { formatLocalizedNumber } from '../localization/i18n';
 
 /** The strengths offered; one saved elsewhere (the web's slider) is added to the list. */
 const STRENGTHS = [0.1, 0.15, 0.25, 0.35, 0.5] as const;
@@ -81,7 +82,7 @@ export default function WeightTrendSmoothingSetting() {
   const percentLabel = (value: number) =>
     t('settings.weightTrendSmoothing.strengthValue', {
       defaultValue: '{{percent}}% of each new day',
-      percent: Math.round(value * 100),
+      percent: formatLocalizedNumber(Math.round(value * 100)),
     });
   const strengths = [...new Set<number>([...STRENGTHS, alpha])].sort(
     (a, b) => a - b

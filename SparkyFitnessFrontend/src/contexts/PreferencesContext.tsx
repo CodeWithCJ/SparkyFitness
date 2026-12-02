@@ -449,6 +449,14 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
     useState<GlucoseUnit>(DEFAULT_GLUCOSE_UNIT);
   // Only explicit unit edits may overwrite a preference saved by another session.
   const loadedGlucoseUnit = useRef<GlucoseUnit>(DEFAULT_GLUCOSE_UNIT);
+  // What the server held when preferences loaded: a save sends the weight trend choice
+  // only when it was changed here, so another device's newer choice is not overwritten.
+  const loadedWeightTrendSmoothing = useRef<WeightTrendMethod>(
+    DEFAULT_WEIGHT_TREND_METHOD
+  );
+  const loadedWeightTrendEmaAlpha = useRef<number>(
+    DEFAULT_WEIGHT_TREND_EMA_ALPHA
+  );
   const [temperatureUnit, setTemperatureUnitState] = useState<TemperatureUnit>(
     DEFAULT_TEMPERATURE_UNIT
   );
@@ -914,14 +922,16 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
               data.chart_scale_mode || DEFAULT_CHART_SCALE_MODE
             );
             // A server older than this setting sends neither field: the long-standing 7-day average.
-            setWeightTrendSmoothingState(
-              isWeightTrendMethod(data.weight_trend_smoothing)
-                ? data.weight_trend_smoothing
-                : DEFAULT_WEIGHT_TREND_METHOD
+            loadedWeightTrendSmoothing.current = isWeightTrendMethod(
+              data.weight_trend_smoothing
+            )
+              ? data.weight_trend_smoothing
+              : DEFAULT_WEIGHT_TREND_METHOD;
+            loadedWeightTrendEmaAlpha.current = clampEmaAlpha(
+              data.weight_trend_ema_alpha
             );
-            setWeightTrendEmaAlphaState(
-              clampEmaAlpha(data.weight_trend_ema_alpha)
-            );
+            setWeightTrendSmoothingState(loadedWeightTrendSmoothing.current);
+            setWeightTrendEmaAlphaState(loadedWeightTrendEmaAlpha.current);
             loadedGlucoseUnit.current = isGlucoseUnit(data.default_glucose_unit)
               ? data.default_glucose_unit
               : DEFAULT_GLUCOSE_UNIT;
@@ -1210,10 +1220,20 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         measurement_decimal_places:
           edits.measurementDecimalPlaces ?? measurementDecimalPlaces,
         chart_scale_mode: edits.chartScaleMode ?? chartScaleMode,
-        weight_trend_smoothing:
-          edits.weightTrendSmoothing ?? weightTrendSmoothing,
-        weight_trend_ema_alpha:
-          edits.weightTrendEmaAlpha ?? weightTrendEmaAlpha,
+        ...((edits.weightTrendSmoothing ?? weightTrendSmoothing) !==
+        loadedWeightTrendSmoothing.current
+          ? {
+              weight_trend_smoothing:
+                edits.weightTrendSmoothing ?? weightTrendSmoothing,
+            }
+          : {}),
+        ...((edits.weightTrendEmaAlpha ?? weightTrendEmaAlpha) !==
+        loadedWeightTrendEmaAlpha.current
+          ? {
+              weight_trend_ema_alpha:
+                edits.weightTrendEmaAlpha ?? weightTrendEmaAlpha,
+            }
+          : {}),
         default_temperature_unit: edits.temperatureUnit ?? temperatureUnit,
         ...((edits.glucoseUnit ?? glucoseUnit) !== loadedGlucoseUnit.current
           ? { default_glucose_unit: edits.glucoseUnit ?? glucoseUnit }

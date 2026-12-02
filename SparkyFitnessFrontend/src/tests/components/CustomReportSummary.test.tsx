@@ -25,7 +25,7 @@ const config = (trend: boolean): CustomReportConfig => ({
 });
 
 const rows: CustomReportRow[] = [80, 79, 78, 77].map((value, i) => ({
-  date: `2026-11-0${i + 1}`,
+  date: `2026-11-${String(2 + i * 7).padStart(2, '0')}`,
   values: { weight: value },
 }));
 

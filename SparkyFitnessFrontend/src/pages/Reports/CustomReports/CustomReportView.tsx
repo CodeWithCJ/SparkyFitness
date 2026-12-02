@@ -90,11 +90,11 @@ export function CustomReportView({
     for (const series of config.series) {
       out[series.id] =
         series.source.kind === 'metric'
-          ? customReportUnitLabel(series.source.metric, units)
+          ? customReportUnitLabel(series.source.metric, units, config.bucket)
           : '';
     }
     return out;
-  }, [config.series, units]);
+  }, [config.series, config.bucket, units]);
 
   const bucketText = {
     day: t('reports.custom.bucket.day', 'Day'),
