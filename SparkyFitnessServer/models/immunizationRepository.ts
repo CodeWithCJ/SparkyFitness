@@ -1,6 +1,6 @@
 import { getClient } from '../db/poolManager.js';
 import {
-  isShotRecorded,
+  newImmunizationRecords,
   reconcileImmunizationBatch,
   type ImmunizationShot,
 } from '../utils/immunizationSameShot.js';
@@ -276,12 +276,13 @@ export async function importImmunizations(
     );
     // Drop a record another record of the batch already says everything
     // about; identical repeats keep the first. Independent of input order.
-    const ordered = reconcileImmunizationBatch(records);
+    // Then drop what the stored rows already cover (see newImmunizationRecords).
+    const ordered = newImmunizationRecords(
+      known,
+      reconcileImmunizationBatch(records)
+    );
     let created = 0;
     for (const record of ordered) {
-      // Only the stored rows count here; repeats inside the batch were
-      // already reconciled, order-independently, above.
-      if (isShotRecorded(known, record)) continue;
       await client.query(
         `INSERT INTO immunizations (
           user_id, vaccine_name, vaccine_code, administered_on, dose_number,

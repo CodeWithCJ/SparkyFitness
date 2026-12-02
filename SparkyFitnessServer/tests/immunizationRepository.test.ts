@@ -149,6 +149,74 @@ describe('importImmunizations', () => {
   });
 });
 
+describe('importImmunizations against stored rows and metadata', () => {
+  beforeEach(() => {
+    query.mockReset();
+    release.mockReset();
+  });
+  const stored = (rows: Record<string, unknown>[]) =>
+    query.mockImplementation(async (sql: string) =>
+      sql.includes('SELECT vaccine_name') ? { rows } : { rows: [] }
+    );
+
+  it('keeps two identified lots when a stored shot has no lot or dose', async () => {
+    stored([{ vaccine_name: 'COVID-19', administered_on: '2026-01-02' }]);
+    for (const input of [
+      [
+        record('COVID-19', '2026-01-02', { lot_number: 'A1' }),
+        record('COVID-19', '2026-01-02', { lot_number: 'B2' }),
+      ],
+      [
+        record('COVID-19', '2026-01-02', { lot_number: 'B2' }),
+        record('COVID-19', '2026-01-02', { lot_number: 'A1' }),
+      ],
+    ]) {
+      expect(await importImmunizations('u1', input)).toBe(2);
+    }
+  });
+
+  it('reads a lone richer record as the stored bare shot, and a retry adds nothing', async () => {
+    stored([{ vaccine_name: 'COVID-19', administered_on: '2026-01-02' }]);
+    expect(
+      await importImmunizations('u1', [
+        record('COVID-19', '2026-01-02', { lot_number: 'A1' }),
+      ])
+    ).toBe(0);
+    stored([
+      {
+        vaccine_name: 'COVID-19',
+        administered_on: '2026-01-02',
+        lot_number: 'A1',
+      },
+    ]);
+    expect(
+      await importImmunizations('u1', [
+        record('COVID-19', '2026-01-02', { lot_number: 'A1' }),
+      ])
+    ).toBe(0);
+  });
+
+  it('keeps who gave a shot and where, whichever identical copy comes first', async () => {
+    const bare = record('Tdap', '2026-01-02', { lot_number: 'L1' });
+    const rich = {
+      ...bare,
+      administered_by: 'CVS',
+      site: 'Left arm',
+    };
+    for (const input of [
+      [bare, rich],
+      [rich, bare],
+    ]) {
+      query.mockReset();
+      query.mockResolvedValue({ rows: [] });
+      expect(await importImmunizations('u1', input)).toBe(1);
+      const [, params] = inserts()[0]!;
+      expect((params as unknown[])[6]).toBe('CVS');
+      expect((params as unknown[])[7]).toBe('Left arm');
+    }
+  });
+});
+
 describe('latestImmunizationDays', () => {
   it('reads the latest day per vaccine over the whole history, with no row cap', async () => {
     query.mockReset();

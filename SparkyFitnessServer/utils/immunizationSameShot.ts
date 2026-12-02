@@ -61,6 +61,18 @@ const covers = (wide: ImmunizationShot, narrow: ImmunizationShot): boolean =>
     narrow.dose_number === undefined ||
     wide.dose_number === narrow.dose_number);
 
+/** The details a repeat can still contribute to the record that survives it. */
+interface ShotDetails {
+  vaccine_code?: string | null;
+  administered_by?: string | null;
+  site?: string | null;
+}
+
+const DETAIL_FIELDS = ['vaccine_code', 'administered_by', 'site'] as const;
+
+const hasText = (value: string | null | undefined): boolean =>
+  Boolean(value?.trim());
+
 /**
  * Removes the repeats inside one batch without depending on its order. A
  * record is dropped when another record covers it (carries all its details),
@@ -69,17 +81,61 @@ const covers = (wide: ImmunizationShot, narrow: ImmunizationShot): boolean =>
  * beside a lot A1 and a lot B2 record, is kept: dropping it could lose a
  * real shot, while keeping it can only leave a duplicate the person can
  * delete.
+ *
+ * A dropped repeat first hands its details (code, who gave it, site) to the
+ * first surviving record that covers it, for each one that record lacks, so
+ * which copy comes first never decides what is saved. When both carry a value
+ * and they differ, the survivor keeps its own.
  */
-export function reconcileImmunizationBatch<T extends ImmunizationShot>(
-  records: readonly T[]
+export function reconcileImmunizationBatch<
+  T extends ImmunizationShot & ShotDetails,
+>(records: readonly T[]): T[] {
+  const dropped = (record: T, index: number): boolean =>
+    records.some(
+      (other, otherIndex) =>
+        otherIndex !== index &&
+        covers(other, record) &&
+        (!covers(record, other) || otherIndex < index)
+    );
+  const survivors = records
+    .map((record, index) => ({ record: { ...record }, index }))
+    .filter(({ index }) => !dropped(records[index]!, index));
+  records.forEach((repeat, index) => {
+    if (!dropped(repeat, index)) return;
+    const heir = survivors.find(({ record }) => covers(record, repeat));
+    if (!heir) return;
+    for (const field of DETAIL_FIELDS) {
+      if (!hasText(heir.record[field]) && hasText(repeat[field])) {
+        heir.record[field] = repeat[field];
+      }
+    }
+  });
+  return survivors.map(({ record }) => record);
+}
+
+/**
+ * The records of a batch to insert, given the rows already stored. A stored
+ * row that covers a record (same shot, carrying all its details) makes it a
+ * repeat. A stored row that only matches it, because it lacks a lot or dose
+ * the record has, is read as that same shot only when exactly one record of
+ * the batch matches it that way; several conflicting records (lots A1 and B2
+ * against a stored shot with no lot) are real distinct shots and are all
+ * kept. The answer does not depend on the order of the batch.
+ */
+export function newImmunizationRecords<T extends ImmunizationShot>(
+  stored: readonly ImmunizationShot[],
+  batch: readonly T[]
 ): T[] {
-  return records.filter(
-    (record, index) =>
-      !records.some(
-        (other, otherIndex) =>
-          otherIndex !== index &&
-          covers(other, record) &&
-          (!covers(record, other) || otherIndex < index)
-      )
+  const claimedByOnlyMatch = new Set<T>();
+  for (const row of stored) {
+    const partners = batch.filter(
+      (record) => isSameImmunizationShot(row, record) && !covers(row, record)
+    );
+    if (partners.length === 1) claimedByOnlyMatch.add(partners[0]!);
+  }
+  return batch.filter(
+    (record) =>
+      !stored.some((row) => covers(row, record)) &&
+      !claimedByOnlyMatch.has(record)
   );
 }
