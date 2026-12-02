@@ -101,14 +101,14 @@ def project_daily_calorie_metrics(summary_data, current_date, requested_metrics)
 def totals_captured_at(summary_data, fetched_at):
     """The capture stamp for a day's cumulative totals.
 
-    For a day still in progress, Garmin only has data up to the watch's last
+    While a day is still under way, Garmin only has data up to the watch's last
     upload (wellnessEndTimeGmt), which can be hours before the sync. The server
     extrapolates today's total_calories from this instant, so stamping the fetch
-    time makes a 5 pm total look like an 11 pm one. Once a day's coverage reaches
-    a full 24 hours it is final and keeps the fetch time, so the server's
-    newest-stamp-wins gate still accepts later syncs of that day, whatever older
-    stamps it already holds. Falls back to the fetch time when the fields are
-    missing, unparseable or later than the fetch.
+    time makes a 5 pm total look like an 11 pm one. Once the day is over (24
+    hours after it started), it keeps the fetch time as before, complete or not,
+    so the server's newest-stamp-wins gate still accepts later syncs of past
+    days whatever older stamps it holds. Falls back to the fetch time when the
+    fields are missing, unparseable or later than the fetch.
     """
     summary_data = summary_data or {}
     started, ended = (
@@ -122,7 +122,7 @@ def totals_captured_at(summary_data, fetched_at):
         ended_at = datetime.fromisoformat(ended[:19]).replace(tzinfo=timezone.utc)
     except ValueError:
         return fetched_at
-    if ended_at - started_at >= timedelta(hours=24) or ended_at > fetched_at:
+    if fetched_at - started_at >= timedelta(hours=24) or ended_at > fetched_at:
         return fetched_at
     return ended_at
 

@@ -112,19 +112,26 @@ class TotalsCapturedAtTests(unittest.TestCase):
             datetime(2026, 12, 1, 9, 46, tzinfo=timezone.utc),
         )
 
-    def test_keeps_the_fetch_time_once_the_day_is_complete(self):
+    def test_keeps_the_fetch_time_once_the_day_is_over(self):
         # Synced after midnight: the day is final, so a stamp at its end
         # would lose to any older fetch-time stamp already stored.
         fetched_after_midnight = datetime(2026, 12, 1, 16, 15, tzinfo=timezone.utc)
-        summary = {
+        complete = {
             "wellnessStartTimeGmt": self.DAY_START,
             "wellnessEndTimeGmt": "2026-12-01T16:00:00.0",
         }
+        # Watch died at 9 pm, so the past day never reaches 24 hours.
+        partial = {
+            "wellnessStartTimeGmt": self.DAY_START,
+            "wellnessEndTimeGmt": "2026-12-01T13:00:00.0",
+        }
 
-        self.assertEqual(
-            totals_captured_at(summary, fetched_after_midnight),
-            fetched_after_midnight,
-        )
+        for summary in (complete, partial):
+            with self.subTest(summary=summary):
+                self.assertEqual(
+                    totals_captured_at(summary, fetched_after_midnight),
+                    fetched_after_midnight,
+                )
 
     def test_falls_back_to_the_fetch_time_when_garmin_omits_it(self):
         self.assertEqual(totals_captured_at({}, self.FETCHED_AT), self.FETCHED_AT)
