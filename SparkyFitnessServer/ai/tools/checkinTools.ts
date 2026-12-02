@@ -1158,8 +1158,20 @@ Actions:
               const truncated = all.length > LIST_IMMUNIZATIONS_LIMIT;
               const records = all.slice(0, LIST_IMMUNIZATIONS_LIMIT);
               // A due date stops counting once a later dose of the vaccine is
-              // on record; the row and its next_due_on stay, with no status.
-              const open = new Set(immunizationsWithOpenDueDates(all));
+              // on record, wherever that dose falls: it is judged from the
+              // person's whole history, not just the filtered window. The row
+              // and its next_due_on stay, with no status.
+              const filtered = Boolean(args.start_date || args.end_date);
+              const history = filtered
+                ? await listImmunizations(
+                    userId,
+                    { limit: 5000 },
+                    actorUserIdFor(userId)
+                  )
+                : all;
+              const openIds = new Set(
+                immunizationsWithOpenDueDates(history).map((r) => r.id)
+              );
               return formatJsonResult({
                 count: records.length,
                 ...(truncated
@@ -1177,7 +1189,7 @@ Actions:
                   administered_by: record.administered_by,
                   site: record.site,
                   next_due_on: record.next_due_on,
-                  due_status: open.has(record)
+                  due_status: openIds.has(record.id)
                     ? immunizationDueStatus(record.next_due_on, today)
                     : 'none',
                   notes: record.notes,

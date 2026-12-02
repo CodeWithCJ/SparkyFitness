@@ -140,7 +140,13 @@ export async function updateImmunization(
   userId: string,
   id: string,
   data: UpdateImmunizationBody,
-  authenticatedUserId?: string
+  authenticatedUserId?: string,
+  /**
+   * The `administered_on` the caller saw when it checked the date. The update
+   * applies only while the row still holds it, so a concurrent correction is
+   * never overwritten with a stale future date (returns null then).
+   */
+  expectedAdministeredOn?: string
 ): Promise<ImmunizationResponse | null> {
   const client = await getClient(userId, authenticatedUserId);
   try {
@@ -164,13 +170,20 @@ export async function updateImmunization(
     const result = await client.query(
       `UPDATE immunizations
        SET ${assignments ? `${assignments}, ` : ''}updated_by_user_id = $3, updated_at = NOW()
-       WHERE id = $1 AND user_id = $2
+       WHERE id = $1 AND user_id = $2${
+         expectedAdministeredOn === undefined
+           ? ''
+           : ` AND administered_on = $${entries.length + 4}`
+       }
        RETURNING *`,
       [
         id,
         userId,
         authenticatedUserId ?? userId,
         ...entries.map(([, value]) => value),
+        ...(expectedAdministeredOn === undefined
+          ? []
+          : [expectedAdministeredOn]),
       ]
     );
     return result.rows[0] ? mapRow(result.rows[0]) : null;
@@ -230,8 +243,17 @@ export async function importImmunizations(
         lot_number: toStringOrNull(row.lot_number),
       })
     );
+    // An absent lot or dose matches anything, so a bare record would swallow
+    // two different identified shots if it came first. Identified records go
+    // first, so the batch stores the same shots in any input order.
+    const specificity = (record: ImmunizationShot): number =>
+      (record.lot_number?.trim() ? 1 : 0) +
+      (record.dose_number !== null && record.dose_number !== undefined ? 1 : 0);
+    const ordered = [...records].sort(
+      (a, b) => specificity(b) - specificity(a)
+    );
     let created = 0;
-    for (const record of records) {
+    for (const record of ordered) {
       if (isShotRecorded(known, record)) continue;
       known.push(record);
       await client.query(

@@ -395,6 +395,7 @@ router.put('/:id', async (req, res, next) => {
     const parsed = updateImmunizationBodySchema.safeParse(req.body);
     if (!parsed.success) return invalidBody(res, parsed.error);
     const newDay = parsed.data.administered_on;
+    let expectedDay: string | undefined;
     if (newDay !== undefined && (await isAfterToday(targetUserId, newDay))) {
       // An unchanged stored future date stays editable (other fields only).
       const stored = await getImmunizationById(
@@ -404,14 +405,32 @@ router.put('/:id', async (req, res, next) => {
       );
       if (!stored) return notFound(res);
       if (stored.administered_on !== newDay) return futureDate(res);
+      // The write holds only while the row still has the date just checked.
+      expectedDay = stored.administered_on;
     }
     const updated = await updateImmunization(
       targetUserId,
       req.params.id,
       parsed.data,
-      authenticatedUserId
+      authenticatedUserId,
+      expectedDay
     );
-    if (!updated) return notFound(res);
+    if (!updated) {
+      if (expectedDay !== undefined) {
+        const current = await getImmunizationById(
+          targetUserId,
+          req.params.id,
+          authenticatedUserId
+        );
+        if (current) {
+          return res.status(409).json({
+            error:
+              'The record changed while it was being saved. Reload it and try again.',
+          });
+        }
+      }
+      return notFound(res);
+    }
     res.json(updated);
   } catch (error) {
     next(error);

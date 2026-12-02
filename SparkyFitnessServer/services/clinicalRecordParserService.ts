@@ -600,6 +600,7 @@ export function extractCcdaXml(
   const vitals: ParsedVital[] = [];
   const labs: ParsedLab[] = [];
   const immunizations: ParsedImmunization[] = [];
+  const readImmunizationSections = new Set<unknown>();
 
   // Look for document-level effectiveTime offset
   let docOffset: string | undefined;
@@ -668,6 +669,7 @@ export function extractCcdaXml(
       (!hasSectionCodeOrDirectTemplate && title.includes('immuniz'));
 
     if (isImmunizations) {
+      readImmunizationSections.add(sec);
       for (const activity of findSectionNodes(sec, 'substanceAdministration')) {
         const parsed = parseImmunizationActivity(
           activity,
@@ -853,9 +855,12 @@ export function extractCcdaXml(
   // A document can file its vaccines under a section this does not recognise
   // (another code or title, or none at all). When the sections gave none, read
   // any entry that declares itself an Immunization Activity, except inside a
-  // medications section, which is never a vaccine record.
-  if (immunizations.length === 0) {
+  // medications section, which is never a vaccine record. Sections the loop
+  // above already read are skipped, so one vaccine is never added twice and a
+  // vaccine in an unrecognised section is found even beside a recognised one.
+  {
     for (const sec of sections) {
+      if (readImmunizationSections.has(sec)) continue;
       const sectionCode =
         findFirstChildByLocalName(sec, 'code')?.attributes['code'] || '';
       const templateIds = findChildrenByLocalName(sec, 'templateId').map(
@@ -996,7 +1001,7 @@ export function parseClinicalRecordBuffer(
   // Deduplicate immunizations (the same document often appears twice in an export)
   const seenImmunizations = new Set<string>();
   pkg.immunizations = pkg.immunizations.filter((i) => {
-    const key = `${i.vaccineName.toLowerCase()}_${i.administeredOn}_${i.lotNumber ?? ''}`;
+    const key = `${i.vaccineName.toLowerCase()}_${i.administeredOn}_${i.lotNumber ?? ''}_${i.doseNumber ?? ''}`;
     if (seenImmunizations.has(key)) return false;
     seenImmunizations.add(key);
     return true;

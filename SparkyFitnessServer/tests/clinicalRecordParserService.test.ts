@@ -477,6 +477,32 @@ describe('Clinical Record Parser Service', () => {
       ]);
     });
 
+    it('still finds a vaccine in an unrecognised section when a recognised one has vaccines too', () => {
+      const other = flu.replace('20241015', '20230301');
+      const xml = `<?xml version="1.0"?>
+<ClinicalDocument xmlns="urn:hl7-org:v3" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <component><structuredBody>
+    <component><section><code code="11369-6"/>${activity(flu)}</section></component>
+    <component><section><code code="99999-9"/>${activity(other)}</section></component>
+  </structuredBody></component>
+</ClinicalDocument>`;
+      const days = extractCcdaXml(xml, 'America/New_York').immunizations.map(
+        (i) => i.administeredOn
+      );
+      expect(days.sort()).toEqual(['2023-03-01', '2024-10-15']);
+    });
+
+    it('keeps two doses of one vaccine on one day and lot when their dose numbers differ', () => {
+      const dose = (n: number) => flu.replace('value="2"', `value="${n}"`);
+      const xml = document(activity(dose(1)) + activity(dose(2)));
+      const parsed = parseClinicalRecordBuffer(
+        Buffer.from(xml),
+        'doc.xml',
+        'America/New_York'
+      ).immunizations;
+      expect(parsed.map((i) => i.doseNumber).sort()).toEqual([1, 2]);
+    });
+
     it('finds a vaccine filed under a section it does not recognise, by its own template', () => {
       const xml = document(
         activity(flu),

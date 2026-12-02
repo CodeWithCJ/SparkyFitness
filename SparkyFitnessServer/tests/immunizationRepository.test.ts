@@ -84,6 +84,21 @@ describe('importImmunizations', () => {
     expect(created).toBe(2);
   });
 
+  it('stores the same identified shots whichever order a bare record arrives in', async () => {
+    const batch = [
+      record('COVID-19', '2026-01-02'),
+      record('COVID-19', '2026-01-02', { lot_number: 'A1' }),
+      record('COVID-19', '2026-01-02', { lot_number: 'B2' }),
+    ];
+    for (const input of [batch, [...batch].reverse()]) {
+      query.mockReset();
+      query.mockResolvedValue({ rows: [] });
+      expect(await importImmunizations('u1', input)).toBe(2);
+      const lots = inserts().map(([, params]) => (params as unknown[])[5]);
+      expect(lots.sort()).toEqual(['A1', 'B2']);
+    }
+  });
+
   it('keeps two shots on one day with different dose numbers', async () => {
     query.mockResolvedValue({ rows: [] });
     const created = await importImmunizations('u1', [
