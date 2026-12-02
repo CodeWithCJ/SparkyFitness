@@ -24,7 +24,8 @@ class BodyCompositionRecordTests(unittest.TestCase):
         }
 
         self.assertEqual(
-            body_composition_record(entry, "2026-12-01"),
+            # Synced as part of the next day: the calendar date must still win.
+            body_composition_record(entry, "2026-12-02"),
             {
                 "date": "2026-12-01",
                 "weight": 77.25,
