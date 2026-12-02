@@ -73,6 +73,18 @@ describe('Immunizations page', () => {
     expect(screen.getByText('Tdap · Dose 2')).toBeInTheDocument();
   });
 
+  it('shows no overdue badge on an earlier dose when a later dose is on record', async () => {
+    api.listImmunizations.mockResolvedValue([
+      record({ id: 'i1', dose_number: 1, next_due_on: '2021-10-01' }),
+      record({ id: 'i2', dose_number: 2, administered_on: '2021-11-01' }),
+    ]);
+    renderPage();
+    expect(
+      await screen.findByText('Influenza (flu) · Dose 1')
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Overdue')).not.toBeInTheDocument();
+  });
+
   it('adds a record from the dialog', async () => {
     api.listImmunizations.mockResolvedValue([]);
     api.createImmunization.mockResolvedValue(record());

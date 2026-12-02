@@ -126,6 +126,15 @@ describe('Immunization routes (v2)', () => {
     );
   });
 
+  it("rejects a record dated after the person's today", async () => {
+    const res = await request(app)
+      .post('/api/v2/immunizations')
+      .send({ vaccine_name: 'Influenza', administered_on: '2999-01-01' });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toContain('after today');
+    expect(repo.createImmunization).not.toHaveBeenCalled();
+  });
+
   it('does not pass on a source a client sends', async () => {
     vi.mocked(repo.createImmunization).mockResolvedValue(record);
     await request(app).post('/api/v2/immunizations').send({
@@ -168,6 +177,27 @@ describe('Immunization routes (v2)', () => {
       .send({ lot_number: 'AB1' });
     expect(res.statusCode).toBe(200);
     expect(res.body.lot_number).toBe('AB1');
+  });
+
+  it('rejects moving a record to a future day', async () => {
+    vi.mocked(repo.getImmunizationById).mockResolvedValue(record);
+    const res = await request(app)
+      .put(`/api/v2/immunizations/${ID}`)
+      .send({ administered_on: '2999-01-01' });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toContain('after today');
+    expect(repo.updateImmunization).not.toHaveBeenCalled();
+  });
+
+  it('keeps an unchanged stored future date editable', async () => {
+    const future = { ...record, administered_on: '2999-01-01' };
+    vi.mocked(repo.getImmunizationById).mockResolvedValue(future);
+    vi.mocked(repo.updateImmunization).mockResolvedValue(future);
+    const res = await request(app)
+      .put(`/api/v2/immunizations/${ID}`)
+      .send({ administered_on: '2999-01-01', lot_number: 'AB1' });
+    expect(res.statusCode).toBe(200);
+    expect(repo.updateImmunization).toHaveBeenCalled();
   });
 
   it('answers 400 when a partial update breaks the due-date check', async () => {
@@ -271,6 +301,20 @@ describe('Immunization routes (v2)', () => {
         extraction.records,
         'test-user-id'
       );
+    });
+
+    it("rejects an import with a record dated after the person's today", async () => {
+      const res = await request(app)
+        .post('/api/v2/immunizations/imports')
+        .send({
+          records: [
+            ...extraction.records,
+            { ...extraction.records[0], administered_on: '2999-01-01' },
+          ],
+        });
+      expect(res.statusCode).toBe(400);
+      expect(res.body.error).toContain('after today');
+      expect(repo.importImmunizations).not.toHaveBeenCalled();
     });
 
     it('rejects an empty import', async () => {

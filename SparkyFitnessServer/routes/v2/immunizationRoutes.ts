@@ -11,7 +11,7 @@ import {
 import { authenticate } from '../../middleware/authMiddleware.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
-import { todayInZone } from '@workspace/shared';
+import { compareDays, todayInZone } from '@workspace/shared';
 import { resolveIsAdmin } from '../../utils/adminCheck.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import { createUserRateLimiter } from '../../utils/userRateLimiter.js';
@@ -73,6 +73,16 @@ const invalidBody = (res: Response, error: z.ZodError) =>
     .status(400)
     .json({ error: 'Invalid request body', details: error.format() });
 
+const FUTURE_DATE_ERROR =
+  'administered_on cannot be after today; a vaccine not given yet is not a record.';
+
+const futureDate = (res: Response) =>
+  res.status(400).json({ error: FUTURE_DATE_ERROR });
+
+/** Whether `day` is after the person's today (their own time zone). */
+const isAfterToday = async (userId: string, day: string): Promise<boolean> =>
+  compareDays(day, todayInZone(await loadUserTimezone(userId))) > 0;
+
 const notFound = (res: Response) =>
   res.status(404).json({ error: 'Immunization not found' });
 
@@ -84,7 +94,8 @@ const notFound = (res: Response) =>
  *     description: >
  *       Nothing is saved. The record is read in memory and the vaccines found
  *       are returned for review, each flagged when the same vaccine on the same
- *       day is already recorded. A PDF must have a text layer; a scanned PDF is
+ *       day is already recorded (a second shot of the same vaccine that day with a
+ *       different lot or dose is not flagged). A PDF must have a text layer; a scanned PDF is
  *       rejected and should be sent as a photo instead.
  *     tags: [Wellness & Metrics]
  *     security: [{ cookieAuth: [] }]
@@ -171,7 +182,7 @@ router.post('/scan', async (req, res, next) => {
  *                   required: [vaccine_name, administered_on]
  *     responses:
  *       201: { description: How many records were created (all or none). }
- *       400: { description: Invalid body. }
+ *       400: { description: Invalid body, or a record dated after the person's today. }
  *       403: { description: Missing check-in permission. }
  */
 // POST /api/v2/immunizations/imports
@@ -180,6 +191,12 @@ router.post('/imports', async (req, res, next) => {
     const { targetUserId, authenticatedUserId } = actingUsers(req);
     const parsed = importImmunizationsBodySchema.safeParse(req.body);
     if (!parsed.success) return invalidBody(res, parsed.error);
+    const today = todayInZone(await loadUserTimezone(targetUserId));
+    if (
+      parsed.data.records.some((r) => compareDays(r.administered_on, today) > 0)
+    ) {
+      return futureDate(res);
+    }
     const created = await importImmunizations(
       targetUserId,
       parsed.data.records,
@@ -309,7 +326,7 @@ router.get('/:id', async (req, res, next) => {
  *             schema:
  *               $ref: '#/components/schemas/Immunization'
  *       400:
- *         description: Invalid body
+ *         description: Invalid body, or administered_on after the person's today
  *       403:
  *         description: Missing check-in permission
  *       500:
@@ -321,6 +338,9 @@ router.post('/', async (req, res, next) => {
     const { targetUserId, authenticatedUserId } = actingUsers(req);
     const parsed = createImmunizationBodySchema.safeParse(req.body);
     if (!parsed.success) return invalidBody(res, parsed.error);
+    if (await isAfterToday(targetUserId, parsed.data.administered_on)) {
+      return futureDate(res);
+    }
     const created = await createImmunization(
       targetUserId,
       parsed.data,
@@ -359,7 +379,7 @@ router.post('/', async (req, res, next) => {
  *             schema:
  *               $ref: '#/components/schemas/Immunization'
  *       400:
- *         description: Invalid body
+ *         description: Invalid body, or administered_on changed to a day after the person's today
  *       404:
  *         description: Not found
  *       403:
@@ -374,6 +394,17 @@ router.put('/:id', async (req, res, next) => {
     if (!uuidSchema.safeParse(req.params.id).success) return notFound(res);
     const parsed = updateImmunizationBodySchema.safeParse(req.body);
     if (!parsed.success) return invalidBody(res, parsed.error);
+    const newDay = parsed.data.administered_on;
+    if (newDay !== undefined && (await isAfterToday(targetUserId, newDay))) {
+      // An unchanged stored future date stays editable (other fields only).
+      const stored = await getImmunizationById(
+        targetUserId,
+        req.params.id,
+        authenticatedUserId
+      );
+      if (!stored) return notFound(res);
+      if (stored.administered_on !== newDay) return futureDate(res);
+    }
     const updated = await updateImmunization(
       targetUserId,
       req.params.id,

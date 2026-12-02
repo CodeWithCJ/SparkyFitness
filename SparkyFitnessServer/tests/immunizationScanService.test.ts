@@ -144,6 +144,51 @@ describe('flagAlreadyRecorded', () => {
   });
 });
 
+describe('flagAlreadyRecorded lot and dose', () => {
+  const scanned = (lot: string | null, dose: number | null) => ({
+    records: [
+      {
+        vaccine_name: 'COVID-19',
+        administered_on: '2026-10-01',
+        dose_number: dose,
+        lot_number: lot,
+        administered_by: null,
+        site: null,
+      },
+    ],
+  });
+  const stored = (lot: string | null, dose: number | null) => [
+    {
+      vaccine_name: 'covid-19',
+      administered_on: '2026-10-01',
+      dose_number: dose,
+      lot_number: lot,
+    },
+  ];
+
+  it('does not flag a second shot with a different lot or dose', () => {
+    expect(
+      flagAlreadyRecorded(scanned('B2', 1), stored('A1', 1))[0]
+        ?.already_recorded
+    ).toBe(false);
+    expect(
+      flagAlreadyRecorded(scanned('A1', 2), stored('A1', 1))[0]
+        ?.already_recorded
+    ).toBe(false);
+  });
+
+  it('flags it when lot and dose match or one side is absent', () => {
+    expect(
+      flagAlreadyRecorded(scanned(' a1', 1), stored('A1', 1))[0]
+        ?.already_recorded
+    ).toBe(true);
+    expect(
+      flagAlreadyRecorded(scanned(null, null), stored('A1', 1))[0]
+        ?.already_recorded
+    ).toBe(true);
+  });
+});
+
 describe('extractImmunizations', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -159,6 +204,8 @@ describe('extractImmunizations', () => {
     const options = vi.mocked(extractDocumentJson).mock.calls[0]?.[0];
     expect(options?.prompt).toContain('vaccine');
     expect(options?.logLabel).toBe('Immunization scan');
+    // A one-line vaccine PDF must not be refused as a scan.
+    expect(options?.minPdfTextChars).toBe(20);
   });
 
   it('hands the day it was given to the normalizer', async () => {

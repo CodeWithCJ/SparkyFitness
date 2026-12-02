@@ -5,6 +5,10 @@ import { describeError, publicErrorMessage } from '../utils/errors.js';
 import measurementService from './measurementService.js';
 import * as labResultRepository from '../models/labResultRepository.js';
 import * as immunizationRepository from '../models/immunizationRepository.js';
+import {
+  isShotRecorded,
+  type ImmunizationShot,
+} from '../utils/immunizationSameShot.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import {
   parseClinicalRecordBuffer,
@@ -313,8 +317,8 @@ export async function executeClinicalImport(
     }
   }
 
-  // 3. Immunizations: skip a vaccine already recorded that day (same name, any
-  //    case) and anything dated after the person's today, then save the rest
+  // 3. Immunizations: skip a vaccine already recorded that day (same shot: name, lot and dose not
+  //    conflicting) and anything dated after the person's today, then save the rest
   //    together as imported records.
   if (data.immunizations && data.immunizations.length > 0) {
     try {
@@ -331,23 +335,24 @@ export async function executeClinicalImport(
         },
         actor
       );
-      const seen = new Set(
-        existing.map(
-          (r) => `${r.vaccine_name.trim().toLowerCase()}|${r.administered_on}`
-        )
-      );
+      const seen: ImmunizationShot[] = [...existing];
       const fresh = [];
       for (const item of data.immunizations) {
-        const key = `${item.vaccineName.trim().toLowerCase()}|${item.administeredOn}`;
+        const shot: ImmunizationShot = {
+          vaccine_name: item.vaccineName,
+          administered_on: item.administeredOn,
+          dose_number: item.doseNumber ?? null,
+          lot_number: item.lotNumber ?? null,
+        };
         if (compareDays(item.administeredOn, today) > 0) {
           immunizationsFutureSkipped += 1;
           continue;
         }
-        if (seen.has(key)) {
+        if (isShotRecorded(seen, shot)) {
           immunizationsSkipped += 1;
           continue;
         }
-        seen.add(key);
+        seen.push(shot);
         fresh.push({
           vaccine_name: item.vaccineName,
           vaccine_code: item.vaccineCode ?? null,

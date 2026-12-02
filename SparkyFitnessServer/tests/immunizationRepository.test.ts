@@ -8,11 +8,15 @@ vi.mock('../db/poolManager.js', () => ({
 
 import { importImmunizations } from '../models/immunizationRepository.js';
 
-const record = (vaccine_name: string, administered_on: string) => ({
+const record = (
+  vaccine_name: string,
+  administered_on: string,
+  extra: { dose_number?: number | null; lot_number?: string | null } = {}
+) => ({
   vaccine_name,
   administered_on,
-  dose_number: null,
-  lot_number: null,
+  dose_number: extra.dose_number ?? null,
+  lot_number: extra.lot_number ?? null,
   administered_by: null,
   site: null,
 });
@@ -68,5 +72,48 @@ describe('importImmunizations', () => {
     ]);
     expect(created).toBe(2);
     expect(inserts()).toHaveLength(2);
+  });
+
+  it('keeps two shots of one vaccine on one day with different lots', async () => {
+    query.mockResolvedValue({ rows: [] });
+    const created = await importImmunizations('u1', [
+      record('COVID-19', '2026-01-02', { lot_number: 'A1' }),
+      record('COVID-19', '2026-01-02', { lot_number: 'B2' }),
+      record('COVID-19', '2026-01-02', { lot_number: 'a1 ' }),
+    ]);
+    expect(created).toBe(2);
+  });
+
+  it('keeps two shots on one day with different dose numbers', async () => {
+    query.mockResolvedValue({ rows: [] });
+    const created = await importImmunizations('u1', [
+      record('HPV', '2026-01-02', { dose_number: 1 }),
+      record('HPV', '2026-01-02', { dose_number: 2 }),
+    ]);
+    expect(created).toBe(2);
+  });
+
+  it('skips a shot with no lot or dose when the stored one has them', async () => {
+    query.mockImplementation(async (sql: string) =>
+      sql.includes('SELECT vaccine_name')
+        ? {
+            rows: [
+              {
+                vaccine_name: 'Tdap',
+                administered_on: '2026-10-01',
+                dose_number: 1,
+                lot_number: 'AB1',
+              },
+            ],
+          }
+        : { rows: [] }
+    );
+    const created = await importImmunizations('u1', [
+      record('Tdap', '2026-10-01'),
+      record('Tdap', '2026-10-01', { lot_number: 'AB1', dose_number: 1 }),
+      record('Tdap', '2026-10-01', { lot_number: 'ZZ9' }),
+    ]);
+    expect(created).toBe(1);
+    expect(inserts()).toHaveLength(1);
   });
 });

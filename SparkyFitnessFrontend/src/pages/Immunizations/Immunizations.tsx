@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { FileSpreadsheet, FileUp, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   immunizationDueStatus,
+  immunizationsWithOpenDueDates,
   todayInZone,
   type ImmunizationResponse,
 } from '@workspace/shared';
@@ -36,8 +37,12 @@ const ImmunizationsPage = () => {
 
   const today = todayInZone(timezone);
   const records = immunizations.data ?? [];
+  const openDueIds = new Set(
+    immunizationsWithOpenDueDates(records).map((r) => r.id)
+  );
 
   const dueBadge = (record: ImmunizationResponse) => {
+    if (!openDueIds.has(record.id)) return null;
     const status = immunizationDueStatus(record.next_due_on, today);
     if (status === 'overdue') {
       return (

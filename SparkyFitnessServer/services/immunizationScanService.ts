@@ -4,6 +4,7 @@ import {
   type ImmunizationScanRecord,
   type ImmunizationResponse,
 } from '@workspace/shared';
+import { isShotRecorded } from '../utils/immunizationSameShot.js';
 import {
   extractDocumentJson,
   type DocumentScanErrorCategory,
@@ -20,6 +21,10 @@ const IMMUNIZATION_PROMPT =
   'site (string, such as "Left arm"; null when not shown). ' +
   'Leave out vaccines that are only recommended, declined or due in the future, and leave out patient details. ' +
   'Never invent a value that is not printed. Return only the JSON object, no other text.';
+
+// A one-line vaccine record is about 70 characters, so the lab report minimum
+// (80) would reject it as a scan.
+const MIN_VACCINE_PDF_TEXT_CHARS = 20;
 
 export type ImmunizationScanErrorCategory = DocumentScanErrorCategory;
 
@@ -92,22 +97,19 @@ export function normalizeImmunizations(
   return parsed.success && parsed.data.records.length > 0 ? parsed.data : null;
 }
 
-/** Marks each record the person already has: same vaccine (any case) on the same day. */
+/**
+ * Marks each record the person already has: the same shot as one on file (see
+ * `isSameImmunizationShot`), so a second shot of one vaccine on a day with a
+ * different lot or dose is not flagged.
+ */
 export function flagAlreadyRecorded(
   extraction: ImmunizationExtraction,
-  existing: Pick<ImmunizationResponse, 'vaccine_name' | 'administered_on'>[]
+  existing: (Pick<ImmunizationResponse, 'vaccine_name' | 'administered_on'> &
+    Partial<Pick<ImmunizationResponse, 'dose_number' | 'lot_number'>>)[]
 ): ImmunizationScanRecord[] {
-  const known = new Set(
-    existing.map(
-      (record) =>
-        `${record.vaccine_name.trim().toLowerCase()}|${record.administered_on}`
-    )
-  );
   return extraction.records.map((record) => ({
     ...record,
-    already_recorded: known.has(
-      `${record.vaccine_name.toLowerCase()}|${record.administered_on}`
-    ),
+    already_recorded: isShotRecorded(existing, record),
   }));
 }
 
@@ -128,6 +130,7 @@ export async function extractImmunizations(
     noun: 'record',
     items: 'vaccines',
     logLabel: 'Immunization scan',
+    minPdfTextChars: MIN_VACCINE_PDF_TEXT_CHARS,
   });
   if (!read.success) return read;
   const extraction = normalizeImmunizations(read.json, today);

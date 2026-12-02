@@ -138,6 +138,32 @@ describe('ImmunizationImportScreen', () => {
         },
       ],
     });
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'success',
+        text1: 'Saved 1 immunization',
+      })
+    );
+    expect(goBack).toHaveBeenCalled();
+  });
+
+  it('says nothing new was saved when the server created none', async () => {
+    scanAsync.mockResolvedValue({ records: [record()] });
+    importAsync.mockResolvedValue({ created: 0 });
+    const screen = render(
+      <ImmunizationImportScreen navigation={navigation} route={route} />
+    );
+    await pickPdf(screen);
+    await waitFor(() => expect(screen.getByText('Influenza')).toBeTruthy());
+    fireEvent.press(screen.getByText('Save 1 immunization'));
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'success',
+          text1: expect.stringContaining('Nothing new was saved'),
+        })
+      )
+    );
     expect(goBack).toHaveBeenCalled();
   });
 

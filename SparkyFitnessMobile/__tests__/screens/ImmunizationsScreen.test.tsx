@@ -91,4 +91,17 @@ describe('ImmunizationsScreen', () => {
       (navigation as { navigate: jest.Mock }).navigate
     ).toHaveBeenCalledWith('ImmunizationForm', { immunization: overdue });
   });
+
+  it('shows no due badge on a dose superseded by a later dose', () => {
+    state({
+      data: [
+        record({ id: 'old', next_due_on: '2021-10-01' }),
+        record({ id: 'new', administered_on: '2021-09-01' }),
+      ],
+    });
+    const screen = render(
+      <ImmunizationsScreen navigation={navigation} route={route} />
+    );
+    expect(screen.queryByText(/^Overdue/)).toBeNull();
+  });
 });

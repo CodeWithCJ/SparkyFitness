@@ -77,7 +77,7 @@ describe('immunization reminder service', () => {
     expect(trigger.date.getHours()).toBe(9);
     expect(trigger.channelId).toBe('immunizations');
     expect(mockSchedule.mock.calls[1][0].content.body).toBe(
-      'Tdap is due in a week.'
+      'Tdap is due in 7 days.'
     );
   });
 

@@ -47,14 +47,18 @@ export interface DocumentScanOptions {
   items: string;
   /** Names the scan in the warn/error log line, such as "Lab report scan". */
   logLabel: string;
+  /** Fewest characters of PDF text that count as readable; default 80. */
+  minPdfTextChars?: number;
 }
 
 const PDF_MIME = 'application/pdf';
 // Base64 length cap: about 15 MB of PDF.
 const MAX_PDF_BASE64_CHARS = 20_000_000;
 // A readable lab report is a few thousand characters; below this the PDF is
-// almost certainly a scan with no text layer.
-const MIN_PDF_TEXT_CHARS = 80;
+// almost certainly a scan with no text layer. A scan that expects short
+// documents (a one-line vaccine record is ~70 characters) passes a lower
+// `minPdfTextChars`.
+const DEFAULT_MIN_PDF_TEXT_CHARS = 80;
 // What fits in one prompt. Text past it is never cut off silently: the results
 // further down would be missing from the review with nothing to say so, so a
 // longer document is refused and the person sends just the pages with results.
@@ -205,6 +209,7 @@ export async function extractDocumentJson({
   noun,
   items,
   logLabel,
+  minPdfTextChars = DEFAULT_MIN_PDF_TEXT_CHARS,
 }: DocumentScanOptions): Promise<DocumentJsonResult> {
   const isPdf = mimeType.trim().toLowerCase() === PDF_MIME;
 
@@ -275,7 +280,7 @@ export async function extractDocumentJson({
       };
     }
     const { text } = read;
-    if (text.length < MIN_PDF_TEXT_CHARS) {
+    if (text.length < minPdfTextChars) {
       return {
         success: false,
         category: 'unreadable_pdf',

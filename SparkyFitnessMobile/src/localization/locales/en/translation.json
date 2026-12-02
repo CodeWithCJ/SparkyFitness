@@ -390,7 +390,8 @@
     "immunization": {
       "title": "Vaccine due",
       "dueToday": "{{name}} is due today.",
-      "dueSoon": "{{name}} is due in a week."
+      "dueSoon_one": "{{name}} is due in {{count}} day.",
+      "dueSoon_other": "{{name}} is due in {{count}} days."
     }
   },
   "activeWorkout": {
@@ -12213,6 +12214,7 @@
       "cta": "Import from a record",
       "include": "Include {{name}}",
       "intro": "Choose a vaccine record PDF, or a photo or screenshot of one. Your AI provider reads it and you review the vaccines before anything is saved. The file itself is not stored.",
+      "nothingNew": "Nothing new was saved. Those immunizations were already recorded.",
       "pickFailed": "Could not open that file.",
       "reading": "Reading your record...",
       "reviewHint": "Check the vaccines against your record. Ones you already have on that day start off.",

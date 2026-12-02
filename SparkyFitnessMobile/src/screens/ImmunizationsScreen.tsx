@@ -8,7 +8,10 @@ import {
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { immunizationDueStatus } from '@workspace/shared';
+import {
+  immunizationDueStatus,
+  immunizationsWithOpenDueDates,
+} from '@workspace/shared';
 import Button from '../components/ui/Button';
 import Icon from '../components/Icon';
 import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
@@ -32,6 +35,9 @@ const ImmunizationsScreen: React.FC<Props> = ({ navigation }) => {
   }, true);
 
   const records = data ?? [];
+  const openDueIds = new Set(
+    immunizationsWithOpenDueDates(records).map((record) => record.id)
+  );
 
   const header = useScreenHeader({
     title: t('screens.immunizations', { defaultValue: 'Immunizations' }),
@@ -116,7 +122,11 @@ const ImmunizationsScreen: React.FC<Props> = ({ navigation }) => {
         ) : (
           <View className="bg-surface rounded-xl overflow-hidden">
             {records.map((record, index) => {
-              const status = immunizationDueStatus(record.next_due_on, today);
+              const showDue =
+                record.next_due_on !== null && openDueIds.has(record.id);
+              const status = showDue
+                ? immunizationDueStatus(record.next_due_on, today)
+                : null;
               return (
                 <Pressable
                   key={record.id}
@@ -147,7 +157,7 @@ const ImmunizationsScreen: React.FC<Props> = ({ navigation }) => {
                         ? ` · ${record.administered_by}`
                         : ''}
                     </Text>
-                    {record.next_due_on && (
+                    {showDue && record.next_due_on && (
                       <Text
                         className={`text-xs mt-0.5 ${
                           status === 'overdue'

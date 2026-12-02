@@ -12,6 +12,7 @@ import {
   instantHourMinuteInZone,
   instantToDay,
   immunizationDueStatus,
+  immunizationsWithOpenDueDates,
   instantToDayWithOffset,
   resolveRecordZone,
   type RecordZone,
@@ -1158,6 +1159,9 @@ Actions:
               );
               const truncated = all.length > LIST_IMMUNIZATIONS_LIMIT;
               const records = all.slice(0, LIST_IMMUNIZATIONS_LIMIT);
+              // A due date stops counting once a later dose of the vaccine is
+              // on record; the row and its next_due_on stay, with no status.
+              const open = new Set(immunizationsWithOpenDueDates(all));
               return formatJsonResult({
                 count: records.length,
                 ...(truncated
@@ -1175,7 +1179,9 @@ Actions:
                   administered_by: record.administered_by,
                   site: record.site,
                   next_due_on: record.next_due_on,
-                  due_status: immunizationDueStatus(record.next_due_on, today),
+                  due_status: open.has(record)
+                    ? immunizationDueStatus(record.next_due_on, today)
+                    : 'none',
                   notes: record.notes,
                 })),
               });

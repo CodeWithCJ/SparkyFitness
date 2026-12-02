@@ -6,6 +6,7 @@ import {
 } from './notifications';
 import {
   IMMUNIZATION_REMINDER_KIND,
+  IMMUNIZATION_REMINDER_LEAD_DAYS,
   immunizationReminderFireAt,
   type ImmunizationReminderPlanItem,
 } from '../utils/immunizationReminders';
@@ -116,8 +117,11 @@ export async function scheduleImmunizationReminders(
                 )
               : notificationCopy(
                   'notifications.immunization.dueSoon',
-                  '{{name}} is due in a week.',
-                  { name: item.vaccineName }
+                  '{{name}} is due in {{count}} days.',
+                  {
+                    name: item.vaccineName,
+                    count: IMMUNIZATION_REMINDER_LEAD_DAYS,
+                  }
                 ),
           sound: true,
           data: { kind: IMMUNIZATION_REMINDER_KIND, recordId: item.recordId },

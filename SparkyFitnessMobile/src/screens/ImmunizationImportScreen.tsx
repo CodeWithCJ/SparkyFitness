@@ -117,10 +117,12 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
       });
       return;
     }
+    let created: number;
     try {
-      await importRecords.mutateAsync({
+      const result = await importRecords.mutateAsync({
         records: chosen.map(({ already_recorded: _skip, ...record }) => record),
       });
+      created = result.created;
     } catch {
       Toast.show({
         type: 'error',
@@ -133,12 +135,18 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
     }
     Toast.show({
       type: 'success',
-      text1: t('immunizations.import.saved', {
-        defaultValue_one: 'Saved {{count}} immunization',
-        defaultValue_other: 'Saved {{count}} immunizations',
-        defaultValue: 'Saved {{count}} immunizations',
-        count: chosen.length,
-      }),
+      text1:
+        created > 0
+          ? t('immunizations.import.saved', {
+              defaultValue_one: 'Saved {{count}} immunization',
+              defaultValue_other: 'Saved {{count}} immunizations',
+              defaultValue: 'Saved {{count}} immunizations',
+              count: created,
+            })
+          : t('immunizations.import.nothingNew', {
+              defaultValue:
+                'Nothing new was saved. Those immunizations were already recorded.',
+            }),
     });
     navigation.goBack();
   };

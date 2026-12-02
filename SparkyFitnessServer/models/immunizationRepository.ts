@@ -1,4 +1,8 @@
 import { getClient } from '../db/poolManager.js';
+import {
+  isShotRecorded,
+  type ImmunizationShot,
+} from '../utils/immunizationSameShot.js';
 import type {
   CreateImmunizationBody,
   ImmunizationExtractionRecord,
@@ -192,13 +196,11 @@ export async function deleteImmunization(
   }
 }
 
-const recordKey = (name: string, day: string): string =>
-  `${name.trim().toLowerCase()}|${day}`;
-
 /**
  * Saves the reviewed records of one scan, all or none, as `import` records.
- * A vaccine the person already has on that day (same name in any case) is
- * skipped, and so is a repeat inside the batch, so a save retried after a lost
+ * A shot the person already has (same vaccine on the same day, lot and
+ * dose not conflicting; see `isSameImmunizationShot`) is skipped, and so is a
+ * repeat inside the batch, so a save retried after a lost
  * answer never doubles. Returns how many were created.
  */
 export async function importImmunizations(
@@ -215,23 +217,23 @@ export async function importImmunizations(
     ]);
     const days = [...new Set(records.map((record) => record.administered_on))];
     const existing = await client.query(
-      `SELECT vaccine_name, administered_on FROM immunizations
+      `SELECT vaccine_name, administered_on, dose_number, lot_number
+       FROM immunizations
        WHERE user_id = $1 AND administered_on = ANY($2::date[])`,
       [userId, days]
     );
-    const known = new Set(
-      existing.rows.map((row: Record<string, unknown>) =>
-        recordKey(
-          String(row.vaccine_name),
-          toDayOrNull(row.administered_on) ?? ''
-        )
-      )
+    const known: ImmunizationShot[] = existing.rows.map(
+      (row: Record<string, unknown>) => ({
+        vaccine_name: String(row.vaccine_name),
+        administered_on: toDayOrNull(row.administered_on) ?? '',
+        dose_number: toNumberOrNull(row.dose_number),
+        lot_number: toStringOrNull(row.lot_number),
+      })
     );
     let created = 0;
     for (const record of records) {
-      const key = recordKey(record.vaccine_name, record.administered_on);
-      if (known.has(key)) continue;
-      known.add(key);
+      if (isShotRecorded(known, record)) continue;
+      known.push(record);
       await client.query(
         `INSERT INTO immunizations (
           user_id, vaccine_name, vaccine_code, administered_on, dose_number,

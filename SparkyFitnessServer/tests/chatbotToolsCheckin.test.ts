@@ -2234,6 +2234,45 @@ describe('list_immunizations', () => {
     expect(result).toContain('"due_status":"none"');
   });
 
+  it('gives no due status to a row whose vaccine has a later dose', async () => {
+    vi.mocked(listImmunizations).mockResolvedValue([
+      record({
+        id: 'i2',
+        administered_on: '2025-12-01',
+        next_due_on: '2026-01-01',
+        lot_number: 'LATER',
+      }),
+      record({
+        id: 'i1',
+        administered_on: '2025-10-01',
+        next_due_on: '2025-11-01',
+        lot_number: 'EARLIER',
+      }),
+    ] as never);
+    const result = JSON.parse(
+      String(
+        await tools.sparky_manage_checkin.execute!(
+          { action: 'list_immunizations' },
+          opts
+        )
+      )
+    ) as {
+      immunizations: {
+        lot_number: string;
+        next_due_on: string;
+        due_status: string;
+      }[];
+    };
+    const byLot = Object.fromEntries(
+      result.immunizations.map((r) => [r.lot_number, r])
+    );
+    expect(byLot.LATER?.due_status).toBe('overdue');
+    expect(byLot.EARLIER).toMatchObject({
+      next_due_on: '2025-11-01',
+      due_status: 'none',
+    });
+  });
+
   it('says so when the list was cut off at 200', async () => {
     vi.mocked(listImmunizations).mockResolvedValue(
       Array.from({ length: 201 }, (_, index) =>

@@ -1,6 +1,7 @@
 import {
   addDays,
   compareDays,
+  immunizationsWithOpenDueDates,
   type ImmunizationResponse,
 } from '@workspace/shared';
 
@@ -36,17 +37,18 @@ export const immunizationReminderIdentifier = (
  * Which reminders to schedule for the person's records, from `today` (a day in
  * their zone). Only records with a next-due date count, and only reminders on
  * a day that has not passed; the due day's reminder still goes out on the day
- * (its time is checked when it is scheduled). An overdue vaccine gets none: it
+ * (its time is checked when it is scheduled). A dose with a later dose of the
+ * same vaccine on record is superseded and gets none. An overdue vaccine gets none: it
  * has already been announced and is marked on the list.
  */
 export function planImmunizationReminders(
   records: readonly Pick<
     ImmunizationResponse,
-    'id' | 'vaccine_name' | 'next_due_on'
+    'id' | 'vaccine_name' | 'administered_on' | 'next_due_on'
   >[],
   today: string
 ): ImmunizationReminderPlanItem[] {
-  const upcoming = records
+  const upcoming = immunizationsWithOpenDueDates(records)
     .filter(
       (record): record is typeof record & { next_due_on: string } =>
         record.next_due_on !== null &&

@@ -6,9 +6,15 @@ import {
   planImmunizationReminders,
 } from '../../src/utils/immunizationReminders';
 
-const record = (id: string, next_due_on: string | null, name = 'Tdap') => ({
+const record = (
+  id: string,
+  next_due_on: string | null,
+  name = 'Tdap',
+  administered_on = '2026-01-01'
+) => ({
   id,
   vaccine_name: name,
+  administered_on,
   next_due_on,
 });
 
@@ -51,6 +57,18 @@ describe('planImmunizationReminders', () => {
       today
     );
     expect(plan.map((item) => item.recordId)).toEqual(['today']);
+  });
+
+  it('plans nothing for a dose superseded by a later dose of the same vaccine', () => {
+    const plan = planImmunizationReminders(
+      [
+        record('old', '2026-12-20', 'Tdap', '2026-01-01'),
+        record('new', null, 'tdap', '2026-06-01'),
+        record('other', '2026-12-25', 'MMR', '2026-02-01'),
+      ],
+      today
+    );
+    expect(plan.map((item) => item.recordId)).toEqual(['other', 'other']);
   });
 
   it('plans only the nearest vaccines, soonest first', () => {

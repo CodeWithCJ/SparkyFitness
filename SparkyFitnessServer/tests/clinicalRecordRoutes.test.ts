@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import express, {
   type Request,
   type Response,
@@ -8,7 +8,9 @@ import express, {
 import request from 'supertest';
 import path from 'node:path';
 import fs from 'node:fs';
-import clinicalRecordRoutes from '../routes/v2/clinicalRecordRoutes.js';
+import clinicalRecordRoutes, {
+  clinicalImportRateLimiter,
+} from '../routes/v2/clinicalRecordRoutes.js';
 
 // Mock auth & permissions middlewares
 vi.mock('../middleware/authMiddleware.js', () => ({
@@ -283,6 +285,8 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
   });
 
   describe('immunizations', () => {
+    beforeEach(() => clinicalImportRateLimiter.reset());
+
     const xml = `<?xml version="1.0"?>
 <ClinicalDocument xmlns="urn:hl7-org:v3"><component><structuredBody><component>
   <section><code code="11369-6"/><title>Immunizations</title>
@@ -307,6 +311,46 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
         vaccineCode: '208',
         administeredOn: '2024-03-01',
       });
+    });
+
+    it('keeps a second shot the same day with a different lot, skips an identical repeat', async () => {
+      const repo = await import('../models/immunizationRepository.js');
+      vi.mocked(repo.listImmunizations).mockResolvedValueOnce([
+        {
+          vaccine_name: 'COVID-19',
+          administered_on: '2024-03-01',
+          lot_number: 'A1',
+          dose_number: null,
+        },
+      ] as never);
+      vi.mocked(repo.importImmunizations).mockClear();
+      vi.mocked(repo.importImmunizations).mockResolvedValueOnce(1);
+      const res = await request(app)
+        .post('/api/v2/clinical-records/import')
+        .send({
+          immunizations: [
+            {
+              vaccineName: 'COVID-19',
+              administeredOn: '2024-03-01',
+              lotNumber: 'A1',
+            },
+            {
+              vaccineName: 'COVID-19',
+              administeredOn: '2024-03-01',
+              lotNumber: 'B2',
+            },
+            {
+              vaccineName: 'covid-19',
+              administeredOn: '2024-03-01',
+              lotNumber: 'B2',
+            },
+          ],
+        });
+      expect(res.status).toBe(201);
+      expect(res.body.immunizationsSkipped).toBe(2);
+      expect(
+        vi.mocked(repo.importImmunizations).mock.calls[0]?.[1]
+      ).toMatchObject([{ lot_number: 'B2' }]);
     });
 
     it('imports reviewed vaccines, skipping one already recorded that day or dated ahead', async () => {
