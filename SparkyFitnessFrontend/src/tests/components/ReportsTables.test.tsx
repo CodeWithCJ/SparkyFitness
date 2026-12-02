@@ -14,7 +14,22 @@ let mockShowNetCarbs = false;
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (_key: string, defaultValue?: string) => defaultValue ?? _key,
+    t: (
+      key: string,
+      defaultValue?:
+        | string
+        | {
+            count?: number;
+            defaultValue_one?: string;
+            defaultValue_other?: string;
+          }
+    ): string => {
+      if (typeof defaultValue === 'string') return defaultValue;
+      if (!defaultValue) return key;
+      const { count, defaultValue_one, defaultValue_other } = defaultValue;
+      const text = (count === 1 ? defaultValue_one : defaultValue_other) ?? key;
+      return text.replace('{{count}}', String(count));
+    },
   }),
 }));
 
@@ -230,5 +245,116 @@ describe('ReportsTables table type filter', () => {
     expect(
       screen.getAllByText('Heart Rate (bpm)').length
     ).toBeGreaterThanOrEqual(1);
+  });
+});
+
+// #3848: Garmin's "Raw Stress Data" holds a whole day of readings in one text
+// value. The table says how many readings a day has instead of printing them.
+describe('ReportsTables raw data series', () => {
+  const stressCategory = {
+    id: 'cat-stress',
+    name: 'Raw Stress Data',
+    display_name: null,
+    measurement_type: 'JSON',
+    data_type: 'text',
+  } as unknown as CustomCategoriesResponse;
+  // The PostgreSQL array literal Garmin syncs store today.
+  const storedSeries =
+    '{"{\\"time\\":\\"2026-05-15T00:00:00+00:00\\",\\"stress_level\\":30}",' +
+    '"{\\"time\\":\\"2026-05-15T00:03:00+00:00\\",\\"stress_level\\":32}",' +
+    '"{\\"time\\":\\"2026-05-15T00:06:00+00:00\\",\\"stress_level\\":25}"}';
+
+  const renderStressTable = (values: string[]) =>
+    render(
+      <ReportsTables
+        tabularData={[]}
+        exerciseEntries={[]}
+        measurementData={[]}
+        customCategories={[stressCategory]}
+        customMeasurementsData={values.map(
+          (value, index) =>
+            ({
+              id: `m-${index}`,
+              category_id: 'cat-stress',
+              entry_date: '2026-05-15',
+              entry_timestamp: null,
+              value,
+              notes: 'Source: Garmin',
+            }) as unknown as CustomMeasurementsResponse
+        )}
+        prData={undefined}
+        selectedTable="category:cat-stress"
+        onSelectedTableChange={() => {}}
+        onExportFoodDiary={() => {}}
+        onExportBodyMeasurements={() => {}}
+        onExportCustomMeasurements={() => {}}
+        onExportExerciseEntries={() => {}}
+        customNutrients={[]}
+      />
+    );
+
+  it('shows the number of readings instead of the stored series', () => {
+    renderStressTable([storedSeries]);
+
+    expect(screen.getByText('Data series, 3 readings')).toBeInTheDocument();
+    expect(screen.queryByText(/stress_level/)).not.toBeInTheDocument();
+    expect(screen.getByText('Source: Garmin')).toBeInTheDocument();
+  });
+
+  it('names the table and its value column without the JSON unit', () => {
+    renderStressTable([storedSeries]);
+
+    expect(screen.queryByText(/\(JSON\)/)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('columnheader', { name: 'Value' })
+    ).toBeInTheDocument();
+  });
+
+  it('prints a long bracketed note of an ordinary text category as it is', () => {
+    const journal = {
+      id: 'cat-journal',
+      name: 'Journal',
+      display_name: null,
+      measurement_type: 'N/A',
+      data_type: 'text',
+    } as unknown as CustomCategoriesResponse;
+    const note = `[Morning] ${'slept badly and woke up twice. '.repeat(10)}`;
+    render(
+      <ReportsTables
+        tabularData={[]}
+        exerciseEntries={[]}
+        measurementData={[]}
+        customCategories={[journal]}
+        customMeasurementsData={[
+          {
+            id: 'j1',
+            category_id: 'cat-journal',
+            entry_date: '2026-05-15',
+            entry_timestamp: null,
+            value: note,
+            notes: null,
+          } as unknown as CustomMeasurementsResponse,
+        ]}
+        prData={undefined}
+        selectedTable="category:cat-journal"
+        onSelectedTableChange={() => {}}
+        onExportFoodDiary={() => {}}
+        onExportBodyMeasurements={() => {}}
+        onExportCustomMeasurements={() => {}}
+        onExportExerciseEntries={() => {}}
+        customNutrients={[]}
+      />
+    );
+
+    expect(note.length).toBeGreaterThan(200);
+    expect(screen.getByText(note.trim())).toBeInTheDocument();
+    expect(screen.queryByText(/Data series/)).not.toBeInTheDocument();
+  });
+
+  it('says data series when no readings can be read', () => {
+    renderStressTable(['not a series']);
+
+    expect(screen.getByText('Data series')).toBeInTheDocument();
+    expect(screen.queryByText('not a series')).not.toBeInTheDocument();
   });
 });
