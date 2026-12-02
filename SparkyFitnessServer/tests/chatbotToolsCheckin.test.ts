@@ -1731,6 +1731,35 @@ describe('check-in tool output size and local times', () => {
     );
   });
 
+  it('leaves the Garmin series out by its category name after its unit was edited', async () => {
+    mockEmptyDiary();
+    vi.mocked(
+      measurementService.getCustomMeasurementEntriesByDate
+    ).mockResolvedValue([
+      {
+        id: 'm1',
+        value:
+          '{"{\\"time\\":\\"2026-06-01T00:00:00+00:00\\",\\"stress_level\\":30}"}',
+        notes: null,
+        entry_date: '2026-06-01',
+        created_at: '2026-06-01T09:00:00Z',
+        custom_categories: {
+          name: 'Raw Stress Data',
+          measurement_type: 'text',
+        },
+      },
+    ]);
+
+    const result = await tools.sparky_manage_checkin.execute!(
+      { action: 'list_checkin_diary', entry_date: '2026-06-01' },
+      opts
+    );
+
+    expect(result).toContain(
+      '- **Raw Stress Data**: (raw data series, not shown)\n'
+    );
+  });
+
   const historyRows = [
     {
       id: 'c1',
