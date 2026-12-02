@@ -7,6 +7,11 @@ import {
   useScanImmunizations,
 } from '../../src/hooks/useImmunizations';
 import { pickLabReportPdf } from '../../src/services/labReportPicker';
+import { accountGeneration } from '../../src/offline/accountGeneration';
+
+jest.mock('../../src/offline/accountGeneration', () => ({
+  accountGeneration: jest.fn(() => 0),
+}));
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -136,7 +141,30 @@ describe('ImmunizationImportScreen', () => {
     expect(goBack).toHaveBeenCalled();
   });
 
-  it('says nothing was saved when the save fails, and stays on the review', async () => {
+  it('refuses to save when the account changed after the scan', async () => {
+    jest.mocked(accountGeneration).mockReturnValue(0);
+    scanAsync.mockResolvedValue({ records: [record()] });
+    const screen = render(
+      <ImmunizationImportScreen navigation={navigation} route={route} />
+    );
+    await pickPdf(screen);
+    await waitFor(() => expect(screen.getByText('Influenza')).toBeTruthy());
+    jest.mocked(accountGeneration).mockReturnValue(1);
+    fireEvent.press(screen.getByText('Save 1 immunization'));
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'error',
+          text1: expect.stringContaining('account changed'),
+        })
+      )
+    );
+    expect(importAsync).not.toHaveBeenCalled();
+    expect(goBack).not.toHaveBeenCalled();
+    jest.mocked(accountGeneration).mockReturnValue(0);
+  });
+
+  it('does not claim nothing was saved when the save fails, and stays on the review', async () => {
     scanAsync.mockResolvedValue({ records: [record()] });
     importAsync.mockRejectedValue(new Error('boom'));
     const screen = render(
@@ -147,8 +175,16 @@ describe('ImmunizationImportScreen', () => {
     fireEvent.press(screen.getByText('Save 1 immunization'));
     await waitFor(() =>
       expect(Toast.show).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'error' })
+        expect.objectContaining({
+          type: 'error',
+          text1: expect.stringContaining('Check your immunizations list'),
+        })
       )
+    );
+    expect(Toast.show).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        text1: expect.stringContaining('Nothing was saved'),
+      })
     );
     expect(goBack).not.toHaveBeenCalled();
   });

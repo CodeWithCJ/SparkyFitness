@@ -2942,6 +2942,7 @@
         "documentsDetected": "{{count}} document(s) detected",
         "countsSummary": "{{vitals}} vitals · {{labs}} lab results",
         "countsSummaryAll": "{{vitals}} vitals · {{labs}} lab results · {{immunizations}} vaccines",
+        "countsSummaryImmunizations": "{{vitals}} vitals · {{immunizations}} vaccines",
         "toggleImmunizations": "Toggle immunizations import",
         "immunizationsTab": "Immunizations",
         "noImmunizations": "No immunizations found in document",

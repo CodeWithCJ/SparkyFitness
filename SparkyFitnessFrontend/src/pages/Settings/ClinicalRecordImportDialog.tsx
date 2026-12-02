@@ -464,11 +464,20 @@ const ClinicalRecordImportDialog = ({
                               labs: preview.labsCount,
                             }
                           )
-                        : t(
-                            'settings.dataImport.clinical.recordsDetected',
-                            '{{count}} records detected',
-                            { count: preview.vitalsCount }
-                          )}
+                        : showImmunizations
+                          ? t(
+                              'settings.dataImport.clinical.countsSummaryImmunizations',
+                              '{{vitals}} vitals · {{immunizations}} vaccines',
+                              {
+                                vitals: preview.vitalsCount,
+                                immunizations: previewImmunizations.length,
+                              }
+                            )
+                          : t(
+                              'settings.dataImport.clinical.recordsDetected',
+                              '{{count}} records detected',
+                              { count: preview.vitalsCount }
+                            )}
                   </div>
                 </div>
                 <Button

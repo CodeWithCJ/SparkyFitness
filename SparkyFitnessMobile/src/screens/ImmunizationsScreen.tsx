@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -14,7 +14,8 @@ import Icon from '../components/Icon';
 import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useImmunizations } from '../hooks/useImmunizations';
-import { formatDateLabel, getTodayDate } from '../utils/dateUtils';
+import { useToday } from '../hooks/useDeviceClock';
+import { formatDateLabel } from '../utils/dateUtils';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'Immunizations'>;
@@ -25,10 +26,8 @@ const ImmunizationsScreen: React.FC<Props> = ({ navigation }) => {
   const insets = useSafeAreaInsets();
   const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
   const { data, isLoading, isError, refetch } = useImmunizations();
-  // Today changes outside React, so it is read on focus rather than in render.
-  const [today, setToday] = useState(getTodayDate);
+  const today = useToday();
   useRefetchOnFocus(() => {
-    setToday(getTodayDate());
     void refetch();
   }, true);
 

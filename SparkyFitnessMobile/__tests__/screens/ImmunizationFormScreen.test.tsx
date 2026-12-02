@@ -93,6 +93,24 @@ describe('ImmunizationFormScreen', () => {
     expect(goBack).toHaveBeenCalled();
   });
 
+  it('cannot save while a delete is pending', () => {
+    jest
+      .mocked(useDeleteImmunization)
+      .mockReturnValue({ mutate: jest.fn(), isPending: true } as never);
+    const screen = render(
+      <ImmunizationFormScreen
+        navigation={navigation}
+        route={{ params: {} } as never}
+      />
+    );
+    fireEvent.changeText(screen.getByLabelText('Vaccine'), 'Tdap');
+    expect(
+      screen.getByLabelText('save-bar').props.accessibilityState.disabled
+    ).toBe(true);
+    fireEvent.press(screen.getByLabelText('save-bar'));
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
   it('blocks an out-of-range dose number', () => {
     const screen = render(
       <ImmunizationFormScreen

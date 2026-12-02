@@ -350,7 +350,7 @@ router.post('/', async (req, res, next) => {
  *       content:
  *         application/json:
  *           schema:
- *             $ref: '#/components/schemas/ImmunizationInput'
+ *             $ref: '#/components/schemas/ImmunizationUpdate'
  *     responses:
  *       200:
  *         description: The updated record

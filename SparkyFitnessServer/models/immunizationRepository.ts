@@ -192,9 +192,14 @@ export async function deleteImmunization(
   }
 }
 
+const recordKey = (name: string, day: string): string =>
+  `${name.trim().toLowerCase()}|${day}`;
+
 /**
  * Saves the reviewed records of one scan, all or none, as `import` records.
- * Returns how many were created.
+ * A vaccine the person already has on that day (same name in any case) is
+ * skipped, and so is a repeat inside the batch, so a save retried after a lost
+ * answer never doubles. Returns how many were created.
  */
 export async function importImmunizations(
   userId: string,
@@ -204,7 +209,29 @@ export async function importImmunizations(
   const client = await getClient(userId, authenticatedUserId);
   try {
     await client.query('BEGIN');
+    // Two overlapping retries must not both pass the check below.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `immunizations-import:${userId}`,
+    ]);
+    const days = [...new Set(records.map((record) => record.administered_on))];
+    const existing = await client.query(
+      `SELECT vaccine_name, administered_on FROM immunizations
+       WHERE user_id = $1 AND administered_on = ANY($2::date[])`,
+      [userId, days]
+    );
+    const known = new Set(
+      existing.rows.map((row: Record<string, unknown>) =>
+        recordKey(
+          String(row.vaccine_name),
+          toDayOrNull(row.administered_on) ?? ''
+        )
+      )
+    );
+    let created = 0;
     for (const record of records) {
+      const key = recordKey(record.vaccine_name, record.administered_on);
+      if (known.has(key)) continue;
+      known.add(key);
       await client.query(
         `INSERT INTO immunizations (
           user_id, vaccine_name, vaccine_code, administered_on, dose_number,
@@ -223,9 +250,10 @@ export async function importImmunizations(
           authenticatedUserId ?? userId,
         ]
       );
+      created += 1;
     }
     await client.query('COMMIT');
-    return records.length;
+    return created;
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

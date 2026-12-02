@@ -1,6 +1,4 @@
-import { useEffect, useReducer, useState, useSyncExternalStore } from 'react';
-import { AppState } from 'react-native';
-import { useCalendars } from 'expo-localization';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { useImmunizations } from '../hooks/useImmunizations';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
@@ -13,7 +11,7 @@ import {
 } from '../services/immunizationReminderService';
 import { hasNotificationPermission } from '../services/notifications';
 import { planImmunizationReminders } from '../utils/immunizationReminders';
-import { getTodayDate } from '../utils/dateUtils';
+import { useToday } from '../hooks/useDeviceClock';
 import { accountGeneration } from '../offline/accountGeneration';
 import { subscribeAccountChanged } from '../offline/events';
 import i18n from '../localization/i18n';
@@ -41,7 +39,6 @@ const ImmunizationReminderReconciler: React.FC = () => {
   const active = !featureOff && remindersEnabled && notificationsEnabled;
 
   const [languageRevision, setLanguageRevision] = useState(0);
-  const [, bumpResumeRevision] = useReducer((n: number) => n + 1, 0);
   // Read through a hook, never by calling accountGeneration() in the body:
   // React Compiler memoizes such a call once per mounted component.
   const readUnderAccount = useSyncExternalStore(
@@ -49,10 +46,8 @@ const ImmunizationReminderReconciler: React.FC = () => {
     accountGeneration
   );
 
-  // Re-renders on a time change on iOS; the foreground listener below covers
-  // Android and an app left open across midnight.
-  useCalendars();
-  const today = getTodayDate();
+  // Moves on at midnight and on a time zone change, also after a resume.
+  const today = useToday();
 
   const { data: records } = useImmunizations({
     enabled: active && !noActiveServer,
@@ -87,13 +82,6 @@ const ImmunizationReminderReconciler: React.FC = () => {
       setLanguageRevision((revision) => revision + 1);
     i18n.on('languageChanged', onLanguageChanged);
     return () => i18n.off('languageChanged', onLanguageChanged);
-  }, []);
-
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') bumpResumeRevision();
-    });
-    return () => subscription.remove();
   }, []);
 
   return null;

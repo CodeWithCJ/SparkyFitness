@@ -92,6 +92,29 @@ describe('normalizeImmunizations', () => {
   });
 });
 
+describe('normalizeImmunizations long optional fields', () => {
+  it('nulls an over-long lot, site or provider instead of dropping rows', () => {
+    const result = normalizeImmunizations({
+      records: [
+        {
+          vaccine_name: 'Influenza',
+          administered_on: '2026-10-01',
+          lot_number: 'L'.repeat(81),
+          administered_by: 'B'.repeat(201),
+          site: 'S'.repeat(81),
+        },
+        { vaccine_name: 'Tdap', administered_on: '2026-10-02' },
+      ],
+    });
+    expect(result?.records).toHaveLength(2);
+    expect(result?.records[0]).toMatchObject({
+      lot_number: null,
+      administered_by: null,
+      site: null,
+    });
+  });
+});
+
 describe('flagAlreadyRecorded', () => {
   it('flags the same vaccine on the same day, ignoring case', () => {
     const flagged = flagAlreadyRecorded(

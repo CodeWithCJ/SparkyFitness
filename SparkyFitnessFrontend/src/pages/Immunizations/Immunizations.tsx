@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import ConfirmationDialog from '@/components/ui/ConfirmationDialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import {
   useDeleteImmunization,
@@ -23,6 +24,7 @@ import ClinicalRecordImportDialog from '@/pages/Settings/ClinicalRecordImportDia
 const Immunizations = () => {
   const { t } = useTranslation();
   const { timezone } = usePreferences();
+  const { activeUserId } = useActiveUser();
   const immunizations = useImmunizations();
   const deleteMutation = useDeleteImmunization();
 
@@ -161,7 +163,7 @@ const Immunizations = () => {
 
       {(addOpen || editing) && (
         <ImmunizationDialog
-          key={editing?.id ?? 'new'}
+          key={`${activeUserId ?? ''}:${editing?.id ?? 'new'}`}
           open
           onOpenChange={(open) => {
             if (!open) {
@@ -174,13 +176,20 @@ const Immunizations = () => {
       )}
 
       {importOpen && (
-        <ImmunizationImportDialog open onOpenChange={setImportOpen} />
+        <ImmunizationImportDialog
+          key={activeUserId ?? ''}
+          open
+          onOpenChange={setImportOpen}
+        />
       )}
 
-      <ClinicalRecordImportDialog
-        open={clinicalImportOpen}
-        onOpenChange={setClinicalImportOpen}
-      />
+      {clinicalImportOpen && (
+        <ClinicalRecordImportDialog
+          key={activeUserId ?? ''}
+          open
+          onOpenChange={setClinicalImportOpen}
+        />
+      )}
 
       <ConfirmationDialog
         open={deleting !== null}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -25,6 +25,7 @@ import {
   pickLabReportPdf,
   type PickedLabReport,
 } from '../services/labReportPicker';
+import { accountGeneration } from '../offline/accountGeneration';
 import { formatDateLabel } from '../utils/dateUtils';
 import type { RootStackScreenProps } from '../types/navigation';
 
@@ -44,6 +45,8 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
   const [records, setRecords] = useState<ImmunizationScanRecord[] | null>(null);
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
   const [pickMessage, setPickMessage] = useState<string | null>(null);
+  // The account the records were read under; a save under another is refused.
+  const scannedUnder = useRef<number | null>(null);
 
   const handlePicked = async (picked: PickedLabReport) => {
     switch (picked.status) {
@@ -75,6 +78,7 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
     }
     setPickMessage(null);
     try {
+      const startedUnder = accountGeneration();
       const response = await scan.mutateAsync({
         document: picked.document,
         mimeType: picked.mimeType,
@@ -89,6 +93,7 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
             .map(([record, index]) => rowKey(record, index))
         )
       );
+      scannedUnder.current = startedUnder;
       setRecords(response.records);
     } catch {
       // The error text is shown from scan.error below.
@@ -102,6 +107,16 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
 
   const handleSave = async () => {
     if (!canSave) return;
+    if (scannedUnder.current !== accountGeneration()) {
+      Toast.show({
+        type: 'error',
+        text1: t('immunizations.import.accountChanged', {
+          defaultValue:
+            'The account changed after this record was read. Nothing was saved. Import the record again.',
+        }),
+      });
+      return;
+    }
     try {
       await importRecords.mutateAsync({
         records: chosen.map(({ already_recorded: _skip, ...record }) => record),
@@ -110,7 +125,8 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
       Toast.show({
         type: 'error',
         text1: t('immunizations.import.saveFailed', {
-          defaultValue: 'Could not save the records. Nothing was saved.',
+          defaultValue:
+            'Could not confirm the records were saved. Check your immunizations list before trying again.',
         }),
       });
       return;

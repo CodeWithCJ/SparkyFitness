@@ -87,6 +87,12 @@ const MAX_IMAGE_BASE64_CHARS = 8 * 1024 * 1024;
 // 50 megapixels covers any phone camera's full-resolution photo.
 export const MAX_IMAGE_PIXELS = 50_000_000;
 
+const SUPPORTED_IMAGE_FORMATS: ReadonlySet<string> = new Set([
+  'jpeg',
+  'png',
+  'webp',
+]);
+
 type ImageHeaderCheck = 'ok' | 'too_many_pixels' | 'unreadable';
 
 /**
@@ -96,10 +102,14 @@ type ImageHeaderCheck = 'ok' | 'too_many_pixels' | 'unreadable';
  */
 async function checkImageHeader(base64: string): Promise<ImageHeaderCheck> {
   try {
-    const { width, height } = await sharp(Buffer.from(base64, 'base64'), {
-      limitInputPixels: false,
-    }).metadata();
+    const { width, height, format } = await sharp(
+      Buffer.from(base64, 'base64'),
+      { limitInputPixels: false }
+    ).metadata();
     if (!width || !height) return 'unreadable';
+    // The declared MIME type is the client's word; the decoded format is the
+    // file's. Only what the prompt promises (JPEG, PNG, WebP) goes on.
+    if (!format || !SUPPORTED_IMAGE_FORMATS.has(format)) return 'unreadable';
     return width * height > MAX_IMAGE_PIXELS ? 'too_many_pixels' : 'ok';
   } catch {
     return 'unreadable';

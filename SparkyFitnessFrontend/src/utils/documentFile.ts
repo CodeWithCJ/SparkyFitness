@@ -38,5 +38,7 @@ export const documentMimeType = (file: File): string => {
   if (file.type) return file.type;
   const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
   if (extension === 'pdf') return 'application/pdf';
-  return PHOTO_TYPES_BY_EXTENSION[extension] ?? '';
+  return Object.hasOwn(PHOTO_TYPES_BY_EXTENSION, extension)
+    ? (PHOTO_TYPES_BY_EXTENSION[extension] ?? '')
+    : '';
 };

@@ -25,7 +25,8 @@ import {
   useDeleteImmunization,
   useSaveImmunization,
 } from '../hooks/useImmunizations';
-import { formatDateLabel, getTodayDate } from '../utils/dateUtils';
+import { useToday } from '../hooks/useDeviceClock';
+import { formatDateLabel } from '../utils/dateUtils';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'ImmunizationForm'>;
@@ -48,11 +49,13 @@ const ImmunizationFormScreen: React.FC<Props> = ({ navigation, route }) => {
   const record = route.params?.immunization ?? null;
   const save = useSaveImmunization();
   const remove = useDeleteImmunization();
+  const today = useToday();
+  const busy = save.isPending || remove.isPending;
   const dateRef = useRef<CalendarSheetRef>(null);
   const dueRef = useRef<CalendarSheetRef>(null);
 
   const [name, setName] = useState(record?.vaccine_name ?? '');
-  const [date, setDate] = useState(record?.administered_on ?? getTodayDate());
+  const [date, setDate] = useState(record?.administered_on ?? today);
   const [nextDue, setNextDue] = useState<string | null>(
     record?.next_due_on ?? null
   );
@@ -84,10 +87,10 @@ const ImmunizationFormScreen: React.FC<Props> = ({ navigation, route }) => {
   // A saved record keeps the date it has (one a scan read can be dated ahead);
   // only a date typed now must not be in the future.
   const dateValid =
-    date === record?.administered_on || compareDays(date, getTodayDate()) <= 0;
+    date === record?.administered_on || compareDays(date, today) <= 0;
   const dueValid = nextDue === null || compareDays(nextDue, date) >= 0;
   const canSave =
-    name.trim() !== '' && doseValid && dateValid && dueValid && !save.isPending;
+    name.trim() !== '' && doseValid && dateValid && dueValid && !busy;
 
   const handleSave = async () => {
     if (!canSave) return;
@@ -116,7 +119,7 @@ const ImmunizationFormScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   const confirmDelete = () => {
-    if (!record) return;
+    if (!record || busy) return;
     Alert.alert(
       t('immunizations.deleteTitle', { defaultValue: 'Delete immunization' }),
       t('immunizations.deleteMessage', {
@@ -130,7 +133,8 @@ const ImmunizationFormScreen: React.FC<Props> = ({ navigation, route }) => {
         {
           text: t('common.delete', { defaultValue: 'Delete' }),
           style: 'destructive',
-          onPress: () =>
+          onPress: () => {
+            if (busy) return;
             remove.mutate(record.id, {
               onSuccess: () => navigation.goBack(),
               onError: () =>
@@ -140,7 +144,8 @@ const ImmunizationFormScreen: React.FC<Props> = ({ navigation, route }) => {
                     defaultValue: 'Could not delete the immunization',
                   }),
                 }),
-            }),
+            });
+          },
         },
       ]
     );
@@ -373,7 +378,7 @@ const ImmunizationFormScreen: React.FC<Props> = ({ navigation, route }) => {
       <CalendarSheet
         ref={dateRef}
         selectedDate={date}
-        maxDate={getTodayDate()}
+        maxDate={today}
         onSelectDate={(d) => {
           setDate(d);
           dateRef.current?.dismiss();

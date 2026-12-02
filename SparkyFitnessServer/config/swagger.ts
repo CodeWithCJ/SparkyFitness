@@ -132,7 +132,7 @@ const options = {
           additionalProperties: false,
           required: ['vaccine_name', 'administered_on'],
           description:
-            'On update send only the fields to change; null clears an optional field. next_due_on must not be before administered_on.',
+            'next_due_on must not be before administered_on. The record is always stored as source manual.',
           properties: {
             vaccine_name: { type: 'string' },
             vaccine_code: { type: 'string', nullable: true },
@@ -143,7 +143,23 @@ const options = {
             site: { type: 'string', nullable: true },
             next_due_on: { type: 'string', format: 'date', nullable: true },
             notes: { type: 'string', nullable: true },
-            source: { type: 'string', enum: ['manual', 'import'] },
+          },
+        },
+        ImmunizationUpdate: {
+          type: 'object',
+          additionalProperties: false,
+          description:
+            'Send only the fields to change; null clears an optional field. next_due_on must not be before administered_on.',
+          properties: {
+            vaccine_name: { type: 'string' },
+            vaccine_code: { type: 'string', nullable: true },
+            administered_on: { type: 'string', format: 'date' },
+            dose_number: { type: 'integer', nullable: true },
+            lot_number: { type: 'string', nullable: true },
+            administered_by: { type: 'string', nullable: true },
+            site: { type: 'string', nullable: true },
+            next_due_on: { type: 'string', format: 'date', nullable: true },
+            notes: { type: 'string', nullable: true },
           },
         },
         LabMarkerUpdate: {

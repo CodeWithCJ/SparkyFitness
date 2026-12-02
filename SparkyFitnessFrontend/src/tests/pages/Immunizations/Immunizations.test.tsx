@@ -1,7 +1,6 @@
-import type { ReactNode } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderWithClient } from '@/tests/test-utils';
 import type { ImmunizationResponse } from '@workspace/shared';
 import * as immunizationApi from '@/api/Immunizations/immunizationsApi';
 import Immunizations from '@/pages/Immunizations/Immunizations';
@@ -10,6 +9,9 @@ jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
 jest.mock('@/api/Immunizations/immunizationsApi');
+jest.mock('@/contexts/ActiveUserContext', () => ({
+  useActiveUser: () => ({ activeUserId: 'u1' }),
+}));
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({ timezone: 'UTC' }),
 }));
@@ -36,15 +38,7 @@ const record = (
   ...over,
 });
 
-const renderPage = () => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  const Wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
-  );
-  return render(<Immunizations />, { wrapper: Wrapper });
-};
+const renderPage = () => renderWithClient(<Immunizations />);
 
 beforeEach(() => {
   jest.clearAllMocks();

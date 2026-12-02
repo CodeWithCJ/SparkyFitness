@@ -1,7 +1,6 @@
-import type { ReactNode } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderWithClient } from '@/tests/test-utils';
 import * as immunizationApi from '@/api/Immunizations/immunizationsApi';
 import ImmunizationImportDialog from '@/pages/Immunizations/ImmunizationImportDialog';
 
@@ -25,15 +24,9 @@ const record = (over: Record<string, unknown> = {}) => ({
 });
 
 const renderDialog = (onOpenChange = jest.fn()) => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  const Wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  renderWithClient(
+    <ImmunizationImportDialog open onOpenChange={onOpenChange} />
   );
-  render(<ImmunizationImportDialog open onOpenChange={onOpenChange} />, {
-    wrapper: Wrapper,
-  });
   return onOpenChange;
 };
 

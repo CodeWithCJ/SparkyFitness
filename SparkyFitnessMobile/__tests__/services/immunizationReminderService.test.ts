@@ -112,4 +112,32 @@ describe('immunization reminder service', () => {
     expect(mockCancel).toHaveBeenCalledTimes(1);
     expect(mockCancel).toHaveBeenCalledWith('immunization_a_due');
   });
+
+  it('retries a reminder whose cancellation failed and reports it when it keeps failing', async () => {
+    mockGetAllScheduled.mockResolvedValue([
+      {
+        identifier: 'immunization_a_due',
+        content: { data: { kind: IMMUNIZATION_REMINDER_KIND } },
+      },
+    ] as unknown as Notifications.NotificationRequest[]);
+    mockCancel.mockRejectedValueOnce(new Error('nope'));
+
+    await expect(cancelImmunizationReminders()).resolves.toBe(true);
+    expect(mockCancel).toHaveBeenCalledTimes(2);
+
+    mockCancel.mockReset();
+    mockCancel.mockRejectedValue(new Error('still nope'));
+    await expect(cancelImmunizationReminders()).resolves.toBe(false);
+    await expect(cancelImmunizationRemindersForAccountChange()).rejects.toThrow(
+      'could not be cancelled'
+    );
+  });
+
+  it('reads the schedule again when the first read fails', async () => {
+    mockGetAllScheduled.mockRejectedValueOnce(new Error('read failed'));
+    mockGetAllScheduled.mockResolvedValueOnce([]);
+
+    await expect(cancelImmunizationReminders()).resolves.toBe(true);
+    expect(mockGetAllScheduled).toHaveBeenCalledTimes(2);
+  });
 });

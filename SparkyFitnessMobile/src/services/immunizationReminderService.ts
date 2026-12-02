@@ -31,31 +31,50 @@ export function enqueueImmunizationReminderWork(
  * Vaccine reminders name the previous account's vaccines, and the reconciler
  * keeps what is scheduled until the new account's records load, so a sign-in
  * as another account on this phone cancels them first, in the reminders' own
- * queue; the new account's reconcile comes after.
+ * queue; the new account's reconcile comes after. Rejects when some reminder
+ * could not be cancelled, so the caller can report it.
  */
 export function cancelImmunizationRemindersForAccountChange(): Promise<void> {
-  return enqueueImmunizationReminderWork(cancelImmunizationReminders);
+  let complete = true;
+  return enqueueImmunizationReminderWork(async () => {
+    complete = await cancelImmunizationReminders();
+  }).then(() => {
+    if (!complete) {
+      throw new Error('some vaccine reminders could not be cancelled');
+    }
+  });
 }
 
-/** Cancels every scheduled vaccine reminder, however it was identified. */
-export async function cancelImmunizationReminders(): Promise<void> {
-  try {
-    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
-    await Promise.all(
-      scheduled
-        .filter((n) => n.content.data?.kind === IMMUNIZATION_REMINDER_KIND)
-        .map((n) =>
-          Notifications.cancelScheduledNotificationAsync(n.identifier).catch(
-            () => undefined
-          )
+const CANCEL_ATTEMPTS = 2;
+
+/**
+ * Cancels every scheduled vaccine reminder, however it was identified. A
+ * reminder whose cancellation is refused is tried again (and a failed read of
+ * the schedule is read again); resolves false when some reminder is still
+ * scheduled, so a caller that must not leave one behind can report it.
+ */
+export async function cancelImmunizationReminders(): Promise<boolean> {
+  let lastError = '';
+  for (let attempt = 0; attempt < CANCEL_ATTEMPTS; attempt += 1) {
+    try {
+      const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+      const reminders = scheduled.filter(
+        (n) => n.content.data?.kind === IMMUNIZATION_REMINDER_KIND
+      );
+      const results = await Promise.allSettled(
+        reminders.map((n) =>
+          Notifications.cancelScheduledNotificationAsync(n.identifier)
         )
-    );
-  } catch (err) {
-    addLog(
-      `cancelImmunizationReminders failed: ${(err as Error).message}`,
-      'ERROR'
-    );
+      );
+      const failed = results.filter((r) => r.status === 'rejected');
+      if (failed.length === 0) return true;
+      lastError = `${failed.length} could not be cancelled`;
+    } catch (err) {
+      lastError = (err as Error).message;
+    }
   }
+  addLog(`cancelImmunizationReminders incomplete: ${lastError}`, 'ERROR');
+  return false;
 }
 
 /**

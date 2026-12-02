@@ -12201,6 +12201,7 @@
     },
     "vaccine": "Vaccine",
     "import": {
+      "accountChanged": "The account changed after this record was read. Nothing was saved. Import the record again.",
       "alreadyRecorded": "Already recorded",
       "cameraDenied": "Camera access is needed to take a photo.",
       "chooseAnother": "Choose a different record",
@@ -12214,7 +12215,7 @@
       "reviewHint": "Check the vaccines against your record. Ones you already have on that day start off.",
       "saveCount_one": "Save {{count}} immunization",
       "saveCount_other": "Save {{count}} immunizations",
-      "saveFailed": "Could not save the records. Nothing was saved.",
+      "saveFailed": "Could not confirm the records were saved. Check your immunizations list before trying again.",
       "saved_one": "Saved {{count}} immunization",
       "saved_other": "Saved {{count}} immunizations",
       "scanFailed": "Could not read that record.",

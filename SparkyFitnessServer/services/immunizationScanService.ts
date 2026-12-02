@@ -31,8 +31,12 @@ export type ExtractImmunizationsResult =
       error: string;
     };
 
-const asText = (value: unknown): string | null =>
-  typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+const asText = (value: unknown, max?: number): string | null => {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  // Over the contract's length: null, so one long field never fails the list.
+  return text === '' || (max !== undefined && text.length > max) ? null : text;
+};
 
 function asDate(value: unknown): string | null {
   const text = asText(value);
@@ -67,7 +71,7 @@ export function normalizeImmunizations(
     (row: unknown) => {
       if (typeof row !== 'object' || row === null) return [];
       const item = row as Record<string, unknown>;
-      const vaccine_name = asText(item.vaccine_name);
+      const vaccine_name = asText(item.vaccine_name, 200);
       const administered_on = asDate(item.administered_on);
       if (!vaccine_name || !administered_on) return [];
       // A vaccine not given yet (a booked appointment) is not a record.
@@ -77,9 +81,9 @@ export function normalizeImmunizations(
           vaccine_name,
           administered_on,
           dose_number: asDose(item.dose_number),
-          lot_number: asText(item.lot_number),
-          administered_by: asText(item.administered_by),
-          site: asText(item.site),
+          lot_number: asText(item.lot_number, 80),
+          administered_by: asText(item.administered_by, 200),
+          site: asText(item.site, 80),
         },
       ];
     }

@@ -1,6 +1,6 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderWithClient } from '@/tests/test-utils';
 import ClinicalRecordImportDialog from '@/pages/Settings/ClinicalRecordImportDialog';
 import * as clinicalRecordsApi from '@/api/ClinicalRecords/clinicalRecordsApi';
 import type { ClinicalImportPreviewResponse } from '@/api/ClinicalRecords/clinicalRecordsApi';
@@ -8,10 +8,11 @@ import type { ClinicalImportPreviewResponse } from '@/api/ClinicalRecords/clinic
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
+const mockHiddenFeatures = new Set<string>();
 jest.mock('@/hooks/Settings/useWebFeatures', () => ({
   useWebFeatures: () => ({
-    isShown: () => true,
-    isEnabled: () => true,
+    isShown: (key: string) => !mockHiddenFeatures.has(key),
+    isEnabled: (key: string) => !mockHiddenFeatures.has(key),
   }),
 }));
 jest.mock('@/api/ClinicalRecords/clinicalRecordsApi');
@@ -19,14 +20,7 @@ jest.mock('@/hooks/use-toast', () => ({ toast: jest.fn() }));
 
 const api = jest.mocked(clinicalRecordsApi);
 
-const renderWithQueryClient = (ui: React.ReactElement) => {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
-  );
-};
+const renderWithQueryClient = renderWithClient;
 
 describe('ClinicalRecordImportDialog', () => {
   const previewData: ClinicalImportPreviewResponse = {
@@ -60,6 +54,7 @@ describe('ClinicalRecordImportDialog', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockHiddenFeatures.clear();
   });
 
   it('renders file upload prompt when open', () => {
@@ -232,5 +227,66 @@ describe('ClinicalRecordImportDialog', () => {
         immunizations: [vaccine],
       });
     });
+  });
+
+  it('counts vaccines in the summary when lab results are hidden', async () => {
+    mockHiddenFeatures.add('labResults');
+    api.previewClinicalRecords.mockResolvedValueOnce({
+      ...previewData,
+      immunizationsCount: 1,
+      immunizations: [
+        {
+          vaccineName: 'Influenza',
+          vaccineCode: '141',
+          administeredOn: '2026-10-01',
+          doseNumber: 1,
+        },
+      ],
+    });
+    renderWithQueryClient(
+      <ClinicalRecordImportDialog open={true} onOpenChange={jest.fn()} />
+    );
+    const input = document.querySelector(
+      'input[type="file"]'
+    ) as HTMLInputElement;
+    fireEvent.change(input, {
+      target: {
+        files: [new File(['<xml></xml>'], 'DOC0001.XML', { type: 'text/xml' })],
+      },
+    });
+    expect(
+      await screen.findByText('1 vitals · 1 vaccines')
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    [[], '1 vitals · 1 lab results · 1 vaccines'],
+    [['immunizations'], '1 vitals · 1 lab results'],
+  ])('summarises the counts with %j hidden', async (hidden, expected) => {
+    hidden.forEach((key) => mockHiddenFeatures.add(key));
+    api.previewClinicalRecords.mockResolvedValueOnce({
+      ...previewData,
+      immunizationsCount: 1,
+      immunizations: [
+        {
+          vaccineName: 'Influenza',
+          vaccineCode: '141',
+          administeredOn: '2026-10-01',
+          doseNumber: 1,
+        },
+      ],
+    });
+    renderWithQueryClient(
+      <ClinicalRecordImportDialog open={true} onOpenChange={jest.fn()} />
+    );
+    const input = document.querySelector(
+      'input[type="file"]'
+    ) as HTMLInputElement;
+    fireEvent.change(input, {
+      target: {
+        files: [new File(['<xml></xml>'], 'DOC0001.XML', { type: 'text/xml' })],
+      },
+    });
+    expect(await screen.findByText(expected)).toBeInTheDocument();
   });
 });
