@@ -396,6 +396,8 @@ function findSectionObservations(
 }
 
 const CVX_CODE_SYSTEM = '2.16.840.1.113883.12.292';
+/** C-CDA template for one Immunization Activity entry. */
+const IMMUNIZATION_ACTIVITY_TEMPLATE = '2.16.840.1.113883.10.20.22.4.52';
 /** LOINC "Dose number" observation inside an immunization activity. */
 const DOSE_NUMBER_LOINC = '30973-2';
 
@@ -800,6 +802,34 @@ export function extractCcdaXml(
           refRangeLow,
           refRangeHigh,
         });
+      }
+    }
+  }
+
+  // A document can file its vaccines under a section this does not recognise
+  // (another code or title, or none at all). When the sections gave none, read
+  // any entry that declares itself an Immunization Activity, except inside a
+  // medications section, which is never a vaccine record.
+  if (immunizations.length === 0) {
+    for (const sec of sections) {
+      const sectionCode =
+        findFirstChildByLocalName(sec, 'code')?.attributes['code'] || '';
+      const templateIds = findChildrenByLocalName(sec, 'templateId').map(
+        (t) => t.attributes['root'] || ''
+      );
+      const isMedications =
+        sectionCode === '10160-0' ||
+        templateIds.includes('2.16.840.1.113883.10.20.22.2.1') ||
+        templateIds.includes('2.16.840.1.113883.10.20.22.2.1.1');
+      if (isMedications) continue;
+      for (const activity of findSectionNodes(sec, 'substanceAdministration')) {
+        const isImmunizationActivity = findChildrenByLocalName(
+          activity,
+          'templateId'
+        ).some((t) => t.attributes['root'] === IMMUNIZATION_ACTIVITY_TEMPLATE);
+        if (!isImmunizationActivity) continue;
+        const parsed = parseImmunizationActivity(activity, defaultTzOrOffset);
+        if (parsed) immunizations.push(parsed);
       }
     }
   }

@@ -431,6 +431,35 @@ describe('Clinical Record Parser Service', () => {
   </component></structuredBody></component>
 </ClinicalDocument>`;
 
+    it('finds a vaccine filed under a section it does not recognise, by its own template', () => {
+      const xml = document(
+        activity(flu),
+        '<code code="99999-9" displayName="Something else"/>'
+      );
+      expect(extractCcdaXml(xml, 'America/New_York').immunizations).toEqual([
+        expect.objectContaining({
+          vaccineName: 'Influenza, seasonal, injectable, preservative free',
+          administeredOn: '2024-10-15',
+        }),
+      ]);
+    });
+
+    it('does not read a medication entry as a vaccine through the fallback', () => {
+      const medication = `
+        <entry>
+          <substanceAdministration classCode="SBADM" moodCode="EVN">
+            <templateId root="2.16.840.1.113883.10.20.22.4.16"/>
+            <statusCode code="completed"/>
+            <effectiveTime value="20241015"/>
+            <consumable><manufacturedProduct><manufacturedMaterial>
+              <code code="1" displayName="Metformin"/>
+            </manufacturedMaterial></manufacturedProduct></consumable>
+          </substanceAdministration>
+        </entry>`;
+      const xml = document(medication, '<code code="99999-9"/>');
+      expect(extractCcdaXml(xml).immunizations).toEqual([]);
+    });
+
     it('reads a completed vaccine with its code, lot, site, dose and who gave it', () => {
       const { immunizations, vitals, labs } = extractCcdaXml(
         document(activity(flu)),
