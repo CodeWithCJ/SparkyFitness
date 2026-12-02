@@ -2,6 +2,7 @@ import * as Notifications from 'expo-notifications';
 
 import {
   cancelImmunizationReminders,
+  cancelImmunizationRemindersForAccountChange,
   scheduleImmunizationReminders,
 } from '../../src/services/immunizationReminderService';
 import {
@@ -95,5 +96,20 @@ describe('immunization reminder service', () => {
       new Date(2026, 10, 28, 12, 0)
     );
     expect(mockSchedule).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancels the previous account reminders on an account change', async () => {
+    mockGetAllScheduled.mockResolvedValue([
+      {
+        identifier: 'immunization_a_due',
+        content: { data: { kind: IMMUNIZATION_REMINDER_KIND } },
+      },
+      { identifier: 'other', content: { data: { kind: 'something_else' } } },
+    ] as unknown as Notifications.NotificationRequest[]);
+
+    await cancelImmunizationRemindersForAccountChange();
+
+    expect(mockCancel).toHaveBeenCalledTimes(1);
+    expect(mockCancel).toHaveBeenCalledWith('immunization_a_due');
   });
 });

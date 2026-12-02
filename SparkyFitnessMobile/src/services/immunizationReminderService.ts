@@ -11,6 +11,32 @@ import {
 } from '../utils/immunizationReminders';
 import { addLog } from './LogService';
 
+let queue: Promise<void> = Promise.resolve();
+
+/**
+ * Runs vaccine reminder work one task at a time, so a quick change can't
+ * interleave its cancel/schedule with the previous run's and leave a stale
+ * reminder behind.
+ */
+export function enqueueImmunizationReminderWork(
+  task: () => Promise<void>
+): Promise<void> {
+  queue = queue.then(task).catch((error: unknown) => {
+    addLog(`Vaccine reminder sync failed: ${String(error)}`, 'ERROR');
+  });
+  return queue;
+}
+
+/**
+ * Vaccine reminders name the previous account's vaccines, and the reconciler
+ * keeps what is scheduled until the new account's records load, so a sign-in
+ * as another account on this phone cancels them first, in the reminders' own
+ * queue; the new account's reconcile comes after.
+ */
+export function cancelImmunizationRemindersForAccountChange(): Promise<void> {
+  return enqueueImmunizationReminderWork(cancelImmunizationReminders);
+}
+
 /** Cancels every scheduled vaccine reminder, however it was identified. */
 export async function cancelImmunizationReminders(): Promise<void> {
   try {

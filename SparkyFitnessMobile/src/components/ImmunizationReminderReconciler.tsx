@@ -8,26 +8,15 @@ import { useServerConfigs } from '../hooks/useServerConfigs';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import {
   cancelImmunizationReminders,
+  enqueueImmunizationReminderWork as enqueue,
   scheduleImmunizationReminders,
 } from '../services/immunizationReminderService';
 import { hasNotificationPermission } from '../services/notifications';
 import { planImmunizationReminders } from '../utils/immunizationReminders';
 import { getTodayDate } from '../utils/dateUtils';
-import { addLog } from '../services/LogService';
 import { accountGeneration } from '../offline/accountGeneration';
 import { subscribeAccountChanged } from '../offline/events';
 import i18n from '../localization/i18n';
-
-let queue: Promise<void> = Promise.resolve();
-
-// Runs are serialized so a quick change can't interleave its cancel/schedule
-// with the previous run's and leave a stale reminder behind.
-function enqueue(task: () => Promise<void>): Promise<void> {
-  queue = queue.then(task).catch((error: unknown) => {
-    addLog(`Vaccine reminder sync failed: ${String(error)}`, 'ERROR');
-  });
-  return queue;
-}
 
 /**
  * Keeps the scheduled vaccine reminders matching the person's records
