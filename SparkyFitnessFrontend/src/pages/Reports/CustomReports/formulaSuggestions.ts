@@ -10,6 +10,11 @@ export interface FormulaField {
 
 const MAX_SUGGESTIONS = 8;
 
+/** Where the name running through the caret ends, so completing inside a word replaces all of it. */
+export function wordEnd(value: string, caret: number): number {
+  return caret + (/^[a-z0-9_]*/i.exec(value.slice(caret))?.[0].length ?? 0);
+}
+
 /** The name being typed just before the caret, and where it starts. */
 export function wordAt(
   value: string,

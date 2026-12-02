@@ -5,6 +5,7 @@ import { FORMULA_MAX_LENGTH } from '@workspace/shared';
 import {
   matchingFormulaFields,
   wordAt,
+  wordEnd,
   type FormulaField,
 } from './formulaSuggestions';
 
@@ -45,7 +46,7 @@ export function FormulaInput({
   }, [value]);
 
   const accept = (field: FormulaField) => {
-    const end = Math.min(caret, value.length);
+    const end = wordEnd(value, Math.min(caret, value.length));
     const next = value.slice(0, start) + field.name + value.slice(end);
     pendingCaret.current = start + field.name.length;
     setCaret(start + field.name.length);
@@ -60,7 +61,11 @@ export function FormulaInput({
       event.preventDefault();
       const step = event.key === 'ArrowDown' ? 1 : -1;
       setActive((current + step + suggestions.length) % suggestions.length);
-    } else if (event.key === 'Enter' || event.key === 'Tab') {
+    } else if (
+      event.key === 'Enter' ||
+      (event.key === 'Tab' && !event.shiftKey)
+    ) {
+      // Shift+Tab is left alone: it moves back, and leaving the box closes the list.
       event.preventDefault();
       accept(suggestions[current]!);
     } else if (event.key === 'Escape') {

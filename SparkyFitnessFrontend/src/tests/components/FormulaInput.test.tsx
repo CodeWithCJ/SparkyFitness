@@ -77,4 +77,28 @@ describe('FormulaInput', () => {
     type('weight / ');
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
+
+  it('replaces the whole word when completing with the caret inside it', () => {
+    render(<Harness />);
+    type('protein / weight');
+    // The caret sits after `pro`, with `tein` still to its right.
+    fireEvent.change(box(), {
+      target: { value: 'protin / weight', selectionStart: 3 },
+    });
+    fireEvent.click(screen.getByRole('option', { name: /protein/i }));
+    expect(box().value).toBe('protein / weight');
+  });
+
+  it('leaves Shift+Tab to move back without taking a suggestion', () => {
+    render(<Harness />);
+    type('pro');
+    const notPrevented = fireEvent.keyDown(box(), {
+      key: 'Tab',
+      shiftKey: true,
+    });
+    expect(notPrevented).toBe(true);
+    expect(box().value).toBe('pro');
+    fireEvent.keyDown(box(), { key: 'Tab' });
+    expect(box().value).toBe('protein');
+  });
 });
