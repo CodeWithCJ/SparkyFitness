@@ -133,6 +133,24 @@ class TotalsCapturedAtTests(unittest.TestCase):
                     fetched_after_midnight,
                 )
 
+    def test_uses_local_midnight_on_a_daylight_saving_day(self):
+        # Sydney, 4 Oct 2026: clocks go forward, so the day is 23 hours long
+        # and ends at 13:00 UTC, an hour before a 24 hour cutoff would.
+        summary = {
+            "wellnessStartTimeGmt": "2026-10-03T14:00:00.0",
+            "wellnessStartTimeLocal": "2026-10-04T00:00:00.0",
+            "wellnessEndTimeGmt": "2026-10-04T10:00:00.0",
+            "wellnessEndTimeLocal": "2026-10-04T21:00:00.0",
+        }
+        before_midnight = datetime(2026, 10, 4, 12, 45, tzinfo=timezone.utc)
+        after_midnight = datetime(2026, 10, 4, 13, 15, tzinfo=timezone.utc)
+
+        self.assertEqual(
+            totals_captured_at(summary, before_midnight),
+            datetime(2026, 10, 4, 10, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(totals_captured_at(summary, after_midnight), after_midnight)
+
     def test_falls_back_to_the_fetch_time_when_garmin_omits_it(self):
         self.assertEqual(totals_captured_at({}, self.FETCHED_AT), self.FETCHED_AT)
         self.assertEqual(totals_captured_at(None, self.FETCHED_AT), self.FETCHED_AT)
