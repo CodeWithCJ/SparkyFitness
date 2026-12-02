@@ -83,7 +83,7 @@ const hasText = (value: string | null | undefined): boolean =>
  * delete.
  *
  * A dropped repeat first hands its details (code, who gave it, site) to the
- * first surviving record that covers it, for each one that record lacks, so
+ * only surviving record that covers it, for each one that record lacks, so
  * which copy comes first never decides what is saved. When both carry a value
  * and they differ, the survivor keeps its own.
  */
@@ -102,8 +102,12 @@ export function reconcileImmunizationBatch<
     .filter(({ index }) => !dropped(records[index]!, index));
   records.forEach((repeat, index) => {
     if (!dropped(repeat, index)) return;
-    const heir = survivors.find(({ record }) => covers(record, repeat));
-    if (!heir) return;
+    // Hand details over only when exactly one survivor could own them; with
+    // several (lot A1 and lot B2 both cover a bare record) it is ambiguous,
+    // so no shot gets them, whichever order the batch arrived in.
+    const heirs = survivors.filter(({ record }) => covers(record, repeat));
+    if (heirs.length !== 1) return;
+    const heir = heirs[0]!;
     for (const field of DETAIL_FIELDS) {
       if (!hasText(heir.record[field]) && hasText(repeat[field])) {
         heir.record[field] = repeat[field];

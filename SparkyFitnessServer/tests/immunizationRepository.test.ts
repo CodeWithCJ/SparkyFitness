@@ -217,6 +217,28 @@ describe('importImmunizations against stored rows and metadata', () => {
   });
 });
 
+describe('importImmunizations ambiguous metadata', () => {
+  it('gives no lot the provider of a bare record that two lots both cover', async () => {
+    const bare = {
+      ...record('Tdap', '2026-01-02'),
+      administered_by: 'CVS',
+    };
+    const a1 = record('Tdap', '2026-01-02', { lot_number: 'A1' });
+    const b2 = record('Tdap', '2026-01-02', { lot_number: 'B2' });
+    for (const input of [
+      [bare, a1, b2],
+      [b2, a1, bare],
+    ]) {
+      query.mockReset();
+      query.mockResolvedValue({ rows: [] });
+      expect(await importImmunizations('u1', input)).toBe(2);
+      for (const [, params] of inserts()) {
+        expect((params as unknown[])[6]).toBeNull();
+      }
+    }
+  });
+});
+
 describe('latestImmunizationDays', () => {
   it('reads the latest day per vaccine over the whole history, with no row cap', async () => {
     query.mockReset();
