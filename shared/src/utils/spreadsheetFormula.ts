@@ -12,10 +12,12 @@
  * formula followed by a line break and the full-width forms, and also marks a
  * negative number stored as text.
  *
- * It guards the start of a cell only. A value the app builds by joining items
- * (a list in one cell) escapes each item with `escapeSpreadsheetFormula`, and
- * a reader that splits a file on a separator other than the one it was
- * written with can still split a value inside a cell.
+ * A CSV line built without Papa runs each cell through
+ * `escapeSpreadsheetFormula` (the web Reports exports' `toCsvLine`). It guards
+ * the start of a cell only. A value the app builds by joining items (a list in
+ * one cell) escapes each item with `escapeSpreadsheetFormula`, and a reader
+ * that splits a file on a separator other than the one it was written with can
+ * still split a value inside a cell.
  */
 export const SPREADSHEET_FORMULA =
   /^(?![+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?$)[=+\-@\t\r\n＝＋－＠]/;
