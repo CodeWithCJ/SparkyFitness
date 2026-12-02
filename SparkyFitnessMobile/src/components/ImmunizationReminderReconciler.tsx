@@ -1,4 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCalendars } from 'expo-localization';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { useImmunizations } from '../hooks/useImmunizations';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
@@ -10,8 +11,11 @@ import {
   scheduleImmunizationReminders,
 } from '../services/immunizationReminderService';
 import { hasNotificationPermission } from '../services/notifications';
-import { planImmunizationReminders } from '../utils/immunizationReminders';
-import { useToday } from '../hooks/useDeviceClock';
+import {
+  nextCancelRetryDelay,
+  planImmunizationReminders,
+} from '../utils/immunizationReminders';
+import { useDeviceTimezone, useToday } from '../hooks/useDeviceClock';
 import { accountGeneration } from '../offline/accountGeneration';
 import { subscribeAccountChanged } from '../offline/events';
 import i18n from '../localization/i18n';
@@ -47,34 +51,81 @@ const ImmunizationReminderReconciler: React.FC = () => {
   );
 
   // Moves on at midnight and on a time zone change, also after a resume.
+  // `useCalendars()` re-renders on iOS time changes; the poll behind
+  // `useDeviceTimezone` covers Android. A zone change that keeps the day must
+  // still reschedule: the 09:00 local instant moves with the zone.
+  useCalendars();
+  const timezone = useDeviceTimezone();
   const today = useToday();
+
+  // Bumped by a timer when a cancel did not finish, to try again.
+  const [retryRevision, setRetryRevision] = useState(0);
+  const retryAttempt = useRef(0);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const { data: records } = useImmunizations({
     enabled: active && !noActiveServer,
   });
 
+  // Real inputs changed: a pending retry is stale and the count starts over.
   useEffect(() => {
+    retryAttempt.current = 0;
+  }, [
+    active,
+    noActiveServer,
+    records,
+    today,
+    timezone,
+    languageRevision,
+    readUnderAccount,
+  ]);
+
+  useEffect(() => {
+    // Cancels the immunization reminders; when some stay, plans a bounded retry.
+    const cancelAll = async (): Promise<boolean> => {
+      if (await cancelImmunizationReminders()) {
+        retryAttempt.current = 0;
+        return true;
+      }
+      const delay = nextCancelRetryDelay(retryAttempt.current);
+      if (delay !== null) {
+        retryAttempt.current += 1;
+        if (retryTimer.current) clearTimeout(retryTimer.current);
+        retryTimer.current = setTimeout(
+          () => setRetryRevision((revision) => revision + 1),
+          delay
+        );
+      }
+      return false;
+    };
     void enqueue(async () => {
       if (!active || noActiveServer) {
-        await cancelImmunizationReminders();
+        await cancelAll();
         return;
       }
       // Records not known yet: keep what is scheduled.
       if (!records) return;
-      await cancelImmunizationReminders();
+      // Scheduling over reminders that could not be cancelled would
+      // duplicate them; the retry runs the whole reconcile again.
+      if (!(await cancelAll())) return;
       if (await hasNotificationPermission()) {
         await scheduleImmunizationReminders(
           planImmunizationReminders(records, today)
         );
       }
     });
+    return () => {
+      if (retryTimer.current) clearTimeout(retryTimer.current);
+    };
   }, [
     active,
     noActiveServer,
     records,
     today,
+    timezone,
     languageRevision,
     readUnderAccount,
+    retryRevision,
   ]);
 
   useEffect(() => {

@@ -83,3 +83,11 @@ export function immunizationReminderFireAt(day: string): Date {
   const [year, month, date] = day.split('-').map(Number);
   return new Date(year, month - 1, date, IMMUNIZATION_REMINDER_HOUR, 0, 0, 0);
 }
+
+/** Waits before each retry of a reminder cancel that did not finish. */
+export const CANCEL_RETRY_DELAYS_MS = [30_000, 120_000, 600_000] as const;
+
+/** The wait before retry number `attempt` (0 = first), or null when spent. */
+export function nextCancelRetryDelay(attempt: number): number | null {
+  return CANCEL_RETRY_DELAYS_MS[attempt] ?? null;
+}

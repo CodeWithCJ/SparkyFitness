@@ -2,6 +2,7 @@ import { screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { renderWithClient } from '@/tests/test-utils';
 import ClinicalRecordImportDialog from '@/pages/Settings/ClinicalRecordImportDialog';
+import { toast } from '@/hooks/use-toast';
 import * as clinicalRecordsApi from '@/api/ClinicalRecords/clinicalRecordsApi';
 import type { ClinicalImportPreviewResponse } from '@/api/ClinicalRecords/clinicalRecordsApi';
 
@@ -288,5 +289,47 @@ describe('ClinicalRecordImportDialog', () => {
       },
     });
     expect(await screen.findByText(expected)).toBeInTheDocument();
+  });
+
+  it('reports future-dated vaccines as their own skip reason, not a duplicate', async () => {
+    api.previewClinicalRecords.mockResolvedValueOnce({
+      ...previewData,
+      immunizationsCount: 1,
+      immunizations: [
+        {
+          vaccineName: 'Influenza',
+          vaccineCode: '141',
+          administeredOn: '2999-10-01',
+          doseNumber: 1,
+        },
+      ],
+    });
+    api.executeClinicalImport.mockResolvedValueOnce({
+      vitalsImported: 1,
+      vitalsSkipped: 0,
+      labsImported: 1,
+      labsSkipped: 0,
+      immunizationsImported: 0,
+      immunizationsSkipped: 0,
+      immunizationsFutureSkipped: 1,
+      errors: [],
+    });
+    renderWithQueryClient(
+      <ClinicalRecordImportDialog open={true} onOpenChange={jest.fn()} />
+    );
+    const input = document.querySelector(
+      'input[type="file"]'
+    ) as HTMLInputElement;
+    fireEvent.change(input, {
+      target: {
+        files: [new File(['<xml></xml>'], 'DOC0001.XML', { type: 'text/xml' })],
+      },
+    });
+    fireEvent.click(await screen.findByText(/Import 3 Records/i));
+
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    const description = jest.mocked(toast).mock.calls[0]?.[0].description;
+    expect(description).toContain('1 dated in the future');
+    expect(description).not.toContain('duplicate');
   });
 });

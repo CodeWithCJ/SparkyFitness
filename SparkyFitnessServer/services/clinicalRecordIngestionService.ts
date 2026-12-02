@@ -106,6 +106,7 @@ export async function executeClinicalImport(
   let labsDuplicateSkipped = 0;
   let immunizationsImported = 0;
   let immunizationsSkipped = 0;
+  let immunizationsFutureSkipped = 0;
   let labReportId: string | undefined;
 
   // 1. Ingest vitals through measurementService.processHealthData
@@ -338,7 +339,11 @@ export async function executeClinicalImport(
       const fresh = [];
       for (const item of data.immunizations) {
         const key = `${item.vaccineName.trim().toLowerCase()}|${item.administeredOn}`;
-        if (compareDays(item.administeredOn, today) > 0 || seen.has(key)) {
+        if (compareDays(item.administeredOn, today) > 0) {
+          immunizationsFutureSkipped += 1;
+          continue;
+        }
+        if (seen.has(key)) {
           immunizationsSkipped += 1;
           continue;
         }
@@ -378,6 +383,7 @@ export async function executeClinicalImport(
     labsDuplicateSkipped,
     immunizationsImported,
     immunizationsSkipped,
+    immunizationsFutureSkipped,
     labReportId,
     errors,
   };

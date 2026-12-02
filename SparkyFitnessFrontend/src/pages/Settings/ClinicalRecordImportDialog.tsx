@@ -248,6 +248,16 @@ const ClinicalRecordImportDialog = ({
           )
         );
       }
+      const totalFutureSkipped = result.immunizationsFutureSkipped || 0;
+      if (totalFutureSkipped > 0) {
+        skipReasons.push(
+          t(
+            'settings.dataImport.clinical.futureSkipped',
+            '{{count}} dated in the future',
+            { count: totalFutureSkipped }
+          )
+        );
+      }
       if (totalNonNumericSkipped > 0) {
         skipReasons.push(
           t(

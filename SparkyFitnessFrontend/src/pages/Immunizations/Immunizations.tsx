@@ -21,7 +21,7 @@ import ImmunizationDialog from './ImmunizationDialog';
 import ImmunizationImportDialog from './ImmunizationImportDialog';
 import ClinicalRecordImportDialog from '@/pages/Settings/ClinicalRecordImportDialog';
 
-const Immunizations = () => {
+const ImmunizationsPage = () => {
   const { t } = useTranslation();
   const { timezone } = usePreferences();
   const { activeUserId } = useActiveUser();
@@ -208,6 +208,13 @@ const Immunizations = () => {
       />
     </div>
   );
+};
+
+// Remount the page per person so editing/deleting/dialog state never carries
+// one person's record into another's session.
+const Immunizations = () => {
+  const { activeUserId } = useActiveUser();
+  return <ImmunizationsPage key={activeUserId ?? ''} />;
 };
 
 export default Immunizations;

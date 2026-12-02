@@ -26,6 +26,7 @@ import {
   useSaveImmunization,
 } from '../hooks/useImmunizations';
 import { useToday } from '../hooks/useDeviceClock';
+import { accountGeneration } from '../offline/accountGeneration';
 import { formatDateLabel } from '../utils/dateUtils';
 import type { RootStackScreenProps } from '../types/navigation';
 
@@ -53,6 +54,22 @@ const ImmunizationFormScreen: React.FC<Props> = ({ navigation, route }) => {
   const busy = save.isPending || remove.isPending;
   const dateRef = useRef<CalendarSheetRef>(null);
   const dueRef = useRef<CalendarSheetRef>(null);
+  // The account this form was opened under; a draft never moves to another.
+  const openedUnder = useRef(accountGeneration());
+
+  // Refuses the action and leaves, so the draft is discarded.
+  const refuseIfAccountChanged = (): boolean => {
+    if (openedUnder.current === accountGeneration()) return false;
+    Toast.show({
+      type: 'error',
+      text1: t('immunizations.form.accountChanged', {
+        defaultValue:
+          'The account changed while this form was open. Nothing was saved.',
+      }),
+    });
+    navigation.goBack();
+    return true;
+  };
 
   const [name, setName] = useState(record?.vaccine_name ?? '');
   const [date, setDate] = useState(record?.administered_on ?? today);
@@ -94,6 +111,7 @@ const ImmunizationFormScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const handleSave = async () => {
     if (!canSave) return;
+    if (refuseIfAccountChanged()) return;
     const body: CreateImmunizationBody = {
       vaccine_name: name.trim(),
       vaccine_code: orNull(code),
@@ -135,6 +153,7 @@ const ImmunizationFormScreen: React.FC<Props> = ({ navigation, route }) => {
           style: 'destructive',
           onPress: () => {
             if (busy) return;
+            if (refuseIfAccountChanged()) return;
             remove.mutate(record.id, {
               onSuccess: () => navigation.goBack(),
               onError: () =>

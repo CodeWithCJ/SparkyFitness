@@ -1,5 +1,7 @@
 import React from 'react';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import Toast from 'react-native-toast-message';
+import { accountGeneration } from '../../src/offline/accountGeneration';
 import ImmunizationFormScreen from '../../src/screens/ImmunizationFormScreen';
 import {
   useDeleteImmunization,
@@ -10,6 +12,9 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('react-native-toast-message', () => ({ show: jest.fn() }));
+jest.mock('../../src/offline/accountGeneration', () => ({
+  accountGeneration: jest.fn(() => 1),
+}));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
 }));
@@ -50,6 +55,7 @@ const mutateAsync = jest.fn();
 describe('ImmunizationFormScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.mocked(accountGeneration).mockReturnValue(1);
     mutateAsync.mockResolvedValue({});
     jest
       .mocked(useSaveImmunization)
@@ -193,5 +199,26 @@ describe('ImmunizationFormScreen', () => {
     expect(mutateAsync.mock.calls[0][0].body.administered_on).toBe(
       '2999-01-01'
     );
+  });
+
+  it('refuses to save under a different account and leaves the form', async () => {
+    const screen = render(
+      <ImmunizationFormScreen
+        navigation={navigation}
+        route={{ params: {} } as never}
+      />
+    );
+    fireEvent.changeText(screen.getByLabelText('Vaccine'), 'Tdap');
+    jest.mocked(accountGeneration).mockReturnValue(2);
+    fireEvent.press(screen.getByLabelText('save-bar'));
+    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'error',
+        text1:
+          'The account changed while this form was open. Nothing was saved.',
+      })
+    );
+    expect(goBack).toHaveBeenCalled();
   });
 });

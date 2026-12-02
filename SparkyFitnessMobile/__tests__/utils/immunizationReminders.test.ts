@@ -2,6 +2,7 @@ import {
   IMMUNIZATION_REMINDER_HOUR,
   MAX_IMMUNIZATION_REMINDER_RECORDS,
   immunizationReminderFireAt,
+  nextCancelRetryDelay,
   planImmunizationReminders,
 } from '../../src/utils/immunizationReminders';
 
@@ -77,5 +78,14 @@ describe('immunizationReminderFireAt', () => {
     expect(at.getDate()).toBe(20);
     expect(at.getHours()).toBe(IMMUNIZATION_REMINDER_HOUR);
     expect(at.getMinutes()).toBe(0);
+  });
+});
+
+describe('nextCancelRetryDelay', () => {
+  it('backs off three times then stops', () => {
+    expect(nextCancelRetryDelay(0)).toBe(30_000);
+    expect(nextCancelRetryDelay(1)).toBe(120_000);
+    expect(nextCancelRetryDelay(2)).toBe(600_000);
+    expect(nextCancelRetryDelay(3)).toBeNull();
   });
 });

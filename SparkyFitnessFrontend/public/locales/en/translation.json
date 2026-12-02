@@ -2963,6 +2963,7 @@
         "importSuccessWithReasons": "Imported {{vitals}} vital(s), {{labs}} lab result(s) and {{immunizations}} vaccine(s) ({{reasons}} skipped)",
         "launcherDescriptionVitalsOnly": "Import vitals from MyChart C-CDA XML or Lucy .zip packages.",
         "duplicatesSkipped": "{{count}} duplicate",
+        "futureSkipped": "{{count}} dated in the future",
         "nonNumericSkipped": "{{count}} non-numeric",
         "rangeInvalidSkipped": "{{count}} invalid range",
         "partialImportWithErrors": "{{success}}. Errors: {{errors}}",

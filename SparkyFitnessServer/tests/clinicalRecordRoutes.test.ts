@@ -332,7 +332,8 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
         });
       expect(res.status).toBe(201);
       expect(res.body.immunizationsImported).toBe(1);
-      expect(res.body.immunizationsSkipped).toBe(2);
+      expect(res.body.immunizationsSkipped).toBe(1);
+      expect(res.body.immunizationsFutureSkipped).toBe(1);
       expect(vi.mocked(repo.importImmunizations).mock.calls[0]?.[1]).toEqual([
         {
           vaccine_name: 'Tdap',

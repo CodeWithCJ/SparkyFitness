@@ -12186,6 +12186,9 @@
     "doseShort": "Dose {{n}}",
     "dueBeforeGiven": "The next-due date cannot be before the date given.",
     "empty": "No immunizations yet. Add the vaccines you have had to keep them in one place.",
+    "form": {
+      "accountChanged": "The account changed while this form was open. Nothing was saved."
+    },
     "loadFailed": "Could not load your immunizations.",
     "lot": "Lot number",
     "moreActions": "More actions",

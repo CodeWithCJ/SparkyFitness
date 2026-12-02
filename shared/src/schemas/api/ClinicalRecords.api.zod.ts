@@ -107,8 +107,10 @@ export const clinicalImportExecuteResponseSchema = z.object({
   labsSkipped: z.number().int().nonnegative(),
   labsDuplicateSkipped: z.number().int().nonnegative().optional(),
   immunizationsImported: z.number().int().nonnegative().optional(),
-  /** Already recorded the same day (same vaccine, any case) or invalid. */
+  /** Already recorded the same day (same vaccine, any case). Not future-dated ones, see `immunizationsFutureSkipped`. */
   immunizationsSkipped: z.number().int().nonnegative().optional(),
+  /** Dated after today in the person's timezone, so not saved. */
+  immunizationsFutureSkipped: z.number().int().nonnegative().optional(),
   labReportId: z.string().uuid().optional(),
   errors: z.array(z.string()),
 });

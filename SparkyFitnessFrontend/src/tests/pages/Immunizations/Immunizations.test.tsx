@@ -5,12 +5,14 @@ import type { ImmunizationResponse } from '@workspace/shared';
 import * as immunizationApi from '@/api/Immunizations/immunizationsApi';
 import Immunizations from '@/pages/Immunizations/Immunizations';
 
+let mockActiveUserId = 'u1';
+
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
 jest.mock('@/api/Immunizations/immunizationsApi');
 jest.mock('@/contexts/ActiveUserContext', () => ({
-  useActiveUser: () => ({ activeUserId: 'u1' }),
+  useActiveUser: () => ({ activeUserId: mockActiveUserId }),
 }));
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({ timezone: 'UTC' }),
@@ -42,6 +44,7 @@ const renderPage = () => renderWithClient(<Immunizations />);
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockActiveUserId = 'u1';
 });
 
 describe('Immunizations page', () => {
@@ -160,5 +163,22 @@ describe('Immunizations page', () => {
       'cannot be in the future'
     );
     expect(api.createImmunization).not.toHaveBeenCalled();
+  });
+
+  it('resets the edit dialog when the active person changes', async () => {
+    api.listImmunizations.mockResolvedValue([record()]);
+    const view = renderPage();
+    await screen.findByText('Influenza (flu)');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeVisible();
+
+    mockActiveUserId = 'u2';
+    view.rerender(<Immunizations />);
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Save' })
+      ).not.toBeInTheDocument()
+    );
   });
 });
