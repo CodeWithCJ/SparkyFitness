@@ -11,7 +11,6 @@ import {
   cycleFertilityQueryKey,
   cycleInsightsQueryKey,
   cycleOverviewQueryKey,
-  cycleSettingsQueryKey,
   serverConfigsQueryKey,
   serverConnectionQueryKey,
 } from '../../src/hooks/queryKeys';
@@ -196,28 +195,74 @@ describe('refreshCycleSettings', () => {
     await waitFor(() => expect(result.current.settings).toEqual(cycleOn));
   });
 
+  /** A query an open Cycle screen reads, which the server works out from the
+   * settings, under the key shape the app uses. */
+  async function renderWorkedOut(
+    queryKey: readonly unknown[],
+    fetch: () => Promise<string>
+  ) {
+    const hook = renderHook(
+      () => useQuery({ queryKey, queryFn: fetch, staleTime: Infinity }),
+      { wrapper: createQueryWrapper(queryClient) }
+    );
+    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+    return hook;
+  }
+
   test('reloads what the server works out from the settings only when they changed', async () => {
     await renderLoadedSettings();
-    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
-    const workedOut = [
-      cycleOverviewQueryKey,
+    const fetches = [
+      [...cycleOverviewQueryKey, 'today'],
       cycleInsightsQueryKey,
-      cycleFertilityQueryKey,
-    ];
+      [...cycleFertilityQueryKey, 'today'],
+    ].map((queryKey) => ({
+      queryKey,
+      fetch: jest.fn<Promise<string>, []>().mockResolvedValue('worked out'),
+    }));
+    for (const { queryKey, fetch } of fetches) {
+      await renderWorkedOut(queryKey, fetch);
+    }
 
     mockGetSettings.mockResolvedValueOnce({ ...cycleOff });
     await act(() => refreshCycleSettings(queryClient));
-    expect(invalidate).toHaveBeenCalledTimes(1);
-    expect(invalidate).toHaveBeenCalledWith(
-      { queryKey: cycleSettingsQueryKey, exact: true },
-      { cancelRefetch: false }
-    );
+    for (const { fetch } of fetches) expect(fetch).toHaveBeenCalledTimes(1);
 
     mockGetSettings.mockResolvedValueOnce(cycleOn);
     await act(() => refreshCycleSettings(queryClient));
-    for (const queryKey of workedOut) {
-      expect(invalidate).toHaveBeenCalledWith({ queryKey });
+    for (const { fetch } of fetches) {
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     }
+  });
+
+  test('tries again, on the next refresh, a reload of what the server works out that failed', async () => {
+    await renderLoadedSettings();
+    const getFertility = jest
+      .fn<Promise<string>, []>()
+      .mockResolvedValueOnce('from the old settings')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce('from the new settings');
+    const fertility = await renderWorkedOut(
+      [...cycleFertilityQueryKey, 'today'],
+      getFertility
+    );
+
+    // The settings change lands, the fertility reload does not.
+    mockGetSettings.mockResolvedValueOnce(cycleOn);
+    await act(() => refreshCycleSettings(queryClient));
+    await waitFor(() => expect(fertility.result.current.isError).toBe(true));
+    expect(fertility.result.current.data).toBe('from the old settings');
+
+    // Next return: the settings are the same, the failed reload is retried.
+    mockGetSettings.mockResolvedValueOnce({ ...cycleOn });
+    await act(() => refreshCycleSettings(queryClient));
+    await waitFor(() =>
+      expect(fertility.result.current.data).toBe('from the new settings')
+    );
+
+    // Once it has landed, an unchanged refresh leaves it alone.
+    mockGetSettings.mockResolvedValueOnce({ ...cycleOn });
+    await act(() => refreshCycleSettings(queryClient));
+    expect(getFertility).toHaveBeenCalledTimes(3);
   });
 
   test('settles only once what the server works out has reloaded, so a pull waits for it', async () => {

@@ -46,12 +46,30 @@ const startCycleSettingsWrite = (queryClient: QueryClient) =>
   startedOn(queryClient, cycleSettingsQueryKey);
 
 /** The server works these out from the settings (mode, lengths, overrides). */
+const WORKED_OUT_FROM_SETTINGS = [
+  cycleOverviewQueryKey,
+  cycleInsightsQueryKey,
+  cycleFertilityQueryKey,
+] as const;
+
 const reloadWorkedOutFromSettings = (queryClient: QueryClient) =>
-  Promise.all([
-    queryClient.invalidateQueries({ queryKey: cycleOverviewQueryKey }),
-    queryClient.invalidateQueries({ queryKey: cycleInsightsQueryKey }),
-    queryClient.invalidateQueries({ queryKey: cycleFertilityQueryKey }),
-  ]);
+  Promise.all(
+    WORKED_OUT_FROM_SETTINGS.map((queryKey) =>
+      queryClient.invalidateQueries({ queryKey })
+    )
+  );
+
+/** Tries again a reload of these that has not landed: a failed fetch leaves
+ * its query invalidated, and one already on its way is kept. */
+const retryUnfinishedWorkedOutReloads = (queryClient: QueryClient) =>
+  Promise.all(
+    WORKED_OUT_FROM_SETTINGS.map((queryKey) =>
+      queryClient.invalidateQueries(
+        { queryKey, predicate: (query) => query.state.isInvalidated },
+        { cancelRefetch: false }
+      )
+    )
+  );
 
 const showSavedCycleSettings = (
   queryClient: QueryClient,
@@ -123,7 +141,8 @@ export function useCycleSettingsQuery() {
  * Reloads the cycle settings for every reader (#3864), so a change made on
  * the website or another phone shows here, and when they changed, what the
  * server works out from them (the open Cycle screens' overview, insights and
- * fertility). Skipped while no server is known to answer (the reconnect in
+ * fertility); when they did not, only those whose last reload failed.
+ * Skipped while no server is known to answer (the reconnect in
  * `queryClient.ts` reloads everything anyway, and the app can be on
  * Onboarding with no server at all) and while a cycle settings write is
  * queued or on its way, whose answer is newer than any read started now. A
@@ -145,9 +164,12 @@ export async function refreshCycleSettings(
     { cancelRefetch: false }
   );
   // Structural sharing keeps the cached object when the answer is the same,
-  // and a failed read keeps it too.
+  // and a failed read keeps it too. An earlier change whose reload of these
+  // failed would otherwise leave an open Cycle screen on the old settings.
   if (queryClient.getQueryData(cycleSettingsQueryKey) !== before) {
     await reloadWorkedOutFromSettings(queryClient);
+  } else {
+    await retryUnfinishedWorkedOutReloads(queryClient);
   }
 }
 
