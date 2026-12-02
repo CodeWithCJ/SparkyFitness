@@ -48,6 +48,10 @@ jest.mock('expo-network', () => ({
   },
 }));
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
+// Presses are written with the account that is active when they are handled.
+jest.mock('../../src/services/storage', () => ({
+  getActiveServerConfig: jest.fn(async () => ({ id: 'server-a' })),
+}));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {

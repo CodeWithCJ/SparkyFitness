@@ -7,7 +7,12 @@ import {
   within,
 } from '@testing-library/react-native';
 import FeatureSettingsScreen from '../../src/screens/FeatureSettingsScreen';
-import type { FeatureKey } from '@workspace/shared';
+import {
+  FEATURE_KEYS,
+  featureStorage,
+  isFeatureOffered,
+  type FeatureKey,
+} from '@workspace/shared';
 import type { CycleSwitchState } from '../../src/hooks/useMobileFeatures';
 import type { FeatureChoiceState } from '../../src/hooks/useFeatureChoices';
 import { initializeI18n } from '../../src/localization/i18n';
@@ -74,6 +79,12 @@ jest.mock('../../src/hooks/useFeatureChoices', () => ({
 }));
 
 const renderScreen = () => render(<FeatureSettingsScreen {...({} as never)} />);
+
+// One row each for the features switched per platform (`feature_choices`)
+// that this app offers.
+const CHOICE_FEATURE_COUNT = FEATURE_KEYS.filter(
+  (key) => featureStorage(key) === 'choices' && isFeatureOffered(key, 'mobile')
+).length;
 
 const featureRow = (feature: FeatureKey) =>
   within(screen.getByTestId(`feature-row-${feature}`));
@@ -154,6 +165,7 @@ describe('FeatureSettingsScreen', () => {
         /Only this app\. The website has its own switch\./
       )
     ).toBeTruthy();
+    expect(screen.getByLabelText('Blood pressure').props.value).toBe(true);
   });
 
   it('turns lab results off in this app', () => {
@@ -204,8 +216,71 @@ describe('FeatureSettingsScreen', () => {
       'feature-row-medications',
       'feature-row-labResults',
       'feature-row-immunizations',
+      'feature-row-bloodPressure',
+      'feature-row-oralCare',
+      'feature-row-mindfulness',
       'feature-row-aiCoaches',
     ]);
+  });
+
+  it('lists mindfulness, on by default', () => {
+    renderScreen();
+    const toggle = screen.getByLabelText('Mindfulness');
+    expect(toggle.props.value).toBe(true);
+    expect(toggle.props.disabled).toBe(false);
+    expect(
+      featureRow('mindfulness').getByText(
+        /Log breathing and meditation sessions, with a breathing pacer and a meditation timer\./
+      )
+    ).toBeTruthy();
+  });
+
+  it('turns mindfulness off in this app, and back on', () => {
+    const { unmount } = renderScreen();
+    fireEvent(
+      screen.getByTestId('feature-switch-mindfulness'),
+      'valueChange',
+      false
+    );
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('mindfulness', false);
+    unmount();
+
+    mockFeaturesOff = new Set<FeatureKey>(['mindfulness']);
+    renderScreen();
+    const toggle = screen.getByTestId('feature-switch-mindfulness');
+    expect(toggle.props.value).toBe(false);
+    fireEvent(toggle, 'valueChange', true);
+    expect(mockSetFeatureOn).toHaveBeenLastCalledWith('mindfulness', true);
+  });
+
+  it('lists oral care, on by default, and says brushing reminders follow it', () => {
+    renderScreen();
+    const toggle = screen.getByLabelText('Oral care');
+    expect(toggle.props.value).toBe(true);
+    expect(toggle.props.disabled).toBe(false);
+    expect(
+      featureRow('oralCare').getByText(
+        /While it is off, brushing reminders stop and come back when you turn it on\./
+      )
+    ).toBeTruthy();
+  });
+
+  it('turns oral care off in this app, and back on', () => {
+    const { unmount } = renderScreen();
+    fireEvent(
+      screen.getByTestId('feature-switch-oralCare'),
+      'valueChange',
+      false
+    );
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('oralCare', false);
+    unmount();
+
+    mockFeaturesOff = new Set<FeatureKey>(['oralCare']);
+    renderScreen();
+    const toggle = screen.getByTestId('feature-switch-oralCare');
+    expect(toggle.props.value).toBe(false);
+    fireEvent(toggle, 'valueChange', true);
+    expect(mockSetFeatureOn).toHaveBeenLastCalledWith('oralCare', true);
   });
 
   it('turns coaches on in this app', () => {
@@ -258,10 +333,9 @@ describe('FeatureSettingsScreen', () => {
     expect(screen.getByTestId('feature-switch-labResults').props.disabled).toBe(
       true
     );
-    // One under each switch that reads the choices: medications, lab results,
-    // immunizations, coaches.
+    // One under each switch that reads the choices.
     const retries = screen.getAllByText('Retry');
-    expect(retries).toHaveLength(4);
+    expect(retries).toHaveLength(CHOICE_FEATURE_COUNT);
     fireEvent.press(retries[1]);
     expect(mockReloadChoices).toHaveBeenCalledTimes(1);
   });

@@ -24,6 +24,8 @@ import ImmunizationFormScreen from '../screens/ImmunizationFormScreen';
 import ImmunizationImportScreen from '../screens/ImmunizationImportScreen';
 import ImmunizationsScreen from '../screens/ImmunizationsScreen';
 import LabReportImportScreen from '../screens/LabReportImportScreen';
+import BloodPressureAddScreen from '../screens/BloodPressureAddScreen';
+import BloodPressureScreen from '../screens/BloodPressureScreen';
 import LabResultAddScreen from '../screens/LabResultAddScreen';
 import LabResultDetailScreen from '../screens/LabResultDetailScreen';
 import LabResultsScreen from '../screens/LabResultsScreen';
@@ -175,6 +177,8 @@ export const SafeLabReportImport = withErrorBoundary(LabReportImportScreen, 'Lab
 export const SafeImmunizations = withErrorBoundary(ImmunizationsScreen, 'Immunizations', { canGoBack: true });
 export const SafeImmunizationForm = withErrorBoundary(ImmunizationFormScreen, 'ImmunizationForm', { canGoBack: true });
 export const SafeImmunizationImport = withErrorBoundary(ImmunizationImportScreen, 'ImmunizationImport', { canGoBack: true });
+export const SafeBloodPressure = withErrorBoundary(BloodPressureScreen, 'BloodPressure', { canGoBack: true });
+export const SafeBloodPressureAdd = withErrorBoundary(BloodPressureAddScreen, 'BloodPressureAdd', { canGoBack: true });
 export const SafeLabResults = withErrorBoundary(LabResultsScreen, 'LabResults', { canGoBack: true });
 export const SafeChallenges = withErrorBoundary(ChallengesScreen, 'Challenges', { canGoBack: true });
 export const SafeChallengeDetail = withErrorBoundary(ChallengeDetailScreen, 'ChallengeDetail', { canGoBack: true });

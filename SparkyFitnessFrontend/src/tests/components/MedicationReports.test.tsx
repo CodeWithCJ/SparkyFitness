@@ -70,6 +70,8 @@ jest.mock('recharts', () => {
   );
   const Nothing = () => null;
   return {
+    useXAxisScale: () => undefined,
+    usePlotArea: () => undefined,
     ResponsiveContainer: Container,
     LineChart: Container,
     BarChart: Container,

@@ -12,7 +12,11 @@ import {
 } from '../../offline/collections';
 import { withOfflineFallback } from '../../offline/withOfflineFallback';
 import { ApiError } from './errors';
-import { getActiveServerConfig, proxyHeadersToRecord } from '../storage';
+import {
+  getActiveServerConfig,
+  proxyHeadersToRecord,
+  type ServerConfig,
+} from '../storage';
 import { getAuthHeaders, notifySessionExpired } from './authService';
 import { addLog } from '../LogService';
 import { UPLOAD_TIMEOUT_MS, fetchWithTimeout } from '../../utils/concurrency';
@@ -783,7 +787,9 @@ export const attachExerciseEntryWatchTelemetry = async (
  */
 export const setExerciseEntryEffort = async (
   exerciseEntryId: string,
-  rating: number
+  rating: number,
+  /** Pins a write that starts later to the server the entry belongs to. */
+  serverConfig?: ServerConfig
 ): Promise<void> => {
   return apiFetch<void>({
     endpoint: `/api/exercise-entries/${exerciseEntryId}/effort`,
@@ -791,6 +797,24 @@ export const setExerciseEntryEffort = async (
     operation: 'set exercise entry effort',
     method: 'POST',
     body: { rating },
+    serverConfig,
+  });
+};
+
+/**
+ * Leaves one run out of the estimated VO2 max, or puts it back. Only that
+ * entry changes: it still counts as a run for distance, load and power.
+ */
+export const setExerciseEntryVo2Estimate = async (
+  exerciseEntryId: string,
+  excluded: boolean
+): Promise<void> => {
+  return apiFetch<void>({
+    endpoint: `/api/exercise-entries/${exerciseEntryId}/vo2-estimate`,
+    serviceName: 'Exercise API',
+    operation: 'set exercise entry VO2 estimate',
+    method: 'POST',
+    body: { excluded },
   });
 };
 

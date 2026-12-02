@@ -374,7 +374,7 @@ class WearOsParityTest {
     }
 
     @Test
-    fun `macro goals parse for complications and NOW_PLAYING page inserts automatically when workoutActive is true`() {
+    fun `macro goals parse for complications and active workout pins WORKOUT last when system media controls are available`() {
         val rawCtx = JSONObject().apply {
             put("today", "2026-10-19")
             put("caloriesConsumed", 1800.0)
@@ -404,13 +404,14 @@ class WearOsParityTest {
         assertEquals(55.0, ctx.nutrition!!.fat.consumed, 0.01)
 
         val idlePages = ctx.visiblePages(workoutActive = false)
-        assertFalse(idlePages.contains(WatchPage.NOW_PLAYING))
+        assertEquals(1, idlePages.indexOf(WatchPage.WORKOUT))
 
-        val activePages = ctx.visiblePages(workoutActive = true)
-        assertTrue(activePages.contains(WatchPage.NOW_PLAYING))
-        val workoutIdx = activePages.indexOf(WatchPage.WORKOUT)
-        val nowPlayingIdx = activePages.indexOf(WatchPage.NOW_PLAYING)
-        assertEquals(workoutIdx + 1, nowPlayingIdx)
+        val unpinnedActivePages = ctx.visiblePages(workoutActive = true, pinWorkoutLast = false)
+        assertEquals(1, unpinnedActivePages.indexOf(WatchPage.WORKOUT))
+
+        val pinnedActivePages = ctx.visiblePages(workoutActive = true, pinWorkoutLast = true)
+        assertEquals(WatchPage.WORKOUT, pinnedActivePages.last())
+        assertEquals(idlePages.size, pinnedActivePages.size)
     }
 
     @Test
@@ -662,174 +663,6 @@ class WearOsParityTest {
         assertEquals(listOf("medications"), restored.hiddenPages)
         assertEquals(listOf("medications"), restored.offFeatures)
         assertFalse(restored.visiblePages(workoutActive = false).contains(WatchPage.MEDICATIONS))
-    }
-
-    @Test
-    fun `phone media state parses metadata, volume percentage, and outbound payloads`() {
-        val fullJson = JSONObject().apply {
-            put("type", "mediaState")
-            put("title", "  Blinding Lights  ")
-            put("artist", "The Weeknd")
-            put("album", "After Hours")
-            put("appName", "Symfonium")
-            put("isPlaying", true)
-            put("volume", 9)
-            put("maxVolume", 15)
-            put("hasSession", true)
-            put("hasMetadataAccess", true)
-            put("epoch", 1760000000000.0)
-            put("seq", 7.0)
-            put("updatedAt", 1760000000000.0)
-        }
-        val state = ContextPayloadMapper.parsePhoneMediaState(fullJson)
-        assertEquals("Blinding Lights", state.title)
-        assertEquals("The Weeknd", state.artist)
-        assertEquals("After Hours", state.album)
-        assertEquals("Symfonium", state.appName)
-        assertEquals("The Weeknd", state.secondaryLabel)
-        assertTrue(state.isPlaying)
-        assertEquals(60, state.volumePercent)
-        assertTrue(state.hasSession)
-        assertTrue(state.hasMetadataAccess)
-        assertEquals(1760000000000L, state.epoch)
-        assertEquals(7L, state.seq)
-
-        val fallbackJson = JSONObject().apply {
-            put("type", "mediaState")
-            put("isPlaying", true)
-            put("volume", 20)
-            put("maxVolume", 15)
-            put("hasSession", true)
-            put("hasMetadataAccess", false)
-        }
-        val fallback = ContextPayloadMapper.parsePhoneMediaState(fallbackJson)
-        assertNull(fallback.title)
-        assertNull(fallback.secondaryLabel)
-        assertEquals(15, fallback.volume)
-        assertEquals(100, fallback.volumePercent)
-        assertFalse(fallback.hasMetadataAccess)
-        assertEquals(0L, fallback.epoch)
-        assertEquals(0L, fallback.seq)
-
-        val noArtist = PhoneMediaState(title = "Track", artist = "  ", appName = "Symfonium")
-        assertEquals("Symfonium", noArtist.secondaryLabel)
-
-        val control = OutboundPayloads.mediaControl("next")
-        assertEquals("mediaControl", control.getString("type"))
-        assertEquals("next", control.getString("action"))
-        assertFalse(control.has("steps"))
-
-        val multiStepVol = OutboundPayloads.mediaControl("volumeUp", steps = 3)
-        assertEquals("volumeUp", multiStepVol.getString("action"))
-        assertEquals(3, multiStepVol.getInt("steps"))
-
-        val req = OutboundPayloads.mediaStateRequest(active = true, epoch = 100L, visitId = 42L)
-        assertEquals("mediaStateRequest", req.getString("type"))
-        assertTrue(req.getBoolean("active"))
-        assertEquals(100L, req.getDouble("epoch").toLong())
-        assertEquals(42L, req.getDouble("visitId").toLong())
-    }
-
-    @Test
-    fun `media snapshot ordering rejects stale seq within epoch and accepts new epoch across clock rollback`() {
-        val current = PhoneMediaState(title = "Current", epoch = 200L, seq = 5L, updatedAtMs = 5000L)
-
-        // First snapshot is always accepted.
-        assertTrue(MediaControlLogic.shouldAcceptSnapshot(current, null))
-        // Newer seq in same epoch is accepted, even if wall clock jumped backward.
-        assertTrue(
-            MediaControlLogic.shouldAcceptSnapshot(
-                PhoneMediaState(title = "Next", epoch = 200L, seq = 6L, updatedAtMs = 1000L),
-                current
-            )
-        )
-        // Reordered earlier seq in same epoch is rejected.
-        assertFalse(
-            MediaControlLogic.shouldAcceptSnapshot(
-                PhoneMediaState(title = "Stale", epoch = 200L, seq = 4L, updatedAtMs = 9000L),
-                current
-            )
-        )
-        // Higher producer epoch (phone restart) is accepted even with lower seq and earlier clock.
-        assertTrue(
-            MediaControlLogic.shouldAcceptSnapshot(
-                PhoneMediaState(title = "Restarted", epoch = 201L, seq = 1L, updatedAtMs = 1000L),
-                current
-            )
-        )
-        // Delayed delivery from a retired producer epoch is rejected.
-        assertFalse(
-            MediaControlLogic.shouldAcceptSnapshot(
-                PhoneMediaState(title = "OldEpoch", epoch = 199L, seq = 99L, updatedAtMs = 9999L),
-                current
-            )
-        )
-        // Legacy snapshots without epoch fall back to updatedAtMs.
-        val legacyCurrent = PhoneMediaState(title = "Legacy", updatedAtMs = 5000L)
-        assertTrue(
-            MediaControlLogic.shouldAcceptSnapshot(
-                PhoneMediaState(title = "LegacyNew", updatedAtMs = 5001L),
-                legacyCurrent
-            )
-        )
-        assertFalse(
-            MediaControlLogic.shouldAcceptSnapshot(
-                PhoneMediaState(title = "LegacyOld", updatedAtMs = 4999L),
-                legacyCurrent
-            )
-        )
-    }
-
-    @Test
-    fun `media control target resolves phone by default and falls back to watch when offline or watch plays locally`() {
-        val phonePlaying = PhoneMediaState(isPlaying = true, hasSession = true)
-        val phonePaused = PhoneMediaState(isPlaying = false, hasSession = true)
-
-        assertEquals(
-            MediaTarget.PHONE,
-            MediaControlLogic.resolveEffectiveTarget(
-                manualTarget = null,
-                phoneReachable = true,
-                watchMusicActive = false,
-                phoneMedia = phonePlaying
-            )
-        )
-        assertEquals(
-            MediaTarget.WATCH,
-            MediaControlLogic.resolveEffectiveTarget(
-                manualTarget = null,
-                phoneReachable = true,
-                watchMusicActive = true,
-                phoneMedia = phonePaused
-            )
-        )
-        assertEquals(
-            MediaTarget.PHONE,
-            MediaControlLogic.resolveEffectiveTarget(
-                manualTarget = null,
-                phoneReachable = true,
-                watchMusicActive = true,
-                phoneMedia = phonePlaying
-            )
-        )
-        assertEquals(
-            MediaTarget.WATCH,
-            MediaControlLogic.resolveEffectiveTarget(
-                manualTarget = MediaTarget.PHONE,
-                phoneReachable = false,
-                watchMusicActive = false,
-                phoneMedia = phonePlaying
-            )
-        )
-        assertEquals(
-            MediaTarget.WATCH,
-            MediaControlLogic.resolveEffectiveTarget(
-                manualTarget = MediaTarget.WATCH,
-                phoneReachable = true,
-                watchMusicActive = false,
-                phoneMedia = phonePlaying
-            )
-        )
     }
 
     @Test
@@ -7181,5 +7014,129 @@ class WearOsParityTest {
                 mtlsDisabled = true
             )
         )
+    }
+
+    @Test
+    fun fastingStartClientIdUuidAndCompletedReplayParity() {
+        val validUuid = "550e8400-e29b-41d4-a716-446655440000"
+        assertTrue(WearDirectApiClient.isValidUuid(validUuid))
+        assertTrue(WearDirectApiClient.isValidUuid("  $validUuid  "))
+        assertFalse(WearDirectApiClient.isValidUuid(""))
+        assertFalse(WearDirectApiClient.isValidUuid("fast-123"))
+
+        // buildFastStartRequestBody includes client_id only for valid UUIDs
+        val withUuid = WearDirectApiClient.buildFastStartRequestBody(1_700_000_000_000L, 1_700_057_600_000L, "16:8 Leangains", validUuid)
+        assertEquals(validUuid, withUuid.getString("client_id"))
+        val withoutUuid = WearDirectApiClient.buildFastStartRequestBody(1_700_000_000_000L, 1_700_057_600_000L, "16:8 Leangains", "synthetic-id")
+        assertFalse(withoutUuid.has("client_id"))
+
+        // parseFastJson returns null to true for COMPLETED or ended fasts
+        val completedJson = JSONObject()
+            .put("id", "f-1")
+            .put("start_time", "2026-11-26T00:00:00.000Z")
+            .put("target_end_time", "2026-11-26T16:00:00.000Z")
+            .put("fasting_type", "16:8 Leangains")
+            .put("status", "COMPLETED")
+            .toString()
+        assertTrue(WearDirectApiClient.isCompletedFastJson(completedJson))
+        assertEquals(null to true, WearDirectApiClient.parseFastJson(completedJson))
+
+        val endedJson = JSONObject()
+            .put("id", "f-2")
+            .put("start_time", "2026-11-26T00:00:00.000Z")
+            .put("end_time", "2026-11-26T10:00:00.000Z")
+            .put("fasting_type", "16:8 Leangains")
+            .toString()
+        assertTrue(WearDirectApiClient.isCompletedFastJson(endedJson))
+        assertEquals(null to true, WearDirectApiClient.parseFastJson(endedJson))
+
+        // CANCELLED without end_time is terminal; ACTIVE with end_time remains active (matches /current)
+        val cancelledJson = JSONObject()
+            .put("id", "f-cancel")
+            .put("start_time", "2026-11-26T00:00:00.000Z")
+            .put("fasting_type", "16:8 Leangains")
+            .put("status", "CANCELLED")
+            .toString()
+        assertTrue(WearDirectApiClient.isCompletedFastJson(cancelledJson))
+        assertEquals(null to true, WearDirectApiClient.parseFastJson(cancelledJson))
+
+        val activeWithEndTimeJson = JSONObject()
+            .put("id", "f-active-end")
+            .put("start_time", "2026-11-26T00:00:00.000Z")
+            .put("end_time", "2026-11-26T10:00:00.000Z")
+            .put("fasting_type", "16:8 Leangains")
+            .put("status", "ACTIVE")
+            .toString()
+        assertFalse(WearDirectApiClient.isCompletedFastJson(activeWithEndTimeJson))
+        val (parsedActiveWithEnd, activeWithEndKnown) = WearDirectApiClient.parseFastJson(activeWithEndTimeJson)
+        assertTrue(activeWithEndKnown)
+        assertEquals("f-active-end", parsedActiveWithEnd?.id)
+
+        // Replaying an already-completed fast never revives it on the watch (re-fetches /api/fasting/current)
+        val outcomeNull = WearDirectApiClient.resolveFastStartOutcome(
+            startResBody = completedJson,
+            fetchLatestCurrent = { "null" }
+        )
+        assertTrue(outcomeNull is DirectWriteOutcome.Applied)
+        val appliedNull = outcomeNull as DirectWriteOutcome.Applied
+        assertNull(appliedNull.fast)
+        assertTrue(appliedNull.fastUpdated)
+        assertEquals("terminal", appliedNull.fastStartOutcome)
+
+        // Unreadable 2xx start body also queries /api/fasting/current instead of fabricating a timer
+        val outcomeUnreadable = WearDirectApiClient.resolveFastStartOutcome(
+            startResBody = null,
+            fetchLatestCurrent = { "null" }
+        )
+        assertTrue(outcomeUnreadable is DirectWriteOutcome.Applied)
+        val appliedUnreadable = outcomeUnreadable as DirectWriteOutcome.Applied
+        assertNull(appliedUnreadable.fast)
+        assertTrue(appliedUnreadable.fastUpdated)
+        assertEquals("terminal", appliedUnreadable.fastStartOutcome)
+
+        // Unreadable 2xx start body that re-fetches an unrelated active fast reports superseded
+        val outcomeSuperseded = WearDirectApiClient.resolveFastStartOutcome(
+            startResBody = null,
+            clientId = validUuid,
+            requestedStartedAtMs = 1_700_000_000_000L,
+            fetchLatestCurrent = { activeWithEndTimeJson }
+        )
+        assertTrue(outcomeSuperseded is DirectWriteOutcome.Applied)
+        assertEquals("superseded", (outcomeSuperseded as DirectWriteOutcome.Applied).fastStartOutcome)
+
+        // Direct sync notice forwards fastStartOutcome and fastId when present
+        val terminalNotice = WearSessionManager.buildDirectSyncNotice(
+            domain = "fasting",
+            ownerId = "srv-1",
+            entryDate = null,
+            clientId = validUuid,
+            fastStartOutcome = "terminal"
+        )
+        assertEquals("terminal", terminalNotice.getString("fastStartOutcome"))
+        assertFalse(terminalNotice.has("fastId"))
+
+        val confirmedNotice = WearSessionManager.buildDirectSyncNotice(
+            domain = "fasting",
+            ownerId = "srv-1",
+            entryDate = null,
+            clientId = validUuid,
+            fastStartOutcome = "confirmed",
+            fastId = "fast-123"
+        )
+        assertEquals("confirmed", confirmedNotice.getString("fastStartOutcome"))
+        assertEquals("fast-123", confirmedNotice.getString("fastId"))
+
+        // Transient failure or invalid JSON on re-fetch falls back so the idempotent clientId stays persisted and retries
+        val outcomeTransient = WearDirectApiClient.resolveFastStartOutcome(
+            startResBody = endedJson,
+            fetchLatestCurrent = { null }
+        )
+        assertEquals(DirectWriteOutcome.FallbackToPhone, outcomeTransient)
+
+        val outcomeInvalid = WearDirectApiClient.resolveFastStartOutcome(
+            startResBody = endedJson,
+            fetchLatestCurrent = { "{}" }
+        )
+        assertEquals(DirectWriteOutcome.FallbackToPhone, outcomeInvalid)
     }
 }

@@ -7,9 +7,9 @@ const BUILT_IN_MARKER_KEYS = new Set(LAB_MARKER_PRESETS.map((p) => p.key));
 export const labResultSourceSchema = z.enum(['manual', 'report', 'fhir']);
 export type LabResultSource = z.infer<typeof labResultSourceSchema>;
 
-const dateStringSchema = calendarDaySchema;
-const unitSchema = z.string().trim().max(40);
-const rangeBoundSchema = z.number().finite().nullable().optional();
+export const dateStringSchema = calendarDaySchema;
+export const unitSchema = z.string().trim().max(40);
+export const rangeBoundSchema = z.number().finite().nullable().optional();
 
 type RangeFields = {
   ref_range_low?: number | null;

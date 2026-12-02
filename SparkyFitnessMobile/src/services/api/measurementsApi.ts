@@ -26,6 +26,7 @@ import type {
 import type {
   CustomCategory,
   CustomMeasurementEntry,
+  CustomMeasurementRangeRow,
   LatestManualCustomEntry,
   SaveCustomCategoryPayload,
   SaveCustomMeasurementPayload,
@@ -444,8 +445,8 @@ export const fetchCustomMeasurementsRange = async (
   categoryId: string,
   startDate: string,
   endDate: string
-): Promise<CustomMeasurementEntry[]> => {
-  return apiFetch<CustomMeasurementEntry[]>({
+): Promise<CustomMeasurementRangeRow[]> => {
+  return apiFetch<CustomMeasurementRangeRow[]>({
     endpoint: `/api/measurements/custom-measurements-range/${encodeURIComponent(categoryId)}/${startDate}/${endDate}`,
     serviceName: 'Measurements API',
     operation: 'fetch custom measurements range',
@@ -460,9 +461,15 @@ export const fetchCustomMeasurementsRange = async (
 export const fetchDailyVo2Max = async (
   startDate: string,
   endDate: string
-): Promise<{ entry_date: string; vo2_max: number | null }[]> => {
+): Promise<
+  { entry_date: string; vo2_max: number | null; source_provider?: string }[]
+> => {
   const response = await apiFetch<{
-    data: { entry_date: string; vo2_max: number | null }[];
+    data: {
+      entry_date: string;
+      vo2_max: number | null;
+      source_provider?: string;
+    }[];
   }>({
     endpoint: `/api/generic-health/metrics?startDate=${startDate}&endDate=${endDate}`,
     serviceName: 'Measurements API',
@@ -607,6 +614,29 @@ export const changeWaterIntake = async (params: {
       entry_date: params.entryDate,
       change_drinks: params.changeDrinks,
       container_id: params.containerId,
+      ...(params.clientId ? { client_id: params.clientId } : {}),
+    },
+  });
+};
+
+/** Logs a one-off amount with no container (#3734). */
+export const logCustomWaterAmount = async (params: {
+  entryDate: string;
+  waterMl: number;
+  /** Replay key from the mobile offline queue. */
+  clientId?: string;
+  /** Send to this server, not whichever is active when the request goes out. */
+  serverConfig?: ServerConfig;
+}): Promise<WaterIntakeResponse> => {
+  return apiFetch<WaterIntakeResponse>({
+    endpoint: '/api/v2/measurements/water-intake/custom',
+    serviceName: 'Measurements API',
+    operation: 'log custom water amount',
+    method: 'POST',
+    serverConfig: params.serverConfig,
+    body: {
+      entry_date: params.entryDate,
+      water_ml: params.waterMl,
       ...(params.clientId ? { client_id: params.clientId } : {}),
     },
   });

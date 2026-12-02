@@ -30,6 +30,7 @@ import injectionRepository from '../../models/injectionRepository.js';
 import titrationRepository from '../../models/titrationRepository.js';
 import glp1Service from '../../services/glp1Service.js';
 import medicationEntryRepository from '../../models/medicationEntryRepository.js';
+import { MedicationEntryReferenceError } from '../../utils/medicationEntryErrors.js';
 import medicationDisplayPreferenceRepository from '../../models/medicationDisplayPreferenceRepository.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import {
@@ -651,6 +652,19 @@ const listEntries: RequestHandler = async (req, res, next) => {
   }
 };
 
+// An entry that names a medication or schedule the caller does not own is a
+// client error, not a server one: 404 for the medication, 400 for the schedule.
+const respondEntryReferenceError = (
+  res: Parameters<RequestHandler>[1],
+  error: unknown
+): boolean => {
+  if (!(error instanceof MedicationEntryReferenceError)) return false;
+  res
+    .status(error.reason === 'medication_not_found' ? 404 : 400)
+    .json({ error: error.message });
+  return true;
+};
+
 const createEntry: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateMedicationEntryBodySchema.safeParse(req.body);
@@ -669,6 +683,7 @@ const createEntry: RequestHandler = async (req, res, next) => {
     );
     res.status(201).json(entry);
   } catch (error) {
+    if (respondEntryReferenceError(res, error)) return;
     next(error);
   }
 };
@@ -690,6 +705,7 @@ const updateEntry: RequestHandler = async (req, res, next) => {
     }
     res.json(entry);
   } catch (error) {
+    if (respondEntryReferenceError(res, error)) return;
     next(error);
   }
 };

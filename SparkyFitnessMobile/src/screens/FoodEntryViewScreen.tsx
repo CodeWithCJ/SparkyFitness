@@ -85,6 +85,8 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import {
   buildLocalUnitVariants,
   convertEquivalentVariantQuantity,
+  equivalentQuantityOnSwitch,
+  formatConvertedQuantity,
   formatServingSizeDisplay,
   buildLocalVariantOptions,
   formatServingUnit,
@@ -677,14 +679,25 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
         (candidate: FoodVariantDetail) => candidate.id === variantId
       );
       setCreatedVariantOverride(null);
+      const sameFoodAmount = equivalentQuantityOnSwitch(
+        variants,
+        selectedVariantId,
+        variantId,
+        parseDecimalInput(quantityText) || 0,
+        displayValues
+      );
       updateEdit({
         selectedVariantId: variantId,
         adjustedValues: null,
         adjustedCustomNutrients: undefined,
-        ...(variant ? { quantityText: String(variant.serving_size) } : {}),
+        ...(sameFoodAmount !== undefined
+          ? { quantityText: formatConvertedQuantity(sameFoodAmount) }
+          : variant
+            ? { quantityText: String(variant.serving_size) }
+            : {}),
       });
     },
-    [updateEdit, variants]
+    [updateEdit, variants, selectedVariantId, quantityText, displayValues]
   );
 
   const updateQuantityText = (text: string) => {

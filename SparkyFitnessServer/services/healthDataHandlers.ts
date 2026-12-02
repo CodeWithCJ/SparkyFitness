@@ -18,6 +18,10 @@ import * as mindfulnessRepository from '../models/mindfulnessRepository.js';
 import * as oralCareRepository from '../models/oralCareRepository.js';
 import { resolveActivityMapping } from './workoutActivityMapping.js';
 import {
+  recordSyncedBloodPressure,
+  type SyncedBloodPressureReading,
+} from './bloodPressureSyncService.js';
+import {
   computeTimeInZones,
   bucketsFromAppleWorkoutZones,
   appleWorkoutZonesFromWire,
@@ -26,6 +30,7 @@ import {
   type HrZoneBucket,
 } from '@workspace/shared';
 import heartRateZoneService from './heartRateZoneService.js';
+import { HEALTH_TYPE_DISPLAY_NAMES } from '../utils/healthCategoryDisplayNames.js';
 import {
   deriveLaps,
   deriveWorkoutTelemetry,
@@ -522,14 +527,6 @@ export interface HealthTypeHandler {
 
 // ── Category resolution ─────────────────────────────────────────────────────
 
-// Friendly display names for health-derived categories whose `type` key is technical.
-// Surfaced via custom_categories.display_name, which the web renders as
-// `display_name || name` across check-in, reports, and CSV export.
-export const HEALTH_TYPE_DISPLAY_NAMES: Record<string, string> = {
-  HRV: 'HRV (RMSSD)',
-  HRV_SDNN: 'HRV (SDNN)',
-};
-
 /**
  * Request-scoped category resolver: fetches the user's categories once per
  * request and answers subsequent lookups (and remembers creations) from a
@@ -845,6 +842,59 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     ? todayInZone(await loadUserTimezone(ctx.userId))
     : null;
   const bodyWaterPercentages = await resolveBodyWaterPercentages(entries, ctx);
+
+  // For clinical_import entries, skip weight and height on days that already
+  // have a value in check_in_measurements (or from another entry on that day)
+  // so a multi-year clinical export never silently overwrites a person's own
+  // check-in readings.
+  const clinicalDates = [
+    ...new Set(
+      entries
+        .filter((e) => {
+          if (e.entry?.source !== 'clinical_import' || !e.parsedDate) {
+            return false;
+          }
+          const canonical = TYPE_ALIASES[e.entry?.type] ?? e.entry?.type;
+          return canonical === 'weight' || canonical === 'height';
+        })
+        .map((e) => e.parsedDate)
+    ),
+  ].sort();
+  const occupiedWeightDates = new Set<string>();
+  const occupiedHeightDates = new Set<string>();
+  if (clinicalDates.length > 0) {
+    const existingRows =
+      (await measurementRepository.getCheckInMeasurementsByDateRange(
+        ctx.userId,
+        clinicalDates[0],
+        clinicalDates[clinicalDates.length - 1],
+        ctx.actingUserId ?? null
+      )) ?? [];
+    for (const row of existingRows) {
+      const dateKey =
+        row.entry_date instanceof Date
+          ? row.entry_date.toISOString().slice(0, 10)
+          : String(row.entry_date).slice(0, 10);
+      if (Number(row.weight) > 0) {
+        occupiedWeightDates.add(dateKey);
+      }
+      if (Number(row.height) > 0) {
+        occupiedHeightDates.add(dateKey);
+      }
+    }
+    for (const { entry, parsedDate } of entries) {
+      if (!parsedDate || entry?.source === 'clinical_import') continue;
+      const preparedNonClinical = prepareCheckInMeasurement(entry);
+      if ('error' in preparedNonClinical) continue;
+      if (preparedNonClinical.measurements.weight !== undefined) {
+        occupiedWeightDates.add(parsedDate);
+      }
+      if (preparedNonClinical.measurements.height !== undefined) {
+        occupiedHeightDates.add(parsedDate);
+      }
+    }
+  }
+
   for (let i = 0; i < entries.length; i++) {
     const prepared =
       bodyWaterPercentages.get(i) ??
@@ -860,6 +910,29 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     if ('error' in prepared) {
       outcomes[i] = { status: 'error', error: prepared.error };
       continue;
+    }
+    if (entries[i].entry?.source === 'clinical_import') {
+      const dateKey = entries[i].parsedDate;
+      if (prepared.measurements.weight !== undefined) {
+        if (occupiedWeightDates.has(dateKey)) {
+          outcomes[i] = {
+            status: 'skipped',
+            reason: 'Weight already exists for this day.',
+          };
+          continue;
+        }
+        occupiedWeightDates.add(dateKey);
+      }
+      if (prepared.measurements.height !== undefined) {
+        if (occupiedHeightDates.has(dateKey)) {
+          outcomes[i] = {
+            status: 'skipped',
+            reason: 'Height already exists for this day.',
+          };
+          continue;
+        }
+        occupiedHeightDates.add(dateKey);
+      }
     }
     if (
       prepared.measurements.bmr !== undefined &&
@@ -2414,6 +2487,36 @@ const sleepEntryHandler: HealthTypeHandler = {
 const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
   const outcomes: HandlerOutcome[] = new Array(entries.length);
   const writes: CustomMeasurementWrite[] = [];
+
+  // For clinical_import entries, preserve distinct intraday timestamps even when
+  // the category itself uses the shared 'Daily' default, and skip readings that
+  // already exist for the same (category, timestamp, source).
+  const clinicalDates = [
+    ...new Set(
+      entries
+        .filter((e) => e.entry?.source === 'clinical_import' && e.parsedDate)
+        .map((e) => e.parsedDate)
+    ),
+  ].sort();
+  const seenClinicalKeys = new Set<string>();
+  if (clinicalDates.length > 0) {
+    const existingRows =
+      (await measurementRepository.getCustomMeasurementEntriesByDateRange(
+        String(ctx.userId),
+        clinicalDates[0],
+        clinicalDates[clinicalDates.length - 1],
+        ctx.actingUserId ?? null,
+        'clinical_import'
+      )) ?? [];
+    for (const row of existingRows) {
+      if (row.source !== 'clinical_import' || !row.entry_timestamp) continue;
+      const tsMs = new Date(row.entry_timestamp).getTime();
+      if (Number.isFinite(tsMs)) {
+        seenClinicalKeys.add(`${row.category_id}|${tsMs}|${row.source}`);
+      }
+    }
+  }
+
   for (let i = 0; i < entries.length; i++) {
     const { entry, parsedDate, entryTimestamp, entryHour } = entries[i];
     const { value, type, source = 'manual', dataType } = entry;
@@ -2465,6 +2568,22 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
       }
       processedValue = numericValue;
     }
+    const isClinicalImport = source === 'clinical_import';
+    if (isClinicalImport) {
+      const tsMs = Date.parse(entryTimestamp);
+      if (Number.isFinite(tsMs)) {
+        const clinicalKey = `${category.id}|${tsMs}|${source}`;
+        if (seenClinicalKeys.has(clinicalKey)) {
+          outcomes[i] = {
+            status: 'skipped',
+            reason:
+              'Reading already exists for the same category, time, and source.',
+          };
+          continue;
+        }
+        seenClinicalKeys.add(clinicalKey);
+      }
+    }
     // If data_type is 'text', we use the value as is.
     writes.push({
       index: i,
@@ -2475,7 +2594,7 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
         entryHour,
         entryTimestamp,
         notes: entry.notes, // Pass notes if available
-        frequency: category.frequency, // Pass the frequency from the category
+        frequency: isClinicalImport ? 'All' : category.frequency, // Pass the frequency from the category
         source, // Pass the source
       },
     });
@@ -2824,6 +2943,83 @@ const toothbrushingHandler: HealthTypeHandler = {
   },
 };
 
+// ── Blood pressure ──────────────────────────────────────────────────────────
+
+// Health Connect and Apple Health deliver systolic and diastolic as two
+// records of the same instant; a record may also carry `pulse_bpm`, `arm`
+// (left or right), `body_position` (sitting, standing, lying or reclining) and
+// a `note`, which are kept with the reading. Each is still stored as a custom measurement
+// exactly as before; a record that carries its own `timestamp` is also written
+// to `vitals_entries`, the single home of blood pressure. Records of one
+// instant join into one row; a record without an instant (an older app sends
+// only the day) is not written there, since the day alone would pair readings
+// that were not taken together.
+const BLOOD_PRESSURE_PART: Record<string, 'systolic' | 'diastolic'> = {
+  blood_pressure_systolic: 'systolic',
+  blood_pressure_diastolic: 'diastolic',
+};
+
+const bloodPressureHandleBatch: HandleBatchFn = async (entries, ctx) => {
+  const outcomes = await customMeasurementHandleBatch(entries, ctx);
+  const readings: SyncedBloodPressureReading[] = [];
+  entries.forEach(({ entry, parsedDate, entryTimestamp }, i) => {
+    if (outcomes[i]?.status !== 'success') return;
+    const part = BLOOD_PRESSURE_PART[String(entry?.type)];
+    // A reading needs a real instant of its own; a missing or unreadable one
+    // falls back to the start of the day, which would merge separate readings.
+    // A bare day ("2026-11-20") parses, but only to midnight UTC, so it is
+    // refused too: readings of one day would then join into one record.
+    const stamp = String(entry.timestamp);
+    if (!part || isDayString(stamp) || !Number.isFinite(Date.parse(stamp))) {
+      return;
+    }
+    const value = Number(entry.value);
+    if (!Number.isFinite(value)) return;
+    // Either record of a pair may carry the optional context; the two halves
+    // are merged by instant and source, and values that are not in the set the
+    // manual routes use are dropped by `recordSyncedBloodPressure`.
+    const rawPulse =
+      entry.pulse_bpm === undefined || entry.pulse_bpm === null
+        ? null
+        : Number(entry.pulse_bpm);
+    readings.push({
+      entryDate: parsedDate,
+      timestamp: entryTimestamp,
+      sourceProvider: normalizeHealthSourceProvider(entry.source),
+      [part]: value,
+      pulse: rawPulse !== null && Number.isFinite(rawPulse) ? rawPulse : null,
+      arm: typeof entry.arm === 'string' ? entry.arm : null,
+      bodyPosition:
+        typeof entry.body_position === 'string' ? entry.body_position : null,
+      note: typeof entry.note === 'string' ? entry.note : null,
+    });
+  });
+  await recordSyncedBloodPressure(
+    String(ctx.userId),
+    String(ctx.actingUserId),
+    readings
+  );
+  return outcomes;
+};
+
+const bloodPressureHandler: HealthTypeHandler = {
+  handle: async (entry, ctx) => {
+    const [outcome] = await bloodPressureHandleBatch(
+      [
+        {
+          entry,
+          parsedDate: ctx.parsedDate,
+          entryTimestamp: ctx.entryTimestamp,
+          entryHour: ctx.entryHour,
+        },
+      ],
+      ctx
+    );
+    return outcome;
+  },
+  handleBatch: bloodPressureHandleBatch,
+};
+
 // ── Registry ────────────────────────────────────────────────────────────────
 
 // Handlers keyed by canonical type name.
@@ -2854,6 +3050,8 @@ export const HEALTH_TYPE_HANDLERS: Record<string, HealthTypeHandler> = {
   resting_heart_rate: restingHeartRateHandler,
   vo2_max: vo2MaxHandler,
   skin_temperature: skinTemperatureHandler,
+  blood_pressure_systolic: bloodPressureHandler,
+  blood_pressure_diastolic: bloodPressureHandler,
 };
 
 // Lookup-only normalization of incoming type spellings to canonical handler

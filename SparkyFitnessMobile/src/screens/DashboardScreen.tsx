@@ -40,6 +40,9 @@ import FastingGoalReconciler from '../components/FastingGoalReconciler';
 import HydrationReminderReconciler from '../components/HydrationReminderReconciler';
 import HealthTrendsPager from '../components/HealthTrendsPager';
 import HydrationGauge from '../components/HydrationGauge';
+import CustomWaterAmountSheet, {
+  type CustomWaterAmountSheetRef,
+} from '../components/CustomWaterAmountSheet';
 import CaffeineCard from '../components/CaffeineCard';
 import BloodAlcoholCard from '../components/BloodAlcoholCard';
 import { useBackgroundWaterSync } from '../hooks/useBackgroundWaterSync';
@@ -108,10 +111,8 @@ import { DASHBOARD_CARD_FEATURES } from '../constants/dashboardCards';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import type { RootStackParamList, TabParamList } from '../types/navigation';
 import { formatDateLabel, getDateRelationToToday } from '../utils/dateUtils';
-import {
-  setNativeHeaderDatePickerOptions,
-  type NativeHeaderDatePickerNavigation,
-} from '../utils/nativeHeaderDatePicker';
+import { setNativeHeaderDatePickerOptions } from '../utils/nativeHeaderDatePicker';
+import type { NativeHeaderNavigation } from '../utils/nativeHeaderItems';
 import { getNetCarbsValue } from '../utils/nutrientUtils';
 import { weightFromKg } from '../utils/unitConversions';
 import { resolveWeightGoal } from '../utils/healthTrendGoals';
@@ -178,6 +179,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const [trendsRange, setTrendsRange] = useState<HealthTrendDateRange>('7d');
   const scrollViewRef = useRef<ScrollViewInstance>(null);
   const calendarRef = useRef<CalendarSheetRef>(null);
+  const customAmountSheetRef = useRef<CustomWaterAmountSheetRef>(null);
 
   // Only reset to today when the calendar day has actually changed (midnight rollover)
   useFocusEffect(
@@ -253,7 +255,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           : nativeHeaderActionColor;
 
     setNativeHeaderDatePickerOptions(
-      navigation as unknown as NativeHeaderDatePickerNavigation,
+      navigation as unknown as NativeHeaderNavigation,
       {
         selectedDate,
         onPreviousDate: goToPreviousDay,
@@ -336,6 +338,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     containers: waterContainers,
     quickAddPresets: waterQuickAddPresets,
     logPreset: logWaterPreset,
+    logCustomAmount: logCustomWaterAmount,
     activeContainer: activeWaterContainer,
     selectContainer: selectWaterContainer,
   } = useWaterIntakeMutation({
@@ -515,14 +518,18 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     (s) => s.trainingLoadCardVisible
   );
 
-  const { sessions: mindfulSessions, totalMindfulMinutes } =
-    useMindfulnessDay(selectedDate);
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  // The card's day is fetched only while the card can show.
+  const { sessions: mindfulSessions, totalMindfulMinutes } = useMindfulnessDay(
+    selectedDate,
+    undefined,
+    { enabled: mindfulnessCardVisible && isFeatureOn('mindfulness') }
+  );
   const {
     saveSession: saveMindfulSession,
     deleteSession: deleteMindfulSession,
   } = useMindfulnessMutations(selectedDate);
 
-  const { isEnabled: isFeatureOn } = useMobileFeatures();
   const orderedDashboardCards = useMemo(
     () =>
       resolveDashboardCardOrder(dashboardCardOrder).filter((cardKey) =>
@@ -621,6 +628,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       onQuickAdd={
         isContainersLoaded ? (id: number) => logWaterPreset(id) : undefined
       }
+      onCustomAmount={() => customAmountSheetRef.current?.present()}
     />
   );
 
@@ -1191,6 +1199,11 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           onSelectDate={handleCalendarSelect}
           markedDates={photoDates}
         />
+        <CustomWaterAmountSheet
+          ref={customAmountSheetRef}
+          unit={waterDisplayUnit}
+          onSubmit={(waterMl) => logCustomWaterAmount(waterMl)}
+        />
       </>
     );
   }
@@ -1214,6 +1227,11 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
         selectedDate={selectedDate}
         onSelectDate={handleCalendarSelect}
         markedDates={photoDates}
+      />
+      <CustomWaterAmountSheet
+        ref={customAmountSheetRef}
+        unit={waterDisplayUnit}
+        onSubmit={(waterMl) => logCustomWaterAmount(waterMl)}
       />
     </View>
   );

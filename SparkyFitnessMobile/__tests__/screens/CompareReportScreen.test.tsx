@@ -26,6 +26,10 @@ jest.mock('../../src/hooks/useCompare', () => ({
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
 }));
+// Every optional feature on, so Compare offers all of its metrics.
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({ isEnabled: () => true }),
+}));
 jest.mock('../../src/services/nativeTabBarPreference', () => ({
   useNativeIOSHeadersActive: () => false,
 }));

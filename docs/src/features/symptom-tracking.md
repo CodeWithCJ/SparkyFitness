@@ -21,6 +21,7 @@ SparkyFitness provides a comprehensive, generic symptom and episode tracking eng
 
 Navigate to **Check-in -> Symptoms -> Manage Symptoms** to configure your tracking setup:
 * **Templates**: Choose section bundles tailored to specific conditions (e.g. Migraine with aura phases vs. Lower Back Pain with body regions).
+* **Hide Symptoms**: Hide the symptoms you never track. Hidden symptoms are left out of the log form on the web and in the mobile app, and you can show them again from the **Hidden** list.
 * **Severity Scales**: Configure scales per symptom (`1-5`, `1-10`, `none-severe`, `count`, `text`).
 * **Custom Fields**: Add typed custom fields per symptom (e.g., *Blood glucose*, *Inhaler puffs*, *Rash diameter cm*).
 * **Option Lists**: Customize, reorder, or add custom locations, qualities, associated symptoms, triggers, and relief methods.

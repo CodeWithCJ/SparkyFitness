@@ -11,6 +11,7 @@ import {
   ResponsiveContainer,
   Legend,
 } from 'recharts';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
 import { Wind } from 'lucide-react';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { parseISO } from 'date-fns';
@@ -341,6 +342,7 @@ const RespirationCard: React.FC<RespirationCardProps> = ({
                     vertical={false}
                     stroke="hsl(var(--border))"
                   />
+                  <YearBoundaryLines points={chartData} mode={chartScaleMode} />
                   <XAxis
                     {...getTimeXAxisProps({
                       chartScaleMode,

@@ -5,6 +5,7 @@ import measurementRepository from '../models/measurementRepository.js';
 import { log } from '../config/logging.js';
 import sleepRepository from '../models/sleepRepository.js';
 import {
+  processWithingsHeartData,
   processWithingsMeasures,
   processWithingsSleepData,
   processWithingsWorkouts,
@@ -12,7 +13,13 @@ import {
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../models/measurementRepository.js', () => ({
-  default: { upsertCheckInMeasurements: vi.fn() },
+  default: {
+    upsertCheckInMeasurements: vi.fn(),
+    getCustomCategories: vi.fn(),
+    createCustomCategory: vi.fn(),
+    updateCustomCategory: vi.fn(),
+    upsertCustomMeasurement: vi.fn(),
+  },
 }));
 vi.mock('../models/exercise.js', () => ({
   default: {
@@ -260,5 +267,109 @@ describe('processWithingsSleepData stage grouping (#3240)', () => {
 
     expect(sleepRepository.upsertSleepEntry).toHaveBeenCalledTimes(1);
     expect(stageEntryIds()).toEqual(['night', 'night']);
+  });
+});
+
+describe('Withings blood pressure (#3844)', () => {
+  const timestamp = 1750000000;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(measurementRepository.getCustomCategories).mockResolvedValue([]);
+    vi.mocked(measurementRepository.createCustomCategory).mockImplementation(
+      async (data: { name: string }) =>
+        ({ id: `cat-${data.name}` }) as Awaited<
+          ReturnType<typeof measurementRepository.createCustomCategory>
+        >
+    );
+  });
+
+  // Which category each stored value went to, by category id.
+  const storedValues = () =>
+    Object.fromEntries(
+      vi
+        .mocked(measurementRepository.upsertCustomMeasurement)
+        .mock.calls.map((call) => [call[2], call[3]])
+    );
+
+  it('stores systolic and diastolic of one reading in their own categories', async () => {
+    await processWithingsMeasures(UID, CID, [
+      {
+        category: 1,
+        date: timestamp,
+        measures: [
+          { type: 10, value: 138, unit: 0 },
+          { type: 9, value: 82, unit: 0 },
+        ],
+      },
+    ] as Parameters<typeof processWithingsMeasures>[2]);
+
+    expect(storedValues()).toEqual({
+      'cat-blood_pressure_systolic': 138,
+      'cat-blood_pressure_diastolic': 82,
+    });
+    expect(measurementRepository.createCustomCategory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'blood_pressure_systolic',
+        display_name: 'Blood Pressure (Systolic)',
+        measurement_type: 'mmHg',
+      })
+    );
+  });
+
+  it('writes into the categories the phone already created and names them', async () => {
+    vi.mocked(measurementRepository.getCustomCategories).mockResolvedValue([
+      { id: 'phone-sys', name: 'blood_pressure_systolic', display_name: null },
+      { id: 'phone-dia', name: 'blood_pressure_diastolic', display_name: null },
+    ]);
+
+    await processWithingsMeasures(UID, CID, [
+      {
+        category: 1,
+        date: timestamp,
+        measures: [
+          { type: 9, value: 82, unit: 0 },
+          { type: 10, value: 138, unit: 0 },
+        ],
+      },
+    ] as Parameters<typeof processWithingsMeasures>[2]);
+
+    expect(measurementRepository.createCustomCategory).not.toHaveBeenCalled();
+    expect(storedValues()).toEqual({ 'phone-sys': 138, 'phone-dia': 82 });
+    expect(measurementRepository.updateCustomCategory).toHaveBeenCalledWith(
+      'phone-sys',
+      UID,
+      CID,
+      { display_name: 'Blood Pressure (Systolic)' }
+    );
+  });
+
+  it('labels a category that mixes units with no single unit', async () => {
+    // Metabolism holds basal metabolic rate (kcal) and metabolic age (years).
+    await processWithingsMeasures(UID, CID, [
+      {
+        category: 1,
+        date: timestamp,
+        measures: [{ type: 227, value: 35, unit: 0 }],
+      },
+    ] as Parameters<typeof processWithingsMeasures>[2]);
+
+    expect(measurementRepository.createCustomCategory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Metabolism',
+        measurement_type: 'health',
+      })
+    );
+  });
+
+  it('keeps both values from the heart API (BPM Core)', async () => {
+    await processWithingsHeartData(UID, CID, [
+      { timestamp, bloodpressure: { systole: 138, diastole: 82 } },
+    ]);
+
+    expect(storedValues()).toEqual({
+      'cat-blood_pressure_systolic': 138,
+      'cat-blood_pressure_diastolic': 82,
+    });
   });
 });

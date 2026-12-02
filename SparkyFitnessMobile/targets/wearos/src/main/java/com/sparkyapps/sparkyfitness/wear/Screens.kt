@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -36,8 +35,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.automirrored.rounded.VolumeDown
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bolt
@@ -53,19 +50,13 @@ import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.MonitorWeight
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Percent
-import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -2553,232 +2544,6 @@ private fun SparkyTrendLineCanvas(
 // ============================================================================
 // 6. NOW PLAYING PAGE
 // ============================================================================
-
-@Composable
-fun NowPlayingPage(store: MediaControlStore, isCurrentPage: Boolean = true) {
-  val phoneMedia by store.phoneMedia.collectAsState()
-  val phoneReachable by store.phoneReachable.collectAsState()
-  val manualTarget by store.manualTarget.collectAsState()
-  val watchPlaying by store.watchPlaying.collectAsState()
-  val watchVolume by store.watchVolume.collectAsState()
-  val watchMaxVolume by store.watchMaxVolume.collectAsState()
-
-  DisposableEffect(isCurrentPage) {
-    store.setPageVisible(isCurrentPage)
-    onDispose {
-      if (isCurrentPage) {
-        store.setPageVisible(false)
-      }
-    }
-  }
-
-  val target = MediaControlLogic.resolveEffectiveTarget(
-    manualTarget = manualTarget,
-    phoneReachable = phoneReachable,
-    watchMusicActive = watchPlaying,
-    phoneMedia = phoneMedia
-  )
-  val isPhoneTarget = target == MediaTarget.PHONE
-  val isPlaying = if (isPhoneTarget) phoneMedia?.isPlaying == true else watchPlaying
-  val volumePercent = if (isPhoneTarget) {
-    phoneMedia?.volumePercent
-  } else if (watchMaxVolume > 0) {
-    ((watchVolume.coerceIn(0, watchMaxVolume) * 100f) / watchMaxVolume).roundToInt()
-  } else {
-    null
-  }
-
-  val primaryText: String
-  val secondaryText: String?
-  val primaryColor: Color
-  if (isPhoneTarget) {
-    val remote = phoneMedia
-    when {
-      remote?.title != null -> {
-        primaryText = remote.title
-        secondaryText = remote.secondaryLabel
-        primaryColor = MaterialTheme.colorScheme.onSurface
-      }
-      remote != null && !remote.hasMetadataAccess -> {
-        primaryText = stringResource(
-          if (remote.isPlaying) R.string.now_playing_playing_on_phone else R.string.now_playing_phone_media
-        )
-        secondaryText = stringResource(R.string.now_playing_enable_track_info)
-        primaryColor = SparkyColors.Cyan
-      }
-      remote != null && remote.hasMetadataAccess -> {
-        if (remote.isPlaying) {
-          primaryText = stringResource(R.string.now_playing_playing_on_phone)
-          secondaryText = remote.secondaryLabel
-          primaryColor = SparkyColors.Cyan
-        } else if (remote.hasSession) {
-          primaryText = remote.appName ?: stringResource(R.string.now_playing_phone_media)
-          secondaryText = remote.artist
-          primaryColor = SparkyColors.Cyan
-        } else {
-          primaryText = stringResource(R.string.now_playing_nothing_playing)
-          secondaryText = null
-          primaryColor = MaterialTheme.colorScheme.onSurfaceVariant
-        }
-      }
-      else -> {
-        primaryText = stringResource(R.string.now_playing_title)
-        secondaryText = null
-        primaryColor = SparkyColors.Cyan
-      }
-    }
-  } else {
-    primaryText = stringResource(
-      if (watchPlaying) R.string.now_playing_playing_on_watch else R.string.now_playing_watch_media
-    )
-    secondaryText = null
-    primaryColor = SparkyColors.Cyan
-  }
-
-  ScreenScaffold { contentPadding ->
-    Column(
-      modifier = Modifier
-        .fillMaxSize()
-        .wearRotaryStepper(isCurrentPage = isCurrentPage, pixelsPerStep = 28f) { steps ->
-          if (steps != 0) store.adjustVolume(steps, target)
-        }
-        .padding(contentPadding)
-        .padding(horizontal = 12.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.Center
-    ) {
-      CompactButton(
-        onClick = { if (phoneReachable) store.toggleTarget() },
-        enabled = phoneReachable,
-        colors = ButtonDefaults.filledTonalButtonColors(),
-        icon = {
-          Icon(
-            imageVector = if (isPhoneTarget) Icons.Rounded.PhoneAndroid else Icons.Rounded.Watch,
-            contentDescription = null,
-            tint = if (isPhoneTarget) SparkyColors.Cyan else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(CompactButtonDefaults.ExtraSmallIconSize)
-          )
-        },
-        label = {
-          Text(
-            text = stringResource(
-              if (isPhoneTarget) R.string.now_playing_source_phone else R.string.now_playing_source_watch
-            ),
-            maxLines = 1
-          )
-        }
-      )
-
-      Spacer(Modifier.height(5.dp))
-
-      Text(
-        text = primaryText,
-        style = MaterialTheme.typography.titleSmall,
-        color = primaryColor,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth()
-      )
-      if (secondaryText != null) {
-        Text(
-          text = secondaryText,
-          style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          textAlign = TextAlign.Center,
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 1.dp)
-        )
-      }
-
-      Spacer(Modifier.height(7.dp))
-
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        FilledTonalIconButton(
-          onClick = { store.sendTransport(MediaTransportAction.PREVIOUS, target) },
-          shapes = IconButtonDefaults.animatedShapes(),
-          modifier = Modifier.size(38.dp)
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.SkipPrevious,
-            contentDescription = stringResource(R.string.now_playing_previous)
-          )
-        }
-        FilledIconButton(
-          onClick = { store.sendTransport(MediaTransportAction.PLAY_PAUSE, target) },
-          shapes = IconButtonDefaults.animatedShapes(),
-          colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = SparkyColors.Cyan,
-            contentColor = Color.Black
-          ),
-          modifier = Modifier.size(48.dp)
-        ) {
-          Icon(
-            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-            contentDescription = stringResource(
-              if (isPlaying) R.string.now_playing_pause else R.string.now_playing_play
-            )
-          )
-        }
-        FilledTonalIconButton(
-          onClick = { store.sendTransport(MediaTransportAction.NEXT, target) },
-          shapes = IconButtonDefaults.animatedShapes(),
-          modifier = Modifier.size(38.dp)
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.SkipNext,
-            contentDescription = stringResource(R.string.now_playing_next)
-          )
-        }
-      }
-
-      Spacer(Modifier.height(6.dp))
-
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        FilledTonalIconButton(
-          onClick = { store.adjustVolume(-1, target) },
-          modifier = Modifier.size(28.dp)
-        ) {
-          Icon(
-            imageVector = Icons.AutoMirrored.Rounded.VolumeDown,
-            contentDescription = stringResource(R.string.now_playing_vol_down),
-            modifier = Modifier.size(16.dp)
-          )
-        }
-        if (volumePercent != null) {
-          val formattedVolume = NumberFormat.getPercentInstance(Locale.getDefault())
-            .format(volumePercent / 100.0)
-          Text(
-            text = formattedVolume,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(min = 32.dp)
-          )
-        }
-        FilledTonalIconButton(
-          onClick = { store.adjustVolume(1, target) },
-          modifier = Modifier.size(28.dp)
-        ) {
-          Icon(
-            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-            contentDescription = stringResource(R.string.now_playing_vol_up),
-            modifier = Modifier.size(16.dp)
-          )
-        }
-      }
-    }
-  }
-}
 
 // ============================================================================
 // 7. FASTING PAGE

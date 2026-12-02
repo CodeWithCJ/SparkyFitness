@@ -1,4 +1,5 @@
 import {
+  classifyActivitySport,
   compareByEntryTime,
   deriveWorkoutSessionStatus,
   earliestEntryTime,
@@ -6,6 +7,7 @@ import {
   presetSessionResponseSchema,
   type PresetSessionResponse,
   type ActivityDetailResponse,
+  type ActivitySport,
   type ExerciseEntryResponse,
   type ExerciseEntrySetResponse,
   type ExerciseHistoryResponse,
@@ -17,6 +19,7 @@ import {
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import { EXERCISE_ENTRY_TELEMETRY_COLUMNS } from '../models/exerciseEntry.js';
+import { SPORT_DETAIL_LATERAL_SQL } from '../models/activityDetailsRepository.js';
 
 /** Convert a pg date value to a YYYY-MM-DD string, or return null. */
 function _dateToString(value: unknown): string | null {
@@ -217,6 +220,7 @@ function _buildExerciseEntryWithSnapshot(
       (entryData.workout_plan_assignment_id as string | number | null) ?? null,
     source: (source as string) ?? null,
     image_url: (entryData.image_url as string) ?? null,
+    shoe_id: (entryData.shoe_id as string | null | undefined) ?? null,
     sets: ((entryData.sets as unknown[]) ?? []) as ExerciseEntrySetResponse[],
     // Wearable telemetry: entryData carries every exercise_entries column (the
     // query behind this builder is SELECT ee.*), but nothing above copies these
@@ -224,6 +228,8 @@ function _buildExerciseEntryWithSnapshot(
     // the DB and the response schema both have them.
     ...telemetryNumbers,
     ...telemetryText,
+    // Not a telemetry column; a missing value (older row) means included.
+    exclude_from_vo2_estimate: entryData.exclude_from_vo2_estimate === true,
     exercise_snapshot: {
       id: entryData.exercise_id as string,
       name: exercise_name as string,
@@ -242,6 +248,83 @@ function _buildExerciseEntryWithSnapshot(
     },
     activity_details: [] as ActivityDetailResponse[],
   } satisfies ExerciseEntryResponse;
+}
+
+/**
+ * The sport of each entry the VO2 max report could count, read with the same
+ * filter, columns and unmasked provider detail row as
+ * `reportRepository.getRunCandidates`, so a client shows the VO2 switch for
+ * exactly the runs the report counts. Entries the report would never consider
+ * (no distance or duration, Active Calories) are left out of the map.
+ */
+export async function getActivitySportsByEntryId(
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
+  client: { query: Function },
+  entryIds: string[]
+): Promise<Map<string, ActivitySport>> {
+  const sports = new Map<string, ActivitySport>();
+  if (entryIds.length === 0) return sports;
+  const result = await client.query(
+    `SELECT ee.id, ee.exercise_name, ee.category, ee.notes,
+            d.provider_name, d.detail_data, x.source_id AS exercise_source_id
+     FROM exercise_entries ee
+     LEFT JOIN exercises x ON x.id = ee.exercise_id
+     LEFT JOIN LATERAL (${SPORT_DETAIL_LATERAL_SQL}) d ON TRUE
+     WHERE ee.id = ANY($1::uuid[])
+       AND ee.distance > 0
+       AND ee.duration_minutes > 0
+       AND ee.exercise_name != 'Active Calories'`,
+    [entryIds]
+  );
+  for (const row of result.rows as Array<{
+    id: string;
+    exercise_name: string | null;
+    category: string | null;
+    notes: string | null;
+    provider_name: string | null;
+    detail_data: unknown;
+    exercise_source_id: string | null;
+  }>) {
+    sports.set(
+      row.id,
+      classifyActivitySport({
+        exerciseName: row.exercise_name,
+        category: row.category,
+        notes: row.notes,
+        providerName: row.provider_name,
+        detailData: row.detail_data,
+        exerciseSourceId: row.exercise_source_id,
+      }).sport
+    );
+  }
+  return sports;
+}
+
+/**
+ * Sets `activity_sport` on the listed entries the report could count. List
+ * responses strip raw provider dumps, so a client classifying from
+ * `activity_details` can miss a Garmin run's sport; this lets it ask the
+ * server instead.
+ */
+async function _attachActivitySports(
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
+  client: { query: Function },
+  entries: Iterable<ExerciseEntryResponse>
+): Promise<void> {
+  const candidates = new Map<string, ExerciseEntryResponse>();
+  for (const entry of entries) {
+    // Cheap pre-filter; the query applies the report's exact one.
+    if ((entry.distance ?? 0) > 0 && (entry.duration_minutes ?? 0) > 0) {
+      candidates.set(entry.id, entry);
+    }
+  }
+  const sports = await getActivitySportsByEntryId(client, [
+    ...candidates.keys(),
+  ]);
+  for (const [id, sport] of sports) {
+    const entry = candidates.get(id);
+    if (entry) entry.activity_sport = sport;
+  }
 }
 
 /** Count the total number of "sessions" (preset entries + standalone exercise entries). */
@@ -467,6 +550,11 @@ async function getExerciseEntryHistorySessions(
       }));
     }
   }
+
+  await _attachActivitySports(client, [
+    ...[...presetChildrenMap.values()].flat(),
+    ...individualMap.values(),
+  ]);
 
   // Phase 3: Assemble sessions in stub order
   const sessions: ExerciseSessionResponse[] = [];
@@ -728,6 +816,11 @@ async function _getExerciseEntriesByDateWithClient(
       entryActivityMap.get(entry.id) ?? []
     );
   }
+
+  await _attachActivitySports(client, [
+    ...[...presetChildrenMap.values()].flat(),
+    ...individualMap.values(),
+  ]);
 
   const getPresetEarliestTime = (presetId: string) =>
     earliestEntryTime(presetChildrenMap.get(presetId) || []);

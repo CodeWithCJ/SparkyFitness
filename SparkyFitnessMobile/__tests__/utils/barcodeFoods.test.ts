@@ -1,6 +1,21 @@
 import { barcodeResultToFoodInfo } from '../../src/utils/barcodeFoods';
-import { buildExternalVariantOptions } from '../../src/utils/foodDetails';
+import {
+  buildExternalVariantOptions,
+  buildLocalVariantOptions,
+  resolveLocalPickerVariantId,
+} from '../../src/utils/foodDetails';
+import { persistExternalVariants } from '../../src/utils/persistExternalVariants';
+import {
+  createFoodVariant,
+  fetchFoodVariants,
+} from '../../src/services/api/foodsApi';
 import type { BarcodeLookupResult } from '../../src/services/api/externalFoodSearchApi';
+import type { FoodVariantDetail } from '../../src/types/foods';
+
+jest.mock('../../src/services/api/foodsApi', () => ({
+  createFoodVariant: jest.fn(),
+  fetchFoodVariants: jest.fn(),
+}));
 
 const food: NonNullable<BarcodeLookupResult['food']> = {
   name: 'Milk',
@@ -34,6 +49,98 @@ const food: NonNullable<BarcodeLookupResult['food']> = {
 };
 
 describe('barcodeResultToFoodInfo', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it.each([
+    { unit: 'g', savedUnit: 'portion' },
+    { unit: 'ml', savedUnit: 'portion' },
+    { unit: 'g', savedUnit: 'portion (100 g)' },
+    { unit: 'ml', savedUnit: 'portion (100 ml)' },
+  ])(
+    'keeps YAZIO $unit entry after barcode lookup and saving with $savedUnit',
+    async ({ unit, savedUnit }) => {
+      const nutrition = { calories: 24, protein: 1, carbs: 2, fat: 1 };
+      const reference = {
+        ...nutrition,
+        serving_size: 100,
+        serving_unit: unit,
+        is_default: true,
+      };
+      const yazioFood: NonNullable<BarcodeLookupResult['food']> = {
+        ...food,
+        provider_type: 'yazio',
+        provider_external_id: 'yazio-almond-milk',
+        default_variant: reference,
+        variants: [
+          reference,
+          {
+            ...nutrition,
+            serving_size: 1,
+            serving_unit: 'portion',
+            serving_description: `1 portion (100 ${unit})`,
+            is_default: false,
+          },
+        ],
+      };
+      const result = barcodeResultToFoodInfo(
+        { source: 'yazio', food: yazioFood },
+        '1234567890123'
+      );
+      const options = buildExternalVariantOptions(result.externalVariants);
+      expect(result).toMatchObject({
+        source: 'external',
+        provider_type: 'yazio',
+        provider_external_id: 'yazio-almond-milk',
+      });
+      expect(options).toHaveLength(2);
+      expect(options).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ servingSize: 1, servingUnit: 'portion' }),
+          expect.objectContaining({ servingSize: 100, servingUnit: unit }),
+        ])
+      );
+
+      const savedVariants: FoodVariantDetail[] = [
+        {
+          ...nutrition,
+          id: 'saved-portion',
+          food_id: 'saved-food',
+          serving_size: 1,
+          serving_unit: savedUnit,
+        },
+      ];
+      jest.mocked(fetchFoodVariants).mockResolvedValue(savedVariants);
+      jest.mocked(createFoodVariant).mockImplementation(async (payload) => {
+        const variant = { ...payload, id: 'saved-reference' };
+        savedVariants.push(variant);
+        return variant;
+      });
+      const savedFood = {
+        id: 'saved-food',
+        default_variant: savedVariants[0],
+      };
+      await persistExternalVariants(savedFood, result.externalVariants);
+
+      expect(buildLocalVariantOptions(savedVariants)).toHaveLength(2);
+      expect(buildLocalVariantOptions(savedVariants)).toContainEqual(
+        expect.objectContaining({
+          id: 'saved-reference',
+          servingSize: 100,
+          servingUnit: unit,
+          calories: 24,
+          label: `100 ${unit} (24 cal)`,
+        })
+      );
+      expect(
+        resolveLocalPickerVariantId(savedVariants, 'saved-reference')
+      ).toBe('saved-reference');
+      await persistExternalVariants(savedFood, result.externalVariants);
+      expect(createFoodVariant).toHaveBeenCalledTimes(1);
+    }
+  );
+
   it('keeps exact external identity, photos and all portions on a source switch', () => {
     const result = barcodeResultToFoodInfo(
       { source: 'openfoodfacts', food },
@@ -109,10 +216,15 @@ describe('barcodeResultToFoodInfo', () => {
     const options = buildExternalVariantOptions(result.externalVariants);
 
     expect(result).toMatchObject({ servingSize: 1, servingUnit: 'serving' });
-    expect(options).toHaveLength(1);
+    expect(options).toHaveLength(2);
     expect(options[0]).toMatchObject({
       label: '1 serving (100 g) (125 cal)',
       quantityUnitLabel: 'serving (100 g)',
+    });
+    expect(options[1]).toMatchObject({
+      label: '100 g (125 cal)',
+      servingSize: 100,
+      servingUnit: 'g',
     });
   });
 });

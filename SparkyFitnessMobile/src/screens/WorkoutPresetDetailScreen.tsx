@@ -304,6 +304,10 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
           increment_value: exercise.increment_value ?? null,
           equipment_brand: exercise.equipment_brand ?? null,
           ramp_increment: exercise.ramp_increment ?? null,
+          failures_allowed: exercise.failures_allowed ?? null,
+          deload_percent: exercise.deload_percent ?? null,
+          amrap_bonus_reps: exercise.amrap_bonus_reps ?? null,
+          amrap_bonus_multiplier: exercise.amrap_bonus_multiplier ?? null,
           sets: exercise.sets.map((set) => ({
             set_number: set.set_number,
             set_type: set.set_type,

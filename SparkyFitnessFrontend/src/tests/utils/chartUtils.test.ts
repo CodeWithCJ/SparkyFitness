@@ -172,6 +172,9 @@ describe('getTimeXAxisProps', () => {
     expect(props.dataKey).toBe('timestamp');
     expect(props.domain).toEqual(['dataMin', 'dataMax']);
     expect(props.scale).toBe('time');
+    expect(props.tickFormatter?.(localMidnight('2026-01-01'), 0)).toContain(
+      '|MMM dd'
+    );
   });
 
   it('returns a categorical axis in point mode', () => {
@@ -212,7 +215,7 @@ describe('createDateTickFormatter', () => {
     const [date, pattern] = formatDate.mock.calls[0]!;
     expect(date).toBeInstanceOf(Date);
     expect((date as Date).getTime()).toBe(1767225600000);
-    expect(pattern).toBe('MMM dd');
+    expect(pattern).toBe('MMM dd, yyyy');
   });
 
   it('passes a day string through untouched, so the formatter can treat it literally', () => {

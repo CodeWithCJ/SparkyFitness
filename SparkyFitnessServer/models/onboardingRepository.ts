@@ -1,14 +1,40 @@
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
+import cycleRepository from './cycleRepository.js';
+
+/** The answers the web onboarding wizard sends with `POST /api/onboarding`. */
+export interface OnboardingSubmission {
+  sex: string;
+  primaryGoal: string;
+  currentWeight: number;
+  height: number;
+  birthDate: string;
+  bodyFatRange?: string | null;
+  targetWeight: number;
+  mealsPerDay?: number | null;
+  activityLevel: string;
+  addBurnedCalories?: boolean | null;
+}
+
+interface SaveOnboardingOptions {
+  /** Turn cycle tracking on if the account has no cycle settings yet (#3487 step 7). */
+  turnOnCycle: boolean;
+}
+
 /**
- * Saves onboarding data and updates the user's status to complete.
- * This function uses a transaction to ensure atomicity.
- * @param {string} userId - The UUID of the user.
- * @param {object} data - The onboarding form data.
- * @returns {Promise<void>}
+ * Saves onboarding data and updates the user's status to complete, in one
+ * transaction. With `turnOnCycle` it also turns cycle tracking on for someone
+ * with no cycle settings yet, in the same transaction, so both are saved or
+ * neither is.
+ * @param userId - The UUID of the user.
+ * @param data - The onboarding form data.
+ * @returns Whether cycle tracking was turned on.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function saveOnboardingData(userId: any, data: any) {
+async function saveOnboardingData(
+  userId: string,
+  data: OnboardingSubmission,
+  { turnOnCycle }: SaveOnboardingOptions
+): Promise<{ cycleTurnedOn: boolean }> {
   const {
     sex,
     primaryGoal,
@@ -57,10 +83,15 @@ async function saveOnboardingData(userId: any, data: any) {
       WHERE user_id = $1;
     `;
     await client.query(statusQuery, [userId]);
+    // Query 3: cycle on, only when there are no cycle settings yet.
+    const cycleTurnedOn = turnOnCycle
+      ? await cycleRepository.turnOnIfNoSettings(client, userId)
+      : false;
     await client.query('COMMIT');
+    return { cycleTurnedOn };
   } catch (error) {
     await client.query('ROLLBACK');
-    console.error('Error in saveOnboardingData repository:', error);
+    log('error', 'Error in saveOnboardingData repository:', error);
     throw error;
   } finally {
     client.release();
@@ -71,8 +102,7 @@ async function saveOnboardingData(userId: any, data: any) {
  * @param {string} userId - The UUID of the user.
  * @returns {Promise<object|null>} The database row or null if not found.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function getOnboardingStatus(userId: any) {
+async function getOnboardingStatus(userId: string) {
   const client = await getClient(userId);
   try {
     const result = await client.query(
@@ -81,7 +111,7 @@ async function getOnboardingStatus(userId: any) {
     );
     return result.rows[0] || null;
   } catch (error) {
-    console.error('Error in getOnboardingStatus repository:', error);
+    log('error', 'Error in getOnboardingStatus repository:', error);
     throw error;
   } finally {
     client.release();
@@ -92,8 +122,7 @@ async function getOnboardingStatus(userId: any) {
  * @param {string} userId - The UUID of the user.
  * @returns {Promise<void>}
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function resetOnboardingStatus(userId: any) {
+async function resetOnboardingStatus(userId: string) {
   const client = await getClient(userId);
   try {
     const query = `
@@ -103,7 +132,7 @@ async function resetOnboardingStatus(userId: any) {
     `;
     await client.query(query, [userId]);
   } catch (error) {
-    console.error('Error in resetOnboardingStatus repository:', error);
+    log('error', 'Error in resetOnboardingStatus repository:', error);
     throw error;
   } finally {
     client.release();
@@ -114,8 +143,7 @@ async function resetOnboardingStatus(userId: any) {
  * @param {string} userId - The UUID of the user.
  * @returns {Promise<void>}
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function setOnboardingSkipped(userId: any) {
+async function setOnboardingSkipped(userId: string) {
   const client = await getClient(userId);
   try {
     const query = `
