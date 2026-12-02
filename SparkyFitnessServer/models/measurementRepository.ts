@@ -1088,15 +1088,11 @@ async function getCheckInMeasurementsByDateRange(
   }
 }
 async function getCustomMeasurementsByDateRange(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  categoryId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  startDate: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  endDate: any,
-  source = null
+  userId: string,
+  categoryId: string,
+  startDate: string,
+  endDate: string,
+  source: string | null = null
 ) {
   const client = await getClient(userId); // User-specific operation
   try {
