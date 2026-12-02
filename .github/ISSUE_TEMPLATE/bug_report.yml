@@ -60,12 +60,20 @@ body:
       required: true
 
   - type: input
-    id: version
+    id: server_version
     attributes:
-      label: SparkyFitness version
+      label: Server version
+      description: Found in the web app under Settings → About, or in your Docker image tag.
       placeholder: e.g. v0.16.5.0
     validations:
       required: true
+
+  - type: input
+    id: mobile_version
+    attributes:
+      label: Mobile app version
+      description: Required if the issue involves the mobile app, Apple Watch or Wear OS. Found in the app under Settings → About.
+      placeholder: e.g. 1.2.3 (leave blank if not using the mobile app)
 
   - type: dropdown
     id: area
@@ -76,6 +84,8 @@ body:
         - Web frontend
         - Mobile app (iOS)
         - Mobile app (Android)
+        - Apple Watch
+        - Wear OS
         - Server / API
         - Database / migrations
         - AI / SparkyAI
