@@ -26,6 +26,7 @@ import type {
 import type {
   CustomCategory,
   CustomMeasurementEntry,
+  CustomMeasurementRangeRow,
   LatestManualCustomEntry,
   SaveCustomCategoryPayload,
   SaveCustomMeasurementPayload,
@@ -444,8 +445,8 @@ export const fetchCustomMeasurementsRange = async (
   categoryId: string,
   startDate: string,
   endDate: string
-): Promise<CustomMeasurementEntry[]> => {
-  return apiFetch<CustomMeasurementEntry[]>({
+): Promise<CustomMeasurementRangeRow[]> => {
+  return apiFetch<CustomMeasurementRangeRow[]>({
     endpoint: `/api/measurements/custom-measurements-range/${encodeURIComponent(categoryId)}/${startDate}/${endDate}`,
     serviceName: 'Measurements API',
     operation: 'fetch custom measurements range',

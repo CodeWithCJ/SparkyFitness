@@ -16,9 +16,17 @@
 /** The custom measurement category health sync files VO2 max under. */
 export const VO2_MAX_CUSTOM_CATEGORY = 'vo2_max';
 
+/**
+ * A custom measurement as `/measurements/custom-measurements-range` sends it:
+ * the day and time arrive as `date` / `timestamp` (and, from newer servers,
+ * also as `entry_date` / `entry_timestamp`). Either spelling is read, and an
+ * entry with no day is skipped so one bad row cannot fail the whole chart.
+ */
 export interface Vo2MaxCustomEntry {
-  entry_date: string;
+  entry_date?: string | null;
+  date?: string | null;
   entry_timestamp?: string | null;
+  timestamp?: string | null;
   value: number | string;
 }
 
@@ -65,7 +73,7 @@ function pickDailyRows(rows: readonly Vo2MaxDailyRow[]): Map<string, number> {
   const bySource = new Map<string, DailyCandidate[]>();
   for (const row of rows) {
     const value = positiveNumber(row.vo2_max);
-    if (value === null) continue;
+    if (value === null || typeof row.entry_date !== 'string') continue;
     const source = row.source_provider ?? '';
     const list = bySource.get(source) ?? [];
     list.push({
@@ -113,8 +121,10 @@ export function dailyVo2MaxReadings(
   for (const entry of custom ?? []) {
     const value = positiveNumber(entry.value);
     if (value === null) continue;
-    const day = entry.entry_date.slice(0, 10);
-    const at = entry.entry_timestamp ?? '';
+    const rawDay = entry.entry_date ?? entry.date;
+    if (typeof rawDay !== 'string' || rawDay === '') continue;
+    const day = rawDay.slice(0, 10);
+    const at = entry.entry_timestamp ?? entry.timestamp ?? '';
     const seen = latestCustom.get(day);
     if (!seen || at >= seen.at) latestCustom.set(day, { at, value });
   }
