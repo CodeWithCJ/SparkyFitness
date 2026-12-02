@@ -29,9 +29,9 @@ import {
 import {
   formatDateLabel,
   getDateRelationToToday,
-  getDeviceTimezone,
   getTodayDate,
 } from '../utils/dateUtils';
+import { useDeviceTimezone } from '../hooks/useDeviceClock';
 import { ApiError } from '../services/api/errors';
 import {
   bloodPressureArmLabel,
@@ -69,7 +69,7 @@ const BloodPressureAddScreen: React.FC<Props> = ({ navigation, route }) => {
   // A reading from a device keeps its values and time (the next sync would
   // write them back); only the context the person adds can change.
   const editingSynced = editing?.synced === true;
-  const timezone = getDeviceTimezone();
+  const timezone = useDeviceTimezone();
   const originalDate = editing ? instantToDay(editing.at, timezone) : null;
   const clock = (at: number | Date): string => {
     const { hour, minute } = instantHourMinute(at, timezone);

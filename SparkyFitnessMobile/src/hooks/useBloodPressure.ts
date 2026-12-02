@@ -18,12 +18,13 @@ import {
   bloodPressureRangeQueryKey,
   bloodPressureRootQueryKey,
 } from './queryKeys';
-import { addDays, getDeviceTimezone, getTodayDate } from '../utils/dateUtils';
+import { addDays } from '../utils/dateUtils';
 import { RANGE_DAYS } from '../types/healthTrends';
 import type {
   BloodPressureTrendPoint,
   HealthTrendDateRange,
 } from '../types/healthTrends';
+import { useDeviceTimezone, useToday } from './useDeviceClock';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 
 export interface BloodPressureReading extends TimedBloodPressureReading {
@@ -48,8 +49,8 @@ export function useBloodPressureRange(
     queryFn: () => fetchVitals(startDate, endDate),
     enabled,
   });
+  const timezone = useDeviceTimezone();
   const readings = useMemo<BloodPressureReading[]>(() => {
-    const timezone = getDeviceTimezone();
     const rows: BloodPressureReading[] = [];
     for (const row of query.data ?? []) {
       if (row.systolic_mmhg == null || row.diastolic_mmhg == null) continue;
@@ -69,7 +70,7 @@ export function useBloodPressureRange(
       });
     }
     return rows.sort((a, b) => a.at - b.at);
-  }, [query.data]);
+  }, [query.data, timezone]);
   return { ...query, readings };
 }
 
@@ -85,7 +86,9 @@ export function useBloodPressureTrendRange({
   range: HealthTrendDateRange;
   enabled?: boolean;
 }) {
-  const today = getTodayDate();
+  // `useToday`, not `getTodayDate()`: a Dashboard left open across midnight moves its
+  // window on instead of keeping the day it mounted on.
+  const today = useToday();
   const startDate = addDays(today, -(RANGE_DAYS[range] - 1));
   const { readings, isLoading, isError, refetch } = useBloodPressureRange(
     startDate,
