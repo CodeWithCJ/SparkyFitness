@@ -1,11 +1,27 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { RecentActivity } from '@/pages/CheckIn/RecentActivity';
 import { CombinedMeasurement } from '@/types/checkin';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (_key: string, defaultValue?: string) => defaultValue,
+    t: (
+      _key: string,
+      defaultValue?:
+        | string
+        | {
+            count?: number;
+            defaultValue_one?: string;
+            defaultValue_other?: string;
+          }
+    ): string | undefined => {
+      if (typeof defaultValue !== 'object') return defaultValue;
+      const { count, defaultValue_one, defaultValue_other } = defaultValue;
+      return (count === 1 ? defaultValue_one : defaultValue_other)?.replace(
+        '{{count}}',
+        String(count)
+      );
+    },
   }),
 }));
 
@@ -219,6 +235,41 @@ describe('RecentActivity', () => {
     expect(screen.getByText('23.7')).toBeInTheDocument();
 
     mockPreferences.measurementDecimalPlaces = 0;
+  });
+
+  // #3848: only a row of a raw data series saved by hand (for example a copy
+  // the old check-in field saved) reaches the list, kept so it can be deleted;
+  // it is summarised instead of printing the series.
+  it('summarises a row of a raw data series saved by hand', () => {
+    const series =
+      '{"{\\"time\\":\\"2026-06-22T08:00:00+00:00\\",\\"stress_level\\":30}"}';
+    const measurements: CombinedMeasurement[] = [
+      {
+        ...baseMeasurement,
+        value: series,
+        display_name: 'Raw Stress Data',
+        custom_categories: {
+          id: 'cat-stress',
+          name: 'Raw Stress Data',
+          display_name: null,
+          measurement_type: 'JSON',
+          data_type: 'text',
+          frequency: 'Daily',
+        } as unknown as CombinedMeasurement['custom_categories'],
+      },
+    ];
+    render(
+      <RecentActivity {...defaultProps} recentMeasurements={measurements} />
+    );
+
+    expect(screen.getByText('Data series, 1 reading')).toBeInTheDocument();
+    expect(screen.queryByText(/stress_level/)).not.toBeInTheDocument();
+
+    // The row is listed to be deleted: its delete button reaches the handler.
+    fireEvent.click(screen.getByRole('button'));
+    expect(defaultProps.handleDeleteMeasurementClick).toHaveBeenCalledWith(
+      measurements[0]
+    );
   });
 
   describe('when each row says it happened (#3849)', () => {

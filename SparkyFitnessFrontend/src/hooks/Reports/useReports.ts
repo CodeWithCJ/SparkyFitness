@@ -12,36 +12,33 @@ import {
   getWorkoutDays,
   loadReportsData,
 } from '@/api/Reports/reportsService';
-import { parseStressMeasurement } from '@/utils/reportUtil';
+import {
+  stressChartPoints,
+  type StressSeriesRow,
+} from '@/utils/rawStressSeries';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useCustomCategories } from '../CheckIn/useCheckIn';
-import type { DailyCalorieBalanceRow } from '@workspace/shared';
+import {
+  RAW_STRESS_DATA_CATEGORY_NAME,
+  type DailyCalorieBalanceRow,
+} from '@workspace/shared';
 
 export const useRawStressData = (userId?: string | null) => {
   const { data: categories } = useCustomCategories(userId);
   const { t } = useTranslation();
   const categoryId = categories?.find(
-    (cat) => cat.name === 'Raw Stress Data'
+    (cat) => cat.name === RAW_STRESS_DATA_CATEGORY_NAME
   )?.id;
 
   return useQuery({
     queryKey: checkInKeys.rawStressData(userId!, categoryId!),
     queryFn: async () => {
-      const customMeasurements = await fetchCustomEntries(
+      const customMeasurements: StressSeriesRow[] = await fetchCustomEntries(
         categoryId as string,
         userId!
       );
-      let allStressDataPoints: ReturnType<typeof parseStressMeasurement> = [];
-
-      customMeasurements.forEach((measurement: { value: string | number }) => {
-        const parsedPoints = parseStressMeasurement(measurement.value);
-        if (parsedPoints.length === 0)
-          console.error('Error parsing stress values.');
-        allStressDataPoints = allStressDataPoints.concat(parsedPoints);
-      });
-
-      return allStressDataPoints;
+      return stressChartPoints(customMeasurements);
     },
     enabled: !!categoryId && !!userId,
     meta: {

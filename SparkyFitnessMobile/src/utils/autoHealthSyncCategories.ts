@@ -1,16 +1,23 @@
 /**
  * Canonical names of custom-measurement categories that the server auto-creates
  * from health integrations (HealthKit, Health Connect, Garmin, Oura, Fitbit,
- * Polar, Withings, Google Health/Health Connect, ...).
+ * Polar, Withings, Google Health/Health Connect, ...). Garmin's 'Raw Stress
+ * Data' is left out on purpose, and the names Garmin syncs create through
+ * `garminMeasurementMapping.ts` are not listed yet (see below).
  *
  * Derivation (do not edit by hand without checking the server):
  *   - `SparkyFitnessServer/services/healthDataHandlers.ts`
  *     DEFAULT_UNITS_BY_HEALTH_TYPE keys (includes aggregated `_min`/`_max`/`_avg`
  *     variants) plus the hard-coded 'Stress' handler category;
- *   - `SparkyFitnessServer/services/garmin/garminHealthProcessor.ts`
- *     ('Raw Stress Data' — the Garmin mood/raw-JSON category);
+ *   - `SparkyFitnessServer/services/garmin/garminHealthProcessor.ts` writes
+ *     'Raw Stress Data', which is not listed: it is a raw data series, which
+ *     the entry screen leaves out entirely (`isRawSeriesCategory`, #3848);
  *   - `SparkyFitnessServer/integrations/{oura,fitbit,polar,withings,googlehealth}`
- *     hard-coded `categoryName` values.
+ *     hard-coded `categoryName` values;
+ *   - not listed yet: the `targetType: 'custom'` names in
+ *     `SparkyFitnessServer/integrations/garminconnect/garminMeasurementMapping.ts`
+ *     ('Body Battery Highest', 'HRV Status', ...), which Garmin syncs create
+ *     through `processHealthData`.
  *
  * Matching semantics mirror server ingestion exactly: the server resolves a
  * category with `category.name === categoryName` (exact, case-sensitive), so
@@ -24,10 +31,12 @@
  * "More categories" section so integration-heavy accounts stay compact, while
  * legitimate user collisions (e.g. `weight`, `Blood Pressure`) remain
  * accessible. A matched Daily category that ALREADY has a manual entry for the
- * selected date stays in the main custom list. The form/save model always
- * includes every Daily category, and every manual save uses `source: 'manual'`
- * (synced-only values are never prefilled as editable manual state). A
- * long-term server-side categorization flag remains future work.
+ * selected date stays in the main custom list. The form model includes every
+ * Daily category except raw data series (shared `isRawSeriesCategory`:
+ * 'Raw Stress Data' or any category with the JSON unit, never fields, #3848),
+ * and every manual save uses `source: 'manual'` (synced-only values are never
+ * prefilled as editable manual state). A long-term server-side categorization
+ * flag remains future work.
  */
 export const AUTO_HEALTH_SYNC_CUSTOM_CATEGORY_NAMES: ReadonlySet<string> =
   new Set([
@@ -169,8 +178,6 @@ export const AUTO_HEALTH_SYNC_CUSTOM_CATEGORY_NAMES: ReadonlySet<string> =
     'headphone_audio_exposure_max',
     'headphone_audio_exposure_avg',
     'cycling_ftp',
-    // ── Garmin ──────────────────────────────────────────────────────────────
-    'Raw Stress Data',
     // ── Oura ────────────────────────────────────────────────────────────────
     'Metabolism',
     'Activity Score',
