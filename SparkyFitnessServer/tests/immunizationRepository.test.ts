@@ -6,7 +6,10 @@ vi.mock('../db/poolManager.js', () => ({
   getClient: vi.fn(async () => ({ query, release })),
 }));
 
-import { importImmunizations } from '../models/immunizationRepository.js';
+import {
+  importImmunizations,
+  latestImmunizationDays,
+} from '../models/immunizationRepository.js';
 
 const record = (
   vaccine_name: string,
@@ -99,6 +102,19 @@ describe('importImmunizations', () => {
     }
   });
 
+  it('keeps equally partial records whichever order they arrive in', async () => {
+    const batch = [
+      record('COVID-19', '2026-01-02', { dose_number: 1 }),
+      record('COVID-19', '2026-01-02', { lot_number: 'A1' }),
+      record('COVID-19', '2026-01-02', { lot_number: 'B2' }),
+    ];
+    for (const input of [batch, [...batch].reverse()]) {
+      query.mockReset();
+      query.mockResolvedValue({ rows: [] });
+      expect(await importImmunizations('u1', input)).toBe(3);
+    }
+  });
+
   it('keeps two shots on one day with different dose numbers', async () => {
     query.mockResolvedValue({ rows: [] });
     const created = await importImmunizations('u1', [
@@ -130,5 +146,19 @@ describe('importImmunizations', () => {
     ]);
     expect(created).toBe(1);
     expect(inserts()).toHaveLength(1);
+  });
+});
+
+describe('latestImmunizationDays', () => {
+  it('reads the latest day per vaccine over the whole history, with no row cap', async () => {
+    query.mockReset();
+    query.mockResolvedValue({
+      rows: [{ name: 'influenza', latest_on: '2025-12-01' }],
+    });
+    const latest = await latestImmunizationDays('u1');
+    expect(latest.get('influenza')).toBe('2025-12-01');
+    const sql = String(query.mock.calls[0]![0]);
+    expect(sql).toContain('GROUP BY');
+    expect(sql).not.toMatch(/LIMIT/i);
   });
 });

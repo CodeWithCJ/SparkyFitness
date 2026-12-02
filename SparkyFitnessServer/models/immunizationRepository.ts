@@ -1,6 +1,7 @@
 import { getClient } from '../db/poolManager.js';
 import {
   isShotRecorded,
+  reconcileImmunizationBatch,
   type ImmunizationShot,
 } from '../utils/immunizationSameShot.js';
 import type {
@@ -73,6 +74,36 @@ export async function listImmunizations(
       params
     );
     return result.rows.map(mapRow);
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * The latest day each vaccine was given, over the person's whole history (no
+ * row cap), keyed by the normalized vaccine name. A due date is open only
+ * while its row is on that day, so this decides it however old or numerous
+ * the rest of the history is.
+ */
+export async function latestImmunizationDays(
+  userId: string,
+  authenticatedUserId?: string
+): Promise<Map<string, string>> {
+  const client = await getClient(userId, authenticatedUserId);
+  try {
+    const result = await client.query(
+      `SELECT lower(btrim(vaccine_name)) AS name, MAX(administered_on) AS latest_on
+       FROM immunizations
+       WHERE user_id = $1
+       GROUP BY lower(btrim(vaccine_name))`,
+      [userId]
+    );
+    return new Map(
+      result.rows.map((row: Record<string, unknown>) => [
+        String(row.name),
+        toDayOrNull(row.latest_on) ?? '',
+      ])
+    );
   } finally {
     client.release();
   }
@@ -243,19 +274,14 @@ export async function importImmunizations(
         lot_number: toStringOrNull(row.lot_number),
       })
     );
-    // An absent lot or dose matches anything, so a bare record would swallow
-    // two different identified shots if it came first. Identified records go
-    // first, so the batch stores the same shots in any input order.
-    const specificity = (record: ImmunizationShot): number =>
-      (record.lot_number?.trim() ? 1 : 0) +
-      (record.dose_number !== null && record.dose_number !== undefined ? 1 : 0);
-    const ordered = [...records].sort(
-      (a, b) => specificity(b) - specificity(a)
-    );
+    // Drop a record another record of the batch already says everything
+    // about; identical repeats keep the first. Independent of input order.
+    const ordered = reconcileImmunizationBatch(records);
     let created = 0;
     for (const record of ordered) {
+      // Only the stored rows count here; repeats inside the batch were
+      // already reconciled, order-independently, above.
       if (isShotRecorded(known, record)) continue;
-      known.push(record);
       await client.query(
         `INSERT INTO immunizations (
           user_id, vaccine_name, vaccine_code, administered_on, dose_number,

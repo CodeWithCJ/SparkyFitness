@@ -45,3 +45,41 @@ export const isShotRecorded = (
   known: readonly ImmunizationShot[],
   shot: ImmunizationShot
 ): boolean => known.some((other) => isSameImmunizationShot(other, shot));
+
+const sameText = (a: string | null | undefined, b: string | null | undefined) =>
+  lotOf(a) === lotOf(b);
+
+/**
+ * Whether `wide` says everything `narrow` does: the same shot, and every lot
+ * or dose `narrow` carries is also on `wide` with the same value.
+ */
+const covers = (wide: ImmunizationShot, narrow: ImmunizationShot): boolean =>
+  isSameImmunizationShot(wide, narrow) &&
+  (lotOf(narrow.lot_number) === null ||
+    sameText(wide.lot_number, narrow.lot_number)) &&
+  (narrow.dose_number === null ||
+    narrow.dose_number === undefined ||
+    wide.dose_number === narrow.dose_number);
+
+/**
+ * Removes the repeats inside one batch without depending on its order. A
+ * record is dropped when another record covers it (carries all its details),
+ * and of two that cover each other (identical) the first stays. A partial
+ * record that no single other record covers, such as a dose-only record
+ * beside a lot A1 and a lot B2 record, is kept: dropping it could lose a
+ * real shot, while keeping it can only leave a duplicate the person can
+ * delete.
+ */
+export function reconcileImmunizationBatch<T extends ImmunizationShot>(
+  records: readonly T[]
+): T[] {
+  return records.filter(
+    (record, index) =>
+      !records.some(
+        (other, otherIndex) =>
+          otherIndex !== index &&
+          covers(other, record) &&
+          (!covers(record, other) || otherIndex < index)
+      )
+  );
+}

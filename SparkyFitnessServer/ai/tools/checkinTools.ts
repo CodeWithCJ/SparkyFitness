@@ -13,6 +13,7 @@ import {
   instantToDay,
   immunizationDueStatus,
   immunizationsWithOpenDueDates,
+  normalizeVaccineName,
   instantToDayWithOffset,
   resolveRecordZone,
   isRawSeriesValue,
@@ -33,7 +34,10 @@ import fastingAutoCalculationService from '../../services/fastingAutoCalculation
 import sleepRepository from '../../models/sleepRepository.js';
 import * as oralCareService from '../../services/oralCareService.js';
 import * as bloodPressureService from '../../services/bloodPressureService.js';
-import { listImmunizations } from '../../models/immunizationRepository.js';
+import {
+  latestImmunizationDays,
+  listImmunizations,
+} from '../../models/immunizationRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
 import { normalizeActionArgs } from './dates.js';
 import {
@@ -1162,16 +1166,22 @@ Actions:
               // person's whole history, not just the filtered window. The row
               // and its next_due_on stay, with no status.
               const filtered = Boolean(args.start_date || args.end_date);
-              const history = filtered
-                ? await listImmunizations(
-                    userId,
-                    { limit: 5000 },
-                    actorUserIdFor(userId)
-                  )
-                : all;
-              const openIds = new Set(
-                immunizationsWithOpenDueDates(history).map((r) => r.id)
-              );
+              // The latest day of each vaccine over the whole history (no row
+              // cap); unfiltered, the newest-first list already holds it.
+              const latestByName = filtered
+                ? await latestImmunizationDays(userId, actorUserIdFor(userId))
+                : new Map(
+                    immunizationsWithOpenDueDates(all).map((r) => [
+                      normalizeVaccineName(r.vaccine_name),
+                      r.administered_on,
+                    ])
+                  );
+              const isOpen = (r: {
+                vaccine_name: string;
+                administered_on: string;
+              }) =>
+                latestByName.get(normalizeVaccineName(r.vaccine_name)) ===
+                r.administered_on;
               return formatJsonResult({
                 count: records.length,
                 ...(truncated
@@ -1189,7 +1199,7 @@ Actions:
                   administered_by: record.administered_by,
                   site: record.site,
                   next_due_on: record.next_due_on,
-                  due_status: openIds.has(record.id)
+                  due_status: isOpen(record)
                     ? immunizationDueStatus(record.next_due_on, today)
                     : 'none',
                   notes: record.notes,

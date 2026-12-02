@@ -10,7 +10,10 @@ import moodRepository, {
 import fastingRepository from '../models/fastingRepository.js';
 import sleepRepository from '../models/sleepRepository.js';
 import * as oralCareService from '../services/oralCareService.js';
-import { listImmunizations } from '../models/immunizationRepository.js';
+import {
+  latestImmunizationDays,
+  listImmunizations,
+} from '../models/immunizationRepository.js';
 import * as bloodPressureService from '../services/bloodPressureService.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 import { CustomCategoryExistsError } from '../utils/errors.js';
@@ -92,6 +95,7 @@ vi.mock('../models/sleepRepository', () => ({
 }));
 vi.mock('../models/immunizationRepository.js', () => ({
   listImmunizations: vi.fn(),
+  latestImmunizationDays: vi.fn(),
 }));
 vi.mock('../services/oralCareService', () => ({
   MAX_HISTORY_DAYS: 366,
@@ -2313,14 +2317,11 @@ describe('list_immunizations', () => {
       administered_on: '2025-12-01',
       next_due_on: null,
     });
-    // First call: the filtered window (October only). Second: the full history.
-    vi.mocked(listImmunizations)
-      .mockResolvedValueOnce([october] as never)
-      .mockResolvedValueOnce([
-        december,
-        // A different object with the same id: matched by id, not identity.
-        { ...october },
-      ] as never);
+    // The filtered window holds October only; a December dose lies outside it.
+    vi.mocked(listImmunizations).mockResolvedValueOnce([october] as never);
+    vi.mocked(latestImmunizationDays).mockResolvedValueOnce(
+      new Map([['influenza', december.administered_on]])
+    );
     const result = JSON.parse(
       String(
         await tools.sparky_manage_checkin.execute!(
@@ -2336,19 +2337,36 @@ describe('list_immunizations', () => {
         due_status: string;
       }[];
     };
-    expect(vi.mocked(listImmunizations)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(listImmunizations)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(listImmunizations).mock.calls[0]![1]).toMatchObject({
       endDate: '2025-11-30',
     });
-    expect(vi.mocked(listImmunizations).mock.calls[1]![1]).not.toHaveProperty(
-      'endDate'
-    );
+    expect(latestImmunizationDays).toHaveBeenCalledWith('user-1', 'user-1');
     expect(result.count).toBe(1);
     expect(result.immunizations[0]).toMatchObject({
       given_on: '2025-10-01',
       next_due_on: '2025-11-01',
       due_status: 'none',
     });
+  });
+
+  it('keeps a due date open when it is the newest dose, however long the history', async () => {
+    // The newest dose of the vaccine is the displayed one: nothing supersedes it.
+    vi.mocked(listImmunizations).mockResolvedValueOnce([
+      record({ id: 'newest', administered_on: '2025-10-01' }),
+    ] as never);
+    vi.mocked(latestImmunizationDays).mockResolvedValueOnce(
+      new Map([['influenza', '2025-10-01']])
+    );
+    const result = JSON.parse(
+      String(
+        await tools.sparky_manage_checkin.execute!(
+          { action: 'list_immunizations', start_date: '2025-01-01' },
+          opts
+        )
+      )
+    ) as { immunizations: { due_status: string }[] };
+    expect(result.immunizations[0]?.due_status).toBe('overdue');
   });
 
   it('says so when the list was cut off at 200', async () => {
