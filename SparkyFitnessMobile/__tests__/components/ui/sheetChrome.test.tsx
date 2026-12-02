@@ -11,10 +11,8 @@ jest.mock('react-native-screens', () => ({
 const frame = { x: 0, y: 0, width: 951, height: 669 };
 
 function Probe() {
-  const { topInset, sheetStyle } = useSheetEdgeInsets();
-  return (
-    <Text testID="probe">{JSON.stringify({ topInset, ...sheetStyle })}</Text>
-  );
+  const { sheetStyle } = useSheetEdgeInsets();
+  return <Text testID="probe">{JSON.stringify(sheetStyle)}</Text>;
 }
 
 const renderWith = (insets: {
@@ -43,18 +41,8 @@ describe('useSheetEdgeInsets', () => {
     setIosVersion('27.2');
     renderWith({ top: 0, bottom: 0, left: 0, right: 96 });
     expect(JSON.parse(screen.getByTestId('probe').props.children)).toEqual({
-      topInset: 0,
       marginLeft: 0,
       marginRight: 96,
-    });
-  });
-
-  it('clears the cutout through the top inset in the tall pose', () => {
-    renderWith({ top: 82, bottom: 0, left: 0, right: 0 });
-    expect(JSON.parse(screen.getByTestId('probe').props.children)).toEqual({
-      topInset: 82,
-      marginLeft: 0,
-      marginRight: 0,
     });
   });
 
@@ -63,7 +51,6 @@ describe('useSheetEdgeInsets', () => {
     setIosVersion('26.4');
     renderWith({ top: 0, bottom: 21, left: 59, right: 59 });
     expect(JSON.parse(screen.getByTestId('probe').props.children)).toEqual({
-      topInset: 0,
       marginLeft: 0,
       marginRight: 0,
     });

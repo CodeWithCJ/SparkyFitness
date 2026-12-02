@@ -91,7 +91,7 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
 }) => {
   const { t } = useTranslation();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
-  const { topInset, sheetStyle } = useSheetEdgeInsets();
+  const { sheetStyle } = useSheetEdgeInsets();
   const resolvedTitle =
     title ?? t('foodForm.selectUnit', { defaultValue: 'Select Unit' });
   const isDismissingRef = useRef(false);
@@ -495,7 +495,6 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
 
       <BottomSheetModal
         ref={bottomSheetRef}
-        topInset={topInset}
         style={sheetStyle}
         snapPoints={[500]}
         enableDynamicSizing={false}

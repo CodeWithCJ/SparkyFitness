@@ -10,6 +10,7 @@ import { useLiveHeartRate } from '../stores/liveHeartRateStore';
 import { energyUnitLabel, formatEnergyNumber } from '../utils/energyUnit';
 import { formatElapsed } from '../utils/workoutSession';
 import type { ExerciseProgress } from '../utils/workoutProgress';
+import { formatLocalizedNumber } from '../localization/i18n';
 import Icon, { type IconName } from './Icon';
 import LiquidGlassSurface, {
   createLiquidGlassPillStyle,
@@ -188,7 +189,7 @@ export function ActiveWorkoutStripButtons({
           usesGlass={usesGlass}
           chromeBorder={chromeBorder}
           onPress={list.onPress}
-          caption={`${list.position}/${list.total}`}
+          caption={`${formatLocalizedNumber(list.position)}/${formatLocalizedNumber(list.total)}`}
           captionColor={accentPrimary}
           accessibilityLabel={t('activeWorkout.focus.header.list', {
             defaultValue: 'Exercise list',

@@ -33,7 +33,7 @@ const ServingAdjustSheet = forwardRef<
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
-  const { topInset, sheetStyle } = useSheetEdgeInsets();
+  const { sheetStyle } = useSheetEdgeInsets();
   const [entry, setEntry] = useState<FoodEntry | null>(null);
   const [quantityText, setQuantityText] = useState('0');
   const [surfaceBg, textMuted] = useCSSVariable([
@@ -115,7 +115,6 @@ const ServingAdjustSheet = forwardRef<
   return (
     <BottomSheetModal
       ref={bottomSheetRef}
-      topInset={topInset}
       style={sheetStyle}
       enableDynamicSizing
       keyboardBehavior="interactive"

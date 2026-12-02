@@ -49,7 +49,7 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
     const { t } = useTranslation();
     const { preferences } = usePreferences();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
-    const { topInset, sheetStyle } = useSheetEdgeInsets();
+    const { sheetStyle } = useSheetEdgeInsets();
 
     const use12Hours = is12HourTimeFormat(preferences?.time_format);
 
@@ -297,7 +297,6 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
-        topInset={topInset}
         style={sheetStyle}
         enableDynamicSizing
         // On Android the sheet's content pan gesture steals vertical drags from

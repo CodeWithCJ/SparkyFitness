@@ -74,7 +74,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       : 'en-US';
     const { presentation } = useCalendarPresentation();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
-    const { topInset, sheetStyle } = useSheetEdgeInsets();
+    const { sheetStyle } = useSheetEdgeInsets();
 
     const [surfaceBg, textMuted, accentPrimary, textPrimary, textSecondary] =
       useCSSVariable([
@@ -285,7 +285,6 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
-        topInset={topInset}
         style={sheetStyle}
         enableDynamicSizing
         onDismiss={move?.onDismiss}

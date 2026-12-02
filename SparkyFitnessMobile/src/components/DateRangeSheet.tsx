@@ -51,7 +51,7 @@ const DateRangeSheet = React.forwardRef<DateRangeSheetRef, DateRangeSheetProps>(
   ({ onConfirm, title, confirmLabel, markedDates }, ref) => {
     const { t } = useTranslation();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
-    const { topInset, sheetStyle } = useSheetEdgeInsets();
+    const { sheetStyle } = useSheetEdgeInsets();
     const { presentation } = useCalendarPresentation();
     const today = useToday();
     const [start, setStart] = useState<DateType>(undefined);
@@ -111,7 +111,6 @@ const DateRangeSheet = React.forwardRef<DateRangeSheetRef, DateRangeSheetProps>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
-        topInset={topInset}
         style={sheetStyle}
         enableDynamicSizing
         enableContentPanningGesture={Platform.OS !== 'android'}

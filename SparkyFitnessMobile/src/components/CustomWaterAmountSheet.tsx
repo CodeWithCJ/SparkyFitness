@@ -77,7 +77,7 @@ const CustomWaterAmountSheet = forwardRef<
 >(({ unit, onSubmit }, ref) => {
   const { t } = useTranslation();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
-  const { topInset, sheetStyle } = useSheetEdgeInsets();
+  const { sheetStyle } = useSheetEdgeInsets();
   const [amountText, setAmountText] = useState('0');
   const [surfaceBg, textMuted] = useCSSVariable([
     '--color-surface',
@@ -153,7 +153,6 @@ const CustomWaterAmountSheet = forwardRef<
   return (
     <BottomSheetModal
       ref={bottomSheetRef}
-      topInset={topInset}
       style={sheetStyle}
       enableDynamicSizing
       keyboardBehavior="interactive"

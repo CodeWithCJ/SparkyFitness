@@ -45,7 +45,7 @@ const CopyFromYesterdaySheet = forwardRef<
 >(({ isPending = false, onCopy }, ref) => {
   const { t } = useTranslation();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
-  const { topInset, sheetStyle } = useSheetEdgeInsets();
+  const { sheetStyle } = useSheetEdgeInsets();
 
   const [surfaceBg, textMuted, accentPrimary, textPrimary] = useCSSVariable([
     '--color-surface',
@@ -179,7 +179,6 @@ const CopyFromYesterdaySheet = forwardRef<
   return (
     <BottomSheetModal
       ref={bottomSheetRef}
-      topInset={topInset}
       style={sheetStyle}
       enableDynamicSizing
       enableContentPanningGesture={Platform.OS !== 'android'}

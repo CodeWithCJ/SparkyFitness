@@ -122,7 +122,7 @@ function BottomSheetPicker<T extends string | number>({
 }: BottomSheetPickerProps<T>) {
   const { t } = useTranslation();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
-  const { topInset, sheetStyle } = useSheetEdgeInsets();
+  const { sheetStyle } = useSheetEdgeInsets();
   const [primary, textMuted, surfaceBg] = useCSSVariable([
     '--color-accent-primary',
     '--color-text-muted',
@@ -292,7 +292,6 @@ function BottomSheetPicker<T extends string | number>({
         ref={bottomSheetRef}
         snapPoints={snapPoints}
         enableDynamicSizing={enableDynamic}
-        topInset={topInset}
         style={sheetStyle}
         backdropComponent={renderBackdrop}
         containerComponent={sheetContainer}

@@ -74,7 +74,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
-  const { topInset, sheetStyle } = useSheetEdgeInsets();
+  const { sheetStyle } = useSheetEdgeInsets();
   const [accentPrimary, surfaceBg, textMuted] = useCSSVariable([
     '--color-accent-primary',
     '--color-surface',
@@ -278,7 +278,6 @@ const LinkSyncedWorkoutSheet = forwardRef<
   return (
     <BottomSheetModal
       ref={bottomSheetRef}
-      topInset={topInset}
       style={sheetStyle}
       snapPoints={['85%']}
       enableDynamicSizing={false}

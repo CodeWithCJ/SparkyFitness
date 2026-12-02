@@ -318,7 +318,7 @@ const CalendarContent = ({
 const CalendarSheet = React.forwardRef<CalendarSheetRef, CalendarSheetProps>(
   ({ selectedDate, onSelectDate, markedDates, minDate, maxDate }, ref) => {
     const bottomSheetRef = useRef<BottomSheetModal>(null);
-    const { topInset, sheetStyle } = useSheetEdgeInsets();
+    const { sheetStyle } = useSheetEdgeInsets();
     const [surfaceBg, textMuted, accentPrimary, textPrimary, textSecondary] =
       useCSSVariable([
         '--color-surface',
@@ -341,7 +341,6 @@ const CalendarSheet = React.forwardRef<CalendarSheetRef, CalendarSheetProps>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
-        topInset={topInset}
         style={sheetStyle}
         enableDynamicSizing
         enableContentPanningGesture={Platform.OS !== 'android'}

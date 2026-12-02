@@ -102,7 +102,13 @@ export function useConfirmedVerticalBar(): boolean {
  */
 export function useSideInsets(): { left: number; right: number } {
   const insets = useSafeAreaInsets();
-  const vertical = useVerticalBar();
+  const { guess, confirmed } = useVerticalBarState();
+  // Margins that move whole sheets are not cheap to correct a moment later, so
+  // with the native module present only its reading counts: a notched iPhone in
+  // landscape has side insets too and must not be narrowed while the first
+  // reading is pending. Without the module (tests, other builds) the guess
+  // stands in.
+  const vertical = SideBarMetricsModule == null ? guess : confirmed === true;
   return vertical
     ? { left: insets.left, right: insets.right }
     : { left: 0, right: 0 };

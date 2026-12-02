@@ -71,7 +71,7 @@ const TimeSheet = forwardRef<TimeSheetRef, TimeSheetProps>(
     const { t } = useTranslation();
     const { preferences } = usePreferences();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
-    const { topInset, sheetStyle } = useSheetEdgeInsets();
+    const { sheetStyle } = useSheetEdgeInsets();
 
     const use12Hours = is12HourTimeFormat(
       timeFormat !== undefined ? timeFormat : preferences?.time_format
@@ -140,7 +140,6 @@ const TimeSheet = forwardRef<TimeSheetRef, TimeSheetProps>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
-        topInset={topInset}
         style={sheetStyle}
         enableDynamicSizing
         enableContentPanningGesture={Platform.OS !== 'android'}

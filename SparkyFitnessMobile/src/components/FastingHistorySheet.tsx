@@ -122,7 +122,7 @@ const FastingHistorySheet = forwardRef<FastingHistorySheetRef>(
   (_props, ref) => {
     const { t } = useTranslation();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
-    const { topInset, sheetStyle } = useSheetEdgeInsets();
+    const { sheetStyle } = useSheetEdgeInsets();
     const editSheetRef = useRef<FastingEditSheetRef>(null);
 
     const [limit, setLimit] = useState(PAGE_SIZE);
@@ -196,7 +196,6 @@ const FastingHistorySheet = forwardRef<FastingHistorySheetRef>(
       <>
         <BottomSheetModal
           ref={bottomSheetRef}
-          topInset={topInset}
           style={sheetStyle}
           enableDynamicSizing
           backdropComponent={renderBackdrop}

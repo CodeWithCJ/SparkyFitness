@@ -49,7 +49,7 @@ const RestPeriodSheet = forwardRef<RestPeriodSheetRef, RestPeriodSheetProps>(
   ({ onChange }, ref) => {
     const { t } = useTranslation();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
-    const { topInset, sheetStyle } = useSheetEdgeInsets();
+    const { sheetStyle } = useSheetEdgeInsets();
     const [accentPrimary, surfaceBg, textMuted] = useCSSVariable([
       '--color-accent-primary',
       '--color-surface',
@@ -119,7 +119,6 @@ const RestPeriodSheet = forwardRef<RestPeriodSheetRef, RestPeriodSheetProps>(
       <BottomSheetModal
         ref={bottomSheetRef}
         enableDynamicSizing
-        topInset={topInset}
         style={sheetStyle}
         keyboardBehavior="interactive"
         keyboardBlurBehavior="restore"

@@ -48,7 +48,7 @@ const MealTypeTimePickerSheet = forwardRef<MealTypeTimePickerSheetRef>(
   (_props, ref) => {
     const { t } = useTranslation();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
-    const { topInset, sheetStyle } = useSheetEdgeInsets();
+    const { sheetStyle } = useSheetEdgeInsets();
     const [surfaceBg, textMuted, textPrimary] = useCSSVariable([
       '--color-surface',
       '--color-text-muted',
@@ -93,7 +93,6 @@ const MealTypeTimePickerSheet = forwardRef<MealTypeTimePickerSheetRef>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
-        topInset={topInset}
         style={sheetStyle}
         enableDynamicSizing
         enableContentPanningGesture={Platform.OS !== 'android'}

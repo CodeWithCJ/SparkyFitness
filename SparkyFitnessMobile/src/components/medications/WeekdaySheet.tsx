@@ -34,7 +34,7 @@ const WeekdaySheet = forwardRef<WeekdaySheetRef, WeekdaySheetProps>(
   ({ value, onChange }, ref) => {
     const { t } = useTranslation();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
-    const { topInset, sheetStyle } = useSheetEdgeInsets();
+    const { sheetStyle } = useSheetEdgeInsets();
 
     const [surfaceBg, textMuted, accentPrimary] = useCSSVariable([
       '--color-surface',
@@ -61,7 +61,6 @@ const WeekdaySheet = forwardRef<WeekdaySheetRef, WeekdaySheetProps>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
-        topInset={topInset}
         style={sheetStyle}
         enableDynamicSizing
         enableContentPanningGesture={Platform.OS !== 'android'}

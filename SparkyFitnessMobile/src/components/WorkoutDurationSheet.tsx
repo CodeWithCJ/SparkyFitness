@@ -40,7 +40,7 @@ const WorkoutDurationSheet = forwardRef<
 >(({ onSave }, ref) => {
   const { t } = useTranslation();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
-  const { topInset, sheetStyle } = useSheetEdgeInsets();
+  const { sheetStyle } = useSheetEdgeInsets();
   const [surfaceBg, textMuted] = useCSSVariable([
     '--color-surface',
     '--color-text-muted',
@@ -104,7 +104,6 @@ const WorkoutDurationSheet = forwardRef<
     <BottomSheetModal
       ref={bottomSheetRef}
       enableDynamicSizing
-      topInset={topInset}
       style={sheetStyle}
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"

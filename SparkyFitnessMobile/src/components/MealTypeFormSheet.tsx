@@ -80,7 +80,7 @@ const MealTypeFormSheet = forwardRef<
   ) => {
     const { t } = useTranslation();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
-    const { topInset, sheetStyle } = useSheetEdgeInsets();
+    const { sheetStyle } = useSheetEdgeInsets();
     const [surfaceBg, textMuted, textSecondary, iconDanger] = useCSSVariable([
       '--color-surface',
       '--color-text-muted',
@@ -162,7 +162,6 @@ const MealTypeFormSheet = forwardRef<
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
-        topInset={topInset}
         style={sheetStyle}
         enableDynamicSizing
         enableContentPanningGesture={Platform.OS !== 'android'}

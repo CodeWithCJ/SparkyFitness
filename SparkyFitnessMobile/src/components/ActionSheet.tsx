@@ -252,7 +252,6 @@ const ActionSheet = React.forwardRef<ActionSheetRef, ActionSheetProps>(
       <BottomSheetModal
         ref={modalRef}
         enableDynamicSizing
-        topInset={sheetInsets.top}
         style={{
           marginLeft: side.left,
           marginRight: side.right,
@@ -273,10 +272,7 @@ const ActionSheet = React.forwardRef<ActionSheetRef, ActionSheetProps>(
         onChange={handleChange}
         onDismiss={handleDismiss}
       >
-        <BottomSheetScrollView
-          contentContainerClassName="pb-safe-or-5"
-          contentContainerStyle={{}}
-        >
+        <BottomSheetScrollView contentContainerClassName="pb-safe-or-5">
           {layout === 'cards' ? (
             <View className="px-4 pb-6 pt-1">
               <View className="mb-3 flex-row items-center gap-1">

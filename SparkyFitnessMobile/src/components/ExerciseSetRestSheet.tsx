@@ -66,7 +66,7 @@ const ExerciseSetRestSheet = forwardRef<
 >(({ onApply, appearance = 'sheet' }, ref) => {
   const { t } = useTranslation();
   const sheetRef = useRef<BottomSheetModal>(null);
-  const { topInset, sheetStyle } = useSheetEdgeInsets();
+  const { sheetStyle } = useSheetEdgeInsets();
   const [surfaceBg, textMuted, accentPrimary] = useCSSVariable([
     '--color-surface',
     '--color-text-muted',
@@ -344,7 +344,6 @@ const ExerciseSetRestSheet = forwardRef<
     <BottomSheetModal
       ref={sheetRef}
       enableDynamicSizing
-      topInset={topInset}
       style={sheetStyle}
       // On Android the sheet's content pan gesture steals vertical drags from
       // the wheel picker's FlatLists. Must stay static; toggling it remounts content.
