@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FileUp, Pencil, Plus, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, FileUp, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   immunizationDueStatus,
   todayInZone,
@@ -18,6 +18,7 @@ import {
 } from '@/hooks/Immunizations/useImmunizations';
 import ImmunizationDialog from './ImmunizationDialog';
 import ImmunizationImportDialog from './ImmunizationImportDialog';
+import ClinicalRecordImportDialog from '@/pages/Settings/ClinicalRecordImportDialog';
 
 const Immunizations = () => {
   const { t } = useTranslation();
@@ -27,6 +28,7 @@ const Immunizations = () => {
 
   const [addOpen, setAddOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [clinicalImportOpen, setClinicalImportOpen] = useState(false);
   const [editing, setEditing] = useState<ImmunizationResponse | null>(null);
   const [deleting, setDeleting] = useState<ImmunizationResponse | null>(null);
 
@@ -62,6 +64,10 @@ const Immunizations = () => {
           <Button variant="outline" onClick={() => setImportOpen(true)}>
             <FileUp className="mr-2 h-4 w-4" />
             {t('immunizations.import.cta', 'Import from a record')}
+          </Button>
+          <Button variant="outline" onClick={() => setClinicalImportOpen(true)}>
+            <FileSpreadsheet className="mr-2 h-4 w-4" />
+            {t('immunizations.import.clinicalCta', 'From C-CDA (XML / zip)')}
           </Button>
           <Button onClick={() => setAddOpen(true)}>
             <Plus className="mr-2 h-4 w-4" />
@@ -170,6 +176,11 @@ const Immunizations = () => {
       {importOpen && (
         <ImmunizationImportDialog open onOpenChange={setImportOpen} />
       )}
+
+      <ClinicalRecordImportDialog
+        open={clinicalImportOpen}
+        onOpenChange={setClinicalImportOpen}
+      />
 
       <ConfirmationDialog
         open={deleting !== null}

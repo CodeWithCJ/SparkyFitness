@@ -128,6 +128,7 @@ describe('ClinicalRecordImportDialog', () => {
         clientRequestId: expect.any(String),
         vitals: previewData.vitals,
         labs: previewData.labs,
+        immunizations: [],
       });
       expect(onImportComplete).toHaveBeenCalled();
       expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -179,6 +180,56 @@ describe('ClinicalRecordImportDialog', () => {
         clientRequestId: expect.any(String),
         vitals: previewData.vitals,
         labs: [previewData.labs[0]],
+        immunizations: [],
+      });
+    });
+  });
+
+  it('imports vaccines found in the document', async () => {
+    const vaccine = {
+      vaccineName: 'Influenza',
+      vaccineCode: '141',
+      administeredOn: '2026-10-01',
+      doseNumber: 1,
+    };
+    api.previewClinicalRecords.mockResolvedValueOnce({
+      ...previewData,
+      immunizationsCount: 1,
+      immunizations: [vaccine],
+    });
+    api.executeClinicalImport.mockResolvedValueOnce({
+      vitalsImported: 1,
+      vitalsSkipped: 0,
+      labsImported: 1,
+      labsSkipped: 0,
+      immunizationsImported: 1,
+      immunizationsSkipped: 0,
+      errors: [],
+    });
+
+    renderWithQueryClient(
+      <ClinicalRecordImportDialog open={true} onOpenChange={jest.fn()} />
+    );
+
+    const input = document.querySelector(
+      'input[type="file"]'
+    ) as HTMLInputElement;
+    const file = new File(['<xml></xml>'], 'DOC0001.XML', { type: 'text/xml' });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Import 3 Records/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText('Immunizations (1)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText(/Import 3 Records/i));
+
+    await waitFor(() => {
+      expect(api.executeClinicalImport).toHaveBeenCalledWith({
+        clientRequestId: expect.any(String),
+        vitals: previewData.vitals,
+        labs: previewData.labs,
+        immunizations: [vaccine],
       });
     });
   });

@@ -384,4 +384,137 @@ describe('Clinical Record Parser Service', () => {
     expect(res.vitals).toHaveLength(0);
     expect(res.labs).toHaveLength(0);
   });
+
+  describe('immunizations', () => {
+    const activity = (inner: string, attrs = 'moodCode="EVN"') => `
+      <entry>
+        <substanceAdministration classCode="SBADM" ${attrs}>
+          <templateId root="2.16.840.1.113883.10.20.22.4.52"/>
+          <statusCode code="completed"/>
+          ${inner}
+        </substanceAdministration>
+      </entry>`;
+    const flu = `
+      <effectiveTime value="20241015"/>
+      <approachSiteCode code="LA" displayName="Left arm"/>
+      <consumable>
+        <manufacturedProduct>
+          <manufacturedMaterial>
+            <code code="140" codeSystem="2.16.840.1.113883.12.292" displayName="Influenza, seasonal, injectable, preservative free"/>
+            <lotNumberText>U7654AA</lotNumberText>
+          </manufacturedMaterial>
+        </manufacturedProduct>
+      </consumable>
+      <performer>
+        <assignedEntity>
+          <representedOrganization><name>Walgreens #1234</name></representedOrganization>
+        </assignedEntity>
+      </performer>
+      <entryRelationship typeCode="SUBJ">
+        <observation classCode="OBS" moodCode="EVN">
+          <code code="30973-2" displayName="Dose number"/>
+          <value xsi:type="INT" value="2"/>
+        </observation>
+      </entryRelationship>`;
+    const document = (
+      entries: string,
+      sectionHead = '<code code="11369-6"/>'
+    ) => `<?xml version="1.0"?>
+<ClinicalDocument xmlns="urn:hl7-org:v3" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <effectiveTime value="20241101120000-0500"/>
+  <component><structuredBody><component>
+    <section>
+      ${sectionHead}
+      <title>Immunizations</title>
+      ${entries}
+    </section>
+  </component></structuredBody></component>
+</ClinicalDocument>`;
+
+    it('reads a completed vaccine with its code, lot, site, dose and who gave it', () => {
+      const { immunizations, vitals, labs } = extractCcdaXml(
+        document(activity(flu)),
+        'America/New_York'
+      );
+      expect(vitals).toEqual([]);
+      expect(labs).toEqual([]);
+      expect(immunizations).toEqual([
+        {
+          vaccineName: 'Influenza, seasonal, injectable, preservative free',
+          vaccineCode: '140',
+          administeredOn: '2024-10-15',
+          doseNumber: 2,
+          lotNumber: 'U7654AA',
+          administeredBy: 'Walgreens #1234',
+          site: 'Left arm',
+        },
+      ]);
+    });
+
+    it('keeps the calendar day as written, whatever the time zone', () => {
+      const xml = document(
+        activity(flu.replace('value="20241015"', 'value="20241015233000-0500"'))
+      );
+      expect(
+        extractCcdaXml(xml, 'Pacific/Auckland').immunizations[0]?.administeredOn
+      ).toBe('2024-10-15');
+    });
+
+    it('skips a refused, planned or undated vaccine', () => {
+      const xml = document(
+        [
+          activity(flu, 'moodCode="EVN" negationInd="true"'),
+          activity(flu, 'moodCode="INT"'),
+          activity(flu.replace('<effectiveTime value="20241015"/>', '')),
+        ].join('')
+      );
+      expect(extractCcdaXml(xml).immunizations).toEqual([]);
+    });
+
+    it('falls back to the printed name and a person who gave it, and drops a non-CVX code', () => {
+      const xml = document(
+        activity(`
+          <effectiveTime><low value="20230302"/></effectiveTime>
+          <consumable><manufacturedProduct><manufacturedMaterial>
+            <code code="99999" codeSystem="1.2.3.4"><originalText>Tdap booster</originalText></code>
+          </manufacturedMaterial></manufacturedProduct></consumable>
+          <performer><assignedEntity><assignedPerson>
+            <name><given>Ana</given><family>Silva</family></name>
+          </assignedPerson></assignedEntity></performer>`)
+      );
+      expect(extractCcdaXml(xml).immunizations).toEqual([
+        {
+          vaccineName: 'Tdap booster',
+          administeredOn: '2023-03-02',
+          administeredBy: 'Ana Silva',
+        },
+      ]);
+    });
+
+    it('finds the section by its template or title when it has no code', () => {
+      const byTemplate = document(
+        activity(flu),
+        '<templateId root="2.16.840.1.113883.10.20.22.2.2.1"/>'
+      );
+      const byTitle = document(activity(flu), '');
+      expect(extractCcdaXml(byTemplate).immunizations).toHaveLength(1);
+      expect(extractCcdaXml(byTitle).immunizations).toHaveLength(1);
+    });
+
+    it('ignores medication activities in other sections', () => {
+      const xml = document(activity(flu), '<code code="10160-0"/>').replace(
+        '<title>Immunizations</title>',
+        '<title>Medications</title>'
+      );
+      expect(extractCcdaXml(xml).immunizations).toEqual([]);
+    });
+
+    it('lists a vaccine once when the document repeats it', () => {
+      const pkg = parseClinicalRecordBuffer(
+        Buffer.from(document(activity(flu) + activity(flu)), 'utf-8'),
+        'DOC0001.XML'
+      );
+      expect(pkg.immunizations).toHaveLength(1);
+    });
+  });
 });

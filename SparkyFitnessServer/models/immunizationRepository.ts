@@ -198,7 +198,7 @@ export async function deleteImmunization(
  */
 export async function importImmunizations(
   userId: string,
-  records: ImmunizationExtractionRecord[],
+  records: (ImmunizationExtractionRecord & { vaccine_code?: string | null })[],
   authenticatedUserId?: string
 ): Promise<number> {
   const client = await getClient(userId, authenticatedUserId);
@@ -207,12 +207,14 @@ export async function importImmunizations(
     for (const record of records) {
       await client.query(
         `INSERT INTO immunizations (
-          user_id, vaccine_name, administered_on, dose_number, lot_number,
-          administered_by, site, source, created_by_user_id, updated_by_user_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'import', $8, $8)`,
+          user_id, vaccine_name, vaccine_code, administered_on, dose_number,
+          lot_number, administered_by, site, source, created_by_user_id,
+          updated_by_user_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'import', $9, $9)`,
         [
           userId,
           record.vaccine_name,
+          record.vaccine_code ?? null,
           record.administered_on,
           record.dose_number,
           record.lot_number,
