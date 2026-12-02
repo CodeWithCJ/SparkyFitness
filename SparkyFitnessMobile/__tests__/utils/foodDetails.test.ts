@@ -7,6 +7,7 @@ import {
   buildLocalVariantOptions,
   convertEquivalentVariantQuantity,
   equivalentQuantityOnSwitch,
+  formatConvertedQuantity,
   diffSiblingRows,
   foodInfoToDisplayValues,
   formatVariantLabel,
@@ -1409,5 +1410,24 @@ describe('every saved unit is its own picker option', () => {
         servingUnit: 'portion',
       })
     ).toBe(300);
+  });
+});
+
+describe('formatConvertedQuantity', () => {
+  test('keeps small amounts instead of rounding them to four decimals', () => {
+    expect(formatConvertedQuantity(0.06 / 1000)).toBe('0.00006');
+    expect(formatConvertedQuantity(0.0000004)).toBe('0.0000004');
+  });
+
+  test('keeps six significant digits and drops trailing zeros', () => {
+    expect(formatConvertedQuantity(100 / 28.3495)).toBe('3.5274');
+    expect(formatConvertedQuantity(2)).toBe('2');
+    expect(formatConvertedQuantity(0.1 + 0.2)).toBe('0.3');
+    expect(formatConvertedQuantity(1234567)).toBe('1234570');
+  });
+
+  test('never writes exponent notation and falls back to 0', () => {
+    expect(formatConvertedQuantity(1e-9)).not.toMatch(/e/i);
+    expect(formatConvertedQuantity(Number.NaN)).toBe('0');
   });
 });
