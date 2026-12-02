@@ -48,11 +48,13 @@ import {
   UpdateCheckInMeasurementsRequest,
   UpdateCustomMeasurementsRequest,
   calculateAge,
+  isRawSeriesCategory,
   withoutHiddenCategories,
 } from '@workspace/shared';
 import { useAuth } from '../useAuth';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { useSearchParams } from 'react-router-dom';
+import { isManualSeriesRow } from '@/utils/rawStressSeries';
 import { addDays, todayInZone } from '@workspace/shared';
 import { sortRecentMeasurements } from '@/utils/recentMeasurements';
 
@@ -201,8 +203,16 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   // turned off (Settings > Features). Saving only touches listed categories,
   // so their data is kept; Settings > Custom Categories still lists them.
   const { hiddenCustomCategories, isShown } = useWebFeatures();
+  // Raw data series (Garmin's "Raw Stress Data") are never check-in fields:
+  // a sync writes a whole day of readings there for the stress chart, and a
+  // value saved here would be a second, manual series for the same day.
+  const { hiddenCustomCategories } = useWebFeatures();
   const customCategories = useMemo(
-    () => withoutHiddenCategories(allCustomCategories, hiddenCustomCategories),
+    () =>
+      withoutHiddenCategories(
+        allCustomCategories,
+        hiddenCustomCategories
+      ).filter((category) => !isRawSeriesCategory(category)),
     [allCustomCategories, hiddenCustomCategories]
   );
   // Form values come from what was actually recorded on the selected date;
@@ -420,7 +430,22 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
 
     recentCustom.forEach((m) => {
       if (hiddenCustomCategories.has(m.custom_categories?.name ?? '')) return;
-      const category = customCategories.find((c) => c.id === m.category_id);
+      // A synced raw data series (Garmin's "Raw Stress Data") is chart data
+      // and stays out. A row saved by hand (source 'manual': a copy the
+      // check-in field saved before #3848, or a value from the app or the chat
+      // tools) is listed, summarised by RecentActivity, so it can be deleted.
+      // Its category comes with the row, so it is summarised, never printed,
+      // even before the category list has loaded, when that list failed or
+      // when it lacks the category.
+      const rawSeries = isRawSeriesCategory(m.custom_categories);
+      if (rawSeries && !isManualSeriesRow(m)) return;
+      const category = rawSeries
+        ? (allCustomCategories.find((c) => c.id === m.category_id) ??
+          (m.custom_categories && {
+            ...m.custom_categories,
+            id: m.category_id,
+          }))
+        : customCategories.find((c) => c.id === m.category_id);
       allMeasurements.push({
         id: m.id,
         entry_date: m.entry_date.toString(),
@@ -551,6 +576,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     defaultWeightUnit,
     defaultMeasurementUnit,
     formatDateInUserTimezone,
+    allCustomCategories,
     customCategories,
     hiddenCustomCategories,
   ]);

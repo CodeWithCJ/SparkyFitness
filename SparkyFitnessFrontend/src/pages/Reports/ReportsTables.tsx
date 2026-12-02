@@ -51,9 +51,11 @@ import {
   bodyWeightOnDay,
   entryCaloriesCounted,
   isBodyweightModality,
+  isRawSeriesCategory,
   resolveExerciseModality,
   setVolumeKg,
 } from '@workspace/shared';
+import { rawSeriesSummary } from '@/utils/rawStressSeries';
 
 /** Timed sets carry no reps, so an entry made only of them has no range. */
 const formatRepRange = (sets: DailyExerciseEntry['sets']) => {
@@ -487,8 +489,9 @@ const ReportsTables = ({
             </SelectItem>
             {customCategories.map((category) => (
               <SelectItem key={category.id} value={`category:${category.id}`}>
-                {healthMetricLabel(category.name, category.display_name, t)} (
-                {healthMetricUnitLabel(category.measurement_type, t)})
+                {healthMetricLabel(category.name, category.display_name, t)}
+                {!isRawSeriesCategory(category) &&
+                  ` (${healthMetricUnitLabel(category.measurement_type, t)})`}
               </SelectItem>
             ))}
           </SelectContent>
@@ -1009,14 +1012,16 @@ const ReportsTables = ({
             new Date(b.entry_timestamp || 0).getTime() -
             new Date(a.entry_timestamp || 0).getTime()
         );
+        const holdsRawSeries = isRawSeriesCategory(category);
 
         return (
           <Card key={category.id}>
             <CardHeader>
               <div className="flex items-center justify-between">
                 <CardTitle>
-                  {healthMetricLabel(category.name, category.display_name, t)} (
-                  {healthMetricUnitLabel(category.measurement_type, t)})
+                  {healthMetricLabel(category.name, category.display_name, t)}
+                  {!holdsRawSeries &&
+                    ` (${healthMetricUnitLabel(category.measurement_type, t)})`}
                 </CardTitle>
                 <Button
                   onClick={() => onExportCustomMeasurements(category)}
@@ -1040,20 +1045,22 @@ const ReportsTables = ({
                         )}
                       </TableHead>
                       <TableHead>
-                        {t('reportsTables.value', 'Value ({{value}})', {
-                          value: ['kg', 'lbs', 'st_lbs'].includes(
-                            category.measurement_type.toLowerCase()
-                          )
-                            ? weightUnit
-                            : ['cm', 'inches', 'ft_in'].includes(
-                                  category.measurement_type.toLowerCase()
-                                )
-                              ? measurementUnit
-                              : healthMetricUnitLabel(
-                                  category.measurement_type,
-                                  t
-                                ),
-                        })}
+                        {holdsRawSeries
+                          ? t('reportsTables.rawSeriesValue', 'Value')
+                          : t('reportsTables.value', 'Value ({{value}})', {
+                              value: ['kg', 'lbs', 'st_lbs'].includes(
+                                category.measurement_type.toLowerCase()
+                              )
+                                ? weightUnit
+                                : ['cm', 'inches', 'ft_in'].includes(
+                                      category.measurement_type.toLowerCase()
+                                    )
+                                  ? measurementUnit
+                                  : healthMetricUnitLabel(
+                                      category.measurement_type,
+                                      t
+                                    ),
+                            })}
                       </TableHead>
                       <TableHead>{t('reportsTables.notes', 'Notes')}</TableHead>
                     </TableRow>
@@ -1080,19 +1087,23 @@ const ReportsTables = ({
                         );
 
                         const numericValue = parseFloat(measurement.value);
-
-                        const displayValue = Number.isNaN(numericValue)
-                          ? measurement.value
-                          : isWeight
-                            ? formatWeight(numericValue, weightUnit)
-                            : isHeight
-                              ? formatMeasurement(numericValue, measurementUnit)
-                              : numericValue.toFixed(
-                                  getPrecision(
-                                    'measurement',
-                                    category.measurement_type
+                        const displayValue = holdsRawSeries
+                          ? rawSeriesSummary(t, measurement.value)
+                          : Number.isNaN(numericValue)
+                            ? measurement.value
+                            : isWeight
+                              ? formatWeight(numericValue, weightUnit)
+                              : isHeight
+                                ? formatMeasurement(
+                                    numericValue,
+                                    measurementUnit
                                   )
-                                );
+                                : numericValue.toFixed(
+                                    getPrecision(
+                                      'measurement',
+                                      category.measurement_type
+                                    )
+                                  );
 
                         return (
                           <TableRow key={index}>
