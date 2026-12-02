@@ -40,9 +40,14 @@ const router = express.Router();
  */
 router.get('/withings/data', authenticate, async (req, res) => {
   try {
-    const userId = req.user.id;
+    const userId = String(req.user.id);
     const { startDate, endDate } = req.query; // Expecting YYYY-MM-DD format
-    if (!startDate || !endDate) {
+    if (
+      typeof startDate !== 'string' ||
+      typeof endDate !== 'string' ||
+      !startDate ||
+      !endDate
+    ) {
       return res.status(400).json({
         message: 'startDate and endDate are required query parameters.',
       });
@@ -76,10 +81,9 @@ router.get('/withings/data', authenticate, async (req, res) => {
         const entries =
           await measurementRepository.getCustomMeasurementsByDateRange(
             userId,
-            category.id,
+            String(category.id),
             startDate,
             endDate,
-            // @ts-expect-error TS(2345): Argument of type '"withings"' is not assignable to... Remove this comment to see the full error message
             'withings'
           );
         if (isBloodPressureCategory(category.name)) {
