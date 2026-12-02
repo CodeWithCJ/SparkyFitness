@@ -2,6 +2,7 @@ import {
   bucketMetricSeries,
   bucketStartOf,
   buildCustomReportRows,
+  customReportMetricsUsed,
   customReportConfigSchema,
   customReportDailyToCsv,
   customReportDataQuerySchema,
@@ -339,22 +340,43 @@ describe('customReportConfigSchema', () => {
     expect(issues(bad).join('|')).toContain('series.1.source.expression');
   });
 
-  it('refuses a formula that reads something that is not a series', () => {
-    const bad = config(
+  it('lets a formula name any metric, without that metric being a series', () => {
+    const direct = config(
       'week',
       metric('a', 'protein'),
       formula('f', 'a + steps')
     );
+    expect(issues(direct)).toEqual([]);
+    expect(issues(config('day', formula('f', 'weight')))).toEqual([]);
+    expect(
+      issues(config('day', formula('f', 'resting_heart_rate * 2')))
+    ).toEqual([]);
+  });
+
+  it('refuses a formula that reads something that is neither a metric nor a series', () => {
+    const bad = config(
+      'week',
+      metric('a', 'protein'),
+      formula('f', 'a + bitcoin')
+    );
     expect(issues(bad).join('|')).toContain('is not one of your series');
   });
 
-  it('refuses a formula that reads nothing, and a report with only formulas', () => {
+  it('refuses a formula that reads nothing', () => {
     expect(
       issues(config('day', metric('a', 'protein'), formula('f', '2 + 2'))).join(
         '|'
       )
-    ).toContain('at least one of your series');
+    ).toContain('at least one metric');
     expect(issues(config('day', formula('f', '1')))).not.toEqual([]);
+  });
+
+  it('limits how many metrics a report can read through its formulas', () => {
+    const many =
+      'mood + energy + focus + steps + protein + fat + carbs + calories + caffeine + alcohol + weight + water + iron';
+    expect(issues(config('day', formula('f', many))).join('|')).toContain(
+      'at most 12 metrics'
+    );
   });
 
   it('refuses a formula that reads another formula', () => {
@@ -429,7 +451,8 @@ describe('customReportDataQuerySchema', () => {
     expect(
       customReportDataQuerySchema.safeParse({
         ...base,
-        metrics: 'mood,energy,focus,steps,protein,fat,carbs',
+        metrics:
+          'mood,energy,focus,steps,protein,fat,carbs,calories,caffeine,alcohol,weight,water,iron',
       }).success
     ).toBe(false);
     expect(
@@ -604,5 +627,44 @@ describe('review follow-ups', () => {
     expect(
       customReportTrend(monthly, 'a', 'month')?.slopePerBucket
     ).toBeCloseTo(1, 10);
+  });
+});
+
+describe('formulas over metrics that are not series', () => {
+  it('needs data for the metrics a formula names, and no more', () => {
+    const report = config(
+      'day',
+      metric('weight', 'weight'),
+      formula('f', 'protein / weight')
+    );
+    expect(customReportMetricsUsed(report).sort()).toEqual([
+      'protein',
+      'weight',
+    ]);
+    expect(
+      customReportMetricsUsed(config('day', formula('f', 'weight * 2')))
+    ).toEqual(['weight']);
+  });
+
+  it('works out a report that is only a formula, from the metric it names', () => {
+    const rows = buildCustomReportRows(
+      config('week', formula('f', 'protein / weight')),
+      {
+        protein: { '2026-11-02': 150, '2026-11-04': 170 },
+        weight: { '2026-11-03': 80 },
+      },
+      { firstDayOfWeek: MONDAY, units: UNITS }
+    );
+    expect(rows).toEqual([{ date: '2026-11-02', values: { f: 2 } }]);
+  });
+
+  it("prefers the report's own series when a name means both", () => {
+    // A series called `steps` that plots protein wins over the steps metric.
+    const rows = buildCustomReportRows(
+      config('day', metric('steps', 'protein'), formula('f', 'steps * 1')),
+      { protein: { '2026-11-02': 100 }, steps: { '2026-11-02': 9000 } },
+      { firstDayOfWeek: MONDAY, units: UNITS }
+    );
+    expect(rows[0]?.values['f']).toBe(100);
   });
 });

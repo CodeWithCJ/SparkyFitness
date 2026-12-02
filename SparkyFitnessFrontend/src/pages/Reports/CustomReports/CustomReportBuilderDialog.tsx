@@ -6,8 +6,8 @@ import {
   CUSTOM_REPORT_MAX_SERIES,
   CUSTOM_REPORT_SERIES_ID_PATTERN,
   customReportConfigSchema,
+  customReportFormulaVariables,
   FORMULA_FUNCTIONS,
-  FORMULA_MAX_LENGTH,
   isFormulaFunction,
   parseFormula,
   type CustomReportConfig,
@@ -48,6 +48,7 @@ import {
   seriesIdFromMetric,
 } from './customReportLabels';
 import { CUSTOM_REPORT_TEMPLATES } from './customReportTemplates';
+import { FormulaInput } from './FormulaInput';
 import { formulaErrorText } from './formulaErrorText';
 
 interface CustomReportBuilderDialogProps {
@@ -146,9 +147,39 @@ export function CustomReportBuilderDialog({
       ),
     [t, isShown, usedMetricsKey]
   );
-  const metricIds = new Set(
-    config.series.filter((s) => s.source.kind === 'metric').map((s) => s.id)
-  );
+  const formulaVariables = customReportFormulaVariables(config);
+  // The report's own series first, then every metric the names do not already cover.
+  const ownFields = config.series
+    .filter((s) => s.source.kind === 'metric')
+    .map((s) => ({
+      name: s.id,
+      label: s.label,
+      group: t('reports.custom.inThisReport', 'In this report'),
+    }));
+  const formulaFields = [
+    ...ownFields,
+    ...groups.flatMap((group) =>
+      group.metrics
+        .map((metric) => ({
+          name: seriesIdFromMetric(metric.key),
+          label: metric.label,
+          group: group.label,
+        }))
+        .filter((field) => !ownFields.some((own) => own.name === field.name))
+    ),
+  ];
+
+  const appendToFormula = (index: number, name: string) => {
+    const series = config.series[index];
+    if (!series || series.source.kind !== 'formula') return;
+    const current = series.source.expression.trimEnd();
+    updateSeries(index, {
+      source: {
+        kind: 'formula',
+        expression: current ? `${current} ${name}` : name,
+      },
+    });
+  };
 
   const updateSeries = (index: number, patch: Partial<CustomReportSeries>) =>
     setConfig((current) => ({
@@ -261,12 +292,12 @@ export function CustomReportBuilderDialog({
 
   const formulaError = (series: CustomReportSeries): string | null => {
     if (series.source.kind !== 'formula') return null;
-    const parsed = parseFormula(series.source.expression, metricIds);
+    const parsed = parseFormula(series.source.expression, formulaVariables);
     if (!parsed.ok) return formulaErrorText(t, parsed, parsed.error);
     if (parsed.variables.length === 0) {
       return t(
-        'reports.custom.formulaNeedsSeries',
-        'A formula must use at least one of your series.'
+        'reports.custom.formulaNeedsMetricName',
+        'A formula must use at least one metric.'
       );
     }
     return null;
@@ -281,12 +312,10 @@ export function CustomReportBuilderDialog({
   const anyRowError = config.series.some(
     (s, i) => idError(s, i) || formulaError(s) || labelError(s)
   );
-  const hasMetric = config.series.some((s) => s.source.kind === 'metric');
   const schemaOk = customReportConfigSchema.safeParse(config).success;
   const canSave =
     trimmedName.length > 0 &&
     trimmedName.length <= 80 &&
-    hasMetric &&
     !anyRowError &&
     schemaOk &&
     !save.isPending;
@@ -358,7 +387,16 @@ export function CustomReportBuilderDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+      <DialogContent
+        onEscapeKeyDown={(event) => {
+          // Escape closes the formula suggestions first, not the whole builder.
+          if (
+            document.activeElement?.getAttribute('data-suggesting') === 'true'
+          )
+            event.preventDefault();
+        }}
+        className="max-h-[90vh] max-w-3xl overflow-y-auto"
+      >
         <DialogHeader>
           <DialogTitle>
             {report
@@ -554,33 +592,79 @@ export function CustomReportBuilderDialog({
                     <Label htmlFor={`series-formula-${index}`}>
                       {t('reports.custom.formula', 'Formula')}
                     </Label>
-                    <Input
+                    <FormulaInput
                       id={`series-formula-${index}`}
-                      className="font-mono"
                       value={series.source.expression}
-                      maxLength={FORMULA_MAX_LENGTH}
-                      spellCheck={false}
-                      autoComplete="off"
-                      placeholder="protein / weight"
-                      onChange={(e) =>
+                      fields={formulaFields}
+                      invalid={rowFormulaError !== null}
+                      onChange={(expression) =>
                         updateSeries(index, {
-                          source: {
-                            kind: 'formula',
-                            expression: e.target.value,
-                          },
+                          source: { kind: 'formula', expression },
                         })
                       }
-                      aria-invalid={rowFormulaError !== null}
                     />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Select
+                        value=""
+                        onValueChange={(value) =>
+                          appendToFormula(
+                            index,
+                            seriesIdFromMetric(value as CustomReportMetricKey)
+                          )
+                        }
+                      >
+                        <SelectTrigger
+                          className="h-7 w-auto gap-1 text-xs"
+                          aria-label={t(
+                            'reports.custom.insertMetric',
+                            'Insert a metric'
+                          )}
+                        >
+                          <SelectValue
+                            placeholder={t(
+                              'reports.custom.insertMetric',
+                              'Insert a metric'
+                            )}
+                          />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {groups.map((group) => (
+                            <SelectGroup key={group.group}>
+                              <SelectLabel>{group.label}</SelectLabel>
+                              {group.metrics.map((metric) => (
+                                <SelectItem key={metric.key} value={metric.key}>
+                                  {`${metric.label} (${seriesIdFromMetric(metric.key)})`}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {config.series
+                        .filter((other) => other.source.kind === 'metric')
+                        .map((other) => (
+                          <Button
+                            key={other.id}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 font-mono text-xs"
+                            title={other.label}
+                            onClick={() => appendToFormula(index, other.id)}
+                          >
+                            {other.id}
+                          </Button>
+                        ))}
+                    </div>
                     {rowFormulaError ? (
                       <p className="text-sm text-destructive">
                         {rowFormulaError}
                       </p>
                     ) : (
                       <p className="text-xs text-muted-foreground">
-                        {t('reports.custom.formulaHelp', {
+                        {t('reports.custom.formulaHint', {
                           defaultValue:
-                            "Use the names of your metric series, numbers, + - * / ^ and ( ). Functions: {{functions}}. It is worked out for each day, week or month from that period's own values.",
+                            "Start typing a metric's name to see matches, for example protein / weight. Use numbers, + - * / ^ and ( ). Functions: {{functions}}. It is worked out for each day, week or month from that period's own values.",
                           functions: Object.keys(FORMULA_FUNCTIONS).join(', '),
                         })}
                       </p>
@@ -733,14 +817,6 @@ export function CustomReportBuilderDialog({
             <Plus className="mr-1 h-4 w-4" />
             {t('reports.custom.addSeries', 'Add a series')}
           </Button>
-          {!hasMetric && (
-            <p className="text-sm text-destructive">
-              {t(
-                'reports.custom.needsMetric',
-                'A report needs at least one series that plots a metric.'
-              )}
-            </p>
-          )}
         </div>
 
         {formError && <p className="text-sm text-destructive">{formError}</p>}

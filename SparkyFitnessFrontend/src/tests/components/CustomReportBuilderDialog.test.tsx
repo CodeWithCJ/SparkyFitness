@@ -91,15 +91,15 @@ describe('CustomReportBuilderDialog', () => {
     expect(save()).toBeEnabled();
   });
 
-  it('refuses a formula that reads something that is not one of the series, and says what it could use', () => {
+  it('refuses a formula that names neither a metric nor a series', () => {
     renderDialog();
     pickTemplate(/Intake against estimated expenditure/);
     fireEvent.change(screen.getByDisplayValue('calories - expenditure'), {
-      target: { value: 'calories - steps' },
+      target: { value: 'calories - bitcoin' },
     });
     expect(
       screen.getByText(
-        '"steps" is not one of your series. You can use: calories, expenditure'
+        '"bitcoin" is not a metric or one of your series. Pick one from Insert a metric.'
       )
     ).toBeInTheDocument();
     expect(save()).toBeDisabled();
@@ -113,7 +113,7 @@ describe('CustomReportBuilderDialog', () => {
     expect(screen.getByText('The formula ends too soon')).toBeInTheDocument();
     fireEvent.change(field, { target: { value: '2 + 2' } });
     expect(
-      screen.getByText('A formula must use at least one of your series.')
+      screen.getByText('A formula must use at least one metric.')
     ).toBeInTheDocument();
     expect(save()).toBeDisabled();
     fireEvent.change(field, { target: { value: 'process.exit(1)' } });
@@ -264,6 +264,23 @@ describe('CustomReportBuilderDialog', () => {
     ).toBeInTheDocument();
     expect(
       within(rows[2]!).getByText(/It is worked out for each day, week or month/)
+    ).toBeInTheDocument();
+  });
+
+  it('takes a metric typed straight into a formula, and adds a name when clicked', () => {
+    renderDialog();
+    pickTemplate(/Intake against estimated expenditure/);
+    const field = screen.getByDisplayValue(
+      'calories - expenditure'
+    ) as HTMLInputElement;
+    // Steps is not a series of this report.
+    fireEvent.change(field, { target: { value: 'calories / steps' } });
+    expect(save()).toBeEnabled();
+    fireEvent.change(field, { target: { value: 'calories /' } });
+    fireEvent.click(screen.getByRole('button', { name: 'expenditure' }));
+    expect(field.value).toBe('calories / expenditure');
+    expect(
+      screen.getByRole('combobox', { name: 'Insert a metric' })
     ).toBeInTheDocument();
   });
 });

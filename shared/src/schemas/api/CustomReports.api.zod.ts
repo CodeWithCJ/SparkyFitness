@@ -4,6 +4,9 @@ import {
   CUSTOM_REPORT_BUCKETS,
   CUSTOM_REPORT_CHART_TYPES,
   CUSTOM_REPORT_COLOR_COUNT,
+  CUSTOM_REPORT_MAX_METRICS,
+  customReportFormulaVariables,
+  customReportMetricsUsed,
   CUSTOM_REPORT_MAX_SERIES,
   CUSTOM_REPORT_METRIC_KEYS,
   CUSTOM_REPORT_SERIES_ID_PATTERN,
@@ -79,19 +82,10 @@ export const customReportConfigSchema = z
       }
     });
 
-    const metricIds = new Set(
-      config.series.filter((s) => s.source.kind === 'metric').map((s) => s.id)
-    );
-    if (metricIds.size === 0) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'A report needs at least one series that is not a formula',
-        path: ['series'],
-      });
-    }
+    const variables = customReportFormulaVariables(config);
     config.series.forEach((series, index) => {
       if (series.source.kind !== 'formula') return;
-      const parsed = parseFormula(series.source.expression, metricIds);
+      const parsed = parseFormula(series.source.expression, variables);
       if (!parsed.ok) {
         ctx.addIssue({
           code: 'custom',
@@ -101,11 +95,18 @@ export const customReportConfigSchema = z
       } else if (parsed.variables.length === 0) {
         ctx.addIssue({
           code: 'custom',
-          message: 'A formula must use at least one of your series',
+          message: 'A formula must use at least one metric',
           path: ['series', index, 'source', 'expression'],
         });
       }
     });
+    if (customReportMetricsUsed(config).length > CUSTOM_REPORT_MAX_METRICS) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `A report can read at most ${CUSTOM_REPORT_MAX_METRICS} metrics`,
+        path: ['series'],
+      });
+    }
   });
 export type CustomReportConfig = z.infer<typeof customReportConfigSchema>;
 
@@ -147,7 +148,7 @@ export const customReportDataQuerySchema = z
         ),
       ])
       .pipe(
-        z.array(customReportMetricSchema).min(1).max(CUSTOM_REPORT_MAX_SERIES)
+        z.array(customReportMetricSchema).min(1).max(CUSTOM_REPORT_MAX_METRICS)
       ),
     startDate: z.iso.date(),
     endDate: z.iso.date(),

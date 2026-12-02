@@ -68,7 +68,7 @@ router.get('/', async (req, res, next) => {
  *     summary: Daily values of the metrics a custom report plots
  *     description: >
  *       Each requested metric's stored value by day (mood 10-100, energy in kcal, weights
- *       in kg); a day with none is absent. At most 6 metrics and 1830 days.
+ *       in kg); a day with none is absent. At most 12 metrics and 1830 days.
  *       The estimated `expenditure` is only ever a measured estimate (a day that fell back
  *       to the formula baseline is absent), and over a range longer than 186 days it has one
  *       value a week, on the sampled days, not one per day. A nutrient total of 0 on a day

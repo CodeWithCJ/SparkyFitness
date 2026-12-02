@@ -97,6 +97,8 @@ export const CUSTOM_REPORT_SMOOTHING = ['none', 'sma', 'ema'] as const;
 export type CustomReportSmoothing = (typeof CUSTOM_REPORT_SMOOTHING)[number];
 
 export const CUSTOM_REPORT_MAX_SERIES = 6;
+/** Distinct metrics one report may read, plotted directly or named inside its formulas. */
+export const CUSTOM_REPORT_MAX_METRICS = 12;
 export const CUSTOM_REPORT_MAX_REPORTS = 50;
 export const CUSTOM_REPORT_COLOR_COUNT = 8;
 /** What a series is called inside a formula: lower case, so it never collides with a function name. */
@@ -104,6 +106,63 @@ export const CUSTOM_REPORT_SERIES_ID_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
 /** Points an `sma` series averages over, and the weight an `ema` series gives the newest point. */
 export const CUSTOM_REPORT_SMOOTHING_WINDOW = 7;
 export const CUSTOM_REPORT_SMOOTHING_ALPHA = 0.25;
+
+/** What a metric is called inside a formula: `restingHeartRate` is `resting_heart_rate`. */
+export function customReportFormulaName(key: CustomReportMetricKey): string {
+  return key.replace(/([A-Z])/g, '_$1').toLowerCase();
+}
+
+const METRIC_BY_FORMULA_NAME: ReadonlyMap<string, CustomReportMetricKey> =
+  new Map(
+    CUSTOM_REPORT_METRIC_KEYS.map((key) => [customReportFormulaName(key), key])
+  );
+
+/**
+ * Everything a formula in this report may name: the report's own metric series, and any
+ * metric by its formula name, so a formula does not need the metric added as a series.
+ */
+export function customReportFormulaVariables(
+  config: CustomReportConfigDef
+): Set<string> {
+  const names = new Set(METRIC_BY_FORMULA_NAME.keys());
+  for (const series of config.series) {
+    if (series.source.kind === 'metric') names.add(series.id);
+  }
+  return names;
+}
+
+/** The metrics formulas name directly: those that are not the name of a metric series. */
+function directFormulaMetrics(
+  config: CustomReportConfigDef
+): Map<string, CustomReportMetricKey> {
+  const own = new Set(
+    config.series.filter((s) => s.source.kind === 'metric').map((s) => s.id)
+  );
+  const allowed = customReportFormulaVariables(config);
+  const out = new Map<string, CustomReportMetricKey>();
+  for (const series of config.series) {
+    if (series.source.kind !== 'formula') continue;
+    const parsed = parseFormula(series.source.expression, allowed);
+    if (!parsed.ok) continue;
+    for (const name of parsed.variables) {
+      const metric = METRIC_BY_FORMULA_NAME.get(name);
+      if (metric && !own.has(name)) out.set(name, metric);
+    }
+  }
+  return out;
+}
+
+/** Every metric a report needs data for: what it plots and what its formulas name. */
+export function customReportMetricsUsed(
+  config: CustomReportConfigDef
+): CustomReportMetricKey[] {
+  const keys = new Set<CustomReportMetricKey>();
+  for (const series of config.series) {
+    if (series.source.kind === 'metric') keys.add(series.source.metric);
+  }
+  for (const metric of directFormulaMetrics(config).values()) keys.add(metric);
+  return [...keys];
+}
 
 /** The shape of a report definition as the calculations here read it. */
 export interface CustomReportSeriesDef {
@@ -297,16 +356,31 @@ export function buildCustomReportRows(
     );
   }
 
+  // Metrics a formula names without a series of their own, bucketed the same way.
+  const direct = new Map<string, Map<string, number>>();
+  for (const [name, metric] of directFormulaMetrics(config)) {
+    direct.set(
+      name,
+      bucketMetricSeries(
+        metric,
+        daily[metric] ?? {},
+        config.bucket,
+        options.firstDayOfWeek,
+        options.units
+      )
+    );
+  }
+
   const starts = new Set<string>();
-  for (const map of bucketed.values())
+  for (const map of [...bucketed.values(), ...direct.values()])
     for (const start of map.keys()) starts.add(start);
   const dates = [...starts].sort(compareDays);
 
-  const metricIds = new Set(metricSeries.map((s) => s.id));
+  const allowed = customReportFormulaVariables(config);
   const formulas = new Map<string, FormulaNode | null>();
   for (const series of config.series) {
     if (series.source.kind !== 'formula') continue;
-    const parsed = parseFormula(series.source.expression, metricIds);
+    const parsed = parseFormula(series.source.expression, allowed);
     formulas.set(series.id, parsed.ok ? parsed.ast : null);
   }
 
@@ -315,11 +389,13 @@ export function buildCustomReportRows(
     for (const series of metricSeries) {
       metricValues[series.id] = bucketed.get(series.id)?.get(date) ?? null;
     }
+    const variables = { ...metricValues };
+    for (const [name, map] of direct) variables[name] = map.get(date) ?? null;
     const values = { ...metricValues };
     for (const series of config.series) {
       if (series.source.kind !== 'formula') continue;
       const ast = formulas.get(series.id);
-      values[series.id] = ast ? evaluateFormula(ast, metricValues) : null;
+      values[series.id] = ast ? evaluateFormula(ast, variables) : null;
     }
     return { date, values };
   });

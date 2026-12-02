@@ -2,6 +2,7 @@ import {
   COMPARE_METRICS,
   CUSTOM_REPORT_EXTRA_METRICS,
   CUSTOM_REPORT_METRIC_KEYS,
+  customReportFormulaName,
   isCustomReportExtraMetric,
   isCompareMetricShown,
   type CompareMetricDef,
@@ -117,7 +118,5 @@ export function metricOptionGroups(
   return [...groups.values()];
 }
 
-/** A series id from a metric key: `restingHeartRate` becomes `resting_heart_rate`. */
-export function seriesIdFromMetric(key: CustomReportMetricKey): string {
-  return key.replace(/([A-Z])/g, '_$1').toLowerCase();
-}
+/** A series id from a metric key, the same name a formula uses for that metric. */
+export const seriesIdFromMetric = customReportFormulaName;

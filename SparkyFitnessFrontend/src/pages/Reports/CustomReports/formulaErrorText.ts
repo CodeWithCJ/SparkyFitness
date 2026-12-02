@@ -43,11 +43,10 @@ export function formulaErrorText(
         allowed: params.allowed,
       });
     case 'unknown_name':
-      return t('reports.custom.formulaErrors.unknownName', {
+      return t('reports.custom.formulaErrors.unknownMetric', {
         defaultValue:
-          '"{{name}}" is not one of your series. You can use: {{allowed}}',
+          '"{{name}}" is not a metric or one of your series. Pick one from Insert a metric.',
         name: params.name,
-        allowed: params.allowed || '–',
       });
     case 'wrong_arity':
       return t('reports.custom.formulaErrors.wrongArity', {

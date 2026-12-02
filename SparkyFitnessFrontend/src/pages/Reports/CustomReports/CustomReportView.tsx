@@ -5,10 +5,10 @@ import {
   buildCustomReportRows,
   customReportDailyToCsv,
   customReportToCsv,
+  customReportMetricsUsed,
   customReportUnitLabel,
   daysBetween,
   EXPENDITURE_RANGE_MAX_DAYS,
-  type CustomReportMetricKey,
   type CustomReportResponse,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
@@ -51,13 +51,10 @@ export function CustomReportView({
     usePreferences();
   const { config } = report;
 
-  const metrics = React.useMemo(() => {
-    const keys = new Set<CustomReportMetricKey>();
-    for (const series of config.series) {
-      if (series.source.kind === 'metric') keys.add(series.source.metric);
-    }
-    return [...keys];
-  }, [config.series]);
+  const metrics = React.useMemo(
+    () => customReportMetricsUsed(config),
+    [config]
+  );
 
   const rangeTooLong =
     daysBetween(startDate, endDate) + 1 > EXPENDITURE_RANGE_MAX_DAYS;

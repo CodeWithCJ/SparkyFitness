@@ -159,11 +159,11 @@ describe('POST /api/v2/custom-reports', () => {
     expect(repo.createCustomReport).not.toHaveBeenCalled();
   });
 
-  it('refuses a formula that reads something that is not a series', async () => {
+  it('refuses a formula that names neither a metric nor a series', async () => {
     const body = validBody();
     body.config.series[2]!.source = {
       kind: 'formula',
-      expression: 'protein / steps',
+      expression: 'protein / bitcoin',
     };
     const res = await request(app).post('/api/v2/custom-reports').send(body);
     expect(res.status).toBe(400);
@@ -320,7 +320,7 @@ describe('GET /api/v2/custom-reports/data', () => {
     for (const query of [
       'metrics=nope&startDate=2026-11-01&endDate=2026-11-02',
       'startDate=2026-11-01&endDate=2026-11-02',
-      'metrics=mood,energy,focus,steps,protein,fat,carbs&startDate=2026-11-01&endDate=2026-11-02',
+      'metrics=mood,energy,focus,steps,protein,fat,carbs,calories,caffeine,alcohol,weight,water,iron&startDate=2026-11-01&endDate=2026-11-02',
       'metrics=steps&startDate=2026-11-05&endDate=2026-11-02',
       'metrics=steps&startDate=2019-01-01&endDate=2026-11-02',
     ]) {
