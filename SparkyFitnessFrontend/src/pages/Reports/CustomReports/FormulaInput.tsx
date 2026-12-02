@@ -48,15 +48,20 @@ export function FormulaInput({
   const accept = (field: FormulaField) => {
     const end = wordEnd(value, Math.min(caret, value.length));
     const next = value.slice(0, start) + field.name + value.slice(end);
-    pendingCaret.current = start + field.name.length;
-    setCaret(start + field.name.length);
+    const position = start + field.name.length;
+    // The caret is restored after the new value renders. Completing a word that was
+    // already whole changes nothing, so nothing renders and it is moved now.
+    pendingCaret.current = next === value ? null : position;
+    if (next === value) inputRef.current?.setSelectionRange(position, position);
+    setCaret(position);
     setOpen(false);
     onChange(next);
     inputRef.current?.focus();
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (!showing) return;
+    // While an input method is composing, Enter and the arrows belong to it.
+    if (!showing || event.nativeEvent.isComposing) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       const step = event.key === 'ArrowDown' ? 1 : -1;

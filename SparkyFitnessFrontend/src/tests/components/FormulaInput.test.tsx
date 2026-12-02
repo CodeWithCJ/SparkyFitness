@@ -101,4 +101,41 @@ describe('FormulaInput', () => {
     fireEvent.keyDown(box(), { key: 'Tab' });
     expect(box().value).toBe('protein');
   });
+
+  it('moves the caret at once when completing changes nothing, leaving no stale position', () => {
+    render(<Harness />);
+    type('protein / weight');
+    fireEvent.change(box(), {
+      target: { value: 'protein / weigh', selectionStart: 15 },
+    });
+    type('protein / weight');
+    // Caret after `pro` in the already complete `protein`.
+    box().setSelectionRange(3, 3);
+    fireEvent.change(box(), {
+      target: { value: 'protin / weight', selectionStart: 3 },
+    });
+    fireEvent.change(box(), {
+      target: { value: 'protein / weight', selectionStart: 3 },
+    });
+    box().setSelectionRange(3, 3);
+    fireEvent.click(screen.getByRole('option', { name: /protein/i }));
+    expect(box().value).toBe('protein / weight');
+    expect(box().selectionStart).toBe(7);
+    // A later edit keeps the caret where the person put it.
+    fireEvent.change(box(), {
+      target: { value: 'protein / weight + 1', selectionStart: 20 },
+    });
+    expect(box().selectionStart).toBe(20);
+  });
+
+  it('leaves Enter to an input method that is still composing', () => {
+    render(<Harness />);
+    type('pro');
+    const notPrevented = fireEvent.keyDown(box(), {
+      key: 'Enter',
+      isComposing: true,
+    });
+    expect(notPrevented).toBe(true);
+    expect(box().value).toBe('pro');
+  });
 });
