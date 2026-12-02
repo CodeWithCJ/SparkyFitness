@@ -6198,7 +6198,8 @@
     "muscleMass2": "Muscle Mass ({{weightUnit}})",
     "boneMass2": "Bone Mass ({{weightUnit}})",
     "bmr2": "BMR ({{energyUnitString}})",
-    "value": "Value ({{value}})"
+    "value": "Value ({{value}})",
+    "rawSeriesValue": "Value"
   },
   "moodReports": {
     "title": "Mood Reports",
@@ -8061,7 +8062,10 @@
     "errorLoadingBmr": "Failed to load most recent BMR.",
     "errorLoadingBodyFat": "Failed to load most recent body fat.",
     "errorLoadingHeight": "Failed to load most recent height.",
-    "errorLoadingWeight": "Failed to load most recent weight."
+    "errorLoadingWeight": "Failed to load most recent weight.",
+    "rawSeries": "Data series",
+    "rawSeriesReadings_one": "Data series, {{count}} reading",
+    "rawSeriesReadings_other": "Data series, {{count}} readings"
   },
   "mfaChallenge": {
     "challengeTitle": "MFA Challenge",

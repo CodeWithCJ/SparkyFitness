@@ -592,6 +592,45 @@ describe('DiaryScreen custom measurements of a feature turned off', () => {
   });
 });
 
+// #3848: an older check-in saved a manual copy of Garmin's stress series. It is
+// chart data, so the Diary neither shows it nor counts it as a measurement.
+describe('DiaryScreen manual copy of a raw data series', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockHiddenCategories = new Set();
+    useDiaryDateStore.setState({
+      selectedDate: '2024-06-15',
+      lastKnownToday: getTodayDate(),
+    });
+    configureConnection(true);
+    mockUseNativeIOSTabsActive.mockReturnValue(false);
+    configureFamilyUsers([]);
+    configureOnlineData();
+    mockUseCustomMeasurementsByDate.mockReturnValue({
+      data: [
+        {
+          id: 'raw-1',
+          category_id: 'raw',
+          value:
+            '{"{\\"time\\":\\"2024-06-15T08:00:00+00:00\\",\\"stress_level\\":30}"}',
+          entry_date: '2024-06-15',
+          source: 'manual',
+          custom_categories: {
+            name: 'Raw Stress Data',
+            measurement_type: 'JSON',
+          },
+        },
+      ],
+      refetch: refetchCustomMeasurements,
+    } as unknown as ReturnType<typeof useCustomMeasurementsByDate>);
+  });
+
+  test('does not count it as a measurement of the day', () => {
+    const { queryByTestId } = renderScreen();
+    expect(queryByTestId('measurements-summary')).toBeNull();
+  });
+});
+
 describe('DiaryScreen custom queries', () => {
   beforeEach(() => {
     jest.clearAllMocks();
