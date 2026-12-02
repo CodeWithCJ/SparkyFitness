@@ -431,6 +431,52 @@ describe('Clinical Record Parser Service', () => {
   </component></structuredBody></component>
 </ClinicalDocument>`;
 
+    it('reads vaccine names written only as pointers into the narrative table', () => {
+      const entry = (ref: string, date: string, codeAttrs: string) => `
+        <entry typeCode="DRIV">
+          <substanceAdministration classCode="SBADM" moodCode="EVN" negationInd="false">
+            <templateId root="2.16.840.1.113883.10.20.22.4.52" extension="2015-08-01"/>
+            <statusCode code="completed"/>
+            <effectiveTime value="${date}"/>
+            <consumable><manufacturedProduct classCode="MANU">
+              <templateId root="2.16.840.1.113883.10.20.22.4.54"/>
+              <manufacturedMaterial>
+                <code ${codeAttrs}>
+                  <originalText><reference value="#${ref}"/></originalText>
+                </code>
+              </manufacturedMaterial>
+            </manufacturedProduct></consumable>
+          </substanceAdministration>
+        </entry>`;
+      const xml = `<?xml version="1.0"?>
+<ClinicalDocument xmlns="urn:hl7-org:v3">
+  <component><structuredBody><component>
+    <section>
+      <templateId root="2.16.840.1.113883.10.20.22.2.2.1"/>
+      <code code="11369-6" codeSystem="2.16.840.1.113883.6.1"/>
+      <title>Immunizations</title>
+      <text><table><tbody>
+        <tr><td><content ID="imm1">Tdap (Boostrix)</content></td><td>10/15/2024</td></tr>
+        <tr><td><content ID="imm2">Hepatitis B vaccine</content></td><td>03/02/2023</td></tr>
+      </tbody></table></text>
+      ${entry('imm1', '20241015', 'nullFlavor="UNK"')}
+      ${entry('imm2', '20230302', 'code="43" codeSystem="2.16.840.1.113883.12.292"')}
+    </section>
+  </component></structuredBody></component>
+</ClinicalDocument>`;
+      expect(extractCcdaXml(xml, 'America/New_York').immunizations).toEqual([
+        expect.objectContaining({
+          vaccineName: 'Tdap (Boostrix)',
+          administeredOn: '2024-10-15',
+        }),
+        expect.objectContaining({
+          vaccineName: 'Hepatitis B vaccine',
+          vaccineCode: '43',
+          administeredOn: '2023-03-02',
+        }),
+      ]);
+    });
+
     it('finds a vaccine filed under a section it does not recognise, by its own template', () => {
       const xml = document(
         activity(flu),

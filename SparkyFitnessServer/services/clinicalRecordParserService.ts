@@ -424,6 +424,43 @@ function findSectionNodes(sectionNode: XmlNode, localName: string): XmlNode[] {
   return result;
 }
 
+/**
+ * The text of every narrative element that carries an ID (`<content ID="x">`),
+ * which an entry's `<reference value="#x"/>` points to. A document may write a
+ * vaccine's name only as such a pointer, with no display name on its code.
+ */
+function narrativeTextById(root: XmlNode): Map<string, string> {
+  const byId = new Map<string, string>();
+  const stack: XmlNode[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop() as XmlNode;
+    const id = node.attributes['ID'] || node.attributes['id'];
+    if (id && node.localName.toLowerCase() !== 'id') {
+      const text = getElementText(node).replace(/\s+/g, ' ').trim();
+      if (text !== '' && !byId.has(id)) byId.set(id, text);
+    }
+    for (const child of node.children) stack.push(child);
+  }
+  return byId;
+}
+
+/** The text an `originalText` holds, or the narrative it points to. */
+function originalTextOf(
+  node: XmlNode | undefined,
+  narrative: ReadonlyMap<string, string>
+): string {
+  const original = node && findFirstChildByLocalName(node, 'originalText');
+  if (!original) return '';
+  const direct = getElementText(original).replace(/\s+/g, ' ').trim();
+  if (direct !== '') return direct;
+  const pointer = findFirstChildByLocalName(original, 'reference')?.attributes[
+    'value'
+  ];
+  return pointer?.startsWith('#')
+    ? (narrative.get(pointer.slice(1)) ?? '')
+    : '';
+}
+
 const trimmedText = (node?: XmlNode): string =>
   node ? getElementText(node).replace(/\s+/g, ' ').trim() : '';
 
@@ -451,7 +488,8 @@ function personName(nameNode?: XmlNode): string {
  */
 function parseImmunizationActivity(
   node: XmlNode,
-  defaultTzOrOffset: string | undefined
+  defaultTzOrOffset: string | undefined,
+  narrative: ReadonlyMap<string, string>
 ): ParsedImmunization | null {
   if (node.attributes['negationInd'] === 'true') return null;
   const mood = node.attributes['moodCode'];
@@ -487,12 +525,13 @@ function parseImmunizationActivity(
 
   const name =
     codeNode?.attributes['displayName'] ||
-    trimmedText(
-      codeNode && findFirstChildByLocalName(codeNode, 'originalText')
-    ) ||
+    originalTextOf(codeNode, narrative) ||
     translations.find((t) => t.attributes['displayName'])?.attributes[
       'displayName'
     ] ||
+    translations
+      .map((t) => originalTextOf(t, narrative))
+      .find((text) => text !== '') ||
     trimmedText(findFirstChildByLocalName(material, 'name'));
   const vaccineName = clip(name ?? '', 200);
   if (!vaccineName) return null;
@@ -586,6 +625,7 @@ export function extractCcdaXml(
   const defaultTzOrOffset = explicitUserTz || docOffset || userTimezone;
 
   const sections = findDescendantsByLocalName(root, 'section');
+  const narrative = narrativeTextById(root);
 
   for (const sec of sections) {
     const titleNode = findFirstChildByLocalName(sec, 'title');
@@ -629,7 +669,11 @@ export function extractCcdaXml(
 
     if (isImmunizations) {
       for (const activity of findSectionNodes(sec, 'substanceAdministration')) {
-        const parsed = parseImmunizationActivity(activity, defaultTzOrOffset);
+        const parsed = parseImmunizationActivity(
+          activity,
+          defaultTzOrOffset,
+          narrative
+        );
         if (parsed) immunizations.push(parsed);
       }
     }
@@ -828,7 +872,11 @@ export function extractCcdaXml(
           'templateId'
         ).some((t) => t.attributes['root'] === IMMUNIZATION_ACTIVITY_TEMPLATE);
         if (!isImmunizationActivity) continue;
-        const parsed = parseImmunizationActivity(activity, defaultTzOrOffset);
+        const parsed = parseImmunizationActivity(
+          activity,
+          defaultTzOrOffset,
+          narrative
+        );
         if (parsed) immunizations.push(parsed);
       }
     }
