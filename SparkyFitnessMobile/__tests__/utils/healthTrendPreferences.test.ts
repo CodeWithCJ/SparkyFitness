@@ -15,6 +15,7 @@ describe('resolveHealthTrendOrder', () => {
       'heartRate',
       'vo2max',
       'mood',
+      'expenditure',
     ];
 
     expect(resolveHealthTrendOrder(savedOrder)).toEqual(savedOrder);
@@ -32,6 +33,7 @@ describe('resolveHealthTrendOrder', () => {
       'heartRate',
       'vo2max',
       'mood',
+      'expenditure',
     ]);
   });
 
@@ -48,6 +50,7 @@ describe('resolveHealthTrendOrder', () => {
       'heartRate',
       'vo2max',
       'mood',
+      'expenditure',
     ]);
   });
 
@@ -64,6 +67,7 @@ describe('resolveHealthTrendOrder', () => {
       'heartRate',
       'vo2max',
       'mood',
+      'expenditure',
     ]);
   });
 

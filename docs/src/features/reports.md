@@ -62,6 +62,9 @@ The **Measurements** tab shows your body measurements and synced health metrics,
 - **Your custom measurement categories:** every category you create in [Measurements](/features/measurements) also has a trend chart.
 - **Health sync metrics:** information provided by your health sync provider (e.g. Google Health, Apple Health, etc.) is also reported. This includes steps, distance, heart rate, blood pressure, etc.
 
+- **Expenditure:** how your estimated daily calorie burn has moved over time, drawn from your own food and weight logs (see [Adaptive TDEE](/features/settings/calculation-settings)). It reads the same estimate your calorie target uses, so nothing is stored for it and it redraws if you fix an old log. Toggle your average intake, your calorie target and your weight trend on top of it. Days where the app had too little evidence to learn from are drawn as a separate dashed grey line (a formula guess from your profile, not a measurement), and the status of each stretch (learning, carried forward without a recent weigh-in, fading back toward the formula) is marked on the chart. Ranges beyond about six months are sampled weekly. Formula baselines use your latest profile weight and height, even for older dates, so early months may sit a little off if your weight has changed a lot.
+- **Weight trend:** the dashed trend line is a 7-day average by default. In **Settings → Preferences → Weight trend smoothing** you can switch to an **exponential** average, which reacts sooner to a new weigh-in and copes better with skipped days, and pick its strength. This changes charts only; calorie targets keep their own calculation.
+
 The grid is **resizable**: drag widgets to rearrange or resize them, and your layout is saved, so the tab looks the same way next time you visit.
 
 <p align="center">
@@ -167,6 +170,18 @@ The **Oral care** tab shows, for the chosen range, the days you met your brushin
 
 While Oral care is turned off on the website (**Settings → Features**), the **Oral care** button leaves Reports and a link to this report offers to turn it back on. Someone viewing your reports from their own account still sees it, as their permissions allow. The mobile app's Reports list and **Customize Reports** leave it out while Oral care is off in the app.
 
+
+- - -
+
+### Custom
+
+The **Custom** tab (web only) lets you build your own chart instead of waiting for one to be added:
+
+- **Pick up to six series.** Each is either one of the tracked metrics (the same ones [Compare](/features/comparison) uses, plus expenditure and weight) or a **formula** over them, for example `calories / steps` or `protein * 4 / calories * 100`. Metrics are referred to by their keys; the builder lists them.
+- **Choose how it looks:** line, bar or area per series, the left or right axis, a colour, an optional smoothing (none, 7-day average or exponential), and whether to group days into **days, weeks or months**.
+- **Formulas are worked out per group.** A weekly ratio is computed from the week's totals (or averages for rate-style metrics), never by averaging seven daily ratios, so it is not skewed by days with little data. Formulas support `+ - * / ^`, parentheses and `abs round floor ceil sqrt ln exp pow min max`, and are evaluated in your browser only; they are never run on the server.
+- **Save it.** A saved report appears in the picker at the top of the tab and is private to you (up to 50). Start from a template, then edit or delete it.
+- **Export** the chart's computed rows, or the underlying daily rows, as CSV.
 
 - - -
 

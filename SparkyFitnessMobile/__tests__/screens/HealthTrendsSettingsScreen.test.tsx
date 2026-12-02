@@ -75,6 +75,7 @@ describe('HealthTrendsSettingsScreen', () => {
         'heartRate',
         'vo2max',
         'mood',
+        'expenditure',
       ],
     });
 
@@ -89,6 +90,7 @@ describe('HealthTrendsSettingsScreen', () => {
       'heartRate',
       'vo2max',
       'mood',
+      'expenditure',
     ]);
     expect(orderedRowKeys()).toHaveLength(HEALTH_TREND_KEYS.length);
   });
@@ -127,6 +129,7 @@ describe('HealthTrendsSettingsScreen', () => {
       'heartRate',
       'vo2max',
       'mood',
+      'expenditure',
     ]);
   });
 

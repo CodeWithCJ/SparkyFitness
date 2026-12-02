@@ -1,0 +1,140 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { PropsWithChildren } from 'react';
+import {
+  PreferencesProvider,
+  usePreferences,
+} from '@/contexts/PreferencesContext';
+
+const mockUser = { id: 'owner', activeUserId: 'owner' };
+const mockSave = jest.fn();
+jest.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ user: mockUser, loading: false }),
+}));
+jest.mock('@/hooks/Settings/usePreferences', () => ({
+  preferencesOptions: {
+    user: () => ({ queryKey: ['user'] }),
+    nutrients: () => ({ queryKey: ['nutrients'] }),
+  },
+  useUpdatePreferencesMutation: () => ({ mutateAsync: mockSave }),
+}));
+jest.mock('@/hooks/Settings/useWaterContainers', () => ({
+  useCreateWaterContainerMutation: () => ({ mutateAsync: jest.fn() }),
+  useSetPrimaryWaterContainerMutation: () => ({ mutateAsync: jest.fn() }),
+}));
+
+const baseServerPreferences = {
+  timezone: 'America/New_York',
+  time_format: 'HH:mm',
+  date_format: 'yyyy-MM-dd',
+  default_weight_unit: 'kg',
+  default_measurement_unit: 'cm',
+  default_distance_unit: 'km',
+};
+
+async function setup(extra: Record<string, unknown> = {}) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  jest
+    .spyOn(client, 'fetchQuery')
+    .mockImplementation(async (options) =>
+      options.queryKey[0] === 'user'
+        ? { ...baseServerPreferences, ...extra }
+        : []
+    );
+  mockSave.mockReset();
+  mockSave.mockImplementation(async (updates) => ({
+    ...baseServerPreferences,
+    ...extra,
+    ...updates,
+  }));
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <QueryClientProvider client={client}>
+      <PreferencesProvider>{children}</PreferencesProvider>
+    </QueryClientProvider>
+  );
+  const hook = renderHook(() => usePreferences(), { wrapper });
+  await waitFor(() => expect(hook.result.current.timeFormat).toBe('HH:mm'));
+  return { ...hook, client };
+}
+
+test('a server that predates the setting keeps the 7-day average', async () => {
+  const { result, client } = await setup();
+  expect(result.current.weightTrendSmoothing).toBe('sma');
+  expect(result.current.weightTrendEmaAlpha).toBe(0.25);
+  client.clear();
+});
+
+test('loads the saved method and strength', async () => {
+  const { result, client } = await setup({
+    weight_trend_smoothing: 'ema',
+    weight_trend_ema_alpha: 0.1,
+  });
+  expect(result.current.weightTrendSmoothing).toBe('ema');
+  expect(result.current.weightTrendEmaAlpha).toBe(0.1);
+  client.clear();
+});
+
+test('falls back on a method it does not know and keeps a strength inside the supported range', async () => {
+  const unknown = await setup({
+    weight_trend_smoothing: 'kalman',
+    weight_trend_ema_alpha: 9,
+  });
+  expect(unknown.result.current.weightTrendSmoothing).toBe('sma');
+  expect(unknown.result.current.weightTrendEmaAlpha).toBe(0.5);
+  unknown.client.clear();
+
+  const tiny = await setup({
+    weight_trend_smoothing: 'ema',
+    weight_trend_ema_alpha: 0.001,
+  });
+  expect(tiny.result.current.weightTrendEmaAlpha).toBe(0.05);
+  tiny.client.clear();
+});
+
+test('saves the chosen method and strength, and sends the current ones with any other save', async () => {
+  const { result, client } = await setup();
+
+  act(() => {
+    result.current.setWeightTrendSmoothing('ema');
+    result.current.setWeightTrendEmaAlpha(0.3);
+  });
+  expect(result.current.weightTrendSmoothing).toBe('ema');
+
+  act(() => {
+    void result.current.saveAllPreferences({ firstDayOfWeek: 1 });
+  });
+  await waitFor(() =>
+    expect(mockSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        weight_trend_smoothing: 'ema',
+        weight_trend_ema_alpha: 0.3,
+        first_day_of_week: 1,
+      })
+    )
+  );
+  client.clear();
+});
+
+test('an explicit edit passed to the save wins over what is on screen', async () => {
+  const { result, client } = await setup({
+    weight_trend_smoothing: 'ema',
+    weight_trend_ema_alpha: 0.2,
+  });
+  act(() => {
+    void result.current.saveAllPreferences({
+      weightTrendSmoothing: 'sma',
+      weightTrendEmaAlpha: 0.4,
+    });
+  });
+  await waitFor(() =>
+    expect(mockSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        weight_trend_smoothing: 'sma',
+        weight_trend_ema_alpha: 0.4,
+      })
+    )
+  );
+  client.clear();
+});

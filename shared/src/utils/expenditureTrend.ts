@@ -1,0 +1,121 @@
+import {
+  EXPENDITURE_DAILY_MAX_DAYS,
+  EXPENDITURE_WEEKLY_STEP_DAYS,
+} from '../constants/expenditureRange.ts';
+import type {
+  AdaptiveTdeeRangeGranularity,
+  AdaptiveTdeeRangeRow,
+} from '../schemas/api/AdaptiveTdeeRange.api.zod.ts';
+import { addDays, compareDays, daysBetween } from './timezone.ts';
+
+// The expenditure history chart (web Reports, mobile Health Trends): which days a
+// range is sampled on, and how each answered day is drawn. One implementation, so
+// the two apps can never disagree about what counts as a measured estimate.
+
+/** `daily` or `weekly`: what `auto` resolves to for this range. */
+export function resolveExpenditureGranularity(
+  startDate: string,
+  endDate: string,
+  granularity: AdaptiveTdeeRangeGranularity = 'auto'
+): 'daily' | 'weekly' {
+  if (granularity !== 'auto') return granularity;
+  return daysBetween(startDate, endDate) + 1 <= EXPENDITURE_DAILY_MAX_DAYS
+    ? 'daily'
+    : 'weekly';
+}
+
+/**
+ * The days an answer covers, oldest first. A weekly range steps back from `endDate`,
+ * so the newest point is always the most recent day asked for.
+ */
+export function expenditureSampleDays(
+  startDate: string,
+  endDate: string,
+  granularity: AdaptiveTdeeRangeGranularity = 'auto'
+): string[] {
+  const step =
+    resolveExpenditureGranularity(startDate, endDate, granularity) === 'daily'
+      ? 1
+      : EXPENDITURE_WEEKLY_STEP_DAYS;
+  const days: string[] = [];
+  for (
+    let day = endDate;
+    compareDays(day, startDate) >= 0;
+    day = addDays(day, -step)
+  ) {
+    days.push(day);
+  }
+  return days.reverse();
+}
+
+/**
+ * How a day's estimate is drawn. Only `fallback` is not the person's own data: it is
+ * the formula (BMR times activity) with nothing learned from weight or food, so it
+ * must never look like a measurement.
+ */
+export type ExpenditureDisplayState =
+  'measured' | 'learning' | 'held' | 'fading' | 'fallback';
+
+export function expenditureDisplayState(
+  row: Pick<AdaptiveTdeeRangeRow, 'isFallback' | 'estimateStatus'>
+): ExpenditureDisplayState {
+  if (row.isFallback || row.estimateStatus === 'fallback') return 'fallback';
+  switch (row.estimateStatus) {
+    case 'learning':
+      return 'learning';
+    case 'held':
+      return 'held';
+    case 'fading':
+      return 'fading';
+    default:
+      return 'measured';
+  }
+}
+
+/** True for every state that carries something learned from the person's own logs. */
+export function isMeasuredExpenditure(
+  row: Pick<AdaptiveTdeeRangeRow, 'isFallback' | 'estimateStatus'>
+): boolean {
+  return expenditureDisplayState(row) !== 'fallback';
+}
+
+export interface ExpenditureChartPoint {
+  date: string;
+  state: ExpenditureDisplayState;
+  /** The solid line, in kcal. Null on fallback days, so the line breaks there. */
+  measured: number | null;
+  /** The formula baseline, in kcal, drawn apart and muted. Null on measured days. */
+  fallback: number | null;
+  /** The estimate was held to within the plausibility cap of the formula baseline. */
+  wasClamped: boolean;
+  /** Average daily intake over the window the estimate was built from, in kcal. */
+  avgIntake: number | null;
+}
+
+/** One chart point per answered day. Values stay in kcal; the app converts for display. */
+export function buildExpenditureChartPoints(
+  rows: readonly AdaptiveTdeeRangeRow[]
+): ExpenditureChartPoint[] {
+  return rows.map((row) => {
+    const state = expenditureDisplayState(row);
+    const isFallback = state === 'fallback';
+    return {
+      date: row.date,
+      state,
+      measured: isFallback ? null : row.tdee,
+      fallback: isFallback ? row.tdee : null,
+      wasClamped: row.wasClamped === true,
+      avgIntake:
+        !isFallback && row.avgIntake !== undefined && row.avgIntake > 0
+          ? row.avgIntake
+          : null,
+    };
+  });
+}
+
+/** True when no answered day carries an estimate of the person's own: nothing worth charting yet. */
+export function hasNoMeasuredExpenditure(
+  rows: readonly AdaptiveTdeeRangeRow[]
+): boolean {
+  return rows.every((row) => !isMeasuredExpenditure(row));
+}

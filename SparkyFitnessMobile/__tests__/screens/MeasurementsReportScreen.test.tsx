@@ -49,6 +49,13 @@ jest.mock('../../src/components/DateRangeSheet', () => {
     ),
   };
 });
+jest.mock('../../src/hooks/useWeightTrendOptions', () => ({
+  useWeightTrendOptions: () => ({ method: 'sma', alpha: 0.25 }),
+}));
+jest.mock(
+  '../../src/components/reports/ExpenditureReportCard',
+  () => () => null
+);
 jest.mock('../../src/hooks/useMeasurementsReport', () => ({
   useMeasurementsReport: (args: unknown) => mockUseMeasurementsReport(args),
 }));

@@ -2,6 +2,7 @@ import { loadDailySummaryRange } from '@/api/Diary/dailySummaryService';
 import { fetchCustomEntries } from '@/api/CheckIn/checkInService';
 import { checkInKeys } from '@/api/keys/checkin';
 import { reportKeys } from '@/api/keys/reports';
+import { getAdaptiveTdeeRange } from '@/api/Reports/adaptiveTdeeRangeService';
 import {
   getExerciseDashboardData,
   getTrainingConsistency,
@@ -99,6 +100,34 @@ export const useCalorieBalanceRange = (
       errorMessage: t(
         'reports.failedToLoadCalorieBalance',
         'Failed to load calorie balance data.'
+      ),
+    },
+  });
+};
+
+/**
+ * The adaptive TDEE estimate across the report's range, for the expenditure chart.
+ *
+ * Kept for a minute: logging a weigh-in or a meal changes the whole curve, and the
+ * route recomputes every day, so it is not worth asking again on each focus.
+ */
+export const useAdaptiveTdeeRange = (
+  startDate: string,
+  endDate: string,
+  userId: string | null,
+  enabled: boolean = true
+) => {
+  const { t } = useTranslation();
+
+  return useQuery({
+    queryKey: reportKeys.adaptiveTdeeRange(startDate, endDate, userId!),
+    queryFn: () => getAdaptiveTdeeRange(startDate, endDate),
+    enabled: Boolean(startDate && endDate) && !!userId && enabled,
+    staleTime: 60_000,
+    meta: {
+      errorMessage: t(
+        'reports.expenditure.loadFailed',
+        "Couldn't load your expenditure estimate."
       ),
     },
   });

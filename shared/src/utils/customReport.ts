@@ -1,0 +1,330 @@
+import type { DaySeries } from '../compare/analyze.ts';
+import {
+  COMPARE_METRIC_KEYS,
+  COMPARE_METRICS,
+  type CompareMetricKey,
+} from '../compare/metrics.ts';
+import { energyFromKcal, type EnergyUnit } from './energyUnit.ts';
+import { KG_PER_LB } from './exerciseLoad.ts';
+import { evaluateFormula, parseFormula, type FormulaNode } from './formula.ts';
+import { exponentialMovingAverage, trailingMean } from './smoothing.ts';
+import { compareDays } from './timezone.ts';
+import { weekStartOf } from './trainingConsistency.ts';
+
+// Custom reports (#2275): a person's own saved chart. Which series it plots, how the
+// days are grouped, and what a formula series is worked out from. The definition is
+// stored by the server and everything below runs in the apps; the server never
+// evaluates a formula.
+
+/** Metrics a report can plot beyond Compare's: the adaptive TDEE estimate and the raw scale weight. */
+export const CUSTOM_REPORT_EXTRA_METRIC_KEYS = [
+  'expenditure',
+  'weight',
+] as const;
+
+export const CUSTOM_REPORT_METRIC_KEYS = [
+  ...COMPARE_METRIC_KEYS,
+  ...CUSTOM_REPORT_EXTRA_METRIC_KEYS,
+] as const;
+export type CustomReportMetricKey = (typeof CUSTOM_REPORT_METRIC_KEYS)[number];
+
+export function isCustomReportMetricKey(
+  value: unknown
+): value is CustomReportMetricKey {
+  return (CUSTOM_REPORT_METRIC_KEYS as readonly unknown[]).includes(value);
+}
+
+export const CUSTOM_REPORT_BUCKETS = ['day', 'week', 'month'] as const;
+export type CustomReportBucket = (typeof CUSTOM_REPORT_BUCKETS)[number];
+
+export const CUSTOM_REPORT_CHART_TYPES = ['line', 'bar', 'area'] as const;
+export type CustomReportChartType = (typeof CUSTOM_REPORT_CHART_TYPES)[number];
+
+/** Per-series smoothing: none, a trailing 7-point average, or an exponential average. */
+export const CUSTOM_REPORT_SMOOTHING = ['none', 'sma', 'ema'] as const;
+export type CustomReportSmoothing = (typeof CUSTOM_REPORT_SMOOTHING)[number];
+
+export const CUSTOM_REPORT_MAX_SERIES = 6;
+export const CUSTOM_REPORT_MAX_REPORTS = 50;
+export const CUSTOM_REPORT_COLOR_COUNT = 8;
+/** What a series is called inside a formula: lower case, so it never collides with a function name. */
+export const CUSTOM_REPORT_SERIES_ID_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
+/** Points an `sma` series averages over, and the weight an `ema` series gives the newest point. */
+export const CUSTOM_REPORT_SMOOTHING_WINDOW = 7;
+export const CUSTOM_REPORT_SMOOTHING_ALPHA = 0.25;
+
+/** The shape of a report definition as the calculations here read it. */
+export interface CustomReportSeriesDef {
+  id: string;
+  label: string;
+  source:
+    | { kind: 'metric'; metric: CustomReportMetricKey }
+    | { kind: 'formula'; expression: string };
+  axis: 'left' | 'right';
+  chart: CustomReportChartType;
+  color: number;
+  smoothing: CustomReportSmoothing;
+}
+
+export interface CustomReportConfigDef {
+  version: 1;
+  bucket: CustomReportBucket;
+  series: CustomReportSeriesDef[];
+}
+
+export type CustomReportWeeklyRule = 'sum' | 'mean' | 'daysYes';
+
+export interface CustomReportMetricMeta {
+  key: CustomReportMetricKey;
+  /** The unit a value is stored in; see `customReportUnitLabel` for what is shown. */
+  unit: string;
+  /** How the days of a week or month are combined into one value. */
+  rule: CustomReportWeeklyRule;
+}
+
+export function customReportMetricMeta(
+  key: CustomReportMetricKey
+): CustomReportMetricMeta {
+  if (key === 'expenditure') return { key, unit: 'kcal', rule: 'mean' };
+  if (key === 'weight') return { key, unit: 'kg', rule: 'mean' };
+  const def = COMPARE_METRICS[key as CompareMetricKey];
+  // A metric Compare has no weekly form for (a 7-day count) is averaged.
+  return { key, unit: def.unit, rule: def.weekly ?? 'mean' };
+}
+
+export interface CustomReportDisplayUnits {
+  energyUnit: EnergyUnit;
+  /** Stones and pounds are charted in pounds. */
+  weightUnit: 'kg' | 'lbs';
+}
+
+/**
+ * A stored value in the figures the person sees, which is also what a formula works on:
+ * mood on 1-10, energy in their energy unit, weights in their weight unit.
+ */
+export function customReportDisplayValue(
+  key: CustomReportMetricKey,
+  value: number,
+  units: CustomReportDisplayUnits
+): number {
+  if (key === 'mood') return value / 10;
+  const { unit } = customReportMetricMeta(key);
+  if (unit === 'kcal') return energyFromKcal(value, units.energyUnit);
+  if (unit === 'kg')
+    return units.weightUnit === 'lbs' ? value / KG_PER_LB : value;
+  return value;
+}
+
+/** The unit text for a metric as displayed (kcal or kJ, kg or lbs, 1-10 for mood, otherwise as stored). */
+export function customReportUnitLabel(
+  key: CustomReportMetricKey,
+  units: CustomReportDisplayUnits
+): string {
+  if (key === 'mood') return '1-10';
+  const { unit } = customReportMetricMeta(key);
+  if (unit === 'kcal') return units.energyUnit;
+  if (unit === 'kg') return units.weightUnit;
+  return unit;
+}
+
+/** First day of the bucket a day belongs to: itself, its week's first day, or the 1st of its month. */
+export function bucketStartOf(
+  day: string,
+  bucket: CustomReportBucket,
+  firstDayOfWeek: number
+): string {
+  if (bucket === 'day') return day;
+  if (bucket === 'week') return weekStartOf(day, firstDayOfWeek);
+  return `${day.slice(0, 7)}-01`;
+}
+
+function combine(
+  values: readonly number[],
+  rule: CustomReportWeeklyRule
+): number {
+  if (rule === 'sum') return values.reduce((a, b) => a + b, 0);
+  if (rule === 'daysYes') return values.filter((v) => v > 0).length;
+  return values.reduce((a, b) => a + b, 0) / values.length;
+}
+
+/**
+ * One metric's days grouped into buckets, in the figures the person sees. A bucket with
+ * no day that has a value is absent. Days are combined by the metric's own rule: minutes
+ * and volume add up, a rate or a level is averaged, a yes/no counts its yes days.
+ */
+export function bucketMetricSeries(
+  key: CustomReportMetricKey,
+  daily: DaySeries,
+  bucket: CustomReportBucket,
+  firstDayOfWeek: number,
+  units: CustomReportDisplayUnits
+): Map<string, number> {
+  const rule = customReportMetricMeta(key).rule;
+  const grouped = new Map<string, number[]>();
+  for (const day of Object.keys(daily).sort(compareDays)) {
+    const raw = daily[day];
+    if (raw === undefined || !Number.isFinite(raw)) continue;
+    const start = bucketStartOf(day, bucket, firstDayOfWeek);
+    const list = grouped.get(start) ?? [];
+    list.push(customReportDisplayValue(key, raw, units));
+    grouped.set(start, list);
+  }
+  const out = new Map<string, number>();
+  for (const [start, list] of grouped) out.set(start, combine(list, rule));
+  return out;
+}
+
+export interface CustomReportRow {
+  /** First day of the bucket. */
+  date: string;
+  /** Value of each series by id; null where the series has nothing for the bucket. */
+  values: Record<string, number | null>;
+}
+
+function smoothPresent(
+  rows: CustomReportRow[],
+  id: string,
+  smoothing: CustomReportSmoothing
+): void {
+  if (smoothing === 'none') return;
+  const present: number[] = [];
+  const at: number[] = [];
+  rows.forEach((row, i) => {
+    const value = row.values[id];
+    if (value !== null && value !== undefined) {
+      present.push(value);
+      at.push(i);
+    }
+  });
+  const smoothed =
+    smoothing === 'sma'
+      ? trailingMean(present, CUSTOM_REPORT_SMOOTHING_WINDOW)
+      : exponentialMovingAverage(present, CUSTOM_REPORT_SMOOTHING_ALPHA);
+  at.forEach((rowIndex, i) => {
+    rows[rowIndex]!.values[id] = smoothed[i]!;
+  });
+}
+
+/**
+ * The report's table: one row per bucket that any metric series has a value in.
+ *
+ * A formula is worked out per bucket from the buckets' own values, not from daily
+ * results that are then combined. So a weekly `protein / weight` is the week's protein
+ * over the week's weight; averaging seven daily ratios instead would weight a light
+ * logging day the same as a full one and give a different, wrong answer.
+ */
+export function buildCustomReportRows(
+  config: CustomReportConfigDef,
+  daily: Partial<Record<CustomReportMetricKey, DaySeries>>,
+  options: { firstDayOfWeek: number; units: CustomReportDisplayUnits }
+): CustomReportRow[] {
+  const metricSeries = config.series.filter(
+    (
+      s
+    ): s is CustomReportSeriesDef & {
+      source: { kind: 'metric'; metric: CustomReportMetricKey };
+    } => s.source.kind === 'metric'
+  );
+  const bucketed = new Map<string, Map<string, number>>();
+  for (const series of metricSeries) {
+    bucketed.set(
+      series.id,
+      bucketMetricSeries(
+        series.source.metric,
+        daily[series.source.metric] ?? {},
+        config.bucket,
+        options.firstDayOfWeek,
+        options.units
+      )
+    );
+  }
+
+  const starts = new Set<string>();
+  for (const map of bucketed.values())
+    for (const start of map.keys()) starts.add(start);
+  const dates = [...starts].sort(compareDays);
+
+  const metricIds = new Set(metricSeries.map((s) => s.id));
+  const formulas = new Map<string, FormulaNode | null>();
+  for (const series of config.series) {
+    if (series.source.kind !== 'formula') continue;
+    const parsed = parseFormula(series.source.expression, metricIds);
+    formulas.set(series.id, parsed.ok ? parsed.ast : null);
+  }
+
+  const rows: CustomReportRow[] = dates.map((date) => {
+    const metricValues: Record<string, number | null> = {};
+    for (const series of metricSeries) {
+      metricValues[series.id] = bucketed.get(series.id)?.get(date) ?? null;
+    }
+    const values = { ...metricValues };
+    for (const series of config.series) {
+      if (series.source.kind !== 'formula') continue;
+      const ast = formulas.get(series.id);
+      values[series.id] = ast ? evaluateFormula(ast, metricValues) : null;
+    }
+    return { date, values };
+  });
+
+  for (const series of config.series)
+    smoothPresent(rows, series.id, series.smoothing);
+  return rows;
+}
+
+function csvCell(value: string): string {
+  return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
+
+/** The report's table as CSV: a `date` column then one column per series, empty where there is no value. */
+export function customReportToCsv(
+  config: CustomReportConfigDef,
+  rows: readonly CustomReportRow[]
+): string {
+  const header = ['date', ...config.series.map((s) => csvCell(s.label))].join(
+    ','
+  );
+  const lines = rows.map((row) =>
+    [
+      row.date,
+      ...config.series.map((s) => {
+        const value = row.values[s.id];
+        return value === null || value === undefined
+          ? ''
+          : String(Math.round(value * 10000) / 10000);
+      }),
+    ].join(',')
+  );
+  return [header, ...lines].join('\n') + '\n';
+}
+
+/** The unbucketed daily values behind a report, one row per day, in the figures the person sees. */
+export function customReportDailyToCsv(
+  metrics: readonly CustomReportMetricKey[],
+  daily: Partial<Record<CustomReportMetricKey, DaySeries>>,
+  units: CustomReportDisplayUnits
+): string {
+  const days = new Set<string>();
+  for (const key of metrics)
+    for (const day of Object.keys(daily[key] ?? {})) days.add(day);
+  const header = [
+    'date',
+    ...metrics.map((key) =>
+      csvCell(`${key} (${customReportUnitLabel(key, units)})`)
+    ),
+  ].join(',');
+  const lines = [...days].sort(compareDays).map((day) =>
+    [
+      day,
+      ...metrics.map((key) => {
+        const raw = daily[key]?.[day];
+        return raw === undefined || !Number.isFinite(raw)
+          ? ''
+          : String(
+              Math.round(customReportDisplayValue(key, raw, units) * 10000) /
+                10000
+            );
+      }),
+    ].join(',')
+  );
+  return [header, ...lines].join('\n') + '\n';
+}

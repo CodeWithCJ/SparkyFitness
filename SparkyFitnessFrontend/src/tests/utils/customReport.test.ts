@@ -1,0 +1,444 @@
+import {
+  bucketMetricSeries,
+  bucketStartOf,
+  buildCustomReportRows,
+  customReportConfigSchema,
+  customReportDailyToCsv,
+  customReportDataQuerySchema,
+  customReportDisplayValue,
+  customReportToCsv,
+  customReportUnitLabel,
+  saveCustomReportBodySchema,
+  type CustomReportConfig,
+  type CustomReportDisplayUnits,
+} from '@workspace/shared';
+
+const UNITS: CustomReportDisplayUnits = {
+  energyUnit: 'kcal',
+  weightUnit: 'kg',
+};
+const MONDAY = 1;
+
+function series(
+  id: string,
+  source: CustomReportConfig['series'][number]['source'],
+  extra: Partial<CustomReportConfig['series'][number]> = {}
+): CustomReportConfig['series'][number] {
+  return {
+    id,
+    label: id,
+    source,
+    axis: 'left',
+    chart: 'line',
+    color: 0,
+    smoothing: 'none',
+    ...extra,
+  };
+}
+const metric = (id: string, key: string, extra = {}) =>
+  series(id, { kind: 'metric', metric: key as never }, extra);
+const formula = (id: string, expression: string, extra = {}) =>
+  series(id, { kind: 'formula', expression }, extra);
+
+function config(
+  bucket: CustomReportConfig['bucket'],
+  ...list: CustomReportConfig['series']
+): CustomReportConfig {
+  return { version: 1, bucket, series: list };
+}
+
+describe('display values', () => {
+  it('shows mood on 1-10, energy in the energy unit and weights in the weight unit', () => {
+    expect(customReportDisplayValue('mood', 70, UNITS)).toBe(7);
+    expect(customReportDisplayValue('calories', 2000, UNITS)).toBe(2000);
+    expect(
+      customReportDisplayValue('calories', 1000, { ...UNITS, energyUnit: 'kJ' })
+    ).toBeCloseTo(4184, 6);
+    expect(customReportDisplayValue('weight', 80, UNITS)).toBe(80);
+    expect(
+      customReportDisplayValue('weight', 45.359237, {
+        ...UNITS,
+        weightUnit: 'lbs',
+      })
+    ).toBeCloseTo(100, 6);
+    expect(customReportDisplayValue('expenditure', 2500, UNITS)).toBe(2500);
+    expect(customReportDisplayValue('steps', 9000, UNITS)).toBe(9000);
+  });
+
+  it('labels the unit as shown', () => {
+    expect(customReportUnitLabel('mood', UNITS)).toBe('1-10');
+    expect(
+      customReportUnitLabel('calories', { ...UNITS, energyUnit: 'kJ' })
+    ).toBe('kJ');
+    expect(
+      customReportUnitLabel('weight', { ...UNITS, weightUnit: 'lbs' })
+    ).toBe('lbs');
+    expect(customReportUnitLabel('protein', UNITS)).toBe('g');
+  });
+});
+
+describe('buckets', () => {
+  it('starts a week on the account first day and a month on the 1st', () => {
+    // 2026-12-02 is a Wednesday.
+    expect(bucketStartOf('2026-12-02', 'day', MONDAY)).toBe('2026-12-02');
+    expect(bucketStartOf('2026-12-02', 'week', MONDAY)).toBe('2026-11-30');
+    expect(bucketStartOf('2026-12-02', 'week', 0)).toBe('2026-11-29');
+    expect(bucketStartOf('2026-12-02', 'month', MONDAY)).toBe('2026-12-01');
+  });
+
+  it('combines days by each metric rule: add up minutes, average a level, count yes days', () => {
+    const days = {
+      '2026-11-30': 30,
+      '2026-12-01': 45,
+      '2026-12-06': 0,
+    };
+    const sum = bucketMetricSeries(
+      'workoutMinutes',
+      days,
+      'week',
+      MONDAY,
+      UNITS
+    );
+    expect([...sum]).toEqual([['2026-11-30', 75]]);
+    const mean = bucketMetricSeries(
+      'protein',
+      { '2026-11-30': 100, '2026-12-01': 140 },
+      'week',
+      MONDAY,
+      UNITS
+    );
+    expect(mean.get('2026-11-30')).toBe(120);
+    const yes = bucketMetricSeries(
+      'meditated',
+      { '2026-11-30': 1, '2026-12-01': 0, '2026-12-02': 1 },
+      'week',
+      MONDAY,
+      UNITS
+    );
+    expect(yes.get('2026-11-30')).toBe(2);
+  });
+
+  it('leaves a bucket out when none of its days has a value', () => {
+    const out = bucketMetricSeries(
+      'protein',
+      { '2026-12-01': 100, '2026-12-20': 90 },
+      'week',
+      MONDAY,
+      UNITS
+    );
+    expect([...out.keys()]).toEqual(['2026-11-30', '2026-12-14']);
+  });
+
+  it('converts to display units before combining, which gives the same answer', () => {
+    const out = bucketMetricSeries(
+      'mood',
+      { '2026-12-01': 60, '2026-12-02': 80 },
+      'week',
+      MONDAY,
+      UNITS
+    );
+    expect(out.get('2026-11-30')).toBe(7);
+  });
+});
+
+describe('buildCustomReportRows', () => {
+  it('has one row per bucket any metric series has a value in', () => {
+    const rows = buildCustomReportRows(
+      config('day', metric('p', 'protein'), metric('c', 'calories')),
+      {
+        protein: { '2026-12-01': 120, '2026-12-03': 100 },
+        calories: { '2026-12-01': 2000, '2026-12-02': 2100 },
+      },
+      { firstDayOfWeek: MONDAY, units: UNITS }
+    );
+    expect(rows.map((r) => r.date)).toEqual([
+      '2026-12-01',
+      '2026-12-02',
+      '2026-12-03',
+    ]);
+    expect(rows[1]!.values).toEqual({ p: null, c: 2100 });
+  });
+
+  it('works a formula from each bucket own values, not from daily results', () => {
+    // Monday: 100 g protein, 100 kg. Tuesday: 300 g protein, 100 kg.
+    // Per day the ratios are 1 and 3, averaging 2. The week is 200 g over 100 kg, also 2,
+    // so use unequal weights to tell the two apart: Tuesday's weight is 200 kg.
+    const daily = {
+      protein: { '2026-11-30': 100, '2026-12-01': 300 },
+      weight: { '2026-11-30': 100, '2026-12-01': 200 },
+    };
+    const rows = buildCustomReportRows(
+      config(
+        'week',
+        metric('protein', 'protein'),
+        metric('weight', 'weight'),
+        formula('ratio', 'protein / weight')
+      ),
+      daily,
+      { firstDayOfWeek: MONDAY, units: UNITS }
+    );
+    // Week means: protein 200, weight 150 -> 1.3333. Mean of daily ratios would be (1 + 1.5) / 2 = 1.25.
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.values['ratio']).toBeCloseTo(200 / 150, 10);
+    expect(rows[0]!.values['ratio']).not.toBeCloseTo(1.25, 3);
+  });
+
+  it('leaves a formula empty in a bucket where a series it reads has no value', () => {
+    const rows = buildCustomReportRows(
+      config(
+        'day',
+        metric('c', 'calories'),
+        metric('e', 'expenditure'),
+        formula('gap', 'c - e')
+      ),
+      {
+        calories: { '2026-12-01': 2000, '2026-12-02': 2100 },
+        expenditure: { '2026-12-02': 2500 },
+      },
+      { firstDayOfWeek: MONDAY, units: UNITS }
+    );
+    expect(rows[0]!.values['gap']).toBeNull();
+    expect(rows[1]!.values['gap']).toBe(-400);
+  });
+
+  it('works formulas in the display units the person sees', () => {
+    const rows = buildCustomReportRows(
+      config('day', metric('c', 'calories'), formula('kj', 'c')),
+      { calories: { '2026-12-01': 1000 } },
+      { firstDayOfWeek: MONDAY, units: { ...UNITS, energyUnit: 'kJ' } }
+    );
+    expect(rows[0]!.values['kj']).toBeCloseTo(4184, 6);
+  });
+
+  it('leaves a formula that cannot be read empty instead of failing', () => {
+    const rows = buildCustomReportRows(
+      config('day', metric('c', 'calories'), formula('bad', 'c +')),
+      { calories: { '2026-12-01': 1000 } },
+      { firstDayOfWeek: MONDAY, units: UNITS }
+    );
+    expect(rows[0]!.values['bad']).toBeNull();
+  });
+
+  it('does not let a formula read another formula', () => {
+    const rows = buildCustomReportRows(
+      config(
+        'day',
+        metric('c', 'calories'),
+        formula('one', 'c * 2'),
+        formula('two', 'one + 1')
+      ),
+      { calories: { '2026-12-01': 1000 } },
+      { firstDayOfWeek: MONDAY, units: UNITS }
+    );
+    expect(rows[0]!.values['one']).toBe(2000);
+    expect(rows[0]!.values['two']).toBeNull();
+  });
+
+  it('smooths a series over the points it has, leaving the gaps empty', () => {
+    const rows = buildCustomReportRows(
+      config('day', metric('s', 'steps', { smoothing: 'sma' })),
+      { steps: { '2026-12-01': 10, '2026-12-02': 20, '2026-12-04': 30 } },
+      { firstDayOfWeek: MONDAY, units: UNITS }
+    );
+    expect(rows.map((r) => r.values['s'])).toEqual([10, 15, 20]);
+    const ema = buildCustomReportRows(
+      config('day', metric('s', 'steps', { smoothing: 'ema' })),
+      { steps: { '2026-12-01': 10, '2026-12-02': 20 } },
+      { firstDayOfWeek: MONDAY, units: UNITS }
+    );
+    expect(ema[1]!.values['s']).toBeCloseTo(12.5, 10);
+  });
+
+  it('yields no rows for no data', () => {
+    expect(
+      buildCustomReportRows(
+        config('week', metric('p', 'protein')),
+        {},
+        { firstDayOfWeek: MONDAY, units: UNITS }
+      )
+    ).toEqual([]);
+  });
+});
+
+describe('csv', () => {
+  const cfg = config(
+    'day',
+    metric('p', 'protein', { label: 'Protein, g' }),
+    metric('c', 'calories', { label: 'He said "hi"' })
+  );
+  it('writes a header and a row per bucket, quoting what needs it and leaving gaps empty', () => {
+    const rows = buildCustomReportRows(
+      cfg,
+      {
+        protein: { '2026-12-01': 120.123456 },
+        calories: { '2026-12-02': 2000 },
+      },
+      { firstDayOfWeek: MONDAY, units: UNITS }
+    );
+    expect(customReportToCsv(cfg, rows)).toBe(
+      [
+        'date,"Protein, g","He said ""hi"""',
+        '2026-12-01,120.1235,',
+        '2026-12-02,,2000',
+        '',
+      ].join('\n')
+    );
+  });
+
+  it('writes the daily values behind a report in display units', () => {
+    expect(
+      customReportDailyToCsv(
+        ['mood', 'weight'],
+        { mood: { '2026-12-01': 70 }, weight: { '2026-12-02': 80 } },
+        UNITS
+      )
+    ).toBe(
+      [
+        'date,mood (1-10),weight (kg)',
+        '2026-12-01,7,',
+        '2026-12-02,,80',
+        '',
+      ].join('\n')
+    );
+  });
+});
+
+describe('customReportConfigSchema', () => {
+  const ok = config(
+    'week',
+    metric('protein', 'protein'),
+    metric('weight', 'weight'),
+    formula('ratio', 'protein / weight')
+  );
+
+  it('accepts a valid report', () => {
+    expect(customReportConfigSchema.safeParse(ok).success).toBe(true);
+    expect(
+      saveCustomReportBodySchema.safeParse({
+        name: '  My report  ',
+        config: ok,
+      }).data?.name
+    ).toBe('My report');
+  });
+
+  function issues(value: unknown): string[] {
+    const result = customReportConfigSchema.safeParse(value);
+    return result.success
+      ? []
+      : result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+  }
+
+  it('refuses a formula that does not read', () => {
+    const bad = config('week', metric('a', 'protein'), formula('f', 'a +'));
+    expect(issues(bad).join('|')).toContain('series.1.source.expression');
+  });
+
+  it('refuses a formula that reads something that is not a series', () => {
+    const bad = config(
+      'week',
+      metric('a', 'protein'),
+      formula('f', 'a + steps')
+    );
+    expect(issues(bad).join('|')).toContain('is not one of your series');
+  });
+
+  it('refuses a formula that reads nothing, and a report with only formulas', () => {
+    expect(
+      issues(config('day', metric('a', 'protein'), formula('f', '2 + 2'))).join(
+        '|'
+      )
+    ).toContain('at least one of your series');
+    expect(issues(config('day', formula('f', '1')))).not.toEqual([]);
+  });
+
+  it('refuses a formula that reads another formula', () => {
+    const bad = config(
+      'day',
+      metric('a', 'protein'),
+      formula('f', 'a * 2'),
+      formula('g', 'f + 1')
+    );
+    expect(issues(bad).join('|')).toContain('"f" is not one of your series');
+  });
+
+  it('refuses repeated ids, function names as ids, and badly formed ids', () => {
+    expect(
+      issues(
+        config('day', metric('a', 'protein'), metric('a', 'calories'))
+      ).join('|')
+    ).toContain('Two series');
+    expect(issues(config('day', metric('min', 'protein'))).join('|')).toContain(
+      'name of a formula function'
+    );
+    expect(issues(config('day', metric('Protein', 'protein')))).not.toEqual([]);
+    expect(issues(config('day', metric('1a', 'protein')))).not.toEqual([]);
+    expect(issues(config('day', metric('a-b', 'protein')))).not.toEqual([]);
+  });
+
+  it('refuses an unknown metric, a bad bucket, too many or no series, and out-of-range values', () => {
+    expect(issues(config('day', metric('a', 'bitcoin')))).not.toEqual([]);
+    expect(issues({ ...ok, bucket: 'year' })).not.toEqual([]);
+    expect(issues({ ...ok, series: [] })).not.toEqual([]);
+    const many = Array.from({ length: 7 }, (_, i) =>
+      metric(`m${i}`, 'protein')
+    );
+    expect(issues(config('day', ...many))).not.toEqual([]);
+    expect(
+      issues(config('day', metric('a', 'protein', { color: 8 })))
+    ).not.toEqual([]);
+    expect(
+      issues(config('day', metric('a', 'protein', { axis: 'top' })))
+    ).not.toEqual([]);
+    expect(issues({ ...ok, version: 2 })).not.toEqual([]);
+  });
+
+  it('refuses a blank or oversized name', () => {
+    expect(
+      saveCustomReportBodySchema.safeParse({ name: '   ', config: ok }).success
+    ).toBe(false);
+    expect(
+      saveCustomReportBodySchema.safeParse({ name: 'x'.repeat(81), config: ok })
+        .success
+    ).toBe(false);
+  });
+});
+
+describe('customReportDataQuerySchema', () => {
+  const base = { startDate: '2026-11-01', endDate: '2026-11-30' };
+  it('reads a comma separated list once each', () => {
+    const parsed = customReportDataQuerySchema.parse({
+      ...base,
+      metrics: 'protein, weight,protein,',
+    });
+    expect(parsed.metrics).toEqual(['protein', 'weight']);
+  });
+  it('refuses unknown or no metrics, too many, and a bad range', () => {
+    expect(
+      customReportDataQuerySchema.safeParse({ ...base, metrics: 'nope' })
+        .success
+    ).toBe(false);
+    expect(
+      customReportDataQuerySchema.safeParse({ ...base, metrics: '' }).success
+    ).toBe(false);
+    expect(
+      customReportDataQuerySchema.safeParse({
+        ...base,
+        metrics: 'mood,energy,focus,steps,protein,fat,carbs',
+      }).success
+    ).toBe(false);
+    expect(
+      customReportDataQuerySchema.safeParse({
+        metrics: 'steps',
+        startDate: '2026-12-01',
+        endDate: '2026-11-01',
+      }).success
+    ).toBe(false);
+    expect(
+      customReportDataQuerySchema.safeParse({
+        metrics: 'steps',
+        startDate: '2020-01-01',
+        endDate: '2026-11-01',
+      }).success
+    ).toBe(false);
+  });
+});

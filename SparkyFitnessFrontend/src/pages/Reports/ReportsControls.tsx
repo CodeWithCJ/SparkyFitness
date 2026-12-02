@@ -12,6 +12,7 @@ import {
   HeartPulse,
   Heart,
   GitCompareArrows,
+  SlidersHorizontal,
   type LucideIcon,
 } from 'lucide-react';
 import { filterByFeature, type FeatureKey } from '@workspace/shared';
@@ -104,6 +105,11 @@ const ReportsControls = ({
       id: 'table',
       label: t('reports.tableTab', 'Table'),
       icon: TableIcon,
+    },
+    {
+      id: 'custom',
+      label: t('reports.customTab', 'Custom'),
+      icon: SlidersHorizontal,
     },
     {
       id: 'compare',
