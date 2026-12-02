@@ -145,6 +145,47 @@ const options = {
             notes: { type: 'string', nullable: true },
           },
         },
+        ImmunizationImportRecord: {
+          type: 'object',
+          required: [
+            'vaccine_name',
+            'administered_on',
+            'dose_number',
+            'lot_number',
+            'administered_by',
+            'site',
+          ],
+          description:
+            "One reviewed vaccine. Every field must be present; the optional ones accept null. administered_on must not be after the person's today.",
+          properties: {
+            vaccine_name: { type: 'string', minLength: 1, maxLength: 200 },
+            administered_on: { type: 'string', format: 'date' },
+            dose_number: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 20,
+              nullable: true,
+            },
+            lot_number: {
+              type: 'string',
+              minLength: 1,
+              maxLength: 80,
+              nullable: true,
+            },
+            administered_by: {
+              type: 'string',
+              minLength: 1,
+              maxLength: 200,
+              nullable: true,
+            },
+            site: {
+              type: 'string',
+              minLength: 1,
+              maxLength: 80,
+              nullable: true,
+            },
+          },
+        },
         ImmunizationUpdate: {
           type: 'object',
           additionalProperties: false,

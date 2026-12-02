@@ -536,8 +536,20 @@ function parseImmunizationActivity(
   const vaccineName = clip(name ?? '', 200);
   if (!vaccineName) return null;
 
+  const asDose = (raw: string | undefined): number | undefined => {
+    const value = Number(raw);
+    return Number.isInteger(value) && value >= 1 && value <= 20
+      ? value
+      : undefined;
+  };
   let doseNumber: number | undefined;
+  let seriesNumber: number | undefined;
   for (const relation of findChildrenByLocalName(node, 'entryRelationship')) {
+    // The administration's order in its series: entryRelationship/sequenceNumber.
+    const sequence = asDose(
+      findFirstChildByLocalName(relation, 'sequenceNumber')?.attributes['value']
+    );
+    if (sequence !== undefined) seriesNumber = sequence;
     for (const obs of findDescendantsByLocalName(relation, 'observation')) {
       if (
         findFirstChildByLocalName(obs, 'code')?.attributes['code'] !==
@@ -545,14 +557,14 @@ function parseImmunizationActivity(
       ) {
         continue;
       }
-      const value = Number(
+      const dose = asDose(
         findFirstChildByLocalName(obs, 'value')?.attributes['value']
       );
-      if (Number.isInteger(value) && value >= 1 && value <= 20) {
-        doseNumber = value;
-      }
+      if (dose !== undefined) doseNumber = dose;
     }
   }
+  // The LOINC dose observation wins; the series number fills in when absent.
+  doseNumber ??= seriesNumber;
 
   const performer = findChildrenByLocalName(node, 'performer')[0];
   const organization = performer

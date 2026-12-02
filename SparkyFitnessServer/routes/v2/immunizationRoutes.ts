@@ -178,8 +178,7 @@ router.post('/scan', async (req, res, next) => {
  *                 minItems: 1
  *                 maxItems: 200
  *                 items:
- *                   type: object
- *                   required: [vaccine_name, administered_on]
+ *                   $ref: '#/components/schemas/ImmunizationImportRecord'
  *     responses:
  *       201: { description: How many records were created (all or none). }
  *       400: { description: Invalid body, or a record dated after the person's today. }

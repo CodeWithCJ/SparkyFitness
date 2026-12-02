@@ -492,6 +492,35 @@ describe('Clinical Record Parser Service', () => {
       expect(days.sort()).toEqual(['2023-03-01', '2024-10-15']);
     });
 
+    it('reads the series number when there is no dose observation, and keeps both doses', () => {
+      const bare = flu.replace(
+        /<entryRelationship[\s\S]*<\/entryRelationship>/,
+        ''
+      );
+      const seq = (n: number) =>
+        bare +
+        `<entryRelationship typeCode="SUBJ"><sequenceNumber value="${n}"/></entryRelationship>`;
+      const xml = document(activity(seq(1)) + activity(seq(2)));
+      const parsed = parseClinicalRecordBuffer(
+        Buffer.from(xml),
+        'doc.xml',
+        'America/New_York'
+      ).immunizations;
+      expect(parsed.map((i) => i.doseNumber).sort()).toEqual([1, 2]);
+    });
+
+    it('prefers the dose observation over the series number', () => {
+      const withSeq = flu.replace(
+        '<entryRelationship typeCode="SUBJ">',
+        '<entryRelationship typeCode="SUBJ"><sequenceNumber value="5"/>'
+      );
+      const [first] = extractCcdaXml(
+        document(activity(withSeq)),
+        'America/New_York'
+      ).immunizations;
+      expect(first?.doseNumber).toBe(2);
+    });
+
     it('keeps two doses of one vaccine on one day and lot when their dose numbers differ', () => {
       const dose = (n: number) => flu.replace('value="2"', `value="${n}"`);
       const xml = document(activity(dose(1)) + activity(dose(2)));

@@ -2302,6 +2302,55 @@ describe('list_immunizations', () => {
     });
   });
 
+  it('judges due status from the whole history when the window is filtered', async () => {
+    const october = record({
+      id: 'oct',
+      administered_on: '2025-10-01',
+      next_due_on: '2025-11-01',
+    });
+    const december = record({
+      id: 'dec',
+      administered_on: '2025-12-01',
+      next_due_on: null,
+    });
+    // First call: the filtered window (October only). Second: the full history.
+    vi.mocked(listImmunizations)
+      .mockResolvedValueOnce([october] as never)
+      .mockResolvedValueOnce([
+        december,
+        // A different object with the same id: matched by id, not identity.
+        { ...october },
+      ] as never);
+    const result = JSON.parse(
+      String(
+        await tools.sparky_manage_checkin.execute!(
+          { action: 'list_immunizations', end_date: '2025-11-30' },
+          opts
+        )
+      )
+    ) as {
+      count: number;
+      immunizations: {
+        given_on: string;
+        next_due_on: string;
+        due_status: string;
+      }[];
+    };
+    expect(vi.mocked(listImmunizations)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(listImmunizations).mock.calls[0]![1]).toMatchObject({
+      endDate: '2025-11-30',
+    });
+    expect(vi.mocked(listImmunizations).mock.calls[1]![1]).not.toHaveProperty(
+      'endDate'
+    );
+    expect(result.count).toBe(1);
+    expect(result.immunizations[0]).toMatchObject({
+      given_on: '2025-10-01',
+      next_due_on: '2025-11-01',
+      due_status: 'none',
+    });
+  });
+
   it('says so when the list was cut off at 200', async () => {
     vi.mocked(listImmunizations).mockResolvedValue(
       Array.from({ length: 201 }, (_, index) =>
