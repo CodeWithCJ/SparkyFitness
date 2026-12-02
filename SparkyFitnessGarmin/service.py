@@ -5,7 +5,7 @@ import logging
 import math
 import os
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 logging.basicConfig(level=logging.DEBUG)
 logger = logging.getLogger(__name__)
@@ -96,6 +96,25 @@ def project_daily_calorie_metrics(summary_data, current_date, requested_metrics)
         for metric, value in normalized.items()
         if metric in requested_metrics
     }
+
+
+def totals_captured_at(summary_data, fetched_at):
+    """The instant Garmin's cumulative daily totals actually run up to.
+
+    Garmin only has data up to the watch's last upload (wellnessEndTimeGmt),
+    which can be hours before the sync that fetches it. The server extrapolates
+    today's total_calories from this instant, so stamping the fetch time makes
+    a 5 pm total look like an 11 pm one. Falls back to the fetch time when the
+    field is missing, unparseable or later than the fetch.
+    """
+    raw = (summary_data or {}).get("wellnessEndTimeGmt")
+    if not isinstance(raw, str):
+        return fetched_at
+    try:
+        ended_at = datetime.fromisoformat(raw[:19]).replace(tzinfo=timezone.utc)
+    except ValueError:
+        return fetched_at
+    return ended_at if ended_at <= fetched_at else fetched_at
 
 
 def _is_valid_body_battery_value(value):

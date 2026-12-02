@@ -347,9 +347,9 @@ export async function processGarminHealthAndWellnessData(
             : null;
 
         // Ordering key for the total_calories upsert gate: routes.py stamps
-        // each daily_summary entry with the get_user_summary fetch instant
-        // (captured_at), so the newest provider snapshot wins however
-        // scheduled and manual syncs interleave — the same reasoning Polar
+        // each daily_summary entry with the instant Garmin's totals run up to
+        // (the watch's last upload, else the fetch instant), so the newest
+        // provider snapshot wins however scheduled and manual syncs interleave — the same reasoning Polar
         // uses end_time for. Microservices predating the field omit it and an
         // unparseable value degrades the same way: the row then keeps a NULL
         // capture time, which the upsert gate only lets fill an equally

@@ -1,5 +1,6 @@
 import sys
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 GARMIN_DIR = Path(__file__).resolve().parents[1]
@@ -9,6 +10,7 @@ from service import (
     ALL_HEALTH_METRICS,
     extract_daily_calories,
     project_daily_calorie_metrics,
+    totals_captured_at,
 )
 
 
@@ -92,6 +94,36 @@ class ProjectDailyCalorieMetricsTests(unittest.TestCase):
             ),
             {},
         )
+
+
+class TotalsCapturedAtTests(unittest.TestCase):
+    FETCHED_AT = datetime(2026, 12, 1, 15, 0, tzinfo=timezone.utc)  # 11 pm Perth
+
+    def test_uses_the_watch_upload_time_when_it_is_earlier_than_the_fetch(self):
+        # Watch last uploaded at 5:46 pm Perth, sync ran at 11 pm.
+        summary = {"wellnessEndTimeGmt": "2026-12-01T09:46:00.0"}
+
+        self.assertEqual(
+            totals_captured_at(summary, self.FETCHED_AT),
+            datetime(2026, 12, 1, 9, 46, tzinfo=timezone.utc),
+        )
+
+    def test_falls_back_to_the_fetch_time_when_garmin_omits_it(self):
+        self.assertEqual(totals_captured_at({}, self.FETCHED_AT), self.FETCHED_AT)
+        self.assertEqual(totals_captured_at(None, self.FETCHED_AT), self.FETCHED_AT)
+
+    def test_falls_back_to_the_fetch_time_for_unusable_values(self):
+        for raw in ("not a date", 1796118360000, ""):
+            with self.subTest(raw=raw):
+                self.assertEqual(
+                    totals_captured_at({"wellnessEndTimeGmt": raw}, self.FETCHED_AT),
+                    self.FETCHED_AT,
+                )
+
+    def test_never_returns_a_time_after_the_fetch(self):
+        summary = {"wellnessEndTimeGmt": "2026-12-01T16:00:00.0"}
+
+        self.assertEqual(totals_captured_at(summary, self.FETCHED_AT), self.FETCHED_AT)
 
 
 if __name__ == "__main__":
