@@ -7112,6 +7112,21 @@ describe('list_frequent_foods, find_duplicate_foods and merge_foods', () => {
     );
   });
 
+  it('passes a busy merge on as a retryable error', async () => {
+    vi.mocked(foodRepository.mergeFoods).mockRejectedValue(
+      new MergeFoodsError('BUSY', 'Busy now. Nothing was merged.')
+    );
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'merge_foods',
+        keep_food_id: FOOD_ID,
+        remove_food_ids: FOOD_ID_2,
+      } as any,
+      opts
+    );
+    expect(result).toBe('Error [BUSY]: Busy now. Nothing was merged.');
+  });
+
   it('reports a missing food without wrapping its message as an id', async () => {
     vi.mocked(foodRepository.mergeFoods).mockRejectedValue(
       new MergeFoodsError(

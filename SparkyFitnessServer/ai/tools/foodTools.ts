@@ -1616,8 +1616,8 @@ Actions:
                 );
               } catch (error) {
                 if (error instanceof MergeFoodsError) {
-                  if (error.code === 'NOT_FOUND') {
-                    return toolError('NOT_FOUND', error.message);
+                  if (error.code === 'NOT_FOUND' || error.code === 'BUSY') {
+                    return toolError(error.code, error.message);
                   }
                   return error.code === 'FORBIDDEN'
                     ? ERRORS.FORBIDDEN(error.message)

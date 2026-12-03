@@ -41,12 +41,18 @@ async function findDuplicateFoods(
     let filterSql = '';
     const filter = nameFilter?.trim();
     if (filter) {
-      params.push(`%${filter.replace(/[\\%_]/g, '\\$&')}%`);
-      // Filter whole groups, so a copy spelled differently still shows.
+      params.push(filter);
+      // Compare keys, so the filter ignores case, spaces and punctuation as
+      // the grouping does ("greek yogurt" finds "Greek-Yogurt"). A group
+      // shows when any of its foods matches, by name or by brand and name.
+      // A filter of only punctuation matches nothing, not every group.
+      const filterKey = keySql(`$${params.length}::text`);
       filterSql = `AND EXISTS (
         SELECT 1 FROM own m
         WHERE m.name_key = own.name_key AND m.brand_key = own.brand_key
-          AND CONCAT(m.brand, ' ', m.name) ILIKE $${params.length}
+          AND ${filterKey} <> ''
+          AND (strpos(m.name_key, ${filterKey}) > 0
+               OR strpos(m.brand_key || m.name_key, ${filterKey}) > 0)
       )`;
     }
     const result = await client.query(
@@ -134,7 +140,7 @@ interface MergeFoodRow {
 
 export class MergeFoodsError extends Error {
   constructor(
-    public readonly code: 'NOT_FOUND' | 'FORBIDDEN' | 'VALIDATION',
+    public readonly code: 'NOT_FOUND' | 'FORBIDDEN' | 'VALIDATION' | 'BUSY',
     message: string
   ) {
     super(message);
@@ -317,6 +323,15 @@ async function mergeFoods(
     };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
+    // lock_not_available (from lock_timeout) or a deadlock: another write
+    // held one of the rows. The transaction rolled back, so retrying is safe.
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === '55P03' || code === '40P01') {
+      throw new MergeFoodsError(
+        'BUSY',
+        'These foods are being changed by another request right now. Nothing was merged; try again in a moment.'
+      );
+    }
     throw error;
   } finally {
     client.release();

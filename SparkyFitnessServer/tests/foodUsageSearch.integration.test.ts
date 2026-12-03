@@ -341,6 +341,19 @@ describe.runIf(RUN)('food usage search and merge', () => {
       // The filter picks groups: a copy spelled differently still shows.
       const spelled = await findDuplicateFoods(userId, `${dupWord} yogurt`);
       expect(spelled.rows.map((r) => r.id)).toEqual([b, a]);
+      // Case, spaces and punctuation are ignored in the filter too, and the
+      // brand may come first.
+      const punct = await findDuplicateFoods(
+        userId,
+        `${dupWord.toUpperCase()}-Yogurt!`
+      );
+      expect(punct.rows.map((r) => r.id)).toEqual([b, a]);
+      const branded = await findDuplicateFoods(userId, `fage ${dupWord}`);
+      expect(branded.rows.map((r) => r.id)).toEqual([b, a]);
+      const none = await findDuplicateFoods(userId, `${dupWord} kefir`);
+      expect(none.rows).toEqual([]);
+      const punctOnly = await findDuplicateFoods(userId, ' -!% ');
+      expect(punctOnly.rows).toEqual([]);
     });
 
     it('cuts the list at whole groups', async () => {
@@ -361,6 +374,32 @@ describe.runIf(RUN)('food usage search and merge', () => {
   });
 
   describe('mergeFoods', () => {
+    it('says the foods are busy when another transaction holds them', async () => {
+      const keep = await addFood(userId, `${word} Busy`);
+      const remove = await addFood(userId, `${word} busy`);
+      const holder = ownerClient();
+      await holder.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query(
+          'SELECT 1 FROM public.foods WHERE id = $1 FOR UPDATE',
+          [remove]
+        );
+        await expect(mergeFoods(userId, keep, [remove])).rejects.toMatchObject({
+          code: 'BUSY',
+        });
+      } finally {
+        await holder.query('ROLLBACK').catch(() => {});
+        await holder.end().catch(() => {});
+      }
+      // Nothing was merged.
+      const left = await db.query(
+        'SELECT id FROM public.foods WHERE id = ANY($1::uuid[])',
+        [[keep, remove]]
+      );
+      expect(left.rowCount).toBe(2);
+    }, 15000);
+
     it('moves variants and references to the kept food and deletes the rest', async () => {
       const keep = await addFood(userId, `${word} Oats`);
       const keepVariant = await addVariant(keep, 380);

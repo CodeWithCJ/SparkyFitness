@@ -93,7 +93,7 @@ const findDuplicateFoodsSchema = z
       .max(200)
       .optional()
       .describe(
-        "Only list groups where a food's brand and name contain this text"
+        "Only list groups where a food's name, or brand and name, contain this text (case, spaces and punctuation ignored)"
       ),
   })
   .strict();
