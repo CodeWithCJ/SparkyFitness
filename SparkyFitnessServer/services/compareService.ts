@@ -1,5 +1,7 @@
 import compareRepository from '../models/compareRepository.js';
-import reportRepository from '../models/reportRepository.js';
+import reportRepository, {
+  NUTRITION_RANGE_COL_ALIASES,
+} from '../models/reportRepository.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { loadFirstDayOfWeek } from '../utils/firstDayOfWeek.js';
 import heartRateZoneService from './heartRateZoneService.js';
@@ -476,15 +478,6 @@ async function loadFood(
 }
 
 /**
- * The key a nutrient's total sits under in a `getDailyNutritionTotalsRange` row: most use
- * their column name, these two are aliased there (`RANGE_COL_ALIASES` in reportRepository).
- */
-const NUTRITION_ROW_KEYS: Partial<Record<FoodVariantNutrientField, string>> = {
-  dietary_fiber: 'fiber',
-  sugars: 'sugar',
-};
-
-/**
  * One nutrient's total per day, on days with food logged (a day with only a supplement
  * is not a food day, so it reads as missing, not as a near-zero intake).
  */
@@ -502,7 +495,8 @@ export async function loadFoodNutrientDays(
   const out: DaySeries = {};
   for (const row of rows) {
     if (!logged.has(row.entry_date)) continue;
-    const rowKey = (NUTRITION_ROW_KEYS[column] ??
+    // The range row names a few nutrients differently from their column.
+    const rowKey = (NUTRITION_RANGE_COL_ALIASES[column] ??
       column) as FoodVariantNutrientField;
     const value = Number(row[rowKey] ?? 0);
     out[row.entry_date] = Number.isFinite(value) ? value : 0;
