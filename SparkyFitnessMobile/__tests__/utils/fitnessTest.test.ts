@@ -627,6 +627,21 @@ describe('measureWatchOutdoorTest', () => {
     ).toBeNull();
   });
 
+  it('leaves the run ordinary when the series never reaches 5 km', () => {
+    expect(
+      measureWatchOutdoorTest(
+        '5k',
+        {
+          distanceMeters: 6000,
+          activeSeconds: 2200,
+          planCompleted: true,
+          distanceSeries: [[10, 40]],
+        },
+        steadyRun(1600, 3)
+      )
+    ).toBeNull();
+  });
+
   it('leaves a 5K the watch did not complete unscored', () => {
     expect(
       measureWatchOutdoorTest(

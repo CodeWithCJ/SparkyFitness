@@ -430,7 +430,7 @@ export interface WatchOutdoorRun {
  * the GPS route falls short of 5 km (dropouts, smoothing): the time is then
  * the active time at which the watch's own distance series first reaches 5 km,
  * never the whole run's time, since the watch keeps recording until the wearer
- * finishes. Without a completed plan, or a series that reaches 5 km, the run
+ * finishes. Without a completed plan, or a series that never reaches 5 km, the run
  * stays an ordinary run. Null otherwise.
  */
 export function measureWatchOutdoorTest(
@@ -444,7 +444,9 @@ export function measureWatchOutdoorTest(
     !run.planCompleted ||
     !(run.activeSeconds > 0) ||
     run.distanceMeters < FIVE_K_METERS ||
-    run.distanceSeries.length === 0
+    // The series itself must reach 5 km: the curve's closing point (the run's
+    // total) would otherwise stand in for the mark and include cooldown time.
+    !run.distanceSeries.some((row) => row[1] >= FIVE_K_METERS)
   ) {
     return null;
   }
