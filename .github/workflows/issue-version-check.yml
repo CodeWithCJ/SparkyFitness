@@ -132,11 +132,21 @@ jobs:
               const afterMatch = (after.body || '').match(/###\s+Are you on the latest release of everything you use\?[^\n]*\n([\s\S]*?)(?=\n###|$)/i);
               const afterAnswer = afterMatch ? afterMatch[1].trim() : '';
               if (afterAnswer === 'Yes' || afterAnswer.startsWith('Yes, ')) {
+                // Reopen first: if it fails, the label stays so a later edit can retry.
+                await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'open' });
                 try {
                   await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name: LABEL });
                 } catch (err) {
                   if (err.status !== 404) throw err;
                 }
-                await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'open' });
+                // The answer may have flipped back to "No" meanwhile (the flag job
+                // saw the label still present and did nothing): keep label and answer in step.
+                const { data: last } = await github.rest.issues.get({
+                  owner, repo, issue_number: issue.number,
+                });
+                const lastMatch = (last.body || '').match(/###\s+Are you on the latest release of everything you use\?[^\n]*\n([\s\S]*?)(?=\n###|$)/i);
+                if (lastMatch && lastMatch[1].trim().startsWith("No, I'm on an older version")) {
+                  await github.rest.issues.addLabels({ owner, repo, issue_number: issue.number, labels: [LABEL] });
+                }
               }
             }
