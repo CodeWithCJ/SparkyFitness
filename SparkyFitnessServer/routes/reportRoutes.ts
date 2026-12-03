@@ -368,11 +368,15 @@ router.get('/strength-volume', authenticate, async (req, res, next) => {
   if (!targetUserId) {
     return res.status(400).json({ error: 'Target User ID is required.' });
   }
-  if (userId && userId !== req.userId) {
+  const actorId = req.authenticatedUserId || req.userId;
+  // Checked against the effective target, not only an explicit userId: a
+  // delegate acting as another user (req.userId) has the reports permission
+  // verified too, while reading one's own data stays allowed.
+  if (targetUserId !== actorId) {
     const hasPermission = await canAccessUserData(
-      userId,
+      targetUserId,
       'reports',
-      req.authenticatedUserId || req.userId
+      actorId
     );
     if (!hasPermission) {
       return res.status(403).json({

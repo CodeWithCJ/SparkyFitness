@@ -220,7 +220,6 @@ const StrengthVolumeCard: React.FC<StrengthVolumeCardProps> = ({
                   })}
                   {': '}
                   {deload.plan.muscleTargets
-                    .slice(0, 6)
                     .map(
                       (target) =>
                         `${localizeExerciseTaxonomyValue(t, 'muscle', target.muscle)} ${formatLocalizedNumber(target.from)}-${formatLocalizedNumber(target.to)}`
