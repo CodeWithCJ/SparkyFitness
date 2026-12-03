@@ -1,6 +1,7 @@
 import { HEALTH_TREND_KEYS } from '../../src/constants/healthTrends';
 import {
   resolveHealthTrendOrder,
+  selectTrendsShownByFeature,
   selectVisibleHealthTrends,
 } from '../../src/utils/healthTrendPreferences';
 
@@ -15,6 +16,7 @@ describe('resolveHealthTrendOrder', () => {
       'heartRate',
       'vo2max',
       'mood',
+      'bloodPressure',
     ];
 
     expect(resolveHealthTrendOrder(savedOrder)).toEqual(savedOrder);
@@ -32,6 +34,7 @@ describe('resolveHealthTrendOrder', () => {
       'heartRate',
       'vo2max',
       'mood',
+      'bloodPressure',
     ]);
   });
 
@@ -48,6 +51,7 @@ describe('resolveHealthTrendOrder', () => {
       'heartRate',
       'vo2max',
       'mood',
+      'bloodPressure',
     ]);
   });
 
@@ -64,6 +68,7 @@ describe('resolveHealthTrendOrder', () => {
       'heartRate',
       'vo2max',
       'mood',
+      'bloodPressure',
     ]);
   });
 
@@ -83,5 +88,28 @@ describe('selectVisibleHealthTrends', () => {
     expect(
       selectVisibleHealthTrends([...HEALTH_TREND_KEYS], [...HEALTH_TREND_KEYS])
     ).toEqual([]);
+  });
+});
+
+describe('selectTrendsShownByFeature', () => {
+  test('removes a graph whose feature is off and keeps the order', () => {
+    expect(
+      selectTrendsShownByFeature(
+        ['steps', 'bloodPressure', 'weight'],
+        (feature) => feature !== 'bloodPressure'
+      )
+    ).toEqual(['steps', 'weight']);
+  });
+
+  test('keeps every graph while its feature is on', () => {
+    expect(
+      selectTrendsShownByFeature(['steps', 'bloodPressure'], () => true)
+    ).toEqual(['steps', 'bloodPressure']);
+  });
+
+  test('never removes a graph that belongs to no feature', () => {
+    expect(
+      selectTrendsShownByFeature([...HEALTH_TREND_KEYS], () => false)
+    ).toEqual(HEALTH_TREND_KEYS.filter((key) => key !== 'bloodPressure'));
   });
 });

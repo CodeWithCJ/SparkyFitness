@@ -69,7 +69,7 @@ Log blood pressure readings by hand and follow them over time. Readings that arr
 - **Editing:** any reading can be edited or deleted. A reading you logged by hand can change in full. A reading that came from a device or health app keeps its values and time, because the next sync would write the originals back; you can add the arm, body position, pulse and a note to it, and those stay across syncs. A deleted device reading can come back when it syncs again.
 - **Family access:** a profile you view through Family Access shows the readings, but only the account owner can log them here.
 
-On the mobile app, open **Library → Blood pressure** for the same list, averages and trend, and use **+** to add a reading. Press and hold a reading to delete it.
+On the mobile app, open **Library → Blood pressure** for the same list, averages and trend, and use **+** to add a reading. Press and hold a reading to delete it. Once you have a reading, a **Blood pressure** graph also joins the Health Trends on the Dashboard: a line each for systolic and diastolic, one point per day (the average of that day's readings), for the 7, 30 or 90 days you choose. Hide or reorder it in **Dashboard Settings → Health Trends**.
 
 You can hide it in **Settings → Profile & Account → Features → Blood pressure** on the website and **Settings → Features** in the app. Each app has its own switch. This only hides it; nothing is deleted. While it is off on the website, the tab leaves the page, and a link to it offers to turn it back on.
 
