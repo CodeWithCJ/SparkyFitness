@@ -55,7 +55,7 @@ It looks at the last four weeks (this week included) and adds up signals:
 
 | Signal                 | When it fires                                                                                                                                  | Weight |
 | :--------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- | :----- |
-| Estimated 1RM dropping | A main lift's best estimated 1RM this week is 5% or more below its earlier peak                                                                | 2      |
+| Estimated 1RM dropping | A main lift's best estimated 1RM in its latest trained week is 5% or more below its earlier peak                                               | 2      |
 | Estimated 1RM stalled  | At least half of your main lifts have set no new best (by more than 1%) in their last two trained weeks                                        | 1      |
 | RPE rising             | The same load (within 2.5%) was rated at least 1 RPE point harder than in the earliest week with an RPE logged; two or more lifts count double | 1 or 2 |
 | High volume            | Two or more muscles above 20 hard sets in each of the last two full weeks                                                                      | 1      |
@@ -64,7 +64,7 @@ It looks at the last four weeks (this week included) and adds up signals:
 
 A deload is suggested at a total of **2 or more**, so no single mild signal triggers it, but a clear 1RM drop does. Main lifts are the up to four weight-based lifts you trained in at least three of the four weeks. Estimated 1RM uses your RPE or RIR when logged (the existing effort-adjusted Epley estimate); bodyweight exercises use body weight plus added weight. Readiness and HRV come from synced devices and are skipped without enough readings (at least 4 in the last 7 days and 10 in the baseline).
 
-It stays quiet in two cases: with fewer than three trained weeks of history, and when last week was already clearly lighter (65% or less of the hard sets of the three weeks before it).
+It stays quiet in two cases: with fewer than three trained weeks of history, and when last week was already clearly lighter (65% or less of the average hard sets of the three weeks before it, counting only those weeks with any hard sets and needing at least two of them).
 
 **The proposed lighter week** is the following week, at about **50 to 60% of your usual sets** and **90 to 100% of your usual working loads**, with a hard-set target per muscle based on last week. Cutting sets and holding loads keeps your technique and strength practised while fatigue clears. These ranges follow common coaching practice, which is based on coach surveys (for example Bell et al., 2022) more than trials, so treat them as a starting point.
 

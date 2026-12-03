@@ -9,6 +9,7 @@ import type {
 } from '@workspace/shared';
 import StatusView from '../StatusView';
 import { formatLocalizedNumber } from '../../localization';
+import { formatDayLabel } from '../../utils/dayLabel';
 import { localizeExerciseTaxonomyValue } from '../../localization/exerciseTaxonomy';
 
 interface StrengthVolumeCardProps {
@@ -18,9 +19,9 @@ interface StrengthVolumeCardProps {
 }
 
 const STATUS_CLASS: Record<VolumeStatus, string> = {
-  under: 'text-orange-500',
-  inRange: 'text-green-600',
-  over: 'text-red-500',
+  under: 'text-icon-warning',
+  inRange: 'text-icon-success',
+  over: 'text-icon-danger',
   building: 'text-text-muted',
 };
 
@@ -194,7 +195,7 @@ const StrengthVolumeCard: React.FC<StrengthVolumeCardProps> = ({
               </Text>
               <Text className="text-text-primary text-sm mb-2">
                 {t('exerciseStatistics.volume.deload.intro', {
-                  weekStart: deload.plan.weekStart,
+                  weekStart: formatDayLabel(deload.plan.weekStart),
                   setsMin: formatLocalizedNumber(deload.plan.setsPercent.min),
                   setsMax: formatLocalizedNumber(deload.plan.setsPercent.max),
                   loadMin: formatLocalizedNumber(deload.plan.loadPercent.min),

@@ -1,4 +1,5 @@
 import express from 'express';
+import { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
 import reportService from '../services/reportService.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
@@ -305,7 +306,13 @@ router.get('/exercise-dashboard', authenticate, async (req, res, next) => {
  *         description: Training consistency over the last 26 weeks.
  */
 router.get('/training-consistency', authenticate, async (req, res, next) => {
-  const { userId } = req.query;
+  const parsedQuery = z
+    .object({ userId: z.string().uuid().optional() })
+    .safeParse(req.query);
+  if (!parsedQuery.success) {
+    return res.status(400).json({ error: 'userId must be a valid UUID.' });
+  }
+  const { userId } = parsedQuery.data;
   const targetUserId = userId || req.userId;
   if (!targetUserId) {
     return res.status(400).json({ error: 'Target User ID is required.' });
@@ -350,7 +357,13 @@ router.get('/training-consistency', authenticate, async (req, res, next) => {
  *         description: Read-only; nothing is changed by the suggestion.
  */
 router.get('/strength-volume', authenticate, async (req, res, next) => {
-  const { userId } = req.query;
+  const parsedQuery = z
+    .object({ userId: z.string().uuid().optional() })
+    .safeParse(req.query);
+  if (!parsedQuery.success) {
+    return res.status(400).json({ error: 'userId must be a valid UUID.' });
+  }
+  const { userId } = parsedQuery.data;
   const targetUserId = userId || req.userId;
   if (!targetUserId) {
     return res.status(400).json({ error: 'Target User ID is required.' });
@@ -395,7 +408,13 @@ router.get('/strength-volume', authenticate, async (req, res, next) => {
  *         description: Weekly load, acute/chronic ratio, status and a rest hint.
  */
 router.get('/training-load', authenticate, async (req, res, next) => {
-  const { userId } = req.query;
+  const parsedQuery = z
+    .object({ userId: z.string().uuid().optional() })
+    .safeParse(req.query);
+  if (!parsedQuery.success) {
+    return res.status(400).json({ error: 'userId must be a valid UUID.' });
+  }
+  const { userId } = parsedQuery.data;
   const targetUserId = userId || req.userId;
   if (!targetUserId) {
     return res.status(400).json({ error: 'Target User ID is required.' });

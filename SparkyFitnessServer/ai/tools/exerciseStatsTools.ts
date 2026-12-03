@@ -69,6 +69,12 @@ function formatStrengthVolume(volume: StrengthVolume): string {
       const items = reason.items.length ? ` (${reason.items.join(', ')})` : '';
       lines.push(`- ${reason.code}${items}`);
     }
+    if (deload.plan.muscleTargets.length > 0) {
+      lines.push('Hard sets per muscle for that week:');
+      for (const target of deload.plan.muscleTargets) {
+        lines.push(`- ${target.muscle}: ${target.from}-${target.to}`);
+      }
+    }
     lines.push(
       'This is advice only; do not change a plan or program without the user confirming.'
     );

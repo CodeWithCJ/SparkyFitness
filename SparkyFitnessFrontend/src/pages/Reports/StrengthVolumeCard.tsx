@@ -131,7 +131,6 @@ const StrengthVolumeCard = ({ data }: StrengthVolumeCardProps) => {
                 <div className="text-xs text-muted-foreground">
                   {t('strengthVolume.deload.targets', 'Hard sets per muscle')}:{' '}
                   {deload.plan.muscleTargets
-                    .slice(0, 6)
                     .map(
                       (target) =>
                         `${localizeMuscle(t, target.muscle)} ${target.from}-${target.to}`

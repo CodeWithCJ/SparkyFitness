@@ -262,9 +262,13 @@ function rpeRiseAtSameLoad(
   ) {
     return null;
   }
-  return (
-    mean(lateMatched.map((set) => set.rpe!)) -
-    mean(earlyMatched.map((set) => set.rpe!))
+  // Compare each late set with the early sets at its own load, so a change in
+  // the mix of heavy and light sets alone cannot look like a rise in effort.
+  return mean(
+    lateMatched.map((l) => {
+      const sameLoad = early.filter((e) => close(l, e));
+      return l.rpe! - mean(sameLoad.map((e) => e.rpe!));
+    })
   );
 }
 
@@ -279,7 +283,7 @@ function recoveryReason(
   const baseline: number[] = [];
   for (const reading of input.recovery ?? []) {
     const value = pick(reading);
-    if (value == null || !Number.isFinite(value) || value <= 0) continue;
+    if (value == null || !Number.isFinite(value) || value < 0) continue;
     if (reading.day >= recentStart && reading.day <= input.today) {
       recent.push(value);
     } else if (reading.day >= baselineStart && reading.day < recentStart) {
@@ -414,7 +418,7 @@ export function suggestDeload(input: DeloadInput): DeloadSuggestion {
     (reading) => reading.readinessScore,
     (recent, baseline) => {
       const base = mean(baseline);
-      return recent <= base * (1 - READINESS_DROP_FRACTION)
+      return base > 0 && recent <= base * (1 - READINESS_DROP_FRACTION)
         ? Math.round((1 - recent / base) * 100)
         : null;
     }
@@ -429,7 +433,8 @@ export function suggestDeload(input: DeloadInput): DeloadSuggestion {
   }
   const hrvDrop = recoveryReason(
     input,
-    (reading) => reading.overnightHrv,
+    (reading) =>
+      (reading.overnightHrv ?? 0) > 0 ? reading.overnightHrv : null,
     (recent, baseline) => {
       const base = mean(baseline);
       const sd = Math.sqrt(mean(baseline.map((v) => (v - base) ** 2)));

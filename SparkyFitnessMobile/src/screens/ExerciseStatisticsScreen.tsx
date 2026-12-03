@@ -205,6 +205,15 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
     />
   ) : null;
 
+  // Also a fixed window, so it shows when the selected range holds no workouts.
+  const volumeCard = isSectionShown('exercise.volume') ? (
+    <StrengthVolumeCard
+      data={strengthVolume.data}
+      isLoading={strengthVolume.isLoading}
+      isError={strengthVolume.isError}
+    />
+  ) : null;
+
   const renderCardio = () => {
     if (cardio.isLoading) {
       return <StatusView inline loading />;
@@ -309,6 +318,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
             })}
           />
           {loadCard}
+          {volumeCard}
         </>
       );
     }
@@ -520,13 +530,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
           />
         ) : null}
 
-        {isSectionShown('exercise.volume') ? (
-          <StrengthVolumeCard
-            data={strengthVolume.data}
-            isLoading={strengthVolume.isLoading}
-            isError={strengthVolume.isError}
-          />
-        ) : null}
+        {volumeCard}
 
         {isSectionShown('exercise.analysis') ? (
           <>
