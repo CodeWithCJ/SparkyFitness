@@ -127,9 +127,6 @@ export interface MergeFoodsResult {
   moved_favorites: number;
   moved_recipe_mappings: number;
   moved_water_containers: number;
-  // Of the moved references, how many belong to other accounts (family
-  // members who used the food in their own account).
-  other_account_rows: number;
   barcode_copied: boolean;
 }
 
@@ -151,21 +148,60 @@ export class MergeFoodsError extends Error {
   }
 }
 
+// The given foods that rows of another account still reference.
+async function foodsUsedByOtherAccounts(
+  foodIds: string[],
+  userId: string
+): Promise<string[]> {
+  const system = await getSystemClient();
+  try {
+    const result = await system.query(
+      `SELECT DISTINCT food_id FROM (
+         SELECT food_id FROM food_entries
+           WHERE food_id = ANY($1::uuid[]) AND user_id <> $2
+         UNION ALL
+         SELECT mf.food_id FROM meal_foods mf JOIN meals m ON m.id = mf.meal_id
+           WHERE mf.food_id = ANY($1::uuid[]) AND m.user_id <> $2
+         UNION ALL
+         SELECT food_id FROM meal_plans
+           WHERE food_id = ANY($1::uuid[]) AND user_id <> $2
+         UNION ALL
+         SELECT a.food_id FROM meal_plan_template_assignments a
+           JOIN meal_plan_templates t ON t.id = a.template_id
+           WHERE a.food_id = ANY($1::uuid[]) AND t.user_id <> $2
+         UNION ALL
+         SELECT food_id FROM recipe_food_mappings
+           WHERE food_id = ANY($1::uuid[]) AND user_id <> $2
+         UNION ALL
+         SELECT linked_food_id FROM user_water_containers
+           WHERE linked_food_id = ANY($1::uuid[]) AND user_id <> $2
+         UNION ALL
+         SELECT food_id FROM food_favorites
+           WHERE food_id = ANY($1::uuid[]) AND user_id <> $2
+       ) refs
+       ORDER BY food_id`,
+      [foodIds, userId]
+    );
+    return result.rows.map((row: { food_id: string }) => row.food_id);
+  } finally {
+    system.release();
+  }
+}
+
 /**
  * Folds duplicate foods into one, in one transaction. The removed foods'
  * variants move to the kept food (never as its default, and with their ids,
  * so every variant_id reference stays valid), every reference to a removed
  * food is repointed to the kept one, and the removed foods are deleted.
  *
- * Only the profile's own, non-public foods can be merged. References are
- * repointed for every account, not only this one (a family member may have
- * logged or planned the food in their own account). That change only moves a
- * pointer: the kept food has the same owner and visibility, serving ids stay
- * the same, and diary entries keep their stored name and nutrition, so no
- * day's totals change. Refusing instead would block the merge for good (the
- * owner cannot edit those rows), and hiding the removed food as deleteFood
- * does would leave their meal items on a food whose servings have moved.
- * The result says how many of the moved rows were other accounts'.
+ * Only the profile's own, non-public foods can be merged, and only while no
+ * other account uses the removed ones (a family member may have logged,
+ * planned or saved one in their own account). Changing their rows is not
+ * this user's to do, and deleting the food would cascade into them, so the
+ * merge is refused, as deleteFood hides such a food instead of deleting it.
+ * Everything else runs on the user's own connection, under row-level
+ * security. Diary entries keep their stored name and nutrition, so no day's
+ * totals change.
  */
 async function mergeFoods(
   userId: string,
@@ -184,9 +220,7 @@ async function mergeFoods(
     );
   }
   const allIds = [keepFoodId, ...removeIds];
-  // The system client sees every account's references to these foods; the
-  // ownership check below is what scopes the merge to the profile.
-  const client = await getSystemClient();
+  const client = await getClient(userId);
   try {
     await client.query('BEGIN');
     // Fail fast instead of queueing behind a long diary or plan write.
@@ -225,36 +259,17 @@ async function mergeFoods(
       );
     }
 
-    // Rows of other accounts that the repoint below moves, for the result
-    // and the log.
-    const otherAccountRows = Number(
-      (
-        await client.query(
-          `SELECT
-             (SELECT COUNT(*) FROM food_entries
-               WHERE food_id = ANY($1::uuid[]) AND user_id <> $2)
-           + (SELECT COUNT(*) FROM meal_foods mf JOIN meals m ON m.id = mf.meal_id
-               WHERE mf.food_id = ANY($1::uuid[]) AND m.user_id <> $2)
-           + (SELECT COUNT(*) FROM meal_plans
-               WHERE food_id = ANY($1::uuid[]) AND user_id <> $2)
-           + (SELECT COUNT(*) FROM meal_plan_template_assignments a
-               JOIN meal_plan_templates t ON t.id = a.template_id
-               WHERE a.food_id = ANY($1::uuid[]) AND t.user_id <> $2)
-           + (SELECT COUNT(*) FROM recipe_food_mappings
-               WHERE food_id = ANY($1::uuid[]) AND user_id <> $2)
-           + (SELECT COUNT(*) FROM user_water_containers
-               WHERE linked_food_id = ANY($1::uuid[]) AND user_id <> $2)
-           + (SELECT COUNT(DISTINCT ff.user_id) FROM food_favorites ff
-               WHERE ff.food_id = ANY($1::uuid[]) AND ff.user_id <> $2
-                 AND NOT EXISTS (
-                   SELECT 1 FROM food_favorites k
-                   WHERE k.user_id = ff.user_id AND k.food_id = $3
-                 ))
-           AS n`,
-          [removeIds, userId, keepFoodId]
-        )
-      ).rows[0].n
-    );
+    // Row-level security hides other accounts' rows, so this one read goes
+    // through the system client. The FOR UPDATE above holds the foods, so no
+    // new reference to them can be added before the delete.
+    const usedElsewhere = await foodsUsedByOtherAccounts(removeIds, userId);
+    if (usedElsewhere.length > 0) {
+      const one = usedElsewhere.length === 1;
+      throw new MergeFoodsError(
+        'FORBIDDEN',
+        `Another account uses ${usedElsewhere.join(', ')}: a family member logged, planned or saved ${one ? 'it' : 'them'} in their own account. Merging would change their data, so nothing was merged. Merge the other foods and leave ${one ? 'this one' : 'these'} as ${one ? 'it is' : 'they are'}.`
+      );
+    }
 
     const params = [keepFoodId, removeIds];
     const repoint = async (sql: string) =>
@@ -281,11 +296,13 @@ async function mergeFoods(
             [removeIds]
           )
         ).rows[0]?.id;
-    // A meal item, template item or water container without a serving uses
-    // its food's default one. Pin it to the removed food's serving first, so
-    // it does not switch to the kept food's default once it is repointed.
-    // (meal_plans and recipe_food_mappings always name a serving.)
+    // A diary entry, meal item, template item or water container without a
+    // serving uses its food's default one. Pin it to the removed food's
+    // serving first, so it does not switch to the kept food's default once it
+    // is repointed. (A food row in meal_plans must name a serving, by a check
+    // constraint, and recipe_food_mappings.variant_id is NOT NULL.)
     for (const [table, foodCol, variantCol] of [
+      ['food_entries', 'food_id', 'variant_id'],
       ['meal_foods', 'food_id', 'variant_id'],
       ['meal_plan_template_assignments', 'food_id', 'variant_id'],
       ['user_water_containers', 'linked_food_id', 'linked_variant_id'],
@@ -330,8 +347,8 @@ async function mergeFoods(
       `UPDATE user_water_containers SET linked_food_id = $1
        WHERE linked_food_id = ANY($2::uuid[])`
     );
-    // A favorite moves unless that account already favorites the kept food;
-    // the removed foods' own rows go with them (ON DELETE CASCADE).
+    // A favorite moves unless the kept food is a favorite already; the
+    // removed foods' own rows go with them (ON DELETE CASCADE).
     const movedFavorites = await repoint(
       `INSERT INTO food_favorites (user_id, food_id)
        SELECT DISTINCT ff.user_id, $1::uuid
@@ -362,7 +379,7 @@ async function mergeFoods(
     await client.query('COMMIT');
     log(
       'info',
-      `Merged foods ${removeIds.join(', ')} into ${keepFoodId} for user ${userId}; ${otherAccountRows} rows of other accounts repointed`
+      `Merged foods ${removeIds.join(', ')} into ${keepFoodId} for user ${userId}`
     );
     return {
       keep_food_id: keepFoodId,
@@ -375,7 +392,6 @@ async function mergeFoods(
       moved_favorites: movedFavorites,
       moved_recipe_mappings: movedRecipeMappings,
       moved_water_containers: movedContainers,
-      other_account_rows: otherAccountRows,
       barcode_copied: barcodeCopied,
     };
   } catch (error) {

@@ -411,7 +411,7 @@ describe.runIf(RUN)('food usage search and merge', () => {
       const r1Variant = await addVariant(r1, 370);
       const r2 = await addFood(userId, `${word} OATS`);
       await log(userId, r1, 1, 2);
-      await log(otherId, r2, 1); // a family member logged it
+      await log(userId, r2, 1);
       await db.query(
         'INSERT INTO public.food_favorites (user_id, food_id) VALUES ($1, $2), ($1, $3), ($1, $4)',
         [userId, keep, r1, r2]
@@ -427,18 +427,6 @@ describe.runIf(RUN)('food usage search and merge', () => {
          VALUES ($1, $2, $3, 50, 'g')`,
         [mealId, r1, r1Variant]
       );
-      // A family member's own meal with the removed food and serving.
-      const otherMealId = (
-        await db.query(
-          "INSERT INTO public.meals (user_id, name) VALUES ($1, 'Their bowl') RETURNING id",
-          [otherId]
-        )
-      ).rows[0].id;
-      await db.query(
-        `INSERT INTO public.meal_foods (meal_id, food_id, variant_id, quantity, unit)
-         VALUES ($1, $2, $3, 80, 'g')`,
-        [otherMealId, r1, r1Variant]
-      );
       // A meal item with no serving set uses its food's default one.
       await db.query(
         `INSERT INTO public.meal_foods (meal_id, food_id, quantity, unit)
@@ -452,12 +440,6 @@ describe.runIf(RUN)('food usage search and merge', () => {
           [userId, r1]
         )
       ).rows[0].id;
-      // They favorite the kept food already, so their favorite of r1 moves
-      // nothing and is not counted.
-      await db.query(
-        'INSERT INTO public.food_favorites (user_id, food_id) VALUES ($1, $2), ($1, $3)',
-        [otherId, keep, r1]
-      );
 
       // Upper-case ids are valid UUIDs too.
       const result = await mergeFoods(userId, keep.toUpperCase(), [
@@ -471,9 +453,8 @@ describe.runIf(RUN)('food usage search and merge', () => {
         removed_food_ids: [r1, r2],
         moved_variants: 1,
         moved_diary_entries: 3,
-        moved_meal_items: 3,
+        moved_meal_items: 2,
         moved_favorites: 0,
-        other_account_rows: 2,
         barcode_copied: true,
       });
       const foods = await db.query(
@@ -490,11 +471,15 @@ describe.runIf(RUN)('food usage search and merge', () => {
         { id: r1Variant, is_default: false },
       ]);
       const entries = await db.query(
-        'SELECT user_id, food_id FROM public.food_entries WHERE food_id = $1',
+        'SELECT variant_id FROM public.food_entries WHERE food_id = $1 ORDER BY variant_id',
         [keep]
       );
-      expect(entries.rows).toHaveLength(3);
-      expect(entries.rows.some((r) => r.user_id === otherId)).toBe(true);
+      // Entries logged without a serving keep r1's; r2 had none to pin.
+      expect(entries.rows).toEqual([
+        { variant_id: r1Variant },
+        { variant_id: r1Variant },
+        { variant_id: null },
+      ]);
       const mealFoods = await db.query(
         'SELECT food_id, variant_id FROM public.meal_foods WHERE meal_id = $1',
         [mealId]
@@ -511,28 +496,51 @@ describe.runIf(RUN)('food usage search and merge', () => {
       expect(container.rows).toEqual([
         { linked_food_id: keep, linked_variant_id: r1Variant },
       ]);
-      // The family member's rows only point elsewhere: same serving, same
-      // stored diary name and nutrition.
-      const theirMeal = await db.query(
-        'SELECT food_id, variant_id, quantity FROM public.meal_foods WHERE meal_id = $1',
-        [otherMealId]
-      );
-      expect(theirMeal.rows).toEqual([
-        { food_id: keep, variant_id: r1Variant, quantity: 80 },
-      ]);
-      const theirEntry = await db.query(
-        'SELECT food_id, food_name, calories FROM public.food_entries WHERE user_id = $1 AND food_id = $2',
-        [otherId, keep]
-      );
-      expect(theirEntry.rows).toMatchObject([
-        { food_id: keep, food_name: 'Logged name' },
-      ]);
-      expect(Number(theirEntry.rows[0].calories)).toBe(50);
       const favorites = await db.query(
         'SELECT food_id FROM public.food_favorites WHERE user_id = $1 AND food_id IS NOT NULL',
         [userId]
       );
       expect(favorites.rows).toEqual([{ food_id: keep }]);
+    });
+
+    it('refuses, changing nothing, when another account uses a removed food', async () => {
+      const keep = await addFood(userId, `${word} Rice`);
+      const logged = await addFood(userId, `${word} rice`);
+      const starred = await addFood(userId, `${word} RICE`);
+      const free = await addFood(userId, `${word} Rice.`);
+      await log(userId, logged, 1);
+      await log(otherId, logged, 1); // logged in their own diary
+      await db.query(
+        'INSERT INTO public.food_favorites (user_id, food_id) VALUES ($1, $2)',
+        [otherId, starred]
+      );
+
+      const error = await mergeFoods(userId, keep, [
+        logged,
+        starred,
+        free,
+      ]).catch((e) => e);
+      expect(error).toBeInstanceOf(MergeFoodsError);
+      expect(error.code).toBe('FORBIDDEN');
+      expect(error.message).toContain([logged, starred].sort().join(', '));
+      expect(error.message).not.toContain(free);
+      expect(error.message).not.toContain('delete_food');
+
+      // Nothing changed, for either account.
+      const left = await db.query(
+        'SELECT id FROM public.foods WHERE id = ANY($1::uuid[])',
+        [[keep, logged, starred, free]]
+      );
+      expect(left.rowCount).toBe(4);
+      const entries = await db.query(
+        'SELECT user_id FROM public.food_entries WHERE food_id = $1',
+        [logged]
+      );
+      expect(entries.rowCount).toBe(2);
+
+      // The foods no one else uses still merge.
+      const merged = await mergeFoods(userId, keep, [free]);
+      expect(merged.removed_food_ids).toEqual([free]);
     });
 
     it('repoints every table that references foods or food_variants', async () => {
