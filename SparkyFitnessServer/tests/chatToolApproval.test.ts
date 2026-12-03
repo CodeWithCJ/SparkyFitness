@@ -262,6 +262,22 @@ it('always cards deletes, preserves ordinary writes, and denies unknown tools', 
     'user-approval'
   );
 });
+it('cards merge_foods but not the read-only duplicate and frequency lists', () => {
+  expect(
+    isDestructiveToolCall('sparky_manage_food', { action: 'merge_foods' })
+  ).toBe(true);
+  expect(
+    isDestructiveToolCall('sparky_manage_food', {
+      action: 'find_duplicate_foods',
+    })
+  ).toBe(false);
+  expect(
+    isDestructiveToolCall('sparky_manage_food', {
+      action: 'list_frequent_foods',
+    })
+  ).toBe(false);
+});
+
 it('removes hosted web search after outside results and resets on a new turn', () => {
   const gate = createChatApprovalGate([]);
   expect(

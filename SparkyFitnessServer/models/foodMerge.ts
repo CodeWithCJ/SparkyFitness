@@ -1,0 +1,313 @@
+import { getClient, getSystemClient } from '../db/poolManager.js';
+import { log } from '../config/logging.js';
+
+// Name/brand key for duplicate detection: lower case, letters and digits only,
+// so "Greek Yogurt", "greek-yogurt" and "Greek  Yogurt." group together.
+const keySql = (column: string) =>
+  `regexp_replace(lower(COALESCE(${column}, '')), '[^[:alnum:]]+', '', 'g')`;
+
+export interface DuplicateFoodRow {
+  id: string;
+  name: string;
+  brand: string | null;
+  barcode: string | null;
+  group_key: string;
+  times_used: number;
+  last_used: string | null;
+  serving_size: number | null;
+  serving_unit: string | null;
+  calories: number | null;
+  protein: number | null;
+  carbs: number | null;
+  fat: number | null;
+}
+
+/**
+ * The profile's own (non-public) foods that share a name and brand once case,
+ * spaces and punctuation are ignored. Each row carries all-time diary usage
+ * and the default serving's nutrition so a keeper can be picked. With a name
+ * filter, a group is listed when any of its foods matches. At most `maxRows`
+ * foods, in whole groups.
+ */
+async function findDuplicateFoods(
+  userId: string,
+  nameFilter?: string | null,
+  maxRows = 200
+): Promise<{ rows: DuplicateFoodRow[]; truncated: boolean }> {
+  const client = await getClient(userId);
+  try {
+    // One row past the limit tells whether the list was cut.
+    const params: unknown[] = [userId, maxRows + 1];
+    let filterSql = '';
+    const filter = nameFilter?.trim();
+    if (filter) {
+      params.push(`%${filter.replace(/[\\%_]/g, '\\$&')}%`);
+      // Filter whole groups, so a copy spelled differently still shows.
+      filterSql = `AND EXISTS (
+        SELECT 1 FROM own m
+        WHERE m.name_key = own.name_key AND m.brand_key = own.brand_key
+          AND CONCAT(m.brand, ' ', m.name) ILIKE $${params.length}
+      )`;
+    }
+    const result = await client.query(
+      `WITH own AS (
+         SELECT f.id, f.name, f.brand, f.barcode, f.created_at,
+                ${keySql('f.name')} AS name_key,
+                ${keySql('f.brand')} AS brand_key
+         FROM foods f
+         WHERE f.user_id = $1
+           AND f.shared_with_public = FALSE
+           AND f.is_quick_food = FALSE
+       ),
+       dup AS (
+         SELECT name_key, brand_key
+         FROM own
+         WHERE name_key <> ''
+           ${filterSql}
+         GROUP BY name_key, brand_key
+         HAVING COUNT(*) > 1
+       )
+       SELECT o.id, o.name, o.brand, o.barcode,
+              o.name_key || '|' || o.brand_key AS group_key,
+              COALESCE(u.times_used, 0) AS times_used,
+              u.last_used,
+              fv.serving_size, fv.serving_unit, fv.calories,
+              fv.protein, fv.carbs, fv.fat
+       FROM own o
+       JOIN dup d ON d.name_key = o.name_key AND d.brand_key = o.brand_key
+       LEFT JOIN (
+         SELECT fe.food_id, COUNT(*)::int AS times_used,
+                MAX(fe.entry_date) AS last_used
+         FROM food_entries fe
+         WHERE fe.user_id = $1 AND fe.food_id IS NOT NULL
+         GROUP BY fe.food_id
+       ) u ON u.food_id = o.id
+       LEFT JOIN LATERAL (
+         SELECT v.serving_size, v.serving_unit, v.calories,
+                v.protein, v.carbs, v.fat
+         FROM food_variants v
+         WHERE v.food_id = o.id AND v.is_default = TRUE
+         ORDER BY v.updated_at DESC, v.id
+         LIMIT 1
+       ) fv ON TRUE
+       ORDER BY o.name_key, o.brand_key, times_used DESC,
+                u.last_used DESC NULLS LAST, o.created_at, o.id
+       LIMIT $2`,
+      params
+    );
+    const rows: DuplicateFoodRow[] = result.rows;
+    if (rows.length <= maxRows) return { rows, truncated: false };
+    // Cut: drop the last group, which may be incomplete.
+    // A single group larger than the limit is shown cut rather than not at all.
+    const lastKey = rows[maxRows].group_key;
+    const whole = rows.slice(0, maxRows).filter((r) => r.group_key !== lastKey);
+    return {
+      rows: whole.length > 0 ? whole : rows.slice(0, maxRows),
+      truncated: true,
+    };
+  } finally {
+    client.release();
+  }
+}
+
+export interface MergeFoodsResult {
+  keep_food_id: string;
+  removed_food_ids: string[];
+  moved_variants: number;
+  moved_diary_entries: number;
+  moved_meal_items: number;
+  moved_meal_plan_items: number;
+  moved_meal_plan_template_items: number;
+  moved_favorites: number;
+  moved_recipe_mappings: number;
+  moved_water_containers: number;
+  barcode_copied: boolean;
+}
+
+interface MergeFoodRow {
+  id: string;
+  user_id: string | null;
+  shared_with_public: boolean;
+  is_quick_food: boolean;
+  barcode: string | null;
+}
+
+export class MergeFoodsError extends Error {
+  constructor(
+    public readonly code: 'NOT_FOUND' | 'FORBIDDEN' | 'VALIDATION',
+    message: string
+  ) {
+    super(message);
+    this.name = 'MergeFoodsError';
+  }
+}
+
+/**
+ * Folds duplicate foods into one, in one transaction. The removed foods'
+ * variants move to the kept food (never as its default, and with their ids,
+ * so every variant_id reference stays valid), every reference to a removed
+ * food is repointed to the kept one, and the removed foods are deleted.
+ *
+ * Only the profile's own, non-public foods can be merged. References are
+ * repointed for every account, not only this one (a family member may have
+ * logged or planned the food); otherwise deleting the food would cascade away
+ * their meal items and plans. Diary entries keep their stored name and
+ * nutrition, so no day's totals change.
+ */
+async function mergeFoods(
+  userId: string,
+  keepFoodId: string,
+  removeFoodIds: string[]
+): Promise<MergeFoodsResult> {
+  // Postgres returns ids in lower case; an upper-case UUID is still valid.
+  keepFoodId = keepFoodId.toLowerCase();
+  const removeIds = [
+    ...new Set(removeFoodIds.map((id) => id.toLowerCase())),
+  ].filter((id) => id !== keepFoodId);
+  if (removeIds.length === 0) {
+    throw new MergeFoodsError(
+      'VALIDATION',
+      'remove_food_ids must name at least one food other than keep_food_id.'
+    );
+  }
+  const allIds = [keepFoodId, ...removeIds];
+  // The system client sees every account's references to these foods; the
+  // ownership check below is what scopes the merge to the profile.
+  const client = await getSystemClient();
+  try {
+    await client.query('BEGIN');
+    const foods = await client.query(
+      `SELECT id, user_id, shared_with_public, is_quick_food, barcode
+       FROM foods WHERE id = ANY($1::uuid[])
+       ORDER BY id
+       FOR UPDATE`,
+      [allIds]
+    );
+    const byId = new Map<string, MergeFoodRow>(
+      foods.rows.map((row: MergeFoodRow) => [row.id, row])
+    );
+    const missing = allIds.filter((id) => !byId.has(id));
+    if (missing.length > 0) {
+      throw new MergeFoodsError(
+        'NOT_FOUND',
+        `Food not found: ${missing.join(', ')}. If merge_foods already ran with these ids, the merge is done.`
+      );
+    }
+    const notOwn = allIds.filter((id) => {
+      const row = byId.get(id)!;
+      return row.user_id !== userId || row.shared_with_public;
+    });
+    if (notOwn.length > 0) {
+      throw new MergeFoodsError(
+        'FORBIDDEN',
+        `Only your own foods that are not shared publicly can be merged: ${notOwn.join(', ')}`
+      );
+    }
+    const keep = byId.get(keepFoodId)!;
+    if (keep.is_quick_food) {
+      throw new MergeFoodsError(
+        'VALIDATION',
+        'keep_food_id is a Quick Add food, which is hidden from the food list. Keep a saved food instead.'
+      );
+    }
+
+    const params = [keepFoodId, removeIds];
+    const repoint = async (sql: string) =>
+      (await client.query(sql, params)).rowCount ?? 0;
+
+    const movedVariants = await repoint(
+      `UPDATE food_variants SET food_id = $1, is_default = FALSE
+       WHERE food_id = ANY($2::uuid[])`
+    );
+    // A kept food without a default serving takes the most recently updated
+    // moved one (moving keeps updated_at), so
+    // search and logging still find its nutrition.
+    await client.query(
+      `UPDATE food_variants SET is_default = TRUE
+       WHERE id = (
+         SELECT id FROM food_variants WHERE food_id = $1
+         ORDER BY updated_at DESC, id LIMIT 1
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM food_variants WHERE food_id = $1 AND is_default = TRUE
+       )`,
+      [keepFoodId]
+    );
+    const movedEntries = await repoint(
+      'UPDATE food_entries SET food_id = $1 WHERE food_id = ANY($2::uuid[])'
+    );
+    const movedMealItems = await repoint(
+      'UPDATE meal_foods SET food_id = $1 WHERE food_id = ANY($2::uuid[])'
+    );
+    const movedPlanItems = await repoint(
+      'UPDATE meal_plans SET food_id = $1 WHERE food_id = ANY($2::uuid[])'
+    );
+    const movedTemplateItems = await repoint(
+      `UPDATE meal_plan_template_assignments SET food_id = $1
+       WHERE food_id = ANY($2::uuid[])`
+    );
+    const movedRecipeMappings = await repoint(
+      `UPDATE recipe_food_mappings SET food_id = $1, updated_at = now()
+       WHERE food_id = ANY($2::uuid[])`
+    );
+    const movedContainers = await repoint(
+      `UPDATE user_water_containers SET linked_food_id = $1
+       WHERE linked_food_id = ANY($2::uuid[])`
+    );
+    // A favorite moves unless that account already favorites the kept food;
+    // the removed foods' own rows go with them (ON DELETE CASCADE).
+    const movedFavorites = await repoint(
+      `INSERT INTO food_favorites (user_id, food_id)
+       SELECT DISTINCT ff.user_id, $1::uuid
+       FROM food_favorites ff
+       WHERE ff.food_id = ANY($2::uuid[])
+       ON CONFLICT ON CONSTRAINT food_favorites_unique_food DO NOTHING`
+    );
+
+    // Keep a barcode so the next scan finds the kept food instead of
+    // creating the duplicate again.
+    let barcodeCopied = false;
+    if (!keep.barcode) {
+      const barcode = removeIds
+        .map((id) => byId.get(id)!.barcode)
+        .find((b) => !!b);
+      if (barcode) {
+        await client.query(
+          'UPDATE foods SET barcode = $2, updated_at = now() WHERE id = $1',
+          [keepFoodId, barcode]
+        );
+        barcodeCopied = true;
+      }
+    }
+
+    await client.query('DELETE FROM foods WHERE id = ANY($1::uuid[])', [
+      removeIds,
+    ]);
+    await client.query('COMMIT');
+    log(
+      'info',
+      `Merged foods ${removeIds.join(', ')} into ${keepFoodId} for user ${userId}`
+    );
+    return {
+      keep_food_id: keepFoodId,
+      removed_food_ids: removeIds,
+      moved_variants: movedVariants,
+      moved_diary_entries: movedEntries,
+      moved_meal_items: movedMealItems,
+      moved_meal_plan_items: movedPlanItems,
+      moved_meal_plan_template_items: movedTemplateItems,
+      moved_favorites: movedFavorites,
+      moved_recipe_mappings: movedRecipeMappings,
+      moved_water_containers: movedContainers,
+      barcode_copied: barcodeCopied,
+    };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export { findDuplicateFoods, mergeFoods };
+export default { findDuplicateFoods, mergeFoods };

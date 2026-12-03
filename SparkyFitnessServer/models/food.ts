@@ -877,6 +877,170 @@ async function countFoods(
     client.release();
   }
 }
+
+export type FoodUsageSort =
+  'auto' | 'relevance' | 'most_used' | 'recent' | 'name';
+
+export interface FoodUsageSearchOptions {
+  searchTerm?: string | null;
+  // First and last day (YYYY-MM-DD, inclusive) of the usage window, taken
+  // from the profile's own "today" by the caller.
+  sinceDate: string;
+  untilDate: string;
+  sort: FoodUsageSort;
+  usedOnly: boolean;
+  limit: number;
+  offset: number;
+}
+
+export interface FoodUsageSearchResult {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  rows: any[];
+  totalCount: number;
+  // How many of the matching foods were logged in the window.
+  usedCount: number;
+}
+
+// The profile's own diary entries per food in the window. $1 = user id,
+// $2/$3 = first/last day.
+const FOOD_USAGE_SUBQUERY_SQL = `
+  SELECT fe.food_id, COUNT(*)::int AS times_used, MAX(fe.entry_date) AS last_used
+  FROM food_entries fe
+  WHERE fe.user_id = $1
+    AND fe.entry_date BETWEEN $2::date AND $3::date
+    AND fe.food_id IS NOT NULL
+  GROUP BY fe.food_id
+`;
+
+/**
+ * Food search with the profile's own usage attached: times_used and
+ * last_used over the window, 0/null for foods not logged in it. Opt-in for
+ * the AI tools; the app's food list keeps getFoodsWithPagination.
+ *
+ * Sort `auto` puts close name matches (exact, prefix, whole word) first and,
+ * among those, the ones logged in the window, most used first; then the
+ * remaining matches. Without a search term it is usage first.
+ */
+async function searchFoodsWithUsage(
+  userId: string,
+  options: FoodUsageSearchOptions
+): Promise<FoodUsageSearchResult> {
+  const { sinceDate, untilDate, sort, usedOnly, limit, offset } = options;
+  const searchTerm = options.searchTerm?.trim() || null;
+  const client = await getClient(userId); // User-specific operation
+  try {
+    const params: SqlParam[] = [userId, sinceDate, untilDate];
+    const whereClauses = ['f.is_quick_food = FALSE'];
+    const search = buildSqlSearch(
+      "CONCAT(f.brand, ' ', f.name)",
+      searchTerm,
+      params.length + 1
+    );
+    whereClauses.push(...search.whereClauses);
+    params.push(...search.queryParams);
+    const usageJoin = `${usedOnly ? 'JOIN' : 'LEFT JOIN'} (${FOOD_USAGE_SUBQUERY_SQL}) u ON u.food_id = f.id`;
+    const whereSql = `WHERE ${whereClauses.join(' AND ')}`;
+
+    const countResult = await client.query(
+      `SELECT COUNT(*)::int AS total, COUNT(u.food_id)::int AS used
+       FROM foods f ${usageJoin} ${whereSql}`,
+      params
+    );
+
+    const selectParams = [...params];
+    let tier: string | null = null;
+    // Bind the relevance terms only when the ORDER BY uses them: Postgres
+    // rejects a statement with parameters it cannot type.
+    if (searchTerm && sort !== 'name') {
+      const relevance = buildSqlRelevanceOrder(
+        'f.name',
+        "CONCAT(f.brand, ' ', f.name)",
+        searchTerm,
+        selectParams.length + 1
+      );
+      selectParams.push(...relevance.queryParams);
+      tier = relevance.orderClause;
+    }
+    const byUsage = 'u.times_used DESC NULLS LAST, u.last_used DESC NULLS LAST';
+    const byRecent =
+      'u.last_used DESC NULLS LAST, u.times_used DESC NULLS LAST';
+    const tail = [tier, 'f.name ASC', 'f.id ASC'].filter(Boolean).join(', ');
+    let orderBy: string;
+    switch (sort) {
+      case 'name':
+        orderBy = 'f.name ASC, f.id ASC';
+        break;
+      case 'relevance':
+        orderBy = tail;
+        break;
+      case 'most_used':
+        orderBy = `${byUsage}, ${tail}`;
+        break;
+      case 'recent':
+        orderBy = `${byRecent}, ${tail}`;
+        break;
+      case 'auto':
+      default:
+        orderBy = tier
+          ? `(${tier} > 2), (u.food_id IS NULL), ${byUsage}, ${tail}`
+          : `(u.food_id IS NULL), ${byUsage}, ${tail}`;
+    }
+    selectParams.push(limit, offset);
+    const rowsResult = await client.query(
+      `SELECT
+        f.id, f.name, f.brand, f.barcode, f.is_custom, f.user_id, f.shared_with_public, f.provider_external_id, f.provider_type, f.provider_verified, f.images, f.notes,
+        COALESCE(u.times_used, 0) AS times_used,
+        u.last_used,
+        ${DEFAULT_VARIANT_JSON_SQL}
+      FROM foods f
+      ${usageJoin}
+      ${PREFERRED_DEFAULT_VARIANT_JOIN_SQL}
+      ${whereSql}
+      ORDER BY ${orderBy}
+      LIMIT $${selectParams.length - 1} OFFSET $${selectParams.length}`,
+      selectParams
+    );
+    return {
+      rows: rowsResult.rows,
+      totalCount: countResult.rows[0].total,
+      usedCount: countResult.rows[0].used,
+    };
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * The profile's usage of the given foods over the window, keyed by food id.
+ * Foods not logged in it are absent from the map.
+ */
+async function getFoodUsageCounts(
+  userId: string,
+  foodIds: string[],
+  sinceDate: string,
+  untilDate: string
+): Promise<Map<string, { times_used: number; last_used: string }>> {
+  const usage = new Map<string, { times_used: number; last_used: string }>();
+  if (foodIds.length === 0) return usage;
+  const client = await getClient(userId); // User-specific operation
+  try {
+    const result = await client.query(
+      `SELECT u.* FROM (${FOOD_USAGE_SUBQUERY_SQL}) u
+       WHERE u.food_id = ANY($4::uuid[])`,
+      [userId, sinceDate, untilDate, foodIds]
+    );
+    for (const row of result.rows) {
+      usage.set(row.food_id, {
+        times_used: row.times_used,
+        last_used: row.last_used,
+      });
+    }
+    return usage;
+  } finally {
+    client.release();
+  }
+}
+
 async function getFoodDeletionImpact(
   foodId: string,
   authenticatedUserId: string
@@ -1832,6 +1996,8 @@ export { updateFood };
 export { deleteFood };
 export { getFoodsWithPagination };
 export { countFoods };
+export { searchFoodsWithUsage };
+export { getFoodUsageCounts };
 export { getFoodDeletionImpact };
 export { createFoodsInBulk };
 export { createFoodWithClient };
@@ -1860,6 +2026,8 @@ export default {
   deleteFood,
   getFoodsWithPagination,
   countFoods,
+  searchFoodsWithUsage,
+  getFoodUsageCounts,
   getFoodDeletionImpact,
   createFoodsInBulk,
   getFoodsNeedingReview,

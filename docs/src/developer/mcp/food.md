@@ -16,10 +16,33 @@ The `sparky_manage_food` tool is the primary interface for all nutrition trackin
 The `sparky_manage_food` tool supports the following actions:
 
 ### `search_food`
-- **Description:** Search for existing food items in the database.
+- **Description:** Search for existing food items in the database. Each result says how often and when the user last logged it in the last 90 days, ending on the same today the logging actions use. Only the active profile's own entries count.
 - **Parameters:**
     - `food_name` (string): The name of the food item to search for.
     - `search_type` (enum: "exact", "broad"): The type of search to perform.
+    - `sort` (enum, optional): `auto` (default) lists close name matches (exact, prefix, whole word) the user logged in the window first, most logged first, then the other matches. `relevance` orders by name match only, `most_used` and `recent` by how often and how lately the user logged the food, `name` A to Z.
+    - `used_only` (boolean, optional): `true` returns only foods logged in the window.
+- With `sort: "auto"`, when only some matches were logged, the reply starts with a line such as "3 of 12 matches were logged in the last 90 days; prefer those unless the user names another."
+- `sparky_search_foods` takes the same `sort` and `used_only` and returns `times_used` and `last_used` on every food (0 and null when not logged), plus `usage_window_days` and `used_count` (matches logged in the window) next to `total_count`.
+- An exact search with `used_only` that finds nothing says no food of that name was logged lately, instead of listing close matches.
+
+### `list_frequent_foods`
+- **Description:** The saved foods the user logged most, with counts and the last date (Quick Add foods are not listed).
+- **Parameters:**
+    - `days` (number, optional): How many days back to count, ending today (1-365, default 90).
+    - `limit`, `offset` (number, optional): Paging.
+
+### `find_duplicate_foods`
+- **Description:** Read-only. Groups the user's own foods that share a name and brand once case, spaces and punctuation are ignored, with the default serving's nutrition and how often each was logged (all time). Lists up to 200 foods, in whole groups, and says so when there are more.
+- **Parameters:**
+    - `food_name` (string, optional): Only list groups where a food's brand and name contain this text.
+
+### `merge_foods`
+- **Description:** Folds duplicate foods into one, in one transaction. The removed foods' serving variants move to the kept food (not as its default). Diary entries, meal template items, meal plans, meal plan templates, favorites, recipe import mappings and water containers that point at a removed food point at the kept one, also for family members who used it. The removed foods are then deleted. If the kept food has no barcode it takes one from a removed food; if it has no default serving, the most recently updated moved serving becomes the default.
+- **Parameters:**
+    - `keep_food_id` (string): UUID of the food to keep.
+    - `remove_food_ids` (string[]): UUIDs of the duplicates, 1 to 20. A comma-separated or JSON array string is accepted.
+- **Limits:** Only the user's own foods that are not shared publicly; the kept food cannot be a Quick Add food. Not available in a family member's account. Logged diary entries keep their stored name and nutrition. Notes, photos and provider links of the removed foods are not carried over, and their servings move as they are, so identical servings can end up side by side. There is no undo; the in-app chat asks for approval before running it.
 
 ### `list_meal_types`
 - **Description:** Lists the built-in and custom meal types available to the user, including each type's `id`, `name`, and `sort_order`.
