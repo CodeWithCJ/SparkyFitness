@@ -604,12 +604,23 @@ describe('measureWatchOutdoorTest', () => {
         distanceMeters: 6000,
         activeSeconds: 2000,
         planCompleted: true,
-        distanceSeries: series(2000),
+        // 5000 m at 1500 s, then a slow cooldown to 6000 m at 2000 s: scaling
+        // the whole run would give 1667 instead.
+        distanceSeries: [
+          ...Array.from({ length: 150 }, (_, i) => [
+            (i + 1) * 10,
+            ((i + 1) * 10 * 5000) / 1500,
+          ]),
+          ...Array.from({ length: 50 }, (_, i) => [
+            1500 + (i + 1) * 10,
+            5000 + (i + 1) * 20,
+          ]),
+        ],
       },
       steadyRun(1600, 3)
     );
     expect(measured).toMatchObject({ type: '5k', distanceMeters: 5000 });
-    expect(measured?.durationSeconds).toBe(1667);
+    expect(measured?.durationSeconds).toBe(1500);
   });
 
   it('leaves the run ordinary without a distance series', () => {
