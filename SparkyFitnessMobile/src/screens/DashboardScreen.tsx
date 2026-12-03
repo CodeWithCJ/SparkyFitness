@@ -108,6 +108,7 @@ import { useDiaryDateStore } from '../stores/diaryDateStore';
 import type { HealthTrendDateRange } from '../types/healthTrends';
 import {
   resolveHealthTrendOrder,
+  selectTrendsShownByFeature,
   selectVisibleHealthTrends,
 } from '../utils/healthTrendPreferences';
 import { resolveDashboardCardOrder } from '../utils/dashboardCardPreferences';
@@ -386,13 +387,19 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const hiddenHealthTrends = useAppPreferencesStore(
     (s) => s.hiddenHealthTrends
   );
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  // A graph of a feature turned off in Settings → Features leaves the pager (and is not
+  // fetched); its place and switch are kept for when the feature comes back.
   const visibleTrends = useMemo(
     () =>
-      selectVisibleHealthTrends(
-        resolveHealthTrendOrder(healthTrendOrder),
-        hiddenHealthTrends
+      selectTrendsShownByFeature(
+        selectVisibleHealthTrends(
+          resolveHealthTrendOrder(healthTrendOrder),
+          hiddenHealthTrends
+        ),
+        isFeatureOn
       ),
-    [healthTrendOrder, hiddenHealthTrends]
+    [healthTrendOrder, hiddenHealthTrends, isFeatureOn]
   );
 
   const { refetch: refetchTrends, ...trends } = useHealthTrends({
@@ -522,7 +529,6 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     (s) => s.trainingLoadCardVisible
   );
 
-  const { isEnabled: isFeatureOn } = useMobileFeatures();
   // The card's day is fetched only while the card can show.
   const { sessions: mindfulSessions, totalMindfulMinutes } = useMindfulnessDay(
     selectedDate,
@@ -1148,6 +1154,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                       heartRate={trends.heartRate}
                       vo2max={trends.vo2max}
                       mood={trends.mood}
+                      bloodPressure={trends.bloodPressure}
                       range={trendsRange}
                       weightUnit={weightUnit}
                       waterUnit={waterDisplayUnit}

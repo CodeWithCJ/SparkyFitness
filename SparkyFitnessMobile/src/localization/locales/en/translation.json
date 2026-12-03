@@ -6118,6 +6118,11 @@
       "loadFailed": "Failed to load VO2 max data",
       "empty": "No VO2 max data for this period"
     },
+    "bloodPressure": {
+      "title": "Blood pressure",
+      "loadFailed": "Failed to load blood pressure data",
+      "empty": "No blood pressure readings for this period"
+    },
     "mood": {
       "title": "Mood",
       "loadFailed": "Failed to load mood data",

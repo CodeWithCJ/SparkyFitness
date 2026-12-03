@@ -1617,6 +1617,9 @@
       },
       "aiCoaches": {
         "description": "Coaches de IA que acompanham sua alimentação, treino e sono e mandam uma mensagem curta quando há algo que vale a pena dizer. Configure em Configurações → Bem-estar → Coaches."
+      },
+      "oralCare": {
+        "description": "Registre escovação, fio dental e o resto, com meta diária e sequência."
       }
     },
     "foodProviders": {
@@ -5627,7 +5630,8 @@
       "todayTab": "Hoje",
       "adherenceDescriptionAfter": ".",
       "drPrescriber": "Dr(a). {{prescriber}}",
-      "schedulesAndDailyChecklistsFor": "Os horários e as listas diárias de medicamentos que não são GLP-1 estão totalmente ativos. Gerencie as regras de horário abaixo e registre as doses do dia na aba <strong>Hoje</strong>."
+      "schedulesAndDailyChecklistsFor": "Os horários e as listas diárias de medicamentos que não são GLP-1 estão totalmente ativos. Gerencie as regras de horário abaixo e registre as doses do dia na aba <strong>Hoje</strong>.",
+      "calculatedTotalDose": "Total por dose: {{amount}} {{unit}}"
     },
     "bodymap": {
       "label": "Mapa corporal dos locais de injeção"
@@ -7961,7 +7965,8 @@
       "off": "DESLIGADA",
       "calorieBuyback2": "Compensação de calorias: <span>{{addBurnedCalories}}</span>",
       "perDay": "{{unit}}/dia"
-    }
+    },
+    "sexCycleHint": "Concluir com Feminino também ativa o acompanhamento do ciclo. Você pode desativá-lo em Configurações → Recursos."
   },
   "healthDataImport": {
     "fileTooLarge": "O arquivo selecionado é grande demais. Envie um arquivo com menos de 25 MB.",
@@ -9648,7 +9653,17 @@
       "supersetA": "BI-SET A",
       "supersetB": "BI-SET B",
       "supersetC": "BI-SET C",
-      "supersetD": "BI-SET D"
+      "supersetD": "BI-SET D",
+      "deloadAfterMisses": "Falhas antes do deload",
+      "deloadHint": "Quantas sessões seguidas podem não bater a meta (mantendo o peso) antes que a próxima caia pela porcentagem de deload. 0 faz o deload logo após a primeira falha. Deixe vazio para apenas manter o peso.",
+      "deloadPercent": "% de deload",
+      "amrapBonus": "Repetições para bônus AMRAP",
+      "amrapBonusHint": "Quando a última série de trabalho é AMRAP e chega a esse número de repetições, o próximo aumento é o incremento vezes esse multiplicador.",
+      "amrapBonusMultiplier": "Multiplicador do incremento",
+      "deloadGuide": "Só para progressão de peso. Uma sessão que não bate a meta mantém o peso; quando mais sessões seguidas falham do que você permite, a próxima cai pela porcentagem de deload (10% se ficar vazio), arredondada para baixo até um peso que dá para montar. Um sucesso ou uma mudança de peso reinicia a contagem.",
+      "deloadGuideExample": "Exemplos: 0 faz o deload após a primeira falha; 3 e 10% (StrongLifts 5×5).",
+      "amrapBonusGuide": "Só para progressão de peso. Quando a última série de trabalho é AMRAP e chega a esse número de repetições, o próximo aumento é o incremento vezes o multiplicador (2× se ficar vazio).",
+      "amrapBonusGuideExample": "Exemplo: 10 repetições, 2× (o GreySkull LP dobra o salto depois de 10+ repetições na última série)."
     },
     "workoutPlansManager": {
       "openMenu": "Abrir menu"
@@ -9897,7 +9912,10 @@
       "last30Days": "Últimos 30 dias",
       "last90Days": "Últimos 90 dias",
       "n6Months": "6 meses",
-      "n1Year": "1 ano"
+      "n1Year": "1 ano",
+      "n2Years": "2 anos",
+      "n3Years": "3 anos",
+      "n5Years": "5 anos"
     },
     "dialog": {
       "closeWindow": "Fechar janela",

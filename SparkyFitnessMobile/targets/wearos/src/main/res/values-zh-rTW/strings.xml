@@ -345,7 +345,6 @@
     <string name="now_playing_playing_on_watch">正在手錶播放</string>
     <string name="now_playing_watch_media">手錶媒體</string>
     <string name="now_playing_nothing_playing">目前沒有播放項目</string>
-    <string name="now_playing_enable_track_info">在手機設定中開啟曲目資訊</string>
     <string name="now_playing_previous">上一首</string>
     <string name="now_playing_play">播放</string>
     <string name="now_playing_pause">暫停</string>

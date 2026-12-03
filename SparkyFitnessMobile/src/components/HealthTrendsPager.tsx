@@ -14,6 +14,7 @@ import type {
 } from '../hooks/useMeasurementsRange';
 import type { MoodDataPoint } from '../hooks/useMood';
 import type {
+  BloodPressureTrendPoint,
   HealthTrendDateRange,
   HealthTrendSeries,
   HydrationDataPoint,
@@ -27,6 +28,7 @@ import Vo2MaxLineChart from './Vo2MaxLineChart';
 import WeightLineChart from './WeightLineChart';
 import HeartRateLineChart from './HeartRateLineChart';
 import MoodLineChart from './MoodLineChart';
+import BloodPressureLineChart from './BloodPressureLineChart';
 
 type HealthTrendsPagerProps = {
   steps: HealthTrendSeries<StepsDataPoint> & {
@@ -41,6 +43,8 @@ type HealthTrendsPagerProps = {
   vo2max?: HealthTrendSeries<Vo2MaxDataPoint>;
   /** Optional so a caller that predates the trend still renders; absent reads as no data. */
   mood?: HealthTrendSeries<MoodDataPoint>;
+  /** Optional so a caller that predates the trend still renders; absent reads as no data. */
+  bloodPressure?: HealthTrendSeries<BloodPressureTrendPoint>;
   range: HealthTrendDateRange;
   weightUnit: string;
   waterUnit: string;
@@ -89,6 +93,12 @@ const NO_HEART_RATE: HeartRateTrendSeries = {
   maxRestingHr: null,
 };
 
+const NO_BLOOD_PRESSURE: HealthTrendSeries<BloodPressureTrendPoint> = {
+  data: [],
+  isLoading: false,
+  isError: false,
+};
+
 const NO_MOOD: HealthTrendSeries<MoodDataPoint> = {
   data: [],
   isLoading: false,
@@ -104,6 +114,7 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
   heartRate = NO_HEART_RATE,
   vo2max = NO_VO2MAX,
   mood = NO_MOOD,
+  bloodPressure = NO_BLOOD_PRESSURE,
   range,
   weightUnit,
   waterUnit,
@@ -147,6 +158,9 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
         title={t('charts.mood.title', { defaultValue: 'Mood' })}
       />
     ),
+    bloodPressure: () => (
+      <BloodPressureLineChart {...bloodPressure} range={range} />
+    ),
   };
 
   const hasTrendData: Record<HealthTrendKey, () => boolean> = {
@@ -171,16 +185,22 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
     heartRate: () => heartRate.isLoading || heartRate.data.length > 0,
     vo2max: () => vo2max.data.length > 0,
     mood: () => shouldShowTrend(mood),
+    // Waits for readings, like VO2 max, so a person who never logs one sees no empty card.
+    bloodPressure: () => bloodPressure.data.length > 0,
   };
 
   // A trend the user configured to show but that has no data for in this window still hides itself
   const keysWithData = visibleTrends.filter((key) => hasTrendData[key]());
-  // VO2 max and heart rate wait for readings, so an empty one is never the fallback page.
+  // VO2 max, heart rate and blood pressure wait for readings, so an empty one is never the
+  // fallback page.
   const keysToRender =
     keysWithData.length > 0
       ? keysWithData
       : visibleTrends
-          .filter((key) => key !== 'vo2max' && key !== 'heartRate')
+          .filter(
+            (key) =>
+              key !== 'vo2max' && key !== 'heartRate' && key !== 'bloodPressure'
+          )
           .slice(0, 1);
 
   const pages: HealthTrendPage[] = keysToRender.map((key) => ({

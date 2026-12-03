@@ -56,6 +56,7 @@ import {
   useUpsertMedicationDisplayPreferenceMutation,
 } from '@/hooks/useMedicationDisplayPreferences';
 import Papa from 'papaparse';
+import { SPREADSHEET_FORMULA } from '@workspace/shared';
 import { axisLabelText } from '@/utils/chartUtils';
 import { YearBoundaryLines } from '@/components/YearBoundaryLines';
 import { dateAxisPoints } from '@/utils/yearBoundaryLines';
@@ -469,7 +470,10 @@ const MedicationReports = ({
       };
     });
 
-    const csvContent = Papa.unparse(csvRows);
+    const csvContent = Papa.unparse(csvRows, {
+      quotes: true,
+      escapeFormulae: SPREADSHEET_FORMULA,
+    });
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

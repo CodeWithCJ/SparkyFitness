@@ -32,7 +32,7 @@ Keys are the credential for the [MCP Server](/features/mcp-server), which lets A
 
 ## Export your data
 
-- **Full data export**: under **Settings → Profile & Account → Data Export**, download everything as CSV (choose comma or semicolon as the separator)
+- **Full data export**: under **Settings → Profile & Account → Data Export**, download everything as CSV (choose comma or semicolon as the separator). Any cell a spreadsheet would read as a formula, such as a food, brand or meal name starting with `=`, `+`, `-` or `@` (a single number is left as it is), is written with an apostrophe in front, so it opens as text; some programs, such as LibreOffice, show that apostrophe
 - **Per-table exports**: every table in [Reports](/features/reports) has a **Download (CSV)** button, and the **Prescriber-Ready Data Export** card adds a **Print / Save PDF Report** for a doctor-ready summary
 - **Import**: the **Data Import** section in the same area can import a food database or food diary from CSV, so you can bring history from other tools.
 

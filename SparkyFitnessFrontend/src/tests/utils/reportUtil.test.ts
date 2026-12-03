@@ -367,6 +367,14 @@ describe('toCsvLine', () => {
       '"-5","-0.5","+3","1e3","-1.25",".5"'
     );
   });
+
+  // The same rule as the Papa.unparse exports (escapeSpreadsheetFormula in
+  // @workspace/shared), so a number with a decimal comma stays a number too.
+  it('follows the shared spreadsheet formula rule', () => {
+    expect(toCsvLine(['-250,5', '-1h 30m', '-'])).toBe(
+      `"-250,5","'-1h 30m","'-"`
+    );
+  });
 });
 
 // Runs the custom measurement export and returns the CSV it would download.
