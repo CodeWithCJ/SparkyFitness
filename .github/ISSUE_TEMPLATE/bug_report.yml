@@ -83,7 +83,7 @@ body:
     id: versions_updated
     attributes:
       label: Are you on the latest release of everything you use?
-      description: Select one. We only accept bug reports for the latest released version, with the server and mobile app matching. Reports that answer "No" are closed automatically; update, re-test, then edit this answer to reopen.
+      description: Select one. We only accept bug reports for the latest released version, with the server and mobile app matching. Reports that answer "No" are closed after 7 days unless you update, re-test and change this answer to "Yes".
       options:
         - Yes, server and mobile app (if I use it) are on the latest release and the bug still happens
         - No, I'm on an older version
