@@ -1620,6 +1620,12 @@
       },
       "oralCare": {
         "description": "Registre escovação, fio dental e o resto, com meta diária e sequência."
+      },
+      "mindfulness": {
+        "description": "Registre sessões de respiração e meditação, com um guia de ritmo respiratório e um temporizador de meditação."
+      },
+      "bloodPressure": {
+        "description": "Registre medições de pressão arterial e acompanhe a tendência no Check-in."
       }
     },
     "foodProviders": {
@@ -2206,6 +2212,11 @@
       "unlinked": "Treinos desvinculados. Cada um volta a contar as próprias calorias.",
       "unlinkError": "Falha ao desvincular os treinos.",
       "loadError": "Não foi possível carregar os treinos sincronizados."
+    },
+    "vo2Estimate": {
+      "include": "Usar na estimativa de VO₂ máx.",
+      "hint": "Desligue para uma prova, uma corrida de trilha ou uma corrida com leitura ruim de frequência cardíaca. Ela continua contando como corrida em todo o resto.",
+      "saveError": "Falha ao atualizar a estimativa de VO2 máx."
     }
   },
   "workoutPresetForm": {
@@ -3104,7 +3115,8 @@
       "fasting": "Jejum e Humor",
       "mindfulness": "Atenção plena",
       "symptoms": "Sintomas",
-      "oralCare": "Saúde bucal"
+      "oralCare": "Saúde bucal",
+      "bloodPressure": "Pressão arterial"
     },
     "useLast": "Usar último",
     "recentMeasurementsDescription": "Seus registros mais recentes, incluindo medições, jejuns concluídos e dados de saúde sincronizados.",
@@ -12081,6 +12093,61 @@
         "limit_reached": "O limite de mensagens de hoje já foi atingido.",
         "nothing_to_say": "Nada a dizer agora: nenhuma regra se aplica aos dados de hoje, ou os coaches já disseram isso hoje."
       }
+    }
+  },
+  "bloodPressure": {
+    "addTitle": "Registrar medição",
+    "editTitle": "Editar medição",
+    "addDescription": "Registrada no dia selecionado. mmHg.",
+    "actingOnBehalf": "As medições só podem ser registradas na sua própria conta.",
+    "systolic": "Sistólica",
+    "diastolic": "Diastólica",
+    "pulse": "Pulso (bpm)",
+    "pulseValue": "{{value}} bpm",
+    "time": "Horário",
+    "arm": "Braço",
+    "position": "Posição",
+    "note": "Observação",
+    "notSet": "Não definido",
+    "save": "Salvar medição",
+    "futureTime": "O horário não pode estar no futuro.",
+    "syncedEditNote": "Esta medição veio de um dispositivo ou app de saúde. Os valores e o horário ficam como foram medidos; você pode adicionar o braço, a posição, o pulso e uma observação.",
+    "trendTitle": "Tendência",
+    "disclaimer": "Apenas para sua informação, não é um diagnóstico. Converse com um profissional de saúde sobre suas medições.",
+    "lastDays": "Últimos {{count}} dias",
+    "loadFailed": "Não foi possível carregar suas medições de pressão arterial.",
+    "empty": "Ainda não há medições neste período.",
+    "average": "Média",
+    "morning": "Média da manhã",
+    "evening": "Média da noite",
+    "homeAverage": "Média em casa",
+    "readingCount": "{{count}} medições",
+    "homeAtOrAbove": "A média em casa de {{count}} dias (sem contar o primeiro dia) está igual ou acima de 135/85.",
+    "homeBelow": "A média em casa de {{count}} dias (sem contar o primeiro dia) está abaixo de 135/85.",
+    "homeNeedsDays": "A média em casa precisa de medições em pelo menos 5 dias diferentes.",
+    "history": "Histórico",
+    "deleteTitle": "Excluir esta medição?",
+    "deleteDescription": "Uma medição que veio de um dispositivo pode voltar na próxima sincronização.",
+    "categories": {
+      "normal": "Normal",
+      "elevated": "Elevada",
+      "stage1": "Estágio 1",
+      "stage2": "Estágio 2",
+      "severe": "Grave"
+    },
+    "arms": {
+      "left": "Braço esquerdo",
+      "right": "Braço direito"
+    },
+    "positions": {
+      "sitting": "Sentado",
+      "standing": "Em pé",
+      "lying": "Deitado",
+      "reclining": "Reclinado"
+    },
+    "errors": {
+      "save": "Não foi possível salvar a medição.",
+      "delete": "Não foi possível excluir a medição."
     }
   }
 }

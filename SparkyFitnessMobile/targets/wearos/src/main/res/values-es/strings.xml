@@ -70,9 +70,6 @@
     <string name="trend_bf_summary">Últimos %1$d: %2$s%3$.1f%% (%4$.1f–%5$.1f%%)</string>
     <string name="trend_weight_summary">Últimos %1$d: %2$s%3$.1f %4$s (%5$.1f–%6$.1f)</string>
     <string name="trend_empty_state">Registra tu peso en dos días distintos de los últimos 14 días para ver tu gráfico de tendencias.</string>
-    <string name="now_playing_title">Reproduciendo ahora</string>
-    <string name="now_playing_vol_down">Vol −</string>
-    <string name="now_playing_vol_up">Vol +</string>
     <string name="fasting_title">Ayuno</string>
     <string name="fasting_title_active">Ayuno (%1$s)</string>
     <string name="fasting_progress_of">%1$d%% de %2$dh</string>
@@ -135,7 +132,6 @@
     <string name="run_alert_pace_above">Ritmo por encima del objetivo</string>
     <string name="run_cue_checkin_km">%1$d minutos. Distancia %2$.2f kilómetros.</string>
     <string name="notification_channel_workout_tracking">Seguimiento del entrenamiento</string>
-    <string name="notification_recording_run_hr">Registrando carrera y frecuencia cardíaca</string>
     <string name="notification_recording_workout">Registrando entrenamiento</string>
     <string name="workout_title">Entrenamientos</string>
     <string name="workout_cardio_title">Cardio (Correr / Caminar)</string>
@@ -350,17 +346,6 @@
         <item quantity="many">%1$d series</item>
         <item quantity="other">%1$d series</item>
     </plurals>
-    <string name="now_playing_source_phone">Teléfono</string>
-    <string name="now_playing_source_watch">Reloj</string>
-    <string name="now_playing_playing_on_phone">Reproduciendo en el teléfono</string>
-    <string name="now_playing_phone_media">Multimedia del teléfono</string>
-    <string name="now_playing_playing_on_watch">Reproduciendo en el reloj</string>
-    <string name="now_playing_watch_media">Multimedia del reloj</string>
-    <string name="now_playing_nothing_playing">Nada en reproducción</string>
-    <string name="now_playing_previous">Pista anterior</string>
-    <string name="now_playing_play">Reproducir</string>
-    <string name="now_playing_pause">Pausar</string>
-    <string name="now_playing_next">Siguiente pista</string>
     <string name="complication_calories_remaining_label">Calorías restantes de Sparky</string>
     <string name="complication_sleep_label">Sueño de Sparky</string>
     <string name="complication_medications_label">Medicamentos de Sparky</string>
