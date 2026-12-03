@@ -13,6 +13,11 @@ let mockDeviceTimezone = 'America/New_York';
 jest.mock('../../src/utils/dateUtils', () => ({
   ...jest.requireActual('../../src/utils/dateUtils'),
   getDeviceTimezone: () => mockDeviceTimezone,
+  // `getTodayDate` calls the real zone lookup inside its own module, so it needs
+  // the same stand-in: otherwise today's date comes from the machine's zone and
+  // the time from this one, which in UTC after midnight reads as the future.
+  getTodayDate: () =>
+    jest.requireActual('@workspace/shared').todayInZone(mockDeviceTimezone),
 }));
 // The footer button's own time-window guard would hide the screen's re-entry
 // check, so let every press through and test the screen on its own.
