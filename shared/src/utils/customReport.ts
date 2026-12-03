@@ -8,6 +8,7 @@ import { energyFromKcal, type EnergyUnit } from './energyUnit.ts';
 import { KG_PER_LB } from './exerciseLoad.ts';
 import { evaluateFormula, parseFormula, type FormulaNode } from './formula.ts';
 import { exponentialMovingAverage, trailingMean } from './smoothing.ts';
+import { escapeSpreadsheetFormula } from './spreadsheetFormula.ts';
 import { compareDays, daysBetween } from './timezone.ts';
 import { weekStartOf } from './trainingConsistency.ts';
 
@@ -409,13 +410,9 @@ function csvCell(value: string): string {
   return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
 
-/**
- * A text cell a person wrote (a series name). A spreadsheet runs a cell that starts with
- * `=`, `+`, `-`, `@`, a tab or a carriage return as a formula, so such a name gets a
- * leading apostrophe. Numbers never go through here, so a negative value keeps its sign.
- */
+/** A text cell a person wrote (a series name), kept inert by the shared spreadsheet rule. Numbers never go through here. */
 function csvText(value: string): string {
-  return csvCell(/^[=+\-@\t\r]/.test(value) ? `'${value}` : value);
+  return csvCell(escapeSpreadsheetFormula(value));
 }
 
 /** The report's table as CSV: a `date` column then one column per series, empty where there is no value. */

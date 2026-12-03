@@ -1,0 +1,1996 @@
+{
+  "recipeImport": {
+    "inactive": "Không hoạt động",
+    "syncEnergy": "Năng lượng",
+    "syncProtein": "Chất đạm",
+    "syncCarbs": "Carbohydrate",
+    "syncFat": "Chất béo",
+    "syncWater": "Nước",
+    "search": "Tìm kiếm",
+    "inactiveManagement": "Bật nhà cung cấp này trong phần Cài đặt để nhập công thức. Bạn vẫn có thể quản lý các lựa chọn đã lưu tại đây.",
+    "syncSaturatedFat": "Chất béo bão hòa",
+    "syncTransFat": "Chất béo chuyển hóa",
+    "syncUnsaturatedFat": "Chất béo không bão hòa",
+    "syncCholesterol": "Cholesterol",
+    "syncSodium": "Natri",
+    "syncFiber": "Chất xơ",
+    "syncSugars": "Đường",
+    "syncPotassium": "Kali",
+    "syncVitaminA": "Vitamin A",
+    "syncVitaminC": "Vitamin C",
+    "syncCalcium": "Canxi",
+    "syncIron": "Sắt",
+    "syncCaffeine": "Caffeine",
+    "syncAlcohol": "Cồn",
+    "syncSavedValues": "Đây là các giá trị đã lưu của nguyên liệu. Để áp dụng dữ liệu đã sửa trong thư viện, hãy thay nguyên liệu bị ảnh hưởng bằng phiên bản thực phẩm đã chỉnh sửa, kiểm tra các giá trị rồi lưu bữa ăn.",
+    "syncSavedAt": "Lưu lần cuối: {{date}}",
+    "syncSavedAtUnknown": "Không rõ thời điểm lưu lần cuối.",
+    "syncPartial": "Dữ liệu một phần: đã biết {{known}}/ {{total}} giá trị",
+    "syncSkippedUnknown": "Đã bỏ qua vì chưa biết giá trị nào của nguyên liệu.",
+    "syncCoverageHelp": "Tổng một phần chỉ tính các giá trị đã biết của nguyên liệu. Các giá trị bị bỏ qua vẫn giữ nguyên trong Mealie.",
+    "syncSkippedUnsupported": "{{nutrient}} — Mealie không hỗ trợ.",
+    "syncReviewTitle": "Kiểm tra dữ liệu dinh dưỡng trước khi đồng bộ",
+    "syncMeal": "Bữa ăn đã lưu: {{name}}",
+    "syncReviewDescription": "Kiểm tra dữ liệu dinh dưỡng của bữa ăn đã lưu trước khi thay thế dữ liệu của công thức trong Mealie. Chỉ dữ liệu dinh dưỡng được gửi đi.",
+    "loadingSyncPreview": "Đang tải dữ liệu dinh dưỡng hiện tại…",
+    "syncServings": "Số khẩu phần trong Mealie: {{servings}}",
+    "syncSourceChanged": "Công thức này đã thay đổi trong Mealie. Hãy kiểm tra công thức hiện tại và số khẩu phần trước khi xác nhận.",
+    "syncPerServing": "Dinh dưỡng mỗi khẩu phần trong Mealie",
+    "syncNutrient": "Chất dinh dưỡng",
+    "syncCurrent": "Trong Mealie",
+    "syncProposed": "Từ bữa ăn đã lưu",
+    "refreshSyncPreview": "Tải lại bản xem trước",
+    "confirmSync": "Xác nhận đồng bộ dinh dưỡng",
+    "syncReviewHelp": "Kiểm tra và xác nhận dữ liệu dinh dưỡng của bữa ăn đã lưu trước khi cập nhật Mealie. Các thay đổi trong nhật ký được xử lý riêng.",
+    "syncNeedsCompleteMeal": "Kiểm tra nguyên liệu của bữa ăn đã lưu và bổ sung dữ liệu dinh dưỡng trước khi đồng bộ.",
+    "sourceIngredient": "Nguyên liệu trong Mealie",
+    "savedChoice": "Lựa chọn đã lưu",
+    "savedSuggestion": "Gợi ý từ lần nhập trước",
+    "confirmSavedChoice": "Xác nhận lựa chọn đã lưu",
+    "confirmSavedChoiceFor": "Xác nhận lựa chọn đã lưu cho {{name}}",
+    "forgetSavedChoice": "Bỏ lựa chọn đã lưu",
+    "forgetSavedChoiceFor": "Bỏ lựa chọn đã lưu cho {{name}}",
+    "forgetFailed": "Không thể bỏ lựa chọn đã lưu. Hãy thử lại.",
+    "noteNeedsReview": "Ghi chú này bắt đầu bằng một định lượng và có thể mô tả nguyên liệu khác. Hãy kiểm tra riêng trước khi lưu.",
+    "hideSavedChoices": "Ẩn các lựa chọn đã lưu",
+    "manageSavedChoices": "Quản lý lựa chọn đã lưu",
+    "manageSavedChoicesHelp": "Các lựa chọn đã lưu được dùng làm gợi ý cho những lần nhập sau. Việc bỏ một lựa chọn vẫn giữ lại các bữa ăn và mục nhật ký đã lưu.",
+    "loadingSavedChoices": "Đang tải các lựa chọn đã lưu…",
+    "savedSourceIngredient": "Nguyên liệu gốc",
+    "savedFoodUnavailable": "Thực phẩm không còn khả dụng",
+    "savedMappingPair": "{{ingredient}} → {{food}}",
+    "savedMappingRatio": "{{quantity}} {{unit}} / 1 {{sourceUnit}}",
+    "sourceUnit": "đơn vị gốc",
+    "noSavedChoices": "Nhà cung cấp này chưa có lựa chọn đã lưu.",
+    "selectedFoodAmount": "Thực phẩm và định lượng đã chọn",
+    "savedChoiceHelp": "Kiểm tra lựa chọn đã lưu này và định lượng cho cả công thức trước khi lưu.",
+    "matchesFor": "Kết quả khớp với {{name}} — hãy chọn một mục và kiểm tra định lượng.",
+    "sourceReviewWarnings": "Kiểm tra các định lượng, đơn vị và số khẩu phần còn thiếu bên dưới. Nhập định lượng cho cả công thức để tính dinh dưỡng.",
+    "missingSourceServingsReview": "Nhập số khẩu phần cho bữa ăn đã lưu. Để đồng bộ dinh dưỡng sau này, hãy đặt số khẩu phần lớn hơn 0 trong Mealie rồi tải lại bản xem trước dinh dưỡng.",
+    "unsavedIngredients": "Lưu hoặc bỏ các thay đổi về nguyên liệu trước khi đồng bộ dinh dưỡng sang Mealie.",
+    "incompleteCoreNutrition": "Thiếu dữ liệu dinh dưỡng cơ bản. Hãy chọn một phiên bản thực phẩm có đủ dữ liệu.",
+    "sourceAmount": "Định lượng gốc cho cả công thức: {{quantity}} {{unit}}",
+    "notProvided": "chưa cung cấp",
+    "nutritionSummary": "Xem trước dinh dưỡng của cả công thức",
+    "totalEnergyNutrition": "{{calories}} {{energyUnit}} · Đạm {{protein}} g · Carb {{carbs}} g · Béo {{fat}} g",
+    "nutritionPending": "Xác nhận tất cả nguyên liệu có đủ dữ liệu dinh dưỡng và đơn vị tương thích để xem tổng dinh dưỡng của công thức. Các giá trị chưa biết không được tính là 0.",
+    "title": "Nhập nguyên liệu từ Mealie",
+    "description": "Tạo bữa ăn có thể dùng lại từ công thức Mealie bằng cách chọn các thực phẩm có dữ liệu dinh dưỡng. Bạn có thể đồng bộ dinh dưỡng riêng sau khi lưu.",
+    "provider": "Nhà cung cấp Mealie",
+    "selectProvider": "Chọn nhà cung cấp Mealie",
+    "loadingProviders": "Đang tải danh sách nhà cung cấp…",
+    "configureProvider": "Trước tiên, hãy thêm và bật nhà cung cấp Mealie cá nhân trong Cài đặt → Nhà cung cấp bên ngoài.",
+    "searchRecipes": "Tìm công thức trong Mealie",
+    "explicitUnitAmount": "Nhập định lượng cho cả công thức theo {{unit}} hoặc cung cấp hệ số quy đổi cụ thể. Định lượng gốc không được quy đổi giữa các đơn vị không tương thích.",
+    "loadingRecipes": "Đang tải công thức…",
+    "noRecipes": "Không tìm thấy công thức.",
+    "page": "Trang {{page}}",
+    "previewFailed": "Không tải được công thức. Hãy thử lại.",
+    "back": "Chọn công thức khác",
+    "batchAmounts": "Tất cả định lượng nguyên liệu đều tính cho cả công thức. Xác nhận từng thực phẩm, phiên bản, định lượng và đơn vị trước khi lưu.",
+    "sourceWarnings": "Dữ liệu nguồn có định lượng, đơn vị hoặc số khẩu phần bị thiếu hay không tương thích. Hãy xem các cảnh báo bên dưới. Việc sửa thủ công dữ liệu theo dõi có thể khiến bạn không đồng bộ được với nguồn.",
+    "mealName": "Tên bữa ăn",
+    "servings": "Số khẩu phần của công thức",
+    "finishedWeight": "Khối lượng sau khi nấu (g, không bắt buộc)",
+    "weightHelp": "Cân toàn bộ món đã nấu, không tính nồi. Giá trị này dùng để xác định kích thước khẩu phần. Sau đó, hãy nhập số gam bạn thực sự ăn vào nhật ký.",
+    "missingServings": "Công thức gốc chưa có số khẩu phần. Nhập số khẩu phần thực tế để theo dõi. Tính năng đồng bộ với nguồn vẫn chưa khả dụng.",
+    "findCandidates": "Tìm thực phẩm phù hợp",
+    "suggestAi": "Gợi ý bằng AI",
+    "progress": "Đã xem {{done}} / {{total}} gợi ý",
+    "suggestFailed": "Không tải được gợi ý. Hãy chọn thực phẩm thủ công.",
+    "confirmed": "Đã xác nhận",
+    "unresolved": "Cần xác nhận",
+    "confirmedCount": "Đã xác nhận {{count}} / {{total}} nguyên liệu",
+    "missingNutrients": "Thiếu dữ liệu về: {{nutrients}}",
+    "loadingFood": "Đang tải thực phẩm đã chọn…",
+    "foodUnavailable": "Không tải được thông tin thực phẩm. Hãy chọn lại thực phẩm.",
+    "chooseFoodFor": "Chọn thực phẩm cho {{name}}",
+    "changeFood": "Đổi thực phẩm hoặc định lượng",
+    "chooseFood": "Chọn thực phẩm",
+    "reviewSuggestions": "Xem các kết quả phù hợp rồi xác nhận thực phẩm, phiên bản và định lượng cho cả công thức.",
+    "noCandidates": "Không tìm thấy kết quả phù hợp. Hãy chọn thực phẩm thủ công.",
+    "suggested": "Được gợi ý — cần kiểm tra",
+    "variantEnergyNutrition": "{{size}} {{unit}}: {{calories}} {{energyUnit}} · Đạm {{protein}} g · Carb {{carbs}} g · Béo {{fat}} g",
+    "candidateEnergyNutrition": "Mỗi khẩu phần: {{calories}} {{energyUnit}} · Đạm {{protein}} g · Carb {{carbs}} g · Béo {{fat}} g",
+    "reviewCandidate": "Kiểm tra {{name}}",
+    "save": "Lưu bữa ăn",
+    "saving": "Đang lưu bữa ăn…",
+    "saved": "Đã lưu bữa ăn. Bạn có thể ghi khẩu phần từ nhật ký.",
+    "savedEnergyNutrition": "Cả công thức: {{calories}} {{energyUnit}}. {{servings}} khẩu phần, mỗi khẩu phần {{size}} {{unit}}.",
+    "openSaved": "Mở bữa ăn đã lưu",
+    "uncertainSave": "Không xác nhận được kết quả lưu. Hãy kiểm tra thư viện bữa ăn trước khi nhập lại vì bữa ăn có thể đã tồn tại.",
+    "ownerOnly": "Chuyển sang hồ sơ của bạn để nhập hoặc đồng bộ công thức.",
+    "checkingSource": "Đang kiểm tra nguồn công thức…",
+    "source": "Nguồn công thức Mealie",
+    "syncExplanation": "Cập nhật dữ liệu dinh dưỡng theo từng khẩu phần của công thức gốc trong Mealie. Tránh sửa công thức trong Mealie khi đang đồng bộ vì các chỉnh sửa dinh dưỡng cùng lúc có thể bị ghi đè. Định lượng nguyên liệu sẽ không được gửi đi.",
+    "syncUnavailable": "Bạn vẫn có thể theo dõi bữa ăn này. Định lượng, đơn vị, số khẩu phần hoặc thực phẩm đã ghép ở nguồn không cho phép đồng bộ an toàn. Hãy sửa công thức gốc rồi nhập thành bữa ăn mới.",
+    "sync": "Đồng bộ dinh dưỡng sang Mealie",
+    "syncing": "Đang đồng bộ dinh dưỡng…",
+    "synced": "Đã đồng bộ dinh dưỡng sang Mealie.",
+    "lastSynced": "Lần đồng bộ được xác nhận gần nhất: {{time}}",
+    "issues": {
+      "missing_quantity": "Thiếu định lượng gốc. Hãy nhập định lượng cho cả công thức.",
+      "missing_unit": "Thiếu đơn vị gốc. Hãy chọn một đơn vị tương thích.",
+      "unstructured_food": "Cần kiểm tra thủ công thông tin nhận diện thực phẩm gốc.",
+      "linked_recipe": "Không thể nhập công thức được liên kết ở đây. Hãy dùng công thức có danh sách nguyên liệu cụ thể.",
+      "mapping_unavailable": "Không còn dùng được thực phẩm đã ghép. Hãy chọn lại thực phẩm.",
+      "incomplete_nutrition": "Chưa có dữ liệu về một số chất dinh dưỡng không bắt buộc. Bạn vẫn có thể dùng các giá trị đã biết.",
+      "incompatible_unit": "Kiểm tra định lượng theo đơn vị của thực phẩm đã chọn. Thể tích không được quy đổi trực tiếp thành khối lượng."
+    },
+    "reviewIngredients": "Kiểm tra nguyên liệu",
+    "recipeYield_other": "Công thức cho {{servings}} khẩu phần",
+    "noDeclaredNutrition": "Chưa có dữ liệu dinh dưỡng công bố",
+    "missingNutritionHint": "Công thức Mealie này chưa có dữ liệu dinh dưỡng công bố. Hãy tính từ các nguyên liệu đã ghép.",
+    "importAsMeal": "Nhập nguyên liệu thành bữa ăn",
+    "searchMacros": "Đạm {{protein}} g · Carb {{carbs}} g · Béo {{fat}} g"
+  },
+  "chat": {
+    "toolCategories": {
+      "exercise": "Bài tập",
+      "goals": "Mục tiêu",
+      "medications": "Thuốc",
+      "tooltip": "Chọn công cụ cho chatbot",
+      "title": "Công cụ của chatbot",
+      "description": "Dùng ít công cụ hơn giúp các mô hình nhỏ chạy cục bộ phản hồi ổn định hơn.",
+      "presetFull": "Đầy đủ",
+      "presetCore": "Cơ bản",
+      "clearAll": "Bỏ chọn tất cả",
+      "emptyHint": "Chưa chọn nhóm nào. Chatbot sẽ dùng bộ công cụ mặc định.",
+      "food": "Thực phẩm và nước uống",
+      "checkin": "Số đo cơ thể và theo dõi hằng ngày",
+      "reports": "Báo cáo và phân tích",
+      "coaching": "Hướng dẫn tập luyện",
+      "vision": "Nhận diện hình ảnh",
+      "profile": "Hồ sơ và thói quen"
+    },
+    "outsideSource": {
+      "cancel": "Hủy",
+      "confirmDelete": "Xóa"
+    },
+    "tools": {
+      "food": "Thực phẩm",
+      "exercise": "Bài tập",
+      "goals": "Mục tiêu"
+    },
+    "clearConfirm": {
+      "cancel": "Hủy",
+      "clear": "Xóa"
+    },
+    "approval": {
+      "details": "Chi tiết",
+      "done": "Xong"
+    },
+    "voice": {
+      "start": "Đọc chính tả tin nhắn",
+      "stop": "Dừng đọc chính tả",
+      "cancel": "Hủy đọc chính tả",
+      "listening": "Đang nghe…",
+      "starting": "Đang khởi động…",
+      "processing": "Đang chuyển giọng nói thành văn bản…",
+      "unsupported": "Trình duyệt này không hỗ trợ chế độ giọng nói này. Hãy chọn chế độ chuyển giọng nói thành văn bản bằng AI trong phần cài đặt Giọng nói hoặc thử trình duyệt khác. Ứng dụng không tự bật AI.",
+      "permission": "Cho phép truy cập micrô trong cài đặt trình duyệt để đọc chính tả tin nhắn.",
+      "tooLarge": "Bản ghi âm vượt quá 10 MB. Hãy thử đọc tin nhắn ngắn hơn.",
+      "noSpeech": "Không nhận diện được lời nói. Bản nháp vẫn giữ nguyên.",
+      "failed": "Nhập bằng giọng nói thất bại. Bản nháp vẫn giữ nguyên. Hãy kiểm tra kết nối và cài đặt Giọng nói rồi thử lại."
+    }
+  },
+  "medications": {
+    "common": {
+      "saving": "Đang lưu…",
+      "save": "Lưu",
+      "clear": "Xóa",
+      "inactive": "Không hoạt động"
+    },
+    "reports": {
+      "chartWeight": "Cân nặng",
+      "chartEnergy": "Năng lượng",
+      "symptomsColumn": "Triệu chứng"
+    },
+    "locations": {
+      "back": "Quay lại",
+      "chest": "Cơ ngực"
+    },
+    "checkin": {
+      "metric": {
+        "energy": "Năng lượng"
+      }
+    },
+    "cabinet": {
+      "macroLabel_calories": "Calo",
+      "macroLabel_protein": "Chất đạm",
+      "macroLabel_fat": "Chất béo",
+      "createAndAddShort": "Thêm",
+      "todayTab": "Hôm nay"
+    },
+    "calendar": {
+      "allEntries": "Tất cả"
+    },
+    "tabs": {
+      "log": "Ghi chép",
+      "symptoms": "Triệu chứng"
+    },
+    "symptoms": {
+      "clear": "Xóa"
+    },
+    "glp1": {
+      "statusDone": "Xong"
+    },
+    "subtype": {
+      "all": "Tất cả"
+    },
+    "print": {
+      "date": "Ngày",
+      "notSet": "Chưa thiết lập"
+    }
+  },
+  "nav": {
+    "diary": "Nhật ký",
+    "reports": "Báo cáo",
+    "goals": "Mục tiêu",
+    "settings": "Cài đặt",
+    "checkin": "Theo dõi hằng ngày",
+    "foods": "Thực phẩm",
+    "admin": "Quản trị",
+    "cycle": "Chu kỳ",
+    "pregnancy": "Thai kỳ",
+    "medications": "Thuốc",
+    "foodLog": "Nhật ký ăn uống",
+    "wellness": "Sức khỏe",
+    "symptoms": "Triệu chứng",
+    "sparkyFitnessV": "SparkyFitness v{{version}}",
+    "labs": "Kết quả xét nghiệm",
+    "challenges": "Thử thách"
+  },
+  "nutrition": {
+    "calories": "Calo",
+    "protein": "Chất đạm",
+    "carbohydrates": "Carbohydrate",
+    "fat": "Chất béo",
+    "sodium": "Natri",
+    "potassium": "Kali",
+    "sugars": "Đường",
+    "calcium": "Canxi",
+    "iron": "Sắt",
+    "alcohol": "Cồn"
+  },
+  "calculationSettings": {
+    "calories": "Calo",
+    "showNetCarbs": "Hiển thị carb thuần (carb trừ chất xơ)",
+    "showNetCarbsHint": "Khi bật, phần tổng hợp carbohydrate hiển thị tổng lượng carb sau khi trừ chất xơ.",
+    "bmrAlgorithm": "Công thức tính BMR",
+    "bmrAlgorithmHint": "Chọn công thức tính mức chuyển hóa cơ bản của bạn.",
+    "bodyFatAlgorithm": "Công thức tính mỡ cơ thể",
+    "bodyFatAlgorithmHint": "Chọn công thức ước tính tỷ lệ mỡ cơ thể từ các số đo.",
+    "energyUnitHint": "Chọn đơn vị hiển thị năng lượng, ví dụ calo hoặc kilôjun.",
+    "energyUnitLabel": "Đơn vị năng lượng",
+    "energyUnitSaveError": "Lỗi",
+    "energyUnitSaveErrorDesc": "Không cập nhật được đơn vị năng lượng.",
+    "energyUnitSaveSuccess": "Thành công",
+    "energyUnitSaveSuccessDesc": "Đã cập nhật đơn vị năng lượng.",
+    "includeBmrInNetCalories": "Tính BMR vào lượng calo thuần",
+    "includeBmrInNetCaloriesHint": "Khi bật, hệ thống sẽ trừ BMR khỏi tổng lượng calo thuần hằng ngày.",
+    "joules": "Jun",
+    "saveError": "Lỗi",
+    "saveErrorDesc": "Không lưu được cài đặt tính toán.",
+    "saveSuccess": "Thành công",
+    "saveSuccessDesc": "Đã lưu cài đặt tính toán!",
+    "selectBmrAlgorithm": "Chọn công thức tính BMR",
+    "selectBodyFatAlgorithm": "Chọn công thức tính mỡ cơ thể",
+    "selectEnergyUnitPlaceholder": "Chọn đơn vị năng lượng",
+    "useExternalBmr": "Dùng BMR đo được từ nhật ký hoặc thiết bị đồng bộ",
+    "useExternalBmrHint": "Tính năng mặc định tắt và hệ thống dùng công thức bạn đã chọn. Khi bật, BMR bạn ghi hoặc đồng bộ từ cân thông minh hay dịch vụ sức khỏe sẽ thay thế giá trị tính bằng công thức trong ngày đó nếu phù hợp với thể trạng của bạn. Một số thiết bị báo BMR dưới dạng tổng tích lũy trong ngày thay vì tốc độ chuyển hóa, vì vậy bạn cần chủ động bật tính năng này.",
+    "adjustMacrosWithExercise": "Điều chỉnh mục tiêu chất đa lượng theo tỷ lệ khi tập luyện",
+    "adjustMacrosWithExerciseHint": "Khi tập luyện làm tăng hạn mức calo hằng ngày, mục tiêu chất đạm, carbohydrate và chất béo sẽ tăng theo tỷ lệ đã lưu và theo cài đặt cộng lại calo tập luyện. Mục tiêu nhập theo gam được giữ nguyên. Thay đổi áp dụng từ hôm nay."
+  },
+  "aboutDialog": {
+    "close": "Đóng",
+    "title": "Giới thiệu về SparkyFitness",
+    "description1": "SparkyFitness dành cho cả gia đình và có AI hỗ trợ. Cùng nhau theo dõi ăn uống, tập luyện, lượng nước uống và sức khỏe.",
+    "applicationVersion": "Phiên bản ứng dụng: ",
+    "joinDiscord": "Tham gia cộng đồng của chúng tôi trên Discord: ",
+    "moreInfoVisit": "Để biết thêm thông tin, hãy truy cập ",
+    "githubRepo": "kho mã nguồn GitHub",
+    "technologiesUsed": "Công nghệ sử dụng:",
+    "frontend": "Giao diện web:",
+    "backend": "Máy chủ:",
+    "externalApis": "API bên ngoài:",
+    "wgerApi": "API Wger (dữ liệu bài tập)",
+    "foodDataApis": "API dữ liệu thực phẩm:",
+    "nutritionixApi": "API Nutritionix",
+    "fatsecretApi": "API FatSecret",
+    "openFoodFactsApi": "API Open Food Facts",
+    "gotIt": "Đã hiểu",
+    "swissFoodApi": "API Cơ sở dữ liệu thành phần thực phẩm Thụy Sĩ",
+    "usdaApi": "API Cơ sở dữ liệu thực phẩm USDA",
+    "canadianNutrientFileApi": "Cơ sở dữ liệu dinh dưỡng Canada (Bộ Y tế Canada)",
+    "applicationVersion2": "Phiên bản ứng dụng: <strong>{{version}}</strong>",
+    "joinOurCommunityOnDiscord": "Tham gia cộng đồng của chúng tôi trên Discord: <link>discord.gg/vcnMT5cPEA</link>",
+    "forMoreInformationVisitThe": "Để biết thêm thông tin, hãy truy cập <link>kho mã nguồn GitHub</link>."
+  },
+  "exercise": {
+    "calorieLink": {
+      "workoutFallback": "Buổi tập"
+    },
+    "editExerciseEntryDialog": {
+      "weightLabel": "Cân nặng",
+      "exerciseLabel": "Bài tập"
+    },
+    "databaseManager": {
+      "energy": "Năng lượng",
+      "cancel": "Hủy",
+      "delete": "Xóa",
+      "allOwnershipPlaceholder": "Tất cả",
+      "allOwnershipItem": "Tất cả",
+      "details": "Chi tiết"
+    },
+    "importHistoryCSV": {
+      "table": {
+        "exercise": "Bài tập",
+        "date": "Ngày"
+      },
+      "fileTooLarge": "Tệp đã chọn quá lớn. Hãy tải lên tệp nhỏ hơn 25 MB.",
+      "pasteFirst": "Hãy dán dữ liệu CSV trước.",
+      "pastePlaceholder": "Hoặc dán nội dung CSV vào đây...",
+      "parseText": "Đọc dữ liệu đã dán",
+      "clearData": "Xóa dữ liệu",
+      "downloadTemplate": "Tải tệp mẫu",
+      "emptyFile": "Tệp đã chọn không có nội dung."
+    },
+    "exerciseSearch": {
+      "add": "Thêm"
+    },
+    "logExerciseEntryDialog": {
+      "cancel": "Hủy",
+      "saving": "Đang lưu..."
+    },
+    "workoutPlaybackDialog": {
+      "closeKeepDraft": "Đóng",
+      "finishing": "Đang lưu..."
+    },
+    "workoutPlaybackPage": {
+      "columnWeight": "Cân nặng"
+    },
+    "workoutFinishSummary": {
+      "calories": "Calo",
+      "done": "Xong"
+    },
+    "addExerciseDialog": {
+      "sourceLabel": "Nguồn"
+    },
+    "workoutPresetSelector": {
+      "ownership": {
+        "all": "Tất cả"
+      }
+    },
+    "exerciseImportCSV": {
+      "addRow": "Thêm dòng",
+      "uploadCSV": "Tải tệp CSV lên",
+      "downloadTemplate": "Tải tệp mẫu",
+      "clearData": "Xóa dữ liệu",
+      "loadedRecords": "Đã tải {{count}} bản ghi.",
+      "actions": "Thao tác",
+      "deleteRow": "Xóa dòng",
+      "importing": "Đang nhập...",
+      "importError": "Lỗi nhập dữ liệu",
+      "emptyFile": "Tệp đã chọn không có nội dung.",
+      "invalidCSVFormat": "Định dạng CSV không hợp lệ",
+      "noDataFound": "Không tìm thấy dữ liệu",
+      "noDataFoundDescription": "Tệp CSV có tiêu đề cột nhưng không có dòng dữ liệu.",
+      "validationError": "Lỗi kiểm tra dữ liệu",
+      "nameEmptyError": "Trường 'name' không được để trống.",
+      "reparsePending": "Vui lòng chờ",
+      "reparsePendingDescription": "Hệ thống vẫn đang xử lý thay đổi định dạng. Hãy thử lại sau giây lát.",
+      "fileTooLarge": "Tệp đã chọn quá lớn. Hãy tải lên tệp nhỏ hơn 25 MB."
+    },
+    "importFit": {
+      "importing": "Đang nhập...",
+      "dateColumn": "Ngày",
+      "detailsColumn": "Chi tiết"
+    },
+    "alternatives": {
+      "retry": "Thử lại"
+    }
+  },
+  "exerciseCard": {
+    "title": "Bài tập",
+    "caloriesUnit": "Calo",
+    "weightLabel": "Cân nặng",
+    "saveChanges": "Lưu thay đổi"
+  },
+  "settings": {
+    "preferences": {
+      "items": "{{count}} mục",
+      "energyUnit": "Đơn vị năng lượng",
+      "successTitle": "Thành công",
+      "sunday": "Chủ nhật",
+      "monday": "Thứ Hai",
+      "tuesday": "Thứ Ba",
+      "wednesday": "Thứ Tư",
+      "thursday": "Thứ Năm",
+      "friday": "Thứ Sáu",
+      "saturday": "Thứ Bảy"
+    },
+    "aiService": {
+      "globalSettings": {
+        "cancel": "Hủy",
+        "edit": "Chỉnh sửa",
+        "delete": "Xóa",
+        "saveChanges": "Lưu thay đổi",
+        "error": "Lỗi",
+        "success": "Thành công"
+      },
+      "userSettings": {
+        "cancel": "Hủy",
+        "edit": "Chỉnh sửa",
+        "delete": "Xóa",
+        "saveChanges": "Lưu thay đổi",
+        "active": "Đang hoạt động",
+        "error": "Lỗi",
+        "success": "Thành công"
+      },
+      "test": {
+        "successTitle": "Thành công"
+      }
+    },
+    "waterContainerManager": {
+      "food": "Thực phẩm"
+    },
+    "heartRateZones": {
+      "save": "Lưu"
+    },
+    "profileInformation": {
+      "pickADate": "Chọn ngày",
+      "other": "Khác",
+      "saving": "Đang lưu..."
+    },
+    "cycle": {
+      "successTitle": "Thành công",
+      "errorTitle": "Lỗi"
+    },
+    "familyAccess": {
+      "statusInactive": "Không hoạt động",
+      "statusActive": "Đang hoạt động"
+    },
+    "cnf": {
+      "sourceLabel": "Nguồn"
+    },
+    "tabs": {
+      "wellness": "Sức khỏe"
+    },
+    "mcpServer": {
+      "details": "Chi tiết"
+    },
+    "calorieCycling": {
+      "today": "Hôm nay"
+    }
+  },
+  "admin": {
+    "oidcSettings": {
+      "cancel": "Hủy",
+      "save": "Lưu",
+      "active": "Đang hoạt động",
+      "actions": "Thao tác",
+      "error": "Lỗi"
+    },
+    "userManagement": {
+      "email": "Email",
+      "deleteUser": "Xóa",
+      "admin": "Quản trị",
+      "active": "Đang hoạt động",
+      "actions": "Thao tác"
+    },
+    "authenticationSettings": {
+      "error": "Lỗi",
+      "errorLoadingSettings": "Lỗi"
+    },
+    "backupSettings": {
+      "error": "Lỗi"
+    },
+    "challenges": {
+      "title": "Thử thách"
+    }
+  },
+  "goals": {
+    "goalsSettings": {
+      "calories": "Calo",
+      "edit": "Chỉnh sửa",
+      "delete": "Xóa",
+      "exercise": "Bài tập",
+      "saving": "Đang lưu...",
+      "active": "Đang hoạt động",
+      "pickADate": "Chọn ngày",
+      "yes": "Có",
+      "no": "Không",
+      "goalWeightClear": "Xóa",
+      "error": "Lỗi",
+      "success": "Thành công"
+    }
+  },
+  "common": {
+    "add": "Thêm",
+    "cancel": "Hủy",
+    "breakfast": "Bữa sáng",
+    "lunch": "Bữa trưa",
+    "dinner": "Bữa tối",
+    "snacks": "Bữa phụ",
+    "back": "Quay lại",
+    "close": "Đóng",
+    "delete": "Xóa",
+    "edit": "Chỉnh sửa",
+    "next": "Tiếp theo",
+    "save": "Lưu",
+    "weight": "Cân nặng",
+    "workout": "Buổi tập",
+    "caloriesUnit": "Calo",
+    "kcalUnit": "kcal",
+    "kJUnit": "kJ",
+    "retry": "Thử lại",
+    "error": "Lỗi",
+    "success": "Thành công",
+    "yes": "Có",
+    "no": "Không",
+    "date": "Ngày",
+    "loading": "Đang tải...",
+    "today": "Hôm nay",
+    "yesterday": "Hôm qua",
+    "tomorrow": "Ngày mai",
+    "source": "Nguồn",
+    "saving": "Đang lưu...",
+    "saveChanges": "Lưu thay đổi",
+    "active": "Đang hoạt động",
+    "pickADate": "Chọn ngày",
+    "pickTime": "Chọn giờ",
+    "pickDateTime": "Chọn ngày và giờ",
+    "monday": "Thứ Hai",
+    "tuesday": "Thứ Ba",
+    "wednesday": "Thứ Tư",
+    "thursday": "Thứ Năm",
+    "friday": "Thứ Sáu",
+    "saturday": "Thứ Bảy",
+    "sunday": "Chủ nhật",
+    "indefinite": "Không thời hạn",
+    "errorOccurred": "Đã xảy ra lỗi",
+    "confirm": "Xác nhận",
+    "notApplicable": "Không áp dụng",
+    "totalSets": "Tổng số hiệp",
+    "actions": "Thao tác",
+    "advanced": "Nâng cao",
+    "avgHrUnit": "Nhịp tim TB"
+  },
+  "diary": {
+    "bloodAlcohol": {
+      "inputs": {
+        "weight": "Cân nặng"
+      }
+    },
+    "exercise": "Bài tập",
+    "nutrientLabels": {
+      "protein": "Chất đạm",
+      "fat": "Chất béo"
+    },
+    "editExerciseEntryDialog": {
+      "steps": "Số bước",
+      "exercise": "Bài tập",
+      "clear": "Xóa"
+    },
+    "widgets": {
+      "done": "Xong"
+    },
+    "logExerciseEntryDialog": {
+      "clear": "Xóa"
+    },
+    "workoutPlaybackSummary": {
+      "clear": "Xóa"
+    }
+  },
+  "checkIn": {
+    "cancelEdit": "Hủy",
+    "weight": "Cân nặng",
+    "steps": "Số bước",
+    "photos": {
+      "back": "Quay lại"
+    },
+    "exercise": "Bài tập",
+    "tabs": {
+      "sleep": "Giấc ngủ",
+      "symptoms": "Triệu chứng",
+      "oralCare": "Chăm sóc răng miệng"
+    },
+    "neck": "Cơ cổ",
+    "saving": "Đang lưu..."
+  },
+  "mindfulness": {
+    "actions": {
+      "cancel": "Hủy",
+      "log": "Ghi chép",
+      "saving": "Đang lưu...",
+      "logManual": "Ghi buổi tập",
+      "breathe": "Tập thở",
+      "timer": "Hẹn giờ",
+      "edit": "Chỉnh sửa buổi tập",
+      "delete": "Xóa buổi tập"
+    },
+    "deleteDialog": {
+      "confirm": "Xóa",
+      "title": "Xóa buổi thực hành chánh niệm",
+      "description": "Bạn có chắc muốn xóa buổi thực hành chánh niệm này? Thao tác này không thể hoàn tác.",
+      "deleting": "Đang xóa..."
+    },
+    "types": {
+      "other": "Khác",
+      "meditation": "Thiền",
+      "breathwork": "Tập thở",
+      "reflection": "Suy ngẫm",
+      "walking": "Đi bộ chánh niệm",
+      "yoga": "Yoga"
+    },
+    "title": "Chánh niệm",
+    "stats": {
+      "totalMinutes": "Số phút thực hành chánh niệm hôm nay",
+      "sessionCount": "Số buổi",
+      "recorded_other": "buổi đã ghi"
+    },
+    "pacer": {
+      "title": "Thở theo nhịp",
+      "subtitle": "Hướng dẫn tập thở",
+      "hide": "Ẩn công cụ đếm nhịp",
+      "launch": "Mở công cụ đếm nhịp",
+      "boxName": "Thở hình hộp",
+      "boxDesc": "Tập trung và giảm căng thẳng",
+      "relaxName": "Thở thư giãn 4-7-8",
+      "relaxDesc": "Thư giãn sâu và chuẩn bị đi ngủ",
+      "coherenceName": "Thở cộng hưởng",
+      "coherenceDesc": "Tăng tối đa HRV",
+      "inhale": "Hít vào",
+      "hold": "Nín thở",
+      "exhale": "Thở ra",
+      "rest": "Nghỉ",
+      "ready": "Sẵn sàng",
+      "begin": "Bắt đầu tập thở",
+      "complete": "Hoàn tất",
+      "complete2": "Hoàn tất ({{breathElapsed}})"
+    },
+    "timer": {
+      "title": "Hẹn giờ thiền",
+      "subtitle": "Thiền tự do hoặc có hẹn giờ",
+      "heading": "Hẹn giờ buổi thiền",
+      "description": "Tập trung trong yên lặng, ứng dụng tự ghi nhận khi kết thúc",
+      "hide": "Ẩn bộ hẹn giờ",
+      "launch": "Mở bộ hẹn giờ",
+      "start": "Bắt đầu hẹn giờ",
+      "resume": "Tiếp tục",
+      "pause": "Tạm dừng",
+      "saveAndFinish": "Lưu và kết thúc"
+    },
+    "history": {
+      "title": "Các buổi tập hôm nay",
+      "subtitle": "Dữ liệu nhập từ thiết bị đeo và các mục ghi thủ công ngày {{date}}",
+      "loading": "Đang tải dữ liệu chánh niệm...",
+      "emptyTitle": "Chưa ghi buổi thực hành chánh niệm nào cho ngày này",
+      "emptyDescription": "Dành 5 phút tập thở, thiền hoặc ghi một buổi tập từ Apple Health / Garmin."
+    },
+    "dialog": {
+      "editTitle": "Chỉnh sửa buổi thực hành chánh niệm",
+      "createTitle": "Ghi buổi thực hành chánh niệm",
+      "minutes": "Phút",
+      "seconds": "Giây",
+      "type": "Loại",
+      "hrAvg": "Nhịp tim trung bình (nhịp/phút)",
+      "hrv": "HRV RMSSD (ms)",
+      "hrStart": "Nhịp tim lúc bắt đầu (nhịp/phút)",
+      "hrEnd": "Nhịp tim lúc kết thúc (nhịp/phút)",
+      "notes": "Ghi chú",
+      "notesPlaceholder": "Bạn cảm thấy thế nào trong buổi này?",
+      "save": "Lưu buổi tập",
+      "update": "Cập nhật buổi tập"
+    }
+  },
+  "moodMeter": {
+    "energy": "Năng lượng",
+    "noMoodSelected": "Chưa chọn tâm trạng",
+    "clearMood": "Bỏ chọn tâm trạng",
+    "energyLow": "Kiệt sức",
+    "energyHigh": "Tràn đầy năng lượng",
+    "focus": "Mức độ tập trung",
+    "focusLow": "Xao nhãng",
+    "focusHigh": "Rất tập trung",
+    "howAreYouFeelingToday": "Hôm nay bạn cảm thấy thế nào?",
+    "neutral": "Bình thường",
+    "tired": "Mệt mỏi",
+    "sad": "Buồn",
+    "angry": "Tức giận",
+    "worried": "Lo lắng",
+    "thoughtful": "Trầm tư",
+    "calm": "Bình tĩnh",
+    "confident": "Tự tin",
+    "happy": "Vui vẻ",
+    "excited": "Hào hứng",
+    "addCustom": "Thêm tâm trạng tùy chỉnh",
+    "addMood": "Thêm tâm trạng",
+    "deleteAllHistory": "Xóa cả khỏi tất cả mục đã ghi trước đây",
+    "deleteDesc": "Tâm trạng này sẽ biến mất khỏi danh sách lựa chọn. Các mục đã ghi vẫn giữ tâm trạng này trừ khi bạn chọn xóa ở mọi nơi.",
+    "deleteTitle": "Xóa tâm trạng này?",
+    "intensity": "Tâm trạng chung",
+    "manage": "Quản lý",
+    "manageMoods": "Quản lý tâm trạng",
+    "moodName": "Tên tâm trạng",
+    "moods": "Tâm trạng",
+    "showHide": "Hiện hoặc ẩn tâm trạng",
+    "energetic": "Năng động",
+    "sensitive": "Nhạy cảm",
+    "low": "Ít năng lượng",
+    "anxious": "Bồn chồn",
+    "irritable": "Dễ cáu",
+    "showMood": "Hiện tâm trạng",
+    "hideMood": "Ẩn tâm trạng",
+    "deleteMood": "Xóa tâm trạng"
+  },
+  "sleepEntrySection": {
+    "cancel": "Hủy",
+    "save": "Lưu",
+    "edit": "Chỉnh sửa",
+    "delete": "Xóa",
+    "error": "Lỗi",
+    "sleepTracking": "Theo dõi giấc ngủ",
+    "sleepSession": "Giấc ngủ {{sessionNumber}}",
+    "bedtime": "Giờ đi ngủ",
+    "wakeTime": "Giờ thức dậy",
+    "addAnotherSleepSession": "Thêm giấc ngủ khác",
+    "savingSleep": "Đang lưu giấc ngủ...",
+    "saveSleep": "Lưu giấc ngủ",
+    "sleepEntryFor": "Nhật ký giấc ngủ ngày {{date}}",
+    "mustBeLoggedInToSaveSleepData": "Bạn cần đăng nhập để lưu dữ liệu giấc ngủ",
+    "enterBedtimeAndWakeTime": "Hãy nhập cả giờ đi ngủ và giờ thức dậy cho từng giấc ngủ.",
+    "failedToSaveSleepEntry": "Không lưu được mục nhật ký giấc ngủ",
+    "newSessionStagesUpdatedLocally": "Các giai đoạn và thời điểm của giấc ngủ mới đã được cập nhật cục bộ. Hãy nhớ lưu mục nhật ký giấc ngủ chính.",
+    "newSessionStagesDiscarded": "Đã bỏ các thay đổi về giai đoạn của giấc ngủ mới.",
+    "stagesUpdatedSuccessfully": "Đã cập nhật các giai đoạn và thời điểm của giấc ngủ!",
+    "failedToUpdateSleepStages": "Không cập nhật được các giai đoạn và thời điểm của giấc ngủ",
+    "sleepEntryDeletedSuccessfully": "Đã xóa mục nhật ký giấc ngủ!",
+    "failedToDeleteSleepEntry": "Không xóa được mục nhật ký giấc ngủ",
+    "avgOvernightHrv": "HRV trung bình",
+    "avgSleepStress": "Mức căng thẳng trung bình",
+    "avgSpO2": "SpO2 trung bình",
+    "awake": "Thức",
+    "deepSleep": "Ngủ sâu",
+    "failedToLoadSleepEntries": "Không tải được nhật ký giấc ngủ",
+    "lightSleep": "Ngủ nông",
+    "remSleep": "REM",
+    "restingHR": "Nhịp tim lúc nghỉ",
+    "sleepEntriesSavedSuccessfully": "Đã lưu nhật ký giấc ngủ!"
+  },
+  "foodDatabaseManager": {
+    "cancel": "Hủy",
+    "delete": "Xóa",
+    "all": "Tất cả"
+  },
+  "mealManagement": {
+    "delete": "Xóa",
+    "all": "Tất cả",
+    "failedToLoadMeals": "Không tải được các bữa ăn.",
+    "failedToLoadRecentMeals": "Không tải được các bữa ăn gần đây.",
+    "failedToLoadTopMeals": "Không tải được các bữa ăn thường dùng.",
+    "failedToDeleteMeal": "Không xóa được bữa ăn: {{errorMessage}}",
+    "couldNotCheckMealUsage": "Không kiểm tra được bữa ăn đang được dùng ở đâu.",
+    "mealSavedSuccessfully": "Đã lưu bữa ăn “{{mealName}}”.",
+    "couldNotLoadMealDetails": "Không tải được thông tin chi tiết của bữa ăn.",
+    "mealSharedPublicly": "Đã chia sẻ công khai bữa ăn.",
+    "failedToShareMeal": "Không chia sẻ được bữa ăn: {{errorMessage}}",
+    "mealUnshared": "Đã ngừng chia sẻ bữa ăn.",
+    "failedToUnshareMeal": "Không ngừng chia sẻ được bữa ăn: {{errorMessage}}",
+    "manageMeals": "Quản lý bữa ăn",
+    "createNewMeal": "Tạo bữa ăn mới",
+    "searchMealsPlaceholder": "Tìm bữa ăn...",
+    "myMeals": "Bữa ăn của tôi",
+    "family": "Gia đình",
+    "public": "Công khai",
+    "needsReview": "Cần xem lại",
+    "noMealsFound": "Chưa có bữa ăn. Hãy tạo một bữa ăn mới!",
+    "noDescription": "Không có mô tả",
+    "unshareMeal": "Ngừng chia sẻ bữa ăn",
+    "shareMeal": "Chia sẻ bữa ăn",
+    "editMeal": "Chỉnh sửa bữa ăn",
+    "duplicateMeal": "Nhân bản bữa ăn",
+    "deleteMeal": "Xóa bữa ăn",
+    "viewMealDetails": "Xem chi tiết bữa ăn",
+    "editMealDialogTitle": "Chỉnh sửa bữa ăn",
+    "createNewMealDialogTitle": "Tạo bữa ăn mới",
+    "duplicateMealDialogTitle": "Nhân bản bữa ăn",
+    "copySuffix": "(bản sao)",
+    "editMealDialogDescription": "Chỉnh sửa thông tin chi tiết của bữa ăn.",
+    "createNewMealDialogDescription": "Thêm thực phẩm để tạo bữa ăn mới.",
+    "duplicateMealDialogDescription": "Chỉnh sửa thông tin và lưu thành bữa ăn mới. Bữa ăn gốc được giữ nguyên.",
+    "noDescriptionProvided": "Chưa có mô tả.",
+    "foodsInThisMeal": "Thực phẩm trong bữa ăn này:",
+    "noFoodsAddedToMealYet": "Bữa ăn này chưa có thực phẩm nào.",
+    "deleteMealDialogTitle": "Xóa bữa ăn",
+    "usedByOtherUsersWarning": "Người dùng khác đang dùng bữa ăn này trong kế hoạch của họ. Bạn chỉ có thể ẩn bữa ăn để ngăn việc sử dụng sau này.",
+    "usedByCurrentUserWarning": "Bữa ăn này đang được dùng trong kế hoạch của bạn. Nếu xóa, bữa ăn sẽ bị gỡ khỏi các kế hoạch đó.",
+    "confirmPermanentDelete": "Bạn có chắc muốn xóa vĩnh viễn bữa ăn này?",
+    "hide": "Ẩn",
+    "addToFavorites": "Thêm vào mục yêu thích",
+    "failedToCreateMeal": "Không tạo được bữa ăn.",
+    "failedToCreateMealPlan": "Không tạo được kế hoạch bữa ăn.",
+    "failedToDeleteMealPlan": "Không xóa được kế hoạch bữa ăn.",
+    "failedToDuplicateMealPlan": "Không nhân bản được kế hoạch bữa ăn.",
+    "failedToLoadDeletionImpact": "Không tải được thông tin về ảnh hưởng của việc xóa bữa ăn.",
+    "failedToLoadMealDetails": "Không tải được thông tin chi tiết của bữa ăn.",
+    "failedToUpdateMeal": "Không cập nhật được bữa ăn.",
+    "failedToUpdateMealPlan": "Không cập nhật được kế hoạch bữa ăn.",
+    "mealCreatedSuccessfully": "Đã tạo bữa ăn.",
+    "mealDeletedSuccessfully": "Đã xóa bữa ăn.",
+    "mealPlanCreatedSuccessfully": "Đã tạo kế hoạch bữa ăn.",
+    "mealPlanDeletedSuccessfully": "Đã xóa kế hoạch bữa ăn.",
+    "mealPlanDuplicatedSuccessfully": "Đã nhân bản kế hoạch bữa ăn.",
+    "mealPlanUpdatedSuccessfully": "Đã cập nhật kế hoạch bữa ăn.",
+    "mealUpdatedSuccessfully": "Đã cập nhật bữa ăn.",
+    "meals": "bữa ăn",
+    "name": "Tên",
+    "removeFromFavorites": "Bỏ khỏi mục yêu thích",
+    "createMeal": "Tạo bữa ăn",
+    "notes": "Ghi chú"
+  },
+  "workoutPresetForm": {
+    "weightLabel": "Cân nặng",
+    "validationErrorTitle": "Lỗi kiểm tra dữ liệu"
+  },
+  "addWorkoutPlanDialog": {
+    "cancelButton": "Hủy",
+    "exerciseSingular": "Bài tập",
+    "validationErrorTitle": "Lỗi kiểm tra dữ liệu",
+    "errorToastTitle": "Lỗi"
+  },
+  "reports": {
+    "sleepTab": "Giấc ngủ",
+    "foodDiaryExportHeaders": {
+      "food": "Thực phẩm",
+      "calories": "Calo",
+      "date": "Ngày"
+    },
+    "bodyMeasurementsExportHeaders": {
+      "steps": "Số bước",
+      "date": "Ngày"
+    },
+    "activityReportLapTable": {
+      "calories": "Calo",
+      "avgHR": "Nhịp tim TB"
+    },
+    "activityReport": {
+      "calories": "Calo",
+      "lapTableCaloriesHeader": "Calo"
+    },
+    "weight": "Cân nặng",
+    "glucose": {
+      "layerMeal": "Thực phẩm",
+      "layerExercise": "Bài tập",
+      "layerSleep": "Giấc ngủ",
+      "source": "Nguồn",
+      "layerMedication": "Thuốc",
+      "layerAlcohol": "Cồn"
+    },
+    "errorToastTitle": "Lỗi",
+    "exerciseEntriesExportHeaders": {
+      "date": "Ngày"
+    },
+    "customMeasurementsExportHeaders": {
+      "date": "Ngày"
+    },
+    "medicationsTab": "Thuốc",
+    "notApplicable": "Không áp dụng",
+    "neck": "Cơ cổ",
+    "symptomsTab": "Triệu chứng",
+    "oralCareTab": "Chăm sóc răng miệng"
+  },
+  "exerciseReportsDashboard": {
+    "workout": "Buổi tập",
+    "weight": "Cân nặng",
+    "neck": "Cơ cổ"
+  },
+  "reportsTables": {
+    "exercise": "Bài tập",
+    "weight": "Cân nặng",
+    "steps": "Số bước",
+    "food": "Thực phẩm",
+    "date": "Ngày",
+    "neck": "Cơ cổ"
+  },
+  "nutritionCharts": {
+    "calories": "Calo",
+    "protein": "Chất đạm",
+    "carbs": "Carbohydrate",
+    "fat": "Chất béo",
+    "sodium": "Natri",
+    "potassium": "Kali",
+    "sugars": "Đường",
+    "calcium": "Canxi",
+    "iron": "Sắt",
+    "saturated_fat": "Chất béo bão hòa",
+    "polyunsaturated_fat": "Chất béo không bão hòa đa",
+    "monounsaturated_fat": "Chất béo không bão hòa đơn",
+    "trans_fat": "Chất béo chuyển hóa",
+    "cholesterol": "Cholesterol",
+    "dietary_fiber": "Chất xơ",
+    "vitamin_a": "Vitamin A",
+    "vitamin_c": "Vitamin C"
+  },
+  "muscleGroups": {
+    "back": "Quay lại",
+    "chest": "Cơ ngực",
+    "shoulders": "Cơ vai",
+    "biceps": "Cơ tay trước",
+    "triceps": "Cơ tam đầu",
+    "calves": "Cơ bắp chân",
+    "forearms": "Cơ cẳng tay",
+    "legs": "Chân",
+    "abs": "Cơ bụng"
+  },
+  "workoutReport": {
+    "exercise": "Bài tập",
+    "weight": "Cân nặng"
+  },
+  "exerciseHistoryDisplay": {
+    "exerciseImageAlt": "Bài tập"
+  },
+  "logExerciseEntryDialog": {
+    "weightLabel": "Cân nặng",
+    "cancel": "Hủy",
+    "saving": "Đang lưu...",
+    "successTitle": "Thành công",
+    "errorTitle": "Lỗi"
+  },
+  "exerciseSearch": {
+    "searchButton": "Tìm kiếm",
+    "loading": "Đang tải...",
+    "ownership": {
+      "all": "Tất cả"
+    }
+  },
+  "customCategoryManager": {
+    "editCategoryButton": "Chỉnh sửa",
+    "deleteCategoryButton": "Xóa"
+  },
+  "customFoodForm": {
+    "caloriesLabel": "Calo",
+    "cancelButton": "Hủy",
+    "saving": "Đang lưu..."
+  },
+  "customMeasurements": {
+    "saveButton": "Lưu",
+    "savingButton": "Đang lưu..."
+  },
+  "customNutritionForm": {
+    "caloriesLabel": "Calo",
+    "cancelButton": "Hủy",
+    "saveChangesButton": "Lưu thay đổi",
+    "savingButton": "Đang lưu..."
+  },
+  "sleepScience": {
+    "weight": "Cân nặng",
+    "energy": "Năng lượng",
+    "zone_sleep": "Giấc ngủ",
+    "date": "Ngày"
+  },
+  "onboarding": {
+    "continue": "Tiếp tục",
+    "diet": {
+      "carbohydrates": "Carbohydrate",
+      "protein": "Chất đạm",
+      "fat": "Chất béo"
+    },
+    "nutrients": {
+      "carbohydrates": "Carbohydrate",
+      "protein": "Chất đạm",
+      "sodium": "Natri",
+      "potassium": "Kali",
+      "calcium": "Canxi",
+      "iron": "Sắt"
+    },
+    "dietApproach": {
+      "carbohydrates": "Carbohydrate",
+      "protein": "Chất đạm",
+      "fat": "Chất béo"
+    },
+    "foodSourcesStep": {
+      "continue": "Tiếp tục"
+    },
+    "onBoardingSteps": {
+      "continue": "Tiếp tục"
+    },
+    "pickDate": "Chọn ngày",
+    "nutrientGoals": {
+      "sodium": "Natri",
+      "potassium": "Kali",
+      "calcium": "Canxi",
+      "iron": "Sắt"
+    }
+  },
+  "cycle": {
+    "log": {
+      "energy": "Năng lượng",
+      "glance": {
+        "sleep": "Giấc ngủ",
+        "water": "Nước",
+        "weight": "Cân nặng"
+      },
+      "moods": "Tâm trạng",
+      "symptoms": "Triệu chứng"
+    },
+    "care": {
+      "add": "Thêm",
+      "delete": "Xóa"
+    },
+    "tabs": {
+      "today": "Hôm nay",
+      "log": "Ghi chép"
+    }
+  },
+  "healthDataImport": {
+    "sleep": "Giấc ngủ",
+    "fileTooLarge": "Tệp đã chọn quá lớn. Hãy tải lên tệp nhỏ hơn 25 MB.",
+    "addRow": "Thêm dòng",
+    "clearData": "Xóa",
+    "downloadTemplate": "Tải tệp mẫu",
+    "emptyFile": "Tệp đã chọn không có nội dung.",
+    "importError": "Lỗi nhập dữ liệu",
+    "importing": "Đang nhập...",
+    "uploadCSV": "Tải tệp CSV lên",
+    "mood": "Tâm trạng"
+  },
+  "csvImport": {
+    "cancel": "Hủy",
+    "advanced": "Nâng cao",
+    "confirmMapping": "Xác nhận"
+  },
+  "auth": {
+    "signOut": "Đăng xuất",
+    "signIn": "Đăng nhập",
+    "signUp": "Đăng ký",
+    "email": "Email",
+    "password": "Mật khẩu",
+    "forgotPassword": "Quên mật khẩu?",
+    "magicLinkRequestDialog": {
+      "email": "Email"
+    },
+    "forgotPasswordPage": {
+      "email": "Email"
+    },
+    "successTitle": "Thành công"
+  },
+  "pregnancy": {
+    "vitals": {
+      "cancel": "Hủy",
+      "edit": "Chỉnh sửa",
+      "save": "Lưu",
+      "log": "Ghi chép"
+    },
+    "safety": {
+      "food": "Thực phẩm",
+      "meds": "Thuốc"
+    }
+  },
+  "workout": {
+    "calories": "Calo",
+    "weight": "Cân nặng"
+  },
+  "foodPhoto": {
+    "columns": {
+      "calories": "Calo",
+      "protein": "Chất đạm",
+      "fat": "Chất béo"
+    },
+    "mode": {
+      "mealName": "Tên bữa ăn"
+    }
+  },
+  "waterContainerManager": {
+    "cancel": "Hủy",
+    "edit": "Chỉnh sửa",
+    "tabWater": "Nước",
+    "saveChanges": "Lưu thay đổi"
+  },
+  "healthMetrics": {
+    "weight": "Cân nặng",
+    "steps": "Số bước",
+    "neck": "Cơ cổ"
+  },
+  "exerciseAnalytics": {
+    "finder": {
+      "search": "Tìm kiếm",
+      "avgHeartRate": "Nhịp tim TB"
+    },
+    "volume": {
+      "calories": "Calo"
+    },
+    "records": {
+      "sportGroups": {
+        "other": "Khác"
+      }
+    },
+    "views": {
+      "allShort": "Tất cả"
+    }
+  },
+  "workoutFeedback": {
+    "saving": "Đang lưu…"
+  },
+  "symptoms": {
+    "chips": {
+      "add": "Thêm",
+      "save": "Lưu"
+    },
+    "detail": {
+      "delete": "Xóa",
+      "edit": "Chỉnh sửa"
+    },
+    "map": {
+      "back": "Quay lại"
+    },
+    "form": {
+      "cancel": "Hủy",
+      "saving": "Đang lưu…",
+      "save": "Lưu"
+    },
+    "triggerGroups": {
+      "sleep": "Giấc ngủ",
+      "other": "Khác"
+    },
+    "report": {
+      "col": {
+        "water": "Nước"
+      }
+    },
+    "builtIn": {
+      "sleep": "Giấc ngủ",
+      "neck": "Cơ cổ",
+      "shoulders": "Cơ vai",
+      "chest": "Cơ ngực",
+      "alcohol": "Cồn",
+      "visual": "Hình ảnh",
+      "other": "Khác"
+    },
+    "categories": {
+      "other": "Khác"
+    },
+    "manage": {
+      "tabSymptoms": "Triệu chứng"
+    },
+    "history": {
+      "cycle": "Chu kỳ"
+    },
+    "hub": {
+      "title": "Triệu chứng"
+    }
+  },
+  "exercises": {
+    "workoutPresetSelector": {
+      "exercise": "Bài tập",
+      "all": "Tất cả"
+    },
+    "exerciseImportCSV": {
+      "true": "Đúng",
+      "false": "Sai"
+    },
+    "exerciseSearch": {
+      "all": "Tất cả"
+    }
+  },
+  "foodSearch": {
+    "nutrientGrid": {
+      "protein": "Chất đạm",
+      "fat": "Chất béo"
+    },
+    "all": "Tất cả"
+  },
+  "fitnessFatigue": {
+    "factor": {
+      "sleep": "Giấc ngủ"
+    }
+  },
+  "trainingPrograms": {
+    "calendar": {
+      "due": "Tiếp theo",
+      "legendNext": "Tiếp theo",
+      "done": "Xong",
+      "legendDone": "Xong",
+      "today": "Hôm nay"
+    },
+    "card": {
+      "goalClear": "Xóa"
+    },
+    "start": {
+      "pickDate": "Chọn ngày"
+    }
+  },
+  "compareReport": {
+    "groups": {
+      "sleep": "Giấc ngủ",
+      "food": "Thực phẩm"
+    },
+    "metrics": {
+      "energy": "Năng lượng",
+      "calories": "Calo",
+      "protein": "Chất đạm",
+      "fat": "Chất béo",
+      "steps": "Số bước",
+      "mood": "Tâm trạng",
+      "alcohol": "Cồn"
+    },
+    "logged": {
+      "weight": "Cân nặng",
+      "sleep": "Giấc ngủ"
+    },
+    "screen": {
+      "retry": "Thử lại"
+    },
+    "since": {
+      "pickDate": "Chọn ngày"
+    },
+    "days": {
+      "yes": "Có",
+      "no": "Không"
+    }
+  },
+  "plates": {
+    "plateWeight": "Cân nặng",
+    "barKind": {
+      "barbell": "Tạ đòn"
+    }
+  },
+  "heartRate": {
+    "legendSleep": "Giấc ngủ",
+    "legendWorkout": "Buổi tập",
+    "zoomAll": "Tất cả"
+  },
+  "oralCare": {
+    "actions": {
+      "edit": "Chỉnh sửa",
+      "delete": "Xóa"
+    },
+    "title": "Chăm sóc răng miệng",
+    "types": {
+      "other": "Khác"
+    }
+  },
+  "challenges": {
+    "metrics": {
+      "steps": "Số bước"
+    },
+    "units": {
+      "steps": "Số bước"
+    },
+    "title": "Thử thách",
+    "state": {
+      "active": "Đang hoạt động"
+    },
+    "sports": {
+      "other": "Khác"
+    }
+  },
+  "muscles": {
+    "abdominals": "Cơ bụng",
+    "abductors": "Nhóm cơ dạng",
+    "adductors": "Nhóm cơ khép",
+    "biceps": "Cơ tay trước",
+    "calves": "Cơ bắp chân",
+    "chest": "Cơ ngực",
+    "forearms": "Cơ cẳng tay",
+    "glutes": "Cơ mông",
+    "hamstrings": "Cơ đùi sau",
+    "lats": "Cơ xô",
+    "lower back": "Cơ lưng dưới",
+    "middle back": "Cơ lưng giữa",
+    "neck": "Cơ cổ",
+    "quadriceps": "Cơ đùi trước",
+    "shoulders": "Cơ vai",
+    "traps": "Cơ thang",
+    "triceps": "Cơ tam đầu"
+  },
+  "equipment": {
+    "barbell": "Tạ đòn",
+    "dumbbell": "Tạ tay",
+    "kettlebells": "Tạ ấm",
+    "cable": "Máy cáp",
+    "machine": "Máy tập",
+    "bands": "Dây kháng lực",
+    "body only": "Chỉ dùng trọng lượng cơ thể",
+    "medicine ball": "Bóng tạ",
+    "exercise ball": "Bóng tập",
+    "foam roll": "Con lăn massage",
+    "e-z curl bar": "Thanh tạ E-Z",
+    "other": "Khác"
+  },
+  "labs": {
+    "markers": {
+      "sodium": "Natri",
+      "potassium": "Kali",
+      "calcium": "Canxi",
+      "iron": "Sắt"
+    }
+  },
+  "healthActivityTypes": {
+    "other": "Khác"
+  },
+  "coaches": {
+    "aboutMe": {
+      "notSet": "Chưa thiết lập"
+    },
+    "diets": {
+      "other": "Khác"
+    },
+    "pause": {
+      "reasons": {
+        "other": "Khác"
+      }
+    },
+    "names": {
+      "habits": "Thói quen"
+    },
+    "suggestion": {
+      "apply": "Áp dụng"
+    },
+    "questions": {
+      "yes": "Có"
+    },
+    "weekdays": {
+      "0": "Chủ nhật",
+      "1": "Thứ Hai",
+      "2": "Thứ Ba",
+      "3": "Thứ Tư",
+      "4": "Thứ Năm",
+      "5": "Thứ Sáu",
+      "6": "Thứ Bảy"
+    }
+  },
+  "barcodeLookup": {
+    "title": "Kết quả tra mã vạch",
+    "yourFoods": "Thực phẩm của bạn",
+    "fallback": "Nguồn dự phòng",
+    "basis": "Trên mỗi {{quantity}} {{unit}}",
+    "protein": "Chất đạm: {{value}} g",
+    "carbs": "Carbohydrate: {{value}} g",
+    "fat": "Chất béo: {{value}} g",
+    "sourceFailed": "Không kết nối được với nguồn này.",
+    "sourceNotFound": "Không tìm thấy sản phẩm trong nguồn này.",
+    "useFood": "Dùng thực phẩm này",
+    "notFound": "Không tìm thấy sản phẩm. Hãy kiểm tra các nguồn khác hoặc thêm thực phẩm thủ công.",
+    "otherSources": "Nguồn khác",
+    "loading": "Đang kiểm tra các nguồn khác…",
+    "alternativesFailed": "Không tải được các nguồn khác.",
+    "retry": "Thử lại",
+    "noAlternatives": "Không có nguồn nào khác.",
+    "useSource": "Dùng nguồn này"
+  },
+  "numericInput": {
+    "mathHint": "Hỗ trợ +, -, *, / và dấu ngoặc, ví dụ: 30*5.",
+    "invalidExpression": "Nhập một phép tính hợp lệ có kết quả trong phạm vi cho phép."
+  },
+  "layout": {
+    "welcome": "Chào mừng {{activeUserName}}",
+    "docs": "Tài liệu",
+    "translate": "Dịch"
+  },
+  "foodCsvImport": {
+    "title": "Nhập dữ liệu thực phẩm",
+    "addRow": "Thêm dòng",
+    "uploadCsv": "Tải tệp CSV lên",
+    "downloadTemplate": "Tải tệp mẫu",
+    "clearData": "Xóa dữ liệu",
+    "pastePlaceholder": "Hoặc dán nội dung CSV vào đây...",
+    "parseText": "Đọc dữ liệu đã dán",
+    "recordsLoaded": "Đã tải {{count}} bản ghi.",
+    "actions": "Thao tác",
+    "booleanTrue": "Đúng",
+    "booleanFalse": "Sai",
+    "deleteRow": "Xóa dòng",
+    "overrideLabel": "Ghi đè thông tin thực phẩm có sẵn",
+    "overrideDescription": "Nếu đã có thực phẩm trùng tên và thương hiệu, hãy cập nhật dữ liệu dinh dưỡng của mục đó. Nếu bỏ chọn, hệ thống sẽ bỏ qua và báo lỗi đối với các mục trùng.",
+    "importing": "Đang nhập...",
+    "importData": "Nhập dữ liệu",
+    "importRecords_other": "Nhập {{count}} bản ghi",
+    "importErrorTitle": "Lỗi nhập dữ liệu",
+    "pasteFirst": "Hãy dán dữ liệu CSV trước.",
+    "invalidFormatTitle": "Định dạng CSV không hợp lệ",
+    "headersMismatchText": "Tiêu đề cột không đúng định dạng yêu cầu. Hãy dùng tệp mẫu.",
+    "successTitle": "Thành công",
+    "loadedRowsFromText": "Đã tải {{count}} dòng từ nội dung đã dán.",
+    "emptyFile": "Tệp đã chọn không có nội dung.",
+    "headersMismatchFile": "Tiêu đề cột của tệp CSV không đúng định dạng yêu cầu. Hãy ghép các trường tương ứng để tiếp tục.",
+    "noDataTitle": "Không tìm thấy dữ liệu",
+    "noDataText": "Tệp CSV có tiêu đề cột nhưng không có dòng dữ liệu.",
+    "validationErrorTitle": "Lỗi kiểm tra dữ liệu",
+    "nameRequired": "Trường 'name' không được để trống.",
+    "reparsePendingTitle": "Vui lòng chờ",
+    "reparsePendingDescription": "Hệ thống vẫn đang xử lý thay đổi định dạng. Hãy thử lại sau giây lát.",
+    "fileTooLarge": "Tệp đã chọn quá lớn. Hãy tải lên tệp nhỏ hơn 25 MB.",
+    "defaultVariantNote": "Mỗi thực phẩm cần có ít nhất một biến thể được đặt làm đơn vị mặc định (Is Default = True).",
+    "upfrontNote": "Lưu ý: Mỗi thực phẩm cần có ít nhất một biến thể được đặt làm đơn vị mặc định (Is Default = True).",
+    "missingDefaultWarning": "Cảnh báo: {{count}} thực phẩm chưa có biến thể mặc định. Hãy đặt ít nhất một biến thể làm mặc định cho mỗi thực phẩm được tô vàng bên dưới.",
+    "missingDefaultValidationError": "Mỗi thực phẩm cần có ít nhất một biến thể được đặt làm đơn vị mặc định."
+  },
+  "workoutPresetsManager": {
+    "loading": "Đang tải..."
+  },
+  "workoutPlansManager": {
+    "activeStatus": "Đang hoạt động",
+    "inactiveStatus": "Không hoạt động"
+  },
+  "nutrientGoalDirection": {
+    "sections": {
+      "other": "Khác",
+      "energyMacros": "Năng lượng và chất đa lượng",
+      "fats": "Chất béo",
+      "minerals": "Khoáng chất",
+      "fiberSugar": "Chất xơ và đường",
+      "vitamins": "Vitamin",
+      "custom": "Chất dinh dưỡng tùy chỉnh"
+    },
+    "min": "Tối thiểu",
+    "max": "Tối đa",
+    "to": "đến",
+    "invalidBand": "Nhập giá trị hợp lệ sao cho mức tối thiểu ≤ mức tối đa",
+    "resetToDefault": "Khôi phục mặc định",
+    "failedToLoad": "Không tải được tùy chọn kiểu mục tiêu dinh dưỡng.",
+    "failedToSave": "Không lưu được kiểu mục tiêu dinh dưỡng.",
+    "failedToReset": "Không đặt lại được kiểu mục tiêu dinh dưỡng.",
+    "goalTypeGroupLabel": "Kiểu mục tiêu",
+    "badgeMin": "Tối thiểu",
+    "badgeMax": "Tối đa",
+    "badgeTarget": "Khoảng mục tiêu",
+    "minimumDescription": "Càng nhiều càng tốt — thanh tiến độ tăng dần đến mức mục tiêu",
+    "maximumDescription": "Càng ít càng tốt — giữ ở mức mục tiêu hoặc thấp hơn",
+    "targetDescription": "Đạt giá trị trong khoảng từ mức tối thiểu đến mức tối đa",
+    "resetAll": "Đặt lại tất cả",
+    "resetAllConfirmTitle": "Đặt lại kiểu mục tiêu của tất cả chất dinh dưỡng?",
+    "resetAllConfirmDescription": "Mỗi chất dinh dưỡng bên dưới sẽ trở về kiểu mục tiêu tối thiểu hoặc tối đa mặc định. Thao tác này chỉ ảnh hưởng đến cách hiển thị tiến độ và giữ nguyên các giá trị mục tiêu.",
+    "whyDependsLabel": "Vì sao điều này phụ thuộc vào mục tiêu của bạn",
+    "hints": {
+      "calories": "Tùy mục tiêu: chọn Tối đa hoặc Khoảng mục tiêu để giảm cân, Tối thiểu để tăng cân và Khoảng mục tiêu để duy trì cân nặng.",
+      "carbs": "Thường chọn Tối đa nếu đang kiểm soát đường huyết (tiểu đường) hoặc ăn ít carb. Chọn Tối thiểu nếu muốn đạt một mức carb nhất định.",
+      "fat": "Thường chọn Tối thiểu để có mức cần đạt. Chọn Tối đa nếu bạn muốn giới hạn tổng lượng chất béo."
+    },
+    "guidance": {
+      "title": "Bạn chưa biết chọn kiểu nào? Hãy dựa vào mục tiêu của mình",
+      "intro": "Các kiểu này chỉ thay đổi cách hiển thị và đánh giá tiến độ. Giá trị mục tiêu của bạn vẫn giữ nguyên. Hãy chọn kiểu phù hợp:",
+      "loseWeight": {
+        "title": "Giảm cân",
+        "body": "Đặt Calo ở mức Tối đa (giới hạn trên) hoặc chọn Khoảng mục tiêu."
+      },
+      "gainWeight": {
+        "title": "Tăng cân hoặc tăng cơ",
+        "body": "Đặt Calo và Chất đạm ở mức Tối thiểu (mức cần đạt)."
+      },
+      "maintain": {
+        "title": "Duy trì cân nặng",
+        "body": "Đặt Calo theo Khoảng mục tiêu quanh mức calo duy trì cân nặng."
+      },
+      "diabetes": {
+        "title": "Kiểm soát đường huyết (tiểu đường)",
+        "body": "Đặt Carbohydrate và Đường ở mức Tối đa."
+      },
+      "heart": {
+        "title": "Cholesterol cao hoặc sức khỏe tim mạch",
+        "body": "Giữ Cholesterol, Chất béo bão hòa và Natri ở mức Tối đa theo mặc định."
+      },
+      "lowCarb": {
+        "title": "Ăn ít carb hoặc theo chế độ keto",
+        "body": "Đặt Carbohydrate ở mức Tối đa. Giữ Chất béo và Chất đạm ở mức Tối thiểu."
+      }
+    }
+  },
+  "foodDiary": {
+    "pickADate": "Chọn ngày",
+    "success": "Thành công",
+    "error": "Lỗi"
+  },
+  "sleepTimelineEditor": {
+    "clear": "Xóa",
+    "source": "Nguồn"
+  },
+  "mealBuilder": {
+    "errorTitle": "Lỗi",
+    "successTitle": "Thành công",
+    "clear": "Xóa",
+    "loadMealError": "Không tải được bữa ăn để chỉnh sửa.",
+    "loadingIngredients": "Đang tải nguyên liệu của bữa ăn…",
+    "retryLoad": "Thử tải lại bữa ăn",
+    "foodAddedToMeal": "Đã thêm {{foodName}} vào bữa ăn.",
+    "removedTitle": "Đã xóa",
+    "foodRemovedFromMeal": "Đã xóa thực phẩm khỏi bữa ăn.",
+    "mealNameEmptyError": "Tên bữa ăn không được để trống.",
+    "noFoodInMealError": "Bữa ăn phải có ít nhất một thực phẩm.",
+    "mealUpdatedSuccess": "Đã cập nhật bữa ăn!",
+    "mealCreatedSuccess": "Đã tạo bữa ăn!",
+    "saveMealError": "Không lưu được bữa ăn: {{error}}",
+    "mealName": "Tên bữa ăn",
+    "mealNamePlaceholder": "Ví dụ: Bữa sáng giàu đạm",
+    "mealDescription": "Mô tả (không bắt buộc)",
+    "mealDescriptionPlaceholder": "Ví dụ: Bữa sáng tôi thường ăn",
+    "shareWithPublic": "Chia sẻ công khai",
+    "shareWithPublicNote": "Lưu ý: Tất cả thực phẩm trong bữa ăn này sẽ được đặt ở chế độ công khai.",
+    "foodsInMeal": "Thực phẩm trong bữa ăn",
+    "foodsInMealWholeDish": "Nguyên liệu cho cả món",
+    "foodsInMealWholeDishHint": "Nhập lượng nguyên liệu cho cả công thức. Phần bạn ăn được tính ở trên.",
+    "diaryPortionExplainer": "Cả món có {{total}} {{unit}} và bạn đã ghi {{consumed}} {{unit}} ({{pct}}%), nên khẩu phần của bạn tính {{pct}}% lượng của từng nguyên liệu bên dưới.",
+    "noFoodsInMeal": "Bữa ăn này chưa có thực phẩm nào.",
+    "totalNutrition": "Tổng dinh dưỡng: Calo: {{calories}}, chất đạm: {{protein}} g, carbohydrate: {{carbs}} g, chất béo: {{fat}} g",
+    "totalNutritionLabel": "Tổng dinh dưỡng:",
+    "fullRecipeNutritionLabel": "Dinh dưỡng của cả công thức:",
+    "totalServings": "Tổng số khẩu phần",
+    "totalAmount": "Tổng lượng",
+    "totalDishAmount": "Lượng của cả món",
+    "servingSize": "Kích thước khẩu phần",
+    "defaultServingSize": "Kích thước khẩu phần mặc định",
+    "consumedQuantity": "Lượng đã ăn",
+    "servingUnit": "Đơn vị",
+    "invalidTotalServings": "Tổng số khẩu phần phải lớn hơn 0.",
+    "invalidTotalAmount": "Tổng lượng phải lớn hơn 0.",
+    "invalidDefaultServingSize": "Kích thước khẩu phần mặc định phải lớn hơn 0.",
+    "consumedTab": "Đã ăn",
+    "perServingTab": "Mỗi khẩu phần",
+    "totalTab": "Tổng",
+    "loggedTab": "Đã ghi",
+    "diaryConsumedQuantityHint": "Lượng món ăn sẽ được ghi vào nhật ký",
+    "addFoodToMealTitle": "Thêm thực phẩm vào bữa ăn",
+    "addFoodButton": "Thêm thực phẩm",
+    "addFoodToMealDialogTitle": "Thêm thực phẩm vào bữa ăn",
+    "addFoodToMealDialogDescription": "Tìm thực phẩm để thêm vào bữa ăn này.",
+    "saveMealButton": "Lưu bữa ăn",
+    "addFoodOrMealToMealTitle": "Thêm thực phẩm hoặc bữa ăn vào bữa ăn này",
+    "addLinkedMeal": "Thêm vào bữa ăn",
+    "addLinkedMealDescription": "Chọn lượng của bữa ăn thành phần này để dùng làm nguyên liệu.",
+    "addLinkedMealTitle": "Thêm {{name}} vào bữa ăn",
+    "cannotAddSelfAsIngredient": "Không thể thêm một bữa ăn vào chính nó.",
+    "editLinkedMealTitle": "Chỉnh sửa {{name}}",
+    "foodDiarySaveError": "Không thể lưu mục nhật ký ăn uống vì thiếu thông tin cần thiết.",
+    "foodUpdatedInMeal": "Đã cập nhật {{name}} trong bữa ăn.",
+    "linkedMealBadge": "Bữa ăn liên kết",
+    "linkedMealPreviewDescription": "Xem trước bữa ăn thành phần này ở chế độ chỉ đọc.",
+    "linkedMealPreviewTitle": "Bữa ăn liên kết",
+    "linkedMealServingInfo": "Cho {{totalServings}} khẩu phần × {{servingSize}} {{servingUnit}}",
+    "mealAddedToMeal": "Đã thêm {{name}} vào bữa ăn.",
+    "updateEntryButton": "Cập nhật mục nhật ký",
+    "updateLinkedMeal": "Cập nhật",
+    "mealImages": "Hình ảnh",
+    "invalidConsumedQuantity": "Lượng đã ăn phải lớn hơn 0.",
+    "servingUnits": {
+      "serving": "khẩu phần",
+      "g": "gam (g)",
+      "ml": "mililít (ml)",
+      "oz": "ao-xơ (oz)",
+      "cup": "cốc",
+      "tbsp": "muỗng canh (tbsp)",
+      "tsp": "muỗng cà phê (tsp)",
+      "piece": "miếng"
+    },
+    "entryTimeOptional": "Giờ (không bắt buộc)",
+    "clearTime": "Xóa giờ",
+    "setToCurrentTime": "Đặt theo giờ địa phương hiện tại",
+    "ingredientResolveFailed": "Không lưu được nguyên liệu “{{foodName}}”. Vui lòng thử lại.",
+    "now": "Bây giờ",
+    "mealNotes": "Ghi chú (không bắt buộc)",
+    "mealNotesPlaceholder": "Ví dụ: công thức hoặc cách bạn chuẩn bị món này",
+    "templateNotes": "Thông tin về bữa ăn này",
+    "unit": "Đơn vị",
+    "totalAmount2": "Tổng lượng ({{servingUnit}})",
+    "defaultServingSize2": "Kích thước khẩu phần mặc định ({{servingUnit}})",
+    "totalDishAmount2": "Lượng của cả món ({{servingUnit}})",
+    "quantityConsumed": "Lượng đã ăn ({{servingUnit}})"
+  },
+  "mealPlanCalendar": {
+    "activeStatus": "Đang hoạt động",
+    "inactiveStatus": "Không hoạt động",
+    "ongoingStatus": "Không thời hạn",
+    "title": "Kế hoạch bữa ăn",
+    "createNewPlan": "Tạo kế hoạch mới",
+    "loadingTemplates": "Đang tải mẫu...",
+    "weeklyMeals": "Số bữa trong tuần: {{count}}",
+    "editMealPlan": "Chỉnh sửa kế hoạch bữa ăn",
+    "deleteMealPlan": "Xóa kế hoạch bữa ăn",
+    "activatePlan": "Kích hoạt kế hoạch",
+    "deactivatePlan": "Ngừng áp dụng kế hoạch",
+    "noMealPlansFound": "Chưa có kế hoạch bữa ăn. Hãy tạo một kế hoạch để bắt đầu!",
+    "deleteTemplateConfirmation": "Bạn có chắc muốn xóa mẫu này?",
+    "fetchTemplatesError": "Không tải được các mẫu kế hoạch bữa ăn.",
+    "updateSuccess": "Đã cập nhật kế hoạch bữa ăn.",
+    "createSuccess": "Đã tạo kế hoạch bữa ăn.",
+    "saveTemplateError": "Không lưu được mẫu.",
+    "deleteSuccess": "Đã xóa mẫu.",
+    "deleteTemplateError": "Không xóa được mẫu.",
+    "updateStatusError": "Không tìm thấy kế hoạch bữa ăn cần cập nhật.",
+    "toggleStatusSuccess": "Đã cập nhật trạng thái kế hoạch bữa ăn thành {{status}}.",
+    "toggleStatusError": "Không thay đổi được trạng thái kích hoạt của kế hoạch bữa ăn.",
+    "activate": "Kích hoạt",
+    "deactivate": "Ngừng áp dụng",
+    "duration": "Thời gian áp dụng",
+    "mealsHeader": "Bữa ăn",
+    "planName": "Tên kế hoạch",
+    "status": "Trạng thái",
+    "templates": "mẫu kế hoạch bữa ăn",
+    "openMenu": "Mở trình đơn"
+  },
+  "moodReports": {
+    "loading": "Đang tải...",
+    "tableHeadDate": "Ngày",
+    "title": "Báo cáo tâm trạng",
+    "userNotAuthenticated": "Người dùng chưa được xác thực.",
+    "failedToLoadMoodData": "Không tải được dữ liệu tâm trạng. Vui lòng thử lại.",
+    "startDate": "Ngày bắt đầu",
+    "endDate": "Ngày kết thúc",
+    "applyFilters": "Áp dụng bộ lọc",
+    "noMoodDataAvailable": "Không có dữ liệu tâm trạng trong khoảng thời gian đã chọn.",
+    "moodTrend": "Xu hướng tâm trạng",
+    "detailedMoodEntries": "Chi tiết nhật ký tâm trạng",
+    "tableHeadMoodValue": "Điểm tâm trạng",
+    "tableHeadNotes": "Ghi chú",
+    "tableHeadCreatedAt": "Thời điểm tạo"
+  },
+  "muscleGroupRecovery": {
+    "today": "Hôm nay",
+    "yesterday": "Hôm qua",
+    "title": "Hồi phục nhóm cơ",
+    "noRecoveryData": "Chưa có dữ liệu hồi phục nhóm cơ.",
+    "daysAgo": "{{count}} ngày trước"
+  },
+  "sleepAnalyticsTable": {
+    "date": "Ngày",
+    "source": "Nguồn"
+  },
+  "sleepReport": {
+    "csvHeadersDate": "Ngày",
+    "csvHeadersSource": "Nguồn"
+  },
+  "diaryCsvImport": {
+    "fileTooLarge": "Tệp đã chọn quá lớn. Hãy tải lên tệp nhỏ hơn 25 MB.",
+    "actions": "Thao tác",
+    "addRow": "Thêm dòng",
+    "clearData": "Xóa dữ liệu",
+    "deleteRow": "Xóa dòng",
+    "downloadTemplate": "Tải tệp mẫu",
+    "emptyFile": "Tệp đã chọn không có nội dung.",
+    "importData": "Nhập dữ liệu",
+    "importErrorTitle": "Lỗi nhập dữ liệu",
+    "importing": "Đang nhập...",
+    "invalidFormatTitle": "Định dạng CSV không hợp lệ",
+    "parseText": "Đọc dữ liệu đã dán",
+    "pasteFirst": "Hãy dán dữ liệu CSV trước.",
+    "pastePlaceholder": "Hoặc dán nội dung CSV vào đây...",
+    "pickDate": "Chọn ngày",
+    "uploadCsv": "Tải tệp CSV lên",
+    "validationErrorTitle": "Lỗi kiểm tra dữ liệu"
+  },
+  "copyFoodEntryDialog": {
+    "quick": {
+      "today": "Hôm nay",
+      "tomorrow": "Ngày mai"
+    }
+  },
+  "error": "Lỗi",
+  "fasting": {
+    "settings": {
+      "retry": "Thử lại"
+    }
+  },
+  "mfaChallenge": {
+    "error": {
+      "missingInfo": "Lỗi"
+    }
+  },
+  "mood": {
+    "date": "Ngày",
+    "mood": "Tâm trạng"
+  },
+  "success": "Thành công",
+  "dataTable": {
+    "loading": "Đang tải..."
+  },
+  "editFoodEntry": {
+    "clear": "Xóa"
+  },
+  "foodUnitSelector": {
+    "clear": "Xóa"
+  },
+  "drink_presets": {
+    "all": "Tất cả",
+    "alcohol": "Cồn"
+  },
+  "hooks": {
+    "useCanadianNutrientFile": {
+      "importError": "Lỗi nhập dữ liệu"
+    },
+    "useFoodForm": {
+      "validationError": "Lỗi kiểm tra dữ liệu"
+    }
+  },
+  "dayNavigator": {
+    "today": "Hôm nay"
+  },
+  "bloodPressure": {
+    "notSet": "Chưa thiết lập"
+  },
+  "openFoodFactsContribution": {
+    "title": "Đóng góp cho Open Food Facts",
+    "unavailable": "Để đóng góp, bạn cần có thực phẩm tự tạo, bật tính năng này trên máy chủ và có tài khoản Open Food Facts khả dụng.",
+    "introduction": "Thực phẩm đã được lưu cục bộ. Chọn ảnh bạn tự chụp sản phẩm này, sau đó xem chính xác nội dung sẽ được công bố. Việc tạo hoặc hủy bản xem trước không làm thay đổi dữ liệu trên Open Food Facts.",
+    "saveAndPreview": "Lưu và xem trước nội dung đóng góp",
+    "photoLabel": "Ảnh sản phẩm do bạn chụp",
+    "photoHelp": "Dùng ảnh rõ nét chụp mặt trước, nhãn dinh dưỡng hoặc bao bì. Dữ liệu vị trí và các siêu dữ liệu khác của ảnh sẽ bị xóa trước khi công bố.",
+    "imageTypeLabel": "Nội dung ảnh",
+    "nutritionPhoto": "Nhãn dinh dưỡng",
+    "frontPhoto": "Mặt trước sản phẩm",
+    "packagingPhoto": "Bao bì",
+    "imageError": "Chọn ảnh JPEG, PNG hoặc WebP rõ nét, dưới 20 MB và tối đa 40 megapixel. Cạnh dài phải có ít nhất 640 pixel và cạnh ngắn ít nhất 160 pixel.",
+    "preview": "Xem trước nội dung đóng góp",
+    "preparing": "Đang chuẩn bị bản xem trước…",
+    "previewError": "Không thể chuẩn bị bản xem trước.",
+    "previewTitle": "Kiểm tra nội dung sẽ được công bố",
+    "existingProduct": "Nội dung đóng góp sẽ cập nhật một sản phẩm công khai có sẵn. Hãy kiểm tra thông tin hiện tại của sản phẩm trước khi xác nhận.",
+    "newProduct": "Nội dung đóng góp sẽ tạo một sản phẩm công khai mới.",
+    "personalAccount": "Tài khoản Open Food Facts cá nhân của bạn",
+    "globalAccount": "Tài khoản Open Food Facts dùng chung của máy chủ",
+    "imageAlt": "Ảnh sẽ được công bố",
+    "fieldsCaption": "Tất cả các trường sẽ được công bố",
+    "field": "Trường dữ liệu",
+    "value": "Giá trị chính xác",
+    "dataConsent": "Tôi đã nhập dữ liệu từ bao bì thực tế, kiểm tra các giá trị ở trên và đồng ý công bố dữ liệu theo giấy phép ODbL và Database Contents License.",
+    "imageConsent": "Tôi đã chụp ảnh này, có quyền chia sẻ ảnh và đồng ý công bố ảnh theo giấy phép CC BY-SA.",
+    "publish": "Công bố nội dung đóng góp",
+    "publishing": "Đang công bố…",
+    "publishError": "Không thể xác nhận kết quả công bố. Hãy kiểm tra sản phẩm trước khi chuẩn bị nội dung đóng góp mới.",
+    "expired": "Bản xem trước này đã hết hạn. Hãy yêu cầu và kiểm tra bản xem trước mới.",
+    "successTitle": "Đã công bố nội dung đóng góp",
+    "partialTitle": "Đã công bố ảnh, chưa xác nhận dữ liệu sản phẩm"
+  },
+  "mealCard": {
+    "fromTime": "từ {{time}}",
+    "nothingLogged": "Chưa có mục nào. Hãy thêm thực phẩm.",
+    "addFoodToMeal": "Thêm thực phẩm vào {{mealName}}",
+    "copyFood": "Sao chép thực phẩm",
+    "searchFoodsForMeal": "Tìm thực phẩm để thêm vào {{mealName}}.",
+    "addFoodTo": "Thêm thực phẩm vào",
+    "searchFoodsToYour": "Tìm thực phẩm để thêm vào",
+    "mealTotal": "Tổng cho {{mealName}}:",
+    "fromPlan": "Từ kế hoạch",
+    "editFoodDatabase": "Chỉnh sửa dữ liệu thực phẩm",
+    "editFoodDatabaseDescription": "Chỉnh sửa thông tin dinh dưỡng của thực phẩm này trong cơ sở dữ liệu của bạn.",
+    "editingTemporarilyUnavailable": "Tạm thời chưa thể chỉnh sửa thông tin thực phẩm do cấu trúc dữ liệu đang thay đổi."
+  },
+  "sleepSummary": {
+    "title": "Giấc ngủ đêm qua",
+    "duration": "Thời lượng",
+    "score": "Điểm giấc ngủ",
+    "efficiency": "Hiệu suất giấc ngủ",
+    "bedtime": "Giờ đi ngủ",
+    "wakeTime": "Giờ thức dậy",
+    "deepSleep": "Ngủ sâu",
+    "lightSleep": "Ngủ nông",
+    "remSleep": "Giấc ngủ REM",
+    "awake": "Thức",
+    "bodyBatteryChange": "Thay đổi Body Battery",
+    "restlessMoments": "Số lần trằn trọc",
+    "avgStress": "Mức căng thẳng trung bình khi ngủ",
+    "noData": "Chưa có dữ liệu giấc ngủ",
+    "avgHRV": "HRV trung bình",
+    "avgResp": "Nhịp thở trung bình",
+    "avgSpO2": "SpO2 trung bình",
+    "batteryChange": "Mức năng lượng",
+    "lastNight": "Đêm qua",
+    "restingHR": "Nhịp tim lúc nghỉ",
+    "restless": "Số lần trằn trọc",
+    "sleepScore": "Điểm giấc ngủ"
+  },
+  "workoutLaps": {
+    "title": "Chặng và vòng trong buổi tập",
+    "lapsCount": "{{count}} vòng",
+    "lap": "Vòng",
+    "distance": "Quãng đường",
+    "time": "Thời gian",
+    "pace": "Nhịp độ (/{{unit}})",
+    "avgMaxHr": "Nhịp tim TB / tối đa",
+    "resp": "Nhịp thở (lần/phút)",
+    "cadence": "Tần số bước hoặc vòng đạp",
+    "power": "Công suất"
+  },
+  "foodSearchDialog": {
+    "title": "Tìm và thêm thực phẩm",
+    "description": "Tìm thực phẩm để thêm vào cơ sở dữ liệu của bạn."
+  },
+  "enhancedFoodSearch": {
+    "database": "Cơ sở dữ liệu",
+    "meals": "Bữa ăn",
+    "online": "Trực tuyến",
+    "scanBarcode": "Quét mã vạch",
+    "scanBarcodeOrLabel": "Quét mã vạch hoặc nhãn",
+    "customFood": "Thực phẩm tùy chỉnh",
+    "importFromCSV": "Nhập từ CSV",
+    "searchFoodsPlaceholder": "Tìm thực phẩm...",
+    "selectProvider": "Chọn nhà cung cấp",
+    "searchingFoods": "Đang tìm thực phẩm...",
+    "yourFoods": "Thực phẩm của bạn",
+    "yourMeals": "Bữa ăn của bạn",
+    "noSavedFoods": "Không tìm thấy thực phẩm đã lưu.",
+    "noSavedFoodsOrMeals": "Không tìm thấy thực phẩm hoặc bữa ăn đã lưu.",
+    "searchOnlineToImport": "Tìm thực phẩm từ nhà cung cấp trực tuyến của bạn.",
+    "onlineSearchFailed": "Không tìm kiếm được từ nhà cung cấp trực tuyến.",
+    "loadMore": "Tải thêm",
+    "loadMoreFailed": "Không tải được thêm kết quả.",
+    "scannedProduct": "Sản phẩm đã quét",
+    "recentFoods": "Thực phẩm gần đây",
+    "private": "Riêng tư",
+    "public": "Công khai",
+    "family": "Gia đình",
+    "topFoods": "Thực phẩm thường dùng",
+    "noRecentOrTopFoods": "Chưa có thực phẩm gần đây hoặc thường dùng. Hãy ghi thực phẩm để chúng xuất hiện ở đây.",
+    "noRecentOrTopItems": "Chưa có thực phẩm hoặc bữa ăn gần đây hay thường dùng. Hãy ghi vào nhật ký để chúng xuất hiện ở đây.",
+    "recent": "Gần đây",
+    "frequent": "Thường dùng",
+    "noItemsFoundInDatabase": "Không tìm thấy mục nào cho \"{{searchTerm}}\" trong cơ sở dữ liệu của bạn.",
+    "clickSearchIconOnline": "Nhấp vào biểu tượng tìm kiếm để tìm trực tuyến.",
+    "noFoodsFoundOnline": "Không tìm thấy thực phẩm từ nhà cung cấp trực tuyến đã chọn.",
+    "editAndAdd": "Chỉnh sửa và thêm",
+    "meal": "Bữa ăn",
+    "editFoodDetails": "Chỉnh sửa thông tin thực phẩm",
+    "editFoodDetailsDescription": "Chỉnh sửa thông tin thực phẩm trước khi thêm vào cơ sở dữ liệu của bạn.",
+    "addNewFood": "Thêm thực phẩm mới",
+    "addNewFoodDescription": "Nhập thông tin thực phẩm mới để thêm vào cơ sở dữ liệu của bạn.",
+    "scanBarcodeDescription": "Đưa mã vạch sản phẩm vào khung máy ảnh hoặc dùng ảnh chụp mã vạch.",
+    "importFromCSVDescription": "Nhập tệp CSV để thêm nhiều thực phẩm cùng lúc.",
+    "allProviders": "Tất cả nhà cung cấp",
+    "topMatches": "Kết quả phù hợp nhất",
+    "bySource": "Theo nguồn",
+    "noResults": "Không có kết quả",
+    "couldntLoad": "Không tải được",
+    "showAllResults": "Xem tất cả {{count}} kết quả từ {{provider}}",
+    "favorite": "Yêu thích",
+    "favorites": "Mục yêu thích",
+    "addToFavorites": "Thêm vào mục yêu thích",
+    "removeFromFavorites": "Bỏ khỏi mục yêu thích",
+    "failedToLoadFavorites": "Không tải được danh sách yêu thích.",
+    "failedToUpdateFavorite": "Không cập nhật được mục yêu thích.",
+    "provider": "Nhà cung cấp dữ liệu",
+    "selectBarcodeProvider": "Chọn nhà cung cấp",
+    "dataProvider": "Nhà cung cấp dữ liệu:",
+    "aiEstimate": "Ước tính bằng AI ({{ai_confidence}})",
+    "per": "Trên mỗi {{default_variant}}"
+  },
+  "sync": {
+    "syncAll": "Đồng bộ tất cả nhà cung cấp đang hoạt động",
+    "syncingAll": "Đang đồng bộ tất cả nhà cung cấp...",
+    "noActiveProviders": "Không có nhà cung cấp nào đang hoạt động để đồng bộ.",
+    "syncCompleted_other": "Đã đồng bộ {{count}} nhà cung cấp.",
+    "syncFailed_other": "Không đồng bộ được {{count}} nhà cung cấp."
+  },
+  "dailyHealthMetrics": {
+    "title": "Tóm tắt sức khỏe hằng ngày từ thiết bị đeo",
+    "bodyBattery": "Mức năng lượng cơ thể",
+    "peak": "cao nhất",
+    "low": "Thấp nhất: {{val}}",
+    "avgStress": "Mức căng thẳng trung bình",
+    "max": "Tối đa: {{val}}",
+    "restingHr": "Nhịp tim lúc nghỉ",
+    "recovery": "Hồi phục: {{val}}",
+    "vo2Max": "VO₂ tối đa",
+    "fitnessAge": "Tuổi thể chất: {{val}}",
+    "readiness": "Mức độ sẵn sàng",
+    "recHours": "Thời gian hồi phục: {{val}}",
+    "trainingLoad": "Tải tập luyện",
+    "acute": "Ngắn hạn",
+    "ratio": "Tỷ lệ: {{val}}",
+    "chronic": "Dài hạn: {{val}}",
+    "empty": "Chưa đồng bộ dữ liệu từ thiết bị đeo cho ngày này.",
+    "skinTemp": "Nhiệt độ da",
+    "weekly": "theo tuần",
+    "low2": "(thấp nhất: {{val}})"
+  },
+  "sleepHealth": {
+    "hrvStatus": "Trạng thái HRV",
+    "hrv": "Biến thiên nhịp tim",
+    "hrvCurrent": "HRV hiện tại",
+    "hrvBaseline": "Khoảng cơ sở",
+    "hrvTrend": "Xu hướng HRV",
+    "hrvLow": "Thấp",
+    "hrvNormal": "Bình thường",
+    "hrvElevated": "Cao",
+    "spo2": "Độ bão hòa oxy trong máu",
+    "spo2Average": "SpO2 trung bình",
+    "spo2Minimum": "Thấp nhất",
+    "respiration": "Nhịp thở",
+    "respirationAverage": "Trung bình",
+    "respirationLowest": "Thấp nhất",
+    "respirationHighest": "Cao nhất",
+    "heartRate": "Nhịp tim",
+    "restingHeartRate": "Nhịp tim lúc nghỉ",
+    "avgHR": "TB",
+    "avgHRV": "TB",
+    "avgResp": "TB",
+    "avgSpO2": "Trung bình",
+    "baseline": "Mức cơ sở",
+    "hrvDisclaimer": "*Mức cơ sở tính từ dữ liệu của bạn (trung bình ± độ lệch chuẩn)",
+    "lowestResp": "Thấp nhất",
+    "lowestSpO2": "Thấp nhất",
+    "normalRHR": "Phạm vi bình thường ở người lớn: 60–100 nhịp/phút",
+    "normalRange": "Phạm vi bình thường: 12–20 lần thở/phút",
+    "pulseOx": "Độ bão hòa oxy (SpO2)",
+    "range": "Khoảng giá trị",
+    "dailyTrend": "Xu hướng",
+    "overnightSeries": "Dữ liệu trong đêm",
+    "overnightHrvSeriesDesc": "Dữ liệu HRV trong đêm theo khoảng 5 phút",
+    "spotTests": "Các lần đo tại chỗ",
+    "avg": "Trung bình: {{avg}} {{unit}}",
+    "min": "Thấp nhất: {{min}}",
+    "max": "Cao nhất: {{max}}"
+  },
+  "muscleHeatmap": {
+    "title": "Bản đồ nhiệt nhóm cơ",
+    "subtitle": "Số hiệp chính tác động lên các cơ mục tiêu trong khoảng ngày này",
+    "sets": "hiệp",
+    "fewer": "Ít hơn",
+    "more": "Nhiều hơn",
+    "tap": "Chọn một cơ",
+    "notOnFigure": "Không hiển thị trên hình",
+    "figure": "Hình cơ thể",
+    "male": "Nam",
+    "female": "Nữ"
+  },
+  "prProgressionChart": {
+    "title": "Tiến trình kỷ lục cá nhân",
+    "weightKg": "Mức tạ (kg)",
+    "reps": "Số lần lặp",
+    "estimated1RM": "1RM ước tính",
+    "maxWeight": "Mức tạ cao nhất",
+    "maxReps": "Số lần lặp nhiều nhất"
+  },
+  "mealPlanTemplateForm": {
+    "createTitle": "Tạo mẫu kế hoạch bữa ăn",
+    "editTitle": "Chỉnh sửa mẫu kế hoạch bữa ăn",
+    "createDescription": "Điền thông tin bên dưới để tạo mẫu kế hoạch bữa ăn mới.",
+    "editDescription": "Điền thông tin bên dưới để cập nhật mẫu kế hoạch bữa ăn.",
+    "planNameLabel": "Tên kế hoạch",
+    "descriptionLabel": "Mô tả",
+    "startDateLabel": "Ngày bắt đầu",
+    "endDateLabel": "Ngày kết thúc",
+    "setActiveLabel": "Kích hoạt kế hoạch",
+    "addFoodOrMealButton": "Thêm thực phẩm hoặc bữa ăn",
+    "selectMealTitle": "Chọn bữa ăn",
+    "selectMealDescription": "Chọn một bữa ăn trong danh sách bên dưới để thêm vào mẫu.",
+    "addFoodToMealPlanTitle": "Thêm thực phẩm vào kế hoạch bữa ăn",
+    "addFoodToMealPlanDescription": "Tìm thực phẩm để thêm vào kế hoạch bữa ăn của ngày này.",
+    "planNameEmptyError": "Tên kế hoạch không được để trống.",
+    "endDateError": "Ngày kết thúc phải từ ngày bắt đầu trở đi.",
+    "multipleActiveHint": "Bạn có thể kích hoạt nhiều kế hoạch bữa ăn cùng lúc. Các kế hoạch đang áp dụng sẽ tự động thêm mục vào nhật ký.",
+    "mealTotal": "Tổng:",
+    "dailyTotal": "Tổng trong ngày {{day}}",
+    "editQuantity": "Chỉnh sửa số lượng",
+    "remove": "Xóa",
+    "serving": "khẩu phần",
+    "proteinShort": "Đạm:",
+    "carbsShort": "Carb:",
+    "fatShort": "Béo:",
+    "pProteing": "Đạm: {{protein}} g",
+    "cCarbsg": "Carb: {{carbs}} g",
+    "fFatg": "Béo: {{fat}} g",
+    "totalEnergyPGC": "<strong>Tổng:</strong> {{totalCalories}} | Đạm: {{totalProtein}} g | Carb: {{totalCarbs}} g | Béo: {{totalFat}} g",
+    "pTotalProteing": "Đạm: {{totalProtein}} g",
+    "cTotalCarbsg": "Carb: {{totalCarbs}} g",
+    "fTotalFatg": "Béo: {{totalFat}} g"
+  }
+}

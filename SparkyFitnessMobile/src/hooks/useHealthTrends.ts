@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import type { AdaptiveTdeeRangeRow } from '@workspace/shared';
 import type { HealthTrendKey } from '../constants/healthTrends';
 import type {
+  BloodPressureTrendPoint,
   CaloriesDataPoint,
   HealthTrendDateRange,
   HealthTrendSeries,
@@ -21,6 +22,7 @@ import { useSleepRange } from './useSleepRange';
 import { useVo2MaxRange } from './useVo2MaxRange';
 import { useHeartRateRange } from './useHeartRateRange';
 import { useMoodRange, type MoodDataPoint } from './useMood';
+import { useBloodPressureTrendRange } from './useBloodPressure';
 import { useAdaptiveTdeeRange } from './useAdaptiveTdeeRange';
 import { addDays } from '../utils/dateUtils';
 import { useToday } from './useDeviceClock';
@@ -72,6 +74,7 @@ interface HealthTrends {
   heartRate: HeartRateTrendSeries;
   vo2max: HealthTrendSeries<Vo2MaxDataPoint>;
   mood: HealthTrendSeries<MoodDataPoint>;
+  bloodPressure: HealthTrendSeries<BloodPressureTrendPoint>;
   expenditure: HealthTrendSeries<AdaptiveTdeeRangeRow>;
   refetch: () => Promise<void>;
 }
@@ -93,6 +96,8 @@ export function useHealthTrends({
   const isHeartRateEnabled = enabled && activeTrends.includes('heartRate');
   const isVo2MaxEnabled = enabled && activeTrends.includes('vo2max');
   const isMoodEnabled = enabled && activeTrends.includes('mood');
+  const isBloodPressureEnabled =
+    enabled && activeTrends.includes('bloodPressure');
   const isExpenditureEnabled = enabled && activeTrends.includes('expenditure');
 
   const {
@@ -154,6 +159,12 @@ export function useHealthTrends({
     refetch: refetchMood,
   } = useMoodRange({ range, enabled: isMoodEnabled });
 
+  const {
+    bloodPressureData,
+    isLoading: isBloodPressureLoading,
+    isError: isBloodPressureError,
+    refetch: refetchBloodPressure,
+  } = useBloodPressureTrendRange({ range, enabled: isBloodPressureEnabled });
   const today = useToday();
   const {
     days: expenditureDays,
@@ -175,6 +186,7 @@ export function useHealthTrends({
       isHeartRateEnabled ? refetchHeartRate() : Promise.resolve(),
       isVo2MaxEnabled ? refetchVo2Max() : Promise.resolve(),
       isMoodEnabled ? refetchMood() : Promise.resolve(),
+      isBloodPressureEnabled ? refetchBloodPressure() : Promise.resolve(),
       isExpenditureEnabled ? refetchExpenditure() : Promise.resolve(),
     ]);
   }, [
@@ -185,6 +197,7 @@ export function useHealthTrends({
     isHeartRateEnabled,
     isVo2MaxEnabled,
     isMoodEnabled,
+    isBloodPressureEnabled,
     isExpenditureEnabled,
     refetchMeasurements,
     refetchSleep,
@@ -193,6 +206,7 @@ export function useHealthTrends({
     refetchHeartRate,
     refetchVo2Max,
     refetchMood,
+    refetchBloodPressure,
     refetchExpenditure,
   ]);
 
@@ -249,6 +263,11 @@ export function useHealthTrends({
       data: moodData,
       isLoading: isMoodLoading,
       isError: isMoodError,
+    },
+    bloodPressure: {
+      data: bloodPressureData,
+      isLoading: isBloodPressureLoading,
+      isError: isBloodPressureError,
     },
     expenditure: {
       data: expenditureDays,

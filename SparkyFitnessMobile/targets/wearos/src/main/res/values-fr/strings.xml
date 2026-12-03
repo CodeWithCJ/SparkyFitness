@@ -327,7 +327,6 @@
     <string name="now_playing_playing_on_watch">Lecture sur la montre</string>
     <string name="now_playing_watch_media">Médias de la montre</string>
     <string name="now_playing_nothing_playing">Aucune lecture</string>
-    <string name="now_playing_enable_track_info">Activez les infos de piste dans les paramètres du téléphone</string>
     <string name="now_playing_previous">Piste précédente</string>
     <string name="now_playing_play">Lire</string>
     <string name="now_playing_pause">Pause</string>

@@ -351,7 +351,6 @@
     <string name="now_playing_playing_on_watch">Läuft auf Uhr</string>
     <string name="now_playing_watch_media">Uhr-Medien</string>
     <string name="now_playing_nothing_playing">Nichts läuft</string>
-    <string name="now_playing_enable_track_info">Titelinfos in Handy-Einstellungen aktivieren</string>
     <string name="now_playing_previous">Vorheriger Titel</string>
     <string name="now_playing_play">Abspielen</string>
     <string name="now_playing_pause">Pausieren</string>

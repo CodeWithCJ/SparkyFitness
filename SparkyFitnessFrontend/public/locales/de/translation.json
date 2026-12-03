@@ -9886,7 +9886,10 @@
       "last30Days": "Letzte 30 Tage",
       "last90Days": "Letzte 90 Tage",
       "n6Months": "6 Monate",
-      "n1Year": "1 Jahr"
+      "n1Year": "1 Jahr",
+      "n5Years": "5 Jahre",
+      "n3Years": "3 Jahre",
+      "n2Years": "2 Jahre"
     },
     "dialog": {
       "closeWindow": "Fenster schließen",

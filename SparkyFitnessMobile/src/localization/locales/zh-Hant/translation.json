@@ -1792,7 +1792,9 @@
       "labResults": "檢驗結果",
       "labResultsSubtitle": "抽血檢驗與其他指標隨時間變化",
       "challenges": "挑戰",
-      "challengesSubtitle": "與朋友家人一起玩群組排行榜"
+      "challengesSubtitle": "與朋友家人一起玩群組排行榜",
+      "bloodPressure": "血壓",
+      "bloodPressureSubtitle": "讀數、平均值與趨勢"
     },
     "sleep": "睡眠",
     "healthTrendsSettings": "健康趨勢",
@@ -1853,7 +1855,10 @@
     "labResults": "檢驗結果",
     "labResultDetail": "檢驗結果",
     "labResultAdd": "新增檢驗結果",
-    "labReportImport": "匯入報告"
+    "labReportImport": "匯入報告",
+    "bloodPressure": "血壓",
+    "bloodPressureAdd": "新增讀數",
+    "bloodPressureEdit": "編輯讀數"
   },
   "healthCategories": {
     "Common": "常用",
@@ -6219,7 +6224,15 @@
     "startDate": "日期",
     "startDateA11y": "開始日期，{{date}}",
     "startTime": "時間",
-    "startTimeA11y": "開始時間，{{time}}"
+    "startTimeA11y": "開始時間，{{time}}",
+    "yourSymptoms": "您的症狀",
+    "hide": "隱藏",
+    "hideA11y": "隱藏 {{name}}",
+    "show": "顯示",
+    "showA11y": "顯示 {{name}}",
+    "hiddenSection": "已隱藏",
+    "pickedUnavailable": "該症狀已無法選擇，請選擇其他項目。",
+    "definitionsNotLoaded": "症狀清單尚未載入完成，請稍後再試。"
   },
   "waterIntake": {
     "updateFailed": "錯誤",
@@ -7083,18 +7096,6 @@
     "countdownSeconds": "{{seconds}} 秒",
     "holdCountdownTitle": "保持前倒數",
     "holdCountdownSubtitle": "計時保持開始前有 3、2、1「準備」畫面，讓您就位。點一下可略過。",
-    "mediaControlsTitle": "媒體控制",
-    "mediaAccessTitle": "正在播放曲目資訊",
-    "mediaAccessEnabledSubtitle": "您的手錶在運動期間控制手機媒體時，會顯示目前播放的歌曲與歌手。",
-    "mediaAccessDisabledSubtitle": "播放、跳歌與音量控制會自動生效。允許通知存取後，您的手錶即可同時顯示目前播放的歌曲與歌手，其他通知一律忽略。",
-    "mediaAccessEnabled": "已開啟",
-    "mediaAccessSetup": "設定",
-    "mediaAccessA11yLabel": "{{title}}，{{status}}",
-    "mediaAccessDisclosureTitle": "允許通知存取？",
-    "mediaAccessDisclosureBody": "Android 需要通知存取權限，Wear OS 手錶才能讀取目前播放的歌曲與歌手。SparkyFitness 只會讀取使用中的媒體工作階段，不會理會您的訊息與其他通知。",
-    "mediaAccessOpenSettings": "開啟設定",
-    "mediaAccessOpenErrorTitle": "無法開啟設定",
-    "mediaAccessOpenErrorBody": "前往 Android 設定 → 通知 → 通知讀取、回覆與控制，然後開啟 SparkyFitness 媒體控制。",
     "complicationsTitle": "複雜功能",
     "complicationsRow": "您的複雜功能",
     "complicationsSubtitle": "自行製作複雜功能放上錶面，並可匯入與匯出。",
@@ -9887,6 +9888,14 @@
     "oralCare": {
       "title": "口腔護理",
       "description": "記錄刷牙、使用牙線等，附每日目標與連續紀錄。關閉期間刷牙提醒會停止，開啟後會恢復。"
+    },
+    "mindfulness": {
+      "title": "正念",
+      "description": "記錄呼吸與冥想練習，附呼吸節奏引導與冥想計時器。"
+    },
+    "bloodPressure": {
+      "title": "血壓",
+      "description": "記錄血壓讀數，追蹤趨勢。"
     }
   },
   "addMenuSettings": {
@@ -11817,5 +11826,67 @@
     "zoomHint": "雙指縮放 · 雙擊還原",
     "pause": "暫停",
     "play": "播放"
+  },
+  "vo2Estimate": {
+    "include": "用於 VO2 max 估算",
+    "hint": "比賽、越野跑或心率讀數不準的跑步請關閉。其他情況仍會計為跑步。",
+    "saveFailed": "無法更新 VO2 max 估算"
+  },
+  "bloodPressure": {
+    "add": "新增讀數",
+    "latest": "最新",
+    "average": "平均",
+    "morning": "早晨平均",
+    "evening": "晚間平均",
+    "homeAverage": "居家平均",
+    "readingCount_other": "{{count}} 個讀數",
+    "lastDays_other": "{{count}} 天",
+    "loadFailed": "無法載入您的血壓讀數。",
+    "empty": "這段期間尚無讀數。新增一筆即可開始追蹤血壓。",
+    "chartEmpty": "尚無讀數",
+    "homeAtOrAbove_other": "居家平均（{{count}} 天，不含第一天）已達 135/85 或以上。",
+    "homeBelow_other": "居家平均（{{count}} 天，不含第一天）低於 135/85。",
+    "homeNeedsDays": "居家平均至少需要 5 個不同天的讀數。",
+    "hint": "點選讀數即可編輯。來自裝置或健康 App 的讀數會保留原本數值與時間，您可補上手臂、姿勢、脈搏與備註。長按讀數即可刪除。",
+    "disclaimer": "僅供參考，並非診斷。讀數有疑問請諮詢醫師。",
+    "deleteTitle": "刪除此讀數？",
+    "deleteMessage": "來自裝置的讀數，下次同步可能會再次出現。",
+    "deleteFailed": "無法刪除讀數",
+    "saveFailed": "無法儲存讀數",
+    "duplicate": "同一時間已有讀數",
+    "systolic": "收縮壓",
+    "diastolic": "舒張壓",
+    "pulse": "脈搏（bpm）",
+    "optional": "選填",
+    "arm": "手臂",
+    "position": "姿勢",
+    "date": "日期",
+    "time": "時間",
+    "valuesInvalid": "請以整數填寫 mmHg，且收縮壓須高於舒張壓。",
+    "pulseInvalid": "脈搏請填 20 至 300 之間。",
+    "dateFuture": "日期不能為未來。",
+    "timeFuture": "時間不能為未來。",
+    "syncedEditNote": "此讀數來自裝置或健康 App。數值與時間維持量測當時的內容；您可補上手臂、姿勢、脈搏與備註。",
+    "note": "備註",
+    "notePlaceholder": "新增備註（選填）",
+    "categories": {
+      "normal": "正常",
+      "elevated": "偏高",
+      "stage1": "高血壓第一期",
+      "stage2": "高血壓第二期",
+      "severe": "重度"
+    },
+    "arms": {
+      "left": "左臂",
+      "right": "右臂"
+    },
+    "positions": {
+      "sitting": "坐姿",
+      "standing": "站姿",
+      "lying": "平躺",
+      "reclining": "半躺"
+    },
+    "unit": "mmHg",
+    "pulseValue": "{{value}} bpm"
   }
 }
