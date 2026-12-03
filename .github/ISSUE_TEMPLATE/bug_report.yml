@@ -8,6 +8,8 @@ body:
       value: |
         Thanks for taking the time to report a bug! Please fill out as much as you can so we can reproduce and fix it faster.
 
+        **We only accept bug reports for the latest released version.** If you are on an older version, please update first and confirm the bug still happens before opening an issue.
+
   - type: dropdown
     id: pr_willingness
     attributes:
@@ -63,7 +65,7 @@ body:
     id: server_version
     attributes:
       label: Server version
-      description: Shown in the web app's page footer (SparkyFitness v...), which opens the About dialog, or in your Docker image tag.
+      description: Must be the latest released version. Shown in the web app's page footer (SparkyFitness v...), which opens the About dialog, or in your Docker image tag.
       placeholder: e.g. v0.16.5.0
     validations:
       required: true
@@ -72,7 +74,7 @@ body:
     id: mobile_version
     attributes:
       label: Mobile app version
-      description: Required if the issue involves the mobile app, Apple Watch or Wear OS. Found in the app under Settings → About.
+      description: Must be the latest released version. Required if the issue involves the mobile app, Apple Watch or Wear OS. Found in the app under Settings → About.
       placeholder: e.g. 1.2.3 (leave blank if not using the mobile app)
 
   - type: dropdown
