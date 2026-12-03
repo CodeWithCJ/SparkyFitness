@@ -42,7 +42,7 @@ jobs:
 
             const answer = match[1].trim();
             const isOutdated = answer.startsWith("No, I'm on an older version");
-            const isUpToDate = answer.startsWith('Yes');
+            const isUpToDate = answer === 'Yes' || answer.startsWith('Yes, ');
             const hasLabel = (issue.labels || []).some(l => l.name === LABEL);
 
             if (isOutdated && !hasLabel) {
@@ -122,4 +122,21 @@ jobs:
                 body: `Closing because this report is still on an older version after ${GRACE_DAYS} days. Once you have updated the server and the mobile app and the bug still happens, edit the "Are you on the latest release of everything you use?" answer to "Yes" and this issue will reopen.`,
               });
               await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'closed', state_reason: 'not_planned' });
+
+              // The reporter may have answered "Yes" while we were closing; the
+              // flag job saw the issue still open and cannot reopen it later
+              // once its label is gone, so reconcile here.
+              const { data: after } = await github.rest.issues.get({
+                owner, repo, issue_number: issue.number,
+              });
+              const afterMatch = (after.body || '').match(/###\s+Are you on the latest release of everything you use\?[^\n]*\n([\s\S]*?)(?=\n###|$)/i);
+              const afterAnswer = afterMatch ? afterMatch[1].trim() : '';
+              if (afterAnswer === 'Yes' || afterAnswer.startsWith('Yes, ')) {
+                try {
+                  await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name: LABEL });
+                } catch (err) {
+                  if (err.status !== 404) throw err;
+                }
+                await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'open' });
+              }
             }
