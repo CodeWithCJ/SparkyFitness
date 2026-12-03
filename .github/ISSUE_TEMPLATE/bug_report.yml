@@ -10,6 +10,8 @@ body:
 
         **We only accept bug reports for the latest released version.** If you are on an older version, please update first and confirm the bug still happens before opening an issue.
 
+        **The server and the mobile app must be on matching latest versions.** If you use the mobile app, update both before reporting. A version mismatch is a common cause of errors.
+
   - type: dropdown
     id: pr_willingness
     attributes:
@@ -74,8 +76,16 @@ body:
     id: mobile_version
     attributes:
       label: Mobile app version
-      description: Must be the latest released version. Required if the issue involves the mobile app, Apple Watch or Wear OS. Found in the app under Settings → About.
+      description: Must be the latest released version and match your server. Required if the issue involves the mobile app, Apple Watch or Wear OS. Found in the app under Settings → About.
       placeholder: e.g. 1.2.3 (leave blank if not using the mobile app)
+
+  - type: checkboxes
+    id: versions_updated
+    attributes:
+      label: Version check
+      options:
+        - label: I have updated the server and the mobile app (if I use it) to the latest release, and the bug still happens.
+          required: true
 
   - type: dropdown
     id: area
