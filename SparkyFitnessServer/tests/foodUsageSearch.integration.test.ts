@@ -299,6 +299,8 @@ describe.runIf(RUN)('food usage search and merge', () => {
     });
 
     it('matches nothing for a blank name', async () => {
+      // Editing a food can save an empty name; a blank search must not hit it.
+      await addFood(userId, '');
       const result = await searchFoodsWithUsage(userId, {
         searchTerm: '   ',
         exactName: true,

@@ -954,8 +954,13 @@ async function searchFoodsWithUsage(
     const whereClauses = ['f.is_quick_food = FALSE'];
     if (options.exactName) {
       // A blank exact name matches nothing, not every food.
-      params.push(searchTerm ?? '');
-      whereClauses.push(`LOWER(f.name) = LOWER($${params.length}::text)`);
+      if (searchTerm) {
+        params.push(searchTerm);
+        whereClauses.push(`LOWER(f.name) = LOWER($${params.length}::text)`);
+      } else {
+        // Not even a food saved with an empty name.
+        whereClauses.push('FALSE');
+      }
     } else {
       const search = buildSqlSearch(
         "CONCAT(f.brand, ' ', f.name)",
