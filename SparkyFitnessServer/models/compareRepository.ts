@@ -4,6 +4,7 @@ import {
   cardioPredicateSql,
   setLoadSql,
 } from '../utils/exerciseLoadSql.js';
+import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
 
 // Raw per-day values the compare report pairs up. Every query is user-scoped
 // (RLS via getClient) and dates stay calendar-day strings.
@@ -79,7 +80,7 @@ async function getMainSleepDays(userId: string, from: string, to: string) {
             record_utc_offset_minutes
        FROM sleep_entries
       WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
-      ORDER BY entry_date, duration_in_seconds DESC, bedtime ASC, id`,
+      ORDER BY ${MAIN_SLEEP_ORDER_SQL}`,
     [userId, from, to]
   );
   return rows.map((r) => ({
@@ -97,6 +98,20 @@ async function getMainSleepDays(userId: string, from: string, to: string) {
     recordTimezone: r.record_timezone,
     recordUtcOffsetMinutes: numOrNull(r.record_utc_offset_minutes),
   }));
+}
+
+/** The day's VO2 max, averaged over sources; only days with a real reading (never carried forward). */
+async function getVo2MaxDays(userId: string, from: string, to: string) {
+  const rows = await query<{ day: string; vo2_max: Numeric | null }>(
+    userId,
+    `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day,
+            AVG(vo2_max) AS vo2_max
+       FROM daily_health_metrics
+      WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3 AND vo2_max IS NOT NULL
+      GROUP BY entry_date`,
+    [userId, from, to]
+  );
+  return rows.map((r) => ({ day: r.day, vo2Max: numOrNull(r.vo2_max) }));
 }
 
 async function getMeditationDays(userId: string, from: string, to: string) {
@@ -221,6 +236,7 @@ export {
   getManualMoodDays,
   getMainSleepDays,
   getMeditationDays,
+  getVo2MaxDays,
   getMeditationFirstDay,
   getCardioMinuteDays,
   getStrengthVolumeDays,
@@ -232,6 +248,7 @@ export default {
   getManualMoodDays,
   getMainSleepDays,
   getMeditationDays,
+  getVo2MaxDays,
   getMeditationFirstDay,
   getCardioMinuteDays,
   getStrengthVolumeDays,

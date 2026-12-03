@@ -1,4 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+
+vi.mock('../services/reportService.js', () => ({
+  default: { getStrengthVolume: vi.fn() },
+}));
 
 vi.mock('../services/exerciseStatsService.js', () => ({
   default: {
@@ -9,8 +21,28 @@ vi.mock('../services/exerciseStatsService.js', () => ({
   },
 }));
 
-vi.mock('../services/reportService.js', () => ({
-  default: { getStrengthVolume: vi.fn() },
+vi.mock('../services/trainingReviewService.js', () => ({
+  default: {
+    getTrainingReview: vi.fn(),
+  },
+}));
+
+vi.mock('../services/runReviewService.js', () => ({
+  default: {
+    getRunReview: vi.fn(),
+  },
+}));
+
+vi.mock('../services/vo2MaxReviewService.js', () => ({
+  default: {
+    getVo2MaxReview: vi.fn(),
+  },
+}));
+
+vi.mock('../services/preferenceService.js', () => ({
+  default: {
+    getUserPreferences: vi.fn(),
+  },
 }));
 
 vi.mock('../config/logging.js', () => ({
@@ -19,7 +51,12 @@ vi.mock('../config/logging.js', () => ({
 
 import reportService from '../services/reportService.js';
 import exerciseStatsService from '../services/exerciseStatsService.js';
+import trainingReviewService from '../services/trainingReviewService.js';
+import runReviewService from '../services/runReviewService.js';
+import vo2MaxReviewService from '../services/vo2MaxReviewService.js';
+import preferenceService from '../services/preferenceService.js';
 import { buildExerciseStatsTools } from '../ai/tools/exerciseStatsTools.js';
+import { addDays } from '@workspace/shared';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 
 const opts = toolOpts;
@@ -285,5 +322,500 @@ describe('sparky_get_exercise_stats', () => {
     svc.getExerciseStatsSummary.mockRejectedValue(new Error('boom'));
     const result = await getTool().execute!({ action: 'stats_summary' }, opts);
     expect(result).toBe(DB_ERROR_TEXT);
+  });
+  describe('training_review', () => {
+    const reviewSvc = trainingReviewService as unknown as {
+      getTrainingReview: ReturnType<typeof vi.fn>;
+    };
+    const baseReview = {
+      window: { from: '2026-09-12', to: '2026-10-09', days: 28 },
+      sessions: 8,
+      sessionsPerWeek: 2,
+      enoughData: true,
+      stalls: [
+        {
+          exerciseId: 'e1',
+          exerciseName: 'Squat',
+          sessions: 5,
+          stalledSessions: 3,
+          bestEstimatedOneRepMaxKg: 116.7,
+          lastEstimatedOneRepMaxKg: 113.3,
+          lastDate: '2026-10-04',
+        },
+      ],
+      effort: {
+        sampledSets: 12,
+        averageRpe: 8.5,
+        averageRir: null,
+        nearFailure: ['Deadlift'],
+      },
+      muscleSets: { chest: 12, quadriceps: 9 },
+      untrainedMuscles: ['lats'],
+    };
+
+    beforeEach(() => {
+      (
+        preferenceService as unknown as {
+          getUserPreferences: ReturnType<typeof vi.fn>;
+        }
+      ).getUserPreferences.mockResolvedValue({ default_weight_unit: 'kg' });
+    });
+
+    it("shows weights in the lifter's unit", async () => {
+      (
+        preferenceService as unknown as {
+          getUserPreferences: ReturnType<typeof vi.fn>;
+        }
+      ).getUserPreferences.mockResolvedValue({ default_weight_unit: 'lbs' });
+      reviewSvc.getTrainingReview.mockResolvedValue(baseReview);
+      const result = (await getTool().execute!(
+        { action: 'training_review' },
+        opts
+      )) as string;
+      expect(result).toContain('best 257.3 lbs, last 249.8 lbs on 2026-10-04');
+      expect(result).not.toContain(' kg');
+    });
+
+    it('passes the window and renders stalls, effort and coverage', async () => {
+      reviewSvc.getTrainingReview.mockResolvedValue(baseReview);
+      const result = (await getTool().execute!(
+        { action: 'training_review', window_days: 14 },
+        opts
+      )) as string;
+
+      expect(reviewSvc.getTrainingReview).toHaveBeenCalledWith('user-1', 14);
+      expect(result).toContain(
+        '# Training Review (2026-09-12 → 2026-10-09, 28 days)'
+      );
+      expect(result).toContain('- Sessions: 8 (2 per week)');
+      expect(result).toContain(
+        '- **Squat**: 3 sessions in a row without beating the best estimated 1RM (best 116.7 kg, last 113.3 kg on 2026-10-04; 5 sessions)'
+      );
+      expect(result).toContain('- Average RPE: 8.5');
+      expect(result).not.toContain('Average RIR');
+      expect(result).toContain('- Taken to or near failure: Deadlift');
+      expect(result).toContain('- chest: 12\n- quadriceps: 9');
+      expect(result).toContain('Trained earlier but not in this window: lats.');
+      expect(result).not.toContain('Not enough data');
+    });
+
+    it('tells the model not to act on fewer than three sessions', async () => {
+      reviewSvc.getTrainingReview.mockResolvedValue({
+        ...baseReview,
+        sessions: 1,
+        enoughData: false,
+        stalls: [],
+        effort: {
+          sampledSets: 0,
+          averageRpe: null,
+          averageRir: null,
+          nearFailure: [],
+        },
+      });
+      const result = (await getTool().execute!(
+        { action: 'training_review' },
+        opts
+      )) as string;
+
+      expect(reviewSvc.getTrainingReview).toHaveBeenCalledWith(
+        'user-1',
+        undefined
+      );
+      expect(result).toContain('Not enough data for a trend');
+      expect(result).toContain('None. Every lift with 3+ sessions');
+      expect(result).toContain('No RPE or RIR was logged');
+    });
+
+    it('rejects a window outside 7-90 days', async () => {
+      const result = (await getTool().execute!(
+        { action: 'training_review', window_days: 200 },
+        opts
+      )) as string;
+      expect(reviewSvc.getTrainingReview).not.toHaveBeenCalled();
+      expect(result).toContain('window_days');
+    });
+
+    it('returns DB_ERROR when the review fails', async () => {
+      reviewSvc.getTrainingReview.mockRejectedValue(new Error('boom'));
+      const result = await getTool().execute!(
+        { action: 'training_review' },
+        opts
+      );
+      expect(result).toBe(DB_ERROR_TEXT);
+    });
+  });
+  describe('run_review', () => {
+    const runSvc = runReviewService as unknown as {
+      getRunReview: ReturnType<typeof vi.fn>;
+    };
+    const prefs = preferenceService as unknown as {
+      getUserPreferences: ReturnType<typeof vi.fn>;
+    };
+    const baseRun = {
+      review: {
+        window: { from: '2026-09-17', to: '2026-10-14', days: 28 },
+        runs: 6,
+        runsPerWeek: 1.5,
+        enoughData: true,
+        totalKm: 40,
+        longestRunKm: 12,
+        weeks: [
+          { start: '2026-09-17', km: 8, runs: 1 },
+          { start: '2026-09-24', km: 10, runs: 2 },
+          { start: '2026-10-01', km: 10, runs: 1 },
+          { start: '2026-10-08', km: 12, runs: 2 },
+        ],
+        jumps: [
+          {
+            weekStart: '2026-10-08',
+            fromKm: 10,
+            toKm: 12,
+            increasePercent: 20,
+          },
+        ],
+        paceSecPerKm: 330,
+        previousPaceSecPerKm: 345,
+        paceChangePercent: -4.3,
+        lastRunDay: '2026-10-13',
+      },
+      load: {
+        weeks: [],
+        acute: 300,
+        chronic: 200,
+        ratio: 1.5,
+        status: 'high',
+        restDays: 1,
+        recovery: 'takeRest',
+      },
+    };
+
+    beforeEach(() => {
+      prefs.getUserPreferences.mockResolvedValue({
+        default_distance_unit: 'km',
+      });
+    });
+
+    it('renders runs, weekly distance, jumps, pace and load', async () => {
+      runSvc.getRunReview.mockResolvedValue(baseRun);
+      const result = (await getTool().execute!(
+        { action: 'run_review', window_days: 28 },
+        opts
+      )) as string;
+
+      expect(runSvc.getRunReview).toHaveBeenCalledWith('user-1', 28);
+      expect(result).toContain(
+        '# Run Review (2026-09-17 → 2026-10-14, 28 days)'
+      );
+      expect(result).toContain('- Runs: 6 (1.5 per week)');
+      expect(result).toContain('longest run 12 km');
+      expect(result).toContain('Week of 2026-10-08 rose 20% (10 km to 12 km)');
+      expect(result).toContain('- Average pace: 5:30 /km');
+      expect(result).toContain('(4.3% faster)');
+      expect(result).toContain('- Status: high');
+      expect(result).toContain('- Recovery hint: takeRest');
+      expect(result).not.toContain('Not enough data');
+    });
+
+    it('shows miles and min/mi for a miles user', async () => {
+      prefs.getUserPreferences.mockResolvedValue({
+        default_distance_unit: 'miles',
+      });
+      runSvc.getRunReview.mockResolvedValue(baseRun);
+      const result = (await getTool().execute!(
+        { action: 'run_review' },
+        opts
+      )) as string;
+      expect(runSvc.getRunReview).toHaveBeenCalledWith('user-1', undefined);
+      expect(result).toContain('longest run 7.5 mi');
+      expect(result).toContain('- Average pace: 8:51 /mi');
+    });
+
+    it('warns below three runs and when load has no history', async () => {
+      runSvc.getRunReview.mockResolvedValue({
+        review: {
+          ...baseRun.review,
+          runs: 1,
+          enoughData: false,
+          jumps: [],
+          paceSecPerKm: null,
+          previousPaceSecPerKm: null,
+          paceChangePercent: null,
+        },
+        load: { ...baseRun.load, status: 'learning', ratio: null },
+      });
+      const result = (await getTool().execute!(
+        { action: 'run_review' },
+        opts
+      )) as string;
+      expect(result).toContain('Not enough data for a trend');
+      expect(result).toContain('so no pace');
+      expect(result).toContain('Not enough history yet to judge load');
+    });
+
+    it('rejects a window outside 7-90 days', async () => {
+      const result = (await getTool().execute!(
+        { action: 'run_review', window_days: 3 },
+        opts
+      )) as string;
+      expect(runSvc.getRunReview).not.toHaveBeenCalled();
+      expect(result).toContain('window_days');
+    });
+
+    it('returns DB_ERROR when the review fails', async () => {
+      runSvc.getRunReview.mockRejectedValue(new Error('boom'));
+      const result = await getTool().execute!({ action: 'run_review' }, opts);
+      expect(result).toBe(DB_ERROR_TEXT);
+    });
+  });
+  describe('vo2_max_review', () => {
+    const vo2Svc = vo2MaxReviewService as unknown as {
+      getVo2MaxReview: ReturnType<typeof vi.fn>;
+    };
+    const base = {
+      window: { from: '2026-08-26', to: '2026-11-23', days: 90 },
+      readings: [
+        { day: '2026-09-01', value: 44 },
+        { day: '2026-11-20', value: 46.5 },
+      ],
+      latest: { day: '2026-11-20', value: 46.5 },
+      change: 2.5,
+      direction: 'up',
+      age: 35,
+      sex: 'male',
+      rating: 'good',
+      fitnessAge: { age: 31, limit: null },
+      runEstimate: { value: 45.1, runs: 4 },
+    };
+
+    it('reports the reading, rating, fitness age and the labelled estimate', async () => {
+      vo2Svc.getVo2MaxReview.mockResolvedValue(base);
+      const result = (await getTool().execute!(
+        { action: 'vo2_max_review', window_days: 90 },
+        opts
+      )) as string;
+
+      expect(vo2Svc.getVo2MaxReview).toHaveBeenCalledWith('user-1', 90);
+      expect(result).toContain('# VO2 Max Review (2026-08-26 → 2026-11-23');
+      expect(result).toContain('Latest reading: 46.5 ml/kg/min on 2026-11-20');
+      expect(result).toContain('+2.5 ml/kg/min (up)');
+      expect(result).toContain('Rating for a male aged 35: good');
+      expect(result).toContain('Fitness age from the same norms: 31.');
+      expect(result).toContain('Run-based estimate: 45.1 ml/kg/min from 4');
+      expect(result).toContain('never a measurement');
+    });
+
+    it('says what is missing instead of guessing', async () => {
+      vo2Svc.getVo2MaxReview.mockResolvedValue({
+        ...base,
+        readings: [],
+        latest: null,
+        change: null,
+        direction: null,
+        rating: null,
+        fitnessAge: null,
+        runEstimate: null,
+      });
+      const result = (await getTool().execute!(
+        { action: 'vo2_max_review' },
+        opts
+      )) as string;
+      expect(vo2Svc.getVo2MaxReview).toHaveBeenCalledWith('user-1', undefined);
+      expect(result).toContain('No VO2 max readings');
+      expect(result).not.toContain('Run-based estimate');
+    });
+
+    it('explains a missing rating', async () => {
+      vo2Svc.getVo2MaxReview.mockResolvedValue({
+        ...base,
+        age: null,
+        sex: null,
+        rating: null,
+        fitnessAge: null,
+      });
+      const result = (await getTool().execute!(
+        { action: 'vo2_max_review' },
+        opts
+      )) as string;
+      expect(result).toContain('No rating: it needs the profile date of birth');
+    });
+
+    it('rejects a window outside 14 to 365 days', async () => {
+      const result = (await getTool().execute!(
+        { action: 'vo2_max_review', window_days: 5 },
+        opts
+      )) as string;
+      expect(vo2Svc.getVo2MaxReview).not.toHaveBeenCalled();
+      expect(result).toContain('window_days');
+    });
+
+    it('returns DB_ERROR when the review fails', async () => {
+      vo2Svc.getVo2MaxReview.mockRejectedValue(new Error('boom'));
+      const result = await getTool().execute!(
+        { action: 'vo2_max_review' },
+        opts
+      );
+      expect(result).toBe(DB_ERROR_TEXT);
+    });
+  });
+});
+
+// #3713: cross-action keys are read for what they mean. A date range ending
+// today becomes the review window, a window becomes a date range, and anything
+// that would change the answer is rejected with the keys the action accepts.
+describe('sparky_get_exercise_stats cross-action keys', () => {
+  // Pinned so a run that straddles midnight cannot flake.
+  const today = '2026-06-15';
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-06-15T12:00:00Z'));
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+  const reviewSvc = trainingReviewService as unknown as {
+    getTrainingReview: ReturnType<typeof vi.fn>;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // A rejected review short-circuits rendering; these tests only check the
+    // arguments the service was called with.
+    reviewSvc.getTrainingReview.mockRejectedValue(new Error('stop'));
+    (
+      runReviewService as unknown as {
+        getRunReview: ReturnType<typeof vi.fn>;
+      }
+    ).getRunReview.mockRejectedValue(new Error('stop'));
+    svc.getExerciseStatsSummary.mockRejectedValue(new Error('stop'));
+    svc.getPersonalRecordMatrix.mockRejectedValue(new Error('stop'));
+    svc.getMatchedCourses.mockRejectedValue(new Error('stop'));
+    svc.queryExerciseActivities.mockResolvedValue({
+      items: [],
+      page: 1,
+      totalPages: 1,
+      totalCount: 0,
+    });
+  });
+
+  it('turns a date range ending today into the training review window', async () => {
+    await getTool().execute!(
+      {
+        action: 'training_review',
+        start_date: addDays(today, -27),
+        end_date: today,
+      },
+      opts
+    );
+    expect(reviewSvc.getTrainingReview).toHaveBeenCalledWith('user-1', 28);
+  });
+
+  it('drops a date range that matches the given window', async () => {
+    await getTool().execute!(
+      {
+        action: 'training_review',
+        start_date: addDays(today, -27),
+        end_date: today,
+        window_days: 28,
+      },
+      opts
+    );
+    expect(reviewSvc.getTrainingReview).toHaveBeenCalledWith('user-1', 28);
+  });
+
+  it('rejects a date range that disagrees with the window', async () => {
+    const result = (await getTool().execute!(
+      {
+        action: 'training_review',
+        start_date: addDays(today, -27),
+        end_date: today,
+        window_days: 7,
+      },
+      opts
+    )) as string;
+    expect(reviewSvc.getTrainingReview).not.toHaveBeenCalled();
+    expect(result).toContain('"start_date"');
+    expect(result).toContain(
+      "Action 'training_review' accepts only: window_days."
+    );
+  });
+
+  it('rejects a review range that does not end today', async () => {
+    const result = (await getTool().execute!(
+      {
+        action: 'training_review',
+        start_date: addDays(today, -40),
+        end_date: addDays(today, -13),
+      },
+      opts
+    )) as string;
+    expect(reviewSvc.getTrainingReview).not.toHaveBeenCalled();
+    expect(result).toContain('Error [VALIDATION]');
+  });
+
+  it('turns window_days into a date range ending today for query_activities', async () => {
+    await getTool().execute!(
+      { action: 'query_activities', search_keyword: 'Running', window_days: 7 },
+      opts
+    );
+    expect(svc.queryExerciseActivities).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        startDate: addDays(today, -6),
+        endDate: today,
+      })
+    );
+  });
+
+  it('turns a date range ending today into the run review window', async () => {
+    await getTool().execute!(
+      { action: 'run_review', start_date: addDays(today, -13) },
+      opts
+    );
+    expect(runReviewService.getRunReview).toHaveBeenCalledWith('user-1', 14);
+  });
+
+  it('turns window_days into a date range ending today for stats_summary', async () => {
+    await getTool().execute!(
+      { action: 'stats_summary', window_days: 30 },
+      opts
+    );
+    expect(svc.getExerciseStatsSummary).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        startDate: addDays(today, -29),
+        endDate: today,
+      })
+    );
+  });
+
+  it.each([
+    ['personal_records', 'getPersonalRecordMatrix'],
+    ['matched_courses', 'getMatchedCourses'],
+  ] as const)(
+    'drops an end_date of today on the all-time action %s',
+    async (action, method) => {
+      await getTool().execute!({ action, end_date: today }, opts);
+      expect(svc[method]).toHaveBeenCalled();
+    }
+  );
+
+  it('rejects a huge window on query_activities instead of throwing', async () => {
+    const result = (await getTool().execute!(
+      { action: 'query_activities', window_days: 1_000_000 },
+      opts
+    )) as string;
+    expect(svc.queryExerciseActivities).not.toHaveBeenCalled();
+    expect(result).toContain('Error [VALIDATION]');
+  });
+
+  it('rejects dates on personal_records and names what it accepts', async () => {
+    const result = (await getTool().execute!(
+      { action: 'personal_records', start_date: addDays(today, -30) },
+      opts
+    )) as string;
+    expect(svc.getPersonalRecordMatrix).not.toHaveBeenCalled();
+    expect(result).toContain(
+      "Action 'personal_records' accepts only: unit_system."
+    );
   });
 });

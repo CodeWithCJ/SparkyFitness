@@ -5,10 +5,13 @@ import {
   DEFAULT_OFF_BASE_URL,
 } from '../integrations/openfoodfacts/openFoodFactsAuth.js';
 import {
+  hasUsableOffCoreNutrition,
   mapOpenFoodFactsProduct,
+  isPublicOpenFoodFactsHost,
   searchOpenFoodFacts,
   searchOpenFoodFactsByBarcodeFields,
 } from '../integrations/openfoodfacts/openFoodFactsService.js';
+import { PARTIAL_SERVING_DATA } from '../utils/foodRanking.js';
 import { withOpenFoodFactsProductReadPermit } from '../services/openFoodFactsProductReadRateLimitService.js';
 
 vi.mock('../integrations/openfoodfacts/openFoodFactsAuth.js', () => ({
@@ -27,6 +30,31 @@ vi.mock('../services/openFoodFactsProductReadRateLimitService.js', () => ({
 const fetchMock = vi.fn();
 global.fetch = fetchMock;
 const EXPLICIT_ZERO_CORE_NUTRITION = { 'energy-kcal_100g': 0 };
+const SEARCH_A_LICIOUS_URL = 'https://search.openfoodfacts.org/search';
+const CORE_NUTRITION_SEARCH_CLAUSE =
+  '((nutriments.energy-kcal_100g:* OR nutriments.energy-kj_100g:* OR nutriments.proteins_100g:* OR nutriments.carbohydrates_100g:* OR nutriments.fat_100g:*) OR (serving_quantity:[0.000001 TO *] AND nutrition_data_per:serving))';
+// Fields the public Search-a-licious index has, as of issue #3760.
+const INDEXED_SEARCH_FIELDS = new Set([
+  'product_name',
+  'brands',
+  'code',
+  'nutrition_data_per',
+  'serving_quantity',
+  'nutriments.energy-kcal_100g',
+  'nutriments.energy-kj_100g',
+  'nutriments.proteins_100g',
+  'nutriments.carbohydrates_100g',
+  'nutriments.fat_100g',
+]);
+/** Field names of every `field:term` and `field:[range]` token in a query. */
+const queryFieldNames = (query: string) =>
+  new Set(
+    [...query.matchAll(/([A-Za-z_][\w.-]*):(?=[*[\w])/g)].map(
+      (match) => match[1]
+    )
+  );
+/** The nutrition clause the server appends after the free text. */
+const nutritionClauseOf = (query: string) => query.slice(query.indexOf('(('));
 
 describe('openFoodFactsService', () => {
   beforeEach(() => {
@@ -78,7 +106,7 @@ describe('openFoodFactsService', () => {
       const request = fetch.mock.calls[0][1];
       expect(JSON.parse(request.body)).toEqual(
         expect.objectContaining({
-          q: 'whole milk ((nutriments.energy-kcal_100g:* OR nutriments.energy-kj_100g:* OR nutriments.energy_100g:* OR nutriments.proteins_100g:* OR nutriments.carbohydrates_100g:* OR nutriments.fat_100g:*) OR (serving_quantity:[0.000001 TO *] AND (nutriments.energy-kcal_serving:* OR nutriments.energy-kj_serving:* OR nutriments.energy_serving:* OR nutriments.proteins_serving:* OR nutriments.carbohydrates_serving:* OR nutriments.fat_serving:*)))',
+          q: 'whole milk ((nutriments.energy-kcal_100g:* OR nutriments.energy-kj_100g:* OR nutriments.proteins_100g:* OR nutriments.carbohydrates_100g:* OR nutriments.fat_100g:*) OR (serving_quantity:[0.000001 TO *] AND nutrition_data_per:serving))',
           page: 2,
           page_size: 12,
           boost_phrase: true,
@@ -91,6 +119,124 @@ describe('openFoodFactsService', () => {
         totalCount: 25,
         hasMore: true,
       });
+    });
+
+    it('names only fields the public Search-a-licious index has', async () => {
+      fetchMock.mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({ hits: [], page: 1, page_size: 20, count: 0 }),
+      });
+
+      await searchOpenFoodFacts('whole milk');
+
+      const { q } = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect([...queryFieldNames(nutritionClauseOf(q))].sort()).toEqual(
+        [
+          'nutriments.energy-kcal_100g',
+          'nutriments.energy-kj_100g',
+          'nutriments.proteins_100g',
+          'nutriments.carbohydrates_100g',
+          'nutriments.fat_100g',
+          'serving_quantity',
+          'nutrition_data_per',
+        ].sort()
+      );
+    });
+
+    it('keeps products declared per serving as search candidates', async () => {
+      fetchMock.mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({ hits: [], page: 1, page_size: 20, count: 0 }),
+      });
+
+      await searchOpenFoodFacts('yogurt');
+
+      const { q } = JSON.parse(fetchMock.mock.calls[0][1].body);
+      const clause = nutritionClauseOf(q);
+      // The serving branch is one alternative of the outer OR group, not a
+      // condition every product must meet.
+      expect(clause.startsWith('((')).toBe(true);
+      expect(
+        clause.endsWith(
+          ' OR (serving_quantity:[0.000001 TO *] AND nutrition_data_per:serving))'
+        )
+      ).toBe(true);
+    });
+
+    it('returns products when Search-a-licious refuses fields missing from its index (#3760)', async () => {
+      const products = [
+        {
+          code: '111',
+          product_name: 'Greek Yogurt',
+          nutriments: {
+            energy_100g: 406,
+            'energy-kcal_100g': 97,
+            proteins_100g: 9,
+            carbohydrates_100g: 3.6,
+            fat_100g: 5,
+          },
+        },
+        {
+          code: '222',
+          product_name: 'Yogurt Cup',
+          serving_quantity: 150,
+          nutrition_data_per: 'serving',
+          nutriments: {
+            'energy-kcal_serving': 120,
+            proteins_serving: 6,
+            carbohydrates_serving: 14,
+            fat_serving: 4,
+          },
+        },
+      ];
+      fetchMock.mockImplementation(
+        async (url: string, init?: { body?: string }) => {
+          if (url === SEARCH_A_LICIOUS_URL) {
+            const { q } = JSON.parse(String(init?.body));
+            const unknown = [...queryFieldNames(q)].filter(
+              (field) => !INDEXED_SEARCH_FIELDS.has(field)
+            );
+            if (unknown.length > 0) {
+              return {
+                ok: false,
+                status: 400,
+                json: () =>
+                  Promise.resolve({
+                    errors: unknown.map((field) => ({
+                      title: `Unknown field name '${field}'`,
+                    })),
+                  }),
+              };
+            }
+            return {
+              ok: true,
+              json: () =>
+                Promise.resolve({
+                  hits: products.map(({ code, product_name }) => ({
+                    code,
+                    product_name,
+                  })),
+                  page: 1,
+                  page_size: 20,
+                  count: 2,
+                }),
+            };
+          }
+          if (String(url).includes('/api/v2/search?code=')) {
+            return { ok: true, json: () => Promise.resolve({ products }) };
+          }
+          throw new Error(`Unexpected request: ${url}`);
+        }
+      );
+
+      const result = await searchOpenFoodFacts('greek yogurt');
+
+      expect(result.products.map((product) => product.code)).toEqual([
+        '111',
+        '222',
+      ]);
     });
 
     it('excludes products without mapped calories or core macros after hydration', async () => {
@@ -458,6 +604,56 @@ describe('openFoodFactsService', () => {
       ]);
     });
 
+    it('ranks on decoded names, so an escaped "&amp;" is not a match for "amp"', async () => {
+      fetchMock
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              hits: [
+                {
+                  code: 'choc',
+                  product_name: 'Chocolate &amp; Topping',
+                  nutriments: EXPLICIT_ZERO_CORE_NUTRITION,
+                },
+                {
+                  code: 'amp',
+                  product_name: 'Amp Energy Drink',
+                  nutriments: EXPLICIT_ZERO_CORE_NUTRITION,
+                },
+              ],
+              page: 1,
+              page_size: 20,
+              count: 2,
+            }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              products: [
+                {
+                  code: 'choc',
+                  product_name: 'Chocolate &amp; Topping',
+                  nutriments: EXPLICIT_ZERO_CORE_NUTRITION,
+                },
+                {
+                  code: 'amp',
+                  product_name: 'Amp Energy Drink',
+                  nutriments: EXPLICIT_ZERO_CORE_NUTRITION,
+                },
+              ],
+            }),
+        });
+
+      const result = await searchOpenFoodFacts('amp');
+
+      expect(result.products.map((product) => product.code)).toEqual([
+        'amp',
+        'choc',
+      ]);
+    });
+
     it('does not treat a query token embedded inside another word as a phrase match', async () => {
       fetchMock
         .mockResolvedValueOnce({
@@ -750,6 +946,15 @@ describe('openFoodFactsService', () => {
         'Current First',
         'Indexed Second',
       ]);
+      // The index has no serving fields; callers must know that hit's 100 g
+      // reference is not the label serving.
+      expect(
+        result.products.map((product) => product[PARTIAL_SERVING_DATA])
+      ).toEqual([undefined, true]);
+      const mapped = mapOpenFoodFactsProduct(result.products[1]);
+      expect(mapped[PARTIAL_SERVING_DATA]).toBe(true);
+      // Server-side only: never serialized into web/mobile responses.
+      expect(JSON.stringify(mapped)).not.toContain('partial');
     });
 
     it('throws a compact error without exposing an upstream HTML response', async () => {
@@ -905,6 +1110,240 @@ describe('openFoodFactsService', () => {
         'Current Product',
         'Current Product',
       ]);
+    });
+
+    describe('brand search', () => {
+      const hitsResponse = (hits: object[]) => ({
+        ok: true,
+        json: () =>
+          Promise.resolve({ hits, page: 1, page_size: 20, count: hits.length }),
+      });
+      const productsResponse = (products: object[]) => ({
+        ok: true,
+        json: () => Promise.resolve({ products }),
+      });
+      const searchQueries = () =>
+        fetchMock.mock.calls
+          .filter(([url]) => url === 'https://search.openfoodfacts.org/search')
+          .map(([, init]) => JSON.parse(init.body).q as string);
+      const namedKirkland = {
+        code: 'named',
+        product_name: 'Kirkland',
+        nutriments: EXPLICIT_ZERO_CORE_NUTRITION,
+      };
+      const kirklandBagel = {
+        code: 'bagel',
+        product_name: 'Everything Bagel',
+        brands: ['Kirkland Signature'],
+        nutriments: EXPLICIT_ZERO_CORE_NUTRITION,
+      };
+
+      it('asks again with a word as the brand when no hit has every word', async () => {
+        fetchMock
+          .mockResolvedValueOnce(hitsResponse([namedKirkland]))
+          .mockResolvedValueOnce(hitsResponse([kirklandBagel]))
+          .mockResolvedValueOnce(
+            productsResponse([
+              { ...namedKirkland },
+              { ...kirklandBagel, brands: 'Kirkland Signature' },
+            ])
+          );
+
+        const result = await searchOpenFoodFacts('Kirkland bagel');
+
+        expect(searchQueries()[1]).toMatch(/^brands:kirkland bagel /);
+        expect(result.products.map((product) => product.code)).toEqual([
+          'bagel',
+          'named',
+        ]);
+        // One hydration call for the merged page.
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(String(fetchMock.mock.calls[2][0])).toContain(
+          'code=bagel,named'
+        );
+      });
+
+      it('tries the next word when the first brand guess finds nothing', async () => {
+        fetchMock
+          .mockResolvedValueOnce(hitsResponse([namedKirkland]))
+          .mockResolvedValueOnce(hitsResponse([]))
+          .mockResolvedValueOnce(hitsResponse([kirklandBagel]))
+          .mockResolvedValueOnce(productsResponse([]));
+
+        const result = await searchOpenFoodFacts('bagel kirkland');
+
+        expect(searchQueries().slice(1)).toEqual([
+          expect.stringMatching(/^brands:bagel kirkland /),
+          expect.stringMatching(/^brands:kirkland bagel /),
+        ]);
+        expect(result.products.map((product) => product.code)).toEqual([
+          'bagel',
+          'named',
+        ]);
+      });
+
+      it('strips query syntax from the words it sends as the brand', async () => {
+        fetchMock
+          .mockResolvedValueOnce(hitsResponse([namedKirkland]))
+          .mockResolvedValueOnce(hitsResponse([kirklandBagel]))
+          .mockResolvedValueOnce(productsResponse([]));
+
+        await searchOpenFoodFacts('kirkland:* (bagel)');
+
+        expect(searchQueries()[1]).toMatch(/^brands:kirkland bagel /);
+      });
+
+      it('does not ask again when a hit already has every word', async () => {
+        fetchMock
+          .mockResolvedValueOnce(hitsResponse([kirklandBagel, namedKirkland]))
+          .mockResolvedValueOnce(productsResponse([]));
+
+        await searchOpenFoodFacts('kirkland bagel');
+
+        expect(searchQueries()).toHaveLength(1);
+      });
+
+      it('does not ask again for a one-word search or a later page', async () => {
+        fetchMock
+          .mockResolvedValueOnce(hitsResponse([namedKirkland]))
+          .mockResolvedValueOnce(productsResponse([]))
+          .mockResolvedValueOnce(hitsResponse([namedKirkland]))
+          .mockResolvedValueOnce(productsResponse([]));
+
+        await searchOpenFoodFacts('bagel');
+        await searchOpenFoodFacts('kirkland bagel', 2);
+
+        expect(searchQueries()).toHaveLength(2);
+      });
+
+      it('keeps the plain results when the brand search fails', async () => {
+        fetchMock
+          .mockResolvedValueOnce(hitsResponse([namedKirkland]))
+          .mockResolvedValueOnce({ ok: false, status: 503 })
+          .mockResolvedValueOnce(productsResponse([]));
+
+        const result = await searchOpenFoodFacts('kirkland bagel');
+
+        expect(result.products.map((product) => product.code)).toEqual([
+          'named',
+        ]);
+      });
+
+      it('keeps every plain hit of a full page when brand hits are added', async () => {
+        const plainHits = ['p1', 'p2', 'p3'].map((code) => ({
+          ...namedKirkland,
+          code,
+        }));
+        fetchMock
+          .mockResolvedValueOnce({
+            ok: true,
+            json: () =>
+              Promise.resolve({
+                hits: plainHits,
+                page: 1,
+                page_size: 3,
+                count: 9,
+              }),
+          })
+          .mockResolvedValueOnce(
+            hitsResponse([kirklandBagel, { ...namedKirkland, code: 'p2' }])
+          )
+          .mockResolvedValueOnce(productsResponse([]));
+
+        const result = await searchOpenFoodFacts(
+          'kirkland bagel',
+          1,
+          'en',
+          undefined,
+          undefined,
+          3
+        );
+
+        // Page 2 starts at plain offset 3, so p1 to p3 must all be on page 1;
+        // the brand copy of p2 is not added twice.
+        expect(result.products.map((product) => product.code)).toEqual([
+          'bagel',
+          'p1',
+          'p2',
+          'p3',
+        ]);
+        expect(result.pagination).toMatchObject({ page: 1, hasMore: true });
+        // The brand search asks for a fixed, small number of hits.
+        expect(JSON.parse(fetchMock.mock.calls[1][1].body).page_size).toBe(20);
+      });
+
+      it('counts brand hits when the plain search finds nothing', async () => {
+        fetchMock
+          .mockResolvedValueOnce(hitsResponse([]))
+          .mockResolvedValueOnce(hitsResponse([kirklandBagel]))
+          .mockResolvedValueOnce(productsResponse([]));
+
+        const result = await searchOpenFoodFacts('kirkland bagel');
+
+        expect(result.products.map((product) => product.code)).toEqual([
+          'bagel',
+        ]);
+        expect(result.pagination.totalCount).toBe(1);
+      });
+
+      it('stops the brand tries once their shared deadline has passed', async () => {
+        let now = 1_000_000;
+        const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+          fetchMock
+            .mockResolvedValueOnce(hitsResponse([namedKirkland]))
+            .mockImplementationOnce(async () => {
+              // The first brand try uses up the whole budget.
+              now += 10_001;
+              return hitsResponse([]);
+            })
+            .mockResolvedValueOnce(productsResponse([]));
+
+          const result = await searchOpenFoodFacts('kirkland bagel');
+
+          expect(searchQueries()).toHaveLength(2);
+          expect(result.products.map((product) => product.code)).toEqual([
+            'named',
+          ]);
+        } finally {
+          nowSpy.mockRestore();
+        }
+      });
+
+      it('sends the same nutrition clause on every Search-a-licious request', async () => {
+        fetchMock
+          .mockResolvedValueOnce(hitsResponse([namedKirkland]))
+          .mockResolvedValueOnce(hitsResponse([]))
+          .mockResolvedValueOnce(hitsResponse([kirklandBagel]))
+          .mockResolvedValueOnce(productsResponse([]));
+
+        await searchOpenFoodFacts('bagel kirkland');
+
+        const queries = searchQueries();
+        expect(queries).toHaveLength(3);
+        for (const query of queries) {
+          expect(query.endsWith(` ${CORE_NUTRITION_SEARCH_CLAUSE}`)).toBe(true);
+        }
+      });
+
+      it('keeps a brand hit that has no barcode', async () => {
+        const codelessBagel = {
+          product_name: kirklandBagel.product_name,
+          brands: kirklandBagel.brands,
+          nutriments: kirklandBagel.nutriments,
+        };
+        fetchMock
+          .mockResolvedValueOnce(hitsResponse([namedKirkland]))
+          .mockResolvedValueOnce(hitsResponse([codelessBagel]))
+          .mockResolvedValueOnce(productsResponse([]));
+
+        const result = await searchOpenFoodFacts('kirkland bagel');
+
+        expect(result.products.map((product) => product.product_name)).toEqual([
+          'Everything Bagel',
+          'Kirkland',
+        ]);
+      });
     });
   });
 
@@ -1547,6 +1986,30 @@ describe('openFoodFactsService', () => {
       );
     });
 
+    it('uses Search-a-licious for an Open Food Facts country site', async () => {
+      // @ts-expect-error mocked provider resolver
+      resolveOpenFoodFactsProvider.mockResolvedValue({
+        session: null,
+        baseUrl: 'https://au.openfoodfacts.org',
+      });
+      fetchMock.mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({ hits: [], page: 1, page_size: 20, count: 0 }),
+      });
+
+      await searchOpenFoodFacts('popcorn', 1, 'en', 'user-A', 'prov-1');
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://search.openfoodfacts.org/search',
+        expect.any(Object)
+      );
+      expect(fetchMock).not.toHaveBeenCalledWith(
+        expect.stringContaining('/cgi/search.pl'),
+        expect.any(Object)
+      );
+    });
+
     it('falls back to the public default URL when no provider/base_url is configured', async () => {
       // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
       fetch.mockResolvedValue({
@@ -1565,6 +2028,42 @@ describe('openFoodFactsService', () => {
     });
   });
 
+  describe('isPublicOpenFoodFactsHost', () => {
+    it.each([
+      'https://world.openfoodfacts.org',
+      'https://world.openfoodfacts.org/',
+      'https://au.openfoodfacts.org',
+      'https://uk.openfoodfacts.org',
+      'http://fr.openfoodfacts.org',
+      'https://openfoodfacts.org',
+    ])('treats %s as Open Food Facts', (baseUrl) => {
+      expect(isPublicOpenFoodFactsHost(baseUrl)).toBe(true);
+    });
+
+    it.each([
+      'http://sparkyfitness-foodfacts:8080',
+      'https://openfoodfacts.org.example.com',
+      'https://myopenfoodfacts.org',
+      'not a url',
+    ])('treats %s as self-hosted', (baseUrl) => {
+      expect(isPublicOpenFoodFactsHost(baseUrl)).toBe(false);
+    });
+  });
+
+  describe('hasUsableOffCoreNutrition', () => {
+    it('still accepts a product whose only core value is energy_100g', () => {
+      // The search index no longer has this field, but hydrated product
+      // documents still carry it.
+      expect(
+        hasUsableOffCoreNutrition({
+          code: 'energy-only',
+          product_name: 'Energy Only',
+          nutriments: { energy_100g: 418 },
+        })
+      ).toBe(true);
+    });
+  });
+
   describe('mapOpenFoodFactsProduct', () => {
     const baseProduct = {
       product_name: 'Test Bread',
@@ -1578,6 +2077,186 @@ describe('openFoodFactsService', () => {
         fat_100g: 3,
       },
     };
+
+    it('decodes HTML entities in the name and brand', () => {
+      const result = mapOpenFoodFactsProduct({
+        ...baseProduct,
+        product_name: 'Chocolate &amp; Topping &#8211; caf&#xE9;',
+        brands: 'M&amp;M&apos;s, Other',
+      });
+      expect(result.name).toBe('Chocolate & Topping – café');
+      expect(result.brand).toBe("M&M's");
+    });
+
+    it('decodes entities in one pass and leaves unknown ones', () => {
+      const result = mapOpenFoodFactsProduct({
+        ...baseProduct,
+        product_name: 'A &amp;lt; B &foo; C',
+      });
+      expect(result.name).toBe('A &lt; B &foo; C');
+    });
+
+    it('keeps plausible sodium and derives it from salt when missing', () => {
+      const autoOff = { autoScale: false };
+      const sodium = mapOpenFoodFactsProduct(
+        {
+          ...baseProduct,
+          nutriments: { ...baseProduct.nutriments, sodium_100g: 0.6 },
+        },
+        autoOff
+      );
+      expect(sodium.default_variant.sodium).toBe(600);
+
+      const salt = mapOpenFoodFactsProduct(
+        {
+          ...baseProduct,
+          nutriments: { ...baseProduct.nutriments, salt_100g: 2 },
+        },
+        autoOff
+      );
+      expect(salt.default_variant.sodium).toBe(800);
+    });
+
+    it('decodes a localized name and ignores unsafe or unknown entities', () => {
+      const result = mapOpenFoodFactsProduct(
+        {
+          ...baseProduct,
+          product_name: 'x',
+          product_name_fr:
+            ' Caf&eacute;&nbsp;&amp;&nbsp;Lait &#1;&#xD800; &constructor; ',
+        },
+        { language: 'fr' }
+      );
+      expect(result.name).toBe('Caf&eacute; & Lait &#1;&#xD800; &constructor;');
+    });
+
+    it('takes sodium from salt when the sodium value is impossible', () => {
+      const result = mapOpenFoodFactsProduct(
+        {
+          ...baseProduct,
+          nutriments: {
+            ...baseProduct.nutriments,
+            sodium_100g: 44.06,
+            salt_100g: 2,
+          },
+        },
+        { autoScale: false }
+      );
+      expect(result.default_variant.sodium).toBe(800);
+    });
+
+    it('keeps a declared 0 sodium and pure salt at the cap', () => {
+      const map = (nutriments: Record<string, number>) =>
+        mapOpenFoodFactsProduct(
+          {
+            ...baseProduct,
+            nutriments: { ...baseProduct.nutriments, ...nutriments },
+          },
+          { autoScale: false }
+        ).default_variant.sodium;
+      expect(map({ sodium_100g: 0, salt_100g: 1 })).toBe(0);
+      expect(map({ sodium_100g: 40 })).toBe(40000);
+      expect(map({ salt_100g: 100 })).toBe(40000);
+      expect(map({ sodium_100g: 40.1 })).toBe(0);
+    });
+
+    it('decodes uppercase named entities and collapses whitespace', () => {
+      const result = mapOpenFoodFactsProduct({
+        ...baseProduct,
+        product_name: 'A&AMP;B  C&#160;D\t E',
+        brands: ' X &nbsp; Y ,Other',
+      });
+      expect(result.name).toBe('A&B C D E');
+      expect(result.brand).toBe('X Y');
+    });
+
+    it.each([
+      ['&#x202E;', 'bidi override'],
+      ['&#8203;', 'zero-width space'],
+      ['&#xFEFF;', 'byte order mark'],
+      ['&#x2028;', 'line separator'],
+      ['&#xE000;', 'private use'],
+      ['&#xFFFF;', 'noncharacter'],
+      ['&#x110000;', 'beyond Unicode'],
+    ])('leaves %s (%s) as written', (ref) => {
+      expect(
+        mapOpenFoodFactsProduct({ ...baseProduct, product_name: `A${ref}B` })
+          .name
+      ).toBe(`A${ref}B`);
+    });
+
+    it('decodes a valid astral code point', () => {
+      expect(
+        mapOpenFoodFactsProduct({
+          ...baseProduct,
+          product_name: 'Fruit &#x1F34E;',
+        }).name
+      ).toBe('Fruit \u{1F34E}');
+    });
+
+    it('skips a name candidate that decodes to nothing', () => {
+      expect(
+        mapOpenFoodFactsProduct(
+          {
+            ...baseProduct,
+            product_name_de: '&nbsp;',
+            product_name_en: 'Apple',
+            product_name: 'Apfel',
+          },
+          { language: 'de' }
+        ).name
+      ).toBe('Apple');
+      expect(
+        mapOpenFoodFactsProduct({ ...baseProduct, product_name: '&nbsp;' }).name
+      ).toBe('&nbsp;');
+    });
+
+    it('uses salt for a negative sodium and scales a per-serving salt', () => {
+      const map = (
+        nutriments: Record<string, number>,
+        extra: Record<string, unknown> = {}
+      ) =>
+        mapOpenFoodFactsProduct(
+          {
+            ...baseProduct,
+            ...extra,
+            nutriments: { ...baseProduct.nutriments, ...nutriments },
+          },
+          { autoScale: false }
+        ).default_variant.sodium;
+      expect(map({ sodium_100g: -5, salt_100g: 2 })).toBe(800);
+      // 1 g salt per 50 g serving = 2 g per 100 g = 0.8 g sodium.
+      expect(map({ salt_serving: 1 }, { serving_quantity: 50 })).toBe(800);
+    });
+
+    it('uses salt when sodium is only per serving and there is no serving size', () => {
+      const map = (nutriments: Record<string, number>) =>
+        mapOpenFoodFactsProduct(
+          {
+            ...baseProduct,
+            serving_quantity: undefined,
+            nutriments: { ...baseProduct.nutriments, ...nutriments },
+          },
+          { autoScale: false }
+        ).default_variant.sodium;
+      expect(map({ sodium_serving: 0.1, salt_100g: 2 })).toBe(800);
+      expect(map({ sodium_serving: 0, salt_100g: 2 })).toBe(0);
+    });
+
+    it('drops a sodium value above pure salt instead of importing it', () => {
+      const result = mapOpenFoodFactsProduct(
+        {
+          ...baseProduct,
+          nutriments: {
+            ...baseProduct.nutriments,
+            sodium_100g: 44.06,
+            salt_100g: 110.15,
+          },
+        },
+        { autoScale: false }
+      );
+      expect(result.default_variant.sodium).toBe(0);
+    });
 
     it('extracts and normalizes allergens_tags and traces_tags', () => {
       const product = {
@@ -1808,6 +2487,131 @@ describe('openFoodFactsService', () => {
       // Same physical serving -> identical nutrient values, no rescaling.
       expect(household!.calories).toBe(metric!.calories);
       expect(household!.fat).toBe(metric!.fat);
+    });
+
+    it('does not add a household variant when auto-scale keeps the 100 g basis', () => {
+      // With auto-scale off the metric variant is 100 g, not the 28 g that
+      // "2 cookies" weigh, so reusing its values would log 100 g as 2 cookies.
+      const result = mapOpenFoodFactsProduct(milanoProduct, {
+        autoScale: false,
+      });
+
+      expect(result.variants).toBeUndefined();
+      expect(result.default_variant.serving_size).toBe(100);
+      expect(result.default_variant.calories).toBe(500);
+    });
+
+    it('reads a serving_quantity sent as text', () => {
+      const scaled = mapOpenFoodFactsProduct({
+        ...milanoProduct,
+        serving_quantity: '28',
+      });
+      expect(scaled.default_variant.serving_size).toBe(28);
+      expect(scaled.variants).toHaveLength(2);
+
+      // "100" is the 100 g basis auto-scale off keeps, so the portion stays.
+      const unscaled = mapOpenFoodFactsProduct(
+        {
+          ...milanoProduct,
+          serving_size: '1 portion (100 g)',
+          serving_quantity: '100',
+        },
+        { autoScale: false }
+      );
+      expect(
+        unscaled.variants?.find((v) => v.serving_unit === 'serving')
+      ).toMatchObject({ serving_size: 1, calories: 500 });
+    });
+
+    it('skips the household variant when its stated weight is not serving_quantity', () => {
+      // "2 cookies (28 g)" against a serving_quantity of 100: the 100 g
+      // values must not be offered as 2 cookies, and nothing says which of
+      // the two weights is right.
+      const result = mapOpenFoodFactsProduct({
+        ...milanoProduct,
+        serving_quantity: 100,
+      });
+
+      expect(result.variants).toBeUndefined();
+      expect(result.default_variant.serving_size).toBe(100);
+    });
+
+    it('allows a stated weight within 5% of serving_quantity', () => {
+      expect(
+        mapOpenFoodFactsProduct({ ...milanoProduct, serving_quantity: 29 })
+          .variants
+      ).toHaveLength(2);
+      expect(
+        mapOpenFoodFactsProduct({ ...milanoProduct, serving_quantity: 30 })
+          .variants
+      ).toBeUndefined();
+    });
+
+    it('does not compare a stated weight in grams with a serving in millilitres', () => {
+      // Honey: a tablespoon is 15 ml and weighs 21 g.
+      const result = mapOpenFoodFactsProduct({
+        ...milanoProduct,
+        serving_size: '1 tbsp (21 g)',
+        serving_quantity: 15,
+        serving_quantity_unit: 'ml',
+      });
+
+      expect(
+        result.variants?.find((v) => v.serving_unit === 'tbsp')
+      ).toMatchObject({ serving_size: 1 });
+    });
+
+    it('compares a stated weight in another metric unit with the serving', () => {
+      const bottle = {
+        ...milanoProduct,
+        serving_size: '1 bottle (0.5 l)',
+        serving_quantity: 500,
+        serving_quantity_unit: 'ml',
+      };
+      const can = { ...bottle, serving_size: '1 can (33 cl)' };
+
+      expect(
+        mapOpenFoodFactsProduct(bottle).variants?.find(
+          (v) => v.serving_unit === 'bottle'
+        )
+      ).toMatchObject({ serving_size: 1 });
+      expect(
+        mapOpenFoodFactsProduct({ ...bottle, serving_quantity: 330 }).variants
+      ).toBeUndefined();
+      expect(
+        mapOpenFoodFactsProduct({ ...can, serving_quantity: 330 }).variants
+      ).toHaveLength(2);
+      expect(mapOpenFoodFactsProduct(can).variants).toBeUndefined();
+    });
+
+    it('trusts serving_quantity when the stated weight is in another unit', () => {
+      // OFF reads 16.9 fl oz as 500 ml; there is nothing to compare it with.
+      const result = mapOpenFoodFactsProduct({
+        ...milanoProduct,
+        serving_size: '1 bottle (16.9 fl oz)',
+        serving_quantity: 500,
+        serving_quantity_unit: 'ml',
+      });
+
+      expect(
+        result.variants?.find((v) => v.serving_unit === 'bottle')
+      ).toMatchObject({ serving_size: 1 });
+    });
+
+    it('keeps the household variant with auto-scale off when it is the 100 g serving', () => {
+      // #3402: "1 portion (100 g)" is the 100 g reference either way.
+      const product = {
+        ...milanoProduct,
+        serving_size: '1 portion (100 g)',
+        serving_quantity: 100,
+      };
+      const result = mapOpenFoodFactsProduct(product, { autoScale: false });
+      const household = result.variants?.find(
+        (v) => v.serving_unit === 'serving'
+      );
+
+      expect(household).toMatchObject({ serving_size: 1, calories: 500 });
+      expect(result.default_variant.serving_size).toBe(100);
     });
 
     it('does not add a variants array for a plain metric serving_size', () => {

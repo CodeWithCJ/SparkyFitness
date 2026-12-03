@@ -3,14 +3,23 @@ import exerciseRepository from '../models/exercise.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import measurementRepository from '../models/measurementRepository.js';
 import { log } from '../config/logging.js';
+import sleepRepository from '../models/sleepRepository.js';
 import {
+  processWithingsHeartData,
   processWithingsMeasures,
+  processWithingsSleepData,
   processWithingsWorkouts,
 } from '../integrations/withings/withingsDataProcessor.js';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../models/measurementRepository.js', () => ({
-  default: { upsertCheckInMeasurements: vi.fn() },
+  default: {
+    upsertCheckInMeasurements: vi.fn(),
+    getCustomCategories: vi.fn(),
+    createCustomCategory: vi.fn(),
+    updateCustomCategory: vi.fn(),
+    upsertCustomMeasurement: vi.fn(),
+  },
 }));
 vi.mock('../models/exercise.js', () => ({
   default: {
@@ -165,5 +174,202 @@ describe('processWithingsMeasures malformed payloads', () => {
       'warn',
       expect.stringContaining('Missing or malformed measures')
     );
+  });
+});
+
+describe('processWithingsSleepData stage grouping (#3240)', () => {
+  // Unix seconds for 2026-10-28 in UTC.
+  const at = (hour: number, minute = 0) =>
+    Date.UTC(2026, 9, 28, hour, minute) / 1000;
+  const summary = (start: number, end: number) => ({
+    date: '2026-10-28',
+    startdate: start,
+    enddate: end,
+    data: { total_timeinbed: end - start, total_sleep_time: end - start },
+  });
+  const segment = (start: number, end: number, state = 1) => ({
+    startdate: start,
+    enddate: end,
+    state,
+    date: '2026-10-28',
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.assign(sleepRepository, {
+      deleteSleepEntriesByEntrySourceAndDate: vi.fn(),
+      upsertSleepEntry: vi.fn(),
+      upsertSleepStageEvent: vi.fn(),
+      updateSleepEntry: vi.fn(),
+    });
+  });
+
+  const stageEntryIds = () =>
+    vi
+      .mocked(sleepRepository.upsertSleepStageEvent)
+      .mock.calls.map((call) => call[1]);
+
+  it('keeps a nap’s stages on the nap and the night’s on the night', async () => {
+    vi.mocked(sleepRepository.upsertSleepEntry)
+      .mockResolvedValueOnce({ id: 'night', created: true })
+      .mockResolvedValueOnce({ id: 'nap', created: true });
+
+    await processWithingsSleepData(
+      UID,
+      CID,
+      [segment(at(1), at(6)), segment(at(13, 30), at(14, 15))],
+      [summary(at(0), at(7)), summary(at(13), at(15))]
+    );
+
+    expect(stageEntryIds()).toEqual(['night', 'nap']);
+    const totals = vi.mocked(sleepRepository.updateSleepEntry).mock.calls;
+    expect(
+      totals.map((call) => [call[1], call[3].light_sleep_seconds])
+    ).toEqual([
+      ['night', 5 * 3600],
+      ['nap', 45 * 60],
+    ]);
+  });
+
+  it('writes one stage total for summaries stored as one entry', async () => {
+    vi.mocked(sleepRepository.upsertSleepEntry).mockResolvedValue({
+      id: 'night',
+      created: false,
+    });
+
+    await processWithingsSleepData(
+      UID,
+      CID,
+      [segment(at(1), at(3)), segment(at(4), at(6), 2)],
+      [summary(at(0), at(3)), summary(at(4), at(7))]
+    );
+
+    const totals = vi.mocked(sleepRepository.updateSleepEntry).mock.calls;
+    expect(totals).toHaveLength(1);
+    expect(totals[0][3]).toMatchObject({
+      light_sleep_seconds: 2 * 3600,
+      deep_sleep_seconds: 2 * 3600,
+    });
+  });
+
+  it('puts stages outside every summary on that date’s summary entry', async () => {
+    vi.mocked(sleepRepository.upsertSleepEntry).mockResolvedValue({
+      id: 'night',
+      created: true,
+    });
+
+    await processWithingsSleepData(
+      UID,
+      CID,
+      [segment(at(1), at(3)), segment(at(8), at(9))],
+      [summary(at(0), at(7))]
+    );
+
+    expect(sleepRepository.upsertSleepEntry).toHaveBeenCalledTimes(1);
+    expect(stageEntryIds()).toEqual(['night', 'night']);
+  });
+});
+
+describe('Withings blood pressure (#3844)', () => {
+  const timestamp = 1750000000;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(measurementRepository.getCustomCategories).mockResolvedValue([]);
+    vi.mocked(measurementRepository.createCustomCategory).mockImplementation(
+      async (data: { name: string }) =>
+        ({ id: `cat-${data.name}` }) as Awaited<
+          ReturnType<typeof measurementRepository.createCustomCategory>
+        >
+    );
+  });
+
+  // Which category each stored value went to, by category id.
+  const storedValues = () =>
+    Object.fromEntries(
+      vi
+        .mocked(measurementRepository.upsertCustomMeasurement)
+        .mock.calls.map((call) => [call[2], call[3]])
+    );
+
+  it('stores systolic and diastolic of one reading in their own categories', async () => {
+    await processWithingsMeasures(UID, CID, [
+      {
+        category: 1,
+        date: timestamp,
+        measures: [
+          { type: 10, value: 138, unit: 0 },
+          { type: 9, value: 82, unit: 0 },
+        ],
+      },
+    ] as Parameters<typeof processWithingsMeasures>[2]);
+
+    expect(storedValues()).toEqual({
+      'cat-blood_pressure_systolic': 138,
+      'cat-blood_pressure_diastolic': 82,
+    });
+    expect(measurementRepository.createCustomCategory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'blood_pressure_systolic',
+        display_name: 'Blood Pressure (Systolic)',
+        measurement_type: 'mmHg',
+      })
+    );
+  });
+
+  it('writes into the categories the phone already created and names them', async () => {
+    vi.mocked(measurementRepository.getCustomCategories).mockResolvedValue([
+      { id: 'phone-sys', name: 'blood_pressure_systolic', display_name: null },
+      { id: 'phone-dia', name: 'blood_pressure_diastolic', display_name: null },
+    ]);
+
+    await processWithingsMeasures(UID, CID, [
+      {
+        category: 1,
+        date: timestamp,
+        measures: [
+          { type: 9, value: 82, unit: 0 },
+          { type: 10, value: 138, unit: 0 },
+        ],
+      },
+    ] as Parameters<typeof processWithingsMeasures>[2]);
+
+    expect(measurementRepository.createCustomCategory).not.toHaveBeenCalled();
+    expect(storedValues()).toEqual({ 'phone-sys': 138, 'phone-dia': 82 });
+    expect(measurementRepository.updateCustomCategory).toHaveBeenCalledWith(
+      'phone-sys',
+      UID,
+      CID,
+      { display_name: 'Blood Pressure (Systolic)' }
+    );
+  });
+
+  it('labels a category that mixes units with no single unit', async () => {
+    // Metabolism holds basal metabolic rate (kcal) and metabolic age (years).
+    await processWithingsMeasures(UID, CID, [
+      {
+        category: 1,
+        date: timestamp,
+        measures: [{ type: 227, value: 35, unit: 0 }],
+      },
+    ] as Parameters<typeof processWithingsMeasures>[2]);
+
+    expect(measurementRepository.createCustomCategory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Metabolism',
+        measurement_type: 'health',
+      })
+    );
+  });
+
+  it('keeps both values from the heart API (BPM Core)', async () => {
+    await processWithingsHeartData(UID, CID, [
+      { timestamp, bloodpressure: { systole: 138, diastole: 82 } },
+    ]);
+
+    expect(storedValues()).toEqual({
+      'cat-blood_pressure_systolic': 138,
+      'cat-blood_pressure_diastolic': 82,
+    });
   });
 });

@@ -9,7 +9,7 @@ import {
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import Toast from 'react-native-toast-message';
 import { useTranslation } from 'react-i18next';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { TFunction } from 'i18next';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   buildCheckinCreateBody,
@@ -25,6 +25,7 @@ import type { RootStackParamList } from '../types/navigation';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { FooterSaveBar } from '../components/FormScreenChrome';
+import GuidedCheckInStepIndicator from '../components/GuidedCheckInStepIndicator';
 import Button from '../components/ui/Button';
 import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
 import MoodHistoryCard from '../components/mood/MoodHistoryCard';
@@ -44,6 +45,10 @@ import {
   useSaveMood,
   useUpdateMoodCheckin,
 } from '../hooks/useMood';
+import {
+  useGuidedCheckIn,
+  type GuidedCheckIn,
+} from '../hooks/useGuidedCheckIn';
 import { useMoodCheckinsSupport } from '../hooks/useMoodCheckinsSupport';
 import { useMoodRatingsSupport } from '../hooks/useMoodRatingsSupport';
 import { usePreferences } from '../hooks/usePreferences';
@@ -84,22 +89,49 @@ export default function MoodLogScreen({ navigation, route }: Props) {
   const { t } = useTranslation();
   const { supported, isLoading, retry, retrying } = useMoodCheckinsSupport();
   const date = route.params?.date;
+  const checkinId = route.params?.checkinId;
+  // Step 1 of the guided check-in. Opening a check-in to edit is never part
+  // of it.
+  const flowParams =
+    checkinId === undefined ? route.params?.guidedCheckIn : undefined;
+  const guidedCheckIn = useGuidedCheckIn({
+    navigation,
+    step: 'MoodLog',
+    date,
+    params: flowParams,
+  });
+  // Back from step 2 reopens the check-in step 1 created, to edit it rather
+  // than add another.
+  const flowCheckin = guidedCheckIn ? flowParams?.moodCheckin : undefined;
   const title = t('mood.logTitle', { defaultValue: 'Mood' });
 
   if (isLoading) {
-    return <MoodLogLoading navigation={navigation} title={title} />;
+    return (
+      <MoodLogLoading
+        navigation={navigation}
+        title={title}
+        guidedCheckIn={guidedCheckIn}
+      />
+    );
   }
   if (supported === true) {
     return (
       <CheckinMoodLog
         navigation={navigation}
-        date={date}
-        checkinId={route.params?.checkinId}
+        date={flowCheckin?.date ?? date}
+        checkinId={checkinId ?? flowCheckin?.id}
+        guidedCheckIn={guidedCheckIn}
       />
     );
   }
   if (supported === false) {
-    return <LegacyMoodLog navigation={navigation} date={date} />;
+    return (
+      <LegacyMoodLog
+        navigation={navigation}
+        date={date}
+        guidedCheckIn={guidedCheckIn}
+      />
+    );
   }
   return (
     <MoodLogFrame
@@ -108,6 +140,7 @@ export default function MoodLogScreen({ navigation, route }: Props) {
       onSave={noop}
       saving={false}
       saveDisabled
+      guidedCheckIn={guidedCheckIn}
     >
       <MoodSupportCheckFailed onRetry={retry} retrying={retrying} />
     </MoodLogFrame>
@@ -124,7 +157,38 @@ interface MoodLogFrameProps {
   saveDisabled: boolean;
   /** Why Save is off, kept in view above the scrolling body. */
   hint?: string;
+  /** Set when the screen is step 1 of the guided check-in. */
+  guidedCheckIn?: GuidedCheckIn | null;
+  /** Whether Skip has to ask before dropping the form's edits. */
+  hasUnsavedEdits?: boolean;
   children: ReactNode;
+}
+
+/**
+ * Where a successful save leads: on to the next step of the guided check-in,
+ * or back, offering reminders once after a new check-in.
+ */
+function leaveAfterMoodSave(
+  navigation: Navigation,
+  t: TFunction,
+  guidedCheckIn: GuidedCheckIn | null | undefined,
+  isNewCheckin: boolean,
+  created?: MoodEntry
+) {
+  if (guidedCheckIn) {
+    // The reminder offer waits for the end of the check-in, and the flow
+    // keeps the check-in it created so going back edits it.
+    guidedCheckIn.advance({
+      saved: true,
+      offerReminders: isNewCheckin,
+      moodCheckin: created
+        ? { id: created.id, date: created.entry_date }
+        : undefined,
+    });
+    return;
+  }
+  navigation.goBack();
+  if (isNewCheckin) offerCheckinRemindersAfterLeaving(t);
 }
 
 /** Header, scrolling body and Save, the same in every mode. */
@@ -136,11 +200,15 @@ function MoodLogFrame({
   saving,
   saveDisabled,
   hint,
+  guidedCheckIn,
+  hasUnsavedEdits = false,
   children,
 }: MoodLogFrameProps) {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
   const usesNativeHeader = useNativeIOSHeadersActive();
+  const saveLabel = guidedCheckIn
+    ? t('guidedCheckIn.saveAndContinue', { defaultValue: 'Save & continue' })
+    : t('common.save', { defaultValue: 'Save' });
 
   const header = useScreenHeader({
     title,
@@ -148,12 +216,15 @@ function MoodLogFrame({
     left: {
       kind: 'dismiss',
       onPress: onDismiss,
-      accessibilityLabel: t('common.cancel', { defaultValue: 'Cancel' }),
+      // In the check-in the X leaves the whole flow, not just this form.
+      accessibilityLabel: guidedCheckIn
+        ? t('common.close', { defaultValue: 'Close' })
+        : t('common.cancel', { defaultValue: 'Cancel' }),
     },
     right: [
       {
         kind: 'primary',
-        label: t('common.save', { defaultValue: 'Save' }),
+        label: saveLabel,
         onPress: onSave,
         busy: saving,
         disabled: saveDisabled,
@@ -164,11 +235,16 @@ function MoodLogFrame({
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
+      {guidedCheckIn && (
+        <GuidedCheckInStepIndicator
+          step={guidedCheckIn.step}
+          total={guidedCheckIn.total}
+          onSkip={() => guidedCheckIn.skip(hasUnsavedEdits)}
+          skipDisabled={saving}
+        />
+      )}
       {hint && (
         <Text className="px-4 pt-2 text-xs text-text-muted text-center">
           {hint}
@@ -183,7 +259,12 @@ function MoodLogFrame({
         {children}
       </KeyboardAwareScrollView>
       {!usesNativeHeader && (
-        <FooterSaveBar onPress={onSave} busy={saving} disabled={saveDisabled} />
+        <FooterSaveBar
+          onPress={onSave}
+          busy={saving}
+          disabled={saveDisabled}
+          label={saveLabel}
+        />
       )}
     </View>
   );
@@ -193,10 +274,12 @@ function MoodLogLoading({
   navigation,
   title,
   nativeTitle,
+  guidedCheckIn,
 }: {
   navigation: Navigation;
   title: string;
   nativeTitle?: string;
+  guidedCheckIn?: GuidedCheckIn | null;
 }) {
   const { t } = useTranslation();
   return (
@@ -207,6 +290,7 @@ function MoodLogLoading({
       onSave={noop}
       saving={false}
       saveDisabled
+      guidedCheckIn={guidedCheckIn}
     >
       <ActivityIndicator
         className="py-8"
@@ -232,9 +316,11 @@ function MoodLogDateNote({ date }: { date: string }) {
 function LegacyMoodLog({
   navigation,
   date,
+  guidedCheckIn,
 }: {
   navigation: Navigation;
   date: string | undefined;
+  guidedCheckIn: GuidedCheckIn | null;
 }) {
   const { t } = useTranslation();
   const targetDate = date ?? getTodayDate();
@@ -275,9 +361,22 @@ function LegacyMoodLog({
 
   const isToday = targetDate === getTodayDate();
   const entryReady = !entryLoading && !entryError;
+  const hasUnsavedEdits =
+    moodOverride !== null ||
+    tagsOverride !== null ||
+    notesOverride !== null ||
+    energyOverride !== undefined ||
+    focusOverride !== undefined;
 
   const handleSave = async () => {
     if (!entryReady || saveMood.isPending) return;
+    if (guidedCheckIn?.hasLeft()) return;
+    // An untouched form would save the default mood, so the check-in just
+    // moves on.
+    if (guidedCheckIn && !hasUnsavedEdits) {
+      guidedCheckIn.advance();
+      return;
+    }
     const sendEnergy = showRatings && energyOverride !== undefined;
     const sendFocus = showRatings && focusOverride !== undefined;
     let saved: Awaited<ReturnType<typeof saveMood.mutateAsync>>;
@@ -306,10 +405,9 @@ function LegacyMoodLog({
         }),
       });
     }
-    navigation.goBack();
     // Saving over the day's existing entry is an edit, and only a new
     // check-in offers reminders, as in the composer.
-    if (!existing) offerCheckinRemindersAfterLeaving(t);
+    leaveAfterMoodSave(navigation, t, guidedCheckIn, !existing);
   };
 
   return (
@@ -319,6 +417,8 @@ function LegacyMoodLog({
       onSave={handleSave}
       saving={saveMood.isPending}
       saveDisabled={!entryReady || saveMood.isPending}
+      guidedCheckIn={guidedCheckIn}
+      hasUnsavedEdits={hasUnsavedEdits}
     >
       {entryLoading && (
         <Text className="text-xs text-text-muted">
@@ -358,10 +458,12 @@ function CheckinMoodLog({
   navigation,
   date,
   checkinId,
+  guidedCheckIn,
 }: {
   navigation: Navigation;
   date: string | undefined;
   checkinId: string | undefined;
+  guidedCheckIn: GuidedCheckIn | null;
 }) {
   const { preferences } = usePreferences();
   const tz = preferences?.timezone || getDeviceTimezone();
@@ -377,6 +479,7 @@ function CheckinMoodLog({
         tz={tz}
         timeFormat={timeFormat}
         editing={null}
+        guidedCheckIn={guidedCheckIn}
       />
     );
   }
@@ -387,6 +490,7 @@ function CheckinMoodLog({
       tz={tz}
       timeFormat={timeFormat}
       checkinId={checkinId}
+      guidedCheckIn={guidedCheckIn}
     />
   );
 }
@@ -401,11 +505,16 @@ interface CheckinContext {
 /** Finds the check-in to edit in its day's list. */
 function CheckinEditLoader({
   checkinId,
+  guidedCheckIn,
   ...context
-}: CheckinContext & { checkinId: string }) {
+}: CheckinContext & {
+  checkinId: string;
+  guidedCheckIn: GuidedCheckIn | null;
+}) {
   const { t } = useTranslation();
   const { navigation, date } = context;
-  const { checkins, isLoading, isError } = useMoodCheckinsForDate(date);
+  const { checkins, isLoading, isFetching, isError, refetch } =
+    useMoodCheckinsForDate(date);
   const found = checkins?.find((row) => row.id === checkinId) ?? null;
   // Hold on to the row once found: deleting it from this screen refetches the
   // day without it before the screen has closed, which must not flash the
@@ -413,15 +522,40 @@ function CheckinEditLoader({
   const [row, setRow] = useState(found);
   if (found !== null && found !== row) setRow(found);
 
-  if (row) return <CheckinComposer {...context} editing={row} />;
+  if (row) {
+    return (
+      <CheckinComposer
+        key={row.id}
+        {...context}
+        editing={row}
+        guidedCheckIn={guidedCheckIn}
+      />
+    );
+  }
 
   const title = t('mood.editCheckinTitle', { defaultValue: 'Edit check-in' });
-  if (isLoading) {
+  // In the check-in a missing row starts a new check-in, so a cached list
+  // still being refreshed (one cached before step 1 created the row) must not
+  // count as the answer.
+  if (isLoading || (guidedCheckIn && isFetching)) {
     return (
       <MoodLogLoading
         navigation={navigation}
         title={title}
         nativeTitle={title}
+        guidedCheckIn={guidedCheckIn}
+      />
+    );
+  }
+  // The check-in step 1 created is gone (deleted elsewhere): the step starts
+  // a new one instead.
+  if (guidedCheckIn && !isError) {
+    return (
+      <CheckinComposer
+        key="new"
+        {...context}
+        editing={null}
+        guidedCheckIn={guidedCheckIn}
       />
     );
   }
@@ -433,6 +567,7 @@ function CheckinEditLoader({
       onSave={noop}
       saving={false}
       saveDisabled
+      guidedCheckIn={guidedCheckIn}
     >
       <View className="items-center gap-3 py-8">
         <Text className="text-sm text-text-secondary text-center">
@@ -444,13 +579,25 @@ function CheckinEditLoader({
                 defaultValue: 'This check-in no longer exists.',
               })}
         </Text>
-        <Button
-          variant="outline"
-          onPress={() => navigation.goBack()}
-          accessibilityRole="button"
-        >
-          {t('common.back', { defaultValue: 'Back' })}
-        </Button>
+        {/* In the check-in, Back here would close the whole flow (the steps
+            replace one another), so it offers a retry; Skip and the X stay. */}
+        {guidedCheckIn ? (
+          <Button
+            variant="outline"
+            onPress={() => void refetch()}
+            accessibilityRole="button"
+          >
+            {t('common.retry', { defaultValue: 'Retry' })}
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            onPress={() => navigation.goBack()}
+            accessibilityRole="button"
+          >
+            {t('common.back', { defaultValue: 'Back' })}
+          </Button>
+        )}
       </View>
     </MoodLogFrame>
   );
@@ -463,7 +610,11 @@ function CheckinComposer({
   tz,
   timeFormat,
   editing,
-}: CheckinContext & { editing: MoodEntry | null }) {
+  guidedCheckIn,
+}: CheckinContext & {
+  editing: MoodEntry | null;
+  guidedCheckIn?: GuidedCheckIn | null;
+}) {
   const { t } = useTranslation();
   const customMoods = useCustomMoods();
   const createCheckin = useCreateMoodCheckin();
@@ -519,11 +670,16 @@ function CheckinComposer({
 
   const handleSave = async () => {
     if (saveDisabled) return;
+    // A create is not idempotent: once the check-in moved on, a press still
+    // queued behind the transition must not add a second check-in.
+    if (guidedCheckIn?.hasLeft()) return;
     if (editing && !checkinEditChanged(editing, draft, date, tz)) {
       // An edit that changes nothing sends nothing.
-      navigation.goBack();
+      if (guidedCheckIn) guidedCheckIn.advance();
+      else navigation.goBack();
       return;
     }
+    let created: MoodEntry | undefined;
     try {
       if (editing) {
         await updateCheckin.mutateAsync({
@@ -537,7 +693,7 @@ function CheckinComposer({
         const sent = timeTouched
           ? draft
           : { ...draft, time: defaultCheckinTime(sentDay, tz) };
-        await createCheckin.mutateAsync(
+        created = await createCheckin.mutateAsync(
           buildCheckinCreateBody(sent, sentDay, tz)
         );
       }
@@ -548,10 +704,9 @@ function CheckinComposer({
       );
       return;
     }
-    // The single success point after a save.
-    navigation.goBack();
-    // Only a new check-in prompts; an edit never does.
-    if (!editing) offerCheckinRemindersAfterLeaving(t);
+    // The single success point after a save. Only a new check-in prompts;
+    // an edit never does.
+    leaveAfterMoodSave(navigation, t, guidedCheckIn, !editing, created);
   };
 
   // Set at once rather than on the next render, so a second confirm sent
@@ -612,6 +767,8 @@ function CheckinComposer({
       onSave={handleSave}
       saving={saving}
       saveDisabled={saveDisabled}
+      guidedCheckIn={guidedCheckIn}
+      hasUnsavedEdits={Object.keys(changes).length > 0}
       hint={
         !hasContent
           ? t('mood.checkinNeedsContent', {
@@ -658,7 +815,8 @@ function CheckinComposer({
         value={draft.notes}
         onChangeText={(notes) => change({ notes })}
       />
-      {editing && (
+      {/* The check-in keeps to logging; a check-in is deleted from its day. */}
+      {editing && !guidedCheckIn && (
         <Button
           variant="destructive"
           onPress={() => confirmDelete(editing.id)}

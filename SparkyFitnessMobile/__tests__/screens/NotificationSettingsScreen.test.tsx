@@ -78,10 +78,33 @@ function latestTimeSheet(value: string): MockTimeSheetProps {
   return match;
 }
 
-const mockNavigation = { goBack: jest.fn(), setOptions: jest.fn() } as never;
+const mockNavigate = jest.fn();
+const mockNavigation = {
+  goBack: jest.fn(),
+  setOptions: jest.fn(),
+  navigate: mockNavigate,
+} as never;
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('@react-navigation/native'),
   useNavigation: () => mockNavigation,
+}));
+
+let mockMedicationsOn = true;
+let mockOralCareOn = true;
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({
+    isEnabled: (key: string) =>
+      key === 'medications'
+        ? mockMedicationsOn
+        : key === 'oralCare'
+          ? mockOralCareOn
+          : true,
+  }),
+}));
+
+let mockConnected = true;
+jest.mock('../../src/hooks/useServerConnection', () => ({
+  useServerConnection: () => ({ isConnected: mockConnected }),
 }));
 
 const mockRequestPermission =
@@ -125,6 +148,9 @@ describe('NotificationSettingsScreen', () => {
     __resetAppPreferencesStoreForTests();
     mockRequestPermission.mockResolvedValue('granted');
     mockTimeSheetRenders.length = 0;
+    mockMedicationsOn = true;
+    mockOralCareOn = true;
+    mockConnected = true;
   });
 
   it('hides category rows while the master toggle is off', () => {
@@ -271,6 +297,126 @@ describe('NotificationSettingsScreen', () => {
       });
       expect(mockRequestPermission).not.toHaveBeenCalled();
       expect(mockMaybePrompt).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('while Medications is turned off in Features', () => {
+    const reminderSettings = {
+      medicationRemindersEnabled: true,
+      medicationReminderRepeats: true,
+      medicationReminderHideNames: true,
+      medicationReminderConsolidate: true,
+      medicationReminderSnoozeMinutes: 60,
+    } as const;
+
+    it('leaves out the Medications group and says so once', () => {
+      mockMedicationsOn = false;
+      const { queryByText, getAllByText, getByText } = renderScreen();
+
+      expect(queryByText('Medication Reminders')).toBeNull();
+      expect(queryByText('Medications')).toBeNull();
+      expect(getAllByText('Some features are turned off')).toHaveLength(1);
+      expect(getByText('Water Reminders')).toBeTruthy();
+    });
+
+    it('keeps the reminder settings, and shows them again when it is back on', () => {
+      useAppPreferencesStore.setState(reminderSettings);
+      mockMedicationsOn = false;
+      const view = renderScreen();
+
+      expect(view.queryByLabelText('Medication Reminders')).toBeNull();
+      expect(useAppPreferencesStore.getState()).toMatchObject(reminderSettings);
+
+      mockMedicationsOn = true;
+      view.rerender(
+        <NotificationSettingsScreen navigation={mockNavigation} route={route} />
+      );
+      expect(view.getByLabelText('Medication Reminders').props.value).toBe(
+        true
+      );
+      expect(view.getByLabelText('Repeat Reminders').props.value).toBe(true);
+      expect(view.queryByTestId('features-off-notice')).toBeNull();
+      expect(useAppPreferencesStore.getState()).toMatchObject(reminderSettings);
+    });
+
+    it('opens Features from the line while connected', () => {
+      mockMedicationsOn = false;
+      const { getByTestId } = renderScreen();
+
+      fireEvent.press(getByTestId('features-off-manage'));
+      expect(mockNavigate).toHaveBeenCalledWith('FeatureSettings');
+    });
+
+    it('offers no way to Features while offline', () => {
+      mockMedicationsOn = false;
+      mockConnected = false;
+      const { getByTestId, queryByTestId } = renderScreen();
+
+      expect(getByTestId('features-off-notice')).toBeTruthy();
+      expect(queryByTestId('features-off-manage')).toBeNull();
+    });
+
+    it('says nothing while notifications are off', () => {
+      mockMedicationsOn = false;
+      const { getByTestId, queryByTestId } = renderScreen();
+      expect(getByTestId('features-off-notice')).toBeTruthy();
+
+      act(() => {
+        useAppPreferencesStore.setState({ notificationsEnabled: false });
+      });
+      expect(queryByTestId('features-off-notice')).toBeNull();
+    });
+  });
+
+  describe('while Oral care is turned off in Features', () => {
+    const reminderSettings = {
+      oralCareRemindersEnabled: true,
+      oralCareReminderTimes: ['07:30', '22:00'],
+    };
+
+    it('leaves out the Oral care group and says so once, in its place', () => {
+      useAppPreferencesStore.setState(reminderSettings);
+      mockOralCareOn = false;
+      const { queryByText, getAllByText, getByText, toJSON } = renderScreen();
+
+      expect(queryByText('Brushing reminders')).toBeNull();
+      expect(getAllByText('Some features are turned off')).toHaveLength(1);
+      expect(getByText('Medication Reminders')).toBeTruthy();
+      // The line sits where the group was, after Medications.
+      const text = JSON.stringify(toJSON());
+      expect(text.indexOf('Medication Reminders')).toBeLessThan(
+        text.indexOf('Some features are turned off')
+      );
+      expect(useAppPreferencesStore.getState()).toMatchObject(reminderSettings);
+    });
+
+    it('says so once when Medications is off too, in Medications’ place', () => {
+      mockOralCareOn = false;
+      mockMedicationsOn = false;
+      const { queryByText, getAllByText, toJSON } = renderScreen();
+
+      expect(queryByText('Brushing reminders')).toBeNull();
+      expect(queryByText('Medication Reminders')).toBeNull();
+      expect(getAllByText('Some features are turned off')).toHaveLength(1);
+      const text = JSON.stringify(toJSON());
+      expect(text.indexOf('Some features are turned off')).toBeLessThan(
+        text.indexOf('Mood check-ins')
+      );
+    });
+
+    it('shows the reminder settings as they were once it is back on', () => {
+      useAppPreferencesStore.setState(reminderSettings);
+      mockOralCareOn = false;
+      const view = renderScreen();
+      expect(view.queryByLabelText('Brushing reminders')).toBeNull();
+
+      mockOralCareOn = true;
+      view.rerender(
+        <NotificationSettingsScreen navigation={mockNavigation} route={route} />
+      );
+      expect(view.getByLabelText('Brushing reminders').props.value).toBe(true);
+      expect(view.queryByTestId('features-off-notice')).toBeNull();
+      expect(useAppPreferencesStore.getState()).toMatchObject(reminderSettings);
     });
   });
 

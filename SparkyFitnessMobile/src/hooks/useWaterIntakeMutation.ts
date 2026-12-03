@@ -3,20 +3,20 @@ import { useTranslation } from 'react-i18next';
 import { useState, useEffect, useMemo } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
-import {
-  fetchWaterContainers,
-  changeWaterIntake,
-} from '../services/api/measurementsApi';
+import { fetchWaterContainers } from '../services/api/measurementsApi';
 import { getServingVolume } from '../utils/unitConversions';
 import type { DailySummaryRawData } from './useDailySummary';
 import type { WaterContainer } from '../types/measurements';
-import {
-  caffeineActiveQueryKey,
-  dailySummaryQueryKey,
-  waterContainersQueryKey,
-  waterIntakeLogQueryKey,
-} from './queryKeys';
+import { dailySummaryQueryKey, waterContainersQueryKey } from './queryKeys';
+import { invalidateWaterIntakeQueries } from './invalidateWaterIntake';
 import { navigationRef as rootNavigationRef } from '../components/ActiveWorkoutBar';
+import {
+  logDrinkOrQueue,
+  removeDrinkOrQueue,
+  logCustomAmountOrQueue,
+  type DrinkRemoval,
+  type DrinkResult,
+} from '../offline/logDrink';
 
 /**
  * Stand-in used when the user has no standard container of their own, matching
@@ -129,16 +129,27 @@ export function useWaterIntakeMutation({
     void AsyncStorage.setItem(SELECTED_CONTAINER_KEY, String(id));
   };
 
+  const showQueuedToast = () => {
+    Toast.show({
+      type: 'info',
+      text1: t('waterIntake.queued', {
+        defaultValue: 'Saved on this phone',
+      }),
+      text2: t('waterIntake.queuedMessage', {
+        defaultValue: 'It uploads when your server can be reached.',
+      }),
+    });
+  };
+
   const mutation = useMutation({
-    mutationFn: async (changeDrinks: number) => {
+    mutationFn: async (
+      changeDrinks: number
+    ): Promise<DrinkResult | DrinkRemoval> => {
       if (!activeContainer) {
         throw new Error('No water container configured');
       }
-      return changeWaterIntake({
-        entryDate: date,
-        changeDrinks,
-        containerId: activeContainer.id,
-      });
+      if (changeDrinks === 1) return logDrinkOrQueue(date, activeContainer.id);
+      return removeDrinkOrQueue(date, activeContainer.id);
     },
     onMutate: async (changeDrinks: number) => {
       if (!activeContainer) return;
@@ -169,14 +180,26 @@ export function useWaterIntakeMutation({
         }
       );
     },
-    onSuccess: (response) => {
+    onSuccess: (result) => {
+      // A drink taken off on the phone: the day is read again, with the
+      // removal applied on top of what the phone has.
+      if ('kept' in result) {
+        if (result.kept && result.result === 'queued') showQueuedToast();
+        return;
+      }
+      // A drink waiting to upload: the day is read again, and the read adds
+      // the waiting drinks (and a linked container's food) on top.
+      if (result.queued) {
+        showQueuedToast();
+        return;
+      }
       queryClient.setQueryData<DailySummaryRawData>(
         dailySummaryQueryKey(date),
         (old) => {
           if (!old) return old;
           return {
             ...old,
-            waterIntake: { water_ml: response.water_ml },
+            waterIntake: { water_ml: result.response.water_ml },
           };
         }
       );
@@ -190,12 +213,10 @@ export function useWaterIntakeMutation({
         }),
       });
     },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: dailySummaryQueryKey(date) });
-      // The itemized log backs hydration reminders and the watch's log view.
-      queryClient.invalidateQueries({ queryKey: waterIntakeLogQueryKey(date) });
-      // A linked container logs a drink that can move the day's caffeine curve.
-      queryClient.invalidateQueries({ queryKey: caffeineActiveQueryKey(date) });
+    onSettled: (result) => {
+      // The summary read counts the waiting drinks, so a queued press is
+      // refreshed like any other.
+      invalidateWaterIntakeQueries(queryClient, date);
     },
   });
 
@@ -240,24 +261,44 @@ export function useWaterIntakeMutation({
   // foodWater x hydration_factor, which the client cannot predict, so the
   // server's total is what lands.
   const logPreset = useMutation({
-    mutationFn: (containerId: number) =>
-      changeWaterIntake({ entryDate: date, changeDrinks: 1, containerId }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: dailySummaryQueryKey(date),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: waterIntakeLogQueryKey(date),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: caffeineActiveQueryKey(date),
-      });
+    mutationFn: (containerId: number) => logDrinkOrQueue(date, containerId),
+    onSuccess: (result) => {
+      if (result.queued) {
+        showQueuedToast();
+        // The day's total counts the waiting drink at once.
+        invalidateWaterIntakeQueries(queryClient, date);
+        return;
+      }
+      invalidateWaterIntakeQueries(queryClient, date);
     },
     onError: () => {
       Toast.show({
         type: 'error',
         text1: t('dashboard.logDrinkFailed', {
           defaultValue: 'Could not log that drink',
+        }),
+      });
+    },
+  });
+
+  // A custom amount is a one-off, exact ml figure with no container and no
+  // hydration factor to guess at, so (unlike logPreset) it could carry an
+  // optimistic patch -- but it is logged rarely enough that invalidating on
+  // success, same as logPreset, is simpler and consistent.
+  const logCustomAmountMutation = useMutation({
+    mutationFn: (waterMl: number) => logCustomAmountOrQueue(date, waterMl),
+    onSuccess: (result) => {
+      if (result.queued) {
+        showQueuedToast();
+      }
+      invalidateWaterIntakeQueries(queryClient, date);
+    },
+    onError: () => {
+      Toast.show({
+        type: 'error',
+        text1: t('waterIntake.updateFailed', { defaultValue: 'Error' }),
+        text2: t('waterIntake.updateMessage', {
+          defaultValue: 'Failed to update water intake. Please try again.',
         }),
       });
     },
@@ -274,6 +315,7 @@ export function useWaterIntakeMutation({
   return {
     increment,
     logPreset: logPreset.mutate,
+    logCustomAmount: logCustomAmountMutation.mutate,
     decrement,
     isReady: !!activeContainer,
     isContainersLoaded,

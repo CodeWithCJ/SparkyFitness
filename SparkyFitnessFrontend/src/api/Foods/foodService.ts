@@ -7,6 +7,15 @@ import type {
   FoodDeleteMode,
 } from '@/types/food';
 import { MealFilter } from '@/types/meal';
+import {
+  barcodeLookupResponseSchema,
+  barcodeAlternativesResponseSchema,
+  nutritionLabelScanResultSchema,
+  type BarcodeLookupResponse,
+  type BarcodeAlternativesResponse,
+  type NutritionLabelScanRequest,
+  type NutritionLabelScanResult,
+} from '@workspace/shared';
 
 interface FoodPayload {
   name: string;
@@ -220,23 +229,46 @@ export const searchFoodsV2 = async (
   });
 };
 
-export interface V2BarcodeResponse {
-  source: string;
-  food: Food | null;
-}
-
 export const searchBarcodeV2 = async (
   barcode: string,
   providerId?: string
-): Promise<V2BarcodeResponse> => {
+): Promise<BarcodeLookupResponse> => {
   const params: Record<string, string> = {};
   if (providerId) params['providerId'] = providerId;
 
-  return apiCall(`/v2/foods/barcode/${barcode}`, {
-    method: 'GET',
-    params,
-  });
+  return barcodeLookupResponseSchema.parse(
+    await apiCall(`/v2/foods/barcode/${barcode}`, {
+      method: 'GET',
+      params,
+    })
+  );
 };
+
+export const getBarcodeAlternatives = async (
+  barcode: string
+): Promise<BarcodeAlternativesResponse> =>
+  barcodeAlternativesResponseSchema.parse(
+    await apiCall(`/v2/foods/barcode/${barcode}/alternatives`, {
+      method: 'GET',
+      suppressErrorToast: true,
+    })
+  );
+
+/**
+ * Reads the nutrition facts from a label photo with the user's vision AI
+ * service. Shows no toast on failure: the caller words the message from the
+ * error's `code`.
+ */
+export const scanNutritionLabel = async (
+  request: NutritionLabelScanRequest
+): Promise<NutritionLabelScanResult> =>
+  nutritionLabelScanResultSchema.parse(
+    await apiCall('/foods/scan-label', {
+      method: 'POST',
+      body: request,
+      suppressErrorToast: true,
+    })
+  );
 
 export const getFoodDetailsV2 = async (
   providerType: string,

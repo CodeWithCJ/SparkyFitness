@@ -125,6 +125,26 @@ describe('WorkoutSettingsScreen', () => {
     );
   });
 
+  it('toggles "Focus the next set when a rest ends", on by default (#3581)', () => {
+    const { getByLabelText } = renderScreen();
+    const focusToggle = getByLabelText('Focus the next set when a rest ends');
+    expect(focusToggle.props.value).toBe(true);
+
+    fireEvent(focusToggle, 'valueChange', false);
+    expect(useAppPreferencesStore.getState().focusNextSetOnRestEnd).toBe(false);
+  });
+
+  it('toggles "Use planned values as placeholders", off by default (#3417)', () => {
+    const { getByLabelText } = renderScreen();
+    const plannedToggle = getByLabelText('Use planned values as placeholders');
+    expect(plannedToggle.props.value).toBe(false);
+
+    fireEvent(plannedToggle, 'valueChange', true);
+    expect(useAppPreferencesStore.getState().plannedValuesAsPlaceholders).toBe(
+      true
+    );
+  });
+
   it('saves the adaptive suggestions account setting from the switch', async () => {
     const {
       saveWorkoutCoachingSettings,
@@ -178,6 +198,22 @@ describe('WorkoutSettingsScreen', () => {
     expect(Speech.speak).toHaveBeenCalledWith(
       'This is how your guided workouts will sound.',
       expect.objectContaining({ rate: 1 })
+    );
+  });
+
+  it('always shows the focus photo row and persists the choice', () => {
+    const { getByText, getByTestId, queryByTestId } = renderScreen();
+    expect(getByTestId('focus-media-picker')).toBeTruthy();
+    expect(queryByTestId('workout-view-picker')).toBeNull();
+    expect(queryByTestId('workout-now-card-switch')).toBeNull();
+
+    fireEvent.press(getByText('Small'));
+    expect(useAppPreferencesStore.getState().focusMediaDefault).toBe(
+      'minimized'
+    );
+    fireEvent.press(getByText('Large'));
+    expect(useAppPreferencesStore.getState().focusMediaDefault).toBe(
+      'expanded'
     );
   });
 

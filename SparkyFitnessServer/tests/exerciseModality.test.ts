@@ -117,19 +117,22 @@ describe('exercise modality writers', () => {
       await exerciseDb.updateExercise(id, uuidv4(), { modality: 'duration' });
       const params = lastQuery(mockClient)[1];
       expect(params[params.length - 1]).toBe(id);
-      expect(params).toHaveLength(UPDATE_MODALITY_PARAM + 3);
+      // modality, source_id, the two health_activity_type binds, then the id.
+      expect(params).toHaveLength(UPDATE_MODALITY_PARAM + 5);
     });
   });
 
   describe('getOrCreateActiveCaloriesExercise', () => {
     it('labels the bootstrapped Cardio exercise duration_distance', async () => {
-      mockClient.query
-        .mockResolvedValueOnce({ rows: [] })
-        .mockResolvedValueOnce({ rows: [{ id: uuidv4() }] });
+      mockClient.query.mockImplementation(async (sql: string) =>
+        sql.startsWith('INSERT') ? { rows: [{ id: uuidv4() }] } : { rows: [] }
+      );
 
       await exerciseDb.getOrCreateActiveCaloriesExercise(uuidv4());
 
-      const insertParams = lastQuery(mockClient)[1];
+      const insertParams = mockClient.query.mock.calls.find(([sql]: [string]) =>
+        String(sql).includes('INSERT INTO exercises')
+      )?.[1];
       expect(insertParams[insertParams.length - 1]).toBe('duration_distance');
     });
   });

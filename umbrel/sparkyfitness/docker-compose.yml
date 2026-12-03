@@ -30,7 +30,7 @@ services:
       start_period: 30s
 
   server:
-    image: codewithcj/sparkyfitness_server:v1.9.0@sha256:f8be8d6963d17e4e5e406a4a8462c0ca4ce5c7e54fd9cb52890f5bfb7012b365
+    image: codewithcj/sparkyfitness_server:v1.13.2@sha256:4fb4dbf6b10683c838141574bfe01cd64e0793a321a1c0b3c8f2d9c60e2c043c
     restart: on-failure
     # Longer than the server's 15 s shutdown limit, so running work can finish on stop.
     stop_grace_period: 20s
@@ -110,7 +110,7 @@ services:
       start_period: 120s
 
   frontend:
-    image: codewithcj/sparkyfitness:v1.9.0@sha256:35d599d80e8a06c0a4b218d6fa7c23d6d3e5818ee7db17edb6820c6deb9611b2
+    image: codewithcj/sparkyfitness:v1.13.2@sha256:155cb6ad2cc0de06007199f5ba7628c37bdeedbe10068527d855e6f2fc961837
     restart: on-failure
     depends_on:
       server:
@@ -130,7 +130,7 @@ services:
       NGINX_RATE_LIMIT: 20r/s
 
   garmin:
-    image: codewithcj/sparkyfitness_garmin:v1.9.0@sha256:9008667e5a9759e905908c5c5f8995d6c4dd8fb6831b706db7e434815fab2a61
+    image: codewithcj/sparkyfitness_garmin:v1.13.2@sha256:c3f316e56b7330f18bc42dab722101c220b0266d5df3864ed5d2af6e7de83919
     restart: on-failure
     # Stateless: no bind mount, and GARMIN_SERVICE_PORT / GARMIN_SERVICE_IS_CN
     # both default sanely (8000 / false) when unset.

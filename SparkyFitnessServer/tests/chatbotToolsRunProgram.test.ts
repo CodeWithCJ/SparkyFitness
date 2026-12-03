@@ -5,9 +5,13 @@ vi.mock('../models/runProgramRepository.js', () => ({
   upsertRunProgram: vi.fn(),
   adjustRunProgram: vi.fn(),
 }));
+vi.mock('../models/fitnessTestRepository.js', () => ({
+  listFitnessTests: vi.fn(),
+}));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
 import {
+  evaluateFitnessTest,
   addDays,
   dayOfWeek,
   findProgram,
@@ -18,12 +22,38 @@ import {
   getRunProgram,
   upsertRunProgram,
 } from '../models/runProgramRepository.js';
+import { listFitnessTests } from '../models/fitnessTestRepository.js';
 import { buildRunProgramTools } from '../ai/tools/runProgramTools.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 
 const tool = buildRunProgramTools('user-1', 'UTC').sparky_manage_run_program;
 const run = (args: Record<string, unknown>) =>
   (tool.execute as (a: unknown, o: unknown) => Promise<string>)(args, toolOpts);
+
+describe('sparky_manage_run_program description', () => {
+  it('says imported runs do not complete program workouts', () => {
+    expect(tool.description).toContain(
+      'other runs imported or synced from a device do not complete workouts'
+    );
+    expect(tool.description).toContain(
+      'only change workouts from the current place on'
+    );
+    expect(tool.description).toContain('1-9, default 1');
+    expect(tool.description).toContain('can include workouts already done');
+    expect(tool.description).toContain(
+      "started from the program's next workout completes every step"
+    );
+    expect(tool.description).toContain(
+      'move_run_program and repeat_run_program_week set the place directly'
+    );
+    expect(tool.description).toContain(
+      'a later place raises N without completing the skipped workouts and an earlier one lowers it'
+    );
+    expect(tool.description).toContain(
+      'realign_run_program keeps the place, so N stays the same'
+    );
+  });
+});
 
 const program = (overrides: Partial<RunProgramResponse> = {}) =>
   ({
@@ -169,6 +199,24 @@ describe('sparky_manage_run_program', () => {
     expect(text).toContain('Run program started');
   });
 
+  it('starts the Zone 2 base with four runs a week by id', async () => {
+    vi.mocked(getRunProgram).mockResolvedValue(null);
+    vi.mocked(upsertRunProgram).mockResolvedValue(
+      program({ program_id: 'zone2Base4', next_index: 0 })
+    );
+    const text = await run({
+      action: 'start_run_program',
+      program_id: 'zone2Base4',
+      confirmed: true,
+    });
+    expect(upsertRunProgram).toHaveBeenCalledWith(
+      'user-1',
+      { program_id: 'zone2Base4', enabled: true },
+      'user-1'
+    );
+    expect(text).toContain('Run program started');
+  });
+
   it('warns that switching to another program replaces the current one and its adjustments', async () => {
     vi.mocked(getRunProgram).mockResolvedValue(program());
     const text = await run({
@@ -283,6 +331,39 @@ describe('sparky_manage_run_program', () => {
       expect(text).toContain('First day: 2026-10-20');
     });
 
+    it('resolves day keywords in start_date and end_date', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-24T23:30:00Z'));
+      try {
+        vi.mocked(getRunProgram).mockResolvedValue(program());
+        vi.mocked(upsertRunProgram).mockResolvedValue(program());
+        // 23:30 UTC is already the next day in Vienna.
+        const vienna = buildRunProgramTools(
+          'user-1',
+          'Europe/Vienna'
+        ).sparky_manage_run_program;
+        await vienna.execute!(
+          {
+            action: 'set_run_program_schedule',
+            start_date: 'today',
+            end_date: 'tomorrow',
+            confirmed: true,
+          } as never,
+          {} as never
+        );
+        expect(upsertRunProgram).toHaveBeenCalledWith(
+          'user-1',
+          expect.objectContaining({
+            start_date: '2026-11-25',
+            end_date: '2026-11-26',
+          }),
+          'user-1'
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('refuses an empty change and a bad date', async () => {
       vi.mocked(getRunProgram).mockResolvedValue(program());
       expect(
@@ -307,6 +388,79 @@ describe('sparky_manage_run_program', () => {
       });
       expect(text).toContain('not following a run program');
     });
+  });
+});
+
+describe('sparky_manage_run_program get_fitness_tests', () => {
+  it('says there is no test rather than guessing paces', async () => {
+    vi.mocked(listFitnessTests).mockResolvedValue([]);
+    expect(await run({ action: 'get_fitness_tests' })).toContain(
+      'has not run a fitness test'
+    );
+  });
+
+  it('lists the tests and the latest paces', async () => {
+    const outcome = evaluateFitnessTest({
+      type: '5k',
+      distanceMeters: 5000,
+      durationSeconds: 1500,
+    })!;
+    vi.mocked(listFitnessTests).mockResolvedValue([
+      {
+        id: 't1',
+        test_type: '5k',
+        test_date: '2020-01-01',
+        distance_meters: 5000,
+        duration_seconds: 1500,
+        split_distance_meters: null,
+        result_value: 1500,
+        exercise_entry_id: null,
+        surface: 'outdoor',
+        incline_percent: null,
+        incline_adjusted: false,
+        paces: outcome.paces,
+        created_at: '2020-01-01T10:00:00.000Z',
+      },
+    ]);
+    const text = await run({ action: 'get_fitness_tests' });
+    expect(text).toContain('5K time trial (outdoors), 5K in 25:00');
+    expect(text).toContain('Equivalent 5K time: 25:00');
+    expect(text).toContain('- easy:');
+    expect(text).toContain('retest is overdue');
+  });
+
+  it('takes no other fields and reads nothing when they are sent', async () => {
+    await run({ action: 'get_fitness_tests', confirmed: true });
+    expect(listFitnessTests).not.toHaveBeenCalled();
+  });
+
+  it('says when a test was run on a treadmill, and whether it was adjusted', async () => {
+    const outcome = evaluateFitnessTest({
+      type: 'cooper',
+      distanceMeters: 3000,
+      durationSeconds: 720,
+      inclinePercent: 3,
+    })!;
+    vi.mocked(listFitnessTests).mockResolvedValue([
+      {
+        id: 't1',
+        test_type: 'cooper',
+        test_date: '2026-10-17',
+        distance_meters: 3000,
+        duration_seconds: 720,
+        split_distance_meters: null,
+        result_value: outcome.resultValue,
+        exercise_entry_id: null,
+        surface: 'indoor',
+        incline_percent: 3,
+        incline_adjusted: true,
+        paces: outcome.paces,
+        created_at: '2026-10-17T10:00:00.000Z',
+      },
+    ]);
+    expect(await run({ action: 'get_fitness_tests' })).toContain(
+      '(on a treadmill at 3% incline, adjusted for incline)'
+    );
   });
 });
 

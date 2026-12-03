@@ -3,11 +3,14 @@ import measurementRepository from '../models/measurementRepository.js';
 import userRepository from '../models/userRepository.js';
 import goalService from './goalService.js';
 import preferenceRepository from '../models/preferenceRepository.js';
+import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
+import { preferencesOnDay } from './calorieRuleHistoryService.js';
 import bmrService from './bmrService.js';
 import sleepAnalyticsService from './sleepAnalyticsService.js';
 import customNutrientService from './customNutrientService.js';
 import medicationRepository from '../models/medicationRepository.js';
 import medicationEntryRepository from '../models/medicationEntryRepository.js';
+import sleepScienceRepository from '../models/sleepScienceRepository.js';
 import symptomRepository from '../models/symptomRepository.js';
 import injectionRepository from '../models/injectionRepository.js';
 import titrationRepository from '../models/titrationRepository.js';
@@ -28,19 +31,23 @@ import {
   resolveExerciseModality,
   buildTrainingConsistency,
   computeTrainingLoad,
+  computeFitnessFatigue,
+  computeRunningEstimates,
+  classifyActivitySport,
+  VO2_WINDOW_DAYS,
+  type RunningEstimates,
+  computeReadiness,
+  CURVE_DAYS,
+  WARMUP_DAYS,
+  type FitnessFatigue,
+  type Readiness,
   LOAD_WEEKS,
   type TrainingLoad,
   weekStartOf,
   TRAINING_CONSISTENCY_WEEKS,
   type TrainingConsistency,
-  buildMuscleVolume,
-  suggestDeload,
-  DELOAD_HISTORY_WEEKS,
-  WEEKLY_HARD_SETS_MIN,
-  WEEKLY_HARD_SETS_MAX,
-  type StrengthVolume,
 } from '@workspace/shared';
-import { userAge } from '../utils/dateHelpers.js';
+import { ageOnDay } from '../utils/dateHelpers.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import heartRateZoneService from './heartRateZoneService.js';
 import { loadFirstDayOfWeek } from '../utils/firstDayOfWeek.js';
@@ -163,6 +170,7 @@ async function getReportsData(
       customCategoriesResult,
       userProfile,
       userPreferences,
+      calorieRuleHistory,
       sleepAnalyticsData,
       medications,
       medicationEntries,
@@ -187,6 +195,11 @@ async function getReportsData(
       measurementRepository.getCustomCategories(targetUserId),
       userRepository.getUserProfile(targetUserId),
       preferenceRepository.getUserPreferences(targetUserId),
+      calorieRuleHistoryRepository.getCalorieRuleHistory(
+        targetUserId,
+        startDate,
+        endDate
+      ),
       sleepAnalyticsService.getSleepAnalytics(targetUserId, startDate, endDate),
       medicationRepository.listMedications(targetUserId),
       medicationEntryRepository.listEntries(targetUserId, {
@@ -306,11 +319,19 @@ async function getReportsData(
     );
     // BMR Calculation
     if (userProfile && userPreferences) {
-      const tz = userPreferences?.timezone || 'UTC';
-      const age = userAge(userProfile.date_of_birth, tz);
       const gender = userProfile.gender;
-      const bmrAlgorithm = userPreferences.bmr_algorithm;
       nutritionData.forEach((day: Record<string, unknown>) => {
+        // The settings in force on that day, not today's (#1795).
+        const dayPreferences = preferencesOnDay(
+          userPreferences,
+          calorieRuleHistory,
+          String(day.date).slice(0, 10)
+        );
+        const bmrAlgorithm = dayPreferences.bmr_algorithm;
+        const age = ageOnDay(
+          userProfile.date_of_birth,
+          String(day.date).slice(0, 10)
+        );
         // Find the most recent measurement on or before the current day
         const relevantMeasurements = (measurementData as MeasurementEntry[])
           .filter(
@@ -372,12 +393,12 @@ async function getReportsData(
         // own formula estimate; with no estimate to compare, the absolute bounds
         // decide on their own.
         day.bmr =
-          userPreferences?.use_external_bmr &&
+          dayPreferences.use_external_bmr &&
           isUsableMeasuredBmr(measuredBmr, formulaBmr)
             ? Number(measuredBmr)
             : formulaBmr;
         day.include_bmr_in_net_calories =
-          userPreferences.include_bmr_in_net_calories;
+          dayPreferences.include_bmr_in_net_calories;
       });
     }
     const exerciseEntries = exerciseEntriesRaw.map((entry: WorkoutEntry) => ({
@@ -1005,6 +1026,149 @@ async function getTrainingLoad(
   }
 }
 
+/** How far back the resting heart rate and HRV baseline reaches. */
+const READINESS_BASELINE_DAYS = 14;
+
+/**
+ * The fitness / fatigue / form curve over the 90 days up to `day` and that
+ * morning's readiness score, which blends that form with the night before's
+ * sleep and, when a watch recorded them, resting heart rate and HRV against the
+ * person's recent average. Intensity uses the person's resolved heart rate
+ * zones, the same as the training load. `sleepNeedHours` stands in for the
+ * stored daily sleep need, for a caller that has just worked it out.
+ */
+async function buildFitnessFatigue(
+  userId: string,
+  day: string,
+  sleepNeedHours?: number | null
+): Promise<{ fitnessFatigue: FitnessFatigue; readiness: Readiness }> {
+  const yesterday = addDays(day, -1);
+  const [sessions, zones, vitals, storedNeed] = await Promise.all([
+    reportRepository.getTrainingLoadSessions(
+      userId,
+      addDays(day, -(CURVE_DAYS + WARMUP_DAYS - 1)),
+      day
+    ),
+    heartRateZoneService.resolveZonesForUser(userId),
+    reportRepository.getReadinessVitals(
+      userId,
+      day,
+      yesterday,
+      addDays(yesterday, -READINESS_BASELINE_DAYS)
+    ),
+    sleepNeedHours === undefined
+      ? sleepScienceRepository.getDailyNeed(userId, day)
+      : null,
+  ]);
+  const fitnessFatigue = computeFitnessFatigue(sessions, day, zones.floors);
+  const readiness = computeReadiness({
+    fitnessFatigue,
+    ...vitals,
+    sleepNeedHours:
+      sleepNeedHours !== undefined
+        ? sleepNeedHours
+        : storedNeed?.total_need
+          ? Number(storedNeed.total_need)
+          : null,
+  });
+  return { fitnessFatigue, readiness };
+}
+
+/** Today's fitness / fatigue / form curve and readiness score. */
+async function getFitnessFatigue(
+  authenticatedUserId: string,
+  targetUserId: string
+): Promise<{ fitnessFatigue: FitnessFatigue; readiness: Readiness }> {
+  try {
+    const timezone = await loadUserTimezone(targetUserId);
+    return await buildFitnessFatigue(targetUserId, todayInZone(timezone));
+  } catch (error) {
+    log(
+      'error',
+      `Error building fitness and fatigue for user ${targetUserId} by ${authenticatedUserId}:`,
+      error
+    );
+    throw error;
+  }
+}
+
+/**
+ * The readiness score (0 to 100) for the morning of `day`, for the daily sleep
+ * need's recovery figure; null when there is nothing to base it on.
+ */
+async function getRecoveryScore(
+  userId: string,
+  day: string,
+  sleepNeedHours: number
+): Promise<number | null> {
+  const { readiness } = await buildFitnessFatigue(userId, day, sleepNeedHours);
+  return readiness.score;
+}
+
+/**
+ * VO2 max and average running power estimated from recent runs: the runs are
+ * the cardio entries sport detection calls running, the resting heart rate is
+ * the person's recent average from sleep (else the one in their heart rate zone
+ * settings, else 60), the maximum is their resolved heart rate zone maximum and
+ * the weight is the latest check-in on or before today. Both figures are estimates from a model, not measurements.
+ */
+async function getRunningEstimates(
+  authenticatedUserId: string,
+  targetUserId: string
+): Promise<RunningEstimates> {
+  try {
+    const timezone = await loadUserTimezone(targetUserId);
+    const today = todayInZone(timezone);
+    const yesterday = addDays(today, -1);
+    const [candidates, zones, vitals, weights] = await Promise.all([
+      reportRepository.getRunCandidates(
+        targetUserId,
+        addDays(today, -(VO2_WINDOW_DAYS - 1)),
+        today
+      ),
+      heartRateZoneService.resolveZonesForUser(targetUserId),
+      reportRepository.getReadinessVitals(
+        targetUserId,
+        today,
+        yesterday,
+        addDays(yesterday, -READINESS_BASELINE_DAYS)
+      ),
+      reportRepository.getBodyWeightReadings(
+        targetUserId,
+        addDays(today, -365),
+        today
+      ),
+    ]);
+    const runs = candidates.filter(
+      (candidate) =>
+        classifyActivitySport({
+          exerciseName: candidate.exerciseName,
+          category: candidate.category,
+          notes: candidate.notes,
+          providerName: candidate.providerName,
+          detailData: candidate.detailData,
+          exerciseSourceId: candidate.exerciseSourceId,
+        }).sport === 'running'
+    );
+    return computeRunningEstimates(runs, today, {
+      restingHeartRate: vitals.restingHeartRateBaseline ?? zones.restingHr,
+      maxHeartRate: zones.maxHr,
+      // bodyWeightOnDay falls back to a later reading; power only wants one on or before today.
+      bodyWeightKg: bodyWeightOnDay(
+        weights.filter((reading) => reading.date <= today),
+        today
+      ),
+    });
+  } catch (error) {
+    log(
+      'error',
+      `Error building running estimates for user ${targetUserId} by ${authenticatedUserId}:`,
+      error
+    );
+    throw error;
+  }
+}
+
 /**
  * Weekly hard sets per muscle for this and last week, and whether a lighter
  * week is worth taking. Reads a fixed window of recent weeks in the user's
@@ -1063,9 +1227,12 @@ async function getStrengthVolume(
   }
 }
 
-export { getTrainingConsistency };
 export { getStrengthVolume };
+export { getTrainingConsistency };
 export { getTrainingLoad };
+export { getFitnessFatigue };
+export { getRecoveryScore };
+export { getRunningEstimates };
 export default {
   getReportsData,
   getMiniNutritionTrends,
@@ -1074,4 +1241,7 @@ export default {
   getTrainingConsistency,
   getStrengthVolume,
   getTrainingLoad,
+  getFitnessFatigue,
+  getRecoveryScore,
+  getRunningEstimates,
 };

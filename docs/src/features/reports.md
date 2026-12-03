@@ -23,10 +23,17 @@ The below reports are available when using SparkyFitness in a web browser.
 | **[Sleep](#sleep)** | Sleep insights | Wearable / health sync |
 | **[Stress](#stress)** | Stress and mood trends | Wearable / health sync |
 | **[Medications](#medications)** | Medication adherence, symptoms, and reporting for your health professionals | Medication and symptom logs |
+| **[Oral care](#oral-care)** | Brushing against your goal, streaks and time | [Oral care](/features/oral-care) sessions |
 | **[Table View](#table)** | Raw food diary, exercise, body measurement, and custom measurement data, ready for export | Food diary, exercise entries, body measurements (including synced metrics), and custom measurement categories |
 
 > [!TIP]
 > Reports always show information from the **active profile**. If someone has given you **view reports** access in [Family & Friends Sharing](/features/family-friends-sharing), you can view their reports by selecting their profile from the top right corner.
+
+Use **Quick select** in the date picker to choose a range from the last 7 days through 5 years.  
+The 2, 3, and 5-year options use calendar years ending today.  
+Date chart tooltips include the year.  
+Thin red vertical markers show where a new year begins, with year labels where space permits.  
+Oral Care reports retain their 366-day limit and show a notice when a longer range is selected.
 
 - - -
 
@@ -115,6 +122,7 @@ When data is available you get:
 
 - **Sleep charts:** sleep stage breakdown (hypnogram), heart rate during sleep, respiration rate, blood oxygen (SpO2), and HRV across the range.
 - **Sleep History & Analytics:** a table of every night in the range, with bedtime, wake time, duration, time asleep, sleep score, efficiency, sleep debt, awake periods, data source, and a plain-language insight for the night (**Good Sleep**, **Needs Improvement**, or **High Debt**).
+- **The same night from two sources counts once.** If two sources record one night (for example Google Health and Health Connect both carrying a Fitbit night, or two watches), the report, the charts and sleep debt use the more detailed record: the one with sleep stages, then the one with more measures such as HRV or resting heart rate. A record that covers only part of the night never replaces the whole night, and in the report a nap from another source that doesn't overlap the night still adds to the day.
 - **Export to CSV:** a button next to the table downloads the full history for your own analysis.
 
 - - -
@@ -149,6 +157,16 @@ The **Medications** tab (*Medications Report* — "Analyze dose correlations, si
 
 - **Sharing with your prescriber:** the **Prescriber-Ready Data Export** card offers a **Print / Save PDF Report** button that produces a clean PDF summary you can hand to your doctor, plus a **Download CSV Data** button for the raw numbers.
 
+While Medications is turned off on the website (**Settings → Features**), the **Medications** button leaves Reports, and a link to this report shows a notice that offers to turn Medications back on instead. Your **Customize Charts** choices are kept. Someone viewing your reports from their own account still sees it, as their permissions allow.
+
+- - -
+
+### Oral care
+
+The **Oral care** tab shows, for the chosen range, the days you met your brushing goal, your streaks, brushes and minutes per day against your goal, and how often you flossed or logged other care. See [Oral Care](/features/oral-care#reports).
+
+While Oral care is turned off on the website (**Settings → Features**), the **Oral care** button leaves Reports and a link to this report offers to turn it back on. Someone viewing your reports from their own account still sees it, as their permissions allow. The mobile app's Reports list and **Customize Reports** leave it out while Oral care is off in the app.
+
 
 - - -
 
@@ -158,7 +176,8 @@ The **Table** tab gives you the raw data behind everything above:
 
 - **Table switcher:** select between **All**, **Food Diary**, **Exercise Entries**, **Body Measurements**, and any **custom measurement category** you've created.
 - **Filters:** the **Exercise Entries** table can be filtered by exercise name and by set type.
-- **Download (CSV):** every table has a download button, so you can export your food diary, exercise entries, body measurements, or custom measurement data to use in a spreadsheet or any other tool.
+- **Download (CSV):** every table has a download button, so you can export your food diary, exercise entries, body measurements, or custom measurement data to use in a spreadsheet or any other tool. A cell that starts with a character a spreadsheet reads as a formula (`=`, `+`, `-` or `@`, among others) and is not a single number, such as a food name or a negative sleep debt, is written with an apostrophe in front, so it opens as text instead of running as a formula; some programs, such as LibreOffice, show that apostrophe. The Sleep download works the same way.
+- **Raw Stress Data:** the Garmin stress series is a whole day of readings, so its table shows how many readings each stored series has (for example *Data series, 412 readings*, or just *Data series* when none can be read) instead of printing them. A copy saved by an older version of the check-in, or a row logged by hand, is listed as its own row. The CSV download keeps the full series.
 
 
 ## Related pages
@@ -175,4 +194,3 @@ The **Table** tab gives you the raw data behind everything above:
 - [Settings → Preferences](/features/settings/preferences)
 - [Settings → Calculation Settings](/features/settings/calculation-settings)
 - [Settings → External Providers](/features/settings/external-providers)
-

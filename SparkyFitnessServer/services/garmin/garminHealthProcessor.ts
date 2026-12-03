@@ -10,6 +10,7 @@ import * as genericHealthRepo from '../../models/genericHealthRepository.js';
 import { getClient } from '../../db/poolManager.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import { num, str, toUtcInstant } from './garminTelemetryExtractors.js';
+import { parseGarminBloodPressure } from '../../integrations/garminconnect/garminMeasurementMapping.js';
 // Shared with the generic /api/health-data workout path; Garmin keeps the
 // default 'replace' mode because it re-fetches the whole day on every sync.
 import { upsertSamplesByDay } from '../healthMetricSampleWriter.js';
@@ -346,14 +347,15 @@ export async function processGarminHealthAndWellnessData(
             : null;
 
         // Ordering key for the total_calories upsert gate: routes.py stamps
-        // each daily_summary entry with the get_user_summary fetch instant
-        // (captured_at), so the newest provider snapshot wins however
-        // scheduled and manual syncs interleave — the same reasoning Polar
-        // uses end_time for. Microservices predating the field omit it and an
-        // unparseable value degrades the same way: the row then keeps a NULL
-        // capture time, which the upsert gate only lets fill an equally
-        // untimestamped slot, so a delayed legacy sync can never stamp its own
-        // arrival time over a newer timestamped total.
+        // each daily_summary entry with the watch's last upload while the day
+        // is under way and with the fetch instant once it is over, so the
+        // newest provider snapshot wins however scheduled and manual syncs
+        // interleave — the same reasoning Polar uses end_time for.
+        // Microservices predating the field omit it and an unparseable value
+        // degrades the same way: the row then keeps a NULL capture time, which
+        // the upsert gate only lets fill an equally untimestamped slot, so a
+        // delayed legacy sync can never stamp its own arrival time over a newer
+        // timestamped total.
         const summaryCapturedAtMs = summaryItem.captured_at
           ? Date.parse(String(summaryItem.captured_at))
           : NaN;
@@ -878,12 +880,10 @@ export async function processGarminHealthAndWellnessData(
         source_provider: string;
         device_name: string;
       }> = [];
-      // routes.py formats each reading as "systolic/diastolic" or "systolic/diastolic, pulse bpm".
-      const bpPattern = /^(\d+)\/(\d+)/;
       for (const item of healthData.blood_pressure) {
-        if (!item.date || typeof item.value !== 'string') continue;
-        const match = bpPattern.exec(item.value);
-        if (!match) continue;
+        if (!item.date) continue;
+        const reading = parseGarminBloodPressure(item.value);
+        if (!reading) continue;
         // Prefer the reading's own instant (routes.py sends it as
         // `timestamp`, sourced from measurementTimestampGMT — a naive string
         // that toUtcInstant pins to UTC so a non-UTC server can't shift it);
@@ -897,8 +897,8 @@ export async function processGarminHealthAndWellnessData(
           user_id: userId,
           entry_date: item.date,
           timestamp,
-          systolic_mmhg: Number(match[1]),
-          diastolic_mmhg: Number(match[2]),
+          systolic_mmhg: reading.systolic,
+          diastolic_mmhg: reading.diastolic,
           source_provider: 'garmin',
           device_name: 'Garmin Device',
         });
@@ -952,6 +952,10 @@ const isSleepInstant = (value: unknown): value is string | Date =>
   (typeof value === 'string' || value instanceof Date) &&
   !Number.isNaN(new Date(value).getTime());
 
+/** An entry_date as the Garmin service sends it: a plain YYYY-MM-DD day. */
+const isCalendarDay = (value: unknown): value is string =>
+  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
 export async function processGarminSleepData(
   userId: string,
   actingUserId: string,
@@ -962,16 +966,30 @@ export async function processGarminSleepData(
   const processedResults: Array<Record<string, unknown>> = [];
   const errors: Array<Record<string, unknown>> = [];
 
+  // Clear only the nights Garmin returned, each on its own date. One delete
+  // over the whole requested range also removed any night the response left
+  // out (an older day that 503'd, say), and that night stayed missing until a
+  // later run happened to return it. With the scheduled look-back the window
+  // is several days, so the hourly sync would have hit the same path.
+  const returnedNights = Array.from(
+    new Set(
+      sleepDataArray
+        .map((sleepEntry) => sleepEntry.entry_date)
+        .filter(isCalendarDay)
+    )
+  );
   log(
     'info',
-    `[garminHealthProcessor] Performing comprehensive cleanup for Garmin sleep data for user ${userId} from ${startDate} to ${endDate}.`
+    `[garminHealthProcessor] Clearing ${returnedNights.length} Garmin sleep night(s) returned for user ${userId} within ${startDate} to ${endDate} before re-inserting them.`
   );
-  await sleepRepository.deleteSleepEntriesByEntrySourceAndDate(
-    userId,
-    'garmin',
-    startDate,
-    endDate
-  );
+  for (const night of returnedNights) {
+    await sleepRepository.deleteSleepEntriesByEntrySourceAndDate(
+      userId,
+      'garmin',
+      night,
+      night
+    );
+  }
 
   for (const sleepEntry of sleepDataArray) {
     try {

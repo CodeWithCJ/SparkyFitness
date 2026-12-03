@@ -7,10 +7,15 @@ import { workoutHeatmapWindow } from '@/utils/workoutHeatmap';
 import {
   useTrainingConsistency,
   useStrengthVolume,
+  useFitnessFatigue,
+  useRunEstimates,
   useWorkoutDays,
 } from '@/hooks/Reports/useReports';
 import TrainingConsistencyCard from './TrainingConsistencyCard';
 import StrengthVolumeCard from './StrengthVolumeCard';
+import FitnessFatigueCard from './FitnessFatigueCard';
+import RunEstimatesCard from './RunEstimatesCard';
+import Vo2MaxTrendCard from './Vo2MaxTrendCard';
 import MuscleGroupRecoveryTracker from './MuscleGroupRecoveryTracker';
 import { PrProgressionChart } from './PrProgressionChart';
 import ExerciseVarietyScore from './ExerciseVarietyScore';
@@ -57,6 +62,7 @@ import {
   queryExerciseActivities,
 } from '@/hooks/Reports/useExerciseStats';
 import {
+  addDays,
   predictRaceTimes,
   runningEfforts,
   todayInZone,
@@ -64,7 +70,11 @@ import {
   type ExerciseProgressResponse,
 } from '@workspace/shared';
 import { useRunningTrends } from '@/hooks/Reports/useRunningTrends';
+import { useVo2MaxReadings } from '@/hooks/Reports/useVo2MaxReadings';
+import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { RunningTrendsCard } from '@/components/ExerciseCharts/RunningTrendsCard';
+import { FitnessTestsCard } from '@/components/ExerciseCharts/FitnessTestsCard';
+import { useFitnessTests } from '@/hooks/Exercises/useFitnessTests';
 
 interface ExerciseReportsDashboardProps {
   exerciseDashboardData: ExerciseDashboardData | undefined;
@@ -160,11 +170,14 @@ const ExerciseReportsDashboard = ({
     return () => media.removeEventListener('change', update);
   }, []);
 
-  const { activeUserId } = useActiveUser();
+  const { activeUserId, isActingOnBehalf } = useActiveUser();
 
   // The heatmap always covers the last 12 months on its own lightweight
   // query; the report's date filter only outlines days inside it (#2461).
   const heatmapToday = todayInZone(timezone);
+  // Fitness tests are personal training data: not shown while acting on
+  // behalf of someone else, and not asked for.
+  const { data: fitnessTests } = useFitnessTests(!isActingOnBehalf);
   const heatmapWindow = workoutHeatmapWindow(heatmapToday);
   const { data: workoutDaysData } = useWorkoutDays(
     heatmapWindow.start,
@@ -174,6 +187,15 @@ const ExerciseReportsDashboard = ({
   const workoutDays = workoutDaysData?.days ?? [];
   const { data: trainingConsistency } = useTrainingConsistency(activeUserId);
   const { data: strengthVolume } = useStrengthVolume(activeUserId);
+  const { data: fitnessFatigue } = useFitnessFatigue(activeUserId);
+  const { data: runEstimates } = useRunEstimates(activeUserId);
+  const { data: profile } = useProfileQuery(activeUserId ?? undefined);
+  // The report's dates, or the last year when it has none.
+  const vo2MaxReadings = useVo2MaxReadings(
+    startDate ?? addDays(heatmapToday, -364),
+    endDate ?? heatmapToday,
+    activeUserId ?? undefined
+  );
 
   const { data: statsSummary } = useExerciseStatsSummary(
     statsInterval,
@@ -865,6 +887,13 @@ const ExerciseReportsDashboard = ({
             weightUnit={weightUnit}
           />
           <CardioPRBadgesWidget prData={prMatrix} viewMode={viewMode} />
+          <FitnessFatigueCard data={fitnessFatigue} />
+          <RunEstimatesCard data={runEstimates} />
+          <Vo2MaxTrendCard
+            readings={vo2MaxReadings}
+            profile={profile}
+            today={heatmapToday}
+          />
           <TrainingConsistencyCard data={trainingConsistency} />
           <StrengthVolumeCard data={strengthVolume} />
         </div>
@@ -919,6 +948,14 @@ const ExerciseReportsDashboard = ({
       {/* 3C: CARDIO & GPS VIEW */}
       {viewMode === 'cardio' && (
         <div className="space-y-6">
+          {fitnessTests && fitnessTests.length > 0 && (
+            <FitnessTestsCard
+              tests={fitnessTests}
+              distanceUnit={distanceUnit === 'miles' ? 'miles' : 'km'}
+              today={heatmapToday}
+              formatDay={(day) => formatDateInUserTimezone(day, 'MMM d')}
+            />
+          )}
           {runningTrends && runningTrends.totalRuns > 0 && (
             <RunningTrendsCard
               trends={runningTrends}

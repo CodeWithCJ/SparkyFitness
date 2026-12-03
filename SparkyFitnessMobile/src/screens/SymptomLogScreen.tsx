@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -9,11 +9,16 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { FooterSaveBar } from '../components/FormScreenChrome';
+import CalendarSheet, {
+  type CalendarSheetRef,
+} from '../components/CalendarSheet';
+import TimeSheet, {
+  dateToTimeString,
+  type TimeSheetRef,
+} from '../components/TimeSheet';
 import Switch from '../components/ui/Switch';
 import SeveritySlider from '../components/symptoms/SeveritySlider';
 import SymptomLocationPicker from '../components/symptoms/SymptomLocationPicker';
@@ -26,7 +31,10 @@ import {
   useSymptomEntry,
   useSymptomActions,
 } from '../hooks/useSymptoms';
-import { getTodayDate } from '../utils/dateUtils';
+import { useAppLocale } from '../localization';
+import { useToday } from '../hooks/useDeviceClock';
+import { createInFlightGuard } from '../utils/duplicatePress';
+import { getTodayDate, toLocalDateString } from '../utils/dateUtils';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
 import {
@@ -34,8 +42,12 @@ import {
   translateBuiltInSymptomLabel,
 } from '../utils/symptomLabels';
 import {
-  BUILT_IN_SYMPTOM_DEFINITIONS,
   BUILT_IN_OPTIONS,
+  buildSymptomChoices,
+  definitionBodyFromChoice,
+  slugifySymptomName,
+  sortSymptomChoices,
+  type SymptomChoice,
   type SymptomScaleType,
   type SymptomImpact,
   type CreateSymptomEntryBody,
@@ -47,18 +59,22 @@ const IMPACT_OPTIONS: SymptomImpact[] = ['none', 'mild', 'moderate', 'severe'];
 
 export default function SymptomLogScreen({ navigation, route }: Props) {
   const { t } = useTranslation();
+  const locale = useAppLocale();
   const builtInLabels = getBuiltInSymptomLabels(t);
   const tr = (label: string) =>
     translateBuiltInSymptomLabel(builtInLabels, label);
   const [textMuted] = useCSSVariable(['--color-text-muted']) as [string];
-  const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const { entryId, date } = route.params || {};
 
-  const today = getTodayDate();
-  const targetDate = date || today;
+  const today = useToday();
+  // A new entry's day is the day the form opened on, like `openedAt` below, so
+  // a form saved after midnight does not pair the new day with an old start.
+  const [openedOn] = useState(getTodayDate);
+  const targetDate = date || openedOn;
 
-  const { definitions } = useSymptomDefinitions();
+  const { definitions, isLoaded: definitionsLoaded } = useSymptomDefinitions();
+  // The same list the web offers: hidden symptoms left out, one chip each.
+  const choices = sortSymptomChoices(buildSymptomChoices(definitions));
   const { entries } = useSymptomEntriesDetailed({
     fromDate: targetDate,
     toDate: targetDate,
@@ -77,6 +93,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
   const [symptomId, setSymptomId] = useState<string | null>(
     existingEntry?.symptom_id ?? null
   );
+  const [pickedName, setPickedName] = useState<string | null>(null);
   const [isEpisodic, setIsEpisodic] = useState(
     Boolean(existingEntry?.started_at)
   );
@@ -105,6 +122,10 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
   const [startedAt, setStartedAt] = useState<string | null>(
     existingEntry?.started_at ?? null
   );
+  // Stable fallback for the pickers until a start is chosen.
+  const [openedAt] = useState(() => Date.now());
+  const calendarSheetRef = useRef<CalendarSheetRef>(null);
+  const timeSheetRef = useRef<TimeSheetRef>(null);
   const endedAt = existingEntry?.ended_at ?? null;
   const [treatments, setTreatments] = useState<MobileTreatmentDraft[]>(() =>
     existingEntry?.treatments
@@ -117,46 +138,50 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       : []
   );
 
-  const hydratedRef = useRef(false);
-  useEffect(() => {
-    if (existingEntry && !hydratedRef.current) {
-      hydratedRef.current = true;
-      // One-time form initialization from the async-loaded entry.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setSymptomName(existingEntry.symptom_name_snapshot ?? '');
-      setSymptomId(existingEntry.symptom_id ?? null);
-      setIsEpisodic(Boolean(existingEntry.started_at));
-      if (existingEntry.severity !== null) {
-        setSeverity(existingEntry.severity);
-      }
-      setBodyLocations(existingEntry.body_locations ?? []);
-      setQualities(existingEntry.qualities ?? []);
-      setAssociatedSymptoms(existingEntry.associated_symptoms ?? []);
-      setTriggers(existingEntry.triggers ?? []);
-      setImpact(existingEntry.impact ?? null);
-      setContextText(existingEntry.context_text ?? '');
-      setStartedAt(existingEntry.started_at ?? null);
-      if (existingEntry.symptom_id && definitions.length > 0) {
-        const def = definitions.find((d) => d.id === existingEntry.symptom_id);
-        if (def?.scale_type) {
-          setScaleType(def.scale_type as SymptomScaleType);
-        }
-      }
-      if (existingEntry.treatments) {
-        setTreatments(
-          existingEntry.treatments.map((t) => ({
-            name_snapshot: t.name_snapshot,
-            kind: t.kind,
-            effectiveness: t.effectiveness ?? 'unknown',
-            notes: t.notes,
-          }))
-        );
+  const [hydrated, setHydrated] = useState(false);
+  if (existingEntry && !hydrated) {
+    // One-time form initialization from the async-loaded entry.
+    setHydrated(true);
+    setSymptomName(existingEntry.symptom_name_snapshot ?? '');
+    setSymptomId(existingEntry.symptom_id ?? null);
+    setIsEpisodic(Boolean(existingEntry.started_at));
+    if (existingEntry.severity !== null) {
+      setSeverity(existingEntry.severity);
+    }
+    setBodyLocations(existingEntry.body_locations ?? []);
+    setQualities(existingEntry.qualities ?? []);
+    setAssociatedSymptoms(existingEntry.associated_symptoms ?? []);
+    setTriggers(existingEntry.triggers ?? []);
+    setImpact(existingEntry.impact ?? null);
+    setContextText(existingEntry.context_text ?? '');
+    setStartedAt(existingEntry.started_at ?? null);
+    if (existingEntry.symptom_id && definitions.length > 0) {
+      const def = definitions.find((d) => d.id === existingEntry.symptom_id);
+      if (def?.scale_type) {
+        setScaleType(def.scale_type as SymptomScaleType);
       }
     }
-  }, [existingEntry, definitions]);
+    if (existingEntry.treatments) {
+      setTreatments(
+        existingEntry.treatments.map((t) => ({
+          name_snapshot: t.name_snapshot,
+          kind: t.kind,
+          effectiveness: t.effectiveness ?? 'unknown',
+          notes: t.notes,
+        }))
+      );
+    }
+  }
 
-  const { logEntry, updateEntry, endEpisode, removeEntry } =
+  const { logEntry, updateEntry, endEpisode, removeEntry, saveDefinition } =
     useSymptomActions();
+
+  const matchesChoice = (c: SymptomChoice) =>
+    symptomName === c.displayName ||
+    symptomName === c.name ||
+    (symptomName.trim() !== '' && slugifySymptomName(symptomName) === c.name);
+  // Only a tapped chip counts as a pick; typed text stays free text.
+  const selectedChoice = choices.find((c) => c.name === pickedName);
 
   const getImpactLabel = (imp: SymptomImpact) => {
     switch (imp) {
@@ -171,11 +196,52 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
     }
   };
 
+  // An episode cannot start in the future, so a picked moment is clamped to now.
+  const applyStartedAt = (d: Date) => {
+    const now = new Date();
+    setStartedAt((d > now ? now : d).toISOString());
+  };
+
+  // The start counts as moved only when it differs from the one the form
+  // opened with, to the minute: the time sheet reports Done even when nothing
+  // moved, and a change that is undone leaves the diary day alone.
+  const originalStartMinute = Math.floor(
+    new Date(existingEntry?.started_at ?? openedAt).getTime() / 60000
+  );
+  const startMoved =
+    startedAt !== null &&
+    Math.floor(new Date(startedAt).getTime() / 60000) !== originalStartMinute;
+
   // Back-dating offset handler
   const handleBackdate = (minutesBack: number) => {
-    const d = new Date(Date.now() - minutesBack * 60 * 1000);
-    setStartedAt(d.toISOString());
+    applyStartedAt(new Date(Date.now() - minutesBack * 60 * 1000));
   };
+
+  const handlePickStartDate = (day: string) => {
+    const [year, month, dayOfMonth] = day.split('-').map(Number);
+    const d = new Date(startedAt ?? openedAt);
+    d.setFullYear(year, month - 1, dayOfMonth);
+    applyStartedAt(d);
+  };
+
+  const handlePickStartTime = (time: string) => {
+    const [hours, minutes] = time.split(':').map(Number);
+    const d = new Date(startedAt ?? openedAt);
+    d.setHours(hours, minutes, 0, 0);
+    applyStartedAt(d);
+  };
+
+  const startDate = new Date(startedAt ?? openedAt);
+  const startDateLabel = startDate.toLocaleDateString(locale, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const startTimeLabel = startDate.toLocaleTimeString(locale, {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 
   const handleSelectSymptom = (
     name: string,
@@ -201,7 +267,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
     }
   };
 
-  const handleSave = async () => {
+  const saveEntry = async () => {
     if (!symptomName.trim()) {
       Alert.alert(
         t('common.error', { defaultValue: 'Error' }),
@@ -212,13 +278,60 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       return;
     }
 
+    // A tapped chip can disappear while the symptoms load (hidden elsewhere).
+    if (!existingEntry && pickedName !== null && !selectedChoice) {
+      Alert.alert(
+        t('common.error', { defaultValue: 'Error' }),
+        t('symptoms.pickedUnavailable', {
+          defaultValue: 'That symptom is no longer available. Pick another.',
+        })
+      );
+      return;
+    }
+
+    // A built-in becomes a saved definition the first time it is logged, as on
+    // the web, so the entry can point at it.
+    let entrySymptomId = symptomId;
+    if (!entrySymptomId && !existingEntry && selectedChoice) {
+      entrySymptomId = selectedChoice.definitionId;
+      // Saving a built-in overwrites a saved definition of the same name, so
+      // it waits until the saved ones have loaded; a later load could not link
+      // an entry already logged without its id.
+      if (!entrySymptomId && !definitionsLoaded) {
+        Alert.alert(
+          t('common.error', { defaultValue: 'Error' }),
+          t('symptoms.definitionsNotLoaded', {
+            defaultValue:
+              'Your symptoms have not finished loading. Try again in a moment.',
+          })
+        );
+        return;
+      }
+      if (!entrySymptomId) {
+        try {
+          const def = await saveDefinition.mutateAsync(
+            definitionBodyFromChoice(selectedChoice)
+          );
+          entrySymptomId = def.id;
+        } catch {
+          return;
+        }
+      }
+    }
+
     const effectiveDate = existingEntry?.entry_date ?? targetDate;
     const payload: CreateSymptomEntryBody = {
-      symptom_name_snapshot: symptomName.trim(),
-      symptom_id: symptomId,
+      symptom_name_snapshot:
+        !existingEntry && selectedChoice
+          ? selectedChoice.displayName
+          : symptomName.trim(),
+      symptom_id: entrySymptomId,
       severity,
-      entry_date: effectiveDate,
-      started_at: isEpisodic ? startedAt || new Date().toISOString() : null,
+      // A moved start re-derives the day on the server, in the profile timezone.
+      entry_date: isEpisodic && startMoved ? undefined : effectiveDate,
+      started_at: isEpisodic
+        ? startedAt || new Date(openedAt).toISOString()
+        : null,
       ended_at: endedAt,
       body_locations: bodyLocations,
       qualities,
@@ -240,6 +353,17 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       await logEntry.mutateAsync(payload);
     }
     navigation.goBack();
+  };
+
+  // One save at a time, covering the definition request and the log together.
+  const [saveGuard] = useState(createInFlightGuard);
+  const handleSave = async () => {
+    if (!saveGuard.tryEnter()) return;
+    try {
+      await saveEntry();
+    } finally {
+      saveGuard.leave();
+    }
   };
 
   const handleEndNow = async () => {
@@ -308,6 +432,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
             onPress: handleSave,
             busy:
               Boolean(entryId && !existingEntry && isEntryLoading) ||
+              saveDefinition.isPending ||
               logEntry.isPending ||
               updateEntry.isPending,
             identifier: 'symptom-log-save',
@@ -333,6 +458,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
             onPress: handleSave,
             busy:
               Boolean(entryId && !existingEntry && isEntryLoading) ||
+              saveDefinition.isPending ||
               logEntry.isPending ||
               updateEntry.isPending,
             identifier: 'symptom-log-save',
@@ -347,10 +473,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       : 'body';
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
 
       {entryId && !existingEntry && isEntryLoading ? (
@@ -369,19 +492,22 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                 {t('symptoms.symptom', { defaultValue: 'Symptom' })}
               </Text>
               <View className="flex-row flex-wrap gap-1.5">
-                {definitions.map((def) => {
-                  const selected = symptomName === def.name;
+                {choices.map((choice) => {
+                  const selected = symptomId
+                    ? choice.definitionId === symptomId
+                    : matchesChoice(choice);
                   return (
                     <TouchableOpacity
-                      key={def.id}
-                      onPress={() =>
+                      key={choice.name}
+                      onPress={() => {
                         handleSelectSymptom(
-                          def.name,
-                          def.id,
-                          def.scale_type,
-                          def.is_episodic
-                        )
-                      }
+                          choice.displayName,
+                          choice.definitionId ?? undefined,
+                          choice.scaleType,
+                          choice.isEpisodic
+                        );
+                        setPickedName(choice.name);
+                      }}
                       className={`px-3 py-2 rounded-xl border ${
                         selected
                           ? 'bg-accent-primary border-accent-primary'
@@ -393,39 +519,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                           selected ? 'text-white' : 'text-text-primary'
                         }`}
                       >
-                        {def.name}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-
-                {BUILT_IN_SYMPTOM_DEFINITIONS.map((builtIn) => {
-                  const selected =
-                    symptomName === builtIn.displayName ||
-                    symptomName === builtIn.name;
-                  return (
-                    <TouchableOpacity
-                      key={builtIn.name}
-                      onPress={() =>
-                        handleSelectSymptom(
-                          builtIn.displayName,
-                          undefined,
-                          builtIn.scaleType,
-                          builtIn.isEpisodic
-                        )
-                      }
-                      className={`px-3 py-2 rounded-xl border ${
-                        selected
-                          ? 'bg-accent-primary border-accent-primary'
-                          : 'bg-surface border-border'
-                      }`}
-                    >
-                      <Text
-                        className={`text-xs font-semibold ${
-                          selected ? 'text-white' : 'text-text-primary'
-                        }`}
-                      >
-                        {tr(builtIn.displayName)}
+                        {tr(choice.displayName)}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -439,7 +533,10 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                 })}
                 placeholderTextColor={textMuted || '#94a3b8'}
                 value={symptomName}
-                onChangeText={(text) => handleSelectSymptom(text)}
+                onChangeText={(text) => {
+                  handleSelectSymptom(text);
+                  setPickedName(null);
+                }}
                 className="bg-surface border border-border rounded-xl px-3.5 py-2.5 text-sm text-text-primary mt-2"
               />
             </View>
@@ -464,7 +561,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                   </Text>
                   <View className="flex-row gap-1.5 flex-wrap">
                     <TouchableOpacity
-                      onPress={() => setStartedAt(new Date().toISOString())}
+                      onPress={() => handleBackdate(0)}
                       className="px-2.5 py-1.5 rounded-lg bg-background border border-border"
                     >
                       <Text className="text-xs font-medium text-text-primary">
@@ -493,6 +590,57 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                     >
                       <Text className="text-xs font-medium text-text-primary">
                         {t('symptoms.timing.h3', { defaultValue: '-3h' })}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => handleBackdate(1440)}
+                      className="px-2.5 py-1.5 rounded-lg bg-background border border-border"
+                    >
+                      <Text className="text-xs font-medium text-text-primary">
+                        {t('symptoms.timing.d1', { defaultValue: '-1d' })}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <View className="flex-row gap-2">
+                    <TouchableOpacity
+                      onPress={() => calendarSheetRef.current?.present()}
+                      activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('symptoms.startDateA11y', {
+                        defaultValue: 'Start date, {{date}}',
+                        date: startDateLabel,
+                      })}
+                      className="flex-1 bg-background border border-border rounded-xl px-3 py-2.5"
+                    >
+                      <Text className="text-xs text-text-muted">
+                        {t('symptoms.startDate', { defaultValue: 'Date' })}
+                      </Text>
+                      <Text
+                        className="text-sm font-semibold text-accent-primary"
+                        numberOfLines={1}
+                      >
+                        {startDateLabel}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => timeSheetRef.current?.present()}
+                      activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('symptoms.startTimeA11y', {
+                        defaultValue: 'Start time, {{time}}',
+                        time: startTimeLabel,
+                      })}
+                      className="flex-1 bg-background border border-border rounded-xl px-3 py-2.5"
+                    >
+                      <Text className="text-xs text-text-muted">
+                        {t('symptoms.startTime', { defaultValue: 'Time' })}
+                      </Text>
+                      <Text
+                        className="text-sm font-semibold text-accent-primary"
+                        numberOfLines={1}
+                      >
+                        {startTimeLabel}
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -713,6 +861,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
             onPress={handleSave}
             busy={
               Boolean(entryId && !existingEntry && isEntryLoading) ||
+              saveDefinition.isPending ||
               logEntry.isPending ||
               updateEntry.isPending
             }
@@ -721,6 +870,18 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                 ? t('common.save', { defaultValue: 'Save' })
                 : t('symptoms.logSymptom', { defaultValue: 'Log Symptom' })
             }
+          />
+          <CalendarSheet
+            ref={calendarSheetRef}
+            selectedDate={toLocalDateString(startDate)}
+            onSelectDate={handlePickStartDate}
+            maxDate={today}
+          />
+          <TimeSheet
+            ref={timeSheetRef}
+            value={dateToTimeString(startDate)}
+            onSelectTime={handlePickStartTime}
+            commitOn="done"
           />
         </>
       )}

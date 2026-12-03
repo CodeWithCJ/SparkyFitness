@@ -1,3 +1,5 @@
+import type { ChoiceFeatureKey } from '@workspace/shared';
+
 /**
  * The Apple Watch app's swipeable pages, in the order the watch shipped with.
  *
@@ -19,6 +21,17 @@ export const WATCH_PAGE_KEYS = [
 ] as const;
 
 export type WatchPageKey = (typeof WATCH_PAGE_KEYS)[number];
+
+/**
+ * The optional feature (#3487) a page belongs to: while it is off in the app,
+ * the page leaves the watch and the Watch settings list. Only features stored
+ * in `feature_choices`, because the watch context reads only those.
+ */
+export const WATCH_PAGE_FEATURES: Partial<
+  Record<WatchPageKey, ChoiceFeatureKey>
+> = {
+  medications: 'medications',
+};
 
 type Translator = (key: string, options: { defaultValue: string }) => string;
 
@@ -55,3 +68,14 @@ export const DEFAULT_WATCH_NUTRIENTS = ['protein', 'carbs', 'fat'];
  */
 export const WATCH_SET_INPUT_STYLES = ['keypad', 'crown'] as const;
 export type WatchSetInputStyle = (typeof WATCH_SET_INPUT_STYLES)[number];
+
+/** What the new watch workout view's top line shows first: the elapsed time or live metrics. */
+export const WATCH_WORKOUT_TOP_LINES = ['time', 'metrics'] as const;
+export type WatchWorkoutTopLine = (typeof WATCH_WORKOUT_TOP_LINES)[number];
+
+/**
+ * Seconds of audible countdown the new watch workout view plays before a rest
+ * or a timed hold ends: 0 is off. Wire value, read by the watch's context.
+ */
+export const WATCH_WORKOUT_COUNTDOWNS = [0, 3, 5] as const;
+export type WatchWorkoutCountdown = (typeof WATCH_WORKOUT_COUNTDOWNS)[number];

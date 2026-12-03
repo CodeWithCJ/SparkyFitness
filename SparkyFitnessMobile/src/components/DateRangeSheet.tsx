@@ -10,6 +10,7 @@ import { Platform, View, Text } from 'react-native';
 import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
+import { useToday } from '../hooks/useDeviceClock';
 import { toLocalDateString } from '../utils/dateUtils';
 import Icon from './Icon';
 import Button from './ui/Button';
@@ -47,6 +48,7 @@ const DateRangeSheet = React.forwardRef<DateRangeSheetRef, DateRangeSheetProps>(
     const { t } = useTranslation();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
     const { presentation } = useCalendarPresentation();
+    const today = useToday();
     const [start, setStart] = useState<DateType>(undefined);
     const [end, setEnd] = useState<DateType>(undefined);
 
@@ -122,7 +124,7 @@ const DateRangeSheet = React.forwardRef<DateRangeSheetRef, DateRangeSheetProps>(
             mode="range"
             startDate={start}
             endDate={end}
-            maxDate={new Date()}
+            maxDate={today}
             onChange={handleChange}
             locale={presentation.locale}
             firstDayOfWeek={presentation.firstDayOfWeek}

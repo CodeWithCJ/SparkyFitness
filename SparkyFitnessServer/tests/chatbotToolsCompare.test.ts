@@ -639,7 +639,34 @@ describe('sparky_compare_metrics since', () => {
   });
 });
 
+describe('sparky_compare_metrics since weight trend', () => {
+  it('refuses weight trend', async () => {
+    const result = await run({
+      action: 'since',
+      a: 'meditated',
+      b: 'weightTrend',
+    });
+
+    expect(result).toBe(
+      'Error [VALIDATION]: b: weightTrend is not offered in since mode; it drifts too slowly to tell a change from its own wandering'
+    );
+    expect(svc.getCompareSince).not.toHaveBeenCalled();
+  });
+});
+
 describe('sparky_compare_metrics list_metrics', () => {
+  it('marks the slow-moving metrics as not for since questions', async () => {
+    const result = (await run({ action: 'list_metrics' })) as string;
+    const lines = result.split('\n');
+    const weight = lines.find((l) => l.startsWith('- weightTrend:'));
+    const vo2 = lines.find((l) => l.startsWith('- vo2Max:'));
+
+    expect(weight).toContain('not for since questions');
+    expect(vo2).toContain('VO2 max');
+    expect(vo2).toContain('not for since questions');
+    expect(result.match(/not for since questions/g)).toHaveLength(2);
+  });
+
   it('lists every metric key with its unit', async () => {
     const result = (await run({ action: 'list_metrics' })) as string;
 
@@ -653,7 +680,7 @@ describe('sparky_compare_metrics list_metrics', () => {
       '- meditationSessions7d: Meditation sessions (7 days) (meditation, sessions, read over the 7 days ending each day, day only)'
     );
     expect(result).toContain('- meditated: Meditated (meditation, yes or no)');
-    expect(result.match(/^- \w+: /gm)).toHaveLength(24);
+    expect(result.match(/^- \w+: /gm)).toHaveLength(25);
   });
 
   it('is what an empty call gets', async () => {

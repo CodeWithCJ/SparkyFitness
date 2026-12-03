@@ -49,12 +49,17 @@ import {
   compareDays,
   addDays,
   instantToDay,
+  GLP1_CHECKIN_CATEGORY_NAMES,
 } from '@workspace/shared';
 import {
   useMedicationDisplayPreferences,
   useUpsertMedicationDisplayPreferenceMutation,
 } from '@/hooks/useMedicationDisplayPreferences';
 import Papa from 'papaparse';
+import { SPREADSHEET_FORMULA } from '@workspace/shared';
+import { axisLabelText } from '@/utils/chartUtils';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { dateAxisPoints } from '@/utils/yearBoundaryLines';
 
 import MedicationLogTable from './MedicationLogTable';
 
@@ -78,7 +83,6 @@ interface SymptomEntry {
 
 interface AlignedDailyDataPoint {
   date: string;
-  displayDate: string;
   nauseaSeverity: number;
   constipationSeverity: number;
   fatigueSeverity: number;
@@ -275,7 +279,6 @@ const MedicationReports = ({
     while (compareDays(curr, endDate) <= 0) {
       datesMap[curr] = {
         date: curr,
-        displayDate: formatDateInUserTimezone(curr, 'MMM dd'),
         nauseaSeverity: 0,
         constipationSeverity: 0,
         fatigueSeverity: 0,
@@ -361,12 +364,12 @@ const MedicationReports = ({
     });
 
     // Custom Measurements for GLP-1 Check-ins
-    const hungerCat = customCategories.find((c) => c.name === 'GLP Hunger');
-    const foodNoiseCat = customCategories.find(
-      (c) => c.name === 'GLP Food Noise'
-    );
-    const fullnessCat = customCategories.find((c) => c.name === 'GLP Fullness');
-    const energyCat = customCategories.find((c) => c.name === 'GLP Energy');
+    const categoryNamed = (name: string) =>
+      customCategories.find((c) => c.name === name);
+    const hungerCat = categoryNamed(GLP1_CHECKIN_CATEGORY_NAMES.hunger);
+    const foodNoiseCat = categoryNamed(GLP1_CHECKIN_CATEGORY_NAMES.food_noise);
+    const fullnessCat = categoryNamed(GLP1_CHECKIN_CATEGORY_NAMES.fullness);
+    const energyCat = categoryNamed(GLP1_CHECKIN_CATEGORY_NAMES.energy);
 
     customMeasurementsData.forEach((m) => {
       const dStr = m.entry_date.split('T')[0];
@@ -398,9 +401,32 @@ const MedicationReports = ({
     customMeasurementsData,
     weightUnit,
     convertWeight,
-    formatDateInUserTimezone,
     timezone,
   ]);
+  const weightData = useMemo(
+    () => alignedDailyData.filter((d) => d.weight !== null),
+    [alignedDailyData]
+  );
+  const adherenceData = useMemo(
+    () => alignedDailyData.filter((d) => d.adherencePercent !== null),
+    [alignedDailyData]
+  );
+  const allDatePoints = useMemo(
+    () => dateAxisPoints(alignedDailyData.map((d) => d.date)),
+    [alignedDailyData]
+  );
+  const weightDatePoints = useMemo(
+    () => dateAxisPoints(weightData.map((d) => d.date)),
+    [weightData]
+  );
+  const adherenceDatePoints = useMemo(
+    () => dateAxisPoints(adherenceData.map((d) => d.date)),
+    [adherenceData]
+  );
+  const formatChartDate = (date: string | number) =>
+    formatDateInUserTimezone(String(date), 'MMM dd, yyyy');
+  const formatAxisDate = (date: string | number) =>
+    formatDateInUserTimezone(String(date), 'MMM dd');
 
   // --- Compute Correlation Cards --------------------------------------------
   const hydrationConstipation = useMemo(() => {
@@ -444,7 +470,10 @@ const MedicationReports = ({
       };
     });
 
-    const csvContent = Papa.unparse(csvRows);
+    const csvContent = Papa.unparse(csvRows, {
+      quotes: true,
+      escapeFormulae: SPREADSHEET_FORMULA,
+    });
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -672,7 +701,12 @@ const MedicationReports = ({
                   margin={{ top: 10, right: 30, left: 10, bottom: 0 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="displayDate" fontSize={10} />
+                  <YearBoundaryLines points={allDatePoints} mode="point" />
+                  <XAxis
+                    dataKey="date"
+                    tickFormatter={formatAxisDate}
+                    fontSize={10}
+                  />
                   <YAxis
                     yAxisId="left"
                     orientation="left"
@@ -701,7 +735,11 @@ const MedicationReports = ({
                       style: { textAnchor: 'middle', fontSize: 10 },
                     }}
                   />
-                  <Tooltip />
+                  <Tooltip
+                    labelFormatter={(label) =>
+                      formatChartDate(axisLabelText(label))
+                    }
+                  />
                   <Legend />
                   <Bar
                     yAxisId="left"
@@ -752,13 +790,22 @@ const MedicationReports = ({
             <CardContent className="h-80">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart
-                  data={alignedDailyData.filter((d) => d.weight !== null)}
+                  data={weightData}
                   margin={{ top: 10, right: 30, left: 10, bottom: 0 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="displayDate" fontSize={10} />
+                  <YearBoundaryLines points={weightDatePoints} mode="point" />
+                  <XAxis
+                    dataKey="date"
+                    tickFormatter={formatAxisDate}
+                    fontSize={10}
+                  />
                   <YAxis domain={['auto', 'auto']} fontSize={10} />
-                  <Tooltip />
+                  <Tooltip
+                    labelFormatter={(label) =>
+                      formatChartDate(axisLabelText(label))
+                    }
+                  />
                   <Legend />
                   <Line
                     type="monotone"
@@ -818,15 +865,25 @@ const MedicationReports = ({
             <CardContent className="h-80">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
-                  data={alignedDailyData.filter(
-                    (d) => d.adherencePercent !== null
-                  )}
+                  data={adherenceData}
                   margin={{ top: 10, right: 30, left: 10, bottom: 0 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="displayDate" fontSize={10} />
+                  <YearBoundaryLines
+                    points={adherenceDatePoints}
+                    mode="point"
+                  />
+                  <XAxis
+                    dataKey="date"
+                    tickFormatter={formatAxisDate}
+                    fontSize={10}
+                  />
                   <YAxis domain={[0, 100]} fontSize={10} />
-                  <Tooltip />
+                  <Tooltip
+                    labelFormatter={(label) =>
+                      formatChartDate(axisLabelText(label))
+                    }
+                  />
                   <Legend />
                   <Bar
                     dataKey="adherencePercent"
@@ -869,7 +926,12 @@ const MedicationReports = ({
                   margin={{ top: 10, right: 30, left: 10, bottom: 0 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="displayDate" fontSize={10} />
+                  <YearBoundaryLines points={allDatePoints} mode="point" />
+                  <XAxis
+                    dataKey="date"
+                    tickFormatter={formatAxisDate}
+                    fontSize={10}
+                  />
                   <YAxis
                     yAxisId="left"
                     domain={[0, 10]}
@@ -896,7 +958,11 @@ const MedicationReports = ({
                       style: { textAnchor: 'middle', fontSize: 10 },
                     }}
                   />
-                  <Tooltip />
+                  <Tooltip
+                    labelFormatter={(label) =>
+                      formatChartDate(axisLabelText(label))
+                    }
+                  />
                   <Legend />
                   <Line
                     yAxisId="left"

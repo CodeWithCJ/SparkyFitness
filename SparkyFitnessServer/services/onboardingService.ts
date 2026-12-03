@@ -1,15 +1,35 @@
-import onboardingRepository from '../models/onboardingRepository.js';
+import onboardingRepository, {
+  type OnboardingSubmission,
+} from '../models/onboardingRepository.js';
 import { log } from '../config/logging.js';
+
 /**
- * Processes and saves the user's onboarding data.
- * @param {string} userId - The UUID of the user.
- * @param {object} data - The onboarding form data.
- * @returns {Promise<void>}
+ * Finishing the onboarding as Female turns cycle tracking on (#3487 step 7).
+ * Only the answer sent with the onboarding counts, never the profile's gender,
+ * which Settings → Profile can change later without moving the switch.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function processOnboardingData(userId: any, data: any) {
+function turnsOnCycle(sex: unknown): boolean {
+  return typeof sex === 'string' && sex.trim().toLowerCase() === 'female';
+}
+
+/**
+ * Processes and saves the user's onboarding data. Finishing as Female also
+ * turns cycle tracking on when the account has no cycle settings yet. Nothing
+ * is stored for any other answer: a stored "off" would read as cycle turned
+ * off on purpose and hide the person's cycle data elsewhere.
+ * @param userId - The UUID of the user.
+ * @param data - The onboarding form data.
+ */
+async function processOnboardingData(
+  userId: string,
+  data: OnboardingSubmission
+) {
   try {
-    await onboardingRepository.saveOnboardingData(userId, data);
+    // Whether cycle was turned on is deliberately not logged: a line written
+    // only for Female answers would put the person's answer in the logs.
+    await onboardingRepository.saveOnboardingData(userId, data, {
+      turnOnCycle: turnsOnCycle(data.sex),
+    });
     log('info', `Successfully processed onboarding for user: ${userId}`);
   } catch (error) {
     log('error', `Error processing onboarding data for user ${userId}:`, error);
@@ -21,8 +41,7 @@ async function processOnboardingData(userId: any, data: any) {
  * @param {string} userId - The UUID of the user.
  * @returns {Promise<boolean>} True if onboarding is complete, false otherwise.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function checkOnboardingStatus(userId: any) {
+async function checkOnboardingStatus(userId: string) {
   try {
     const statusRecord = await onboardingRepository.getOnboardingStatus(userId);
     if (!statusRecord) {
@@ -42,8 +61,7 @@ async function checkOnboardingStatus(userId: any) {
  * @param {string} userId - The UUID of the user.
  * @returns {Promise<void>}
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function resetOnboardingStatus(userId: any) {
+async function resetOnboardingStatus(userId: string) {
   try {
     await onboardingRepository.resetOnboardingStatus(userId);
     log('info', `Successfully reset onboarding status for user: ${userId}`);
@@ -61,8 +79,7 @@ async function resetOnboardingStatus(userId: any) {
  * @param {string} userId - The UUID of the user.
  * @returns {Promise<void>}
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function skipOnboarding(userId: any) {
+async function skipOnboarding(userId: string) {
   try {
     await onboardingRepository.setOnboardingSkipped(userId);
     log('info', `Successfully set onboarding skipped for user: ${userId}`);

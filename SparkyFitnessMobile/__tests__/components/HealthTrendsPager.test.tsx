@@ -65,6 +65,25 @@ jest.mock('../../src/components/Vo2MaxLineChart', () => {
   };
 });
 
+jest.mock('../../src/components/BloodPressureLineChart', () => {
+  const ReactModule = require('react');
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: () =>
+      ReactModule.createElement(View, { testID: 'blood-pressure-chart' }),
+  };
+});
+
+jest.mock('../../src/components/MoodLineChart', () => {
+  const ReactModule = require('react');
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: () => ReactModule.createElement(View, { testID: 'mood-chart' }),
+  };
+});
+
 type PagerProps = React.ComponentProps<typeof HealthTrendsPager>;
 
 const emptySeries = <TPoint,>(): HealthTrendSeries<TPoint> => ({
@@ -611,5 +630,47 @@ describe('VO2 max page', () => {
     renderPager({ visibleTrends: ['steps', 'vo2max'] });
     expect(screen.queryByTestId('vo2max-chart')).toBeNull();
     expect(screen.getByTestId('steps-chart')).toBeTruthy();
+  });
+});
+
+describe('Mood page', () => {
+  test('shows once a mood is logged', () => {
+    renderPager({
+      visibleTrends: ['steps', 'mood'],
+      mood: populated({ day: '2026-06-03', mood: 60 }),
+    });
+    expect(screen.getByTestId('mood-chart')).toBeTruthy();
+  });
+
+  test('hides itself for someone who has never logged a mood', () => {
+    renderPager({ visibleTrends: ['steps', 'mood'] });
+    expect(screen.queryByTestId('mood-chart')).toBeNull();
+    expect(screen.getByTestId('steps-chart')).toBeTruthy();
+  });
+});
+
+describe('Blood pressure page', () => {
+  test('shows once readings exist', () => {
+    renderPager({
+      visibleTrends: ['steps', 'bloodPressure'],
+      bloodPressure: populated({
+        day: '2026-06-03',
+        systolic: 128,
+        diastolic: 82,
+        readings: 1,
+      }),
+    });
+    expect(screen.getByTestId('blood-pressure-chart')).toBeTruthy();
+  });
+
+  test('hides itself for someone who never logs a reading', () => {
+    renderPager({ visibleTrends: ['steps', 'bloodPressure'] });
+    expect(screen.queryByTestId('blood-pressure-chart')).toBeNull();
+    expect(screen.getByTestId('steps-chart')).toBeTruthy();
+  });
+
+  test('is never the fallback page when nothing else has data', () => {
+    renderPager({ visibleTrends: ['bloodPressure'] });
+    expect(screen.queryByTestId('blood-pressure-chart')).toBeNull();
   });
 });

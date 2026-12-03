@@ -8,6 +8,8 @@ export const MANUAL_SYNC_PROVIDERS = [
   'garmin',
   'hevy',
   'liftosaur',
+  'intervals',
+  'zeppbridge',
 ] as const;
 
 export type ManualSyncProvider = (typeof MANUAL_SYNC_PROVIDERS)[number];

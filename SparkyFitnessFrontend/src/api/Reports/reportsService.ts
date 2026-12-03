@@ -1,8 +1,12 @@
 import { apiCall } from '@/api/api';
+import { dateRangeWindows } from '@/api/dateRangeWindows';
 import { ExerciseDashboardData, ReportResponse } from '@/types/reports';
+import { compareDays } from '@workspace/shared';
 import type {
   AlcoholWeekResponse,
   HydrationNutritionRangeResponse,
+  FitnessFatigueResponse,
+  RunningEstimatesResponse,
   TrainingConsistency,
   StrengthVolume,
   WorkoutDaysResponse,
@@ -60,6 +64,28 @@ export const getTrainingConsistency = async (
   });
 };
 
+export const getFitnessFatigue = async (
+  userId?: string
+): Promise<FitnessFatigueResponse> => {
+  const params = new URLSearchParams();
+  if (userId) params.append('userId', userId);
+  const query = params.toString();
+  return apiCall(`/reports/fitness-fatigue${query ? `?${query}` : ''}`, {
+    method: 'GET',
+  });
+};
+
+export const getRunEstimates = async (
+  userId?: string
+): Promise<RunningEstimatesResponse> => {
+  const params = new URLSearchParams();
+  if (userId) params.append('userId', userId);
+  const query = params.toString();
+  return apiCall(`/reports/run-estimates${query ? `?${query}` : ''}`, {
+    method: 'GET',
+  });
+};
+
 export const getStrengthVolume = async (
   userId?: string
 ): Promise<StrengthVolume> => {
@@ -99,18 +125,33 @@ export const getWorkoutDays = async (
   });
 };
 
+/**
+ * Multi-year reports need several requests because the endpoint caps each inclusive range at 366 days to bound its zero-fill work.
+ * Fetch windows sequentially to limit server load, and combine the daily rows so the chart calculates its average over the full range.
+ * Reject inverted ranges and propagate request failures rather than returning an empty or partial report.
+ */
 export const getHydrationNutritionRange = async (
   startDate: string,
   endDate: string,
   userId?: string
 ): Promise<HydrationNutritionRangeResponse> => {
-  const params = new URLSearchParams({ start: startDate, end: endDate });
-  if (userId) params.append('userId', userId);
-  const response = await apiCall(
-    `/v2/reports/hydration-nutrition-range?${params.toString()}`,
-    {
-      method: 'GET',
-    }
-  );
-  return response;
+  if (compareDays(startDate, endDate) > 0) {
+    throw new Error('Hydration range start must not be after end');
+  }
+  const days: HydrationNutritionRangeResponse['days'] = [];
+  for (const window of dateRangeWindows(startDate, endDate, 366)) {
+    const params = new URLSearchParams({
+      start: window.startDate,
+      end: window.endDate,
+    });
+    if (userId) params.append('userId', userId);
+    const response: HydrationNutritionRangeResponse = await apiCall(
+      `/v2/reports/hydration-nutrition-range?${params.toString()}`,
+      {
+        method: 'GET',
+      }
+    );
+    days.push(...response.days);
+  }
+  return { days };
 };

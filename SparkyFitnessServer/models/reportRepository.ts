@@ -1,6 +1,9 @@
 import { FOOD_VARIANT_NUTRIENT_FIELDS } from '@workspace/shared';
+import { CalendarEntryLimitError } from '../utils/errors.js';
 import type { FoodVariantNutrientField } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
+import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
+import { SPORT_DETAIL_LATERAL_SQL } from './activityDetailsRepository.js';
 import {
   doseScale,
   supplementCountable,
@@ -367,7 +370,7 @@ async function getMeasurementData(
   const client = await getClient(userId); // User-specific operation
   try {
     const result = await client.query(
-      "SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS entry_date, weight, neck, waist, hips, steps, height, body_fat_percentage, muscle_mass_kg, bone_mass_kg, body_water_percentage, bmr FROM check_in_measurements WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3 ORDER BY entry_date",
+      "SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS entry_date, weight, neck, waist, hips, steps, height, body_fat_percentage, muscle_mass_kg, bone_mass_kg, body_water_percentage, bmr, resting_heart_rate FROM check_in_measurements WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3 ORDER BY entry_date",
       [userId, startDate, endDate]
     );
     return result.rows;
@@ -446,6 +449,17 @@ async function getMiniNutritionTrends(
         const ident = cn.name.replace(/"/g, '""');
         const paramIdx = customNutrientParamIndexes[idx];
         return `SUM(COALESCE(NULLIF(fe_meal.custom_nutrients->>$${paramIdx}, '')::numeric, 0) * fe_meal.quantity / fe_meal.serving_size) AS "${ident}"`;
+      })
+      .join(',\n           ');
+    const standardNutrientsSelectSupplement = FOOD_VARIANT_NUTRIENT_FIELDS.map(
+      (nutrient) =>
+        `(COALESCE(public.sf_try_numeric(me.nutrients_snapshot->>'${nutrient}'), 0) * ${doseScale('me')}) AS ${nutrient}`
+    ).join(',\n           ');
+    const customNutrientsSelectSupplement = customNutrients
+      .map((cn, idx) => {
+        const ident = cn.name.replace(/"/g, '""');
+        const paramIdx = customNutrientParamIndexes[idx];
+        return `(COALESCE(public.sf_try_numeric(me.nutrients_snapshot->'custom_nutrients'->>$${paramIdx}), 0) * ${doseScale('me')}) AS "${ident}"`;
       })
       .join(',\n           ');
     const result = await client.query(
@@ -534,6 +548,18 @@ async function getMiniNutritionTrends(
          JOIN food_entries fe_meal ON fem.id = fe_meal.food_entry_meal_id
          WHERE fem.user_id = $1 AND fem.entry_date BETWEEN $2 AND $3
          GROUP BY fem.entry_date
+         UNION ALL
+         SELECT
+           me.entry_date,
+           ${standardNutrientsSelectSupplement}${
+             customNutrientsSelectSupplement
+               ? ',\n           ' + customNutrientsSelectSupplement
+               : ''
+           }
+         FROM medication_entries me
+         WHERE me.user_id = $1
+           AND me.entry_date BETWEEN $2 AND $3
+           AND ${supplementCountable('me')}
        ) AS combined_nutrition
        GROUP BY entry_date
        ORDER BY entry_date`,
@@ -557,8 +583,21 @@ async function getExerciseEntries(
     let query = `SELECT
          ee.id,
          TO_CHAR(ee.entry_date, 'YYYY-MM-DD') AS entry_date,
+         ee.created_at,
+         ee.entry_time,
          ee.duration_minutes,
          ee.calories_burned,
+         ee.calories_applied,
+         ee.distance,
+         ee.avg_heart_rate,
+         ee.max_heart_rate,
+         ee.heart_rate_recovery_1min,
+         ee.avg_speed_mps,
+         ee.max_speed_mps,
+         ee.avg_cadence,
+         ee.max_cadence,
+         ee.avg_power_watts,
+         ee.elevation_gain_meters,
          ee.notes,
          ee.exercise_id,
          ee.exercise_name,
@@ -798,6 +837,55 @@ async function getDailyNutritionTotalsRange(
 }
 
 /**
+ * Calories, macros and fiber per meal for one day, scaled like the daily totals.
+ * Supplements are not part of a meal, so they are only in the day totals.
+ */
+async function getMealNutritionTotals(userId: string, date: string) {
+  const client = await getClient(userId);
+  try {
+    const sums = [
+      ['calories', 'calories'],
+      ['protein', 'protein'],
+      ['carbs', 'carbs'],
+      ['fat', 'fat'],
+      ['dietary_fiber', 'fiber'],
+    ]
+      .map(
+        ([col, alias]) =>
+          `COALESCE(SUM(fe.${col} * fe.quantity / NULLIF(fe.serving_size, 0)), 0) AS ${alias}`
+      )
+      .join(',\n              ');
+    const result = await client.query(
+      `SELECT mt.name AS meal_type,
+              COUNT(fe.id)::int AS entries,
+              ${sums}
+       FROM food_entries fe
+       LEFT JOIN meal_types mt ON mt.id = fe.meal_type_id
+       WHERE fe.user_id = $1 AND fe.entry_date = $2
+       GROUP BY mt.id, mt.name, mt.sort_order
+       ORDER BY mt.sort_order NULLS LAST, mt.name NULLS LAST, mt.id`,
+      [userId, date]
+    );
+    return result.rows;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Minutes of an entry for load: its own duration, or the timing of its sets
+ * (seconds, per set) when it has none. One definition for the load report and
+ * the training calendar.
+ */
+const ENTRY_DURATION_SQL = `COALESCE(
+  NULLIF(ee.duration_minutes, 0),
+  (SELECT SUM(COALESCE(s.duration, 0)) / 60.0
+   FROM exercise_entry_sets s
+   WHERE s.exercise_entry_id = ee.id),
+  0
+)`;
+
+/**
  * Every logged workout in the range with just what training load needs: its
  * day, length and average heart rate. Synced calorie summaries are not
  * workouts.
@@ -807,25 +895,27 @@ async function getTrainingLoadSessions(
   startDate: string,
   endDate: string
 ): Promise<
-  { day: string; durationMinutes: number; avgHeartRate: number | null }[]
+  {
+    day: string;
+    durationMinutes: number;
+    avgHeartRate: number | null;
+    zoneSeconds?: { zoneIndex: number; seconds: number }[] | null;
+  }[]
 > {
   const client = await getClient(userId);
   try {
     const result = await client.query(
       // A workout logged without a duration still has its sets: their timing
       // (seconds, per set) stands in for the length before the positive filter.
-      `SELECT day, duration_minutes, avg_heart_rate
+      `SELECT day, duration_minutes, avg_heart_rate, zone_seconds
        FROM (
          SELECT ee.entry_date,
                 TO_CHAR(ee.entry_date, 'YYYY-MM-DD') AS day,
-                COALESCE(
-                  NULLIF(ee.duration_minutes, 0),
-                  (SELECT SUM(COALESCE(s.duration, 0)) / 60.0
-                   FROM exercise_entry_sets s
-                   WHERE s.exercise_entry_id = ee.id),
-                  0
-                ) AS duration_minutes,
-                ee.avg_heart_rate
+                ${ENTRY_DURATION_SQL} AS duration_minutes,
+                ee.avg_heart_rate,
+                (SELECT json_agg(json_build_object('zoneIndex', z.zone_index, 'seconds', z.seconds_in_zone))
+                 FROM exercise_entry_hr_zones z
+                 WHERE z.exercise_entry_id = ee.id AND z.seconds_in_zone > 0) AS zone_seconds
          FROM exercise_entries ee
          WHERE ee.user_id = $1
            AND ee.entry_date BETWEEN $2 AND $3
@@ -840,11 +930,337 @@ async function getTrainingLoadSessions(
         day: string;
         duration_minutes: string | number;
         avg_heart_rate: string | number | null;
+        zone_seconds: { zoneIndex: number; seconds: number }[] | null;
       }) => ({
         day: row.day,
         durationMinutes: Number(row.duration_minutes),
         avgHeartRate:
           row.avg_heart_rate === null ? null : Number(row.avg_heart_rate),
+        zoneSeconds: row.zone_seconds,
+      })
+    );
+  } finally {
+    client.release();
+  }
+}
+
+/** A finished diary entry with what the training calendar needs of it. */
+interface CalendarEntryRow {
+  id: string;
+  day: string;
+  exerciseName: string | null;
+  category: string | null;
+  notes: string | null;
+  providerName: string | null;
+  detailData: unknown;
+  exerciseSourceId: string | null;
+  durationMinutes: number;
+  distanceKm: number | null;
+  avgHeartRate: number | null;
+  workoutPlanAssignmentId: number | null;
+  /** The logged workout preset the exercise belongs to, when it does. */
+  presetEntryId: string | null;
+  presetName: string | null;
+}
+
+/** Most diary rows one calendar request reads; the diary is user-controlled. */
+const MAX_CALENDAR_ENTRIES = 5000;
+
+/**
+ * Every workout with a length logged between two local days (the same entries
+ * and length as the training-load report), with the names the shared sport
+ * detection reads and the plan assignment it was logged from.
+ */
+async function getCalendarEntries(
+  userId: string,
+  startDate: string,
+  endDate: string
+): Promise<CalendarEntryRow[]> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT * FROM (
+         SELECT ee.id, TO_CHAR(ee.entry_date, 'YYYY-MM-DD') AS day,
+                ee.entry_date, ee.created_at,
+                ee.exercise_name, ee.category, ee.notes,
+                ${ENTRY_DURATION_SQL} AS duration_minutes,
+                ee.distance, ee.avg_heart_rate, ee.workout_plan_assignment_id,
+                ee.exercise_preset_entry_id AS preset_entry_id,
+                epe.name AS preset_name,
+                d.provider_name, d.detail_data,
+                x.source_id AS exercise_source_id
+         FROM exercise_entries ee
+         LEFT JOIN exercises x ON x.id = ee.exercise_id
+         LEFT JOIN exercise_preset_entries epe
+           ON epe.id = ee.exercise_preset_entry_id
+         LEFT JOIN LATERAL (
+           SELECT provider_name, detail_data
+           FROM exercise_entry_activity_details
+           WHERE exercise_entry_id = ee.id
+           ORDER BY CASE WHEN detail_type LIKE '%activity_data%' THEN 0 ELSE 1 END
+           LIMIT 1
+         ) d ON TRUE
+         WHERE ee.user_id = $1
+           AND ee.entry_date BETWEEN $2 AND $3
+           AND ee.exercise_name != 'Active Calories'
+       ) entries
+       WHERE duration_minutes > 0
+       ORDER BY entry_date ASC, created_at ASC, id ASC
+       LIMIT ${MAX_CALENDAR_ENTRIES + 1}`,
+      [userId, startDate, endDate]
+    );
+    if (result.rows.length > MAX_CALENDAR_ENTRIES) {
+      throw new CalendarEntryLimitError(MAX_CALENDAR_ENTRIES);
+    }
+    return result.rows.map(
+      (row: {
+        id: string;
+        day: string;
+        exercise_name: string | null;
+        category: string | null;
+        notes: string | null;
+        provider_name: string | null;
+        detail_data: unknown;
+        exercise_source_id: string | null;
+        duration_minutes: string | number;
+        distance: string | number | null;
+        avg_heart_rate: string | number | null;
+        workout_plan_assignment_id: number | null;
+        preset_entry_id: string | null;
+        preset_name: string | null;
+      }) => ({
+        id: row.id,
+        day: row.day,
+        exerciseName: row.exercise_name,
+        category: row.category,
+        notes: row.notes,
+        providerName: row.provider_name,
+        detailData: row.detail_data,
+        exerciseSourceId: row.exercise_source_id,
+        durationMinutes: Number(row.duration_minutes),
+        distanceKm: toNumberOrNull(row.distance),
+        avgHeartRate: toNumberOrNull(row.avg_heart_rate),
+        workoutPlanAssignmentId: row.workout_plan_assignment_id,
+        presetEntryId: row.preset_entry_id,
+        presetName: row.preset_name,
+      })
+    );
+  } finally {
+    client.release();
+  }
+}
+
+/** The local day of each of the given diary entries, by id. */
+async function getEntryDays(
+  userId: string,
+  entryIds: string[]
+): Promise<Map<string, string>> {
+  if (entryIds.length === 0) return new Map();
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT id, TO_CHAR(entry_date, 'YYYY-MM-DD') AS day
+       FROM exercise_entries
+       WHERE user_id = $1 AND id = ANY($2::uuid[])`,
+      [userId, entryIds]
+    );
+    return new Map(
+      result.rows.map((row: { id: string; day: string }) => [row.id, row.day])
+    );
+  } finally {
+    client.release();
+  }
+}
+
+/** What the readiness score reads besides training: last night and a baseline. */
+interface ReadinessVitals {
+  sleepHours: number | null;
+  restingHeartRate: number | null;
+  restingHeartRateBaseline: number | null;
+  /** Nights the resting heart rate baseline is the median of. */
+  restingHeartRateBaselineNights: number;
+  hrv: number | null;
+  hrvBaseline: number | null;
+  /** Nights the HRV baseline is the median of. */
+  hrvBaselineNights: number;
+}
+
+const toNumberOrNull = (value: string | number | null | undefined) =>
+  value === null || value === undefined ? null : Number(value);
+
+/** The sleep_entries columns the readiness vitals read. */
+type SleepVitalColumn = 'resting_heart_rate' | 'avg_overnight_hrv';
+
+/**
+ * The newest reading of one sleep vital (nights ending `today` or the day
+ * before) and the median of the same vital over the nights from `baselineStart`
+ * up to `yesterday`, taken only from the source that recorded the newest one:
+ * integrations measure HRV differently (SDNN against RMSSD), so a baseline mixed
+ * across sources would be compared with a number it cannot be compared with.
+ */
+async function getSleepVital(
+  client: Awaited<ReturnType<typeof getClient>>,
+  column: SleepVitalColumn,
+  userId: string,
+  today: string,
+  yesterday: string,
+  baselineStart: string
+): Promise<{ value: number | null; baseline: number | null; nights: number }> {
+  const latest = await client.query(
+    `SELECT ${column} AS value, source
+     FROM sleep_entries
+     WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3 AND ${column} > 0
+     ORDER BY entry_date DESC, wake_time DESC
+     LIMIT 1`,
+    [userId, yesterday, today]
+  );
+  const row = latest.rows[0];
+  if (!row) return { value: null, baseline: null, nights: 0 };
+  // The median keeps one noisy night from moving the baseline.
+  const baseline = await client.query(
+    `SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY ${column}) AS baseline,
+            COUNT(*) AS nights
+     FROM sleep_entries
+     WHERE user_id = $1 AND entry_date >= $2 AND entry_date < $3
+       AND source = $4 AND ${column} > 0`,
+    [userId, baselineStart, yesterday, row.source]
+  );
+  return {
+    value: toNumberOrNull(row.value),
+    baseline: toNumberOrNull(baseline.rows[0]?.baseline),
+    nights: Number(baseline.rows[0]?.nights ?? 0),
+  };
+}
+
+/**
+ * The latest night's sleep, resting heart rate and HRV (nights ending `today`
+ * or the day before) and the median of the 14 nights before that, which the
+ * readiness score compares them with. Any of them can be null.
+ */
+async function getReadinessVitals(
+  userId: string,
+  today: string,
+  yesterday: string,
+  baselineStart: string
+): Promise<ReadinessVitals> {
+  const client = await getClient(userId);
+  try {
+    // Each wake day's main sleep, not a nap, then the latest such day.
+    const latest = await client.query(
+      `SELECT sleep_hours FROM (
+         SELECT DISTINCT ON (entry_date) entry_date,
+                COALESCE(time_asleep_in_seconds, duration_in_seconds) / 3600.0 AS sleep_hours
+         FROM sleep_entries
+         WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+         ORDER BY ${MAIN_SLEEP_ORDER_SQL}
+       ) main_sleep
+       ORDER BY entry_date DESC
+       LIMIT 1`,
+      [userId, yesterday, today]
+    );
+    const rhr = await getSleepVital(
+      client,
+      'resting_heart_rate',
+      userId,
+      today,
+      yesterday,
+      baselineStart
+    );
+    const hrv = await getSleepVital(
+      client,
+      'avg_overnight_hrv',
+      userId,
+      today,
+      yesterday,
+      baselineStart
+    );
+    return {
+      sleepHours: toNumberOrNull(latest.rows[0]?.sleep_hours),
+      restingHeartRate: rhr.value,
+      restingHeartRateBaseline: rhr.baseline,
+      restingHeartRateBaselineNights: rhr.nights,
+      hrv: hrv.value,
+      hrvBaseline: hrv.baseline,
+      hrvBaselineNights: hrv.nights,
+    };
+  } finally {
+    client.release();
+  }
+}
+
+/** A logged cardio entry that might be a run, with what sport detection reads. */
+interface RunCandidateRow {
+  day: string;
+  distanceKm: number;
+  durationMinutes: number;
+  avgHeartRate: number | null;
+  elevationGainMeters: number | null;
+  exerciseName: string | null;
+  category: string | null;
+  notes: string | null;
+  providerName: string | null;
+  detailData: unknown;
+  exerciseSourceId: string | null;
+  excludeFromVo2: boolean;
+}
+
+/**
+ * Cardio entries with a distance and a duration between two local days, with the
+ * provider blob and names the shared sport detection reads, so the caller can
+ * keep only the runs. Sport is not a column.
+ */
+async function getRunCandidates(
+  userId: string,
+  startDate: string,
+  endDate: string
+): Promise<RunCandidateRow[]> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT TO_CHAR(ee.entry_date, 'YYYY-MM-DD') AS day,
+              ee.distance, ee.duration_minutes, ee.avg_heart_rate,
+              ee.elevation_gain_meters, ee.exclude_from_vo2_estimate,
+              ee.exercise_name, ee.category, ee.notes,
+              d.provider_name, d.detail_data,
+              x.source_id AS exercise_source_id
+       FROM exercise_entries ee
+       LEFT JOIN exercises x ON x.id = ee.exercise_id
+       LEFT JOIN LATERAL (${SPORT_DETAIL_LATERAL_SQL}) d ON TRUE
+       WHERE ee.user_id = $1
+         AND ee.entry_date BETWEEN $2 AND $3
+         AND ee.distance > 0
+         AND ee.duration_minutes > 0
+         AND ee.exercise_name != 'Active Calories'
+       ORDER BY ee.entry_date ASC`,
+      [userId, startDate, endDate]
+    );
+    return result.rows.map(
+      (row: {
+        day: string;
+        distance: string | number;
+        duration_minutes: string | number;
+        avg_heart_rate: string | number | null;
+        elevation_gain_meters: string | number | null;
+        exercise_name: string | null;
+        category: string | null;
+        notes: string | null;
+        provider_name: string | null;
+        detail_data: unknown;
+        exercise_source_id: string | null;
+        exclude_from_vo2_estimate: boolean | null;
+      }) => ({
+        day: row.day,
+        distanceKm: Number(row.distance),
+        durationMinutes: Number(row.duration_minutes),
+        avgHeartRate: toNumberOrNull(row.avg_heart_rate),
+        elevationGainMeters: toNumberOrNull(row.elevation_gain_meters),
+        exerciseName: row.exercise_name,
+        category: row.category,
+        notes: row.notes,
+        providerName: row.provider_name,
+        detailData: row.detail_data,
+        exerciseSourceId: row.exercise_source_id,
+        excludeFromVo2: row.exclude_from_vo2_estimate === true,
       })
     );
   } finally {
@@ -854,6 +1270,13 @@ async function getTrainingLoadSessions(
 
 export { getNutritionData };
 export { getTrainingLoadSessions };
+export { getCalendarEntries };
+export { getEntryDays };
+export type { CalendarEntryRow };
+export { getReadinessVitals };
+export { getRunCandidates };
+export type { RunCandidateRow };
+export type { ReadinessVitals };
 export { getTabularFoodData };
 export { getMeasurementData };
 export { getCustomMeasurementsData };
@@ -863,6 +1286,7 @@ export { getBodyWeightReadings };
 export { getRecoveryReadings };
 export { getExerciseNames };
 export { getDailyNutritionTotalsRange };
+export { getMealNutritionTotals };
 export default {
   getNutritionData,
   getTabularFoodData,
@@ -871,8 +1295,13 @@ export default {
   getMiniNutritionTrends,
   getExerciseEntries,
   getTrainingLoadSessions,
+  getCalendarEntries,
+  getEntryDays,
+  getReadinessVitals,
+  getRunCandidates,
   getBodyWeightReadings,
   getRecoveryReadings,
   getExerciseNames,
   getDailyNutritionTotalsRange,
+  getMealNutritionTotals,
 };

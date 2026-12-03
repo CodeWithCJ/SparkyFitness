@@ -1,5 +1,8 @@
 import type {
   ExerciseDashboardSummary,
+  RunningEstimatesResponse,
+  FitnessFatigueResponse,
+  TrainingCalendarResponse,
   TrainingConsistency,
   StrengthVolume,
   TrainingLoad,
@@ -74,4 +77,30 @@ export const fetchTrainingLoad = (): Promise<TrainingLoad> =>
     endpoint: '/api/reports/training-load',
     serviceName: 'Reports API',
     operation: 'fetch training load',
+  });
+
+export const fetchFitnessFatigue = (): Promise<FitnessFatigueResponse> =>
+  apiFetch<FitnessFatigueResponse>({
+    endpoint: '/api/reports/fitness-fatigue',
+    serviceName: 'Reports API',
+    operation: 'fetch fitness and fatigue',
+  });
+
+export const fetchRunEstimates = (): Promise<RunningEstimatesResponse> =>
+  apiFetch<RunningEstimatesResponse>({
+    endpoint: '/api/reports/run-estimates',
+    serviceName: 'Reports API',
+    operation: 'fetch running estimates',
+  });
+
+export const fetchTrainingCalendar = (
+  start: string,
+  end: string
+): Promise<TrainingCalendarResponse> =>
+  apiFetch<TrainingCalendarResponse>({
+    endpoint: `/api/reports/training-calendar?start=${encodeURIComponent(
+      start
+    )}&end=${encodeURIComponent(end)}`,
+    serviceName: 'Reports API',
+    operation: 'fetch training calendar',
   });

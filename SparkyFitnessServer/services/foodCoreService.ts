@@ -2,6 +2,7 @@ import foodRepository from '../models/foodRepository.js';
 import preferenceService from './preferenceService.js';
 import externalProviderService from './externalProviderService.js';
 import { log } from '../config/logging.js';
+import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import {
   sanitizeCustomNutrients,
   normalizeBarcode,
@@ -32,7 +33,16 @@ import {
 } from '../middleware/imageUpload.js';
 import { resolveImageInput, toImageArray } from '../utils/imageLocalizer.js';
 import { resolveTemplateStartDay } from '../utils/timezoneLoader.js';
-import { alcoholGramsForServing } from '@workspace/shared';
+import {
+  alcoholGramsForServing,
+  BARCODE_FALLBACK_PROVIDER_ID,
+  getFoodProviderMetadata,
+  type FoodProviderType,
+} from '@workspace/shared';
+import {
+  FOOD_PROVIDER_ADAPTERS,
+  type ProviderCallContext,
+} from '../integrations/foodProviders/index.js';
 
 /** A food row as returned by the repository. */
 interface FoodRow {
@@ -172,7 +182,9 @@ async function refreshExistingExternalFoodMetadata(
     authenticatedUserId,
     metadata
   );
-  return updatedFood ?? { ...existingFood, ...metadata };
+  // The UPDATE returns the bare foods row; keep what the lookup joined
+  // (default_variant and its aliases).
+  return { ...existingFood, ...(updatedFood ?? metadata) };
 }
 
 function deriveAlcoholGramsIfMissing<
@@ -207,14 +219,32 @@ function deriveAlcoholGramsIfMissing<
   return data;
 }
 
+const FOOD_CLIENT_ID_INDEX = 'idx_foods_user_client_id';
+
 async function createFood(authenticatedUserId: string, foodData: FoodInput) {
   try {
+    // A repeat of a request that already created the food (the phone's answer
+    // was lost) gets that food back and nothing is created twice.
+    if (foodData.client_id) {
+      const stored = await foodRepository.findFoodByClientId(
+        authenticatedUserId,
+        foodData.client_id
+      );
+      if (stored) return stored;
+    }
     if (foodData.barcode) {
       const existingFood = await foodRepository.findFoodByBarcode(
         foodData.barcode,
         authenticatedUserId
       );
-      if (existingFood) {
+      // A selected provider product has its own identity. Another source's
+      // barcode match must not replace that choice or overwrite a custom food.
+      const hasProviderIdentity =
+        !!foodData.provider_type && !!foodData.provider_external_id;
+      const sameProviderIdentity =
+        existingFood?.provider_type === foodData.provider_type &&
+        existingFood?.provider_external_id === foodData.provider_external_id;
+      if (existingFood && (!hasProviderIdentity || sameProviderIdentity)) {
         return refreshExistingExternalFoodMetadata(
           authenticatedUserId,
           existingFood,
@@ -239,14 +269,29 @@ async function createFood(authenticatedUserId: string, foodData: FoodInput) {
       }
     }
     const processedFoodData = deriveAlcoholGramsIfMissing(foodData);
-    const newFood = await foodRepository.createFood({
-      ...processedFoodData,
-      glycemic_index: processedFoodData.glycemic_index || null,
-      custom_nutrients: sanitizeCustomNutrients(
-        processedFoodData.custom_nutrients
-      ),
-    });
-    return newFood;
+    try {
+      const newFood = await foodRepository.createFood({
+        ...processedFoodData,
+        glycemic_index: processedFoodData.glycemic_index || null,
+        custom_nutrients: sanitizeCustomNutrients(
+          processedFoodData.custom_nutrients
+        ),
+      });
+      return newFood;
+    } catch (insertError) {
+      // Two copies of the same request raced; the other one won.
+      if (
+        foodData.client_id &&
+        isUniqueViolationOn(insertError, FOOD_CLIENT_ID_INDEX)
+      ) {
+        const winner = await foodRepository.findFoodByClientId(
+          authenticatedUserId,
+          foodData.client_id
+        );
+        if (winner) return winner;
+      }
+      throw insertError;
+    }
   } catch (error) {
     log(
       'error',
@@ -324,13 +369,11 @@ async function updateFood(
     // Drop upload files the user removed. Best-effort: a failed unlink must not
     // fail the update, since the database already reflects the new list.
     if (previousImages) {
-      await removeOrphanedImages(previousImages, updatedFood.images).catch(
-        (error) =>
-          log(
-            'warn',
-            `Error removing orphaned images for food ${foodId}:`,
-            error
-          )
+      await removeOrphanedImages(previousImages, updatedFood.images, {
+        domain: 'foods',
+        entityId: foodId,
+      }).catch((error) =>
+        log('warn', `Error removing orphaned images for food ${foodId}:`, error)
       );
     }
     // The food_entries table now holds the snapshot of nutrient data.
@@ -591,6 +634,7 @@ async function getFoodVariantById(
   }
 }
 
+/** Updates a variant the user owns, including its custom nutrient amounts. */
 async function updateFoodVariant(
   authenticatedUserId: string,
   variantId: string,
@@ -650,9 +694,12 @@ async function updateFoodVariant(
       {
         ...processedVariantData,
         glycemic_index: processedVariantData.glycemic_index || null,
-        custom_nutrients: sanitizeCustomNutrients(
-          processedVariantData.custom_nutrients
-        ),
+        // Omitted means "leave the stored values alone"; sanitizing it would
+        // turn it into {} and wipe them on any update that doesn't resend them.
+        custom_nutrients:
+          processedVariantData.custom_nutrients === undefined
+            ? undefined
+            : sanitizeCustomNutrients(processedVariantData.custom_nutrients),
       },
       authenticatedUserId
     );
@@ -908,7 +955,7 @@ async function updateSnapshotForVariant(
     glycemic_index: variant.glycemic_index,
     custom_nutrients: sanitizeCustomNutrients(variant.custom_nutrients),
   };
-  const { replacedEntryImages } =
+  const { replacedEntryImages, syncedEntryIds } =
     await foodRepository.updateFoodEntriesSnapshot(
       authenticatedUserId,
       String(food.id),
@@ -920,13 +967,19 @@ async function updateSnapshotForVariant(
   // removeOrphanedImages re-checks each path against the diary before
   // unlinking, so a copy still in use elsewhere is left alone.
   if (replacedEntryImages.length > 0) {
-    await removeOrphanedImages(replacedEntryImages, []).catch((error) => {
-      log(
-        'error',
-        `Error removing replaced diary entry images for food ${food.id}:`,
-        error
-      );
-    });
+    const owners = (syncedEntryIds ?? []).map((entityId) => ({
+      domain: 'food_entries' as const,
+      entityId,
+    }));
+    await removeOrphanedImages(replacedEntryImages, [], owners).catch(
+      (error) => {
+        log(
+          'error',
+          `Error removing replaced diary entry images for food ${food.id}:`,
+          error
+        );
+      }
+    );
   }
   await foodRepository.clearUserIgnoredUpdate(
     authenticatedUserId,
@@ -994,40 +1047,83 @@ async function updateFoodEntriesSnapshot(
 // local food library and load preferences. `credentialUserId` is the real
 // authenticated actor whose stored provider secrets and OpenFoodFacts session
 // are used, so a delegate can't decrypt a family member's provider keys.
+export interface BarcodeLookupOptions {
+  signal?: AbortSignal;
+  skipLocal?: boolean;
+  skipFallback?: boolean;
+  ignoreDefaultProvider?: boolean;
+  surfaceErrors?: boolean;
+  includeProviderMetadata?: boolean;
+  preferences?: {
+    language?: string | null;
+    default_barcode_provider_id?: string | null;
+    barcode_fallback_open_food_facts?: boolean | null;
+    auto_scale_open_food_facts_imports?: boolean | null;
+  };
+}
+
 async function lookupBarcode(
   barcode: string,
   userId: string,
   providerId: string | undefined,
   // Defaults to the data-context user for non-delegated callers; routes pass
   // the real authenticated actor so a delegate can't use a family member's keys.
-  credentialUserId: string = userId
+  credentialUserId: string = userId,
+  options: BarcodeLookupOptions = {}
 ) {
   // Providers are tried in turn, each failure caught so the next can run.
-  // Capture the first failure carrying an HTTP status (a surfaceable
-  // misconfiguration, e.g. FatSecret's IP error) to report instead of a
-  // misleading "not found" if every provider fails.
+  // Strict single-source callers need to distinguish an unavailable provider
+  // from a successful search with no match. Legacy callers only surface errors
+  // carrying an HTTP status (e.g. FatSecret's IP misconfiguration).
   let surfaceableError: ProviderError | null = null;
+  const sourceMetadata = (sourceId: string, sourceName: string) =>
+    options.includeProviderMetadata
+      ? { providerId: sourceId, providerName: sourceName }
+      : {};
   const captureSurfaceable = (err: unknown) => {
-    const candidate = err as ProviderError | null;
+    options.signal?.throwIfAborted();
+    // Provider errors can include request URLs, response bodies and credentials.
+    // Expose only a neutral error when the caller asks for strict reporting.
+    const candidate = options.surfaceErrors
+      ? Object.assign(new Error('Barcode provider lookup failed.'), {
+          status: 502,
+        })
+      : (err as ProviderError | null);
     if (!surfaceableError && candidate?.status) {
       surfaceableError = candidate;
     }
+    // Retain the cause for server logs; only surfaceableError reaches callers.
+    return err;
   };
+  const signalArgs = options.signal
+    ? ([options.signal] as const)
+    : ([] as const);
   try {
-    const localFood = await foodRepository.findFoodByBarcode(barcode, userId);
+    options.signal?.throwIfAborted();
+    const localFood = options.skipLocal
+      ? null
+      : await foodRepository.findFoodByBarcode(barcode, userId);
+    options.signal?.throwIfAborted();
     if (localFood) {
-      return { source: 'local', food: localFood };
+      return {
+        source: 'local',
+        food: localFood,
+        ...sourceMetadata('local', 'Saved food'),
+      };
     }
     // Load user preferences once for provider resolution, language, and auto-scale
-    const userPreferences = await preferenceService.getUserPreferences(
-      userId,
-      userId
-    );
+    const userPreferences =
+      options.preferences ??
+      (await preferenceService.getUserPreferences(userId, userId));
+    options.signal?.throwIfAborted();
     // Resolve the barcode provider (explicit param or user preference)
     let provider = null;
     try {
       const resolvedProviderId =
-        providerId || userPreferences?.default_barcode_provider_id;
+        providerId ||
+        (options.ignoreDefaultProvider
+          ? undefined
+          : userPreferences?.default_barcode_provider_id);
       if (resolvedProviderId) {
         const details =
           await externalProviderService.getExternalDataProviderDetails(
@@ -1039,15 +1135,28 @@ async function lookupBarcode(
         }
       }
     } catch (providerError) {
+      options.signal?.throwIfAborted();
       log(
         'warn',
         `Barcode provider resolution failed for user ${userId}:`,
-        providerError
+        options.surfaceErrors
+          ? captureSurfaceable(providerError)
+          : providerError
       );
     }
+    options.signal?.throwIfAborted();
     const language = userPreferences?.language || 'en';
     const autoScale =
       userPreferences?.auto_scale_open_food_facts_imports ?? true;
+    if (
+      options.surfaceErrors &&
+      ((provider?.provider_type === 'usda' && !provider.app_key) ||
+        ((provider?.provider_type === 'fatsecret' ||
+          provider?.provider_type === 'yazio') &&
+          (!provider.app_id || !provider.app_key)))
+    ) {
+      captureSurfaceable(new Error('Missing required provider credentials.'));
+    }
     let triedOpenFoodFacts = false;
     // Try FatSecret if provider is configured
     if (
@@ -1056,22 +1165,39 @@ async function lookupBarcode(
       provider.app_key
     ) {
       try {
-        const fatSecretData = await searchFatSecretByBarcode(
-          barcode,
-          provider.app_id,
-          provider.app_key
-        );
+        const fatSecretData =
+          options.surfaceErrors || options.signal
+            ? await searchFatSecretByBarcode(
+                barcode,
+                provider.app_id,
+                provider.app_key,
+                options.surfaceErrors === true,
+                ...signalArgs
+              )
+            : await searchFatSecretByBarcode(
+                barcode,
+                provider.app_id,
+                provider.app_key
+              );
+        options.signal?.throwIfAborted();
         if (fatSecretData && fatSecretData.food) {
           fatSecretData.food.barcode = barcode;
           return {
             source: 'fatsecret',
             food: mapFatSecretFood(fatSecretData),
             barcode_raw: fatSecretData,
+            ...sourceMetadata(
+              provider.id,
+              provider.provider_name ?? 'FatSecret'
+            ),
           };
         }
       } catch (fsError) {
-        log('warn', `FatSecret barcode lookup failed for ${barcode}:`, fsError);
-        captureSurfaceable(fsError);
+        log(
+          'warn',
+          `FatSecret barcode lookup failed for ${barcode}:`,
+          captureSurfaceable(fsError)
+        );
       }
     }
     // Try USDA if provider is configured
@@ -1091,8 +1217,10 @@ async function lookupBarcode(
         for (const searchBarcode of alternateBarcodes) {
           const usdaData = await searchUsdaFoodsByBarcode(
             searchBarcode,
-            provider.app_key
+            provider.app_key,
+            ...signalArgs
           );
+          options.signal?.throwIfAborted();
           match = (usdaData?.foods || []).find(
             (f: { gtinUpc?: string; description?: string }) =>
               normalizeBarcode(f.gtinUpc) === normalizedBarcode && f.description
@@ -1104,11 +1232,15 @@ async function lookupBarcode(
             source: 'usda',
             food: mapUsdaBarcodeProduct(match),
             barcode_raw: match,
+            ...sourceMetadata(provider.id, provider.provider_name ?? 'USDA'),
           };
         }
       } catch (usdaError) {
-        log('warn', `USDA barcode lookup failed for ${barcode}:`, usdaError);
-        captureSurfaceable(usdaError);
+        log(
+          'warn',
+          `USDA barcode lookup failed for ${barcode}:`,
+          captureSurfaceable(usdaError)
+        );
       }
     }
     // Try YAZIO if provider is configured. This uses YAZIO's private product
@@ -1119,22 +1251,87 @@ async function lookupBarcode(
       provider.app_key
     ) {
       try {
-        const yazioFood = await searchYazioByBarcode(barcode, {
-          username: provider.app_id,
-          password: provider.app_key,
-          baseUrl: provider.base_url,
-          language,
-        });
+        const yazioFood = await searchYazioByBarcode(
+          barcode,
+          {
+            username: provider.app_id,
+            password: provider.app_key,
+            baseUrl: provider.base_url,
+            language,
+          },
+          ...signalArgs
+        );
+        options.signal?.throwIfAborted();
         if (yazioFood) {
           return {
             source: 'yazio',
             food: yazioFood,
             barcode_raw: yazioFood,
+            ...sourceMetadata(provider.id, provider.provider_name ?? 'YAZIO'),
           };
         }
       } catch (yazioError) {
-        log('warn', `YAZIO barcode lookup failed for ${barcode}:`, yazioError);
-        captureSurfaceable(yazioError);
+        log(
+          'warn',
+          `YAZIO barcode lookup failed for ${barcode}:`,
+          captureSurfaceable(yazioError)
+        );
+      }
+    }
+    // Try other registered barcode providers via generic adapter
+    if (
+      provider &&
+      provider.provider_type !== 'fatsecret' &&
+      provider.provider_type !== 'usda' &&
+      provider.provider_type !== 'yazio' &&
+      provider.provider_type !== 'openfoodfacts' &&
+      FOOD_PROVIDER_ADAPTERS[provider.provider_type as FoodProviderType]
+        ?.lookupBarcode &&
+      getFoodProviderMetadata(provider.provider_type)?.supportsBarcode
+    ) {
+      try {
+        const adapter =
+          FOOD_PROVIDER_ADAPTERS[provider.provider_type as FoodProviderType];
+        const ctx: ProviderCallContext = {
+          userId,
+          credentialUserId,
+          providerId: provider.id,
+          credentials: {
+            app_id: provider.app_id ?? undefined,
+            app_key: provider.app_key ?? undefined,
+            base_url: provider.base_url ?? undefined,
+            is_active: provider.is_active ?? undefined,
+            provider_options:
+              (provider.provider_options as Record<string, unknown>) ??
+              undefined,
+          },
+          language,
+          autoScale,
+          signal: options.signal,
+        };
+        const mappedFood = await adapter.lookupBarcode!(ctx, barcode);
+        options.signal?.throwIfAborted();
+        if (mappedFood) {
+          const rawFood =
+            (mappedFood as { barcode_raw?: unknown }).barcode_raw ?? mappedFood;
+          return {
+            source: provider.provider_type,
+            food: mappedFood,
+            barcode_raw: rawFood,
+            ...sourceMetadata(
+              provider.id,
+              provider.provider_name ??
+                getFoodProviderMetadata(provider.provider_type)?.displayName ??
+                provider.provider_type
+            ),
+          };
+        }
+      } catch (adapterError) {
+        log(
+          'warn',
+          `${provider.provider_type} barcode lookup failed for ${barcode}:`,
+          captureSurfaceable(adapterError)
+        );
       }
     }
     // Try OpenFoodFacts if it is the configured primary provider
@@ -1147,8 +1344,10 @@ async function lookupBarcode(
           language,
           credentialUserId,
           provider.id,
-          provider.is_public === true ? 'global' : 'personal'
+          provider.is_public === true ? 'global' : 'personal',
+          ...signalArgs
         );
+        options.signal?.throwIfAborted();
         if (offData?.status === 1 && offData.product) {
           const food = mapOpenFoodFactsProduct(offData.product, {
             autoScale,
@@ -1159,6 +1358,10 @@ async function lookupBarcode(
               source: 'openfoodfacts',
               food,
               barcode_raw: offData.product,
+              ...sourceMetadata(
+                provider.id,
+                provider.provider_name ?? 'Open Food Facts'
+              ),
             };
           }
         }
@@ -1166,13 +1369,13 @@ async function lookupBarcode(
         log(
           'warn',
           `OpenFoodFacts barcode lookup failed for ${barcode}:`,
-          error
+          captureSurfaceable(error)
         );
-        captureSurfaceable(error);
       }
     }
     // Fall back to OpenFoodFacts if not already tried and user preference allows it
     if (
+      !options.skipFallback &&
       !triedOpenFoodFacts &&
       userPreferences?.barcode_fallback_open_food_facts !== false
     ) {
@@ -1198,13 +1401,17 @@ async function lookupBarcode(
             ? { id: offProviderId, scope: 'personal' }
             : null;
         } catch (fallbackError) {
+          options.signal?.throwIfAborted();
           log(
             'debug',
             'OpenFoodFacts fallback provider resolution failed:',
-            fallbackError
+            options.surfaceErrors
+              ? captureSurfaceable(fallbackError)
+              : fallbackError
           );
         }
       }
+      options.signal?.throwIfAborted();
       try {
         const offData = await searchOpenFoodFactsByBarcodeFields(
           barcode,
@@ -1212,18 +1419,38 @@ async function lookupBarcode(
           language,
           offProvider ? credentialUserId : undefined,
           offProvider?.id,
-          offProvider?.scope ?? 'personal'
+          offProvider?.scope ?? 'personal',
+          ...signalArgs
         );
+        options.signal?.throwIfAborted();
         if (offData?.status === 1 && offData.product) {
           const food = mapOpenFoodFactsProduct(offData.product, {
             autoScale,
             language,
           });
           if (food.name) {
+            let fallbackName = 'Open Food Facts';
+            if (options.includeProviderMetadata && offProvider) {
+              try {
+                const details =
+                  await externalProviderService.getExternalDataProviderDetails(
+                    credentialUserId,
+                    offProvider.id
+                  );
+                fallbackName = details?.provider_name || fallbackName;
+              } catch {
+                // Display metadata must not discard a successful product match.
+              }
+            }
+            options.signal?.throwIfAborted();
             return {
               source: 'openfoodfacts',
               food,
               barcode_raw: offData.product,
+              ...sourceMetadata(
+                offProvider?.id ?? BARCODE_FALLBACK_PROVIDER_ID,
+                fallbackName
+              ),
             };
           }
         }
@@ -1231,9 +1458,8 @@ async function lookupBarcode(
         log(
           'warn',
           `OpenFoodFacts lookup failed for barcode ${barcode}:`,
-          error
+          captureSurfaceable(error)
         );
-        captureSurfaceable(error);
       }
     }
     // Every provider failed: report a misconfiguration rather than "not found".
@@ -1242,6 +1468,7 @@ async function lookupBarcode(
     }
     return { source: 'not_found', food: null };
   } catch (error) {
+    options.signal?.throwIfAborted();
     log('error', `Error looking up barcode ${barcode}:`, error);
     throw error;
   }

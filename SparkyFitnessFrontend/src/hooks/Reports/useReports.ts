@@ -6,16 +6,22 @@ import {
   getExerciseDashboardData,
   getTrainingConsistency,
   getStrengthVolume,
+  getFitnessFatigue,
+  getRunEstimates,
   getAlcoholWeekReport,
   getHydrationNutritionRange,
   getWorkoutDays,
   loadReportsData,
 } from '@/api/Reports/reportsService';
-import { parseStressMeasurement } from '@/utils/reportUtil';
+import {
+  stressChartPoints,
+  type StressSeriesRow,
+} from '@/utils/rawStressSeries';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useCustomCategories } from '../CheckIn/useCheckIn';
 import {
+  RAW_STRESS_DATA_CATEGORY_NAME,
   todayInZone,
   weekStartOf,
   type DailyCalorieBalanceRow,
@@ -26,26 +32,17 @@ export const useRawStressData = (userId?: string | null) => {
   const { data: categories } = useCustomCategories(userId);
   const { t } = useTranslation();
   const categoryId = categories?.find(
-    (cat) => cat.name === 'Raw Stress Data'
+    (cat) => cat.name === RAW_STRESS_DATA_CATEGORY_NAME
   )?.id;
 
   return useQuery({
     queryKey: checkInKeys.rawStressData(userId!, categoryId!),
     queryFn: async () => {
-      const customMeasurements = await fetchCustomEntries(
+      const customMeasurements: StressSeriesRow[] = await fetchCustomEntries(
         categoryId as string,
         userId!
       );
-      let allStressDataPoints: ReturnType<typeof parseStressMeasurement> = [];
-
-      customMeasurements.forEach((measurement: { value: string | number }) => {
-        const parsedPoints = parseStressMeasurement(measurement.value);
-        if (parsedPoints.length === 0)
-          console.error('Error parsing stress values.');
-        allStressDataPoints = allStressDataPoints.concat(parsedPoints);
-      });
-
-      return allStressDataPoints;
+      return stressChartPoints(customMeasurements);
     },
     enabled: !!categoryId && !!userId,
     meta: {
@@ -155,6 +152,36 @@ export const useTrainingConsistency = (userId?: string | null) => {
       errorMessage: t(
         'trainingConsistency.loadFailed',
         'Failed to load training consistency.'
+      ),
+    },
+  });
+};
+
+export const useFitnessFatigue = (userId?: string | null) => {
+  const { t } = useTranslation();
+  return useQuery({
+    queryKey: reportKeys.fitnessFatigue(userId ?? undefined),
+    queryFn: () => getFitnessFatigue(userId ?? undefined),
+    enabled: !!userId,
+    meta: {
+      errorMessage: t(
+        'fitnessFatigue.loadFailed',
+        'Failed to load readiness and form.'
+      ),
+    },
+  });
+};
+
+export const useRunEstimates = (userId?: string | null) => {
+  const { t } = useTranslation();
+  return useQuery({
+    queryKey: reportKeys.runEstimates(userId ?? undefined),
+    queryFn: () => getRunEstimates(userId ?? undefined),
+    enabled: !!userId,
+    meta: {
+      errorMessage: t(
+        'runEstimates.loadFailed',
+        'Failed to load running estimates.'
       ),
     },
   });

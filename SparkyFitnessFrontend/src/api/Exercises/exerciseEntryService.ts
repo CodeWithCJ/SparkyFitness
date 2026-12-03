@@ -9,12 +9,65 @@ import {
   CreateExerciseEntryRequest,
   CreatePresetSessionRequest,
   UpdateExerciseEntryRequest,
+  UpdatePresetSessionRequest,
   exerciseProgressResponseSchema,
   ExerciseProgressResponse,
   PresetSessionResponse,
   presetSessionResponseSchema,
+  calorieLinkSuggestionsResponseSchema,
+  CalorieLinkSuggestionsResponse,
+  SetCalorieLinkRequest,
 } from '@workspace/shared';
 import z from 'zod';
+
+/** Synced workouts that may be the same session as this logged workout. */
+export const fetchCalorieLinkSuggestions = async (
+  entryId: string
+): Promise<CalorieLinkSuggestionsResponse> => {
+  const data = await apiCall(
+    `/exercise-entries/${encodeURIComponent(entryId)}/calorie-link/suggestions`,
+    { method: 'GET' }
+  );
+  return calorieLinkSuggestionsResponseSchema.parse(data);
+};
+
+export const setCalorieLink = async (
+  entryId: string,
+  body: SetCalorieLinkRequest
+): Promise<void> => {
+  await apiCall(
+    `/exercise-entries/${encodeURIComponent(entryId)}/calorie-link`,
+    {
+      method: 'PUT',
+      body,
+      headers: { 'Content-Type': 'application/json' },
+    }
+  );
+};
+
+/** Leaves one run out of the estimated VO2 max, or puts it back. */
+export const setExerciseEntryVo2Estimate = async (
+  entryId: string,
+  excluded: boolean
+): Promise<void> => {
+  await apiCall(
+    `/exercise-entries/${encodeURIComponent(entryId)}/vo2-estimate`,
+    {
+      method: 'POST',
+      body: { excluded },
+      headers: { 'Content-Type': 'application/json' },
+    }
+  );
+};
+
+export const clearCalorieLink = async (entryId: string): Promise<void> => {
+  await apiCall(
+    `/exercise-entries/${encodeURIComponent(entryId)}/calorie-link`,
+    {
+      method: 'DELETE',
+    }
+  );
+};
 
 /** The user's own previously logged workout locations, most recent first. */
 export const fetchWorkoutLocations = async (): Promise<string[]> => {
@@ -112,6 +165,26 @@ export const createPresetSession = async (
 };
 
 /**
+ * Updates a grouped workout session (#1995 phase 1). Carries the lifecycle
+ * writes: a finished_at timestamp ends the session, null reopens a partial
+ * one. Pass the revision the client last saw; a mismatch is answered with
+ * 409 instead of silently overwriting edits made from another device.
+ */
+export const updatePresetSession = async (
+  presetEntryId: string,
+  payload: UpdatePresetSessionRequest
+): Promise<PresetSessionResponse> => {
+  return apiCall(
+    `/exercise-preset-entries/${encodeURIComponent(presetEntryId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+      headers: { 'Content-Type': 'application/json' },
+    }
+  );
+};
+
+/**
  * Fetches a grouped workout session (a strength/multi-exercise Garmin session, or any
  * other preset-backed workout) with every child exercise entry, its sets, and its
  * relational muscle snapshot (`exercise_snapshot.primary_muscles`/`secondary_muscles`).
@@ -178,6 +251,11 @@ export const updateExerciseEntry = async (
     // from sets or preserve the old value instead of clearing.
     if (entryData.distance === null) {
       formData.append('distance', '');
+    }
+
+    // And for calories_applied: null means "count the estimate again".
+    if (entryData.calories_applied === null) {
+      formData.append('calories_applied', '');
     }
 
     return apiCall(`/exercise-entries/${entryId}`, {

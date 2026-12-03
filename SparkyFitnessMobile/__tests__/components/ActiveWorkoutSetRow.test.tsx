@@ -84,6 +84,7 @@ interface RenderOverrides {
   enableToggle?: boolean;
   /** Wire the set-type handler (makes the set number a menu trigger). */
   enableSetType?: boolean;
+  disableSwipeDelete?: boolean;
 }
 
 function renderRow(overrides?: RenderOverrides) {
@@ -120,6 +121,7 @@ function renderRow(overrides?: RenderOverrides) {
       nextSetId={current?.nextSetId}
       entryId={current?.entryId}
       rpeEditable={current?.rpeEditable}
+      disableSwipeDelete={current?.disableSwipeDelete}
       completedBadge={current?.completedBadge}
       previousSet={current?.previousSet}
       assumed={current?.assumed}
@@ -192,10 +194,27 @@ describe('ActiveWorkoutSetRow', () => {
       ).toBeUndefined();
     });
 
+    it('keeps the swipe Delete invisible at rest on a logged row', () => {
+      const { getByTestId } = renderRow({ state: 'done' });
+      const wrapper = getByTestId('swipeable-right-actions');
+      expect(
+        wrapper.findAll((node) => {
+          const style = node.props.style as { opacity?: number } | undefined;
+          return style?.opacity === 0;
+        }).length
+      ).toBeGreaterThan(0);
+    });
+
     it('un-completes on check press', () => {
       const { getByLabelText, callbacks } = renderRow({ state: 'done' });
       fireEvent.press(getByLabelText('Un-complete set 1'));
       expect(callbacks.onUncomplete).toHaveBeenCalledWith('101');
+    });
+
+    it('drops the swipe wrapper when the host owns horizontal drags', () => {
+      const { queryByTestId } = renderRow({ disableSwipeDelete: true });
+      expect(queryByTestId('reanimated-swipeable')).toBeNull();
+      expect(queryByTestId('set-row')).toBeTruthy();
     });
 
     it('exposes swipe delete', () => {
@@ -428,6 +447,294 @@ describe('ActiveWorkoutSetRow', () => {
       expect(callbacks.onCommitField).toHaveBeenCalledWith('101', { rpe: 8 });
     });
 
+    it('commits an effort draft to the metric it was typed for when the column switches', () => {
+      const base = { state: 'current' as const, isFocused: true };
+      const { getByLabelText, queryByLabelText, callbacks, rerenderRow } =
+        renderRow({ ...base, metricColumn: 'rpe', set: { rpe: null } });
+      fireEvent.changeText(getByLabelText('RPE'), '8');
+      expect(callbacks.onCommitField).not.toHaveBeenCalled();
+
+      rerenderRow({ ...base, metricColumn: 'rir', set: { rpe: null } });
+
+      expect(callbacks.onCommitField).toHaveBeenCalledTimes(1);
+      expect(callbacks.onCommitField).toHaveBeenCalledWith('101', { rpe: 8 });
+      expect(queryByLabelText('RPE')).toBeNull();
+      expect(getByLabelText('RIR').props.value).toBe('');
+    });
+
+    it('does not write an effort value it was never typed back over a watch edit', () => {
+      const base = {
+        state: 'current' as const,
+        metricColumn: 'rpe' as const,
+        isFocused: true,
+      };
+      const { getByLabelText, callbacks, rerenderRow } = renderRow({
+        ...base,
+        set: { rpe: 8 },
+      });
+      expect(getByLabelText('RPE').props.value).toBe('8');
+
+      // The watch sets RPE 7 while the row is focused.
+      rerenderRow({ ...base, set: { rpe: 7 } });
+      expect(getByLabelText('RPE').props.value).toBe('7');
+
+      rerenderRow({ ...base, isFocused: false, set: { rpe: 7 } });
+      fireEvent(getByLabelText('RPE'), 'blur');
+      expect(callbacks.onCommitField).not.toHaveBeenCalled();
+    });
+
+    it('keeps an effort value typed on the phone over a later store change while focused', () => {
+      const base = {
+        state: 'current' as const,
+        metricColumn: 'rpe' as const,
+        isFocused: true,
+      };
+      const { getByLabelText, callbacks, rerenderRow } = renderRow({
+        ...base,
+        set: { rpe: 8 },
+      });
+      fireEvent.changeText(getByLabelText('RPE'), '9');
+      rerenderRow({ ...base, set: { rpe: 7 } });
+      expect(getByLabelText('RPE').props.value).toBe('9');
+
+      rerenderRow({ ...base, isFocused: false, set: { rpe: 7 } });
+      expect(callbacks.onCommitField).toHaveBeenCalledWith('101', { rpe: 9 });
+    });
+
+    it('shows kg to two decimals and lbs to one in the row', () => {
+      const kg = renderRow({ set: { weight: 61.25 }, weightUnit: 'kg' });
+      expect(kg.getByLabelText('Weight').props.value).toBe('61.25');
+      kg.unmount();
+
+      // 61.25 kg is 135.03 lb; the list shows what a lb lifter would type.
+      const lbs = renderRow({ set: { weight: 61.25 }, weightUnit: 'lbs' });
+      expect(lbs.getByLabelText('Weight').props.value).toBe('135');
+    });
+
+    it('commits typed drafts when a focused live row unmounts without a blur', () => {
+      // The focus view pages to another exercise with the keyboard up.
+      const { getByLabelText, callbacks, unmount } = renderRow({
+        state: 'current',
+        isFocused: true,
+        modality: 'weight_distance',
+        set: { weight: 60, distance: null },
+      });
+      fireEvent.changeText(getByLabelText('Weight'), '80');
+      expect(callbacks.onCommitField).not.toHaveBeenCalled();
+
+      unmount();
+      expect(callbacks.onCommitField).toHaveBeenCalledTimes(1);
+      expect(callbacks.onCommitField).toHaveBeenCalledWith('101', {
+        weight: 80,
+      });
+    });
+
+    it('commits a typed duration on unmount', () => {
+      const { getByLabelText, callbacks, unmount } = renderRow({
+        state: 'current',
+        isFocused: true,
+        modality: 'duration',
+        set: { weight: null, reps: null, duration: null },
+      });
+      fireEvent.changeText(getByLabelText('Duration'), '45');
+      unmount();
+      expect(callbacks.onCommitField).toHaveBeenCalledWith('101', {
+        duration: 45,
+      });
+    });
+
+    it('writes nothing on unmount for an untouched draft, an unfocused row or a read-only row', () => {
+      const untouched = renderRow({
+        state: 'current',
+        isFocused: true,
+        set: { weight: 60, reps: 10 },
+      });
+      untouched.unmount();
+      expect(untouched.callbacks.onCommitField).not.toHaveBeenCalled();
+
+      const unfocused = renderRow({
+        state: 'current',
+        isFocused: false,
+        set: { weight: 60, reps: 10 },
+      });
+      unfocused.unmount();
+      expect(unfocused.callbacks.onCommitField).not.toHaveBeenCalled();
+
+      const edit = renderRow({
+        state: 'current',
+        mode: 'edit',
+        set: { weight: 60, reps: 10 },
+      });
+      edit.unmount();
+      expect(edit.callbacks.onCommitField).not.toHaveBeenCalled();
+    });
+
+    it('does not write an untouched draft over a watch edit when it unmounts', () => {
+      const base = { state: 'current' as const, isFocused: true };
+      const { getByLabelText, callbacks, rerenderRow, unmount } = renderRow({
+        ...base,
+        set: { weight: 60, reps: 10 },
+      });
+      fireEvent.changeText(getByLabelText('Reps'), '12');
+      // The watch changes the weight under the open keyboard.
+      rerenderRow({ ...base, set: { weight: 65, reps: 10 } });
+      unmount();
+      expect(callbacks.onCommitField).toHaveBeenCalledWith('101', {
+        reps: 12,
+      });
+      expect(callbacks.onCommitField).not.toHaveBeenCalledWith(
+        '101',
+        expect.objectContaining({ weight: expect.anything() })
+      );
+    });
+
+    it('does not write an untouched draft back over a value changed under the keyboard', () => {
+      // A set edited on the watch lands while the phone row is focused.
+      const base = { state: 'current' as const, metricColumn: 'rpe' as const };
+      const { callbacks, rerenderRow } = renderRow({
+        ...base,
+        isFocused: true,
+        set: { weight: 60, reps: 10 },
+      });
+      rerenderRow({ ...base, isFocused: true, set: { weight: 65, reps: 12 } });
+      rerenderRow({ ...base, isFocused: false, set: { weight: 65, reps: 12 } });
+      expect(callbacks.onCommitField).not.toHaveBeenCalled();
+    });
+
+    it('shows a value changed from elsewhere in a field that was not typed in, even while focused', () => {
+      const base = { state: 'current' as const, metricColumn: 'rpe' as const };
+      const { getByLabelText, rerenderRow } = renderRow({
+        ...base,
+        isFocused: true,
+        set: { weight: 60, reps: 10 },
+      });
+      rerenderRow({ ...base, isFocused: true, set: { weight: 65, reps: 12 } });
+      expect(getByLabelText('Weight').props.value).toBe('65');
+      expect(getByLabelText('Reps').props.value).toBe('12');
+      rerenderRow({ ...base, isFocused: false, set: { weight: 65, reps: 12 } });
+      expect(getByLabelText('Weight').props.value).toBe('65');
+    });
+
+    it('leaves a field that was typed in alone when another field changes under the keyboard', () => {
+      const base = { state: 'current' as const, metricColumn: 'rpe' as const };
+      const { getByLabelText, rerenderRow } = renderRow({
+        ...base,
+        isFocused: true,
+        set: { weight: 60, reps: 10 },
+      });
+      fireEvent.changeText(getByLabelText('Weight'), '7');
+      rerenderRow({ ...base, isFocused: true, set: { weight: 60, reps: 12 } });
+      expect(getByLabelText('Weight').props.value).toBe('7');
+      expect(getByLabelText('Reps').props.value).toBe('12');
+    });
+
+    it('keeps what was typed when the value also changed under the keyboard', () => {
+      const base = { state: 'current' as const, metricColumn: 'rpe' as const };
+      const { getByLabelText, callbacks, rerenderRow } = renderRow({
+        ...base,
+        isFocused: true,
+        set: { weight: 60, reps: 10 },
+      });
+      fireEvent.changeText(getByLabelText('Weight'), '80');
+      rerenderRow({ ...base, isFocused: true, set: { weight: 65, reps: 10 } });
+      rerenderRow({ ...base, isFocused: false, set: { weight: 65, reps: 10 } });
+      expect(callbacks.onCommitField).toHaveBeenCalledWith('101', {
+        weight: 80,
+      });
+    });
+
+    it('commits a value typed back to the original after an earlier commit in the same focus', () => {
+      // Blur on weight commits 80 while focus moves on to reps in the same row,
+      // so the row stays focused. Typing 60 again must still commit.
+      const base = { state: 'current' as const, metricColumn: 'rpe' as const };
+      const { getByLabelText, callbacks, rerenderRow } = renderRow({
+        ...base,
+        isFocused: true,
+        set: { weight: 60, reps: 10 },
+      });
+      fireEvent.changeText(getByLabelText('Weight'), '80');
+      fireEvent(getByLabelText('Weight'), 'blur');
+      expect(callbacks.onCommitField).toHaveBeenLastCalledWith('101', {
+        weight: 80,
+      });
+      // The store takes the committed value; the row is still focused.
+      rerenderRow({ ...base, isFocused: true, set: { weight: 80, reps: 10 } });
+      fireEvent.changeText(getByLabelText('Weight'), '60');
+      fireEvent(getByLabelText('Weight'), 'blur');
+      expect(callbacks.onCommitField).toHaveBeenLastCalledWith('101', {
+        weight: 60,
+      });
+    });
+
+    it('commits a value typed away and back to the original after the store changed under the keyboard', () => {
+      const base = { state: 'current' as const, metricColumn: 'rpe' as const };
+      const { getByLabelText, callbacks, rerenderRow } = renderRow({
+        ...base,
+        isFocused: true,
+        set: { weight: 60, reps: 10 },
+      });
+      // A watch update lands while the row is focused.
+      rerenderRow({ ...base, isFocused: true, set: { weight: 80, reps: 10 } });
+      fireEvent.changeText(getByLabelText('Weight'), '70');
+      fireEvent.changeText(getByLabelText('Weight'), '60');
+      fireEvent(getByLabelText('Weight'), 'blur');
+      expect(callbacks.onCommitField).toHaveBeenLastCalledWith('101', {
+        weight: 60,
+      });
+    });
+
+    it('does not keep an old draft across a later change once the row is unfocused', () => {
+      // Typed "60" (the same number the store held), so nothing was written;
+      // a later watch edit must still be shown, not overwritten.
+      const base = { state: 'current' as const, metricColumn: 'rpe' as const };
+      const { getByLabelText, callbacks, rerenderRow } = renderRow({
+        ...base,
+        isFocused: true,
+        set: { weight: 60, reps: 10 },
+      });
+      fireEvent.changeText(getByLabelText('Weight'), '60');
+      fireEvent(getByLabelText('Weight'), 'blur');
+      rerenderRow({ ...base, isFocused: false, set: { weight: 60, reps: 10 } });
+      rerenderRow({ ...base, isFocused: false, set: { weight: 80, reps: 10 } });
+      expect(getByLabelText('Weight').props.value).toBe('80');
+      expect(callbacks.onCommitField).not.toHaveBeenCalled();
+    });
+
+    it('keeps a typed draft when a watch value happens to match it and then changes again', () => {
+      const base = { state: 'current' as const, metricColumn: 'rpe' as const };
+      const { getByLabelText, callbacks, rerenderRow } = renderRow({
+        ...base,
+        isFocused: true,
+        set: { weight: 60, reps: 10 },
+      });
+      fireEvent.changeText(getByLabelText('Weight'), '80');
+      // The watch sets 80 (not a phone commit), then changes it again.
+      rerenderRow({ ...base, isFocused: true, set: { weight: 80, reps: 10 } });
+      rerenderRow({ ...base, isFocused: true, set: { weight: 90, reps: 10 } });
+      expect(getByLabelText('Weight').props.value).toBe('80');
+      rerenderRow({ ...base, isFocused: false, set: { weight: 90, reps: 10 } });
+      expect(callbacks.onCommitField).toHaveBeenLastCalledWith('101', {
+        weight: 80,
+      });
+    });
+
+    it('clears a stale edited flag when focus returns to the row', () => {
+      const base = { state: 'current' as const, metricColumn: 'rpe' as const };
+      const { getByLabelText, rerenderRow } = renderRow({
+        ...base,
+        isFocused: true,
+        set: { weight: 60, reps: 10 },
+      });
+      // Typed the value the set already holds; focus leaves without a blur
+      // event, so the flag is not cleared by a commit.
+      fireEvent.changeText(getByLabelText('Weight'), '60');
+      rerenderRow({ ...base, isFocused: false, set: { weight: 60, reps: 10 } });
+      rerenderRow({ ...base, isFocused: true, set: { weight: 60, reps: 10 } });
+      // A change from elsewhere in the new focus must show.
+      rerenderRow({ ...base, isFocused: true, set: { weight: 80, reps: 10 } });
+      expect(getByLabelText('Weight').props.value).toBe('80');
+    });
+
     it('commits nothing when an untouched row deactivates', () => {
       const base = { state: 'current' as const, metricColumn: 'rpe' as const };
       const { callbacks, rerenderRow } = renderRow({
@@ -482,6 +789,22 @@ describe('ActiveWorkoutSetRow', () => {
         weight: 80,
       });
       expect(callbacks.onComplete).toHaveBeenCalledWith('101');
+    });
+
+    it('flushDrafts commits every typed field without completing the set', () => {
+      const { getByLabelText, callbacks } = renderRow({
+        state: 'current',
+        isFocused: true,
+      });
+      const [, handle] = callbacks.onRegisterAccessoryHandle.mock.calls[0];
+
+      fireEvent.changeText(getByLabelText('Reps'), '12');
+      act(() => handle.flushDrafts());
+
+      expect(callbacks.onCommitField).toHaveBeenCalledWith('101', {
+        reps: 12,
+      });
+      expect(callbacks.onComplete).not.toHaveBeenCalled();
     });
 
     it('unregisters the sticky-bar handle on unmount', () => {
@@ -773,6 +1096,140 @@ describe('ActiveWorkoutSetRow', () => {
         });
       }
     );
+
+    describe('duration_distance live distance input', () => {
+      const ddSet = { weight: null, reps: null, duration: 300, distance: null };
+
+      it('renders an editable distance next to the duration for a live row', () => {
+        const { getByLabelText } = renderRow({
+          modality: 'duration_distance',
+          state: 'current',
+          set: { ...ddSet, distance: 1.25 },
+        });
+        expect(getByLabelText('Duration').props.value).toBe('300');
+        expect(getByLabelText('Distance').props.value).toBe('1.25');
+      });
+
+      it('has no distance input on plain duration, view or edit rows', () => {
+        for (const overrides of [
+          { modality: 'duration' as const, state: 'current' as const },
+          {
+            modality: 'duration_distance' as const,
+            state: 'done' as const,
+            readOnly: true,
+          },
+          {
+            modality: 'duration_distance' as const,
+            state: 'current' as const,
+            mode: 'edit' as const,
+          },
+        ]) {
+          const view = renderRow({ ...overrides, set: ddSet });
+          expect(view.queryByLabelText('Distance')).toBeNull();
+          view.unmount();
+        }
+      });
+
+      it('commits a typed distance in km on blur', () => {
+        const { getByLabelText, callbacks } = renderRow({
+          modality: 'duration_distance',
+          state: 'current',
+          set: ddSet,
+        });
+        const input = getByLabelText('Distance');
+        fireEvent.changeText(input, '2.5');
+        fireEvent(input, 'blur');
+        expect(callbacks.onCommitField).toHaveBeenCalledWith('101', {
+          distance: 2.5,
+        });
+      });
+
+      it('converts a typed distance from miles to km', () => {
+        const { getByLabelText, callbacks } = renderRow({
+          modality: 'duration_distance',
+          state: 'current',
+          distanceUnit: 'miles',
+          set: ddSet,
+        });
+        const input = getByLabelText('Distance');
+        fireEvent.changeText(input, '1');
+        fireEvent(input, 'blur');
+        expect(callbacks.onCommitField).toHaveBeenCalledWith('101', {
+          distance: 1.60934,
+        });
+      });
+
+      it('writes the typed distance when the set is logged', () => {
+        const { getByLabelText, callbacks } = renderRow({
+          modality: 'duration_distance',
+          state: 'current',
+          set: ddSet,
+        });
+        fireEvent.changeText(getByLabelText('Distance'), '3');
+        fireEvent.press(getByLabelText('Log set 1'));
+        expect(callbacks.onCommitField).toHaveBeenCalledWith('101', {
+          distance: 3,
+        });
+        expect(callbacks.onComplete).toHaveBeenCalledWith('101');
+      });
+
+      it('commits a typed distance when a focused row unmounts', () => {
+        const { getByLabelText, callbacks, unmount } = renderRow({
+          modality: 'duration_distance',
+          state: 'current',
+          isFocused: true,
+          set: ddSet,
+        });
+        fireEvent.changeText(getByLabelText('Distance'), '4');
+        unmount();
+        expect(callbacks.onCommitField).toHaveBeenCalledWith('101', {
+          distance: 4,
+        });
+      });
+
+      it('writes nothing for an untouched distance', () => {
+        const { callbacks, unmount } = renderRow({
+          modality: 'duration_distance',
+          state: 'current',
+          isFocused: true,
+          set: { ...ddSet, distance: 1.25 },
+        });
+        unmount();
+        expect(callbacks.onCommitField).not.toHaveBeenCalled();
+      });
+
+      it('shows the assumed distance as the placeholder', () => {
+        const { getByLabelText } = renderRow({
+          modality: 'duration_distance',
+          state: 'current',
+          set: ddSet,
+          assumed: { weight: null, reps: null, duration: null, distance: 5 },
+        });
+        expect(getByLabelText('Distance').props.placeholder).toBe('5');
+      });
+
+      it('fills duration and distance from the previous set', () => {
+        const { getByLabelText, callbacks } = renderRow({
+          modality: 'duration_distance',
+          state: 'current',
+          set: ddSet,
+          previousSet: {
+            setNumber: 1,
+            setType: 'normal',
+            weight: null,
+            reps: null,
+            duration: 600,
+            distance: 2,
+          },
+        });
+        fireEvent.press(getByLabelText('Fill set 1 from previous'));
+        expect(callbacks.onCommitField).toHaveBeenCalledWith('101', {
+          duration: 600,
+          distance: 2,
+        });
+        expect(getByLabelText('Distance').props.value).toBe('2');
+      });
+    });
 
     describe('duration_distance view-mode distance cell', () => {
       it('renders the distance next to the seconds', () => {
@@ -1422,6 +1879,98 @@ describe('ActiveWorkoutSetRow', () => {
       weight: 100,
       reps: 5,
       ...o,
+    });
+
+    it('commits the original weight typed back after a fill from previous in the same focus', () => {
+      const base = {
+        state: 'current' as const,
+        metricColumn: 'rpe' as const,
+        previousSet: prev({ weight: 100, reps: 5 }),
+      };
+      const { getByLabelText, callbacks, rerenderRow } = renderRow({
+        ...base,
+        isFocused: true,
+        set: { weight: 60, reps: 10 },
+      });
+      fireEvent.press(getByLabelText('Fill set 1 from previous'));
+      expect(callbacks.onCommitField).toHaveBeenLastCalledWith('101', {
+        weight: 100,
+        reps: 5,
+      });
+      // The store takes the fill; the row is still focused.
+      rerenderRow({
+        ...base,
+        isFocused: true,
+        set: { weight: 100, reps: 5 },
+      });
+      expect(getByLabelText('Weight').props.value).toBe('100');
+      fireEvent.changeText(getByLabelText('Weight'), '60');
+      fireEvent(getByLabelText('Weight'), 'blur');
+      expect(callbacks.onCommitField).toHaveBeenLastCalledWith('101', {
+        weight: 60,
+      });
+    });
+
+    it('does not write a filled value back over a later watch edit after typing before the fill', () => {
+      const base = {
+        state: 'current' as const,
+        metricColumn: 'rpe' as const,
+        previousSet: prev({ weight: 100, reps: 5 }),
+      };
+      const { getByLabelText, callbacks, rerenderRow } = renderRow({
+        ...base,
+        isFocused: true,
+        set: { weight: 60, reps: 10 },
+      });
+      fireEvent.changeText(getByLabelText('Weight'), '70');
+      fireEvent.press(getByLabelText('Fill set 1 from previous'));
+      expect(callbacks.onCommitField).toHaveBeenCalledTimes(1);
+      rerenderRow({ ...base, isFocused: true, set: { weight: 100, reps: 5 } });
+      // A watch edit lands while the row is still focused.
+      rerenderRow({ ...base, isFocused: true, set: { weight: 90, reps: 5 } });
+      rerenderRow({ ...base, isFocused: false, set: { weight: 90, reps: 5 } });
+      expect(callbacks.onCommitField).toHaveBeenCalledTimes(1);
+      expect(getByLabelText('Weight').props.value).toBe('90');
+    });
+
+    it('shows a watch edit under the keyboard after a fill cleared the edited flag', () => {
+      const base = {
+        state: 'current' as const,
+        metricColumn: 'rpe' as const,
+        previousSet: prev({ weight: 100, reps: 5 }),
+      };
+      const { getByLabelText, callbacks, rerenderRow } = renderRow({
+        ...base,
+        isFocused: true,
+        set: { weight: 60, reps: 10 },
+      });
+      fireEvent.changeText(getByLabelText('Weight'), '70');
+      fireEvent.press(getByLabelText('Fill set 1 from previous'));
+      rerenderRow({ ...base, isFocused: true, set: { weight: 100, reps: 5 } });
+      // A watch edit lands while the row is still focused.
+      rerenderRow({ ...base, isFocused: true, set: { weight: 90, reps: 5 } });
+      expect(getByLabelText('Weight').props.value).toBe('90');
+      expect(callbacks.onCommitField).toHaveBeenCalledTimes(1);
+    });
+
+    it('follows the store back to the original value after a fill, while focused', () => {
+      const base = {
+        state: 'current' as const,
+        metricColumn: 'rpe' as const,
+        previousSet: prev({ weight: 100, reps: 10 }),
+      };
+      const { getByLabelText, callbacks, rerenderRow } = renderRow({
+        ...base,
+        isFocused: true,
+        set: { weight: 60, reps: 10 },
+      });
+      fireEvent.press(getByLabelText('Fill set 1 from previous'));
+      rerenderRow({ ...base, isFocused: true, set: { weight: 100, reps: 10 } });
+      // A watch edit sets the weight back to 60 while the row is focused.
+      rerenderRow({ ...base, isFocused: true, set: { weight: 60, reps: 10 } });
+      rerenderRow({ ...base, isFocused: false, set: { weight: 60, reps: 10 } });
+      expect(getByLabelText('Weight').props.value).toBe('60');
+      expect(callbacks.onCommitField).toHaveBeenCalledTimes(1);
     });
 
     it('renders weight × reps in the display unit', () => {

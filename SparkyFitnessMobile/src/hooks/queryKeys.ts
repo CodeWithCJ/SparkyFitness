@@ -5,6 +5,13 @@ import type {
 
 export const serverConnectionQueryKey = ['serverConnection'] as const;
 
+/** What the phone holds for offline use (its own file, not a server read). */
+export const offlineStatusQueryKey = ['offlineStatus'] as const;
+export const keptExercisesQueryKey = ['keptExercises'] as const;
+export const offlineDiaryDayQueryKeyRoot = ['offlineDiaryDay'] as const;
+export const offlineDiaryDayQueryKey = (date: string) =>
+  [...offlineDiaryDayQueryKeyRoot, date] as const;
+
 export const serverConfigsQueryKey = ['serverConfigs'] as const;
 
 export const dailySummaryQueryKey = (date: string) =>
@@ -13,6 +20,11 @@ export const dailySummaryQueryKey = (date: string) =>
 export const dailySummaryRootQueryKey = ['dailySummary'] as const;
 
 export const familyUsersQueryKey = ['familyDiaryUsers'] as const;
+export const familyCopySourceRootQueryKey = ['familyCopySource'] as const;
+export const familyCopySourceQueryKey = (date: string) =>
+  [...familyCopySourceRootQueryKey, date] as const;
+export const familyMealTypesQueryKey = (familyUserId: string) =>
+  ['familyMealTypes', familyUserId] as const;
 export const familyDailySummaryQueryKey = (
   familyUserId: string,
   date: string
@@ -21,6 +33,10 @@ export const familyDailySummaryQueryKey = (
 export const caffeineActiveRootQueryKey = ['caffeineActive'] as const;
 export const caffeineActiveQueryKey = (date: string) =>
   ['caffeineActive', date] as const;
+
+export const bloodAlcoholRootQueryKey = ['bloodAlcohol'] as const;
+export const bloodAlcoholQueryKey = (date: string) =>
+  ['bloodAlcohol', date] as const;
 
 export const measurementsQueryKey = (date: string) =>
   ['measurements', date] as const;
@@ -31,9 +47,13 @@ export const profileQueryKey = ['userProfile'] as const;
 
 export const waterContainersQueryKey = ['waterContainers'] as const;
 
+/** The person's NFC tags and the action each one runs. */
+export const actionTagsQueryKey = ['actionTags'] as const;
+
 /** A day's individual logged drinks — the rows behind the day's water total. */
+export const waterIntakeLogRootQueryKey = ['waterIntakeLog'] as const;
 export const waterIntakeLogQueryKey = (date: string) =>
-  ['waterIntakeLog', date] as const;
+  [...waterIntakeLogRootQueryKey, date] as const;
 
 export const foodsQueryKey = ['foods'] as const;
 
@@ -105,6 +125,7 @@ export const allProvidersFoodSearchQueryKey = (
 export const mealTypesQueryKey = ['mealTypes'] as const;
 
 export const shoesQueryKey = ['shoes'] as const;
+export const plateInventoryQueryKey = ['plateInventory'] as const;
 export const allergenPreferencesQueryKey = ['allergenPreferences'] as const;
 
 export const goalsQueryKey = (date: string) => ['goals', date] as const;
@@ -119,6 +140,10 @@ export const goalsRangeQueryKey = (
   adjust: boolean
 ) => ['goalsRange', startDate, endDate, adjust] as const;
 
+/** One saved food; under `foods`, so invalidating the food caches covers it. */
+export const foodDetailQueryKey = (foodId: string) =>
+  ['foods', 'detail', foodId] as const;
+
 export const foodVariantsQueryKey = (foodId: string) =>
   ['foodVariants', foodId] as const;
 
@@ -130,12 +155,35 @@ export const vo2MaxRangeQueryKeyRoot = ['vo2MaxRange'] as const;
 export const vo2MaxRangeQueryKey = (startDate: string, endDate: string) =>
   [...vo2MaxRangeQueryKeyRoot, startDate, endDate] as const;
 
+export const heartRateRangeQueryKeyRoot = ['heartRateRange'] as const;
+
+export const heartRateRangeQueryKey = (startDate: string, endDate: string) =>
+  [...heartRateRangeQueryKeyRoot, startDate, endDate] as const;
+
+export const heartRateDaySleepQueryKeyRoot = ['heartRateDaySleep'] as const;
+
+export const heartRateDaySleepQueryKey = (day: string) =>
+  [...heartRateDaySleepQueryKeyRoot, day] as const;
+
+export const heartRateReportQueryKeyRoot = ['heartRateReport'] as const;
+
+export const heartRateReportQueryKey = (startDate: string, endDate: string) =>
+  [...heartRateReportQueryKeyRoot, startDate, endDate] as const;
+
+export const waterIntakeRangeRootQueryKey = ['waterIntakeRange'] as const;
 export const waterIntakeRangeQueryKey = (startDate: string, endDate: string) =>
-  ['waterIntakeRange', startDate, endDate] as const;
+  [...waterIntakeRangeRootQueryKey, startDate, endDate] as const;
 
 export const sleepRangeQueryKeyRoot = ['sleepRange'] as const;
+/** Tonight's sleep need; it moves with both synced sleep and logged workouts. */
+export const sleepNeedQueryKey = ['sleepNeed'] as const;
 export const sleepRangeQueryKey = (startDate: string, endDate: string) =>
   [...sleepRangeQueryKeyRoot, startDate, endDate] as const;
+
+/** Skin temperature samples around one night, for the Sleep Details row. */
+export const skinTemperatureQueryKeyRoot = ['skinTemperature'] as const;
+export const skinTemperatureQueryKey = (startDate: string, endDate: string) =>
+  [...skinTemperatureQueryKeyRoot, startDate, endDate] as const;
 
 export const sleepDayQueryKeyRoot = ['sleep'] as const;
 export const sleepDayQueryKey = (day: string) =>
@@ -159,8 +207,19 @@ export const checkInPhotoDatesQueryKey = [
 ] as const;
 
 export const customCategoriesQueryKey = ['customCategories'] as const;
+/** Root of every per-day custom-entry list; each row embeds its category info. */
+export const customMeasurementsRootQueryKey = ['customMeasurements'] as const;
+
+/** The user's own lab markers. */
+export const labMarkersQueryKey = ['labMarkers'] as const;
+/** The newest result of every marker. */
+export const labLatestQueryKey = ['labLatest'] as const;
+/** Every lab result for one marker, newest first (`builtin:<key>` or `custom:<id>`). */
+export const labHistoryRootQueryKey = ['labHistory'] as const;
+export const labHistoryQueryKey = (markerId: string) =>
+  [...labHistoryRootQueryKey, markerId] as const;
 export const customMeasurementsByDateQueryKey = (date: string) =>
-  ['customMeasurements', date] as const;
+  [...customMeasurementsRootQueryKey, date] as const;
 
 /**
  * Per-field carry-forward lookup (newest value on or before the day). Separate
@@ -192,6 +251,10 @@ export const latestManualCustomEntriesRootQueryKey = [
 export const latestManualCustomEntriesQueryKey = (date: string) =>
   [...latestManualCustomEntriesRootQueryKey, date] as const;
 
+/** Synced workouts that may match a logged workout, and its current link. */
+export const calorieLinkQueryKey = (entryId: string) =>
+  ['calorieLink', entryId] as const;
+
 export const exerciseHistoryQueryKey = ['exerciseHistory'] as const;
 
 /** Per-exercise filtered history; extends the root so prefix invalidation covers it. */
@@ -212,6 +275,20 @@ export const exerciseStatsQueryKey = (
     exerciseId,
     excludePresetEntryId ?? null,
     presetId ?? null,
+  ] as const;
+
+/** One exercise's progress window; under the stats root so exercise writes reload it. */
+export const exerciseProgressQueryKey = (
+  exerciseId: string,
+  startDate: string,
+  endDate: string
+) =>
+  [
+    ...exerciseStatsQueryKeyRoot,
+    'progress',
+    exerciseId,
+    startDate,
+    endDate,
   ] as const;
 
 export const workoutSessionFeedbackQueryKey = (presetEntryId: string) =>
@@ -322,6 +399,11 @@ export const nutrientDisplayPreferencesQueryKey = [
 
 export const chatHistoryQueryKey = ['chatHistory'] as const;
 
+export const coachSettingsQueryKey = ['coaches', 'settings'] as const;
+export const coachUnreadQueryKey = ['coaches', 'unread'] as const;
+export const coachNudgesQueryKey = (coachId: string) =>
+  ['coaches', 'nudges', coachId] as const;
+
 export const nutritionTrendsQueryKey = (startDate: string, endDate: string) =>
   ['nutritionTrends', startDate, endDate] as const;
 
@@ -330,6 +412,9 @@ export const foodEntriesRangeRootQueryKey = ['foodEntriesRange'] as const;
 
 export const foodEntriesRangeQueryKey = (startDate: string, endDate: string) =>
   ['foodEntriesRange', startDate, endDate] as const;
+
+export const lastCookedFoodEntryQueryKey = (foodId: string) =>
+  ['lastCookedFoodEntry', foodId] as const;
 
 export const exerciseDashboardQueryKey = (startDate: string, endDate: string) =>
   ['exerciseDashboard', startDate, endDate] as const;
@@ -343,6 +428,16 @@ export const trainingLoadRootQueryKey = ['trainingLoad'] as const;
 
 export const trainingLoadQueryKey = (today: string) =>
   [...trainingLoadRootQueryKey, today] as const;
+
+export const runEstimatesRootQueryKey = ['runEstimates'] as const;
+export const runEstimatesQueryKey = (today: string) =>
+  [...runEstimatesRootQueryKey, today] as const;
+export const fitnessFatigueRootQueryKey = ['fitnessFatigue'] as const;
+export const fitnessFatigueQueryKey = (today: string) =>
+  [...fitnessFatigueRootQueryKey, today] as const;
+export const trainingCalendarRootQueryKey = ['trainingCalendar'] as const;
+export const trainingCalendarQueryKey = (start: string, end: string) =>
+  [...trainingCalendarRootQueryKey, start, end] as const;
 
 export const cardioSessionsQueryKey = (
   startDate: string,
@@ -358,8 +453,13 @@ export const cardioSessionDetailQueryKey = (
   exerciseEntryId: string
 ) => ['cardioSessionDetail', part, exerciseEntryId] as const;
 
+export const heartRateSamplesQueryKeyRoot = ['heartRateSamples'] as const;
+
 export const heartRateSamplesQueryKey = (startDate: string, endDate: string) =>
-  ['heartRateSamples', startDate, endDate] as const;
+  [...heartRateSamplesQueryKeyRoot, startDate, endDate] as const;
+
+// --- Optional features (#3487) ---
+export const featureChoicesQueryKey = ['featureChoices'] as const;
 
 // --- Cycle & Pregnancy ---
 export const cycleSettingsQueryKey = ['cycleSettings'] as const;
@@ -398,10 +498,16 @@ export const customMoodsQueryKey = ['customMoods'] as const;
 export const symptomEntriesQueryKey = (fromDate: string, toDate: string) =>
   ['symptomEntries', fromDate, toDate] as const;
 export const symptomEntriesRootQueryKey = ['symptomEntries'] as const;
+// Overlapping lists get their own key: the same range without the flag holds
+// fewer entries (the history screen's 30 days can match a calendar month).
 export const symptomEntriesDetailedQueryKey = (
   fromDate: string,
-  toDate: string
-) => ['symptomEntries', 'detailed', fromDate, toDate] as const;
+  toDate: string,
+  overlapping = false
+) =>
+  overlapping
+    ? (['symptomEntries', 'detailed', fromDate, toDate, 'overlapping'] as const)
+    : (['symptomEntries', 'detailed', fromDate, toDate] as const);
 export const symptomOngoingQueryKey = ['symptomOngoing'] as const;
 export const symptomDefinitionsQueryKey = ['symptomDefinitions'] as const;
 export const symptomOptionsQueryKey = ['symptomOptions'] as const;
@@ -443,7 +549,11 @@ export const runningRecordsQueryKey = () =>
 
 /** The person's run program and place in it (server-backed). */
 export const runProgramQueryKey = ['runProgram'] as const;
+/** The person's running fitness tests and the paces they gave (server-backed). */
+export const fitnessTestsQueryKey = ['fitnessTests'] as const;
 
+/** The person's weekly running distance target and race (server-backed). */
+export const runGoalsQueryKey = ['runGoals'] as const;
 /** The person's own saved run programs. */
 export const customRunProgramsQueryKey = ['customRunPrograms'] as const;
 
@@ -468,3 +578,15 @@ export const compareQueryKey = (p: CompareParams) =>
 /** One since-a-habit-started answer: the habit, the outcome, the start and the line (null = the server's pick). */
 export const compareSinceQueryKey = (p: CompareSinceParams) =>
   ['compare', 'since', p.a, p.b, p.habitStart, p.line] as const;
+
+export const glucoseSamplesQueryKeyRoot = ['glucoseSamples'] as const;
+export const glucoseContextQueryKeyRoot = ['glucoseContext'] as const;
+
+export const chatMcpServersQueryKey = ['chatMcpServers'] as const;
+
+/** Every blood pressure range read; a write refreshes the whole family. */
+export const bloodPressureRootQueryKey = ['bloodPressure'] as const;
+export const bloodPressureRangeQueryKey = (
+  startDate: string,
+  endDate: string
+) => [...bloodPressureRootQueryKey, 'range', startDate, endDate] as const;

@@ -9,7 +9,7 @@ import {
   type SleepChartData,
   type SleepEntry,
 } from '@/types';
-import { formatSecondsToHHMM, sleepEntryZone } from '@/utils/timeFormatters';
+import { formatSecondsToHHMM, mainSleepZone } from '@/utils/timeFormatters';
 import { instantHourMinuteInZone } from '@workspace/shared';
 import {
   DEBT_ZONE_COLOR,
@@ -23,7 +23,7 @@ import {
   Moon,
   TrendingUp,
 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Bar,
@@ -48,6 +48,9 @@ import SleepSummaryCard from './SleepSummaryCard';
 import SpO2Card from './SpO2Card';
 import { useSleepDebtQuery } from '@/hooks/SleepScience/useSleepScience';
 import { axisLabelText } from '@/utils/chartUtils';
+import { useIsMounted } from '@/hooks/useIsMounted';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { dateAxisPoints } from '@/utils/yearBoundaryLines';
 
 interface SpO2DataPoint {
   date: string;
@@ -92,7 +95,7 @@ const SleepAnalyticsCharts = ({
   heartRateData,
   latestSleepEntry,
 }: SleepAnalyticsChartsProps) => {
-  const { formatDateInUserTimezone, dateFormat, timezone } = usePreferences();
+  const { formatDateInUserTimezone, timezone } = usePreferences();
   const { resolvedTheme } = useTheme();
   const { t } = useTranslation();
   const { data: sleepDebtData } = useSleepDebtQuery();
@@ -123,15 +126,15 @@ const SleepAnalyticsCharts = ({
         (data.stagePercentages.light || 0) +
         (data.stagePercentages.awake || 0);
 
-      // Consistency hours derive from the day's recording zone (profile
-      // timezone when absent) so travel weeks chart the wall clock the user
-      // actually slept by. Missing instants stay null so recharts skips the
-      // point instead of charting the 1970 epoch.
-      const zone = sleepEntryZone(data, timezone);
+      // Consistency hours derive from the main sleep's recording zone
+      // (profile timezone when absent) so travel weeks chart the wall clock
+      // the user actually slept by. Missing instants stay null so recharts
+      // skips the point instead of charting the 1970 epoch.
+      const zone = mainSleepZone(data, timezone);
       let bedtimeHours: number | null = null;
-      if (data.earliestBedtime) {
+      if (data.mainBedtime) {
         const { hour, minute } = instantHourMinuteInZone(
-          data.earliestBedtime,
+          data.mainBedtime,
           zone
         );
         bedtimeHours = hour + minute / 60;
@@ -144,9 +147,9 @@ const SleepAnalyticsCharts = ({
       }
 
       let wakeTimeHours: number | null = null;
-      if (data.latestWakeTime) {
+      if (data.mainWakeTime) {
         const { hour, minute } = instantHourMinuteInZone(
-          data.latestWakeTime,
+          data.mainWakeTime,
           zone
         );
         wakeTimeHours = hour + minute / 60;
@@ -196,7 +199,7 @@ const SleepAnalyticsCharts = ({
           }}
         >
           <p className="font-semibold mb-2">
-            {formatDateInUserTimezone(label || '', dateFormat)}
+            {formatDateInUserTimezone(label || '', 'MMM dd, yyyy')}
           </p>
           <div className="space-y-1">
             {payload.map((entry, index: number) => {
@@ -273,11 +276,7 @@ const SleepAnalyticsCharts = ({
   const hasAnyHealthMetrics =
     hasSpO2 || hasHRV || hasRespiration || hasHeartRate;
 
-  const [isMounted, setIsMounted] = useState(false);
-
-  React.useEffect(() => {
-    setIsMounted(true);
-  }, []);
+  const isMounted = useIsMounted();
 
   if (!isMounted) {
     return (
@@ -369,6 +368,10 @@ const SleepAnalyticsCharts = ({
                       debounce={100}
                     >
                       <BarChart data={chartData} stackOffset="expand">
+                        <YearBoundaryLines
+                          points={dateAxisPoints(chartData.map((d) => d.date))}
+                          mode="point"
+                        />
                         <CartesianGrid
                           strokeDasharray="3 3"
                           stroke={gridColor}
@@ -376,7 +379,7 @@ const SleepAnalyticsCharts = ({
                         <XAxis
                           dataKey="date"
                           tickFormatter={(tick) =>
-                            formatDateInUserTimezone(tick, dateFormat)
+                            formatDateInUserTimezone(tick, 'MMM dd')
                           }
                           stroke={tickColor}
                           tick={{ fill: tickColor }}
@@ -454,6 +457,10 @@ const SleepAnalyticsCharts = ({
                       debounce={100}
                     >
                       <LineChart data={chartData}>
+                        <YearBoundaryLines
+                          points={dateAxisPoints(chartData.map((d) => d.date))}
+                          mode="point"
+                        />
                         <CartesianGrid
                           strokeDasharray="3 3"
                           stroke={gridColor}
@@ -461,7 +468,7 @@ const SleepAnalyticsCharts = ({
                         <XAxis
                           dataKey="date"
                           tickFormatter={(tick) =>
-                            formatDateInUserTimezone(tick, dateFormat)
+                            formatDateInUserTimezone(tick, 'MMM dd')
                           }
                           stroke={tickColor}
                           tick={{ fill: tickColor }}
@@ -486,7 +493,7 @@ const SleepAnalyticsCharts = ({
                           labelFormatter={(label) =>
                             formatDateInUserTimezone(
                               axisLabelText(label),
-                              dateFormat
+                              'MMM dd, yyyy'
                             )
                           }
                           formatter={(
@@ -562,6 +569,10 @@ const SleepAnalyticsCharts = ({
                       debounce={100}
                     >
                       <LineChart data={chartData}>
+                        <YearBoundaryLines
+                          points={dateAxisPoints(chartData.map((d) => d.date))}
+                          mode="point"
+                        />
                         <CartesianGrid
                           strokeDasharray="3 3"
                           stroke={gridColor}
@@ -569,7 +580,7 @@ const SleepAnalyticsCharts = ({
                         <XAxis
                           dataKey="date"
                           tickFormatter={(tick) =>
-                            formatDateInUserTimezone(tick, dateFormat)
+                            formatDateInUserTimezone(tick, 'MMM dd')
                           }
                           stroke={tickColor}
                           tick={{ fill: tickColor }}
@@ -604,7 +615,7 @@ const SleepAnalyticsCharts = ({
                           labelFormatter={(label) =>
                             formatDateInUserTimezone(
                               axisLabelText(label),
-                              dateFormat
+                              'MMM dd, yyyy'
                             )
                           }
                           formatter={(
@@ -685,6 +696,10 @@ const SleepAnalyticsCharts = ({
                       debounce={100}
                     >
                       <LineChart data={chartData}>
+                        <YearBoundaryLines
+                          points={dateAxisPoints(chartData.map((d) => d.date))}
+                          mode="point"
+                        />
                         <CartesianGrid
                           strokeDasharray="3 3"
                           stroke={gridColor}
@@ -692,7 +707,7 @@ const SleepAnalyticsCharts = ({
                         <XAxis
                           dataKey="date"
                           tickFormatter={(tick) =>
-                            formatDateInUserTimezone(tick, dateFormat)
+                            formatDateInUserTimezone(tick, 'MMM dd')
                           }
                           stroke={tickColor}
                           tick={{ fill: tickColor }}
@@ -707,7 +722,7 @@ const SleepAnalyticsCharts = ({
                           labelFormatter={(label) =>
                             formatDateInUserTimezone(
                               axisLabelText(label),
-                              dateFormat
+                              'MMM dd, yyyy'
                             )
                           }
                           formatter={(

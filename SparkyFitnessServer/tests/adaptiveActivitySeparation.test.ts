@@ -12,6 +12,9 @@ import measurementRepository from '../models/measurementRepository.js';
 import reportRepository from '../models/reportRepository.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 
+vi.mock('../models/calorieRuleHistoryRepository.js', () => ({
+  default: { getCalorieRuleHistory: async () => [] },
+}));
 vi.mock('../models/userRepository.js');
 vi.mock('../models/preferenceRepository.js');
 vi.mock('../models/measurementRepository.js');
@@ -52,16 +55,19 @@ describe('adaptive activity separation', () => {
     expect(result.averageActivityCalories).toBe(900);
     expect(result.rawActivityAdjustedTdee).toBe(2000);
     expect(result.activityAdjustedTdee).toBe(2000);
-    expect(result.activityDaysOfData).toBe(28);
+    expect(result.activityDaysOfData).toBe(27);
   });
 
   it('uses the same qualifying food days for the activity average', () => {
     const inputs = data();
-    inputs.nutritionData[90].calories = 199;
-    inputs.activityCaloriesByDate.set(date, 10000);
+    // Food on the last completed weigh-in day does not explain that weight.
+    // Change the preceding supported food day, so this still exercises the
+    // qualifying-food mask rather than accidentally changing an excluded day.
+    inputs.nutritionData[88].calories = 199;
+    inputs.activityCaloriesByDate.set(days[88], 10000);
     const result = computeAdaptiveTdeeFromData(inputs, date);
     expect(result.averageActivityCalories).toBe(900);
-    expect(result.activityDaysOfData).toBe(27);
+    expect(result.activityDaysOfData).toBe(26);
     expect(result.activityAdjustedTdee).toBe(2000);
   });
 
@@ -96,6 +102,7 @@ describe('adaptive activity separation', () => {
     'credits daily activity once and never adds BMR again (include BMR: %s)',
     (includeBmr) => {
       const balance = computeCalorieBalance({
+        date: '2026-10-01',
         eatenCalories: 2500,
         adjustedGoalCalories: 2000,
         exercise: { activeCalories: 800, otherCalories: 700, activitySteps: 0 },

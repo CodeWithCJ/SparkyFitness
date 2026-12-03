@@ -2,9 +2,10 @@ import type { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import { normalizeBarcode } from '../utils/foodUtils.js';
+import { trackBackgroundWork } from '../utils/shutdownHooks.js';
 import {
   buildSqlSearch,
-  buildSqlExactMatchOrder,
+  buildSqlRelevanceOrder,
 } from '../utils/dbSearchHelper.js';
 import { isValidProviderType } from '../constants/foodProviders.js';
 import {
@@ -37,6 +38,8 @@ type BooleanLike = boolean | string | number | null | undefined;
  */
 export interface FoodInput extends NutrientFields {
   id?: string;
+  /** Replay key from the mobile offline queue (see `idx_foods_user_client_id`). */
+  client_id?: string | null;
   name: string;
   user_id: string;
   brand?: string | null;
@@ -203,10 +206,15 @@ async function searchFoods(
         queryParams.push(...searchParams);
         paramIndex = nextParamIndex;
 
-        const exactMatchParamIndex = paramIndex;
-        queryParams.push(`%${name}%`);
-        paramIndex++;
-        orderByClause = ` ORDER BY ${buildSqlExactMatchOrder("CONCAT(f.brand, ' ', f.name)", exactMatchParamIndex)}, f.name ASC`;
+        const relevance = buildSqlRelevanceOrder(
+          'f.name',
+          "CONCAT(f.brand, ' ', f.name)",
+          name as string,
+          paramIndex
+        );
+        queryParams.push(...relevance.queryParams);
+        paramIndex = relevance.nextParamIndex;
+        orderByClause = ` ORDER BY ${relevance.orderClause}, f.name ASC`;
       }
     } else if (checkCustom) {
       query += ` AND f.name = $${paramIndex++}`;
@@ -245,8 +253,8 @@ async function createFoodWithClient(client: PoolClient, foodData: FoodInput) {
   // 1. Create the food entry
   const foodResult = await client.query(
     `INSERT INTO foods (
-        name, is_custom, user_id, brand, barcode, provider_external_id, shared_with_public, provider_type, provider_verified, is_quick_food, images, notes, created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, now(), now()) RETURNING id, name, brand, is_custom, user_id, shared_with_public, is_quick_food, provider_external_id, provider_type, provider_verified, images, notes`,
+        name, is_custom, user_id, brand, barcode, provider_external_id, shared_with_public, provider_type, provider_verified, is_quick_food, images, notes, client_id, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, now(), now()) RETURNING id, name, brand, is_custom, user_id, shared_with_public, is_quick_food, provider_external_id, provider_type, provider_verified, images, notes`,
     [
       foodData.name,
       sanitizeBoolean(foodData.is_custom) ?? true,
@@ -260,6 +268,7 @@ async function createFoodWithClient(client: PoolClient, foodData: FoodInput) {
       sanitizeBoolean(foodData.is_quick_food) ?? false,
       JSON.stringify(resolveImageInput(foodData)),
       sanitizeNotes(foodData.notes) ?? null,
+      foodData.client_id ?? null,
     ]
   );
   const newFood = foodResult.rows[0];
@@ -354,55 +363,75 @@ function buildDefaultVariantEcho(
   };
 }
 
+/**
+ * Downloads a food's provider-hosted images to local storage and writes the
+ * localized paths back, after the row is already committed and the caller
+ * has returned its response.
+ *
+ * A slow or unreachable provider CDN must never hold up the create/update
+ * response (#3532): the food is durable as soon as it's committed, so image
+ * mirroring is a best-effort follow-up, not something the client should wait
+ * on. Failures are logged and leave the remote URL in place.
+ *
+ * The download has no overall deadline, so a pooled connection is acquired
+ * only for the brief write-back afterward, not held for the whole download.
+ */
+async function localizeFoodImagesInBackground(
+  foodId: string,
+  images: unknown,
+  userId: string
+): Promise<void> {
+  try {
+    const localizedImages = await localizeImages(images, foodId, 'foods');
+    if (!localizedImages) {
+      return;
+    }
+    const client = await getClient(userId);
+    try {
+      // Guarded: an edit can land while these downloads run. Don't clobber a
+      // newer value with a stale localized copy of the old one.
+      const localizeWrite = await client.query(
+        'UPDATE foods SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
+        [
+          JSON.stringify(localizedImages),
+          foodId,
+          JSON.stringify(toImageArray(images)),
+        ]
+      );
+      if (localizeWrite.rowCount === 0) {
+        log(
+          'debug',
+          `[food] Images for ${foodId} changed before localization finished; keeping the newer value`
+        );
+      }
+    } finally {
+      client.release();
+    }
+  } catch (imageError) {
+    const message =
+      imageError instanceof Error ? imageError.message : String(imageError);
+    log('warn', `[food] Image localization failed for ${foodId}: ${message}`);
+  }
+}
+
 async function createFood(foodData: FoodInput) {
   const client = await getClient(foodData.user_id); // User-specific operation
   try {
     await client.query('BEGIN'); // Start transaction
     const created = await createFoodWithClient(client, foodData);
-    const newFood = created;
     await client.query('COMMIT'); // Commit transaction
 
-    // Localize provider-hosted images after COMMIT so network latency never
-    // holds the transaction open. Every food-creation path funnels through
-    // here, so provider imports get local copies without each caller opting in.
-    try {
-      const localizedImages = await localizeImages(
-        newFood.images,
-        newFood.id,
-        'foods'
-      );
-      if (localizedImages) {
-        // Guarded like updateFood: the food is already committed, so an edit
-        // can land while these downloads run. Don't clobber a newer value.
-        const localizeWrite = await client.query(
-          'UPDATE foods SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
-          [
-            JSON.stringify(localizedImages),
-            newFood.id,
-            JSON.stringify(toImageArray(newFood.images)),
-          ]
-        );
-        if (localizeWrite.rowCount === 0) {
-          log(
-            'debug',
-            `[food.createFood] Images for ${newFood.id} changed during localization; keeping the newer value`
-          );
-        } else {
-          newFood.images = localizedImages;
-        }
-      }
-    } catch (imageError) {
-      // The food itself is already committed; keep it and leave the remote URLs.
-      const message =
-        imageError instanceof Error ? imageError.message : String(imageError);
-      log(
-        'warn',
-        `[food] Image localization failed for ${newFood.id}: ${message}`
-      );
-    }
+    // Localize provider-hosted images in the background, after responding.
+    // Every food-creation path funnels through here, so provider imports
+    // still get local copies without each caller opting in.
+    trackBackgroundWork(
+      localizeFoodImagesInBackground(
+        created.id,
+        created.images,
+        foodData.user_id
+      )
+    );
 
-    // `created` already carries the default_variant echo; localization above
-    // mutates `newFood.images` in place, which is the same object.
     return created;
   } catch (error) {
     await client.query('ROLLBACK'); // Rollback transaction on error
@@ -534,10 +563,29 @@ async function findFoodByBarcode(barcode: string, userId: string) {
       FROM foods f
       ${PREFERRED_DEFAULT_VARIANT_JOIN_SQL}
       WHERE f.barcode = $1 AND f.user_id = $2 AND f.is_quick_food = FALSE
+      ORDER BY f.is_custom DESC NULLS LAST, f.updated_at DESC NULLS LAST, f.id ASC
       LIMIT 1`,
       [barcode, userId]
     );
     return result.rows[0] || null;
+  } finally {
+    client.release();
+  }
+}
+/** The food an earlier request with this key already created, if any. */
+async function findFoodByClientId(userId: string, clientId: string) {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT
+        f.id, f.name, f.brand, f.barcode, f.is_custom, f.user_id, f.shared_with_public, f.provider_external_id, f.provider_type, f.provider_verified, f.images, f.notes,
+        ${DEFAULT_VARIANT_JSON_SQL}
+      FROM foods f
+      ${PREFERRED_DEFAULT_VARIANT_JOIN_SQL}
+      WHERE f.user_id = $1 AND f.client_id = $2`,
+      [userId, clientId]
+    );
+    return result.rows[0] ?? null;
   } finally {
     client.release();
   }
@@ -636,44 +684,12 @@ async function updateFood(id: string, userId: string, foodData: FoodUpdate) {
 
     // Mirror createFood: a caller that sets a provider-hosted URL here (e.g.
     // backfilling the photo onto an already-imported food) gets a local copy
-    // too, rather than leaving the row permanently hotlinked.
+    // too, rather than leaving the row permanently hotlinked. Runs in the
+    // background, after responding (#3532).
     if (updated && foodData.images !== undefined) {
-      try {
-        const localizedImages = await localizeImages(
-          updated.images,
-          updated.id,
-          'foods'
-        );
-        if (localizedImages) {
-          // Downloads happen outside the transaction, so another request can
-          // have replaced `images` in the meantime. Only write the localized
-          // result back if the row still holds exactly what we localized;
-          // otherwise the newer value wins and this stale write is skipped.
-          const localizeWrite = await client.query(
-            'UPDATE foods SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
-            [
-              JSON.stringify(localizedImages),
-              updated.id,
-              JSON.stringify(toImageArray(updated.images)),
-            ]
-          );
-          if (localizeWrite.rowCount === 0) {
-            log(
-              'debug',
-              `[food.updateFood] Images for ${updated.id} changed during localization; keeping the newer value`
-            );
-          } else {
-            updated.images = localizedImages;
-          }
-        }
-      } catch (imageError) {
-        // Non-fatal, as in createFood: keep the row and its remote URLs.
-        log(
-          'warn',
-          `[food.updateFood] Image localization failed for ${updated.id}; keeping remote URLs:`,
-          imageError
-        );
-      }
+      trackBackgroundWork(
+        localizeFoodImagesInBackground(updated.id, updated.images, userId)
+      );
     }
     return updated;
   } finally {
@@ -795,10 +811,15 @@ async function getFoodsWithPagination(
     const selectQueryParams = [...queryParams];
     let selectParamIndex = paramIndex;
     if (searchTerm) {
-      const exactMatchParamIndex = selectParamIndex;
-      selectQueryParams.push(`%${searchTerm}%`);
-      selectParamIndex++;
-      orderByClause = `${buildSqlExactMatchOrder("CONCAT(f.brand, ' ', f.name)", exactMatchParamIndex)}, ${orderByClause}`;
+      const relevance = buildSqlRelevanceOrder(
+        'f.name',
+        "CONCAT(f.brand, ' ', f.name)",
+        searchTerm,
+        selectParamIndex
+      );
+      selectQueryParams.push(...relevance.queryParams);
+      selectParamIndex = relevance.nextParamIndex;
+      orderByClause = `${relevance.orderClause}, ${orderByClause}`;
     }
     query += ` ORDER BY ${orderByClause}`;
     query += ` LIMIT $${selectParamIndex} OFFSET $${selectParamIndex + 1}`;
@@ -1805,6 +1826,7 @@ export { findVisibleFoodByName };
 export { findFoodByProviderExternalId };
 export { updateFoodVariantNutrition };
 export { getFoodById };
+export { findFoodByClientId };
 export { getFoodOwnerId };
 export { updateFood };
 export { deleteFood };
@@ -1832,6 +1854,7 @@ export default {
   findFoodByProviderExternalId,
   updateFoodVariantNutrition,
   getFoodById,
+  findFoodByClientId,
   getFoodOwnerId,
   updateFood,
   deleteFood,

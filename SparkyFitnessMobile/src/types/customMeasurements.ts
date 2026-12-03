@@ -8,6 +8,18 @@ export interface CustomCategory {
   updated_at?: string;
 }
 
+export type CustomCategoryFrequency = 'All' | 'Daily' | 'Hourly';
+export type CustomCategoryDataType = 'numeric' | 'text';
+
+/** Body for creating or updating a category; the server owns `id` and `user_id`. */
+export interface SaveCustomCategoryPayload {
+  name: string;
+  display_name?: string | null;
+  measurement_type: string;
+  frequency: CustomCategoryFrequency;
+  data_type: CustomCategoryDataType;
+}
+
 /**
  * Shape of the nested `custom_categories` object the server embeds in every
  * custom-entry row. The repository builds it with `json_build_object` and does
@@ -32,6 +44,21 @@ export interface CustomMeasurementEntry {
   notes?: string | null;
   source?: string;
   custom_categories?: CustomCategoryEntryInfo;
+}
+
+/**
+ * A row of `/api/measurements/custom-measurements-range`: only the columns the
+ * endpoint selects. The day and time arrive as `date` / `timestamp`; newer
+ * servers also send `entry_date` / `entry_timestamp`.
+ */
+export interface CustomMeasurementRangeRow {
+  category_id: string;
+  value: string;
+  hour?: number | null;
+  date?: string;
+  timestamp?: string;
+  entry_date?: string;
+  entry_timestamp?: string;
 }
 
 export interface SaveCustomMeasurementPayload {

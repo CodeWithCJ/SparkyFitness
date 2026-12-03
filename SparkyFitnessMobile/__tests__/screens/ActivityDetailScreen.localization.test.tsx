@@ -14,8 +14,19 @@ jest.mock('../../src/components/recording/ProgramWorkoutBadge', () => ({
   __esModule: true,
   default: () => null,
 }));
+// The fitness test badge reads the fitness test query; it has its own tests.
+jest.mock('../../src/components/recording/FitnessTestBadge', () => ({
+  __esModule: true,
+  default: () => null,
+}));
 // The shoe picker reads the shoe list and the entry; it has its own tests.
 jest.mock('../../src/components/ShoePickerCard', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+
+// The VO2 estimate switch saves through its own mutation; it has its own tests.
+jest.mock('../../src/components/Vo2EstimateCard', () => ({
   __esModule: true,
   default: () => null,
 }));
@@ -56,6 +67,7 @@ jest.mock('../../src/services/nativeTabBarPreference', () => ({
   useNativeIOSHeadersActive: jest.fn(() => false),
 }));
 jest.mock('../../src/components/EditableSetList', () => () => null);
+jest.mock('../../src/components/LinkSyncedWorkoutSheet', () => () => null);
 jest.mock('../../src/components/CalendarSheet', () => {
   const ReactModule = require('react');
   const MockCalendar = ReactModule.forwardRef(() => null);

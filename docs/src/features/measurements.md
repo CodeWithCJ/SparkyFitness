@@ -25,9 +25,10 @@ Fill in whatever you have: you don't need to complete every field. Press **Save 
 The built-in fields don't cover everything you track. Create your own categories under **Settings → Wellness → Custom Categories**:
 
 - Give each category a name, a unit, and a type (**numeric** or **text**)
-- Every category then appears on the Measurements tab with its own input (and a **Use Last** button when empty if a previous value exists)
+- Every category then appears on the Measurements tab with its own input (and a **Use Last** button when empty if a previous value exists), except a data series (below)
 - Numeric entries can carry a short note (for example, the machine or circumstances of the reading)
-- Each custom category gets its own trend chart in Reports
+- Numeric custom categories get trend charts in Reports; text categories (such as Raw Stress Data) do not
+- **Raw Stress Data**, which Garmin syncs create to hold each day's stress readings for the Reports stress chart, is not a field to fill in: the check-in (and the app's measurement entry) leaves it out, the recent list leaves out the synced series, and the app's Diary shows none of its rows. Older versions offered it as a field, and saving it there stored a manual copy of the series. The stress chart draws each reading once, so a copy no longer doubles it, and while a row saved by hand (a copy like that, or a value logged from the app or the chat) is among your most recent entries, **Recent Measurements** lists it as *Data series* with how many readings it holds (or just *Data series* when none can be read), so you can delete it. A category of your own whose unit is **JSON** is handled the same way on the check-in, in the app's measurement entry and Diary, and in Reports tables
 
 ## Recent measurements
 
@@ -35,7 +36,7 @@ Below the form, the **Recent Measurements** list shows your latest logged weight
 
 ## See your progress
 
-- Open **Reports → Measurements** for a chart per metric, including every custom category
+- Open **Reports → Measurements** for a chart per metric, including numeric custom categories. While cycle tracking is turned off in **Settings → Features**, the reproductive categories Apple Health and Health Connect sync (menstrual flow, ovulation tests and similar) are left out of the charts, the table view and the check-in, and in the mobile app out of measurement entry, the Reports → Measurements chart and the Diary; their data is kept, and **Settings → Custom Categories** (in the app, **Settings → Custom Measurements**) still lists them. The GLP-1 daily check-in answers (hunger, food noise, fullness and energy) are left out the same way on the website or in the app where Medications is turned off
 - Switch to the table view, pick **Body Measurements** (or a custom category), and use **Download (CSV)** to export the full history
 
 > [!TIP]

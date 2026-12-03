@@ -1,6 +1,6 @@
 # Check-In
 
-The Check-In page in SparkyFitness allows you to quickly log your daily progress, including meals, exercises, and other key metrics. The page is split into six tabs.
+The Check-In page in SparkyFitness allows you to quickly log your daily progress, including meals, exercises, and other key metrics. The page is split into seven tabs.
 
 ## Measurements tab
 
@@ -50,7 +50,28 @@ A small daily space for breathing and meditation:
 
   Press **Begin Breathing**, follow the Inhale / Hold / Exhale / Rest prompts, and the session is logged when you press **Complete**.
 - **Meditation Timer**: run an open or timed session with **Start Timer**, **Pause**, and **Save & Finish**
-- **Today's Sessions**: log a session manually (type: *Meditation* or *Breathwork*, minutes and seconds), or edit and delete past sessions
+- **Today's Sessions**: log a session manually (type: *Meditation*, *Breathwork*, *Reflection*, *Mindful Walking*, *Yoga* or *Other*, minutes and seconds), or edit and delete past sessions
+
+While Mindfulness is turned off on the website (**Settings → Features**), this tab leaves the page, and a link to it offers to turn it back on.
+
+## Oral care tab
+
+Log brushing, flossing and the rest of your oral care, run the brushing timer, and set your daily brushing goal. See [Oral Care](/features/oral-care). While Oral care is turned off on the website (**Settings → Features**), this tab leaves the page, and a link to it offers to turn it back on.
+
+## Blood pressure tab
+
+Log blood pressure readings by hand and follow them over time. Readings that arrive from a connected device or from Health Connect, Apple Health, Withings or Garmin appear in the same list.
+
+- **Log a reading:** systolic, diastolic (mmHg) and optionally pulse, time, arm, body position and a note. It is saved on the day you have selected.
+- **Category:** each reading shows a category (Normal, Elevated, Stage 1, Stage 2, Severe) from the AHA/ACC adult thresholds. When systolic and diastolic fall in different categories, the higher one is shown. This is information, not a diagnosis.
+- **Trend:** the last 7, 30 or 90 days, with the average, a morning average (before noon), an evening average (from 17:00) and a **home average**.
+- **Home average:** follows the usual home-monitoring approach: the first day of readings is left out and the rest averaged, and it needs readings on at least 5 different days. A home average at or above 135/85 is flagged, because the home cutoff is lower than the clinic one.
+- **Editing:** any reading can be edited or deleted. A reading you logged by hand can change in full. A reading that came from a device or health app keeps its values and time, because the next sync would write the originals back; you can add the arm, body position, pulse and a note to it, and those stay across syncs. A deleted device reading can come back when it syncs again.
+- **Family access:** a profile you view through Family Access shows the readings, but only the account owner can log them here.
+
+On the mobile app, open **Library → Blood pressure** for the same list, averages and trend, and use **+** to add a reading. Press and hold a reading to delete it. Once you have a reading, a **Blood pressure** graph also joins the Health Trends on the Dashboard: a line each for systolic and diastolic, one point per day (the average of that day's readings), for the 7, 30 or 90 days you choose. Hide or reorder it in **Dashboard Settings → Health Trends**.
+
+You can hide it in **Settings → Profile & Account → Features → Blood pressure** on the website and **Settings → Features** in the app. Each app has its own switch. This only hides it; nothing is deleted. While it is off on the website, the tab leaves the page, and a link to it offers to turn it back on.
 
 ## Sleep tab
 
@@ -72,3 +93,17 @@ Upload **progress photos** to track your progress over time:
 ## Symptoms tab
 
 A quick way to log symptoms and episodes from your daily check-in. For templates, severity scales, location maps, triggers, and clinician-ready exports, see [Symptom & Episode Tracking](/features/symptom-tracking).
+
+## Guided check-in (mobile app)
+
+In the mobile app, **Daily Check-In** in the **+** menu walks you through your daily check-in for the day the Diary is on, one screen after another:
+
+1. **Mood**: how you are feeling, with the same fields as the mood screen.
+2. **Measurements**: your weight and body measurements.
+3. **Progress photos**: front, back and side.
+
+Each screen shows **Step N of 3**. **Save & continue** saves the step and opens the next one; on the measurements step it moves on without saving when you changed nothing. **Skip** moves on without saving, asking first if you changed something, and is how you leave the mood step without logging a mood. **Back**, on the measurements and photos steps, opens the step before with what you saved there, so you can change it; going back to the mood step edits the mood you logged rather than adding another. On the photos step, **Finish** closes the check-in, and so do the close button, your phone's Back button (Android) and swiping the screen down (iPhone), since photos are saved as you add them; the **Back** in the step bar only returns to the measurements step. Anything you saved stays saved, even if you close the check-in part-way. If you close it, or the phone closes the app, before the photos step is done, tapping **Daily Check-In** again for the same day asks whether to **Continue** where you stopped or **Start over** with a new check-in.
+
+The check-in keeps to logging the day, so the photos step leaves out **Compare**, **Time-lapse** and the **Log weight** shortcuts (weight has its own step). Open Progress Photos from the Add menu for those.
+
+Like any other item in the **+** menu, you can move or hide **Daily Check-In** in **Settings → Quick Actions**.

@@ -1,6 +1,7 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import { getClient } from '../db/poolManager.js';
 import { DAILY_MOOD_VALUE_SQL } from '../models/moodRepository.js';
+import { MAIN_SLEEP_ORDER_SQL } from '../models/sleepRepository.js';
 import coachRepository from '../models/coachRepository.js';
 import engagementRepository from '../models/engagementRepository.js';
 import habitRepository from '../models/habitRepository.js';
@@ -41,14 +42,8 @@ beforeEach(() => {
 });
 
 describe('coachRepository', () => {
-  it('getNutritionAggregates scopes by user and date range and returns the aggregate row', async () => {
-    const row = {
-      total_calories: '2100',
-      avg_protein: '80.1',
-      avg_carbs: '210.5',
-      avg_fat: '70.2',
-      entry_count: 12,
-    };
+  it('getNutritionAggregates scopes by user and date range and returns the entry count', async () => {
+    const row = { entry_count: 12 };
     mockClient.query.mockResolvedValue({ rows: [row] });
 
     const result = await coachRepository.getNutritionAggregates(
@@ -60,10 +55,28 @@ describe('coachRepository', () => {
     expect(result).toBe(row);
     const [sql, params] = mockClient.query.mock.calls[0];
     expect(sql).toContain('FROM food_entries');
-    expect(sql).toContain('NULLIF(serving_size, 0)');
+    expect(sql).toContain('COUNT(*)::int AS entry_count');
     expect(params).toEqual(['user-1', '2026-06-01', '2026-06-07']);
     expect(mockClient.release).toHaveBeenCalled();
+    // Averages moved to the per-day nutrition totals; no per-entry AVG is left.
+    expect(sql).not.toContain('AVG(');
   });
+
+  it.each([
+    ['getExerciseAggregates', ['user-1', '2026-06-01', '2026-06-07']],
+    ['get30DayExerciseAggregates', ['user-1', '2026-06-07']],
+  ] as const)(
+    '%s does not count Active Calories rows as workouts',
+    async (fn, args) => {
+      mockClient.query.mockResolvedValue({ rows: [{}] });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (coachRepository as any)[fn](...args);
+      const [sql] = mockClient.query.mock.calls[0];
+      expect(sql).toContain(
+        "FILTER (WHERE exercise_name IS DISTINCT FROM 'Active Calories')"
+      );
+    }
+  );
 
   it('getLatestWeightInRange returns null when no weight is logged', async () => {
     const result = await coachRepository.getLatestWeightInRange(
@@ -111,6 +124,22 @@ describe('coachRepository', () => {
     expect(DAILY_MOOD_VALUE_SQL).toContain('::int');
     expect(sql).not.toContain('CURRENT_DATE');
     expect(params).toEqual(['user-1', 30, '2026-06-11']);
+  });
+
+  it('getDailyCorrelationRows takes one sleep per day, so a night two sources recorded cannot multiply food rows', async () => {
+    await coachRepository.getDailyCorrelationRows('user-1', 30, '2026-06-11');
+    const [sql] = mockClient.query.mock.calls[0];
+    const start = sql.indexOf('daily_sleep AS (');
+    const cte = sql.slice(start, sql.indexOf('daily_mood AS (', start));
+    expect(cte).toContain('DISTINCT ON (entry_date)');
+    expect(cte).toContain(MAIN_SLEEP_ORDER_SQL);
+  });
+
+  it('get30DaySleepAggregates counts and averages one main sleep per day', async () => {
+    await coachRepository.get30DaySleepAggregates('user-1', '2026-06-11');
+    const [sql] = mockClient.query.mock.calls[0];
+    expect(sql).toContain('DISTINCT ON (entry_date)');
+    expect(sql).toContain(MAIN_SLEEP_ORDER_SQL);
   });
 
   it('get30DayMoodAggregates counts days with a mood and averages the per-day values', async () => {
@@ -239,10 +268,19 @@ describe('habitRepository', () => {
     expect(params).toEqual(['user-1']);
   });
 
+  const habitStatements = () =>
+    mockClient.query.mock.calls.map(([sql]: [string]) =>
+      sql.trim().split(/\s+/).slice(0, 2).join(' ')
+    );
+  const habitCall = (prefix: string) =>
+    mockClient.query.mock.calls.find(([sql]: [string]) => sql.includes(prefix));
+
   it('upsertHabitLog updates the existing row when one exists', async () => {
-    mockClient.query
-      .mockResolvedValueOnce({ rows: [{ id: 'cm-1' }] })
-      .mockResolvedValueOnce({ rows: [] });
+    mockClient.query.mockImplementation(async (sql: string) =>
+      sql.startsWith('SELECT id FROM custom_measurements')
+        ? { rows: [{ id: 'cm-1' }] }
+        : { rows: [] }
+    );
 
     await habitRepository.upsertHabitLog(
       'user-1',
@@ -251,17 +289,20 @@ describe('habitRepository', () => {
       'true'
     );
 
-    expect(mockClient.query).toHaveBeenCalledTimes(2);
-    const [updateSql, updateParams] = mockClient.query.mock.calls[1];
-    expect(updateSql).toContain('UPDATE custom_measurements');
+    expect(habitStatements()).toEqual([
+      'BEGIN',
+      'SELECT pg_advisory_xact_lock(lock_key)',
+      'SELECT id',
+      'UPDATE custom_measurements',
+      'COMMIT',
+    ]);
+    const [, lockParams] = habitCall('pg_advisory_xact_lock');
+    expect(lockParams).toEqual(['user-1', ['habit-1'], ['2026-06-11']]);
+    const [, updateParams] = habitCall('UPDATE custom_measurements');
     expect(updateParams).toEqual(['true', 'cm-1']);
   });
 
   it('upsertHabitLog inserts when no row exists', async () => {
-    mockClient.query
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [] });
-
     await habitRepository.upsertHabitLog(
       'user-1',
       'habit-1',
@@ -269,9 +310,9 @@ describe('habitRepository', () => {
       'false'
     );
 
-    const [insertSql, insertParams] = mockClient.query.mock.calls[1];
-    expect(insertSql).toContain('INSERT INTO custom_measurements');
+    const [, insertParams] = habitCall('INSERT INTO custom_measurements');
     expect(insertParams).toEqual(['user-1', 'habit-1', 'false', '2026-06-11']);
+    expect(habitStatements().at(-1)).toBe('COMMIT');
   });
 
   it('getHabitHistory adds range clauses only for provided bounds', async () => {
@@ -360,6 +401,11 @@ describe('exerciseEntry range/usage queries', () => {
     expect(sql).toContain('GROUP BY entry_date');
     expect(sql).toContain('entry_date BETWEEN $2 AND $3');
     expect(params).toEqual(['user-1', '2026-06-01', '2026-06-11']);
+    // Workouts only, and the bigint steps sum cast so node-pg returns a number.
+    expect(sql).toContain(
+      "COUNT(*) FILTER (WHERE exercise_name IS DISTINCT FROM 'Active Calories')"
+    );
+    expect(sql).toContain('SUM(COALESCE(steps, 0))::float8 AS steps');
   });
 
   it('getRecentExerciseEntries joins the exercise catalog', async () => {
@@ -539,7 +585,17 @@ describe('foodEntry recent/usage queries', () => {
 
 describe('goalRepository.getGoalTimeline', () => {
   it('returns the compact goal history newest first', async () => {
-    const rows = [{ id: 'goal-1', goal_date: '2026-06-01', calories: 2200 }];
+    const rows = [
+      {
+        id: 'goal-1',
+        goal_date: '2026-06-01',
+        calories: 2200,
+        protein: null,
+        carbs: null,
+        fat: null,
+        water_goal_ml: null,
+      },
+    ];
     mockClient.query.mockResolvedValue({ rows });
 
     const result = await goalRepository.getGoalTimeline('user-1');
