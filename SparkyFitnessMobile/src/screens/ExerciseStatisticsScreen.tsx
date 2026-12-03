@@ -316,18 +316,23 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
     // A failed focus refetch keeps the cached range, so only an empty cache
     // is an error worth replacing the screen for.
     if (!data) {
+      // The weekly volume card reads its own fixed window, so it stays
+      // available when the range request fails.
       return (
-        <StatusView
-          inline
-          icon="alert-circle"
-          iconTone="danger"
-          title={t('exerciseStatistics.states.loadFailed', {
-            defaultValue: 'Failed to load exercise statistics',
-          })}
-          subtitle={t('common.connectionRetry', {
-            defaultValue: 'Please check your connection and try again.',
-          })}
-        />
+        <>
+          <StatusView
+            inline
+            icon="alert-circle"
+            iconTone="danger"
+            title={t('exerciseStatistics.states.loadFailed', {
+              defaultValue: 'Failed to load exercise statistics',
+            })}
+            subtitle={t('common.connectionRetry', {
+              defaultValue: 'Please check your connection and try again.',
+            })}
+          />
+          {volumeCard}
+        </>
       );
     }
     if (!hasActivity) {
