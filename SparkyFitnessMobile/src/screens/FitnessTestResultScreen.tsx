@@ -154,7 +154,7 @@ const FitnessTestResultScreen: React.FC<Props> = ({ navigation, route }) => {
                 </Text>
               ) : null}
               <Text className="text-text-secondary text-sm mt-2">
-                {t('fitnessTest.result.derived', {
+                {t('fitnessTest.result.derivedWithRace', {
                   pace: paceText(t, test.paces.thresholdSecondsPerKm, unit),
                   race: paceText(t, test.paces.equivalent5kSeconds / 5, unit),
                   time: formatClock(test.paces.equivalent5kSeconds),
