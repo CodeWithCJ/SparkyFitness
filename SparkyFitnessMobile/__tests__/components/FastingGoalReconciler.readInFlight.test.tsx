@@ -1,9 +1,12 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { act, cleanup, render, waitFor } from '@testing-library/react-native';
 import { QueryClientProvider } from '@tanstack/react-query';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
-import type { FeatureChoicesResponse } from '@workspace/shared';
+import type {
+  ChoiceFeatureKey,
+  FeatureChoicesResponse,
+} from '@workspace/shared';
 
 import FastingGoalReconciler from '../../src/components/FastingGoalReconciler';
 import {
@@ -19,10 +22,15 @@ import { queryClient } from '../../src/hooks/queryClient';
 import {
   fastingCurrentQueryKey,
   featureChoicesQueryKey,
+  serverConfigsQueryKey,
 } from '../../src/hooks/queryKeys';
+import { useSetMobileFeatureChoice } from '../../src/hooks/useFeatureChoices';
 import { useServerConnection } from '../../src/hooks/useServerConnection';
 import { ApiError } from '../../src/services/api/errors';
-import { fetchFeatureChoices } from '../../src/services/api/featureChoicesApi';
+import {
+  fetchFeatureChoices,
+  updateFeatureChoices,
+} from '../../src/services/api/featureChoicesApi';
 import {
   fetchCurrentFast,
   fetchFastingPreferences,
@@ -41,6 +49,7 @@ jest.mock('../../src/services/api/fastingApi', () => ({
 jest.mock('../../src/services/api/featureChoicesApi', () => ({
   ...jest.requireActual('../../src/services/api/featureChoicesApi'),
   fetchFeatureChoices: jest.fn(),
+  updateFeatureChoices: jest.fn(),
 }));
 jest.mock('../../src/hooks/useRefetchOnFocus', () => ({
   useRefetchOnFocus: jest.fn(),
@@ -52,6 +61,7 @@ jest.mock('../../src/hooks/useServerConnection', () => ({
 const mockFetchCurrentFast = jest.mocked(fetchCurrentFast);
 const mockFetchPreferences = jest.mocked(fetchFastingPreferences);
 const mockFetchChoices = jest.mocked(fetchFeatureChoices);
+const mockUpdateChoices = jest.mocked(updateFeatureChoices);
 const mockUseServerConnection = jest.mocked(useServerConnection);
 const mockNotifications = jest.mocked(Notifications);
 
@@ -130,14 +140,47 @@ async function switchFasting(on: boolean) {
   });
 }
 
+/** The switches in Settings → Features, saved through the server. */
+const featureSwitch: {
+  set: ((feature: ChoiceFeatureKey, on: boolean) => void) | null;
+} = { set: null };
+function FeatureSwitch() {
+  const { setFeatureOn } = useSetMobileFeatureChoice();
+  useEffect(() => {
+    featureSwitch.set = setFeatureOn;
+  }, [setFeatureOn]);
+  return null;
+}
+
 /** A new `mount` key mounts the reconciler afresh, as a new React root
  * would, with nothing kept in its own state. */
-function view(mount = 'first') {
+function view(mount = 'first', withSwitch = false) {
   return (
     <QueryClientProvider client={queryClient}>
       <FastingGoalReconciler key={mount} />
+      {withSwitch && <FeatureSwitch />}
     </QueryClientProvider>
   );
+}
+
+/** Lets the reads and renders that follow an answer happen. */
+async function settle(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+}
+
+/**
+ * Empties the shared client. A save of the switch leaves a five-minute
+ * cleanup timer that `clear()` does not stop, and that would keep Jest from
+ * exiting, so the saves are ended first.
+ */
+function clearClient(): void {
+  queryClient
+    .getMutationCache()
+    .getAll()
+    .forEach((mutation) => mutation.destroy());
+  queryClient.clear();
 }
 
 /** Waits for the alert changes already started. */
@@ -153,8 +196,8 @@ async function storedRecord(): Promise<Record<string, unknown> | null> {
 }
 
 /** Fasting on with a running fast whose alerts are scheduled. */
-async function startWithAlerts() {
-  const rendered = render(view());
+async function startWithAlerts(withSwitch = false) {
+  const rendered = render(view('first', withSwitch));
   await waitFor(() => expect(heldReads).toHaveLength(1));
   await heldReads[0].answer(activeFast('fast-1'));
   await waitFor(async () =>
@@ -183,7 +226,7 @@ async function startWithAlertsAndAReadOnItsWay() {
 describe('FastingGoalReconciler and a read of the fast started before fasting was turned off', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
-    queryClient.clear();
+    clearClient();
     __resetFastingReadGateForTests();
     __resetNotificationStateForTests();
     __resetFastingReconcileStateForTests();
@@ -216,7 +259,7 @@ describe('FastingGoalReconciler and a read of the fast started before fasting wa
   // exiting; clearing the client ends them (beforeEach does it between
   // tests).
   afterAll(() => {
-    queryClient.clear();
+    clearClient();
     __resetFastingReadGateForTests();
   });
 
@@ -443,5 +486,163 @@ describe('FastingGoalReconciler and a read of the fast started before fasting wa
     await waitFor(async () =>
       expect(await storedRecord()).toMatchObject({ fastId: 'fast-2' })
     );
+  });
+
+  it('drops a read of the choices started while the background task stopped the alerts, before they were known', async () => {
+    await startWithAlerts();
+    mockNotifications.scheduleNotificationAsync.mockClear();
+
+    // The choices are not known (dropped, read again); a read of them is on
+    // its way, started before fasting was turned off on another phone.
+    mockFetchChoices.mockImplementation(holdInto(heldChoiceReads));
+    await act(async () => {
+      void queryClient.resetQueries({ queryKey: featureChoicesQueryKey });
+    });
+    await waitFor(() => expect(heldChoiceReads).toHaveLength(1));
+
+    // The background task reads fasting off and stops the alerts.
+    await act(async () => {
+      noteFastingSeenOffInBackground();
+      await stopFastGoalNotifications();
+    });
+    expect(await storedRecord()).toBeNull();
+    await waitFor(() => expect(heldChoiceReads).toHaveLength(2));
+
+    // The read from before answers that fasting is on: it counts for
+    // nothing, and a read of the fast made now schedules nothing.
+    await heldChoiceReads[0].answer(choices(true));
+    expect(queryClient.getQueryData(featureChoicesQueryKey)).toBeUndefined();
+    later();
+    await act(async () => {
+      void queryClient.refetchQueries({ queryKey: fastingCurrentQueryKey });
+    });
+    await waitFor(() => expect(heldReads.length).toBeGreaterThan(1));
+    await heldReads[heldReads.length - 1].answer(activeFast('fast-1'));
+    await afterQueuedChanges();
+    expect(mockNotifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+    expect(await storedRecord()).toBeNull();
+
+    // Fasting is turned on again there: the read made after the background
+    // task answers so, and the fast read after that brings the alerts back.
+    const readsBefore = heldReads.length;
+    await heldChoiceReads[1].answer(choices(true));
+    await waitFor(() => expect(heldReads.length).toBeGreaterThan(readsBefore));
+    await heldReads[heldReads.length - 1].answer(activeFast('fast-2'));
+    await waitFor(async () =>
+      expect(await storedRecord()).toMatchObject({ fastId: 'fast-2' })
+    );
+  });
+
+  it('keeps fasting off when a read of the choices started while the switch was being saved answers late', async () => {
+    queryClient.setQueryData(serverConfigsQueryKey, {
+      activeConfig: { id: 'server-1', url: 'https://sparky.test' },
+    });
+    await startWithAlerts(true);
+    mockNotifications.scheduleNotificationAsync.mockClear();
+
+    // Fasting is switched off in the app; the save is on its way.
+    let answerSave: (value: FeatureChoicesResponse) => void = () => {};
+    mockUpdateChoices.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answerSave = resolve;
+        })
+    );
+    act(() => featureSwitch.set?.('fasting', false));
+    await waitFor(() => expect(mockUpdateChoices).toHaveBeenCalledTimes(1));
+
+    // Meanwhile the app comes back and reads the choices; the server answers
+    // that read from before the save.
+    mockFetchChoices.mockImplementation(holdInto(heldChoiceReads));
+    void queryClient.refetchQueries({ queryKey: featureChoicesQueryKey });
+    await waitFor(() => expect(heldChoiceReads).toHaveLength(1));
+
+    later();
+    await act(async () => {
+      answerSave(choices(false));
+      await Promise.resolve();
+    });
+    await waitFor(async () => expect(await storedRecord()).toBeNull());
+
+    // That read is dropped, and the choices are read again.
+    await waitFor(() => expect(heldChoiceReads).toHaveLength(2));
+    await heldChoiceReads[0].answer(choices(true));
+    await settle();
+    expect(queryClient.getQueryData(featureChoicesQueryKey)).toEqual(
+      choices(false)
+    );
+    await heldChoiceReads[1].answer(choices(false));
+    await settle();
+    expect(queryClient.getQueryData(featureChoicesQueryKey)).toEqual(
+      choices(false)
+    );
+    expect(heldReads).toHaveLength(1);
+    expect(mockNotifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+    expect(await storedRecord()).toBeNull();
+
+    // Switched on again: the alerts come back from a new read of the fast.
+    mockUpdateChoices.mockResolvedValueOnce(choices(true));
+    act(() => featureSwitch.set?.('fasting', true));
+    await waitFor(() => expect(heldReads).toHaveLength(2));
+    await heldReads[1].answer(activeFast('fast-2'));
+    await waitFor(async () =>
+      expect(await storedRecord()).toMatchObject({ fastId: 'fast-2' })
+    );
+  });
+
+  it('follows the choices read after a save that answers with older ones, when the background task stopped the alerts meanwhile', async () => {
+    queryClient.setQueryData(serverConfigsQueryKey, {
+      activeConfig: { id: 'server-1', url: 'https://sparky.test' },
+    });
+    await startWithAlerts(true);
+    mockNotifications.scheduleNotificationAsync.mockClear();
+
+    // Medications are switched off in the app; the server saves that while
+    // fasting is still on there, but its answer is slow to arrive.
+    let answerSave: (value: FeatureChoicesResponse) => void = () => {};
+    mockUpdateChoices.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answerSave = resolve;
+        })
+    );
+    act(() => featureSwitch.set?.('medications', false));
+    await waitFor(() => expect(mockUpdateChoices).toHaveBeenCalledTimes(1));
+
+    // Fasting is then turned off on another phone; the background task
+    // reads that, stops the alerts and has the app read the choices again.
+    mockFetchChoices.mockImplementation(holdInto(heldChoiceReads));
+    await act(async () => {
+      noteFastingSeenOffInBackground();
+      await stopFastGoalNotifications();
+    });
+    expect(await storedRecord()).toBeNull();
+    await waitFor(() => expect(heldChoiceReads).toHaveLength(1));
+
+    // The save's answer, from before fasting was turned off, arrives first.
+    later();
+    await act(async () => {
+      answerSave({
+        feature_choices: { mobile: { medications: false, fasting: true } },
+      } as FeatureChoicesResponse);
+      await Promise.resolve();
+    });
+    await settle();
+
+    // Every read of the choices still waiting answers with what the server
+    // holds now, then any read of the fast.
+    const serverNow = {
+      feature_choices: { mobile: { medications: false, fasting: false } },
+    } as FeatureChoicesResponse;
+    for (const read of heldChoiceReads) await read.answer(serverNow);
+    await settle();
+    for (const read of heldReads.slice(1)) {
+      await read.answer(activeFast('fast-1'));
+    }
+    await afterQueuedChanges();
+
+    expect(queryClient.getQueryData(featureChoicesQueryKey)).toEqual(serverNow);
+    expect(mockNotifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+    expect(await storedRecord()).toBeNull();
   });
 });

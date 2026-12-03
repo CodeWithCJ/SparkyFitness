@@ -467,8 +467,9 @@ interface FastingGoalReconcilerInput {
   featureState: FeatureOnState;
   /** When the feature choices were last read (the query's `dataUpdatedAt`,
    * 0 before any answer). A fresh answer reconciles again even when the
-   * switch reads the same: the background task may have stopped the alerts
-   * meanwhile (fasting turned off, then on again, on another device). */
+   * switch reads the same. Alerts the background task stopped meanwhile
+   * (fasting turned off, then on again, on another phone) do not come back
+   * from it: they wait for the fast to be read again (`awaitingRead`). */
   choicesReadAt?: number;
   /** Reads the active fast again; the caller makes it do nothing while the
    * fast must not be read (fasting off, no server connection). */
@@ -558,7 +559,8 @@ export function useFastingGoalReconciler({
   // On resume, refetch so a fast started/edited on another device is seen; the
   // fresh data then flows through the effect above. The effect also runs once
   // more once the feature choices read on resume have answered (see
-  // `choicesReadAt`), never on the cached switch alone.
+  // `choicesReadAt`), and once the fast has been read again after fasting was
+  // seen off (`awaitingRead`), never on the cached switch alone.
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
