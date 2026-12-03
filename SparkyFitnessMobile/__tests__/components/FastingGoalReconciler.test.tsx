@@ -7,10 +7,13 @@ import * as Notifications from 'expo-notifications';
 import FastingGoalReconciler from '../../src/components/FastingGoalReconciler';
 import {
   cancelFastGoalNotification,
+  stopFastGoalNotifications,
   useCurrentFast,
   useFastingPreferences,
   __resetFastingReconcileStateForTests,
 } from '../../src/hooks/useFasting';
+import { queryClient } from '../../src/hooks/queryClient';
+import { fastingCurrentQueryKey } from '../../src/hooks/queryKeys';
 import { useFeatureOnState } from '../../src/hooks/useFeatureOnState';
 import { useServerConnection } from '../../src/hooks/useServerConnection';
 import { __resetNotificationStateForTests } from '../../src/services/notifications';
@@ -135,6 +138,7 @@ describe('FastingGoalReconciler', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+    queryClient.clear();
     mockNotifications.getPermissionsAsync.mockResolvedValue({
       status: 'granted',
     } as never);
@@ -214,9 +218,7 @@ describe('FastingGoalReconciler', () => {
     });
   });
 
-  it('after fasting is turned back on, schedules nothing from the fast read before it was off and reads it again', async () => {
-    const readBeforeOff = Date.now() - 1000;
-    mockFast(activeFast(), readBeforeOff);
+  it('after fasting is turned back on, schedules nothing from the fast cached before until a read of it started since answers', async () => {
     const view = render(<FastingGoalReconciler />);
     await waitFor(async () => expect(await storedRecord()).not.toBeNull());
 
@@ -227,27 +229,71 @@ describe('FastingGoalReconciler', () => {
     mockNotifications.scheduleNotificationAsync.mockClear();
 
     // On again, with only that cached fast: it may have ended meanwhile (on
-    // the web), so it is read again and nothing is scheduled from it.
+    // the web), so nothing is scheduled from it, however often it is shown.
     mockFeatureState('on');
-    const refetchFast = mockFast(activeFast(), readBeforeOff);
+    view.rerender(<FastingGoalReconciler />);
+    await afterQueuedChanges();
+    mockFast(
+      activeFast({
+        target_end_time: new Date(Date.now() + 9 * HOUR).toISOString(),
+      })
+    );
     view.rerender(<FastingGoalReconciler />);
     await afterQueuedChanges();
     expect(mockNotifications.scheduleNotificationAsync).not.toHaveBeenCalled();
     expect(await storedRecord()).toBeNull();
-    expect(refetchFast).toHaveBeenCalled();
 
-    // That read: the fast ended while fasting was off.
-    mockFast(null, Date.now() + 1000);
-    view.rerender(<FastingGoalReconciler />);
-    await afterQueuedChanges();
-    expect(mockNotifications.scheduleNotificationAsync).not.toHaveBeenCalled();
-
-    // A fast started since is scheduled as usual once it is read.
-    mockFast(activeFast({ id: 'fast-2' }), Date.now() + 2000);
-    view.rerender(<FastingGoalReconciler />);
+    // A read started since answers, with a fast started meanwhile: its
+    // alerts come.
+    const fast2 = activeFast({ id: 'fast-2' });
+    mockFast(fast2);
+    await act(async () => {
+      await queryClient.fetchQuery({
+        queryKey: fastingCurrentQueryKey,
+        queryFn: async () => fast2,
+      });
+    });
     await waitFor(async () =>
       expect(await storedRecord()).toMatchObject({ fastId: 'fast-2' })
     );
+  });
+
+  it('schedules nothing again when the connection changes after the alerts were cancelled (the fast was ended here)', async () => {
+    const view = render(<FastingGoalReconciler />);
+    await waitFor(async () => expect(await storedRecord()).not.toBeNull());
+    mockNotifications.scheduleNotificationAsync.mockClear();
+
+    // Ending the fast in the app cancels its alerts at once; the read that
+    // would show it ended then fails, and the server is seen as gone.
+    await act(async () => {
+      await cancelFastGoalNotification();
+    });
+    mockConnected(false);
+    view.rerender(<FastingGoalReconciler />);
+    await afterQueuedChanges();
+
+    expect(mockNotifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+    expect(await storedRecord()).toBeNull();
+  });
+
+  it('schedules nothing again when the same fast is read again after the alerts were stopped (fasting turned off on another device)', async () => {
+    const fast = activeFast();
+    mockFast(fast, Date.now() - 1000);
+    const view = render(<FastingGoalReconciler />);
+    await waitFor(async () => expect(await storedRecord()).not.toBeNull());
+    mockNotifications.scheduleNotificationAsync.mockClear();
+
+    // The background task stops them; back in the app, the fast is read
+    // again before the switch is.
+    await act(async () => {
+      await stopFastGoalNotifications();
+    });
+    mockFast(fast, Date.now() + 1000);
+    view.rerender(<FastingGoalReconciler />);
+    await afterQueuedChanges();
+
+    expect(mockNotifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+    expect(await storedRecord()).toBeNull();
   });
 
   it.each(['off', 'unknown'] as const)(

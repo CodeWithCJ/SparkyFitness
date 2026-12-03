@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
+import { matchQuery } from '@tanstack/react-query';
 
 import {
   useCurrentFast,
@@ -7,9 +8,53 @@ import {
   useFastingPreferences,
 } from '../hooks/useFasting';
 import { useFeatureOnState } from '../hooks/useFeatureOnState';
+import { queryClient } from '../hooks/queryClient';
+import { fastingCurrentQueryKey } from '../hooks/queryKeys';
 import { useServerConnection } from '../hooks/useServerConnection';
 import { accountGeneration } from '../offline/accountGeneration';
 import { subscribeAccountChanged } from '../offline/events';
+import type { FeatureOnState } from '../utils/featureOnState';
+
+const currentFastFilters = { queryKey: fastingCurrentQueryKey };
+
+/**
+ * True from when fasting is turned off until a read of the active fast that
+ * started after it came back on (or became not known) has answered.
+ *
+ * When it comes back, a read still on its way is dropped, so its answer never
+ * reaches the cache: it may have started before fasting was off. The fast is
+ * then marked for a new read, made now or as soon as the fast can be read
+ * (the connection comes back). Only a read that answers after that counts;
+ * when it answered is not compared with any clock.
+ */
+function useAwaitingFastRead(featureState: FeatureOnState): boolean {
+  const [awaiting, setAwaiting] = useState(false);
+  // Set while rendering, so the render that sees fasting off already waits.
+  if (featureState === 'off' && !awaiting) setAwaiting(true);
+  const backFromOff = awaiting && featureState !== 'off';
+
+  useEffect(() => {
+    if (!backFromOff) return;
+    // Drops the reads on their way (and puts back what the cache held when
+    // they started); every read that answers from here on started after now.
+    void queryClient.cancelQueries(currentFastFilters);
+    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      if (
+        event.type === 'updated' &&
+        event.action.type === 'success' &&
+        !event.action.manual &&
+        matchQuery(currentFastFilters, event.query)
+      ) {
+        setAwaiting(false);
+      }
+    });
+    // Reads it now if it can be read, or marks it for a read once it can.
+    void queryClient.invalidateQueries(currentFastFilters);
+    return unsubscribe;
+  }, [backFromOff]);
+
+  return awaiting;
+}
 
 /**
  * Headless owner of fasting goal-notification reconciliation — renders nothing.
@@ -36,16 +81,13 @@ const FastingGoalReconciler: React.FC = () => {
   // read the new account's fast and switch.
   useSyncExternalStore(subscribeAccountChanged, accountGeneration);
 
-  const {
-    data: currentFast,
-    dataUpdatedAt: currentFastReadAt,
-    refetch: refetchCurrentFast,
-  } = useCurrentFast({
+  const { data: currentFast, refetch: refetchCurrentFast } = useCurrentFast({
     enabled: queriesEnabled,
   });
   const { data: preferences } = useFastingPreferences({
     enabled: queriesEnabled,
   });
+  const awaitingRead = useAwaitingFastRead(featureState);
   // `refetch` reads even when a query is disabled, so it is skipped here.
   const refetch = useCallback(() => {
     if (!queriesEnabled) return;
@@ -54,7 +96,7 @@ const FastingGoalReconciler: React.FC = () => {
 
   useFastingGoalReconciler({
     currentFast,
-    currentFastReadAt,
+    awaitingRead,
     preEndMinutes: preferences?.pre_end_alert_minutes,
     featureState,
     choicesReadAt,
