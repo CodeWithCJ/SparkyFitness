@@ -52,6 +52,8 @@ import {
   WEEKLY_HARD_SETS_MIN,
   WEEKLY_HARD_SETS_MAX,
   type StrengthVolume,
+  isPlannedEntryRow,
+  type PlannedEntryRowInput,
 } from '@workspace/shared';
 import { ageOnDay } from '../utils/dateHelpers.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -1175,6 +1177,15 @@ async function getRunningEstimates(
   }
 }
 
+/** The fields of a diary row the planned-row filter reads. */
+type PlannedCheckEntry = {
+  exercise_name?: string;
+  exercise_source?: string | null;
+  edited?: boolean;
+  sets?: PlannedEntryRowInput['sets'];
+  session?: PlannedEntryRowInput['session'];
+};
+
 /**
  * Weekly hard sets per muscle for this and last week, and whether a lighter
  * week is worth taking. Reads a fixed window of recent weeks in the user's
@@ -1202,10 +1213,17 @@ async function getStrengthVolume(
       ),
     ]);
     // Synced calorie summaries are logged as exercise entries but are not
-    // workouts.
+    // workouts, and a plan-prefilled workout nobody has started is planned,
+    // not done (the shared rule challenges and trend charts count by).
     const entries = allEntries.filter(
-      (entry: { exercise_name?: string }) =>
-        entry.exercise_name !== 'Active Calories'
+      (entry: PlannedCheckEntry) =>
+        entry.exercise_name !== 'Active Calories' &&
+        !isPlannedEntryRow({
+          source: entry.exercise_source ?? null,
+          edited: entry.edited ?? false,
+          sets: entry.sets ?? null,
+          session: entry.session ?? null,
+        })
     );
     const volume = buildMuscleVolume(entries, today, firstDayOfWeek);
     return {

@@ -619,12 +619,36 @@ async function getExerciseEntries(
          COALESCE(
            (SELECT json_agg(set_data ORDER BY set_data.set_number)
             FROM (
-              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.distance, ees.rpe, ees.rir
+              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.distance, ees.rpe, ees.rir, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at
               FROM exercise_entry_sets ees
               WHERE ees.exercise_entry_id = ee.id
             ) AS set_data
            ), '[]'::json
-         ) AS sets
+         ) AS sets,
+         -- What the shared isPlannedEntryRow reads, so a prefilled plan row
+         -- nobody started is not counted as work done.
+         COALESCE(ee.updated_at > ee.created_at, false) AS edited,
+         CASE WHEN epe.id IS NULL THEN NULL ELSE json_build_object(
+           'source', epe.source,
+           'finished_at', epe.finished_at,
+           'edited', COALESCE(epe.updated_at > epe.created_at, false) OR EXISTS (
+             SELECT 1 FROM exercise_entries pe_e
+              WHERE pe_e.exercise_preset_entry_id = epe.id
+                AND pe_e.user_id = ee.user_id
+                AND pe_e.updated_at > pe_e.created_at),
+           'has_plan_assignment', EXISTS (
+             SELECT 1 FROM exercise_entries pe_e
+              WHERE pe_e.exercise_preset_entry_id = epe.id
+                AND pe_e.user_id = ee.user_id
+                AND pe_e.workout_plan_assignment_id IS NOT NULL),
+           'sets', COALESCE((
+             SELECT json_agg(json_build_object(
+                      'completed_at', pe_s.completed_at, 'started_at', pe_s.started_at))
+               FROM exercise_entry_sets pe_s
+               JOIN exercise_entries pe_e ON pe_e.id = pe_s.exercise_entry_id
+              WHERE pe_e.exercise_preset_entry_id = epe.id
+                AND pe_e.user_id = ee.user_id), '[]'::json)
+         ) END AS session
        FROM exercise_entries ee
        LEFT JOIN exercise_preset_entries epe ON ee.exercise_preset_entry_id = epe.id
        WHERE ee.user_id = $1 AND ee.entry_date BETWEEN $2 AND $3`;

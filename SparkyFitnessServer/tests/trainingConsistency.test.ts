@@ -227,4 +227,21 @@ describe('reportService.getStrengthVolume', () => {
     );
     vi.useRealTimers();
   });
+
+  it('does not count a plan-prefilled workout nobody has started', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-02T12:00:00Z'));
+    vi.mocked(reportRepository.getExerciseEntries).mockResolvedValue([
+      { ...entry('2026-09-29', ['Chest'], 12), exercise_source: 'Manual' },
+      {
+        ...entry('2026-09-30', ['Chest'], 12),
+        exercise_source: 'Workout Plan',
+        edited: false,
+        session: null,
+      },
+    ] as never);
+    const result = await reportService.getStrengthVolume(USER, USER);
+    expect(result.muscles[0]).toMatchObject({ muscle: 'Chest', thisWeek: 12 });
+    vi.useRealTimers();
+  });
 });

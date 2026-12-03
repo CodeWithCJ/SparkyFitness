@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { fetchStrengthVolume } from '../services/api/reportsApi';
+import { getTodayDate } from '../utils/dateUtils';
 import { strengthVolumeQueryKey } from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 
@@ -10,7 +11,7 @@ import { useRefetchOnFocus } from './useRefetchOnFocus';
  */
 export function useStrengthVolume() {
   const query = useQuery({
-    queryKey: strengthVolumeQueryKey(),
+    queryKey: strengthVolumeQueryKey(getTodayDate()),
     queryFn: fetchStrengthVolume,
   });
   useRefetchOnFocus(query.refetch);
