@@ -41,6 +41,7 @@ import {
   getActiveServerConfigId,
 } from './storage';
 import { queryClient } from '../hooks/queryClient';
+import { noteFastingSeenOffInBackground } from '../hooks/fastingReadGate';
 import { featureChoicesQueryKey } from '../hooks/queryKeys';
 import { refreshHealthSyncCache } from '../hooks/refreshHealthSyncCache';
 import { isBackfillRunning, markSyncInFlight } from './autoSyncCoordinator';
@@ -733,6 +734,10 @@ const stopFastingGoalAlertsInBackground = async (
     );
     return;
   }
+  // The app, if it runs in this JS runtime, may still have fasting as on in
+  // its cache: it schedules nothing until it has read fasting on again and
+  // then the fast.
+  noteFastingSeenOffInBackground();
   await stopFastGoalNotifications();
 };
 

@@ -12,8 +12,12 @@ import {
   useFastingPreferences,
   __resetFastingReconcileStateForTests,
 } from '../../src/hooks/useFasting';
+import { __resetFastingReadGateForTests } from '../../src/hooks/fastingReadGate';
 import { queryClient } from '../../src/hooks/queryClient';
-import { fastingCurrentQueryKey } from '../../src/hooks/queryKeys';
+import {
+  fastingCurrentQueryKey,
+  featureChoicesQueryKey,
+} from '../../src/hooks/queryKeys';
 import { useFeatureOnState } from '../../src/hooks/useFeatureOnState';
 import { useServerConnection } from '../../src/hooks/useServerConnection';
 import { __resetNotificationStateForTests } from '../../src/services/notifications';
@@ -90,6 +94,12 @@ function mockFeatureState(state: FeatureOnState) {
   return refetch;
 }
 
+/** The choices as the feature choices query holds them; the switch the
+ * reconciler reads is stubbed, but the read gate follows this query. */
+function fastingChoices(on: boolean) {
+  return { feature_choices: { mobile: { fasting: on } } };
+}
+
 function mockConnected(isConnected: boolean) {
   mockUseServerConnection.mockReturnValue({ isConnected } as never);
 }
@@ -117,6 +127,7 @@ function comeBackToForeground() {
 describe('FastingGoalReconciler', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
+    __resetFastingReadGateForTests();
     __resetNotificationStateForTests();
     __resetFastingReconcileStateForTests();
     await AsyncStorage.clear();
@@ -224,6 +235,9 @@ describe('FastingGoalReconciler', () => {
 
     // Off: the alerts stop. The fast read before stays in the cache.
     mockFeatureState('off');
+    act(() => {
+      queryClient.setQueryData(featureChoicesQueryKey, fastingChoices(false));
+    });
     view.rerender(<FastingGoalReconciler />);
     await waitFor(async () => expect(await storedRecord()).toBeNull());
     mockNotifications.scheduleNotificationAsync.mockClear();
@@ -231,6 +245,9 @@ describe('FastingGoalReconciler', () => {
     // On again, with only that cached fast: it may have ended meanwhile (on
     // the web), so nothing is scheduled from it, however often it is shown.
     mockFeatureState('on');
+    act(() => {
+      queryClient.setQueryData(featureChoicesQueryKey, fastingChoices(true));
+    });
     view.rerender(<FastingGoalReconciler />);
     await afterQueuedChanges();
     mockFast(

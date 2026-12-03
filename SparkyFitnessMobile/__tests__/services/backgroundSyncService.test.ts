@@ -21,6 +21,7 @@ import {
   hasStoredFastGoalNotification,
   stopFastGoalNotifications,
 } from '../../src/hooks/useFasting';
+import { noteFastingSeenOffInBackground } from '../../src/hooks/fastingReadGate';
 import * as i18nModule from '../../src/localization/i18n';
 import {
   listEntries,
@@ -92,6 +93,10 @@ jest.mock('../../src/services/oralCareReminderService', () => ({
 jest.mock('../../src/hooks/useFasting', () => ({
   hasStoredFastGoalNotification: jest.fn(() => Promise.resolve(false)),
   stopFastGoalNotifications: jest.fn(() => Promise.resolve()),
+}));
+
+jest.mock('../../src/hooks/fastingReadGate', () => ({
+  noteFastingSeenOffInBackground: jest.fn(),
 }));
 
 jest.mock('../../src/services/medicationNotificationHandler', () => ({
@@ -2119,6 +2124,7 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
     const mockFetchChoices = jest.mocked(fetchFeatureChoices);
     const mockHasStored = jest.mocked(hasStoredFastGoalNotification);
     const mockStop = jest.mocked(stopFastGoalNotifications);
+    const mockNoteOff = jest.mocked(noteFastingSeenOffInBackground);
     const mockReconcileBrushing = jest.mocked(reconcileOralCareReminders);
     const fastingOff = { feature_choices: { mobile: { fasting: false } } };
     // Only the alert preferences on: no medication or brushing reminders, so
@@ -2157,6 +2163,12 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
 
       expect(mockFetchChoices).toHaveBeenCalledTimes(1);
       expect(mockStop).toHaveBeenCalledTimes(1);
+      // The app, if open, schedules nothing until it has read fasting on
+      // again and then the fast.
+      expect(mockNoteOff).toHaveBeenCalledTimes(1);
+      expect(mockNoteOff.mock.invocationCallOrder[0]).toBeLessThan(
+        mockStop.mock.invocationCallOrder[0]
+      );
       // The preferences are never written.
       expect(useAppPreferencesStore.getState()).toMatchObject(alertsOnly);
     });
@@ -2169,6 +2181,7 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
 
       expect(mockFetchChoices).toHaveBeenCalledTimes(1);
       expect(mockStop).not.toHaveBeenCalled();
+      expect(mockNoteOff).not.toHaveBeenCalled();
     });
 
     test.each([
@@ -2223,6 +2236,7 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
       await triggerManualSync();
 
       expect(mockStop).not.toHaveBeenCalled();
+      expect(mockNoteOff).not.toHaveBeenCalled();
     });
 
     test('leaves them to the app when the account changes while the choices are read', async () => {
@@ -2236,6 +2250,7 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
       await triggerManualSync();
 
       expect(mockStop).not.toHaveBeenCalled();
+      expect(mockNoteOff).not.toHaveBeenCalled();
     });
 
     test('reads the choices once for brushing reminders and fasting alerts', async () => {
