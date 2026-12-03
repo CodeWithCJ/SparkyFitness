@@ -2525,8 +2525,9 @@ struct SetPill: View {
 }
 
 /// The line under the exercise's name: its equipment (or, without it, which
-/// set this is; a superset says who it alternates with) at the left and the
-/// set dots at the right.
+/// set this is; a superset says who it alternates with), led by the set type's
+/// coloured letter when it is not a normal set, at the left and the set dots at
+/// the right.
 private struct SetDetailRow: View {
     let step: WorkoutStep
     var onSelect: ((String) -> Void)?
@@ -2535,6 +2536,15 @@ private struct SetDetailRow: View {
 
     var body: some View {
         HStack(spacing: WatchStyle.m(8)) {
+            // W, D or F as on the phone, when the line shows the superset or
+            // equipment; without either the caption already names the type.
+            if step.supersetWith != nil || step.equipment != nil,
+               let letter = SetProgressRow.typeLetter(for: step) {
+                Text(verbatim: letter)
+                    .font(.system(size: WatchStyle.m(15), weight: .bold))
+                    .foregroundStyle(SetProgressRow.typeColor(for: step) ?? WatchStyle.grey)
+                    .padding(.trailing, -WatchStyle.m(4))
+            }
             FitName(
                 text: captionText,
                 size: 15,
@@ -2563,10 +2573,11 @@ private struct SetDetailRow: View {
 }
 
 /// Set progress: one dot per set of this exercise (filled in the screen's
-/// colour once logged, larger and white for the one on screen, orange for a
-/// warm-up) up to 6 sets, then text such as "Set 2/8". A tap on a dot moves
-/// to that set, which is how to go back to one or skip ahead; without
-/// `onSelect` the dots only show.
+/// colour once logged, larger and white for the one on screen; a warm-up, drop
+/// or failure set is in its type's colour once logged or on screen) up to 6
+/// sets, then text such as "Set 2/8". A tap on a dot moves to that set, which
+/// is how to go back to one or skip ahead; without `onSelect` the dots only
+/// show.
 private struct SetProgressRow: View {
     let step: WorkoutStep
     var onSelect: ((String) -> Void)?
@@ -2609,7 +2620,7 @@ private struct SetProgressRow: View {
             } else {
                 Text(step.label)
                     .font(.system(size: WatchStyle.m(14) * labelScale, weight: .semibold))
-                    .foregroundStyle(Self.isWarmup(step) ? Color.orange : tint.color)
+                    .foregroundStyle(Self.typeColor(for: step) ?? tint.color)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -2619,15 +2630,34 @@ private struct SetProgressRow: View {
     }
 
     private func dot(for set: WorkoutStep) -> some View {
-        let accent = Self.isWarmup(set) ? Color.orange : tint.color
+        let typeColor = Self.typeColor(for: set)
         let current = set.id == step.id
         let size = WatchStyle.m(current ? 8 : 6)
-        let fill: Color = current ? .white : (store.isCompleted(set) ? accent : Color.white.opacity(0.26))
+        let fill: Color = current
+            ? (typeColor ?? .white)
+            : (store.isCompleted(set) ? (typeColor ?? tint.color) : Color.white.opacity(0.26))
         return Circle().fill(fill).frame(width: size, height: size)
     }
 
-    private static func isWarmup(_ step: WorkoutStep) -> Bool {
-        step.plannedSet.setType?.lowercased() == "warmup"
+    /// The phone's set-type colours: amber-orange warm-up, violet drop, red
+    /// failure. Nil for a normal set.
+    static func typeColor(for step: WorkoutStep) -> Color? {
+        switch step.plannedSet.setType?.lowercased() {
+        case "warmup": return .orange
+        case "drop": return Color(red: 143 / 255, green: 102 / 255, blue: 204 / 255)
+        case "failure": return Color(red: 237 / 255, green: 94 / 255, blue: 99 / 255)
+        default: return nil
+        }
+    }
+
+    /// The phone's set-type letters (`setTypeLetter`); nil for a normal set.
+    static func typeLetter(for step: WorkoutStep) -> String? {
+        switch step.plannedSet.setType?.lowercased() {
+        case "warmup": return "W"
+        case "drop": return "D"
+        case "failure": return "F"
+        default: return nil
+        }
     }
 
     /// "Set 2 of 3", "Warm-up 1 of 2"…
