@@ -1,4 +1,4 @@
-import { getClient, getSystemClient } from '../db/poolManager.js';
+import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 
 // Name/brand key for duplicate detection: lower case, letters and digits only,
@@ -127,6 +127,7 @@ export interface MergeFoodsResult {
   moved_favorites: number;
   moved_recipe_mappings: number;
   moved_water_containers: number;
+  moved_action_tags: number;
   barcode_copied: boolean;
 }
 
@@ -148,46 +149,6 @@ export class MergeFoodsError extends Error {
   }
 }
 
-// The given foods that rows of another account still reference.
-async function foodsUsedByOtherAccounts(
-  foodIds: string[],
-  userId: string
-): Promise<string[]> {
-  const system = await getSystemClient();
-  try {
-    const result = await system.query(
-      `SELECT DISTINCT food_id FROM (
-         SELECT food_id FROM food_entries
-           WHERE food_id = ANY($1::uuid[]) AND user_id <> $2
-         UNION ALL
-         SELECT mf.food_id FROM meal_foods mf JOIN meals m ON m.id = mf.meal_id
-           WHERE mf.food_id = ANY($1::uuid[]) AND m.user_id <> $2
-         UNION ALL
-         SELECT food_id FROM meal_plans
-           WHERE food_id = ANY($1::uuid[]) AND user_id <> $2
-         UNION ALL
-         SELECT a.food_id FROM meal_plan_template_assignments a
-           JOIN meal_plan_templates t ON t.id = a.template_id
-           WHERE a.food_id = ANY($1::uuid[]) AND t.user_id <> $2
-         UNION ALL
-         SELECT food_id FROM recipe_food_mappings
-           WHERE food_id = ANY($1::uuid[]) AND user_id <> $2
-         UNION ALL
-         SELECT linked_food_id FROM user_water_containers
-           WHERE linked_food_id = ANY($1::uuid[]) AND user_id <> $2
-         UNION ALL
-         SELECT food_id FROM food_favorites
-           WHERE food_id = ANY($1::uuid[]) AND user_id <> $2
-       ) refs
-       ORDER BY food_id`,
-      [foodIds, userId]
-    );
-    return result.rows.map((row: { food_id: string }) => row.food_id);
-  } finally {
-    system.release();
-  }
-}
-
 /**
  * Folds duplicate foods into one, in one transaction. The removed foods'
  * variants move to the kept food (never as its default, and with their ids,
@@ -196,11 +157,11 @@ async function foodsUsedByOtherAccounts(
  *
  * Only the profile's own, non-public foods can be merged, and only while no
  * other account uses the removed ones (a family member may have logged,
- * planned or saved one in their own account). Changing their rows is not
- * this user's to do, and deleting the food would cascade into them, so the
- * merge is refused, as deleteFood hides such a food instead of deleting it.
- * Everything else runs on the user's own connection, under row-level
- * security. Diary entries keep their stored name and nutrition, so no day's
+ * planned or saved one in their own account, or put it on an action tag).
+ * Changing their rows is not this user's to do, and deleting the food would
+ * cascade into them, so the merge is refused. Everything runs on the user's
+ * own connection, under row-level security; the check for other accounts is
+ * the SECURITY DEFINER function foods_used_by_other_accounts. Diary entries keep their stored name and nutrition, so no day's
  * totals change.
  */
 async function mergeFoods(
@@ -259,15 +220,21 @@ async function mergeFoods(
       );
     }
 
-    // Row-level security hides other accounts' rows, so this one read goes
-    // through the system client. The FOR UPDATE above holds the foods, so no
-    // new reference to them can be added before the delete.
-    const usedElsewhere = await foodsUsedByOtherAccounts(removeIds, userId);
+    // Row-level security hides other accounts' rows; this function sees them
+    // but only answers for the profile's own foods. The FOR UPDATE above
+    // holds the foods, so no new foreign key reference to them can be added
+    // before the delete (an action tag stores the id in JSON, without one).
+    const usedElsewhere: string[] = (
+      await client.query(
+        'SELECT food_id FROM foods_used_by_other_accounts($1::uuid[]) AS food_id',
+        [removeIds]
+      )
+    ).rows.map((row: { food_id: string }) => row.food_id);
     if (usedElsewhere.length > 0) {
       const one = usedElsewhere.length === 1;
       throw new MergeFoodsError(
         'FORBIDDEN',
-        `Another account uses ${usedElsewhere.join(', ')}: a family member logged, planned or saved ${one ? 'it' : 'them'} in their own account. Merging would change their data, so nothing was merged. Merge the other foods and leave ${one ? 'this one' : 'these'} as ${one ? 'it is' : 'they are'}.`
+        `Another account uses ${usedElsewhere.join(', ')}: a family member logged, planned or saved ${one ? 'it' : 'them'} in their own account, or put ${one ? 'it' : 'them'} on an action tag. Merging would change their data, so nothing was merged. Merge the other foods and leave ${one ? 'this one' : 'these'} as ${one ? 'it is' : 'they are'}.`
       );
     }
 
@@ -347,6 +314,17 @@ async function mergeFoods(
       `UPDATE user_water_containers SET linked_food_id = $1
        WHERE linked_food_id = ANY($2::uuid[])`
     );
+    // A food action tag names the food and one of its servings; the
+    // serving moved with its id, so only the food id changes. Only this
+    // profile's tags are visible here, and other accounts' tags were
+    // refused above.
+    const movedActionTags = await repoint(
+      `UPDATE action_tags
+       SET action = jsonb_set(action, '{food_id}', to_jsonb($1::text)),
+           updated_at = now()
+       WHERE action->>'type' = 'food'
+         AND lower(action->>'food_id') = ANY($2::text[])`
+    );
     // A favorite moves unless the kept food is a favorite already; the
     // removed foods' own rows go with them (ON DELETE CASCADE).
     const movedFavorites = await repoint(
@@ -392,6 +370,7 @@ async function mergeFoods(
       moved_favorites: movedFavorites,
       moved_recipe_mappings: movedRecipeMappings,
       moved_water_containers: movedContainers,
+      moved_action_tags: movedActionTags,
       barcode_copied: barcodeCopied,
     };
   } catch (error) {

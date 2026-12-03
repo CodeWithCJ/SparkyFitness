@@ -7203,6 +7203,7 @@ describe('list_frequent_foods, find_duplicate_foods and merge_foods', () => {
       moved_favorites: 0,
       moved_recipe_mappings: 0,
       moved_water_containers: 0,
+      moved_action_tags: 0,
       barcode_copied: false,
     });
     const result = await tools.sparky_manage_food.execute!(
@@ -7233,6 +7234,7 @@ describe('list_frequent_foods, find_duplicate_foods and merge_foods', () => {
       moved_favorites: 1,
       moved_recipe_mappings: 0,
       moved_water_containers: 0,
+      moved_action_tags: 0,
       barcode_copied: true,
     });
 

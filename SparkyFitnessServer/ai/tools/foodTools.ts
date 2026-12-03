@@ -1205,7 +1205,7 @@ Actions:
 - get_water_history(start_date?, end_date?)
 - list_frequent_foods(days?, limit?, offset?) — the saved foods the user logged most in the last days (default ${FOOD_USAGE_WINDOW_DAYS}), with counts and last date.
 - find_duplicate_foods(food_name?) — read-only: groups the user's own foods that share a name and brand (case, spaces and punctuation ignored), with nutrition and how often each was logged.
-- merge_foods(keep_food_id, remove_food_ids) — folds duplicates into keep_food_id: their servings, diary entries, meal templates, meal plans and plan templates, favorites, recipe import mappings and water containers move to it, and the duplicates are deleted. Refused for a food another account (a family member) logged, planned or saved in their own account. Their notes, photos and provider links are not kept. Up to 20 ids. Own, non-public foods only; not in a family member's account. Logged entries keep their stored nutrition. No undo: show the user what will be merged and get a yes first.`,
+- merge_foods(keep_food_id, remove_food_ids) — folds duplicates into keep_food_id: their servings, diary entries, meal templates, meal plans and plan templates, favorites, recipe import mappings, water containers and action tags move to it, and the duplicates are deleted. Refused for a food another account (a family member) logged, planned, saved or put on an action tag in their own account. Their notes, photos and provider links are not kept. Up to 20 ids. Own, non-public foods only; not in a family member's account. Logged entries keep their stored nutrition. No undo: show the user what will be merged and get a yes first.`,
       inputSchema: manageFoodInput,
       execute: async (rawArgs) => {
         const normalized = normalizeActionArgs(
@@ -1609,6 +1609,7 @@ Actions:
                       'water container',
                       'water containers',
                     ],
+                    [merged.moved_action_tags, 'action tag', 'action tags'],
                   ] as const
                 )
                   .filter(([n]) => n > 0)

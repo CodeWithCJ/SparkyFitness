@@ -101,6 +101,26 @@ describe.runIf(RUN)('food usage search and merge', () => {
     }
   };
 
+  const addFoodTag = async (owner: string, foodId: string, variantId: string) =>
+    (
+      await db.query(
+        `INSERT INTO public.action_tags (user_id, tag_code, label, action)
+         VALUES ($1, $2, 'Snack', $3) RETURNING id`,
+        [
+          owner,
+          randomUUID().replace(/-/g, ''),
+          {
+            type: 'food',
+            food_id: foodId,
+            variant_id: variantId,
+            quantity: 1,
+            unit: 'g',
+            meal: 'auto',
+          },
+        ]
+      )
+    ).rows[0].id as string;
+
   const cleanUp = async () => {
     for (const id of [userId, otherId]) {
       await db.query('DELETE FROM public.food_entries WHERE user_id = $1', [
@@ -440,6 +460,8 @@ describe.runIf(RUN)('food usage search and merge', () => {
           [userId, r1]
         )
       ).rows[0].id;
+      // A food action tag, its id stored in upper case.
+      const tagId = await addFoodTag(userId, r1.toUpperCase(), r1Variant);
 
       // Upper-case ids are valid UUIDs too.
       const result = await mergeFoods(userId, keep.toUpperCase(), [
@@ -455,6 +477,7 @@ describe.runIf(RUN)('food usage search and merge', () => {
         moved_diary_entries: 3,
         moved_meal_items: 2,
         moved_favorites: 0,
+        moved_action_tags: 1,
         barcode_copied: true,
       });
       const foods = await db.query(
@@ -501,6 +524,17 @@ describe.runIf(RUN)('food usage search and merge', () => {
         [userId]
       );
       expect(favorites.rows).toEqual([{ food_id: keep }]);
+      // The tag names the kept food and the serving that moved to it.
+      const tag = await db.query(
+        'SELECT action FROM public.action_tags WHERE id = $1',
+        [tagId]
+      );
+      expect(tag.rows[0].action).toMatchObject({
+        type: 'food',
+        food_id: keep,
+        variant_id: r1Variant,
+        quantity: 1,
+      });
     });
 
     it('refuses, changing nothing, when another account uses a removed food', async () => {
@@ -508,7 +542,10 @@ describe.runIf(RUN)('food usage search and merge', () => {
       const logged = await addFood(userId, `${word} rice`);
       const starred = await addFood(userId, `${word} RICE`);
       const free = await addFood(userId, `${word} Rice.`);
+      const tagged = await addFood(userId, `${word} rice!`);
+      const taggedVariant = await addVariant(tagged, 130);
       await log(userId, logged, 1);
+      await addFoodTag(otherId, tagged, taggedVariant); // on their own tag
       await log(otherId, logged, 1); // logged in their own diary
       await db.query(
         'INSERT INTO public.food_favorites (user_id, food_id) VALUES ($1, $2)',
@@ -518,20 +555,23 @@ describe.runIf(RUN)('food usage search and merge', () => {
       const error = await mergeFoods(userId, keep, [
         logged,
         starred,
+        tagged,
         free,
       ]).catch((e) => e);
       expect(error).toBeInstanceOf(MergeFoodsError);
       expect(error.code).toBe('FORBIDDEN');
-      expect(error.message).toContain([logged, starred].sort().join(', '));
+      expect(error.message).toContain(
+        [logged, starred, tagged].sort().join(', ')
+      );
       expect(error.message).not.toContain(free);
       expect(error.message).not.toContain('delete_food');
 
       // Nothing changed, for either account.
       const left = await db.query(
         'SELECT id FROM public.foods WHERE id = ANY($1::uuid[])',
-        [[keep, logged, starred, free]]
+        [[keep, logged, starred, tagged, free]]
       );
-      expect(left.rowCount).toBe(4);
+      expect(left.rowCount).toBe(5);
       const entries = await db.query(
         'SELECT user_id FROM public.food_entries WHERE food_id = $1',
         [logged]
@@ -541,6 +581,33 @@ describe.runIf(RUN)('food usage search and merge', () => {
       // The foods no one else uses still merge.
       const merged = await mergeFoods(userId, keep, [free]);
       expect(merged.removed_food_ids).toEqual([free]);
+    });
+
+    it("answers the other-accounts check only for the current profile's foods", async () => {
+      const mine = await addFood(userId, `${word} Beans`);
+      const theirs = await addFood(otherId, `${word} beans`);
+      await log(otherId, mine, 1);
+      await log(userId, theirs, 1);
+      const ask = async (asUser: string) => {
+        await db.query('BEGIN');
+        try {
+          await db.query("SELECT set_config('app.user_id', $1, true)", [
+            asUser,
+          ]);
+          return (
+            await db.query(
+              'SELECT food_id FROM public.foods_used_by_other_accounts($1::uuid[]) AS food_id',
+              [[mine, theirs]]
+            )
+          ).rows.map((r: { food_id: string }) => r.food_id);
+        } finally {
+          await db.query('ROLLBACK');
+        }
+      };
+      // Each account learns only about its own food, never the other's.
+      expect(await ask(userId)).toEqual([mine]);
+      expect(await ask(otherId)).toEqual([theirs]);
+      expect(await ask(randomUUID())).toEqual([]);
     });
 
     it('repoints every table that references foods or food_variants', async () => {

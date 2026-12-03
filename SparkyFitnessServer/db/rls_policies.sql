@@ -479,6 +479,43 @@ AS $function$
   );
 $function$;
 
+-- Foods: which of these foods, all owned by the current profile, does another
+-- account still use (a family member logged, planned or saved one in their
+-- own account, or put it on an action tag)? merge_foods refuses to merge such
+-- a food. SECURITY DEFINER because those rows are hidden by their owners'
+-- policies; it only answers for the caller's own foods and returns ids only.
+CREATE OR REPLACE FUNCTION public.foods_used_by_other_accounts(p_food_ids uuid[]) RETURNS SETOF uuid
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+  SELECT f.id FROM public.foods f
+  WHERE f.id = ANY(p_food_ids)
+    AND f.user_id = current_user_id()
+    AND (
+      EXISTS (SELECT 1 FROM public.food_entries e
+               WHERE e.food_id = f.id AND e.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.meal_foods mf
+                   JOIN public.meals m ON m.id = mf.meal_id
+                  WHERE mf.food_id = f.id AND m.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.meal_plans p
+                  WHERE p.food_id = f.id AND p.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.meal_plan_template_assignments a
+                   JOIN public.meal_plan_templates t ON t.id = a.template_id
+                  WHERE a.food_id = f.id AND t.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.recipe_food_mappings r
+                  WHERE r.food_id = f.id AND r.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.user_water_containers w
+                  WHERE w.linked_food_id = f.id AND w.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.food_favorites fav
+                  WHERE fav.food_id = f.id AND fav.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.action_tags tag
+                  WHERE tag.action->>'type' = 'food'
+                    AND lower(tag.action->>'food_id') = f.id::text
+                    AND tag.user_id <> f.user_id)
+    )
+  ORDER BY f.id;
+$function$;
+
 -- Step 4: Define generic policy creation functions.
 CREATE OR REPLACE FUNCTION create_owner_policy(table_name text, id_column text DEFAULT 'user_id') RETURNS void
 LANGUAGE plpgsql
