@@ -937,7 +937,9 @@ function formatDuplicateFoods(
   filtered: boolean
 ) {
   if (rows.length === 0 && !truncated) {
-    return 'No duplicate foods found: none of your own foods share a name and brand.';
+    return filtered
+      ? 'No duplicate foods match that name. Call find_duplicate_foods without food_name to list all of them.'
+      : 'No duplicate foods found: none of your own foods share a name and brand.';
   }
   const groups = new Map<string, DuplicateFoodRow[]>();
   for (const row of rows) {
@@ -1612,7 +1614,7 @@ Actions:
                   .map(([n, one, many]) => count(n, one, many));
                 const removed = merged.removed_food_ids.length;
                 return formatConfirmation(
-                  `Merged ${count(removed, 'food', 'foods')} into ${merged.keep_food_id} and deleted ${removed === 1 ? 'it' : 'them'}.${moved.length > 0 ? ` Moved to the kept food: ${moved.join(', ')}.` : ` Nothing referenced ${removed === 1 ? 'it' : 'them'}.`}${merged.barcode_copied ? ` The kept food took over ${removed === 1 ? 'its' : 'their'} barcode.` : ''} Logged diary entries keep their stored name and nutrition.`
+                  `Merged ${count(removed, 'food', 'foods')} into ${merged.keep_food_id} and deleted ${removed === 1 ? 'it' : 'them'}.${moved.length > 0 ? ` Moved to the kept food: ${moved.join(', ')}.` : ` Nothing referenced ${removed === 1 ? 'it' : 'them'}.`}${merged.barcode_copied ? ` The kept food took over ${removed === 1 ? 'its' : 'their'} barcode.` : ''} Logged diary entries keep their stored name and nutrition.${merged.other_account_rows > 0 ? ` ${merged.other_account_rows} of the moved rows belong to family members who used the food in their own account; they now point at the kept food and are otherwise unchanged.` : ''}`
                 );
               } catch (error) {
                 if (error instanceof MergeFoodsError) {

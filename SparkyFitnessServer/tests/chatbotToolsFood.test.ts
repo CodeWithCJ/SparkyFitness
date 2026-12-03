@@ -7098,6 +7098,20 @@ describe('list_frequent_foods, find_duplicate_foods and merge_foods', () => {
     expect(result).toContain('ask the user which one to keep');
   });
 
+  it('says no group matched when a filter finds no duplicates', async () => {
+    vi.mocked(foodRepository.findDuplicateFoods).mockResolvedValue({
+      rows: [],
+      truncated: false,
+    });
+    const result = await tools.sparky_manage_food.execute!(
+      { action: 'find_duplicate_foods', food_name: 'kefir' } as any,
+      opts
+    );
+    expect(result).toBe(
+      'No duplicate foods match that name. Call find_duplicate_foods without food_name to list all of them.'
+    );
+  });
+
   it('says so when there are no duplicates', async () => {
     vi.mocked(foodRepository.findDuplicateFoods).mockResolvedValue({
       rows: [],
@@ -7189,6 +7203,7 @@ describe('list_frequent_foods, find_duplicate_foods and merge_foods', () => {
       moved_favorites: 0,
       moved_recipe_mappings: 0,
       moved_water_containers: 0,
+      other_account_rows: 0,
       barcode_copied: false,
     });
     const result = await tools.sparky_manage_food.execute!(
@@ -7219,6 +7234,7 @@ describe('list_frequent_foods, find_duplicate_foods and merge_foods', () => {
       moved_favorites: 1,
       moved_recipe_mappings: 0,
       moved_water_containers: 0,
+      other_account_rows: 3,
       barcode_copied: true,
     });
 
@@ -7235,7 +7251,7 @@ describe('list_frequent_foods, find_duplicate_foods and merge_foods', () => {
       FOOD_ID_2,
     ]);
     expect(result).toBe(
-      `✅ Merged 1 food into ${FOOD_ID} and deleted it. Moved to the kept food: 7 diary entries, 1 serving, 1 favorite. The kept food took over its barcode. Logged diary entries keep their stored name and nutrition.`
+      `✅ Merged 1 food into ${FOOD_ID} and deleted it. Moved to the kept food: 7 diary entries, 1 serving, 1 favorite. The kept food took over its barcode. Logged diary entries keep their stored name and nutrition. 3 of the moved rows belong to family members who used the food in their own account; they now point at the kept food and are otherwise unchanged.`
     );
   });
 

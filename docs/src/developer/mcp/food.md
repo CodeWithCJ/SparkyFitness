@@ -38,7 +38,7 @@ The `sparky_manage_food` tool supports the following actions:
     - `food_name` (string, optional): Only list groups where a food's name, or brand and name, contain this text (case, spaces and punctuation ignored).
 
 ### `merge_foods`
-- **Description:** Folds duplicate foods into one, in one transaction. The removed foods' serving variants move to the kept food (not as its default). Diary entries, meal template items, meal plans, meal plan templates, favorites, recipe import mappings and water containers that point at a removed food point at the kept one, also for family members who used it. The removed foods are then deleted. If the kept food has no barcode it takes one from a removed food; if it has no default serving, a removed food's default serving becomes its default.
+- **Description:** Folds duplicate foods into one, in one transaction. The removed foods' serving variants move to the kept food (not as its default). Diary entries, meal template items, meal plans, meal plan templates, favorites, recipe import mappings and water containers that point at a removed food point at the kept one, also for family members who used it. The result says how many of the moved rows belong to other accounts. The removed foods are then deleted. If the kept food has no barcode it takes one from a removed food; if it has no default serving, a removed food's default serving becomes its default.
 - **Parameters:**
     - `keep_food_id` (string): UUID of the food to keep.
     - `remove_food_ids` (string[]): UUIDs of the duplicates, 1 to 20. A comma-separated or JSON array string is accepted.

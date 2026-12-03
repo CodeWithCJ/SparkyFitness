@@ -427,6 +427,37 @@ describe.runIf(RUN)('food usage search and merge', () => {
          VALUES ($1, $2, $3, 50, 'g')`,
         [mealId, r1, r1Variant]
       );
+      // A family member's own meal with the removed food and serving.
+      const otherMealId = (
+        await db.query(
+          "INSERT INTO public.meals (user_id, name) VALUES ($1, 'Their bowl') RETURNING id",
+          [otherId]
+        )
+      ).rows[0].id;
+      await db.query(
+        `INSERT INTO public.meal_foods (meal_id, food_id, variant_id, quantity, unit)
+         VALUES ($1, $2, $3, 80, 'g')`,
+        [otherMealId, r1, r1Variant]
+      );
+      // A meal item with no serving set uses its food's default one.
+      await db.query(
+        `INSERT INTO public.meal_foods (meal_id, food_id, quantity, unit)
+         VALUES ($1, $2, 1, 'serving')`,
+        [mealId, r1]
+      );
+      const containerId = (
+        await db.query(
+          `INSERT INTO public.user_water_containers (user_id, name, volume, unit, linked_food_id)
+           VALUES ($1, 'Oat drink', 250, 'ml', $2) RETURNING id`,
+          [userId, r1]
+        )
+      ).rows[0].id;
+      // They favorite the kept food already, so their favorite of r1 moves
+      // nothing and is not counted.
+      await db.query(
+        'INSERT INTO public.food_favorites (user_id, food_id) VALUES ($1, $2), ($1, $3)',
+        [otherId, keep, r1]
+      );
 
       // Upper-case ids are valid UUIDs too.
       const result = await mergeFoods(userId, keep.toUpperCase(), [
@@ -440,8 +471,9 @@ describe.runIf(RUN)('food usage search and merge', () => {
         removed_food_ids: [r1, r2],
         moved_variants: 1,
         moved_diary_entries: 3,
-        moved_meal_items: 1,
+        moved_meal_items: 3,
         moved_favorites: 0,
+        other_account_rows: 2,
         barcode_copied: true,
       });
       const foods = await db.query(
@@ -467,9 +499,35 @@ describe.runIf(RUN)('food usage search and merge', () => {
         'SELECT food_id, variant_id FROM public.meal_foods WHERE meal_id = $1',
         [mealId]
       );
+      // Both keep r1's serving, not the kept food's default.
       expect(mealFoods.rows).toEqual([
         { food_id: keep, variant_id: r1Variant },
+        { food_id: keep, variant_id: r1Variant },
       ]);
+      const container = await db.query(
+        'SELECT linked_food_id, linked_variant_id FROM public.user_water_containers WHERE id = $1',
+        [containerId]
+      );
+      expect(container.rows).toEqual([
+        { linked_food_id: keep, linked_variant_id: r1Variant },
+      ]);
+      // The family member's rows only point elsewhere: same serving, same
+      // stored diary name and nutrition.
+      const theirMeal = await db.query(
+        'SELECT food_id, variant_id, quantity FROM public.meal_foods WHERE meal_id = $1',
+        [otherMealId]
+      );
+      expect(theirMeal.rows).toEqual([
+        { food_id: keep, variant_id: r1Variant, quantity: 80 },
+      ]);
+      const theirEntry = await db.query(
+        'SELECT food_id, food_name, calories FROM public.food_entries WHERE user_id = $1 AND food_id = $2',
+        [otherId, keep]
+      );
+      expect(theirEntry.rows).toMatchObject([
+        { food_id: keep, food_name: 'Logged name' },
+      ]);
+      expect(Number(theirEntry.rows[0].calories)).toBe(50);
       const favorites = await db.query(
         'SELECT food_id FROM public.food_favorites WHERE user_id = $1 AND food_id IS NOT NULL',
         [userId]

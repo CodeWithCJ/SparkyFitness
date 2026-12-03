@@ -127,6 +127,9 @@ export interface MergeFoodsResult {
   moved_favorites: number;
   moved_recipe_mappings: number;
   moved_water_containers: number;
+  // Of the moved references, how many belong to other accounts (family
+  // members who used the food in their own account).
+  other_account_rows: number;
   barcode_copied: boolean;
 }
 
@@ -156,9 +159,13 @@ export class MergeFoodsError extends Error {
  *
  * Only the profile's own, non-public foods can be merged. References are
  * repointed for every account, not only this one (a family member may have
- * logged or planned the food); otherwise deleting the food would cascade away
- * their meal items and plans. Diary entries keep their stored name and
- * nutrition, so no day's totals change.
+ * logged or planned the food in their own account). That change only moves a
+ * pointer: the kept food has the same owner and visibility, serving ids stay
+ * the same, and diary entries keep their stored name and nutrition, so no
+ * day's totals change. Refusing instead would block the merge for good (the
+ * owner cannot edit those rows), and hiding the removed food as deleteFood
+ * does would leave their meal items on a food whose servings have moved.
+ * The result says how many of the moved rows were other accounts'.
  */
 async function mergeFoods(
   userId: string,
@@ -218,6 +225,37 @@ async function mergeFoods(
       );
     }
 
+    // Rows of other accounts that the repoint below moves, for the result
+    // and the log.
+    const otherAccountRows = Number(
+      (
+        await client.query(
+          `SELECT
+             (SELECT COUNT(*) FROM food_entries
+               WHERE food_id = ANY($1::uuid[]) AND user_id <> $2)
+           + (SELECT COUNT(*) FROM meal_foods mf JOIN meals m ON m.id = mf.meal_id
+               WHERE mf.food_id = ANY($1::uuid[]) AND m.user_id <> $2)
+           + (SELECT COUNT(*) FROM meal_plans
+               WHERE food_id = ANY($1::uuid[]) AND user_id <> $2)
+           + (SELECT COUNT(*) FROM meal_plan_template_assignments a
+               JOIN meal_plan_templates t ON t.id = a.template_id
+               WHERE a.food_id = ANY($1::uuid[]) AND t.user_id <> $2)
+           + (SELECT COUNT(*) FROM recipe_food_mappings
+               WHERE food_id = ANY($1::uuid[]) AND user_id <> $2)
+           + (SELECT COUNT(*) FROM user_water_containers
+               WHERE linked_food_id = ANY($1::uuid[]) AND user_id <> $2)
+           + (SELECT COUNT(DISTINCT ff.user_id) FROM food_favorites ff
+               WHERE ff.food_id = ANY($1::uuid[]) AND ff.user_id <> $2
+                 AND NOT EXISTS (
+                   SELECT 1 FROM food_favorites k
+                   WHERE k.user_id = ff.user_id AND k.food_id = $3
+                 ))
+           AS n`,
+          [removeIds, userId, keepFoodId]
+        )
+      ).rows[0].n
+    );
+
     const params = [keepFoodId, removeIds];
     const repoint = async (sql: string) =>
       (await client.query(sql, params)).rowCount ?? 0;
@@ -243,6 +281,24 @@ async function mergeFoods(
             [removeIds]
           )
         ).rows[0]?.id;
+    // A meal item, template item or water container without a serving uses
+    // its food's default one. Pin it to the removed food's serving first, so
+    // it does not switch to the kept food's default once it is repointed.
+    // (meal_plans and recipe_food_mappings always name a serving.)
+    for (const [table, foodCol, variantCol] of [
+      ['meal_foods', 'food_id', 'variant_id'],
+      ['meal_plan_template_assignments', 'food_id', 'variant_id'],
+      ['user_water_containers', 'linked_food_id', 'linked_variant_id'],
+    ]) {
+      await client.query(
+        `UPDATE ${table} r SET ${variantCol} = (
+           SELECT v.id FROM food_variants v WHERE v.food_id = r.${foodCol}
+           ORDER BY v.is_default DESC, v.updated_at DESC, v.id LIMIT 1
+         )
+         WHERE r.${foodCol} = ANY($1::uuid[]) AND r.${variantCol} IS NULL`,
+        [removeIds]
+      );
+    }
     const movedVariants = await repoint(
       `UPDATE food_variants SET food_id = $1, is_default = FALSE
        WHERE food_id = ANY($2::uuid[])`
@@ -306,7 +362,7 @@ async function mergeFoods(
     await client.query('COMMIT');
     log(
       'info',
-      `Merged foods ${removeIds.join(', ')} into ${keepFoodId} for user ${userId}`
+      `Merged foods ${removeIds.join(', ')} into ${keepFoodId} for user ${userId}; ${otherAccountRows} rows of other accounts repointed`
     );
     return {
       keep_food_id: keepFoodId,
@@ -319,6 +375,7 @@ async function mergeFoods(
       moved_favorites: movedFavorites,
       moved_recipe_mappings: movedRecipeMappings,
       moved_water_containers: movedContainers,
+      other_account_rows: otherAccountRows,
       barcode_copied: barcodeCopied,
     };
   } catch (error) {
