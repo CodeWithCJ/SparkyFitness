@@ -13,7 +13,7 @@ SparkyFitness provides a comprehensive, generic symptom and episode tracking eng
 * **Visual Location Maps**: Tappable SVG head and body maps with multi-region selection and chip fallbacks.
 * **Triggers & Relief**: Track custom and built-in triggers, relief methods, and medication effectiveness (*Helped*, *Partly*, *Didn't help*). On the website the form offers medications to link only while Medications is turned on in **Settings → Features**; an entry that already has one keeps it.
 * **Auto-Correlated Context**: Automatically surfaces day-before (D-1) and day-of (D0) food names, water, sleep, exercise, medication logs, and cycle phase without duplicate entry.
-* **Reports & Clinician Export**: View monthly symptom days, acute-medication days with overuse cautions, episode comparison tables, and doctor-ready exports.
+* **Reports & Clinician Export**: View monthly symptom days, acute-medication days with overuse cautions, episode comparison tables, and doctor-ready exports. The CSV export writes anything a spreadsheet would read as a formula, such as a food or trigger name starting with `=`, `+`, `-` or `@` (a single number is left as it is), with an apostrophe in front, so it opens as text; some programs, such as LibreOffice, show that apostrophe.
 
 ---
 
