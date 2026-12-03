@@ -63,7 +63,7 @@ body:
     id: server_version
     attributes:
       label: Server version
-      description: Found in the web app under Settings → About, or in your Docker image tag.
+      description: Shown in the web app's page footer (SparkyFitness v...), which opens the About dialog, or in your Docker image tag.
       placeholder: e.g. v0.16.5.0
     validations:
       required: true
