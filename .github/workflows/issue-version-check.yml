@@ -93,14 +93,6 @@ jobs:
               const match = (issue.body || '').match(/###\s+Are you on the latest release of everything you use\?[^\n]*\n([\s\S]*?)(?=\n###|$)/i);
               if (!match || !match[1].trim().startsWith("No, I'm on an older version")) continue;
 
-              const events = await github.paginate(github.rest.issues.listEvents, {
-                owner, repo, issue_number: issue.number, per_page: 100,
-              });
-              const labeled = events.filter(e => e.event === 'labeled' && e.label && e.label.name === LABEL);
-              if (labeled.length === 0) continue;
-              const labeledAt = new Date(labeled[labeled.length - 1].created_at).getTime();
-              if (labeledAt > cutoff) continue;
-
               // Re-read right before closing: the reporter may have switched the
               // answer to "Yes" or the label may have been removed since the list.
               const { data: fresh } = await github.rest.issues.get({
@@ -111,6 +103,17 @@ jobs:
                 || !(fresh.labels || []).some(l => l.name === LABEL)
                 || !freshMatch
                 || !freshMatch[1].trim().startsWith("No, I'm on an older version")) continue;
+
+              // Time the grace period from the label application that is still
+              // present, read after the fresh check: the answer may have gone
+              // Yes -> No since the list was read, which adds a new label.
+              const events = await github.paginate(github.rest.issues.listEvents, {
+                owner, repo, issue_number: issue.number, per_page: 100,
+              });
+              const labeled = events.filter(e => e.event === 'labeled' && e.label && e.label.name === LABEL);
+              if (labeled.length === 0) continue;
+              const labeledAt = new Date(labeled[labeled.length - 1].created_at).getTime();
+              if (labeledAt > cutoff) continue;
 
               await github.rest.issues.createComment({
                 owner,
