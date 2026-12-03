@@ -466,6 +466,7 @@ describe('measureWatchIndoorTest', () => {
       {
         distanceMeters: 5400,
         activeSeconds: 1800,
+        planCompleted: true,
         distanceSeries: series(1800),
       },
       2
@@ -484,6 +485,7 @@ describe('measureWatchIndoorTest', () => {
       {
         distanceMeters: 4800,
         activeSeconds: 1600,
+        planCompleted: true,
         distanceSeries: series(1600),
       },
       null
@@ -498,6 +500,7 @@ describe('measureWatchIndoorTest', () => {
         {
           distanceMeters: 3000,
           activeSeconds: 1000,
+          planCompleted: true,
           distanceSeries: series(1000),
         },
         null
@@ -508,7 +511,12 @@ describe('measureWatchIndoorTest', () => {
   it('reads the Cooper distance at exactly 12 minutes', () => {
     const measured = measureWatchIndoorTest(
       'cooper',
-      { distanceMeters: 2400, activeSeconds: 800, distanceSeries: series(800) },
+      {
+        distanceMeters: 2400,
+        activeSeconds: 800,
+        planCompleted: true,
+        distanceSeries: series(800),
+      },
       1
     );
     expect(measured).toMatchObject({
@@ -523,6 +531,7 @@ describe('measureWatchIndoorTest', () => {
       {
         distanceMeters: 5400,
         activeSeconds: 1800,
+        planCompleted: true,
         distanceSeries: series(1800),
       },
       1
@@ -541,43 +550,93 @@ describe('measureWatchIndoorTest', () => {
         {
           distanceMeters: 1500,
           activeSeconds: 500,
+          planCompleted: true,
           distanceSeries: series(500),
         },
         1
       )
     ).toBeNull();
   });
+
+  it('leaves a 4.5 km run that ended before the plan was done an ordinary run', () => {
+    expect(
+      measureWatchIndoorTest(
+        '5k',
+        {
+          distanceMeters: 4500,
+          activeSeconds: 1500,
+          planCompleted: false,
+          distanceSeries: series(1500),
+        },
+        0
+      )
+    ).toBeNull();
+  });
 });
 
 describe('measureWatchOutdoorTest', () => {
+  // 3 m/s: 5000 m at 1666.7 s.
+  const series = (seconds: number) =>
+    Array.from({ length: Math.floor(seconds / 10) }, (_, i) => [
+      (i + 1) * 10,
+      (i + 1) * 30,
+    ]);
+
   it('reads the route when it reaches 5 km', () => {
     const measured = measureWatchOutdoorTest(
       '5k',
-      { distanceMeters: 5010, activeSeconds: 1700, planCompleted: true },
+      {
+        distanceMeters: 5010,
+        activeSeconds: 1700,
+        planCompleted: true,
+        distanceSeries: series(1700),
+      },
       steadyRun(1800, 3)
     );
     expect(measured).toMatchObject({ distanceMeters: 5000 });
     expect(measured?.durationSeconds).toBe(1667);
   });
 
-  it('counts a completed 5K whose route falls short, scaled to the watch distance', () => {
+  it('times a completed 5K whose route falls short at the watch distance mark, not the whole run', () => {
     const measured = measureWatchOutdoorTest(
       '5k',
-      { distanceMeters: 5000, activeSeconds: 1700, planCompleted: true },
+      {
+        distanceMeters: 6000,
+        activeSeconds: 2000,
+        planCompleted: true,
+        distanceSeries: series(2000),
+      },
       steadyRun(1600, 3)
     );
-    expect(measured).toMatchObject({
-      type: '5k',
-      distanceMeters: 5000,
-      durationSeconds: 1700,
-    });
+    expect(measured).toMatchObject({ type: '5k', distanceMeters: 5000 });
+    expect(measured?.durationSeconds).toBe(1667);
+  });
+
+  it('leaves the run ordinary without a distance series', () => {
+    expect(
+      measureWatchOutdoorTest(
+        '5k',
+        {
+          distanceMeters: 5000,
+          activeSeconds: 1700,
+          planCompleted: true,
+          distanceSeries: [],
+        },
+        steadyRun(1600, 3)
+      )
+    ).toBeNull();
   });
 
   it('leaves a 5K the watch did not complete unscored', () => {
     expect(
       measureWatchOutdoorTest(
         '5k',
-        { distanceMeters: 4900, activeSeconds: 1700, planCompleted: false },
+        {
+          distanceMeters: 4900,
+          activeSeconds: 1700,
+          planCompleted: false,
+          distanceSeries: series(1700),
+        },
         steadyRun(1600, 3)
       )
     ).toBeNull();

@@ -420,15 +420,18 @@ export interface WatchOutdoorRun {
   activeSeconds: number;
   /** True when the watch took the run through every step of the test's plan. */
   planCompleted: boolean;
+  /** `[active seconds, cumulative metres]` about every 10 s, from the watch. */
+  distanceSeries: readonly (readonly number[])[];
 }
 
 /**
  * The test's measurement from an outdoor run recorded on the watch: read off
  * the route like a phone recording. A 5K the watch completed counts even when
- * the GPS route falls short of 5 km (dropouts, smoothing): the time is then the
- * run's active time scaled to the watch's distance (exact when the run ended
- * at 5 km, as the plan's step does), so the route alone never decides whether
- * a completed 5K is recorded. Null otherwise.
+ * the GPS route falls short of 5 km (dropouts, smoothing): the time is then
+ * the active time at which the watch's own distance series first reaches 5 km,
+ * never the whole run's time, since the watch keeps recording until the wearer
+ * finishes. Without a completed plan, or a series that reaches 5 km, the run
+ * stays an ordinary run. Null otherwise.
  */
 export function measureWatchOutdoorTest(
   type: FitnessTestType,
@@ -440,16 +443,17 @@ export function measureWatchOutdoorTest(
   if (
     !run.planCompleted ||
     !(run.activeSeconds > 0) ||
-    run.distanceMeters < FIVE_K_METERS
+    run.distanceMeters < FIVE_K_METERS ||
+    run.distanceSeries.length === 0
   ) {
     return null;
   }
+  const seconds = indoorSecondsAt(indoorCurve(run), FIVE_K_METERS);
+  if (seconds === null || !(seconds > 0)) return null;
   return {
     type,
     distanceMeters: FIVE_K_METERS,
-    durationSeconds: Math.round(
-      (run.activeSeconds * FIVE_K_METERS) / run.distanceMeters
-    ),
+    durationSeconds: Math.round(seconds),
   };
 }
 
@@ -459,6 +463,8 @@ export interface WatchIndoorRun {
   distanceMeters: number;
   /** Clock time with pauses removed. */
   activeSeconds: number;
+  /** True when the watch took the run through every step of the test's plan. */
+  planCompleted: boolean;
   /** `[active seconds, cumulative metres]` about every 10 s, scaled to the distance above. */
   distanceSeries: readonly (readonly number[])[];
 }
@@ -530,6 +536,9 @@ export function measureWatchIndoorTest(
   const extras = { inclinePercent, adjustForIncline: true };
   if (type === '5k') {
     if (run.distanceMeters < FIVE_K_METERS * 0.9) return null;
+    // Short of 5 km only a run that went through the plan's last step counts:
+    // one ended early stays an ordinary run.
+    if (run.distanceMeters < FIVE_K_METERS && !run.planCompleted) return null;
     const seconds =
       run.distanceMeters >= FIVE_K_METERS
         ? indoorSecondsAt(curve, FIVE_K_METERS)
