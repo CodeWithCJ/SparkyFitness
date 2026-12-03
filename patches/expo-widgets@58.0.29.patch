@@ -20,19 +20,23 @@ index 4c474bb2730376c8e182159c096a6031da4864de..19d25ea5929bd356dd0630c90b3e75e5
       * The center content in the expanded Dynamic Island presentation.
       */
 diff --git a/ios/Widgets/WidgetLiveActivity.swift b/ios/Widgets/WidgetLiveActivity.swift
-index 4d135c4e4eb1f846315654ed9d835a935d120d42..dd26b933910914997cf2dc369519c0b334169e66 100644
+index 4d135c4e4eb1f846315654ed9d835a935d120d42..787da48ed7cfc9117570ae9efbe9094f1f122e4d 100644
 --- a/ios/Widgets/WidgetLiveActivity.swift
 +++ b/ios/Widgets/WidgetLiveActivity.swift
-@@ -82,7 +82,17 @@ private struct LiveActivitySectionView: View {
+@@ -82,7 +82,21 @@ private struct LiveActivitySectionView: View {
    let sectionName: String
  
    var body: some View {
 -    if let node = nodes[sectionName] as? [String: Any] {
-+    if #available(iOS 27.0, *) {
-+      LimitedWidthAwareSectionView(context: context, nodes: nodes, sectionName: sectionName)
-+    } else {
++    #if compiler(>=6.4)
++      if #available(iOS 27.0, *) {
++        LimitedWidthAwareSectionView(context: context, nodes: nodes, sectionName: sectionName)
++      } else {
++        sectionContent(limited: false)
++      }
++    #else
 +      sectionContent(limited: false)
-+    }
++    #endif
 +  }
 +
 +  @ViewBuilder
@@ -42,7 +46,7 @@ index 4d135c4e4eb1f846315654ed9d835a935d120d42..dd26b933910914997cf2dc369519c0b3
        WidgetsDynamicView(name: context.activityID, kind: .liveActivity, node: node)
      } else {
        EmptyView()
-@@ -90,6 +100,25 @@ private struct LiveActivitySectionView: View {
+@@ -90,6 +104,28 @@ private struct LiveActivitySectionView: View {
    }
  }
  
@@ -51,7 +55,9 @@ index 4d135c4e4eb1f846315654ed9d835a935d120d42..dd26b933910914997cf2dc369519c0b3
 +// per-view environment value, so it can only be read here, not in the widget-level
 +// environment handed to the JS layout. A layout opts in by returning a
 +// `<section>Limited` node (compactLeadingLimited, compactTrailingLimited,
-+// minimalLimited); without one the regular node is used.
++// minimalLimited); without one the regular node is used. The environment value
++// only exists in the iOS 27 SDK (Swift 6.4+); older toolchains use the regular node.
++#if compiler(>=6.4)
 +@available(iOS 27.0, *)
 +private struct LimitedWidthAwareSectionView: View {
 +  let context: ActivityViewContext<LiveActivityAttributes>
@@ -64,6 +70,7 @@ index 4d135c4e4eb1f846315654ed9d835a935d120d42..dd26b933910914997cf2dc369519c0b3
 +      .sectionContent(limited: limited)
 +  }
 +}
++#endif
 +
  private struct LiveActivityBannerView: View {
    var context: ActivityViewContext<LiveActivityAttributes>
