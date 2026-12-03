@@ -11,11 +11,7 @@ import pg from 'pg';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { addDays, todayInZone } from '@workspace/shared';
 import { endPool } from '../db/poolManager.js';
-import {
-  getFoodUsageCounts,
-  searchFoodsWithUsage,
-  type FoodUsageSort,
-} from '../models/food.js';
+import { searchFoodsWithUsage, type FoodUsageSort } from '../models/food.js';
 import {
   findDuplicateFoods,
   mergeFoods,
@@ -263,19 +259,63 @@ describe.runIf(RUN)('food usage search and merge', () => {
       ]);
       expect(page.totalCount).toBe(5);
     });
+  });
 
-    it('getFoodUsageCounts returns the same counts for given ids', async () => {
-      const counts = await getFoodUsageCounts(
-        userId,
-        [ids.exactUnused, ids.exactUsed],
-        WINDOW.sinceDate,
-        WINDOW.untilDate
+  describe('searchFoodsWithUsage with exactName', () => {
+    const term = `${word}x`;
+    let plain: string;
+    let upper: string;
+
+    beforeAll(async () => {
+      // More substring matches than the old 500-row name window.
+      await db.query(
+        `INSERT INTO public.foods (user_id, name, is_custom, shared_with_public)
+         SELECT $1, $2 || ' filler ' || n, true, false
+         FROM generate_series(1, 520) n`,
+        [userId, term]
       );
-      expect(counts.has(ids.exactUnused)).toBe(false);
-      expect(counts.get(ids.exactUsed)).toEqual({
-        times_used: 2,
-        last_used: addDays(TODAY, -3),
+      plain = await addFood(userId, term);
+      upper = await addFood(userId, term.toUpperCase());
+      await log(userId, upper, 2, 3);
+    });
+
+    const exact = (usedOnly = false) =>
+      searchFoodsWithUsage(userId, {
+        searchTerm: term,
+        exactName: true,
+        ...WINDOW,
+        sort: 'auto',
+        usedOnly,
+        limit: 10,
+        offset: 0,
       });
+
+    it('matches only equal names, ignoring case, ordered by usage', async () => {
+      const result = await exact();
+      expect(result.rows.map((r) => r.id)).toEqual([upper, plain]);
+      expect(result.totalCount).toBe(2);
+      expect(result.usedCount).toBe(1);
+      expect(result.rows[0].times_used).toBe(3);
+    });
+
+    it('matches nothing for a blank name', async () => {
+      const result = await searchFoodsWithUsage(userId, {
+        searchTerm: '   ',
+        exactName: true,
+        ...WINDOW,
+        sort: 'auto',
+        usedOnly: false,
+        limit: 10,
+        offset: 0,
+      });
+      expect(result.rows).toEqual([]);
+      expect(result.totalCount).toBe(0);
+    });
+
+    it('keeps only logged foods with usedOnly', async () => {
+      const result = await exact(true);
+      expect(result.rows.map((r) => r.id)).toEqual([upper]);
+      expect(result.totalCount).toBe(1);
     });
   });
 

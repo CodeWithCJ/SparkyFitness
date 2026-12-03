@@ -883,6 +883,8 @@ export type FoodUsageSort =
 
 export interface FoodUsageSearchOptions {
   searchTerm?: string | null;
+  // Match the food name exactly (ignoring case) instead of by words.
+  exactName?: boolean;
   // First and last day (YYYY-MM-DD, inclusive) of the usage window, taken
   // from the profile's own "today" by the caller.
   sinceDate: string;
@@ -950,13 +952,19 @@ async function searchFoodsWithUsage(
   try {
     const params: SqlParam[] = [userId, sinceDate, untilDate];
     const whereClauses = ['f.is_quick_food = FALSE'];
-    const search = buildSqlSearch(
-      "CONCAT(f.brand, ' ', f.name)",
-      searchTerm,
-      params.length + 1
-    );
-    whereClauses.push(...search.whereClauses);
-    params.push(...search.queryParams);
+    if (options.exactName) {
+      // A blank exact name matches nothing, not every food.
+      params.push(searchTerm ?? '');
+      whereClauses.push(`LOWER(f.name) = LOWER($${params.length}::text)`);
+    } else {
+      const search = buildSqlSearch(
+        "CONCAT(f.brand, ' ', f.name)",
+        searchTerm,
+        params.length + 1
+      );
+      whereClauses.push(...search.whereClauses);
+      params.push(...search.queryParams);
+    }
     const usageJoin = `${usedOnly ? 'JOIN' : 'LEFT JOIN'} (${FOOD_USAGE_SUBQUERY_SQL}) u ON u.food_id = f.id`;
     const whereSql = `WHERE ${whereClauses.join(' AND ')}`;
 
@@ -1024,37 +1032,6 @@ async function searchFoodsWithUsage(
       totalCount: countResult.rows[0].total,
       usedCount: countResult.rows[0].used,
     };
-  } finally {
-    client.release();
-  }
-}
-
-/**
- * The profile's usage of the given foods over the window, keyed by food id.
- * Foods not logged in it are absent from the map.
- */
-async function getFoodUsageCounts(
-  userId: string,
-  foodIds: string[],
-  sinceDate: string,
-  untilDate: string
-): Promise<Map<string, { times_used: number; last_used: string }>> {
-  const usage = new Map<string, { times_used: number; last_used: string }>();
-  if (foodIds.length === 0) return usage;
-  const client = await getClient(userId); // User-specific operation
-  try {
-    const result = await client.query(
-      `SELECT u.* FROM (${FOOD_USAGE_SUBQUERY_SQL}) u
-       WHERE u.food_id = ANY($4::uuid[])`,
-      [userId, sinceDate, untilDate, foodIds]
-    );
-    for (const row of result.rows) {
-      usage.set(row.food_id, {
-        times_used: row.times_used,
-        last_used: row.last_used,
-      });
-    }
-    return usage;
   } finally {
     client.release();
   }
@@ -2016,7 +1993,6 @@ export { deleteFood };
 export { getFoodsWithPagination };
 export { countFoods };
 export { searchFoodsWithUsage };
-export { getFoodUsageCounts };
 export { getFoodDeletionImpact };
 export { createFoodsInBulk };
 export { createFoodWithClient };
@@ -2046,7 +2022,6 @@ export default {
   getFoodsWithPagination,
   countFoods,
   searchFoodsWithUsage,
-  getFoodUsageCounts,
   getFoodDeletionImpact,
   createFoodsInBulk,
   getFoodsNeedingReview,

@@ -74,7 +74,6 @@ vi.mock('../models/foodRepository', () => ({
     getFoodsWithPagination: vi.fn(),
     countFoods: vi.fn(),
     searchFoodsWithUsage: vi.fn(),
-    getFoodUsageCounts: vi.fn(),
     findDuplicateFoods: vi.fn(),
     mergeFoods: vi.fn(),
     getFoodById: vi.fn(),
@@ -191,10 +190,33 @@ let tools: ReturnType<typeof buildFoodTools>;
 beforeEach(() => {
   vi.clearAllMocks();
   // Usage-aware search reads the same rows the plain search mocks return,
-  // none of them logged, unless a test sets its own.
-  vi.mocked(foodRepository.getFoodUsageCounts).mockResolvedValue(new Map());
+  // none of them logged, unless a test sets its own. An exact search keeps
+  // the rows whose name is equal, as the SQL does.
   vi.mocked(foodRepository.searchFoodsWithUsage).mockImplementation(
     async (userId, options) => {
+      if (options.exactName) {
+        const all = ((await foodRepository.getFoodsWithPagination(
+          options.searchTerm,
+          null,
+          userId,
+          500,
+          0,
+          null
+        )) ?? []) as any[];
+        const rows = all
+          .filter(
+            (row) =>
+              String(row.name).toLowerCase() ===
+              String(options.searchTerm).toLowerCase()
+          )
+          .map((row) => ({ times_used: 0, last_used: null, ...row }))
+          .filter((row) => !options.usedOnly || row.times_used > 0);
+        return {
+          rows: rows.slice(options.offset, options.offset + options.limit),
+          totalCount: rows.length,
+          usedCount: rows.filter((row) => row.times_used > 0).length,
+        };
+      }
       const rows = await foodRepository.getFoodsWithPagination(
         options.searchTerm,
         null,
@@ -450,6 +472,7 @@ describe('search_food', () => {
     const today = todayInZone('UTC');
     expect(foodRepository.searchFoodsWithUsage).toHaveBeenCalledWith('user-1', {
       searchTerm: 'egg',
+      exactName: false,
       sinceDate: addDays(today, -89),
       untilDate: today,
       sort: 'auto',
@@ -506,23 +529,14 @@ describe('search_food', () => {
     );
   });
 
-  it('orders equal-name exact matches by usage and can keep only logged ones', async () => {
-    vi.mocked(foodRepository.getFoodsWithPagination).mockResolvedValue([
-      { ...eggsRow, id: FOOD_ID, name: 'Eggs' },
-      { ...eggsRow, id: FOOD_ID_2, name: 'eggs' },
-    ]);
-    vi.mocked(foodRepository.getFoodUsageCounts).mockResolvedValue(
-      new Map([[FOOD_ID_2, { times_used: 3, last_used: '2026-11-29' }]])
-    );
+  it('runs an exact search with usage as an exact-name SQL search', async () => {
+    vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue({
+      rows: [{ ...eggsUsageRow, id: FOOD_ID_2, name: 'eggs', times_used: 3 }],
+      totalCount: 1,
+      usedCount: 1,
+    });
 
     const result = (await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: 'Eggs', search_type: 'exact' },
-      opts
-    )) as string;
-    expect(result.indexOf(FOOD_ID_2)).toBeLessThan(result.indexOf(FOOD_ID));
-    expect(result).toContain('Showing 2 of 2 results.');
-
-    const usedOnly = (await tools.sparky_manage_food.execute!(
       {
         action: 'search_food',
         food_name: 'Eggs',
@@ -531,9 +545,20 @@ describe('search_food', () => {
       } as any,
       opts
     )) as string;
-    expect(usedOnly).toContain(FOOD_ID_2);
-    expect(usedOnly).not.toContain(`ID: ${FOOD_ID} `);
-    expect(usedOnly).toContain('Showing 1 of 1 results.');
+    expect(result).toContain(FOOD_ID_2);
+    expect(result).toContain('Showing 1 of 1 results.');
+    expect(foodRepository.searchFoodsWithUsage).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        searchTerm: 'Eggs',
+        exactName: true,
+        sort: 'auto',
+        usedOnly: true,
+        limit: 20,
+        offset: 0,
+      })
+    );
+    expect(foodRepository.getFoodsWithPagination).not.toHaveBeenCalled();
   });
 
   it('says nothing matching was logged when a broad used_only search is empty', async () => {

@@ -826,10 +826,6 @@ function usageWindow(today: string, days = FOOD_USAGE_WINDOW_DAYS) {
 // A catalog row from getFoodsWithPagination, as far as the exact search
 // reads it; the rest goes to projectFoodItem untouched.
 type CatalogMatch = { id: string; name: string } & Record<string, unknown>;
-type UsageMatch = CatalogMatch & {
-  times_used: number;
-  last_used: string | null;
-};
 
 interface SearchUsageOptions {
   sort: FoodUsageSort;
@@ -843,10 +839,11 @@ type FoodSearchResult = PaginatedResult<ReturnType<typeof projectFoodItem>> & {
 };
 
 // Internal food search mirroring MCP's searchFood: "broad" is a substring
-// match, "exact" a case-insensitive name-equality filter applied in the tool
-// layer over the server's substring search. With `usage`, each food carries
-// the profile's times_used/last_used and results are ordered by `usage.sort`;
-// without it (name resolution) the order stays name relevance.
+// match, "exact" a case-insensitive name match. With `usage`, each food
+// carries the profile's times_used/last_used and results are ordered by
+// `usage.sort`, all in SQL; without it (name resolution) the exact match is
+// filtered here over the server's substring search and the order stays name
+// relevance.
 async function searchFoodInternal(
   userId: string,
   foodName: string,
@@ -856,61 +853,12 @@ async function searchFoodInternal(
   usage?: SearchUsageOptions
 ): Promise<FoodSearchResult> {
   const { limit, offset } = normalizePagination(limitArg, offsetArg);
-  if (searchType === 'exact') {
-    const rows = await foodRepository.getFoodsWithPagination(
-      foodName,
-      null,
-      userId,
-      NAME_RESOLUTION_WINDOW,
-      0,
-      null
-    );
-    let matches: CatalogMatch[] = (rows as CatalogMatch[]).filter(
-      (r) => String(r.name).toLowerCase() === foodName.toLowerCase()
-    );
-    let usedCount: number | undefined;
-    if (usage) {
-      const { sinceDate, untilDate } = usageWindow(usage.today);
-      const counts = await foodRepository.getFoodUsageCounts(
-        userId,
-        matches.map((r) => r.id),
-        sinceDate,
-        untilDate
-      );
-      let ranked: UsageMatch[] = matches.map((r) => ({
-        ...r,
-        times_used: counts.get(r.id)?.times_used ?? 0,
-        last_used: counts.get(r.id)?.last_used ?? null,
-      }));
-      if (usage.usedOnly) {
-        ranked = ranked.filter((r) => r.times_used > 0);
-      }
-      usedCount = ranked.filter((r) => r.times_used > 0).length;
-      // The names are all equal here, so only usage can order them.
-      if (usage.sort !== 'relevance' && usage.sort !== 'name') {
-        const day = (d: string | null) => d ?? '';
-        ranked.sort((a, b) => {
-          const byCount = b.times_used - a.times_used;
-          const byDay = day(b.last_used).localeCompare(day(a.last_used));
-          const first = usage.sort === 'recent' ? byDay : byCount;
-          const second = usage.sort === 'recent' ? byCount : byDay;
-          return first || second || a.id.localeCompare(b.id);
-        });
-      }
-      matches = ranked;
-    }
-    return {
-      ...buildPaginatedResult(
-        matches.slice(offset, offset + limit).map(projectFoodItem),
-        matches.length,
-        offset
-      ),
-      ...(usedCount !== undefined ? { used_count: usedCount } : {}),
-    };
-  }
   if (usage) {
+    // Exact or broad, in SQL, so the name match and usage order apply to all
+    // of the profile's foods, not to a fetched window of them.
     const result = await foodRepository.searchFoodsWithUsage(userId, {
       searchTerm: foodName,
+      exactName: searchType === 'exact',
       ...usageWindow(usage.today),
       sort: usage.sort,
       usedOnly: usage.usedOnly,
@@ -925,6 +873,24 @@ async function searchFoodInternal(
       ),
       used_count: result.usedCount,
     };
+  }
+  if (searchType === 'exact') {
+    const rows = await foodRepository.getFoodsWithPagination(
+      foodName,
+      null,
+      userId,
+      NAME_RESOLUTION_WINDOW,
+      0,
+      null
+    );
+    const matches = (rows as CatalogMatch[]).filter(
+      (r) => String(r.name).toLowerCase() === foodName.toLowerCase()
+    );
+    return buildPaginatedResult(
+      matches.slice(offset, offset + limit).map(projectFoodItem),
+      matches.length,
+      offset
+    );
   }
   const [rows, totalCount] = await Promise.all([
     foodRepository.getFoodsWithPagination(

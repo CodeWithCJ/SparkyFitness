@@ -232,7 +232,8 @@ async function mergeFoods(
       : (
           await client.query(
             `SELECT id FROM food_variants WHERE food_id = ANY($1::uuid[])
-             ORDER BY is_default DESC, updated_at DESC, id LIMIT 1`,
+             ORDER BY is_default DESC, updated_at DESC, id LIMIT 1
+             FOR UPDATE`,
             [removeIds]
           )
         ).rows[0]?.id;
