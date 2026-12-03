@@ -6147,7 +6147,18 @@
       "status": "Status",
       "weeklyNote": "One point a week for a range this long. Each point is worked out from your logs and the calorie settings you had then.",
       "dailyNote": "Each day is worked out from your logs and the calorie settings you had then, so fixing an old entry redraws the past.",
+      "legend": {
+        "held": "No recent weigh-in",
+        "fading": "Fading",
+        "fallback": "Formula only"
+      },
+      "limit": {
+        "above": "Your logs point higher. Held within {{value}} {{unit}} of the formula; check your activity level is not too low.",
+        "below": "Your logs point lower. Held within {{value}} {{unit}} of the formula; check your activity level is not too high.",
+        "unknown": "Held within {{value}} {{unit}} of the formula. Check your activity level."
+      },
       "state": {
+        "atLimit": "Held at limit",
         "measured": "Adaptive estimate",
         "learning": "Still learning",
         "held": "Carried forward (no recent weigh-in)",

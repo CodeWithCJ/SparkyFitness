@@ -2,7 +2,9 @@ import {
   adaptiveTdeeRangeQuerySchema,
   buildExpenditureChartPoints,
   expenditureDisplayState,
+  expenditureLimit,
   expenditureSampleDays,
+  widenToMinSpan,
   hasNoMeasuredExpenditure,
   isMeasuredExpenditure,
   resolveExpenditureGranularity,
@@ -204,5 +206,31 @@ describe('adaptiveTdeeRangeQuerySchema', () => {
         granularity: 'hourly',
       }).success
     ).toBe(false);
+  });
+});
+
+describe('axis span and the limit', () => {
+  it('widens a nearly flat range evenly and leaves a wide one alone', () => {
+    expect(widenToMinSpan(2504, 2506, 200)).toEqual([2405, 2605]);
+    expect(widenToMinSpan(2000, 2600, 200)).toEqual([2000, 2600]);
+  });
+
+  it('says which side the logs point when a day is held at the limit', () => {
+    const base = { isFallback: false, clampMin: 1506, clampMax: 2506 };
+    expect(expenditureLimit({ ...base, wasClamped: true, rawTdee: 2700 })).toBe(
+      'above'
+    );
+    expect(expenditureLimit({ ...base, wasClamped: true, rawTdee: 1200 })).toBe(
+      'below'
+    );
+    expect(expenditureLimit({ isFallback: false, wasClamped: true })).toBe(
+      'unknown'
+    );
+    expect(
+      expenditureLimit({ ...base, wasClamped: false, rawTdee: 2700 })
+    ).toBeNull();
+    expect(
+      expenditureLimit({ ...base, isFallback: true, wasClamped: true })
+    ).toBeNull();
   });
 });

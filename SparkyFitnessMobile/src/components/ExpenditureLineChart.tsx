@@ -5,10 +5,14 @@ import { DashPathEffect } from '@shopify/react-native-skia';
 import { CartesianChart, Scatter } from 'victory-native';
 import { useCSSVariable } from 'uniwind';
 import {
+  ADAPTIVE_TDEE_CLAMP_KCAL,
   ADAPTIVE_TDEE_MIN_CALORIE_DAYS,
   ADAPTIVE_TDEE_WEIGHT_MIN_OBSERVATIONS,
   ADAPTIVE_TDEE_WEIGHT_MIN_SPAN_DAYS,
   buildExpenditureChartPoints,
+  EXPENDITURE_MIN_AXIS_SPAN_KCAL,
+  expenditureLimit,
+  widenToMinSpan,
   hasNoMeasuredExpenditure,
   type AdaptiveTdeeRangeRow,
   type ExpenditureDisplayState,
@@ -44,7 +48,7 @@ type ExpenditureLineChartProps = {
   isLoading: boolean;
   isError: boolean;
   xLabels: ExpenditureXLabels;
-  /** Fits the Health Trends pager's fixed height: a shorter plot, and no subtitle, state legend or footnote. */
+  /** Fits the Health Trends pager: a shorter plot and legend wording, and no subtitle or footnote. */
   compact?: boolean;
   /** `weekly` when the server answered a point a week for a long range. */
   granularity?: 'daily' | 'weekly';
@@ -148,8 +152,13 @@ const ExpenditureLineChart: React.FC<ExpenditureLineChartProps> = ({
       )
     );
     if (values.length === 0) return undefined;
-    return computeNiceYAxisScale(Math.min(...values), Math.max(...values));
-  }, [chartData]);
+    const [low, high] = widenToMinSpan(
+      Math.min(...values),
+      Math.max(...values),
+      roundedEnergy(EXPENDITURE_MIN_AXIS_SPAN_KCAL, energyUnit)
+    );
+    return computeNiceYAxisScale(low, high);
+  }, [chartData, energyUnit]);
   const domain = useMemo(
     () =>
       yAxisScale
@@ -209,6 +218,50 @@ const ExpenditureLineChart: React.FC<ExpenditureLineChartProps> = ({
     [points]
   );
   const handleClearSelection = useCallback(() => setSelectedIndex(null), []);
+
+  // The legend under the shorter pager card has less room.
+  const legendText: Record<ExpenditureDisplayState, string> = compact
+    ? {
+        ...stateText,
+        held: t('charts.expenditure.legend.held', {
+          defaultValue: 'No recent weigh-in',
+        }),
+        fading: t('charts.expenditure.legend.fading', {
+          defaultValue: 'Fading',
+        }),
+        fallback: t('charts.expenditure.legend.fallback', {
+          defaultValue: 'Formula only',
+        }),
+      }
+    : stateText;
+
+  // About the newest day only: that is the figure shown as "Now".
+  const newest = data.length > 0 ? data[data.length - 1] : undefined;
+  const limit = newest ? expenditureLimit(newest) : null;
+  const limitValues = {
+    value: formatEnergyNumber(ADAPTIVE_TDEE_CLAMP_KCAL, energyUnit),
+    unit: unitText,
+  };
+  const limitText =
+    limit === 'above'
+      ? t('charts.expenditure.limit.above', {
+          defaultValue:
+            'Your logs point higher. Held within {{value}} {{unit}} of the formula; check your activity level is not too low.',
+          ...limitValues,
+        })
+      : limit === 'below'
+        ? t('charts.expenditure.limit.below', {
+            defaultValue:
+              'Your logs point lower. Held within {{value}} {{unit}} of the formula; check your activity level is not too high.',
+            ...limitValues,
+          })
+        : limit === 'unknown'
+          ? t('charts.expenditure.limit.unknown', {
+              defaultValue:
+                'Held within {{value}} {{unit}} of the formula. Check your activity level.',
+              ...limitValues,
+            })
+          : null;
 
   const last = data.length > 0 ? data[data.length - 1] : undefined;
   // All three summary tiles describe the newest point, so they never mix two dates.
@@ -319,7 +372,7 @@ const ExpenditureLineChart: React.FC<ExpenditureLineChartProps> = ({
                       color={STATE_COLORS.intake}
                       strokeWidth={1.5}
                       animate={{ type: 'timing', duration: 300 }}
-                      curveType="natural"
+                      curveType="monotoneX"
                     />
                   )}
                   <LineSeriesMark
@@ -336,7 +389,7 @@ const ExpenditureLineChart: React.FC<ExpenditureLineChartProps> = ({
                     color={accentColor}
                     strokeWidth={2.5}
                     animate={{ type: 'timing', duration: 300 }}
-                    curveType="natural"
+                    curveType="monotoneX"
                   />
                   <Scatter
                     points={plotted.learning}
@@ -393,9 +446,26 @@ const ExpenditureLineChart: React.FC<ExpenditureLineChartProps> = ({
               label={t('charts.expenditure.status', {
                 defaultValue: 'Status',
               })}
-              value={lastPoint ? stateText[lastPoint.state] : '—'}
+              value={
+                limit
+                  ? t('charts.expenditure.state.atLimit', {
+                      defaultValue: 'Held at limit',
+                    })
+                  : lastPoint
+                    ? stateText[lastPoint.state]
+                    : '—'
+              }
             />
           </View>
+
+          {limitText && (
+            <Text
+              className="text-text-secondary text-xs mt-2 text-center"
+              testID={`${testIDPrefix}-limit`}
+            >
+              {limitText}
+            </Text>
+          )}
 
           <View className="flex-row flex-wrap items-center gap-x-4 gap-y-1 mt-3">
             <Pressable
@@ -420,7 +490,7 @@ const ExpenditureLineChart: React.FC<ExpenditureLineChartProps> = ({
               </Text>
             </Pressable>
             {(['learning', 'held', 'fading', 'fallback'] as const)
-              .filter((state) => !compact && statesPresent.has(state))
+              .filter((state) => statesPresent.has(state))
               .map((state) => (
                 <View
                   key={state}
@@ -435,7 +505,7 @@ const ExpenditureLineChart: React.FC<ExpenditureLineChartProps> = ({
                     }}
                   />
                   <Text className="text-text-muted text-xs">
-                    {stateText[state]}
+                    {legendText[state]}
                   </Text>
                 </View>
               ))}

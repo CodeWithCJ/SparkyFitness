@@ -19,6 +19,9 @@ import {
   type ExpenditureChartPoint,
   type ExpenditureDisplayState,
   ADAPTIVE_TDEE_CLAMP_KCAL,
+  EXPENDITURE_MIN_AXIS_SPAN_KCAL,
+  expenditureLimit,
+  widenToMinSpan,
   daysBetween,
   EXPENDITURE_RANGE_MAX_DAYS,
 } from '@workspace/shared';
@@ -269,18 +272,22 @@ export default function ExpenditureCard({
     chartScaleMode,
   ]);
 
-  const yDomain = React.useMemo(
-    () =>
-      calculateSmartYAxisDomain(rows, 'measured', {
-        additionalKeys: [
-          'fallback',
-          ...(overlays.intake ? ['intake'] : []),
-          ...(overlays.target ? ['target'] : []),
-        ],
-        marginPercent: 0.08,
-      }),
-    [rows, overlays.intake, overlays.target]
-  );
+  const yDomain = React.useMemo(() => {
+    const fitted = calculateSmartYAxisDomain(rows, 'measured', {
+      additionalKeys: [
+        'fallback',
+        ...(overlays.intake ? ['intake'] : []),
+        ...(overlays.target ? ['target'] : []),
+      ],
+      marginPercent: 0.08,
+    });
+    if (!fitted || typeof fitted[1] !== 'number') return fitted;
+    return widenToMinSpan(
+      fitted[0],
+      fitted[1],
+      convertEnergy(EXPENDITURE_MIN_AXIS_SPAN_KCAL, 'kcal', energyUnit)
+    );
+  }, [rows, overlays.intake, overlays.target, convertEnergy, energyUnit]);
   const weightDomain = React.useMemo(
     () =>
       overlays.weight
@@ -321,6 +328,9 @@ export default function ExpenditureCard({
   const nothingToShow = !!days && hasNoMeasuredExpenditure(days);
   const statesPresent = new Set(points.map((p) => p.state));
   const anyClamped = points.some((p) => p.wasClamped);
+  // About the newest day only: that is the figure shown as "Now".
+  const newestDay = days?.[days.length - 1];
+  const limit = newestDay ? expenditureLimit(newestDay) : null;
 
   const numberText = (value: number) => value.toLocaleString();
 
@@ -525,6 +535,34 @@ export default function ExpenditureCard({
                   }}
                 />
               </div>
+            )}
+
+            {limit && (
+              <p
+                className="text-xs text-amber-600 dark:text-amber-400"
+                data-testid="expenditure-limit"
+              >
+                {limit === 'above'
+                  ? t('reports.expenditure.limitAbove', {
+                      defaultValue:
+                        'Held at the limit: your logs point higher, but the estimate may sit at most {{value}} {{unit}} from the formula for your profile. Check that your activity level is not set too low.',
+                      value: clampBound,
+                      unit: energyUnitText,
+                    })
+                  : limit === 'below'
+                    ? t('reports.expenditure.limitBelow', {
+                        defaultValue:
+                          'Held at the limit: your logs point lower, but the estimate may sit at most {{value}} {{unit}} from the formula for your profile. Check that your activity level is not set too high.',
+                        value: clampBound,
+                        unit: energyUnitText,
+                      })
+                    : t('reports.expenditure.limitUnknown', {
+                        defaultValue:
+                          'Held at the limit: the estimate may sit at most {{value}} {{unit}} from the formula for your profile. Check your activity level.',
+                        value: clampBound,
+                        unit: energyUnitText,
+                      })}
+              </p>
             )}
 
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">

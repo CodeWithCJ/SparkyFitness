@@ -323,4 +323,21 @@ describe('ExpenditureCard', () => {
     expect(legend).toHaveTextContent(/Held within \d[\d,]* kJ of the formula/);
     expect(legend).not.toHaveTextContent('500 kcal');
   });
+
+  it('says so when the newest estimate is held at its limit', () => {
+    arrange([
+      row('2026-11-02'),
+      row('2026-11-03', { wasClamped: true, rawTdee: 2700, clampMax: 2506 }),
+    ]);
+    renderCard();
+    expect(screen.getByTestId('expenditure-limit')).toHaveTextContent(
+      /your logs point higher.*500 kcal.*activity level is not set too low/
+    );
+  });
+
+  it('has no limit note while the newest estimate is within it', () => {
+    arrange([row('2026-11-02', { wasClamped: true }), row('2026-11-03')]);
+    renderCard();
+    expect(screen.queryByTestId('expenditure-limit')).not.toBeInTheDocument();
+  });
 });

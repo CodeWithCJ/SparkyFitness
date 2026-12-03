@@ -123,3 +123,40 @@ export function hasNoMeasuredExpenditure(
 ): boolean {
   return rows.every((row) => !isMeasuredExpenditure(row));
 }
+
+/**
+ * The least the energy axis spans, in kcal. A chart fitted tightly to a flat estimate
+ * would draw a change of a few kcal as a cliff.
+ */
+export const EXPENDITURE_MIN_AXIS_SPAN_KCAL = 200;
+
+/** `[min, max]`, widened evenly around its middle until it spans at least `minSpan`. */
+export function widenToMinSpan(
+  min: number,
+  max: number,
+  minSpan: number
+): [number, number] {
+  const missing = minSpan - (max - min);
+  if (missing <= 0) return [min, max];
+  return [min - missing / 2, max + missing / 2];
+}
+
+/**
+ * Whether a day's estimate is being held at the limit of how far it may sit from the
+ * formula baseline, and on which side the person's own logs point. `unknown` when the
+ * row does not say. Null when it is not held.
+ */
+export function expenditureLimit(
+  row: Pick<
+    AdaptiveTdeeRangeRow,
+    'isFallback' | 'wasClamped' | 'rawTdee' | 'clampMin' | 'clampMax'
+  >
+): 'above' | 'below' | 'unknown' | null {
+  if (row.isFallback || row.wasClamped !== true) return null;
+  const { rawTdee, clampMin, clampMax } = row;
+  if (rawTdee !== undefined && clampMax !== undefined && rawTdee > clampMax)
+    return 'above';
+  if (rawTdee !== undefined && clampMin !== undefined && rawTdee < clampMin)
+    return 'below';
+  return 'unknown';
+}

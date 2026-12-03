@@ -84,6 +84,9 @@ type HealthTrendPage = {
  */
 const PAGER_HEIGHT = 350;
 
+/** The pager's height while it holds the expenditure page, whose legend and limit note need more room. */
+const EXPENDITURE_PAGER_HEIGHT = 420;
+
 const shouldShowTrend = <TPoint,>(series: HealthTrendSeries<TPoint>): boolean =>
   series.isLoading || series.isError || series.data.length > 0;
 
@@ -326,7 +329,11 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
     <>
       <PagerView
         ref={pagerRef}
-        style={styles.pager}
+        style={{
+          height: keysToRender.includes('expenditure')
+            ? EXPENDITURE_PAGER_HEIGHT
+            : PAGER_HEIGHT,
+        }}
         initialPage={0}
         onPageSelected={handlePageSelected}
       >
@@ -352,9 +359,6 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
 };
 
 const styles = StyleSheet.create({
-  pager: {
-    height: PAGER_HEIGHT,
-  },
   dots: {
     flexDirection: 'row',
     justifyContent: 'center',

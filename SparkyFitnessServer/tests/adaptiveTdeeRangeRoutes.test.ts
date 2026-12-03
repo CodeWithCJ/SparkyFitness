@@ -89,14 +89,15 @@ describe('GET /adaptive-tdee/range', () => {
     expect(res.body.days[9].date).toBe('2026-08-10');
   });
 
-  it('leaves out the request time and the cap bounds, which are not part of the contract', async () => {
+  it('leaves out the request time and the fields the chart has no use for', async () => {
     const app = await buildApp();
     const res = await request(app).get(
       '/api/adaptive-tdee/range?startDate=2026-08-01&endDate=2026-08-02'
     );
     expect(res.body.days[0]).not.toHaveProperty('lastCalculated');
-    expect(res.body.days[0]).not.toHaveProperty('clampMin');
-    expect(res.body.days[0]).not.toHaveProperty('rawTdee');
+    // The cap bounds and raw figure are included: the chart says when a day is held at
+    // the limit and which way the logs point.
+    expect(res.body.days[0]).not.toHaveProperty('weightChangeCalories');
   });
 
   it('answers a week apart past 186 days and always ends on the end day', async () => {

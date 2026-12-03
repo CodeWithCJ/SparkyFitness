@@ -249,4 +249,22 @@ describe('ExpenditureLineChart', () => {
     renderChart([row('2026-11-02')], { granularity: 'weekly' });
     expect(screen.getByText(/One point a week/)).toBeTruthy();
   });
+
+  test('says the newest estimate is held at its limit, and which way the logs point', () => {
+    renderChart([
+      row('2026-11-02'),
+      row('2026-11-03', { wasClamped: true, rawTdee: 2700, clampMax: 2506 }),
+    ]);
+    expect(screen.getByTestId('expenditure-limit')).toHaveTextContent(
+      /Your logs point higher.*500 kcal.*not too low/
+    );
+    expect(screen.getByTestId('expenditure-status')).toHaveTextContent(
+      /Held at limit/
+    );
+  });
+
+  test('has no limit note while the newest estimate is within it', () => {
+    renderChart([row('2026-11-02', { wasClamped: true }), row('2026-11-03')]);
+    expect(screen.queryByTestId('expenditure-limit')).toBeNull();
+  });
 });
