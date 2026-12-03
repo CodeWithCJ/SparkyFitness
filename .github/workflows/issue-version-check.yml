@@ -24,16 +24,25 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            const issue = context.payload.issue;
             const LABEL = 'outdated-version';
             const GRACE_DAYS = 7;
             const owner = context.repo.owner;
             const repo = context.repo.repo;
 
+            // The event payload can be stale when runs queue behind each other
+            // (the reporter may have edited again, or the label may have just
+            // been added), so decide from the issue as it is now.
+            const { data: issue } = await github.rest.issues.get({
+              owner, repo, issue_number: context.payload.issue.number,
+            });
+            if (issue.pull_request) return;
+
             const match = (issue.body || '').match(/###\s+Are you on the latest release of everything you use\?[^\n]*\n([\s\S]*?)(?=\n###|$)/i);
             if (!match) return; // not a bug report from the template
 
-            const isOutdated = match[1].trim().startsWith("No, I'm on an older version");
+            const answer = match[1].trim();
+            const isOutdated = answer.startsWith("No, I'm on an older version");
+            const isUpToDate = answer.startsWith('Yes');
             const hasLabel = (issue.labels || []).some(l => l.name === LABEL);
 
             if (isOutdated && !hasLabel) {
@@ -48,7 +57,7 @@ jobs:
                   `Please update both and check whether the problem still happens. If it does, edit the "Are you on the latest release of everything you use?" answer in this issue to "Yes". If the answer is still "No" in ${GRACE_DAYS} days, this issue will be closed automatically. You can reopen it any time by updating the answer.`,
                 ].join('\n'),
               });
-            } else if (!isOutdated && hasLabel) {
+            } else if (isUpToDate && hasLabel) {
               try {
                 await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name: LABEL });
               } catch (err) {
@@ -91,6 +100,17 @@ jobs:
               if (labeled.length === 0) continue;
               const labeledAt = new Date(labeled[labeled.length - 1].created_at).getTime();
               if (labeledAt > cutoff) continue;
+
+              // Re-read right before closing: the reporter may have switched the
+              // answer to "Yes" or the label may have been removed since the list.
+              const { data: fresh } = await github.rest.issues.get({
+                owner, repo, issue_number: issue.number,
+              });
+              const freshMatch = (fresh.body || '').match(/###\s+Are you on the latest release of everything you use\?[^\n]*\n([\s\S]*?)(?=\n###|$)/i);
+              if (fresh.state !== 'open'
+                || !(fresh.labels || []).some(l => l.name === LABEL)
+                || !freshMatch
+                || !freshMatch[1].trim().startsWith("No, I'm on an older version")) continue;
 
               await github.rest.issues.createComment({
                 owner,
