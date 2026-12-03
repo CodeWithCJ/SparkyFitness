@@ -1316,6 +1316,11 @@
       "unlinked": "已取消关联，各自重新计算自己的热量。",
       "unlinkError": "取消关联失败。",
       "loadError": "已同步运动加载失败。"
+    },
+    "vo2Estimate": {
+      "include": "用于 VO2 max 估算",
+      "hint": "比赛、越野跑或心率读数不准的跑步请关闭。其他情况仍会计为跑步。",
+      "saveError": "无法更新 VO2 max 估算。"
     }
   },
   "workoutPresetsManager": {
@@ -3181,6 +3186,12 @@
       },
       "oralCare": {
         "description": "记录刷牙、使用牙线等，附每日目标与连续记录。"
+      },
+      "mindfulness": {
+        "description": "记录呼吸和冥想练习，附呼吸节拍引导和冥想计时器。"
+      },
+      "bloodPressure": {
+        "description": "记录血压读数，在检视中查看趋势。"
       }
     },
     "foodProviders": {
@@ -4331,7 +4342,8 @@
       "sleep": "睡眠",
       "mindfulness": "正念",
       "symptoms": "症状",
-      "oralCare": "口腔护理"
+      "oralCare": "口腔护理",
+      "bloodPressure": "血压"
     },
     "noRecentActivity": "未找到近期活动.",
     "failedToLoadPreviousCustom": "无法加载之前的自定义数值。",
@@ -11950,6 +11962,61 @@
         "limit_reached": "今天的消息上限已达到。",
         "nothing_to_say": "当前没有要说的：没有规则匹配今天数据，或教练今天已经说过。"
       }
+    }
+  },
+  "bloodPressure": {
+    "average": "平均",
+    "morning": "早晨平均",
+    "evening": "晚间平均",
+    "homeAverage": "居家平均",
+    "loadFailed": "无法加载你的血压读数。",
+    "homeNeedsDays": "居家平均至少需要 5 个不同天的读数。",
+    "disclaimer": "仅供参考，并非诊断。读数有疑问请咨询医生。",
+    "deleteTitle": "删除此读数？",
+    "systolic": "收缩压",
+    "diastolic": "舒张压",
+    "pulse": "脉搏（bpm）",
+    "arm": "手臂",
+    "position": "姿势",
+    "time": "时间",
+    "syncedEditNote": "该读数来自设备或健康 App。数值和时间保持测量当时的原样；你可以补充手臂、姿势、脉搏和备注。",
+    "note": "备注",
+    "categories": {
+      "normal": "正常",
+      "elevated": "偏高",
+      "stage1": "1 级高血压",
+      "stage2": "2 级高血压",
+      "severe": "重度"
+    },
+    "arms": {
+      "left": "左臂",
+      "right": "右臂"
+    },
+    "positions": {
+      "sitting": "坐姿",
+      "standing": "站姿",
+      "lying": "平躺",
+      "reclining": "半躺"
+    },
+    "pulseValue": "{{value}} bpm",
+    "addTitle": "记录读数",
+    "editTitle": "编辑读数",
+    "addDescription": "会记录在所选日期。mmHg。",
+    "actingOnBehalf": "读数只能在你自己的账户记录。",
+    "notSet": "未设置",
+    "save": "保存读数",
+    "futureTime": "时间不能为未来。",
+    "trendTitle": "趋势",
+    "lastDays": "{{count}} 天",
+    "empty": "这段期间尚无读数。添加一条即可开始追踪血压。",
+    "readingCount": "{{count}} 个读数",
+    "homeAtOrAbove": "居家平均（{{count}} 天，不含第一天）已达 135/85 或以上。",
+    "homeBelow": "居家平均（{{count}} 天，不含第一天）低于 135/85。",
+    "history": "历史记录",
+    "deleteDescription": "来自设备的读数，下次同步可能会再次出现。",
+    "errors": {
+      "save": "无法保存读数。",
+      "delete": "无法删除读数。"
     }
   }
 }
