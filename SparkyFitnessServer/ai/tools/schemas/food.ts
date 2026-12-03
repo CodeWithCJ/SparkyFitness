@@ -112,7 +112,7 @@ export function splitIdList(value: unknown): unknown {
   }
   return text
     .replace(/^\[|\]$/g, '')
-    .split(',')
+    .split(/[\s,;]+/)
     .map((id) => id.trim().replace(/^["']|["']$/g, ''))
     .filter((id) => id.length > 0);
 }

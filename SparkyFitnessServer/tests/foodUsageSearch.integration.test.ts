@@ -443,6 +443,28 @@ describe.runIf(RUN)('food usage search and merge', () => {
       expect(variants.rows).toEqual([{ id: moved, is_default: true }]);
     });
 
+    it("promotes a removed food's default serving, not a newer side serving", async () => {
+      const keep = await addFood(userId, `${word} Bread`);
+      const r1 = await addFood(userId, `${word} bread`);
+      const r1Default = await addVariant(r1, 250);
+      const side = (
+        await db.query(
+          `INSERT INTO public.food_variants (food_id, serving_size, serving_unit, calories, is_default)
+           VALUES ($1, 1, 'slice', 80, false) RETURNING id`,
+          [r1]
+        )
+      ).rows[0].id;
+      await mergeFoods(userId, keep, [r1]);
+      const variants = await db.query(
+        'SELECT id, is_default FROM public.food_variants WHERE food_id = $1 ORDER BY is_default DESC',
+        [keep]
+      );
+      expect(variants.rows).toEqual([
+        { id: r1Default, is_default: true },
+        { id: side, is_default: false },
+      ]);
+    });
+
     it('moves a favorite the account did not have on the kept food', async () => {
       const keep = await addFood(userId, `${word} Rice`);
       const r1 = await addFood(userId, `${word} rice`);
@@ -474,7 +496,7 @@ describe.runIf(RUN)('food usage search and merge', () => {
           return error as MergeFoodsError;
         }
       };
-      expect((await attempt([mine, theirs]))?.code).toBe('FORBIDDEN');
+      expect((await attempt([mine, theirs]))?.code).toBe('NOT_FOUND');
       expect((await attempt([mine, shared]))?.code).toBe('FORBIDDEN');
       expect((await attempt([mine, randomUUID()]))?.code).toBe('NOT_FOUND');
       expect((await attempt([keep]))?.code).toBe('VALIDATION');

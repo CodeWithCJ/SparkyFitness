@@ -7091,7 +7091,7 @@ describe('list_frequent_foods, find_duplicate_foods and merge_foods', () => {
     vi.mocked(foodRepository.mergeFoods).mockRejectedValue(
       new MergeFoodsError(
         'NOT_FOUND',
-        `Food not found: ${FOOD_ID_2}. If merge_foods already ran with these ids, the merge is done.`
+        `Not found among your own foods: ${FOOD_ID_2}. If merge_foods already ran with these ids, the merge is done.`
       )
     );
     const result = await tools.sparky_manage_food.execute!(
@@ -7103,7 +7103,7 @@ describe('list_frequent_foods, find_duplicate_foods and merge_foods', () => {
       opts
     );
     expect(result).toBe(
-      `Error [NOT_FOUND]: Food not found: ${FOOD_ID_2}. If merge_foods already ran with these ids, the merge is done.`
+      `Error [NOT_FOUND]: Not found among your own foods: ${FOOD_ID_2}. If merge_foods already ran with these ids, the merge is done.`
     );
     expect(foodRepository.mergeFoods).toHaveBeenCalledWith('user-1', FOOD_ID, [
       FOOD_ID_2,
@@ -7203,7 +7203,7 @@ describe('list_frequent_foods, find_duplicate_foods and merge_foods', () => {
     vi.mocked(foodRepository.mergeFoods).mockRejectedValue(
       new MergeFoodsError(
         'FORBIDDEN',
-        'Only your own foods that are not shared publicly can be merged: x'
+        'Foods shared publicly cannot be merged: x'
       )
     );
     const result = await tools.sparky_manage_food.execute!(
@@ -7215,7 +7215,7 @@ describe('list_frequent_foods, find_duplicate_foods and merge_foods', () => {
       opts
     );
     expect(result).toBe(
-      'Error [FORBIDDEN]: Only your own foods that are not shared publicly can be merged: x'
+      'Error [FORBIDDEN]: Foods shared publicly cannot be merged: x'
     );
   });
 

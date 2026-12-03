@@ -176,12 +176,16 @@ async function mergeFoods(
   const client = await getSystemClient();
   try {
     await client.query('BEGIN');
+    // Fail fast instead of queueing behind a long diary or plan write.
+    await client.query("SET LOCAL lock_timeout = '5s'");
+    // Only this profile's foods are read, so another account's food looks
+    // the same as a missing one and its existence is not revealed.
     const foods = await client.query(
       `SELECT id, user_id, shared_with_public, is_quick_food, barcode
-       FROM foods WHERE id = ANY($1::uuid[])
+       FROM foods WHERE id = ANY($1::uuid[]) AND user_id = $2
        ORDER BY id
        FOR UPDATE`,
-      [allIds]
+      [allIds, userId]
     );
     const byId = new Map<string, MergeFoodRow>(
       foods.rows.map((row: MergeFoodRow) => [row.id, row])
@@ -190,17 +194,14 @@ async function mergeFoods(
     if (missing.length > 0) {
       throw new MergeFoodsError(
         'NOT_FOUND',
-        `Food not found: ${missing.join(', ')}. If merge_foods already ran with these ids, the merge is done.`
+        `Not found among your own foods: ${missing.join(', ')}. If merge_foods already ran with these ids, the merge is done.`
       );
     }
-    const notOwn = allIds.filter((id) => {
-      const row = byId.get(id)!;
-      return row.user_id !== userId || row.shared_with_public;
-    });
-    if (notOwn.length > 0) {
+    const shared = allIds.filter((id) => byId.get(id)!.shared_with_public);
+    if (shared.length > 0) {
       throw new MergeFoodsError(
         'FORBIDDEN',
-        `Only your own foods that are not shared publicly can be merged: ${notOwn.join(', ')}`
+        `Foods shared publicly cannot be merged: ${shared.join(', ')}`
       );
     }
     const keep = byId.get(keepFoodId)!;
@@ -215,24 +216,36 @@ async function mergeFoods(
     const repoint = async (sql: string) =>
       (await client.query(sql, params)).rowCount ?? 0;
 
+    // A kept food without a default serving takes one of the moved ones, so
+    // search and logging still find its nutrition: a removed food's default,
+    // most recently updated first. Picked before the move, because the
+    // update trigger sets updated_at on every moved row.
+    const keepHasDefault =
+      (
+        await client.query(
+          'SELECT 1 FROM food_variants WHERE food_id = $1 AND is_default = TRUE LIMIT 1',
+          [keepFoodId]
+        )
+      ).rowCount! > 0;
+    const promoteId: string | undefined = keepHasDefault
+      ? undefined
+      : (
+          await client.query(
+            `SELECT id FROM food_variants WHERE food_id = ANY($1::uuid[])
+             ORDER BY is_default DESC, updated_at DESC, id LIMIT 1`,
+            [removeIds]
+          )
+        ).rows[0]?.id;
     const movedVariants = await repoint(
       `UPDATE food_variants SET food_id = $1, is_default = FALSE
        WHERE food_id = ANY($2::uuid[])`
     );
-    // A kept food without a default serving takes the most recently updated
-    // moved one (moving keeps updated_at), so
-    // search and logging still find its nutrition.
-    await client.query(
-      `UPDATE food_variants SET is_default = TRUE
-       WHERE id = (
-         SELECT id FROM food_variants WHERE food_id = $1
-         ORDER BY updated_at DESC, id LIMIT 1
-       )
-       AND NOT EXISTS (
-         SELECT 1 FROM food_variants WHERE food_id = $1 AND is_default = TRUE
-       )`,
-      [keepFoodId]
-    );
+    if (promoteId) {
+      await client.query(
+        'UPDATE food_variants SET is_default = TRUE WHERE id = $1',
+        [promoteId]
+      );
+    }
     const movedEntries = await repoint(
       'UPDATE food_entries SET food_id = $1 WHERE food_id = ANY($2::uuid[])'
     );
