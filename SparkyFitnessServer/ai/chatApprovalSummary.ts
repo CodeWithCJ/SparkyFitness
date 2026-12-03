@@ -196,7 +196,18 @@ async function summarize(
               `${rest} ${names.length > 0 ? 'other ' : ''}food${rest === 1 ? '' : 's'}`
             );
           }
-          phrase = `Delete ${names.join(', ') || 'the duplicates'}, merged into ${(keep && describe(keep)) || 'the kept food'}`;
+          // Shorten each side on its own so the summary's 80-character cut
+          // never drops the kept food.
+          const clip = (value: string, max: number) => {
+            const flat = value.replace(/\s+/g, ' ').trim();
+            return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+          };
+          const kept = clip((keep && describe(keep)) || 'the kept food', 30);
+          const removed = clip(
+            names.join(', ') || 'the duplicates',
+            80 - 'Delete , merged into '.length - kept.length
+          );
+          phrase = `Delete ${removed}, merged into ${kept}`;
         } else if (['delete_food', 'set_food_notes'].includes(action)) {
           target = row(
             id('food_id')

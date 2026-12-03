@@ -12,6 +12,7 @@ import { PARTIAL_SERVING_DATA } from '../utils/foodRanking.js';
 import { VALID_PROVIDER_TYPES } from '../constants/foodProviders.js';
 import foodRepository from '../models/foodRepository.js';
 import { MergeFoodsError } from '../models/foodMerge.js';
+import type { FoodUsageRow } from '../models/food.js';
 import { withFixedActor } from '../db/poolManager.js';
 import foodEntryMealRepository from '../models/foodEntryMealRepository.js';
 import mealTypeRepository from '../models/mealType.js';
@@ -169,6 +170,20 @@ const eggsRow = {
     iron: null,
     glycemic_index: null,
   },
+};
+
+const eggsUsageRow: FoodUsageRow = {
+  ...eggsRow,
+  barcode: null,
+  is_custom: true,
+  shared_with_public: false,
+  provider_external_id: null,
+  provider_type: null,
+  provider_verified: false,
+  images: [],
+  notes: null,
+  times_used: 0,
+  last_used: null,
 };
 
 let tools: ReturnType<typeof buildFoodTools>;
@@ -447,9 +462,9 @@ describe('search_food', () => {
   it('shows usage, passes sort and used_only, and points to the logged matches', async () => {
     vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue({
       rows: [
-        { ...eggsRow, times_used: 12, last_used: '2026-11-30' },
+        { ...eggsUsageRow, times_used: 12, last_used: '2026-11-30' },
         {
-          ...eggsRow,
+          ...eggsUsageRow,
           id: FOOD_ID_2,
           name: 'Egg Noodles',
           times_used: 0,
@@ -6955,8 +6970,8 @@ describe('sparky_search_foods', () => {
   it('returns times_used and last_used on every food, 0/null when not logged', async () => {
     vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue({
       rows: [
-        { ...eggsRow, times_used: 4, last_used: '2026-11-28' },
-        { ...eggsRow, id: FOOD_ID_2, times_used: 0, last_used: null },
+        { ...eggsUsageRow, times_used: 4, last_used: '2026-11-28' },
+        { ...eggsUsageRow, id: FOOD_ID_2, times_used: 0, last_used: null },
       ],
       totalCount: 2,
       usedCount: 1,
@@ -6983,7 +6998,7 @@ describe('sparky_search_foods', () => {
 describe('list_frequent_foods, find_duplicate_foods and merge_foods', () => {
   it('lists the most logged foods over the asked window', async () => {
     vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue({
-      rows: [{ ...eggsRow, times_used: 9, last_used: '2026-11-30' }],
+      rows: [{ ...eggsUsageRow, times_used: 9, last_used: '2026-11-30' }],
       totalCount: 1,
       usedCount: 1,
     });

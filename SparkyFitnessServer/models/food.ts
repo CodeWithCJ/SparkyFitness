@@ -893,9 +893,28 @@ export interface FoodUsageSearchOptions {
   offset: number;
 }
 
+// One food from searchFoodsWithUsage: the catalog columns, the default
+// serving as JSON (its fields are null when the food has none) and usage.
+export interface FoodUsageRow {
+  id: string;
+  name: string;
+  brand: string | null;
+  barcode: string | null;
+  is_custom: boolean;
+  user_id: string | null;
+  shared_with_public: boolean;
+  provider_external_id: string | null;
+  provider_type: string | null;
+  provider_verified: boolean;
+  images: unknown;
+  notes: string | null;
+  times_used: number;
+  last_used: string | null;
+  default_variant: ({ id: string | null } & Record<string, unknown>) | null;
+}
+
 export interface FoodUsageSearchResult {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  rows: any[];
+  rows: FoodUsageRow[];
   totalCount: number;
   // How many of the matching foods were logged in the window.
   usedCount: number;

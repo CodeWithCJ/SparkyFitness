@@ -823,6 +823,14 @@ function usageWindow(today: string, days = FOOD_USAGE_WINDOW_DAYS) {
   return { sinceDate: addDays(today, -(days - 1)), untilDate: today };
 }
 
+// A catalog row from getFoodsWithPagination, as far as the exact search
+// reads it; the rest goes to projectFoodItem untouched.
+type CatalogMatch = { id: string; name: string } & Record<string, unknown>;
+type UsageMatch = CatalogMatch & {
+  times_used: number;
+  last_used: string | null;
+};
+
 interface SearchUsageOptions {
   sort: FoodUsageSort;
   usedOnly: boolean;
@@ -857,44 +865,39 @@ async function searchFoodInternal(
       0,
       null
     );
-    let matches = rows.filter(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (r: any) => String(r.name).toLowerCase() === foodName.toLowerCase()
+    let matches: CatalogMatch[] = (rows as CatalogMatch[]).filter(
+      (r) => String(r.name).toLowerCase() === foodName.toLowerCase()
     );
     let usedCount: number | undefined;
     if (usage) {
       const { sinceDate, untilDate } = usageWindow(usage.today);
       const counts = await foodRepository.getFoodUsageCounts(
         userId,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        matches.map((r: any) => r.id),
+        matches.map((r) => r.id),
         sinceDate,
         untilDate
       );
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      matches = matches.map((r: any) => ({
+      let ranked: UsageMatch[] = matches.map((r) => ({
         ...r,
         times_used: counts.get(r.id)?.times_used ?? 0,
         last_used: counts.get(r.id)?.last_used ?? null,
       }));
       if (usage.usedOnly) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        matches = matches.filter((r: any) => r.times_used > 0);
+        ranked = ranked.filter((r) => r.times_used > 0);
       }
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      usedCount = matches.filter((r: any) => r.times_used > 0).length;
+      usedCount = ranked.filter((r) => r.times_used > 0).length;
       // The names are all equal here, so only usage can order them.
       if (usage.sort !== 'relevance' && usage.sort !== 'name') {
         const day = (d: string | null) => d ?? '';
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        matches.sort((a: any, b: any) => {
+        ranked.sort((a, b) => {
           const byCount = b.times_used - a.times_used;
           const byDay = day(b.last_used).localeCompare(day(a.last_used));
           const first = usage.sort === 'recent' ? byDay : byCount;
           const second = usage.sort === 'recent' ? byCount : byDay;
-          return first || second || String(a.id).localeCompare(String(b.id));
+          return first || second || a.id.localeCompare(b.id);
         });
       }
+      matches = ranked;
     }
     return {
       ...buildPaginatedResult(
@@ -3645,8 +3648,7 @@ Actions:
             offset,
           });
           const data = buildPaginatedResult(
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            result.rows.map((row: any) => ({
+            result.rows.map((row) => ({
               ...projectCatalogFood(row),
               // Explicit 0/null: compactRecord drops a null last_used.
               times_used: Number(row.times_used) || 0,
