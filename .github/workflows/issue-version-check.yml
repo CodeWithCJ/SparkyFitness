@@ -1,0 +1,60 @@
+name: Issue Version Check
+
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  issues: write
+
+concurrency:
+  group: issue-version-check-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Close bug reports from outdated versions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the latest-release answer
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const body = issue.body || '';
+            const LABEL = 'outdated-version';
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+
+            const match = body.match(/###\s+Are you on the latest release of everything you use\?[^\n]*\n([\s\S]*?)(?=\n###|$)/i);
+            if (!match) return; // not a bug report from the template
+
+            const answer = match[1].trim();
+            const isOutdated = answer.startsWith("No, I'm on an older version");
+            const hasLabel = (issue.labels || []).some(l => l.name === LABEL);
+
+            if (isOutdated && !hasLabel) {
+              await github.rest.issues.addLabels({ owner, repo, issue_number: issue.number, labels: [LABEL] });
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issue.number,
+                body: [
+                  'Thanks for the report! We only accept bug reports for the **latest released version**, with the server and the mobile app on matching versions.',
+                  '',
+                  'Please update both, check whether the problem still happens, and then edit the "Are you on the latest release of everything you use?" answer in this issue to "Yes". It will reopen automatically.',
+                ].join('\n'),
+              });
+              if (issue.state === 'open') {
+                await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'closed', state_reason: 'not_planned' });
+              }
+            } else if (!isOutdated && hasLabel) {
+              try {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name: LABEL });
+              } catch (err) {
+                if (err.status !== 404) throw err;
+              }
+              if (issue.state === 'closed') {
+                await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'open' });
+              }
+            }

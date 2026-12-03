@@ -79,13 +79,16 @@ body:
       description: Must be the latest released version and match your server. Required if the issue involves the mobile app, Apple Watch or Wear OS. Found in the app under Settings → About.
       placeholder: e.g. 1.2.3 (leave blank if not using the mobile app)
 
-  - type: checkboxes
+  - type: dropdown
     id: versions_updated
     attributes:
-      label: Version check
+      label: Are you on the latest release of everything you use?
+      description: Select one. We only accept bug reports for the latest released version, with the server and mobile app matching. Reports that answer "No" are closed automatically; update, re-test, then edit this answer to reopen.
       options:
-        - label: I have updated the server and the mobile app (if I use it) to the latest release, and the bug still happens.
-          required: true
+        - Yes, server and mobile app (if I use it) are on the latest release and the bug still happens
+        - No, I'm on an older version
+    validations:
+      required: true
 
   - type: dropdown
     id: area
