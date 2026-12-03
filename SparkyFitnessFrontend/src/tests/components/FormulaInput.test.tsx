@@ -138,4 +138,14 @@ describe('FormulaInput', () => {
     expect(notPrevented).toBe(true);
     expect(box().value).toBe('pro');
   });
+
+  it('does not complete a name that would take the formula past the length limit', () => {
+    render(<Harness />);
+    const atLimit = `${'1 + '.repeat(74)}pro`;
+    expect(atLimit.length).toBeLessThanOrEqual(300);
+    type(atLimit);
+    fireEvent.click(screen.getByRole('option', { name: /protein/i }));
+    expect(box().value).toBe(atLimit);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
 });

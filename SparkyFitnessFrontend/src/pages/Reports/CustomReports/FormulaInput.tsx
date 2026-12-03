@@ -48,6 +48,12 @@ export function FormulaInput({
   const accept = (field: FormulaField) => {
     const end = wordEnd(value, Math.min(caret, value.length));
     const next = value.slice(0, start) + field.name + value.slice(end);
+    // The box's own length limit only holds typing back. A completion that would not
+    // fit is not made, rather than cut into a name that means something else.
+    if (next.length > FORMULA_MAX_LENGTH) {
+      setOpen(false);
+      return;
+    }
     const position = start + field.name.length;
     // The caret is restored after the new value renders. Completing a word that was
     // already whole changes nothing, so nothing renders and it is moved now.
