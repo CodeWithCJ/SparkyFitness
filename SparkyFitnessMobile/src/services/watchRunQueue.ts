@@ -3,7 +3,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import WatchConnectivity from '../../modules/watch-connectivity';
 import { ApiError } from './api/errors';
 import { addLog } from './LogService';
-import { getActiveServerConfigId } from './storage';
+import {
+  getActiveServerConfigId,
+  getAllServerConfigs,
+  type ServerConfig,
+} from './storage';
 import { saveWatchRun } from './watchRunSave';
 import { learnFromWatchRun, type WatchRunForm } from './stepDistance';
 import { rememberPendingWatchForm } from './pendingWatchForm';
@@ -27,8 +31,8 @@ import {
 } from '../utils/watchRun';
 import { fitnessTestFromPlanId } from '../utils/watchRunPlans';
 import {
-  measureFitnessTest,
   measureWatchIndoorTest,
+  measureWatchOutdoorTest,
 } from '../utils/fitnessTest';
 import { saveFitnessTest } from './fitnessTestService';
 
@@ -369,27 +373,33 @@ async function tickOffProgram(
  */
 async function fileFitnessTest(
   payload: WatchRunPayload,
-  entryId: string
+  entryId: string,
+  serverConfig: ServerConfig
 ): Promise<void> {
   const test = fitnessTestFromPlanId(payload.planId);
   if (!test) return;
   const indoor = payload.place === 'indoor';
   const measurement = indoor
     ? measureWatchIndoorTest(test.type, payload, test.inclinePercent)
-    : measureFitnessTest(test.type, watchRunPoints(payload));
+    : measureWatchOutdoorTest(test.type, payload, watchRunPoints(payload));
   if (!measurement) return;
   try {
-    await saveFitnessTest({
-      test_type: measurement.type,
-      test_date: toLocalDateString(new Date(payload.startedAt)),
-      distance_meters: measurement.distanceMeters,
-      duration_seconds: measurement.durationSeconds,
-      split_distance_meters: measurement.splitDistanceMeters ?? null,
-      exercise_entry_id: entryId,
-      surface: indoor ? 'indoor' : 'outdoor',
-      incline_percent: indoor ? (measurement.inclinePercent ?? null) : null,
-      incline_adjusted: indoor && measurement.inclinePercent != null,
-    });
+    // Sent with the account that filed the run, never the one active now: the
+    // entry id belongs to that account.
+    await saveFitnessTest(
+      {
+        test_type: measurement.type,
+        test_date: toLocalDateString(new Date(payload.startedAt)),
+        distance_meters: measurement.distanceMeters,
+        duration_seconds: measurement.durationSeconds,
+        split_distance_meters: measurement.splitDistanceMeters ?? null,
+        exercise_entry_id: entryId,
+        surface: indoor ? 'indoor' : 'outdoor',
+        incline_percent: indoor ? (measurement.inclinePercent ?? null) : null,
+        incline_adjusted: indoor && measurement.inclinePercent != null,
+      },
+      serverConfig
+    );
   } catch (error) {
     if (isRetryable(error)) throw error;
     addLog(
@@ -541,7 +551,12 @@ async function drainOnce(
         expectsProgram: !!item.payload.program && item.payload.planCompleted,
       });
       await tickOffProgram(item.payload, entryId);
-      await fileFitnessTest(item.payload, entryId);
+      const ownerConfig = (await getAllServerConfigs()).find(
+        (config) => config.id === item.payload.ownerId
+      );
+      if (ownerConfig) {
+        await fileFitnessTest(item.payload, entryId, ownerConfig);
+      }
       // A treadmill distance entered on the wrist teaches the indoor factor.
       // Before marking done, so a run that stops here is learned on retry.
       if (

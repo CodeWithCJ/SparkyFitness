@@ -70,6 +70,7 @@ import {
 import { useZone2HeartRateBand } from '../hooks/useZone2HeartRateBand';
 import { useRecordingHeartRate } from '../stores/liveHeartRateStore';
 import { notificationText } from '../utils/recordingNotification';
+import { energyUnitLabel, formatEnergyNumber } from '../utils/energyUnit';
 import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
 import { formatLocalizedNumber, getAppLocale } from '../localization';
 import {
@@ -133,6 +134,7 @@ import {
   type RunSummaryParams,
 } from '../utils/runSummary';
 import { toLocalDateString } from '../utils/dateUtils';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { useRecordingCaloriesPerHour } from '../hooks/useRecordingCaloriesPerHour';
 import { estimateRecordingKcal } from '../utils/recordingCalories';
 import { saveRecordedActivity } from '../services/gpsRecordingSave';
@@ -278,6 +280,7 @@ function recordingTitle(
 
 const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
+  const energyUnit = useEnergyUnit();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const { updateMutation: updateShoe } = useShoeMutations();
@@ -2053,8 +2056,8 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                 label={t('recordActivity.calories', {
                   defaultValue: 'Calories (est.)',
                 })}
-                value={number(kcal, 0)}
-                unit={t('recordActivity.unitKcal', { defaultValue: 'kcal' })}
+                value={formatEnergyNumber(kcal, energyUnit)}
+                unit={energyUnitLabel(energyUnit, t)}
               />
             ) : null}
             {heartRate != null && !finished ? (

@@ -412,6 +412,47 @@ export function inclineAdjustmentText(
   };
 }
 
+/** What an outdoor run recorded on the watch gives the test, beside its route. */
+export interface WatchOutdoorRun {
+  /** The watch's own distance for the whole run. */
+  distanceMeters: number;
+  /** Clock time with pauses removed. */
+  activeSeconds: number;
+  /** True when the watch took the run through every step of the test's plan. */
+  planCompleted: boolean;
+}
+
+/**
+ * The test's measurement from an outdoor run recorded on the watch: read off
+ * the route like a phone recording. A 5K the watch completed counts even when
+ * the GPS route falls short of 5 km (dropouts, smoothing): the time is then the
+ * run's active time scaled to the watch's distance (exact when the run ended
+ * at 5 km, as the plan's step does), so the route alone never decides whether
+ * a completed 5K is recorded. Null otherwise.
+ */
+export function measureWatchOutdoorTest(
+  type: FitnessTestType,
+  run: WatchOutdoorRun,
+  points: readonly RecordedPoint[]
+): FitnessTestMeasurement | null {
+  const fromRoute = measureFitnessTest(type, points);
+  if (fromRoute || type !== '5k') return fromRoute;
+  if (
+    !run.planCompleted ||
+    !(run.activeSeconds > 0) ||
+    run.distanceMeters < FIVE_K_METERS
+  ) {
+    return null;
+  }
+  return {
+    type,
+    distanceMeters: FIVE_K_METERS,
+    durationSeconds: Math.round(
+      (run.activeSeconds * FIVE_K_METERS) / run.distanceMeters
+    ),
+  };
+}
+
 /** What a treadmill run recorded on the watch gives the test: its totals and distance series. */
 export interface WatchIndoorRun {
   /** Distance for the whole run, as the wearer confirmed it on the wrist. */

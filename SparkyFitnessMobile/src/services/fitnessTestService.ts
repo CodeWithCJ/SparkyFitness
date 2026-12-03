@@ -11,6 +11,7 @@ import {
   deleteFitnessTest,
   fetchFitnessTests,
 } from './api/fitnessTestApi';
+import type { ServerConfig } from './storage';
 
 /**
  * The person's running fitness tests. They live on the server so the AI
@@ -43,9 +44,10 @@ export function useFitnessTests(enabled = true) {
 
 /** Saves a test and refreshes the list. */
 export async function saveFitnessTest(
-  body: CreateFitnessTestBody
+  body: CreateFitnessTestBody,
+  serverConfig?: ServerConfig
 ): Promise<FitnessTestResponse> {
-  const saved = await createFitnessTest(body);
+  const saved = await createFitnessTest(body, serverConfig);
   await queryClient.invalidateQueries({ queryKey: fitnessTestsQueryKey });
   return saved;
 }

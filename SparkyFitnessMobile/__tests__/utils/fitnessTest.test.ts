@@ -12,6 +12,7 @@ import {
   measureFitnessTest,
   measureIndoorTest,
   measureWatchIndoorTest,
+  measureWatchOutdoorTest,
   parseClockText,
   paceChangeText,
   paceInUnit,
@@ -543,6 +544,41 @@ describe('measureWatchIndoorTest', () => {
           distanceSeries: series(500),
         },
         1
+      )
+    ).toBeNull();
+  });
+});
+
+describe('measureWatchOutdoorTest', () => {
+  it('reads the route when it reaches 5 km', () => {
+    const measured = measureWatchOutdoorTest(
+      '5k',
+      { distanceMeters: 5010, activeSeconds: 1700, planCompleted: true },
+      steadyRun(1800, 3)
+    );
+    expect(measured).toMatchObject({ distanceMeters: 5000 });
+    expect(measured?.durationSeconds).toBe(1667);
+  });
+
+  it('counts a completed 5K whose route falls short, scaled to the watch distance', () => {
+    const measured = measureWatchOutdoorTest(
+      '5k',
+      { distanceMeters: 5000, activeSeconds: 1700, planCompleted: true },
+      steadyRun(1600, 3)
+    );
+    expect(measured).toMatchObject({
+      type: '5k',
+      distanceMeters: 5000,
+      durationSeconds: 1700,
+    });
+  });
+
+  it('leaves a 5K the watch did not complete unscored', () => {
+    expect(
+      measureWatchOutdoorTest(
+        '5k',
+        { distanceMeters: 4900, activeSeconds: 1700, planCompleted: false },
+        steadyRun(1600, 3)
       )
     ).toBeNull();
   });
