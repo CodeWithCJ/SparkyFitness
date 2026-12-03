@@ -30,6 +30,18 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
+let mockIsConnected = true;
+jest.mock('../../src/hooks/useServerConnection', () => ({
+  useServerConnection: () => ({ isConnected: mockIsConnected }),
+}));
+
+let mockOffFeatures: string[] = [];
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({
+    isEnabled: (key: string) => !mockOffFeatures.includes(key),
+  }),
+}));
+
 jest.mock('../../src/components/WatchSymbol', () => {
   const { View } = require('react-native');
   return { __esModule: true, default: () => <View /> };
@@ -103,6 +115,8 @@ describe('WatchComplicationsScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockHeader = null;
+    mockIsConnected = true;
+    mockOffFeatures = [];
     __resetAppPreferencesStoreForTests();
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   });
@@ -130,6 +144,73 @@ describe('WatchComplicationsScreen', () => {
     expect(screen.queryByTestId('watch-built-in-steps-color-heart')).toBeNull();
     fireEvent.press(screen.getByLabelText('Change Steps'));
     expect(screen.getByTestId('watch-built-in-steps-color-heart')).toBeTruthy();
+  });
+
+  test('lists the Fasting built-in and no notice while every feature is on', () => {
+    renderScreen();
+    expect(screen.getByTestId('watch-built-in-row-fasting')).toBeTruthy();
+    expect(screen.queryByTestId('features-off-notice')).toBeNull();
+  });
+
+  describe('with Fasting turned off in Settings → Features', () => {
+    const myFast = {
+      id: 'mine-fast',
+      name: 'My fast',
+      source: 'fasting' as const,
+      format: 'value' as const,
+      gauge: true,
+      color: 'fasting' as const,
+      icon: 'timer' as const,
+    };
+
+    beforeEach(() => {
+      mockOffFeatures = ['fasting'];
+    });
+
+    test('leaves the Fasting built-in out under one notice that links to Features', () => {
+      renderScreen();
+      expect(screen.queryByTestId('watch-built-in-row-fasting')).toBeNull();
+      expect(screen.getByTestId('watch-built-in-row-steps')).toBeTruthy();
+      expect(screen.getAllByTestId('features-off-notice')).toHaveLength(1);
+      fireEvent.press(screen.getByTestId('features-off-manage'));
+      expect(navigation.navigate).toHaveBeenCalledWith('FeatureSettings');
+    });
+
+    test('offers no Manage link while offline', () => {
+      mockIsConnected = false;
+      renderScreen();
+      expect(screen.getByTestId('features-off-notice')).toBeTruthy();
+      expect(screen.queryByTestId('features-off-manage')).toBeNull();
+    });
+
+    test('keeps a complication of the wearer’s own that shows fasting, and exports it', async () => {
+      useAppPreferencesStore.getState().setWatchComplications([myFast]);
+      renderScreen();
+      expect(
+        screen.getByTestId('watch-complication-row-mine-fast')
+      ).toBeTruthy();
+      await act(async () => {
+        menuItem('Export')?.onPress();
+      });
+      expect(files.shareComplicationsFile.mock.calls[0][0]).toEqual([myFast]);
+    });
+
+    test('keeps the Fasting look and still sends it with Reload', async () => {
+      useAppPreferencesStore.setState({
+        watchBuiltInStyles: { fasting: { color: 'heart' } },
+      });
+      renderScreen();
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('watch-complications-reload'));
+      });
+      expect(sync.sendComplicationsToWatch.mock.calls[0][1]).toEqual({
+        reload: true,
+        builtIns: { fasting: { color: 'heart' } },
+      });
+      expect(useAppPreferencesStore.getState().watchBuiltInStyles).toEqual({
+        fasting: { color: 'heart' },
+      });
+    });
   });
 
   test('saves a built-in’s colour and icon, and puts them back', () => {

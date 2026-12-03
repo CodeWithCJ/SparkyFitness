@@ -3717,6 +3717,9 @@
       "oralCare": {
         "description": "Log brushing, flossing and the rest, with a daily goal and a streak."
       },
+      "fasting": {
+        "description": "Time your fasts, with a goal, a history and a report. Mood check-ins stay in Check-In, and a fast already running keeps running."
+      },
       "mindfulness": {
         "description": "Log breathing and meditation sessions, with a breathing pacer and a meditation timer."
       },
@@ -4931,10 +4934,11 @@
     "muscleMass": "Muscle Mass",
     "recentFasts": "Recent Fasts",
     "recentFastsDescription": "Your latest fasting logs and status.",
-    "recentMeasurementsDescription": "Your latest logs including measurements, completed fasts, and synced health data.",
+    "recentMeasurementsDescription": "Your latest logged weight, body metrics, and custom categories.",
     "stressLevel": "Stress Level",
     "tabs": {
       "fasting": "Fasting & Mood",
+      "mood": "Mood",
       "measurements": "Measurements",
       "mindfulness": "Mindfulness",
       "photos": "Photos",
@@ -7880,7 +7884,8 @@
       "saved": "Fasting preferences updated successfully.",
       "error": "Failed to save fasting preferences.",
       "errorLoading": "Failed to load preferences.",
-      "retry": "Retry"
+      "retry": "Retry",
+      "off": "Fasting is turned off on this website. Your settings are kept: turn it on to change them here."
     },
     "endFastDialog": {
       "fastCompleted": "Fast Completed! 🎉",
