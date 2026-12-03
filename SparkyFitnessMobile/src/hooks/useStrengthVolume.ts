@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { fetchStrengthVolume } from '../services/api/reportsApi';
-import { useToday } from './useDeviceClock';
+import { isValidTimeZone } from '@workspace/shared';
+import { useTodayInZone } from './useDeviceClock';
+import { usePreferences } from './usePreferences';
 import { strengthVolumeQueryKey } from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 
@@ -10,7 +12,13 @@ import { useRefetchOnFocus } from './useRefetchOnFocus';
  * control; refreshed on focus because a workout logged elsewhere changes it.
  */
 export function useStrengthVolume() {
-  const today = useToday();
+  // The server works out the weeks in the account's zone (UTC when unset).
+  const { preferences } = usePreferences();
+  const timezone =
+    preferences?.timezone && isValidTimeZone(preferences.timezone)
+      ? preferences.timezone
+      : 'UTC';
+  const today = useTodayInZone(timezone);
   const query = useQuery({
     queryKey: strengthVolumeQueryKey(today),
     queryFn: fetchStrengthVolume,
