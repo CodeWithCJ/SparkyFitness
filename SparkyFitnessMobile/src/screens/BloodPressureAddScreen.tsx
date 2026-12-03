@@ -69,7 +69,11 @@ const BloodPressureAddScreen: React.FC<Props> = ({ navigation, route }) => {
   // A reading from a device keeps its values and time (the next sync would
   // write them back); only the context the person adds can change.
   const editingSynced = editing?.synced === true;
-  const timezone = getDeviceTimezone();
+  // The zone the draft was opened in, read once: the date and time the form starts with,
+  // their baselines (`originalDate`, `originalTime`) and the instant saved from them all
+  // use it, so a zone change while the screen is open cannot move a reading the person
+  // only added a note to.
+  const [timezone] = useState(getDeviceTimezone);
   const originalDate = editing ? instantToDay(editing.at, timezone) : null;
   const clock = (at: number | Date): string => {
     const { hour, minute } = instantHourMinute(at, timezone);

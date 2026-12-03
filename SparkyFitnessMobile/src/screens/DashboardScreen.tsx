@@ -85,11 +85,15 @@ import {
 import { useCheckInPhotoDates } from '../hooks/useCheckInPhotos';
 import { invalidateIntakeKinetics } from '../hooks/invalidateIntakeKinetics';
 import {
+  cyclesQueryKey,
   moodEntriesRootQueryKey,
   labLatestQueryKey,
   labMarkersQueryKey,
+  pregnancyCurrentQueryKey,
+  pregnancyOverviewQueryKey,
   trainingLoadRootQueryKey,
 } from '../hooks/queryKeys';
+import { refreshCycleSettings } from '../hooks/useCycleSettings';
 import { useDateColumnCollapsed } from '../hooks/useDateColumnCollapsed';
 import { crossfadeHeaderColumn } from '../../modules/side-bar-metrics';
 import { useHeaderActionColors } from '../hooks/useHeaderActionColors';
@@ -104,6 +108,7 @@ import { useDiaryDateStore } from '../stores/diaryDateStore';
 import type { HealthTrendDateRange } from '../types/healthTrends';
 import {
   resolveHealthTrendOrder,
+  selectTrendsShownByFeature,
   selectVisibleHealthTrends,
 } from '../utils/healthTrendPreferences';
 import { resolveDashboardCardOrder } from '../utils/dashboardCardPreferences';
@@ -382,13 +387,19 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const hiddenHealthTrends = useAppPreferencesStore(
     (s) => s.hiddenHealthTrends
   );
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  // A graph of a feature turned off in Settings → Features leaves the pager (and is not
+  // fetched); its place and switch are kept for when the feature comes back.
   const visibleTrends = useMemo(
     () =>
-      selectVisibleHealthTrends(
-        resolveHealthTrendOrder(healthTrendOrder),
-        hiddenHealthTrends
+      selectTrendsShownByFeature(
+        selectVisibleHealthTrends(
+          resolveHealthTrendOrder(healthTrendOrder),
+          hiddenHealthTrends
+        ),
+        isFeatureOn
       ),
-    [healthTrendOrder, hiddenHealthTrends]
+    [healthTrendOrder, hiddenHealthTrends, isFeatureOn]
   );
 
   const { refetch: refetchTrends, ...trends } = useHealthTrends({
@@ -518,7 +529,6 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     (s) => s.trainingLoadCardVisible
   );
 
-  const { isEnabled: isFeatureOn } = useMobileFeatures();
   // The card's day is fetched only while the card can show.
   const { sessions: mindfulSessions, totalMindfulMinutes } = useMindfulnessDay(
     selectedDate,
@@ -570,6 +580,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       queryClient.invalidateQueries({ queryKey: labMarkersQueryKey }),
       queryClient.invalidateQueries({ queryKey: labLatestQueryKey }),
       queryClient.invalidateQueries({ queryKey: oralCareQueryKeyRoot }),
+      // Cycle is one switch for the whole account, which the website or
+      // another phone can turn on or off (#3864); CycleCard also owns its
+      // cycles and pregnancy queries.
+      refreshCycleSettings(queryClient),
+      queryClient.invalidateQueries({ queryKey: cyclesQueryKey }),
+      queryClient.invalidateQueries({ queryKey: pregnancyCurrentQueryKey }),
+      queryClient.invalidateQueries({ queryKey: pregnancyOverviewQueryKey }),
       // ChallengesCard owns its queries.
       challengesCardVisible
         ? queryClient.invalidateQueries({ queryKey: challengesQueryKeyRoot })
@@ -1123,6 +1140,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                       heartRate={trends.heartRate}
                       vo2max={trends.vo2max}
                       mood={trends.mood}
+                      bloodPressure={trends.bloodPressure}
                       range={trendsRange}
                       weightUnit={weightUnit}
                       waterUnit={waterDisplayUnit}

@@ -24,6 +24,7 @@ from schemas import (
 )
 from service import (
     ALL_HEALTH_METRICS,
+    body_composition_record,
     GARMIN_DATA_SOURCE,
     IS_CN,
     SAVE_MOCK_DATA,
@@ -1408,23 +1409,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 f"[GARMIN_SYNC] Body composition entry ALL KEYS: {list(entry.keys())}"
                             )
                             health_data["body_composition"].append(
-                                {
-                                    "date": entry.get(
-                                        "date"
-                                    ),  # Use the date from the entry itself
-                                    "weight": safe_convert(
-                                        entry.get("weight"), grams_to_kg
-                                    ),
-                                    "body_fat_percentage": entry.get("bodyFat"),
-                                    "bmi": entry.get("bmi"),
-                                    "body_water_percentage": entry.get("bodyWater"),
-                                    "bone_mass": safe_convert(
-                                        entry.get("boneMass"), grams_to_kg
-                                    ),
-                                    "muscle_mass": safe_convert(
-                                        entry.get("muscleMass"), grams_to_kg
-                                    ),
-                                }
+                                body_composition_record(entry, current_date)
                             )
                 except Exception as e:
                     logger.warning(

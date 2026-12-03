@@ -6998,19 +6998,7 @@
     "countdownOff": "Vypnuto",
     "countdownSeconds": "{{seconds}} s",
     "holdCountdownTitle": "Odpočet před výdrží",
-    "holdCountdownSubtitle": "Obrazovka Připravte se 3, 2, 1 před začátkem časované výdrže, abyste se mohli dostat do pozice. Klepnutím ji přeskočíte.",
-    "mediaControlsTitle": "Ovládání médií",
-    "mediaAccessTitle": "Informace o přehrávané skladbě",
-    "mediaAccessEnabledSubtitle": "Hodinky zobrazují aktuální skladbu a interpreta a během tréninku ovládají média v telefonu.",
-    "mediaAccessDisabledSubtitle": "Přehrávání, přeskakování a hlasitost fungují automaticky. Povolte přístup k oznámením, aby hodinky mohly zobrazit i aktuální skladbu a interpreta. Ostatní oznámení se ignorují.",
-    "mediaAccessEnabled": "Povoleno",
-    "mediaAccessSetup": "Nastavit",
-    "mediaAccessA11yLabel": "{{title}}, {{status}}",
-    "mediaAccessDisclosureTitle": "Povolit přístup k oznámením?",
-    "mediaAccessDisclosureBody": "Android vyžaduje přístup k oznámením, aby bylo možné načíst aktuálně přehrávanou skladbu a interpreta pro vaše hodinky Wear OS. SparkyFitness čte pouze aktivní relace médií a ignoruje vaše zprávy i ostatní oznámení.",
-    "mediaAccessOpenSettings": "Otevřít Nastavení",
-    "mediaAccessOpenErrorTitle": "Nastavení se nepodařilo otevřít",
-    "mediaAccessOpenErrorBody": "Otevřete Nastavení Androidu → Oznámení → Čtení, odpovídání a ovládání oznámení a povolte SparkyFitness Media Controls."
+    "holdCountdownSubtitle": "Obrazovka Připravte se 3, 2, 1 před začátkem časované výdrže, abyste se mohli dostat do pozice. Klepnutím ji přeskočíte."
   },
   "progressPhotos": {
     "card": {

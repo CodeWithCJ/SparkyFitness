@@ -153,6 +153,25 @@ def totals_captured_at(summary_data, fetched_at):
     return ended_at
 
 
+def body_composition_record(entry, current_date):
+    """One Garmin weigh-in as a body_composition record for the server.
+
+    Garmin's `date` is an epoch of the *local* clock time, so turning it into a
+    day on a server in another time zone moves evening weigh-ins to the next
+    day. `calendarDate` is already the day it belongs to. Falls back to the day
+    being synced, which is what get_body_composition was asked for.
+    """
+    return {
+        "date": entry.get("calendarDate") or current_date,
+        "weight": safe_convert(entry.get("weight"), grams_to_kg),
+        "body_fat_percentage": entry.get("bodyFat"),
+        "bmi": entry.get("bmi"),
+        "body_water_percentage": entry.get("bodyWater"),
+        "bone_mass": safe_convert(entry.get("boneMass"), grams_to_kg),
+        "muscle_mass": safe_convert(entry.get("muscleMass"), grams_to_kg),
+    }
+
+
 def _is_valid_body_battery_value(value):
     return (
         value is not None

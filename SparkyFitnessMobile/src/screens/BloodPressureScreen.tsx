@@ -26,7 +26,8 @@ import {
   useDeleteBloodPressure,
   type BloodPressureReading,
 } from '../hooks/useBloodPressure';
-import { addDays, formatDateLabel, getTodayDate } from '../utils/dateUtils';
+import { addDays, formatDateLabel } from '../utils/dateUtils';
+import { useToday } from '../hooks/useDeviceClock';
 import {
   bloodPressureArmLabel,
   bloodPressureCategoryLabel,
@@ -48,7 +49,7 @@ const BloodPressureScreen: React.FC<Props> = ({ navigation }) => {
   const pair = (systolic: number, diastolic: number) =>
     `${num(systolic)}/${num(diastolic)}`;
   const [days, setDays] = useState<(typeof RANGE_DAYS)[number]>(30);
-  const today = getTodayDate();
+  const today = useToday();
   const { readings, isLoading, isError, refetch } = useBloodPressureRange(
     addDays(today, -(days - 1)),
     today

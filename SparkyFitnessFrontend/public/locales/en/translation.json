@@ -6194,7 +6194,8 @@
     "muscleMass2": "Muscle Mass ({{weightUnit}})",
     "boneMass2": "Bone Mass ({{weightUnit}})",
     "bmr2": "BMR ({{energyUnitString}})",
-    "value": "Value ({{value}})"
+    "value": "Value ({{value}})",
+    "rawSeriesValue": "Value"
   },
   "moodReports": {
     "title": "Mood Reports",
@@ -8056,7 +8057,10 @@
     "errorLoadingBmr": "Failed to load most recent BMR.",
     "errorLoadingBodyFat": "Failed to load most recent body fat.",
     "errorLoadingHeight": "Failed to load most recent height.",
-    "errorLoadingWeight": "Failed to load most recent weight."
+    "errorLoadingWeight": "Failed to load most recent weight.",
+    "rawSeries": "Data series",
+    "rawSeriesReadings_one": "Data series, {{count}} reading",
+    "rawSeriesReadings_other": "Data series, {{count}} readings"
   },
   "mfaChallenge": {
     "challengeTitle": "MFA Challenge",
@@ -9642,6 +9646,9 @@
       "failedToLoadWorkoutGPS": "Failed to load workout GPS points.",
       "failedToLoadHeartRate": "Failed to load heart rate zones."
     },
+    "useVo2MaxReadings": {
+      "failedToLoad": "Failed to load VO2 max readings."
+    },
     "useMedications": {
       "failedToLoadMedications": "Failed to load medications.",
       "failedToLoadPensVials": "Failed to load pens/vials.",
@@ -10235,6 +10242,24 @@
     "powerUnit": "Running power ({{perKg}} W/kg)",
     "powerBasis_one": "Average of {{count}} run in the last 4 weeks",
     "powerBasis_other": "Average of {{count}} runs in the last 4 weeks"
+  },
+  "vo2MaxTrend": {
+    "title": "VO₂ max",
+    "subtitle": "Readings from your watch or health source. The rating and fitness age compare you with the general population and are not medical advice.",
+    "unit": "ml/kg/min",
+    "ratingFor": "For your age and sex",
+    "noRating": "Add your date of birth and sex (male or female) in your profile for a rating. Ratings cover ages 20 to 79.",
+    "fitnessAge": "Fitness age (estimate)",
+    "fitnessAgeYounger": "{{age}} or younger",
+    "fitnessAgeOlder": "{{age}} or older",
+    "change": "Change over the dates shown",
+    "rating": {
+      "poor": "Poor",
+      "fair": "Fair",
+      "good": "Good",
+      "excellent": "Excellent",
+      "superior": "Superior"
+    }
   },
   "shoes": {
     "title": "Shoes",
