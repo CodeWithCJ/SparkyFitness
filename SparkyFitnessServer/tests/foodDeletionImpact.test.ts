@@ -95,4 +95,24 @@ describe('getFoodDeletionImpact', () => {
     expect(impact.otherUserReferences).toBe(2);
     expect(impact.currentUserReferences).toBe(1);
   });
+
+  it("counts another account's food action tag as a reference", async () => {
+    systemClient.query.mockImplementation((sql: string) =>
+      Promise.resolve(
+        sql.includes('action_tags')
+          ? { rows: [{ count: '1' }] }
+          : systemQuery(sql)
+      )
+    );
+
+    const impact = await getFoodDeletionImpact(FOOD_ID, AUTH_USER);
+
+    // Two diary entries and one tag of other accounts: deleteFood hides.
+    expect(impact.otherUserReferences).toBe(3);
+    const tagCall = systemClient.query.mock.calls.find(([sql]: [string]) =>
+      sql.includes('action_tags')
+    );
+    expect(tagCall[0]).toContain("action->>'type' = 'food'");
+    expect(tagCall[1]).toEqual([FOOD_ID, AUTH_USER]);
+  });
 });

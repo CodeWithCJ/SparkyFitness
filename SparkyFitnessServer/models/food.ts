@@ -1102,6 +1102,7 @@ async function getFoodDeletionImpact(
       otherUserMealFoodsResult,
       otherUserMealPlansResult,
       otherUserTemplatesResult,
+      otherUserActionTagsResult,
     ] = await Promise.all([
       client.query(
         'SELECT COUNT(*) FROM meal_foods mf JOIN meals m ON mf.meal_id = m.id WHERE mf.food_id = $1 AND m.user_id = $2',
@@ -1127,6 +1128,14 @@ async function getFoodDeletionImpact(
         'SELECT COUNT(*) FROM meal_plan_template_assignments mpta JOIN meal_plan_templates mpt ON mpta.template_id = mpt.id WHERE mpta.food_id = $1 AND mpt.user_id != $2',
         [foodId, authenticatedUserId]
       ),
+      // An action tag stores the food id in JSON, with no foreign key, so a
+      // delete would leave another account's tag pointing at nothing.
+      systemClient.query(
+        `SELECT COUNT(*) FROM action_tags
+         WHERE action->>'type' = 'food' AND lower(action->>'food_id') = lower($1)
+           AND user_id != $2`,
+        [foodId, authenticatedUserId]
+      ),
     ]);
 
     const mealFoodsCount =
@@ -1150,7 +1159,8 @@ async function getFoodDeletionImpact(
       otherUserFoodEntriesCount +
       parseInt(otherUserMealFoodsResult.rows[0].count, 10) +
       parseInt(otherUserMealPlansResult.rows[0].count, 10) +
-      parseInt(otherUserTemplatesResult.rows[0].count, 10);
+      parseInt(otherUserTemplatesResult.rows[0].count, 10) +
+      parseInt(otherUserActionTagsResult.rows[0].count, 10);
 
     let familySharedUsers: string[] = [];
     if (foodOwnerId === authenticatedUserId) {
