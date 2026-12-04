@@ -50,6 +50,7 @@ Manage your workouts, track strength progress, and use presets.
 | **Alternatives**      | `suggest_alternatives`  | "What can I do instead of bench press? Only dumbbells." |
 | **Rate a Workout**    | `rate_workout`          | "Yesterday's workout felt too hard; my knee hurt."     |
 | **Adaptive Coaching** | `get_workout_coaching`  | "Will my Push Day change next time, and why?"          |
+| **Activity Samples**  | `sparky_get_activity_samples` | "How did my heart rate change during yesterday's run?" |
 
 ### 📈 Biometrics & Check-ins
 
