@@ -207,8 +207,12 @@ describe('useWaterIntakeMutation', () => {
     expect(result.current.isReady).toBe(false);
   });
 
-  test('increment shows toast when no primary container', async () => {
-    mockFetchWaterContainers.mockResolvedValue([]);
+  // Once containers load, an empty list falls back to the default container
+  // (see 'still offers the default...'), so the toast only shows while they
+  // are still loading. The fetch never settles here so the press cannot race
+  // the query result.
+  test('increment shows toast while containers are still loading', async () => {
+    mockFetchWaterContainers.mockReturnValue(new Promise(() => {}));
 
     const { result } = renderHook(
       () => useWaterIntakeMutation({ date: testDate }),
@@ -235,8 +239,8 @@ describe('useWaterIntakeMutation', () => {
     expect(mockNavigate).toHaveBeenCalledWith('WaterContainers');
   });
 
-  test('decrement shows toast when no primary container', async () => {
-    mockFetchWaterContainers.mockResolvedValue([]);
+  test('decrement shows toast while containers are still loading', async () => {
+    mockFetchWaterContainers.mockReturnValue(new Promise(() => {}));
 
     const { result } = renderHook(
       () => useWaterIntakeMutation({ date: testDate }),
