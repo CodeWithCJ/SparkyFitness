@@ -18,6 +18,7 @@ ATTR_AMOUNT_ML = "amount_ml"
 ATTR_MEDICATION = "medication"
 ATTR_CARE_TYPE = "care_type"
 ATTR_FASTING_TYPE = "fasting_type"
+ATTR_HOURS = "hours"
 
 SERVICE_LOG_WEIGHT = "log_weight"
 SERVICE_LOG_MOOD = "log_mood"

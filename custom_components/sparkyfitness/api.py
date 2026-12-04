@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import aiohttp
@@ -21,6 +21,24 @@ def is_dose_taken(entry: Any) -> bool:
     return isinstance(entry, dict) and (
         entry.get("status") in TAKEN_STATUSES or entry.get("entry_type") == "injection"
     )
+
+
+_RATIO = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*:\s*\d")
+
+
+def fast_hours(fasting_type: str, hours: float | None) -> float:
+    """How long the fast is meant to last: `hours`, else the 16 in "16:8"."""
+    if hours is None:
+        match = _RATIO.match(fasting_type)
+        try:
+            hours = float(match.group(1)) if match else float(fasting_type)
+        except ValueError:
+            raise SparkyFitnessError(
+                f"Give the length of the fast in hours; '{fasting_type}' has none"
+            ) from None
+    if not 1 <= hours <= 72:
+        raise SparkyFitnessError("A fast must be between 1 and 72 hours")
+    return hours
 
 
 class SparkyFitnessError(Exception):
@@ -186,11 +204,12 @@ class SparkyFitnessClient:
                 return str(med["id"])
         raise SparkyFitnessError(f"No medication named '{medication}'")
 
-    async def log_medication(self, medication_id: str) -> None:
+    async def log_medication(self, medication_id: str, day: str) -> None:
+        # Dated with the same day the once-per-day check looks at.
         await self._request(
             "POST",
             "/api/v2/medications/entries",
-            json={"medication_id": medication_id, "status": "taken"},
+            json={"medication_id": medication_id, "status": "taken", "entry_date": day},
         )
 
     async def log_oral_care(self, day: str, care_type: str) -> None:
@@ -200,12 +219,16 @@ class SparkyFitnessClient:
             json={"entry_date": day, "care_type": care_type, "provider": "manual"},
         )
 
-    async def start_fast(self, fasting_type: str) -> None:
+    async def start_fast(self, fasting_type: str, hours: float | None = None) -> None:
+        """Start a fast now. The server stores the goal only if it is sent."""
+        length = fast_hours(fasting_type, hours)
+        start = datetime.now().astimezone()
         await self._request(
             "POST",
             "/api/fasting/start",
             json={
-                "start_time": datetime.now().astimezone().isoformat(),
+                "start_time": start.isoformat(),
+                "target_end_time": (start + timedelta(hours=length)).isoformat(),
                 "fasting_type": fasting_type,
             },
         )

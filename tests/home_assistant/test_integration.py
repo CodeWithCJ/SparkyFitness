@@ -1,7 +1,7 @@
 """Tests for the SparkyFitness Home Assistant integration (no Home Assistant instance)."""
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -9,6 +9,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.sparkyfitness import sensor as sensors
 from custom_components.sparkyfitness.api import (
+    fast_hours,
     SparkyFitnessAuthError,
     SparkyFitnessError,
     SparkyFitnessPermissionError,
@@ -16,6 +17,7 @@ from custom_components.sparkyfitness.api import (
 from custom_components.sparkyfitness.coordinator import (
     SparkyFitnessData,
     _latest_sleep,
+    _macro_totals,
     _normalize_workout,
     _scaled,
 )
@@ -67,7 +69,7 @@ async def test_write_payloads(client, fake):
     await client.log_weight("2026-12-04", 72.4)
     await client.log_mood("2026-12-04", 70, "ok")
     await client.log_mood("2026-12-04", 60, None)
-    await client.log_medication(UUID)
+    await client.log_medication(UUID, "2026-12-04")
     bodies = {(c["method"], c["path"]): c["body"] for c in fake.writes()}
     assert bodies[("POST", "/api/v2/measurements/water-intake/custom")] == {
         "entry_date": "2026-12-04",
@@ -85,6 +87,7 @@ async def test_write_payloads(client, fake):
     assert bodies[("POST", "/api/v2/medications/entries")] == {
         "medication_id": UUID,
         "status": "taken",
+        "entry_date": "2026-12-04",
     }
     moods = [c["body"] for c in fake.writes() if c["path"] == "/api/mood"]
     assert moods == [
@@ -121,7 +124,17 @@ async def test_fast_start_and_end(client, fake):
     start = fake.writes()[-1]
     assert start["path"] == "/api/fasting/start"
     assert start["body"]["fasting_type"] == "16:8"
-    assert datetime.fromisoformat(start["body"]["start_time"]).tzinfo is not None
+    began = datetime.fromisoformat(start["body"]["start_time"])
+    assert began.tzinfo is not None
+    # The server stores the goal only if it is sent, and the app's progress needs it.
+    goal = datetime.fromisoformat(start["body"]["target_end_time"])
+    assert goal - began == timedelta(hours=16)
+
+    await client.start_fast("Custom Fast", 18.5)
+    custom = fake.writes()[-1]["body"]
+    assert datetime.fromisoformat(custom["target_end_time"]) - datetime.fromisoformat(
+        custom["start_time"]
+    ) == timedelta(hours=18.5)
 
     fake.responses[("GET", "/api/fasting/current")] = {
         "id": "f1",
@@ -376,3 +389,27 @@ async def test_unreadable_dose_history_never_logs_a_second_dose(client, fake):
     with pytest.raises(HomeAssistantError):
         await handlers["log_medication"](call)
     assert not fake.writes()
+
+
+def test_fast_length_comes_from_hours_or_the_ratio():
+    assert fast_hours("16:8", None) == 16
+    assert fast_hours("18", None) == 18
+    assert fast_hours("Custom Fast", 20) == 20
+    assert fast_hours("16:8", 12) == 12
+    for bad in (("Custom Fast", None), ("16:8", 0), ("16:8", 100)):
+        with pytest.raises(SparkyFitnessError):
+            fast_hours(*bad)
+
+
+def test_macros_include_supplement_doses():
+    summary = {
+        "foodEntries": [{"serving_size": 100, "quantity": 100, "protein": 10}],
+        "supplementTotals": {"protein": 25.0, "carbs": 1.5, "fat": 0},
+    }
+    assert _macro_totals(summary) == {"protein": 35.0, "carbs": 1.5, "fat": 0.0}
+    # An older server sends no supplement totals.
+    assert _macro_totals({"foodEntries": [], "supplementTotals": None}) == {
+        "protein": 0.0,
+        "carbs": 0.0,
+        "fat": 0.0,
+    }

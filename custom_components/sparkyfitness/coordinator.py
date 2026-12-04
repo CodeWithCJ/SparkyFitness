@@ -78,6 +78,23 @@ def _normalize_workout(session: Any) -> dict[str, Any] | None:
     }
 
 
+def _macro_totals(summary: dict[str, Any]) -> dict[str, float]:
+    """Protein, carbs and fat eaten: food entries plus supplement doses.
+
+    The Diary and calorieBalance.eaten both include supplements, so these must too.
+    """
+    entries = [e for e in summary.get("foodEntries") or [] if isinstance(e, dict)]
+    supplements = summary.get("supplementTotals")
+    supplements = supplements if isinstance(supplements, dict) else {}
+    return {
+        field: round(
+            sum(_scaled(e, field) for e in entries) + _number(supplements.get(field)),
+            1,
+        )
+        for field in ("protein", "carbs", "fat")
+    }
+
+
 def _latest_sleep(entries: list[dict[str, Any]]) -> dict[str, Any] | None:
     """The most recent night, by wake time."""
     entries = [e for e in entries if isinstance(e, dict)]
@@ -132,11 +149,7 @@ class SparkyFitnessCoordinator(DataUpdateCoordinator[SparkyFitnessData]):
 
         if not isinstance(summary, dict):
             raise UpdateFailed("Unexpected daily summary from the server")
-        entries = [e for e in summary.get("foodEntries") or [] if isinstance(e, dict)]
-        totals = {
-            field: round(sum(_scaled(e, field) for e in entries), 1)
-            for field in ("protein", "carbs", "fat")
-        }
+        totals = _macro_totals(summary)
 
         check_in = await self._optional(self.client.get_check_in(today))
         sleep = await self._optional(self.client.get_sleep(yesterday, today))

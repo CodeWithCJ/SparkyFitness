@@ -17,6 +17,7 @@ from .const import (
     ATTR_AMOUNT_ML,
     ATTR_CARE_TYPE,
     ATTR_FASTING_TYPE,
+    ATTR_HOURS,
     ATTR_MEDICATION,
     ATTR_MOOD_VALUE,
     ATTR_NOTES,
@@ -113,7 +114,7 @@ def _register_services(hass: HomeAssistant) -> None:
             ):
                 _LOGGER.debug("Dose already logged today; skipping")
                 return
-            await c.client.log_medication(med_id)
+            await c.client.log_medication(med_id, c.today())
 
         await run(go)
 
@@ -139,7 +140,11 @@ def _register_services(hass: HomeAssistant) -> None:
 
     @verify_domain_control(DOMAIN)
     async def start_fast(call: ServiceCall) -> None:
-        await run(lambda c: c.client.start_fast(call.data[ATTR_FASTING_TYPE]))
+        hours = call.data.get(ATTR_HOURS)
+        fasting_type = call.data.get(
+            ATTR_FASTING_TYPE, "16:8" if hours is None else "Custom Fast"
+        )
+        await run(lambda c: c.client.start_fast(fasting_type, hours))
 
     @verify_domain_control(DOMAIN)
     async def end_fast(call: ServiceCall) -> None:
@@ -201,6 +206,13 @@ def _register_services(hass: HomeAssistant) -> None:
         DOMAIN,
         SERVICE_START_FAST,
         start_fast,
-        schema=vol.Schema({vol.Required(ATTR_FASTING_TYPE): cv.string}),
+        schema=vol.Schema(
+            {
+                vol.Optional(ATTR_FASTING_TYPE): cv.string,
+                vol.Optional(ATTR_HOURS): vol.All(
+                    vol.Coerce(float), vol.Range(min=1, max=72)
+                ),
+            }
+        ),
     )
     hass.services.async_register(DOMAIN, SERVICE_END_FAST, end_fast)

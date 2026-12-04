@@ -44,7 +44,7 @@ Actions need a **Full access** key.
 | `sparkyfitness.log_oral_care`  | `care_type` (default `brushing`)                                          |
 | `sparkyfitness.log_weight`     | `weight_kg`                                                              |
 | `sparkyfitness.log_mood`       | `mood_value` (10 to 100), `notes` (optional)                              |
-| `sparkyfitness.start_fast`     | `fasting_type`, for example `16:8`                                        |
+| `sparkyfitness.start_fast`     | `hours` or `fasting_type` (for example `16:8`, the 16 is the length); sets the end goal |
 | `sparkyfitness.end_fast`       | none; ends the running fast                                              |
 
 `once_per_day` skips the dose when that medication is already logged as taken today, so a button pressed twice usually logs one dose (two calls at the very same moment can still both log).

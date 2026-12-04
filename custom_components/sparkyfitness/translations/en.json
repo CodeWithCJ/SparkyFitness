@@ -195,11 +195,15 @@
     },
     "start_fast": {
       "name": "Start fast",
-      "description": "Start a fast now.",
+      "description": "Start a fast now with an end goal, so the app shows progress.",
       "fields": {
         "fasting_type": {
           "name": "Fasting type",
-          "description": "For example 16:8."
+          "description": "A name such as 16:8. The first number is the length in hours when Hours is empty. Defaults to 16:8, or Custom Fast when Hours is set."
+        },
+        "hours": {
+          "name": "Hours",
+          "description": "How long the fast should last, 1 to 72. Overrides the number in the fasting type."
         }
       }
     },
