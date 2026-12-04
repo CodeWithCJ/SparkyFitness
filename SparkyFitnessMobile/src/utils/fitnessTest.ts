@@ -412,6 +412,9 @@ export function inclineAdjustmentText(
   };
 }
 
+/** How often the watch adds a row to a run's distance series, in active seconds. */
+const WATCH_SERIES_INTERVAL_SECONDS = 10;
+
 /** What an outdoor run recorded on the watch gives the test, beside its route. */
 export interface WatchOutdoorRun {
   /** The watch's own distance for the whole run. */
@@ -425,12 +428,29 @@ export interface WatchOutdoorRun {
 }
 
 /**
+ * Whether the run's distance series can place the 5 km mark: a row reaches it,
+ * or the last row is within one sampling interval of the run's end, so the
+ * closing point (the run's total) cannot include more than that of cooldown.
+ */
+function outdoorSeriesPlacesMark(run: WatchOutdoorRun): boolean {
+  if (run.distanceSeries.some((row) => row[1] >= FIVE_K_METERS)) return true;
+  const last = run.distanceSeries[run.distanceSeries.length - 1];
+  return (
+    last !== undefined &&
+    run.activeSeconds - last[0] <= WATCH_SERIES_INTERVAL_SECONDS
+  );
+}
+
+/**
  * The test's measurement from an outdoor run recorded on the watch: read off
  * the route like a phone recording. A 5K the watch completed counts even when
  * the GPS route falls short of 5 km (dropouts, smoothing): the time is then
  * the active time at which the watch's own distance series first reaches 5 km,
  * never the whole run's time, since the watch keeps recording until the wearer
- * finishes. Without a completed plan, or a series that never reaches 5 km, the run
+ * finishes. The watch adds no closing row when a run ends, so a run that ends
+ * within one sampling interval of passing 5 km has a last row still below it:
+ * the run's total then stands in for the mark (at most one interval of error).
+ * Without a completed plan, or a series that stops well short of 5 km, the run
  * stays an ordinary run. Null otherwise.
  */
 export function measureWatchOutdoorTest(
@@ -444,9 +464,7 @@ export function measureWatchOutdoorTest(
     !run.planCompleted ||
     !(run.activeSeconds > 0) ||
     run.distanceMeters < FIVE_K_METERS ||
-    // The series itself must reach 5 km: the curve's closing point (the run's
-    // total) would otherwise stand in for the mark and include cooldown time.
-    !run.distanceSeries.some((row) => row[1] >= FIVE_K_METERS)
+    !outdoorSeriesPlacesMark(run)
   ) {
     return null;
   }

@@ -671,6 +671,23 @@ describe('measureWatchOutdoorTest', () => {
     ).toBeNull();
   });
 
+  it('places the 5 km mark when the run ends within one sampling interval after it', () => {
+    // Rows stop at 1660 s (4980 m); the run ended at 1668 s with 5004 m.
+    const measured = measureWatchOutdoorTest(
+      '5k',
+      {
+        distanceMeters: 5004,
+        activeSeconds: 1668,
+        planCompleted: true,
+        distanceSeries: series(1660),
+      },
+      steadyRun(1600, 3)
+    );
+    expect(measured).toMatchObject({ type: '5k', distanceMeters: 5000 });
+    expect(measured?.durationSeconds).toBeGreaterThan(1660);
+    expect(measured?.durationSeconds).toBeLessThanOrEqual(1668);
+  });
+
   it('leaves the run ordinary when the series never reaches 5 km', () => {
     expect(
       measureWatchOutdoorTest(

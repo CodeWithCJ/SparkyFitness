@@ -218,9 +218,13 @@ export function buildWatchFitnessTestPlan(
 ): WatchRunPlanPayload {
   const name = fitnessTestName(t, type);
   const step =
-    type === '5k' && !indoor
-      ? { seconds: 1500, meters: FIVE_K_METERS }
-      : { seconds: type === 'cooper' ? COOPER_SECONDS : THIRTY_MINUTE_SECONDS };
+    type === '5k'
+      ? indoor
+        ? { seconds: 1500 }
+        : { seconds: 1500, meters: FIVE_K_METERS }
+      : {
+          seconds: type === 'cooper' ? COOPER_SECONDS : THIRTY_MINUTE_SECONDS,
+        };
   return {
     id:
       inclinePercent === null
