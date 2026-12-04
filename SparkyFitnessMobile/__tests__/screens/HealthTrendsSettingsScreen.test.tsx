@@ -89,6 +89,7 @@ describe('HealthTrendsSettingsScreen', () => {
         'vo2max',
         'mood',
         'bloodPressure',
+        'expenditure',
       ],
     });
 
@@ -104,6 +105,7 @@ describe('HealthTrendsSettingsScreen', () => {
       'vo2max',
       'mood',
       'bloodPressure',
+      'expenditure',
     ]);
     expect(orderedRowKeys()).toHaveLength(HEALTH_TREND_KEYS.length);
   });
@@ -143,6 +145,7 @@ describe('HealthTrendsSettingsScreen', () => {
       'vo2max',
       'mood',
       'bloodPressure',
+      'expenditure',
     ]);
   });
 
@@ -188,6 +191,7 @@ describe('HealthTrendsSettingsScreen', () => {
         'heartRate',
         'vo2max',
         'mood',
+        'expenditure',
       ],
     });
     renderScreen();
@@ -205,6 +209,7 @@ describe('HealthTrendsSettingsScreen', () => {
       'heartRate',
       'vo2max',
       'mood',
+      'expenditure',
     ]);
   });
 });

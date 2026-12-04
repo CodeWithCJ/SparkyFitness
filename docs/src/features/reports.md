@@ -62,6 +62,9 @@ The **Measurements** tab shows your body measurements and synced health metrics,
 - **Your custom measurement categories:** every category you create in [Measurements](/features/measurements) also has a trend chart.
 - **Health sync metrics:** information provided by your health sync provider (e.g. Google Health, Apple Health, etc.) is also reported. This includes steps, distance, heart rate, blood pressure, etc.
 
+- **Expenditure:** how your estimated daily calorie burn has moved over time, drawn from your own food and weight logs (see [Adaptive TDEE](/features/settings/calculation-settings)). It reads the same estimate your calorie target uses, so nothing is stored for it and it redraws if you fix an old log. Toggle your average intake, your calorie target and your weight trend on top of it. Days where the app had too little evidence to learn from are drawn as a separate dashed grey line (a formula guess from your profile, not a measurement), and the status of each stretch (learning, carried forward without a recent weigh-in, fading back toward the formula) is marked on the chart. Ranges beyond about six months are sampled weekly. Formula baselines use your latest profile weight and height, even for older dates, so early months may sit a little off if your weight has changed a lot. The estimate may sit at most 500 kcal from that formula figure; when the newest day is held at that limit the chart says so and which way your logs point, which usually means the activity level in your profile is worth checking. The energy axis always spans at least 200 kcal, so a nearly flat estimate does not look like a sharp change.
+- **Weight trend:** the dashed trend line is a 7-day average by default. In **Settings → Preferences → Weight trend smoothing** you can switch to an **exponential** average, which reacts sooner to a new weigh-in and copes better with skipped days, and pick its strength. This changes charts only; calorie targets keep their own calculation.
+
 The grid is **resizable**: drag widgets to rearrange or resize them, and your layout is saved, so the tab looks the same way next time you visit.
 
 <p align="center">
@@ -169,6 +172,25 @@ The **Oral care** tab shows, for the chosen range, the days you met your brushin
 
 While Oral care is turned off on the website (**Settings → Features**), the **Oral care** button leaves Reports and a link to this report offers to turn it back on. Someone viewing your reports from their own account still sees it, as their permissions allow. The mobile app's Reports list and **Customize Reports** leave it out while Oral care is off in the app.
 
+
+- - -
+
+### Custom
+
+The **Custom** tab (web only) lets you build your own chart instead of waiting for one to be added:
+
+- **Pick up to six series.** Each is either a tracked metric or a **formula** over them, for example `calories / steps` or `protein * 4 / calories * 100`. The metrics are the ones [Compare](/features/comparison) uses, plus:
+  - estimated **expenditure** and raw scale **weight**,
+  - more food nutrients: **fibre, sugars, sodium, saturated fat, cholesterol, potassium, calcium, iron**,
+  - **water drunk**, **body fat** and **waist** (as entered in Check-In, waist in cm), and **blood pressure** (top and bottom numbers, the day's average of manual and synced readings).
+
+  Estimated expenditure only includes days the app learned from your own weight and food (not the formula baseline), and over a range longer than about six months it has one value a week rather than one a day, so a formula that uses it has values only on those weeks. A nutrient on a day whose foods recorded none of it is left out, not drawn as zero, because a food with no data for a nutrient cannot be told apart from one that has none. A formula can name any of these metrics directly, such as `protein / weight`, whether or not it is also one of the report's series (start typing and matching fields are suggested, or use **Insert a metric** to browse them all), or the name of one of your series. A report can read up to 12 metrics.
+- **Choose how it looks:** line, bar or area per series, the left or right axis, a colour, an optional smoothing (none, a 7-point average or an exponential average; a point is one day, week or month, whichever you group by), an optional **straight trend line** fitted through the series (a dashed line, with the change per day, week or month in the summary), and whether to group days into **days, weeks or months**.
+- **A summary under the chart** gives each series' average, lowest, highest and change from the first group to the last.
+- **A week or month combines its days** like this: minutes and training volume add up; levels, food, body measurements and blood pressure are averaged over the days that have a value, so a week with three food days is the average of those three, not the total divided by seven.
+- **Formulas are worked out per group.** A weekly ratio is computed from the week's totals (or averages for rate-style metrics), never by averaging seven daily ratios, so it is not skewed by days with little data. Formulas support `+ - * / ^`, parentheses and `abs round floor ceil sqrt ln exp pow min max`, and are evaluated in your browser only; they are never run on the server.
+- **Save it.** A saved report appears in the picker at the top of the tab and is private to you (up to 50). Start from a template, then edit or delete it.
+- **Export** the chart's computed rows, or the underlying daily rows, as CSV.
 
 - - -
 

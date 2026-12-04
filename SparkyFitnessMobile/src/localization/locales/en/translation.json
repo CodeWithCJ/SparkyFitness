@@ -216,6 +216,17 @@
     "cameraShutter": {
       "title": "Camera shutter",
       "subtitle": "Play a sound when capturing photos."
+    },
+    "weightTrendSmoothing": {
+      "title": "Weight trend smoothing",
+      "subtitle": "How the weight trend line and goal date on charts are smoothed. Calorie targets are not affected.",
+      "sma": "7-day average",
+      "ema": "Exponential",
+      "strengthTitle": "Smoothing strength",
+      "strengthSubtitle": "A higher share reacts sooner to a new weigh-in; a lower one hides more day-to-day noise.",
+      "strengthValue": "{{percent}}% of each new day",
+      "saveFailed": "Could not save weight trend smoothing.",
+      "loadFailed": "Could not load preference. Tap to retry."
     }
   },
   "languageSettings": {
@@ -6147,6 +6158,37 @@
       "title": "Mood",
       "loadFailed": "Failed to load mood data",
       "empty": "No mood logged for this period"
+    },
+    "expenditure": {
+      "title": "Expenditure",
+      "subtitle": "Estimated daily energy burn, worked out from your weight and food logs. An estimate, not a measurement.",
+      "loadFailed": "Failed to load your expenditure estimate",
+      "emptyTitle": "Not enough data in this period yet",
+      "emptyBody": "A personal estimate needs at least {{weighIns}} weigh-ins spread over {{span}} days and {{calorieDays}} days of food logged. Until then the app uses a formula based on your profile.",
+      "emptyProgress": "Counted so far: {{weighIns}} weigh-ins and {{calorieDays}} days of food.",
+      "now": "Now",
+      "avgIntake": "Average intake",
+      "status": "Status",
+      "weeklyNote": "One point a week for a range this long. Each point is worked out from your logs and the calorie settings you had then.",
+      "dailyNote": "Each day is worked out from your logs and the calorie settings you had then, so fixing an old entry redraws the past.",
+      "legend": {
+        "held": "No recent weigh-in",
+        "fading": "Fading",
+        "fallback": "Formula only"
+      },
+      "limit": {
+        "above": "Your logs point higher. Held within {{value}} {{unit}} of the formula; check your activity level is not too low.",
+        "below": "Your logs point lower. Held within {{value}} {{unit}} of the formula; check your activity level is not too high.",
+        "unknown": "Held within {{value}} {{unit}} of the formula. Check your activity level."
+      },
+      "state": {
+        "atLimit": "Held at limit",
+        "measured": "Adaptive estimate",
+        "learning": "Still learning",
+        "held": "Carried forward (no recent weigh-in)",
+        "fading": "Fading back toward the formula",
+        "fallback": "Formula estimate (not measured)"
+      }
     }
   },
   "exerciseLibrary": {
@@ -9478,7 +9520,8 @@
       "measurementTimeline": "Measurement timeline",
       "oralCareBrushesChart": "Brushes per day chart",
       "oralCareMinutesChart": "Minutes brushing chart",
-      "oralCareSummary": "Streaks and other care"
+      "oralCareSummary": "Streaks and other care",
+      "expenditureChart": "Expenditure chart"
     },
     "hydrationSections": "Hydration report",
     "measurementsSections": "Measurements report",
