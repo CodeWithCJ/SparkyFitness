@@ -116,4 +116,4 @@ actions:
 - Weight is sent in kilograms and shown in your Home Assistant unit system.
 - The calendar day is Home Assistant's, so set Home Assistant's time zone to match your SparkyFitness profile.
 - Home Assistant checks the server on a timer (5 minutes by default), so a sensor can be a few minutes behind the app; an action refreshes the sensors straight away.
-- **Configure → Download diagnostics** gives a file for a bug report that says which sources answered and contains no health data, address or key.
+- **Configure → Download diagnostics** gives a file for a bug report that lists which sources returned data (a source that is off, empty or not allowed for your key looks the same) and contains no health data, address or key.

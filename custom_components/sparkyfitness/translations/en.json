@@ -24,6 +24,7 @@
     },
     "abort": {
       "already_configured": "This server is already set up.",
+      "single_instance_allowed": "Only one SparkyFitness server can be set up.",
       "reauth_successful": "The new API key was accepted."
     }
   },

@@ -298,6 +298,13 @@ def test_one_taken_rule_for_everything():
 def test_single_server_and_diagnostics_hide_the_address():
     manifest = json.loads((COMPONENT / "manifest.json").read_text())
     assert manifest["single_config_entry"] is True
+    from homeassistant.components.diagnostics import async_redact_data
+
     from custom_components.sparkyfitness.diagnostics import TO_REDACT
 
-    assert {"api_key", "url", "unique_id"} <= set(TO_REDACT)
+    entry = {
+        "unique_id": "https://sparky.example.com",
+        "data": {"url": "https://sparky.example.com", "api_key": "KEY123"},
+    }
+    text = json.dumps(async_redact_data(entry, TO_REDACT))
+    assert "sparky.example.com" not in text and "KEY123" not in text
