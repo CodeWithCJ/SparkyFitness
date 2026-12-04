@@ -30,6 +30,7 @@ SparkyFitness tracks the parts of your life that move your body and your health:
 - [Measurements](/features/measurements): log body metrics and custom categories, then watch the trends
 - [Lab Results](/features/lab-results): keep lab results, import a report and track each marker against its range
 - [Training Consistency](/features/exercises/training-consistency): how regularly you train
+- [Weekly Muscle Volume & Deload](/features/exercises/weekly-muscle-volume): hard sets per muscle against a target range, and when a lighter week helps
 - [Cycle Hub](/features/cycle-hub/): cycle tracking, trying-to-conceive, and pregnancy modes
 
 ## Manage your food & exercise library

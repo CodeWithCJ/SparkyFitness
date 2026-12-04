@@ -45,6 +45,8 @@ export const reportKeys = {
     ] as const,
   trainingConsistency: (userId?: string) =>
     ['reports', 'trainingConsistency', { userId }] as const,
+  strengthVolume: (userId?: string, weekStart?: string) =>
+    ['reports', 'strengthVolume', { userId, weekStart }] as const,
   fitnessFatigue: (userId?: string) =>
     ['reports', 'fitnessFatigue', { userId }] as const,
   runEstimates: (userId?: string) =>

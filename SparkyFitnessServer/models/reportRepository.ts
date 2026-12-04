@@ -2,6 +2,10 @@ import { FOOD_VARIANT_NUTRIENT_FIELDS } from '@workspace/shared';
 import { CalendarEntryLimitError } from '../utils/errors.js';
 import type { FoodVariantNutrientField } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
+import {
+  plannedEntryEditedSql,
+  plannedSessionJsonSql,
+} from '../utils/plannedEntrySql.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
 import { SPORT_DETAIL_LATERAL_SQL } from './activityDetailsRepository.js';
 import {
@@ -619,12 +623,16 @@ async function getExerciseEntries(
          COALESCE(
            (SELECT json_agg(set_data ORDER BY set_data.set_number)
             FROM (
-              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.distance, ees.rpe, ees.rir
+              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.distance, ees.rpe, ees.rir, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at
               FROM exercise_entry_sets ees
               WHERE ees.exercise_entry_id = ee.id
             ) AS set_data
            ), '[]'::json
-         ) AS sets
+         ) AS sets,
+         -- What the shared isPlannedEntryRow reads, so a prefilled plan row
+         -- nobody started is not counted as work done.
+         ${plannedEntryEditedSql('ee')} AS edited,
+         CASE WHEN epe.id IS NULL THEN NULL ELSE ${plannedSessionJsonSql('epe', 'ee')} END AS session
        FROM exercise_entries ee
        LEFT JOIN exercise_preset_entries epe ON ee.exercise_preset_entry_id = epe.id
        WHERE ee.user_id = $1 AND ee.entry_date BETWEEN $2 AND $3`;
@@ -686,6 +694,69 @@ async function getBodyWeightReadings(
       (row: { date: string; weight: string | number }) => ({
         date: row.date,
         weightKg: Number(row.weight),
+      })
+    );
+  } finally {
+    client.release();
+  }
+}
+/**
+ * Daily readiness score (device training readiness) and overnight HRV for the
+ * deload suggestion. Days with neither are left out; a person with no device
+ * data gets an empty list.
+ *
+ * One HRV per day: the HRV of that day's main sleep (the longest, the earlier
+ * bedtime on a tie: `MAIN_SLEEP_ORDER_SQL`, as the server's other per-day
+ * sleep values), so a nap or a second session never stands in for the night
+ * and a low night is never hidden by a higher reading from another row. A main
+ * sleep with no HRV gives no HRV for that day. This differs from
+ * `getSleepVital`, which wants the newest reading of one source for a
+ * like-for-like baseline; a deload reads each day's own night.
+ */
+async function getRecoveryReadings(
+  userId: string,
+  startDate: string,
+  endDate: string
+): Promise<
+  { day: string; readinessScore: number | null; overnightHrv: number | null }[]
+> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT day,
+              MAX(readiness) AS readiness,
+              MAX(hrv) AS hrv
+         FROM (
+           SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day,
+                  training_readiness_score AS readiness,
+                  NULL::numeric AS hrv
+             FROM daily_health_metrics
+            WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+           UNION ALL
+           SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day,
+                  NULL::numeric AS readiness,
+                  avg_overnight_hrv AS hrv
+             FROM (
+               SELECT DISTINCT ON (entry_date) entry_date, avg_overnight_hrv
+                 FROM sleep_entries
+                WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+                ORDER BY ${MAIN_SLEEP_ORDER_SQL}
+             ) main_sleep
+         ) readings
+        GROUP BY day
+       HAVING MAX(readiness) IS NOT NULL OR MAX(hrv) IS NOT NULL
+        ORDER BY day`,
+      [userId, startDate, endDate]
+    );
+    return result.rows.map(
+      (row: {
+        day: string;
+        readiness: string | number | null;
+        hrv: string | number | null;
+      }) => ({
+        day: row.day,
+        readinessScore: row.readiness === null ? null : Number(row.readiness),
+        overnightHrv: row.hrv === null ? null : Number(row.hrv),
       })
     );
   } finally {
@@ -1232,6 +1303,7 @@ export { getCustomMeasurementsData };
 export { getMiniNutritionTrends };
 export { getExerciseEntries };
 export { getBodyWeightReadings };
+export { getRecoveryReadings };
 export { getExerciseNames };
 export { getDailyNutritionTotalsRange };
 export { RANGE_COL_ALIASES as NUTRITION_RANGE_COL_ALIASES };
@@ -1249,6 +1321,7 @@ export default {
   getReadinessVitals,
   getRunCandidates,
   getBodyWeightReadings,
+  getRecoveryReadings,
   getExerciseNames,
   getDailyNutritionTotalsRange,
   getMealNutritionTotals,

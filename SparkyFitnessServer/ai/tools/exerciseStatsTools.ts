@@ -2,6 +2,7 @@ import { tool } from 'ai';
 import {
   kgInUnit,
   type RunReview,
+  type StrengthVolume,
   type TrainingLoad,
   type TrainingReview,
 } from '@workspace/shared';
@@ -14,6 +15,7 @@ import type {
 import { log } from '../../config/logging.js';
 import exerciseStatsService from '../../services/exerciseStatsService.js';
 import preferenceService from '../../services/preferenceService.js';
+import reportService from '../../services/reportService.js';
 import runReviewService from '../../services/runReviewService.js';
 import trainingReviewService from '../../services/trainingReviewService.js';
 import vo2MaxReviewService, {
@@ -293,11 +295,50 @@ function reconcileCrossActionKeys(args: Record<string, unknown>, tz: string) {
   }
 }
 
+function formatStrengthVolume(volume: StrengthVolume): string {
+  const { range, deload } = volume;
+  const lines = [
+    `# Weekly hard sets per muscle (target ${range.min}-${range.max}; week of ${volume.thisWeekStart} vs ${volume.lastWeekStart})`,
+    '',
+  ];
+  if (volume.muscles.length === 0) {
+    lines.push('No hard sets logged in the last few weeks.');
+  }
+  for (const row of volume.muscles) {
+    lines.push(
+      `- ${row.muscle}: ${row.thisWeek} this week (${row.thisWeekStatus}), ${row.lastWeek} last week (${row.lastWeekStatus})`
+    );
+  }
+  lines.push('', '## Deload');
+  if (deload.status === 'suggest' && deload.plan) {
+    lines.push(
+      `Suggested: a lighter week starting ${deload.plan.weekStart} at ${deload.plan.setsPercent.min}-${deload.plan.setsPercent.max}% of sets and ${deload.plan.loadPercent.min}-${deload.plan.loadPercent.max}% of working loads.`,
+      'Reasons:'
+    );
+    for (const reason of deload.reasons) {
+      const items = reason.items.length ? ` (${reason.items.join(', ')})` : '';
+      lines.push(`- ${reason.code}${items}`);
+    }
+    if (deload.plan.muscleTargets.length > 0) {
+      lines.push('Hard sets per muscle for that week:');
+      for (const target of deload.plan.muscleTargets) {
+        lines.push(`- ${target.muscle}: ${target.from}-${target.to}`);
+      }
+    }
+    lines.push(
+      'This is advice only; do not change a plan or program without the user confirming.'
+    );
+  } else {
+    lines.push(`No deload suggested (${deload.status}).`);
+  }
+  return lines.join('\n');
+}
+
 export function buildExerciseStatsTools(userId: string, tz: string) {
   return {
     sparky_get_exercise_stats: tool({
       description:
-        'Read exercise analytics: aggregated stats over an interval (stats_summary), advanced activity search (query_activities), personal records / best efforts (personal_records), and matched course groupings (matched_courses), and a training review of recent strength work (training_review: sessions per week, stalled lifts, effort, muscle coverage; optional window_days 7-90, default 28), and a run review (run_review: runs per week, weekly distance and jumps, pace against the period before, training load and recovery; optional window_days 7-90, default 28), and a VO2 max review (vo2_max_review: the latest device reading, its change over the window, a rating for the user age and sex, a fitness age estimate, and the run-based estimate kept apart; optional window_days 14-365, default 90). Read-only.',
+        'Read exercise analytics: aggregated stats over an interval (stats_summary), advanced activity search (query_activities), personal records / best efforts (personal_records), and matched course groupings (matched_courses), and a training review of recent strength work (training_review: sessions per week, stalled lifts, effort, muscle coverage; optional window_days 7-90, default 28), and a run review (run_review: runs per week, weekly distance and jumps, pace against the period before, training load and recovery; optional window_days 7-90, default 28), and a VO2 max review (vo2_max_review: the latest device reading, its change over the window, a rating for the user age and sex, a fitness age estimate, and the run-based estimate kept apart; optional window_days 14-365, default 90), and weekly hard sets per muscle for this and last week against a 10-20 range plus a deload suggestion (strength_volume). Read-only: a deload suggestion never changes a plan.',
       inputSchema: exerciseStatsInput,
       execute: async (rawArgs) => {
         const normalized = normalizeActionArgs(
@@ -414,6 +455,13 @@ export function buildExerciseStatsTools(userId: string, tz: string) {
                 args.window_days
               );
               return formatVo2MaxReview(review);
+            }
+            case 'strength_volume': {
+              const volume = await reportService.getStrengthVolume(
+                userId,
+                userId
+              );
+              return formatStrengthVolume(volume);
             }
             case 'matched_courses': {
               const result: MatchedCoursesResponse =

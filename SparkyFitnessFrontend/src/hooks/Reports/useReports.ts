@@ -6,6 +6,7 @@ import { getAdaptiveTdeeRange } from '@/api/Reports/adaptiveTdeeRangeService';
 import {
   getExerciseDashboardData,
   getTrainingConsistency,
+  getStrengthVolume,
   getFitnessFatigue,
   getRunEstimates,
   getAlcoholWeekReport,
@@ -22,8 +23,11 @@ import { useTranslation } from 'react-i18next';
 import { useCustomCategories } from '../CheckIn/useCheckIn';
 import {
   RAW_STRESS_DATA_CATEGORY_NAME,
+  todayInZone,
+  weekStartOf,
   type DailyCalorieBalanceRow,
 } from '@workspace/shared';
+import { usePreferences } from '@/contexts/PreferencesContext';
 
 export const useRawStressData = (userId?: string | null) => {
   const { data: categories } = useCustomCategories(userId);
@@ -207,6 +211,25 @@ export const useRunEstimates = (userId?: string | null) => {
       errorMessage: t(
         'runEstimates.loadFailed',
         'Failed to load running estimates.'
+      ),
+    },
+  });
+};
+
+export const useStrengthVolume = (userId?: string | null) => {
+  const { t } = useTranslation();
+  const { timezone, firstDayOfWeek } = usePreferences();
+  // The week is part of the key so the card refreshes when the calendar week
+  // turns over, not only on a focus or a mutation.
+  const weekStart = weekStartOf(todayInZone(timezone), firstDayOfWeek);
+  return useQuery({
+    queryKey: reportKeys.strengthVolume(userId ?? undefined, weekStart),
+    queryFn: () => getStrengthVolume(userId ?? undefined),
+    enabled: !!userId,
+    meta: {
+      errorMessage: t(
+        'strengthVolume.loadFailed',
+        'Failed to load weekly muscle volume.'
       ),
     },
   });

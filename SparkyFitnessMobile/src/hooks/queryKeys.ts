@@ -427,6 +427,11 @@ export const exerciseDashboardQueryKey = (startDate: string, endDate: string) =>
 export const trainingConsistencyQueryKey = () =>
   ['trainingConsistency'] as const;
 
+export const strengthVolumeRootQueryKey = ['strengthVolume'] as const;
+// Keyed on the local day so the card refetches when the week turns over.
+export const strengthVolumeQueryKey = (today: string) =>
+  [...strengthVolumeRootQueryKey, today] as const;
+
 export const trainingLoadRootQueryKey = ['trainingLoad'] as const;
 
 export const trainingLoadQueryKey = (today: string) =>
