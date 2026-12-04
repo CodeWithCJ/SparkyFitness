@@ -729,13 +729,15 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         exercise.sets.reduce(
           (setSum, set) =>
             set.completed
-              ? setSum + (Number(set.weight) || 0) * (Number(set.reps) || 0)
+              ? setSum +
+                weightFromKg(Number(set.weight) || 0, weightUnit) *
+                  (Number(set.reps) || 0)
               : setSum,
           0
         ),
       0
     );
-  }, [draft]);
+  }, [draft, weightUnit]);
 
   const startedAtMs = useMemo(() => {
     if (!draft) {
