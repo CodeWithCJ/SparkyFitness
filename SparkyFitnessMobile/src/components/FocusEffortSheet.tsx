@@ -12,6 +12,7 @@ import FocusEffortSlider, {
 import { useRestCountdown } from '../hooks/useRestCountdown';
 import { formatRestCountdown } from '../utils/workoutSession';
 import { withAlpha } from '../utils/colors';
+import { useSideInsets } from '../hooks/useVerticalBar';
 
 /** The value a set's effort starts from on the sheet (the board shows 8 / 2 reps left). */
 export function effortStartValue(metric: EffortMetric): number {
@@ -56,6 +57,7 @@ function FocusEffortSheet({
 }: Props) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const side = useSideInsets();
   const rest = useRestCountdown();
   const [effort, restColor] = useCSSVariable([
     '--color-effort',
@@ -90,7 +92,11 @@ function FocusEffortSheet({
       <View className="flex-1 justify-end bg-black/60">
         <View
           className="gap-2 rounded-t-[28px] bg-surface px-4 pt-3"
-          style={{ paddingBottom: Math.max(insets.bottom, 16) }}
+          style={{
+            paddingBottom: Math.max(insets.bottom, 16),
+            marginLeft: side.left,
+            marginRight: side.right,
+          }}
         >
           <View className="h-1.5 w-10 self-center rounded-full bg-border-strong" />
           <View className="flex-row items-center justify-between gap-2">

@@ -20,6 +20,7 @@ export const HEALTH_TREND_KEYS = [
   'vo2max',
   'mood',
   'bloodPressure',
+  'expenditure',
 ] as const;
 
 export type HealthTrendKey = (typeof HEALTH_TREND_KEYS)[number];
@@ -48,6 +49,8 @@ export const HEALTH_TREND_LABELS: Record<
   mood: (t) => t('charts.mood.title', { defaultValue: 'Mood' }),
   bloodPressure: (t) =>
     t('charts.bloodPressure.title', { defaultValue: 'Blood pressure' }),
+  expenditure: (t) =>
+    t('charts.expenditure.title', { defaultValue: 'Expenditure' }),
 };
 
 /**

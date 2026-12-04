@@ -31,6 +31,11 @@ const RING_WIDTH = 3;
 const GROUP_BAR_PAD = 5;
 // The row's `px-4` leading padding, which the tile offsets start after.
 const CONTENT_PADDING_X = 16;
+// Beside a vertical bar the strip is a column of pictures only (the names
+// would not fit the strip), as the workout rail was: smaller pictures, and the
+// column's own `py-2` before the first tile.
+const VERTICAL_IMAGE_SIZE = 52;
+const VERTICAL_PADDING_Y = 8;
 
 interface Props {
   exercises: ExerciseEntryResponse[];
@@ -43,6 +48,12 @@ interface Props {
   onSelect: (entryId: string) => void;
   /** Adds an exercise; the strip ends with an Add tile when given. */
   onAdd?: () => void;
+  /**
+   * Lays the strip out as a scrolling column of pictures for the trailing lane
+   * beside the system's vertical bar (iPhone Duo wide and folded), instead of
+   * a row of picture-and-name tiles.
+   */
+  vertical?: boolean;
 }
 
 interface ChipGroup {
@@ -91,6 +102,7 @@ function ActiveWorkoutFocusChips({
   getImageSource,
   onSelect,
   onAdd,
+  vertical = false,
 }: Props) {
   const { t } = useTranslation();
   const [accentPrimary, textPrimary, textSecondary, accentOn] = useCSSVariable([
@@ -100,34 +112,39 @@ function ActiveWorkoutFocusChips({
     '--color-accent-text',
   ]) as [string, string, string, string | undefined];
   const scrollRef = useRef<ScrollViewInstance>(null);
-  const viewportWidthRef = useRef(0);
+  const viewportRef = useRef(0);
+  const imageSize = vertical ? VERTICAL_IMAGE_SIZE : IMAGE_SIZE;
+  // A tile's extent along the scroll axis: its width in a row, its ringed
+  // picture in a column.
+  const tileExtent = vertical ? imageSize + RING_WIDTH * 2 : TILE_WIDTH;
 
   const groups = useMemo(
     () => buildGroups(exercises, supersetBorders),
     [exercises, supersetBorders]
   );
-  // Left edge of every tile, walking the groups with their own spacing.
+  // Leading edge of every tile along the scroll axis, walking the groups with
+  // their own spacing.
   const tileOffsets = useMemo(() => {
     const offsets: number[] = [];
-    let x = CONTENT_PADDING_X;
+    let at = vertical ? VERTICAL_PADDING_Y : CONTENT_PADDING_X;
     groups.forEach((group) => {
       group.indexes.forEach((exerciseIndex) => {
-        offsets[exerciseIndex] = x;
-        x += TILE_WIDTH + TILE_GAP;
+        offsets[exerciseIndex] = at;
+        at += tileExtent + TILE_GAP;
       });
     });
     return offsets;
-  }, [groups]);
+  }, [groups, tileExtent, vertical]);
 
   const scrollToIndex = useCallback(
     (index: number, animated: boolean) => {
-      const center = (tileOffsets[index] ?? 0) + TILE_WIDTH / 2;
-      scrollRef.current?.scrollTo({
-        x: Math.max(0, center - viewportWidthRef.current / 2),
-        animated,
-      });
+      const center = (tileOffsets[index] ?? 0) + tileExtent / 2;
+      const target = Math.max(0, center - viewportRef.current / 2);
+      scrollRef.current?.scrollTo(
+        vertical ? { y: target, animated } : { x: target, animated }
+      );
     },
-    [tileOffsets]
+    [tileOffsets, tileExtent, vertical]
   );
 
   const selectedIndex = exercises.findIndex((e) => e.id === selectedId);
@@ -137,10 +154,12 @@ function ActiveWorkoutFocusChips({
 
   const handleLayout = useCallback(
     (e: LayoutChangeEvent) => {
-      viewportWidthRef.current = e.nativeEvent.layout.width;
+      viewportRef.current = vertical
+        ? e.nativeEvent.layout.height
+        : e.nativeEvent.layout.width;
       if (selectedIndex >= 0) scrollToIndex(selectedIndex, false);
     },
-    [selectedIndex, scrollToIndex]
+    [selectedIndex, scrollToIndex, vertical]
   );
 
   const renderTile = (
@@ -206,15 +225,15 @@ function ActiveWorkoutFocusChips({
         testID={`focus-chip-${exercise.id}`}
         {...tileProps}
         className="items-center"
-        style={{ width: TILE_WIDTH }}
+        style={{ width: vertical ? tileExtent : TILE_WIDTH }}
       >
         <View
           testID={`focus-chip-ring-${exercise.id}`}
           className="items-center justify-center"
           style={{
-            width: IMAGE_SIZE + RING_WIDTH * 2,
-            height: IMAGE_SIZE + RING_WIDTH * 2,
-            marginTop: -RING_WIDTH,
+            width: imageSize + RING_WIDTH * 2,
+            height: imageSize + RING_WIDTH * 2,
+            marginTop: vertical ? 0 : -RING_WIDTH,
             borderWidth: RING_WIDTH,
             borderRadius: 20,
             borderColor: ringColor,
@@ -223,8 +242,8 @@ function ActiveWorkoutFocusChips({
           <View
             className="overflow-hidden"
             style={{
-              width: IMAGE_SIZE,
-              height: IMAGE_SIZE,
+              width: imageSize,
+              height: imageSize,
               borderRadius: 16,
               backgroundColor: withAlpha(textSecondary, 0.14),
               opacity: isDone && !isSelected ? 0.55 : 1,
@@ -232,11 +251,11 @@ function ActiveWorkoutFocusChips({
           >
             <SafeImage
               source={image ? getImageSource(image) : null}
-              style={{ width: IMAGE_SIZE, height: IMAGE_SIZE }}
+              style={{ width: imageSize, height: imageSize }}
               fallback={
                 <View
                   className="items-center justify-center"
-                  style={{ width: IMAGE_SIZE, height: IMAGE_SIZE }}
+                  style={{ width: imageSize, height: imageSize }}
                 >
                   <Icon name={fallbackIcon} size={26} color={textSecondary} />
                 </View>
@@ -271,16 +290,18 @@ function ActiveWorkoutFocusChips({
             </View>
           ) : null}
         </View>
-        <Text
-          numberOfLines={2}
-          className="mt-1 text-center text-xs font-semibold"
-          style={{
-            color: isSelected ? textPrimary : textSecondary,
-            lineHeight: 14,
-          }}
-        >
-          {name}
-        </Text>
+        {vertical ? null : (
+          <Text
+            numberOfLines={2}
+            className="mt-1 text-center text-xs font-semibold"
+            style={{
+              color: isSelected ? textPrimary : textSecondary,
+              lineHeight: 14,
+            }}
+          >
+            {name}
+          </Text>
+        )}
       </Tile>
     );
   };
@@ -289,12 +310,17 @@ function ActiveWorkoutFocusChips({
   return (
     <ScrollView
       ref={scrollRef}
-      horizontal
+      horizontal={!vertical}
       showsHorizontalScrollIndicator={false}
+      showsVerticalScrollIndicator={false}
       onLayout={handleLayout}
-      className="grow-0"
-      contentContainerClassName="items-start px-4 pb-2 pt-[6px]"
-      contentContainerStyle={{ flexGrow: 1, columnGap: TILE_GAP }}
+      className={vertical ? 'flex-1' : 'grow-0'}
+      contentContainerClassName={
+        vertical ? 'items-center py-2' : 'items-start px-4 pb-2 pt-[6px]'
+      }
+      contentContainerStyle={
+        vertical ? { rowGap: TILE_GAP } : { flexGrow: 1, columnGap: TILE_GAP }
+      }
     >
       {groups.map((group) => {
         if (group.border == null) {
@@ -321,8 +347,8 @@ function ActiveWorkoutFocusChips({
                 (index) => exercises[index].id === selectedId
               ),
             }}
-            className="flex-row items-start"
-            style={{ columnGap: TILE_GAP }}
+            className={vertical ? 'items-center' : 'flex-row items-start'}
+            style={vertical ? { rowGap: TILE_GAP } : { columnGap: TILE_GAP }}
           >
             <View
               pointerEvents="none"
@@ -332,7 +358,11 @@ function ActiveWorkoutFocusChips({
                 left: -GROUP_BAR_PAD,
                 right: -GROUP_BAR_PAD,
                 top: -GROUP_BAR_PAD,
-                height: IMAGE_SIZE + GROUP_BAR_PAD * 2,
+                // A row's bar is as tall as one picture; a column's runs the
+                // whole group.
+                ...(vertical
+                  ? { bottom: -GROUP_BAR_PAD }
+                  : { height: IMAGE_SIZE + GROUP_BAR_PAD * 2 }),
                 borderRadius: 20,
                 backgroundColor: withAlpha(border.color, 0.2),
               }}
@@ -352,13 +382,13 @@ function ActiveWorkoutFocusChips({
             defaultValue: 'Add exercise',
           })}
           className="items-center"
-          style={{ width: TILE_WIDTH }}
+          style={{ width: vertical ? tileExtent : TILE_WIDTH }}
         >
           <View
             className="items-center justify-center"
             style={{
-              width: IMAGE_SIZE,
-              height: IMAGE_SIZE,
+              width: imageSize,
+              height: imageSize,
               borderRadius: 16,
               borderWidth: 1.5,
               borderStyle: 'dashed',
@@ -367,12 +397,14 @@ function ActiveWorkoutFocusChips({
           >
             <Icon name="add" size={24} color={textSecondary} />
           </View>
-          <Text
-            className="mt-1 text-center text-xs font-semibold"
-            style={{ color: textSecondary, lineHeight: 14 }}
-          >
-            {t('activeWorkout.focus.chips.add', { defaultValue: 'Add' })}
-          </Text>
+          {vertical ? null : (
+            <Text
+              className="mt-1 text-center text-xs font-semibold"
+              style={{ color: textSecondary, lineHeight: 14 }}
+            >
+              {t('activeWorkout.focus.chips.add', { defaultValue: 'Add' })}
+            </Text>
+          )}
         </Pressable>
       ) : null}
     </ScrollView>

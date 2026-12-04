@@ -162,6 +162,10 @@ const SECTION_LABELS: Record<
     t('reportsSettings.sections.overview', { defaultValue: 'Key figures' }),
   'measurements.weightChart': (t) =>
     t('reportsSettings.sections.weightChart', { defaultValue: 'Weight chart' }),
+  'measurements.expenditureChart': (t) =>
+    t('reportsSettings.sections.expenditureChart', {
+      defaultValue: 'Expenditure chart',
+    }),
   'measurements.weight': (t) =>
     t('reportsSettings.sections.weightSummary', {
       defaultValue: 'Weight summary',

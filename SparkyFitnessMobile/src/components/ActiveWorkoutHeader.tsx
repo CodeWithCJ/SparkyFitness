@@ -10,6 +10,7 @@ import { useLiveHeartRate } from '../stores/liveHeartRateStore';
 import { energyUnitLabel, formatEnergyNumber } from '../utils/energyUnit';
 import { formatElapsed } from '../utils/workoutSession';
 import type { ExerciseProgress } from '../utils/workoutProgress';
+import { formatLocalizedNumber } from '../localization/i18n';
 import Icon, { type IconName } from './Icon';
 import LiquidGlassSurface, {
   createLiquidGlassPillStyle,
@@ -82,6 +83,9 @@ function HeaderIconButton({
   chromeBorder,
   onPress,
   accessibilityLabel,
+  accessibilityValue,
+  caption,
+  captionColor,
 }: {
   icon: IconName;
   color: string;
@@ -89,6 +93,10 @@ function HeaderIconButton({
   chromeBorder: string;
   onPress: () => void;
   accessibilityLabel: string;
+  accessibilityValue?: string;
+  /** A small line under the icon (the list button's `3/4`). */
+  caption?: string;
+  captionColor?: string;
 }) {
   const button = (
     <Pressable
@@ -96,11 +104,26 @@ function HeaderIconButton({
       hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      accessibilityValue={
+        accessibilityValue != null ? { text: accessibilityValue } : undefined
+      }
       className={
         usesGlass ? 'h-[49px] w-[49px] items-center justify-center' : 'p-2'
       }
     >
-      <Icon name={icon} size={usesGlass ? 24 : 22} color={color} />
+      <Icon
+        name={icon}
+        size={caption != null ? 18 : usesGlass ? 24 : 22}
+        color={color}
+      />
+      {caption != null ? (
+        <Text
+          className="text-[10px] font-bold"
+          style={{ color: captionColor, fontVariant: ['tabular-nums'] }}
+        >
+          {caption}
+        </Text>
+      ) : null}
     </Pressable>
   );
 
@@ -129,15 +152,23 @@ const STATUS_CLUSTER_WIDTH = 120;
 export function ActiveWorkoutStripButtons({
   onBack,
   onMenu,
+  list,
 }: {
   onBack: () => void;
   onMenu: () => void;
+  /**
+   * The exercise list button, between back and menu as in the tall pose's
+   * header. The side-strip header has no room for the list pill, so without
+   * this the Exercises sheet (reorder, undo, end workout) cannot be opened.
+   */
+  list?: { position: number; total: number; onPress: () => void };
 }) {
   const { t } = useTranslation();
-  const [textPrimary, chromeBorder] = useCSSVariable([
+  const [textPrimary, chromeBorder, accentPrimary] = useCSSVariable([
     '--color-text-primary',
     '--color-chrome-border',
-  ]) as [string, string];
+    '--color-accent-primary',
+  ]) as [string, string, string];
   const usesGlass = useNativeIOSTabsActive();
   return (
     <View className="items-center gap-2 pb-2">
@@ -151,6 +182,25 @@ export function ActiveWorkoutStripButtons({
           defaultValue: 'Back',
         })}
       />
+      {list != null ? (
+        <HeaderIconButton
+          icon="list"
+          color={textPrimary}
+          usesGlass={usesGlass}
+          chromeBorder={chromeBorder}
+          onPress={list.onPress}
+          caption={`${formatLocalizedNumber(list.position)}/${formatLocalizedNumber(list.total)}`}
+          captionColor={accentPrimary}
+          accessibilityLabel={t('activeWorkout.focus.header.list', {
+            defaultValue: 'Exercise list',
+          })}
+          accessibilityValue={t('activeWorkout.focus.header.position', {
+            defaultValue: 'Exercise {{position}} of {{total}}',
+            position: list.position,
+            total: list.total,
+          })}
+        />
+      ) : null}
       <HeaderIconButton
         icon="ellipsis-horizontal"
         color={textPrimary}

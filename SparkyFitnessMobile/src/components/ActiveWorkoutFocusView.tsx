@@ -178,6 +178,17 @@ interface Props extends SetEditorProps, HistoryProps {
   topSlot?: React.ReactNode;
   /** Guided mode's card, under `topSlot`; left out when guided mode is off. */
   guidedCard?: React.ReactNode;
+  /**
+   * Set while the system's vertical bar owns an edge (iPhone Duo wide and
+   * folded). The exercise strip then leaves the page for the column beside the
+   * bar: `render` places it (under the screen's back and menu buttons) and
+   * `contentStyle` keeps the page clear of it. Unset, the strip is the row
+   * above the page.
+   */
+  rail?: {
+    render: (strip: React.ReactNode) => React.ReactNode;
+    contentStyle: StyleProp<ViewStyle>;
+  };
   /** Rendered under the last page, inside the scroll (Add exercise / End workout). */
   children?: React.ReactNode;
 }
@@ -800,6 +811,7 @@ function ActiveWorkoutFocusView({
   keyboardBottomOffset,
   topSlot,
   guidedCard,
+  rail,
   children,
   ...setEditorProps
 }: Props) {
@@ -1034,115 +1046,125 @@ function ActiveWorkoutFocusView({
         )));
   const pageIsExercise = !showSupersetPage && !showPreview;
 
+  const chips = (
+    <ActiveWorkoutFocusChips
+      exercises={exercises}
+      completedSetIds={completedSetIds}
+      selectedId={exercise.id}
+      activeId={activeExerciseId}
+      supersetBorders={supersetBorders}
+      getImageSource={getImageSource}
+      onSelect={handleSelectChip}
+      onAdd={onAddExercise}
+      vertical={rail != null}
+    />
+  );
+
   return (
     <>
-      <ActiveWorkoutFocusChips
-        exercises={exercises}
-        completedSetIds={completedSetIds}
-        selectedId={exercise.id}
-        activeId={activeExerciseId}
-        supersetBorders={supersetBorders}
-        getImageSource={getImageSource}
-        onSelect={handleSelectChip}
-        onAdd={onAddExercise}
-      />
-      {nowBanner != null && awayFromCurrent && hold.phase === 'idle' && (
-        <FocusNowBanner {...nowBanner} onBack={handleBackToCurrent} />
-      )}
-      <KeyboardAwareScrollView
-        ref={scrollRef}
-        className="flex-1"
-        onLayout={handleScrollLayout}
-        contentContainerClassName="px-4 pt-1"
-        contentContainerStyle={scrollContentStyle}
-        keyboardShouldPersistTaps="handled"
-        bottomOffset={keyboardBottomOffset}
-        disableScrollOnKeyboardHide
-      >
-        {exercises.map((e) => (
-          <HistoryCapture
-            key={e.id}
-            exercise={e}
-            sessionId={sessionId}
-            verifiedSourcePresetId={verifiedSourcePresetId}
-            historyScopeSettled={historyScopeSettled}
-          />
-        ))}
-        {/* On the exercise page the slot sits under its media instead. */}
-        {pageIsExercise ? null : topSlot}
-        {/* Stays mounted (it runs the guided session) but only shows on the
-            current exercise's page. */}
-        {guidedCard != null && (
-          <View className={viewingCurrent ? undefined : 'hidden'}>
-            {guidedCard}
-          </View>
+      {rail == null ? chips : null}
+      <View className="flex-1" style={rail?.contentStyle}>
+        {nowBanner != null && awayFromCurrent && hold.phase === 'idle' && (
+          <FocusNowBanner {...nowBanner} onBack={handleBackToCurrent} />
         )}
-        <SwipeDetector onSwipe={goBy}>
-          <Animated.View style={pageStyle}>
-            {showSupersetPage && run != null ? (
-              <AwayFrame away={awayFromCurrent}>
-                <FocusSupersetPage
-                  key={`superset-${run.groupId}`}
-                  members={runMembers}
-                  letter={String.fromCharCode(65 + runIndex)}
-                  color={supersetBorders.get(exercise.id)?.color ?? accentColor}
-                  completedSetIds={completedSetIds}
-                  activeSetId={setEditorProps.activeSetId}
-                  sessionId={sessionId}
-                  verifiedSourcePresetId={verifiedSourcePresetId}
-                  weightUnit={weightUnit}
-                  hold={hold}
-                  getImageSource={getImageSource}
-                  onCompleteSet={setEditorProps.onCompleteSet}
-                  onCommitField={setEditorProps.onCommitField}
-                  onAddSet={setEditorProps.onAddSet}
-                  onPressOverflow={onPressOverflow}
-                />
-              </AwayFrame>
-            ) : showPreview ? (
-              <FocusExercisePreview
-                key={exercise.id}
-                exercise={exercise}
-                prSetIds={prSetIds}
-                completedSetIds={completedSetIds}
-                sessionId={sessionId}
-                verifiedSourcePresetId={verifiedSourcePresetId}
-                weightUnit={weightUnit}
-                getImageSource={getImageSource}
-                onAddSet={setEditorProps.onAddSet}
-                onDoNow={handleDoNow}
-                doNowDisabled={hold.phase !== 'idle'}
-                onSwap={onSwap}
-                onPressOverflow={onPressOverflow}
-              />
-            ) : (
-              <AwayFrame away={awayFromCurrent}>
-                <FocusExercisePage
+        <KeyboardAwareScrollView
+          ref={scrollRef}
+          className="flex-1"
+          onLayout={handleScrollLayout}
+          contentContainerClassName="px-4 pt-1"
+          contentContainerStyle={scrollContentStyle}
+          keyboardShouldPersistTaps="handled"
+          bottomOffset={keyboardBottomOffset}
+          disableScrollOnKeyboardHide
+        >
+          {exercises.map((e) => (
+            <HistoryCapture
+              key={e.id}
+              exercise={e}
+              sessionId={sessionId}
+              verifiedSourcePresetId={verifiedSourcePresetId}
+              historyScopeSettled={historyScopeSettled}
+            />
+          ))}
+          {/* On the exercise page the slot sits under its media instead. */}
+          {pageIsExercise ? null : topSlot}
+          {/* Stays mounted (it runs the guided session) but only shows on the
+            current exercise's page. */}
+          {guidedCard != null && (
+            <View className={viewingCurrent ? undefined : 'hidden'}>
+              {guidedCard}
+            </View>
+          )}
+          <SwipeDetector onSwipe={goBy}>
+            <Animated.View style={pageStyle}>
+              {showSupersetPage && run != null ? (
+                <AwayFrame away={awayFromCurrent}>
+                  <FocusSupersetPage
+                    key={`superset-${run.groupId}`}
+                    members={runMembers}
+                    letter={String.fromCharCode(65 + runIndex)}
+                    color={
+                      supersetBorders.get(exercise.id)?.color ?? accentColor
+                    }
+                    completedSetIds={completedSetIds}
+                    activeSetId={setEditorProps.activeSetId}
+                    sessionId={sessionId}
+                    verifiedSourcePresetId={verifiedSourcePresetId}
+                    weightUnit={weightUnit}
+                    hold={hold}
+                    getImageSource={getImageSource}
+                    onCompleteSet={setEditorProps.onCompleteSet}
+                    onCommitField={setEditorProps.onCommitField}
+                    onAddSet={setEditorProps.onAddSet}
+                    onPressOverflow={onPressOverflow}
+                  />
+                </AwayFrame>
+              ) : showPreview ? (
+                <FocusExercisePreview
                   key={exercise.id}
                   exercise={exercise}
                   prSetIds={prSetIds}
-                  mediaExpanded={mediaExpanded}
-                  scrollRef={scrollRef}
-                  viewportRef={viewportRef}
-                  footerInset={footerInset}
-                  getImageSource={getImageSource}
-                  onToggleMedia={toggleMedia}
-                  onPressOverflow={onPressOverflow}
-                  onSwap={onSwap}
-                  onSeeAlternatives={onSeeAlternatives}
-                  hold={hold}
-                  guided={guidedCard != null && viewingCurrent}
-                  belowMedia={topSlot}
+                  completedSetIds={completedSetIds}
                   sessionId={sessionId}
                   verifiedSourcePresetId={verifiedSourcePresetId}
-                  {...setEditorProps}
+                  weightUnit={weightUnit}
+                  getImageSource={getImageSource}
+                  onAddSet={setEditorProps.onAddSet}
+                  onDoNow={handleDoNow}
+                  doNowDisabled={hold.phase !== 'idle'}
+                  onSwap={onSwap}
+                  onPressOverflow={onPressOverflow}
                 />
-              </AwayFrame>
-            )}
-          </Animated.View>
-        </SwipeDetector>
-        {children}
-      </KeyboardAwareScrollView>
+              ) : (
+                <AwayFrame away={awayFromCurrent}>
+                  <FocusExercisePage
+                    key={exercise.id}
+                    exercise={exercise}
+                    prSetIds={prSetIds}
+                    mediaExpanded={mediaExpanded}
+                    scrollRef={scrollRef}
+                    viewportRef={viewportRef}
+                    footerInset={footerInset}
+                    getImageSource={getImageSource}
+                    onToggleMedia={toggleMedia}
+                    onPressOverflow={onPressOverflow}
+                    onSwap={onSwap}
+                    onSeeAlternatives={onSeeAlternatives}
+                    hold={hold}
+                    guided={guidedCard != null && viewingCurrent}
+                    belowMedia={topSlot}
+                    sessionId={sessionId}
+                    verifiedSourcePresetId={verifiedSourcePresetId}
+                    {...setEditorProps}
+                  />
+                </AwayFrame>
+              )}
+            </Animated.View>
+          </SwipeDetector>
+          {children}
+        </KeyboardAwareScrollView>
+      </View>
+      {rail != null ? rail.render(chips) : null}
     </>
   );
 }

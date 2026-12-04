@@ -150,6 +150,11 @@ export const foodVariantsQueryKey = (foodId: string) =>
 export const measurementsRangeQueryKey = (startDate: string, endDate: string) =>
   ['measurementsRange', startDate, endDate] as const;
 
+export const adaptiveTdeeRangeQueryKeyRoot = ['adaptiveTdeeRange'] as const;
+
+export const adaptiveTdeeRangeQueryKey = (startDate: string, endDate: string) =>
+  [...adaptiveTdeeRangeQueryKeyRoot, startDate, endDate] as const;
+
 export const vo2MaxRangeQueryKeyRoot = ['vo2MaxRange'] as const;
 
 export const vo2MaxRangeQueryKey = (startDate: string, endDate: string) =>

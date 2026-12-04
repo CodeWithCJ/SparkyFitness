@@ -10,6 +10,24 @@ export const reportKeys = {
     ['reports', 'core', startDate, endDate, { userId }] as const,
   calorieBalance: (startDate: string, endDate: string, userId?: string) =>
     ['reports', 'calorieBalance', startDate, endDate, { userId }] as const,
+  adaptiveTdeeRange: (startDate: string, endDate: string, userId?: string) =>
+    ['reports', 'adaptiveTdeeRange', startDate, endDate, { userId }] as const,
+  customReports: (userId?: string) =>
+    ['reports', 'customReports', { userId }] as const,
+  customReportData: (
+    metrics: readonly string[],
+    startDate: string,
+    endDate: string,
+    userId?: string
+  ) =>
+    [
+      'reports',
+      'customReportData',
+      [...metrics].sort().join(','),
+      startDate,
+      endDate,
+      { userId },
+    ] as const,
   exerciseDashboard: (
     startDate: string,
     endDate: string,

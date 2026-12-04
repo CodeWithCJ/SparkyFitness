@@ -12,6 +12,11 @@ import type {
   StepsDataPoint,
   WeightDataPoint,
 } from '../hooks/useMeasurementsRange';
+import {
+  hasNoMeasuredExpenditure,
+  type AdaptiveTdeeRangeRow,
+  type WeightTrendOptions,
+} from '@workspace/shared';
 import type { MoodDataPoint } from '../hooks/useMood';
 import type {
   BloodPressureTrendPoint,
@@ -29,6 +34,7 @@ import WeightLineChart from './WeightLineChart';
 import HeartRateLineChart from './HeartRateLineChart';
 import MoodLineChart from './MoodLineChart';
 import BloodPressureLineChart from './BloodPressureLineChart';
+import ExpenditureLineChart from './ExpenditureLineChart';
 
 type HealthTrendsPagerProps = {
   steps: HealthTrendSeries<StepsDataPoint> & {
@@ -45,6 +51,7 @@ type HealthTrendsPagerProps = {
   mood?: HealthTrendSeries<MoodDataPoint>;
   /** Optional so a caller that predates the trend still renders; absent reads as no data. */
   bloodPressure?: HealthTrendSeries<BloodPressureTrendPoint>;
+  expenditure?: HealthTrendSeries<AdaptiveTdeeRangeRow>;
   range: HealthTrendDateRange;
   weightUnit: string;
   waterUnit: string;
@@ -52,6 +59,8 @@ type HealthTrendsPagerProps = {
    * schema (a single scalar profile field), so this stays a flat line across the whole
    * window by necessity -- there is nothing to step between. */
   weightGoal?: number | null;
+  /** How the weight trend is smoothed (the account's choice); the 7-day average when absent. */
+  weightTrendOptions?: WeightTrendOptions;
   /** The resolved hydration goal for each day in the window, same order as
    * `hydration.data`, stepping to a new value on the day it actually changed. */
   hydrationGoals?: (number | null)[];
@@ -74,6 +83,9 @@ type HealthTrendPage = {
  * line above their plot. The pager takes the max rather than letting the sleep card clip.
  */
 const PAGER_HEIGHT = 350;
+
+/** The pager's height while it holds the expenditure page, whose legend and limit note need more room. */
+const EXPENDITURE_PAGER_HEIGHT = 420;
 
 const shouldShowTrend = <TPoint,>(series: HealthTrendSeries<TPoint>): boolean =>
   series.isLoading || series.isError || series.data.length > 0;
@@ -105,6 +117,12 @@ const NO_MOOD: HealthTrendSeries<MoodDataPoint> = {
   isError: false,
 };
 
+const NO_EXPENDITURE: HealthTrendSeries<AdaptiveTdeeRangeRow> = {
+  data: [],
+  isLoading: false,
+  isError: false,
+};
+
 const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
   steps,
   weight,
@@ -115,10 +133,12 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
   vo2max = NO_VO2MAX,
   mood = NO_MOOD,
   bloodPressure = NO_BLOOD_PRESSURE,
+  expenditure = NO_EXPENDITURE,
   range,
   weightUnit,
   waterUnit,
   weightGoal,
+  weightTrendOptions,
   hydrationGoals,
   calorieGoals,
   visibleTrends,
@@ -135,6 +155,7 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
         range={range}
         unit={weightUnit}
         goal={weightGoal}
+        trendOptions={weightTrendOptions}
       />
     ),
     sleep: () => <SleepTimelineChart {...sleep} range={range} />,
@@ -160,6 +181,15 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
     ),
     bloodPressure: () => (
       <BloodPressureLineChart {...bloodPressure} range={range} />
+    ),
+    expenditure: () => (
+      <ExpenditureLineChart
+        data={expenditure.data}
+        isLoading={expenditure.isLoading}
+        isError={expenditure.isError}
+        xLabels={range === '7d' ? '7d' : '30d90d'}
+        compact
+      />
     ),
   };
 
@@ -187,11 +217,18 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
     mood: () => shouldShowTrend(mood),
     // Waits for readings, like VO2 max, so a person who never logs one sees no empty card.
     bloodPressure: () => bloodPressure.data.length > 0,
+    // Waits until the estimate has something learned from the person's own logs: a range
+    // of formula baselines is not worth a page, and the empty state lives in the report.
+    expenditure: () =>
+      expenditure.isLoading ||
+      (!expenditure.isError &&
+        expenditure.data.length > 0 &&
+        !hasNoMeasuredExpenditure(expenditure.data)),
   };
 
   // A trend the user configured to show but that has no data for in this window still hides itself
   const keysWithData = visibleTrends.filter((key) => hasTrendData[key]());
-  // VO2 max, heart rate and blood pressure wait for readings, so an empty one is never the
+  // VO2 max, heart rate, blood pressure and expenditure wait for readings, so an empty one is never the
   // fallback page.
   const keysToRender =
     keysWithData.length > 0
@@ -199,7 +236,10 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
       : visibleTrends
           .filter(
             (key) =>
-              key !== 'vo2max' && key !== 'heartRate' && key !== 'bloodPressure'
+              key !== 'vo2max' &&
+              key !== 'heartRate' &&
+              key !== 'bloodPressure' &&
+              key !== 'expenditure'
           )
           .slice(0, 1);
 
@@ -289,7 +329,11 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
     <>
       <PagerView
         ref={pagerRef}
-        style={styles.pager}
+        style={{
+          height: keysToRender.includes('expenditure')
+            ? EXPENDITURE_PAGER_HEIGHT
+            : PAGER_HEIGHT,
+        }}
         initialPage={0}
         onPageSelected={handlePageSelected}
       >
@@ -315,9 +359,6 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
 };
 
 const styles = StyleSheet.create({
-  pager: {
-    height: PAGER_HEIGHT,
-  },
   dots: {
     flexDirection: 'row',
     justifyContent: 'center',

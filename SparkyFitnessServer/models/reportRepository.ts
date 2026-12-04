@@ -1294,6 +1294,7 @@ export { getBodyWeightReadings };
 export { getRecoveryReadings };
 export { getExerciseNames };
 export { getDailyNutritionTotalsRange };
+export { RANGE_COL_ALIASES as NUTRITION_RANGE_COL_ALIASES };
 export { getMealNutritionTotals };
 export default {
   getNutritionData,

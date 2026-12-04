@@ -1269,7 +1269,14 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   // Tiles centre on the status glyphs (measured ~48 pt in from the edge), so
   // the rail is twice that wide; a ringed tile is 52 pt and fits with room.
   const RAIL_WIDTH = 96;
+  // The rail reaches past the strip into the log by this much; keep a gap.
+  const railOverlap = Math.max(0, RAIL_WIDTH - stripWidth) + 8;
   const stripOnRight = insets.right >= insets.left;
+  const railContentStyle = {
+    ...(stripOnRight
+      ? { marginRight: railOverlap }
+      : { marginLeft: railOverlap }),
+  };
   // The closed outer display (~466 pt wide) parks the clock and Wi-Fi cluster
   // lower than the inner display does (dots end ~150 pt down vs ~98 pt), so the
   // strip buttons start lower there to keep the same gap under it.
@@ -1300,6 +1307,14 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   // bar, so mount them there on their own.
   // The first measurement replaces the fixed guess used until it arrives; that
   // is settling in, not movement, so it snaps like a change of window size.
+  const stripList =
+    focusBar.onOpenList != null
+      ? {
+          position: focusBar.position,
+          total: focusBar.total,
+          onPress: focusBar.onOpenList,
+        }
+      : undefined;
   const stripLayoutKey = `${windowWidth}x${windowHeight}:${stripBottom != null}`;
   const stripButtonsOnly = (
     <AnimatedStripBox
@@ -1316,9 +1331,39 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       <ActiveWorkoutStripButtons
         onBack={safeGoBack}
         onMenu={() => openMenuRef.current?.()}
+        list={stripList}
       />
     </AnimatedStripBox>
   );
+  // The back and menu buttons with the exercise strip below them, in one column
+  // hung from the strip's bottom edge. The strip scrolls, so a lengthened
+  // status cluster just shortens the visible list.
+  const renderRailInStrip = (strip: React.ReactNode) => (
+    <AnimatedStripBox
+      pointerEvents="box-none"
+      top={stripButtonsTop}
+      layoutKey={stripLayoutKey}
+      style={{
+        position: 'absolute',
+        bottom: 0,
+        alignItems: 'center',
+        width: RAIL_WIDTH,
+        ...(stripOnRight ? { right: -stripWidth } : { left: -stripWidth }),
+      }}
+    >
+      <ActiveWorkoutStripButtons
+        onBack={safeGoBack}
+        onMenu={() => openMenuRef.current?.()}
+        list={stripList}
+      />
+      <View style={{ flex: 1, minHeight: 0, width: '100%', marginTop: 16 }}>
+        {strip}
+      </View>
+    </AnimatedStripBox>
+  );
+  const focusRail = railBeside
+    ? { render: renderRailInStrip, contentStyle: railContentStyle }
+    : undefined;
   return (
     <View
       className="flex-1 bg-background"
@@ -1372,6 +1417,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
             distanceUnit={distanceUnit}
             getImageSource={getImageSource}
             scrollContentStyle={scrollContentStyle}
+            rail={focusRail}
             keyboardBottomOffset={keyboardBottomOffset}
             onSwap={handleSwapExercise}
             onPressOverflow={handlePressOverflow}
@@ -1412,9 +1458,12 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           <FocusRestCard
             nextText={focusRestNextText}
             onHeightChange={setFocusRestHeight}
+            insetStyle={railBeside ? railContentStyle : undefined}
           />
         )}
-        {railBeside && stripButtonsOnly}
+        {/* With no exercise on show the focus view renders nothing, so the
+            buttons mount here on their own. */}
+        {railBeside && session.exercises.length === 0 && stripButtonsOnly}
       </View>
 
       {restBarVisible && <LiveActiveWorkoutRestBar />}
