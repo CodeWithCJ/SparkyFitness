@@ -142,6 +142,10 @@ describe('choiceFeatureLabel', () => {
     expect(choiceFeatureLabel(t, 'oralCare')).toBe('Oral care');
   });
 
+  it('names fasting like its report, as its Check-In tab is shared with mood', () => {
+    expect(choiceFeatureLabel(t, 'fasting')).toBe('Fasting');
+  });
+
   it('names mindfulness like its Check-In tab', () => {
     expect(choiceFeatureLabel(t, 'mindfulness')).toBe('Mindfulness');
     const keyOf = ((key: string) => key) as unknown as TFunction;

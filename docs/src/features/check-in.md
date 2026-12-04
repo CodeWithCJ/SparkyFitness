@@ -18,6 +18,8 @@ The top of this tab has two cards side by side:
 
 Fasting behavior (the calorie threshold, pre-goal warning, and alerts) is configured under **Settings → Nutrition & Diet → Intermittent Fasting**. Your fasting history and stats live in [Reports](/features/reports).
 
+While Fasting is turned off on the website (**Settings → Features**), this tab is called **Mood** and holds only your mood check-ins: the fasting card and **Recent Fasts** leave. Its address stays the same, a fast that is running keeps running, and someone acting for you still sees the tab as **Fasting & Mood**.
+
 **Mood card**: answer "How are you feeling today?":
 
 - Set your **Overall mood** with the slider (or tap the emoji face under it): 15 built-in moods from *Sad* to *Excited*
@@ -30,9 +32,9 @@ Your mood over time is available through [Reports](/features/reports).
 
 ### Several check-ins a day
 
-On the web Check-In page, open the **Fasting & Mood** tab. The left card is the composer, titled **New check-in** (or **Edit check-in** while you change one). It has a Time field, the mood picker, Energy, Focus, tags and a Journal. The Time field starts at the current time when you are on today, and stays on it until you set it yourself; on any other day it starts at 12:00. Every field is optional, but saving a check-in requires at least one content field: mood, energy, focus, tags, or a note (setting the time alone does not allow saving).
+On the web Check-In page, open the **Fasting & Mood** tab (**Mood** while Fasting is turned off). The left card is the composer, titled **New check-in** (or **Edit check-in** while you change one). It has a Time field, the mood picker, Energy, Focus, tags and a Journal. The Time field starts at the current time when you are on today, and stays on it until you set it yourself; on any other day it starts at 12:00. Every field is optional, but saving a check-in requires at least one content field: mood, energy, focus, tags, or a note (setting the time alone does not allow saving).
 
-The right side lists the day's check-ins in time order, with the day's average mood, energy and focus above the list. Each check-in has an edit button and a delete button, and deleting asks you to confirm. A check-in without a mood is listed without a face and is left out of the average mood. The fasting card sits under the list.
+The right side lists the day's check-ins in time order, with the day's average mood, energy and focus above the list. Each check-in has an edit button and a delete button, and deleting asks you to confirm. A check-in without a mood is listed without a face and is left out of the average mood. The fasting card sits under the list while Fasting is on.
 
 Moods imported from Garmin or a file are not listed here and can't be edited. In Reports, the mood chart shows one value per day: the average of the moods you logged that day, or the Garmin or imported mood when you logged none. Its tooltip shows how many check-ins the day has.
 
@@ -69,7 +71,7 @@ Log blood pressure readings by hand and follow them over time. Readings that arr
 - **Editing:** any reading can be edited or deleted. A reading you logged by hand can change in full. A reading that came from a device or health app keeps its values and time, because the next sync would write the originals back; you can add the arm, body position, pulse and a note to it, and those stay across syncs. A deleted device reading can come back when it syncs again.
 - **Family access:** a profile you view through Family Access shows the readings, but only the account owner can log them here.
 
-On the mobile app, open **Library → Blood pressure** for the same list, averages and trend, and use **+** to add a reading. Press and hold a reading to delete it.
+On the mobile app, open **Library → Blood pressure** for the same list, averages and trend, and use **+** to add a reading. Press and hold a reading to delete it. Once you have a reading, a **Blood pressure** graph also joins the Health Trends on the Dashboard: a line each for systolic and diastolic, one point per day (the average of that day's readings), for the 7, 30 or 90 days you choose. Hide or reorder it in **Dashboard Settings → Health Trends**.
 
 You can hide it in **Settings → Profile & Account → Features → Blood pressure** on the website and **Settings → Features** in the app. Each app has its own switch. This only hides it; nothing is deleted. While it is off on the website, the tab leaves the page, and a link to it offers to turn it back on.
 

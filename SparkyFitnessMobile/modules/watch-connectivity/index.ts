@@ -322,8 +322,11 @@ export interface WatchContextPayload {
   hiddenPages?: string[] | null;
   /**
    * Optional features (#3487) the watch has pages or tiles of that are off in
-   * the app (`medications`). Empty means none is off; missing means an older
-   * phone build or choices not known yet, and the watch keeps its last value.
+   * the app (`medications`, `fasting`). Empty means none is off; missing means
+   * an older phone build or choices not known yet, and the watch keeps its
+   * last value. While `fasting` is off the push also carries `fastKnown: true`
+   * with no fast (a Wear OS watch with direct sync still reads the current
+   * fast itself in its live refresh; not gated yet).
    */
   offFeatures?: string[];
   /**
@@ -477,7 +480,8 @@ export interface WatchContextPayload {
   workoutServerId?: string | null;
   /**
    * The fast running now, or null for none. Left out until the phone has
-   * heard from the server, so a watch keeps what it had.
+   * heard from the server, so a watch keeps what it had. Always none while
+   * Fasting is off in the app (`offFeatures`).
    */
   fastKnown?: boolean;
   fast?: {

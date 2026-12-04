@@ -85,6 +85,8 @@ The **Fasting** tab turns your logged fasting sessions into a consistency report
   <img src="/reports/fasting.jpg" alt="Fasting view" />
 </p>
 
+While Fasting is turned off on the website (**Settings → Features**), the **Fasting** button leaves Reports and a link to this report offers to turn it back on. Someone viewing your reports from their own account still sees it, as their permissions allow. In the mobile app, the fasting report is the **Report** tab of the Fasting screen; while Fasting is off in the app, that screen offers to turn it back on instead.
+
 - - -
 
 ### Exercise
@@ -176,7 +178,8 @@ The **Table** tab gives you the raw data behind everything above:
 
 - **Table switcher:** select between **All**, **Food Diary**, **Exercise Entries**, **Body Measurements**, and any **custom measurement category** you've created.
 - **Filters:** the **Exercise Entries** table can be filtered by exercise name and by set type.
-- **Download (CSV):** every table has a download button, so you can export your food diary, exercise entries, body measurements, or custom measurement data to use in a spreadsheet or any other tool.
+- **Download (CSV):** every table has a download button, so you can export your food diary, exercise entries, body measurements, or custom measurement data to use in a spreadsheet or any other tool. A cell that starts with a character a spreadsheet reads as a formula (`=`, `+`, `-` or `@`, among others) and is not a single number, such as a food name or a negative sleep debt, is written with an apostrophe in front, so it opens as text instead of running as a formula; some programs, such as LibreOffice, show that apostrophe. The Sleep download works the same way.
+- **Raw Stress Data:** the Garmin stress series is a whole day of readings, so its table shows how many readings each stored series has (for example *Data series, 412 readings*, or just *Data series* when none can be read) instead of printing them. A copy saved by an older version of the check-in, or a row logged by hand, is listed as its own row. The CSV download keeps the full series.
 
 
 ## Related pages

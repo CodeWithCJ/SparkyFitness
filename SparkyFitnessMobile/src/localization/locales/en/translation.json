@@ -3166,6 +3166,10 @@
       "title": "Oral care",
       "description": "Log brushing, flossing and the rest, with a daily goal and a streak. While it is off, brushing reminders stop and come back when you turn it on."
     },
+    "fasting": {
+      "title": "Fasting",
+      "description": "Time your fasts, with a goal, a history and a report. While it is off, goal alerts stop and come back when you turn it on; a fast already running keeps running."
+    },
     "mindfulness": {
       "title": "Mindfulness",
       "description": "Log breathing and meditation sessions, with a breathing pacer and a meditation timer."
@@ -6113,6 +6117,11 @@
       "estimateNote": "Estimated from your logged runs. Not a measurement; a synced reading replaces it.",
       "loadFailed": "Failed to load VO2 max data",
       "empty": "No VO2 max data for this period"
+    },
+    "bloodPressure": {
+      "title": "Blood pressure",
+      "loadFailed": "Failed to load blood pressure data",
+      "empty": "No blood pressure readings for this period"
     },
     "mood": {
       "title": "Mood",

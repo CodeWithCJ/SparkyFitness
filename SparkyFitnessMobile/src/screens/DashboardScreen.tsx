@@ -36,7 +36,6 @@ import CycleCard from '../components/CycleCard';
 import DateNavigator from '../components/DateNavigator';
 import ExerciseProgressCard from '../components/ExerciseProgressCard';
 import FastingCard from '../components/FastingCard';
-import FastingGoalReconciler from '../components/FastingGoalReconciler';
 import HydrationReminderReconciler from '../components/HydrationReminderReconciler';
 import HealthTrendsPager from '../components/HealthTrendsPager';
 import HydrationGauge from '../components/HydrationGauge';
@@ -85,11 +84,16 @@ import {
 import { useCheckInPhotoDates } from '../hooks/useCheckInPhotos';
 import { invalidateIntakeKinetics } from '../hooks/invalidateIntakeKinetics';
 import {
+  cyclesQueryKey,
+  fastingCurrentQueryKey,
   moodEntriesRootQueryKey,
   labLatestQueryKey,
   labMarkersQueryKey,
+  pregnancyCurrentQueryKey,
+  pregnancyOverviewQueryKey,
   trainingLoadRootQueryKey,
 } from '../hooks/queryKeys';
+import { refreshCycleSettings } from '../hooks/useCycleSettings';
 import { useDateColumnCollapsed } from '../hooks/useDateColumnCollapsed';
 import { crossfadeHeaderColumn } from '../../modules/side-bar-metrics';
 import { useHeaderActionColors } from '../hooks/useHeaderActionColors';
@@ -104,6 +108,7 @@ import { useDiaryDateStore } from '../stores/diaryDateStore';
 import type { HealthTrendDateRange } from '../types/healthTrends';
 import {
   resolveHealthTrendOrder,
+  selectTrendsShownByFeature,
   selectVisibleHealthTrends,
 } from '../utils/healthTrendPreferences';
 import { resolveDashboardCardOrder } from '../utils/dashboardCardPreferences';
@@ -382,13 +387,19 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const hiddenHealthTrends = useAppPreferencesStore(
     (s) => s.hiddenHealthTrends
   );
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  // A graph of a feature turned off in Settings → Features leaves the pager (and is not
+  // fetched); its place and switch are kept for when the feature comes back.
   const visibleTrends = useMemo(
     () =>
-      selectVisibleHealthTrends(
-        resolveHealthTrendOrder(healthTrendOrder),
-        hiddenHealthTrends
+      selectTrendsShownByFeature(
+        selectVisibleHealthTrends(
+          resolveHealthTrendOrder(healthTrendOrder),
+          hiddenHealthTrends
+        ),
+        isFeatureOn
       ),
-    [healthTrendOrder, hiddenHealthTrends]
+    [healthTrendOrder, hiddenHealthTrends, isFeatureOn]
   );
 
   const { refetch: refetchTrends, ...trends } = useHealthTrends({
@@ -518,7 +529,6 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     (s) => s.trainingLoadCardVisible
   );
 
-  const { isEnabled: isFeatureOn } = useMobileFeatures();
   // The card's day is fetched only while the card can show.
   const { sessions: mindfulSessions, totalMindfulMinutes } = useMindfulnessDay(
     selectedDate,
@@ -548,6 +558,20 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     }, [syncNativeHeaderDatePicker])
   );
 
+  // The running fast is read again each time the Dashboard is shown, as when
+  // the goal alert reconciler was mounted here: with the Fasting card hidden
+  // nothing else re-reads it, and a fast ended or changed elsewhere moves its
+  // alert. Only reads that are on are repeated (none while Fasting is off), and
+  // one already running is reused.
+  useFocusEffect(
+    useCallback(() => {
+      void queryClient.refetchQueries(
+        { queryKey: fastingCurrentQueryKey, type: 'active' },
+        { cancelRefetch: false }
+      );
+    }, [queryClient])
+  );
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await Promise.all([
@@ -570,6 +594,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       queryClient.invalidateQueries({ queryKey: labMarkersQueryKey }),
       queryClient.invalidateQueries({ queryKey: labLatestQueryKey }),
       queryClient.invalidateQueries({ queryKey: oralCareQueryKeyRoot }),
+      // Cycle is one switch for the whole account, which the website or
+      // another phone can turn on or off (#3864); CycleCard also owns its
+      // cycles and pregnancy queries.
+      refreshCycleSettings(queryClient),
+      queryClient.invalidateQueries({ queryKey: cyclesQueryKey }),
+      queryClient.invalidateQueries({ queryKey: pregnancyCurrentQueryKey }),
+      queryClient.invalidateQueries({ queryKey: pregnancyOverviewQueryKey }),
       // ChallengesCard owns its queries.
       challengesCardVisible
         ? queryClient.invalidateQueries({ queryKey: challengesQueryKeyRoot })
@@ -769,13 +800,6 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           />
         }
       >
-        {/* Goal-notification reconciliation is owned here (headless, always
-            mounted) so it survives the card being hidden. Fasting is "now"-based,
-            so the card is deliberately date-independent — it always reflects the
-            current/active fast regardless of the date navigator. Do not wire it
-            to `selectedDate`. Visibility is a local app setting toggled from
-            Dashboard Settings. */}
-        <FastingGoalReconciler />
         {renderDashboardCardColumns(
           orderedDashboardCards.map((cardKey) => {
             switch (cardKey) {
@@ -1041,6 +1065,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                     isLoading={isBloodAlcoholLoading}
                   />
                 ) : null;
+              // Fasting is "now"-based, so the card is deliberately
+              // date-independent: it always reflects the current/active fast
+              // regardless of the date navigator. Do not wire it to
+              // `selectedDate`. Visibility is a local app setting toggled from
+              // Dashboard Settings; the goal alerts are reconciled by the
+              // headless `FastingGoalReconciler` in `App.tsx`, so hiding the
+              // card does not stop them.
               case 'fasting':
                 return fastingCardVisible ? (
                   <FastingCard key="fasting" navigation={navigation} />
@@ -1123,6 +1154,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                       heartRate={trends.heartRate}
                       vo2max={trends.vo2max}
                       mood={trends.mood}
+                      bloodPressure={trends.bloodPressure}
                       range={trendsRange}
                       weightUnit={weightUnit}
                       waterUnit={waterDisplayUnit}

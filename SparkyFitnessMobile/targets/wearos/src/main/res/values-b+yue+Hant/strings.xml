@@ -68,9 +68,6 @@
     <string name="trend_bf_summary">最近 %1$d 次：%2$s%3$.1f%%（%4$.1f–%5$.1f%%）</string>
     <string name="trend_weight_summary">最近 %1$d 次：%2$s%3$.1f %4$s（%5$.1f–%6$.1f）</string>
     <string name="trend_empty_state">喺最近 14 日內兩個唔同日子記錄體重，就可以睇到趨勢圖.</string>
-    <string name="now_playing_title">現正播放</string>
-    <string name="now_playing_vol_down">音量 −</string>
-    <string name="now_playing_vol_up">音量 +</string>
     <string name="fasting_title">斷食</string>
     <string name="fasting_title_active">斷食（%1$s）</string>
     <string name="fasting_progress_of">%2$dh 之中 %1$d%%</string>
@@ -139,7 +136,6 @@
     <string name="run_alert_pace_above">配速快過目標</string>
     <string name="run_cue_checkin_km">%1$d 分鐘。距離 %2$.2f 公里.</string>
     <string name="notification_channel_workout_tracking">運動追蹤</string>
-    <string name="notification_recording_run_hr">記錄緊跑步同心率</string>
     <string name="notification_recording_workout">記錄緊運動</string>
     <string name="workout_title">運動</string>
     <string name="workout_cardio_title">有氧（跑／行）</string>
@@ -338,18 +334,6 @@
     <string name="tile_sleep_description">訓覺時長、分數、訓覺階段以及恢復指標</string>
     <string name="tile_exercise_description">每日運動分鐘數、熱量以及訓練記錄</string>
     <string name="workout_preset_update_desc">要將您在手錶所作嘅變更儲存到「%1$s」嗎？</string>
-    <string name="now_playing_source_phone">手機</string>
-    <string name="now_playing_source_watch">手錶</string>
-    <string name="now_playing_playing_on_phone">喺手機播放緊</string>
-    <string name="now_playing_phone_media">手機媒體</string>
-    <string name="now_playing_playing_on_watch">喺手錶播放緊</string>
-    <string name="now_playing_watch_media">手錶媒體</string>
-    <string name="now_playing_nothing_playing">而家冇嘢播放</string>
-    <string name="now_playing_enable_track_info">喺手機設定開啟歌曲資訊</string>
-    <string name="now_playing_previous">上一首</string>
-    <string name="now_playing_play">播放</string>
-    <string name="now_playing_pause">暫停</string>
-    <string name="now_playing_next">下一首</string>
     <string name="complication_calories_remaining_label">Sparky 剩餘熱量</string>
     <string name="complication_sleep_label">Sparky 睡眠</string>
     <string name="complication_medications_label">Sparky 藥物</string>

@@ -322,6 +322,65 @@ describe('WatchSettingsScreen', () => {
     });
   });
 
+  describe('with Fasting turned off in Settings → Features', () => {
+    beforeEach(() => {
+      mockOffFeatures = ['fasting'];
+    });
+
+    test('leaves its page out and says some features are off', () => {
+      renderScreen();
+
+      expect(orderedRowKeys()).not.toContain('fasting');
+      expect(orderedRowKeys()).toHaveLength(WATCH_PAGE_KEYS.length - 1);
+      expect(screen.getAllByTestId('features-off-notice')).toHaveLength(1);
+    });
+
+    test('leaves both pages out under one notice when Medications is off too', () => {
+      mockOffFeatures = ['medications', 'fasting'];
+      renderScreen();
+
+      expect(orderedRowKeys()).toEqual([
+        'goals',
+        'water',
+        'entry',
+        'trend',
+        'workout',
+        'steps',
+      ]);
+      expect(screen.getAllByTestId('features-off-notice')).toHaveLength(1);
+    });
+
+    test('a drag keeps the hidden page where it was', () => {
+      renderScreen();
+
+      fireEvent(
+        screen.getByTestId('watch-page-drag-handle-workout'),
+        'accessibilityAction',
+        { nativeEvent: { actionName: 'increment' } }
+      );
+
+      expect(useAppPreferencesStore.getState().watchPageOrder).toEqual([
+        'goals',
+        'water',
+        'medications',
+        'entry',
+        'trend',
+        'steps',
+        'fasting',
+        'workout',
+      ]);
+    });
+
+    test('does not change the stored pages', () => {
+      useAppPreferencesStore.setState({ hiddenWatchPages: ['trend'] });
+      renderScreen();
+
+      expect(useAppPreferencesStore.getState().hiddenWatchPages).toEqual([
+        'trend',
+      ]);
+    });
+  });
+
   test('shows no notice while every feature is on', () => {
     renderScreen();
 

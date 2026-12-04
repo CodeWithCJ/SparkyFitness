@@ -69,9 +69,6 @@
     <string name="trend_bf_summary">Letzte %1$d: %2$s%3$.1f%% (%4$.1f–%5$.1f%%)</string>
     <string name="trend_weight_summary">Letzte %1$d: %2$s%3$.1f %4$s (%5$.1f–%6$.1f)</string>
     <string name="trend_empty_state">Gewicht an 2 Tagen (14 Tage) für Trend erfassen.</string>
-    <string name="now_playing_vol_down">Laut −</string>
-    <string name="now_playing_title">Wiedergabe</string>
-    <string name="now_playing_vol_up">Laut +</string>
     <string name="fasting_title">Fasten</string>
     <string name="fasting_title_active">Fasten (%1$s)</string>
     <string name="fasting_progress_of">%1$d%% von %2$dh</string>
@@ -134,7 +131,6 @@
     <string name="run_alert_pace_above">Pace über Ziel</string>
     <string name="run_cue_checkin_km">%1$d Minuten. Distanz %2$.2f Kilometer.</string>
     <string name="notification_channel_workout_tracking">Workout-Tracking</string>
-    <string name="notification_recording_run_hr">Lauf &amp; Puls werden erfasst</string>
     <string name="notification_recording_workout">Workout wird erfasst</string>
     <string name="workout_title">Workouts</string>
     <string name="workout_cardio_title">Cardio (Lauf / Gehen)</string>
@@ -344,18 +340,6 @@
         <item quantity="other">%1$d Sätze</item>
     </plurals>
     <string name="workout_new_plates_closest">Nächste: %1$s</string>
-    <string name="now_playing_source_phone">Handy</string>
-    <string name="now_playing_source_watch">Uhr</string>
-    <string name="now_playing_playing_on_phone">Läuft auf Handy</string>
-    <string name="now_playing_phone_media">Handy-Medien</string>
-    <string name="now_playing_playing_on_watch">Läuft auf Uhr</string>
-    <string name="now_playing_watch_media">Uhr-Medien</string>
-    <string name="now_playing_nothing_playing">Nichts läuft</string>
-    <string name="now_playing_enable_track_info">Titelinfos in Handy-Einstellungen aktivieren</string>
-    <string name="now_playing_previous">Vorheriger Titel</string>
-    <string name="now_playing_play">Abspielen</string>
-    <string name="now_playing_pause">Pausieren</string>
-    <string name="now_playing_next">Nächster Titel</string>
     <string name="complication_calories_remaining_label">Sparky Kalorien übrig</string>
     <string name="complication_sleep_label">Sparky Schlaf</string>
     <string name="complication_medications_label">Sparky Medikamente</string>
