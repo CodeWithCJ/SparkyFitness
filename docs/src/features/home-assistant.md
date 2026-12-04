@@ -47,7 +47,7 @@ Actions need a **Full access** key.
 | `sparkyfitness.start_fast`     | `fasting_type`, for example `16:8`                                        |
 | `sparkyfitness.end_fast`       | none; ends the running fast                                              |
 
-`once_per_day` skips the dose when that medication is already logged as taken today, so a button pressed twice does not log two doses.
+`once_per_day` skips the dose when that medication is already logged as taken today, so a button pressed twice usually logs one dose (two calls at the very same moment can still both log).
 
 ## Automation examples
 

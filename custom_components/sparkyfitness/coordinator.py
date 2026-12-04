@@ -15,7 +15,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import (
-    TAKEN_STATUSES,
+    is_dose_taken,
     SparkyFitnessAuthError,
     SparkyFitnessClient,
     SparkyFitnessError,
@@ -51,6 +51,14 @@ def _scaled(entry: dict[str, Any], field: str) -> float:
     return value * quantity / serving if serving > 0 else 0.0
 
 
+def _number(value: Any) -> float:
+    """A number from a server value, 0 when it is missing or not numeric."""
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def _normalize_workout(session: Any) -> dict[str, Any] | None:
     """One shape for a standalone entry or a grouped workout."""
     if not isinstance(session, dict):
@@ -58,7 +66,7 @@ def _normalize_workout(session: Any) -> dict[str, Any] | None:
     if session.get("type") == "preset":
         exercises = [e for e in session.get("exercises") or [] if isinstance(e, dict)]
         minutes = session.get("total_duration_minutes")
-        calories = sum(float(e.get("calories_burned") or 0) for e in exercises)
+        calories = sum(_number(e.get("calories_burned")) for e in exercises)
     else:
         minutes = session.get("duration_minutes")
         calories = session.get("calories_burned")
@@ -122,7 +130,9 @@ class SparkyFitnessCoordinator(DataUpdateCoordinator[SparkyFitnessData]):
         except SparkyFitnessError as err:
             raise UpdateFailed(str(err)) from err
 
-        entries = summary.get("foodEntries") or []
+        if not isinstance(summary, dict):
+            raise UpdateFailed("Unexpected daily summary from the server")
+        entries = [e for e in summary.get("foodEntries") or [] if isinstance(e, dict)]
         totals = {
             field: round(sum(_scaled(e, field) for e in entries), 1)
             for field in ("protein", "carbs", "fat")
@@ -138,12 +148,7 @@ class SparkyFitnessCoordinator(DataUpdateCoordinator[SparkyFitnessData]):
 
         taken = None
         if isinstance(med_entries, list):
-            taken = sum(
-                1
-                for e in med_entries
-                if isinstance(e, dict)
-                and (e.get("status") in TAKEN_STATUSES or e.get("entry_type") == "injection")
-            )
+            taken = sum(1 for e in med_entries if is_dose_taken(e))
 
         return SparkyFitnessData(
             summary=summary,

@@ -231,3 +231,73 @@ def test_missing_sources_give_unknown_not_errors():
                 "last_workout_date", "days_since_workout", "calories_eaten"):
         assert v[key] is None, key
     assert v["workouts_today"] == 0
+
+
+async def test_timeouts_and_bad_json_are_client_errors(client, fake):
+    def timeout(*args, **kwargs):
+        raise TimeoutError
+
+    original = client._session.request
+    client._session.request = timeout
+    with pytest.raises(SparkyFitnessError):
+        await client.get_daily_summary("2026-12-04")
+    client._session.request = original
+
+    from aiohttp import ClientSession, web
+    from aiohttp.test_utils import TestServer
+
+    async def not_json(request):
+        return web.Response(text="<html>nope</html>", content_type="text/plain")
+
+    app = web.Application()
+    app.router.add_route("*", "/{tail:.*}", not_json)
+    server = TestServer(app)
+    await server.start_server()
+    try:
+        async with ClientSession() as session:
+            from custom_components.sparkyfitness.api import SparkyFitnessClient
+
+            bad = SparkyFitnessClient(session, str(server.make_url("")), "KEY")
+            with pytest.raises(SparkyFitnessError):
+                await bad.get_daily_summary("2026-12-04")
+    finally:
+        await server.close()
+
+
+async def test_odd_response_shapes_do_not_raise_attribute_errors(client, fake):
+    fake.responses[("GET", "/api/v2/exercise-entries/history")] = ["not", "a", "dict"]
+    assert await client.get_last_workout() is None
+    fake.responses[("GET", "/api/v2/medications")] = [{"name": "Vitamin D"}, "x", None]
+    with pytest.raises(SparkyFitnessError):
+        await client.resolve_medication_id("Vitamin D")
+    fake.responses[("GET", "/api/v2/medications/entries")] = {"unexpected": True}
+    assert await client.medication_taken_today(UUID, "2026-12-04") is False
+
+
+def test_bad_calories_do_not_break_a_workout():
+    workout = _normalize_workout(
+        {
+            "type": "preset",
+            "name": "Legs",
+            "exercises": [{"calories_burned": "n/a"}, {"calories_burned": 120}],
+        }
+    )
+    assert workout["calories"] == 120
+
+
+def test_one_taken_rule_for_everything():
+    from custom_components.sparkyfitness.api import is_dose_taken
+
+    assert is_dose_taken({"status": "taken"})
+    assert is_dose_taken({"status": "prn_taken"})
+    assert is_dose_taken({"entry_type": "injection"})
+    assert not is_dose_taken({"status": "skipped"})
+    assert not is_dose_taken("taken")
+
+
+def test_single_server_and_diagnostics_hide_the_address():
+    manifest = json.loads((COMPONENT / "manifest.json").read_text())
+    assert manifest["single_config_entry"] is True
+    from custom_components.sparkyfitness.diagnostics import TO_REDACT
+
+    assert {"api_key", "url", "unique_id"} <= set(TO_REDACT)

@@ -16,6 +16,13 @@ _UUID = re.compile(
 TAKEN_STATUSES = ("taken", "prn_taken")
 
 
+def is_dose_taken(entry: Any) -> bool:
+    """A medication entry that counts as a dose taken (an injection counts too)."""
+    return isinstance(entry, dict) and (
+        entry.get("status") in TAKEN_STATUSES or entry.get("entry_type") == "injection"
+    )
+
+
 class SparkyFitnessError(Exception):
     """Any failure talking to the server."""
 
@@ -66,8 +73,10 @@ class SparkyFitnessClient:
                 if resp.status == 204 or resp.content_length == 0:
                     return None
                 return await resp.json(content_type=None)
-        except aiohttp.ClientError as err:
+        except (aiohttp.ClientError, TimeoutError) as err:
             raise SparkyFitnessError(f"Cannot reach the server: {err}") from err
+        except ValueError as err:
+            raise SparkyFitnessError(f"Unexpected reply from the server: {err}") from err
 
     async def get_daily_summary(self, day: str) -> dict[str, Any]:
         """Goals, food, exercise and water for one calendar day (YYYY-MM-DD)."""
@@ -96,8 +105,10 @@ class SparkyFitnessClient:
             "/api/v2/exercise-entries/history",
             params={"page": "1", "pageSize": "1"},
         )
-        sessions = (data or {}).get("sessions") or []
-        return sessions[0] if sessions else None
+        sessions = data.get("sessions") if isinstance(data, dict) else None
+        if isinstance(sessions, list) and sessions and isinstance(sessions[0], dict):
+            return sessions[0]
+        return None
 
     async def medication_taken_today(self, medication_id: str, day: str) -> bool:
         """True when a dose of this medication is already logged as taken today."""
@@ -109,11 +120,7 @@ class SparkyFitnessClient:
             )
             or []
         )
-        return any(
-            isinstance(e, dict)
-            and (e.get("status") in TAKEN_STATUSES or e.get("entry_type") == "injection")
-            for e in entries
-        )
+        return isinstance(entries, list) and any(is_dose_taken(e) for e in entries)
 
     async def get_sleep(self, start: str, end: str) -> list[dict[str, Any]]:
         """Sleep entries between two days (YYYY-MM-DD)."""
@@ -169,8 +176,12 @@ class SparkyFitnessClient:
             return medication
         meds = await self._request("GET", "/api/v2/medications")
         wanted = medication.strip().casefold()
-        for med in meds or []:
-            if str(med.get("name", "")).strip().casefold() == wanted:
+        for med in meds if isinstance(meds, list) else []:
+            if (
+                isinstance(med, dict)
+                and med.get("id")
+                and str(med.get("name", "")).strip().casefold() == wanted
+            ):
                 return str(med["id"])
         raise SparkyFitnessError(f"No medication named '{medication}'")
 

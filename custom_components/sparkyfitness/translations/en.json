@@ -19,7 +19,8 @@
     },
     "error": {
       "cannot_connect": "Cannot reach the server. Check the address.",
-      "invalid_auth": "The API key was rejected."
+      "invalid_auth": "The API key was rejected.",
+      "forbidden": "This API key is not allowed to read your data."
     },
     "abort": {
       "already_configured": "This server is already set up.",
@@ -153,7 +154,7 @@
         },
         "once_per_day": {
           "name": "Only once a day",
-          "description": "Skip it when a dose of this medication is already logged as taken today. Stops a button pressed twice from logging two doses."
+          "description": "Skip it when a dose of this medication is already logged as taken today, so a button pressed twice usually logs one dose. Two calls at the very same moment can still both log."
         }
       }
     },

@@ -19,6 +19,7 @@ from .api import (
     SparkyFitnessAuthError,
     SparkyFitnessClient,
     SparkyFitnessError,
+    SparkyFitnessPermissionError,
 )
 from .const import (
     CONF_API_KEY,
@@ -49,6 +50,8 @@ class SparkyFitnessConfigFlow(ConfigFlow, domain=DOMAIN):
             await client.get_daily_summary(SparkyFitnessCoordinator.today())
         except SparkyFitnessAuthError:
             return "invalid_auth"
+        except SparkyFitnessPermissionError:
+            return "forbidden"
         except SparkyFitnessError:
             return "cannot_connect"
         return None

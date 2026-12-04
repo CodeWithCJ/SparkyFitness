@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 
 from .const import CONF_API_KEY, CONF_URL
 
-TO_REDACT = {CONF_API_KEY, CONF_URL}
+TO_REDACT = {CONF_API_KEY, CONF_URL, "unique_id"}
 
 
 async def async_get_config_entry_diagnostics(
@@ -26,8 +26,9 @@ async def async_get_config_entry_diagnostics(
             if coordinator.update_interval
             else None
         ),
-        # Which sources answered, never what they said.
-        "sources": {
+        # Which sources returned data, never what they said. A source that is
+        # switched off, empty or not allowed for the key looks the same here.
+        "sources_with_data": {
             "summary": bool(data.summary),
             "fast": data.fast is not None,
             "check_in": data.check_in is not None,
