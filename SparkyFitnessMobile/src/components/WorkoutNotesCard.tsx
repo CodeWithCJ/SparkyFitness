@@ -102,6 +102,7 @@ const WorkoutNotesCard: React.FC<WorkoutNotesCardProps> = ({
             placeholder={t('workoutNotes.placeholder', {
               defaultValue: 'How did it feel? Anything to remember?',
             })}
+            editable={!isPending}
             multiline
             autoFocus
             style={{ minHeight: 80 }}

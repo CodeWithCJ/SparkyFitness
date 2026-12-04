@@ -10,6 +10,10 @@ import { saveActivityAsRoute } from '../../src/services/routeService';
 import { initializeI18n } from '../../src/localization/i18n';
 import type { RootStackScreenProps } from '../../src/types/navigation';
 
+const mockGetQueryData = jest.fn();
+jest.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({ getQueryData: mockGetQueryData }),
+}));
 jest.mock('../../src/services/fitnessTestService', () => ({
   useFitnessTests: jest.fn(() => ({
     tests: [],
@@ -582,5 +586,42 @@ describe('CardioSessionScreen', () => {
     mockDetail.mockReturnValue(detail({ route: [] }));
     const screen = render(<CardioSessionScreen {...props()} />);
     expect(screen.queryByTestId('export-gpx')).toBeNull();
+  });
+
+  it('passes the latest cached note when Edit is pressed', () => {
+    mockDetail.mockReturnValue(detail());
+    mockGetQueryData.mockReturnValue({
+      id: 'run-1',
+      notes: 'Updated after saving',
+    });
+    const replace = jest.fn();
+    const diaryEntry = {
+      id: 'run-1',
+      notes: 'Old note',
+    };
+    render(
+      <CardioSessionScreen
+        {...({
+          ...props(),
+          navigation: { replace },
+          route: {
+            key: 'CardioSession-1',
+            name: 'CardioSession',
+            params: {
+              session: SESSION,
+              distanceUnit: 'km',
+              diaryEntry,
+            },
+          },
+        } as unknown as RootStackScreenProps<'CardioSession'>)}
+      />
+    );
+    const headerConfig = mockUseScreenHeader.mock.calls.at(-1)?.[0] as {
+      right?: { onPress: () => void };
+    };
+    headerConfig.right?.onPress();
+    expect(replace).toHaveBeenCalledWith('ActivityDetail', {
+      session: { id: 'run-1', notes: 'Updated after saving' },
+    });
   });
 });

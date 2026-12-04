@@ -229,6 +229,19 @@ export async function bulkInsertExerciseEntryGpsPoints(
   }
 }
 
+export async function _deleteExerciseEntryGpsPointsWithClient(
+  client: TelemetryDbClient,
+  userId: string,
+  exerciseEntryIds: string[]
+): Promise<void> {
+  if (exerciseEntryIds.length === 0) return;
+  await client.query(
+    `DELETE FROM exercise_entry_gps_points
+     WHERE user_id = $1 AND exercise_entry_id = ANY($2::uuid[])`,
+    [userId, exerciseEntryIds]
+  );
+}
+
 export async function _bulkInsertExerciseEntryGpsPointsWithClient(
   client: TelemetryDbClient,
   userId: string,

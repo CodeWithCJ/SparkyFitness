@@ -2,7 +2,9 @@ import type { PoolClient } from 'pg';
 import { log } from '../../config/logging.js';
 import { getClient } from '../../db/poolManager.js';
 import { describeError } from '../../utils/errors.js';
-import exerciseEntryRepository from '../../models/exerciseEntry.js';
+import exerciseEntryRepository, {
+  acquireExerciseEntrySyncLockWithClient,
+} from '../../models/exerciseEntry.js';
 import exercisePresetEntryRepository from '../../models/exercisePresetEntryRepository.js';
 import workoutPresetRepository from '../../models/workoutPresetRepository.js';
 import activityDetailsRepository from '../../models/activityDetailsRepository.js';
@@ -200,6 +202,13 @@ async function attachSessionTelemetry(
   }
 
   if (gpsPoints.length > 0) {
+    // A re-sync can drop or move points between session entries, so clear
+    // existing GPS tracks for every entry of the session first.
+    await workoutTelemetryRepo._deleteExerciseEntryGpsPointsWithClient(
+      client,
+      userId,
+      groups.map((group) => group.id)
+    );
     const gpsRows = gpsPoints.map((pt) => {
       const group = findGroupForTimestamp(groups, pt.timestampMs);
       const { timestampMs: _timestampMs, ...ptFields } = pt;
@@ -271,6 +280,9 @@ export async function processActivitiesAndWorkouts(
   const writes: GarminSyncWrites = { entryIds: [], sessionIds: [] };
   try {
     await client.query('BEGIN');
+    // Serialize concurrent Garmin syncs for this user before locking any
+    // session rows so overlapping runs cannot deadlock.
+    await acquireExerciseEntrySyncLockWithClient(client, userId, GARMIN_SOURCE);
 
     // Process Activities and Workouts. Each one is written first (updated in
     // place when it was synced before); the cleanup below then removes what
@@ -804,6 +816,25 @@ export async function processGarminWorkoutSession(
           activity.steps || activity.totalSteps || activity.stepCount || 0
         ),
       };
+      if (exerciseEntryData.source_id) {
+        // Garmin strength entries are keyed by position (<activityId>_<index>).
+        // If Garmin removes or reorders an exercise, do not carry a previous
+        // exercise's manual note onto a different exercise at the same slot.
+        await client.query(
+          `UPDATE exercise_entries
+           SET manual_fields = array_remove(manual_fields, 'notes'),
+               notes = $4
+           WHERE user_id = $1 AND source = $2 AND source_id = $3
+             AND exercise_id IS DISTINCT FROM $5`,
+          [
+            userId,
+            GARMIN_SOURCE,
+            exerciseEntryData.source_id,
+            exerciseEntryData.notes,
+            exercise.id,
+          ]
+        );
+      }
       const { entry: newEntry } =
         await exerciseEntryRepository._createExerciseEntryWithClient(
           client,

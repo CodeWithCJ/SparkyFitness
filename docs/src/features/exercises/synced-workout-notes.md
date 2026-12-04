@@ -23,6 +23,6 @@ The same applies to the other fields you can correct on a synced workout, such a
 
 ## Good to know
 
-- A workout you delete in the source app (Apple Health, Garmin Connect and so on) is removed from SparkyFitness on the next sync that covers its day, together with your note.
+- A workout you delete in the source app (Apple Health, Garmin Connect and so on) is removed from SparkyFitness on the next sync that covers its day, together with your note. For Oura, Polar, and Withings, cleanup only runs when the sync includes at least one workout for that day, so deleting the only workout on a day leaves it in SparkyFitness until removed manually or another workout syncs on that day.
 - Notes you type in the source app itself are not imported; SparkyFitness only shows its automatic note until you write your own.
 - How hard the workout felt, the shoes you wore and the weather have their own places: see [Workout Effort](/features/exercises/workout-effort) and [Shoe Inventory](/features/exercises/shoe-inventory).

@@ -22,6 +22,7 @@ vi.mock('../db/poolManager.js', () => ({
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../models/exerciseEntry.js', () => ({
+  acquireExerciseEntrySyncLockWithClient: vi.fn(),
   default: {
     deleteExerciseEntriesByEntrySourceAndDateWithClient: vi.fn(),
     _createExerciseEntryWithClient: vi.fn(),
@@ -49,6 +50,7 @@ vi.mock('../models/activityDetailsRepository.js', () => ({
 vi.mock('../models/workoutTelemetryRepository.js', () => ({
   _bulkInsertExerciseEntryLapsWithClient: vi.fn(),
   _deleteExerciseEntryLapsWithClient: vi.fn(),
+  _deleteExerciseEntryGpsPointsWithClient: vi.fn(),
   _bulkInsertExerciseEntryGpsPointsWithClient: vi.fn(),
   _bulkInsertExerciseEntryHrZonesWithClient: vi.fn(),
   _replaceExerciseEntryHrZonesWithClient: vi.fn(),

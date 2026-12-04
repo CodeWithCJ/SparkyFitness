@@ -96,6 +96,9 @@ async function replaceActivityDetail(
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `activity-detail:${detail.exercise_entry_id}:${detail.provider_name}:${detail.detail_type}`,
+    ]);
     await _deleteActivityDetailsByEntryIdAndProviderWithClient(
       client,
       userId,
