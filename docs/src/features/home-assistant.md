@@ -7,7 +7,7 @@ What people use it for: a notification at 8 pm when no workout is logged, a phys
 ## Install
 
 1. In SparkyFitness, open **Settings → API Key Management** and generate a key. Choose **Read-only** if you only want sensors, or **Full access** if you also want Home Assistant to log things. A read-only key is refused by every action.
-2. In Home Assistant (2026.11 or later), open **Settings → Marketplace**, add `https://github.com/CodeWithCJ/SparkyFitness` as a custom repository of type integration, and install **SparkyFitness**. Until the integration is accepted into the Marketplace catalog, adding the repository by hand is how you find it.
+2. In Home Assistant (2026.11 or later), open **Settings → Marketplace**, open the menu and choose **Custom repositories**, add `https://github.com/CodeWithCJ/SparkyFitness` with type **Integration**, then install **SparkyFitness**. The integration is not in the Marketplace catalog yet, so it won't appear in a normal search: use the custom repository until it is added to the catalog, after which you can find it by name and the custom repository entry is no longer needed.
 3. Restart Home Assistant, then go to **Settings → Devices & services → Add integration → SparkyFitness**.
 4. Enter your server address (for example `https://sparky.example.com`) and the API key. The integration tests them before saving.
 
