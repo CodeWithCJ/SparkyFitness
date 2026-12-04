@@ -2,6 +2,10 @@ import { FOOD_VARIANT_NUTRIENT_FIELDS } from '@workspace/shared';
 import { CalendarEntryLimitError } from '../utils/errors.js';
 import type { FoodVariantNutrientField } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
+import {
+  plannedEntryEditedSql,
+  plannedSessionJsonSql,
+} from '../utils/plannedEntrySql.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
 import { SPORT_DETAIL_LATERAL_SQL } from './activityDetailsRepository.js';
 import {
@@ -627,28 +631,8 @@ async function getExerciseEntries(
          ) AS sets,
          -- What the shared isPlannedEntryRow reads, so a prefilled plan row
          -- nobody started is not counted as work done.
-         COALESCE(ee.updated_at > ee.created_at, false) AS edited,
-         CASE WHEN epe.id IS NULL THEN NULL ELSE json_build_object(
-           'source', epe.source,
-           'finished_at', epe.finished_at,
-           'edited', COALESCE(epe.updated_at > epe.created_at, false) OR EXISTS (
-             SELECT 1 FROM exercise_entries pe_e
-              WHERE pe_e.exercise_preset_entry_id = epe.id
-                AND pe_e.user_id = ee.user_id
-                AND pe_e.updated_at > pe_e.created_at),
-           'has_plan_assignment', EXISTS (
-             SELECT 1 FROM exercise_entries pe_e
-              WHERE pe_e.exercise_preset_entry_id = epe.id
-                AND pe_e.user_id = ee.user_id
-                AND pe_e.workout_plan_assignment_id IS NOT NULL),
-           'sets', COALESCE((
-             SELECT json_agg(json_build_object(
-                      'completed_at', pe_s.completed_at, 'started_at', pe_s.started_at))
-               FROM exercise_entry_sets pe_s
-               JOIN exercise_entries pe_e ON pe_e.id = pe_s.exercise_entry_id
-              WHERE pe_e.exercise_preset_entry_id = epe.id
-                AND pe_e.user_id = ee.user_id), '[]'::json)
-         ) END AS session
+         ${plannedEntryEditedSql('ee')} AS edited,
+         CASE WHEN epe.id IS NULL THEN NULL ELSE ${plannedSessionJsonSql('epe', 'ee')} END AS session
        FROM exercise_entries ee
        LEFT JOIN exercise_preset_entries epe ON ee.exercise_preset_entry_id = epe.id
        WHERE ee.user_id = $1 AND ee.entry_date BETWEEN $2 AND $3`;

@@ -7,12 +7,25 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, options?: string | Record<string, unknown>) => {
       if (typeof options === 'string') return options;
-      const values: { defaultValue?: string; items?: string } = options ?? {};
+      const values: {
+        defaultValue?: string;
+        items?: string;
+        weekStart?: string;
+      } = options ?? {};
+      if (key === 'strengthVolume.deload.intro') {
+        return `Next week (${values.weekStart})`;
+      }
       const text = values.defaultValue ?? key;
       return `${text}${
         key.startsWith('strengthVolume.reason.') ? ` ${values.items ?? ''}` : ''
       }`;
     },
+  }),
+}));
+
+jest.mock('@/contexts/PreferencesContext', () => ({
+  usePreferences: () => ({
+    formatDate: (date: string) => `formatted(${date})`,
   }),
 }));
 
@@ -74,6 +87,30 @@ describe('StrengthVolumeCard', () => {
     expect(screen.getByText('Consider a lighter week')).toBeInTheDocument();
     expect(screen.getByText(/Squat/)).toBeInTheDocument();
     expect(screen.getByText(/Chest 6-7/)).toBeInTheDocument();
+  });
+
+  it('formats the deload week start with the date preference', () => {
+    render(
+      <StrengthVolumeCard
+        data={{
+          ...BASE,
+          deload: {
+            status: 'suggest',
+            score: 2,
+            reasons: [{ code: 'e1rm_dropping', items: ['Squat'], value: 8 }],
+            plan: {
+              weekStart: '2026-10-05',
+              setsPercent: { min: 50, max: 60 },
+              loadPercent: { min: 90, max: 100 },
+              muscleTargets: [],
+            },
+          },
+        }}
+      />
+    );
+    expect(
+      screen.getByText('Next week (formatted(2026-10-05))')
+    ).toBeInTheDocument();
   });
 
   it('renders nothing without data', () => {

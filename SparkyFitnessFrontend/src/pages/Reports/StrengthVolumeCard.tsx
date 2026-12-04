@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { usePreferences } from '@/contexts/PreferencesContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { localizeMuscle } from '@/utils/exerciseTaxonomy';
 import type {
@@ -20,6 +21,7 @@ const STATUS_STYLE: Record<VolumeStatus, string> = {
 
 const StrengthVolumeCard = ({ data }: StrengthVolumeCardProps) => {
   const { t } = useTranslation();
+  const { formatDate } = usePreferences();
   if (!data) return null;
   const { range, deload } = data;
 
@@ -115,7 +117,7 @@ const StrengthVolumeCard = ({ data }: StrengthVolumeCardProps) => {
               </div>
               <p>
                 {t('strengthVolume.deload.intro', {
-                  weekStart: deload.plan.weekStart,
+                  weekStart: formatDate(deload.plan.weekStart),
                   setsMin: deload.plan.setsPercent.min,
                   setsMax: deload.plan.setsPercent.max,
                   loadMin: deload.plan.loadPercent.min,
