@@ -25,6 +25,7 @@ describe('healthTrends registry', () => {
       heartRate: 'Resting Heart Rate',
       mood: 'Mood',
       bloodPressure: 'Blood pressure',
+      expenditure: 'Expenditure',
     };
 
     for (const key of HEALTH_TREND_KEYS) {

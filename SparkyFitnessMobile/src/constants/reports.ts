@@ -112,6 +112,7 @@ export const MEASUREMENTS_SECTIONS = [
   'measurements.overview',
   'measurements.insights',
   'measurements.weightChart',
+  'measurements.expenditureChart',
   'measurements.weight',
   'measurements.bodyComposition',
   'measurements.tape',

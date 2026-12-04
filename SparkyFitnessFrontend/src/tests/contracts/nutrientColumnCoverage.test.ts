@@ -43,6 +43,12 @@ interface Omission {
 
 const DELIBERATE_OMISSIONS: Omission[] = [
   {
+    file: /^pages\/Reports\/CustomReports\/customReportLabels\.ts$/,
+    columns: TRACKED_COLUMNS,
+    reason:
+      'The custom report picker lists a curated set of food nutrients as metrics; caffeine and alcohol are Compare metrics and water has its own entry.',
+  },
+  {
     file: /^api\/Foods\/nutrionix\.ts$/,
     columns: TRACKED_COLUMNS,
     reason:

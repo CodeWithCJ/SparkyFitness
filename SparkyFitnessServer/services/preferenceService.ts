@@ -21,6 +21,11 @@ import {
   BAC_DISPLAY_UNITS,
   BAC_DISTRIBUTION_FORMULAS,
   BAC_ELIMINATION_RATE_RANGE,
+  DEFAULT_WEIGHT_TREND_EMA_ALPHA,
+  DEFAULT_WEIGHT_TREND_METHOD,
+  MAX_WEIGHT_TREND_EMA_ALPHA,
+  MIN_WEIGHT_TREND_EMA_ALPHA,
+  WEIGHT_TREND_METHODS,
   type FeatureChoices,
   type FeatureChoicesPatch,
   type UserPreferencesMutator,
@@ -142,6 +147,37 @@ function validateBloodAlcoholPreferences(
     throw Object.assign(
       new Error(
         `Invalid bac_display_unit: '${String(preferences.bac_display_unit)}'. Must be one of: ${BAC_DISPLAY_UNITS.join(', ')}.`
+      ),
+      { status: 400 }
+    );
+  }
+}
+/** Weight trend smoothing: a known method and an alpha inside the supported range. */
+function validateWeightTrendPreferences(
+  preferences: Pick<
+    UserPreferencesMutator,
+    'weight_trend_smoothing' | 'weight_trend_ema_alpha'
+  >
+): void {
+  const { shape } = userPreferencesMutatorSchema;
+  if (
+    !shape.weight_trend_smoothing.safeParse(preferences.weight_trend_smoothing)
+      .success
+  ) {
+    throw Object.assign(
+      new Error(
+        `Invalid weight_trend_smoothing: '${String(preferences.weight_trend_smoothing)}'. Must be one of: ${WEIGHT_TREND_METHODS.join(', ')}.`
+      ),
+      { status: 400 }
+    );
+  }
+  if (
+    !shape.weight_trend_ema_alpha.safeParse(preferences.weight_trend_ema_alpha)
+      .success
+  ) {
+    throw Object.assign(
+      new Error(
+        `weight_trend_ema_alpha must be a number between ${MIN_WEIGHT_TREND_EMA_ALPHA} and ${MAX_WEIGHT_TREND_EMA_ALPHA}.`
       ),
       { status: 400 }
     );
@@ -342,6 +378,8 @@ function getDefaultPreferences() {
     goal_mode_weekly_change_kg: 0,
     calorie_cycling_mode: 'off',
     calorie_cycling_offsets: [...CALORIE_CYCLING_DEFAULT_OFFSETS],
+    weight_trend_smoothing: DEFAULT_WEIGHT_TREND_METHOD,
+    weight_trend_ema_alpha: DEFAULT_WEIGHT_TREND_EMA_ALPHA,
   };
 }
 /**
@@ -368,6 +406,7 @@ async function updateUserPreferences(
     await validateCalorieSafetyFloor(preferenceData);
     validateCalorieCycling(preferenceData);
     validateBloodAlcoholPreferences(preferenceData);
+    validateWeightTrendPreferences(preferenceData);
     await validateChartScaleMode(preferenceData);
     assertValidTemperatureUnit(preferenceData);
     assertValidGlucoseUnit(preferenceData);
@@ -493,6 +532,7 @@ async function upsertUserPreferences(
     await validateCalorieSafetyFloor(preferenceData);
     validateCalorieCycling(preferenceData);
     validateBloodAlcoholPreferences(preferenceData);
+    validateWeightTrendPreferences(preferenceData);
     await validateChartScaleMode(preferenceData);
     assertValidTemperatureUnit(preferenceData);
     assertValidGlucoseUnit(preferenceData);

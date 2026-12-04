@@ -221,6 +221,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     user_coaches: 'owner',
     coach_nudges: 'owner',
     plate_inventories: 'owner',
+    custom_reports: 'owner',
     action_tags: 'owner',
     // diary
     exercise_entries: 'diary',

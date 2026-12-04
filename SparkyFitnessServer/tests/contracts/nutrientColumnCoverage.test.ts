@@ -61,6 +61,12 @@ interface Omission {
 
 const DELIBERATE_OMISSIONS: Omission[] = [
   {
+    file: /^services\/customReportService\.ts$/,
+    columns: TRACKED_COLUMNS,
+    reason:
+      "Custom reports offer a curated set of food nutrients as metrics (fibre, sodium, iron and so on), not every nutrient column. Caffeine and alcohol come through Compare's metrics, and water from its own ledger.",
+  },
+  {
     file: /^models\/(goalRepository|goalPresetRepository)\.ts$/,
     columns: ['water_ml'],
     reason:
