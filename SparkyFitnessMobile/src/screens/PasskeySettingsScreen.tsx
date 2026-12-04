@@ -42,6 +42,7 @@ import {
 import { getAppLocale } from '../localization';
 
 import type { RootStackScreenProps } from '../types/navigation';
+import { useSideInsets } from '../hooks/useVerticalBar';
 
 type PasskeySettingsScreenProps = RootStackScreenProps<'PasskeySettings'>;
 
@@ -93,6 +94,7 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
           defaultValue: 'My Android Phone',
         });
   const insets = useSafeAreaInsets();
+  const side = useSideInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const usesNativeHeader = useNativeIOSHeadersActive();
 
@@ -522,7 +524,11 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
         >
           <View
             className="flex-1 justify-center items-center p-6"
-            style={{ backgroundColor: 'rgba(0, 0, 0, 0.5)' }}
+            style={{
+              backgroundColor: 'rgba(0, 0, 0, 0.5)',
+              paddingLeft: 24 + side.left,
+              paddingRight: 24 + side.right,
+            }}
           >
             <View className="w-full max-w-90 rounded-2xl p-6 bg-surface shadow-sm border border-border-subtle">
               <Text className="text-[20px] font-bold text-center text-text-primary mb-4">

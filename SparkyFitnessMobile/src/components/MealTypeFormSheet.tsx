@@ -11,7 +11,11 @@ import { BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import { toHourMinute } from '@workspace/shared';
 import MealTypeTimeWheel from './MealTypeTimeWheel';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import Switch from './ui/Switch';
 import Button from './ui/Button';
 import Icon from './Icon';
@@ -76,6 +80,7 @@ const MealTypeFormSheet = forwardRef<
   ) => {
     const { t } = useTranslation();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
+    const { sheetStyle } = useSheetEdgeInsets();
     const [surfaceBg, textMuted, textSecondary, iconDanger] = useCSSVariable([
       '--color-surface',
       '--color-text-muted',
@@ -157,6 +162,7 @@ const MealTypeFormSheet = forwardRef<
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
+        style={sheetStyle}
         enableDynamicSizing
         enableContentPanningGesture={Platform.OS !== 'android'}
         backdropComponent={renderBackdrop}

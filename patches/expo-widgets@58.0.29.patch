@@ -1,0 +1,77 @@
+diff --git a/build/Widgets.types.d.ts b/build/Widgets.types.d.ts
+index 4c474bb2730376c8e182159c096a6031da4864de..19d25ea5929bd356dd0630c90b3e75e50f4f0bab 100644
+--- a/build/Widgets.types.d.ts
++++ b/build/Widgets.types.d.ts
+@@ -190,6 +190,16 @@ export type LiveActivityLayout = {
+      * The minimal content shown when the Dynamic Island is in its smallest form.
+      */
+     minimal?: ReactNode;
++    /**
++     * Optional replacements for `compactLeading`, `compactTrailing` and `minimal`, used
++     * instead of them while the system renders those presentations in a reduced width
++     * (`isDynamicIslandLimitedInWidth`: iPhone Duo's vertical status column, landscape,
++     * several activities). Only read on iOS 27+; the regular slot is used otherwise.
++     * @platform iOS 27+
++     */
++    compactLeadingLimited?: ReactNode;
++    compactTrailingLimited?: ReactNode;
++    minimalLimited?: ReactNode;
+     /**
+      * The center content in the expanded Dynamic Island presentation.
+      */
+diff --git a/ios/Widgets/WidgetLiveActivity.swift b/ios/Widgets/WidgetLiveActivity.swift
+index 4d135c4e4eb1f846315654ed9d835a935d120d42..787da48ed7cfc9117570ae9efbe9094f1f122e4d 100644
+--- a/ios/Widgets/WidgetLiveActivity.swift
++++ b/ios/Widgets/WidgetLiveActivity.swift
+@@ -82,7 +82,21 @@ private struct LiveActivitySectionView: View {
+   let sectionName: String
+ 
+   var body: some View {
+-    if let node = nodes[sectionName] as? [String: Any] {
++    #if compiler(>=6.4)
++      if #available(iOS 27.0, *) {
++        LimitedWidthAwareSectionView(context: context, nodes: nodes, sectionName: sectionName)
++      } else {
++        sectionContent(limited: false)
++      }
++    #else
++      sectionContent(limited: false)
++    #endif
++  }
++
++  @ViewBuilder
++  func sectionContent(limited: Bool) -> some View {
++    if let node = (limited ? nodes[sectionName + "Limited"] : nil) as? [String: Any]
++      ?? nodes[sectionName] as? [String: Any] {
+       WidgetsDynamicView(name: context.activityID, kind: .liveActivity, node: node)
+     } else {
+       EmptyView()
+@@ -90,6 +104,28 @@ private struct LiveActivitySectionView: View {
+   }
+ }
+ 
++// iOS 27 renders the compact and minimal presentations in a reduced width (iPhone
++// Duo's vertical status column, landscape, several activities). The flag is a
++// per-view environment value, so it can only be read here, not in the widget-level
++// environment handed to the JS layout. A layout opts in by returning a
++// `<section>Limited` node (compactLeadingLimited, compactTrailingLimited,
++// minimalLimited); without one the regular node is used. The environment value
++// only exists in the iOS 27 SDK (Swift 6.4+); older toolchains use the regular node.
++#if compiler(>=6.4)
++@available(iOS 27.0, *)
++private struct LimitedWidthAwareSectionView: View {
++  let context: ActivityViewContext<LiveActivityAttributes>
++  let nodes: [String: Any]
++  let sectionName: String
++  @Environment(\.isDynamicIslandLimitedInWidth) private var limited
++
++  var body: some View {
++    LiveActivitySectionView(context: context, nodes: nodes, sectionName: sectionName)
++      .sectionContent(limited: limited)
++  }
++}
++#endif
++
+ private struct LiveActivityBannerView: View {
+   var context: ActivityViewContext<LiveActivityAttributes>
+   let nodes: [String: Any]

@@ -207,11 +207,9 @@ describe('useWaterIntakeMutation', () => {
     expect(result.current.isReady).toBe(false);
   });
 
-  // Once containers load, an empty list falls back to the default container
-  // (see 'still offers the default...'), so the toast only shows while they
-  // are still loading. The fetch never settles here so the press cannot race
-  // the query result.
-  test('increment shows toast while containers are still loading', async () => {
+  // The fetch never settles here, so the press lands while containers are
+  // still loading; nothing says yet whether the person has any.
+  test('increment is ignored while containers are still loading', async () => {
     mockFetchWaterContainers.mockReturnValue(new Promise(() => {}));
 
     const { result } = renderHook(
@@ -229,17 +227,12 @@ describe('useWaterIntakeMutation', () => {
       result.current.increment();
     });
 
-    expect(Toast.show).toHaveBeenCalledWith({
-      type: 'info',
-      text1: 'No Water Containers',
-      text2: 'Add a water container to start tracking hydration.',
-      visibilityTime: 4000,
-    });
+    expect(Toast.show).not.toHaveBeenCalled();
     expect(mockChangeWaterIntake).not.toHaveBeenCalled();
-    expect(mockNavigate).toHaveBeenCalledWith('WaterContainers');
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  test('decrement shows toast while containers are still loading', async () => {
+  test('decrement is ignored while containers are still loading', async () => {
     mockFetchWaterContainers.mockReturnValue(new Promise(() => {}));
 
     const { result } = renderHook(
@@ -257,14 +250,9 @@ describe('useWaterIntakeMutation', () => {
       result.current.decrement();
     });
 
-    expect(Toast.show).toHaveBeenCalledWith({
-      type: 'info',
-      text1: 'No Water Containers',
-      text2: 'Add a water container to start tracking hydration.',
-      visibilityTime: 4000,
-    });
+    expect(Toast.show).not.toHaveBeenCalled();
     expect(mockChangeWaterIntake).not.toHaveBeenCalled();
-    expect(mockNavigate).toHaveBeenCalledWith('WaterContainers');
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   describe('with primary container loaded', () => {
