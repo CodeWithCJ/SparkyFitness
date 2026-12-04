@@ -1,7 +1,13 @@
 import type { ReactElement } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { Gauge, Sparkles, ToggleRight, type LucideIcon } from 'lucide-react';
+import {
+  Gauge,
+  Sparkles,
+  Timer,
+  ToggleRight,
+  type LucideIcon,
+} from 'lucide-react';
 import {
   FEATURE_GROUPS,
   FEATURE_KEYS,
@@ -254,6 +260,21 @@ function OralCareFeatureRow() {
   );
 }
 
+function FastingFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="fasting"
+      icon={Timer}
+      label={choiceFeatureLabel(t, 'fasting')}
+      description={t(
+        'settings.features.fasting.description',
+        'Time your fasts, with a goal, a history and a report. Mood check-ins stay in Check-In, and a fast already running keeps running.'
+      )}
+    />
+  );
+}
+
 /** Named and drawn like its Check-In tab. */
 function MindfulnessFeatureRow() {
   const { t } = useTranslation();
@@ -300,6 +321,8 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <BloodPressureFeatureRow />;
     case 'oralCare':
       return <OralCareFeatureRow />;
+    case 'fasting':
+      return <FastingFeatureRow />;
     case 'mindfulness':
       return <MindfulnessFeatureRow />;
     case 'aiCoaches':

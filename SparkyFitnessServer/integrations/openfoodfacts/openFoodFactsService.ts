@@ -641,6 +641,30 @@ async function searchBrandHits(
   return [];
 }
 
+/**
+ * True for Open Food Facts' own sites: the default world site and the country
+ * and language ones (au., fr., uk. ...). They share one database, and their
+ * legacy /cgi/search.pl full-text search now answers HTTP 503, so they must use
+ * Search-a-licious like the default does. Barcode and product reads still go to
+ * the chosen site. Anything else is treated as a self-hosted Product Opener.
+ */
+function isPublicOpenFoodFactsHost(baseUrl: string): boolean {
+  if (
+    baseUrl.replace(/\/+$/, '') === DEFAULT_OFF_BASE_URL.replace(/\/+$/, '')
+  ) {
+    return true;
+  }
+  try {
+    const { hostname } = new URL(baseUrl);
+    return (
+      hostname === 'openfoodfacts.org' ||
+      hostname.endsWith('.openfoodfacts.org')
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function searchOpenFoodFacts(
   query: string,
   page = 1,
@@ -673,9 +697,7 @@ async function searchOpenFoodFacts(
     // Search-a-licious is Open Food Facts' relevance-ranked full-text search
     // API. Custom/self-hosted Product Opener instances do not necessarily run
     // it, so preserve their legacy local search endpoint.
-    const isPublicOpenFoodFacts =
-      baseUrl.replace(/\/+$/, '') === DEFAULT_OFF_BASE_URL.replace(/\/+$/, '');
-    if (!isPublicOpenFoodFacts) {
+    if (!isPublicOpenFoodFactsHost(baseUrl)) {
       // Legacy Product Opener combines multiple nutriment filters with AND, so
       // it cannot express the same energy-or-macro rule as
       // hasUsableOffCoreNutrition. Scan provider pages in larger batches and
@@ -1556,7 +1578,7 @@ function mapOpenFoodFactsProduct(
       : {}),
   };
 }
-export { searchOpenFoodFacts };
+export { searchOpenFoodFacts, isPublicOpenFoodFactsHost };
 export { searchOpenFoodFactsByBarcodeFields };
 export { mapOpenFoodFactsProduct };
 export { hasUsableOffCoreNutrition, hasCompleteOffCoreNutrition };

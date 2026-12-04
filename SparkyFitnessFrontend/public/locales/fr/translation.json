@@ -14,7 +14,7 @@
     "foodLog": "Journal alimentaire",
     "symptoms": "Symptômes",
     "sparkyFitnessV": "SparkyFitness v{{version}}",
-    "labs": "Résultats d'analyses",
+    "labs": "Labo",
     "challenges": "Défis"
   },
   "settings": {
@@ -1561,6 +1561,15 @@
       },
       "aiCoaches": {
         "description": "Des coachs IA qui suivent votre alimentation, votre entraînement et votre sommeil, et envoient un court message quand quelque chose mérite d'être dit. Configurez-les dans Paramètres → Bien-être → Coachs."
+      },
+      "oralCare": {
+        "description": "Notez le brossage, le fil dentaire et le reste, avec un objectif quotidien et une série."
+      },
+      "mindfulness": {
+        "description": "Notez vos séances de respiration et de méditation, avec un guide de respiration et un minuteur de méditation."
+      },
+      "bloodPressure": {
+        "description": "Notez vos mesures de tension artérielle et suivez leur évolution dans Enregistrement."
       }
     },
     "chatMcp": {
@@ -2203,6 +2212,11 @@
       "unlinked": "Séances dissociées. Chacune compte de nouveau ses propres calories.",
       "unlinkError": "Échec de la dissociation des séances.",
       "loadError": "Impossible de charger les séances synchronisées."
+    },
+    "vo2Estimate": {
+      "include": "Utiliser pour l'estimation de la VO₂ max",
+      "hint": "Désactivez pour une compétition, un trail ou une course avec une mesure de fréquence cardiaque erronée. Elle compte toujours comme une course partout ailleurs.",
+      "saveError": "Échec de la mise à jour de l'estimation de la VO2 max."
     }
   },
   "workoutPresetsManager": {
@@ -3586,7 +3600,8 @@
       "sleep": "Sommeil",
       "mindfulness": "Pleine conscience",
       "symptoms": "Symptômes",
-      "oralCare": "Hygiène dentaire"
+      "oralCare": "Hygiène dentaire",
+      "bloodPressure": "Tension artérielle"
     },
     "noRecentActivity": "Aucune activité récente trouvée.",
     "newCheckin": "Nouvelle saisie",
@@ -5812,7 +5827,8 @@
       "adherenceDescriptionBefore": "Les calendriers et les listes de contrôle quotidiennes pour les médicaments autres que les agonistes du GLP-1 sont pleinement fonctionnels. Gérez les règles de planification ci-dessous et enregistrez la prise quotidienne à partir de",
       "adherenceDescriptionAfter": "tab.",
       "drPrescriber": "Dr {{prescriber}}",
-      "schedulesAndDailyChecklistsFor": "Les programmes et les listes de prises quotidiennes sont entièrement actifs pour les médicaments hors GLP-1. Gérez les règles de programme ci-dessous et notez les prises quotidiennes depuis l'onglet <strong>Aujourd'hui</strong>."
+      "schedulesAndDailyChecklistsFor": "Les programmes et les listes de prises quotidiennes sont entièrement actifs pour les médicaments hors GLP-1. Gérez les règles de programme ci-dessous et notez les prises quotidiennes depuis l'onglet <strong>Aujourd'hui</strong>.",
+      "calculatedTotalDose": "Total par dose : {{amount}} {{unit}}"
     },
     "schedule": {
       "heading": "Horaires et rappels",
@@ -6520,7 +6536,8 @@
       "off": "NON",
       "calorieBuyback2": "Calories d'exercice récupérées : <span>{{addBurnedCalories}}</span>",
       "perDay": "{{unit}} / jour"
-    }
+    },
+    "sexCycleHint": "Terminer avec « Femme » active aussi le suivi du cycle. Vous pouvez le désactiver dans Paramètres → Fonctionnalités."
   },
   "cycle": {
     "hub": "Centre cycle et grossesse",
@@ -9590,7 +9607,17 @@
       "supersetA": "SUPERSET A",
       "supersetB": "SUPERSET B",
       "supersetC": "SUPERSET C",
-      "supersetD": "SUPERSET D"
+      "supersetD": "SUPERSET D",
+      "deloadAfterMisses": "Échecs avant décharge",
+      "deloadHint": "Nombre de séances d'affilée pouvant manquer l'objectif (le poids est maintenu) avant que la suivante baisse du pourcentage de décharge. 0 : décharge dès le premier échec. Laissez vide pour simplement maintenir le poids.",
+      "deloadPercent": "Décharge (%)",
+      "amrapBonus": "Bonus AMRAP à partir de (rép)",
+      "amrapBonusHint": "Si la dernière série de travail est une série AMRAP et atteint ce nombre de répétitions, la hausse suivante vaut l'incrément multiplié par ce coefficient.",
+      "amrapBonusMultiplier": "Multiplicateur d'incrément",
+      "deloadGuide": "Progression du poids uniquement. Une séance manquée maintient le poids ; dès que plus de séances d'affilée échouent que vous ne l'autorisez, la suivante baisse du pourcentage de décharge (10 % si vide), arrondi au poids chargeable inférieur. Une réussite ou un changement de poids remet le compte à zéro.",
+      "deloadGuideExample": "Exemples : 0 décharge dès le premier échec ; 3 et 10 % (StrongLifts 5×5).",
+      "amrapBonusGuide": "Progression du poids uniquement. Si la dernière série de travail est une série AMRAP et atteint ce nombre de répétitions, la hausse suivante vaut l'incrément multiplié par le coefficient (2× si vide).",
+      "amrapBonusGuideExample": "Exemple : 10 rép, 2× (GreySkull LP double le saut après 10 rép ou plus sur la dernière série)."
     },
     "workoutPlansManager": {
       "openMenu": "Ouvrir le menu"
@@ -10182,7 +10209,10 @@
       "last30Days": "30 derniers jours",
       "last90Days": "90 derniers jours",
       "n6Months": "6 mois",
-      "n1Year": "1 an"
+      "n1Year": "1 an",
+      "n2Years": "2 ans",
+      "n3Years": "3 ans",
+      "n5Years": "5 ans"
     },
     "dialog": {
       "closeWindow": "Fermer la fenêtre",
@@ -12063,6 +12093,61 @@
         "limit_reached": "La limite de messages du jour est déjà atteinte.",
         "nothing_to_say": "Rien à dire pour l'instant : aucune règle ne correspond aux données du jour, ou les coachs l'ont déjà dit aujourd'hui."
       }
+    }
+  },
+  "bloodPressure": {
+    "addTitle": "Noter une mesure",
+    "editTitle": "Modifier la mesure",
+    "addDescription": "Enregistrée au jour sélectionné. En mmHg.",
+    "actingOnBehalf": "Les mesures ne peuvent être notées que sur votre propre compte.",
+    "systolic": "Systolique",
+    "diastolic": "Diastolique",
+    "pulse": "Pouls (bpm)",
+    "pulseValue": "{{value}} bpm",
+    "time": "Heure",
+    "arm": "Bras",
+    "position": "Position",
+    "note": "Note",
+    "notSet": "Non renseigné",
+    "save": "Enregistrer la mesure",
+    "futureTime": "L'heure ne peut pas être dans le futur.",
+    "syncedEditNote": "Cette mesure provient d'un appareil ou d'une app santé. Ses valeurs et son heure restent celles mesurées ; vous pouvez ajouter le bras, la position, le pouls et une note.",
+    "trendTitle": "Tendance",
+    "disclaimer": "À titre informatif uniquement, ce n'est pas un diagnostic. Parlez de vos mesures à un professionnel de santé.",
+    "lastDays": "{{count}} derniers jours",
+    "loadFailed": "Impossible de charger vos mesures de tension artérielle.",
+    "empty": "Aucune mesure sur cette période pour l'instant.",
+    "average": "Moyenne",
+    "morning": "Moyenne du matin",
+    "evening": "Moyenne du soir",
+    "homeAverage": "Moyenne à domicile",
+    "readingCount": "Mesures : {{count}}",
+    "homeAtOrAbove": "La moyenne à domicile sur {{count}} j (premier jour exclu) est égale ou supérieure à 135/85.",
+    "homeBelow": "La moyenne à domicile sur {{count}} j (premier jour exclu) est inférieure à 135/85.",
+    "homeNeedsDays": "La moyenne à domicile nécessite des mesures sur au moins 5 jours différents.",
+    "history": "Historique",
+    "deleteTitle": "Supprimer cette mesure ?",
+    "deleteDescription": "Une mesure provenant d'un appareil peut réapparaître à la prochaine synchronisation.",
+    "categories": {
+      "normal": "Normale",
+      "elevated": "Élevée",
+      "stage1": "Stade 1",
+      "stage2": "Stade 2",
+      "severe": "Sévère"
+    },
+    "arms": {
+      "left": "Bras gauche",
+      "right": "Bras droit"
+    },
+    "positions": {
+      "sitting": "Assis",
+      "standing": "Debout",
+      "lying": "Allongé",
+      "reclining": "Semi-allongé"
+    },
+    "errors": {
+      "save": "Impossible d'enregistrer la mesure.",
+      "delete": "Impossible de supprimer la mesure."
     }
   }
 }

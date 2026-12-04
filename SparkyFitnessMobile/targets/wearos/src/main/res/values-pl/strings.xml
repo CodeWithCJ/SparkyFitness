@@ -70,9 +70,6 @@
     <string name="trend_bf_summary">Ostatnie %1$d: %2$s%3$.1f%% (%4$.1f–%5$.1f%%)</string>
     <string name="trend_weight_summary">Ostatnie %1$d: %2$s%3$.1f %4$s (%5$.1f–%6$.1f)</string>
     <string name="trend_empty_state">Zapisz co najmniej 2 wpisy masy ciała, aby zobaczyć wykres trendu.</string>
-    <string name="now_playing_title">Teraz odtwarzane</string>
-    <string name="now_playing_vol_down">Głośn. −</string>
-    <string name="now_playing_vol_up">Głośn. +</string>
     <string name="fasting_title">Post</string>
     <string name="fasting_title_active">Post (%1$s)</string>
     <string name="fasting_progress_of">%1$d%% z %2$dh</string>
@@ -147,7 +144,6 @@
     <string name="run_alert_pace_above">Tempo powyżej celu</string>
     <string name="run_cue_checkin_km">%1$d minut. Dystans %2$.2f kilometrów.</string>
     <string name="notification_channel_workout_tracking">Śledzenie treningu</string>
-    <string name="notification_recording_run_hr">Rejestrowanie biegu i tętna</string>
     <string name="notification_recording_workout">Rejestrowanie treningu</string>
     <string name="workout_title">Treningi</string>
     <string name="workout_cardio_title">Cardio (bieg / spacer)</string>
@@ -356,16 +352,4 @@
     <string name="workout_new_summary_active">Aktywny</string>
     <string name="workout_new_changed_preset">Zmieniono %1$s</string>
     <string name="workout_new_keep_short">Zachowaj</string>
-    <string name="now_playing_source_phone">Telefon</string>
-    <string name="now_playing_source_watch">Zegarek</string>
-    <string name="now_playing_playing_on_phone">Odtwarzanie w telefonie</string>
-    <string name="now_playing_phone_media">Multimedia telefonu</string>
-    <string name="now_playing_playing_on_watch">Odtwarzanie na zegarku</string>
-    <string name="now_playing_watch_media">Multimedia zegarka</string>
-    <string name="now_playing_nothing_playing">Nic nie jest odtwarzane</string>
-    <string name="now_playing_enable_track_info">Włącz informacje o utworze w ustawieniach telefonu</string>
-    <string name="now_playing_previous">Poprzedni utwór</string>
-    <string name="now_playing_play">Odtwórz</string>
-    <string name="now_playing_pause">Pauza</string>
-    <string name="now_playing_next">Następny utwór</string>
 </resources>

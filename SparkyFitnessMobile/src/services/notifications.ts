@@ -27,6 +27,9 @@ import {
 
 const CHANNEL_ID = 'workout-timer';
 const FASTING_CHANNEL_ID = 'fasting';
+/** Marks the fasting goal and pre-goal alerts, so turning Fasting off can
+ * clear every one already shown (#3487). */
+const FASTING_GOAL_ALERT_KIND = 'fasting-goal';
 const HYDRATION_CHANNEL_ID = 'hydration';
 export const MOOD_CHECKIN_CHANNEL_ID = 'mood-checkin';
 export const ORAL_CARE_CHANNEL_ID = 'oral-care';
@@ -757,6 +760,27 @@ export function addNotificationResponseListener(
 }
 
 /**
+ * Clears the fasting goal and pre-goal alerts already shown in the
+ * notification tray, whichever fast they were for: once that fast has ended
+ * its alerts are no longer on record (#3487).
+ */
+export async function dismissDeliveredFastGoalAlerts(): Promise<void> {
+  try {
+    const presented = await Notifications.getPresentedNotificationsAsync();
+    await Promise.all(
+      presented
+        .filter((n) => n.request.content.data?.kind === FASTING_GOAL_ALERT_KIND)
+        .map((n) => dismissDeliveredNotification(n.request.identifier))
+    );
+  } catch (err) {
+    addLog(
+      `dismissDeliveredFastGoalAlerts failed: ${(err as Error).message}`,
+      'ERROR'
+    );
+  }
+}
+
+/**
  * Schedules a local notification to fire at a fast's goal (target end) time.
  * Returns the scheduled notification id, or `null` when the target is already
  * past / invalid, or notification permission was denied.
@@ -788,6 +812,7 @@ export async function scheduleFastGoalNotification(
           "You've hit your fasting goal. Great work!"
         ),
         sound: true,
+        data: { kind: FASTING_GOAL_ALERT_KIND },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -870,6 +895,7 @@ export async function scheduleFastPreEndNotification(
           { minutes: preEndMinutes }
         ),
         sound: true,
+        data: { kind: FASTING_GOAL_ALERT_KIND },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,

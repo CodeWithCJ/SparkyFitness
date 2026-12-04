@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  averageBloodPressure,
   instantHourMinute,
   instantToDay,
   type BloodPressureCreate,
@@ -17,7 +18,14 @@ import {
   bloodPressureRangeQueryKey,
   bloodPressureRootQueryKey,
 } from './queryKeys';
-import { getDeviceTimezone } from '../utils/dateUtils';
+import { addDays } from '../utils/dateUtils';
+import { RANGE_DAYS } from '../types/healthTrends';
+import type {
+  BloodPressureTrendPoint,
+  HealthTrendDateRange,
+} from '../types/healthTrends';
+import { useDeviceTimezone, useToday } from './useDeviceClock';
+import { useRefetchOnFocus } from './useRefetchOnFocus';
 
 export interface BloodPressureReading extends TimedBloodPressureReading {
   id: string;
@@ -31,13 +39,18 @@ export interface BloodPressureReading extends TimedBloodPressureReading {
 }
 
 /** The blood pressure readings of a range, oldest first, in the device's timezone. */
-export function useBloodPressureRange(startDate: string, endDate: string) {
+export function useBloodPressureRange(
+  startDate: string,
+  endDate: string,
+  { enabled = true }: { enabled?: boolean } = {}
+) {
   const query = useQuery({
     queryKey: bloodPressureRangeQueryKey(startDate, endDate),
     queryFn: () => fetchVitals(startDate, endDate),
+    enabled,
   });
+  const timezone = useDeviceTimezone();
   const readings = useMemo<BloodPressureReading[]>(() => {
-    const timezone = getDeviceTimezone();
     const rows: BloodPressureReading[] = [];
     for (const row of query.data ?? []) {
       if (row.systolic_mmhg == null || row.diastolic_mmhg == null) continue;
@@ -57,8 +70,61 @@ export function useBloodPressureRange(startDate: string, endDate: string) {
       });
     }
     return rows.sort((a, b) => a.at - b.at);
-  }, [query.data]);
+  }, [query.data, timezone]);
   return { ...query, readings };
+}
+
+/**
+ * One point per day that holds a reading, for the Health Trends pager: the day's readings
+ * averaged by the shared `averageBloodPressure`, oldest first. Sparse, not zero-filled: a
+ * day with no reading is a gap in the line, as it is for weight and VO2 max.
+ */
+export function useBloodPressureTrendRange({
+  range,
+  enabled = true,
+}: {
+  range: HealthTrendDateRange;
+  enabled?: boolean;
+}) {
+  // `useToday`, not `getTodayDate()`: a Dashboard left open across midnight moves its
+  // window on instead of keeping the day it mounted on.
+  const today = useToday();
+  const startDate = addDays(today, -(RANGE_DAYS[range] - 1));
+  const { readings, isLoading, isError, refetch } = useBloodPressureRange(
+    startDate,
+    today,
+    { enabled }
+  );
+  useRefetchOnFocus(refetch, enabled);
+
+  const bloodPressureData = useMemo<BloodPressureTrendPoint[]>(() => {
+    const byDay = new Map<string, BloodPressureReading[]>();
+    for (const reading of readings) {
+      const day = byDay.get(reading.date);
+      if (day) day.push(reading);
+      else byDay.set(reading.date, [reading]);
+    }
+    const points: BloodPressureTrendPoint[] = [];
+    for (const [day, dayReadings] of byDay) {
+      const average = averageBloodPressure(dayReadings);
+      if (!average) continue;
+      points.push({
+        day,
+        systolic: average.systolic,
+        diastolic: average.diastolic,
+        readings: average.count,
+      });
+    }
+    return points.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+  }, [readings]);
+
+  return {
+    bloodPressureData,
+    // A disabled query is "pending" with no fetch; only a real load counts.
+    isLoading: enabled && isLoading,
+    isError,
+    refetch,
+  };
 }
 
 const useInvalidateBloodPressure = () => {

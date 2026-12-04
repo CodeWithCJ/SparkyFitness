@@ -238,6 +238,7 @@ import MedicationReminderReconciler from './src/components/MedicationReminderRec
 import MoodCheckinReminderReconciler from './src/components/MoodCheckinReminderReconciler';
 import ImmunizationReminderReconciler from './src/components/ImmunizationReminderReconciler';
 import OralCareReminderReconciler from './src/components/OralCareReminderReconciler';
+import FastingGoalReconciler from './src/components/FastingGoalReconciler';
 import ChallengeWeekNotificationReconciler from './src/components/ChallengeWeekNotificationReconciler';
 import { useNativeIOSTabsActive, useNativeIOSHeadersActive } from './src/services/nativeTabBarPreference';
 import { useWidgetLanguageRefresh } from './src/hooks/useWidgetLanguageRefresh';
@@ -1737,6 +1738,7 @@ function AppContent() {
         <MoodCheckinReminderReconciler />
         <OralCareReminderReconciler />
         <ImmunizationReminderReconciler />
+        <FastingGoalReconciler />
         <ChallengeWeekNotificationReconciler />
         <SafeAreaToast />
         </LightboxProvider>

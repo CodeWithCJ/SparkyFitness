@@ -37,6 +37,7 @@ export const DASHBOARD_CARD_FEATURES: Partial<
   medications: 'medications',
   labResults: 'labResults',
   oralCare: 'oralCare',
+  fasting: 'fasting',
   mindfulness: 'mindfulness',
 };
 

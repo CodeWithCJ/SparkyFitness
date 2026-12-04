@@ -1617,6 +1617,15 @@
       },
       "aiCoaches": {
         "description": "Coaches de IA que acompanham sua alimentação, treino e sono e mandam uma mensagem curta quando há algo que vale a pena dizer. Configure em Configurações → Bem-estar → Coaches."
+      },
+      "oralCare": {
+        "description": "Registre escovação, fio dental e o resto, com meta diária e sequência."
+      },
+      "mindfulness": {
+        "description": "Registre sessões de respiração e meditação, com um guia de ritmo respiratório e um temporizador de meditação."
+      },
+      "bloodPressure": {
+        "description": "Registre medições de pressão arterial e acompanhe a tendência no Check-in."
       }
     },
     "foodProviders": {
@@ -2203,6 +2212,11 @@
       "unlinked": "Treinos desvinculados. Cada um volta a contar as próprias calorias.",
       "unlinkError": "Falha ao desvincular os treinos.",
       "loadError": "Não foi possível carregar os treinos sincronizados."
+    },
+    "vo2Estimate": {
+      "include": "Usar na estimativa de VO₂ máx.",
+      "hint": "Desligue para uma prova, uma corrida de trilha ou uma corrida com leitura ruim de frequência cardíaca. Ela continua contando como corrida em todo o resto.",
+      "saveError": "Falha ao atualizar a estimativa de VO2 máx."
     }
   },
   "workoutPresetForm": {
@@ -3101,7 +3115,8 @@
       "fasting": "Jejum e Humor",
       "mindfulness": "Atenção plena",
       "symptoms": "Sintomas",
-      "oralCare": "Saúde bucal"
+      "oralCare": "Saúde bucal",
+      "bloodPressure": "Pressão arterial"
     },
     "useLast": "Usar último",
     "recentMeasurementsDescription": "Seus registros mais recentes, incluindo medições, jejuns concluídos e dados de saúde sincronizados.",
@@ -5627,7 +5642,8 @@
       "todayTab": "Hoje",
       "adherenceDescriptionAfter": ".",
       "drPrescriber": "Dr(a). {{prescriber}}",
-      "schedulesAndDailyChecklistsFor": "Os horários e as listas diárias de medicamentos que não são GLP-1 estão totalmente ativos. Gerencie as regras de horário abaixo e registre as doses do dia na aba <strong>Hoje</strong>."
+      "schedulesAndDailyChecklistsFor": "Os horários e as listas diárias de medicamentos que não são GLP-1 estão totalmente ativos. Gerencie as regras de horário abaixo e registre as doses do dia na aba <strong>Hoje</strong>.",
+      "calculatedTotalDose": "Total por dose: {{amount}} {{unit}}"
     },
     "bodymap": {
       "label": "Mapa corporal dos locais de injeção"
@@ -7961,7 +7977,8 @@
       "off": "DESLIGADA",
       "calorieBuyback2": "Compensação de calorias: <span>{{addBurnedCalories}}</span>",
       "perDay": "{{unit}}/dia"
-    }
+    },
+    "sexCycleHint": "Concluir com Feminino também ativa o acompanhamento do ciclo. Você pode desativá-lo em Configurações → Recursos."
   },
   "healthDataImport": {
     "fileTooLarge": "O arquivo selecionado é grande demais. Envie um arquivo com menos de 25 MB.",
@@ -9648,7 +9665,17 @@
       "supersetA": "BI-SET A",
       "supersetB": "BI-SET B",
       "supersetC": "BI-SET C",
-      "supersetD": "BI-SET D"
+      "supersetD": "BI-SET D",
+      "deloadAfterMisses": "Falhas antes do deload",
+      "deloadHint": "Quantas sessões seguidas podem não bater a meta (mantendo o peso) antes que a próxima caia pela porcentagem de deload. 0 faz o deload logo após a primeira falha. Deixe vazio para apenas manter o peso.",
+      "deloadPercent": "% de deload",
+      "amrapBonus": "Repetições para bônus AMRAP",
+      "amrapBonusHint": "Quando a última série de trabalho é AMRAP e chega a esse número de repetições, o próximo aumento é o incremento vezes esse multiplicador.",
+      "amrapBonusMultiplier": "Multiplicador do incremento",
+      "deloadGuide": "Só para progressão de peso. Uma sessão que não bate a meta mantém o peso; quando mais sessões seguidas falham do que você permite, a próxima cai pela porcentagem de deload (10% se ficar vazio), arredondada para baixo até um peso que dá para montar. Um sucesso ou uma mudança de peso reinicia a contagem.",
+      "deloadGuideExample": "Exemplos: 0 faz o deload após a primeira falha; 3 e 10% (StrongLifts 5×5).",
+      "amrapBonusGuide": "Só para progressão de peso. Quando a última série de trabalho é AMRAP e chega a esse número de repetições, o próximo aumento é o incremento vezes o multiplicador (2× se ficar vazio).",
+      "amrapBonusGuideExample": "Exemplo: 10 repetições, 2× (o GreySkull LP dobra o salto depois de 10+ repetições na última série)."
     },
     "workoutPlansManager": {
       "openMenu": "Abrir menu"
@@ -9897,7 +9924,10 @@
       "last30Days": "Últimos 30 dias",
       "last90Days": "Últimos 90 dias",
       "n6Months": "6 meses",
-      "n1Year": "1 ano"
+      "n1Year": "1 ano",
+      "n2Years": "2 anos",
+      "n3Years": "3 anos",
+      "n5Years": "5 anos"
     },
     "dialog": {
       "closeWindow": "Fechar janela",
@@ -12063,6 +12093,61 @@
         "limit_reached": "O limite de mensagens de hoje já foi atingido.",
         "nothing_to_say": "Nada a dizer agora: nenhuma regra se aplica aos dados de hoje, ou os coaches já disseram isso hoje."
       }
+    }
+  },
+  "bloodPressure": {
+    "addTitle": "Registrar medição",
+    "editTitle": "Editar medição",
+    "addDescription": "Registrada no dia selecionado. mmHg.",
+    "actingOnBehalf": "As medições só podem ser registradas na sua própria conta.",
+    "systolic": "Sistólica",
+    "diastolic": "Diastólica",
+    "pulse": "Pulso (bpm)",
+    "pulseValue": "{{value}} bpm",
+    "time": "Horário",
+    "arm": "Braço",
+    "position": "Posição",
+    "note": "Observação",
+    "notSet": "Não definido",
+    "save": "Salvar medição",
+    "futureTime": "O horário não pode estar no futuro.",
+    "syncedEditNote": "Esta medição veio de um dispositivo ou app de saúde. Os valores e o horário ficam como foram medidos; você pode adicionar o braço, a posição, o pulso e uma observação.",
+    "trendTitle": "Tendência",
+    "disclaimer": "Apenas para sua informação, não é um diagnóstico. Converse com um profissional de saúde sobre suas medições.",
+    "lastDays": "Últimos {{count}} dias",
+    "loadFailed": "Não foi possível carregar suas medições de pressão arterial.",
+    "empty": "Ainda não há medições neste período.",
+    "average": "Média",
+    "morning": "Média da manhã",
+    "evening": "Média da noite",
+    "homeAverage": "Média em casa",
+    "readingCount": "{{count}} medições",
+    "homeAtOrAbove": "A média em casa de {{count}} dias (sem contar o primeiro dia) está igual ou acima de 135/85.",
+    "homeBelow": "A média em casa de {{count}} dias (sem contar o primeiro dia) está abaixo de 135/85.",
+    "homeNeedsDays": "A média em casa precisa de medições em pelo menos 5 dias diferentes.",
+    "history": "Histórico",
+    "deleteTitle": "Excluir esta medição?",
+    "deleteDescription": "Uma medição que veio de um dispositivo pode voltar na próxima sincronização.",
+    "categories": {
+      "normal": "Normal",
+      "elevated": "Elevada",
+      "stage1": "Estágio 1",
+      "stage2": "Estágio 2",
+      "severe": "Grave"
+    },
+    "arms": {
+      "left": "Braço esquerdo",
+      "right": "Braço direito"
+    },
+    "positions": {
+      "sitting": "Sentado",
+      "standing": "Em pé",
+      "lying": "Deitado",
+      "reclining": "Reclinado"
+    },
+    "errors": {
+      "save": "Não foi possível salvar a medição.",
+      "delete": "Não foi possível excluir a medição."
     }
   }
 }

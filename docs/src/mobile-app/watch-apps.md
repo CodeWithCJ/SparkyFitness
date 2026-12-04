@@ -34,7 +34,7 @@ Swipe between pages on the watch. Choose which pages show, and in what order, on
 | **Weight check-in** | Enter today's weight (and optional body fat %) from the wrist. |
 | **Weight trend** | A chart of your recent weight. On Wear OS, one body-fat reading enables the dual Weight + Body Fat % summary card and the **Weight** / **Body Fat** chart selector so smart-scale body fat stays visible even when the Weight check-in page is hidden, while the Body Fat trend curve requires at least two dated readings within the 14-day chart window. |
 | **Workout** | Start a saved workout preset or a walk or run, and log it live. |
-| **Fasting** | See the running fast, start a 16:8, 18:6 or 20:4 fast, or end it. |
+| **Fasting** | See the running fast, start a 16:8, 18:6 or 20:4 fast, or end it. While Fasting is turned off in the app's **Settings → Features**, this page leaves the watch (Goals shows if it was the only page) and the phone stops sending your fast to the watch. |
 | **Steps** | Today's steps against the goal. |
 
 The settings screen also picks which nutrients the Goals page lists, and:
@@ -80,13 +80,13 @@ The four sizes are circular, corner, rectangular and inline.
 
 ### Change a built-in's colour and icon
 
-On the phone, open **Settings → Apple Watch → Complications** (or **Settings → Wear OS → Complications** on Android) and scroll to **Built-in complications**. Tap Calorie Goal, Protein Goal, Carbs Goal, Fat Goal, Water Intake, Fasting or Steps, then pick a colour and an icon. **Put back the original look** undoes it. What each one shows stays the same, and a face that already uses it keeps working. On Apple Watch, Daily Energy Goal has a colour for each part it draws (the calorie ring, protein, carbs and fat) and no icon; **Put back the original colours** undoes it. For different numbers or layouts, make a custom complication instead.
+On the phone, open **Settings → Apple Watch → Complications** (or **Settings → Wear OS → Complications** on Android) and scroll to **Built-in complications**. Tap Calorie Goal, Protein Goal, Carbs Goal, Fat Goal, Water Intake, Fasting or Steps, then pick a colour and an icon. **Put back the original look** undoes it. What each one shows stays the same, and a face that already uses it keeps working. While Fasting is turned off in the app's **Settings → Features**, Fasting is not listed there; the look you chose for it is kept. On Apple Watch, Daily Energy Goal has a colour for each part it draws (the calorie ring, protein, carbs and fat) and no icon; **Put back the original colours** undoes it. For different numbers or layouts, make a custom complication instead.
 
 ### Make your own (Apple Watch and Wear OS)
 
 On the phone, open **Settings → Apple Watch → Complications** (or **Settings → Wear OS → Complications** on Android). Add as many as you like, and for each one choose:
 
-- **What it shows.** Calories (eaten, left or burned), protein, carbs, fat, water, steps, fasting time, weight, body fat, any nutrient you show on the Goals page, sleep (time, score, deep, REM and light sleep, time in bed), resting heart rate, overnight HRV, blood oxygen, exercise minutes, exercise calories, and workouts today. Sleep and exercise appear once the phone has that day's data.
+- **What it shows.** Calories (eaten, left or burned), protein, carbs, fat, water, steps, fasting time, weight, body fat, any nutrient you show on the Goals page, sleep (time, score, deep, REM and light sleep, time in bed), resting heart rate, overnight HRV, blood oxygen, exercise minutes, exercise calories, and workouts today. Sleep and exercise appear once the phone has that day's data. While Fasting is turned off in the app, fasting time is not offered for a new value, and a complication that already shows it keeps it.
 - **How it is written.** The value, the percentage of its goal, or what is left to reach it. A value with no goal, such as sleep time, can only show itself. The sleep score is out of 100, so it can show a percentage and fill a gauge.
 - **A gauge**, a **color** and an **icon**.
 - **More values.** A complication can show up to three values together: concentric rings in the circular/corner sizes (or small image slot on Wear OS), a row for each in the rectangular size, and the values joined on one line inline or in long-text slots. The editor previews the layouts as you change things.

@@ -189,7 +189,8 @@
       "scheduleHint": "Indiquez à quelle fréquence et à quelles heures ce médicament est pris dans la journée.",
       "doseOverride": "Dose",
       "addTimeSlot": "Ajouter un horaire",
-      "removeTimeSlot": "Supprimer l'horaire {{index}}"
+      "removeTimeSlot": "Supprimer l'horaire {{index}}",
+      "calculatedTotalDose": "Total par dose : {{amount}} {{unit}}"
     },
     "detail": {
       "deleteTitle": "Supprimer le médicament",
@@ -1083,7 +1084,13 @@
       "rampDown": "Baisse",
       "rampAmountLabel": "Poids ajouté par série ({{unit}})",
       "rampPlaceholder": "Aucun ({{unit}})",
-      "rampHint": "Chaque série de travail après la première est préremplie avec cette charge en plus (ou en moins) dans la même séance. Les séries d'échauffement et les drop sets sont ignorés."
+      "rampHint": "Chaque série de travail après la première est préremplie avec cette charge en plus (ou en moins) dans la même séance. Les séries d'échauffement et les drop sets sont ignorés.",
+      "deloadAfterMisses": "Échecs avant décharge",
+      "deloadPercent": "Décharge (%)",
+      "amrapBonusReps": "Bonus AMRAP dès (rép)",
+      "amrapBonusMultiplier": "Multiplicateur",
+      "optionOff": "Aucun",
+      "failureHint": "Une séance manquée maintient le poids ; dès que plus de séances d'affilée échouent qu'autorisé, la suivante baisse du % de décharge (10 % si vide). Une dernière série AMRAP (ou à l'échec) atteignant les rép du bonus multiplie la hausse suivante (2× si vide)."
     },
     "nextSet": "Série suivante",
     "failedToDeleteWorkout": "Échec de la suppression de la séance abandonnée du journal.",
@@ -1107,7 +1114,8 @@
         "pauseLabel": "Mettre en pause l'animation de {{name}}",
         "playLabel": "Lire l'animation de {{name}}",
         "openFullScreen": "Afficher l'image de {{name}} en plein écran",
-        "openFullScreenHint": "Ouvre l'image pour pouvoir zoomer"
+        "openFullScreenHint": "Ouvre l'image pour pouvoir zoomer",
+        "expandFullScreen": "Afficher l'image de {{name}} en plein écran"
       },
       "sets": {
         "weightHeader": "Poids ({{unit}})",
@@ -1123,7 +1131,9 @@
         "label": "Exercice {{number}} sur {{total}}, {{name}}, {{status}}",
         "done": "terminé",
         "inProgress": "en cours",
-        "todo": "pas commencé"
+        "todo": "pas commencé",
+        "add": "Ajouter",
+        "addExercise": "Ajouter un exercice"
       },
       "plan": "Plan : {{sets}} × {{reps}}",
       "lastTime": "La dernière fois : {{sets}}",
@@ -1131,7 +1141,186 @@
       "next": "Suivant",
       "previousLabel": "Exercice précédent, {{name}}",
       "nextLabel": "Exercice suivant, {{name}}",
-      "backToCurrent": "Revenir à l'actuel"
+      "backToCurrent": "Revenir à l'actuel",
+      "header": {
+        "position": "Exercice {{position}} sur {{total}}",
+        "list": "Liste des exercices",
+        "heartRate": "Fréquence cardiaque {{bpm}} bpm",
+        "calories": "Énergie {{value}} {{unit}}"
+      },
+      "now": {
+        "label": "En cours · {{name}}",
+        "set": "Série {{number}}/{{total}}",
+        "tapBack": "Toucher : retour",
+        "a11y": "Revenir à l'exercice en cours"
+      },
+      "preview": {
+        "set": "N°",
+        "prev": "Avant",
+        "reps": "Rép",
+        "doNow": "Faire maintenant",
+        "doNowLabel": "Faire {{name}} maintenant",
+        "doNowHeld": "Terminez ou annulez d'abord le maintien"
+      },
+      "superset": {
+        "title": "Superset {{letter}}",
+        "summary_one": "{{count}} tour · {{order}}, repos après {{last}}",
+        "summary_many": "{{count}} tours · {{order}}, repos après {{last}}",
+        "summary_other": "{{count}} tours · {{order}}, repos après {{last}}",
+        "then": "puis",
+        "round": "Tour {{round}} · {{badge}}",
+        "prev": "Avant {{value}}",
+        "log": "Valider la série",
+        "logGoTo": "Valider · aller à {{badge}}",
+        "seconds": "s",
+        "addRound": "Ajouter un tour",
+        "matchRounds_one": "Aligner les séries sur {{count}} tour",
+        "matchRounds_many": "Aligner les séries sur {{count}} tours",
+        "matchRounds_other": "Aligner les séries sur {{count}} tours",
+        "done": "Superset terminé"
+      },
+      "hero": {
+        "label": "Série {{setNumber}} sur {{total}}",
+        "setNumber": "Série {{setNumber}}",
+        "typedSet": "Série {{letter}}",
+        "fill": "Avant {{value}}",
+        "fillLabel": "Remplir la série {{setNumber}} avec {{value}}",
+        "planReps_one": "Prévu : {{count}} rép",
+        "planReps_many": "Prévu : {{count}} rép",
+        "planReps_other": "Prévu : {{count}} rép",
+        "logSet": "Valider la série"
+      },
+      "plates": {
+        "perSide": "Par côté :",
+        "onBar": "sur une barre de {{bar}} {{unit}}",
+        "nearest": "Au plus proche {{weight}} {{unit}}",
+        "perSideLower": "par côté",
+        "calculator": "Calculateur de disques"
+      },
+      "planShort": "Prévu {{sets}} × {{reps}}",
+      "lastTimeShort": "Dernière fois {{sets}}",
+      "bestLabel": "Meilleur",
+      "rest": {
+        "skip": "Passer le repos",
+        "next": "Suivant : {{value}}",
+        "pausedTarget": "Repos en pause · Cible {{time}}",
+        "labelTarget": "Repos · Cible {{time}}",
+        "minus15": "−15 s",
+        "plus15": "+15 s",
+        "resumeButton": "Reprendre",
+        "pauseButton": "Pause",
+        "skipShort": "Passer"
+      },
+      "hold": {
+        "startNow": "Démarrer le maintien",
+        "end": "Terminer le maintien et valider la série",
+        "getReady": "Préparez-vous",
+        "holding": "Maintien",
+        "plan": "Prévu {{time}}",
+        "left": "restant",
+        "held": "tenu",
+        "startNowButton": "Démarrer",
+        "cancel": "Annuler",
+        "endButton": "Terminer",
+        "setNumber": "Série {{number}}",
+        "ready": "Prêt",
+        "planWord": "prévu",
+        "stopwatch": "chrono",
+        "timeSeconds": "Durée (s)",
+        "timeInput": "Durée du maintien en secondes",
+        "decreaseTime": "Réduire la durée du maintien",
+        "increaseTime": "Augmenter la durée du maintien",
+        "startHold": "Démarrer le maintien",
+        "startsInShort": "début dans",
+        "pastPlan": "Temps prévu dépassé",
+        "cap": "Max {{time}}",
+        "overPlan": "en plus",
+        "logs": "enregistre {{time}}"
+      },
+      "exercises": {
+        "title": "Exercices",
+        "add": "Ajouter un exercice",
+        "undo": "Annuler la série",
+        "back": "Retour à la séance",
+        "end": "Terminer la séance",
+        "superset": "Superset",
+        "supersetHeader": "Superset",
+        "supersetMember": "superset {{badge}}",
+        "setsProgress": "{{done}}/{{total}} séries"
+      },
+      "setOptions": {
+        "title": "Options de la série {{number}}",
+        "metricColumn": "Colonne de mesure",
+        "metricHint": "Vol, 1RM et 10RM sont calculés à partir de la charge et des répétitions.",
+        "volume": "Vol",
+        "e1rm": "1RM",
+        "tenrm": "10RM"
+      },
+      "menu": {
+        "viewHint": "Consignes et historique",
+        "restTimer": "Minuteur de repos · {{duration}}",
+        "warmupsHint": "Calculé à partir de votre charge de travail"
+      },
+      "setTypes": {
+        "title": "Types de séries",
+        "link": "Que signifient les types ?",
+        "intro": "Touchez le numéro d'une série pour changer son type. Seules les séries normales sont numérotées.",
+        "normal": "Une série de travail. Numérotée 1, 2, 3, c'est à elle que s'applique la progression de surcharge.",
+        "warmup": "Une série plus légère avant les séries de travail. Sans numéro ni progression.",
+        "drop": "Une série plus légère juste après une série de travail. « Ajouter {{sets}} drop sets » dans le menu en ajoute {{sets}}, chacun à -{{percent}} %.",
+        "failure": "Une série menée jusqu'à l'échec. Marquée F, sans numéro.",
+        "inTheTable": "Dans le tableau",
+        "colSet": "N°",
+        "colPrev": "Avant",
+        "colReps": "Rép",
+        "colVolume": "Vol"
+      },
+      "effort": {
+        "maxEffort": "Effort maximal",
+        "noneLeft": "Rien en réserve",
+        "repsLeft_one": "Encore {{count}} rép",
+        "repsLeft_many": "Encore {{count}} rép",
+        "repsLeft_other": "Encore {{count}} rép",
+        "scaleRpe": "Même échelle que le RPE, de 1 à 10",
+        "scaleRir": "Répétitions en réserve, de 0 à 5",
+        "question": "Difficulté de cette série ?",
+        "questionHold": "Difficulté de ce maintien ?",
+        "questionCardio": "C'était difficile ?",
+        "easy": "Facile",
+        "max": "Max",
+        "lower": "Moins",
+        "higher": "Plus",
+        "skip": "Passer",
+        "save": "Enregistrer",
+        "rest": "Repos {{time}}",
+        "footer": "Uniquement si « Demander l'effort » est activé. Le repos a déjà démarré à « Valider la série »."
+      },
+      "pr": {
+        "label": "Record personnel",
+        "title": "Nouveau record !",
+        "over": "{{gain}} de plus que votre précédent record de {{previous}}",
+        "continue": "Continuer · {{seconds}} s",
+        "autoClose": "Se ferme tout seul au bout d'environ 5 s"
+      },
+      "settings": {
+        "title": "Paramètres d'entraînement",
+        "askEffortSubtitle": "Affiche la fenêtre d'effort après « Valider la série », ici et sur la montre (même réglage que dans les paramètres de la montre). Le repos démarre toujours à « Valider la série ». La colonne de mesure se choisit dans le tableau des séries.",
+        "restTimer": "Minuteur de repos",
+        "restTimerSubtitle": "Durée par défaut. Boutons ±15 s sur la barre de repos.",
+        "restShorter": "Raccourcir le repos par défaut",
+        "restLonger": "Allonger le repos par défaut",
+        "nowCard": "Bandeau « En cours »",
+        "nowCardSubtitle": "Affiché seulement quand vous consultez un autre exercice. Touchez-le pour revenir à l'exercice en cours.",
+        "largeImage": "Grande image à la première série",
+        "largeImageSubtitle": "Affiche la démo en grand avant la série 1, puis la réduit en vignette. Touchez l'image pour l'agrandir à tout moment.",
+        "holdAtZero": "Maintien chronométré à zéro",
+        "holdAtZeroSubtitle": "Continuer : le chrono dépasse zéro et compte en plus pour tenir plus longtemps ; touchez pour terminer, sinon il s'arrête seul à 2× le temps prévu (45 s prévues s'arrêtent à 1:30). Valider à zéro : le maintien s'arrête et enregistre le temps prévu.",
+        "holdKeep": "Continuer",
+        "holdLog": "Valider à zéro",
+        "previousValues": "Valeurs précédentes",
+        "previousValuesSubtitle": "Affichées une fois par ligne dans le tableau.",
+        "footnote": "Un exercice par écran. Le bandeau du haut permet de passer d'un exercice à l'autre."
+      }
     }
   },
   "foodEntryAdd": {
@@ -1387,7 +1576,9 @@
       "trainingCalendar": "Calendrier d'entraînement",
       "trainingCalendarSubtitle": "Séances prévues et réalisées, charge par sport",
       "challenges": "Défis",
-      "challengesSubtitle": "Classements de groupe avec vos amis et votre famille"
+      "challengesSubtitle": "Classements de groupe avec vos amis et votre famille",
+      "bloodPressure": "Tension artérielle",
+      "bloodPressureSubtitle": "Mesures, moyennes et tendance"
     },
     "serverSettings": "Paramètres du serveur",
     "passkeys": "Clés d'accès",
@@ -1499,7 +1690,10 @@
     "treadmillSettings": "Tapis et foulée",
     "trainingCalendar": "Calendrier d'entraînement",
     "features": "Fonctionnalités",
-    "offlineSettings": "Hors ligne"
+    "offlineSettings": "Hors ligne",
+    "bloodPressure": "Tension artérielle",
+    "bloodPressureAdd": "Ajouter une mesure",
+    "bloodPressureEdit": "Modifier la mesure"
   },
   "healthMetrics": {
     "steps": "Pas",
@@ -1731,7 +1925,16 @@
     "roundRest": "Repos du tour",
     "rest": "Repos",
     "round": "Tour",
-    "set": "Série"
+    "set": "Série",
+    "allSets": "Toutes les séries",
+    "roundRestPeriod": "Repos du tour",
+    "restPeriod": "Temps de repos",
+    "pageHint": "Réglez-le pour toutes les séries ou série par série. Les nouveaux exercices partent de votre repos par défaut.",
+    "lessLabel": "Retirer 15 secondes",
+    "moreLabel": "Ajouter 15 secondes",
+    "less": "− 15 s",
+    "more": "+ 15 s",
+    "pageFootnote": "Pendant le repos, le minuteur devient une barre plus haute dans l'écran de séance, et les séries restent visibles en dessous."
   },
   "editableSet": {
     "removeTitle": "Série {{number}}"
@@ -3985,7 +4188,15 @@
     "startDate": "Date",
     "startDateA11y": "Date de début, {{date}}",
     "startTime": "Heure",
-    "startTimeA11y": "Heure de début, {{time}}"
+    "startTimeA11y": "Heure de début, {{time}}",
+    "yourSymptoms": "Vos symptômes",
+    "hide": "Masquer",
+    "hideA11y": "Masquer {{name}}",
+    "show": "Afficher",
+    "showA11y": "Afficher {{name}}",
+    "hiddenSection": "Masqués",
+    "pickedUnavailable": "Ce symptôme n'est plus disponible. Choisissez-en un autre.",
+    "definitionsNotLoaded": "Vos symptômes n'ont pas fini de se charger. Réessayez dans un instant."
   },
   "medicalDisclaimer": {
     "text": "Pour le suivi et l'information générale uniquement, pas un avis médical. Parlez de vos questions de santé à un professionnel de santé."
@@ -4726,6 +4937,32 @@
     },
     "units": {
       "bpm": "bpm"
+    },
+    "focus": {
+      "niceWork": "Bien joué",
+      "setsDone": "{{done}} séries sur {{total}} validées",
+      "time": "Durée",
+      "avgBpm": "bpm moy",
+      "zoneLegend": "La FC prend la couleur de sa zone (zones 1 à 5)",
+      "howHard": "Difficulté",
+      "changedTitle": "Vous avez modifié cette séance",
+      "keepOriginal": "Garder l'original"
+    },
+    "changes": {
+      "added": "{{name}} ajouté.",
+      "removed": "{{name}} retiré.",
+      "setTypes": "{{name}} : types de série modifiés.",
+      "superset": "{{name}} : superset modifié.",
+      "order": "Ordre des exercices modifié.",
+      "sets_one": "{{name}} : {{count}} série, contre {{before}} avant.",
+      "sets_many": "{{name}} : {{count}} séries, contre {{before}} avant.",
+      "sets_other": "{{name}} : {{count}} séries, contre {{before}} avant."
+    },
+    "effort": {
+      "easy": "Facile",
+      "moderate": "Modéré",
+      "hard": "Difficile",
+      "allOut": "À fond"
     }
   },
   "cycleCalendar": {
@@ -5036,7 +5273,12 @@
       "noMuscles": "Aucun muscle renseigné pour {{name}}",
       "noMusclesHint": "Ajoutez ses muscles principaux dans la bibliothèque d'exercices pour obtenir des suggestions.",
       "empty": "Aucune alternative trouvée",
-      "catalogUnavailable": "Free Exercise DB est indisponible : seule votre bibliothèque est affichée."
+      "catalogUnavailable": "Free Exercise DB est indisponible : seule votre bibliothèque est affichée.",
+      "replaceWith": "Remplacer par {{name}}",
+      "replace": "Remplacer",
+      "cardsHint": "Remplacez-le par un exercice similaire. Les séries notées passent au nouvel exercice.",
+      "similarHeading": "Exercices similaires",
+      "otherEquipmentHeading": "Autre matériel"
     }
   },
   "exerciseMutations": {
@@ -5500,7 +5742,7 @@
     "warmupCalculator": "Calculateur d'échauffement",
     "warmupCalculatorSubtitle": "La progression, et les charges arrondies, des séries d'échauffement ajoutées à un exercice.",
     "focusMedia": "Photo de l'exercice",
-    "focusMediaSubtitle": "Ouvre la vue Focus avec la grande carte photo ou une petite miniature. Modifiable pendant la séance.",
+    "focusMediaSubtitle": "Affiche la photo de l'exercice en grand ou en petite miniature. Modifiable pendant la séance.",
     "focusMediaLarge": "Grande",
     "focusMediaSmall": "Petite",
     "plannedPlaceholders": "Valeurs prévues comme indications",
@@ -5760,7 +6002,9 @@
     "sets_other": "{{count}} séries",
     "drag": "Glisser pour réorganiser",
     "title": "Réorganiser les exercices",
-    "doneHint": "Terminer la réorganisation"
+    "doneHint": "Terminer la réorganisation",
+    "moveUp": "Monter",
+    "moveDown": "Descendre"
   },
   "exerciseImage": {
     "playAnimation": "Lire l'animation de l'exercice",
@@ -6100,7 +6344,13 @@
       "tagWater": "Eau • 500 mL",
       "logged": "Noté",
       "offlineBadge": "Hors ligne",
-      "offlineWaiting": "En attente d'envoi"
+      "offlineWaiting": "En attente d'envoi",
+      "offlineQueueItems": "1 séance, 2 aliments, 1 boisson",
+      "offlineQueueAction": "Envoyer maintenant",
+      "certificateTitle": "Certificat client",
+      "certificateBadge": "Expérimental",
+      "certificateInstalled": "Certificat installé",
+      "certificateExpires": "Expire en 2028"
     },
     "features": {
       "medications": {
@@ -6203,10 +6453,16 @@
         "cta": "Configurer les tags NFC"
       },
       "offlineWorkouts": {
-        "eyebrow": "SÉANCES HORS LIGNE",
-        "headline": "Entraînez-vous sans réseau",
-        "body": "Lancez, notez et terminez une séance même quand votre serveur est injoignable. Elle est conservée sur votre téléphone et s'envoie d'elle-même dès que vous êtes de nouveau en ligne. Appuyez longuement sur des exercices de votre bibliothèque pour garder aussi leurs images hors ligne.",
+        "eyebrow": "HORS LIGNE",
+        "headline": "Séances, repas et eau fonctionnent hors ligne",
+        "body": "Lancez, notez et terminez une séance, ou notez aliments et boissons, même quand votre serveur est injoignable. Tout est conservé sur votre téléphone et s'envoie de lui-même dès que vous êtes de nouveau en ligne. Paramètres → Hors ligne montre ce qui attend encore, permet d'envoyer maintenant ou de choisir une version quand un élément a changé ailleurs, et gère les données enregistrées sur ce téléphone. Appuyez longuement sur des exercices de votre bibliothèque pour garder aussi leurs images hors ligne.",
         "cta": "Paramètres hors ligne"
+      },
+      "clientCertificate": {
+        "eyebrow": "CERTIFICATS CLIENT",
+        "headline": "Réservez votre serveur à vos propres appareils",
+        "body": "Si votre proxy inverse exige un certificat client (mTLS), importez votre fichier .p12 dans Paramètres du serveur → Options avancées : l'app le présentera à la connexion. C'est expérimental : supprimez le certificat si quelque chose cesse de fonctionner.",
+        "cta": "Paramètres du serveur"
       }
     }
   },
@@ -7431,7 +7687,8 @@
       "doneHintReps_many": "Appuyez quand vous avez fait {{count}} répétitions",
       "doneHintReps_other": "Appuyez quand vous avez fait {{count}} répétitions",
       "doneHint": "Appuyez quand vous avez terminé",
-      "done": "Toutes les séries sont faites. Terminez la séance pour l'enregistrer."
+      "done": "Toutes les séries sont faites. Terminez la séance pour l'enregistrer.",
+      "fromHistory": "D'après votre dernière séance. Pour les valeurs du plan, activez « Valeurs prévues comme indications » dans Paramètres de séance."
     },
     "settings": {
       "section": "Séances guidées",
@@ -7450,7 +7707,7 @@
     }
   },
   "workoutFeedback": {
-    "title": "Votre ressenti ?",
+    "title": "Notes pour la prochaine fois",
     "subtitle": "Vos prochaines suggestions s'y adapteront.",
     "difficulty": {
       "tooEasy": "Trop facile",
@@ -7542,18 +7799,6 @@
     "holdCountdownTitle": "Compte à rebours avant les maintiens",
     "holdCountdownSubtitle": "Un écran « 3, 2, 1, préparez-vous » avant le début d'un maintien chronométré, pour vous mettre en position. Touchez-le pour le passer.",
     "newWorkoutSubtitleWearOs": "Un bouton Valider la série, un bouton pour modifier la série précédente, des démos d'exercices, le calculateur de disques, une page Plus avec les actions de la séance et un résumé unique à la fin. Désactivé, l'écran de séance d'origine est conservé.",
-    "mediaControlsTitle": "Contrôles multimédia",
-    "mediaAccessTitle": "Infos du titre en cours",
-    "mediaAccessEnabledSubtitle": "Votre montre affiche le titre et l'artiste en cours pendant que vous contrôlez la musique du téléphone en séance.",
-    "mediaAccessDisabledSubtitle": "Les commandes lecture, piste suivante et volume fonctionnent automatiquement. Autorisez l'accès aux notifications pour que votre montre affiche aussi le titre et l'artiste en cours. Les autres notifications sont ignorées.",
-    "mediaAccessEnabled": "Activé",
-    "mediaAccessSetup": "Configurer",
-    "mediaAccessA11yLabel": "{{title}}, {{status}}",
-    "mediaAccessDisclosureTitle": "Autoriser l'accès aux notifications ?",
-    "mediaAccessDisclosureBody": "Android exige l'accès aux notifications pour lire le titre et l'artiste en cours de lecture pour votre montre Wear OS. SparkyFitness lit uniquement les sessions multimédia actives et ignore vos messages et autres notifications.",
-    "mediaAccessOpenSettings": "Ouvrir les paramètres",
-    "mediaAccessOpenErrorTitle": "Impossible d'ouvrir les paramètres",
-    "mediaAccessOpenErrorBody": "Ouvrez Paramètres Android → Notifications → Lecture, réponse et contrôle des notifications, puis activez SparkyFitness Media Controls.",
     "complicationsTitle": "Complications",
     "complicationsRow": "Vos complications",
     "complicationsSubtitle": "Créez les vôtres pour le cadran, et importez-les ou exportez-les.",
@@ -9707,7 +9952,26 @@
     "calculatorShort": "Calculateur",
     "barCard": "Barre {{number}} : {{name}}",
     "removeBarShort": "Retirer",
-    "barWeightUnit": "Poids ({{unit}})"
+    "barWeightUnit": "Poids ({{unit}})",
+    "editInventory": "Modifier les disques",
+    "targetWeightLabel": "Poids cible",
+    "setOf": "{{name}} · série {{number}}",
+    "perSideSummary": "{{plates}} · {{weight}} {{unit}} par côté",
+    "drawingLabel": "Par côté : {{plates}} {{unit}}",
+    "drawingEmpty": "Par côté : aucun disque, barre à vide",
+    "setNumber": "série {{number}}",
+    "barsHint": "Les barres viennent de votre liste d'équipement.",
+    "nearbyWeights": "Poids proches réalisables",
+    "lighter": "Poids précédent",
+    "heavier": "Poids suivant",
+    "lighterWeight": "Plus léger : {{weight}} {{unit}}",
+    "heavierWeight": "Plus lourd : {{weight}} {{unit}}",
+    "useWeight": "Utiliser {{weight}} {{unit}}",
+    "unitKg": "kg",
+    "unitLb": "lb",
+    "cantBeMade": "Si le poids est irréalisable",
+    "oneSide": "Un côté de la barre",
+    "sheetBreakdown": "Barre de {{bar}} {{unit}} + {{plates}} {{unit}} de disques."
   },
   "workoutEffort": {
     "value": "{{rating}}/10"
@@ -11386,6 +11650,24 @@
     "aiCoaches": {
       "title": "Coachs",
       "description": "Des coachs IA qui suivent votre alimentation, votre entraînement et votre sommeil, et envoient un court message quand quelque chose mérite d'être dit."
+    },
+    "off": {
+      "title": "{{name}} est désactivé",
+      "description": "Votre historique est conservé. Réactivez la fonctionnalité pour le retrouver ici.",
+      "turnOn": "Activer",
+      "openFeatures": "Ouvrir Fonctionnalités"
+    },
+    "oralCare": {
+      "title": "Hygiène dentaire",
+      "description": "Notez le brossage, le fil dentaire et le reste, avec un objectif quotidien et une série. Désactivé, les rappels de brossage s'arrêtent et reprennent quand vous le réactivez."
+    },
+    "mindfulness": {
+      "title": "Pleine conscience",
+      "description": "Notez vos séances de respiration et de méditation, avec un guide de respiration et un minuteur de méditation."
+    },
+    "bloodPressure": {
+      "title": "Tension artérielle",
+      "description": "Notez vos mesures de tension artérielle et suivez leur évolution."
     }
   },
   "challenges": {
@@ -12041,5 +12323,80 @@
     "moveTitle": "Déplacer les entrées",
     "moveTo": "Déplacer vers",
     "moving": "Déplacement…"
+  },
+  "imageLightbox": {
+    "zoomHint": "Pincez pour zoomer · touchez deux fois pour réinitialiser",
+    "pause": "Pause",
+    "play": "Lire"
+  },
+  "bloodPressure": {
+    "systolic": "Systolique",
+    "diastolic": "Diastolique",
+    "pulse": "Pouls (bpm)",
+    "pulseValue": "{{value}} bpm",
+    "time": "Heure",
+    "arm": "Bras",
+    "position": "Position",
+    "note": "Note",
+    "syncedEditNote": "Cette mesure provient d'un appareil ou d'une app santé. Ses valeurs et son heure restent celles mesurées ; vous pouvez ajouter le bras, la position, le pouls et une note.",
+    "disclaimer": "À titre informatif uniquement, ce n'est pas un diagnostic. Parlez de vos mesures à un professionnel de santé.",
+    "loadFailed": "Impossible de charger vos mesures de tension artérielle.",
+    "average": "Moyenne",
+    "morning": "Moyenne du matin",
+    "evening": "Moyenne du soir",
+    "homeAverage": "Moyenne à domicile",
+    "homeNeedsDays": "La moyenne à domicile nécessite des mesures sur au moins 5 jours différents.",
+    "deleteTitle": "Supprimer cette mesure ?",
+    "categories": {
+      "normal": "Normale",
+      "elevated": "Élevée",
+      "stage1": "Stade 1",
+      "stage2": "Stade 2",
+      "severe": "Sévère"
+    },
+    "arms": {
+      "left": "Bras gauche",
+      "right": "Bras droit"
+    },
+    "positions": {
+      "sitting": "Assis",
+      "standing": "Debout",
+      "lying": "Allongé",
+      "reclining": "Semi-allongé"
+    },
+    "add": "Ajouter une mesure",
+    "latest": "Dernière",
+    "readingCount_one": "{{count}} mesure",
+    "readingCount_many": "{{count}} mesures",
+    "readingCount_other": "{{count}} mesures",
+    "lastDays_one": "{{count}} jour",
+    "lastDays_many": "{{count}} jours",
+    "lastDays_other": "{{count}} jours",
+    "empty": "Aucune mesure sur cette période pour l'instant. Ajoutez-en une pour commencer à suivre votre tension artérielle.",
+    "chartEmpty": "Aucune mesure pour l'instant",
+    "homeAtOrAbove_one": "La moyenne à domicile sur {{count}} jour (premier jour exclu) est égale ou supérieure à 135/85.",
+    "homeAtOrAbove_many": "La moyenne à domicile sur {{count}} jours (premier jour exclu) est égale ou supérieure à 135/85.",
+    "homeAtOrAbove_other": "La moyenne à domicile sur {{count}} jours (premier jour exclu) est égale ou supérieure à 135/85.",
+    "homeBelow_one": "La moyenne à domicile sur {{count}} jour (premier jour exclu) est inférieure à 135/85.",
+    "homeBelow_many": "La moyenne à domicile sur {{count}} jours (premier jour exclu) est inférieure à 135/85.",
+    "homeBelow_other": "La moyenne à domicile sur {{count}} jours (premier jour exclu) est inférieure à 135/85.",
+    "hint": "Touchez une mesure pour la modifier. Les mesures provenant d'un appareil ou d'une app santé gardent leurs valeurs et leur heure ; vous pouvez ajouter le bras, la position, le pouls et une note. Appuyez longuement sur une mesure pour la supprimer.",
+    "deleteMessage": "Une mesure provenant d'un appareil peut réapparaître à la prochaine synchronisation.",
+    "deleteFailed": "Impossible de supprimer la mesure",
+    "saveFailed": "Impossible d'enregistrer la mesure",
+    "duplicate": "Une mesure existe déjà à cette heure précise",
+    "optional": "Facultatif",
+    "date": "Date",
+    "valuesInvalid": "Saisissez des nombres entiers en mmHg, la valeur systolique étant supérieure à la diastolique.",
+    "pulseInvalid": "Saisissez un pouls compris entre 20 et 300.",
+    "dateFuture": "La date ne peut pas être dans le futur.",
+    "timeFuture": "L'heure ne peut pas être dans le futur.",
+    "notePlaceholder": "Ajouter une note (facultatif)",
+    "unit": "mmHg"
+  },
+  "vo2Estimate": {
+    "include": "Utiliser pour l'estimation de la VO2 max",
+    "hint": "Désactivez pour une compétition, un trail ou une course avec une mesure de fréquence cardiaque erronée. Elle compte toujours comme une course partout ailleurs.",
+    "saveFailed": "Échec de la mise à jour de l'estimation de la VO2 max"
   }
 }

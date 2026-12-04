@@ -5,7 +5,7 @@ const choices = (
   feature_choices: FeatureChoicesResponse['feature_choices']
 ): FeatureChoicesResponse => ({ feature_choices });
 
-describe.each(['medications', 'oralCare'] as const)(
+describe.each(['medications', 'oralCare', 'fasting'] as const)(
   'featureOnState(%s)',
   (feature) => {
     it('is unknown until the choices have been read', () => {
