@@ -2261,6 +2261,29 @@ CREATE TABLE public.custom_measurements (
 
 
 --
+-- Name: custom_reports; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.custom_reports (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    name text NOT NULL,
+    config jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT custom_reports_config_check CHECK ((jsonb_typeof(config) = 'object'::text)),
+    CONSTRAINT custom_reports_name_check CHECK (((char_length(btrim(name)) >= 1) AND (char_length(btrim(name)) <= 80)))
+);
+
+
+--
+-- Name: TABLE custom_reports; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.custom_reports IS 'A person''s saved report definitions for Reports > Custom. Owner-only; formulas are stored as text and evaluated by the apps, never by the server.';
+
+
+--
 -- Name: custom_run_programs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5780,6 +5803,8 @@ CREATE TABLE public.user_preferences (
     bac_display_unit text DEFAULT 'permille'::text NOT NULL,
     chat_mcp_server_ids uuid[] DEFAULT '{}'::uuid[] NOT NULL,
     feature_choices jsonb DEFAULT '{}'::jsonb NOT NULL,
+    weight_trend_smoothing text DEFAULT 'sma'::text NOT NULL,
+    weight_trend_ema_alpha double precision DEFAULT 0.25 NOT NULL,
     CONSTRAINT check_energy_unit CHECK (((energy_unit)::text = ANY ((ARRAY['kcal'::character varying, 'kJ'::character varying])::text[]))),
     CONSTRAINT chk_user_preferences_glucose_unit CHECK ((default_glucose_unit = ANY (ARRAY['mmol/L'::text, 'mg/dL'::text]))),
     CONSTRAINT chk_user_preferences_oral_care_daily_target CHECK (((oral_care_daily_target >= 1) AND (oral_care_daily_target <= 6))),
@@ -5807,7 +5832,9 @@ CREATE TABLE public.user_preferences (
     CONSTRAINT user_preferences_time_format_check CHECK ((time_format = ANY (ARRAY['HH:mm'::text, 'h:mm A'::text, 'h:mm a'::text]))),
     CONSTRAINT user_preferences_timezone_not_empty CHECK (((timezone IS NULL) OR (timezone <> ''::text))),
     CONSTRAINT user_preferences_weekly_alcohol_limit_positive CHECK (((weekly_alcohol_limit_g IS NULL) OR (weekly_alcohol_limit_g > (0)::numeric))),
-    CONSTRAINT user_preferences_weekly_weight_goal_range CHECK ((((goal_mode_weekly_change_kg >= ('-2'::integer)::double precision) AND (goal_mode_weekly_change_kg <= (2)::double precision)) AND (abs(((goal_mode_weekly_change_kg * (1000)::double precision) - round((goal_mode_weekly_change_kg * (1000)::double precision)))) < (0.000001)::double precision)))
+    CONSTRAINT user_preferences_weekly_weight_goal_range CHECK ((((goal_mode_weekly_change_kg >= ('-2'::integer)::double precision) AND (goal_mode_weekly_change_kg <= (2)::double precision)) AND (abs(((goal_mode_weekly_change_kg * (1000)::double precision) - round((goal_mode_weekly_change_kg * (1000)::double precision)))) < (0.000001)::double precision))),
+    CONSTRAINT user_preferences_weight_trend_ema_alpha_check CHECK (((weight_trend_ema_alpha >= (0.05)::double precision) AND (weight_trend_ema_alpha <= (0.5)::double precision))),
+    CONSTRAINT user_preferences_weight_trend_smoothing_check CHECK ((weight_trend_smoothing = ANY (ARRAY['sma'::text, 'ema'::text])))
 );
 
 
@@ -6012,6 +6039,20 @@ COMMENT ON COLUMN public.user_preferences.bac_display_unit IS 'Unit the estimate
 --
 
 COMMENT ON COLUMN public.user_preferences.feature_choices IS 'Explicit on/off choices for optional features, one map per platform ({"web": {...}, "mobile": {...}}), keyed by feature id (the shared OPTIONAL_FEATURES registry; well-formed ids a newer app knows are kept too). A missing platform or key uses the registry default; cycle is never stored here. Read and written only through /api/user-preferences/features. UI only: no route reads it to block access.';
+
+
+--
+-- Name: COLUMN user_preferences.weight_trend_smoothing; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.user_preferences.weight_trend_smoothing IS 'Smoothing of the weight trend line on charts: sma (7-day average) or ema (exponential). Display only.';
+
+
+--
+-- Name: COLUMN user_preferences.weight_trend_ema_alpha; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.user_preferences.weight_trend_ema_alpha IS 'Share of each new day blended into the ema trend, 0.05 to 0.5. Read only when weight_trend_smoothing is ema.';
 
 
 --
@@ -7064,6 +7105,14 @@ ALTER TABLE ONLY public.coach_nudges
 
 ALTER TABLE ONLY public.coach_profile
     ADD CONSTRAINT coach_profile_pkey PRIMARY KEY (user_id);
+
+
+--
+-- Name: custom_reports custom_reports_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.custom_reports
+    ADD CONSTRAINT custom_reports_pkey PRIMARY KEY (id);
 
 
 --
@@ -8791,6 +8840,13 @@ CREATE INDEX idx_custom_measurements_user_id ON public.custom_measurements USING
 --
 
 CREATE INDEX idx_custom_measurements_user_timestamp ON public.custom_measurements USING btree (user_id, entry_timestamp);
+
+
+--
+-- Name: idx_custom_reports_user_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_custom_reports_user_name ON public.custom_reports USING btree (user_id, lower(name));
 
 
 --
@@ -10726,6 +10782,14 @@ ALTER TABLE ONLY public.custom_measurements
 
 ALTER TABLE ONLY public.custom_measurements
     ADD CONSTRAINT custom_measurements_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: custom_reports custom_reports_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.custom_reports
+    ADD CONSTRAINT custom_reports_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -12929,6 +12993,12 @@ ALTER TABLE public.custom_categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.custom_measurements ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: custom_reports; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.custom_reports ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: custom_run_programs; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -14044,6 +14114,13 @@ CREATE POLICY owner_policy ON public.coach_nudges USING ((user_id = public.authe
 --
 
 CREATE POLICY owner_policy ON public.coach_profile USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: custom_reports owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.custom_reports USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
 
 
 --
@@ -15897,6 +15974,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.custom_categories TO sparky_ap
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.custom_measurements TO sparky_app;
+
+
+--
+-- Name: TABLE custom_reports; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.custom_reports TO sparky_app;
 
 
 --
