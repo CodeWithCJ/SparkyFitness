@@ -611,6 +611,43 @@ $$;
 
 
 --
+-- Name: foods_used_by_other_accounts(uuid[]); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.foods_used_by_other_accounts(p_food_ids uuid[]) RETURNS SETOF uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT f.id FROM public.foods f
+  WHERE f.id = ANY(p_food_ids)
+    AND f.user_id = current_user_id()
+    AND (
+      EXISTS (SELECT 1 FROM public.food_entries e
+               WHERE e.food_id = f.id AND e.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.meal_foods mf
+                   JOIN public.meals m ON m.id = mf.meal_id
+                  WHERE mf.food_id = f.id AND m.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.meal_plans p
+                  WHERE p.food_id = f.id AND p.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.meal_plan_template_assignments a
+                   JOIN public.meal_plan_templates t ON t.id = a.template_id
+                  WHERE a.food_id = f.id AND t.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.recipe_food_mappings r
+                  WHERE r.food_id = f.id AND r.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.user_water_containers w
+                  WHERE w.linked_food_id = f.id AND w.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.food_favorites fav
+                  WHERE fav.food_id = f.id AND fav.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.action_tags tag
+                  WHERE tag.action->>'type' = 'food'
+                    AND lower(tag.action->>'food_id') = f.id::text
+                    AND tag.user_id <> f.user_id)
+    )
+  ORDER BY f.id;
+$$;
+
+
+--
 -- Name: get_accessible_users(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -9060,6 +9097,13 @@ CREATE UNIQUE INDEX idx_food_entries_user_client_id ON public.food_entries USING
 
 
 --
+-- Name: idx_food_entries_user_id_entry_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_food_entries_user_id_entry_date ON public.food_entries USING btree (user_id, entry_date) INCLUDE (food_id);
+
+
+--
 -- Name: idx_food_entries_user_source_source_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -15526,6 +15570,13 @@ GRANT ALL ON FUNCTION public.fn_sync_mfa_totp_flag() TO sparky_app;
 --
 
 GRANT ALL ON FUNCTION public.fn_sync_user_mfa_global() TO sparky_app;
+
+
+--
+-- Name: FUNCTION foods_used_by_other_accounts(p_food_ids uuid[]); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.foods_used_by_other_accounts(p_food_ids uuid[]) TO sparky_app;
 
 
 --
