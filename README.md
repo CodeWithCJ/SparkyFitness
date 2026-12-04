@@ -1,3 +1,4 @@
+<!-- ha-marketplace:exclude-start -->
 <p align="center">
   <b>English</b> ·
   <a href="docs/readme/README_zh-CN.md">简体中文</a> ·
@@ -20,11 +21,14 @@
   <a href="docs/readme/README_vi.md">Tiếng Việt</a> ·
   <a href="docs/readme/README_id.md">Bahasa Indonesia</a>
 </p>
+<!-- ha-marketplace:exclude-end -->
 
 # SparkyFitness
 
 A self-hosted, privacy-first alternative to MyFitnessPal, Flo, Hevy, Shotsy & more. Track nutrition, exercise, body metrics, and health data while keeping full control of your data.
+<!-- ha-marketplace:exclude-start -->
 <img width="5120" height="2880" alt="image" src="https://github.com/user-attachments/assets/d8b09f48-cb4d-41a6-b678-ac93e551f257" />
+<!-- ha-marketplace:exclude-end -->
 
 SparkyFitness is a self-hosted fitness tracking platform made up of:
 
@@ -34,6 +38,10 @@ SparkyFitness is a self-hosted fitness tracking platform made up of:
 - Companion apps for Apple Watch and Wear OS
 
 It stores and manages health data on infrastructure you control, without relying on third party services.
+
+## Home Assistant
+
+Show today's calories, macros, workouts and more in [Home Assistant](https://www.home-assistant.io/), and log water, medication, brushing and weight from your automations. It needs a running SparkyFitness server and an API key. See the [setup guide](https://codewithcj.github.io/SparkyFitness/features/home-assistant).
 
 ## Core Features
 
@@ -149,6 +157,7 @@ SparkyAI provides a conversational interface for logging data and reviewing prog
 
 Note: AI features are completely optional.
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
 Choose one of the two ways to run SparkyFitness:
@@ -212,6 +221,7 @@ If you are not a technical user and prefer not to run SparkyFitness on your own 
 
 Quick 2-minute tutorial showing how to install SparkyFitness (self-hosted fitness tracker).
 
+<!-- ha-marketplace:exclude-end -->
 ## Documentation
 
 For full installation guides, configuration options, and development docs, please visit our [Documentation Site](https://codewithcj.github.io/SparkyFitness/).
@@ -229,6 +239,7 @@ For full installation guides, configuration options, and development docs, pleas
 - Post in Github issues/discussion.
 - For faster response and get help from other community memebers **[Join our Discord](https://discord.gg/vcnMT5cPEA)**
 
+<!-- ha-marketplace:exclude-start -->
 ## Star History
 
 <a href="https://www.star-history.com/?repos=CodeWithCJ%2FSparkyFitness&type=date&legend=top-left">
@@ -259,6 +270,7 @@ For full installation guides, configuration options, and development docs, pleas
   <img src="https://contrib.rocks/image?repo=CodeWithCJ/SparkyFitness" width="100%" alt="SparkyFitness contributors"/>
 </a>
 
+<!-- ha-marketplace:exclude-end -->
 ## ⚠️ Known Issues / Beta Features ⚠️
 
 SparkyFitness is under active development.

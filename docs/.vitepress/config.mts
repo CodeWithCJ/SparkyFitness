@@ -75,6 +75,7 @@ export default defineConfig({
           { text: 'Cycle Hub', link: '/features/cycle-hub/' },
           { text: 'Family & Friends Sharing', link: '/features/family-friends-sharing' },
           { text: 'MCP Server', link: '/features/mcp-server' },
+          { text: 'Home Assistant', link: '/features/home-assistant' },
           { text: 'Settings & Integrations', link: '/features/settings/preferences' },
         ],
       },
@@ -144,6 +145,7 @@ export default defineConfig({
             { text: 'Oral Care', link: '/features/oral-care' },
             { text: 'VO2 Max', link: '/features/vo2-max' },
             { text: 'MCP Server', link: '/features/mcp-server' },
+            { text: 'Home Assistant', link: '/features/home-assistant' },
           ],
         },
         {

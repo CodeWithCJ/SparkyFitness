@@ -36,6 +36,10 @@ SparkyFitness는 다음으로 구성된 셀프 호스팅 피트니스 트래킹 
 
 타사 서비스에 의존하지 않고, 직접 관리하는 인프라에서 건강 데이터를 저장하고 관리합니다.
 
+## Home Assistant
+
+오늘의 칼로리, 매크로, 운동 등을 [Home Assistant](https://www.home-assistant.io/)에 표시하고, 자동화에서 물 섭취, 복약, 양치, 체중을 기록할 수 있습니다. 실행 중인 SparkyFitness 서버와 API 키가 필요합니다. [설정 가이드](https://codewithcj.github.io/SparkyFitness/features/home-assistant)를 참고하세요.
+
 ## 핵심 기능
 
 - 영양, 운동, 수분 섭취, 수면, 단식, 기분, 신체 치수 기록
