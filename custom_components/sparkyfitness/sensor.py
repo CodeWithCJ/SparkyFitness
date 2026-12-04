@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -13,7 +13,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfMass, UnitOfTime, UnitOfVolume
+from homeassistant.const import PERCENTAGE, UnitOfMass, UnitOfTime, UnitOfVolume
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -35,9 +35,23 @@ def _time(value: Any) -> datetime | None:
     return dt_util.parse_datetime(value) if isinstance(value, str) else None
 
 
+def _day(value: Any) -> date | None:
+    return dt_util.parse_date(value[:10]) if isinstance(value, str) else None
+
+
 @dataclass(frozen=True, kw_only=True)
 class SparkySensorDescription(SensorEntityDescription):
     value_fn: Callable[[SparkyFitnessData], Any]
+    attrs_fn: Callable[[SparkyFitnessData], dict[str, Any]] | None = None
+
+
+def _body(key: str, digits: int = 1) -> Callable[[SparkyFitnessData], Any]:
+    return lambda d: _num((d.latest_check_in or {}).get(key), digits)
+
+
+def _days_since_workout(d: SparkyFitnessData) -> int | None:
+    last = _day((d.last_workout or {}).get("date"))
+    return None if last is None else (dt_util.now().date() - last).days
 
 
 def _balance(key: str) -> Callable[[SparkyFitnessData], Any]:
@@ -117,7 +131,72 @@ SENSORS: tuple[SparkySensorDescription, ...] = (
         device_class=SensorDeviceClass.WEIGHT,
         native_unit_of_measurement=UnitOfMass.KILOGRAMS,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda d: _num((d.check_in or {}).get("weight"), 2),
+        value_fn=_body("weight", 2),
+    ),
+    SparkySensorDescription(
+        key="body_fat",
+        translation_key="body_fat",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_body("body_fat_percentage"),
+    ),
+    SparkySensorDescription(
+        key="waist",
+        translation_key="waist",
+        native_unit_of_measurement="cm",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_body("waist"),
+    ),
+    SparkySensorDescription(
+        key="muscle_mass",
+        translation_key="muscle_mass",
+        device_class=SensorDeviceClass.WEIGHT,
+        native_unit_of_measurement=UnitOfMass.KILOGRAMS,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_body("muscle_mass_kg", 2),
+    ),
+    SparkySensorDescription(
+        key="bone_mass",
+        translation_key="bone_mass",
+        device_class=SensorDeviceClass.WEIGHT,
+        native_unit_of_measurement=UnitOfMass.KILOGRAMS,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_body("bone_mass_kg", 2),
+    ),
+    SparkySensorDescription(
+        key="body_water",
+        translation_key="body_water",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_body("body_water_percentage"),
+    ),
+    SparkySensorDescription(
+        key="resting_heart_rate",
+        translation_key="resting_heart_rate",
+        native_unit_of_measurement="bpm",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_body("resting_heart_rate", 0),
+    ),
+    SparkySensorDescription(
+        key="last_workout",
+        translation_key="last_workout",
+        value_fn=lambda d: (d.last_workout or {}).get("name"),
+        attrs_fn=lambda d: {
+            k: (d.last_workout or {}).get(k)
+            for k in ("date", "duration_minutes", "calories")
+        },
+    ),
+    SparkySensorDescription(
+        key="last_workout_date",
+        translation_key="last_workout_date",
+        device_class=SensorDeviceClass.DATE,
+        value_fn=lambda d: _day((d.last_workout or {}).get("date")),
+    ),
+    SparkySensorDescription(
+        key="days_since_workout",
+        translation_key="days_since_workout",
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        value_fn=_days_since_workout,
     ),
     SparkySensorDescription(
         key="steps",
@@ -210,3 +289,8 @@ class SparkySensor(CoordinatorEntity[SparkyFitnessCoordinator], SensorEntity):
     @property
     def native_value(self) -> Any:
         return self.entity_description.value_fn(self.coordinator.data)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        fn = self.entity_description.attrs_fn
+        return fn(self.coordinator.data) if fn else None

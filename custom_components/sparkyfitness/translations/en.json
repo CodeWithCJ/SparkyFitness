@@ -38,64 +38,168 @@
   },
   "entity": {
     "sensor": {
-      "calories_eaten": { "name": "Calories eaten" },
-      "calories_remaining": { "name": "Calories remaining" },
-      "calories_burned": { "name": "Calories burned" },
-      "calorie_goal": { "name": "Calorie goal" },
-      "protein": { "name": "Protein" },
-      "carbs": { "name": "Carbs" },
-      "fat": { "name": "Fat" },
-      "water": { "name": "Water" },
-      "workouts_today": { "name": "Workouts today" },
-      "weight": { "name": "Weight" },
-      "steps": { "name": "Steps" },
-      "sleep_duration": { "name": "Sleep duration" },
-      "sleep_score": { "name": "Sleep score" },
-      "mood": { "name": "Mood" },
-      "brushes_today": { "name": "Brushing today" },
-      "brushing_streak": { "name": "Brushing streak" },
-      "medications_taken": { "name": "Medications taken today" },
-      "fast_started": { "name": "Fast started" },
-      "fast_target_end": { "name": "Fast target end" }
+      "calories_eaten": {
+        "name": "Calories eaten"
+      },
+      "calories_remaining": {
+        "name": "Calories remaining"
+      },
+      "calories_burned": {
+        "name": "Calories burned"
+      },
+      "calorie_goal": {
+        "name": "Calorie goal"
+      },
+      "protein": {
+        "name": "Protein"
+      },
+      "carbs": {
+        "name": "Carbs"
+      },
+      "fat": {
+        "name": "Fat"
+      },
+      "water": {
+        "name": "Water"
+      },
+      "workouts_today": {
+        "name": "Workouts today"
+      },
+      "weight": {
+        "name": "Weight"
+      },
+      "steps": {
+        "name": "Steps"
+      },
+      "sleep_duration": {
+        "name": "Sleep duration"
+      },
+      "sleep_score": {
+        "name": "Sleep score"
+      },
+      "mood": {
+        "name": "Mood"
+      },
+      "brushes_today": {
+        "name": "Brushing today"
+      },
+      "brushing_streak": {
+        "name": "Brushing streak"
+      },
+      "medications_taken": {
+        "name": "Medications taken today"
+      },
+      "fast_started": {
+        "name": "Fast started"
+      },
+      "fast_target_end": {
+        "name": "Fast target end"
+      },
+      "body_fat": {
+        "name": "Body fat"
+      },
+      "waist": {
+        "name": "Waist"
+      },
+      "muscle_mass": {
+        "name": "Muscle mass"
+      },
+      "bone_mass": {
+        "name": "Bone mass"
+      },
+      "body_water": {
+        "name": "Body water"
+      },
+      "resting_heart_rate": {
+        "name": "Resting heart rate"
+      },
+      "last_workout": {
+        "name": "Last workout"
+      },
+      "last_workout_date": {
+        "name": "Last workout date"
+      },
+      "days_since_workout": {
+        "name": "Days since last workout"
+      }
     },
     "binary_sensor": {
-      "fasting": { "name": "Fasting" },
-      "brushing_goal_met": { "name": "Brushing goal met" }
+      "fasting": {
+        "name": "Fasting"
+      },
+      "brushing_goal_met": {
+        "name": "Brushing goal met"
+      }
     }
   },
   "services": {
     "log_water": {
       "name": "Log water",
       "description": "Add a drink to today's water intake.",
-      "fields": { "amount_ml": { "name": "Amount (mL)", "description": "Millilitres drunk." } }
+      "fields": {
+        "amount_ml": {
+          "name": "Amount (mL)",
+          "description": "Millilitres drunk."
+        }
+      }
     },
     "log_medication": {
       "name": "Log medication",
       "description": "Record a dose as taken, by medication name or id.",
-      "fields": { "medication": { "name": "Medication", "description": "Name or id of the medication." } }
+      "fields": {
+        "medication": {
+          "name": "Medication",
+          "description": "Name or id of the medication."
+        },
+        "once_per_day": {
+          "name": "Only once a day",
+          "description": "Skip it when a dose of this medication is already logged as taken today. Stops a button pressed twice from logging two doses."
+        }
+      }
     },
     "log_oral_care": {
       "name": "Log oral care",
       "description": "Record an oral care session for today.",
-      "fields": { "care_type": { "name": "Type", "description": "For example brushing." } }
+      "fields": {
+        "care_type": {
+          "name": "Type",
+          "description": "For example brushing."
+        }
+      }
     },
     "log_weight": {
       "name": "Log weight",
       "description": "Save today's weight.",
-      "fields": { "weight_kg": { "name": "Weight (kg)", "description": "Weight in kilograms." } }
+      "fields": {
+        "weight_kg": {
+          "name": "Weight (kg)",
+          "description": "Weight in kilograms."
+        }
+      }
     },
     "log_mood": {
       "name": "Log mood",
       "description": "Save today's mood.",
       "fields": {
-        "mood_value": { "name": "Mood", "description": "From 10 (low) to 100 (high)." },
-        "notes": { "name": "Notes", "description": "An optional note." }
+        "mood_value": {
+          "name": "Mood",
+          "description": "From 10 (low) to 100 (high)."
+        },
+        "notes": {
+          "name": "Notes",
+          "description": "An optional note."
+        }
       }
     },
     "start_fast": {
       "name": "Start fast",
       "description": "Start a fast now.",
-      "fields": { "fasting_type": { "name": "Fasting type", "description": "For example 16:8." } }
+      "fields": {
+        "fasting_type": {
+          "name": "Fasting type",
+          "description": "For example 16:8."
+        }
+      }
     },
     "end_fast": {
       "name": "End fast",

@@ -15,6 +15,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import (
+    TAKEN_STATUSES,
     SparkyFitnessAuthError,
     SparkyFitnessClient,
     SparkyFitnessError,
@@ -22,9 +23,6 @@ from .api import (
 from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_MINUTES, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
-
-_TAKEN = {"taken", "prn_taken"}
-
 
 @dataclass
 class SparkyFitnessData:
@@ -38,6 +36,8 @@ class SparkyFitnessData:
     oral_care: dict[str, Any] | None = None
     mood: dict[str, Any] | None = None
     medications_taken: int | None = None
+    latest_check_in: dict[str, Any] | None = None
+    last_workout: dict[str, Any] | None = None
 
 
 def _scaled(entry: dict[str, Any], field: str) -> float:
@@ -49,6 +49,25 @@ def _scaled(entry: dict[str, Any], field: str) -> float:
     except (TypeError, ValueError):
         return 0.0
     return value * quantity / serving if serving > 0 else 0.0
+
+
+def _normalize_workout(session: Any) -> dict[str, Any] | None:
+    """One shape for a standalone entry or a grouped workout."""
+    if not isinstance(session, dict):
+        return None
+    if session.get("type") == "preset":
+        exercises = [e for e in session.get("exercises") or [] if isinstance(e, dict)]
+        minutes = session.get("total_duration_minutes")
+        calories = sum(float(e.get("calories_burned") or 0) for e in exercises)
+    else:
+        minutes = session.get("duration_minutes")
+        calories = session.get("calories_burned")
+    return {
+        "name": session.get("name") or session.get("exercise_name"),
+        "date": session.get("entry_date"),
+        "duration_minutes": minutes,
+        "calories": calories,
+    }
 
 
 def _latest_sleep(entries: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -114,6 +133,8 @@ class SparkyFitnessCoordinator(DataUpdateCoordinator[SparkyFitnessData]):
         oral_care = await self._optional(self.client.get_oral_care_day(today))
         mood = await self._optional(self.client.get_mood(today))
         med_entries = await self._optional(self.client.get_medication_entries(today))
+        latest_check_in = await self._optional(self.client.get_latest_check_in(today))
+        last_workout = await self._optional(self.client.get_last_workout())
 
         taken = None
         if isinstance(med_entries, list):
@@ -121,7 +142,7 @@ class SparkyFitnessCoordinator(DataUpdateCoordinator[SparkyFitnessData]):
                 1
                 for e in med_entries
                 if isinstance(e, dict)
-                and (e.get("status") in _TAKEN or e.get("entry_type") == "injection")
+                and (e.get("status") in TAKEN_STATUSES or e.get("entry_type") == "injection")
             )
 
         return SparkyFitnessData(
@@ -133,4 +154,10 @@ class SparkyFitnessCoordinator(DataUpdateCoordinator[SparkyFitnessData]):
             oral_care=oral_care if isinstance(oral_care, dict) else None,
             mood=mood if isinstance(mood, dict) and mood else None,
             medications_taken=taken,
+            latest_check_in=(
+                latest_check_in
+                if isinstance(latest_check_in, dict) and latest_check_in
+                else None
+            ),
+            last_workout=_normalize_workout(last_workout),
         )

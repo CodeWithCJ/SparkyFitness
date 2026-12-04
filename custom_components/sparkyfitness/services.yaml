@@ -15,6 +15,10 @@ log_medication:
       example: "Vitamin D"
       selector:
         text:
+    once_per_day:
+      default: false
+      selector:
+        boolean:
 log_oral_care:
   fields:
     care_type:

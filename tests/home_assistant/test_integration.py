@@ -1,0 +1,233 @@
+"""Tests for the SparkyFitness Home Assistant integration (no Home Assistant instance)."""
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from homeassistant.util import dt as dt_util
+
+from custom_components.sparkyfitness import sensor as sensors
+from custom_components.sparkyfitness.api import (
+    SparkyFitnessAuthError,
+    SparkyFitnessError,
+    SparkyFitnessPermissionError,
+)
+from custom_components.sparkyfitness.coordinator import (
+    SparkyFitnessData,
+    _latest_sleep,
+    _normalize_workout,
+    _scaled,
+)
+
+from conftest import UUID
+
+COMPONENT = Path(__file__).resolve().parents[2] / "custom_components" / "sparkyfitness"
+
+
+def test_manifest_is_valid():
+    manifest = json.loads((COMPONENT / "manifest.json").read_text())
+    assert manifest["domain"] == "sparkyfitness" == COMPONENT.name
+    for key in ("name", "version", "documentation", "issue_tracker", "codeowners"):
+        assert manifest[key]
+    assert (COMPONENT / "brand" / "icon.png").exists()
+
+
+async def test_requests_are_authenticated_and_url_is_normalised(client, fake):
+    fake.responses[("GET", "/api/daily-summary")] = {"waterIntake": 1}
+    assert await client.get_daily_summary("2026-12-04") == {"waterIntake": 1}
+    call = fake.calls[0]
+    assert call["auth"] == "Bearer KEY123"
+    assert call["query"] == {"date": "2026-12-04"}
+
+
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        (401, SparkyFitnessAuthError),
+        (403, SparkyFitnessPermissionError),
+        (500, SparkyFitnessError),
+    ],
+)
+async def test_http_errors_map_to_exceptions(client, fake, status, error):
+    fake.status[("GET", "/api/daily-summary")] = status
+    with pytest.raises(error):
+        await client.get_daily_summary("2026-12-04")
+
+
+async def test_unreachable_server_is_an_error(client, fake):
+    client._base = "http://127.0.0.1:1"
+    with pytest.raises(SparkyFitnessError):
+        await client.get_current_fast()
+
+
+async def test_write_payloads(client, fake):
+    await client.log_water("2026-12-04", 250)
+    await client.log_oral_care("2026-12-04", "brushing")
+    await client.log_weight("2026-12-04", 72.4)
+    await client.log_mood("2026-12-04", 70, "ok")
+    await client.log_mood("2026-12-04", 60, None)
+    await client.log_medication(UUID)
+    bodies = {(c["method"], c["path"]): c["body"] for c in fake.writes()}
+    assert bodies[("POST", "/api/v2/measurements/water-intake/custom")] == {
+        "entry_date": "2026-12-04",
+        "water_ml": 250,
+    }
+    assert bodies[("POST", "/api/v2/oral-care/entries")] == {
+        "entry_date": "2026-12-04",
+        "care_type": "brushing",
+        "provider": "manual",
+    }
+    assert bodies[("POST", "/api/measurements/check-in")] == {
+        "entry_date": "2026-12-04",
+        "weight": 72.4,
+    }
+    assert bodies[("POST", "/api/v2/medications/entries")] == {
+        "medication_id": UUID,
+        "status": "taken",
+    }
+    moods = [c["body"] for c in fake.writes() if c["path"] == "/api/mood"]
+    assert moods == [
+        {"entry_date": "2026-12-04", "mood_value": 70, "notes": "ok"},
+        {"entry_date": "2026-12-04", "mood_value": 60},
+    ]
+
+
+async def test_resolve_medication_by_name_or_id(client, fake):
+    fake.responses[("GET", "/api/v2/medications")] = [{"id": UUID, "name": "Vitamin D"}]
+    assert await client.resolve_medication_id("  vitamin d ") == UUID
+    assert await client.resolve_medication_id(UUID) == UUID
+    with pytest.raises(SparkyFitnessError):
+        await client.resolve_medication_id("Aspirin")
+
+
+async def test_dose_already_taken_today(client, fake):
+    key = ("GET", "/api/v2/medications/entries")
+    fake.responses[key] = [{"status": "skipped"}]
+    assert not await client.medication_taken_today(UUID, "2026-12-04")
+    assert fake.calls[-1]["query"] == {
+        "fromDate": "2026-12-04",
+        "toDate": "2026-12-04",
+        "medicationId": UUID,
+    }
+    fake.responses[key] = [{"status": "skipped"}, {"status": "taken"}]
+    assert await client.medication_taken_today(UUID, "2026-12-04")
+    fake.responses[key] = [{"entry_type": "injection"}]
+    assert await client.medication_taken_today(UUID, "2026-12-04")
+
+
+async def test_fast_start_and_end(client, fake):
+    await client.start_fast("16:8")
+    start = fake.writes()[-1]
+    assert start["path"] == "/api/fasting/start"
+    assert start["body"]["fasting_type"] == "16:8"
+    assert datetime.fromisoformat(start["body"]["start_time"]).tzinfo is not None
+
+    fake.responses[("GET", "/api/fasting/current")] = {
+        "id": "f1",
+        "start_time": "2026-12-04T20:00:00+00:00",
+        "target_end_time": "2026-12-05T12:00:00+00:00",
+        "fasting_type": "16:8",
+    }
+    await client.end_fast()
+    end = fake.writes()[-1]
+    assert end["path"] == "/api/fasting/end"
+    assert end["body"]["id"] == "f1"
+    assert end["body"]["start_time"] == "2026-12-04T20:00:00+00:00"
+
+
+async def test_end_fast_without_a_running_fast(client, fake):
+    fake.responses[("GET", "/api/fasting/current")] = None
+    with pytest.raises(SparkyFitnessError):
+        await client.end_fast()
+    assert not fake.writes()
+
+
+async def test_last_workout_is_the_first_session(client, fake):
+    fake.responses[("GET", "/api/v2/exercise-entries/history")] = {
+        "sessions": [{"type": "individual", "name": "Run"}]
+    }
+    assert (await client.get_last_workout())["name"] == "Run"
+    assert fake.calls[-1]["query"] == {"page": "1", "pageSize": "1"}
+    fake.responses[("GET", "/api/v2/exercise-entries/history")] = {"sessions": []}
+    assert await client.get_last_workout() is None
+
+
+def test_macros_scale_by_quantity():
+    entry = {"serving_size": 100, "quantity": 150, "protein": 10}
+    assert _scaled(entry, "protein") == 15
+    assert _scaled({"serving_size": 0, "quantity": 1, "protein": 10}, "protein") == 0
+    assert _scaled({"serving_size": "x"}, "protein") == 0
+
+
+def test_latest_sleep_is_the_newest_night():
+    nights = [{"wake_time": "2026-12-03T07:00:00Z"}, {"wake_time": "2026-12-04T07:00:00Z"}]
+    assert _latest_sleep(nights) == nights[1]
+    assert _latest_sleep([]) is None
+
+
+def test_workouts_have_one_shape():
+    assert _normalize_workout(
+        {"type": "individual", "name": "Run", "entry_date": "2026-12-03",
+         "duration_minutes": 30, "calories_burned": 300}
+    ) == {"name": "Run", "date": "2026-12-03", "duration_minutes": 30, "calories": 300}
+    preset = _normalize_workout(
+        {"type": "preset", "name": "Legs", "entry_date": "2026-12-02",
+         "total_duration_minutes": 50,
+         "exercises": [{"calories_burned": 100}, {"calories_burned": 50.5}]}
+    )
+    assert preset["calories"] == 150.5 and preset["duration_minutes"] == 50
+    assert _normalize_workout(None) is None
+
+
+FULL = SparkyFitnessData(
+    summary={
+        "calorieBalance": {"eaten": 1200, "burned": 300, "remaining": 800, "goal": 2000},
+        "waterIntake": 750,
+        "exerciseSessions": [{}, {}],
+    },
+    fast={"start_time": "2026-12-04T20:00:00+00:00",
+          "target_end_time": "2026-12-05T12:00:00+00:00"},
+    totals={"protein": 15.0, "carbs": 30.0, "fat": 7.5},
+    check_in={"steps": 8123},
+    latest_check_in={"weight": 72.4, "body_fat_percentage": 18.2, "waist": 84,
+                     "muscle_mass_kg": 33.1, "resting_heart_rate": 58},
+    sleep={"duration_in_seconds": 28800, "time_asleep_in_seconds": 27000, "sleep_score": 81},
+    oral_care={"brushing_count": 2, "streak": 5, "goal_met": True},
+    mood={"mood_value": 70},
+    medications_taken=2,
+    last_workout={"name": "Run", "date": "2026-12-02", "duration_minutes": 30, "calories": 300},
+)
+
+
+def values(data):
+    return {s.key: s.value_fn(data) for s in sensors.SENSORS}
+
+
+def test_sensor_values(monkeypatch):
+    monkeypatch.setattr(dt_util, "now", lambda *a, **k: datetime(2026, 12, 4, 12, tzinfo=UTC))
+    v = values(FULL)
+    assert v["calories_eaten"] == 1200 and v["calorie_goal"] == 2000
+    assert v["protein"] == 15 and v["fat"] == 7.5
+    assert v["water"] == 750 and v["workouts_today"] == 2
+    assert v["weight"] == 72.4 and v["body_fat"] == 18.2 and v["steps"] == 8123
+    assert v["sleep_duration"] == 7.5 and v["sleep_score"] == 81
+    assert v["mood"] == 70 and v["brushes_today"] == 2 and v["brushing_streak"] == 5
+    assert v["medications_taken"] == 2
+    assert v["fast_started"].isoformat() == "2026-12-04T20:00:00+00:00"
+    assert v["last_workout"] == "Run"
+    assert v["last_workout_date"].isoformat() == "2026-12-02"
+    assert v["days_since_workout"] == 2
+    attrs = next(s for s in sensors.SENSORS if s.key == "last_workout").attrs_fn(FULL)
+    assert attrs == {"date": "2026-12-02", "duration_minutes": 30, "calories": 300}
+
+
+def test_missing_sources_give_unknown_not_errors():
+    empty = SparkyFitnessData(summary={}, fast=None,
+                              totals={"protein": 0, "carbs": 0, "fat": 0})
+    v = values(empty)
+    for key in ("weight", "body_fat", "steps", "sleep_duration", "mood", "brushes_today",
+                "medications_taken", "fast_started", "last_workout",
+                "last_workout_date", "days_since_workout", "calories_eaten"):
+        assert v[key] is None, key
+    assert v["workouts_today"] == 0

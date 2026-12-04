@@ -13,6 +13,9 @@ _UUID = re.compile(
 )
 
 
+TAKEN_STATUSES = ("taken", "prn_taken")
+
+
 class SparkyFitnessError(Exception):
     """Any failure talking to the server."""
 
@@ -77,6 +80,40 @@ class SparkyFitnessClient:
     async def get_check_in(self, day: str) -> dict[str, Any] | None:
         """The day's check-in row: weight (kg), steps, and so on."""
         return await self._request("GET", f"/api/measurements/check-in/{day}")
+
+    async def get_latest_check_in(self, day: str) -> dict[str, Any] | None:
+        """The newest check-in on or before the day: weight, body composition."""
+        return await self._request(
+            "GET",
+            "/api/measurements/check-in/latest-on-or-before-date",
+            params={"date": day},
+        )
+
+    async def get_last_workout(self) -> dict[str, Any] | None:
+        """The most recent workout session (newest first), or None."""
+        data = await self._request(
+            "GET",
+            "/api/v2/exercise-entries/history",
+            params={"page": "1", "pageSize": "1"},
+        )
+        sessions = (data or {}).get("sessions") or []
+        return sessions[0] if sessions else None
+
+    async def medication_taken_today(self, medication_id: str, day: str) -> bool:
+        """True when a dose of this medication is already logged as taken today."""
+        entries = (
+            await self._request(
+                "GET",
+                "/api/v2/medications/entries",
+                params={"fromDate": day, "toDate": day, "medicationId": medication_id},
+            )
+            or []
+        )
+        return any(
+            isinstance(e, dict)
+            and (e.get("status") in TAKEN_STATUSES or e.get("entry_type") == "injection")
+            for e in entries
+        )
 
     async def get_sleep(self, start: str, end: str) -> list[dict[str, Any]]:
         """Sleep entries between two days (YYYY-MM-DD)."""

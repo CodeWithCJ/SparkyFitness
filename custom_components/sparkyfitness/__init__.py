@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -17,6 +19,7 @@ from .const import (
     ATTR_MEDICATION,
     ATTR_MOOD_VALUE,
     ATTR_NOTES,
+    ATTR_ONCE_PER_DAY,
     ATTR_WEIGHT_KG,
     CONF_API_KEY,
     CONF_URL,
@@ -30,6 +33,8 @@ from .const import (
     SERVICE_START_FAST,
 )
 from .coordinator import SparkyFitnessCoordinator
+
+_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = ["sensor", "binary_sensor"]
 
@@ -100,6 +105,11 @@ def _register_services(hass: HomeAssistant) -> None:
     async def log_medication(call: ServiceCall) -> None:
         async def go(c: SparkyFitnessCoordinator) -> None:
             med_id = await c.client.resolve_medication_id(call.data[ATTR_MEDICATION])
+            if call.data[ATTR_ONCE_PER_DAY] and await c.client.medication_taken_today(
+                med_id, c.today()
+            ):
+                _LOGGER.debug("Dose already logged today; skipping")
+                return
             await c.client.log_medication(med_id)
 
         await run(go)
@@ -139,7 +149,12 @@ def _register_services(hass: HomeAssistant) -> None:
         DOMAIN,
         SERVICE_LOG_MEDICATION,
         log_medication,
-        schema=vol.Schema({vol.Required(ATTR_MEDICATION): cv.string}),
+        schema=vol.Schema(
+            {
+                vol.Required(ATTR_MEDICATION): cv.string,
+                vol.Optional(ATTR_ONCE_PER_DAY, default=False): cv.boolean,
+            }
+        ),
     )
     hass.services.async_register(
         DOMAIN,

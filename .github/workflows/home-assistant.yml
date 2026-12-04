@@ -8,12 +8,14 @@ on:
     paths:
       - "custom_components/**"
       - "hacs.json"
+      - "tests/home_assistant/**"
       - ".github/workflows/home-assistant.yml"
   push:
     branches: [main]
     paths:
       - "custom_components/**"
       - "hacs.json"
+      - "tests/home_assistant/**"
       - ".github/workflows/home-assistant.yml"
 permissions:
   contents: read
@@ -34,3 +36,14 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
+
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install homeassistant pytest pytest-asyncio
+      - run: python -m pytest tests/home_assistant
