@@ -3,10 +3,10 @@
   "name": "SparkyFitness",
   "codeowners": ["@Jerrys-modz"],
   "config_flow": true,
-  "documentation": "https://github.com/Jerrys-modz/SparkyFitness",
+  "documentation": "https://github.com/CodeWithCJ/SparkyFitness",
   "integration_type": "service",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/Jerrys-modz/SparkyFitness/issues",
+  "issue_tracker": "https://github.com/CodeWithCJ/SparkyFitness/issues",
   "requirements": [],
   "version": "0.2.0"
 }
