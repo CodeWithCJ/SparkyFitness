@@ -112,15 +112,16 @@ class SparkyFitnessClient:
 
     async def medication_taken_today(self, medication_id: str, day: str) -> bool:
         """True when a dose of this medication is already logged as taken today."""
-        entries = (
-            await self._request(
-                "GET",
-                "/api/v2/medications/entries",
-                params={"fromDate": day, "toDate": day, "medicationId": medication_id},
-            )
-            or []
+        entries = await self._request(
+            "GET",
+            "/api/v2/medications/entries",
+            params={"fromDate": day, "toDate": day, "medicationId": medication_id},
         )
-        return isinstance(entries, list) and any(is_dose_taken(e) for e in entries)
+        if not isinstance(entries, list):
+            # Only a list (even an empty one) can mean "no dose logged". An
+            # unreadable history must not look like one, or a second dose is logged.
+            raise SparkyFitnessError("Could not read today's doses; nothing was logged")
+        return any(is_dose_taken(e) for e in entries)
 
     async def get_sleep(self, start: str, end: str) -> list[dict[str, Any]]:
         """Sleep entries between two days (YYYY-MM-DD)."""

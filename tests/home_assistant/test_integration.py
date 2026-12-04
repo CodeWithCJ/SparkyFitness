@@ -271,7 +271,8 @@ async def test_odd_response_shapes_do_not_raise_attribute_errors(client, fake):
     with pytest.raises(SparkyFitnessError):
         await client.resolve_medication_id("Vitamin D")
     fake.responses[("GET", "/api/v2/medications/entries")] = {"unexpected": True}
-    assert await client.medication_taken_today(UUID, "2026-12-04") is False
+    with pytest.raises(SparkyFitnessError):
+        await client.medication_taken_today(UUID, "2026-12-04")
 
 
 def test_bad_calories_do_not_break_a_workout():
@@ -346,3 +347,32 @@ async def test_actions_need_control_of_a_sparkyfitness_entity():
         for handler in handlers.values():
             with pytest.raises(Unauthorized):
                 await handler(call)
+
+
+async def test_unreadable_dose_history_never_logs_a_second_dose(client, fake):
+    from homeassistant.exceptions import HomeAssistantError
+    from unittest.mock import MagicMock
+
+    from custom_components import sparkyfitness as integration
+
+    fake.responses[("GET", "/api/v2/medications/entries")] = {"unexpected": True}
+    handlers = {}
+    hass = MagicMock()
+    hass.services.has_service.return_value = False
+    hass.services.async_register.side_effect = (
+        lambda domain, name, handler, **kw: handlers.__setitem__(name, handler)
+    )
+    integration._register_services(hass)
+    coordinator = MagicMock()
+    coordinator.client = client
+    coordinator.today.return_value = "2026-12-04"
+    coordinator.async_request_refresh = MagicMock()
+    hass.config_entries.async_loaded_entries.return_value = [
+        MagicMock(runtime_data=coordinator)
+    ]
+    call = MagicMock()
+    call.context.user_id = None
+    call.data = {"medication": UUID, "once_per_day": True}
+    with pytest.raises(HomeAssistantError):
+        await handlers["log_medication"](call)
+    assert not fake.writes()
