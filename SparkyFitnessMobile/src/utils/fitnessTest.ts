@@ -411,3 +411,193 @@ export function inclineAdjustmentText(
     adjusted: fitnessTestResultText(t, test, unit),
   };
 }
+
+/** How often the watch adds a row to a run's distance series, in active seconds. */
+const WATCH_SERIES_INTERVAL_SECONDS = 10;
+
+/** What an outdoor run recorded on the watch gives the test, beside its route. */
+export interface WatchOutdoorRun {
+  /** The watch's own distance for the whole run. */
+  distanceMeters: number;
+  /** Clock time with pauses removed. */
+  activeSeconds: number;
+  /** True when the watch took the run through every step of the test's plan. */
+  planCompleted: boolean;
+  /** `[active seconds, cumulative metres]` about every 10 s, from the watch. */
+  distanceSeries: readonly (readonly number[])[];
+}
+
+/**
+ * Whether the run's distance series can place the 5 km mark: a row reaches it,
+ * or the last row is within one sampling interval of the run's end, so the
+ * closing point (the run's total) cannot include more than that of cooldown.
+ */
+function outdoorSeriesPlacesMark(run: WatchOutdoorRun): boolean {
+  if (run.distanceSeries.some((row) => row[1] >= FIVE_K_METERS)) return true;
+  const last = run.distanceSeries[run.distanceSeries.length - 1];
+  return (
+    last !== undefined &&
+    run.activeSeconds - last[0] <= WATCH_SERIES_INTERVAL_SECONDS
+  );
+}
+
+/**
+ * The test's measurement from an outdoor run recorded on the watch: read off
+ * the route like a phone recording. A 5K the watch completed counts even when
+ * the GPS route falls short of 5 km (dropouts, smoothing): the time is then
+ * the active time at which the watch's own distance series first reaches 5 km,
+ * never the whole run's time, since the watch keeps recording until the wearer
+ * finishes. The watch writes a closing row when an outdoor run ends, so the
+ * series reaches the run's total. A run from a watch that wrote none (an older
+ * build) and ended within one sampling interval of its last row has the run's
+ * total stand in for the mark (at most one interval of error).
+ * Without a completed plan, or a series that stops well short of 5 km, the run
+ * stays an ordinary run. Null otherwise.
+ */
+export function measureWatchOutdoorTest(
+  type: FitnessTestType,
+  run: WatchOutdoorRun,
+  points: readonly RecordedPoint[]
+): FitnessTestMeasurement | null {
+  const fromRoute = measureFitnessTest(type, points);
+  if (fromRoute || type !== '5k') return fromRoute;
+  if (
+    !run.planCompleted ||
+    !(run.activeSeconds > 0) ||
+    run.distanceMeters < FIVE_K_METERS ||
+    !outdoorSeriesPlacesMark(run)
+  ) {
+    return null;
+  }
+  const seconds = indoorSecondsAt(indoorCurve(run), FIVE_K_METERS);
+  if (seconds === null || !(seconds > 0)) return null;
+  return {
+    type,
+    distanceMeters: FIVE_K_METERS,
+    durationSeconds: Math.round(seconds),
+  };
+}
+
+/** What a treadmill run recorded on the watch gives the test: its totals and distance series. */
+export interface WatchIndoorRun {
+  /** Distance for the whole run, as the wearer confirmed it on the wrist. */
+  distanceMeters: number;
+  /** Clock time with pauses removed. */
+  activeSeconds: number;
+  /** True when the watch took the run through every step of the test's plan. */
+  planCompleted: boolean;
+  /**
+   * The figure the wearer typed from the treadmill display, when a treadmill
+   * correction was taken off it to give `distanceMeters`. The 5K is judged on
+   * this, so a correction cannot push a finished 5K under the line.
+   */
+  treadmillDisplayMeters?: number;
+  /** `[active seconds, cumulative metres]` about every 10 s, scaled to the distance above. */
+  distanceSeries: readonly (readonly number[])[];
+}
+
+/** The run's (seconds, metres) curve, from the start to the end, never going backwards. */
+function indoorCurve(run: WatchIndoorRun): [number, number][] {
+  const curve: [number, number][] = [[0, 0]];
+  for (const row of run.distanceSeries) {
+    const [seconds, meters] = row;
+    const last = curve[curve.length - 1];
+    if (
+      Number.isFinite(seconds) &&
+      Number.isFinite(meters) &&
+      seconds > last[0] &&
+      meters >= last[1] &&
+      seconds < run.activeSeconds
+    ) {
+      curve.push([seconds, meters]);
+    }
+  }
+  curve.push([
+    run.activeSeconds,
+    Math.max(run.distanceMeters, curve[curve.length - 1][1]),
+  ]);
+  return curve;
+}
+
+/** Metres covered after `seconds` of active time, read off the curve. */
+function indoorDistanceAt(curve: [number, number][], seconds: number): number {
+  for (let i = 1; i < curve.length; i++) {
+    if (curve[i][0] < seconds) continue;
+    const [t0, d0] = curve[i - 1];
+    const [t1, d1] = curve[i];
+    return t1 > t0 ? d0 + ((seconds - t0) / (t1 - t0)) * (d1 - d0) : d1;
+  }
+  return curve[curve.length - 1][1];
+}
+
+/** Active seconds when `meters` were reached, or null when the run never got that far. */
+function indoorSecondsAt(
+  curve: [number, number][],
+  meters: number
+): number | null {
+  for (let i = 1; i < curve.length; i++) {
+    if (curve[i][1] < meters) continue;
+    const [t0, d0] = curve[i - 1];
+    const [t1, d1] = curve[i];
+    return d1 > d0 ? t0 + ((meters - d0) / (d1 - d0)) * (t1 - t0) : t1;
+  }
+  return null;
+}
+
+/**
+ * Turns a treadmill run recorded on the watch into the test's measurement, so
+ * nothing has to be typed in afterwards: the distance and time at the test's
+ * own marks are read from the run's distance curve, the way a GPS recording
+ * is read from its route. The 5K counts when the run reached about 5 km
+ * (4.5 km or more on the treadmill's own display, since the wearer ends it
+ * when the treadmill shows 5 km), the
+ * Cooper and 30-minute tests when the clock ran out. Null otherwise, which
+ * leaves the run an ordinary run.
+ */
+export function measureWatchIndoorTest(
+  type: FitnessTestType,
+  run: WatchIndoorRun,
+  inclinePercent: number | null
+): FitnessTestMeasurement | null {
+  if (!(run.activeSeconds > 0) || !(run.distanceMeters > 0)) return null;
+  const curve = indoorCurve(run);
+  const extras = { inclinePercent, adjustForIncline: true };
+  if (type === '5k') {
+    // Indoors the 5K is a timed step, so `planCompleted` only says the clock
+    // reached the estimate: whether the 5K was finished is read off what the
+    // treadmill showed (the figure the wearer typed, else the watch's own).
+    const shownMeters = run.treadmillDisplayMeters ?? run.distanceMeters;
+    if (shownMeters < FIVE_K_METERS * 0.9) return null;
+    const seconds =
+      run.distanceMeters >= FIVE_K_METERS
+        ? indoorSecondsAt(curve, FIVE_K_METERS)
+        : run.activeSeconds;
+    if (seconds === null || !(seconds > 0)) return null;
+    return {
+      type,
+      distanceMeters: FIVE_K_METERS,
+      durationSeconds: Math.round(seconds),
+      ...extras,
+    };
+  }
+  if (type === 'cooper') {
+    if (run.activeSeconds < COOPER_SECONDS) return null;
+    return {
+      type,
+      distanceMeters: Math.round(indoorDistanceAt(curve, COOPER_SECONDS)),
+      durationSeconds: COOPER_SECONDS,
+      ...extras,
+    };
+  }
+  if (run.activeSeconds < THIRTY_MINUTE_SECONDS) return null;
+  const total = indoorDistanceAt(curve, THIRTY_MINUTE_SECONDS);
+  const split = indoorDistanceAt(curve, THIRTY_MINUTE_SPLIT_SECONDS);
+  if (!(split > 0) || split >= total) return null;
+  return {
+    type,
+    distanceMeters: Math.round(total),
+    splitDistanceMeters: Math.round(split),
+    durationSeconds: THIRTY_MINUTE_SECONDS,
+    ...extras,
+  };
+}
