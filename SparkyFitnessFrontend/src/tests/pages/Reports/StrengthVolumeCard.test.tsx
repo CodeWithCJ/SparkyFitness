@@ -1,7 +1,10 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import type { StrengthVolume } from '@workspace/shared';
+import type { ReactNode } from 'react';
+import { PreferencesProvider } from '@/contexts/PreferencesContext';
 import StrengthVolumeCard from '@/pages/Reports/StrengthVolumeCard';
+import { renderWithClient } from '@/tests/test-utils';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -23,11 +26,35 @@ jest.mock('react-i18next', () => ({
   }),
 }));
 
-jest.mock('@/contexts/PreferencesContext', () => ({
-  usePreferences: () => ({
-    formatDate: (date: string) => `formatted(${date})`,
-  }),
+const mockUser = { id: 'owner' };
+jest.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ user: mockUser, loading: false }),
 }));
+jest.mock('@/hooks/Settings/usePreferences', () => ({
+  preferencesOptions: {
+    user: () => ({
+      queryKey: ['user'],
+      queryFn: async () => ({
+        timezone: 'UTC',
+        time_format: 'HH:mm',
+        date_format: 'dd.MM.yyyy',
+        default_weight_unit: 'kg',
+        default_measurement_unit: 'cm',
+        default_distance_unit: 'km',
+      }),
+    }),
+    nutrients: () => ({ queryKey: ['nutrients'], queryFn: async () => [] }),
+  },
+  useUpdatePreferencesMutation: () => ({ mutateAsync: jest.fn() }),
+}));
+jest.mock('@/hooks/Settings/useWaterContainers', () => ({
+  useCreateWaterContainerMutation: () => ({ mutateAsync: jest.fn() }),
+  useSetPrimaryWaterContainerMutation: () => ({ mutateAsync: jest.fn() }),
+}));
+
+function render(ui: ReactNode) {
+  return renderWithClient(<PreferencesProvider>{ui}</PreferencesProvider>);
+}
 
 const BASE: StrengthVolume = {
   today: '2026-10-02',
@@ -89,7 +116,7 @@ describe('StrengthVolumeCard', () => {
     expect(screen.getByText(/Chest 6-7/)).toBeInTheDocument();
   });
 
-  it('formats the deload week start with the date preference', () => {
+  it('formats the deload week start with the date preference', async () => {
     render(
       <StrengthVolumeCard
         data={{
@@ -109,7 +136,7 @@ describe('StrengthVolumeCard', () => {
       />
     );
     expect(
-      screen.getByText('Next week (formatted(2026-10-05))')
+      await screen.findByText('Next week (05.10.2026)')
     ).toBeInTheDocument();
   });
 
