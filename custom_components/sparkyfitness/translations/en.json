@@ -1,0 +1,63 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to SparkyFitness",
+        "description": "Enter your server address and an API key (Settings > API keys). A read-only key gives sensors only; actions need a full-access key.",
+        "data": {
+          "url": "Server URL (for example https://sparky.example.com)",
+          "api_key": "API key"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot reach the server. Check the address.",
+      "invalid_auth": "The API key was rejected."
+    },
+    "abort": {
+      "already_configured": "This server is already set up."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "calories_eaten": { "name": "Calories eaten" },
+      "calories_remaining": { "name": "Calories remaining" },
+      "calories_burned": { "name": "Calories burned" },
+      "calorie_goal": { "name": "Calorie goal" },
+      "protein": { "name": "Protein" },
+      "carbs": { "name": "Carbs" },
+      "fat": { "name": "Fat" },
+      "water": { "name": "Water" },
+      "workouts_today": { "name": "Workouts today" }
+    },
+    "binary_sensor": {
+      "fasting": { "name": "Fasting" }
+    }
+  },
+  "services": {
+    "log_water": {
+      "name": "Log water",
+      "description": "Add a drink to today's water intake.",
+      "fields": { "amount_ml": { "name": "Amount (mL)", "description": "Millilitres drunk." } }
+    },
+    "log_medication": {
+      "name": "Log medication",
+      "description": "Record a dose as taken, by medication name or id.",
+      "fields": { "medication": { "name": "Medication", "description": "Name or id of the medication." } }
+    },
+    "log_oral_care": {
+      "name": "Log oral care",
+      "description": "Record an oral care session for today.",
+      "fields": { "care_type": { "name": "Type", "description": "For example brushing." } }
+    },
+    "start_fast": {
+      "name": "Start fast",
+      "description": "Start a fast now.",
+      "fields": { "fasting_type": { "name": "Fasting type", "description": "For example 16:8." } }
+    },
+    "end_fast": {
+      "name": "End fast",
+      "description": "End the running fast now."
+    }
+  }
+}

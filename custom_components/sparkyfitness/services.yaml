@@ -1,0 +1,31 @@
+log_water:
+  fields:
+    amount_ml:
+      required: true
+      example: 250
+      selector:
+        number:
+          min: 1
+          max: 5000
+          unit_of_measurement: mL
+log_medication:
+  fields:
+    medication:
+      required: true
+      example: "Vitamin D"
+      selector:
+        text:
+log_oral_care:
+  fields:
+    care_type:
+      example: brushing
+      selector:
+        text:
+start_fast:
+  fields:
+    fasting_type:
+      required: true
+      example: "16:8"
+      selector:
+        text:
+end_fast:
