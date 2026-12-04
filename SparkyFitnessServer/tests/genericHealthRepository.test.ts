@@ -468,3 +468,374 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
     });
   });
 });
+
+/** A client that answers by statement, so a test reads like the flow it checks. */
+function bloodPressureClient(options: {
+  stored?: Record<string, unknown> | null;
+  upsertRows?: unknown[];
+  failUpdateWith?: unknown;
+}) {
+  const statements: string[] = [];
+  const params: unknown[][] = [];
+  const query = vi.fn(async (text: string, values?: unknown[]) => {
+    const sql = text.trim();
+    statements.push(sql);
+    params.push(values ?? []);
+    if (sql.startsWith('SELECT source_provider')) {
+      return { rows: options.stored ? [options.stored] : [] };
+    }
+    if (sql.startsWith('UPDATE vitals_entries')) {
+      if (options.failUpdateWith) throw options.failUpdateWith;
+      return { rows: [{ id: 'v1' }] };
+    }
+    if (sql.startsWith('INSERT INTO vitals_entries')) {
+      return { rows: options.upsertRows ?? [{ id: 'row' }] };
+    }
+    return { rows: [] };
+  });
+  const client = { query, release: vi.fn() };
+  (getClient as ReturnType<typeof vi.fn>).mockResolvedValue(client);
+  const sqlStarting = (prefix: string) =>
+    statements.filter((statement) => statement.startsWith(prefix));
+  return { client, statements, params, sqlStarting };
+}
+
+const stored = (over: Record<string, unknown> = {}) => ({
+  source_provider: 'manual',
+  systolic_mmhg: '120',
+  diastolic_mmhg: '80',
+  ...over,
+});
+
+describe('editing a blood pressure reading', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('reads, checks and writes in one transaction with the row locked', async () => {
+    const { statements, client } = bloodPressureClient({ stored: stored() });
+    const result = await genericHealthRepo.updateBloodPressure(
+      'v1',
+      'user-1',
+      'user-1',
+      { systolic_mmhg: 130 }
+    );
+    expect(result.status).toBe('ok');
+    expect(statements[0]).toBe('BEGIN');
+    expect(statements[1]).toContain('FOR UPDATE');
+    expect(statements[2]).toMatch(/^UPDATE vitals_entries/);
+    expect(statements[3]).toBe('COMMIT');
+    expect(client.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an edit that leaves systolic at or below the stored diastolic, writing nothing', async () => {
+    const { statements } = bloodPressureClient({ stored: stored() });
+    const result = await genericHealthRepo.updateBloodPressure(
+      'v1',
+      'user-1',
+      'user-1',
+      { systolic_mmhg: 70 }
+    );
+    expect(result.status).toBe('invalid');
+    expect(statements).toEqual([
+      'BEGIN',
+      expect.stringContaining('FOR UPDATE'),
+      'ROLLBACK',
+    ]);
+  });
+
+  it('refuses an edit that raises diastolic to the stored systolic', async () => {
+    bloodPressureClient({ stored: stored() });
+    const result = await genericHealthRepo.updateBloodPressure(
+      'v1',
+      'user-1',
+      'user-1',
+      { diastolic_mmhg: 125 }
+    );
+    expect(result.status).toBe('invalid');
+  });
+
+  it('answers not_found and rolls back for a reading that is not there', async () => {
+    const { statements } = bloodPressureClient({ stored: null });
+    const result = await genericHealthRepo.updateBloodPressure(
+      'v1',
+      'user-1',
+      'user-1',
+      { note: 'x' }
+    );
+    expect(result.status).toBe('not_found');
+    expect(statements.at(-1)).toBe('ROLLBACK');
+  });
+
+  it('rolls back and answers duplicate when the new time is taken', async () => {
+    const { statements } = bloodPressureClient({
+      stored: stored(),
+      failUpdateWith: { code: '23505', constraint: 'uq_vitals_entry' },
+    });
+    const result = await genericHealthRepo.updateBloodPressure(
+      'v1',
+      'user-1',
+      'user-1',
+      { timestamp: new Date('2026-11-20T08:00:00Z') }
+    );
+    expect(result.status).toBe('duplicate');
+    expect(statements.at(-1)).toBe('ROLLBACK');
+  });
+
+  it('rolls back and rethrows any other failure', async () => {
+    const { statements } = bloodPressureClient({
+      stored: stored(),
+      failUpdateWith: new Error('db down'),
+    });
+    await expect(
+      genericHealthRepo.updateBloodPressure('v1', 'user-1', 'user-1', {
+        note: 'x',
+      })
+    ).rejects.toThrow('db down');
+    expect(statements.at(-1)).toBe('ROLLBACK');
+  });
+
+  describe('a synced reading', () => {
+    const syncedRow = stored({ source_provider: 'healthkit' });
+
+    it("takes arm, position, pulse and a note, and remembers each as the person's", async () => {
+      const { sqlStarting, params } = bloodPressureClient({
+        stored: syncedRow,
+      });
+      const result = await genericHealthRepo.updateBloodPressure(
+        'v1',
+        'user-1',
+        'user-1',
+        {
+          arm: 'left',
+          body_position: 'sitting',
+          pulse_bpm: 64,
+          note: 'rested',
+        }
+      );
+      expect(result.status).toBe('ok');
+      const [update] = sqlStarting('UPDATE vitals_entries');
+      expect(update).toContain('context_overrides');
+      expect(update).not.toContain('systolic_mmhg =');
+      const updateParams = params.find((p) => Array.isArray(p.at(-1)));
+      expect(updateParams?.at(-1)).toEqual([
+        'pulse_bpm',
+        'arm',
+        'body_position',
+        'note',
+      ]);
+    });
+
+    it('remembers a cleared field too, so a later sync does not bring it back', async () => {
+      const { params } = bloodPressureClient({ stored: syncedRow });
+      await genericHealthRepo.updateBloodPressure('v1', 'user-1', 'user-1', {
+        arm: null,
+        note: null,
+      });
+      const updateParams = params.find((p) => Array.isArray(p.at(-1)));
+      expect(updateParams?.at(-1)).toEqual(['arm', 'note']);
+      // The nulls themselves are written.
+      expect(updateParams).toContain(null);
+    });
+
+    it('does not mark context the change leaves alone', async () => {
+      const { sqlStarting } = bloodPressureClient({ stored: syncedRow });
+      await genericHealthRepo.updateBloodPressure('v1', 'user-1', 'user-1', {
+        timestamp: undefined,
+      } as never);
+      expect(sqlStarting('UPDATE vitals_entries')[0] ?? '').not.toContain(
+        'context_overrides = ARRAY'
+      );
+    });
+
+    it('keeps its measured values and time', async () => {
+      for (const changes of [
+        { systolic_mmhg: 120 },
+        { diastolic_mmhg: 70 },
+        { timestamp: new Date('2026-11-20T08:00:00Z') },
+        { entry_date: '2026-11-20' },
+      ]) {
+        const { sqlStarting } = bloodPressureClient({ stored: syncedRow });
+        const result = await genericHealthRepo.updateBloodPressure(
+          'v1',
+          'user-1',
+          'user-1',
+          changes
+        );
+        expect(result.status).toBe('not_editable');
+        expect(sqlStarting('UPDATE vitals_entries')).toHaveLength(0);
+      }
+    });
+  });
+});
+
+describe('bulk upsert of vitals', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const entry = (over: Record<string, unknown> = {}) => ({
+    user_id: 'user-1',
+    entry_date: '2026-11-20',
+    timestamp: new Date('2026-11-20T08:00:00Z'),
+    source_provider: 'garmin',
+    ...over,
+  });
+
+  it('drops an impossible value instead of aborting the batch', async () => {
+    const { client } = bloodPressureClient({});
+    await genericHealthRepo.bulkUpsertVitals('user-1', 'user-1', [
+      entry({ systolic_mmhg: 310, diastolic_mmhg: 80 }),
+      entry({
+        timestamp: new Date('2026-11-20T09:00:00Z'),
+        systolic_mmhg: 120,
+        diastolic_mmhg: 80,
+      }),
+    ]);
+    const calls = client.query.mock.calls;
+    expect(calls).toHaveLength(2);
+    // Parameters 4 and 5 are systolic and diastolic.
+    expect(calls[0]?.[1]?.[3]).toBeNull();
+    expect(calls[0]?.[1]?.[4]).toBe(80);
+    expect(calls[1]?.[1]?.[3]).toBe(120);
+  });
+
+  it('skips a pair whose systolic is not above diastolic and goes on with the rest', async () => {
+    const { client } = bloodPressureClient({});
+    const written = await genericHealthRepo.bulkUpsertVitals(
+      'user-1',
+      'user-1',
+      [
+        entry({ systolic_mmhg: 80, diastolic_mmhg: 90 }),
+        entry({
+          timestamp: new Date('2026-11-20T09:00:00Z'),
+          systolic_mmhg: 120,
+          diastolic_mmhg: 80,
+        }),
+      ]
+    );
+    expect(client.query).toHaveBeenCalledTimes(1);
+    expect(written).toHaveLength(1);
+  });
+
+  it('keeps the merged row valid in the statement, so one rejected merge cannot stop the batch', async () => {
+    const { client } = bloodPressureClient({});
+    await genericHealthRepo.bulkUpsertVitals('user-1', 'user-1', [
+      entry({ diastolic_mmhg: 90 }),
+    ]);
+    const sql = String(client.query.mock.calls[0]?.[0]);
+    expect(sql).toMatch(/DO UPDATE SET[\s\S]*WHERE/);
+    expect(sql).toContain(
+      'COALESCE(EXCLUDED.systolic_mmhg, vitals_entries.systolic_mmhg)'
+    );
+    expect(sql).toContain(
+      '> COALESCE(EXCLUDED.diastolic_mmhg, vitals_entries.diastolic_mmhg)'
+    );
+  });
+
+  it('leaves a stored reading out of the result when its merge was refused', async () => {
+    bloodPressureClient({ upsertRows: [] });
+    const written = await genericHealthRepo.bulkUpsertVitals(
+      'user-1',
+      'user-1',
+      [entry({ diastolic_mmhg: 90 })]
+    );
+    expect(written).toEqual([]);
+  });
+
+  it('keeps what the person set or cleared (pulse, arm, position, note) over a sync', async () => {
+    const { client } = bloodPressureClient({});
+    await genericHealthRepo.bulkUpsertVitals('user-1', 'user-1', [
+      entry({
+        systolic_mmhg: 122,
+        diastolic_mmhg: 79,
+        pulse_bpm: 64,
+        arm: 'left',
+        body_position: 'sitting',
+        note: 'morning',
+      }),
+    ]);
+    const sql = String(client.query.mock.calls[0]?.[0]);
+    for (const field of ['pulse_bpm', 'arm', 'body_position', 'note']) {
+      expect(sql).toContain(
+        `'${field}' = ANY(vitals_entries.context_overrides)`
+      );
+    }
+    expect(client.query.mock.calls[0]?.[1]?.slice(12)).toEqual([
+      'left',
+      'sitting',
+      'morning',
+    ]);
+  });
+});
+
+describe('finding a nearby blood pressure reading', () => {
+  it('returns the stored instant of the nearest reading of a source', async () => {
+    const { client } = bloodPressureClient({});
+    client.query.mockResolvedValueOnce({
+      rows: [{ timestamp: '2026-11-20T08:00:00.000Z' }],
+    });
+    const found = await genericHealthRepo.findNearbyBloodPressureTimestamp(
+      'user-1',
+      'user-1',
+      'withings',
+      new Date('2026-11-20T08:00:12Z'),
+      30,
+      { systolic: 120, diastolic: 80 }
+    );
+    expect(found).toEqual(new Date('2026-11-20T08:00:00.000Z'));
+    expect(client.query.mock.calls[0]?.[1]).toEqual([
+      'user-1',
+      'withings',
+      new Date('2026-11-20T08:00:12Z'),
+      30,
+      120,
+      80,
+    ]);
+  });
+
+  it('only matches a stored reading whose values agree with the incoming ones', async () => {
+    const { client } = bloodPressureClient({});
+    client.query.mockResolvedValueOnce({ rows: [] });
+    await genericHealthRepo.findNearbyBloodPressureTimestamp(
+      'user-1',
+      'user-1',
+      'withings',
+      new Date('2026-11-20T08:00:12Z'),
+      30,
+      { systolic: 131, diastolic: null }
+    );
+    const sql = String(client.query.mock.calls[0]?.[0]);
+    // Two cuff readings seconds apart are two readings: a different stored
+    // value is not the same reading, and a missing half does not block a match.
+    expect(sql).toContain('systolic_mmhg IS NULL OR $5::numeric IS NULL');
+    expect(sql).toContain('diastolic_mmhg IS NULL OR $6::numeric IS NULL');
+    expect(client.query.mock.calls[0]?.[1]?.slice(4)).toEqual([131, null]);
+  });
+});
+
+describe('deleting a blood pressure reading', () => {
+  it('clears only the blood pressure of a row that also holds another vital', async () => {
+    const { client } = bloodPressureClient({});
+    client.query.mockResolvedValueOnce({ rows: [{ n: '1' }] });
+    const deleted = await genericHealthRepo.deleteBloodPressure(
+      'v1',
+      'user-1',
+      'user-1'
+    );
+    expect(deleted).toBe(true);
+    const sql = String(client.query.mock.calls[0]?.[0]);
+    // Glucose and temperature rows are cleared, never deleted.
+    expect(sql).toContain('blood_glucose_mgdl IS NOT NULL');
+    expect(sql).toContain('body_temperature_celsius IS NOT NULL');
+    expect(sql).toContain('SET systolic_mmhg = NULL');
+    expect(sql).toContain("context_overrides = '{}'");
+    expect(sql).toContain('WHERE v.id = t.id AND NOT t.keep');
+    expect(client.query.mock.calls[0]?.[1]).toEqual(['v1', 'user-1']);
+  });
+
+  it('answers false when there is no such reading', async () => {
+    const { client } = bloodPressureClient({});
+    client.query.mockResolvedValueOnce({ rows: [{ n: '0' }] });
+    expect(
+      await genericHealthRepo.deleteBloodPressure('v1', 'user-1', 'user-1')
+    ).toBe(false);
+    expect(client.release).toHaveBeenCalled();
+  });
+});

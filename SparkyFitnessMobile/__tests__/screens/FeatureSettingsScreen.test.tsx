@@ -165,6 +165,7 @@ describe('FeatureSettingsScreen', () => {
         /Only this app\. The website has its own switch\./
       )
     ).toBeTruthy();
+    expect(screen.getByLabelText('Blood pressure').props.value).toBe(true);
   });
 
   it('turns lab results off in this app', () => {
@@ -205,7 +206,7 @@ describe('FeatureSettingsScreen', () => {
     ).toBeTruthy();
   });
 
-  it('lists the Health features in the registry order', () => {
+  it('lists the features in the registry order', () => {
     renderScreen();
     const rows = screen
       .queryAllByTestId(/^feature-row-/)
@@ -214,9 +215,101 @@ describe('FeatureSettingsScreen', () => {
       'feature-row-cycle',
       'feature-row-medications',
       'feature-row-labResults',
+      'feature-row-immunizations',
+      'feature-row-bloodPressure',
       'feature-row-oralCare',
+      'feature-row-fasting',
+      'feature-row-mindfulness',
       'feature-row-aiCoaches',
     ]);
+  });
+
+  it('lists fasting under Nutrition, on by default, for this app only', () => {
+    renderScreen();
+    const toggle = screen.getByLabelText('Fasting');
+    expect(toggle.props.value).toBe(true);
+    expect(toggle.props.disabled).toBe(false);
+    const row = featureRow('fasting');
+    expect(
+      row.getByText(/^Time your fasts, with a goal, a history and a report\./)
+    ).toBeTruthy();
+    expect(
+      row.getByText(
+        /While it is off, goal alerts stop and come back when you turn it on; a fast already running keeps running\./
+      )
+    ).toBeTruthy();
+    expect(
+      row.getByText(/Only this app\. The website has its own switch\./)
+    ).toBeTruthy();
+    // Its own group, between Health and Wellbeing.
+    const text = JSON.stringify(screen.toJSON());
+    const nutrition = text.indexOf('"Nutrition"');
+    expect(nutrition).toBeGreaterThan(text.indexOf('"Health"'));
+    expect(nutrition).toBeLessThan(text.indexOf('"Fasting"'));
+    expect(text.indexOf('"Fasting"')).toBeLessThan(text.indexOf('"Wellbeing"'));
+  });
+
+  it('turns fasting off in this app, and back on', () => {
+    const { unmount } = renderScreen();
+    fireEvent(
+      screen.getByTestId('feature-switch-fasting'),
+      'valueChange',
+      false
+    );
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('fasting', false);
+    unmount();
+
+    mockFeaturesOff = new Set<FeatureKey>(['fasting']);
+    renderScreen();
+    const toggle = screen.getByTestId('feature-switch-fasting');
+    expect(toggle.props.value).toBe(false);
+    // Only fasting is off.
+    expect(screen.getByTestId('feature-switch-oralCare').props.value).toBe(
+      true
+    );
+    fireEvent(toggle, 'valueChange', true);
+    expect(mockSetFeatureOn).toHaveBeenLastCalledWith('fasting', true);
+  });
+
+  it.each([
+    ['the choices load', { state: 'loading', isPending: false }],
+    ['a change is saving', { state: 'ready', isPending: true }],
+  ] as const)('cannot switch fasting while %s', (_label, choice) => {
+    mockChoice = choice;
+    renderScreen();
+    expect(screen.getByTestId('feature-switch-fasting').props.disabled).toBe(
+      true
+    );
+  });
+
+  it('lists mindfulness, on by default', () => {
+    renderScreen();
+    const toggle = screen.getByLabelText('Mindfulness');
+    expect(toggle.props.value).toBe(true);
+    expect(toggle.props.disabled).toBe(false);
+    expect(
+      featureRow('mindfulness').getByText(
+        /Log breathing and meditation sessions, with a breathing pacer and a meditation timer\./
+      )
+    ).toBeTruthy();
+  });
+
+  it('turns mindfulness off in this app, and back on', () => {
+    const { unmount } = renderScreen();
+    fireEvent(
+      screen.getByTestId('feature-switch-mindfulness'),
+      'valueChange',
+      false
+    );
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('mindfulness', false);
+    unmount();
+
+    mockFeaturesOff = new Set<FeatureKey>(['mindfulness']);
+    renderScreen();
+    const toggle = screen.getByTestId('feature-switch-mindfulness');
+    expect(toggle.props.value).toBe(false);
+    fireEvent(toggle, 'valueChange', true);
+    expect(mockSetFeatureOn).toHaveBeenLastCalledWith('mindfulness', true);
   });
 
   it('lists oral care, on by default, and says brushing reminders follow it', () => {

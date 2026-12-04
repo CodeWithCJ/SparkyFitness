@@ -161,6 +161,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `lab_markers` | A user's own lab markers with optional default reference range (built-in markers are defined in `@workspace/shared`) |
 | `lab_results` | Lab results with their own unit and reference range, for built-in or custom markers |
 | `lab_reports` | One imported lab report (a PDF or photo read into results); results link to it with `report_id`, and the report itself is not stored. `client_request_id` makes a retried import save once |
+| `immunizations` | One vaccine a person has had (name, date, dose, lot, administered by, optional next-due date) |
 | `user_custom_moods` | User-defined mood tags (icon/color) |
 | `medications` | Custom medication inventory lists |
 | `medication_schedules` | Reminders and schedules for medications |
@@ -212,13 +213,14 @@ Written only by the server (owner pool) after `services/challengeService.ts` has
 | Table | Purpose |
 |-------|---------|
 | `profiles` | User full name, height, display metrics |
-| `user_preferences` | Unit, formatting, chart display, heart rate zone and optional feature (`feature_choices`, per platform) preferences |
+| `user_preferences` | Unit, formatting, chart display, heart rate zone, weight trend smoothing (`weight_trend_smoothing`, `weight_trend_ema_alpha`, display only) and optional feature (`feature_choices`, per platform) preferences |
 | `user_nutrient_display_preferences` | Nutrient column display preferences |
 | `user_meal_visibilities` | Visibility settings for meals |
 | `user_goals` | Active daily calorie/macro goals |
 | `user_custom_nutrients` | Custom nutrient definitions |
 | `user_nutrient_goal_preferences` | Per-user minimum/maximum/target goal direction override per nutrient (predefined or custom) |
 | `user_water_containers` | Configured container sizes |
+| `custom_reports` | A person's saved Custom reports (Reports > Custom, web): a name and a validated JSON config of up to six metric or formula series, chart options and bucket. Owner-only, up to 50 per person, names unique per person |
 | `user_calorie_rule_history` | Calorie settings in force from each change on, so past days keep their target |
 | `user_dashboard_layouts` | Rearranged dashboard widget positions, and the main web tabs a person hid (`page_key` `web-tabs`) |
 | `user_medication_display_preferences` | GLP-1/Medication display preferences |

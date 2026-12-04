@@ -43,8 +43,10 @@ interface ChoiceChange {
 
 /**
  * Turns one feature on or off in this app. Saves run one at a time, so a
- * quick off and on lands in order; each cancels a read already on its way (it
- * answers with the choices from before). A change goes to the account it was
+ * quick off and on lands in order; each cancels a read already on its way
+ * when the change is made, and one still on its way when it answers (either
+ * may answer with the choices from before), then reads them again if it
+ * dropped one. A change goes to the account it was
  * made for, never one switched to meanwhile, and an answer that arrives after
  * another account or server took over is dropped. `useAuth` clears the cache
  * on a switch, mutations included, so a save still queued then is not sent.
@@ -73,8 +75,20 @@ export function useSetMobileFeatureChoice() {
       await queryClient.cancelQueries({ queryKey: featureChoicesQueryKey });
     },
     onSuccess: (data, change) => {
-      if (change.started.isCurrent()) {
-        queryClient.setQueryData(featureChoicesQueryKey, data);
+      if (!change.started.isCurrent()) return;
+      // A read started while the change was being sent may answer with the
+      // choices from before it, and would replace these: it is dropped. The
+      // server may also have answered it after the change, with something
+      // newer (made on another phone meanwhile), so the choices are read
+      // again; that read starts after the change was saved.
+      const dropsARead =
+        queryClient.isFetching({ queryKey: featureChoicesQueryKey }) > 0;
+      void queryClient.cancelQueries({ queryKey: featureChoicesQueryKey });
+      queryClient.setQueryData(featureChoicesQueryKey, data);
+      if (dropsARead) {
+        void queryClient.invalidateQueries({
+          queryKey: featureChoicesQueryKey,
+        });
       }
     },
     onError: showSaveFailed,

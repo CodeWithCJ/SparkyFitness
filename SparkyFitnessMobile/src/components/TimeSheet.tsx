@@ -12,7 +12,11 @@ import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
 import Button from './ui/Button';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import { usePreferences } from '../hooks/usePreferences';
 import {
   is12HourTimeFormat,
@@ -67,6 +71,7 @@ const TimeSheet = forwardRef<TimeSheetRef, TimeSheetProps>(
     const { t } = useTranslation();
     const { preferences } = usePreferences();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
+    const { sheetStyle } = useSheetEdgeInsets();
 
     const use12Hours = is12HourTimeFormat(
       timeFormat !== undefined ? timeFormat : preferences?.time_format
@@ -135,6 +140,7 @@ const TimeSheet = forwardRef<TimeSheetRef, TimeSheetProps>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
+        style={sheetStyle}
         enableDynamicSizing
         enableContentPanningGesture={Platform.OS !== 'android'}
         backdropComponent={renderBackdrop}

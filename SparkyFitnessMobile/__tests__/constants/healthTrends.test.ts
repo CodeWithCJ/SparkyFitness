@@ -1,5 +1,6 @@
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 import {
+  HEALTH_TREND_FEATURES,
   HEALTH_TREND_KEYS,
   HEALTH_TREND_LABELS,
 } from '../../src/constants/healthTrends';
@@ -23,6 +24,8 @@ describe('healthTrends registry', () => {
       vo2max: 'VO2 max',
       heartRate: 'Resting Heart Rate',
       mood: 'Mood',
+      bloodPressure: 'Blood pressure',
+      expenditure: 'Expenditure',
     };
 
     for (const key of HEALTH_TREND_KEYS) {
@@ -46,5 +49,9 @@ describe('healthTrends registry', () => {
       HEALTH_TREND_KEYS.indexOf('vo2max') + 1
     );
     expect(HEALTH_TREND_LABELS.mood(i18n.t)).toBe('Mood');
+  });
+
+  test('blood pressure follows its optional feature, and no other graph does', () => {
+    expect(HEALTH_TREND_FEATURES).toEqual({ bloodPressure: 'bloodPressure' });
   });
 });

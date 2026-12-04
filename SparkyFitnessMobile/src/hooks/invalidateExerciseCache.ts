@@ -8,6 +8,7 @@ import {
   dailySummaryQueryKey,
   workoutSessionQueryKeyRoot,
   workoutLocationsQueryKey,
+  strengthVolumeRootQueryKey,
   trainingCalendarRootQueryKey,
   trainingLoadRootQueryKey,
   fitnessFatigueRootQueryKey,
@@ -34,6 +35,9 @@ export function invalidateExerciseCache(
   });
   void queryClient.invalidateQueries({
     queryKey: [...exerciseStatsQueryKeyRoot],
+  });
+  void queryClient.invalidateQueries({
+    queryKey: [...strengthVolumeRootQueryKey],
   });
   void queryClient.invalidateQueries({
     queryKey: dailySummaryQueryKey(entryDate),

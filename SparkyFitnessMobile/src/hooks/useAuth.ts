@@ -23,6 +23,7 @@ import { clearBackgroundWater } from '../services/backgroundWater';
 import { refreshClientCertificateHosts } from '../services/clientCertificate';
 import { clearAndroidWidgetSnapshots } from '../services/androidWidgetSyncService';
 import { cancelMedicationRemindersForAccountChange } from '../services/medicationReminderService';
+import { cancelImmunizationRemindersForAccountChange } from '../services/immunizationReminderService';
 import {
   cancelChallengeWeekNotifications,
   dismissDeliveredChallengeWeekNotifications,
@@ -101,6 +102,14 @@ export function useAuth() {
       void cancelMedicationRemindersForAccountChange().catch((err: unknown) => {
         addLog(`Failed to cancel the medication reminders: ${err}`, 'WARNING');
       });
+      // Vaccine reminders name the previous account's vaccines and are kept
+      // while the new account's records load, so they go here too, in their
+      // own queue, before any await.
+      void cancelImmunizationRemindersForAccountChange().catch(
+        (err: unknown) => {
+          addLog(`Failed to cancel the vaccine reminders: ${err}`, 'WARNING');
+        }
+      );
       // Data saved for offline use belongs to the previous account too; the
       // next refresh downloads the new one's. Waiting uploads are kept and
       // stay with the account that made them.

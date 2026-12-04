@@ -1,4 +1,5 @@
 import { findFoodByExactName } from './tools/foodNameResolution.js';
+import { splitIdList } from './tools/schemas/food.js';
 import foodRepository from '../models/foodRepository.js';
 import { getExerciseEntryById } from '../models/exerciseEntry.js';
 import { getWorkoutPresetById } from '../models/workoutPresetRepository.js';
@@ -167,6 +168,46 @@ async function summarize(
             ? row(await foodRepository.getFoodById(id('food_id'), userId))
             : undefined;
           phrase = `Rewrite all diary entries of ${(food && describe(food)) || 'this food'}`;
+        } else if (action === 'merge_foods' && id('keep_food_id')) {
+          const keepId = id('keep_food_id').toLowerCase();
+          const listed = splitIdList(args.remove_food_ids);
+          const removeIds = [
+            ...new Set(
+              (Array.isArray(listed) ? listed : [])
+                .map((value) => text(value).toLowerCase())
+                .filter((value) => value && value !== keepId)
+            ),
+          ];
+          const keep = row(await foodRepository.getFoodById(keepId, userId));
+          const names = (
+            await Promise.all(
+              removeIds
+                .slice(0, 2)
+                .map(async (foodId) =>
+                  describe(
+                    row(await foodRepository.getFoodById(foodId, userId)) ?? {}
+                  )
+                )
+            )
+          ).filter(Boolean);
+          const rest = removeIds.length - names.length;
+          if (rest > 0) {
+            names.push(
+              `${rest} ${names.length > 0 ? 'other ' : ''}food${rest === 1 ? '' : 's'}`
+            );
+          }
+          // Shorten each side on its own so the summary's 80-character cut
+          // never drops the kept food.
+          const clip = (value: string, max: number) => {
+            const flat = value.replace(/\s+/g, ' ').trim();
+            return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+          };
+          const kept = clip((keep && describe(keep)) || 'the kept food', 30);
+          const removed = clip(
+            names.join(', ') || 'the duplicates',
+            80 - 'Delete , merged into '.length - kept.length
+          );
+          phrase = `Delete ${removed}, merged into ${kept}`;
         } else if (['delete_food', 'set_food_notes'].includes(action)) {
           target = row(
             id('food_id')

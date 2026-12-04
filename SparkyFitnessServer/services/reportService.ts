@@ -46,6 +46,14 @@ import {
   weekStartOf,
   TRAINING_CONSISTENCY_WEEKS,
   type TrainingConsistency,
+  buildMuscleVolume,
+  suggestDeload,
+  DELOAD_HISTORY_WEEKS,
+  WEEKLY_HARD_SETS_MIN,
+  WEEKLY_HARD_SETS_MAX,
+  type StrengthVolume,
+  isPlannedEntryRow,
+  type PlannedEntryRowInput,
 } from '@workspace/shared';
 import { ageOnDay } from '../utils/dateHelpers.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -1169,6 +1177,81 @@ async function getRunningEstimates(
   }
 }
 
+/** The fields of a diary row the planned-row filter reads. */
+type PlannedCheckEntry = {
+  exercise_name?: string;
+  exercise_source?: string | null;
+  edited?: boolean;
+  sets?: PlannedEntryRowInput['sets'];
+  session?: PlannedEntryRowInput['session'];
+};
+
+/**
+ * Weekly hard sets per muscle for this and last week, and whether a lighter
+ * week is worth taking. Reads a fixed window of recent weeks in the user's
+ * timezone and week start; it changes nothing.
+ */
+async function getStrengthVolume(
+  authenticatedUserId: string,
+  targetUserId: string
+): Promise<StrengthVolume> {
+  try {
+    const timezone = await loadUserTimezone(targetUserId);
+    const today = todayInZone(timezone);
+    const firstDayOfWeek = await loadFirstDayOfWeek(targetUserId);
+    const startDate = addDays(
+      weekStartOf(today, firstDayOfWeek),
+      -7 * (DELOAD_HISTORY_WEEKS - 1)
+    );
+    const [allEntries, bodyWeights, recovery] = await Promise.all([
+      reportRepository.getExerciseEntries(targetUserId, startDate, today),
+      reportRepository.getBodyWeightReadings(targetUserId, startDate, today),
+      reportRepository.getRecoveryReadings(
+        targetUserId,
+        addDays(today, -35),
+        today
+      ),
+    ]);
+    // Synced calorie summaries are logged as exercise entries but are not
+    // workouts, and a plan-prefilled workout nobody has started is planned,
+    // not done (the shared rule challenges and trend charts count by).
+    const entries = allEntries.filter(
+      (entry: PlannedCheckEntry) =>
+        entry.exercise_name !== 'Active Calories' &&
+        !isPlannedEntryRow({
+          source: entry.exercise_source ?? null,
+          edited: entry.edited ?? false,
+          sets: entry.sets ?? null,
+          session: entry.session ?? null,
+        })
+    );
+    const volume = buildMuscleVolume(entries, today, firstDayOfWeek);
+    return {
+      today,
+      firstDayOfWeek,
+      thisWeekStart: volume.thisWeekStart,
+      lastWeekStart: volume.lastWeekStart,
+      range: { min: WEEKLY_HARD_SETS_MIN, max: WEEKLY_HARD_SETS_MAX },
+      muscles: volume.rows,
+      deload: suggestDeload({
+        entries,
+        today,
+        firstDayOfWeek,
+        bodyWeights,
+        recovery,
+      }),
+    };
+  } catch (error) {
+    log(
+      'error',
+      `Error building strength volume for user ${targetUserId} by ${authenticatedUserId}:`,
+      error
+    );
+    throw error;
+  }
+}
+
+export { getStrengthVolume };
 export { getTrainingConsistency };
 export { getTrainingLoad };
 export { getFitnessFatigue };
@@ -1180,6 +1263,7 @@ export default {
   getNutritionTrendsWithGoals,
   getExerciseDashboardData,
   getTrainingConsistency,
+  getStrengthVolume,
   getTrainingLoad,
   getFitnessFatigue,
   getRecoveryScore,

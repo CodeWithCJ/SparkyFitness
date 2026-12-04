@@ -7,6 +7,7 @@ import {
 import {
   hasUsableOffCoreNutrition,
   mapOpenFoodFactsProduct,
+  isPublicOpenFoodFactsHost,
   searchOpenFoodFacts,
   searchOpenFoodFactsByBarcodeFields,
 } from '../integrations/openfoodfacts/openFoodFactsService.js';
@@ -1985,6 +1986,30 @@ describe('openFoodFactsService', () => {
       );
     });
 
+    it('uses Search-a-licious for an Open Food Facts country site', async () => {
+      // @ts-expect-error mocked provider resolver
+      resolveOpenFoodFactsProvider.mockResolvedValue({
+        session: null,
+        baseUrl: 'https://au.openfoodfacts.org',
+      });
+      fetchMock.mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({ hits: [], page: 1, page_size: 20, count: 0 }),
+      });
+
+      await searchOpenFoodFacts('popcorn', 1, 'en', 'user-A', 'prov-1');
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://search.openfoodfacts.org/search',
+        expect.any(Object)
+      );
+      expect(fetchMock).not.toHaveBeenCalledWith(
+        expect.stringContaining('/cgi/search.pl'),
+        expect.any(Object)
+      );
+    });
+
     it('falls back to the public default URL when no provider/base_url is configured', async () => {
       // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
       fetch.mockResolvedValue({
@@ -2000,6 +2025,28 @@ describe('openFoodFactsService', () => {
         'https://search.openfoodfacts.org/search',
         expect.any(Object)
       );
+    });
+  });
+
+  describe('isPublicOpenFoodFactsHost', () => {
+    it.each([
+      'https://world.openfoodfacts.org',
+      'https://world.openfoodfacts.org/',
+      'https://au.openfoodfacts.org',
+      'https://uk.openfoodfacts.org',
+      'http://fr.openfoodfacts.org',
+      'https://openfoodfacts.org',
+    ])('treats %s as Open Food Facts', (baseUrl) => {
+      expect(isPublicOpenFoodFactsHost(baseUrl)).toBe(true);
+    });
+
+    it.each([
+      'http://sparkyfitness-foodfacts:8080',
+      'https://openfoodfacts.org.example.com',
+      'https://myopenfoodfacts.org',
+      'not a url',
+    ])('treats %s as self-hosted', (baseUrl) => {
+      expect(isPublicOpenFoodFactsHost(baseUrl)).toBe(false);
     });
   });
 

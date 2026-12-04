@@ -18,23 +18,26 @@ describe('calculations', () => {
       expect(calculateAge(thirtyYearsAgo.toISOString())).toBe(30);
     });
 
-    it('accounts for birthday not yet occurred this year', () => {
-      const today = new Date();
-      const futureMonth = (today.getMonth() + 1) % 12;
-      const birthYear = today.getFullYear() - 25;
-      const birthday = new Date(birthYear, futureMonth, 15);
-      expect(calculateAge(birthday.toISOString())).toBe(24);
-    });
+    describe('around a birthday', () => {
+      // A fixed "today", so the result does not depend on the month the suite
+      // happens to run in (a month wrap in December used to break it).
+      beforeEach(() => {
+        jest.useFakeTimers();
+        jest.setSystemTime(new Date(2026, 5, 20, 12));
+      });
+      afterEach(() => {
+        jest.useRealTimers();
+      });
 
-    it('accounts for birthday already occurred this year', () => {
-      const today = new Date();
-      const pastMonth = today.getMonth() === 0 ? 11 : today.getMonth() - 1;
-      const birthYear =
-        today.getMonth() === 0
-          ? today.getFullYear() - 26
-          : today.getFullYear() - 25;
-      const birthday = new Date(birthYear, pastMonth, 1);
-      expect(calculateAge(birthday.toISOString())).toBe(25);
+      it('accounts for birthday not yet occurred this year', () => {
+        const birthday = new Date(2001, 11, 15, 12);
+        expect(calculateAge(birthday.toISOString())).toBe(24);
+      });
+
+      it('accounts for birthday already occurred this year', () => {
+        const birthday = new Date(2001, 0, 15, 12);
+        expect(calculateAge(birthday.toISOString())).toBe(25);
+      });
     });
   });
 

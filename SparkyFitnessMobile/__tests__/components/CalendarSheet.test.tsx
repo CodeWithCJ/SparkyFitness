@@ -108,6 +108,10 @@ jest.mock('../../src/components/Icon', () => () => null);
 jest.mock('../../src/components/ui/sheetChrome', () => ({
   sheetContainer: ({ children }: any) => children,
   useSheetBackdrop: () => undefined,
+  useSheetEdgeInsets: () => ({
+    topInset: 0,
+    sheetStyle: { marginLeft: 0, marginRight: 0 },
+  }),
 }));
 jest.mock('../../src/utils/calendarLocalization', () => ({
   useCalendarPresentation: () => ({

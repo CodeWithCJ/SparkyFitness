@@ -11,6 +11,8 @@ import {
   type SymptomImpact,
   type SymptomOptionKind,
   buildSymptomChoices,
+  definitionBodyFromChoice,
+  sortSymptomChoices,
   minutesAgo,
   resolveOptionItems,
   resolveTriggerGroups,
@@ -134,12 +136,7 @@ export default function SymptomLogForm({
   const deletePhoto = useDeleteSymptomPhotoMutation();
 
   const choices = useMemo(() => {
-    const list = buildSymptomChoices(definitions);
-    return list.sort(
-      (a, b) =>
-        Number(b.isPinned) - Number(a.isPinned) ||
-        a.displayName.localeCompare(b.displayName)
-    );
+    return sortSymptomChoices(buildSymptomChoices(definitions));
   }, [definitions]);
 
   // --- Form state ---------------------------------------------------------
@@ -315,16 +312,9 @@ export default function SymptomLogForm({
     let symptomId = choice.definitionId;
     if (!symptomId && !isEdit) {
       try {
-        const def = await createDefinition.mutateAsync({
-          name: choice.name,
-          display_name: choice.displayName,
-          template: choice.template,
-          category: choice.category,
-          scale_type: choice.scaleType,
-          is_episodic: choice.isEpisodic,
-          is_glp1_flagged: choice.isGlp1,
-          custom_field_defs: choice.customFieldDefs,
-        });
+        const def = await createDefinition.mutateAsync(
+          definitionBodyFromChoice(choice)
+        );
         symptomId = def.id;
       } catch {
         return;

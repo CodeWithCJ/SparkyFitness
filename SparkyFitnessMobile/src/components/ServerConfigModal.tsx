@@ -66,6 +66,7 @@ import {
   CONNECTION_CHECK_TIMEOUT_MS,
   fetchWithTimeout,
 } from '../utils/concurrency';
+import { useSideInsets } from '../hooks/useVerticalBar';
 
 type AuthTab = 'signIn' | 'apiKey';
 
@@ -89,6 +90,7 @@ const ServerConfigModal: React.FC<ServerConfigModalProps> = ({
   onDismiss,
 }) => {
   const { t } = useTranslation();
+  const side = useSideInsets();
   const [textMuted, textSecondary, accentPrimary] = useCSSVariable([
     '--color-text-muted',
     '--color-text-secondary',
@@ -1182,7 +1184,11 @@ const ServerConfigModal: React.FC<ServerConfigModalProps> = ({
           ref={scrollViewRef}
           className="bg-black/50"
           contentContainerClassName="justify-center items-center p-6"
-          contentContainerStyle={{ flexGrow: 1 }}
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingLeft: 24 + side.left,
+            paddingRight: 24 + side.right,
+          }}
           keyboardShouldPersistTaps="handled"
           bounces={false}
         >

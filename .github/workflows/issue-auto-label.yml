@@ -47,6 +47,8 @@ jobs:
             if (
               areaSection.includes('Mobile app (iOS)') ||
               areaSection.includes('Mobile app (Android)') ||
+              areaSection.includes('Apple Watch') ||
+              areaSection.includes('Wear OS') ||
               /\b(mobile|ios|android)\b/i.test(areaSection) ||
               /\b(mobile|ios|android|apk|testflight|expo|apple health|healthkit|health connect)\b/i.test(title)
             ) {

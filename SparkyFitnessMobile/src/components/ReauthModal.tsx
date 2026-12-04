@@ -43,6 +43,7 @@ import {
   type ServerConfig,
 } from '../services/storage';
 import { addLog } from '../services/LogService';
+import { useSideInsets } from '../hooks/useVerticalBar';
 
 interface ReauthModalProps {
   visible: boolean;
@@ -61,6 +62,7 @@ const ReauthModal: React.FC<ReauthModalProps> = ({
   onDismiss,
 }) => {
   const { t } = useTranslation();
+  const side = useSideInsets();
   const [textMuted, textSecondary, accentPrimary] = useCSSVariable([
     '--color-text-muted',
     '--color-text-secondary',
@@ -506,7 +508,11 @@ const ReauthModal: React.FC<ReauthModalProps> = ({
         <ScrollView
           ref={scrollViewRef}
           contentContainerClassName="justify-center items-center p-6"
-          contentContainerStyle={{ flexGrow: 1 }}
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingLeft: 24 + side.left,
+            paddingRight: 24 + side.right,
+          }}
           keyboardShouldPersistTaps="handled"
           style={{ backgroundColor: 'rgba(0, 0, 0, 0.5)' }}
           bounces={false}

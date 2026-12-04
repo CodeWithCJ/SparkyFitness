@@ -50,6 +50,8 @@ function invalidateExerciseLibraryCaches(qc: QueryClient) {
   // ExerciseDetail's hydration cache would otherwise outrank the fresh item
   // passed by upstream screens after an edit (staleTime is Infinity).
   void qc.invalidateQueries({ queryKey: ['exerciseDetail'] });
+  // The recording screen's calorie rate comes from an exercise's calories_per_hour.
+  void qc.invalidateQueries({ queryKey: ['recordingCaloriesPerHour'] });
   void qc.invalidateQueries({ queryKey: workoutPresetsQueryKey });
   void qc.invalidateQueries({ queryKey: ['workoutPresetsLibrary'] });
   void qc.invalidateQueries({ queryKey: ['workoutPresetSearch'] });

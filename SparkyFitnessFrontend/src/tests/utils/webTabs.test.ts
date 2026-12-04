@@ -28,6 +28,7 @@ describe('visibleModuleTabs', () => {
       'cycle',
       'medications',
       'labs',
+      'immunizations',
       'reports',
       'foods',
       'exercises',
@@ -78,6 +79,7 @@ describe('visibleModuleTabs', () => {
       'checkin',
       'cycle',
       'medications',
+      'immunizations',
       'foods',
       'exercises',
       'goals',
@@ -140,6 +142,18 @@ describe('choiceFeatureLabel', () => {
 
   it('names oral care, which has no tab of its own', () => {
     expect(choiceFeatureLabel(t, 'oralCare')).toBe('Oral care');
+  });
+
+  it('names fasting like its report, as its Check-In tab is shared with mood', () => {
+    expect(choiceFeatureLabel(t, 'fasting')).toBe('Fasting');
+  });
+
+  it('names mindfulness like its Check-In tab', () => {
+    expect(choiceFeatureLabel(t, 'mindfulness')).toBe('Mindfulness');
+    const keyOf = ((key: string) => key) as unknown as TFunction;
+    expect(choiceFeatureLabel(keyOf, 'mindfulness')).toBe(
+      'checkIn.tabs.mindfulness'
+    );
   });
 });
 

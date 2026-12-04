@@ -322,8 +322,11 @@ export interface WatchContextPayload {
   hiddenPages?: string[] | null;
   /**
    * Optional features (#3487) the watch has pages or tiles of that are off in
-   * the app (`medications`). Empty means none is off; missing means an older
-   * phone build or choices not known yet, and the watch keeps its last value.
+   * the app (`medications`, `fasting`). Empty means none is off; missing means
+   * an older phone build or choices not known yet, and the watch keeps its
+   * last value. While `fasting` is off the push also carries `fastKnown: true`
+   * with no fast (a Wear OS watch with direct sync still reads the current
+   * fast itself in its live refresh; not gated yet).
    */
   offFeatures?: string[];
   /**
@@ -339,6 +342,13 @@ export interface WatchContextPayload {
    * the last value forward.
    */
   setInputStyle?: 'keypad' | 'crown' | null;
+  /**
+   * Workout settings → "At zero" for a timed hold: `log` ends the hold and
+   * logs the set at the plan, `keep` lets it run on, which the watch ends at
+   * twice the plan like the phone. Missing reads as `keep`; the watch carries
+   * the last value forward.
+   */
+  holdAtZero?: 'keep' | 'log';
   /**
    * Today's progress toward the phone's daily nutrition goals, each already
    * clamped to 0...1 — reaching or passing a goal always reads as 1, same
@@ -470,7 +480,8 @@ export interface WatchContextPayload {
   workoutServerId?: string | null;
   /**
    * The fast running now, or null for none. Left out until the phone has
-   * heard from the server, so a watch keeps what it had.
+   * heard from the server, so a watch keeps what it had. Always none while
+   * Fasting is off in the app (`offFeatures`).
    */
   fastKnown?: boolean;
   fast?: {
@@ -1434,17 +1445,6 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
     expectedOwnerId?: string
   ): Promise<void>;
   clearServerCredentials?(): Promise<void>;
-  /**
-   * Android only: whether SparkyFitness has Notification Access so the Wear OS
-   * Now Playing screen can display track title and artist from the phone's
-   * active media session. Transport and volume controls work without this.
-   */
-  isMediaAccessEnabled?(): Promise<boolean>;
-  /**
-   * Android only: opens Android's Notification Access settings screen so the
-   * user can grant or revoke media session metadata access for Wear OS.
-   */
-  openMediaAccessSettings?(): Promise<void>;
 }
 
 const WatchConnectivityModule: WatchConnectivityModuleType | null =

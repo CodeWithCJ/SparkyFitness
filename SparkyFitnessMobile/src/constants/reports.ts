@@ -103,6 +103,7 @@ export const EXERCISE_SECTIONS = [
   'exercise.setsPerMuscle',
   'exercise.heatMap',
   'exercise.consistency',
+  'exercise.volume',
   'exercise.load',
   'exercise.analysis',
 ] as const;
@@ -112,6 +113,7 @@ export const MEASUREMENTS_SECTIONS = [
   'measurements.overview',
   'measurements.insights',
   'measurements.weightChart',
+  'measurements.expenditureChart',
   'measurements.weight',
   'measurements.bodyComposition',
   'measurements.tape',
