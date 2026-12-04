@@ -704,6 +704,14 @@ async function getBodyWeightReadings(
  * Daily readiness score (device training readiness) and overnight HRV for the
  * deload suggestion. Days with neither are left out; a person with no device
  * data gets an empty list.
+ *
+ * One HRV per day: the HRV of that day's main sleep (the longest, the earlier
+ * bedtime on a tie: `MAIN_SLEEP_ORDER_SQL`, as the server's other per-day
+ * sleep values), so a nap or a second session never stands in for the night
+ * and a low night is never hidden by a higher reading from another row. A main
+ * sleep with no HRV gives no HRV for that day. This differs from
+ * `getSleepVital`, which wants the newest reading of one source for a
+ * like-for-like baseline; a deload reads each day's own night.
  */
 async function getRecoveryReadings(
   userId: string,
@@ -728,8 +736,12 @@ async function getRecoveryReadings(
            SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day,
                   NULL::numeric AS readiness,
                   avg_overnight_hrv AS hrv
-             FROM sleep_entries
-            WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+             FROM (
+               SELECT DISTINCT ON (entry_date) entry_date, avg_overnight_hrv
+                 FROM sleep_entries
+                WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+                ORDER BY ${MAIN_SLEEP_ORDER_SQL}
+             ) main_sleep
          ) readings
         GROUP BY day
        HAVING MAX(readiness) IS NOT NULL OR MAX(hrv) IS NOT NULL
