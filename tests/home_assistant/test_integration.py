@@ -308,3 +308,41 @@ def test_single_server_and_diagnostics_hide_the_address():
     }
     text = json.dumps(async_redact_data(entry, TO_REDACT))
     assert "sparky.example.com" not in text and "KEY123" not in text
+
+
+async def test_actions_need_control_of_a_sparkyfitness_entity():
+    """A user who may control none of the entities cannot call an action."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from homeassistant.exceptions import Unauthorized
+
+    from custom_components import sparkyfitness as integration
+
+    handlers: dict[str, object] = {}
+    hass = MagicMock()
+    hass.services.has_service.return_value = False
+    hass.services.async_register.side_effect = (
+        lambda domain, name, handler, **kw: handlers.__setitem__(name, handler)
+    )
+    integration._register_services(hass)
+    assert len(handlers) == 7
+
+    user = SimpleNamespace(
+        permissions=SimpleNamespace(check_entity=lambda entity_id, perm: False)
+    )
+    hass.auth.async_get_user = AsyncMock(return_value=user)
+    registry = SimpleNamespace(
+        entities={"x": SimpleNamespace(platform="sparkyfitness", entity_id="sensor.x")}
+    )
+    call = SimpleNamespace(
+        hass=hass,
+        context=SimpleNamespace(user_id="abc"),
+        data={"amount_ml": 250},
+    )
+    with patch(
+        "homeassistant.helpers.service.entity_registry.async_get", return_value=registry
+    ):
+        for handler in handlers.values():
+            with pytest.raises(Unauthorized):
+                await handler(call)

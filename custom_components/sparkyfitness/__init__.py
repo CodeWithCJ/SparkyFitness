@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.service import verify_domain_control
 
 from .api import SparkyFitnessClient, SparkyFitnessError
 from .const import (
@@ -97,11 +98,13 @@ def _register_services(hass: HomeAssistant) -> None:
             raise HomeAssistantError(str(err)) from err
         await coordinator.async_request_refresh()
 
+    @verify_domain_control(DOMAIN)
     async def log_water(call: ServiceCall) -> None:
         await run(
             lambda c: c.client.log_water(c.today(), call.data[ATTR_AMOUNT_ML])
         )
 
+    @verify_domain_control(DOMAIN)
     async def log_medication(call: ServiceCall) -> None:
         async def go(c: SparkyFitnessCoordinator) -> None:
             med_id = await c.client.resolve_medication_id(call.data[ATTR_MEDICATION])
@@ -114,16 +117,19 @@ def _register_services(hass: HomeAssistant) -> None:
 
         await run(go)
 
+    @verify_domain_control(DOMAIN)
     async def log_oral_care(call: ServiceCall) -> None:
         await run(
             lambda c: c.client.log_oral_care(c.today(), call.data[ATTR_CARE_TYPE])
         )
 
+    @verify_domain_control(DOMAIN)
     async def log_weight(call: ServiceCall) -> None:
         await run(
             lambda c: c.client.log_weight(c.today(), call.data[ATTR_WEIGHT_KG])
         )
 
+    @verify_domain_control(DOMAIN)
     async def log_mood(call: ServiceCall) -> None:
         await run(
             lambda c: c.client.log_mood(
@@ -131,9 +137,11 @@ def _register_services(hass: HomeAssistant) -> None:
             )
         )
 
+    @verify_domain_control(DOMAIN)
     async def start_fast(call: ServiceCall) -> None:
         await run(lambda c: c.client.start_fast(call.data[ATTR_FASTING_TYPE]))
 
+    @verify_domain_control(DOMAIN)
     async def end_fast(call: ServiceCall) -> None:
         await run(lambda c: c.client.end_fast())
 
