@@ -37,15 +37,31 @@ jobs:
             });
             if (issue.pull_request) return;
 
-            const match = (issue.body || '').match(/###\s+Are you on the latest release of everything you use\?[^\n]*\n([\s\S]*?)(?=\n###|$)/i);
-            if (!match) return; // not a bug report from the template
+            const readAnswer = (body) => {
+              const m = (body || '').match(/###\s+Are you on the latest release of everything you use\?[^\n]*\n([\s\S]*?)(?=\n###|$)/i);
+              return m ? m[1].trim() : null;
+            };
+            const OLDER = "No, I'm on an older version";
 
-            const answer = match[1].trim();
-            const isOutdated = answer.startsWith("No, I'm on an older version");
+            const answer = readAnswer(issue.body);
+            if (answer === null) return; // not a bug report from the template
+
+            // Add the label (and post the notice) only when the report opens as
+            // "No" or the answer actually changes to "No". Any other edit (a title
+            // edit, a maintainer removing the label by hand) must not re-flag it.
+            const previous = context.payload.action === 'edited' && context.payload.changes && context.payload.changes.body
+              ? readAnswer(context.payload.changes.body.from)
+              : null;
+            const answerBecameNo = context.payload.action === 'opened'
+              || (context.payload.action === 'edited'
+                && context.payload.changes && context.payload.changes.body
+                && !(previous || '').startsWith(OLDER));
+
+            const isOutdated = answer.startsWith(OLDER);
             const isUpToDate = answer === 'Yes' || answer.startsWith('Yes, ');
             const hasLabel = (issue.labels || []).some(l => l.name === LABEL);
 
-            if (isOutdated && !hasLabel) {
+            if (isOutdated && !hasLabel && answerBecameNo) {
               await github.rest.issues.addLabels({ owner, repo, issue_number: issue.number, labels: [LABEL] });
               await github.rest.issues.createComment({
                 owner,
@@ -63,8 +79,17 @@ jobs:
               } catch (err) {
                 if (err.status !== 404) throw err;
               }
-              if (issue.state === 'closed') {
-                await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'open' });
+              // Reopen only what this workflow's sweep closed: a maintainer's own
+              // close (duplicate, won't fix, ...) must stay closed.
+              if (issue.state === 'closed' && issue.state_reason === 'not_planned') {
+                const events = await github.paginate(github.rest.issues.listEvents, {
+                  owner, repo, issue_number: issue.number, per_page: 100,
+                });
+                const closedEvents = events.filter(e => e.event === 'closed');
+                const lastClose = closedEvents[closedEvents.length - 1];
+                if (lastClose && lastClose.actor && lastClose.actor.login === 'github-actions[bot]') {
+                  await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'open' });
+                }
               }
             }
 
