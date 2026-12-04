@@ -1,0 +1,177 @@
+name: Issue Version Check
+
+on:
+  issues:
+    types: [opened, edited]
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: issue-version-check-${{ github.event.issue.number || 'sweep' }}
+  cancel-in-progress: false
+
+jobs:
+  flag:
+    name: Flag bug reports from outdated versions
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the latest-release answer
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const LABEL = 'outdated-version';
+            const GRACE_DAYS = 7;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+
+            // The event payload can be stale when runs queue behind each other
+            // (the reporter may have edited again, or the label may have just
+            // been added), so decide from the issue as it is now.
+            const { data: issue } = await github.rest.issues.get({
+              owner, repo, issue_number: context.payload.issue.number,
+            });
+            if (issue.pull_request) return;
+
+            const readAnswer = (body) => {
+              const m = (body || '').match(/###\s+Are you on the latest release of everything you use\?[^\n]*\n([\s\S]*?)(?=\n###|$)/i);
+              return m ? m[1].trim() : null;
+            };
+            const OLDER = "No, I'm on an older version";
+
+            const answer = readAnswer(issue.body);
+            if (answer === null) return; // not a bug report from the template
+
+            // Add the label (and post the notice) only when the report opens as
+            // "No" or the answer actually changes to "No". Any other edit (a title
+            // edit, a maintainer removing the label by hand) must not re-flag it.
+            const previous = context.payload.action === 'edited' && context.payload.changes && context.payload.changes.body
+              ? readAnswer(context.payload.changes.body.from)
+              : null;
+            const answerBecameNo = context.payload.action === 'opened'
+              || (context.payload.action === 'edited'
+                && context.payload.changes && context.payload.changes.body
+                && !(previous || '').startsWith(OLDER));
+
+            const isOutdated = answer.startsWith(OLDER);
+            const isUpToDate = answer === 'Yes' || answer.startsWith('Yes, ');
+            const hasLabel = (issue.labels || []).some(l => l.name === LABEL);
+
+            if (isOutdated && !hasLabel && answerBecameNo) {
+              await github.rest.issues.addLabels({ owner, repo, issue_number: issue.number, labels: [LABEL] });
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issue.number,
+                body: [
+                  'Thanks for the report! We only accept bug reports for the **latest released version**, with the server and the mobile app on matching versions.',
+                  '',
+                  `Please update both and check whether the problem still happens. If it does, edit the "Are you on the latest release of everything you use?" answer in this issue to "Yes". If the answer is still "No" in ${GRACE_DAYS} days, this issue will be closed automatically. You can reopen it any time by updating the answer.`,
+                ].join('\n'),
+              });
+            } else if (isUpToDate && hasLabel) {
+              try {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name: LABEL });
+              } catch (err) {
+                if (err.status !== 404) throw err;
+              }
+              // Reopen only what this workflow's sweep closed: a maintainer's own
+              // close (duplicate, won't fix, ...) must stay closed.
+              if (issue.state === 'closed' && issue.state_reason === 'not_planned') {
+                const events = await github.paginate(github.rest.issues.listEvents, {
+                  owner, repo, issue_number: issue.number, per_page: 100,
+                });
+                const closedEvents = events.filter(e => e.event === 'closed');
+                const lastClose = closedEvents[closedEvents.length - 1];
+                if (lastClose && lastClose.actor && lastClose.actor.login === 'github-actions[bot]') {
+                  await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'open' });
+                }
+              }
+            }
+
+  close:
+    name: Close outdated reports after the grace period
+    if: github.event_name != 'issues'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Close reports still on an older version
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const LABEL = 'outdated-version';
+            const GRACE_DAYS = 7;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const cutoff = Date.now() - GRACE_DAYS * 24 * 60 * 60 * 1000;
+
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              owner, repo, state: 'open', labels: LABEL, per_page: 100,
+            });
+
+            for (const issue of issues) {
+              if (issue.pull_request) continue;
+
+              const match = (issue.body || '').match(/###\s+Are you on the latest release of everything you use\?[^\n]*\n([\s\S]*?)(?=\n###|$)/i);
+              if (!match || !match[1].trim().startsWith("No, I'm on an older version")) continue;
+
+              // Re-read right before closing: the reporter may have switched the
+              // answer to "Yes" or the label may have been removed since the list.
+              const { data: fresh } = await github.rest.issues.get({
+                owner, repo, issue_number: issue.number,
+              });
+              const freshMatch = (fresh.body || '').match(/###\s+Are you on the latest release of everything you use\?[^\n]*\n([\s\S]*?)(?=\n###|$)/i);
+              if (fresh.state !== 'open'
+                || !(fresh.labels || []).some(l => l.name === LABEL)
+                || !freshMatch
+                || !freshMatch[1].trim().startsWith("No, I'm on an older version")) continue;
+
+              // Time the grace period from the label application that is still
+              // present, read after the fresh check: the answer may have gone
+              // Yes -> No since the list was read, which adds a new label.
+              const events = await github.paginate(github.rest.issues.listEvents, {
+                owner, repo, issue_number: issue.number, per_page: 100,
+              });
+              const labeled = events.filter(e => e.event === 'labeled' && e.label && e.label.name === LABEL);
+              if (labeled.length === 0) continue;
+              const labeledAt = new Date(labeled[labeled.length - 1].created_at).getTime();
+              if (labeledAt > cutoff) continue;
+
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issue.number,
+                body: `Closing because this report is still on an older version after ${GRACE_DAYS} days. Once you have updated the server and the mobile app and the bug still happens, edit the "Are you on the latest release of everything you use?" answer to "Yes" and this issue will reopen.`,
+              });
+              await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'closed', state_reason: 'not_planned' });
+
+              // The reporter may have answered "Yes" while we were closing; the
+              // flag job saw the issue still open and cannot reopen it later
+              // once its label is gone, so reconcile here.
+              const { data: after } = await github.rest.issues.get({
+                owner, repo, issue_number: issue.number,
+              });
+              const afterMatch = (after.body || '').match(/###\s+Are you on the latest release of everything you use\?[^\n]*\n([\s\S]*?)(?=\n###|$)/i);
+              const afterAnswer = afterMatch ? afterMatch[1].trim() : '';
+              if (afterAnswer === 'Yes' || afterAnswer.startsWith('Yes, ')) {
+                // Reopen first: if it fails, the label stays so a later edit can retry.
+                await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'open' });
+                try {
+                  await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name: LABEL });
+                } catch (err) {
+                  if (err.status !== 404) throw err;
+                }
+                // The answer may have flipped back to "No" meanwhile (the flag job
+                // saw the label still present and did nothing): keep label and answer in step.
+                const { data: last } = await github.rest.issues.get({
+                  owner, repo, issue_number: issue.number,
+                });
+                const lastMatch = (last.body || '').match(/###\s+Are you on the latest release of everything you use\?[^\n]*\n([\s\S]*?)(?=\n###|$)/i);
+                if (lastMatch && lastMatch[1].trim().startsWith("No, I'm on an older version")) {
+                  await github.rest.issues.addLabels({ owner, repo, issue_number: issue.number, labels: [LABEL] });
+                }
+              }
+            }
