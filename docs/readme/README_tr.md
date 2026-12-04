@@ -36,6 +36,10 @@ SparkyFitness, kendi sunucunuzda barındırılan bir fitness takip platformudur 
 
 Sağlık verilerini üçüncü taraf hizmetlere bağımlı olmadan, sizin kontrol ettiğiniz altyapıda depolar ve yönetir.
 
+## Home Assistant
+
+Bugünün kalorilerini, makrolarını, antrenmanlarını ve daha fazlasını [Home Assistant](https://www.home-assistant.io/) içinde gösterin; otomasyonlarınızdan su, ilaç, diş fırçalama ve kilo kaydedin. Çalışan bir SparkyFitness sunucusu ve bir API anahtarı gerekir. [Kurulum kılavuzuna](https://codewithcj.github.io/SparkyFitness/features/home-assistant) bakın.
+
 ## Temel Özellikler
 
 - Beslenme, egzersiz, su tüketimi, uyku, oruç, ruh hali ve vücut ölçüsü takibi

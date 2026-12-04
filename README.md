@@ -39,6 +39,10 @@ SparkyFitness is a self-hosted fitness tracking platform made up of:
 
 It stores and manages health data on infrastructure you control, without relying on third party services.
 
+## Home Assistant
+
+Show today's calories, macros, workouts and more in [Home Assistant](https://www.home-assistant.io/), and log water, medication, brushing and weight from your automations. It needs a running SparkyFitness server and an API key. See the [setup guide](https://codewithcj.github.io/SparkyFitness/features/home-assistant).
+
 ## Core Features
 
 - Nutrition, exercise, hydration, sleep, fasting, mood and body measurement tracking
