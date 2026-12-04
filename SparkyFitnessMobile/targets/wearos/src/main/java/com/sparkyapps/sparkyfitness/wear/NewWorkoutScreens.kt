@@ -872,15 +872,29 @@ private fun NewWorkoutSetScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween
         ) {
-          val baseCaption = when {
+          val detail = when {
             currentStep.supersetWith != null -> stringResource(R.string.workout_new_superset_with, currentStep.supersetWith)
             currentStep.equipment != null -> currentStep.equipment
-            else -> localizedSetProgressLabel(currentStep)
+            else -> null
           }
+          val baseCaption = detail ?: localizedSetProgressLabel(currentStep)
           val caption = if (isCompleted) {
             "$baseCaption · ${stringResource(R.string.workout_new_logged_tag)}"
           } else {
             baseCaption
+          }
+          // A warm-up, drop or failure set leads with its coloured letter, as on
+          // the phone, when the line shows the superset or equipment; without
+          // either the set label already names it.
+          val typeLetter = if (detail != null) setTypeLetter(currentStep.setType) else null
+          if (typeLetter != null) {
+            Text(
+              text = typeLetter,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold,
+              color = setTypeColor(currentStep.setType) ?: SetTint.Grey
+            )
+            Spacer(Modifier.width(4.dp))
           }
           Text(
             text = caption,
@@ -1383,10 +1397,10 @@ private fun SetProgressDots(
     ) {
       sets.forEach { s ->
         val isCur = s.setId == step.setId
-        val isWarmup = s.setType.equals("warmup", ignoreCase = true)
+        val typeColor = setTypeColor(s.setType)
         val dotColor = when {
-          isCur -> Color.White
-          completedIds.contains(s.setId) -> if (isWarmup) SetTint.Orange else SetTint.Blue.color
+          isCur -> typeColor ?: Color.White
+          completedIds.contains(s.setId) -> typeColor ?: SetTint.Blue.color
           else -> Color.White.copy(alpha = 0.28f)
         }
         Box(
@@ -1407,14 +1421,29 @@ private fun SetProgressDots(
       }
     }
   } else {
-    val isWarmup = step.setType.equals("warmup", ignoreCase = true)
     Text(
       text = "${step.setIndexInExercise}/${step.totalSetsInExercise}",
       fontSize = 10.sp,
       fontWeight = FontWeight.SemiBold,
-      color = if (isWarmup) SetTint.Orange else SetTint.Blue.color
+      color = setTypeColor(step.setType) ?: SetTint.Blue.color
     )
   }
+}
+
+/** The phone's set-type letters (`setTypeLetter`); null for a normal set. */
+private fun setTypeLetter(raw: String?): String? = when (raw?.lowercase(Locale.US)) {
+  "warmup" -> "W"
+  "drop" -> "D"
+  "failure" -> "F"
+  else -> null
+}
+
+/** The phone's set-type colours: orange warm-up, violet drop, red failure; null for a normal set. */
+private fun setTypeColor(raw: String?): Color? = when (raw?.lowercase(Locale.US)) {
+  "warmup" -> SetTint.Orange
+  "drop" -> Color(0xFF8F66CC)
+  "failure" -> Color(0xFFED5E63)
+  else -> null
 }
 
 @Composable
