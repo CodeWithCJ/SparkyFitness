@@ -4,28 +4,35 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
+    SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfVolume
+from homeassistant.const import UnitOfMass, UnitOfTime, UnitOfVolume
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import SparkyFitnessCoordinator, SparkyFitnessData
 
 
-def _num(value: Any) -> float | None:
+def _num(value: Any, digits: int = 1) -> float | None:
     try:
-        return round(float(value), 1)
+        return round(float(value), digits)
     except (TypeError, ValueError):
         return None
+
+
+def _time(value: Any) -> datetime | None:
+    return dt_util.parse_datetime(value) if isinstance(value, str) else None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -35,6 +42,12 @@ class SparkySensorDescription(SensorEntityDescription):
 
 def _balance(key: str) -> Callable[[SparkyFitnessData], Any]:
     return lambda d: _num((d.summary.get("calorieBalance") or {}).get(key))
+
+
+def _sleep_hours(d: SparkyFitnessData) -> float | None:
+    sleep = d.sleep or {}
+    seconds = sleep.get("time_asleep_in_seconds") or sleep.get("duration_in_seconds")
+    return _num(float(seconds) / 3600, 2) if seconds else None
 
 
 SENSORS: tuple[SparkySensorDescription, ...] = (
@@ -98,6 +111,71 @@ SENSORS: tuple[SparkySensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         value_fn=lambda d: len(d.summary.get("exerciseSessions") or []),
     ),
+    SparkySensorDescription(
+        key="weight",
+        translation_key="weight",
+        device_class=SensorDeviceClass.WEIGHT,
+        native_unit_of_measurement=UnitOfMass.KILOGRAMS,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: _num((d.check_in or {}).get("weight"), 2),
+    ),
+    SparkySensorDescription(
+        key="steps",
+        translation_key="steps",
+        native_unit_of_measurement="steps",
+        state_class=SensorStateClass.TOTAL,
+        value_fn=lambda d: _num((d.check_in or {}).get("steps"), 0),
+    ),
+    SparkySensorDescription(
+        key="sleep_duration",
+        translation_key="sleep_duration",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_sleep_hours,
+    ),
+    SparkySensorDescription(
+        key="sleep_score",
+        translation_key="sleep_score",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: _num((d.sleep or {}).get("sleep_score"), 0),
+    ),
+    SparkySensorDescription(
+        key="mood",
+        translation_key="mood",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: _num((d.mood or {}).get("mood_value"), 0),
+    ),
+    SparkySensorDescription(
+        key="brushes_today",
+        translation_key="brushes_today",
+        state_class=SensorStateClass.TOTAL,
+        value_fn=lambda d: (d.oral_care or {}).get("brushing_count"),
+    ),
+    SparkySensorDescription(
+        key="brushing_streak",
+        translation_key="brushing_streak",
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        value_fn=lambda d: (d.oral_care or {}).get("streak"),
+    ),
+    SparkySensorDescription(
+        key="medications_taken",
+        translation_key="medications_taken",
+        state_class=SensorStateClass.TOTAL,
+        value_fn=lambda d: d.medications_taken,
+    ),
+    SparkySensorDescription(
+        key="fast_started",
+        translation_key="fast_started",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda d: _time((d.fast or {}).get("start_time")),
+    ),
+    SparkySensorDescription(
+        key="fast_target_end",
+        translation_key="fast_target_end",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda d: _time((d.fast or {}).get("target_end_time")),
+    ),
 )
 
 
@@ -111,7 +189,7 @@ async def async_setup_entry(
 
 
 class SparkySensor(CoordinatorEntity[SparkyFitnessCoordinator], SensorEntity):
-    """One number from today's summary."""
+    """One number from today's data."""
 
     _attr_has_entity_name = True
     entity_description: SparkySensorDescription

@@ -3,26 +3,41 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import SparkyFitnessClient, SparkyFitnessError
-from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
+from .api import (
+    SparkyFitnessAuthError,
+    SparkyFitnessClient,
+    SparkyFitnessError,
+)
+from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_MINUTES, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
+
+_TAKEN = {"taken", "prn_taken"}
 
 
 @dataclass
 class SparkyFitnessData:
-    """What one poll returns."""
+    """What one poll returns. Optional sources are None when unavailable."""
 
     summary: dict[str, Any]
     fast: dict[str, Any] | None
     totals: dict[str, float]
+    check_in: dict[str, Any] | None = None
+    sleep: dict[str, Any] | None = None
+    oral_care: dict[str, Any] | None = None
+    mood: dict[str, Any] | None = None
+    medications_taken: int | None = None
 
 
 def _scaled(entry: dict[str, Any], field: str) -> float:
@@ -36,12 +51,27 @@ def _scaled(entry: dict[str, Any], field: str) -> float:
     return value * quantity / serving if serving > 0 else 0.0
 
 
-class SparkyFitnessCoordinator(DataUpdateCoordinator[SparkyFitnessData]):
-    """Fetches today's summary and the running fast."""
+def _latest_sleep(entries: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The most recent night, by wake time."""
+    entries = [e for e in entries if isinstance(e, dict)]
+    return max(entries, key=lambda e: str(e.get("wake_time") or ""), default=None)
 
-    def __init__(self, hass: HomeAssistant, client: SparkyFitnessClient) -> None:
+
+class SparkyFitnessCoordinator(DataUpdateCoordinator[SparkyFitnessData]):
+    """Fetches today's summary, the running fast and the optional extras."""
+
+    config_entry: ConfigEntry
+
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, client: SparkyFitnessClient
+    ) -> None:
+        minutes = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_MINUTES)
         super().__init__(
-            hass, _LOGGER, name=DOMAIN, update_interval=DEFAULT_SCAN_INTERVAL
+            hass,
+            _LOGGER,
+            name=DOMAIN,
+            config_entry=entry,
+            update_interval=timedelta(minutes=minutes),
         )
         self.client = client
 
@@ -49,15 +79,58 @@ class SparkyFitnessCoordinator(DataUpdateCoordinator[SparkyFitnessData]):
     def today() -> str:
         return dt_util.now().date().isoformat()
 
-    async def _async_update_data(self) -> SparkyFitnessData:
+    async def _optional(self, call: Awaitable[Any]) -> Any:
+        """A source that may be switched off or not permitted: never fails the poll.
+
+        A rejected key still fails it, so Home Assistant asks for a new one.
+        """
         try:
-            summary = await self.client.get_daily_summary(self.today())
+            return await call
+        except SparkyFitnessAuthError as err:
+            raise ConfigEntryAuthFailed(str(err)) from err
+        except SparkyFitnessError as err:
+            _LOGGER.debug("Optional SparkyFitness source unavailable: %s", err)
+            return None
+
+    async def _async_update_data(self) -> SparkyFitnessData:
+        today = self.today()
+        yesterday = (dt_util.now().date() - timedelta(days=1)).isoformat()
+        try:
+            summary = await self.client.get_daily_summary(today)
             fast = await self.client.get_current_fast()
+        except SparkyFitnessAuthError as err:
+            raise ConfigEntryAuthFailed(str(err)) from err
         except SparkyFitnessError as err:
             raise UpdateFailed(str(err)) from err
+
         entries = summary.get("foodEntries") or []
         totals = {
             field: round(sum(_scaled(e, field) for e in entries), 1)
             for field in ("protein", "carbs", "fat")
         }
-        return SparkyFitnessData(summary=summary, fast=fast, totals=totals)
+
+        check_in = await self._optional(self.client.get_check_in(today))
+        sleep = await self._optional(self.client.get_sleep(yesterday, today))
+        oral_care = await self._optional(self.client.get_oral_care_day(today))
+        mood = await self._optional(self.client.get_mood(today))
+        med_entries = await self._optional(self.client.get_medication_entries(today))
+
+        taken = None
+        if isinstance(med_entries, list):
+            taken = sum(
+                1
+                for e in med_entries
+                if isinstance(e, dict)
+                and (e.get("status") in _TAKEN or e.get("entry_type") == "injection")
+            )
+
+        return SparkyFitnessData(
+            summary=summary,
+            fast=fast if isinstance(fast, dict) else None,
+            totals=totals,
+            check_in=check_in if isinstance(check_in, dict) and check_in else None,
+            sleep=_latest_sleep(sleep) if isinstance(sleep, list) else None,
+            oral_care=oral_care if isinstance(oral_care, dict) else None,
+            mood=mood if isinstance(mood, dict) and mood else None,
+            medications_taken=taken,
+        )

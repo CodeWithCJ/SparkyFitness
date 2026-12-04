@@ -74,6 +74,51 @@ class SparkyFitnessClient:
         """The running fast, or None."""
         return await self._request("GET", "/api/fasting/current")
 
+    async def get_check_in(self, day: str) -> dict[str, Any] | None:
+        """The day's check-in row: weight (kg), steps, and so on."""
+        return await self._request("GET", f"/api/measurements/check-in/{day}")
+
+    async def get_sleep(self, start: str, end: str) -> list[dict[str, Any]]:
+        """Sleep entries between two days (YYYY-MM-DD)."""
+        return (
+            await self._request(
+                "GET", "/api/sleep", params={"startDate": start, "endDate": end}
+            )
+            or []
+        )
+
+    async def get_oral_care_day(self, day: str) -> dict[str, Any] | None:
+        return await self._request(
+            "GET", "/api/v2/oral-care/day-summary", params={"date": day}
+        )
+
+    async def get_mood(self, day: str) -> dict[str, Any] | None:
+        """The day's mood (one value per day, 10 to 100)."""
+        return await self._request("GET", f"/api/mood/date/{day}")
+
+    async def get_medication_entries(self, day: str) -> list[dict[str, Any]]:
+        return (
+            await self._request(
+                "GET",
+                "/api/v2/medications/entries",
+                params={"fromDate": day, "toDate": day},
+            )
+            or []
+        )
+
+    async def log_weight(self, day: str, weight_kg: float) -> None:
+        await self._request(
+            "POST",
+            "/api/measurements/check-in",
+            json={"entry_date": day, "weight": weight_kg},
+        )
+
+    async def log_mood(self, day: str, mood_value: int, notes: str | None) -> None:
+        body: dict[str, Any] = {"entry_date": day, "mood_value": mood_value}
+        if notes:
+            body["notes"] = notes
+        await self._request("POST", "/api/mood", json=body)
+
     async def log_water(self, day: str, amount_ml: float) -> None:
         await self._request(
             "POST",

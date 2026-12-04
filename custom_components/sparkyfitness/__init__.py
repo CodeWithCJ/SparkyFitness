@@ -15,13 +15,18 @@ from .const import (
     ATTR_CARE_TYPE,
     ATTR_FASTING_TYPE,
     ATTR_MEDICATION,
+    ATTR_MOOD_VALUE,
+    ATTR_NOTES,
+    ATTR_WEIGHT_KG,
     CONF_API_KEY,
     CONF_URL,
     DOMAIN,
     SERVICE_END_FAST,
     SERVICE_LOG_MEDICATION,
+    SERVICE_LOG_MOOD,
     SERVICE_LOG_ORAL_CARE,
     SERVICE_LOG_WATER,
+    SERVICE_LOG_WEIGHT,
     SERVICE_START_FAST,
 )
 from .coordinator import SparkyFitnessCoordinator
@@ -35,13 +40,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: SparkyFitnessConfigEntry
     client = SparkyFitnessClient(
         async_get_clientsession(hass), entry.data[CONF_URL], entry.data[CONF_API_KEY]
     )
-    coordinator = SparkyFitnessCoordinator(hass, client)
+    coordinator = SparkyFitnessCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(_async_reload_on_options))
     _register_services(hass)
     return True
+
+
+async def _async_reload_on_options(
+    hass: HomeAssistant, entry: SparkyFitnessConfigEntry
+) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: SparkyFitnessConfigEntry) -> bool:
@@ -51,6 +63,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: SparkyFitnessConfigEntr
             SERVICE_LOG_WATER,
             SERVICE_LOG_MEDICATION,
             SERVICE_LOG_ORAL_CARE,
+            SERVICE_LOG_WEIGHT,
+            SERVICE_LOG_MOOD,
             SERVICE_START_FAST,
             SERVICE_END_FAST,
         ):
@@ -95,6 +109,18 @@ def _register_services(hass: HomeAssistant) -> None:
             lambda c: c.client.log_oral_care(c.today(), call.data[ATTR_CARE_TYPE])
         )
 
+    async def log_weight(call: ServiceCall) -> None:
+        await run(
+            lambda c: c.client.log_weight(c.today(), call.data[ATTR_WEIGHT_KG])
+        )
+
+    async def log_mood(call: ServiceCall) -> None:
+        await run(
+            lambda c: c.client.log_mood(
+                c.today(), call.data[ATTR_MOOD_VALUE], call.data.get(ATTR_NOTES)
+            )
+        )
+
     async def start_fast(call: ServiceCall) -> None:
         await run(lambda c: c.client.start_fast(call.data[ATTR_FASTING_TYPE]))
 
@@ -121,6 +147,31 @@ def _register_services(hass: HomeAssistant) -> None:
         log_oral_care,
         schema=vol.Schema(
             {vol.Optional(ATTR_CARE_TYPE, default="brushing"): cv.string}
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_LOG_WEIGHT,
+        log_weight,
+        schema=vol.Schema(
+            {
+                vol.Required(ATTR_WEIGHT_KG): vol.All(
+                    vol.Coerce(float), vol.Range(min=1, max=700)
+                )
+            }
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_LOG_MOOD,
+        log_mood,
+        schema=vol.Schema(
+            {
+                vol.Required(ATTR_MOOD_VALUE): vol.All(
+                    vol.Coerce(int), vol.Range(min=10, max=100)
+                ),
+                vol.Optional(ATTR_NOTES): cv.string,
+            }
         ),
     )
     hass.services.async_register(

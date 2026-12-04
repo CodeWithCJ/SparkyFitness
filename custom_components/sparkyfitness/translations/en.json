@@ -8,6 +8,13 @@
           "url": "Server URL (for example https://sparky.example.com)",
           "api_key": "API key"
         }
+      },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "The server rejected the API key. Enter a new one.",
+        "data": {
+          "api_key": "API key"
+        }
       }
     },
     "error": {
@@ -15,7 +22,18 @@
       "invalid_auth": "The API key was rejected."
     },
     "abort": {
-      "already_configured": "This server is already set up."
+      "already_configured": "This server is already set up.",
+      "reauth_successful": "The new API key was accepted."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "SparkyFitness options",
+        "data": {
+          "scan_interval": "How often to check the server (minutes)"
+        }
+      }
     }
   },
   "entity": {
@@ -28,10 +46,21 @@
       "carbs": { "name": "Carbs" },
       "fat": { "name": "Fat" },
       "water": { "name": "Water" },
-      "workouts_today": { "name": "Workouts today" }
+      "workouts_today": { "name": "Workouts today" },
+      "weight": { "name": "Weight" },
+      "steps": { "name": "Steps" },
+      "sleep_duration": { "name": "Sleep duration" },
+      "sleep_score": { "name": "Sleep score" },
+      "mood": { "name": "Mood" },
+      "brushes_today": { "name": "Brushing today" },
+      "brushing_streak": { "name": "Brushing streak" },
+      "medications_taken": { "name": "Medications taken today" },
+      "fast_started": { "name": "Fast started" },
+      "fast_target_end": { "name": "Fast target end" }
     },
     "binary_sensor": {
-      "fasting": { "name": "Fasting" }
+      "fasting": { "name": "Fasting" },
+      "brushing_goal_met": { "name": "Brushing goal met" }
     }
   },
   "services": {
@@ -49,6 +78,19 @@
       "name": "Log oral care",
       "description": "Record an oral care session for today.",
       "fields": { "care_type": { "name": "Type", "description": "For example brushing." } }
+    },
+    "log_weight": {
+      "name": "Log weight",
+      "description": "Save today's weight.",
+      "fields": { "weight_kg": { "name": "Weight (kg)", "description": "Weight in kilograms." } }
+    },
+    "log_mood": {
+      "name": "Log mood",
+      "description": "Save today's mood.",
+      "fields": {
+        "mood_value": { "name": "Mood", "description": "From 10 (low) to 100 (high)." },
+        "notes": { "name": "Notes", "description": "An optional note." }
+      }
     },
     "start_fast": {
       "name": "Start fast",

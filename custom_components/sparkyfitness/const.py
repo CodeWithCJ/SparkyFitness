@@ -1,13 +1,12 @@
 """Constants for the SparkyFitness integration."""
 
-from datetime import timedelta
-
 DOMAIN = "sparkyfitness"
 
 CONF_URL = "url"
 CONF_API_KEY = "api_key"
 
-DEFAULT_SCAN_INTERVAL = timedelta(minutes=5)
+CONF_SCAN_INTERVAL = "scan_interval"
+DEFAULT_SCAN_INTERVAL_MINUTES = 5
 
 SERVICE_LOG_WATER = "log_water"
 SERVICE_LOG_MEDICATION = "log_medication"
@@ -19,3 +18,10 @@ ATTR_AMOUNT_ML = "amount_ml"
 ATTR_MEDICATION = "medication"
 ATTR_CARE_TYPE = "care_type"
 ATTR_FASTING_TYPE = "fasting_type"
+
+SERVICE_LOG_WEIGHT = "log_weight"
+SERVICE_LOG_MOOD = "log_mood"
+
+ATTR_WEIGHT_KG = "weight_kg"
+ATTR_MOOD_VALUE = "mood_value"
+ATTR_NOTES = "notes"
