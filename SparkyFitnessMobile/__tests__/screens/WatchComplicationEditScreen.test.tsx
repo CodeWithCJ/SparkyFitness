@@ -33,6 +33,13 @@ jest.mock('../../src/components/WatchSymbol', () => {
 
 jest.mock('../../src/utils/ids', () => ({ newUuid: () => 'new-id' }));
 
+let mockOffFeatures: string[] = [];
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({
+    isEnabled: (key: string) => !mockOffFeatures.includes(key),
+  }),
+}));
+
 // The real picker opens a sheet; this one lists its options as buttons.
 jest.mock('../../src/components/BottomSheetPicker', () => {
   const { Pressable, Text, View } = require('react-native');
@@ -85,6 +92,7 @@ describe('WatchComplicationEditScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     __resetAppPreferencesStoreForTests();
+    mockOffFeatures = [];
   });
 
   test('a new complication starts as calories, with a preview', () => {
@@ -397,6 +405,77 @@ describe('WatchComplicationEditScreen', () => {
       fireEvent.press(screen.getByTestId('source-option-exerciseMinutes'));
       expect(screen.getByText('Percent')).toBeTruthy();
       expect(screen.getByText('Left')).toBeTruthy();
+    });
+  });
+
+  describe('with Fasting turned off in Settings → Features', () => {
+    const extra = (index: number) =>
+      within(screen.getByTestId(`watch-complication-extra-${index}`));
+    const myFast = {
+      id: 'mine-fast',
+      name: 'My fast',
+      source: 'fasting' as const,
+      format: 'value' as const,
+      gauge: true,
+      color: 'fasting' as const,
+      icon: 'timer' as const,
+    };
+
+    beforeEach(() => {
+      mockOffFeatures = ['fasting'];
+    });
+
+    test('a new complication is not offered fasting, nor is a new value', () => {
+      renderScreen({});
+      expect(screen.queryByTestId('source-option-fasting')).toBeNull();
+      expect(screen.getByTestId('source-option-steps')).toBeTruthy();
+      fireEvent.press(screen.getByTestId('watch-complication-add-value'));
+      fireEvent.press(screen.getByTestId('watch-complication-add-value'));
+      expect(screen.queryByTestId('source-option-fasting')).toBeNull();
+      expect(extra(0).getByTestId('source-value').props.children).not.toBe(
+        'fasting'
+      );
+      expect(extra(1).getByTestId('source-value').props.children).not.toBe(
+        'fasting'
+      );
+    });
+
+    test('a complication that shows fasting keeps it, even after switching away and back', () => {
+      useAppPreferencesStore.getState().setWatchComplications([myFast]);
+      renderScreen({ complicationId: 'mine-fast' });
+      expect(screen.getByTestId('source-value').props.children).toBe('fasting');
+
+      fireEvent.press(screen.getByTestId('source-option-steps'));
+      expect(screen.getByTestId('source-value').props.children).toBe('steps');
+      fireEvent.press(screen.getByTestId('source-option-fasting'));
+      fireEvent.press(screen.getByText('Save'));
+
+      expect(stored()).toEqual([
+        expect.objectContaining({ id: 'mine-fast', source: 'fasting' }),
+      ]);
+    });
+
+    test('a value that shows fasting keeps it in its own picker', () => {
+      useAppPreferencesStore.getState().setWatchComplications([
+        {
+          ...myFast,
+          source: 'calories',
+          format: 'percent',
+          extras: [
+            {
+              source: 'fasting',
+              format: 'value',
+              color: 'fasting',
+              icon: 'timer',
+            },
+          ],
+        },
+      ]);
+      renderScreen({ complicationId: 'mine-fast' });
+      expect(extra(0).getByTestId('source-value').props.children).toBe(
+        'fasting'
+      );
+      expect(extra(0).getByTestId('source-option-fasting')).toBeTruthy();
     });
   });
 });

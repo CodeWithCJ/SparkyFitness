@@ -210,6 +210,13 @@ jest.mock('../../src/components/HydrationGauge', () => {
     ),
   };
 });
+jest.mock('../../src/components/FastingCard', () => {
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: () => <View testID="fasting-card" />,
+  };
+});
 jest.mock('../../src/hooks/useWaitingWaterSummary', () => ({
   useWaitingWaterSummary: jest.fn(() => undefined),
 }));
@@ -317,6 +324,63 @@ describe('DashboardScreen Health Trends spacing', () => {
     fireEvent.press(screen.getByTestId('dashboard-reports-link'));
 
     expect(mockNavigation.navigate).toHaveBeenCalledWith('Reports');
+  });
+});
+
+describe('DashboardScreen while fasting is turned off in Features', () => {
+  // The app's own choices, as the server would answer them (read through the
+  // mocked useFeatureChoicesQuery).
+  const setFastingChoice = (on: boolean) => {
+    mockMobileChoices = { fasting: on };
+  };
+  afterEach(() => {
+    mockMobileChoices = {};
+  });
+
+  beforeEach(() => {
+    __resetAppPreferencesStoreForTests();
+    const store = useAppPreferencesStore.getState();
+    store.setDashboardCardOrder(['fasting', 'askSparky']);
+    store.setCalorieRingCardVisible(false);
+    store.setMacrosCardVisible(false);
+    store.setExerciseCardVisible(false);
+    store.setHydrationCardVisible(false);
+    store.setCaffeineCardVisible(false);
+    store.setBloodAlcoholCardVisible(false);
+    store.setFastingCardVisible(true);
+    store.setCycleCardVisible(false);
+    store.setMedicationsCardVisible(false);
+    store.setProgressPhotosCardVisible(false);
+  });
+
+  it('shows the Fasting card while fasting is on', () => {
+    setFastingChoice(true);
+    renderDashboard();
+    expect(screen.getByTestId('fasting-card')).toBeTruthy();
+  });
+
+  it('reads the running fast again when shown, with the Fasting card hidden too', () => {
+    useAppPreferencesStore.getState().setFastingCardVisible(false);
+    setFastingChoice(true);
+    const queryClient = createQueryClient();
+    const refetch = jest.spyOn(queryClient, 'refetchQueries');
+    renderDashboard(queryClient);
+
+    expect(screen.queryByTestId('fasting-card')).toBeNull();
+    expect(refetch).toHaveBeenCalledWith(
+      { queryKey: ['fasting', 'current'], type: 'active' },
+      { cancelRefetch: false }
+    );
+  });
+
+  it('leaves the Fasting card out, and keeps its place and switch', () => {
+    setFastingChoice(false);
+    renderDashboard();
+
+    expect(screen.queryByTestId('fasting-card')).toBeNull();
+    const state = useAppPreferencesStore.getState();
+    expect(state.fastingCardVisible).toBe(true);
+    expect(state.dashboardCardOrder.indexOf('fasting')).toBe(0);
   });
 });
 

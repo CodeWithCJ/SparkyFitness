@@ -1564,6 +1564,12 @@
       },
       "oralCare": {
         "description": "Notez le brossage, le fil dentaire et le reste, avec un objectif quotidien et une série."
+      },
+      "mindfulness": {
+        "description": "Notez vos séances de respiration et de méditation, avec un guide de respiration et un minuteur de méditation."
+      },
+      "bloodPressure": {
+        "description": "Notez vos mesures de tension artérielle et suivez leur évolution dans Enregistrement."
       }
     },
     "chatMcp": {
@@ -2206,6 +2212,11 @@
       "unlinked": "Séances dissociées. Chacune compte de nouveau ses propres calories.",
       "unlinkError": "Échec de la dissociation des séances.",
       "loadError": "Impossible de charger les séances synchronisées."
+    },
+    "vo2Estimate": {
+      "include": "Utiliser pour l'estimation de la VO₂ max",
+      "hint": "Désactivez pour une compétition, un trail ou une course avec une mesure de fréquence cardiaque erronée. Elle compte toujours comme une course partout ailleurs.",
+      "saveError": "Échec de la mise à jour de l'estimation de la VO2 max."
     }
   },
   "workoutPresetsManager": {
@@ -3589,7 +3600,8 @@
       "sleep": "Sommeil",
       "mindfulness": "Pleine conscience",
       "symptoms": "Symptômes",
-      "oralCare": "Hygiène dentaire"
+      "oralCare": "Hygiène dentaire",
+      "bloodPressure": "Tension artérielle"
     },
     "noRecentActivity": "Aucune activité récente trouvée.",
     "newCheckin": "Nouvelle saisie",
@@ -12081,6 +12093,61 @@
         "limit_reached": "La limite de messages du jour est déjà atteinte.",
         "nothing_to_say": "Rien à dire pour l'instant : aucune règle ne correspond aux données du jour, ou les coachs l'ont déjà dit aujourd'hui."
       }
+    }
+  },
+  "bloodPressure": {
+    "addTitle": "Noter une mesure",
+    "editTitle": "Modifier la mesure",
+    "addDescription": "Enregistrée au jour sélectionné. En mmHg.",
+    "actingOnBehalf": "Les mesures ne peuvent être notées que sur votre propre compte.",
+    "systolic": "Systolique",
+    "diastolic": "Diastolique",
+    "pulse": "Pouls (bpm)",
+    "pulseValue": "{{value}} bpm",
+    "time": "Heure",
+    "arm": "Bras",
+    "position": "Position",
+    "note": "Note",
+    "notSet": "Non renseigné",
+    "save": "Enregistrer la mesure",
+    "futureTime": "L'heure ne peut pas être dans le futur.",
+    "syncedEditNote": "Cette mesure provient d'un appareil ou d'une app santé. Ses valeurs et son heure restent celles mesurées ; vous pouvez ajouter le bras, la position, le pouls et une note.",
+    "trendTitle": "Tendance",
+    "disclaimer": "À titre informatif uniquement, ce n'est pas un diagnostic. Parlez de vos mesures à un professionnel de santé.",
+    "lastDays": "{{count}} derniers jours",
+    "loadFailed": "Impossible de charger vos mesures de tension artérielle.",
+    "empty": "Aucune mesure sur cette période pour l'instant.",
+    "average": "Moyenne",
+    "morning": "Moyenne du matin",
+    "evening": "Moyenne du soir",
+    "homeAverage": "Moyenne à domicile",
+    "readingCount": "Mesures : {{count}}",
+    "homeAtOrAbove": "La moyenne à domicile sur {{count}} j (premier jour exclu) est égale ou supérieure à 135/85.",
+    "homeBelow": "La moyenne à domicile sur {{count}} j (premier jour exclu) est inférieure à 135/85.",
+    "homeNeedsDays": "La moyenne à domicile nécessite des mesures sur au moins 5 jours différents.",
+    "history": "Historique",
+    "deleteTitle": "Supprimer cette mesure ?",
+    "deleteDescription": "Une mesure provenant d'un appareil peut réapparaître à la prochaine synchronisation.",
+    "categories": {
+      "normal": "Normale",
+      "elevated": "Élevée",
+      "stage1": "Stade 1",
+      "stage2": "Stade 2",
+      "severe": "Sévère"
+    },
+    "arms": {
+      "left": "Bras gauche",
+      "right": "Bras droit"
+    },
+    "positions": {
+      "sitting": "Assis",
+      "standing": "Debout",
+      "lying": "Allongé",
+      "reclining": "Semi-allongé"
+    },
+    "errors": {
+      "save": "Impossible d'enregistrer la mesure.",
+      "delete": "Impossible de supprimer la mesure."
     }
   }
 }

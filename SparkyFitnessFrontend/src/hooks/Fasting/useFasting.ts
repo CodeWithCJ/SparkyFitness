@@ -28,10 +28,15 @@ export const useCurrentFast = () => {
   });
 };
 
-export const useFastingHistory = (limit: number = 20, offset: number = 0) => {
+export const useFastingHistory = (
+  limit: number = 20,
+  offset: number = 0,
+  options?: { enabled?: boolean }
+) => {
   return useQuery({
     queryKey: fastingKeys.list(limit, offset),
     queryFn: () => getFastingHistory(limit, offset),
+    enabled: options?.enabled ?? true,
     meta: {
       errorMessage: i18n.t(
         'fasting.failedToLoadHistory',

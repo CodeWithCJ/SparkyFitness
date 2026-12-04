@@ -1576,7 +1576,9 @@
       "trainingCalendar": "Calendrier d'entraînement",
       "trainingCalendarSubtitle": "Séances prévues et réalisées, charge par sport",
       "challenges": "Défis",
-      "challengesSubtitle": "Classements de groupe avec vos amis et votre famille"
+      "challengesSubtitle": "Classements de groupe avec vos amis et votre famille",
+      "bloodPressure": "Tension artérielle",
+      "bloodPressureSubtitle": "Mesures, moyennes et tendance"
     },
     "serverSettings": "Paramètres du serveur",
     "passkeys": "Clés d'accès",
@@ -1688,7 +1690,10 @@
     "treadmillSettings": "Tapis et foulée",
     "trainingCalendar": "Calendrier d'entraînement",
     "features": "Fonctionnalités",
-    "offlineSettings": "Hors ligne"
+    "offlineSettings": "Hors ligne",
+    "bloodPressure": "Tension artérielle",
+    "bloodPressureAdd": "Ajouter une mesure",
+    "bloodPressureEdit": "Modifier la mesure"
   },
   "healthMetrics": {
     "steps": "Pas",
@@ -4183,7 +4188,15 @@
     "startDate": "Date",
     "startDateA11y": "Date de début, {{date}}",
     "startTime": "Heure",
-    "startTimeA11y": "Heure de début, {{time}}"
+    "startTimeA11y": "Heure de début, {{time}}",
+    "yourSymptoms": "Vos symptômes",
+    "hide": "Masquer",
+    "hideA11y": "Masquer {{name}}",
+    "show": "Afficher",
+    "showA11y": "Afficher {{name}}",
+    "hiddenSection": "Masqués",
+    "pickedUnavailable": "Ce symptôme n'est plus disponible. Choisissez-en un autre.",
+    "definitionsNotLoaded": "Vos symptômes n'ont pas fini de se charger. Réessayez dans un instant."
   },
   "medicalDisclaimer": {
     "text": "Pour le suivi et l'information générale uniquement, pas un avis médical. Parlez de vos questions de santé à un professionnel de santé."
@@ -11647,6 +11660,14 @@
     "oralCare": {
       "title": "Hygiène dentaire",
       "description": "Notez le brossage, le fil dentaire et le reste, avec un objectif quotidien et une série. Désactivé, les rappels de brossage s'arrêtent et reprennent quand vous le réactivez."
+    },
+    "mindfulness": {
+      "title": "Pleine conscience",
+      "description": "Notez vos séances de respiration et de méditation, avec un guide de respiration et un minuteur de méditation."
+    },
+    "bloodPressure": {
+      "title": "Tension artérielle",
+      "description": "Notez vos mesures de tension artérielle et suivez leur évolution."
     }
   },
   "challenges": {
@@ -12307,5 +12328,75 @@
     "zoomHint": "Pincez pour zoomer · touchez deux fois pour réinitialiser",
     "pause": "Pause",
     "play": "Lire"
+  },
+  "bloodPressure": {
+    "systolic": "Systolique",
+    "diastolic": "Diastolique",
+    "pulse": "Pouls (bpm)",
+    "pulseValue": "{{value}} bpm",
+    "time": "Heure",
+    "arm": "Bras",
+    "position": "Position",
+    "note": "Note",
+    "syncedEditNote": "Cette mesure provient d'un appareil ou d'une app santé. Ses valeurs et son heure restent celles mesurées ; vous pouvez ajouter le bras, la position, le pouls et une note.",
+    "disclaimer": "À titre informatif uniquement, ce n'est pas un diagnostic. Parlez de vos mesures à un professionnel de santé.",
+    "loadFailed": "Impossible de charger vos mesures de tension artérielle.",
+    "average": "Moyenne",
+    "morning": "Moyenne du matin",
+    "evening": "Moyenne du soir",
+    "homeAverage": "Moyenne à domicile",
+    "homeNeedsDays": "La moyenne à domicile nécessite des mesures sur au moins 5 jours différents.",
+    "deleteTitle": "Supprimer cette mesure ?",
+    "categories": {
+      "normal": "Normale",
+      "elevated": "Élevée",
+      "stage1": "Stade 1",
+      "stage2": "Stade 2",
+      "severe": "Sévère"
+    },
+    "arms": {
+      "left": "Bras gauche",
+      "right": "Bras droit"
+    },
+    "positions": {
+      "sitting": "Assis",
+      "standing": "Debout",
+      "lying": "Allongé",
+      "reclining": "Semi-allongé"
+    },
+    "add": "Ajouter une mesure",
+    "latest": "Dernière",
+    "readingCount_one": "{{count}} mesure",
+    "readingCount_many": "{{count}} mesures",
+    "readingCount_other": "{{count}} mesures",
+    "lastDays_one": "{{count}} jour",
+    "lastDays_many": "{{count}} jours",
+    "lastDays_other": "{{count}} jours",
+    "empty": "Aucune mesure sur cette période pour l'instant. Ajoutez-en une pour commencer à suivre votre tension artérielle.",
+    "chartEmpty": "Aucune mesure pour l'instant",
+    "homeAtOrAbove_one": "La moyenne à domicile sur {{count}} jour (premier jour exclu) est égale ou supérieure à 135/85.",
+    "homeAtOrAbove_many": "La moyenne à domicile sur {{count}} jours (premier jour exclu) est égale ou supérieure à 135/85.",
+    "homeAtOrAbove_other": "La moyenne à domicile sur {{count}} jours (premier jour exclu) est égale ou supérieure à 135/85.",
+    "homeBelow_one": "La moyenne à domicile sur {{count}} jour (premier jour exclu) est inférieure à 135/85.",
+    "homeBelow_many": "La moyenne à domicile sur {{count}} jours (premier jour exclu) est inférieure à 135/85.",
+    "homeBelow_other": "La moyenne à domicile sur {{count}} jours (premier jour exclu) est inférieure à 135/85.",
+    "hint": "Touchez une mesure pour la modifier. Les mesures provenant d'un appareil ou d'une app santé gardent leurs valeurs et leur heure ; vous pouvez ajouter le bras, la position, le pouls et une note. Appuyez longuement sur une mesure pour la supprimer.",
+    "deleteMessage": "Une mesure provenant d'un appareil peut réapparaître à la prochaine synchronisation.",
+    "deleteFailed": "Impossible de supprimer la mesure",
+    "saveFailed": "Impossible d'enregistrer la mesure",
+    "duplicate": "Une mesure existe déjà à cette heure précise",
+    "optional": "Facultatif",
+    "date": "Date",
+    "valuesInvalid": "Saisissez des nombres entiers en mmHg, la valeur systolique étant supérieure à la diastolique.",
+    "pulseInvalid": "Saisissez un pouls compris entre 20 et 300.",
+    "dateFuture": "La date ne peut pas être dans le futur.",
+    "timeFuture": "L'heure ne peut pas être dans le futur.",
+    "notePlaceholder": "Ajouter une note (facultatif)",
+    "unit": "mmHg"
+  },
+  "vo2Estimate": {
+    "include": "Utiliser pour l'estimation de la VO2 max",
+    "hint": "Désactivez pour une compétition, un trail ou une course avec une mesure de fréquence cardiaque erronée. Elle compte toujours comme une course partout ailleurs.",
+    "saveFailed": "Échec de la mise à jour de l'estimation de la VO2 max"
   }
 }

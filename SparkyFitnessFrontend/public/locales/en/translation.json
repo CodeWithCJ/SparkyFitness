@@ -1153,6 +1153,7 @@
     "symptoms": "Symptoms",
     "sparkyFitnessV": "SparkyFitness v{{version}}",
     "labs": "Lab results",
+    "immunizations": "Immunizations",
     "challenges": "Challenges"
   },
   "nutrition": {
@@ -2940,6 +2941,13 @@
         "chooseFile": "Choose File",
         "documentsDetected": "{{count}} document(s) detected",
         "countsSummary": "{{vitals}} vitals · {{labs}} lab results",
+        "countsSummaryAll": "{{vitals}} vitals · {{labs}} lab results · {{immunizations}} vaccines",
+        "countsSummaryImmunizations": "{{vitals}} vitals · {{immunizations}} vaccines",
+        "toggleImmunizations": "Toggle immunizations import",
+        "immunizationsTab": "Immunizations",
+        "noImmunizations": "No immunizations found in document",
+        "vaccine": "Vaccine",
+        "dose": "Dose",
         "recordsDetected": "{{count}} records detected",
         "toggleVitals": "Toggle vitals import",
         "toggleLabs": "Toggle labs import",
@@ -2950,11 +2958,12 @@
         "importCountButton": "Import {{count}} Records",
         "noVitals": "No vitals found in document",
         "noLabs": "No lab results found in document",
-        "noRowsSelected": "No vitals or labs selected for import",
-        "importSuccess": "Imported {{vitals}} vital(s) and {{labs}} lab result(s)",
-        "importSuccessWithReasons": "Imported {{vitals}} vital(s) and {{labs}} lab result(s) ({{reasons}} skipped)",
+        "noRowsSelected": "Nothing selected for import",
+        "importSuccess": "Imported {{vitals}} vital(s), {{labs}} lab result(s) and {{immunizations}} vaccine(s)",
+        "importSuccessWithReasons": "Imported {{vitals}} vital(s), {{labs}} lab result(s) and {{immunizations}} vaccine(s) ({{reasons}} skipped)",
         "launcherDescriptionVitalsOnly": "Import vitals from MyChart C-CDA XML or Lucy .zip packages.",
         "duplicatesSkipped": "{{count}} duplicate",
+        "futureSkipped": "{{count}} dated in the future",
         "nonNumericSkipped": "{{count}} non-numeric",
         "rangeInvalidSkipped": "{{count}} invalid range",
         "partialImportWithErrors": "{{success}}. Errors: {{errors}}",
@@ -3714,8 +3723,14 @@
       "labResults": {
         "description": "Record blood tests and follow each marker over time."
       },
+      "immunizations": {
+        "description": "Keep a record of the vaccines you have had, with dose, lot and next-due date."
+      },
       "oralCare": {
         "description": "Log brushing, flossing and the rest, with a daily goal and a streak."
+      },
+      "fasting": {
+        "description": "Time your fasts, with a goal, a history and a report. Mood check-ins stay in Check-In, and a fast already running keeps running."
       },
       "mindfulness": {
         "description": "Log breathing and meditation sessions, with a breathing pacer and a meditation timer."
@@ -4931,10 +4946,11 @@
     "muscleMass": "Muscle Mass",
     "recentFasts": "Recent Fasts",
     "recentFastsDescription": "Your latest fasting logs and status.",
-    "recentMeasurementsDescription": "Your latest logs including measurements, completed fasts, and synced health data.",
+    "recentMeasurementsDescription": "Your latest logged weight, body metrics, and custom categories.",
     "stressLevel": "Stress Level",
     "tabs": {
       "fasting": "Fasting & Mood",
+      "mood": "Mood",
       "measurements": "Measurements",
       "mindfulness": "Mindfulness",
       "photos": "Photos",
@@ -7880,7 +7896,8 @@
       "saved": "Fasting preferences updated successfully.",
       "error": "Failed to save fasting preferences.",
       "errorLoading": "Failed to load preferences.",
-      "retry": "Retry"
+      "retry": "Retry",
+      "off": "Fasting is turned off on this website. Your settings are kept: turn it on to change them here."
     },
     "endFastDialog": {
       "fastCompleted": "Fast Completed! 🎉",
@@ -11021,6 +11038,57 @@
     "legendElevated": "Elevated outside exercise",
     "vsSevenDayAvg": "{{diff}} bpm vs 7d avg",
     "minIntoWorkout": "{{min}} min into workout"
+  },
+  "immunizations": {
+    "add": "Add immunization",
+    "administeredBy": "Given by",
+    "code": "Vaccine code (optional)",
+    "date": "Date given",
+    "dateFuture": "The date given cannot be in the future.",
+    "dateRequired": "Enter the date it was given.",
+    "deleteFailed": "Could not delete the immunization",
+    "deleteMessage": "Delete this immunization record? This cannot be undone.",
+    "deleteTitle": "Delete immunization",
+    "dose": "Dose number",
+    "doseInvalid": "Dose number must be from 1 to 20.",
+    "doseShort": "Dose {{n}}",
+    "dueBeforeGiven": "The next-due date cannot be before the date given.",
+    "dueInvalid": "Enter a valid next-due date.",
+    "edit": "Edit immunization",
+    "empty": "No immunizations yet. Add the vaccines you have had to keep them in one place.",
+    "import": {
+      "alreadyRecorded": "Already recorded",
+      "chooseFile": "Choose a PDF or photo",
+      "cta": "Import from a record",
+      "clinicalCta": "From C-CDA (XML / zip)",
+      "intro": "Choose a vaccine record PDF, or a photo or screenshot of one. Your AI provider reads it and you review the vaccines before anything is saved. The file itself is not stored.",
+      "photoTooLarge": "That photo is too large to read (limit 6 MB). Try a smaller photo or a screenshot.",
+      "readFailed": "Could not open that file.",
+      "reading": "Reading your record...",
+      "reviewHint": "Check the vaccines against your record. Ones you already have on that day start unchecked.",
+      "save_one": "Save {{count}} immunization",
+      "save_other": "Save {{count}} immunizations",
+      "saveFailed": "Could not save the records. Nothing was saved.",
+      "saved_one": "Saved {{count}} immunization",
+      "saved_other": "Saved {{count}} immunizations",
+      "scanFailed": "Could not read that record.",
+      "tooLarge": "That file is too large to read (limit 14 MB)."
+    },
+    "loadFailed": "Could not load your immunizations.",
+    "lot": "Lot number",
+    "lotShort": "Lot {{lot}}",
+    "nameRequired": "Enter the vaccine name.",
+    "nextDue": "Next due (optional)",
+    "nextDueOn": "Next due {{date}}",
+    "notes": "Notes",
+    "notesPlaceholder": "Add a note (optional)",
+    "saveFailed": "Could not save the immunization",
+    "site": "Site",
+    "status": {
+      "dueSoon": "Due soon",
+      "overdue": "Overdue"
+    },
+    "vaccine": "Vaccine"
   },
   "labs": {
     "add": "Add lab result",
