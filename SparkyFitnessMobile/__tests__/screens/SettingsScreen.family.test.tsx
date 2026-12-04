@@ -34,6 +34,9 @@ jest.mock('../../src/hooks', () => ({
 jest.mock('../../src/hooks/useCoaches', () => ({
   useCoachesAvailable: () => false,
 }));
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({ isEnabled: () => true }),
+}));
 
 jest.mock('../../src/hooks/useNfcSupport', () => ({
   useNfcSupport: () => ({

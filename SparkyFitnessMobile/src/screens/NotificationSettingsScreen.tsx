@@ -200,6 +200,25 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
     [setCheckinRemindersEnabled]
   );
 
+  const immunizationRemindersEnabled = useAppPreferencesStore(
+    (s) => s.immunizationRemindersEnabled
+  );
+  const setImmunizationRemindersEnabled = useAppPreferencesStore(
+    (s) => s.setImmunizationRemindersEnabled
+  );
+  const handleImmunizationRemindersToggle = useCallback(
+    async (value: boolean) => {
+      if (!value) {
+        setImmunizationRemindersEnabled(false);
+        return;
+      }
+      const status = await requestNotificationPermission();
+      bannerRef.current?.refresh();
+      if (status === 'granted') setImmunizationRemindersEnabled(true);
+    },
+    [setImmunizationRemindersEnabled]
+  );
+
   const oralCareRemindersEnabled = useAppPreferencesStore(
     (s) => s.oralCareRemindersEnabled
   );
@@ -376,19 +395,23 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
     left: { kind: 'back' },
   });
 
-  // While Medications or Oral care is off in Settings → Features its reminder
-  // settings are left out (and kept as they are). One "Some features are
-  // turned off" line says so, in place of the first group left out
-  // (Medications', or Oral care's when only it is off).
+  // While Fasting, Medications or Oral care is off in Settings → Features its
+  // alert or reminder settings are left out (and kept as they are). One "Some
+  // features are turned off" line says so, at the first place something was
+  // left out: after the Alerts group for its Fasting Goals row, else in place
+  // of the Medications group, else of the Oral care group.
   const { isEnabled: isFeatureOn } = useMobileFeatures();
+  const fastingOn = isFeatureOn('fasting');
   const medicationsOn = isFeatureOn('medications');
   const oralCareOn = isFeatureOn('oralCare');
   const { isConnected } = useServerConnection();
-  const featuresOffNoticeAt = !medicationsOn
-    ? 'medications'
-    : !oralCareOn
-      ? 'oralCare'
-      : null;
+  const featuresOffNoticeAt = !fastingOn
+    ? 'fasting'
+    : !medicationsOn
+      ? 'medications'
+      : !oralCareOn
+        ? 'oralCare'
+        : null;
   const featuresOffNotice = (
     <FeaturesOffNotice
       className="mb-4"
@@ -456,26 +479,32 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
                 />
               }
             />
-            <SettingsRow
-              title={t('notificationSettings.fastingGoals', {
-                defaultValue: 'Fasting Goals',
-              })}
-              subtitle={t('notificationSettings.fastingGoalsSubtitle', {
-                defaultValue: 'Alert when you reach your fasting goal.',
-              })}
-              subtitleNumberOfLines={0}
-              rightAccessory={
-                <Switch
-                  accessibilityLabel={t('notificationSettings.fastingGoals', {
-                    defaultValue: 'Fasting Goals',
-                  })}
-                  value={fastingGoalNotificationsEnabled}
-                  onValueChange={setFastingGoalNotificationsEnabled}
-                />
-              }
-            />
+            {fastingOn && (
+              <SettingsRow
+                title={t('notificationSettings.fastingGoals', {
+                  defaultValue: 'Fasting Goals',
+                })}
+                subtitle={t('notificationSettings.fastingGoalsSubtitle', {
+                  defaultValue: 'Alert when you reach your fasting goal.',
+                })}
+                subtitleNumberOfLines={0}
+                rightAccessory={
+                  <Switch
+                    accessibilityLabel={t('notificationSettings.fastingGoals', {
+                      defaultValue: 'Fasting Goals',
+                    })}
+                    value={fastingGoalNotificationsEnabled}
+                    onValueChange={setFastingGoalNotificationsEnabled}
+                  />
+                }
+              />
+            )}
           </SettingsRowGroup>
         )}
+
+        {notificationsEnabled &&
+          featuresOffNoticeAt === 'fasting' &&
+          featuresOffNotice}
 
         {notificationsEnabled &&
           featuresOffNoticeAt === 'medications' &&
@@ -744,6 +773,38 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
               }
             />
             {oralCareRemindersEnabled && oralCareReminderRows.rows}
+          </SettingsRowGroup>
+        )}
+
+        {notificationsEnabled && isFeatureOn('immunizations') && (
+          <SettingsRowGroup
+            title={t('notificationSettings.immunizations', {
+              defaultValue: 'Vaccines',
+            })}
+          >
+            <SettingsRow
+              title={t('notificationSettings.immunizationReminders', {
+                defaultValue: 'Vaccine reminders',
+              })}
+              subtitle={t(
+                'notificationSettings.immunizationRemindersSubtitle',
+                {
+                  defaultValue:
+                    'A reminder a week before a vaccine is due, and on the day',
+                }
+              )}
+              subtitleNumberOfLines={0}
+              rightAccessory={
+                <Switch
+                  accessibilityLabel={t(
+                    'notificationSettings.immunizationReminders',
+                    { defaultValue: 'Vaccine reminders' }
+                  )}
+                  value={immunizationRemindersEnabled}
+                  onValueChange={handleImmunizationRemindersToggle}
+                />
+              }
+            />
           </SettingsRowGroup>
         )}
 

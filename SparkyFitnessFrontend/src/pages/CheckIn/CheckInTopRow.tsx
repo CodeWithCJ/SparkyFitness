@@ -30,6 +30,8 @@ interface CheckInTopRowProps {
   onCreateCheckin: (draft: CheckinDraft) => Promise<boolean>;
   onUpdateCheckin: (entry: MoodEntry, draft: CheckinDraft) => Promise<boolean>;
   onDeleteCheckin: (entry: MoodEntry) => Promise<boolean>;
+  /** Whether the fasting timer card shows (off while fasting is turned off). */
+  showFasting: boolean;
 }
 
 /** The composer, tied to the day it composes for. */
@@ -82,6 +84,7 @@ export const CheckInTopRow = ({
   onCreateCheckin,
   onUpdateCheckin,
   onDeleteCheckin,
+  showFasting,
 }: CheckInTopRowProps) => {
   const { t } = useTranslation();
   const { timezone } = usePreferences();
@@ -299,7 +302,7 @@ export const CheckInTopRow = ({
             )}
           </CardContent>
         </Card>
-        <HomeDashboardFasting />
+        {showFasting && <HomeDashboardFasting />}
       </div>
 
       <ConfirmationDialog

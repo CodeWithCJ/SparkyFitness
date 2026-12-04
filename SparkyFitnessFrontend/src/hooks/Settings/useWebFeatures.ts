@@ -16,7 +16,8 @@ const NO_HIDDEN_CATEGORIES: ReadonlySet<string> = new Set();
  * Which optional features (#3487) show on this website, from the shared
  * registry. Every entry point to one (tab, + menu item, link) asks this
  * instead of reading where the switch is stored: the website's own
- * `feature_choices` (medications, lab results, oral care, mindfulness, AI
+ * `feature_choices` (medications, lab results, oral care, fasting,
+ * mindfulness, AI
  * coaches), or for cycle its account-wide switch in `cycle_settings.enabled`.
  *
  * While a value is loading or could not be read, or the server is older than

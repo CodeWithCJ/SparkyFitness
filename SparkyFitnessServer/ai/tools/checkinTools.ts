@@ -11,6 +11,9 @@ import {
   instantHourMinute,
   instantHourMinuteInZone,
   instantToDay,
+  immunizationDueStatus,
+  immunizationsWithOpenDueDates,
+  normalizeVaccineName,
   instantToDayWithOffset,
   resolveRecordZone,
   isRawSeriesValue,
@@ -31,6 +34,10 @@ import fastingAutoCalculationService from '../../services/fastingAutoCalculation
 import sleepRepository from '../../models/sleepRepository.js';
 import * as oralCareService from '../../services/oralCareService.js';
 import * as bloodPressureService from '../../services/bloodPressureService.js';
+import {
+  latestImmunizationDays,
+  listImmunizations,
+} from '../../models/immunizationRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
 import { normalizeActionArgs } from './dates.js';
 import {
@@ -117,7 +124,11 @@ const VALID_ACTIONS = [
   'get_oral_care_summary',
   'log_blood_pressure',
   'get_blood_pressure_summary',
+  'list_immunizations',
 ];
+
+/** How many vaccines `list_immunizations` returns before it says it was cut off. */
+const LIST_IMMUNIZATIONS_LIMIT = 200;
 
 // Optional inputs and nullable DB columns are treated alike: absent.
 function isSet<T>(value: T | null | undefined): value is T {
@@ -283,7 +294,8 @@ Actions:
 - get_custom_metrics_history(start_date?, end_date?, category_name?) — custom metric values by day, newest first; category_name keeps one metric (if several share that display name, the reply lists their stored names)
 - get_oral_care_summary(start_date?, end_date?) — brushing per day against the daily goal, other oral care (flossing, mouthwash, ...) and the streak; defaults to the last 7 days. A brush logged in Sparky that a synced toothbrush also recorded counts once
 - log_blood_pressure(systolic_mmhg, diastolic_mmhg, pulse_bpm?, arm?:"left"|"right", body_position?:"sitting"|"standing"|"lying"|"reclining", notes?, taken_at?:ISO8601, entry_date?) — one reading in mmHg, taken now unless taken_at (or entry_date, which uses noon) says otherwise
-- get_blood_pressure_summary(start_date?, end_date?) — readings with their category, the average, morning and evening averages, the highest and lowest and a home average (first day left out, needs 5 days); defaults to the last 30 days. Information only, not a diagnosis: never diagnose, and suggest talking to a clinician about concerning readings`,
+- get_blood_pressure_summary(start_date?, end_date?) — readings with their category, the average, morning and evening averages, the highest and lowest and a home average (first day left out, needs 5 days); defaults to the last 30 days. Information only, not a diagnosis: never diagnose, and suggest talking to a clinician about concerning readings
+- list_immunizations(start_date?, end_date?) — the vaccines the person has had, newest first: name, date given, dose, lot, who gave it, next-due date and whether it is overdue or due soon; start_date/end_date limit by the day it was given`,
       inputSchema: manageCheckinInput,
       execute: async (rawArgs) => {
         const normalized = normalizeActionArgs(
@@ -1122,6 +1134,75 @@ Actions:
                   body_position: r.bodyPosition,
                   note: r.note,
                   source: r.source,
+                })),
+              });
+            }
+
+            case 'list_immunizations': {
+              if (
+                args.start_date &&
+                args.end_date &&
+                args.start_date > args.end_date
+              ) {
+                return ERRORS.VALIDATION(
+                  'start_date must not be after end_date.'
+                );
+              }
+              const today = todayInZone(tz);
+              const all = await listImmunizations(
+                userId,
+                {
+                  startDate: args.start_date,
+                  endDate: args.end_date,
+                  // One more than is shown, to know the list was cut off.
+                  limit: LIST_IMMUNIZATIONS_LIMIT + 1,
+                },
+                actorUserIdFor(userId)
+              );
+              const truncated = all.length > LIST_IMMUNIZATIONS_LIMIT;
+              const records = all.slice(0, LIST_IMMUNIZATIONS_LIMIT);
+              // A due date stops counting once a later dose of the vaccine is
+              // on record, wherever that dose falls: it is judged from the
+              // person's whole history, not just the filtered window. The row
+              // and its next_due_on stay, with no status.
+              const filtered = Boolean(args.start_date || args.end_date);
+              // The latest day of each vaccine over the whole history (no row
+              // cap); unfiltered, the newest-first list already holds it.
+              const latestByName = filtered
+                ? await latestImmunizationDays(userId, actorUserIdFor(userId))
+                : new Map(
+                    immunizationsWithOpenDueDates(all).map((r) => [
+                      normalizeVaccineName(r.vaccine_name),
+                      r.administered_on,
+                    ])
+                  );
+              const isOpen = (r: {
+                vaccine_name: string;
+                administered_on: string;
+              }) =>
+                latestByName.get(normalizeVaccineName(r.vaccine_name)) ===
+                r.administered_on;
+              return formatJsonResult({
+                count: records.length,
+                ...(truncated
+                  ? {
+                      truncated: true,
+                      note: `Only the newest ${LIST_IMMUNIZATIONS_LIMIT} are shown; narrow start_date and end_date to see older ones.`,
+                    }
+                  : {}),
+                immunizations: records.map((record) => ({
+                  vaccine: record.vaccine_name,
+                  vaccine_code: record.vaccine_code,
+                  given_on: record.administered_on,
+                  dose_number: record.dose_number,
+                  lot_number: record.lot_number,
+                  administered_by: record.administered_by,
+                  site: record.site,
+                  next_due_on: record.next_due_on,
+                  due_status: isOpen(record)
+                    ? immunizationDueStatus(record.next_due_on, today)
+                    : 'none',
+                  notes: record.notes,
                 })),
               });
             }

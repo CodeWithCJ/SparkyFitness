@@ -1554,7 +1554,15 @@
     "startDate": "Data",
     "startDateA11y": "Data de início, {{date}}",
     "startTime": "Tempo",
-    "startTimeA11y": "Horário de início, {{time}}"
+    "startTimeA11y": "Horário de início, {{time}}",
+    "yourSymptoms": "Seus sintomas",
+    "hide": "Ocultar",
+    "hideA11y": "Ocultar {{name}}",
+    "show": "Mostrar",
+    "showA11y": "Mostrar {{name}}",
+    "hiddenSection": "Ocultos",
+    "pickedUnavailable": "Esse sintoma não está mais disponível. Escolha outro.",
+    "definitionsNotLoaded": "Seus sintomas ainda não terminaram de carregar. Tente de novo em instantes."
   },
   "notifications": {
     "title": "Notificações",
@@ -2194,7 +2202,9 @@
       "trainingCalendar": "Calendário de treinos",
       "trainingCalendarSubtitle": "Treinos planejados e concluídos, e carga por esporte",
       "challenges": "Desafios",
-      "challengesSubtitle": "Classificações em grupo com amigos e família"
+      "challengesSubtitle": "Classificações em grupo com amigos e família",
+      "bloodPressure": "Pressão arterial",
+      "bloodPressureSubtitle": "Medições, médias e tendência"
     },
     "sleep": "Sono",
     "healthTrendsSettings": "Tendências de saúde",
@@ -2250,7 +2260,10 @@
     "treadmillSettings": "Esteira e passada",
     "trainingCalendar": "Calendário de treinos",
     "features": "Recursos",
-    "offlineSettings": "Offline"
+    "offlineSettings": "Offline",
+    "bloodPressure": "Pressão arterial",
+    "bloodPressureAdd": "Adicionar medição",
+    "bloodPressureEdit": "Editar medição"
   },
   "healthCategories": {
     "Common": "Comuns",
@@ -11531,6 +11544,14 @@
     "oralCare": {
       "title": "Saúde bucal",
       "description": "Registre escovação, fio dental e o resto, com meta diária e sequência. Enquanto estiver desativada, os lembretes de escovação param e voltam quando você a ativar."
+    },
+    "mindfulness": {
+      "title": "Atenção plena",
+      "description": "Registre sessões de respiração e meditação, com um guia de ritmo respiratório e um temporizador de meditação."
+    },
+    "bloodPressure": {
+      "title": "Pressão arterial",
+      "description": "Registre medições de pressão arterial e acompanhe a tendência."
     }
   },
   "offline": {
@@ -12307,5 +12328,75 @@
     "zoomHint": "Faça o gesto de pinça para ampliar · toque duas vezes para redefinir",
     "pause": "Pausar",
     "play": "Reproduzir"
+  },
+  "bloodPressure": {
+    "systolic": "Sistólica",
+    "diastolic": "Diastólica",
+    "pulse": "Pulso (bpm)",
+    "pulseValue": "{{value}} bpm",
+    "time": "Horário",
+    "arm": "Braço",
+    "position": "Posição",
+    "note": "Observação",
+    "syncedEditNote": "Esta medição veio de um dispositivo ou app de saúde. Os valores e o horário ficam como foram medidos; você pode adicionar o braço, a posição, o pulso e uma observação.",
+    "disclaimer": "Apenas para sua informação, não é um diagnóstico. Converse com um profissional de saúde sobre suas medições.",
+    "loadFailed": "Não foi possível carregar suas medições de pressão arterial.",
+    "average": "Média",
+    "morning": "Média da manhã",
+    "evening": "Média da noite",
+    "homeAverage": "Média em casa",
+    "homeNeedsDays": "A média em casa precisa de medições em pelo menos 5 dias diferentes.",
+    "deleteTitle": "Excluir esta medição?",
+    "categories": {
+      "normal": "Normal",
+      "elevated": "Elevada",
+      "stage1": "Estágio 1",
+      "stage2": "Estágio 2",
+      "severe": "Grave"
+    },
+    "arms": {
+      "left": "Braço esquerdo",
+      "right": "Braço direito"
+    },
+    "positions": {
+      "sitting": "Sentado",
+      "standing": "Em pé",
+      "lying": "Deitado",
+      "reclining": "Reclinado"
+    },
+    "add": "Adicionar medição",
+    "latest": "Mais recente",
+    "readingCount_one": "{{count}} medição",
+    "readingCount_many": "{{count}} medições",
+    "readingCount_other": "{{count}} medições",
+    "lastDays_one": "{{count}} dia",
+    "lastDays_many": "{{count}} dias",
+    "lastDays_other": "{{count}} dias",
+    "empty": "Ainda não há medições neste período. Adicione uma para começar a acompanhar sua pressão arterial.",
+    "chartEmpty": "Ainda não há medições",
+    "homeAtOrAbove_one": "A média em casa de {{count}} dia (sem contar o primeiro dia) está igual ou acima de 135/85.",
+    "homeAtOrAbove_many": "A média em casa de {{count}} dias (sem contar o primeiro dia) está igual ou acima de 135/85.",
+    "homeAtOrAbove_other": "A média em casa de {{count}} dias (sem contar o primeiro dia) está igual ou acima de 135/85.",
+    "homeBelow_one": "A média em casa de {{count}} dia (sem contar o primeiro dia) está abaixo de 135/85.",
+    "homeBelow_many": "A média em casa de {{count}} dias (sem contar o primeiro dia) está abaixo de 135/85.",
+    "homeBelow_other": "A média em casa de {{count}} dias (sem contar o primeiro dia) está abaixo de 135/85.",
+    "hint": "Toque em uma medição para editá-la. Medições de um dispositivo ou app de saúde mantêm os valores e o horário, e você pode adicionar o braço, a posição, o pulso e uma observação. Toque e segure uma medição para excluí-la.",
+    "deleteMessage": "Uma medição que veio de um dispositivo pode voltar na próxima sincronização.",
+    "deleteFailed": "Não foi possível excluir a medição",
+    "saveFailed": "Não foi possível salvar a medição",
+    "duplicate": "Já existe uma medição exatamente neste horário",
+    "optional": "Opcional",
+    "date": "Data",
+    "valuesInvalid": "Digite números inteiros em mmHg, com a sistólica maior que a diastólica.",
+    "pulseInvalid": "Digite um pulso entre 20 e 300.",
+    "dateFuture": "A data não pode estar no futuro.",
+    "timeFuture": "O horário não pode estar no futuro.",
+    "notePlaceholder": "Adicione uma observação (opcional)",
+    "unit": "mmHg"
+  },
+  "vo2Estimate": {
+    "include": "Usar na estimativa de VO2 máx.",
+    "hint": "Desligue para uma prova, uma corrida de trilha ou uma corrida com leitura ruim de frequência cardíaca. Ela continua contando como corrida em todo o resto.",
+    "saveFailed": "Falha ao atualizar a estimativa de VO2 máx."
   }
 }

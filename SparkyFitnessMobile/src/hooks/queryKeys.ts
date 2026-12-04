@@ -582,6 +582,9 @@ export const glucoseContextQueryKeyRoot = ['glucoseContext'] as const;
 
 export const chatMcpServersQueryKey = ['chatMcpServers'] as const;
 
+/** The user's immunization records, newest first. */
+export const immunizationsQueryKey = ['immunizations'] as const;
+
 /** Every blood pressure range read; a write refreshes the whole family. */
 export const bloodPressureRootQueryKey = ['bloodPressure'] as const;
 export const bloodPressureRangeQueryKey = (

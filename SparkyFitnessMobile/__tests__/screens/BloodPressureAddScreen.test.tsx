@@ -10,9 +10,17 @@ import {
 jest.mock('react-native-toast-message', () => ({ show: jest.fn() }));
 // The device zone can change while a screen is open; a test moves it through this.
 let mockDeviceTimezone = 'America/New_York';
+// getTodayDate reads the zone inside dateUtils, past this mock, so it follows the
+// mocked zone here too; otherwise the screen's default date (the runner's day)
+// and time (the mocked zone's clock) disagree when those days differ, and Save
+// reads the reading as in the future.
 jest.mock('../../src/utils/dateUtils', () => ({
   ...jest.requireActual('../../src/utils/dateUtils'),
   getDeviceTimezone: () => mockDeviceTimezone,
+  getTodayDate: () =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: mockDeviceTimezone }).format(
+      new Date()
+    ),
 }));
 // The footer button's own time-window guard would hide the screen's re-entry
 // check, so let every press through and test the screen on its own.
