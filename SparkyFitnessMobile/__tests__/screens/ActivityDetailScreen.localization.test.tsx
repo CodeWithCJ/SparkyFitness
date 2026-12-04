@@ -67,6 +67,23 @@ jest.mock('../../src/services/nativeTabBarPreference', () => ({
   useNativeIOSHeadersActive: jest.fn(() => false),
 }));
 jest.mock('../../src/components/EditableSetList', () => () => null);
+// The notes card of a synced workout has its own tests; this stub shows which
+// entry and note the screen hands it.
+jest.mock('../../src/components/WorkoutNotesCard', () => {
+  const { Text } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({
+      exerciseEntryId,
+      notes,
+    }: {
+      exerciseEntryId: string;
+      notes: string | null;
+    }) => (
+      <Text testID="workout-notes-card">{`${exerciseEntryId}:${notes}`}</Text>
+    ),
+  };
+});
 jest.mock('../../src/components/LinkSyncedWorkoutSheet', () => () => null);
 jest.mock('../../src/components/CalendarSheet', () => {
   const ReactModule = require('react');
@@ -166,7 +183,7 @@ const session = {
   superset_group: null,
 } as any;
 
-function renderScreen() {
+function renderScreen(shown = session) {
   return render(
     <SafeAreaProvider
       initialMetrics={{
@@ -180,7 +197,7 @@ function renderScreen() {
           {
             key: 'activity',
             name: 'ActivityDetail',
-            params: { session },
+            params: { session: shown },
           } as any
         }
       />
@@ -226,6 +243,22 @@ describe('ActivityDetailScreen localization', () => {
       setNotes: jest.fn(),
       populate: jest.fn(),
     } as any);
+  });
+
+  it('gives a synced workout an editable notes card (#3467)', () => {
+    const screen = renderScreen({
+      ...session,
+      source: 'HealthKit',
+      notes: 'Source: HealthKit, Activity Type: running',
+    });
+    expect(screen.getByTestId('workout-notes-card').props.children).toBe(
+      'entry-1:Source: HealthKit, Activity Type: running'
+    );
+  });
+
+  it('keeps the inline notes for a workout logged in the app', () => {
+    const screen = renderScreen();
+    expect(screen.queryByTestId('workout-notes-card')).toBeNull();
   });
 
   it('covers empty-note fallback, literal notes, and localized delete states', async () => {

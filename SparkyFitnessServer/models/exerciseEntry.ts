@@ -2413,7 +2413,12 @@ async function deleteExerciseEntriesByEntrySourceAndDateWithClient(
   // deleted and exercise_id set to NULL, its snapshot name does). These are the
   // predicates upsertExerciseEntryData uses to find the summary again. Unset
   // keeps nothing extra.
-  keepDailySummaryName?: string
+  keepDailySummaryName?: string,
+  // Entry ids to keep whatever their source_id (#3467). A sync that cleans up
+  // after writing (Garmin) passes the rows it just wrote or updated, so a row
+  // without a source_id, inserted moments ago, is not swept away with the
+  // stale ones. Unset keeps nothing extra.
+  keepEntryIds?: string[]
 ) {
   await acquireExerciseEntrySyncLockWithClient(client, userId, entrySource);
   // Only added when a summary name is given, so every other caller sends
@@ -2440,6 +2445,14 @@ async function deleteExerciseEntriesByEntrySourceAndDateWithClient(
            )
          )
        )`;
+  // Same rule: only added when entry ids are given. Its parameter follows
+  // whichever of the parameters above are present.
+  const keepEntryIdsParam = keepDailySummaryName === undefined ? 7 : 8;
+  const keepEntryIdsSql =
+    keepEntryIds === undefined
+      ? ''
+      : `
+       AND NOT (id = ANY($${keepEntryIdsParam}::uuid[]))`;
   // Get IDs of exercise entries to be deleted
   const readCleanupCandidates = () =>
     client.query<{ id: string }>(
@@ -2460,7 +2473,7 @@ async function deleteExerciseEntriesByEntrySourceAndDateWithClient(
          $6::text[] IS NULL
          OR source_id IS NULL
          OR NOT (source_id = ANY($6::text[]))
-       )${keepDailySummarySql}`,
+       )${keepDailySummarySql}${keepEntryIdsSql}`,
       [
         userId,
         startDate,
@@ -2469,6 +2482,7 @@ async function deleteExerciseEntriesByEntrySourceAndDateWithClient(
         excludedExerciseName ?? null,
         keepSourceIds && keepSourceIds.length > 0 ? keepSourceIds : null,
         ...(keepDailySummaryName === undefined ? [] : [keepDailySummaryName]),
+        ...(keepEntryIds === undefined ? [] : [keepEntryIds]),
       ]
     );
   const entryIdsResult = await readCleanupCandidates();

@@ -616,6 +616,26 @@ export const updateExerciseEntry = async (
 };
 
 /**
+ * Changes only the notes of an entry, synced ones included (#3467). The body
+ * carries nothing else, so the server neither re-estimates calories nor marks
+ * any other field as edited; on a synced entry it marks `notes`, which later
+ * syncs then leave alone. An empty note is sent as `''`, since the server
+ * keeps the stored note when it gets `null`.
+ */
+export const updateExerciseEntryNotes = async (
+  id: string,
+  notes: string
+): Promise<ExerciseEntryResponse> => {
+  return apiFetch<ExerciseEntryResponse>({
+    endpoint: `/api/exercise-entries/${id}`,
+    serviceName: 'Exercise API',
+    operation: 'update exercise entry notes',
+    method: 'PUT',
+    body: { notes },
+  });
+};
+
+/**
  * Synced workouts that may be the same session as a workout logged in the app.
  * `entryId` can be the entry or any entry of a strength session.
  */

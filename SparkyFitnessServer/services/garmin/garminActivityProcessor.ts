@@ -7,6 +7,10 @@ import exercisePresetEntryRepository from '../../models/exercisePresetEntryRepos
 import workoutPresetRepository from '../../models/workoutPresetRepository.js';
 import activityDetailsRepository from '../../models/activityDetailsRepository.js';
 import * as workoutTelemetryRepo from '../../models/workoutTelemetryRepository.js';
+import {
+  moveEntryToSessionWithClient,
+  upsertSyncedSessionWithClient,
+} from '../../models/syncedWorkoutSessionRepository.js';
 import { todayInZone } from '@workspace/shared';
 import { getOrCreateGarminExercise } from './garminExerciseMapper.js';
 import {
@@ -111,6 +115,50 @@ interface SessionExerciseGroup {
 }
 
 /**
+ * The rows a Garmin sync wrote or updated. The cleanup after the writes keeps
+ * exactly these and deletes the other Garmin rows of the range (activities
+ * removed in Garmin Connect). Re-sent activities are updated in place, so
+ * what the person edited on them, such as their own note, survives (#3467).
+ */
+export interface GarminSyncWrites {
+  entryIds: string[];
+  sessionIds: string[];
+}
+
+const GARMIN_SOURCE = 'garmin';
+
+/**
+ * Writes a sync's `full_activity_data` detail for an entry or a session,
+ * replacing the one written last time: the row is kept across syncs now, and
+ * a plain insert would add another copy on every sync.
+ */
+async function replaceGarminActivityDetail(
+  client: PoolClient,
+  userId: string,
+  target: { exercise_entry_id: string } | { exercise_preset_entry_id: string },
+  detailData: unknown
+) {
+  const targetId =
+    'exercise_entry_id' in target
+      ? target.exercise_entry_id
+      : target.exercise_preset_entry_id;
+  await activityDetailsRepository._deleteActivityDetailsByEntryIdAndProviderWithClient(
+    client,
+    userId,
+    targetId,
+    GARMIN_SOURCE,
+    'full_activity_data'
+  );
+  await activityDetailsRepository._createActivityDetailWithClient(client, {
+    ...target,
+    provider_name: GARMIN_SOURCE,
+    detail_type: 'full_activity_data',
+    detail_data: detailData,
+    created_by_user_id: userId,
+  });
+}
+
+/**
  * Distributes extracted laps/GPS points across the exercise entries created for a
  * strength session, by matching each item's timestamp to the entry whose active-set
  * time window contains it (falling back to the first entry). Then bulk-inserts each
@@ -127,6 +175,13 @@ async function attachSessionTelemetry(
   if (groups.length === 0) return;
 
   if (laps.length > 0) {
+    // A lap can land on another exercise than last sync, so every entry of
+    // the session starts clean.
+    await workoutTelemetryRepo._deleteExerciseEntryLapsWithClient(
+      client,
+      userId,
+      groups.map((group) => group.id)
+    );
     const lapRows = laps.map((lap) => {
       const group = findGroupForTimestamp(groups, lap.startMs);
       const { startMs: _startMs, endMs: _endMs, ...lapFields } = lap;
@@ -176,10 +231,12 @@ async function attachHrZones(
   payload: UnknownRecord
 ) {
   const zones = extractGarminHrZones(payload);
+  // No zones in this payload: keep what is stored rather than blank it.
   if (zones.length === 0) return;
-  await workoutTelemetryRepo._bulkInsertExerciseEntryHrZonesWithClient(
+  await workoutTelemetryRepo._replaceExerciseEntryHrZonesWithClient(
     client,
     userId,
+    exerciseEntryId,
     zones.map((zone) => ({
       user_id: userId,
       exercise_entry_id: exerciseEntryId,
@@ -211,25 +268,13 @@ export async function processActivitiesAndWorkouts(
   // and workout presets — are written outside it: they are get-or-create
   // lookups whose survival after a rollback is harmless.
   const client = await getClient(userId, userId);
+  const writes: GarminSyncWrites = { entryIds: [], sessionIds: [] };
   try {
     await client.query('BEGIN');
-    await exerciseEntryRepository.deleteExerciseEntriesByEntrySourceAndDateWithClient(
-      client,
-      userId,
-      startDate,
-      endDate,
-      'garmin',
-      'Active Calories'
-    );
-    await exercisePresetEntryRepository.deleteExercisePresetEntriesByEntrySourceAndDateWithClient(
-      client,
-      userId,
-      startDate,
-      endDate,
-      'garmin'
-    );
 
-    // Process Activities and Workouts
+    // Process Activities and Workouts. Each one is written first (updated in
+    // place when it was synced before); the cleanup below then removes what
+    // Garmin no longer sends.
     if (activities && Array.isArray(activities)) {
       for (const activityData of activities) {
         const act = activityData as Record<string, Record<string, unknown>>;
@@ -245,18 +290,44 @@ export async function processActivitiesAndWorkouts(
             userId,
             activityData as GarminSessionData,
             client,
-            timezone
+            timezone,
+            writes
           );
         } else if (act.activity) {
           await processGarminSimpleActivity(
             userId,
             activityData as GarminSimpleActivityData,
             client,
-            timezone
+            timezone,
+            writes
           );
         }
         processedCount++;
       }
+
+      // Only with a list of activities to compare against: a payload without
+      // one says nothing about what was removed, so it deletes nothing.
+      // Entries go first (that path clears their calorie links); a session
+      // delete then cascades to anything left under it.
+      await exerciseEntryRepository.deleteExerciseEntriesByEntrySourceAndDateWithClient(
+        client,
+        userId,
+        startDate,
+        endDate,
+        GARMIN_SOURCE,
+        'Active Calories',
+        undefined,
+        undefined,
+        writes.entryIds
+      );
+      await exercisePresetEntryRepository.deleteExercisePresetEntriesByEntrySourceAndDateWithClient(
+        client,
+        userId,
+        startDate,
+        endDate,
+        GARMIN_SOURCE,
+        writes.sessionIds
+      );
     }
 
     await client.query('COMMIT');
@@ -296,7 +367,8 @@ export async function processGarminWorkoutSession(
   userId: string,
   sessionData: GarminSessionData,
   client: PoolClient,
-  timezone = 'UTC'
+  timezone = 'UTC',
+  writes?: GarminSyncWrites
 ) {
   const { activity, exercise_sets } = sessionData;
   const workoutName = activity.activityName || 'Garmin Workout Session';
@@ -334,33 +406,46 @@ export async function processGarminWorkoutSession(
     });
   }
 
-  const exercisePresetEntryData = {
-    user_id: userId,
+  const sessionFields = {
     workout_preset_id: workoutPreset.id,
     name: workoutName,
     description: activity.notes || `Logged session of ${workoutName}`,
     entry_date: entryDate,
-    created_by_user_id: userId,
     notes: `Garmin Workout Session: ${workoutName}`,
-    source: 'garmin',
-    steps: activity.steps || activity.totalSteps || activity.stepCount || 0,
   };
+  const activityId =
+    activity.activityId !== undefined && activity.activityId !== null
+      ? String(activity.activityId)
+      : null;
+  // A session Garmin sent before keeps its row (and the person's name and
+  // notes on it); one stored before sessions kept their id is adopted through
+  // its entries' `<activityId>_<n>` source_ids. Without an activity id there
+  // is nothing to match, so a new session is written as before.
+  const sessionId = activityId
+    ? await upsertSyncedSessionWithClient(
+        client,
+        userId,
+        userId,
+        GARMIN_SOURCE,
+        { ...sessionFields, source_id: activityId },
+        { legacyEntrySourceIdPrefix: `${activityId}_` }
+      )
+    : (
+        await exercisePresetEntryRepository.createExercisePresetEntryWithClient(
+          client,
+          userId,
+          { ...sessionFields, source: GARMIN_SOURCE },
+          userId
+        )
+      ).id;
+  writes?.sessionIds.push(sessionId);
 
-  const newExercisePresetEntry =
-    await exercisePresetEntryRepository.createExercisePresetEntryWithClient(
-      client,
-      userId,
-      exercisePresetEntryData,
-      userId
-    );
-
-  await activityDetailsRepository._createActivityDetailWithClient(client, {
-    exercise_preset_entry_id: newExercisePresetEntry.id,
-    provider_name: 'garmin',
-    detail_type: 'full_activity_data',
-    detail_data: sessionData,
-    created_by_user_id: userId,
-  });
+  await replaceGarminActivityDetail(
+    client,
+    userId,
+    { exercise_preset_entry_id: sessionId },
+    sessionData
+  );
 
   const rawSummarizedSets = Array.isArray(activity.summarizedExerciseSets)
     ? (activity.summarizedExerciseSets as Array<Record<string, unknown>>)
@@ -708,7 +793,7 @@ export async function processGarminWorkoutSession(
         entry_time: entryTime,
         notes: `Garmin Exercise: ${exerciseName}`,
         sets: sets,
-        exercise_preset_entry_id: newExercisePresetEntry.id,
+        exercise_preset_entry_id: sessionId,
         avg_heart_rate: perExerciseAvgHeartRate
           ? Math.round(perExerciseAvgHeartRate)
           : null,
@@ -725,8 +810,8 @@ export async function processGarminWorkoutSession(
           userId,
           { ...exerciseEntryData, sort_order: exerciseSortOrder },
           userId,
-          'garmin',
-          newExercisePresetEntry.id
+          GARMIN_SOURCE,
+          sessionId
         );
 
       if (!newEntry || !newEntry.id) {
@@ -736,6 +821,16 @@ export async function processGarminWorkoutSession(
         );
         continue;
       }
+
+      // An entry updated in place can still hang under an older session the
+      // cleanup will delete (and a session delete cascades to its entries).
+      await moveEntryToSessionWithClient(
+        client,
+        userId,
+        newEntry.id,
+        sessionId
+      );
+      writes?.entryIds.push(newEntry.id);
 
       createdGroups.push({
         id: newEntry.id,
@@ -865,7 +960,8 @@ export async function processGarminSimpleActivity(
   userId: string,
   activityData: GarminSimpleActivityData,
   client: PoolClient,
-  timezone = 'UTC'
+  timezone = 'UTC',
+  writes?: GarminSyncWrites
 ) {
   const { activity } = activityData;
   const garminExerciseName =
@@ -947,18 +1043,25 @@ export async function processGarminSimpleActivity(
       userId,
       exerciseEntryData,
       userId,
-      'garmin'
+      GARMIN_SOURCE
     );
-  await activityDetailsRepository._createActivityDetailWithClient(client, {
-    exercise_entry_id: newEntry.id,
-    provider_name: 'garmin',
-    detail_type: 'full_activity_data',
-    detail_data: activityData,
-    created_by_user_id: userId,
-  });
+  writes?.entryIds.push(newEntry.id);
+  await replaceGarminActivityDetail(
+    client,
+    userId,
+    { exercise_entry_id: newEntry.id },
+    activityData
+  );
 
   const laps = extractGarminLaps(activityData);
   if (laps.length > 0) {
+    // The entry is kept across syncs, so last sync's laps go first: the lap
+    // upsert alone would leave extra laps when Garmin reports fewer.
+    await workoutTelemetryRepo._deleteExerciseEntryLapsWithClient(
+      client,
+      userId,
+      [newEntry.id]
+    );
     await workoutTelemetryRepo._bulkInsertExerciseEntryLapsWithClient(
       client,
       userId,

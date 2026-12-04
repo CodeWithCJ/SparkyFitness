@@ -77,6 +77,19 @@ jest.mock('../../src/components/Vo2EstimateForEntry', () => {
     ),
   };
 });
+// The notes card reads the entry and saves through its own mutation; it has
+// its own tests. This stub shows which entry the screen hands it.
+jest.mock('../../src/components/WorkoutNotesCard', () => {
+  const { Text } = require('react-native');
+  return {
+    __esModule: true,
+    WorkoutNotesForEntry: ({
+      exerciseEntryId,
+    }: {
+      exerciseEntryId: string;
+    }) => <Text testID="workout-notes-for-entry">{exerciseEntryId}</Text>,
+  };
+});
 // The chart draws with Skia; its data handling is covered by the hook tests.
 jest.mock('../../src/components/exerciseStats/HeartRateChart', () => {
   const { View } = require('react-native');
@@ -163,6 +176,14 @@ describe('CardioSessionScreen', () => {
     expect(screen.getAllByText('Pace').length).toBeGreaterThan(1);
     expect(screen.getByTestId('pace-chart')).toBeTruthy();
     expect(screen.getByText('Best 4:10 /km')).toBeTruthy();
+  });
+
+  it('shows the notes card for the entry, synced workouts included (#3467)', () => {
+    mockDetail.mockReturnValue(detail());
+    const screen = render(<CardioSessionScreen {...props(SESSION)} />);
+    expect(screen.getByTestId('workout-notes-for-entry').props.children).toBe(
+      SESSION.id
+    );
   });
 
   it('hands the VO2 max estimate switch the entry, whatever its name says', () => {

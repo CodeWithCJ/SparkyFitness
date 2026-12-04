@@ -18,6 +18,7 @@ import SafeImage from '../components/SafeImage';
 import ProgramWorkoutBadge from '../components/recording/ProgramWorkoutBadge';
 import FitnessTestBadge from '../components/recording/FitnessTestBadge';
 import ShoePickerCard from '../components/ShoePickerCard';
+import WorkoutNotesCard from '../components/WorkoutNotesCard';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import {
   useScreenHeader,
@@ -967,8 +968,25 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           </>
         ) : null}
 
+        {/* Notes of a synced workout: the rest of the entry is read-only,
+            but the person can still write their own note, which later syncs
+            keep (#3467). */}
+        {!canEditSource ? (
+          <WorkoutNotesCard
+            exerciseEntryId={session.id}
+            entryDate={entryDate}
+            notes={session.notes}
+            synced
+            onSaved={(notes) => {
+              const next = { ...latestSessionRef.current, notes };
+              setSession(next);
+              syncExerciseSessionInCache(queryClient, next);
+            }}
+          />
+        ) : null}
+
         {/* Notes section */}
-        {(isEditing || session.notes) && (
+        {canEditSource && (isEditing || session.notes) && (
           <>
             <View className="py-4">
               <Text className="text-sm font-medium text-text-secondary mb-2">

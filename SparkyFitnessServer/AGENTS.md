@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-03_
+_Last updated: 2026-12-04_
 
 SparkyFitness Server is the backend API package for the SparkyFitness monorepo. Use this file as the primary guide for work inside `SparkyFitnessServer/`.
 
@@ -386,6 +386,8 @@ When searching, ignore noisy/generated directories unless you explicitly need th
   inspect `integrations/zeppbridge/zeppBridgeDataProcessor.ts` (mapping), `zeppBridgeClient.ts` (paging, errors, version gate), `zeppBridgeService.ts` (credentials, range defaults, `last_sync_at`) and `routes/zeppBridgeRoutes.ts`
 - Intervals.icu sync, field mapping, Garmin dedupe or self-heal issue:
   inspect `integrations/intervals/intervalsDataProcessor.ts` (mapping, `findGarminDuplicates`), `integrations/intervals/intervalsService.ts` (API calls, capture/replay) and `routes/intervalsRoutes.ts`
+- A synced workout lost a field the person edited (a note, calories, distance; #2841, #3467):
+  `exercise_entries.manual_fields` (`utils/manualFields.ts`) marks what `PUT /exercise-entries/:id` changed on an entry with a `source_id`, and `_createExerciseEntryWithClient` keeps those fields when the same `source_id` is sent again. That only works when a re-sync updates the row in place: Health data, Polar, Withings and Oura pass the re-sent source_ids as the keep list of `deleteExerciseEntriesByEntrySourceAndDate`, and Garmin (`services/garmin/garminActivityProcessor.ts`) writes first and then cleans the range keeping the entry and session ids it wrote (`keepEntryIds` / `keepIds`); its strength sessions are kept by activity id through `models/syncedWorkoutSessionRepository.ts` (shared with Liftosaur, adopting sessions stored before by their entries' `<activityId>_<n>` ids). Detail rows of a kept entry are replaced, not added (`replaceActivityDetail`), and Garmin clears an entry's laps before writing them (`_deleteExerciseEntryLapsWithClient`). A new provider must not delete and re-insert its workouts. FIT multi-exercise imports still do
 - Self-service "delete synced data by source" issue:
   inspect `routes/syncedDataRoutes.ts`, `services/syncedDataService.ts`, and `models/syncedDataRepository.ts` (the `SYNCED_SOURCE_TABLES` whitelist)
 - AI chat or chatbot tool issue:
