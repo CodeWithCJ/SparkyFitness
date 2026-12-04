@@ -203,18 +203,22 @@ export function fitnessTestFromPlanId(
 
 /**
  * The plan the watch is given for a fitness test: one step that is the test
- * itself, a distance step for the 5K and a timed one for the others. The plan
+ * itself, a distance step for an outdoor 5K and a timed one for the others.
+ * The watch drops any plan with a distance step on a treadmill run, so the
+ * indoor 5K is timed too (its estimate, no `meters`); the phone scores it from
+ * the treadmill figure instead. The plan
  * id carries the test type, and for a treadmill test its incline, back with
  * the finished run, so the phone can score it with nothing typed in after.
  */
 export function buildWatchFitnessTestPlan(
   t: TFunction,
   type: FitnessTestType,
-  inclinePercent: number | null = null
+  inclinePercent: number | null = null,
+  indoor: boolean = inclinePercent !== null
 ): WatchRunPlanPayload {
   const name = fitnessTestName(t, type);
   const step =
-    type === '5k'
+    type === '5k' && !indoor
       ? { seconds: 1500, meters: FIVE_K_METERS }
       : { seconds: type === 'cooper' ? COOPER_SECONDS : THIRTY_MINUTE_SECONDS };
   return {

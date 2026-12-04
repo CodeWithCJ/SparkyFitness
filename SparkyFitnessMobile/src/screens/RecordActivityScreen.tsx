@@ -324,11 +324,12 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
     inclineValue !== null && inclineSpeedFactor(inclineValue) === null;
   // A test can be recorded by the watch, outdoors or on a treadmill; the phone
   // scores the run when it arrives.
+  // iOS only for now: Wear OS ends a step on time alone and always reports
+  // the plan as completed, so it cannot time a distance test.
+  const testWatchAvailable =
+    Platform.OS === 'ios' && watchSupported && watchPaired;
   const testOnWatch =
-    !!fitnessTestParam &&
-    watchSupported &&
-    watchPaired &&
-    recordWith === 'watch';
+    !!fitnessTestParam && testWatchAvailable && recordWith === 'watch';
   // A saved route for the watch to follow, for an outdoor walk or run (optional).
   const [routeId, setRouteId] = useState('');
   const { routes: savedRoutes } = useRoutes();
@@ -768,7 +769,8 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
               plan: buildWatchFitnessTestPlan(
                 t,
                 fitnessTestParam,
-                indoor && !inclineInvalid ? inclineValue : null
+                indoor && !inclineInvalid ? inclineValue : null,
+                indoor
               ),
             });
             navigation.navigate('WatchRunLive');
@@ -1338,7 +1340,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
           suggestedFromLast={
             route.params?.indoor !== undefined && route.params.indoor === indoor
           }
-          recordWith={watchSupported && watchPaired ? recordWith : undefined}
+          recordWith={testWatchAvailable ? recordWith : undefined}
           onRecordWithChange={setRecordWith}
           inclineText={inclineText}
           onInclineTextChange={setInclineText}

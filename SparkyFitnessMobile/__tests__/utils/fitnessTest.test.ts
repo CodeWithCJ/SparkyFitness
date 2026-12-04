@@ -558,14 +558,47 @@ describe('measureWatchIndoorTest', () => {
     ).toBeNull();
   });
 
-  it('leaves a 4.5 km run that ended before the plan was done an ordinary run', () => {
+  it('scores a treadmill 5K ended at the 5 km mark before the timed step ran out', () => {
+    // The indoor 5K is a timed step, so the plan is never "completed" by an
+    // early finish: the treadmill figure decides.
+    const measured = measureWatchIndoorTest(
+      '5k',
+      {
+        distanceMeters: 4800,
+        activeSeconds: 1400,
+        planCompleted: false,
+        distanceSeries: series(1400),
+      },
+      0
+    );
+    expect(measured).toMatchObject({ type: '5k', durationSeconds: 1400 });
+  });
+
+  it('judges the 5K on the treadmill figure, so a correction cannot push a finished 5K under the line', () => {
+    const measured = measureWatchIndoorTest(
+      '5k',
+      {
+        // Corrected down from the 5000 m the treadmill showed.
+        distanceMeters: 4300,
+        treadmillDisplayMeters: 5000,
+        activeSeconds: 1500,
+        planCompleted: false,
+        distanceSeries: series(1500),
+      },
+      0
+    );
+    expect(measured).toMatchObject({ type: '5k', durationSeconds: 1500 });
+  });
+
+  it('leaves a run the treadmill showed well short of 5 km an ordinary run', () => {
     expect(
       measureWatchIndoorTest(
         '5k',
         {
-          distanceMeters: 4500,
+          distanceMeters: 3500,
+          treadmillDisplayMeters: 4000,
           activeSeconds: 1500,
-          planCompleted: false,
+          planCompleted: true,
           distanceSeries: series(1500),
         },
         0

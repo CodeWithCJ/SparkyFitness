@@ -262,6 +262,14 @@ describe('fitness test plans', () => {
     });
   });
 
+  it('times an indoor 5K, since the watch drops a distance step on a treadmill', () => {
+    const plan = buildWatchFitnessTestPlan(t, '5k', 1, true);
+    expect(plan.id).toBe('fitness-test:5k:1');
+    expect(plan.steps).toEqual([{ label: '5K time trial', seconds: 1500 }]);
+    const noIncline = buildWatchFitnessTestPlan(t, '5k', null, true);
+    expect(noIncline.steps[0].meters).toBeUndefined();
+  });
+
   it('carries a treadmill incline too', () => {
     const plan = buildWatchFitnessTestPlan(t, 'cooper', 2.5);
     expect(plan.id).toBe('fitness-test:cooper:2.5');

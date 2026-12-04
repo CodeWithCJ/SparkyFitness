@@ -467,6 +467,12 @@ export interface WatchIndoorRun {
   activeSeconds: number;
   /** True when the watch took the run through every step of the test's plan. */
   planCompleted: boolean;
+  /**
+   * The figure the wearer typed from the treadmill display, when a treadmill
+   * correction was taken off it to give `distanceMeters`. The 5K is judged on
+   * this, so a correction cannot push a finished 5K under the line.
+   */
+  treadmillDisplayMeters?: number;
   /** `[active seconds, cumulative metres]` about every 10 s, scaled to the distance above. */
   distanceSeries: readonly (readonly number[])[];
 }
@@ -524,7 +530,8 @@ function indoorSecondsAt(
  * nothing has to be typed in afterwards: the distance and time at the test's
  * own marks are read from the run's distance curve, the way a GPS recording
  * is read from its route. The 5K counts when the run reached about 5 km
- * (4.5 km or more, since the wearer ends it when the treadmill shows 5 km), the
+ * (4.5 km or more on the treadmill's own display, since the wearer ends it
+ * when the treadmill shows 5 km), the
  * Cooper and 30-minute tests when the clock ran out. Null otherwise, which
  * leaves the run an ordinary run.
  */
@@ -537,10 +544,11 @@ export function measureWatchIndoorTest(
   const curve = indoorCurve(run);
   const extras = { inclinePercent, adjustForIncline: true };
   if (type === '5k') {
-    if (run.distanceMeters < FIVE_K_METERS * 0.9) return null;
-    // Short of 5 km only a run that went through the plan's last step counts:
-    // one ended early stays an ordinary run.
-    if (run.distanceMeters < FIVE_K_METERS && !run.planCompleted) return null;
+    // Indoors the 5K is a timed step, so `planCompleted` only says the clock
+    // reached the estimate: whether the 5K was finished is read off what the
+    // treadmill showed (the figure the wearer typed, else the watch's own).
+    const shownMeters = run.treadmillDisplayMeters ?? run.distanceMeters;
+    if (shownMeters < FIVE_K_METERS * 0.9) return null;
     const seconds =
       run.distanceMeters >= FIVE_K_METERS
         ? indoorSecondsAt(curve, FIVE_K_METERS)
