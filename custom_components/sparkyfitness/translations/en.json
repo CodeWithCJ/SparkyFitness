@@ -5,7 +5,7 @@
         "title": "Connect to SparkyFitness",
         "description": "Enter your server address and an API key (Settings > API keys). A read-only key gives sensors only; actions need a full-access key.",
         "data": {
-          "url": "Server URL (for example https://sparky.example.com)",
+          "url": "Address of your SparkyFitness server, with the port if it is not the default",
           "api_key": "API key"
         }
       },
