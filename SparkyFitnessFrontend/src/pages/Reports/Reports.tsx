@@ -59,6 +59,29 @@ import { useSearchParams } from 'react-router-dom';
 import { CompareReport } from '@/pages/Reports/Compare/CompareReport';
 import CustomReportsTab from '@/pages/Reports/CustomReports/CustomReportsTab';
 
+/**
+ * Reports > Fasting with its own data, so the other reports never wait for it
+ * and nothing is fetched while fasting is off (Settings > Features).
+ */
+const FastingReportTab = ({
+  startDate,
+  endDate,
+}: {
+  startDate: string;
+  endDate: string;
+}) => {
+  const { t } = useTranslation();
+  const { data: fastingData = [], isLoading } = useFastingDataRange(
+    startDate,
+    endDate
+  );
+
+  if (isLoading) {
+    return <div>{t('reports.loadingReports', 'Loading reports...')}</div>;
+  }
+  return <FastingReport fastingData={fastingData} />;
+};
+
 const Reports = () => {
   const { t } = useTranslation();
   const { activeUserId } = useActiveUser();
@@ -138,8 +161,6 @@ const Reports = () => {
     useRawStressData(activeUserId);
   const { data: exerciseDashboardData, isLoading: dashboardLoading } =
     useExerciseDashboardData(startDate, endDate, activeUserId);
-  const { data: fastingData = [], isLoading: fastingLoading } =
-    useFastingDataRange(startDate, endDate);
 
   const { data: reportsData, isLoading: reportsLoading } = useReportsData(
     startDate,
@@ -160,7 +181,6 @@ const Reports = () => {
     moodLoading ||
     stressLoading ||
     dashboardLoading ||
-    fastingLoading ||
     reportsLoading ||
     calorieBalanceLoading;
 
@@ -326,10 +346,14 @@ const Reports = () => {
           </ChartErrorBoundary>
         );
       case 'fasting':
+        // Reached by address while Fasting is off, it says so instead of
+        // showing the report, as Medications does.
         return (
-          <ChartErrorBoundary>
-            <FastingReport fastingData={fastingData} />
-          </ChartErrorBoundary>
+          <FeatureRoute feature="fasting">
+            <ChartErrorBoundary>
+              <FastingReportTab startDate={startDate} endDate={endDate} />
+            </ChartErrorBoundary>
+          </FeatureRoute>
         );
       case 'oral-care':
         // Reached by address while Oral care is off, it says so instead of

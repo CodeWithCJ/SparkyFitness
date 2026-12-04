@@ -36,7 +36,6 @@ import CycleCard from '../components/CycleCard';
 import DateNavigator from '../components/DateNavigator';
 import ExerciseProgressCard from '../components/ExerciseProgressCard';
 import FastingCard from '../components/FastingCard';
-import FastingGoalReconciler from '../components/FastingGoalReconciler';
 import HydrationReminderReconciler from '../components/HydrationReminderReconciler';
 import HealthTrendsPager from '../components/HealthTrendsPager';
 import { useWeightTrendOptions } from '../hooks/useWeightTrendOptions';
@@ -87,6 +86,7 @@ import { useCheckInPhotoDates } from '../hooks/useCheckInPhotos';
 import { invalidateIntakeKinetics } from '../hooks/invalidateIntakeKinetics';
 import {
   cyclesQueryKey,
+  fastingCurrentQueryKey,
   moodEntriesRootQueryKey,
   labLatestQueryKey,
   labMarkersQueryKey,
@@ -560,6 +560,20 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     }, [syncNativeHeaderDatePicker])
   );
 
+  // The running fast is read again each time the Dashboard is shown, as when
+  // the goal alert reconciler was mounted here: with the Fasting card hidden
+  // nothing else re-reads it, and a fast ended or changed elsewhere moves its
+  // alert. Only reads that are on are repeated (none while Fasting is off), and
+  // one already running is reused.
+  useFocusEffect(
+    useCallback(() => {
+      void queryClient.refetchQueries(
+        { queryKey: fastingCurrentQueryKey, type: 'active' },
+        { cancelRefetch: false }
+      );
+    }, [queryClient])
+  );
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await Promise.all([
@@ -788,13 +802,6 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           />
         }
       >
-        {/* Goal-notification reconciliation is owned here (headless, always
-            mounted) so it survives the card being hidden. Fasting is "now"-based,
-            so the card is deliberately date-independent — it always reflects the
-            current/active fast regardless of the date navigator. Do not wire it
-            to `selectedDate`. Visibility is a local app setting toggled from
-            Dashboard Settings. */}
-        <FastingGoalReconciler />
         {renderDashboardCardColumns(
           orderedDashboardCards.map((cardKey) => {
             switch (cardKey) {
@@ -1060,6 +1067,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                     isLoading={isBloodAlcoholLoading}
                   />
                 ) : null;
+              // Fasting is "now"-based, so the card is deliberately
+              // date-independent: it always reflects the current/active fast
+              // regardless of the date navigator. Do not wire it to
+              // `selectedDate`. Visibility is a local app setting toggled from
+              // Dashboard Settings; the goal alerts are reconciled by the
+              // headless `FastingGoalReconciler` in `App.tsx`, so hiding the
+              // card does not stop them.
               case 'fasting':
                 return fastingCardVisible ? (
                   <FastingCard key="fasting" navigation={navigation} />

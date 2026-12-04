@@ -41,6 +41,7 @@ from service import (
     project_daily_calorie_metrics,
     safe_convert,
     seconds_to_minutes,
+    totals_captured_at,
 )
 
 logging.basicConfig(level=logging.DEBUG)
@@ -284,8 +285,8 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
             ):
                 steps_value = None
                 summary_data = None
-                # Stamped before the fetch so request-start order wins at the
-                # Node side's total_calories upsert gate.
+                # Fallback stamp, taken before the fetch. When Garmin says how
+                # far its totals run (the watch's last upload), that wins below.
                 summary_captured_at = datetime.now(timezone.utc)
                 try:
                     summary_data = garmin.get_user_summary(current_date)
@@ -298,6 +299,9 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                     )
 
                 if summary_data:
+                    summary_captured_at = totals_captured_at(
+                        summary_data, summary_captured_at
+                    )
                     if "steps" in metric_types_to_fetch:
                         steps_value = summary_data.get("totalSteps")
                         if steps_value is None:

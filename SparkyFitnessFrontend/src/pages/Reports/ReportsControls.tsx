@@ -68,6 +68,7 @@ const ReportsControls = ({
       id: 'fasting',
       label: t('reports.fasting.insightsTab', 'Fasting'),
       icon: TrendingUp,
+      feature: 'fasting',
     },
     {
       id: 'oral-care',

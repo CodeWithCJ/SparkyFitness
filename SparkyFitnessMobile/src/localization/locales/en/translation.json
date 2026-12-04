@@ -335,7 +335,8 @@
       "oralCare": "Brushing reminders",
       "mindfulness": "Meditation timer",
       "challenges": "Challenges",
-      "coaches": "Coaches"
+      "coaches": "Coaches",
+      "immunizations": "Vaccine reminders"
     },
     "moodCheckin": {
       "title": "How are you feeling?",
@@ -396,6 +397,12 @@
       "bodyWithOwn": "{{leader}} leads with {{total}}. You are #{{rank}} with {{ownTotal}}. The week closes tonight.",
       "bodyYouLead": "You lead with {{total}}. The week closes tonight.",
       "title": "{{name}}: who leads this week"
+    },
+    "immunization": {
+      "title": "Vaccine due",
+      "dueToday": "{{name}} is due today.",
+      "dueSoon_one": "{{name}} is due in {{count}} day.",
+      "dueSoon_other": "{{name}} is due in {{count}} days."
     }
   },
   "activeWorkout": {
@@ -953,7 +960,9 @@
       "challenges": "Challenges",
       "challengesSubtitle": "Group leaderboards with friends and family",
       "bloodPressure": "Blood pressure",
-      "bloodPressureSubtitle": "Readings, averages and trend"
+      "bloodPressureSubtitle": "Readings, averages and trend",
+      "immunizations": "Immunizations",
+      "immunizationsSubtitle": "Vaccines you have had and when the next is due"
     },
     "sleep": "Sleep",
     "healthTrendsSettings": "Health Trends",
@@ -1010,7 +1019,11 @@
     "labReportImport": "Import report",
     "bloodPressure": "Blood pressure",
     "bloodPressureAdd": "Add reading",
-    "bloodPressureEdit": "Edit reading"
+    "bloodPressureEdit": "Edit reading",
+    "immunizations": "Immunizations",
+    "immunizationAdd": "Add immunization",
+    "immunizationEdit": "Edit immunization",
+    "immunizationImport": "Import record"
   },
   "activityShare": {
     "title": "Share Activity",
@@ -1701,7 +1714,10 @@
     "oralCareAddReminder": "Add reminder",
     "challengeWeek": "Week leader",
     "challengeWeekSubtitle": "The last evening of each challenge week: who leads each weekly challenge you are in",
-    "challenges": "Challenges"
+    "challenges": "Challenges",
+    "immunizations": "Vaccines",
+    "immunizationReminders": "Vaccine reminders",
+    "immunizationRemindersSubtitle": "A reminder a week before a vaccine is due, and on the day"
   },
   "workoutSettings": {
     "title": "Workout Settings",
@@ -3177,6 +3193,10 @@
       "title": "Oral care",
       "description": "Log brushing, flossing and the rest, with a daily goal and a streak. While it is off, brushing reminders stop and come back when you turn it on."
     },
+    "fasting": {
+      "title": "Fasting",
+      "description": "Time your fasts, with a goal, a history and a report. While it is off, goal alerts stop and come back when you turn it on; a fast already running keeps running."
+    },
     "mindfulness": {
       "title": "Mindfulness",
       "description": "Log breathing and meditation sessions, with a breathing pacer and a meditation timer."
@@ -3188,6 +3208,10 @@
     "bloodPressure": {
       "title": "Blood pressure",
       "description": "Log blood pressure readings and follow the trend."
+    },
+    "immunizations": {
+      "title": "Immunizations",
+      "description": "Keep a record of the vaccines you have had, with dose, lot and next-due date."
     }
   },
   "measurements": {
@@ -12200,5 +12224,60 @@
     },
     "unit": "mmHg",
     "pulseValue": "{{value}} bpm"
+  },
+  "immunizations": {
+    "add": "Add immunization",
+    "administeredBy": "Given by",
+    "code": "Vaccine code (optional)",
+    "date": "Date given",
+    "dateFuture": "The date given cannot be in the future.",
+    "deleteFailed": "Could not delete the immunization",
+    "deleteMessage": "Delete this immunization record? This cannot be undone.",
+    "deleteTitle": "Delete immunization",
+    "dose": "Dose number",
+    "doseInvalid": "Dose number must be from 1 to 20.",
+    "doseShort": "Dose {{n}}",
+    "dueBeforeGiven": "The next-due date cannot be before the date given.",
+    "empty": "No immunizations yet. Add the vaccines you have had to keep them in one place.",
+    "form": {
+      "accountChanged": "The account changed while this form was open. Nothing was saved."
+    },
+    "loadFailed": "Could not load your immunizations.",
+    "lot": "Lot number",
+    "moreActions": "More actions",
+    "nextDue": "Next due",
+    "nextDueOptional": "Next due (optional)",
+    "notSet": "Not set",
+    "notesPlaceholder": "Add a note (optional)",
+    "saveFailed": "Could not save the immunization",
+    "site": "Site",
+    "status": {
+      "dueSoon": "Due soon",
+      "overdue": "Overdue"
+    },
+    "vaccine": "Vaccine",
+    "import": {
+      "accountChanged": "The account changed after this record was read. Nothing was saved. Import the record again.",
+      "alreadyRecorded": "Already recorded",
+      "cameraDenied": "Camera access is needed to take a photo.",
+      "chooseAnother": "Choose a different record",
+      "choosePdf": "Choose a PDF",
+      "choosePhoto": "Choose a photo or screenshot",
+      "cta": "Import from a record",
+      "include": "Include {{name}}",
+      "intro": "Choose a vaccine record PDF, or a photo or screenshot of one. Your AI provider reads it and you review the vaccines before anything is saved. The file itself is not stored.",
+      "nothingNew": "Nothing new was saved. Those immunizations were already recorded.",
+      "pickFailed": "Could not open that file.",
+      "reading": "Reading your record...",
+      "reviewHint": "Check the vaccines against your record. Ones you already have on that day start off.",
+      "saveCount_one": "Save {{count}} immunization",
+      "saveCount_other": "Save {{count}} immunizations",
+      "saveFailed": "Could not confirm the records were saved. Check your immunizations list before trying again.",
+      "saved_one": "Saved {{count}} immunization",
+      "saved_other": "Saved {{count}} immunizations",
+      "scanFailed": "Could not read that record.",
+      "takePhoto": "Take a photo",
+      "tooLarge": "That PDF is too large to read (limit 14 MB)."
+    }
   }
 }

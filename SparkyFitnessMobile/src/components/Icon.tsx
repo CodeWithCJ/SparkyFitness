@@ -181,6 +181,7 @@ const ICON_MAP = {
   'app-settings': { sf: 'slider.horizontal.3', ion: 'options-outline' },
   'feature-settings': { sf: 'switch.2', ion: 'toggle-outline' },
   'lab-results': { sf: 'flask', ion: 'flask-outline' },
+  immunizations: { sf: 'syringe', ion: 'medkit-outline' },
   'blood-pressure': {
     sf: 'gauge.with.dots.needle.bottom.50percent',
     ion: 'speedometer-outline',

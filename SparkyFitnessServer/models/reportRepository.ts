@@ -451,6 +451,17 @@ async function getMiniNutritionTrends(
         return `SUM(COALESCE(NULLIF(fe_meal.custom_nutrients->>$${paramIdx}, '')::numeric, 0) * fe_meal.quantity / fe_meal.serving_size) AS "${ident}"`;
       })
       .join(',\n           ');
+    const standardNutrientsSelectSupplement = FOOD_VARIANT_NUTRIENT_FIELDS.map(
+      (nutrient) =>
+        `(COALESCE(public.sf_try_numeric(me.nutrients_snapshot->>'${nutrient}'), 0) * ${doseScale('me')}) AS ${nutrient}`
+    ).join(',\n           ');
+    const customNutrientsSelectSupplement = customNutrients
+      .map((cn, idx) => {
+        const ident = cn.name.replace(/"/g, '""');
+        const paramIdx = customNutrientParamIndexes[idx];
+        return `(COALESCE(public.sf_try_numeric(me.nutrients_snapshot->'custom_nutrients'->>$${paramIdx}), 0) * ${doseScale('me')}) AS "${ident}"`;
+      })
+      .join(',\n           ');
     const result = await client.query(
       `SELECT
          TO_CHAR(entry_date, 'YYYY-MM-DD') AS entry_date,
@@ -537,6 +548,18 @@ async function getMiniNutritionTrends(
          JOIN food_entries fe_meal ON fem.id = fe_meal.food_entry_meal_id
          WHERE fem.user_id = $1 AND fem.entry_date BETWEEN $2 AND $3
          GROUP BY fem.entry_date
+         UNION ALL
+         SELECT
+           me.entry_date,
+           ${standardNutrientsSelectSupplement}${
+             customNutrientsSelectSupplement
+               ? ',\n           ' + customNutrientsSelectSupplement
+               : ''
+           }
+         FROM medication_entries me
+         WHERE me.user_id = $1
+           AND me.entry_date BETWEEN $2 AND $3
+           AND ${supplementCountable('me')}
        ) AS combined_nutrition
        GROUP BY entry_date
        ORDER BY entry_date`,

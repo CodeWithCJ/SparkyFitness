@@ -330,6 +330,91 @@ describe('useWatchCheckInBridge and the Medications switch', () => {
   });
 });
 
+describe('useWatchCheckInBridge and the Fasting switch', () => {
+  const runningFast = {
+    id: 'f-running',
+    start_time: '2026-11-25T10:00:00.000Z',
+    target_end_time: '2026-11-26T02:00:00.000Z',
+    fasting_type: '16:8 Leangains',
+  } as unknown as FastingLog;
+  const fastingOff = { feature_choices: { mobile: { fasting: false } } };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useAppPreferencesStore.setState({ hiddenWatchPages: ['trend'] });
+    // A fast the app read before the switch went off is still cached.
+    mockUseCurrentFast.mockReturnValue({
+      data: runningFast,
+      dataUpdatedAt: 1000,
+    } as unknown as ReturnType<typeof useCurrentFast>);
+  });
+
+  afterEach(() => {
+    cleanupActiveBridges();
+  });
+
+  it('hides the Fasting page and tells the watch there is no fast while it is off', async () => {
+    mockFetchChoices.mockResolvedValue(fastingOff);
+    renderBridge(fastingOff);
+
+    await waitFor(() => expect(lastContext().offFeatures).toEqual(['fasting']));
+    expect(lastContext().hiddenPages).toEqual(['trend', 'fasting']);
+    // Known, and none: a push that left both out would let the watches keep
+    // the cached fast running on the page and the complications.
+    expect(lastContext().fastKnown).toBe(true);
+    expect(lastContext().fast).toBeNull();
+    // The current fast is not read while it is off.
+    expect(mockUseCurrentFast).toHaveBeenLastCalledWith({ enabled: false });
+    // The stored setting is left alone.
+    expect(useAppPreferencesStore.getState().hiddenWatchPages).toEqual([
+      'trend',
+    ]);
+  });
+
+  it('sends the running fast while it is on', async () => {
+    mockFetchChoices.mockResolvedValue({ feature_choices: {} });
+    renderBridge({ feature_choices: {} });
+
+    await waitFor(() => expect(lastContext().offFeatures).toEqual([]));
+    expect(lastContext().fastKnown).toBe(true);
+    expect(lastContext().fast).toEqual(
+      expect.objectContaining({ id: 'f-running' })
+    );
+    expect(mockUseCurrentFast).toHaveBeenLastCalledWith({ enabled: true });
+  });
+
+  it('drops the fast from the watch when it is turned off', async () => {
+    mockFetchChoices.mockResolvedValue({ feature_choices: {} });
+    const client = renderBridge({ feature_choices: {} });
+    await waitFor(() =>
+      expect(lastContext().fast).toEqual(
+        expect.objectContaining({ id: 'f-running' })
+      )
+    );
+
+    act(() => {
+      client.setQueryData(featureChoicesQueryKey, fastingOff);
+    });
+
+    await waitFor(() => expect(lastContext().fast).toBeNull());
+    expect(lastContext().fastKnown).toBe(true);
+    expect(lastContext().offFeatures).toEqual(['fasting']);
+  });
+
+  it('sends the fast as before while the choices are not known', async () => {
+    mockFetchChoices.mockReturnValue(new Promise(() => {}));
+    renderBridge();
+
+    await waitFor(() =>
+      expect(lastContext().fast).toEqual(
+        expect.objectContaining({ id: 'f-running' })
+      )
+    );
+    expect(lastContext()).not.toHaveProperty('offFeatures');
+    expect(mockUseCurrentFast).toHaveBeenLastCalledWith({ enabled: true });
+  });
+});
+
 describe('useWatchCheckInBridge direct water sync ack coordination', () => {
   const mockIsPayloadForActiveServer = jest.mocked(isPayloadForActiveServer);
   const mockGetActiveServerConfigId = jest.mocked(getActiveServerConfigId);
@@ -751,6 +836,153 @@ describe('useWatchCheckInBridge direct water sync ack coordination', () => {
       )
     );
     expect(lastContext().ackedClientIds).not.toContain('direct-fast-failed');
+  });
+
+  it('holds a direct fasting ack while Fasting is off and gives it once a fast read after the write is on screen', async () => {
+    // The fast cached from before Fasting was turned off.
+    mockUseCurrentFast.mockReturnValue({
+      data: null,
+      dataUpdatedAt: 3000,
+    } as unknown as ReturnType<typeof useCurrentFast>);
+    const invalidateSpy = jest
+      .spyOn(queryClient, 'invalidateQueries')
+      .mockResolvedValue(undefined);
+    const cancelSpy = jest
+      .spyOn(queryClient, 'cancelQueries')
+      .mockResolvedValue(undefined);
+    // While Fasting is off nothing reads the current fast, so no query of it
+    // is active.
+    const cache = queryClient.getQueryCache();
+    const originalFindAll = cache.findAll.bind(cache);
+    jest.spyOn(cache, 'findAll').mockImplementation((filters) => {
+      if (
+        JSON.stringify(filters?.queryKey) ===
+        JSON.stringify(fastingCurrentQueryKey)
+      ) {
+        return [];
+      }
+      return originalFindAll(filters);
+    });
+
+    const off = { feature_choices: { mobile: { fasting: false } } };
+    mockFetchChoices.mockResolvedValue(off);
+    const client = renderBridge(off);
+    await waitFor(() => expect(lastContext().offFeatures).toEqual(['fasting']));
+
+    // A fast the Wear OS watch wrote to the server itself is still refreshed.
+    const wroteAt = Date.now();
+    act(() => {
+      mockWatchListeners.get('onWatchServerSynced')?.({
+        domain: 'fasting',
+        ownerId: 'server-a',
+        clientId: 'direct-fast-off',
+      });
+    });
+    await waitFor(() =>
+      expect(invalidateSpy).toHaveBeenCalledWith(
+        { queryKey: fastingRootQueryKey },
+        { throwOnError: true }
+      )
+    );
+
+    const callsBeforeRequest = watch.updateContext.mock.calls.length;
+    await act(async () => {
+      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      mockWatchListeners.get('onContextRequest')?.({});
+    });
+    await waitFor(() =>
+      expect(watch.updateContext.mock.calls.length).toBeGreaterThan(
+        callsBeforeRequest
+      )
+    );
+    expect(await AsyncStorage.getItem('sparky.watch.ackState.v1')).toContain(
+      'direct-fast-off'
+    );
+    // A read of the fast started before the write is dropped, so it cannot
+    // confirm the write by ending after it.
+    expect(cancelSpy).toHaveBeenCalledWith({
+      queryKey: fastingCurrentQueryKey,
+    });
+    // The push says there is no fast, so it cannot confirm the watch's write.
+    expect(lastContext().fastKnown).toBe(true);
+    expect(lastContext().fast).toBeNull();
+    expect(lastContext().ackedClientIds).not.toContain('direct-fast-off');
+
+    // Fasting is turned back on: the fast on screen is still the one cached
+    // before the write, so it cannot confirm the write either.
+    const callsBeforeOn = watch.updateContext.mock.calls.length;
+    act(() => {
+      client.setQueryData(featureChoicesQueryKey, { feature_choices: {} });
+    });
+    await waitFor(() =>
+      expect(watch.updateContext.mock.calls.length).toBeGreaterThan(
+        callsBeforeOn
+      )
+    );
+    expect(lastContext().offFeatures).toEqual([]);
+    expect(lastContext().ackedClientIds).not.toContain('direct-fast-off');
+
+    // The fast read once it is on, after the write, confirms it.
+    mockUseCurrentFast.mockReturnValue({
+      data: null,
+      dataUpdatedAt: wroteAt + 60_000,
+    } as unknown as ReturnType<typeof useCurrentFast>);
+    act(() => {
+      client.setQueryData(featureChoicesQueryKey, {
+        feature_choices: { web: { fasting: true } },
+      });
+    });
+    await waitFor(() =>
+      expect(lastContext().ackedClientIds).toContain('direct-fast-off')
+    );
+  });
+
+  it('keeps the fast marked for a new read when a read still on its way is dropped for a direct write while Fasting is off', async () => {
+    // A read of the fast started while Fasting was on and is still on its
+    // way; nothing reads the fast any more (no active query).
+    queryClient.setQueryData(fastingCurrentQueryKey, null);
+    void queryClient
+      .fetchQuery({
+        queryKey: fastingCurrentQueryKey,
+        queryFn: () => new Promise<null>(() => {}),
+        staleTime: 0,
+      })
+      .catch(() => undefined);
+    expect(queryClient.getQueryState(fastingCurrentQueryKey)?.fetchStatus).toBe(
+      'fetching'
+    );
+
+    try {
+      const off = { feature_choices: { mobile: { fasting: false } } };
+      mockFetchChoices.mockResolvedValue(off);
+      renderBridge(off);
+      await waitFor(() =>
+        expect(lastContext().offFeatures).toEqual(['fasting'])
+      );
+
+      act(() => {
+        mockWatchListeners.get('onWatchServerSynced')?.({
+          domain: 'fasting',
+          ownerId: 'server-a',
+          clientId: 'direct-fast-in-flight',
+        });
+      });
+      await waitFor(async () =>
+        expect(
+          await AsyncStorage.getItem('sparky.watch.ackState.v1')
+        ).toContain('direct-fast-in-flight')
+      );
+
+      // The read was dropped, which put back the state from before it; the
+      // fast is still marked, so turning Fasting back on reads it and the
+      // held ack can be given.
+      const state = queryClient.getQueryState(fastingCurrentQueryKey);
+      expect(state?.fetchStatus).toBe('idle');
+      expect(state?.isInvalidated).toBe(true);
+    } finally {
+      queryClient.removeQueries({ queryKey: fastingCurrentQueryKey });
+    }
   });
 
   it('persists direct acks with provenance separately from ackedClientIds and re-gates hydrated direct acks across restarts', async () => {

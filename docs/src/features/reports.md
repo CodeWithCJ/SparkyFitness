@@ -88,6 +88,8 @@ The **Fasting** tab turns your logged fasting sessions into a consistency report
   <img src="/reports/fasting.jpg" alt="Fasting view" />
 </p>
 
+While Fasting is turned off on the website (**Settings → Features**), the **Fasting** button leaves Reports and a link to this report offers to turn it back on. Someone viewing your reports from their own account still sees it, as their permissions allow. In the mobile app, the fasting report is the **Report** tab of the Fasting screen; while Fasting is off in the app, that screen offers to turn it back on instead.
+
 - - -
 
 ### Exercise

@@ -3555,6 +3555,54 @@ CREATE TABLE public.health_metric_samples (
 
 
 --
+-- Name: immunizations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.immunizations (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    vaccine_name text NOT NULL,
+    vaccine_code text,
+    administered_on date NOT NULL,
+    dose_number integer,
+    lot_number text,
+    administered_by text,
+    site text,
+    next_due_on date,
+    notes text,
+    source text DEFAULT 'manual'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by_user_id uuid,
+    updated_by_user_id uuid,
+    CONSTRAINT immunizations_dose_number_check CHECK (((dose_number IS NULL) OR ((dose_number >= 1) AND (dose_number <= 20)))),
+    CONSTRAINT immunizations_due_after_given_check CHECK (((next_due_on IS NULL) OR (next_due_on >= administered_on))),
+    CONSTRAINT immunizations_source_check CHECK ((source = ANY (ARRAY['manual'::text, 'import'::text])))
+);
+
+
+--
+-- Name: TABLE immunizations; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.immunizations IS 'One vaccine a person has had: name, date, dose, lot, who gave it and an optional next-due date.';
+
+
+--
+-- Name: COLUMN immunizations.vaccine_code; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.immunizations.vaccine_code IS 'Optional standard vaccine code (for example a CDC CVX code). Free text; not validated.';
+
+
+--
+-- Name: COLUMN immunizations.source; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.immunizations.source IS 'How the record got here: manual, or import (read from a PDF or photo).';
+
+
+--
 -- Name: injection_entries; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7339,6 +7387,14 @@ ALTER TABLE ONLY public.health_metric_samples
 
 
 --
+-- Name: immunizations immunizations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.immunizations
+    ADD CONSTRAINT immunizations_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: injection_entries injection_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9057,6 +9113,20 @@ CREATE INDEX idx_health_appointments_scheduled ON public.health_appointments USI
 --
 
 CREATE INDEX idx_health_appointments_user_id ON public.health_appointments USING btree (user_id);
+
+
+--
+-- Name: idx_immunizations_user_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_immunizations_user_date ON public.immunizations USING btree (user_id, administered_on DESC);
+
+
+--
+-- Name: idx_immunizations_user_due; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_immunizations_user_due ON public.immunizations USING btree (user_id, next_due_on) WHERE (next_due_on IS NOT NULL);
 
 
 --
@@ -11219,6 +11289,30 @@ ALTER TABLE ONLY public.health_metric_samples
 
 
 --
+-- Name: immunizations immunizations_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.immunizations
+    ADD CONSTRAINT immunizations_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: immunizations immunizations_updated_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.immunizations
+    ADD CONSTRAINT immunizations_updated_by_user_id_fkey FOREIGN KEY (updated_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: immunizations immunizations_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.immunizations
+    ADD CONSTRAINT immunizations_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: injection_entries injection_entries_medication_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13132,6 +13226,12 @@ ALTER TABLE public.health_appointments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.health_metric_samples ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: immunizations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.immunizations ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: injection_entries; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -13446,6 +13546,13 @@ CREATE POLICY modify_policy ON public.goal_presets USING (public.has_diary_acces
 --
 
 CREATE POLICY modify_policy ON public.health_metric_samples USING (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text))) WITH CHECK (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
+
+
+--
+-- Name: immunizations modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.immunizations USING (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text))) WITH CHECK (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
 
 
 --
@@ -14522,6 +14629,13 @@ CREATE POLICY select_policy ON public.goal_presets FOR SELECT USING (public.has_
 --
 
 CREATE POLICY select_policy ON public.health_metric_samples FOR SELECT USING (public.has_checkin_read_access(user_id));
+
+
+--
+-- Name: immunizations select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.immunizations FOR SELECT USING (public.has_checkin_read_access(user_id));
 
 
 --
@@ -16028,6 +16142,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.health_appointments TO sparky_
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.health_metric_samples TO sparky_app;
+
+
+--
+-- Name: TABLE immunizations; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.immunizations TO sparky_app;
 
 
 --
