@@ -37,6 +37,7 @@ const EXPECTED_TOOLS = [
   'sparky_detect_patterns',
   'sparky_generate_coaching_plan',
   'sparky_get_30_day_trends',
+  'sparky_get_activity_samples',
   'sparky_get_barcode',
   'sparky_get_blood_alcohol',
   'sparky_get_caffeine_kinetics',
@@ -98,6 +99,7 @@ const EXPECTED_TOOLS = [
 // photos, sleep science, etc.) since those now live inside those categories.
 const EXPECTED_CORE_TOOLS = [
   'sparky_food_assistant_state',
+  'sparky_get_activity_samples',
   'sparky_get_barcode',
   'sparky_get_blood_alcohol',
   'sparky_get_caffeine_kinetics',
