@@ -447,9 +447,10 @@ function outdoorSeriesPlacesMark(run: WatchOutdoorRun): boolean {
  * the GPS route falls short of 5 km (dropouts, smoothing): the time is then
  * the active time at which the watch's own distance series first reaches 5 km,
  * never the whole run's time, since the watch keeps recording until the wearer
- * finishes. The watch adds no closing row when a run ends, so a run that ends
- * within one sampling interval of passing 5 km has a last row still below it:
- * the run's total then stands in for the mark (at most one interval of error).
+ * finishes. The watch writes a closing row when an outdoor run ends, so the
+ * series reaches the run's total. A run from a watch that wrote none (an older
+ * build) and ended within one sampling interval of its last row has the run's
+ * total stand in for the mark (at most one interval of error).
  * Without a completed plan, or a series that stops well short of 5 km, the run
  * stays an ordinary run. Null otherwise.
  */
