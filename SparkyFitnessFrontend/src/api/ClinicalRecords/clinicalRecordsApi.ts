@@ -2,6 +2,7 @@ import { apiCall } from '@/api/api';
 import type {
   ParsedVital,
   ParsedLab,
+  ParsedImmunization,
   ClinicalImportPreviewResponse,
   ClinicalImportExecuteRequest,
   ClinicalImportExecuteResponse,
@@ -10,6 +11,7 @@ import type {
 export type {
   ParsedVital,
   ParsedLab,
+  ParsedImmunization,
   ClinicalImportPreviewResponse,
   ClinicalImportExecuteRequest,
   ClinicalImportExecuteResponse,

@@ -215,6 +215,7 @@ describe('FeatureSettingsScreen', () => {
       'feature-row-cycle',
       'feature-row-medications',
       'feature-row-labResults',
+      'feature-row-immunizations',
       'feature-row-bloodPressure',
       'feature-row-oralCare',
       'feature-row-fasting',

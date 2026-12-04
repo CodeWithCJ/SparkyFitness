@@ -70,6 +70,8 @@ describe('demo account and the AI document routes', () => {
     ['/api/foods', '/scan-label/'],
     ['/api/v2/medications', '/supplement-label/scan/'],
     ['/api/foods', '/estimate-food-photo/'],
+    ['/api/v2/immunizations', '/scan'],
+    ['/api/v2/immunizations', '/scan/'],
   ])('refuses %s%s, with or without a trailing slash', (baseUrl, path) => {
     const { status, next } = run('demo@example.test', path, baseUrl);
 

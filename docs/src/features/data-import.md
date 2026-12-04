@@ -111,11 +111,12 @@ Each category has a downloadable template and a set of accepted values shown in 
 
 ## C-CDA Health Records (MyChart / Lucy)
 
-Import clinical vitals and historical lab panels directly from electronic health records in C-CDA format under **Settings → Data Import → C-CDA Health Records**:
+Import clinical vitals, historical lab panels and immunizations directly from electronic health records in C-CDA format under **Settings → Data Import → C-CDA Health Records**:
 
 - Accepts uncompressed XML files (such as Epic MyChart `DOC*.XML`) or MyChart Lucy `.zip` archives.
-- Extracts vitals (blood pressure, heart rate, oxygen saturation, temperature, weight, height) and lab results.
-- Provides an interactive preview to inspect parsed records and select whether to import vitals, labs, or both.
+- Extracts vitals (blood pressure, heart rate, oxygen saturation, temperature, weight, height) lab results and vaccines (from the Immunizations section of the record, with the lot number, dose, site and who gave it when the record has them).
+- Provides an interactive preview to inspect parsed records and select whether to import vitals, labs, immunizations, or any mix. Categories you turned off in **Settings → Features** are left out.
+- A vaccine already recorded with the same name on the same day, or dated in the future, is skipped. The same import is also reachable from the Immunizations page (**From C-CDA**).
 - Vitals with multiple same-day readings are preserved with their respective timestamps.
 - Lab results are matched to standard built-in marker presets and tracked across your history.
 

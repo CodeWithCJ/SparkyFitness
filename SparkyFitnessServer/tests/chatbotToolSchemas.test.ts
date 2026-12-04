@@ -379,6 +379,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'get_oral_care_summary',
         'log_blood_pressure',
         'get_blood_pressure_summary',
+        'list_immunizations',
       ],
     },
     {
