@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { DailyHealthMetrics } from '@workspace/shared';
+import { DailyHealthMetrics, formatRaceTime } from '@workspace/shared';
 import {
   Activity,
   BatteryCharging,
@@ -10,6 +10,7 @@ import {
   TrendingUp,
   RefreshCw,
   Flame,
+  Footprints,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -102,6 +103,55 @@ export const DailyHealthMetricsCard: React.FC<DailyHealthMetricsCardProps> = ({
     metrics.chronic_training_load != null && metrics.chronic_training_load >= 0
       ? metrics.chronic_training_load
       : null;
+
+  // Garmin's running fitness figures. Each reading is shown only when present
+  // (a watch without the feature leaves it null), and 0 is a real score.
+  const racePredictions = [
+    {
+      key: '5k',
+      label: t('dailyHealthMetrics.race5k', '5K'),
+      seconds: metrics.race_prediction_5k_seconds,
+    },
+    {
+      key: '10k',
+      label: t('dailyHealthMetrics.race10k', '10K'),
+      seconds: metrics.race_prediction_10k_seconds,
+    },
+    {
+      key: 'half',
+      label: t('dailyHealthMetrics.raceHalf', 'Half'),
+      seconds: metrics.race_prediction_half_marathon_seconds,
+    },
+    {
+      key: 'marathon',
+      label: t('dailyHealthMetrics.raceMarathon', 'Marathon'),
+      seconds: metrics.race_prediction_marathon_seconds,
+    },
+  ].filter(
+    (prediction): prediction is typeof prediction & { seconds: number } =>
+      prediction.seconds != null
+  );
+  const runningScores = [
+    {
+      key: 'endurance',
+      label: t('dailyHealthMetrics.enduranceScore', 'Endurance'),
+      value: metrics.endurance_score,
+      unit: '',
+    },
+    {
+      key: 'hill',
+      label: t('dailyHealthMetrics.hillScore', 'Hill'),
+      value: metrics.hill_score,
+      unit: '',
+    },
+    {
+      key: 'lactate',
+      label: t('dailyHealthMetrics.lactateThreshold', 'Lactate threshold'),
+      value: metrics.lactate_threshold_bpm,
+      unit: 'bpm',
+    },
+  ].filter((score) => score.value != null);
+  const showRunning = racePredictions.length > 0 || runningScores.length > 0;
 
   // A single surviving tile in a 2-column grid leaves a dead half-row; let it
   // span the full width instead.
@@ -326,6 +376,57 @@ export const DailyHealthMetricsCard: React.FC<DailyHealthMetricsCardProps> = ({
                     })
                   : '--'}
             </span>
+          </div>
+        )}
+
+        {/* Running fitness (Garmin race predictions and scores) */}
+        {showRunning && (
+          <div
+            data-testid="running-fitness"
+            className="col-span-2 p-3.5 rounded-xl bg-muted/50 border flex flex-col gap-3"
+          >
+            <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <Footprints className="h-4 w-4 text-indigo-500 shrink-0" />
+              <span>
+                {t('dailyHealthMetrics.runningFitness', 'Running fitness')}
+              </span>
+            </div>
+            {racePredictions.length > 0 && (
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+                {racePredictions.map((prediction) => (
+                  <div
+                    key={prediction.key}
+                    className="flex items-baseline justify-between gap-2"
+                  >
+                    <span className="text-xs text-muted-foreground">
+                      {prediction.label}
+                    </span>
+                    <span className="text-sm font-bold font-mono">
+                      {formatRaceTime(prediction.seconds)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {runningScores.length > 0 && (
+              <div className="grid grid-cols-3 gap-2">
+                {runningScores.map((score) => (
+                  <div key={score.key} className="flex flex-col">
+                    <span className="text-[11px] text-muted-foreground truncate">
+                      {score.label}
+                    </span>
+                    <span className="text-lg font-black text-indigo-500">
+                      {score.value}
+                      {score.unit && (
+                        <span className="ml-0.5 text-xs font-normal text-muted-foreground">
+                          {score.unit}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </CardContent>
