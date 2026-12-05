@@ -22,7 +22,9 @@ from schemas import (
     HeartRateZonesRequest,
     ActivitiesAndWorkoutsRequest,
     NutritionDiaryRequest,
+    PushCourseRequest,
 )
+from course_push import push_course
 from service import (
     ALL_HEALTH_METRICS,
     body_composition_record,
@@ -171,6 +173,35 @@ async def get_heart_rate_zones(request_data: HeartRateZonesRequest):
             "zones": zones or [],
             "new_tokens": json.loads(garmin.client.dumps()),
         }
+    except GarminConnectAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
+    except GarminConnectTooManyRequestsError as error:
+        raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
+    except GarminConnectConnectionError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
+
+
+@router.post("/data/push_course")
+async def push_course_route(request_data: PushCourseRequest):
+    """Create a course on the person's Garmin account from a Sparky route."""
+    if not request_data.tokens:
+        raise HTTPException(status_code=400, detail="Missing tokens.")
+    try:
+        garmin = Garmin(is_cn=IS_CN)
+        await asyncio.to_thread(garmin.login, request_data.tokens)
+        route = {
+            "name": request_data.name,
+            "activity": request_data.activity,
+            "points": [point.model_dump() for point in request_data.points],
+        }
+        course_id = await asyncio.to_thread(push_course, garmin, route)
+        return {
+            "status": "success",
+            "course_id": course_id,
+            "new_tokens": json.loads(garmin.client.dumps()),
+        }
+    except ValueError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin rejected the course: {error}")
     except GarminConnectAuthenticationError as error:
         raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
     except GarminConnectTooManyRequestsError as error:

@@ -695,6 +695,45 @@ function checkGarminMicroserviceHealth(): Promise<boolean> {
   return healthCheckInFlight;
 }
 
+/** A saved route as the Garmin service needs it to build a course. */
+interface CourseToSend {
+  name: string;
+  activity: string;
+  points: { lat: number; lon: number; alt?: number }[];
+}
+
+/**
+ * Creates a course on the person's Garmin account from a saved route and
+ * returns Garmin's id for it, or null when Garmin gave none.
+ */
+async function pushCourse(
+  userId: string,
+  course: CourseToSend
+): Promise<number | null> {
+  try {
+    const tokens = await getDecryptedGarminTokens(userId);
+    const response = await postWithRetry<{
+      course_id?: number | null;
+      new_tokens?: GarminTokenPayload;
+    }>(`${GARMIN_MICROSERVICE_URL}/data/push_course`, {
+      user_id: userId,
+      tokens,
+      ...course,
+    });
+    if (response.data.new_tokens) {
+      await saveRefreshedGarminTokens(userId, tokens, response.data.new_tokens);
+    }
+    return response.data.course_id ?? null;
+  } catch (error: unknown) {
+    const { detail, errorData } = formatGarminMicroserviceError(error);
+    log('error', `Error sending a course for user ${userId}:`, errorData);
+    throw garminServiceError(
+      `Failed to send the route to Garmin: ${detail}`,
+      error
+    );
+  }
+}
+
 /**
  * The heart rate zones configured on the person's Garmin account, one entry
  * per sport profile.
@@ -760,6 +799,7 @@ export {
   fetchHeartRateZones,
   formatGarminMicroserviceError,
   checkGarminMicroserviceHealth,
+  pushCourse,
 };
 
 export default {
@@ -776,4 +816,5 @@ export default {
   fetchHeartRateZones,
   formatGarminMicroserviceError,
   checkGarminMicroserviceHealth,
+  pushCourse,
 };

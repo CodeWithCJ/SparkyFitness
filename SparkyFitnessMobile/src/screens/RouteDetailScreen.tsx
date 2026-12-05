@@ -25,6 +25,7 @@ import {
   shareRouteGpx,
   useRoute,
 } from '../services/routeService';
+import { sendRouteToGarmin } from '../services/api/routeApi';
 import { startRunOnWatch } from '../services/watchRunControl';
 import {
   removeRouteFromWatch,
@@ -124,6 +125,28 @@ const RouteDetailScreen: React.FC<Props> = ({ navigation, route: nav }) => {
         )
       )
       .finally(() => setWatchBusy(false));
+  };
+
+  const sendToGarmin = () => {
+    setBusy(true);
+    void sendRouteToGarmin(id)
+      .then(() =>
+        Toast.show({
+          type: 'success',
+          text1: t('routes.sentToGarmin', {
+            defaultValue: 'Sent to Garmin. Sync your watch to get it.',
+          }),
+        })
+      )
+      .catch((error: unknown) =>
+        fail(
+          t('routes.sendToGarminFailed', {
+            defaultValue: 'Could not send the route to Garmin',
+          }),
+          error
+        )
+      )
+      .finally(() => setBusy(false));
   };
 
   const startOnWatch = (kind: 'run' | 'walk') => {
@@ -373,6 +396,13 @@ const RouteDetailScreen: React.FC<Props> = ({ navigation, route: nav }) => {
               )}
               <Button variant="secondary" onPress={share}>
                 {t('routes.shareGpx', { defaultValue: 'Share as GPX' })}
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onPress={sendToGarmin}
+              >
+                {t('routes.sendToGarmin', { defaultValue: 'Send to Garmin' })}
               </Button>
               <Button
                 variant="destructive"

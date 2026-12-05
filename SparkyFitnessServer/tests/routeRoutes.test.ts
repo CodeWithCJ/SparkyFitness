@@ -15,6 +15,19 @@ import {
   updateRoute,
 } from '../models/routeRepository.js';
 
+const { mockGetProvider, mockPushCourse } = vi.hoisted(() => ({
+  mockGetProvider: vi.fn(),
+  mockPushCourse: vi.fn(),
+}));
+vi.mock('../models/externalProviderRepository.js', () => ({
+  default: {
+    getExternalDataProviderByUserIdAndProviderName: mockGetProvider,
+  },
+}));
+vi.mock('../integrations/garminconnect/garminConnectService.js', () => ({
+  default: { pushCourse: mockPushCourse },
+}));
+
 vi.mock('../models/routeRepository.js', () => {
   class InvalidRouteError extends Error {}
   return {
@@ -382,5 +395,51 @@ describe('routes API input limits', () => {
     const res = await request(app).get('/api/v2/routes');
     expect(res.status).toBe(500);
     expect(JSON.stringify(res.body)).not.toContain('routeRoutes.ts');
+  });
+});
+
+describe('sending a route to Garmin', () => {
+  const route = {
+    id: ID,
+    name: 'Loop',
+    activity: 'run',
+    points: [
+      { lat: 51, lon: 0, alt: 10 },
+      { lat: 51.001, lon: 0 },
+    ],
+  };
+
+  it('sends the saved route as a course', async () => {
+    vi.mocked(getRoute).mockResolvedValueOnce(route as never);
+    mockGetProvider.mockResolvedValueOnce({ id: 'p1' });
+    mockPushCourse.mockResolvedValueOnce(77);
+    const res = await request(app).post(`/api/v2/routes/${ID}/garmin`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ garminCourseId: 77 });
+    expect(mockPushCourse).toHaveBeenCalledWith('test-user-id', {
+      name: 'Loop',
+      activity: 'run',
+      points: route.points,
+    });
+  });
+
+  it('answers 400 when Garmin is not linked', async () => {
+    vi.mocked(getRoute).mockResolvedValueOnce(route as never);
+    mockGetProvider.mockResolvedValueOnce(null);
+    const res = await request(app).post(`/api/v2/routes/${ID}/garmin`);
+    expect(res.status).toBe(400);
+    expect(mockPushCourse).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for a missing route', async () => {
+    vi.mocked(getRoute).mockResolvedValueOnce(null as never);
+    const res = await request(app).post(`/api/v2/routes/${ID}/garmin`);
+    expect(res.status).toBe(404);
+    expect(mockPushCourse).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for an id that is not a UUID', async () => {
+    const res = await request(app).post('/api/v2/routes/nope/garmin');
+    expect(res.status).toBe(404);
   });
 });

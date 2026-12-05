@@ -17,6 +17,8 @@ import {
   resolveRoutingProvider,
 } from '../../services/routing/routingConfig.js';
 import { RoutingProviderError } from '../../services/routing/routingProvider.js';
+import garminConnectService from '../../integrations/garminconnect/garminConnectService.js';
+import externalProviderRepository from '../../models/externalProviderRepository.js';
 import { createUserRateLimiter } from '../../utils/userRateLimiter.js';
 import {
   ActivityHasNoRouteError,
@@ -460,6 +462,56 @@ router.get('/:id/gpx', async (req, res, next) => {
       .attachment(`${filename}.gpx`)
       .type('application/gpx+xml')
       .send(serializeGpx(route.name, route.points));
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * @swagger
+ * /v2/routes/{id}/garmin:
+ *   post:
+ *     summary: Send a saved route to Garmin as a course
+ *     description: >
+ *       Creates a private course on the linked Garmin account so the watch can
+ *       follow it. Sending again creates another course; Sparky does not track
+ *       or delete courses on Garmin.
+ *     tags: [Exercise]
+ *     responses:
+ *       200:
+ *         description: 'Sent: `{ garminCourseId: number | null }`.'
+ *       400:
+ *         description: Garmin is not linked.
+ *       404:
+ *         description: Not found.
+ */
+router.post('/:id/garmin', async (req, res, next) => {
+  try {
+    if (!isUuid(req.params.id)) {
+      return res.status(404).json({ error: 'Route not found' });
+    }
+    const route = await getRoute(
+      req.userId,
+      req.params.id,
+      req.authenticatedUserId
+    );
+    if (!route) return res.status(404).json({ error: 'Route not found' });
+    const provider =
+      await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
+        req.userId,
+        'garmin'
+      );
+    if (!provider) {
+      return res
+        .status(400)
+        .json({ error: 'Garmin Connect account not found for this user.' });
+    }
+    const garminCourseId = await garminConnectService.pushCourse(req.userId, {
+      name: route.name,
+      activity: route.activity,
+      points: route.points,
+    });
+    res.json({ garminCourseId });
   } catch (error) {
     next(error);
   }

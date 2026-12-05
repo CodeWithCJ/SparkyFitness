@@ -42,3 +42,17 @@ class NutritionDiaryRequest(BaseModel):
     end_date: str
     data_source: str | None = None
     save_mock_data: bool | None = None
+
+
+class CoursePoint(BaseModel):
+    lat: float
+    lon: float
+    alt: float | None = None
+
+
+class PushCourseRequest(BaseModel):
+    user_id: str
+    tokens: str
+    name: str
+    activity: str = "run"
+    points: list[CoursePoint]
