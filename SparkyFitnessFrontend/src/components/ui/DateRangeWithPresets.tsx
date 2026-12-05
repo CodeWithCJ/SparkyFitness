@@ -75,6 +75,8 @@ interface Props {
   endDate: string;
   onStartDateChange: (date: string) => void;
   onEndDateChange: (date: string) => void;
+  /** First day on record (YYYY-MM-DD). When given, an "All time" preset runs from it to today. */
+  allTimeStart?: string | null;
 }
 
 export const DateRangePickerWithPresets = ({
@@ -82,6 +84,7 @@ export const DateRangePickerWithPresets = ({
   endDate,
   onStartDateChange,
   onEndDateChange,
+  allTimeStart,
 }: Props) => {
   const { t } = useTranslation();
   const { formatDate, formatDateInUserTimezone } = usePreferences();
@@ -106,21 +109,35 @@ export const DateRangePickerWithPresets = ({
     }
   };
 
-  const handlePreset = (preset: (typeof PRESETS)[number]) => {
+  const applyPreset = (label: string, startFor: (end: Date) => Date) => {
     const today = formatDateInUserTimezone(new Date(), 'yyyy-MM-dd');
     const end = parseISO(today);
-    const start =
-      preset.years !== undefined
-        ? subYears(end, preset.years)
-        : addDays(end, -preset.days);
+    const start = startFor(end);
     const newRange = { from: start, to: end };
     setRange(newRange);
-    setActivePreset(preset.label);
+    setActivePreset(label);
     setCurrentMonth(new Date(start.getFullYear(), start.getMonth(), 1));
     onStartDateChange(format(start, 'yyyy-MM-dd'));
     onEndDateChange(today);
     setOpen(false);
   };
+
+  const handlePreset = (preset: (typeof PRESETS)[number]) =>
+    applyPreset(preset.label, (end) =>
+      preset.years !== undefined
+        ? subYears(end, preset.years)
+        : addDays(end, -preset.days)
+    );
+
+  const allTimeLabel = t('ui.dateRangeWithPresets.allTime', 'All time');
+  const presetClass = (label: string) => `
+                  text-left text-sm px-2.5 py-1.5 rounded-lg transition-colors w-full
+                  ${
+                    activePreset === label
+                      ? 'bg-primary text-primary-foreground font-medium'
+                      : 'text-foreground/80 hover:bg-accent hover:text-accent-foreground'
+                  }
+                `;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -153,18 +170,24 @@ export const DateRangePickerWithPresets = ({
               <button
                 key={preset.label}
                 onClick={() => handlePreset(preset)}
-                className={`
-                  text-left text-sm px-2.5 py-1.5 rounded-lg transition-colors w-full
-                  ${
-                    activePreset === preset.label
-                      ? 'bg-primary text-primary-foreground font-medium'
-                      : 'text-foreground/80 hover:bg-accent hover:text-accent-foreground'
-                  }
-                `}
+                className={presetClass(preset.label)}
               >
                 {preset.label}
               </button>
             ))}
+            {allTimeStart && (
+              <button
+                onClick={() =>
+                  applyPreset(allTimeLabel, (end) => {
+                    const first = parseISO(allTimeStart);
+                    return first < end ? first : end;
+                  })
+                }
+                className={presetClass(allTimeLabel)}
+              >
+                {allTimeLabel}
+              </button>
+            )}
           </div>
 
           {/* Calendar */}
