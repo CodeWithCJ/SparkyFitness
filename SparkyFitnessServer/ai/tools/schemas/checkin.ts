@@ -292,6 +292,18 @@ const getBloodPressureSummarySchema = z
   })
   .strict();
 
+const listImmunizationsSchema = z
+  .object({
+    action: z.literal('list_immunizations'),
+    start_date: dateSchema
+      .optional()
+      .describe('Only vaccines given on or after this day'),
+    end_date: dateSchema
+      .optional()
+      .describe('Only vaccines given on or before this day'),
+  })
+  .strict();
+
 export const manageCheckinSchema = z.discriminatedUnion('action', [
   logBiometricsSchema,
   logCustomMetricSchema,
@@ -307,6 +319,7 @@ export const manageCheckinSchema = z.discriminatedUnion('action', [
   getOralCareSummarySchema,
   logBloodPressureSchema,
   getBloodPressureSummarySchema,
+  listImmunizationsSchema,
 ]);
 
 export type ManageCheckinInput = z.infer<typeof manageCheckinSchema>;
@@ -331,6 +344,7 @@ export const manageCheckinInput = z.object({
       'get_oral_care_summary',
       'log_blood_pressure',
       'get_blood_pressure_summary',
+      'list_immunizations',
     ])
     .optional()
     .describe('Action to perform; see tool description for per-action fields.'),

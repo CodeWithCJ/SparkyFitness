@@ -624,6 +624,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
     [hiddenWatchPages, watchFeaturesOff]
   );
   const medicationsOff = watchFeaturesOff?.includes('medications') ?? false;
+  const fastingOff = watchFeaturesOff?.includes('fasting') ?? false;
   // And which nutrients its Goals page lists, in order.
   const watchNutrientOrder = useAppPreferencesStore(
     (s) => s.watchNutrientOrder
@@ -703,10 +704,16 @@ export function useWatchCheckInBridge(enabled: boolean): void {
     [t, programStatus, programEnabled, watchPaceRanges, zone2Band]
   );
   const { presets } = useWorkoutPresets({ enabled });
-  const fastQuery = useCurrentFast({ enabled });
+  // Not read while Fasting is off in the app. The watch is then told there is
+  // no fast, whatever is cached: both watches keep their last fast when a push
+  // leaves `fast` out, which would leave a clock running on a complication.
+  const fastQuery = useCurrentFast({ enabled: enabled && !fastingOff });
   const fast = fastQuery.data;
   const fastRenderedUpdatedAt = fastQuery.dataUpdatedAt ?? 0;
-  const watchFast = useMemo(() => toWatchFast(fast), [fast]);
+  const watchFast = useMemo(
+    () => (fastingOff ? null : toWatchFast(fast)),
+    [fastingOff, fast]
+  );
   const startableWorkouts = useMemo(
     () => startableWorkoutsForWatch(presets),
     [presets]
@@ -1304,7 +1311,9 @@ export function useWatchCheckInBridge(enabled: boolean): void {
             );
           }
           case 'fasting': {
-            if (watchFast === undefined) {
+            // While Fasting is off the push carries no fast, so it cannot
+            // confirm a fast the watch wrote; the ack waits until it is on.
+            if (fastingOff || watchFast === undefined) {
               return false;
             }
             if (entry.requiresCurrentSessionFetch) {
@@ -1465,6 +1474,8 @@ export function useWatchCheckInBridge(enabled: boolean): void {
         workoutServerId,
         // `fast: null` (not fasting) is stripped before it reaches the watch,
         // so the answer "the server has replied" travels as its own flag.
+        // While Fasting is off it is always null: the phone knows the watch
+        // should show none.
         ...(watchFast !== undefined
           ? { fast: watchFast, fastKnown: true }
           : {}),
@@ -1561,6 +1572,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
     figuresForSummaryDate,
     watchContainers,
     watchFast,
+    fastingOff,
     watchMedications,
     medicationsOff,
     dailySummary,
@@ -3232,7 +3244,25 @@ export function useWatchCheckInBridge(enabled: boolean): void {
             );
           }
           if (directClientId && fastingRefetchSucceeded) {
-            const fastWatermark = maxActiveUpdatedAt(fastingCurrentQueryKey);
+            // While Fasting is off nothing reads the current fast, so there is
+            // no refetch to wait for: the ack then waits for a fast read after
+            // this write, not for the one already cached when Fasting is
+            // turned back on. A read still on its way started before the
+            // write and could end after it, so it is dropped first (the cache
+            // keeps its older answer). Dropping it puts back the state from
+            // before that read, invalidation included, so the fast is marked
+            // again: turning Fasting back on then reads it.
+            let fastWatermark = maxActiveUpdatedAt(fastingCurrentQueryKey);
+            if (fastWatermark === 0) {
+              await queryClient.cancelQueries({
+                queryKey: fastingCurrentQueryKey,
+              });
+              await queryClient.invalidateQueries({
+                queryKey: fastingCurrentQueryKey,
+                refetchType: 'none',
+              });
+              fastWatermark = Date.now();
+            }
             const recorded = await recordDirectAck({
               clientId: directClientId,
               ownerId: expectedOwnerId ?? '',

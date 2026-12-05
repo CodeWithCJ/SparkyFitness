@@ -9,6 +9,7 @@ import { addLog } from '../services/LogService';
 import BottomSheetPicker from '../components/BottomSheetPicker';
 import GlucoseUnitSetting from '../components/GlucoseUnitSetting';
 import NutriScoreSetting from '../components/NutriScoreSetting';
+import WeightTrendSmoothingSetting from '../components/WeightTrendSmoothingSetting';
 import SettingsRow from '../components/SettingsRow';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import Switch from '../components/ui/Switch';
@@ -162,6 +163,8 @@ const AppSettingsScreen: React.FC<AppSettingsScreenProps> = ({
         />
 
         <GlucoseUnitSetting />
+
+        <WeightTrendSmoothingSetting />
 
         <NutriScoreSetting />
 

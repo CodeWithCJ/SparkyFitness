@@ -14,6 +14,7 @@ import { AppLanguageNative } from '../../src/services/appLanguageNative';
 
 jest.mock('../../src/components/GlucoseUnitSetting', () => () => null);
 jest.mock('../../src/components/NutriScoreSetting', () => () => null);
+jest.mock('../../src/components/WeightTrendSmoothingSetting', () => () => null);
 
 jest.mock('../../src/components/BottomSheetPicker', () => {
   const React = require('react');

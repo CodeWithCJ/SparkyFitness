@@ -37,6 +37,20 @@ const quickFoodSchema = z
     'Quick Add: log this food to the diary without adding it to the user\'s reusable food list (hidden from food search, favorites, and recents). Set true ONLY when the user explicitly asks for it — "quick add", "don\'t save this to my foods", "just log it". Defaults to false. Requires meal_type_id (or meal_type) in the same call. It only skips saving a NEW food: on log_food, and on log_external_food when the food is already in the list, the existing food stays visible and the reply says Quick Add was not applied.'
   );
 
+// Days of the profile's diary that food search counts as "recently logged".
+export const FOOD_USAGE_WINDOW_DAYS = 90;
+
+export const foodSearchSortSchema = z
+  .enum(['auto', 'relevance', 'most_used', 'recent', 'name'])
+  .optional()
+  .describe(
+    `Result order. auto (default): close name matches the user logged in the last ${FOOD_USAGE_WINDOW_DAYS} days first, most logged first, then the other matches. relevance: name match only. most_used / recent: by how often / how lately the user logged them. name: A-Z.`
+  );
+
+export const usedOnlySchema = flagSchema.describe(
+  `true returns only foods the user logged in the last ${FOOD_USAGE_WINDOW_DAYS} days.`
+);
+
 const searchFoodSchema = z
   .object({
     action: z.literal('search_food'),
@@ -46,7 +60,70 @@ const searchFoodSchema = z
       .max(200)
       .describe('Name or part of food name to search'),
     search_type: searchTypeEnum.describe('Type of search: exact or broad'),
+    sort: foodSearchSortSchema,
+    used_only: usedOnlySchema,
     ...paginationSchema.shape,
+  })
+  .strict();
+
+const usageDaysSchema = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(365)
+  .optional()
+  .describe(
+    `How many days back to count, ending today (1-365, default ${FOOD_USAGE_WINDOW_DAYS})`
+  );
+
+const listFrequentFoodsSchema = z
+  .object({
+    action: z.literal('list_frequent_foods'),
+    days: usageDaysSchema,
+    ...paginationSchema.shape,
+  })
+  .strict();
+
+const findDuplicateFoodsSchema = z
+  .object({
+    action: z.literal('find_duplicate_foods'),
+    food_name: z
+      .string()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        "Only list groups where a food's name, or brand and name, contain this text (case, spaces and punctuation ignored)"
+      ),
+  })
+  .strict();
+
+// Models often send a list of ids as one comma-separated string, or a
+// single id where a list is expected.
+export function splitIdList(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  const text = value.trim();
+  if (text.startsWith('[')) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      // Not JSON: split it like any other list below.
+    }
+  }
+  return text
+    .replace(/^\[|\]$/g, '')
+    .split(/[\s,;]+/)
+    .map((id) => id.trim().replace(/^["']|["']$/g, ''))
+    .filter((id) => id.length > 0);
+}
+
+const mergeFoodsSchema = z
+  .object({
+    action: z.literal('merge_foods'),
+    keep_food_id: uuidSchema.describe('UUID of the food to keep'),
+    remove_food_ids: z
+      .preprocess(splitIdList, z.array(uuidSchema).min(1).max(20))
+      .describe('UUIDs of the duplicates to fold into keep_food_id'),
   })
   .strict();
 
@@ -835,6 +912,9 @@ export const manageFoodSchema = z.discriminatedUnion('action', [
   logWaterSchema,
   getNutritionalSummarySchema,
   getWaterHistorySchema,
+  listFrequentFoodsSchema,
+  findDuplicateFoodsSchema,
+  mergeFoodsSchema,
 ]);
 
 export type ManageFoodInput = z.infer<typeof manageFoodSchema>;
@@ -867,6 +947,9 @@ export const manageFoodInput = z.object({
       'log_water',
       'get_nutritional_summary',
       'get_water_history',
+      'list_frequent_foods',
+      'find_duplicate_foods',
+      'merge_foods',
     ])
     .optional()
     .describe(
@@ -980,6 +1063,16 @@ export const manageFoodInput = z.object({
   search_type: searchTypeEnum
     .optional()
     .describe('exact | broad — for search_food'),
+  sort: foodSearchSortSchema,
+  used_only: usedOnlySchema,
+  days: usageDaysSchema,
+  keep_food_id: z
+    .string()
+    .optional()
+    .describe('merge_foods: UUID of the food to keep'),
+  remove_food_ids: z
+    .preprocess(splitIdList, z.array(z.string()).optional())
+    .describe('merge_foods: UUIDs of the duplicates to fold into keep_food_id'),
   limit: z.coerce
     .number()
     .int()

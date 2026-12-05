@@ -987,6 +987,22 @@ async function processWithingsActivity(
   }
 }
 
+/**
+ * The source_id a Withings workout's entry is stored under: the workout id,
+ * else its start time. Without a per-workout source_id the entry would fall
+ * back to the manual one-per-exercise-per-day rule, so a second workout of the
+ * same category on one day would overwrite the first instead of being stored.
+ */
+export function withingsWorkoutSourceId(workout: unknown): string {
+  const fields =
+    typeof workout === 'object' && workout !== null
+      ? (workout as { id?: unknown; startdate?: unknown })
+      : {};
+  return fields.id !== undefined && fields.id !== null
+    ? String(fields.id)
+    : `withings-workout-${String(fields.startdate)}`;
+}
+
 async function processWithingsWorkouts(
   userId: string,
   createdByUserId: string,
@@ -1049,9 +1065,11 @@ async function processWithingsWorkouts(
     307: 'Indoor Running',
     308: 'Indoor Cycling',
   };
-  // First, delete all existing Withings exercise entries for the date range to prevent duplicates.
-  // We iterate through the dates covered by the workouts and delete entries for each day,
-  // specifically targeting entries with 'Withings' as their source.
+  // First, clear the Withings entries of the dates covered that this sync
+  // will not write again (workouts removed in Withings). Workouts sent again
+  // are kept and updated in place by their source_id, so what the person
+  // edited on them (manual_fields, such as their own note) survives (#3467).
+  const keepSourceIds = workouts.map(withingsWorkoutSourceId);
   const processedDates = new Set();
   for (const workout of workouts) {
     // @ts-expect-error TS(2339): Property 'startdate' does not exist on type 'never... Remove this comment to see the full error message
@@ -1071,7 +1089,9 @@ async function processWithingsWorkouts(
         userId,
         entryDate,
         entryDate,
-        'Withings'
+        'Withings',
+        undefined,
+        keepSourceIds
       );
       processedDates.add(entryDate);
     }
@@ -1157,16 +1177,7 @@ async function processWithingsWorkouts(
         .split('T')[0];
       // @ts-expect-error TS(2339): Property 'data' does not exist on type 'never'.
       const caloriesBurned = workout.data.calories || 0;
-      // Without a per-workout source_id the entry falls back to the manual
-      // one-per-exercise-per-day rule, so a second workout of the same
-      // category on one day overwrites the first instead of being stored.
-      // @ts-expect-error TS(2339): Property 'id' does not exist on type 'never'.
-      const workoutId = workout.id;
-      const sourceId =
-        workoutId !== undefined && workoutId !== null
-          ? String(workoutId)
-          : // @ts-expect-error TS(2339): Property 'startdate' does not exist on type 'never'.
-            `withings-workout-${workout.startdate}`;
+      const sourceId = withingsWorkoutSourceId(workout);
       const exerciseEntryData = {
         exercise_id: exercise.id,
         source_id: sourceId,
@@ -1207,7 +1218,8 @@ async function processWithingsWorkouts(
       );
       // Add activity details (HR Zones, etc.)
       if (newEntry && newEntry.id) {
-        await activityDetailsRepository.createActivityDetail(userId, {
+        // Replaced, not added: a re-sent workout keeps its entry.
+        await activityDetailsRepository.replaceActivityDetail(userId, {
           exercise_entry_id: newEntry.id,
           provider_name: 'Withings',
           detail_type: 'workout_summary',

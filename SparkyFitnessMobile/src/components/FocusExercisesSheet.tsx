@@ -5,6 +5,7 @@ import {
   Pressable,
   Text,
   View,
+  useWindowDimensions,
   type AccessibilityActionEvent,
 } from 'react-native';
 import {
@@ -30,6 +31,7 @@ import {
   buildExerciseReorderItems,
   type ExerciseReorderItem,
 } from '../utils/workoutSession';
+import { useSideInsets } from '../hooks/useVerticalBar';
 
 type Exercise = PresetSessionResponse['exercises'][number];
 
@@ -352,6 +354,8 @@ function FocusExercisesSheet({
 }: Props) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const side = useSideInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const [dangerText, textPrimary] = useCSSVariable([
     '--color-icon-danger',
     '--color-text-primary',
@@ -423,8 +427,16 @@ function FocusExercisesSheet({
           accessibilityLabel={t('common.close', { defaultValue: 'Close' })}
         />
         <View
-          className="max-h-[88%] rounded-t-[28px] bg-surface px-4 pt-2"
-          style={{ paddingBottom: Math.max(insets.bottom, 16) }}
+          className="rounded-t-[28px] bg-surface px-4 pt-2"
+          style={{
+            maxHeight: Math.min(
+              windowHeight * 0.88,
+              windowHeight - insets.top - insets.bottom - 24
+            ),
+            paddingBottom: Math.max(insets.bottom, 16),
+            marginLeft: side.left,
+            marginRight: side.right,
+          }}
         >
           <View className="mb-3 h-1 w-10 self-center rounded-full bg-border-strong" />
           <View className="mb-3 flex-row items-center justify-between">

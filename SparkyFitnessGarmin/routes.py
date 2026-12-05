@@ -24,6 +24,7 @@ from schemas import (
 )
 from service import (
     ALL_HEALTH_METRICS,
+    body_composition_record,
     GARMIN_DATA_SOURCE,
     IS_CN,
     SAVE_MOCK_DATA,
@@ -40,6 +41,7 @@ from service import (
     project_daily_calorie_metrics,
     safe_convert,
     seconds_to_minutes,
+    totals_captured_at,
 )
 
 logging.basicConfig(level=logging.DEBUG)
@@ -283,8 +285,8 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
             ):
                 steps_value = None
                 summary_data = None
-                # Stamped before the fetch so request-start order wins at the
-                # Node side's total_calories upsert gate.
+                # Fallback stamp, taken before the fetch. When Garmin says how
+                # far its totals run (the watch's last upload), that wins below.
                 summary_captured_at = datetime.now(timezone.utc)
                 try:
                     summary_data = garmin.get_user_summary(current_date)
@@ -297,6 +299,9 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                     )
 
                 if summary_data:
+                    summary_captured_at = totals_captured_at(
+                        summary_data, summary_captured_at
+                    )
                     if "steps" in metric_types_to_fetch:
                         steps_value = summary_data.get("totalSteps")
                         if steps_value is None:
@@ -1404,23 +1409,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 f"[GARMIN_SYNC] Body composition entry ALL KEYS: {list(entry.keys())}"
                             )
                             health_data["body_composition"].append(
-                                {
-                                    "date": entry.get(
-                                        "date"
-                                    ),  # Use the date from the entry itself
-                                    "weight": safe_convert(
-                                        entry.get("weight"), grams_to_kg
-                                    ),
-                                    "body_fat_percentage": entry.get("bodyFat"),
-                                    "bmi": entry.get("bmi"),
-                                    "body_water_percentage": entry.get("bodyWater"),
-                                    "bone_mass": safe_convert(
-                                        entry.get("boneMass"), grams_to_kg
-                                    ),
-                                    "muscle_mass": safe_convert(
-                                        entry.get("muscleMass"), grams_to_kg
-                                    ),
-                                }
+                                body_composition_record(entry, current_date)
                             )
                 except Exception as e:
                     logger.warning(

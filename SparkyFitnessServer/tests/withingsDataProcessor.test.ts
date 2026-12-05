@@ -4,11 +4,13 @@ import exerciseEntryRepository from '../models/exerciseEntry.js';
 import measurementRepository from '../models/measurementRepository.js';
 import { log } from '../config/logging.js';
 import sleepRepository from '../models/sleepRepository.js';
+import activityDetailsRepository from '../models/activityDetailsRepository.js';
 import {
   processWithingsHeartData,
   processWithingsMeasures,
   processWithingsSleepData,
   processWithingsWorkouts,
+  withingsWorkoutSourceId,
 } from '../integrations/withings/withingsDataProcessor.js';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
@@ -36,7 +38,7 @@ vi.mock('../models/exerciseEntry.js', () => ({
 }));
 vi.mock('../models/sleepRepository.js', () => ({ default: {} }));
 vi.mock('../models/activityDetailsRepository.js', () => ({
-  default: { createActivityDetail: vi.fn() },
+  default: { createActivityDetail: vi.fn(), replaceActivityDetail: vi.fn() },
 }));
 
 const UID = 'user-1';
@@ -129,6 +131,83 @@ describe('processWithingsWorkouts duration units', () => {
       expect.objectContaining({ source_id: `withings-workout-${startdate}` }),
       CID,
       'Withings'
+    );
+  });
+});
+
+describe('processWithingsWorkouts re-sync keeps edited workouts (#3467)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(
+      exerciseRepository.getExerciseBySourceAndSourceId
+    ).mockResolvedValue({ id: 'exercise-1', name: 'Run' });
+    vi.mocked(exerciseEntryRepository.createExerciseEntry).mockResolvedValue({
+      id: 'entry-1',
+    });
+  });
+
+  it('keeps the workouts sent again out of the day delete, so they update in place', async () => {
+    const startdate = 1750000000;
+    await processWithingsWorkouts(UID, CID, [
+      {
+        id: 111,
+        startdate,
+        enddate: startdate + 1800,
+        category: 2,
+        data: { calories: 300 },
+      },
+      {
+        startdate: startdate + 7200,
+        enddate: startdate + 9000,
+        category: 2,
+        data: { calories: 250 },
+      },
+    ] as Parameters<typeof processWithingsWorkouts>[2]);
+
+    expect(
+      exerciseEntryRepository.deleteExerciseEntriesByEntrySourceAndDate
+    ).toHaveBeenCalledWith(
+      UID,
+      '2025-06-15',
+      '2025-06-15',
+      'Withings',
+      undefined,
+      ['111', `withings-workout-${startdate + 7200}`]
+    );
+  });
+
+  it('replaces the workout detail instead of adding another copy', async () => {
+    const startdate = 1750000000;
+    await processWithingsWorkouts(UID, CID, [
+      {
+        id: 111,
+        startdate,
+        enddate: startdate + 1800,
+        category: 2,
+        data: { calories: 300 },
+      },
+    ] as Parameters<typeof processWithingsWorkouts>[2]);
+
+    expect(
+      activityDetailsRepository.replaceActivityDetail
+    ).toHaveBeenCalledWith(
+      UID,
+      expect.objectContaining({
+        exercise_entry_id: 'entry-1',
+        provider_name: 'Withings',
+        detail_type: 'workout_summary',
+      })
+    );
+    expect(
+      activityDetailsRepository.createActivityDetail
+    ).not.toHaveBeenCalled();
+  });
+
+  it('builds the same source_id the entry is stored under', () => {
+    expect(withingsWorkoutSourceId({ id: 7, startdate: 1 })).toBe('7');
+    expect(withingsWorkoutSourceId({ id: 'abc' })).toBe('abc');
+    expect(withingsWorkoutSourceId({ startdate: 1750000000 })).toBe(
+      'withings-workout-1750000000'
     );
   });
 });

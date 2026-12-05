@@ -86,6 +86,7 @@ import {
   buildLocalUnitVariants,
   convertEquivalentVariantQuantity,
   equivalentQuantityOnSwitch,
+  formatConvertedQuantity,
   formatServingSizeDisplay,
   buildLocalVariantOptions,
   formatServingUnit,
@@ -694,7 +695,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
         adjustedValues: null,
         adjustedCustomNutrients: undefined,
         ...(sameFoodAmount !== undefined
-          ? { quantityText: formatServingSizeDisplay(sameFoodAmount) }
+          ? { quantityText: formatConvertedQuantity(sameFoodAmount) }
           : variant
             ? { quantityText: String(variant.serving_size) }
             : {}),

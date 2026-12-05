@@ -70,9 +70,6 @@
     <string name="trend_bf_summary">%1$d dern. : %2$s%3$.1f %% (%4$.1f–%5$.1f %%)</string>
     <string name="trend_weight_summary">%1$d dern. : %2$s%3$.1f %4$s (%5$.1f–%6$.1f)</string>
     <string name="trend_empty_state">Notez votre poids 2 jours différents sur les 14 derniers jours pour voir la tendance.</string>
-    <string name="now_playing_title">En lecture</string>
-    <string name="now_playing_vol_down">Vol −</string>
-    <string name="now_playing_vol_up">Vol +</string>
     <string name="fasting_title">Jeûne</string>
     <string name="fasting_title_active">Jeûne (%1$s)</string>
     <string name="fasting_progress_of">%1$d %% sur %2$d h</string>
@@ -135,7 +132,6 @@
     <string name="run_alert_pace_above">Allure au-dessus de la cible</string>
     <string name="run_cue_checkin_km">%1$d minutes. Distance %2$.2f kilomètres.</string>
     <string name="notification_channel_workout_tracking">Suivi des séances</string>
-    <string name="notification_recording_run_hr">Enregistrement de la course et de la FC</string>
     <string name="notification_recording_workout">Enregistrement de la séance</string>
     <string name="workout_title">Séances</string>
     <string name="workout_cardio_title">Cardio (course / marche)</string>
@@ -320,18 +316,6 @@
     <string name="workout_new_summary_active">Active</string>
     <string name="workout_new_changed_preset">Vous avez modifié %1$s</string>
     <string name="workout_new_keep_short">Garder</string>
-    <string name="now_playing_source_phone">Téléphone</string>
-    <string name="now_playing_source_watch">Montre</string>
-    <string name="now_playing_playing_on_phone">Lecture sur le téléphone</string>
-    <string name="now_playing_phone_media">Médias du téléphone</string>
-    <string name="now_playing_playing_on_watch">Lecture sur la montre</string>
-    <string name="now_playing_watch_media">Médias de la montre</string>
-    <string name="now_playing_nothing_playing">Aucune lecture</string>
-    <string name="now_playing_enable_track_info">Activez les infos de piste dans les paramètres du téléphone</string>
-    <string name="now_playing_previous">Piste précédente</string>
-    <string name="now_playing_play">Lire</string>
-    <string name="now_playing_pause">Pause</string>
-    <string name="now_playing_next">Piste suivante</string>
     <plurals name="tile_sleep_naps">
         <item quantity="one">%1$d sieste (%2$s)</item>
         <item quantity="many">%1$d siestes (%2$s)</item>

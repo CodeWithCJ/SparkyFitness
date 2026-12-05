@@ -25,6 +25,10 @@ Choose **Import from a report** and pick a PDF, or a photo or screenshot, of a l
 
 The whole report is saved in one step: if it fails, nothing is stored. If the connection drops while saving, the review is locked and **Save** again sends exactly the same report, which is stored only once. Choosing or scanning the report again starts a new import, so a report that did save the first time would then be saved twice; check the list before importing it again. You need an AI provider set up under **Settings → AI**.
 
+## Importing from C-CDA clinical health records
+
+You can also import historical lab panels from electronic health records in C-CDA format under **Settings → Data Import → C-CDA Health Records**. You can upload an uncompressed XML file (such as Epic MyChart `DOC*.XML`) or a MyChart Lucy `.zip` archive. Extracted lab results are previewed for review, matched against built-in marker presets (such as Glucose, Hemoglobin A1c, Lipid panels), and imported with their original collection dates and reference ranges.
+
 ## Deleting
 
 - Delete one result from the marker's history.

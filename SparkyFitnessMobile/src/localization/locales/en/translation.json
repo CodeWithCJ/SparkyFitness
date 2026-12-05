@@ -226,6 +226,17 @@
     "cameraShutter": {
       "title": "Camera shutter",
       "subtitle": "Play a sound when capturing photos."
+    },
+    "weightTrendSmoothing": {
+      "title": "Weight trend smoothing",
+      "subtitle": "How the weight trend line and goal date on charts are smoothed. Calorie targets are not affected.",
+      "sma": "7-day average",
+      "ema": "Exponential",
+      "strengthTitle": "Smoothing strength",
+      "strengthSubtitle": "A higher share reacts sooner to a new weigh-in; a lower one hides more day-to-day noise.",
+      "strengthValue": "{{percent}}% of each new day",
+      "saveFailed": "Could not save weight trend smoothing.",
+      "loadFailed": "Could not load preference. Tap to retry."
     }
   },
   "languageSettings": {
@@ -334,7 +345,8 @@
       "oralCare": "Brushing reminders",
       "mindfulness": "Meditation timer",
       "challenges": "Challenges",
-      "coaches": "Coaches"
+      "coaches": "Coaches",
+      "immunizations": "Vaccine reminders"
     },
     "moodCheckin": {
       "title": "How are you feeling?",
@@ -395,6 +407,12 @@
       "bodyWithOwn": "{{leader}} leads with {{total}}. You are #{{rank}} with {{ownTotal}}. The week closes tonight.",
       "bodyYouLead": "You lead with {{total}}. The week closes tonight.",
       "title": "{{name}}: who leads this week"
+    },
+    "immunization": {
+      "title": "Vaccine due",
+      "dueToday": "{{name}} is due today.",
+      "dueSoon_one": "{{name}} is due in {{count}} day.",
+      "dueSoon_other": "{{name}} is due in {{count}} days."
     }
   },
   "activeWorkout": {
@@ -952,7 +970,9 @@
       "challenges": "Challenges",
       "challengesSubtitle": "Group leaderboards with friends and family",
       "bloodPressure": "Blood pressure",
-      "bloodPressureSubtitle": "Readings, averages and trend"
+      "bloodPressureSubtitle": "Readings, averages and trend",
+      "immunizations": "Immunizations",
+      "immunizationsSubtitle": "Vaccines you have had and when the next is due"
     },
     "sleep": "Sleep",
     "healthTrendsSettings": "Health Trends",
@@ -1009,7 +1029,11 @@
     "labReportImport": "Import report",
     "bloodPressure": "Blood pressure",
     "bloodPressureAdd": "Add reading",
-    "bloodPressureEdit": "Edit reading"
+    "bloodPressureEdit": "Edit reading",
+    "immunizations": "Immunizations",
+    "immunizationAdd": "Add immunization",
+    "immunizationEdit": "Edit immunization",
+    "immunizationImport": "Import record"
   },
   "activityShare": {
     "title": "Share Activity",
@@ -1027,6 +1051,9 @@
     "customColor": "Custom color hex code",
     "share": "Share image",
     "shareFailed": "Could not create the image"
+  },
+  "writebackVo2Max": {
+    "label": "Estimated VO2 max"
   },
   "healthMetrics": {
     "steps": "Steps",
@@ -1697,7 +1724,10 @@
     "oralCareAddReminder": "Add reminder",
     "challengeWeek": "Week leader",
     "challengeWeekSubtitle": "The last evening of each challenge week: who leads each weekly challenge you are in",
-    "challenges": "Challenges"
+    "challenges": "Challenges",
+    "immunizations": "Vaccines",
+    "immunizationReminders": "Vaccine reminders",
+    "immunizationRemindersSubtitle": "A reminder a week before a vaccine is due, and on the day"
   },
   "workoutSettings": {
     "title": "Workout Settings",
@@ -3173,6 +3203,10 @@
       "title": "Oral care",
       "description": "Log brushing, flossing and the rest, with a daily goal and a streak. While it is off, brushing reminders stop and come back when you turn it on."
     },
+    "fasting": {
+      "title": "Fasting",
+      "description": "Time your fasts, with a goal, a history and a report. While it is off, goal alerts stop and come back when you turn it on; a fast already running keeps running."
+    },
     "mindfulness": {
       "title": "Mindfulness",
       "description": "Log breathing and meditation sessions, with a breathing pacer and a meditation timer."
@@ -3188,6 +3222,10 @@
     "bloodPressure": {
       "title": "Blood pressure",
       "description": "Log blood pressure readings and follow the trend."
+    },
+    "immunizations": {
+      "title": "Immunizations",
+      "description": "Keep a record of the vaccines you have had, with dose, lot and next-due date."
     }
   },
   "measurements": {
@@ -4640,6 +4678,8 @@
       "selectFoodInstead": "Select a food instead of another meal.",
       "savedFoodUnitFailed": "Saved food, but not the new unit",
       "savedFoodUnitFailedDetails": "You can still add the food, then try saving that unit again.",
+      "unitNotSaved": "Couldn't save the new unit",
+      "unitNotSavedDetails": "Check your connection and try again.",
       "chooseDifferentServing": "Choose a different serving.",
       "tagNeedsSavedServing": "Choose one of this food's servings",
       "tagNeedsSavedServingDetails": "A tag logs a saved serving each time, so a serving changed here cannot be used."
@@ -4671,6 +4711,7 @@
     },
     "pickers": {
       "selectServing": "Select Serving",
+      "convertTo": "Convert to",
       "selectMeal": "Select Meal"
     },
     "quantity": {
@@ -5615,6 +5656,7 @@
       "updateWorkout": "Failed to update workout",
       "saveActivity": "Failed to save activity",
       "updateActivity": "Failed to update activity",
+      "updateNotes": "Could not save the note",
       "createExercise": "Could not create exercise",
       "updateExercise": "Failed to update exercise",
       "deleteExercise": "Failed to delete exercise",
@@ -6140,10 +6182,46 @@
       "loadFailed": "Failed to load VO2 max data",
       "empty": "No VO2 max data for this period"
     },
+    "bloodPressure": {
+      "title": "Blood pressure",
+      "loadFailed": "Failed to load blood pressure data",
+      "empty": "No blood pressure readings for this period"
+    },
     "mood": {
       "title": "Mood",
       "loadFailed": "Failed to load mood data",
       "empty": "No mood logged for this period"
+    },
+    "expenditure": {
+      "title": "Expenditure",
+      "subtitle": "Estimated daily energy burn, worked out from your weight and food logs. An estimate, not a measurement.",
+      "loadFailed": "Failed to load your expenditure estimate",
+      "emptyTitle": "Not enough data in this period yet",
+      "emptyBody": "A personal estimate needs at least {{weighIns}} weigh-ins spread over {{span}} days and {{calorieDays}} days of food logged. Until then the app uses a formula based on your profile.",
+      "emptyProgress": "Counted so far: {{weighIns}} weigh-ins and {{calorieDays}} days of food.",
+      "now": "Now",
+      "avgIntake": "Average intake",
+      "status": "Status",
+      "weeklyNote": "One point a week for a range this long. Each point is worked out from your logs and the calorie settings you had then.",
+      "dailyNote": "Each day is worked out from your logs and the calorie settings you had then, so fixing an old entry redraws the past.",
+      "legend": {
+        "held": "No recent weigh-in",
+        "fading": "Fading",
+        "fallback": "Formula only"
+      },
+      "limit": {
+        "above": "Your logs point higher. Held within {{value}} {{unit}} of the formula; check your activity level is not too low.",
+        "below": "Your logs point lower. Held within {{value}} {{unit}} of the formula; check your activity level is not too high.",
+        "unknown": "Held within {{value}} {{unit}} of the formula. Check your activity level."
+      },
+      "state": {
+        "atLimit": "Held at limit",
+        "measured": "Adaptive estimate",
+        "learning": "Still learning",
+        "held": "Carried forward (no recent weigh-in)",
+        "fading": "Fading back toward the formula",
+        "fallback": "Formula estimate (not measured)"
+      }
     }
   },
   "exerciseLibrary": {
@@ -8267,6 +8345,37 @@
       "fromTypical_one": "Estimated from your last {{formattedCount}} run, so less precise. A hard run of 3 km or more sharpens it.",
       "fromTypical_other": "Estimated from your last {{formattedCount}} runs, so less precise. A hard run of 3 km or more sharpens it.",
       "fromTest": "Set by your latest fitness test. Threshold pace is about {{pace}} {{unit}}."
+    },
+    "volume": {
+      "title": "Weekly Muscle Volume",
+      "subtitle": "Hard sets per muscle against {{min}} to {{max}} a week. A set counts 1 for its main muscles and 0.5 for helper muscles; warm-ups and sets logged as easy are left out.",
+      "thisWeek": "This week",
+      "lastWeek": "Last week",
+      "noSets": "No hard sets logged in the last few weeks.",
+      "loadFailed": "Could not load your weekly muscle volume.",
+      "status": {
+        "under": "Under",
+        "inRange": "In range",
+        "over": "Over",
+        "building": "Building"
+      },
+      "deload": {
+        "title": "Consider a lighter week",
+        "intro": "Next week ({{weekStart}}), try about {{setsMin}} to {{setsMax}}% of your usual sets at {{loadMin}} to {{loadMax}}% of your usual weights.",
+        "targets": "Hard sets per muscle",
+        "adviceOnly": "This is a suggestion only. Nothing in your plans or programs has been changed.",
+        "ok": "No deload needed right now.",
+        "notEnoughData": "Log a few weeks of strength training to get a deload suggestion.",
+        "recentlyDeloaded": "You trained lighter last week, so no deload is suggested."
+      },
+      "reason": {
+        "e1rm_dropping": "Estimated max is down {{value}}% from its peak: {{items}}.",
+        "e1rm_stalled": "No new estimated max for two or more weeks: {{items}}.",
+        "rpe_rising": "The same weights feel harder ({{items}}).",
+        "high_volume": "Two weeks in a row above {{max}} sets for {{items}}.",
+        "readiness_low": "Training readiness is {{value}}% below your recent baseline.",
+        "hrv_low": "Overnight HRV is {{value}}% below your recent baseline."
+      }
     }
   },
   "customCategories": {
@@ -8390,6 +8499,15 @@
     "title": "Equipment",
     "shoesSubtitle": "Running shoes and their mileage",
     "platesSubtitle": "The bars and plates you own, for the plate calculator"
+  },
+  "workoutNotes": {
+    "title": "Notes",
+    "empty": "No notes yet.",
+    "add": "Add note",
+    "edit": "Edit note",
+    "placeholder": "How did it feel? Anything to remember?",
+    "syncedHint": "Your note stays when this workout syncs again.",
+    "saved": "Note saved"
   },
   "shoes": {
     "title": "Shoes",
@@ -8640,6 +8758,7 @@
     "unitMi": "mi",
     "unitKm": "km",
     "unitBpm": "bpm",
+    "calories": "Calories (est.)",
     "bar": {
       "recording": "Recording",
       "saveHint": "Tap to review and save",
@@ -9475,7 +9594,9 @@
       "measurementTimeline": "Measurement timeline",
       "oralCareBrushesChart": "Brushes per day chart",
       "oralCareMinutesChart": "Minutes brushing chart",
-      "oralCareSummary": "Streaks and other care"
+      "oralCareSummary": "Streaks and other care",
+      "expenditureChart": "Expenditure chart",
+      "strengthVolume": "Weekly muscle volume"
     },
     "hydrationSections": "Hydration report",
     "measurementsSections": "Measurements report",
@@ -10235,6 +10356,11 @@
       "indoor": "Treadmill",
       "indoorNote": "On a treadmill nothing is tracked by GPS. The test is timed, and when you finish you enter the distance your treadmill shows and its incline. It is saved as an indoor run and marked as a fitness test.",
       "outdoorNote": "Outdoors the test is recorded with your phone’s GPS, as a run, and marked as a fitness test on the activity.",
+      "watchNote": "Your watch records the test with its own GPS and heart rate sensor, and your phone scores it when the run reaches it. It buzzes when you reach the mark, and says so with voice cues on.",
+      "inclineTitle": "Treadmill incline (%)",
+      "inclineInvalid": "Enter an incline from 0 to 15.",
+      "inclineHint": "The watch run is scored with this incline. 1% counts the same as flat ground outdoors. Leave it empty if you do not know it.",
+      "indoorWatchNote": "Your watch records the treadmill test and your phone scores it when the run reaches it. Start the treadmill and the watch together. For the 5K, finish the run when the treadmill shows 5 km. When you end the run, enter the distance the treadmill showed on the watch so the result is read from it.",
       "sameAsLast": "Suggested because your last test was the same."
     },
     "delete": {
@@ -10247,7 +10373,7 @@
     "result": {
       "missing": "This test is no longer saved.",
       "when": "{{date}} · {{test}}",
-      "derived": "Threshold pace {{pace}}. As a 5K that is about {{time}}.",
+      "derivedWithRace": "5K pace {{race}} ({{time}}). Threshold pace {{pace}} is the slower pace you could hold for about an hour.",
       "changeTitle": "Since your test on {{date}}",
       "changeThreshold": "Threshold pace: {{change}}.",
       "pacesTitle": "Your training paces",
@@ -10532,7 +10658,8 @@
       "strengthVolume": "Strength volume",
       "trainingLoad": "Training load",
       "weightTrend": "Weight trend",
-      "steps": "Steps"
+      "steps": "Steps",
+      "vo2Max": "VO2 max"
     },
     "phrase": {
       "lastNights": "last night's {{metric}}",
@@ -12178,5 +12305,60 @@
     },
     "unit": "mmHg",
     "pulseValue": "{{value}} bpm"
+  },
+  "immunizations": {
+    "add": "Add immunization",
+    "administeredBy": "Given by",
+    "code": "Vaccine code (optional)",
+    "date": "Date given",
+    "dateFuture": "The date given cannot be in the future.",
+    "deleteFailed": "Could not delete the immunization",
+    "deleteMessage": "Delete this immunization record? This cannot be undone.",
+    "deleteTitle": "Delete immunization",
+    "dose": "Dose number",
+    "doseInvalid": "Dose number must be from 1 to 20.",
+    "doseShort": "Dose {{n}}",
+    "dueBeforeGiven": "The next-due date cannot be before the date given.",
+    "empty": "No immunizations yet. Add the vaccines you have had to keep them in one place.",
+    "form": {
+      "accountChanged": "The account changed while this form was open. Nothing was saved."
+    },
+    "loadFailed": "Could not load your immunizations.",
+    "lot": "Lot number",
+    "moreActions": "More actions",
+    "nextDue": "Next due",
+    "nextDueOptional": "Next due (optional)",
+    "notSet": "Not set",
+    "notesPlaceholder": "Add a note (optional)",
+    "saveFailed": "Could not save the immunization",
+    "site": "Site",
+    "status": {
+      "dueSoon": "Due soon",
+      "overdue": "Overdue"
+    },
+    "vaccine": "Vaccine",
+    "import": {
+      "accountChanged": "The account changed after this record was read. Nothing was saved. Import the record again.",
+      "alreadyRecorded": "Already recorded",
+      "cameraDenied": "Camera access is needed to take a photo.",
+      "chooseAnother": "Choose a different record",
+      "choosePdf": "Choose a PDF",
+      "choosePhoto": "Choose a photo or screenshot",
+      "cta": "Import from a record",
+      "include": "Include {{name}}",
+      "intro": "Choose a vaccine record PDF, or a photo or screenshot of one. Your AI provider reads it and you review the vaccines before anything is saved. The file itself is not stored.",
+      "nothingNew": "Nothing new was saved. Those immunizations were already recorded.",
+      "pickFailed": "Could not open that file.",
+      "reading": "Reading your record...",
+      "reviewHint": "Check the vaccines against your record. Ones you already have on that day start off.",
+      "saveCount_one": "Save {{count}} immunization",
+      "saveCount_other": "Save {{count}} immunizations",
+      "saveFailed": "Could not confirm the records were saved. Check your immunizations list before trying again.",
+      "saved_one": "Saved {{count}} immunization",
+      "saved_other": "Saved {{count}} immunizations",
+      "scanFailed": "Could not read that record.",
+      "takePhoto": "Take a photo",
+      "tooLarge": "That PDF is too large to read (limit 14 MB)."
+    }
   }
 }

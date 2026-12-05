@@ -36,6 +36,10 @@ SparkyFitness 是一個自行架設的健身追蹤平台，由以下部分組成
 
 它在你掌控的基礎設施上儲存並管理健康資料，無需仰賴第三方服務。
 
+## Home Assistant
+
+在 [Home Assistant](https://www.home-assistant.io/) 中顯示今日的熱量、巨量營養素、運動等資料，並透過自動化記錄飲水、用藥、刷牙和體重。需要一台執行中的 SparkyFitness 伺服器和一組 API 金鑰。請參閱[設定指南](https://codewithcj.github.io/SparkyFitness/features/home-assistant)。
+
 ## 核心功能
 
 - 營養、運動、飲水、睡眠、斷食、心情與身體圍度追蹤
@@ -99,13 +103,15 @@ SparkyFitness 可與健康、營養和健身領域的外部平台、穿戴式裝
 
 ### 食品與營養資料庫
 
+應用程式內提供 13 個提供者：下列資料庫（Nutritionix 除外），以及食譜管理器中的 Mealie 和 Tandoor。
+
 - **Open Food Facts**
 - **USDA FoodData Central**
 - **CookTool**（USDA 參考食材）
 - **NutrientGraph**（包含 USDA 與法國 CIQUAL 資料集的多語言圖形資料庫）
 - **food-info.org**（食品成分面板）
 - **FatSecret**
-- **Nutritionix**
+- **Nutritionix** （舊版；若已設定並啟用 Nutritionix 提供者，仍可搜尋，不計入這 13 個）
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

@@ -5,6 +5,7 @@ import {
   Apple,
   Gauge,
   Sparkles,
+  Timer,
   ToggleRight,
   type LucideIcon,
 } from 'lucide-react';
@@ -215,6 +216,21 @@ function LabResultsFeatureRow() {
   );
 }
 
+function ImmunizationsFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="immunizations"
+      icon={webTabIcon('immunizations')}
+      label={choiceFeatureLabel(t, 'immunizations')}
+      description={t(
+        'settings.features.immunizations.description',
+        'Keep a record of the vaccines you have had, with dose, lot and next-due date.'
+      )}
+    />
+  );
+}
+
 function BloodPressureFeatureRow() {
   const { t } = useTranslation();
   return (
@@ -240,6 +256,21 @@ function OralCareFeatureRow() {
       description={t(
         'settings.features.oralCare.description',
         'Log brushing, flossing and the rest, with a daily goal and a streak.'
+      )}
+    />
+  );
+}
+
+function FastingFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="fasting"
+      icon={Timer}
+      label={choiceFeatureLabel(t, 'fasting')}
+      description={t(
+        'settings.features.fasting.description',
+        'Time your fasts, with a goal, a history and a report. Mood check-ins stay in Check-In, and a fast already running keeps running.'
       )}
     />
   );
@@ -300,10 +331,14 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <MedicationsFeatureRow />;
     case 'labResults':
       return <LabResultsFeatureRow />;
+    case 'immunizations':
+      return <ImmunizationsFeatureRow />;
     case 'bloodPressure':
       return <BloodPressureFeatureRow />;
     case 'oralCare':
       return <OralCareFeatureRow />;
+    case 'fasting':
+      return <FastingFeatureRow />;
     case 'mindfulness':
       return <MindfulnessFeatureRow />;
     case 'aiCoaches':

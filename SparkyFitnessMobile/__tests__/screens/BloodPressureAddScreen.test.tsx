@@ -8,6 +8,20 @@ import {
 } from '../../src/hooks/useBloodPressure';
 
 jest.mock('react-native-toast-message', () => ({ show: jest.fn() }));
+// The device zone can change while a screen is open; a test moves it through this.
+let mockDeviceTimezone = 'America/New_York';
+// getTodayDate reads the zone inside dateUtils, past this mock, so it follows the
+// mocked zone here too; otherwise the screen's default date (the runner's day)
+// and time (the mocked zone's clock) disagree when those days differ, and Save
+// reads the reading as in the future.
+jest.mock('../../src/utils/dateUtils', () => ({
+  ...jest.requireActual('../../src/utils/dateUtils'),
+  getDeviceTimezone: () => mockDeviceTimezone,
+  getTodayDate: () =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: mockDeviceTimezone }).format(
+      new Date()
+    ),
+}));
 // The footer button's own time-window guard would hide the screen's re-entry
 // check, so let every press through and test the screen on its own.
 jest.mock('../../src/utils/duplicatePress', () => ({
@@ -50,6 +64,7 @@ describe('BloodPressureAddScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockFeatures.on = true;
+    mockDeviceTimezone = 'America/New_York';
     createAsync.mockResolvedValue({});
     updateAsync.mockResolvedValue({});
     jest
@@ -215,5 +230,54 @@ describe('BloodPressureAddScreen', () => {
     expect(call.body).not.toHaveProperty('systolic_mmhg');
     expect(call.body).not.toHaveProperty('diastolic_mmhg');
     expect(call.body).not.toHaveProperty('timestamp');
+  });
+
+  it('keeps a reading where it was when the device zone changes during a note-only edit', async () => {
+    // 15:00Z is 10:00 in New York and 07:00 in Los Angeles.
+    const screen = renderScreen({
+      reading: {
+        id: 'v1',
+        synced: false,
+        at: Date.parse('2026-11-23T15:00:00Z'),
+        systolic: 120,
+        diastolic: 80,
+        pulse: null,
+        arm: null,
+        bodyPosition: null,
+        note: null,
+      },
+    });
+    mockDeviceTimezone = 'America/Los_Angeles';
+    screen.rerender(
+      <BloodPressureAddScreen
+        navigation={navigation as never}
+        route={
+          {
+            params: {
+              reading: {
+                id: 'v1',
+                synced: false,
+                at: Date.parse('2026-11-23T15:00:00Z'),
+                systolic: 120,
+                diastolic: 80,
+                pulse: null,
+                arm: null,
+                bodyPosition: null,
+                note: null,
+              },
+            },
+          } as never
+        }
+      />
+    );
+    fireEvent.changeText(screen.getByLabelText('Note'), 'seated');
+    fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateAsync).toHaveBeenCalled());
+    const call = updateAsync.mock.calls[0]?.[0] as {
+      body: Record<string, unknown>;
+    };
+    // Only a changed day or time moves the reading, and neither changed.
+    expect(call.body).not.toHaveProperty('timestamp');
+    expect(call.body.note).toBe('seated');
   });
 });

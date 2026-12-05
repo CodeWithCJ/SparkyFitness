@@ -223,6 +223,23 @@ function LabResultsFeatureRows() {
   );
 }
 
+function ImmunizationsFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="immunizations"
+      icon="immunizations"
+      title={t('featureSettings.immunizations.title', {
+        defaultValue: 'Immunizations',
+      })}
+      description={t('featureSettings.immunizations.description', {
+        defaultValue:
+          'Keep a record of the vaccines you have had, with dose, lot and next-due date.',
+      })}
+    />
+  );
+}
+
 /** Supplements and GLP-1 tracking are part of it. Reminders stop while it is
  * off; supplement nutrients still count in the day's totals. */
 function MedicationsFeatureRows() {
@@ -272,6 +289,25 @@ function OralCareFeatureRows() {
       description={t('featureSettings.oralCare.description', {
         defaultValue:
           'Log brushing, flossing and the rest, with a daily goal and a streak. While it is off, brushing reminders stop and come back when you turn it on.',
+      })}
+    />
+  );
+}
+
+/** Goal alerts stop while it is off and come back when it is on; a fast that
+ * is running keeps running, as it lives on the server. */
+function FastingFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="fasting"
+      icon="timer"
+      title={t('featureSettings.fasting.title', {
+        defaultValue: 'Fasting',
+      })}
+      description={t('featureSettings.fasting.description', {
+        defaultValue:
+          'Time your fasts, with a goal, a history and a report. While it is off, goal alerts stop and come back when you turn it on; a fast already running keeps running.',
       })}
     />
   );
@@ -342,10 +378,14 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <MedicationsFeatureRows />;
     case 'labResults':
       return <LabResultsFeatureRows />;
+    case 'immunizations':
+      return <ImmunizationsFeatureRows />;
     case 'bloodPressure':
       return <BloodPressureFeatureRows />;
     case 'oralCare':
       return <OralCareFeatureRows />;
+    case 'fasting':
+      return <FastingFeatureRows />;
     case 'mindfulness':
       return <MindfulnessFeatureRows />;
     case 'aiCoaches':

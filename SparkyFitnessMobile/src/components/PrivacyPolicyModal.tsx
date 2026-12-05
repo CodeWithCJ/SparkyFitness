@@ -5,6 +5,7 @@ import Button from './ui/Button';
 import { addLog } from '../services/LogService';
 import { useCSSVariable } from 'uniwind';
 import Icon from './Icon';
+import { useSideInsets } from '../hooks/useVerticalBar';
 
 const PRIVACY_POLICY_URL =
   'https://codewithcj.github.io/SparkyFitness/privacy_policy';
@@ -20,6 +21,7 @@ const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
 }) => {
   const primary = useCSSVariable('--color-accent-primary') as string;
   const { t } = useTranslation();
+  const side = useSideInsets();
 
   const handleOpenPrivacyPolicy = async () => {
     try {
@@ -38,7 +40,11 @@ const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
     >
       <View
         className="flex-1 justify-center items-center p-6"
-        style={{ backgroundColor: 'rgba(0, 0, 0, 0.5)' }}
+        style={{
+          backgroundColor: 'rgba(0, 0, 0, 0.5)',
+          paddingLeft: 24 + side.left,
+          paddingRight: 24 + side.right,
+        }}
       >
         <View className="w-full max-w-90 rounded-2xl p-6 bg-surface shadow-sm">
           {/* Header */}

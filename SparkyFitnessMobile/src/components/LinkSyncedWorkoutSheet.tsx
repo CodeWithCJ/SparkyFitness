@@ -23,7 +23,11 @@ import {
 } from '@workspace/shared';
 import Button from './ui/Button';
 import Icon from './Icon';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import { parseDecimalInput } from '../utils/numericInput';
 import {
   useCalorieLinkSuggestions,
@@ -70,6 +74,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const { sheetStyle } = useSheetEdgeInsets();
   const [accentPrimary, surfaceBg, textMuted] = useCSSVariable([
     '--color-accent-primary',
     '--color-surface',
@@ -273,6 +278,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
   return (
     <BottomSheetModal
       ref={bottomSheetRef}
+      style={sheetStyle}
       snapPoints={['85%']}
       enableDynamicSizing={false}
       keyboardBehavior="interactive"

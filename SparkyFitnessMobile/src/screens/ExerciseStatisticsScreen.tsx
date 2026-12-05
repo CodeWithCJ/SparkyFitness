@@ -13,6 +13,7 @@ import {
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useExerciseDashboard } from '../hooks/useExerciseDashboard';
 import { useTrainingConsistency } from '../hooks/useTrainingConsistency';
+import { useStrengthVolume } from '../hooks/useStrengthVolume';
 import { useCardioSessions } from '../hooks/useCardioSessions';
 import { useRunningTrends } from '../hooks/useRunningTrends';
 import { usePaceZones } from '../hooks/usePaceZones';
@@ -31,6 +32,7 @@ import RunningFormCard from '../components/exerciseStats/RunningFormCard';
 import CardioSessionList from '../components/exerciseStats/CardioSessionList';
 import RunningTrendsCard from '../components/exerciseStats/RunningTrendsCard';
 import TrainingConsistencyCard from '../components/exerciseStats/TrainingConsistencyCard';
+import StrengthVolumeCard from '../components/exerciseStats/StrengthVolumeCard';
 import PaceZonesCard from '../components/exerciseStats/PaceZonesCard';
 import TrainingLoadCard from '../components/exerciseStats/TrainingLoadCard';
 import RunEstimatesCard from '../components/exerciseStats/RunEstimatesCard';
@@ -144,6 +146,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
 
   const { data, isLoading } = useExerciseDashboard(range, customRange);
   const consistency = useTrainingConsistency();
+  const strengthVolume = useStrengthVolume();
   const trainingLoad = useTrainingLoad();
   const runEstimates = useRunEstimates();
   const fitnessFatigue = useFitnessFatigue();
@@ -230,6 +233,15 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
     </>
   ) : null;
 
+  // Also a fixed window, so it shows when the selected range holds no workouts.
+  const volumeCard = isSectionShown('exercise.volume') ? (
+    <StrengthVolumeCard
+      data={strengthVolume.data}
+      isLoading={strengthVolume.isLoading}
+      isError={strengthVolume.isError}
+    />
+  ) : null;
+
   const renderCardio = () => {
     if (cardio.isLoading) {
       return <StatusView inline loading />;
@@ -304,18 +316,23 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
     // A failed focus refetch keeps the cached range, so only an empty cache
     // is an error worth replacing the screen for.
     if (!data) {
+      // The weekly volume card reads its own fixed window, so it stays
+      // available when the range request fails.
       return (
-        <StatusView
-          inline
-          icon="alert-circle"
-          iconTone="danger"
-          title={t('exerciseStatistics.states.loadFailed', {
-            defaultValue: 'Failed to load exercise statistics',
-          })}
-          subtitle={t('common.connectionRetry', {
-            defaultValue: 'Please check your connection and try again.',
-          })}
-        />
+        <>
+          <StatusView
+            inline
+            icon="alert-circle"
+            iconTone="danger"
+            title={t('exerciseStatistics.states.loadFailed', {
+              defaultValue: 'Failed to load exercise statistics',
+            })}
+            subtitle={t('common.connectionRetry', {
+              defaultValue: 'Please check your connection and try again.',
+            })}
+          />
+          {volumeCard}
+        </>
       );
     }
     if (!hasActivity) {
@@ -334,6 +351,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
             })}
           />
           {loadSection}
+          {volumeCard}
         </>
       );
     }
@@ -544,6 +562,8 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
             isError={consistency.isError}
           />
         ) : null}
+
+        {volumeCard}
 
         {isSectionShown('exercise.analysis') ? (
           <>

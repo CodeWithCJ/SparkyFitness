@@ -150,6 +150,11 @@ export const foodVariantsQueryKey = (foodId: string) =>
 export const measurementsRangeQueryKey = (startDate: string, endDate: string) =>
   ['measurementsRange', startDate, endDate] as const;
 
+export const adaptiveTdeeRangeQueryKeyRoot = ['adaptiveTdeeRange'] as const;
+
+export const adaptiveTdeeRangeQueryKey = (startDate: string, endDate: string) =>
+  [...adaptiveTdeeRangeQueryKeyRoot, startDate, endDate] as const;
+
 export const vo2MaxRangeQueryKeyRoot = ['vo2MaxRange'] as const;
 
 export const vo2MaxRangeQueryKey = (startDate: string, endDate: string) =>
@@ -422,6 +427,11 @@ export const exerciseDashboardQueryKey = (startDate: string, endDate: string) =>
 export const trainingConsistencyQueryKey = () =>
   ['trainingConsistency'] as const;
 
+export const strengthVolumeRootQueryKey = ['strengthVolume'] as const;
+// Keyed on the local day so the card refetches when the week turns over.
+export const strengthVolumeQueryKey = (today: string) =>
+  [...strengthVolumeRootQueryKey, today] as const;
+
 export const trainingLoadRootQueryKey = ['trainingLoad'] as const;
 
 export const trainingLoadQueryKey = (today: string) =>
@@ -581,6 +591,9 @@ export const glucoseSamplesQueryKeyRoot = ['glucoseSamples'] as const;
 export const glucoseContextQueryKeyRoot = ['glucoseContext'] as const;
 
 export const chatMcpServersQueryKey = ['chatMcpServers'] as const;
+
+/** The user's immunization records, newest first. */
+export const immunizationsQueryKey = ['immunizations'] as const;
 
 /** Every blood pressure range read; a write refreshes the whole family. */
 export const bloodPressureRootQueryKey = ['bloodPressure'] as const;

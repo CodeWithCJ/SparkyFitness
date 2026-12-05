@@ -548,6 +548,7 @@ export function _transformNormalizedFood(
     added_sugars: v.added_sugars,
     vitamin_a: v.vitamin_a,
     vitamin_c: v.vitamin_c,
+    custom_nutrients: v.custom_nutrients ?? undefined,
   });
 
   // FoodEntryAddScreen selects ext-0 (first variant) by default. Prefer the

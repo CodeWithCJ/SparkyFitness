@@ -66,7 +66,7 @@ Paths are relative to each package root. `—` means that layer does not exist f
 | Feature | Backend | Frontend | Mobile | Shared |
 |---------|---------|----------|--------|--------|
 | **Sleep** | `routes/sleepRoutes.ts` `routes/sleepScienceRoutes.ts`, `services/sleepAnalyticsService.ts` `services/sleepScienceService.ts`, `models/sleepRepository.ts` `models/sleepScienceRepository.ts` | `api/SleepScience/` `hooks/SleepScience/` (surfaced in Reports; no dedicated page) | `services/api/healthDataApi.ts` | `schemas/database/SleepEntries.zod.ts` `schemas/database/SleepEntryStages.zod.ts` `schemas/database/DailySleepNeed.zod.ts` `schemas/api/SleepScience.api.zod.ts` |
-| **Fasting** | `routes/fastingRoutes.ts` (logic in route — no service), `models/fastingRepository.ts` | `pages/Fasting/` `api/Fasting/` `hooks/Fasting/` | `screens/FastingDetailScreen.tsx` `services/api/fastingApi.ts` `hooks/useFasting.ts` | `schemas/database/FastingLogs.zod.ts` |
+| **Fasting** | `routes/fastingRoutes.ts`, `models/fastingRepository.ts` `models/fastingPreferencesRepository.ts`, `services/fastingAutoCalculationService.ts` (fasts worked out from meals) | `pages/Fasting/` `api/Fasting/` `hooks/Fasting/` | `screens/FastingDetailScreen.tsx` `services/api/fastingApi.ts` `hooks/useFasting.ts` | `schemas/database/FastingLogs.zod.ts` `schemas/database/UserFastingPreferences.zod.ts` (optional feature `fasting` in `features/optionalFeatures.ts`) |
 | **Mood** | `routes/moodRoutes.ts` (no service), `models/moodRepository.ts` | `pages/CheckIn/` (mood) `api/CheckIn/` | `screens/MoodLogScreen.tsx`, `screens/MoodDayScreen.tsx`, `components/mood/`, `hooks/useMood.ts`, `services/api/moodApi.ts` | `schemas/database/MoodEntries.zod.ts`, `schemas/api/Mood.api.zod.ts`, `mood/` (check-in drafts and day helpers) |
 | **Medications** (+ symptoms) | `routes/v2/medicationRoutes.ts` `routes/v2/symptomRoutes.ts`, `schemas/medicationSchemas.ts` `schemas/symptomSchemas.ts`, `models/medicationRepository.ts` `models/medicationEntryRepository.ts` `models/medicationPenRepository.ts` `models/injectionRepository.ts` `models/titrationRepository.ts` `models/symptomRepository.ts` (`services/glp1Service.ts`) | `pages/Medications/` `api/Medications/` `hooks/useMedications.ts` `hooks/useSymptoms.ts` (flat) | `screens/Medication*Screen.tsx` `services/api/medicationsApi.ts` `hooks/useMedications.ts` | `shared/src/medications/` (`schedules.ts` `adherence.ts` `subtype.ts` `correlations.ts` `symptoms.ts` `glp1.ts`) — no `schemas/database/Medication*.zod.ts` |
 
@@ -111,7 +111,7 @@ Paths are relative to each package root. `—` means that layer does not exist f
 3. Check "Shared" for the schema/contract; note some domains keep schemas outside `schemas/database/` (e.g. medications under `shared/src/medications/`).
 
 **Example: bug in the fasting timer**
-- Backend: `routes/fastingRoutes.ts`, `models/fastingRepository.ts` (no fasting service)
+- Backend: `routes/fastingRoutes.ts`, `models/fastingRepository.ts` (`services/fastingAutoCalculationService.ts` only for fasts worked out from meals)
 - Mobile: `screens/FastingDetailScreen.tsx`, `services/api/fastingApi.ts`, `hooks/useFasting.ts`
 - Shared: `schemas/database/FastingLogs.zod.ts`
 

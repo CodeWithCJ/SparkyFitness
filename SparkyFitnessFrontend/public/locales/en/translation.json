@@ -1167,6 +1167,7 @@
     "symptoms": "Symptoms",
     "sparkyFitnessV": "SparkyFitness v{{version}}",
     "labs": "Lab results",
+    "immunizations": "Immunizations",
     "challenges": "Challenges"
   },
   "nutrition": {
@@ -2213,6 +2214,15 @@
       "chartScaleMode": "Chart Scale Mode",
       "chartScalePoint": "Evenly spaced (every entry gets the same width)",
       "chartScaleTime": "Time proportional (gaps between entries are visible)",
+      "weightTrendSmoothing": "Weight trend smoothing",
+      "weightTrendSma": "7-day average (default)",
+      "weightTrendEma": "Exponential moving average",
+      "weightTrendSmoothingHint": "How the weight trend line and goal projection on your charts are smoothed. This changes only how charts look; your calorie targets use their own calculation.",
+      "weightTrendEmaAlpha": "Share of each new day's weight",
+      "weightTrendEmaAlphaValue": "{{percent}}% of each new day",
+      "weightTrendEmaSmoother": "Smoother",
+      "weightTrendEmaQuicker": "Quicker",
+      "weightTrendEmaHint": "Each new weigh-in moves the trend by this share of the way to it. Higher reacts sooner; lower hides more day-to-day noise.",
       "searchTimezones": "Search timezones...",
       "selectTimezone": "Select timezone...",
       "standardDrinkUnit": "Standard Drink Unit",
@@ -2949,6 +2959,45 @@
       "garminFit": {
         "description": "Import workouts and activity data from binary .fit files.",
         "title": "Workout Activities (FIT)"
+      },
+      "clinical": {
+        "launcherTitle": "C-CDA Health Records",
+        "launcherDescription": "Import vitals and lab panels from MyChart C-CDA XML or Lucy .zip packages.",
+        "title": "Import C-CDA Clinical Records",
+        "description": "Upload a C-CDA XML export (e.g. Epic MyChart DOC*.XML) or a Lucy .zip archive to import vitals and historical lab panels.",
+        "selectFilePrompt": "Drag & drop or choose an uncompressed C-CDA .xml file or MyChart Lucy .zip archive",
+        "dropPrompt": "Drop your C-CDA file here",
+        "chooseFile": "Choose File",
+        "documentsDetected": "{{count}} document(s) detected",
+        "countsSummary": "{{vitals}} vitals · {{labs}} lab results",
+        "countsSummaryAll": "{{vitals}} vitals · {{labs}} lab results · {{immunizations}} vaccines",
+        "countsSummaryImmunizations": "{{vitals}} vitals · {{immunizations}} vaccines",
+        "toggleImmunizations": "Toggle immunizations import",
+        "immunizationsTab": "Immunizations",
+        "noImmunizations": "No immunizations found in document",
+        "vaccine": "Vaccine",
+        "dose": "Dose",
+        "recordsDetected": "{{count}} records detected",
+        "toggleVitals": "Toggle vitals import",
+        "toggleLabs": "Toggle labs import",
+        "vitalsTab": "Vitals",
+        "labsTab": "Lab Results",
+        "samplePreviewTitle": "Data Sample Preview",
+        "samplePreviewHint": "Showing first {{count}} records",
+        "importCountButton": "Import {{count}} Records",
+        "noVitals": "No vitals found in document",
+        "noLabs": "No lab results found in document",
+        "noRowsSelected": "Nothing selected for import",
+        "importSuccess": "Imported {{vitals}} vital(s), {{labs}} lab result(s) and {{immunizations}} vaccine(s)",
+        "importSuccessWithReasons": "Imported {{vitals}} vital(s), {{labs}} lab result(s) and {{immunizations}} vaccine(s) ({{reasons}} skipped)",
+        "launcherDescriptionVitalsOnly": "Import vitals from MyChart C-CDA XML or Lucy .zip packages.",
+        "duplicatesSkipped": "{{count}} duplicate",
+        "futureSkipped": "{{count}} dated in the future",
+        "nonNumericSkipped": "{{count}} non-numeric",
+        "rangeInvalidSkipped": "{{count}} invalid range",
+        "partialImportWithErrors": "{{success}}. Errors: {{errors}}",
+        "importFailed": "Failed to import clinical records",
+        "readFailed": "Failed to read clinical health document"
       },
       "importButton": "Import",
       "title": "Data Import"
@@ -3703,8 +3752,14 @@
       "labResults": {
         "description": "Record blood tests and follow each marker over time."
       },
+      "immunizations": {
+        "description": "Keep a record of the vaccines you have had, with dose, lot and next-due date."
+      },
       "oralCare": {
         "description": "Log brushing, flossing and the rest, with a daily goal and a streak."
+      },
+      "fasting": {
+        "description": "Time your fasts, with a goal, a history and a report. Mood check-ins stay in Check-In, and a fast already running keeps running."
       },
       "mindfulness": {
         "description": "Log breathing and meditation sessions, with a breathing pacer and a meditation timer."
@@ -4207,7 +4262,13 @@
     "previousDay": "Previous Day",
     "nextDay": "Next Day",
     "average": "Avg",
-    "range": "Range"
+    "range": "Range",
+    "changeFile": "Change File",
+    "importing": "Importing...",
+    "notice": "Notice",
+    "type": "Type",
+    "unit": "Unit",
+    "value": "Value"
   },
   "diary": {
     "nutritionSummary": "Nutrition Summary",
@@ -4918,10 +4979,11 @@
     "muscleMass": "Muscle Mass",
     "recentFasts": "Recent Fasts",
     "recentFastsDescription": "Your latest fasting logs and status.",
-    "recentMeasurementsDescription": "Your latest logs including measurements, completed fasts, and synced health data.",
+    "recentMeasurementsDescription": "Your latest logged weight, body metrics, and custom categories.",
     "stressLevel": "Stress Level",
     "tabs": {
       "fasting": "Fasting & Mood",
+      "mood": "Mood",
       "measurements": "Measurements",
       "mindfulness": "Mindfulness",
       "photos": "Photos",
@@ -5588,6 +5650,153 @@
     "sleepTab": "Sleep",
     "tableTab": "Table View",
     "compareTab": "Compare",
+    "customTab": "Custom",
+    "custom": {
+      "loadListFailed": "Couldn't load your saved reports.",
+      "loadDataFailed": "Couldn't load the data for this report.",
+      "deleted": "Report deleted.",
+      "deleteFailed": "Couldn't delete this report.",
+      "metrics": {
+        "expenditure": "Estimated expenditure",
+        "weight": "Weight",
+        "fiber": "Fibre",
+        "sugars": "Sugars",
+        "sodium": "Sodium",
+        "saturatedFat": "Saturated fat",
+        "cholesterol": "Cholesterol",
+        "potassium": "Potassium",
+        "calcium": "Calcium",
+        "iron": "Iron",
+        "water": "Water drunk",
+        "bodyFat": "Body fat",
+        "waist": "Waist",
+        "systolic": "Blood pressure (top number)",
+        "diastolic": "Blood pressure (bottom number)"
+      },
+      "showTrend": "Draw a straight trend line through this series",
+      "daysUnit": "days",
+      "summary": {
+        "title": "Summary",
+        "series": "Series",
+        "average": "Average",
+        "lowest": "Lowest",
+        "highest": "Highest",
+        "change": "Change",
+        "trend": "Trend",
+        "perDay": "{{value}} per day",
+        "perWeek": "{{value}} per week",
+        "perMonth": "{{value}} per month",
+        "needsMore": "Needs at least 3 points"
+      },
+      "bucket": {
+        "day": "Day",
+        "week": "Week starting",
+        "month": "Month"
+      },
+      "exportTable": "Export table (CSV)",
+      "exportDaily": "Export daily values (CSV)",
+      "deleteReport": "Delete report",
+      "groupedBy": "Grouped by {{bucket}}. Showing the dates chosen above.",
+      "byDay": "day",
+      "byWeek": "week",
+      "byMonth": "month",
+      "rangeTooLong": "This range is longer than {{days}} days. Pick a shorter one to see the report.",
+      "noData": "Nothing to show for these metrics in this date range.",
+      "rightAxisTag": "· right scale",
+      "ownerOnly": "Custom reports are personal, so they are only available on your own account.",
+      "deleteTitle": "Delete this report?",
+      "deleteBody": "\"{{name}}\" will be removed. Your data is not affected.",
+      "emptyTitle": "Build your own report",
+      "emptyBody": "Plot any of your metrics together, group them by day, week or month, and add a formula such as protein per kilo of body weight. Saved reports stay here and use the date range above.",
+      "createFirst": "Create a report",
+      "pickReport": "Choose a report",
+      "newReport": "New report",
+      "editTitle": "Edit report",
+      "newTitle": "New report",
+      "builderIntro": "Pick what to plot, how to group the days, and optionally add a formula built from your other series. The date range is the one chosen at the top of Reports.",
+      "startFromExample": "Start from an example",
+      "name": "Report name",
+      "groupBy": "Group by",
+      "groupDay": "Day",
+      "groupWeek": "Week",
+      "groupMonth": "Month",
+      "groupHint": "A week or month combines its days: minutes and volume add up, levels such as weight or mood are averaged.",
+      "seriesName": "Name",
+      "seriesSource": "Plots",
+      "sourceMetric": "A metric",
+      "sourceFormula": "A formula",
+      "removeSeries": "Remove this series",
+      "metric": "Metric",
+      "formula": "Formula",
+      "suggestions": "Matching fields",
+      "inThisReport": "In this report",
+      "formulaHint": "Start typing a metric's name to see matches, for example protein / weight. Use numbers, + - * / ^ and ( ). Functions: {{functions}}. It is worked out for each day, week or month from that period's own values.",
+      "insertMetric": "Insert a metric",
+      "axis": "Scale",
+      "axisLeft": "Left scale",
+      "axisRight": "Right scale",
+      "chartType": "Drawn as",
+      "chartLine": "Line",
+      "chartBar": "Bars",
+      "chartArea": "Area",
+      "smoothing": "Smoothing",
+      "smoothingNone": "No smoothing",
+      "smoothingSma": "7-point average",
+      "smoothingEma": "Exponential average",
+      "idInFormulas": "Name in formulas",
+      "idInvalid": "Use lower case letters, digits and underscores, starting with a letter (up to 24).",
+      "idIsFunction": "\"{{id}}\" is the name of a formula function.",
+      "idDuplicate": "Two series are both called \"{{id}}\".",
+      "formulaNeedsMetricName": "A formula must use at least one metric.",
+      "formulaDefaultLabel": "Formula",
+      "labelRequired": "Give this series a name.",
+      "colour": "Colour",
+      "colourN": "Colour {{n}}",
+      "addSeries": "Add a series",
+      "nameTaken": "You already have a report with this name.",
+      "limitReached": "You can save up to 50 reports. Delete one to make room.",
+      "saveFailed": "Couldn't save this report.",
+      "formulaErrors": {
+        "empty": "Enter a formula",
+        "tooLong": "A formula can be at most {{limit}} characters",
+        "badNumber": "\"{{token}}\" is not a number",
+        "badChar": "\"{{token}}\" is not allowed here",
+        "tooManyNodes": "This formula is too long",
+        "tooDeep": "This formula is nested too deeply",
+        "unknownFunction": "\"{{name}}\" is not a function. You can use: {{allowed}}",
+        "unknownMetric": "\"{{name}}\" is not a metric or one of your series. Pick one from Insert a metric.",
+        "wrongArity": "{{name}} takes {{min}} to {{max}} values",
+        "missingCloseParen": "Expected a closing \")\"",
+        "unexpectedEnd": "The formula ends too soon",
+        "unexpectedToken": "Unexpected \"{{token}}\""
+      },
+      "templates": {
+        "proteinPerWeight": {
+          "title": "Protein per body weight",
+          "description": "Weekly protein divided by weekly weight, to see whether intake keeps up as you lose or gain."
+        },
+        "intakeVsExpenditure": {
+          "name": "Intake against estimated expenditure",
+          "description": "What you ate against what the app estimates you burn, and the gap between them each week."
+        },
+        "weightAndCalories": {
+          "name": "Weight and calories",
+          "description": "Your scale weight beside your average intake, to see how one follows the other."
+        },
+        "bloodPressure": {
+          "name": "Blood pressure over time",
+          "description": "Both blood pressure numbers by week, each with a straight trend line."
+        },
+        "labels": {
+          "protein": "Protein",
+          "proteinPerWeight": "Protein per body weight",
+          "weight": "Weight",
+          "calories": "Calories eaten",
+          "expenditure": "Estimated expenditure",
+          "gap": "Eaten minus burned"
+        }
+      }
+    },
     "customMeasurementsTitle": "Custom Measurements",
     "errorLoadingReports": "Failed to load reports.",
     "noData": "No Data",
@@ -5833,6 +6042,36 @@
     "customMeasurementChartTitle": "{{categoryName}} ({{measurementType}})",
     "dailyAverages": "Daily Averages",
     "dailySteps": "Daily Steps",
+    "expenditure": {
+      "title": "Expenditure",
+      "subtitle": "Your estimated daily energy burn, worked out from your weight and food logs. An estimate, not a measurement.",
+      "loadFailed": "Couldn't load your expenditure estimate.",
+      "estimate": "Estimated burn",
+      "formulaEstimate": "Formula estimate",
+      "avgIntake": "Average intake",
+      "target": "Calorie target",
+      "weightTrend": "Weight trend",
+      "capped": "Held to within {{value}} {{unit}} of the formula estimate",
+      "cappedLegend": "Held within {{value}} {{unit}} of the formula",
+      "rangeTooLong": "Pick a range of up to {{days}} days to see the expenditure estimate.",
+      "limitAbove": "Held at the limit: your logs point higher, but the estimate may sit at most {{value}} {{unit}} from the formula for your profile. Check that your activity level is not set too low.",
+      "limitBelow": "Held at the limit: your logs point lower, but the estimate may sit at most {{value}} {{unit}} from the formula for your profile. Check that your activity level is not set too high.",
+      "limitUnknown": "Held at the limit: the estimate may sit at most {{value}} {{unit}} from the formula for your profile. Check your activity level.",
+      "now": "Now: {{value}} {{unit}} a day",
+      "lastWeighIn": "Last weigh-in {{days}} days ago",
+      "emptyTitle": "Not enough data in this range yet",
+      "emptyBody": "A personal estimate needs at least {{weighIns}} weigh-ins spread over {{span}} days and {{calorieDays}} days of food logged. Until then the app uses a formula based on your profile.",
+      "emptyProgress": "Counted so far: {{weighIns}} weigh-ins and {{calorieDays}} days of food.",
+      "weeklyNote": "One point a week for a range this long. The estimate cannot change much faster than that. It is worked out again each time from your logs and the calorie settings you had then, so fixing an old entry redraws the past.",
+      "dailyNote": "Each day is worked out again from your logs and the calorie settings you had then, so fixing an old entry redraws the past.",
+      "state": {
+        "measured": "Adaptive estimate",
+        "learning": "Still learning",
+        "held": "Carried forward (no recent weigh-in)",
+        "fading": "Fading back toward the formula",
+        "fallback": "Formula estimate (not measured)"
+      }
+    },
     "daysCounted": "Counted {{counted}} days",
     "daysInTargetRange": "{{inRange}} of {{total}} days in range",
     "daysCountedNoGoal": "Counted {{counted}} of {{total}} days — days without a {{nutrient}} goal, or with nothing logged, are excluded",
@@ -6182,7 +6421,8 @@
     "muscleMass2": "Muscle Mass ({{weightUnit}})",
     "boneMass2": "Bone Mass ({{weightUnit}})",
     "bmr2": "BMR ({{energyUnitString}})",
-    "value": "Value ({{value}})"
+    "value": "Value ({{value}})",
+    "rawSeriesValue": "Value"
   },
   "moodReports": {
     "title": "Mood Reports",
@@ -7876,7 +8116,8 @@
       "saved": "Fasting preferences updated successfully.",
       "error": "Failed to save fasting preferences.",
       "errorLoading": "Failed to load preferences.",
-      "retry": "Retry"
+      "retry": "Retry",
+      "off": "Fasting is turned off on this website. Your settings are kept: turn it on to change them here."
     },
     "endFastDialog": {
       "fastCompleted": "Fast Completed! 🎉",
@@ -8053,7 +8294,10 @@
     "errorLoadingBmr": "Failed to load most recent BMR.",
     "errorLoadingBodyFat": "Failed to load most recent body fat.",
     "errorLoadingHeight": "Failed to load most recent height.",
-    "errorLoadingWeight": "Failed to load most recent weight."
+    "errorLoadingWeight": "Failed to load most recent weight.",
+    "rawSeries": "Data series",
+    "rawSeriesReadings_one": "Data series, {{count}} reading",
+    "rawSeriesReadings_other": "Data series, {{count}} readings"
   },
   "mfaChallenge": {
     "challengeTitle": "MFA Challenge",
@@ -9447,6 +9691,38 @@
     "noSets": "No sets logged this week or last.",
     "loadFailed": "Failed to load training consistency."
   },
+  "strengthVolume": {
+    "title": "Weekly Muscle Volume",
+    "subtitle": "Hard sets per muscle against {{min}} to {{max}} a week. A set counts for 1 on its main muscles and 0.5 on helper muscles; warm-ups and sets logged as easy are left out.",
+    "muscle": "Muscle",
+    "thisWeek": "This week",
+    "lastWeek": "Last week",
+    "noSets": "No hard sets logged in the last few weeks.",
+    "status": {
+      "under": "Under",
+      "inRange": "In range",
+      "over": "Over",
+      "building": "Building"
+    },
+    "deload": {
+      "title": "Consider a lighter week",
+      "intro": "Next week ({{weekStart}}), try about {{setsMin}} to {{setsMax}}% of your usual sets at {{loadMin}} to {{loadMax}}% of your usual weights.",
+      "targets": "Hard sets per muscle",
+      "adviceOnly": "This is a suggestion only. Nothing in your plans or programs has been changed.",
+      "ok": "No deload needed right now.",
+      "notEnoughData": "Log a few weeks of strength training to get a deload suggestion.",
+      "recentlyDeloaded": "You trained lighter last week, so no deload is suggested."
+    },
+    "reason": {
+      "e1rm_dropping": "Estimated max is down {{value}}% from its peak: {{items}}.",
+      "e1rm_stalled": "No new estimated max for two or more weeks: {{items}}.",
+      "rpe_rising": "The same weights feel harder ({{items}}).",
+      "high_volume": "Two weeks in a row above {{max}} sets for {{items}}.",
+      "readiness_low": "Training readiness is {{value}}% below your recent baseline.",
+      "hrv_low": "Overnight HRV is {{value}}% below your recent baseline."
+    },
+    "loadFailed": "Failed to load weekly muscle volume."
+  },
   "foodAssistant": {
     "state": "Food preferences and tasks",
     "error": "Could not update assistant state. Refresh to read the latest version.",
@@ -9638,6 +9914,9 @@
       "failedToLoadWorkoutLaps": "Failed to load workout laps.",
       "failedToLoadWorkoutGPS": "Failed to load workout GPS points.",
       "failedToLoadHeartRate": "Failed to load heart rate zones."
+    },
+    "useVo2MaxReadings": {
+      "failedToLoad": "Failed to load VO2 max readings."
     },
     "useMedications": {
       "failedToLoadMedications": "Failed to load medications.",
@@ -10233,6 +10512,24 @@
     "powerBasis_one": "Average of {{count}} run in the last 4 weeks",
     "powerBasis_other": "Average of {{count}} runs in the last 4 weeks"
   },
+  "vo2MaxTrend": {
+    "title": "VO₂ max",
+    "subtitle": "Readings from your watch or health source. The rating and fitness age compare you with the general population and are not medical advice.",
+    "unit": "ml/kg/min",
+    "ratingFor": "For your age and sex",
+    "noRating": "Add your date of birth and sex (male or female) in your profile for a rating. Ratings cover ages 20 to 79.",
+    "fitnessAge": "Fitness age (estimate)",
+    "fitnessAgeYounger": "{{age}} or younger",
+    "fitnessAgeOlder": "{{age}} or older",
+    "change": "Change over the dates shown",
+    "rating": {
+      "poor": "Poor",
+      "fair": "Fair",
+      "good": "Good",
+      "excellent": "Excellent",
+      "superior": "Superior"
+    }
+  },
   "shoes": {
     "title": "Shoes",
     "subtitle": "Keep track of the mileage on each pair of running shoes.",
@@ -10550,7 +10847,8 @@
       "strengthVolume": "Strength volume",
       "trainingLoad": "Training load",
       "weightTrend": "Weight trend",
-      "steps": "Steps"
+      "steps": "Steps",
+      "vo2Max": "VO2 max"
     },
     "metricNouns": {
       "meditated": "meditating"
@@ -10961,6 +11259,57 @@
     "vsSevenDayAvg": "{{diff}} bpm vs 7d avg",
     "minIntoWorkout": "{{min}} min into workout"
   },
+  "immunizations": {
+    "add": "Add immunization",
+    "administeredBy": "Given by",
+    "code": "Vaccine code (optional)",
+    "date": "Date given",
+    "dateFuture": "The date given cannot be in the future.",
+    "dateRequired": "Enter the date it was given.",
+    "deleteFailed": "Could not delete the immunization",
+    "deleteMessage": "Delete this immunization record? This cannot be undone.",
+    "deleteTitle": "Delete immunization",
+    "dose": "Dose number",
+    "doseInvalid": "Dose number must be from 1 to 20.",
+    "doseShort": "Dose {{n}}",
+    "dueBeforeGiven": "The next-due date cannot be before the date given.",
+    "dueInvalid": "Enter a valid next-due date.",
+    "edit": "Edit immunization",
+    "empty": "No immunizations yet. Add the vaccines you have had to keep them in one place.",
+    "import": {
+      "alreadyRecorded": "Already recorded",
+      "chooseFile": "Choose a PDF or photo",
+      "cta": "Import from a record",
+      "clinicalCta": "From C-CDA (XML / zip)",
+      "intro": "Choose a vaccine record PDF, or a photo or screenshot of one. Your AI provider reads it and you review the vaccines before anything is saved. The file itself is not stored.",
+      "photoTooLarge": "That photo is too large to read (limit 6 MB). Try a smaller photo or a screenshot.",
+      "readFailed": "Could not open that file.",
+      "reading": "Reading your record...",
+      "reviewHint": "Check the vaccines against your record. Ones you already have on that day start unchecked.",
+      "save_one": "Save {{count}} immunization",
+      "save_other": "Save {{count}} immunizations",
+      "saveFailed": "Could not save the records. Nothing was saved.",
+      "saved_one": "Saved {{count}} immunization",
+      "saved_other": "Saved {{count}} immunizations",
+      "scanFailed": "Could not read that record.",
+      "tooLarge": "That file is too large to read (limit 14 MB)."
+    },
+    "loadFailed": "Could not load your immunizations.",
+    "lot": "Lot number",
+    "lotShort": "Lot {{lot}}",
+    "nameRequired": "Enter the vaccine name.",
+    "nextDue": "Next due (optional)",
+    "nextDueOn": "Next due {{date}}",
+    "notes": "Notes",
+    "notesPlaceholder": "Add a note (optional)",
+    "saveFailed": "Could not save the immunization",
+    "site": "Site",
+    "status": {
+      "dueSoon": "Due soon",
+      "overdue": "Overdue"
+    },
+    "vaccine": "Vaccine"
+  },
   "labs": {
     "add": "Add lab result",
     "changeMarker": "Change",
@@ -11092,6 +11441,9 @@
       },
       "chooseAnother": "Choose a different report",
       "cta": "Import from a report",
+      "dataCta": "Import data",
+      "fromReport": "From a report (PDF / image)",
+      "clinicalRecord": "From C-CDA (XML / zip)",
       "includeRow": "Include {{name}}",
       "newMarker": "New marker",
       "reading": "Reading your report...",
@@ -11129,7 +11481,9 @@
     "notes": "Notes",
     "valueInvalid": "Enter a marker and a numeric result.",
     "historyCutOff": "History shows at most the newest {{count}} results.",
-    "dateInvalid": "Enter the date of the test."
+    "dateInvalid": "Enter the date of the test.",
+    "refRange": "Ref Range",
+    "testName": "Test Name"
   },
   "oralCare": {
     "title": "Oral care",
