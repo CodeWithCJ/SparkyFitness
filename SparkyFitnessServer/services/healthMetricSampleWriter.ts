@@ -7,7 +7,12 @@
  * and its call sites pass no options.
  */
 
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
+import {
+  getExistingExerciseEntryIdsWithClient,
+  type TelemetryDbClient,
+} from '../models/workoutTelemetryRepository.js';
 import * as genericHealthRepo from '../models/genericHealthRepository.js';
 import {
   type HealthMetric,
@@ -50,7 +55,8 @@ export interface SampleWriteOptions {
   /**
    * When set, a merge replaces only this exercise entry's samples inside
    * `window`. A sample tagged with a different entry is kept, so two
-   * overlapping workouts do not erase each other's charts.
+   * overlapping workouts do not erase each other's charts, unless that entry
+   * no longer exists (its tag is left behind when it is deleted).
    */
   ex?: string;
   /**
@@ -75,6 +81,48 @@ export interface SampleWriteOptions {
    * under a source a workout also used cannot erase that workout's samples.
    */
   keepLinked?: boolean;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Entry ids that tag stored samples inside `window` but no longer exist.
+ * `ex` is a plain id, not a foreign key, so deleting an entry leaves its tag
+ * behind; a workout stored again (an imported entry re-created by a sync)
+ * would otherwise keep those copies beside its own. Read through the write's
+ * own transaction client, so only the owner's write can call an entry gone:
+ * under a delegate's RLS a live entry could look missing, so a delegate's
+ * write keeps every tagged sample.
+ */
+async function orphanedEntryIds(
+  client: PoolClient,
+  userId: string,
+  actingUserId: string,
+  existing: readonly Record<string, unknown>[],
+  window: { startMs: number; endMs: number },
+  ex: string
+): Promise<Set<string>> {
+  if (actingUserId !== userId) return new Set();
+  // Tags keep the case they were sent in (the watch route accepts an
+  // uppercase id), while the database returns ids in lowercase.
+  const own = ex.toLowerCase();
+  const candidates = new Set<string>();
+  for (const sample of existing) {
+    if (typeof sample.ex !== 'string' || !UUID.test(sample.ex)) continue;
+    if (sample.ex.toLowerCase() === own) continue;
+    const ms = Date.parse(String(sample.t));
+    if (!Number.isFinite(ms) || ms < window.startMs || ms > window.endMs) {
+      continue;
+    }
+    candidates.add(sample.ex);
+  }
+  if (candidates.size === 0) return candidates;
+  const live = await getExistingExerciseEntryIdsWithClient(
+    client as unknown as TelemetryDbClient,
+    userId,
+    [...candidates]
+  );
+  return new Set([...candidates].filter((id) => !live.has(id.toLowerCase())));
 }
 
 const isLinked = (sample: Record<string, unknown>): boolean =>
@@ -185,6 +233,17 @@ export async function upsertSamplesByDay(
         // Without a window there is nothing to scope the replacement to, so keep
         // every prior sample and treat the write as purely additive.
         const window = options.window;
+        const orphaned =
+          mode === 'merge' && options.ex && window
+            ? await orphanedEntryIds(
+                client,
+                userId,
+                actingUserId,
+                existing,
+                window,
+                options.ex
+              )
+            : new Set<string>();
         const retained = existing.filter((sample) => {
           if (options.keepLinked && isLinked(sample)) return true;
           if (mode === 'replace') return false;
@@ -197,13 +256,14 @@ export async function upsertSamplesByDay(
             return true;
           }
           // Without an entry id, the whole span is replaced. With one, another
-          // entry's samples in that span stay.
+          // entry's samples in that span stay, unless that entry is gone.
           const ex = options.ex;
           return (
             ex !== undefined &&
             typeof sample.ex === 'string' &&
             sample.ex.length > 0 &&
-            sample.ex !== ex
+            sample.ex.toLowerCase() !== ex.toLowerCase() &&
+            !orphaned.has(sample.ex)
           );
         });
 

@@ -7,11 +7,21 @@ import errorHandler from '../middleware/errorHandler.js';
 import genericHealthRoutes from '../routes/genericHealthRoutes.js';
 import { upsertSamplesByDay } from '../services/healthMetricSampleWriter.js';
 import { isRequestAllowedForReadOnlyKey } from '../utils/apiKeyScope.js';
+import { attachHeartRateToImportedWorkouts } from '../services/importedWorkoutHeartRate.js';
 
 // Toggle for the mocked permission middleware so a test can assert the 403 path.
 // The real middleware logic is covered by checkPermissionMiddleware.test.ts.
-const { permissionState } = vi.hoisted(() => ({
+const { permissionState, actorState } = vi.hoisted(() => ({
   permissionState: { allow: true },
+  // Set to act as a family delegate on user-1's account.
+  actorState: { originalUserId: undefined as string | undefined, diary: true },
+}));
+
+vi.mock('../utils/permissionUtils.js', () => ({
+  canAccessUserData: vi.fn(
+    async (target: string, permission: string, actor: string) =>
+      target === actor || (permission === 'diary' && actorState.diary)
+  ),
 }));
 
 vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
@@ -31,11 +41,16 @@ vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn(async () => 'Europe/Berlin'),
 }));
 
+vi.mock('../services/importedWorkoutHeartRate.js', () => ({
+  attachHeartRateToImportedWorkouts: vi.fn(async () => 0),
+}));
+
 vi.mock('../models/genericHealthRepository.js', () => ({}));
 vi.mock('../models/workoutTelemetryRepository.js', () => ({}));
 
 const injectUser = (req: Request, _res: Response, next: NextFunction) => {
   req.userId = 'user-1';
+  if (actorState.originalUserId) req.originalUserId = actorState.originalUserId;
   next();
 };
 
@@ -64,6 +79,8 @@ const heartRateBody = {
 beforeEach(() => {
   vi.clearAllMocks();
   permissionState.allow = true;
+  actorState.originalUserId = undefined;
+  actorState.diary = true;
   upsertMock.mockResolvedValue(1);
 });
 
@@ -154,6 +171,97 @@ describe('POST /api/generic-health/samples', () => {
         keepLinked: true,
       }
     );
+  });
+
+  it('fills in heart rate for imported workouts on the days the readings cover', async () => {
+    await request(app)
+      .post('/api/generic-health/samples')
+      .send({
+        ...heartRateBody,
+        samples: [
+          { t: '2026-10-28T23:59:00+01:00', bpm: 58 },
+          { t: '2026-10-29T00:01:00+01:00', bpm: 61 },
+        ],
+        window: {
+          start: '2026-10-28T00:00:00+01:00',
+          end: '2026-10-29T01:00:00+01:00',
+        },
+      });
+
+    await vi.waitFor(() =>
+      expect(attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
+        'user-1',
+        '2026-10-28',
+        '2026-10-29'
+      )
+    );
+  });
+
+  it("stores a delegate's readings but fills no workouts without diary access", async () => {
+    actorState.originalUserId = 'delegate-1';
+    actorState.diary = false;
+
+    const res = await request(app)
+      .post('/api/generic-health/samples')
+      .send(heartRateBody);
+
+    expect(res.statusCode).toBe(200);
+    expect(upsertMock).toHaveBeenCalledTimes(1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(attachHeartRateToImportedWorkouts).not.toHaveBeenCalled();
+  });
+
+  it('fills workouts for a delegate with diary access', async () => {
+    actorState.originalUserId = 'delegate-1';
+
+    await request(app).post('/api/generic-health/samples').send(heartRateBody);
+
+    await vi.waitFor(() =>
+      expect(attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
+        'user-1',
+        '2026-10-28',
+        '2026-10-28'
+      )
+    );
+  });
+
+  it('fills only the latest 31 days of a long upload', async () => {
+    await request(app)
+      .post('/api/generic-health/samples')
+      .send({
+        metric: 'heart_rate',
+        source: 'xiaomi',
+        mode: 'replace',
+        samples: [
+          { t: '2024-01-01T06:00:00+01:00', bpm: 58 },
+          { t: '2026-10-28T06:00:00+01:00', bpm: 61 },
+        ],
+      });
+
+    await vi.waitFor(() =>
+      expect(attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
+        'user-1',
+        '2026-09-28',
+        '2026-10-28'
+      )
+    );
+  });
+
+  it('fills in no workouts for other metrics or an empty merge', async () => {
+    await request(app)
+      .post('/api/generic-health/samples')
+      .send({
+        metric: 'spo2',
+        source: 'xiaomi',
+        mode: 'replace',
+        samples: [{ t: '2026-10-28T06:00:00+01:00', percentage: 97 }],
+      });
+    await request(app)
+      .post('/api/generic-health/samples')
+      .send({ ...heartRateBody, samples: [] });
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(attachHeartRateToImportedWorkouts).not.toHaveBeenCalled();
   });
 
   it('lists every day the window touches, also days without samples', async () => {

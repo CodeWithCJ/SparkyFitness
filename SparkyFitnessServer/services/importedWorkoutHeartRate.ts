@@ -1,0 +1,344 @@
+import {
+  addDays,
+  instantToDay,
+  workoutClockWindow,
+  type HealthMetricSamples,
+  type HeartRateSampleRequest,
+  type WorkoutClockWindow,
+} from '@workspace/shared';
+import { log } from '../config/logging.js';
+import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
+import {
+  getExistingExerciseEntryIds,
+  getImportedSessionsWithoutHeartRate,
+  type ImportedSessionWithoutHeartRate,
+} from '../models/workoutTelemetryRepository.js';
+import exerciseEntryService from './exerciseEntryService.js';
+import { loadUserTimezone } from '../utils/timezoneLoader.js';
+
+/**
+ * Fills in heart rate for strength workouts imported from apps that record
+ * none (#3775). A watch or tracker usually recorded heart rate during them, and
+ * Health Connect, Apple Health, Garmin and others already store those readings
+ * in health_metric_samples. Each workout gets the average and max heart rate,
+ * time in zone and heart rate series other workouts have, through the same
+ * attachWatchTelemetryToExerciseEntry path the watch and Google Health use.
+ * Calories are left as imported.
+ */
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Calendar days either side that a workout and its readings can be apart:
+ * zones differ by up to 26 hours (UTC+14 against UTC-12).
+ */
+const STORAGE_DAY_MARGIN = 2;
+
+/** Entry sources whose workouts carry no heart rate of their own. */
+export const SOURCES_WITHOUT_HEART_RATE = ['Liftosaur', 'Hevy'] as const;
+
+interface SourceReadings {
+  provider: string;
+  /** Untagged readings inside the workout, oldest first. */
+  during: HeartRateSampleRequest[];
+  /** The latest reading this source has stored on the days read. */
+  lastMs: number;
+}
+
+/** Identifies one stored reading of a source within a pass. */
+function claimKey(provider: string, ms: number): string {
+  return `${provider}|${ms}`;
+}
+
+/**
+ * The readings each source stored during a workout. Readings tagged with a
+ * workout that still exists belong to it (one recorded on the watch, say), so
+ * they are left out. Deleting an entry leaves its tag on the readings, as when
+ * a re-sync replaces an imported entry, so a tag whose entry is gone counts as
+ * none. `claimed` holds the readings (`claimKey`) an earlier workout of the
+ * same pass already took, which the snapshot still shows untagged.
+ */
+export function readingsBySource(
+  buckets: readonly HealthMetricSamples[],
+  window: WorkoutClockWindow,
+  liveEntryIds: ReadonlySet<string> = new Set(),
+  claimed: ReadonlySet<string> = new Set()
+): SourceReadings[] {
+  const bySource = new Map<string, SourceReadings>();
+  for (const bucket of buckets) {
+    if (bucket.metric !== 'heart_rate') continue;
+    const readings = bySource.get(bucket.source_provider) ?? {
+      provider: bucket.source_provider,
+      during: [],
+      lastMs: -Infinity,
+    };
+    for (const sample of bucket.samples) {
+      if (typeof sample.bpm !== 'number' || sample.bpm <= 0) continue;
+      const ms = Date.parse(sample.t);
+      if (!Number.isFinite(ms)) continue;
+      if (ms > readings.lastMs) readings.lastMs = ms;
+      // Tags keep the case they were sent in; entry ids come back lowercase.
+      if (sample.ex && liveEntryIds.has(sample.ex.toLowerCase())) continue;
+      if (claimed.has(claimKey(bucket.source_provider, ms))) continue;
+      if (ms >= window.startMs && ms <= window.endMs) {
+        readings.during.push({
+          t: new Date(ms).toISOString(),
+          bpm: sample.bpm,
+        });
+      }
+    }
+    bySource.set(bucket.source_provider, readings);
+  }
+  for (const readings of bySource.values()) {
+    readings.during.sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+  }
+  return [...bySource.values()];
+}
+
+/**
+ * How far before a workout's end a source's last reading may be and still
+ * count as uploaded through it. Trackers often store a reading a minute, and
+ * the workout's end has seconds, so a watch that stops recording with the
+ * workout leaves its last reading up to a minute short of the end; without
+ * this the next pass would wait for a later reading that never comes.
+ */
+const END_TOLERANCE_MS = 2 * 60_000;
+
+/**
+ * The source whose readings a workout gets: one that has uploaded through the
+ * workout's end, give or take END_TOLERANCE_MS (readings that stop earlier may
+ * still be on their way, so the next pass retries) and has at least two
+ * readings in it (time in zone comes from the gaps between them). Readings are never mixed: two sources often
+ * carry the same watch, and merging them would count it twice. The source with
+ * the most readings wins.
+ */
+export function chooseSource(
+  sources: readonly SourceReadings[],
+  window: WorkoutClockWindow
+): SourceReadings | null {
+  let best: SourceReadings | null = null;
+  for (const source of sources) {
+    if (source.lastMs < window.endMs - END_TOLERANCE_MS) continue;
+    if (source.during.length < 2) continue;
+    if (!best || source.during.length > best.during.length) best = source;
+  }
+  return best;
+}
+
+/**
+ * A session's span from the raw record the import keeps beside its entries,
+ * or null when it has none or holds something that is not a time (a value
+ * stored by hand is not validated). Hevy keeps the start and end; Liftosaur
+ * the start and the duration in seconds. These carry seconds, where the
+ * entry's start time is to the minute and its duration rounded.
+ */
+export function rawWorkoutWindow(
+  session: ImportedSessionWithoutHeartRate,
+  entryStartMs: number | null
+): WorkoutClockWindow | null {
+  const startMs = Date.parse(session.workout_start_time ?? '');
+  const endMs = Date.parse(session.workout_end_time ?? '');
+  if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
+    return { startMs, endMs };
+  }
+  const seconds = session.workout_duration_seconds
+    ? Number(session.workout_duration_seconds)
+    : NaN;
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  const dateMs = Date.parse(session.workout_date ?? '');
+  const from = Number.isFinite(dateMs) ? dateMs : entryStartMs;
+  return from === null ? null : { startMs: from, endMs: from + seconds * 1000 };
+}
+
+/**
+ * The span a session's readings are matched against: the workout's own start
+ * and end from its raw record, else its start time for its longest entry's
+ * duration (also the fallback for a raw record that does not parse).
+ */
+export function sessionWindow(
+  session: ImportedSessionWithoutHeartRate,
+  timezone: string
+): WorkoutClockWindow | null {
+  const fromEntry =
+    session.duration_minutes > 0 ? workoutClockWindow(session, timezone) : null;
+  const entryStartMs =
+    fromEntry?.startMs ??
+    workoutClockWindow({ ...session, duration_minutes: 0 }, timezone)
+      ?.startMs ??
+    null;
+  return rawWorkoutWindow(session, entryStartMs) ?? fromEntry;
+}
+
+/** The pass running for each user, so passes for one user never overlap. */
+const runningByUser = new Map<string, Promise<number>>();
+
+/**
+ * Attaches stored heart rate to the imported strength workouts between two
+ * calendar days that have none yet. Returns how many workouts were filled in.
+ * Best effort: a failure is logged, never thrown, so it cannot fail the sync
+ * or upload that called it.
+ *
+ * A sync and an upload can start a pass for the same user at once. Each pass
+ * reads the readings before attaching any, so two overlapping passes could
+ * give one reading to two workouts; a user's passes therefore run one after
+ * another, and each reads what the one before it stored.
+ */
+export async function attachHeartRateToImportedWorkouts(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  nowMs = Date.now()
+): Promise<number> {
+  const previous = runningByUser.get(userId) ?? Promise.resolve(0);
+  const run = previous.then(() =>
+    attachOnce(userId, startDate, endDate, nowMs)
+  );
+  runningByUser.set(userId, run);
+  try {
+    return await run;
+  } finally {
+    if (runningByUser.get(userId) === run) runningByUser.delete(userId);
+  }
+}
+
+async function attachOnce(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  nowMs: number
+): Promise<number> {
+  try {
+    // A workout's logged day is in the zone it was recorded in, while its
+    // readings sit under their day in the user's zone at upload; the two can
+    // be two days apart (UTC+14 against UTC-12), and a workout late the day
+    // before can end inside these days. So workouts two days either side are
+    // looked at; storageDays below decides which readings each one gets.
+    const sessions = await getImportedSessionsWithoutHeartRate(
+      userId,
+      addDays(startDate, -STORAGE_DAY_MARGIN),
+      addDays(endDate, STORAGE_DAY_MARGIN),
+      SOURCES_WITHOUT_HEART_RATE
+    );
+    if (sessions.length === 0) return 0;
+    const timezone = await loadUserTimezone(userId);
+    const timed: {
+      session: ImportedSessionWithoutHeartRate;
+      window: WorkoutClockWindow;
+    }[] = [];
+    for (const session of sessions) {
+      const window = sessionWindow(session, timezone);
+      if (window && window.endMs > window.startMs && window.endMs <= nowMs) {
+        timed.push({ session, window });
+      }
+    }
+    if (timed.length === 0) return 0;
+
+    // Readings are stored under the day they were taken on in the user's
+    // zone when they were uploaded. That follows from the workout's instants,
+    // not from the day it was logged on, which is in the zone it was recorded
+    // in and can be two days off after a trip. Two days either side cover a
+    // zone that changed between the workout and its upload by up to 26 hours.
+    const storageDays = (window: WorkoutClockWindow): string[] => {
+      const last = addDays(
+        instantToDay(new Date(window.endMs), timezone),
+        STORAGE_DAY_MARGIN
+      );
+      const days: string[] = [];
+      for (
+        let day = addDays(
+          instantToDay(new Date(window.startMs), timezone),
+          -STORAGE_DAY_MARGIN
+        );
+        day <= last;
+        day = addDays(day, 1)
+      ) {
+        days.push(day);
+      }
+      return days;
+    };
+    const allDays = timed.flatMap(({ window }) => storageDays(window)).sort();
+    const buckets = await getHealthMetricSamples(
+      userId,
+      userId,
+      'heart_rate',
+      allDays[0]!,
+      allDays[allDays.length - 1]!
+    );
+
+    const taggedIds = new Set<string>();
+    for (const bucket of buckets) {
+      for (const sample of bucket.samples) {
+        // Tags are plain ids, not foreign keys; only a uuid can name an entry.
+        if (sample.ex && UUID.test(sample.ex)) {
+          taggedIds.add(sample.ex.toLowerCase());
+        }
+      }
+    }
+    const liveEntryIds = await getExistingExerciseEntryIds(userId, [
+      ...taggedIds,
+    ]);
+
+    // Each workout reads only the days around its own, so a long span costs
+    // one pass over its readings rather than one per workout.
+    const bucketsByDay = new Map<string, HealthMetricSamples[]>();
+    for (const bucket of buckets) {
+      const day = String(bucket.entry_date).slice(0, 10);
+      bucketsByDay.set(day, [...(bucketsByDay.get(day) ?? []), bucket]);
+    }
+
+    // Readings taken by a workout earlier in this pass: the snapshot above
+    // still shows them untagged, and overlapping workouts must not share them.
+    const claimed = new Set<string>();
+    let attached = 0;
+    for (const { session, window } of timed) {
+      const around = storageDays(window).flatMap(
+        (day) => bucketsByDay.get(day) ?? []
+      );
+      const source = chooseSource(
+        readingsBySource(around, window, liveEntryIds, claimed),
+        window
+      );
+      if (!source) continue;
+      try {
+        // Kept under the source the readings came from, so the series replaces
+        // the untagged copies in that span instead of storing them twice.
+        await exerciseEntryService.attachWatchTelemetryToExerciseEntry(
+          userId,
+          userId,
+          session.id,
+          source.during,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          source.provider
+        );
+        attached += 1;
+        for (const reading of source.during) {
+          claimed.add(claimKey(source.provider, Date.parse(reading.t)));
+        }
+      } catch (error) {
+        log(
+          'warn',
+          `[importedWorkoutHeartRate] Could not attach heart rate to exercise entry ${session.id}: ${(error as Error).message}`
+        );
+      }
+    }
+    if (attached > 0) {
+      log(
+        'info',
+        `[importedWorkoutHeartRate] Attached heart rate to ${attached} of ${timed.length} imported workouts for user ${userId}.`
+      );
+    }
+    return attached;
+  } catch (error) {
+    log(
+      'warn',
+      `[importedWorkoutHeartRate] Could not attach heart rate to imported workouts for user ${userId}: ${(error as Error).message}`
+    );
+    return 0;
+  }
+}
+
+export default { attachHeartRateToImportedWorkouts };
