@@ -1,19 +1,27 @@
 import React from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import LiveDailyTotalsStrip from '../../src/components/LiveDailyTotalsStrip';
 import {
   useAppPreferencesStore,
   __resetAppPreferencesStoreForTests,
 } from '../../src/stores/appPreferencesStore';
-import { useDailySummary } from '../../src/hooks/useDailySummary';
+import {
+  buildDailySummary,
+  loadDailySummaryRawData,
+} from '../../src/services/dailySummaryService';
 import type { DailySummary } from '../../src/types/dailySummary';
 
-jest.mock('../../src/hooks/useDailySummary', () => ({
-  useDailySummary: jest.fn(),
+jest.mock('../../src/services/dailySummaryService', () => ({
+  loadDailySummaryRawData: jest.fn(),
+  buildDailySummary: jest.fn(),
 }));
 
-const mockedUseDailySummary = useDailySummary as jest.MockedFunction<
-  typeof useDailySummary
+const mockedLoadRaw = loadDailySummaryRawData as jest.MockedFunction<
+  typeof loadDailySummaryRawData
+>;
+const mockedBuildSummary = buildDailySummary as jest.MockedFunction<
+  typeof buildDailySummary
 >;
 
 function buildSummary(overrides: Partial<DailySummary> = {}): DailySummary {
@@ -68,28 +76,31 @@ function buildSummary(overrides: Partial<DailySummary> = {}): DailySummary {
   };
 }
 
+function renderStrip(ui: React.ReactElement) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
+  );
+}
+
 describe('LiveDailyTotalsStrip', () => {
   beforeEach(() => {
     __resetAppPreferencesStoreForTests();
-    mockedUseDailySummary.mockReturnValue({
-      summary: buildSummary(),
-      dataUpdatedAt: 1,
-      isLoading: false,
-      isError: false,
-      error: null,
-      refetch: jest.fn(),
-    });
+    mockedLoadRaw.mockResolvedValue({} as never);
+    mockedBuildSummary.mockReturnValue(buildSummary());
   });
 
-  it('renders live consumed totals and updates with delta', () => {
-    const { getByTestId, getByText } = render(
+  it('renders live consumed totals and updates with delta', async () => {
+    const { getByTestId, getByText, findByTestId } = renderStrip(
       <LiveDailyTotalsStrip
         date="2026-12-04"
         delta={{ calories: 350, protein: 30, carbs: 25, fat: 12, fiber: 4 }}
       />
     );
 
-    expect(getByTestId('live-daily-totals-strip')).toBeTruthy();
+    expect(await findByTestId('live-daily-totals-strip')).toBeTruthy();
     expect(getByTestId('live-daily-totals-calories').props.children).toEqual(
       expect.arrayContaining(['1,350'])
     );
@@ -99,14 +110,15 @@ describe('LiveDailyTotalsStrip', () => {
     expect(getByText('16/30g')).toBeTruthy();
   });
 
-  it('toggles between Consumed and Remaining modes on press', () => {
-    const { getByTestId, getByText } = render(
+  it('toggles between Consumed and Remaining modes on press', async () => {
+    const { findByTestId, getByTestId, getByText } = renderStrip(
       <LiveDailyTotalsStrip
         date="2026-12-04"
         delta={{ calories: 350, protein: 30, carbs: 25, fat: 12, fiber: 4 }}
       />
     );
 
+    await findByTestId('live-daily-totals-strip');
     fireEvent.press(getByTestId('live-daily-totals-strip'));
 
     expect(useAppPreferencesStore.getState().liveDailyTotalsDisplayMode).toBe(
@@ -119,8 +131,8 @@ describe('LiveDailyTotalsStrip', () => {
     expect(getByText('14g left')).toBeTruthy();
   });
 
-  it('uses net carbs when showNetCarbs is enabled', () => {
-    const { getByText } = render(
+  it('uses net carbs when showNetCarbs is enabled', async () => {
+    const { findByText, getByText } = renderStrip(
       <LiveDailyTotalsStrip
         date="2026-12-04"
         delta={{ calories: 0, protein: 0, carbs: 20, fat: 0, fiber: 5 }}
@@ -128,18 +140,23 @@ describe('LiveDailyTotalsStrip', () => {
       />
     );
 
-    expect(getByText('Net Carbs')).toBeTruthy();
+    expect(await findByText('Net Carbs')).toBeTruthy();
     // 100 + 20 carbs = 120; 12 + 5 fiber = 17 => 103g net carbs
     expect(getByText('103/220g')).toBeTruthy();
   });
 
-  it('returns null when disabled via prop or store preference', () => {
+  it('returns null when disabled via prop or store preference', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     const { queryByTestId, rerender } = render(
-      <LiveDailyTotalsStrip
-        date="2026-12-04"
-        delta={{ calories: 100 }}
-        enabled={false}
-      />
+      <QueryClientProvider client={queryClient}>
+        <LiveDailyTotalsStrip
+          date="2026-12-04"
+          delta={{ calories: 100 }}
+          enabled={false}
+        />
+      </QueryClientProvider>
     );
     expect(queryByTestId('live-daily-totals-strip')).toBeNull();
 
@@ -147,22 +164,17 @@ describe('LiveDailyTotalsStrip', () => {
       useAppPreferencesStore.getState().setLiveDailyTotalsEnabled(false);
     });
     rerender(
-      <LiveDailyTotalsStrip date="2026-12-04" delta={{ calories: 100 }} />
+      <QueryClientProvider client={queryClient}>
+        <LiveDailyTotalsStrip date="2026-12-04" delta={{ calories: 100 }} />
+      </QueryClientProvider>
     );
     expect(queryByTestId('live-daily-totals-strip')).toBeNull();
   });
 
   it('renders loading indicator while daily summary is loading', () => {
-    mockedUseDailySummary.mockReturnValue({
-      summary: undefined,
-      dataUpdatedAt: 0,
-      isLoading: true,
-      isError: false,
-      error: null,
-      refetch: jest.fn(),
-    });
+    mockedLoadRaw.mockReturnValue(new Promise(() => {}));
 
-    const { getByTestId } = render(
+    const { getByTestId } = renderStrip(
       <LiveDailyTotalsStrip date="2026-12-04" delta={{ calories: 100 }} />
     );
     expect(getByTestId('live-daily-totals-loading')).toBeTruthy();

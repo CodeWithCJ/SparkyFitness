@@ -1,12 +1,17 @@
 import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   computeProjectedDailyTotals,
   type LiveDailyBaseline,
   type LiveNutritionDelta,
   type ProjectedDailyTotals,
 } from '@workspace/shared';
+import {
+  buildDailySummary,
+  loadDailySummaryRawData,
+} from '../services/dailySummaryService';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
-import { useDailySummary } from './useDailySummary';
+import { dailySummaryQueryKey } from './queryKeys';
 
 interface UseLiveDailyTotalsOptions {
   date: string;
@@ -30,8 +35,10 @@ export function useLiveDailyTotals({
   );
   const isEnabled = enabled && liveDailyTotalsEnabled && Boolean(date);
 
-  const { summary, isLoading } = useDailySummary({
-    date,
+  const { data: summary, isLoading } = useQuery({
+    queryKey: dailySummaryQueryKey(date),
+    queryFn: () => loadDailySummaryRawData(date),
+    select: (raw) => buildDailySummary(date, raw),
     enabled: isEnabled,
   });
 

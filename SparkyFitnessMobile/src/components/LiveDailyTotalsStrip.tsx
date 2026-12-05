@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useContext } from 'react';
+import { QueryClientContext } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { TouchableOpacity, View, Text, ActivityIndicator } from 'react-native';
 import { useCSSVariable } from 'uniwind';
@@ -17,7 +18,15 @@ interface LiveDailyTotalsStripProps {
   enabled?: boolean;
 }
 
-const LiveDailyTotalsStrip: React.FC<LiveDailyTotalsStripProps> = ({
+const LiveDailyTotalsStrip: React.FC<LiveDailyTotalsStripProps> = (props) => {
+  const queryClient = useContext(QueryClientContext);
+  if (!queryClient) {
+    return null;
+  }
+  return <LiveDailyTotalsStripInner {...props} />;
+};
+
+const LiveDailyTotalsStripInner: React.FC<LiveDailyTotalsStripProps> = ({
   date,
   delta,
   showNetCarbs = false,
