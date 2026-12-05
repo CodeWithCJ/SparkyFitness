@@ -500,12 +500,13 @@ export function EditFoodMode({
         Object.keys(foodPayload).length > 0 || imagesChanged;
 
       let equivalentChangedCount = 0;
+      let skipPortionScaling = false;
 
       const persistPortions = async () => {
         const snapshot = variants?.find(
           (variant) => variant.id === currentVariantId
         );
-        const canScale = !!metricUnit;
+        const canScale = !!metricUnit && !skipPortionScaling;
         // Editing a named row changes that row; metric reference edits recalculate
         // all named sizes from the latest values without touching diary snapshots.
         const scalablePortions = portionDraft.filter(
@@ -668,6 +669,7 @@ export function EditFoodMode({
             return;
           }
           if (choice === 'single') {
+            skipPortionScaling = true;
             effectiveCurrentRows = (variants ?? []).filter(
               (v) => v.id === currentVariantId
             );
@@ -702,15 +704,20 @@ export function EditFoodMode({
             if (hasFoodMetadataChange) {
               await updateFood(foodId, foodPayload, imageArgs);
             }
-            // Create drafted equivalent units only if the user explicitly
-            // added or edited them; otherwise "Save as new" would clone the
-            // old variant's equivalent siblings (e.g. 100 g) onto the new one.
-            const newSiblings = equivalentsDiffer(
-              equivalentDraft,
-              equivalentBaseline
-            )
-              ? equivalentDraft.filter((eq) => !isBlankEquivalent(eq))
-              : [];
+            // Create drafted equivalent units only for rows the user added or
+            // edited; unchanged baseline rows must not be cloned onto the new
+            // variant even if another equivalent row was changed or removed.
+            const newSiblings = equivalentDraft.filter((eq) => {
+              if (isBlankEquivalent(eq)) return false;
+              const match = eq.id
+                ? equivalentBaseline.find((base) => base.id === eq.id)
+                : undefined;
+              if (!match) return true;
+              return (
+                Number(match.serving_size) !== Number(eq.serving_size) ||
+                (match.serving_unit ?? '') !== (eq.serving_unit ?? '')
+              );
+            });
             if (newSiblings.length > 0) {
               const groupNutrition = buildGroupNutrition(
                 data,

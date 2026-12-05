@@ -757,6 +757,15 @@ async function deleteFoodVariant(
       authenticatedUserId
     );
     if (!success) {
+      const current = await foodRepository.getFoodVariantById(
+        variantId,
+        authenticatedUserId
+      );
+      if (current?.is_default) {
+        throw new Error(
+          'Cannot delete the default serving size. Set another serving as default first.'
+        );
+      }
       throw new Error('Food variant not found.');
     }
     return true;
