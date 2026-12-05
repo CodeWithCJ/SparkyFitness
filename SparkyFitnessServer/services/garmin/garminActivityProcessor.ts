@@ -825,13 +825,17 @@ export async function processGarminWorkoutSession(
            SET manual_fields = array_remove(manual_fields, 'notes'),
                notes = $4
            WHERE user_id = $1 AND source = $2 AND source_id = $3
-             AND exercise_id IS DISTINCT FROM $5`,
+             AND (
+               (exercise_id IS NOT NULL AND exercise_id IS DISTINCT FROM $5)
+               OR (exercise_id IS NULL AND exercise_name IS DISTINCT FROM $6)
+             )`,
           [
             userId,
             GARMIN_SOURCE,
             exerciseEntryData.source_id,
             exerciseEntryData.notes,
             exercise.id,
+            exercise.name,
           ]
         );
       }

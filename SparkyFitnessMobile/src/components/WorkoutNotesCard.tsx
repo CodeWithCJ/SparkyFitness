@@ -22,6 +22,7 @@ interface WorkoutNotesCardProps {
   /** The entry came from a sync, so the card says the note will be kept. */
   synced: boolean;
   onSaved?: (notes: string) => void;
+  onSavingChange?: (saving: boolean) => void;
 }
 
 /**
@@ -36,6 +37,7 @@ const WorkoutNotesCard: React.FC<WorkoutNotesCardProps> = ({
   notes,
   synced,
   onSaved,
+  onSavingChange,
 }) => {
   const { t } = useTranslation();
   const { updateNotes, isPending, invalidateCache } =
@@ -57,12 +59,15 @@ const WorkoutNotesCard: React.FC<WorkoutNotesCardProps> = ({
       setEditing(false);
       return;
     }
+    onSavingChange?.(true);
     try {
       await updateNotes({ id: exerciseEntryId, notes: next });
     } catch {
       // The mutation hook has already shown the error; keep the editor open
       // with the text so nothing typed is lost.
       return;
+    } finally {
+      onSavingChange?.(false);
     }
     setEditing(false);
     onSaved?.(next);
@@ -152,6 +157,7 @@ const WorkoutNotesCard: React.FC<WorkoutNotesCardProps> = ({
 
 interface WorkoutNotesForEntryProps {
   exerciseEntryId: string;
+  onSavingChange?: (saving: boolean) => void;
 }
 
 /**
@@ -162,6 +168,7 @@ interface WorkoutNotesForEntryProps {
  */
 export const WorkoutNotesForEntry: React.FC<WorkoutNotesForEntryProps> = ({
   exerciseEntryId,
+  onSavingChange,
 }) => {
   const queryClient = useQueryClient();
   const queryKey = cardioSessionDetailQueryKey('entry', exerciseEntryId);
@@ -177,6 +184,7 @@ export const WorkoutNotesForEntry: React.FC<WorkoutNotesForEntryProps> = ({
       entryDate={entry.entry_date ?? ''}
       notes={entry.notes}
       synced={!isUserOriginatedSource(entry.source ?? null)}
+      onSavingChange={onSavingChange}
       onSaved={(notes) =>
         queryClient.setQueryData<ExerciseEntryResponse>(queryKey, (old) =>
           old ? { ...old, notes } : old
