@@ -524,7 +524,8 @@ class WearSessionManager private constructor(private val appContext: Context) :
 
   /**
    * Refreshes today's water, nutrition, medications, weight/body-fat history, and active
-   * fast directly from the SparkyFitness server when credentials are available.
+   * fast directly from the SparkyFitness server when credentials are available. Medications
+   * and the fast are not requested while their feature is off in the phone app.
    */
   override fun refreshLiveFromServerThrottled(force: Boolean) {
     val now = SystemClock.elapsedRealtime().coerceAtLeast(1L)
@@ -550,6 +551,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
         val waterUnit = checkInStore.waterDisplayUnit.value
         val timeFormat = checkInStore.watchContext.value.timeFormat
         val medicationsOff = checkInStore.watchContext.value.isFeatureOff("medications")
+        val fastingOff = checkInStore.watchContext.value.isFeatureOff("fasting")
         val existingMeds = if (medicationsOff) null else checkInStore.currentBaseMedications()
         val existingNutrition = checkInStore.currentBaseNutrition()
         val existingWater = checkInStore.currentBaseWater()
@@ -560,6 +562,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
           waterDisplayUnit = waterUnit,
           existingMedications = existingMeds,
           includeMedications = !medicationsOff,
+          includeFasting = !fastingOff,
           timeFormat = timeFormat,
           existingNutrition = existingNutrition,
           existingWater = existingWater,
