@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const query = vi.hoisted(() => vi.fn());
+const probeQuery = vi.hoisted(() => vi.fn());
+const probeConnect = vi.hoisted(() => vi.fn());
+const probeEnd = vi.hoisted(() => vi.fn());
 vi.mock('../db/poolManager.js', () => ({
   getRawOwnerPool: () => ({ query }),
 }));
@@ -8,13 +11,18 @@ vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 // The reopen a 55000 starts must not reach a real database.
 vi.mock('pg', () => ({
   default: {
-    Client: vi.fn(() => ({
-      on: vi.fn(),
-      connect: vi.fn(async () => {
-        throw new Error('no database in unit tests');
-      }),
-      end: vi.fn(async () => {}),
-    })),
+    Client: class MockClient {
+      on() {}
+      connect(...args: unknown[]) {
+        return probeConnect(...args);
+      }
+      query(...args: unknown[]) {
+        return probeQuery(...args);
+      }
+      end(...args: unknown[]) {
+        return probeEnd(...args);
+      }
+    },
   },
 }));
 
@@ -35,12 +43,61 @@ const withCode = (message: string, code: string) =>
 describe('restoreInProgress', () => {
   beforeEach(() => {
     query.mockReset();
+    probeQuery.mockReset();
+    probeConnect.mockReset().mockResolvedValue(undefined);
+    probeEnd.mockReset().mockResolvedValue(undefined);
+    probeQuery.mockImplementation(async (sql: string) => ({
+      rows: sql.includes('pg_try_advisory_xact_lock')
+        ? [{ acquired: true }]
+        : [],
+    }));
     resetRestoreCheckForTests();
   });
 
-  it('reports the lock when the check succeeds', async () => {
-    query.mockResolvedValueOnce({ rows: [{ active: true, database_id: '1' }] });
+  it('reports the lock when the maintenance probe cannot acquire it', async () => {
+    query.mockResolvedValueOnce({ rows: [{ database_id: '1' }] });
+    probeQuery.mockImplementation(async (sql: string) => ({
+      rows: sql.includes('pg_try_advisory_xact_lock')
+        ? [{ acquired: false }]
+        : [],
+    }));
     expect(await restoreInProgress()).toBe(true);
+    expect(probeQuery).toHaveBeenCalledWith('BEGIN');
+    expect(probeQuery).toHaveBeenCalledWith('ROLLBACK');
+    expect(probeEnd).toHaveBeenCalledOnce();
+  });
+
+  it('reports no restore when the probe acquires and releases its transaction lock', async () => {
+    query.mockResolvedValueOnce({ rows: [{ database_id: '1' }] });
+    expect(await restoreInProgress()).toBe(false);
+    expect(probeQuery).toHaveBeenCalledWith(
+      expect.stringContaining('pg_try_advisory_xact_lock'),
+      expect.arrayContaining([
+        expect.stringContaining('sparkyfitness-restore:'),
+      ])
+    );
+    expect(probeQuery).toHaveBeenCalledWith('ROLLBACK');
+  });
+
+  it('fails closed when maintenance connection fails', async () => {
+    query.mockResolvedValueOnce({ rows: [{ database_id: '1' }] });
+    probeConnect.mockRejectedValueOnce(
+      withCode('connection refused', 'ECONNREFUSED')
+    );
+    expect(await restoreInProgress()).toBe(true);
+  });
+
+  it('rolls back and fails closed if the maintenance lock query fails', async () => {
+    query.mockResolvedValueOnce({ rows: [{ database_id: '1' }] });
+    probeQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('pg_try_advisory_xact_lock')) {
+        throw withCode('maintenance query failed', '42501');
+      }
+      return { rows: [] };
+    });
+    expect(await restoreInProgress()).toBe(true);
+    expect(probeQuery).toHaveBeenCalledWith('ROLLBACK');
+    expect(probeEnd).toHaveBeenCalledOnce();
   });
 
   it('reports no restore while the database is unreachable, so the connect retry waits it out', async () => {
@@ -74,13 +131,21 @@ describe('restoredSinceAdmitted', () => {
   const lookAt = async (databaseId: string) => {
     resetRestoreCheckForTests();
     query.mockResolvedValueOnce({
-      rows: [{ active: false, database_id: databaseId }],
+      rows: [{ database_id: databaseId }],
     });
     await restoreInProgress();
   };
 
   beforeEach(() => {
     query.mockReset();
+    probeQuery.mockReset();
+    probeConnect.mockReset().mockResolvedValue(undefined);
+    probeEnd.mockReset().mockResolvedValue(undefined);
+    probeQuery.mockImplementation(async (sql: string) => ({
+      rows: sql.includes('pg_try_advisory_xact_lock')
+        ? [{ acquired: true }]
+        : [],
+    }));
     resetRestoreCheckForTests();
   });
 
