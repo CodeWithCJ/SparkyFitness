@@ -69,6 +69,7 @@ export function useRecipeImport(preview: RecipeImportPreview) {
   }, [activeUserId, isActingOnBehalf]);
   const [suggestions, setSuggestions] = useState<Suggestions>([]);
   const [removedIds, setRemovedIds] = useState<string[]>([]);
+  const [forgottenIds, setForgottenIds] = useState<string[]>([]);
   const removedIdsRef = useRef<Set<string>>(new Set());
   const [suggesting, setSuggesting] = useState(false);
   const suggestingRef = useRef(false);
@@ -129,6 +130,9 @@ export function useRecipeImport(preview: RecipeImportPreview) {
     await client.invalidateQueries({
       queryKey: ['recipe-import-mappings', activeUserId, preview.providerId],
     });
+    setForgottenIds((previous) =>
+      previous.includes(ingredientId) ? previous : [...previous, ingredientId]
+    );
     return true;
   }
 
@@ -280,6 +284,7 @@ export function useRecipeImport(preview: RecipeImportPreview) {
   return {
     mappings,
     removedIds,
+    forgottenIds,
     confirm,
     removeIngredient,
     forgetSavedMapping,

@@ -296,6 +296,7 @@ interface RecipeImportReviewState {
   key: string;
   mappings: Record<string, RecipeImportMapping>;
   removedIds: string[];
+  forgottenIds: string[];
   suggestions: RecipeImportSuggestionResponse['ingredients'];
   warnings: string[];
   progress: { done: number; total: number } | null;
@@ -387,6 +388,7 @@ export function useRecipeImport(
       key,
       mappings: scope ? recipeImportInitialMappings(preview.ingredients) : {},
       removedIds: [],
+      forgottenIds: [],
       suggestions: [],
       warnings: [],
       progress: null,
@@ -452,13 +454,21 @@ export function useRecipeImport(
     const mappings = { ...session.state.mappings };
     delete mappings[ingredientId];
     update({ mappings });
-    return forgetOwnedRecipeMapping(
+    const removed = await forgetOwnedRecipeMapping(
       client,
       scope,
       preview.providerId,
       mappingId,
       valid
     );
+    if (removed && valid()) {
+      update({
+        forgottenIds: session.state.forgottenIds.includes(ingredientId)
+          ? session.state.forgottenIds
+          : [...session.state.forgottenIds, ingredientId],
+      });
+    }
+    return removed;
   }
   async function suggest(useAi: boolean) {
     if (!valid() || session.state.suggesting || session.state.saved) return;

@@ -234,7 +234,9 @@ export default function RecipeImportReview({
       row.issues.includes('linked_recipe')
     )
       return [];
-    const saved = recipeImportSavedSuggestion(row);
+    const saved = draft.forgottenIds.includes(row.ingredientId)
+      ? null
+      : recipeImportSavedSuggestion(row);
     if (saved) return [{ ...saved, confirmed: true as const }];
     const sug = draft.suggestions.find(
       (s) => s.ingredientId === row.ingredientId

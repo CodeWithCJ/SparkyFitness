@@ -341,16 +341,19 @@ class NorishService {
 
   async getRecipeDetailsStrict(
     id: string,
-    options: RequestInit = {}
+    options: RequestInit & { skipCache?: boolean } = {}
   ): Promise<NorishRecipe> {
     if (!this.accessToken) {
       throw new Error('Norish API key not provided.');
     }
-    const cacheKey = `${this.accessToken}:${id}`;
-    const cached = norishRecipeCache.get(cacheKey);
-    if (cached && Date.now() < cached.expiry) {
-      log('debug', `Returning cached details for Norish recipe: ${id}`);
-      return cached.data;
+    const { skipCache = false, ...fetchOptions } = options;
+    const cacheKey = `${this.baseUrl}:${this.accessToken}:${id}`;
+    if (!skipCache) {
+      const cached = norishRecipeCache.get(cacheKey);
+      if (cached && Date.now() < cached.expiry) {
+        log('debug', `Returning cached details for Norish recipe: ${id}`);
+        return cached.data;
+      }
     }
     const url = `${this.baseUrl}/recipes/${encodeURIComponent(id)}`;
     const authHeaders: Record<string, string> = {
@@ -363,7 +366,7 @@ class NorishService {
       signal: AbortSignal.timeout(30000),
       headers: {
         ...authHeaders,
-        ...options.headers,
+        ...fetchOptions.headers,
       } as HeadersInit,
     });
 
@@ -377,7 +380,7 @@ class NorishService {
     const data: NorishRecipe = await response.json();
     // Asked even where the recipe states its macros: the other nutrients
     // come from its ingredients.
-    data.nutrition = await this.getRecipeNutrition(id, options);
+    data.nutrition = await this.getRecipeNutrition(id, fetchOptions);
     log('debug', `Successfully retrieved details for Norish recipe: ${id}`);
     norishRecipeCache.set(cacheKey, {
       data,

@@ -384,8 +384,13 @@ function normalizeTandoorRecipe(
       ingredients: (step.ingredients ?? []).map((ing) => ({
         id: ing.id ?? null,
         food: ing.food?.id ?? ing.food?.name ?? null,
-        unit: ing.unit?.id ?? ing.unit?.name ?? null,
+        unit: {
+          id: ing.unit?.id ?? null,
+          name: ing.unit?.name ?? null,
+        },
         amount: ing.amount ?? null,
+        note: ing.note ?? null,
+        original_text: ing.original_text ?? null,
         is_header: Boolean(ing.is_header),
         no_amount: Boolean(ing.no_amount),
         conversions: ing.conversions ?? null,
@@ -488,14 +493,24 @@ export const tandoorRecipeImportAdapter: RecipeImportSourceAdapter = {
   },
 };
 
+function selectNorishIngredientSystem<T extends { systemUsed?: string }>(
+  rows: T[]
+): T[] {
+  const hasMetric = rows.some((row) => row.systemUsed === 'metric');
+  if (hasMetric) return rows.filter((row) => row.systemUsed === 'metric');
+  const hasUs = rows.some((row) => row.systemUsed === 'us');
+  if (hasUs) return rows.filter((row) => row.systemUsed === 'us');
+  return rows;
+}
+
 function normalizeNorishRecipe(
   recipe: NorishRecipe,
   recipeSlug: string,
   baseUrl?: string
 ): NormalizedRecipeSource {
-  const rows = Array.isArray(recipe.recipeIngredients)
-    ? recipe.recipeIngredients
-    : [];
+  const rows = selectNorishIngredientSystem(
+    Array.isArray(recipe.recipeIngredients) ? recipe.recipeIngredients : []
+  );
   if (rows.length > 100) {
     throw new NorishRecipeTooLargeError();
   }
@@ -596,7 +611,9 @@ export const norishRecipeImportAdapter: RecipeImportSourceAdapter = {
       networkPolicy
     );
     try {
-      const recipe = await client.getRecipeDetailsStrict(recipeSlug);
+      const recipe = await client.getRecipeDetailsStrict(recipeSlug, {
+        skipCache: true,
+      });
       return normalizeNorishRecipe(recipe, recipeSlug, client.baseUrl);
     } catch (error) {
       if (error instanceof NorishRecipeTooLargeError) {
