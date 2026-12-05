@@ -21,6 +21,11 @@ export interface DraftVariantServing {
   id?: string;
   serving_size: number;
   serving_unit: string;
+  calories?: number;
+  protein?: number;
+  carbs?: number;
+  fat?: number;
+  dietary_fiber?: number;
 }
 
 /**

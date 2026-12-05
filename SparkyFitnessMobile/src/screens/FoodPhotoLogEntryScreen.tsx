@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCSSVariable } from 'uniwind';
 import Button from '../components/ui/Button';
 import FoodNutritionSummary from '../components/FoodNutritionSummary';
+import LiveDailyTotalsStrip from '../components/LiveDailyTotalsStrip';
 import Icon from '../components/Icon';
 import StepperInput from '../components/StepperInput';
 import BottomSheetPicker from '../components/BottomSheetPicker';
@@ -332,6 +333,18 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
           {t('foodPhotoLogEntry.title', { defaultValue: 'Log entry' })}
         </Text>
       </View>
+
+      <LiveDailyTotalsStrip
+        date={entryDate}
+        delta={{
+          calories: displayValues.calories * servingsNumber,
+          protein: displayValues.protein * servingsNumber,
+          carbs: displayValues.carbs * servingsNumber,
+          fat: displayValues.fat * servingsNumber,
+          fiber: (displayValues.fiber ?? 0) * servingsNumber,
+        }}
+        showNetCarbs={showNetCarbs}
+      />
 
       <KeyboardAwareScrollView
         contentContainerClassName="px-4 py-4"

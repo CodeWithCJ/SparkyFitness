@@ -1642,9 +1642,21 @@
     "title": "Diary Settings",
     "summary": "Diary Summary",
     "summarySubtitle": "Show calories and macronutrients",
+    "liveDailyTotals": "Live Daily Totals",
+    "liveDailyTotalsSubtitle": "Show live daily calorie and macro totals when adding or editing food",
     "customNutrientDisplay": "Custom Nutrient Display",
     "limitDescription_one": "Up to {{count}} custom nutrients can be shown here.",
     "limitDescription_other": "Up to {{count}} custom nutrients can be shown here."
+  },
+  "liveDailyTotals": {
+    "loading": "Loading day totals…",
+    "dayTotal": "Day total",
+    "dayRemaining": "Remaining",
+    "leftShort": "left",
+    "macroLeft": "{{value}}g left",
+    "macroOver": "-{{value}}g",
+    "accessibilityLabel": "Live daily totals",
+    "toggleHint": "Tap to switch between consumed and remaining totals"
   },
   "about": {
     "title": "About",

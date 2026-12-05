@@ -26,7 +26,12 @@ import CalendarSheet, {
   type CalendarSheetRef,
 } from '../components/CalendarSheet';
 import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
-import { toHourMinute, energyFromKcal } from '@workspace/shared';
+import {
+  computeFoodNutritionDelta,
+  toHourMinute,
+  energyFromKcal,
+} from '@workspace/shared';
+import LiveDailyTotalsStrip from '../components/LiveDailyTotalsStrip';
 import { formatTimeLabel } from '../utils/entryTimeDisplay';
 import { usableFoodImages } from '../utils/foodImages';
 import NutritionMacroCard from '../components/NutritionMacroCard';
@@ -480,6 +485,30 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   return (
     <View className="flex-1 bg-background">
       {header}
+      {effectiveDate && (
+        <LiveDailyTotalsStrip
+          date={effectiveDate}
+          delta={computeFoodNutritionDelta(
+            {
+              calories: scaledCalories,
+              protein: scaledProtein,
+              carbs: scaledCarbs,
+              fat: scaledFat,
+              fiber: scaledFiber ?? 0,
+            },
+            effectiveDate === initialDate
+              ? {
+                  calories: meal.calories,
+                  protein: meal.protein,
+                  carbs: meal.carbs,
+                  fat: meal.fat,
+                  fiber: meal.dietary_fiber ?? 0,
+                }
+              : null
+          )}
+          showNetCarbs={showNetCarbs}
+        />
+      )}
 
       <ScrollView
         className="flex-1"
