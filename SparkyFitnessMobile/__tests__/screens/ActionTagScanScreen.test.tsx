@@ -242,4 +242,28 @@ describe('ActionTagScanScreen', () => {
     renderScreen();
     expect(scanActionTag).not.toHaveBeenCalled();
   });
+
+  it('renders dot separators instead of question marks in the confirmation summary', async () => {
+    jest.mocked(scanActionTag).mockResolvedValueOnce({
+      status: 'needs_confirmation',
+      tag: {
+        ...tag,
+        label: 'Greek yogurt',
+        allow_amount_adjustment: true,
+        action: {
+          type: 'food',
+          food_id: 'food-1',
+          variant_id: 'variant-1',
+          quantity: 100,
+          unit: 'g',
+          meal: { mode: 'auto' },
+        },
+      },
+      summary: null,
+    });
+    renderScreen();
+    const summaryLine = await screen.findByText(/100 g · 0 kcal/);
+    expect(summaryLine).toBeTruthy();
+    expect(screen.queryByText(/\?/)).toBeNull();
+  });
 });
