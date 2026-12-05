@@ -52,7 +52,7 @@ export const ConfirmAmountPicker: React.FC<{
   const { t } = useTranslation();
   const textPrimaryColor = useCSSVariable('--color-text-primary') as string;
   const textSecondaryColor = useCSSVariable('--color-text-secondary') as string;
-  const primaryColor = useCSSVariable('--color-primary') as string;
+  const primaryColor = useCSSVariable('--color-accent-primary') as string;
   const action = tag.action;
   const isWater = action.type === 'water';
   const tapToLogEnabled = Boolean(tag.tap_to_log);

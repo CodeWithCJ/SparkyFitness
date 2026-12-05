@@ -561,4 +561,52 @@ describe('ActionTagFormScreen', () => {
     );
     expect(screen.getByLabelText('Custom presets & tap-to-log')).toBeTruthy();
   });
+
+  it('preserves legacy presets and tap-to-log on unrelated edits when amount adjustment is false', async () => {
+    jest.mocked(useActionTagsQuery).mockReturnValue({
+      tags: [
+        {
+          id: 'tag-1',
+          tag_code: CODE,
+          label: 'Desk bottle',
+          action: { type: 'water', container_id: 7, drinks: 1 },
+          ask_before_running: false,
+          allow_amount_adjustment: false,
+          allow_custom_timestamp: false,
+          tap_to_log: true,
+          preset_amounts: [250, 500],
+          last_run_at: null,
+          created_at: '',
+          updated_at: '',
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    } as unknown as ReturnType<typeof useActionTagsQuery>);
+
+    renderForm({ tagId: 'tag-1' });
+
+    const presetsSwitch = screen.getByLabelText('Custom presets & tap-to-log');
+    expect(presetsSwitch.props.value).toBe(true);
+    expect(screen.getByDisplayValue('250; 500')).toBeTruthy();
+
+    fireEvent.changeText(
+      screen.getByDisplayValue('Desk bottle'),
+      'Office bottle'
+    );
+    fireEvent.press(screen.getByText('Save'));
+
+    await waitFor(() => expect(updateTag).toHaveBeenCalled());
+    expect(updateTag).toHaveBeenCalledWith({
+      id: 'tag-1',
+      body: expect.objectContaining({
+        label: 'Office bottle',
+        allow_amount_adjustment: false,
+        tap_to_log: true,
+        preset_amounts: [250, 500],
+      }),
+    });
+  });
 });

@@ -199,13 +199,10 @@ const ActionTagFormScreen: React.FC<ActionTagFormScreenProps> = ({
       Array.isArray(existing.preset_amounts) &&
       existing.preset_amounts.length > 0;
     const hasTapToLog = Boolean(existing.tap_to_log);
-    const hasAmountAdjustment = Boolean(existing.allow_amount_adjustment);
-    setAllowAmountAdjustment(hasAmountAdjustment);
+    setAllowAmountAdjustment(Boolean(existing.allow_amount_adjustment));
     setAllowCustomTimestamp(Boolean(existing.allow_custom_timestamp));
-    setAdvancedExpanded(
-      hasAmountAdjustment && (hasSavedPresets || hasTapToLog)
-    );
-    setTapToLog(hasAmountAdjustment && hasTapToLog);
+    setAdvancedExpanded(hasSavedPresets || hasTapToLog);
+    setTapToLog(hasTapToLog);
     setPresetAmountsText(
       hasSavedPresets ? existing.preset_amounts!.join('; ') : ''
     );
@@ -447,9 +444,8 @@ const ActionTagFormScreen: React.FC<ActionTagFormScreenProps> = ({
       return;
     }
     let normalizedPresets: number[] | null = null;
-    const effectiveTapToLog =
-      allowAmountAdjustment && advancedExpanded && tapToLog;
-    if (allowAmountAdjustment && advancedExpanded) {
+    const effectiveTapToLog = advancedExpanded && tapToLog;
+    if (advancedExpanded) {
       const rawPresetParts = presetAmountsText
         .split(/[;\r?\n]+/)
         .map((part) => part.trim())
@@ -906,7 +902,7 @@ const ActionTagFormScreen: React.FC<ActionTagFormScreenProps> = ({
           </>
         ) : null}
 
-        {allowAmountAdjustment ? (
+        {allowAmountAdjustment || advancedExpanded ? (
           <>
             <View className="flex-row justify-between items-center mt-6">
               <Text className="text-sm text-text-primary flex-shrink pr-3">
