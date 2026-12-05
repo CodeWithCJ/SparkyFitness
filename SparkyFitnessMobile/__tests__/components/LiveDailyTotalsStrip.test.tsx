@@ -179,4 +179,41 @@ describe('LiveDailyTotalsStrip', () => {
     );
     expect(getByTestId('live-daily-totals-loading')).toBeTruthy();
   });
+
+  it('shows macro remaining values even when calorie goal is zero', async () => {
+    mockedBuildSummary.mockReturnValue(
+      buildSummary({
+        calorieGoal: 0,
+        calorieBalance: {
+          eaten: 500,
+          burned: 0,
+          remaining: -500,
+          goal: 0,
+          net: 500,
+          progress: 0,
+          bmr: 0,
+          bmrSource: 'formula',
+          exerciseSource: 'none',
+          tdeeProjection: null,
+        },
+      })
+    );
+    act(() => {
+      useAppPreferencesStore
+        .getState()
+        .setLiveDailyTotalsDisplayMode('remaining');
+    });
+
+    const { findByText, getByText } = renderStrip(
+      <LiveDailyTotalsStrip
+        date="2026-12-04"
+        delta={{ calories: 100, protein: 20, carbs: 10, fat: 5, fiber: 3 }}
+      />
+    );
+
+    expect(await findByText('50g left')).toBeTruthy();
+    expect(getByText('110g left')).toBeTruthy();
+    expect(getByText('35g left')).toBeTruthy();
+    expect(getByText('15g left')).toBeTruthy();
+  });
 });

@@ -253,10 +253,11 @@ const LiveDailyTotalsStripInner: React.FC<LiveDailyTotalsStripProps> = ({
         <View className={`flex-row justify-between ${hasGoal ? '' : 'mt-1.5'}`}>
           {macroItems.map((macro) => {
             const hasMacroGoal = macro.goal > 0;
-            const isOver =
-              isRemainingMode && hasMacroGoal && macro.remaining < 0;
+            const showMacroRemaining =
+              displayMode === 'remaining' && hasMacroGoal;
+            const isOver = showMacroRemaining && macro.remaining < 0;
             let valueText: string;
-            if (isRemainingMode && hasMacroGoal) {
+            if (showMacroRemaining) {
               valueText =
                 macro.remaining >= 0
                   ? t('liveDailyTotals.macroLeft', {
