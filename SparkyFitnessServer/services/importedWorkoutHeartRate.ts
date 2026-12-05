@@ -7,6 +7,7 @@ import {
   type WorkoutClockWindow,
 } from '@workspace/shared';
 import { log } from '../config/logging.js';
+import { getSystemClient } from '../db/poolManager.js';
 import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
 import {
   getExistingExerciseEntryIds,
@@ -184,8 +185,70 @@ export function sessionWindow(
   return rawWorkoutWindow(session, entryStartMs) ?? fromEntry;
 }
 
-/** The pass running for each user, so passes for one user never overlap. */
-const runningByUser = new Map<string, Promise<number>>();
+/** How often a pass waiting for another one of the same user tries again. */
+const LOCK_RETRY_MS = 250;
+
+/**
+ * How long a pass waits for the one before it. A full sync's pass can take a
+ * while; a pass that gives up loses nothing, since the next sync or upload of
+ * those days fills the same workouts.
+ */
+const LOCK_WAIT_MS = 10 * 60_000;
+
+function lockKey(userId: string): string {
+  return `imported-workout-heart-rate:${userId}`;
+}
+
+/**
+ * Runs `pass` while holding the user's session advisory lock, so passes for
+ * one user never overlap on any instance. Waits for a pass already running,
+ * without holding a connection meanwhile, and returns null when it gives up
+ * or shutdown begins. The lock lives on its own connection, so an instance
+ * that dies mid-pass frees it with the connection.
+ */
+async function withUserLock(
+  userId: string,
+  pass: () => Promise<number>
+): Promise<number | null> {
+  const key = lockKey(userId);
+  const giveUpAt = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    const client = await getSystemClient();
+    let locked: boolean;
+    try {
+      const { rows }: { rows: { locked: boolean }[] } = await client.query(
+        'SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked',
+        [key]
+      );
+      locked = rows[0]!.locked;
+    } catch (error) {
+      client.release(true);
+      throw error;
+    }
+    if (locked) {
+      try {
+        return await pass();
+      } finally {
+        // A pooled connection would keep the lock, so one whose unlock did not
+        // go through is closed instead (a dead one has already lost it).
+        const unlocked = await client
+          .query(
+            'SELECT pg_advisory_unlock(hashtextextended($1, 0)) AS unlocked',
+            [key]
+          )
+          .then(
+            ({ rows }: { rows: { unlocked: boolean }[] }) =>
+              rows[0]?.unlocked === true
+          )
+          .catch(() => false);
+        client.release(!unlocked);
+      }
+    }
+    client.release();
+    if (isShuttingDown() || Date.now() >= giveUpAt) return null;
+    await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
+  }
+}
 
 /**
  * Attaches stored heart rate to the imported strength workouts between two
@@ -193,10 +256,11 @@ const runningByUser = new Map<string, Promise<number>>();
  * Best effort: a failure is logged, never thrown, so it cannot fail the sync
  * or upload that called it.
  *
- * A sync and an upload can start a pass for the same user at once. Each pass
- * reads the readings before attaching any, so two overlapping passes could
- * give one reading to two workouts; a user's passes therefore run one after
- * another, and each reads what the one before it stored.
+ * A sync and an upload can start a pass for the same user at once, on the
+ * same instance or on two. Each pass reads the readings before attaching any,
+ * so two overlapping passes could give one reading to two workouts; a user's
+ * passes therefore run one after another under an advisory lock, and each
+ * reads what the one before it stored.
  */
 export async function attachHeartRateToImportedWorkouts(
   userId: string,
@@ -204,15 +268,24 @@ export async function attachHeartRateToImportedWorkouts(
   endDate: string,
   nowMs = Date.now()
 ): Promise<number> {
-  const previous = runningByUser.get(userId) ?? Promise.resolve(0);
-  const run = previous.then(() =>
-    attachOnce(userId, startDate, endDate, nowMs)
-  );
-  runningByUser.set(userId, run);
   try {
-    return await run;
-  } finally {
-    if (runningByUser.get(userId) === run) runningByUser.delete(userId);
+    const attached = await withUserLock(userId, () =>
+      attachOnce(userId, startDate, endDate, nowMs)
+    );
+    if (attached === null) {
+      log(
+        'info',
+        `[importedWorkoutHeartRate] Skipped filling ${startDate} to ${endDate} for user ${userId}: another pass was still running.`
+      );
+      return 0;
+    }
+    return attached;
+  } catch (error) {
+    log(
+      'warn',
+      `[importedWorkoutHeartRate] Could not attach heart rate to imported workouts for user ${userId}: ${(error as Error).message}`
+    );
+    return 0;
   }
 }
 

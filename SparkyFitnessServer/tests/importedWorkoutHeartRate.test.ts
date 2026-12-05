@@ -10,6 +10,7 @@ import exerciseEntryService from '../services/exerciseEntryService.js';
 import { log } from '../config/logging.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { isShuttingDown } from '../utils/shutdownHooks.js';
+import { getSystemClient } from '../db/poolManager.js';
 import {
   attachHeartRateToImportedWorkouts,
   chooseSource,
@@ -29,6 +30,36 @@ vi.mock('../models/genericHealthRepository.js', () => ({
 }));
 vi.mock('../services/exerciseEntryService.js', () => ({
   default: { attachWatchTelemetryToExerciseEntry: vi.fn() },
+}));
+/**
+ * A stand-in for Postgres session advisory locks: one lock per key, shared by
+ * every connection, as with several instances on one database.
+ */
+const { lockState } = vi.hoisted(() => ({
+  lockState: {
+    held: new Set<string>(),
+    unlockFails: false,
+    released: [] as boolean[],
+  },
+}));
+vi.mock('../db/poolManager.js', () => ({
+  getSystemClient: vi.fn(async () => ({
+    query: vi.fn(async (sql: string, [key]: [string]) => {
+      if (sql.includes('pg_try_advisory_lock')) {
+        if (lockState.held.has(key)) return { rows: [{ locked: false }] };
+        lockState.held.add(key);
+        return { rows: [{ locked: true }] };
+      }
+      if (sql.includes('pg_advisory_unlock')) {
+        if (lockState.unlockFails) throw new Error('connection lost');
+        return { rows: [{ unlocked: lockState.held.delete(key) }] };
+      }
+      throw new Error(`unexpected query ${sql}`);
+    }),
+    release: vi.fn((destroy?: boolean) => {
+      lockState.released.push(destroy === true);
+    }),
+  })),
 }));
 vi.mock('../utils/shutdownHooks.js', () => ({
   isShuttingDown: vi.fn(() => false),
@@ -93,8 +124,13 @@ const WINDOW = {
   endMs: Date.parse('2026-11-25T12:29:00Z'),
 };
 
+const LOCK_KEY = `imported-workout-heart-rate:${userId}`;
+
 beforeEach(() => {
   vi.clearAllMocks();
+  lockState.held.clear();
+  lockState.unlockFails = false;
+  lockState.released = [];
 });
 
 describe('readingsBySource', () => {
@@ -560,6 +596,65 @@ describe('attachHeartRateToImportedWorkouts', () => {
       'start 2026-11-24',
       'end 2026-11-24',
     ]);
+    expect(lockState.held.size).toBe(0);
+    // The waiting pass gave its connection back between tries.
+    expect(lockState.released.every((destroyed) => !destroyed)).toBe(true);
+  });
+
+  it('waits for a pass another instance holds the lock for', async () => {
+    lockState.held.add(LOCK_KEY);
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([]);
+
+    const pass = attachHeartRateToImportedWorkouts(
+      userId,
+      '2026-11-25',
+      '2026-11-25',
+      NOW
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(getImportedSessionsWithoutHeartRate).not.toHaveBeenCalled();
+
+    lockState.held.delete(LOCK_KEY);
+    await pass;
+    expect(getImportedSessionsWithoutHeartRate).toHaveBeenCalledTimes(1);
+    expect(lockState.held.size).toBe(0);
+  });
+
+  it('stops waiting for the lock once shutdown begins', async () => {
+    lockState.held.add(LOCK_KEY);
+    vi.mocked(isShuttingDown).mockReturnValueOnce(true);
+
+    await expect(
+      attachHeartRateToImportedWorkouts(userId, '2026-11-25', '2026-11-25', NOW)
+    ).resolves.toBe(0);
+    expect(getImportedSessionsWithoutHeartRate).not.toHaveBeenCalled();
+  });
+
+  it('closes the lock connection when the unlock does not go through', async () => {
+    lockState.unlockFails = true;
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([]);
+
+    await attachHeartRateToImportedWorkouts(
+      userId,
+      '2026-11-25',
+      '2026-11-25',
+      NOW
+    );
+
+    // Back in the pool, the connection would keep the lock.
+    expect(lockState.released).toEqual([true]);
+  });
+
+  it('never throws when no connection for the lock can be had', async () => {
+    vi.mocked(getSystemClient).mockRejectedValueOnce(new Error('pool closed'));
+
+    await expect(
+      attachHeartRateToImportedWorkouts(userId, '2026-11-25', '2026-11-25', NOW)
+    ).resolves.toBe(0);
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('pool closed')
+    );
   });
 
   it('leaves a workout that has not ended yet for a later pass', async () => {
