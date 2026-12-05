@@ -91,6 +91,7 @@ export function foodFromWaiting(
       caffeine_mg: food.caffeine_mg,
       water_ml: food.water_ml,
       alcohol_g: food.alcohol_g,
+      added_sugars: food.added_sugars,
       is_default: true,
       custom_nutrients: food.custom_nutrients,
     },
