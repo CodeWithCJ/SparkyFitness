@@ -15,6 +15,7 @@ import {
 } from '../models/workoutTelemetryRepository.js';
 import exerciseEntryService from './exerciseEntryService.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { isShuttingDown } from '../utils/shutdownHooks.js';
 
 /**
  * Fills in heart rate for strength workouts imported from apps that record
@@ -33,6 +34,20 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * zones differ by up to 26 hours (UTC+14 against UTC-12).
  */
 const STORAGE_DAY_MARGIN = 2;
+
+/**
+ * The most calendar days of readings held in memory at once. A full sync can
+ * span years, and all-day heart rate stores a reading a minute or more, so the
+ * readings are read a chunk of workouts at a time and dropped once used.
+ */
+export const READ_CHUNK_DAYS = 31;
+
+/**
+ * Longer than any strength workout. A raw record can hold anything (a value
+ * stored by hand is not validated), and a span of months would read months of
+ * readings for one workout.
+ */
+const MAX_WORKOUT_MS = 24 * 60 * 60_000;
 
 /** Entry sources whose workouts carry no heart rate of their own. */
 export const SOURCES_WITHOUT_HEART_RATE = ['Liftosaur', 'Hevy'] as const;
@@ -201,6 +216,38 @@ export async function attachHeartRateToImportedWorkouts(
   }
 }
 
+interface TimedSession {
+  session: ImportedSessionWithoutHeartRate;
+  window: WorkoutClockWindow;
+  /** The days its readings can be stored under, oldest first. */
+  days: string[];
+}
+
+/**
+ * Groups workouts, oldest first, so that each group's readings span at most
+ * READ_CHUNK_DAYS days. A group always holds at least one workout. Days
+ * between groups that no workout needs are never read.
+ */
+export function chunkByStorageDays(
+  timed: readonly TimedSession[]
+): TimedSession[][] {
+  const sorted = [...timed].sort((a, b) => a.window.startMs - b.window.startMs);
+  const chunks: TimedSession[][] = [];
+  let current: TimedSession[] = [];
+  let first = '';
+  for (const item of sorted) {
+    const last = item.days[item.days.length - 1]!;
+    if (current.length > 0 && last > addDays(first, READ_CHUNK_DAYS - 1)) {
+      chunks.push(current);
+      current = [];
+    }
+    if (current.length === 0) first = item.days[0]!;
+    current.push(item);
+  }
+  if (current.length > 0) chunks.push(current);
+  return chunks;
+}
+
 async function attachOnce(
   userId: string,
   startDate: string,
@@ -221,17 +268,6 @@ async function attachOnce(
     );
     if (sessions.length === 0) return 0;
     const timezone = await loadUserTimezone(userId);
-    const timed: {
-      session: ImportedSessionWithoutHeartRate;
-      window: WorkoutClockWindow;
-    }[] = [];
-    for (const session of sessions) {
-      const window = sessionWindow(session, timezone);
-      if (window && window.endMs > window.startMs && window.endMs <= nowMs) {
-        timed.push({ session, window });
-      }
-    }
-    if (timed.length === 0) return 0;
 
     // Readings are stored under the day they were taken on in the user's
     // zone when they were uploaded. That follows from the workout's instants,
@@ -256,74 +292,28 @@ async function attachOnce(
       }
       return days;
     };
-    const allDays = timed.flatMap(({ window }) => storageDays(window)).sort();
-    const buckets = await getHealthMetricSamples(
-      userId,
-      userId,
-      'heart_rate',
-      allDays[0]!,
-      allDays[allDays.length - 1]!
-    );
-
-    const taggedIds = new Set<string>();
-    for (const bucket of buckets) {
-      for (const sample of bucket.samples) {
-        // Tags are plain ids, not foreign keys; only a uuid can name an entry.
-        if (sample.ex && UUID.test(sample.ex)) {
-          taggedIds.add(sample.ex.toLowerCase());
-        }
+    const timed: TimedSession[] = [];
+    for (const session of sessions) {
+      const window = sessionWindow(session, timezone);
+      if (
+        window &&
+        window.endMs > window.startMs &&
+        window.endMs - window.startMs <= MAX_WORKOUT_MS &&
+        window.endMs <= nowMs
+      ) {
+        timed.push({ session, window, days: storageDays(window) });
       }
     }
-    const liveEntryIds = await getExistingExerciseEntryIds(userId, [
-      ...taggedIds,
-    ]);
+    if (timed.length === 0) return 0;
 
-    // Each workout reads only the days around its own, so a long span costs
-    // one pass over its readings rather than one per workout.
-    const bucketsByDay = new Map<string, HealthMetricSamples[]>();
-    for (const bucket of buckets) {
-      const day = String(bucket.entry_date).slice(0, 10);
-      bucketsByDay.set(day, [...(bucketsByDay.get(day) ?? []), bucket]);
-    }
-
-    // Readings taken by a workout earlier in this pass: the snapshot above
-    // still shows them untagged, and overlapping workouts must not share them.
+    // Readings taken by a workout earlier in this pass: a chunk read before
+    // the attach still shows them untagged, and overlapping workouts must not
+    // share them. Holds only readings given to a workout, so it stays small.
     const claimed = new Set<string>();
     let attached = 0;
-    for (const { session, window } of timed) {
-      const around = storageDays(window).flatMap(
-        (day) => bucketsByDay.get(day) ?? []
-      );
-      const source = chooseSource(
-        readingsBySource(around, window, liveEntryIds, claimed),
-        window
-      );
-      if (!source) continue;
-      try {
-        // Kept under the source the readings came from, so the series replaces
-        // the untagged copies in that span instead of storing them twice.
-        await exerciseEntryService.attachWatchTelemetryToExerciseEntry(
-          userId,
-          userId,
-          session.id,
-          source.during,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          source.provider
-        );
-        attached += 1;
-        for (const reading of source.during) {
-          claimed.add(claimKey(source.provider, Date.parse(reading.t)));
-        }
-      } catch (error) {
-        log(
-          'warn',
-          `[importedWorkoutHeartRate] Could not attach heart rate to exercise entry ${session.id}: ${(error as Error).message}`
-        );
-      }
+    for (const chunk of chunkByStorageDays(timed)) {
+      if (isShuttingDown()) break;
+      attached += await attachChunk(userId, chunk, claimed);
     }
     if (attached > 0) {
       log(
@@ -339,6 +329,81 @@ async function attachOnce(
     );
     return 0;
   }
+}
+
+/** Reads one chunk's readings and attaches them; they are dropped on return. */
+async function attachChunk(
+  userId: string,
+  chunk: readonly TimedSession[],
+  claimed: Set<string>
+): Promise<number> {
+  const allDays = chunk.flatMap(({ days }) => days).sort();
+  const buckets = await getHealthMetricSamples(
+    userId,
+    userId,
+    'heart_rate',
+    allDays[0]!,
+    allDays[allDays.length - 1]!
+  );
+
+  const taggedIds = new Set<string>();
+  for (const bucket of buckets) {
+    for (const sample of bucket.samples) {
+      // Tags are plain ids, not foreign keys; only a uuid can name an entry.
+      if (sample.ex && UUID.test(sample.ex)) {
+        taggedIds.add(sample.ex.toLowerCase());
+      }
+    }
+  }
+  const liveEntryIds = await getExistingExerciseEntryIds(userId, [
+    ...taggedIds,
+  ]);
+
+  // Each workout reads only the days around its own, so a chunk costs one
+  // pass over its readings rather than one per workout.
+  const bucketsByDay = new Map<string, HealthMetricSamples[]>();
+  for (const bucket of buckets) {
+    const day = String(bucket.entry_date).slice(0, 10);
+    const list = bucketsByDay.get(day);
+    if (list) list.push(bucket);
+    else bucketsByDay.set(day, [bucket]);
+  }
+
+  let attached = 0;
+  for (const { session, window, days } of chunk) {
+    const around = days.flatMap((day) => bucketsByDay.get(day) ?? []);
+    const source = chooseSource(
+      readingsBySource(around, window, liveEntryIds, claimed),
+      window
+    );
+    if (!source) continue;
+    try {
+      // Kept under the source the readings came from, so the series replaces
+      // the untagged copies in that span instead of storing them twice.
+      await exerciseEntryService.attachWatchTelemetryToExerciseEntry(
+        userId,
+        userId,
+        session.id,
+        source.during,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        source.provider
+      );
+      attached += 1;
+      for (const reading of source.during) {
+        claimed.add(claimKey(source.provider, Date.parse(reading.t)));
+      }
+    } catch (error) {
+      log(
+        'warn',
+        `[importedWorkoutHeartRate] Could not attach heart rate to exercise entry ${session.id}: ${(error as Error).message}`
+      );
+    }
+  }
+  return attached;
 }
 
 export default { attachHeartRateToImportedWorkouts };

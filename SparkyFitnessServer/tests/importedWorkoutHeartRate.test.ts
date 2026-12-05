@@ -9,6 +9,7 @@ import {
 import exerciseEntryService from '../services/exerciseEntryService.js';
 import { log } from '../config/logging.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { isShuttingDown } from '../utils/shutdownHooks.js';
 import {
   attachHeartRateToImportedWorkouts,
   chooseSource,
@@ -28,6 +29,9 @@ vi.mock('../models/genericHealthRepository.js', () => ({
 }));
 vi.mock('../services/exerciseEntryService.js', () => ({
   default: { attachWatchTelemetryToExerciseEntry: vi.fn() },
+}));
+vi.mock('../utils/shutdownHooks.js', () => ({
+  isShuttingDown: vi.fn(() => false),
 }));
 vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn().mockResolvedValue('Europe/Berlin'),
@@ -449,6 +453,73 @@ describe('attachHeartRateToImportedWorkouts', () => {
     // 12:21-12:34 overlaps; the second workout keeps only 12:30-12:34.
     expect(second).toHaveLength(5);
     expect(second.some((t) => first.has(t))).toBe(false);
+  });
+
+  it('reads a long sync a month at a time and skips days no workout needs', async () => {
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
+      { ...session('entry-sep'), entry_date: '2026-09-15' },
+      { ...session('entry-jun-1'), entry_date: '2026-06-01' },
+      { ...session('entry-jun-27'), entry_date: '2026-06-27' },
+      { ...session('entry-jun-28'), entry_date: '2026-06-28' },
+    ]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([]);
+
+    await attachHeartRateToImportedWorkouts(
+      userId,
+      '2026-01-01',
+      '2026-11-25',
+      NOW
+    );
+
+    const ranges = vi
+      .mocked(getHealthMetricSamples)
+      .mock.calls.map((call) => [call[3], call[4]]);
+    expect(ranges).toEqual([
+      // May 30 to Jun 29 is 31 days; Jun 28's days run to Jun 30.
+      ['2026-05-30', '2026-06-29'],
+      ['2026-06-26', '2026-06-30'],
+      // July and August hold no workout and are never read.
+      ['2026-09-13', '2026-09-17'],
+    ]);
+  });
+
+  it('stops before the next chunk once shutdown begins', async () => {
+    vi.mocked(isShuttingDown)
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
+      { ...session('entry-jun'), entry_date: '2026-06-01' },
+      { ...session('entry-sep'), entry_date: '2026-09-15' },
+    ]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([]);
+
+    await attachHeartRateToImportedWorkouts(
+      userId,
+      '2026-01-01',
+      '2026-11-25',
+      NOW
+    );
+
+    expect(getHealthMetricSamples).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads nothing for a raw record that spans more than a day', async () => {
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
+      {
+        ...session(),
+        workout_start_time: '2025-01-01T12:00:00Z',
+        workout_end_time: '2026-11-25T12:29:00Z',
+      },
+    ]);
+
+    await attachHeartRateToImportedWorkouts(
+      userId,
+      '2026-11-25',
+      '2026-11-25',
+      NOW
+    );
+
+    expect(getHealthMetricSamples).not.toHaveBeenCalled();
   });
 
   it("runs one user's passes one after another", async () => {
