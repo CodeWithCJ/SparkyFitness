@@ -3,6 +3,7 @@ import {
   computeProjectedDailyTotals,
   type LiveDailyBaseline,
 } from '@workspace/shared';
+import { computeMultiAddLiveDelta } from '../../src/utils/multiAddFoodEntries';
 
 const BASELINE: LiveDailyBaseline = {
   eaten: 1200,
@@ -149,5 +150,74 @@ describe('computeProjectedDailyTotals', () => {
       progress: 0,
     });
     expect(result.protein).toEqual({ consumed: 50, goal: 0, remaining: 0 });
+  });
+});
+
+describe('computeMultiAddLiveDelta', () => {
+  it('does not fall back to default_variant dietary_fiber when a non-default variant omits it', () => {
+    const delta = computeMultiAddLiveDelta([
+      {
+        food: {
+          default_variant: {
+            id: 'v-default',
+            serving_size: 100,
+            serving_unit: 'g',
+            calories: 200,
+            protein: 10,
+            carbs: 20,
+            fat: 5,
+            dietary_fiber: 8,
+          },
+        },
+        variant: {
+          id: 'v-custom',
+          serving_size: 30,
+          serving_unit: 'g',
+          calories: 60,
+          protein: 3,
+          carbs: 6,
+          fat: 1.5,
+          dietary_fiber: undefined,
+        },
+        quantityText: '30',
+      },
+    ]);
+
+    expect(delta).toEqual({
+      calories: 60,
+      protein: 3,
+      carbs: 6,
+      fat: 1.5,
+      fiber: 0,
+    });
+  });
+
+  it('skips unknown-outcome rows', () => {
+    const delta = computeMultiAddLiveDelta([
+      {
+        food: {
+          default_variant: {
+            id: 'v1',
+            serving_size: 100,
+            serving_unit: 'g',
+            calories: 200,
+            protein: 10,
+            carbs: 20,
+            fat: 5,
+            dietary_fiber: 4,
+          },
+        },
+        quantityText: '100',
+        outcome: 'unknown',
+      },
+    ]);
+
+    expect(delta).toEqual({
+      calories: 0,
+      protein: 0,
+      carbs: 0,
+      fat: 0,
+      fiber: 0,
+    });
   });
 });

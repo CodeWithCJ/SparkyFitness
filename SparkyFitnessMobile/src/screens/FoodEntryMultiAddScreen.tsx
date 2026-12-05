@@ -36,9 +36,10 @@ import { formatDateLabel } from '../utils/dateUtils';
 import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
 import { formatServingUnit } from '../utils/foodDetails';
 import { getMealTypeDisplayLabel } from '../utils/mealNutrition';
-import type {
-  DraftVariantServing,
-  MultiAddDraft,
+import {
+  computeMultiAddLiveDelta,
+  type DraftVariantServing,
+  type MultiAddDraft,
 } from '../utils/multiAddFoodEntries';
 import type { FoodDefaultVariant, FoodVariantDetail } from '../types/foods';
 import { useFoodSearchSelectionStore } from '../stores/foodSearchSelectionStore';
@@ -359,28 +360,10 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
   const { preferences } = usePreferences();
   const showNetCarbs = preferences?.show_net_carbs === true;
 
-  const liveDailyDelta = useMemo(() => {
-    let calories = 0;
-    let protein = 0;
-    let carbs = 0;
-    let fat = 0;
-    let fiber = 0;
-    for (const row of selection.basketRows) {
-      if (!isRowQuantityValid(row) || row.outcome === 'unknown') continue;
-      const defaultBasis = row.food.default_variant;
-      const basis = row.variant ?? defaultBasis;
-      if (!basis) continue;
-      const servingSize = basis.serving_size > 0 ? basis.serving_size : 1;
-      const factor = rowQuantity(row) / servingSize;
-      calories += (basis.calories ?? defaultBasis?.calories ?? 0) * factor;
-      protein += (basis.protein ?? defaultBasis?.protein ?? 0) * factor;
-      carbs += (basis.carbs ?? defaultBasis?.carbs ?? 0) * factor;
-      fat += (basis.fat ?? defaultBasis?.fat ?? 0) * factor;
-      fiber +=
-        (basis.dietary_fiber ?? defaultBasis?.dietary_fiber ?? 0) * factor;
-    }
-    return { calories, protein, carbs, fat, fiber };
-  }, [selection.basketRows]);
+  const liveDailyDelta = useMemo(
+    () => computeMultiAddLiveDelta(selection.basketRows),
+    [selection.basketRows]
+  );
 
   return (
     <View className="flex-1 bg-background">

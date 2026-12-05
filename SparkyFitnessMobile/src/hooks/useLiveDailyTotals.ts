@@ -23,6 +23,7 @@ interface UseLiveDailyTotalsResult {
   totals: ProjectedDailyTotals | null;
   isLoading: boolean;
   isEnabled: boolean;
+  refetch: () => void;
 }
 
 export function useLiveDailyTotals({
@@ -35,7 +36,11 @@ export function useLiveDailyTotals({
   );
   const isEnabled = enabled && liveDailyTotalsEnabled && Boolean(date);
 
-  const { data: summary, isLoading } = useQuery({
+  const {
+    data: summary,
+    isLoading,
+    refetch,
+  } = useQuery({
     queryKey: dailySummaryQueryKey(date),
     queryFn: () => loadDailySummaryRawData(date),
     select: (raw) => buildDailySummary(date, raw),
@@ -60,5 +65,6 @@ export function useLiveDailyTotals({
     totals,
     isLoading: isEnabled && isLoading,
     isEnabled,
+    refetch,
   };
 }
