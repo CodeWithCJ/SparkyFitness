@@ -49,6 +49,7 @@ import {
   FoodNutritionHeader,
   FoodNutrientBreakdown,
 } from '../components/FoodNutritionSummary';
+import LiveDailyTotalsStrip from '../components/LiveDailyTotalsStrip';
 import { fetchGoalsRange } from '../services/api/goalsApi';
 import {
   setPendingMealIngredientSelection,
@@ -2331,9 +2332,27 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         : null,
   });
 
+  const liveDailyDelta = useMemo(
+    () => ({
+      calories: displayValues.calories * servings,
+      protein: displayValues.protein * servings,
+      carbs: displayValues.carbs * servings,
+      fat: displayValues.fat * servings,
+      fiber: (displayValues.fiber ?? 0) * servings,
+    }),
+    [displayValues, servings]
+  );
+
   return (
     <View className="flex-1 bg-background">
       {header}
+      {!isFoodSelectionMode(pickerMode) && !isRecipeImportSelection && (
+        <LiveDailyTotalsStrip
+          date={selectedDate}
+          delta={liveDailyDelta}
+          showNetCarbs={showNetCarbs}
+        />
+      )}
 
       <KeyboardAwareScrollView
         className="flex-1"
