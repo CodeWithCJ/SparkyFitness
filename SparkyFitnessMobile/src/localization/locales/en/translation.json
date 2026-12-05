@@ -5624,6 +5624,7 @@
       "updateWorkout": "Failed to update workout",
       "saveActivity": "Failed to save activity",
       "updateActivity": "Failed to update activity",
+      "updateNotes": "Could not save the note",
       "createExercise": "Could not create exercise",
       "updateExercise": "Failed to update exercise",
       "deleteExercise": "Failed to delete exercise",
@@ -8466,6 +8467,15 @@
     "title": "Equipment",
     "shoesSubtitle": "Running shoes and their mileage",
     "platesSubtitle": "The bars and plates you own, for the plate calculator"
+  },
+  "workoutNotes": {
+    "title": "Notes",
+    "empty": "No notes yet.",
+    "add": "Add note",
+    "edit": "Edit note",
+    "placeholder": "How did it feel? Anything to remember?",
+    "syncedHint": "Your note stays when this workout syncs again.",
+    "saved": "Note saved"
   },
   "shoes": {
     "title": "Shoes",
