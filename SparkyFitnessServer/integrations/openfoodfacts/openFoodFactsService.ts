@@ -478,7 +478,10 @@ async function hydrateSearchHits(
     // Search-a-licious already returned complete product records. Hydration is
     // only a freshness improvement, so a separate Product Opener outage must
     // not turn a successful search into an error or a rate-limited fan-out.
-    log('warn', 'OpenFoodFacts bulk hydration unavailable:', error);
+    log(
+      'warn',
+      `OpenFoodFacts bulk hydration unavailable: ${error instanceof Error ? error.message : String(error)}`
+    );
   }
 
   const productsByCode = new Map(

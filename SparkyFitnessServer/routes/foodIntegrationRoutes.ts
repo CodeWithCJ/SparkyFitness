@@ -797,7 +797,7 @@ router.get('/tandoor/search', authenticate, async (req, res, next) => {
       userId,
       providerId
     );
-    res.json(data);
+    res.json(data.items);
   } catch (error) {
     next(error);
   }
@@ -889,7 +889,7 @@ router.get('/norish/search', authenticate, async (req, res, next) => {
       userId,
       providerId
     );
-    res.json(data);
+    res.json(data.items);
   } catch (error) {
     next(error);
   }
