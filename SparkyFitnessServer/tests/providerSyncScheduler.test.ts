@@ -779,6 +779,22 @@ describe('providerSyncScheduler', () => {
     }
   );
 
+  it('syncs Hevy on demand whatever its automatic setting', async () => {
+    await PROVIDER_SYNC_CONFIGS.find((c) => c.name === 'Hevy')!.syncNow!({
+      id: 'p-hevy',
+      user_id: 'u-hevy',
+      is_active: true,
+      sync_frequency: 'manual',
+    });
+
+    expect(hevyService.syncHevyData).toHaveBeenCalledWith(
+      'u-hevy',
+      'u-hevy',
+      false,
+      'p-hevy'
+    );
+  });
+
   it('uses the generic daily gate for providers without a custom gate', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-24T08:00:00Z'));

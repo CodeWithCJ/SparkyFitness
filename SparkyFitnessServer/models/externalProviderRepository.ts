@@ -853,6 +853,36 @@ async function getActiveProvidersByTypes(
   }
 }
 
+export interface SyncConnection {
+  id: string;
+  user_id: string;
+  provider_type: string;
+  is_active: boolean;
+  sync_frequency: string | null;
+  last_sync_at: Date | string | null;
+}
+
+// The user's own active connections of the given types, for starting a sync.
+// Selects no credential column, so none can reach the caller.
+async function getSyncConnections(
+  userId: string,
+  providerTypes: string[]
+): Promise<SyncConnection[]> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT id, user_id, provider_type, is_active, sync_frequency, last_sync_at
+       FROM external_data_providers
+       WHERE user_id = $1 AND is_active = TRUE AND provider_type = ANY($2::text[])
+       ORDER BY created_at, id`,
+      [userId, providerTypes]
+    );
+    return result.rows;
+  } finally {
+    client.release();
+  }
+}
+
 interface StoredAppKey {
   id: string;
   encrypted_app_key: string | null;
@@ -1342,6 +1372,7 @@ export default {
   withProviderTokenLock,
   replaceGarminTokensIfUnchanged,
   getProvidersByType,
+  getSyncConnections,
   getExternalProviderTypes,
   getGlobalExternalDataProviders,
   createGlobalExternalDataProvider,
