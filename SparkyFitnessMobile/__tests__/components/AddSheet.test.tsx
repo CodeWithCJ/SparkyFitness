@@ -191,8 +191,11 @@ describe('AddSheet', () => {
 
   it('keeps action button labels single-line and auto-fitted after menu rows change (#3873)', () => {
     __resetAppPreferencesStoreForTests();
-    const { getByText } = renderAddSheet();
+    const { getByText } = renderAddSheet({ onAddMood: jest.fn() });
 
+    expect(getByText('Mood').props.className).toBe(
+      'text-text-primary text-base font-medium'
+    );
     const askSparkyBefore = getByText('Ask Sparky');
     expect(askSparkyBefore.props.numberOfLines).toBe(1);
     expect(askSparkyBefore.props.adjustsFontSizeToFit).toBe(true);
@@ -203,6 +206,9 @@ describe('AddSheet', () => {
       useAppPreferencesStore.getState().setAddMenuRowStyle('mood', 'list');
     });
 
+    expect(getByText('Mood').props.className).toBe(
+      'flex-1 text-text-primary text-base font-medium ml-3'
+    );
     const askSparkyAfter = getByText('Ask Sparky');
     expect(askSparkyAfter.props.numberOfLines).toBe(1);
     expect(askSparkyAfter.props.adjustsFontSizeToFit).toBe(true);
