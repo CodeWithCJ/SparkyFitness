@@ -465,11 +465,11 @@ async function deleteFood(
       `deleteFood: Deletion impact for food ${foodId}: ${JSON.stringify(deletionImpact)}`
     );
 
-    // meal_foods, meal_plans, meal_plan_template_assignments and food_favorites
-    // all cascade from the library row for EVERY user, not just this one. Diary
-    // entries would survive, but another user's meals and meal plans would
-    // silently lose the food -- so when anyone else still references it, hiding
-    // is the only honest option.
+    // Deleting the library row cascades into other accounts' meals, meal plans,
+    // plan templates, favorites and recipe mappings, and unlinks their water
+    // containers (food and variant). Diary entries would survive (food_id is
+    // SET NULL). So when anyone else still references the food, hiding is the
+    // only honest option.
     if (deletionImpact.otherUserReferences > 0) {
       log(
         'info',
@@ -480,7 +480,7 @@ async function deleteFood(
       });
       return {
         message:
-          'Food is used by other users, so it was hidden rather than deleted. Their history, meals and meal plans are unaffected.',
+          'Food is used by other users, so it was hidden rather than deleted.',
         status: 'hidden',
       };
     }

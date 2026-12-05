@@ -115,4 +115,28 @@ describe('getFoodDeletionImpact', () => {
     expect(tagCall[0]).toContain("action->>'type' = 'food'");
     expect(tagCall[1]).toEqual([FOOD_ID, AUTH_USER]);
   });
+
+  it("counts other accounts' favorites, recipe mappings and water containers", async () => {
+    const base = systemQuery;
+    systemClient.query.mockImplementation((sql: string) => {
+      if (
+        sql.includes('food_favorites') ||
+        sql.includes('recipe_food_mappings')
+      )
+        return Promise.resolve({ rows: [{ count: '1' }] });
+      if (sql.includes('user_water_containers'))
+        return Promise.resolve({ rows: [{ count: '2' }] });
+      return Promise.resolve(base(sql));
+    });
+
+    const impact = await getFoodDeletionImpact(FOOD_ID, AUTH_USER);
+
+    // 2 other-user diary entries + 1 favorite + 1 mapping + 2 containers
+    expect(impact.otherUserReferences).toBe(6);
+    expect(impact.totalReferences).toBe(7);
+    for (const [sql, params] of systemClient.query.mock.calls) {
+      if (/food_favorites|recipe_food_mappings|user_water_containers/.test(sql))
+        expect(params).toEqual([FOOD_ID, AUTH_USER]);
+    }
+  });
 });
