@@ -232,7 +232,9 @@ data class CustomMetric(
   val day: String? = null,
   val startedAtMs: Long? = null,
   val targetEndAtMs: Long? = null,
-  val isDuration: Boolean = false
+  val isDuration: Boolean = false,
+  /** The metric's feature is off in the phone app (only `fasting` so far): it reads Off. */
+  val turnedOff: Boolean = false
 )
 
 data class ShownCustomValue(
@@ -592,15 +594,20 @@ object CustomComplicationEngine {
       )
     }
 
-    val effectiveFast = if (useLiveFast) liveFast else context.fast
-    if (context.fastSynced || effectiveFast != null) {
-      out["fasting"] = CustomMetric(
-        key = "fasting",
-        value = 0.0,
-        unit = "h",
-        startedAtMs = effectiveFast?.startedAtMs,
-        targetEndAtMs = effectiveFast?.targetEndAtMs
-      )
+    if (context.isFeatureOff("fasting")) {
+      // Fasting off in the phone app: no fast, so no clock, ring or timeline.
+      out["fasting"] = CustomMetric(key = "fasting", value = 0.0, unit = "h", turnedOff = true)
+    } else {
+      val effectiveFast = if (useLiveFast) liveFast else context.fast
+      if (context.fastSynced || effectiveFast != null) {
+        out["fasting"] = CustomMetric(
+          key = "fasting",
+          value = 0.0,
+          unit = "h",
+          startedAtMs = effectiveFast?.startedAtMs,
+          targetEndAtMs = effectiveFast?.targetEndAtMs
+        )
+      }
     }
 
     context.sleep?.let { s ->
@@ -765,9 +772,13 @@ object CustomComplicationEngine {
     locale: Locale = Locale.getDefault(),
     ofGoalFormat: (String) -> String = { "of $it" },
     leftUnitFormat: (String) -> String = { "$it left" },
-    leftOnlyLabel: String = "left"
+    leftOnlyLabel: String = "left",
+    offLabel: String = "Off"
   ): ShownCustomValue {
     if (metric == null) return ShownCustomValue.MISSING
+    if (metric.turnedOff) {
+      return ShownCustomValue(text = offLabel, detail = null, progress = null, rawProgress = null)
+    }
     if (metric.day != null && metric.day != today) return ShownCustomValue.MISSING
 
     if (source == "fasting") {
@@ -877,6 +888,7 @@ object CustomComplicationEngine {
     ofGoalFormat: (String) -> String = { "of $it" },
     leftUnitFormat: (String) -> String = { "$it left" },
     leftOnlyLabel: String = "left",
+    offLabel: String = "Off",
     preview: Boolean = false
   ): CustomComplicationRenderSpec {
     val items = definition.allItems()
@@ -893,7 +905,8 @@ object CustomComplicationEngine {
         locale = locale,
         ofGoalFormat = ofGoalFormat,
         leftUnitFormat = leftUnitFormat,
-        leftOnlyLabel = leftOnlyLabel
+        leftOnlyLabel = leftOnlyLabel,
+        offLabel = offLabel
       )
       if (preview && shown.text == ShownCustomValue.MISSING.text) {
         shown = ShownCustomValue(
@@ -1060,7 +1073,7 @@ object CustomComplicationEngine {
     ultraCompact: Boolean
   ): String {
     val stripped = shown.text.replace(Regex("\\s*%$"), "").trim()
-    if (stripped == ShownCustomValue.MISSING.text) return stripped
+    if (stripped == ShownCustomValue.MISSING.text || metric?.turnedOff == true) return stripped
     if (metric != null && item.format != "percent") {
       if (metric.isDuration || item.source == "fasting") {
         val colon = stripped.indexOf(':')
@@ -1297,6 +1310,7 @@ open class CustomComplicationService : SuspendingTimelineComplicationDataSourceS
       ofGoalFormat = { getString(R.string.complication_custom_of_goal, it) },
       leftUnitFormat = { getString(R.string.complication_custom_left_unit, it) },
       leftOnlyLabel = getString(R.string.complication_unit_left),
+      offLabel = getString(R.string.complication_custom_off),
       preview = true
     )
     return buildComplicationData(type, spec, tap = null)
@@ -1368,7 +1382,8 @@ open class CustomComplicationService : SuspendingTimelineComplicationDataSourceS
         today = day,
         ofGoalFormat = { getString(R.string.complication_custom_of_goal, it) },
         leftUnitFormat = { getString(R.string.complication_custom_left_unit, it) },
-        leftOnlyLabel = getString(R.string.complication_unit_left)
+        leftOnlyLabel = getString(R.string.complication_unit_left),
+        offLabel = getString(R.string.complication_custom_off)
       )
 
     val currentSpec = renderAt(nowMs, today)
@@ -1827,6 +1842,7 @@ private fun CustomComplicationPickerScreen(
     liveFast = liveFast
   )
   val leftOnly = stringResource(R.string.complication_unit_left)
+  val offLabel = stringResource(R.string.complication_custom_off)
   val incompatibleLabel = stringResource(
     if (isSmallImageSlot) {
       R.string.complication_custom_picker_needs_ring
@@ -1904,7 +1920,8 @@ private fun CustomComplicationPickerScreen(
               nowMs = nowMs,
               ofGoalFormat = { context.getString(R.string.complication_custom_of_goal, it) },
               leftUnitFormat = { context.getString(R.string.complication_custom_left_unit, it) },
-              leftOnlyLabel = leftOnly
+              leftOnlyLabel = leftOnly,
+              offLabel = offLabel
             )
             val subtitle = if (!compatible) {
               incompatibleLabel
