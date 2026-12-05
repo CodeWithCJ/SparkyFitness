@@ -211,12 +211,39 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
     />
   ) : null;
 
+  // Fixed four-month window: independent of the selected range, so it is
+  // rendered even when the range holds no sessions.
+  const paceBlock = paceByZone.isError ? (
+    <StatusView
+      inline
+      icon="alert-circle"
+      iconTone="danger"
+      title={t('exerciseStatistics.cardio.paceByZoneFailed', {
+        defaultValue: 'Failed to load pace by heart rate zone',
+      })}
+      subtitle={t('common.connectionRetry', {
+        defaultValue: 'Please check your connection and try again.',
+      })}
+      action={{
+        label: t('common.retry', { defaultValue: 'Retry' }),
+        onPress: paceByZone.refetch,
+      }}
+    />
+  ) : paceByZone.isLoading ? (
+    <StatusView inline loading />
+  ) : paceByZone.zones?.some((z) => z.months.some((m) => m.runs > 0)) ? (
+    <PaceByZoneCard
+      zones={paceByZone.zones}
+      distanceUnit={cardio.distanceUnit}
+    />
+  ) : null;
+
   const renderCardio = () => {
     if (cardio.isLoading) {
       return <StatusView inline loading />;
     }
     if (cardio.sessions.length === 0) {
-      return cardio.isError ? (
+      const sessionListState = cardio.isError ? (
         <StatusView
           inline
           icon="alert-circle"
@@ -238,6 +265,12 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
           })}
         />
       );
+      return (
+        <>
+          {paceBlock}
+          {sessionListState}
+        </>
+      );
     }
     return (
       <>
@@ -248,30 +281,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
             distanceUnit={cardio.distanceUnit}
           />
         ) : null}
-        {paceByZone.isError ? (
-          <StatusView
-            inline
-            icon="alert-circle"
-            iconTone="danger"
-            title={t('exerciseStatistics.cardio.paceByZoneFailed', {
-              defaultValue: 'Failed to load pace by heart rate zone',
-            })}
-            subtitle={t('common.connectionRetry', {
-              defaultValue: 'Please check your connection and try again.',
-            })}
-            action={{
-              label: t('common.retry', { defaultValue: 'Retry' }),
-              onPress: paceByZone.refetch,
-            }}
-          />
-        ) : paceByZone.isLoading ? (
-          <StatusView inline loading />
-        ) : paceByZone.zones?.some((z) => z.months.some((m) => m.runs > 0)) ? (
-          <PaceByZoneCard
-            zones={paceByZone.zones}
-            distanceUnit={cardio.distanceUnit}
-          />
-        ) : null}
+        {paceBlock}
         {paceZones.result ? (
           <PaceZonesCard
             result={paceZones.result}

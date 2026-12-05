@@ -4,6 +4,7 @@ import { buildPaceByZone, paceByZoneStartDay } from '@workspace/shared';
 import { fetchCardioSessionsWindow } from '../services/api/exerciseStatsApi';
 import { paceByZoneQueryKey } from './queryKeys';
 import { useHeartRateZones } from './useHeartRateZones';
+import { useRefetchOnFocus } from './useRefetchOnFocus';
 import { useTodayOnFocus } from './useTodayOnFocus';
 
 /** Calendar months of running shown on the card, the current one included. */
@@ -26,6 +27,7 @@ export function usePaceByZone(enabled = true) {
     queryFn: () => fetchCardioSessionsWindow(startDate, today),
     enabled,
   });
+  useRefetchOnFocus(sessions.refetch, enabled);
 
   const result = useMemo(
     () =>
