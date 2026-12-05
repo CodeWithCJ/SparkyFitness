@@ -2105,6 +2105,12 @@
       "male": "Male",
       "female": "Female",
       "other": "Other",
+      "menstruationStatus": "Menstruation status",
+      "menstruationNotSet": "Not set",
+      "menstruating": "Menstruating",
+      "notMenstruating": "No periods (e.g. continuous birth control)",
+      "postmenopausal": "Postmenopausal",
+      "menstruationStatusHint": "Optional. Only the D-A-CH and EFSA nutrient options read it, to pick the matching reference value.",
       "bio": "Bio",
       "tellAboutYourself": "Tell us about yourself",
       "saveProfile": "Save Profile",
@@ -3249,6 +3255,9 @@
       "vitaminTitle": "Vitamin Calculation Algorithm",
       "selectVitamin": "Select Vitamin Algorithm",
       "vitaminHint": "Algorithm for calculating Vitamin A and C targets.",
+      "vitaminLabels": {
+        "EFSA_DRV": "EFSA Dietary Reference Values (vitamin A as RE)"
+      },
       "sugarTitle": "Sugar Calculation Algorithm",
       "selectSugar": "Select Sugar Algorithm",
       "sugarHint": "Maximum sugar intake as a percentage of total calories.",
@@ -3265,6 +3274,8 @@
         "HEART_HEALTH": "Heart Health (Low Sodium)",
         "IMMUNE_SUPPORT": "Immune Support",
         "ANTIOXIDANT_FOCUS": "Antioxidant Focus",
+        "DACH_REFERENCE": "D-A-CH Reference Values (DGE/ÖGE)",
+        "EFSA_DRV": "EFSA Dietary Reference Values",
         "WHO_GUIDELINES": "WHO Guidelines (10% max)",
         "LOW_CARB_KETO": "Low-Carb/Keto (5% max)",
         "BALANCED": "Balanced (15% max)",
@@ -7121,12 +7132,16 @@
       "mineralAlgorithms": {
         "RDA_STANDARD": "RDA Standard (Age/Sex-Based)",
         "ATHLETIC_PERFORMANCE": "Athletic Performance",
-        "HEART_HEALTH": "Heart Health (Low Sodium)"
+        "HEART_HEALTH": "Heart Health (Low Sodium)",
+        "DACH_REFERENCE": "D-A-CH Reference Values (DGE/ÖGE)",
+        "EFSA_DRV": "EFSA Dietary Reference Values"
       },
       "vitaminAlgorithms": {
         "RDA_STANDARD": "RDA Standard",
         "IMMUNE_SUPPORT": "Immune Support",
-        "ANTIOXIDANT_FOCUS": "Antioxidant Focus"
+        "ANTIOXIDANT_FOCUS": "Antioxidant Focus",
+        "DACH_REFERENCE": "D-A-CH Reference Values (DGE/ÖGE)",
+        "EFSA_DRV": "EFSA Dietary Reference Values (vitamin A as RE)"
       },
       "sugarAlgorithms": {
         "WHO_GUIDELINES": "WHO Guidelines (10% max)",

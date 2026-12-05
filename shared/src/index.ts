@@ -371,6 +371,7 @@ export * from './utils/trainingCalendar.ts';
 export * from './utils/runProgramLoad.ts';
 export * from './nutrients/nutrientAlgorithms.ts';
 export * from './nutrients/nutrientCalculation.ts';
+export * from './nutrients/menstruationStatus.ts';
 export * from './utils/namedFoodPortions.ts';
 export * from './ai/modelFamilies.ts';
 export * from './schemas/api/FitnessFatigue.api.zod.ts';

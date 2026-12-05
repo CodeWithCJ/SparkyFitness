@@ -49,6 +49,7 @@ import {
   dayOfWeek,
   getAutoCalculateFamily,
   isCalorieCyclingAvailable,
+  isMenstruationStatus,
   type AlgorithmBundle,
   type UserNutrientData,
   normalizeEnergyUnit,
@@ -389,6 +390,9 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
       calories: Number.isFinite(calcCalories) ? calcCalories : 0,
       totalFatGrams: Number.isFinite(calcFat) ? calcFat : 0,
       activityLevel: activity,
+      menstruationStatus: isMenstruationStatus(profile.menstruation_status)
+        ? profile.menstruation_status
+        : null,
     };
   })();
 
