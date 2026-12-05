@@ -329,6 +329,7 @@ export * from './utils/guidedWorkoutCues.ts';
 export * from './utils/dropSetCalculator.ts';
 export * from './utils/weightRamp.ts';
 export * from './utils/runningTrends.ts';
+export * from './utils/paceByZone.ts';
 export * from './utils/exerciseTrends.ts';
 export * from './utils/sourceDisplayName.ts';
 export * from './utils/raceTimePredictions.ts';
