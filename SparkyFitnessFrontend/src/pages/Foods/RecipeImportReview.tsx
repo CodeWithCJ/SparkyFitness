@@ -39,6 +39,7 @@ export default function RecipeImportReview({
   const [servingsValid, setServingsValid] = useState(true);
   const [weightValid, setWeightValid] = useState(true);
   const [suggestMode, setSuggestMode] = useState<'find' | 'ai' | null>(null);
+  const [showWeightHelp, setShowWeightHelp] = useState(false);
   const submitting = useRef(false);
   const [uncertain, setUncertain] = useState(false);
   const removedSet = new Set(flow.removedIds);
@@ -64,7 +65,11 @@ export default function RecipeImportReview({
     !!name.trim();
 
   const confirmableSuggestions = visibleIngredients.flatMap((row) => {
-    if (flow.mappings[row.ingredientId] || row.issues.includes('linked_recipe'))
+    if (
+      flow.mappings[row.ingredientId] ||
+      flow.forgettingIds.includes(row.ingredientId) ||
+      row.issues.includes('linked_recipe')
+    )
       return [];
     const saved = flow.forgottenIds.includes(row.ingredientId)
       ? null
@@ -243,15 +248,23 @@ export default function RecipeImportReview({
                 'Finished cooked weight (g, optional)'
               )}
             </Label>
-            <span
+            <button
+              type="button"
+              aria-label={t(
+                'recipeImport.weightHelpLabel',
+                'About finished cooked weight'
+              )}
+              aria-expanded={showWeightHelp}
+              aria-controls="recipe-import-weight-help"
               title={t(
                 'recipeImport.weightHelp',
                 'Weigh the entire cooked dish without the pot. This only sets portion size; enter the grams you actually eat later in your diary.'
               )}
-              className="inline-flex text-muted-foreground cursor-help"
+              onClick={() => setShowWeightHelp((prev) => !prev)}
+              className="inline-flex rounded text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
-            </span>
+            </button>
           </div>
           <NumericInput
             id="recipe-import-weight"
@@ -260,11 +273,25 @@ export default function RecipeImportReview({
             min={0.01}
             max={1e9}
             allowExpressions
+            aria-describedby={
+              showWeightHelp ? 'recipe-import-weight-help' : undefined
+            }
             onValidityChange={setWeightValid}
             onValueChange={setFinishedWeight}
             disabled={flow.save.isPending || uncertain}
             className="mt-1"
           />
+          {showWeightHelp && (
+            <p
+              id="recipe-import-weight-help"
+              className="mt-1 text-xs text-muted-foreground"
+            >
+              {t(
+                'recipeImport.weightHelp',
+                'Weigh the entire cooked dish without the pot. This only sets portion size; enter the grams you actually eat later in your diary.'
+              )}
+            </p>
+          )}
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">

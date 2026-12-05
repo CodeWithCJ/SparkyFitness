@@ -494,8 +494,13 @@ export const tandoorRecipeImportAdapter: RecipeImportSourceAdapter = {
 };
 
 function selectNorishIngredientSystem<T extends { systemUsed?: string }>(
-  rows: T[]
+  rows: T[],
+  activeSystem?: string | null
 ): T[] {
+  if (activeSystem) {
+    const activeRows = rows.filter((row) => row.systemUsed === activeSystem);
+    if (activeRows.length > 0) return activeRows;
+  }
   const hasMetric = rows.some((row) => row.systemUsed === 'metric');
   if (hasMetric) return rows.filter((row) => row.systemUsed === 'metric');
   const hasUs = rows.some((row) => row.systemUsed === 'us');
@@ -509,7 +514,8 @@ function normalizeNorishRecipe(
   baseUrl?: string
 ): NormalizedRecipeSource {
   const rows = selectNorishIngredientSystem(
-    Array.isArray(recipe.recipeIngredients) ? recipe.recipeIngredients : []
+    Array.isArray(recipe.recipeIngredients) ? recipe.recipeIngredients : [],
+    recipe.systemUsed
   );
   if (rows.length > 100) {
     throw new NorishRecipeTooLargeError();

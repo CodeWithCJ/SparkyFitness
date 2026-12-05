@@ -296,6 +296,7 @@ interface RecipeImportReviewState {
   key: string;
   mappings: Record<string, RecipeImportMapping>;
   removedIds: string[];
+  forgettingIds: string[];
   forgottenIds: string[];
   suggestions: RecipeImportSuggestionResponse['ingredients'];
   warnings: string[];
@@ -388,6 +389,7 @@ export function useRecipeImport(
       key,
       mappings: scope ? recipeImportInitialMappings(preview.ingredients) : {},
       removedIds: [],
+      forgettingIds: [],
       forgottenIds: [],
       suggestions: [],
       warnings: [],
@@ -453,22 +455,40 @@ export function useRecipeImport(
     if (!valid() || session.state.saving || session.state.saved) return false;
     const mappings = { ...session.state.mappings };
     delete mappings[ingredientId];
-    update({ mappings });
-    const removed = await forgetOwnedRecipeMapping(
-      client,
-      scope,
-      preview.providerId,
-      mappingId,
-      valid
-    );
-    if (removed && valid()) {
-      update({
-        forgottenIds: session.state.forgottenIds.includes(ingredientId)
-          ? session.state.forgottenIds
-          : [...session.state.forgottenIds, ingredientId],
-      });
+    update({
+      mappings,
+      forgettingIds: session.state.forgettingIds.includes(ingredientId)
+        ? session.state.forgettingIds
+        : [...session.state.forgettingIds, ingredientId],
+    });
+    try {
+      const removed = await forgetOwnedRecipeMapping(
+        client,
+        scope,
+        preview.providerId,
+        mappingId,
+        valid
+      );
+      if (removed && valid()) {
+        const cleared = { ...session.state.mappings };
+        delete cleared[ingredientId];
+        update({
+          mappings: cleared,
+          forgottenIds: session.state.forgottenIds.includes(ingredientId)
+            ? session.state.forgottenIds
+            : [...session.state.forgottenIds, ingredientId],
+        });
+      }
+      return removed;
+    } finally {
+      if (valid()) {
+        update({
+          forgettingIds: session.state.forgettingIds.filter(
+            (id) => id !== ingredientId
+          ),
+        });
+      }
     }
-    return removed;
   }
   async function suggest(useAi: boolean) {
     if (!valid() || session.state.suggesting || session.state.saved) return;

@@ -231,6 +231,7 @@ export default function RecipeImportReview({
   const confirmableSuggestions = visibleIngredients.flatMap((row) => {
     if (
       draft.mappings[row.ingredientId] ||
+      draft.forgettingIds.includes(row.ingredientId) ||
       row.issues.includes('linked_recipe')
     )
       return [];
@@ -381,8 +382,8 @@ export default function RecipeImportReview({
         {draft.suggesting && suggestMode === 'find' && draft.progress
           ? t('recipeImport.matchingProgress', {
               defaultValue: 'Matching {{done}}/{{total}}…',
-              done: draft.progress.done,
-              total: draft.progress.total,
+              done: formatLocalizedNumber(draft.progress.done),
+              total: formatLocalizedNumber(draft.progress.total),
             })
           : t('recipeImport.match', { defaultValue: 'Find food candidates' })}
       </Button>
@@ -398,8 +399,8 @@ export default function RecipeImportReview({
         {draft.suggesting && suggestMode === 'ai' && draft.progress
           ? t('recipeImport.suggestingProgress', {
               defaultValue: 'Suggesting {{done}}/{{total}}…',
-              done: draft.progress.done,
-              total: draft.progress.total,
+              done: formatLocalizedNumber(draft.progress.done),
+              total: formatLocalizedNumber(draft.progress.total),
             })
           : t('recipeImport.matchAi', {
               defaultValue: 'Suggest matches with AI',
@@ -492,16 +493,19 @@ export default function RecipeImportReview({
       <View className="gap-1.5">
         <Text className="text-text-secondary text-xs font-medium">
           {t('recipeImport.confirmedCount', {
-            defaultValue: '{{count}} / {{total}} ingredients confirmed',
+            defaultValue:
+              '{{formattedCount}} / {{total}} ingredients confirmed',
             count: visibleIngredients.length - unresolved,
-            total: visibleIngredients.length,
+            formattedCount: formatLocalizedNumber(
+              visibleIngredients.length - unresolved
+            ),
+            total: formatLocalizedNumber(visibleIngredients.length),
           })}
         </Text>
         <View className="h-1.5 w-full overflow-hidden rounded-full bg-border-subtle">
           <View
-            className="h-full rounded-full"
+            className="h-full rounded-full bg-icon-success"
             style={{
-              backgroundColor: '#10b981',
               width: `${
                 visibleIngredients.length
                   ? Math.round(

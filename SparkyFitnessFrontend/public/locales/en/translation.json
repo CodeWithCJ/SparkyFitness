@@ -1,5 +1,6 @@
 {
   "recipeImport": {
+    "weightHelpLabel": "About finished cooked weight",
     "removeIngredient": "Remove {{name}}",
     "columnActions": "Actions",
     "columnIngredient": "Recipe ingredient",

@@ -69,6 +69,7 @@ export function useRecipeImport(preview: RecipeImportPreview) {
   }, [activeUserId, isActingOnBehalf]);
   const [suggestions, setSuggestions] = useState<Suggestions>([]);
   const [removedIds, setRemovedIds] = useState<string[]>([]);
+  const [forgettingIds, setForgettingIds] = useState<string[]>([]);
   const [forgottenIds, setForgottenIds] = useState<string[]>([]);
   const removedIdsRef = useRef<Set<string>>(new Set());
   const [suggesting, setSuggesting] = useState(false);
@@ -120,20 +121,35 @@ export function useRecipeImport(preview: RecipeImportPreview) {
     delete next[ingredientId];
     mappingsRef.current = next;
     setMappings(next);
-    await forgetRecipeMapping(preview.providerId, mappingId);
-    if (
-      !alive.current ||
-      !allowed.current ||
-      currentIdentity.current !== identity
-    )
-      return false;
-    await client.invalidateQueries({
-      queryKey: ['recipe-import-mappings', activeUserId, preview.providerId],
-    });
-    setForgottenIds((previous) =>
+    setForgettingIds((previous) =>
       previous.includes(ingredientId) ? previous : [...previous, ingredientId]
     );
-    return true;
+    try {
+      await forgetRecipeMapping(preview.providerId, mappingId);
+      if (
+        !alive.current ||
+        !allowed.current ||
+        currentIdentity.current !== identity
+      )
+        return false;
+      const cleared = { ...mappingsRef.current };
+      delete cleared[ingredientId];
+      mappingsRef.current = cleared;
+      setMappings(cleared);
+      await client.invalidateQueries({
+        queryKey: ['recipe-import-mappings', activeUserId, preview.providerId],
+      });
+      setForgottenIds((previous) =>
+        previous.includes(ingredientId) ? previous : [...previous, ingredientId]
+      );
+      return true;
+    } finally {
+      if (alive.current && currentIdentity.current === identity) {
+        setForgettingIds((previous) =>
+          previous.filter((id) => id !== ingredientId)
+        );
+      }
+    }
   }
 
   function removeIngredient(ingredientId: string) {
@@ -284,6 +300,7 @@ export function useRecipeImport(preview: RecipeImportPreview) {
   return {
     mappings,
     removedIds,
+    forgettingIds,
     forgottenIds,
     confirm,
     removeIngredient,
