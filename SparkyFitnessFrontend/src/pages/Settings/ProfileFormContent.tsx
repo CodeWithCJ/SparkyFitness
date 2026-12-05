@@ -57,6 +57,9 @@ export const ProfileFormContent = ({ profile }: { profile: Profile }) => {
     ? profileForm.height
     : (heightData?.height?.toString() ?? '');
 
+  // The server accepts any string for gender, so compare case-insensitively.
+  const isFemale = profileForm.gender.toLowerCase() === 'female';
+
   const handleProfileUpdate = async () => {
     if (!user?.id) return;
 
@@ -68,10 +71,9 @@ export const ProfileFormContent = ({ profile }: { profile: Profile }) => {
         bio: profileForm.bio,
         gender: profileForm.gender || null,
         // Only women can set it; changing the gender clears it.
-        menstruation_status:
-          profileForm.gender === 'female'
-            ? profileForm.menstruation_status || null
-            : null,
+        menstruation_status: isFemale
+          ? profileForm.menstruation_status || null
+          : null,
       });
       if (heightTouched) {
         const heightCm =
@@ -180,7 +182,15 @@ export const ProfileFormContent = ({ profile }: { profile: Profile }) => {
           <Select
             value={profileForm.gender}
             onValueChange={(value) =>
-              setProfileForm((prev) => ({ ...prev, gender: value }))
+              setProfileForm((prev) => ({
+                ...prev,
+                gender: value,
+                // Keep the draft in step with what the next save sends.
+                menstruation_status:
+                  value.toLowerCase() === 'female'
+                    ? prev.menstruation_status
+                    : '',
+              }))
             }
           >
             <SelectTrigger>
@@ -204,7 +214,7 @@ export const ProfileFormContent = ({ profile }: { profile: Profile }) => {
             </SelectContent>
           </Select>
         </div>
-        {profileForm.gender === 'female' && (
+        {isFemale && (
           <div>
             <Label htmlFor="menstruation_status">
               {t(
