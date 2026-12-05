@@ -7,6 +7,11 @@ import {
   WORKOUT_FEEDBACK_DIFFICULTIES,
   WORKOUT_FEEDBACK_PAIN_NOTE_MAX_LENGTH,
   RAMP_INCREMENT_MAX_KG,
+  AMRAP_BONUS_MULTIPLIER_MAX,
+  AMRAP_BONUS_REPS_MAX,
+  DELOAD_PERCENT_MAX,
+  DELOAD_PERCENT_MIN,
+  FAILURES_ALLOWED_MAX,
   RIR_MAX,
   RIR_MIN,
   WORKOUT_LOCATION_MAX_LENGTH,
@@ -132,6 +137,34 @@ const createExerciseSchema = z
   })
   .strict();
 
+// Models send null or "" for fields they don't use; both mean "not set".
+// Drop them before a strict check: z.coerce would turn either into 0, and
+// rir 0 means "to failure". null is dropped for any key; a blank string only
+// for the given keys, so a blank "weigth" still fails the strict schema.
+export function dropNotSetFields(
+  value: unknown,
+  keys: ReadonlySet<string>
+): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      ([key, field]) =>
+        field !== null &&
+        !(keys.has(key) && typeof field === 'string' && field.trim() === '')
+    )
+  );
+}
+
+// The published schema lets null and "" through on a log_exercise or
+// update_exercise_entry set.
+const SET_KEYS = new Set(Object.keys(exerciseSetSchema.shape));
+const exerciseSetInput = z.preprocess(
+  (value) => dropNotSetFields(value, SET_KEYS),
+  exerciseSetSchema
+);
+
 const logExerciseSchema = z
   .object({
     action: z.literal('log_exercise'),
@@ -176,8 +209,8 @@ const logExerciseSchema = z
       .optional()
       .describe('Step count for the activity'),
     sets: z
-      .union([z.array(exerciseSetSchema), z.string()])
-      .optional()
+      .union([z.array(exerciseSetInput), z.string()])
+      .nullish()
       .describe('Set details as array or JSON string'),
   })
   .strict();
@@ -299,6 +332,52 @@ const presetProgressionFields = {
     .describe(
       'Optional per-set ramp in kg within ONE session: each successive working set is pre-filled this much heavier than the first (negative = back-off sets ramp down). Warm-up and drop sets are skipped. Not the between-session progression increment.'
     ),
+  // 0 is a real setting (deload after the first miss), so a boolean or an
+  // empty string must not coerce to it; null stays the way to turn it off.
+  failures_allowed: z
+    .preprocess(
+      (value) =>
+        typeof value === 'boolean' ||
+        (typeof value === 'string' && value.trim() === '')
+          ? Number.NaN
+          : value,
+      z.coerce
+        .number()
+        .int()
+        .min(0)
+        .max(FAILURES_ALLOWED_MAX)
+        .nullable()
+        .optional()
+    )
+    .describe(
+      'Weight progression only: consecutive sessions that may miss the goal (holding the weight) before a deload; 0 deloads after the first miss. Null = off (the weight just holds)'
+    ),
+  deload_percent: z.coerce
+    .number()
+    .min(DELOAD_PERCENT_MIN)
+    .max(DELOAD_PERCENT_MAX)
+    .nullable()
+    .optional()
+    .describe(
+      'Percent taken off the weight on a deload, rounded down to a loadable weight. Null = 10'
+    ),
+  amrap_bonus_reps: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(AMRAP_BONUS_REPS_MAX)
+    .nullable()
+    .optional()
+    .describe(
+      'Weight progression only: reps on the last working set, when it is an AMRAP (or failure) set, that earn a larger increment. Null = off'
+    ),
+  amrap_bonus_multiplier: z.coerce
+    .number()
+    .gt(1)
+    .max(AMRAP_BONUS_MULTIPLIER_MAX)
+    .nullable()
+    .optional()
+    .describe('Multiple of increment_value the AMRAP bonus adds. Null = 2'),
 };
 
 // One exercise entry within a preset. Exercises that share the same
@@ -342,7 +421,7 @@ export const presetExerciseSchema = z
 const presetExercisesInputSchema = z
   .union([z.array(presetExerciseSchema), z.string()])
   .describe(
-    'Exercises as an array of objects or a JSON string; each item is {exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?}'
+    'Exercises as an array of objects or a JSON string; each item is {exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?}'
   );
 
 export type PresetExerciseInput = z.infer<typeof presetExerciseSchema>;
@@ -557,8 +636,8 @@ const updateExerciseEntrySchema = z
       .optional()
       .describe('Step count for the activity'),
     sets: z
-      .union([z.array(exerciseSetSchema), z.string()])
-      .optional()
+      .union([z.array(exerciseSetInput), z.string()])
+      .nullish()
       .describe(
         'Replacement set details as array or JSON string; replaces all existing sets when provided'
       ),
@@ -671,7 +750,7 @@ const updateWorkoutPresetSchema = z
       .describe(
         'Replacement exercises as an array of objects or a JSON string; when provided, REPLACES the entire exercise list, ' +
           'so call get_workout_preset first and include every exercise that should remain (not just the ones being changed). ' +
-          'Each item is {exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?}'
+          'Each item is {exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?}'
       ),
   })
   .strict();
@@ -925,8 +1004,8 @@ export const manageExerciseInput = z.object({
       'Exercises as array of objects or JSON string — for log_workout / create_workout_preset / update_workout_preset. ' +
         'On log_workout each item is {exercise_id?|exercise_name?, notes?, duration_minutes?, calories_burned?, distance? (km), avg_heart_rate?, superset_group?, sets?:[{reps,weight,duration,distance,rest_time,set_type,rpe,rir,notes}]}, in the order done; null or "" means not set. ' +
         'On update_workout_preset this REPLACES the full exercise list, so call get_workout_preset first and include every exercise that should remain. ' +
-        'Each item is {exercise_id, sets?:[{reps,weight,duration,distance,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?}; items sharing the same superset_group are grouped as a superset. ' +
-        'progression_* / increment_* are between-session overload (increment_value is kg for weight). ramp_increment is kg added to each successive working set within ONE session (negative ramps down). ' +
+        'Each item is {exercise_id, sets?:[{reps,weight,duration,distance,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?}; items sharing the same superset_group are grouped as a superset. ' +
+        'progression_* / increment_* are between-session overload (increment_value is kg for weight); failures_allowed + deload_percent deload a lift after repeated missed sessions, and amrap_bonus_reps + amrap_bonus_multiplier give a bigger jump after a strong last AMRAP set. ramp_increment is kg added to each successive working set within ONE session (negative ramps down). ' +
         'On update, a progression or ramp field left out keeps the current value; null clears it.'
     ),
   name: z
@@ -1069,23 +1148,33 @@ export const manageExerciseInput = z.object({
   sets: z
     .union([
       z.array(
+        // null or "" means not set; the action schemas drop them, since
+        // z.coerce would make either 0.
         z.object({
-          reps: z.coerce.number().int().min(0).optional(),
-          weight: z.coerce.number().min(0).optional(),
-          duration: z.coerce.number().int().min(0).optional(),
-          distance: z.coerce.number().min(0).optional(),
-          rest_time: z.coerce.number().min(0).optional(),
-          set_type: setTypeEnum.optional(),
-          rpe: z.coerce.number().min(0).max(10).optional(),
-          rir: z.coerce.number().min(RIR_MIN).max(RIR_MAX).optional(),
-          notes: z.string().max(1000).optional(),
+          reps: z
+            .union([blankSchema, z.coerce.number().int().min(0)])
+            .nullish(),
+          weight: z.union([blankSchema, z.coerce.number().min(0)]).nullish(),
+          duration: z
+            .union([blankSchema, z.coerce.number().int().min(0)])
+            .nullish(),
+          distance: z.union([blankSchema, z.coerce.number().min(0)]).nullish(),
+          rest_time: z.union([blankSchema, z.coerce.number().min(0)]).nullish(),
+          set_type: z.union([setTypeEnum, blankSchema]).nullish(),
+          rpe: z
+            .union([blankSchema, z.coerce.number().min(0).max(10)])
+            .nullish(),
+          rir: z
+            .union([blankSchema, z.coerce.number().min(RIR_MIN).max(RIR_MAX)])
+            .nullish(),
+          notes: z.string().max(1000).nullish(),
         })
       ),
       z.string(),
     ])
-    .optional()
+    .nullish()
     .describe(
-      'Set details as array of objects or JSON string; per-set fields include rpe, rir and notes'
+      'Set details as array of objects or JSON string; per-set fields include rpe, rir and notes; a null or "" field means not set'
     ),
   // presets
   preset_id: z.coerce

@@ -2564,7 +2564,11 @@ const CalculationSettings = () => {
                 {Object.values(VitaminCalculationAlgorithm).map((alg) => (
                   <SelectItem key={alg} value={alg}>
                     {t(
-                      `settings.nutrientAlgorithms.labels.${alg}`,
+                      [
+                        // EFSA states vitamin A as RE, so its vitamin label differs from the mineral one.
+                        `settings.nutrientAlgorithms.vitaminLabels.${alg}`,
+                        `settings.nutrientAlgorithms.labels.${alg}`,
+                      ],
                       VitaminCalculationAlgorithmLabels[alg]
                     )}
                   </SelectItem>

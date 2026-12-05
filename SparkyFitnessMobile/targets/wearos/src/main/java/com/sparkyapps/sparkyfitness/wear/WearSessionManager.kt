@@ -23,7 +23,14 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import androidx.annotation.StringRes
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
+import androidx.wear.ongoing.OngoingActivity
+import androidx.wear.ongoing.Status
 import com.SparkyApps.SparkyFitnessMobile.R
 import com.google.android.gms.wearable.Asset
 import com.google.android.gms.wearable.DataClient
@@ -65,10 +72,9 @@ class WearSessionManager private constructor(private val appContext: Context) :
 
   val checkInStore = CheckInStore(appContext)
   val workoutStore = WorkoutSessionStore(appContext)
-  val recordingStore = RecordingStore()
+  val recordingStore = RecordingStore(appContext)
   val runStore = WatchRunStore(appContext)
   val demoStore = ExerciseDemoStore(appContext)
-  val mediaStore = MediaControlStore(appContext)
   val customComplicationStore = CustomComplicationStore(appContext)
   val sensorsController = WatchSensorsController(appContext, this)
 
@@ -201,7 +207,6 @@ class WearSessionManager private constructor(private val appContext: Context) :
     runStore.session = this
     runStore.sensors = sensorsController
     runStore.checkInStore = checkInStore
-    mediaStore.session = this
 
     sensorsController.startPassiveStepCounter { stepsToday ->
       checkInStore.updateLiveSteps(stepsToday)
@@ -1255,9 +1260,6 @@ class WearSessionManager private constructor(private val appContext: Context) :
           runStore.acknowledgeCue(id)
         }
       }
-      type == "mediaState" -> {
-        mediaStore.applyRemoteMediaState(ContextPayloadMapper.parsePhoneMediaState(json))
-      }
       type == "complicationConfig" -> {
         customComplicationStore.applyConfigJson(json)
       }
@@ -1579,24 +1581,6 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
   }
 
-  override fun sendLiveWithResult(payload: JSONObject, onResult: (Boolean) -> Unit) {
-    scope.launch(Dispatchers.IO) {
-      val live = sendLiveMessage(payload)
-      onResult(live)
-    }
-  }
-
-  override fun isPhoneConnected(onResult: (Boolean) -> Unit) {
-    scope.launch(Dispatchers.IO) {
-      val connected = try {
-        Wearable.getNodeClient(appContext).connectedNodes.await().isNotEmpty()
-      } catch (_: Throwable) {
-        false
-      }
-      onResult(connected)
-    }
-  }
-
   override fun sendWatchRunFinished(result: WatchRunResult) {
     val payload = OutboundPayloads.runFinished(result)
     enqueueOutboundSend(payload, "runFinished", result.clientId)
@@ -1632,6 +1616,16 @@ class WearSessionManager private constructor(private val appContext: Context) :
       retiredThroughGeneration
     } else {
       checkInStore.currentAccountGeneration()
+    }
+    WorkoutSensorForegroundService.stop(appContext)
+    scope.launch {
+      runAccountRetirementWorkoutCleanup(
+        resetWorkoutStore = { workoutStore.resetForAccountClear() },
+        resetRecordingStore = { recordingStore.resetForAccountClear() },
+        resetRunStore = { runStore.resetForAccountClear() },
+        stopWorkoutSensors = { sensorsController.stopWorkoutSensors() },
+        stopOngoingService = { WorkoutSensorForegroundService.stop(appContext) }
+      )
     }
     clearRetiredPendingWaterReconcile(cutoff)
     inFlightTracker.clearRetired(cutoff)
@@ -1767,6 +1761,20 @@ class WearSessionManager private constructor(private val appContext: Context) :
       "fastStart",
       "fastEnd"
     )
+
+    internal fun runAccountRetirementWorkoutCleanup(
+      resetWorkoutStore: () -> Unit,
+      resetRecordingStore: () -> Unit,
+      resetRunStore: () -> Unit,
+      stopWorkoutSensors: () -> Unit,
+      stopOngoingService: () -> Unit
+    ) {
+      resetWorkoutStore()
+      resetRecordingStore()
+      resetRunStore()
+      stopWorkoutSensors()
+      stopOngoingService()
+    }
 
     internal fun serializeWorkoutRecoveries(list: List<PendingWorkoutRecovery>): String {
       val arr = JSONArray()
@@ -2207,15 +2215,100 @@ class WearDataListenerService : WearableListenerService() {
   }
 }
 
+enum class WorkoutSensorOwner(val priority: Int) {
+  RECORDING(1),
+  WORKOUT_SESSION(2),
+  WATCH_RUN(3)
+}
+
+internal data class SensorAccumulators(
+  val accumulatedDistanceMeters: Double = 0.0,
+  val accumulatedCalories: Double = 0.0,
+  val reportedCalories: Double = 0.0
+)
+
+internal object WorkoutSensorArbitrator {
+  enum class Decision {
+    ACTIVATE,
+    DEFERRED,
+    STOP_ALL,
+    HANDOFF,
+    NOOP
+  }
+
+  fun selectWinningOwner(activeOwners: Set<WorkoutSensorOwner>): WorkoutSensorOwner? =
+    activeOwners.maxByOrNull { it.priority }
+
+  fun shouldApplyStatusUpdate(
+    caller: WorkoutSensorOwner,
+    activeOwners: Set<WorkoutSensorOwner>
+  ): Boolean = selectWinningOwner(activeOwners) == caller
+
+  fun onStartDecision(
+    caller: WorkoutSensorOwner,
+    activeOwnersBefore: Set<WorkoutSensorOwner>
+  ): Decision =
+    if (selectWinningOwner(activeOwnersBefore + caller) == caller) {
+      Decision.ACTIVATE
+    } else {
+      Decision.DEFERRED
+    }
+
+  fun onStopDecision(
+    caller: WorkoutSensorOwner,
+    activeOwnersBefore: Set<WorkoutSensorOwner>
+  ): Pair<Decision, WorkoutSensorOwner?> {
+    val previousWinner = selectWinningOwner(activeOwnersBefore)
+    val nextWinner = selectWinningOwner(activeOwnersBefore - caller)
+    return when {
+      previousWinner != caller -> Pair(Decision.NOOP, previousWinner)
+      nextWinner == null -> Pair(Decision.STOP_ALL, null)
+      else -> Pair(Decision.HANDOFF, nextWinner)
+    }
+  }
+
+  /**
+   * Returns the previously active owner whose live [SensorAccumulators] should be snapshotted
+   * before activating [nextOwner]: only when a different owner was preempted and remains
+   * registered, so resuming it on [Decision.HANDOFF] restores exact cumulative totals while a
+   * fresh session for the same owner starts cleanly at `0.0`.
+   */
+  fun ownerToSnapshotOnSwitch(
+    currentActiveOwner: WorkoutSensorOwner?,
+    nextOwner: WorkoutSensorOwner,
+    stillRegisteredOwners: Set<WorkoutSensorOwner>
+  ): WorkoutSensorOwner? =
+    currentActiveOwner?.takeIf { it != nextOwner && stillRegisteredOwners.contains(it) }
+}
+
 class WatchSensorsController(
   private val context: Context,
   private val transport: WearSessionTransport
 ) {
+  private data class ActiveSensorRegistration(
+    val owner: WorkoutSensorOwner,
+    val sessionId: String,
+    val exerciseEntryIdProvider: () -> String,
+    val enableGps: Boolean,
+    val indoorStrideMeters: Double,
+    val sendAsRecordingHr: Boolean,
+    val ongoingConfig: WorkoutOngoingConfig,
+    val onHeartRate: (Double) -> Unit,
+    val onCalories: (Double) -> Unit,
+    val onDistance: (Double) -> Unit,
+    val onLocationPoint: ((Double, Double, Long) -> Unit)?,
+    val accumulators: SensorAccumulators = SensorAccumulators()
+  )
+
   private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
   private val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  private val ownerLock = Any()
+  private val activeRegistrations = LinkedHashMap<WorkoutSensorOwner, ActiveSensorRegistration>()
+  private var currentActiveOwner: WorkoutSensorOwner? = null
 
   private var hrListener: SensorEventListener? = null
+  private var passiveStepListener: SensorEventListener? = null
   private var indoorStepListener: SensorEventListener? = null
   private var locationListener: LocationListener? = null
   private var batchFlushJob: Job? = null
@@ -2223,9 +2316,9 @@ class WatchSensorsController(
 
   private val pendingHrSamples = mutableListOf<HeartRateSample>()
   private var lastLocation: Location? = null
-  private var accumulatedDistanceMeters = 0.0
-  private var accumulatedCalories = 0.0
-  private var reportedCalories = 0.0
+  @Volatile private var accumulatedDistanceMeters = 0.0
+  @Volatile private var accumulatedCalories = 0.0
+  @Volatile private var reportedCalories = 0.0
   private var latestHrBpm: Double? = null
 
   private val _gpsAccuracyMeters = MutableStateFlow<Double?>(null)
@@ -2239,6 +2332,7 @@ class WatchSensorsController(
     if (System.currentTimeMillis() - lastSpeedUpdateMs > staleAfterMs) 0.0 else _currentSpeedMps.value
 
   fun startPassiveStepCounter(onStepsToday: (Int) -> Unit) {
+    if (passiveStepListener != null) return
     val sm = sensorManager ?: return
     val stepSensor = sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) ?: return
     val prefs = context.getSharedPreferences("sparky_wear_steps", Context.MODE_PRIVATE)
@@ -2263,29 +2357,86 @@ class WatchSensorsController(
       override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
     }
     try {
-      sm.registerListener(listener, stepSensor, SensorManager.SENSOR_DELAY_NORMAL)
+      if (sm.registerListener(listener, stepSensor, SensorManager.SENSOR_DELAY_NORMAL)) {
+        passiveStepListener = listener
+      }
     } catch (_: Throwable) {}
   }
 
   @SuppressLint("MissingPermission")
   fun startWorkoutSensors(
+    owner: WorkoutSensorOwner,
     sessionId: String,
     exerciseEntryIdProvider: () -> String,
     enableGps: Boolean,
     indoorStrideMeters: Double = 0.0,
     sendAsRecordingHr: Boolean = false,
+    ongoingConfig: WorkoutOngoingConfig = WorkoutOngoingConfig(
+      label = context.getString(R.string.workout_new_fallback_title),
+      startedAtEpochMs = System.currentTimeMillis()
+    ),
     onHeartRate: (Double) -> Unit,
     onCalories: (Double) -> Unit,
     onDistance: (Double) -> Unit,
     onLocationPoint: ((Double, Double, Long) -> Unit)? = null
   ) {
-    stopWorkoutSensors()
-    WorkoutSensorForegroundService.start(context, enableGps)
+    val registration = ActiveSensorRegistration(
+      owner = owner,
+      sessionId = sessionId,
+      exerciseEntryIdProvider = exerciseEntryIdProvider,
+      enableGps = enableGps,
+      indoorStrideMeters = indoorStrideMeters,
+      sendAsRecordingHr = sendAsRecordingHr,
+      ongoingConfig = ongoingConfig,
+      onHeartRate = onHeartRate,
+      onCalories = onCalories,
+      onDistance = onDistance,
+      onLocationPoint = onLocationPoint
+    )
+    synchronized(ownerLock) {
+      val decision = WorkoutSensorArbitrator.onStartDecision(owner, activeRegistrations.keys.toSet())
+      activeRegistrations[owner] = registration
+      if (decision != WorkoutSensorArbitrator.Decision.ACTIVATE) {
+        return
+      }
+      activateRegistrationLocked(registration)
+    }
+  }
+
+  @SuppressLint("MissingPermission")
+  private fun activateRegistrationLocked(registration: ActiveSensorRegistration) {
+    stopHardwareListenersOnlyLocked()
+    WorkoutSensorArbitrator.ownerToSnapshotOnSwitch(
+      currentActiveOwner = currentActiveOwner,
+      nextOwner = registration.owner,
+      stillRegisteredOwners = activeRegistrations.keys.toSet()
+    )?.let { preemptedOwner ->
+      activeRegistrations[preemptedOwner]?.let { existing ->
+        activeRegistrations[preemptedOwner] = existing.copy(
+          accumulators = SensorAccumulators(
+            accumulatedDistanceMeters = accumulatedDistanceMeters,
+            accumulatedCalories = accumulatedCalories,
+            reportedCalories = reportedCalories
+          )
+        )
+      }
+    }
+    currentActiveOwner = registration.owner
+    WorkoutSensorForegroundService.start(context, registration.enableGps, registration.ongoingConfig)
+    val sessionId = registration.sessionId
+    val exerciseEntryIdProvider = registration.exerciseEntryIdProvider
+    val enableGps = registration.enableGps
+    val indoorStrideMeters = registration.indoorStrideMeters
+    val sendAsRecordingHr = registration.sendAsRecordingHr
+    val onHeartRate = registration.onHeartRate
+    val onCalories = registration.onCalories
+    val onDistance = registration.onDistance
+    val onLocationPoint = registration.onLocationPoint
     pendingHrSamples.clear()
     lastLocation = null
-    accumulatedDistanceMeters = 0.0
-    accumulatedCalories = 0.0
-    reportedCalories = 0.0
+    accumulatedDistanceMeters = registration.accumulators.accumulatedDistanceMeters
+    accumulatedCalories = registration.accumulators.accumulatedCalories
+    reportedCalories = registration.accumulators.reportedCalories
     latestHrBpm = null
     _gpsAccuracyMeters.value = null
     _currentSpeedMps.value = 0.0
@@ -2434,7 +2585,7 @@ class WatchSensorsController(
     }
   }
 
-  fun stopWorkoutSensors() {
+  private fun stopHardwareListenersOnlyLocked() {
     batchFlushJob?.cancel()
     batchFlushJob = null
     calorieTickerJob?.cancel()
@@ -2463,9 +2614,68 @@ class WatchSensorsController(
     _gpsAccuracyMeters.value = null
     _currentSpeedMps.value = 0.0
     lastSpeedUpdateMs = 0L
-    WorkoutSensorForegroundService.stop(context)
+  }
+
+  fun stopWorkoutSensors(owner: WorkoutSensorOwner? = null) {
+    synchronized(ownerLock) {
+      if (owner == null) {
+        activeRegistrations.clear()
+        currentActiveOwner = null
+        stopHardwareListenersOnlyLocked()
+        WorkoutSensorForegroundService.stop(context)
+        return
+      }
+      val (decision, nextOwner) = WorkoutSensorArbitrator.onStopDecision(
+        caller = owner,
+        activeOwnersBefore = activeRegistrations.keys.toSet()
+      )
+      activeRegistrations.remove(owner)
+      when (decision) {
+        WorkoutSensorArbitrator.Decision.NOOP -> return
+        WorkoutSensorArbitrator.Decision.STOP_ALL -> {
+          currentActiveOwner = null
+          stopHardwareListenersOnlyLocked()
+          WorkoutSensorForegroundService.stop(context)
+        }
+        WorkoutSensorArbitrator.Decision.HANDOFF -> {
+          val nextRegistration = nextOwner?.let { activeRegistrations[it] }
+          if (nextRegistration != null) {
+            activateRegistrationLocked(nextRegistration)
+          } else {
+            currentActiveOwner = null
+            stopHardwareListenersOnlyLocked()
+            WorkoutSensorForegroundService.stop(context)
+          }
+        }
+        WorkoutSensorArbitrator.Decision.ACTIVATE,
+        WorkoutSensorArbitrator.Decision.DEFERRED -> Unit
+      }
+    }
+  }
+
+  fun updateWorkoutOngoingStatus(owner: WorkoutSensorOwner, ongoingConfig: WorkoutOngoingConfig) {
+    synchronized(ownerLock) {
+      val existing = activeRegistrations[owner]
+      if (existing != null) {
+        activeRegistrations[owner] = existing.copy(ongoingConfig = ongoingConfig)
+      }
+      if (!WorkoutSensorArbitrator.shouldApplyStatusUpdate(owner, activeRegistrations.keys.toSet())) {
+        return
+      }
+      WorkoutSensorForegroundService.updateStatus(context, ongoingConfig)
+    }
   }
 }
+
+/**
+ * Metadata rendered in the active workout notification and Wear OS [OngoingActivity] chip.
+ */
+data class WorkoutOngoingConfig(
+  val label: String,
+  val startedAtEpochMs: Long,
+  val isPaused: Boolean = false,
+  val excludedPausedMs: Long = 0L
+)
 
 class WorkoutSensorForegroundService : Service() {
   private var wakeLock: PowerManager.WakeLock? = null
@@ -2473,96 +2683,259 @@ class WorkoutSensorForegroundService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    if (intent?.action == ACTION_STOP) {
-      stopForegroundService()
+    if (intent == null || intent.action == ACTION_STOP) {
+      stopForegroundService(startId)
       return START_NOT_STICKY
     }
-    val enableGps = intent?.getBooleanExtra(EXTRA_ENABLE_GPS, false) ?: false
-    if (!promoteToForeground(enableGps)) {
+    val enableGpsFromIntent = intent.getBooleanExtra(EXTRA_ENABLE_GPS, false)
+    val intentGeneration = intent.getLongExtra(EXTRA_SESSION_GENERATION, -1L)
+    val requiresForeground = intent.getBooleanExtra(EXTRA_REQUIRES_FOREGROUND, true)
+    val snapshot = synchronized(stateLock) {
+      pendingStartCount = (pendingStartCount - 1).coerceAtLeast(0)
+      val cfg = activeOngoingConfig
+      if (isSupersededStartCommand(intentGeneration, cfg != null, sessionGeneration) || cfg == null) {
+        null
+      } else {
+        ActiveSessionSnapshot(activeEnableGps, cfg, sessionGeneration)
+      }
+    }
+    if (snapshot == null) {
+      // stop() ran or a newer workout superseded this queued service start before
+      // onStartCommand() fired. Only perform the brief startForeground() handshake when the
+      // caller had to use startForegroundService() (so Android never throws
+      // ForegroundServiceDidNotStartInTimeException), using a generic non-session notification
+      // so retired account labels are never briefly displayed, then tear down when no newer start
+      // is pending and re-post any replacement fallback workout notification.
+      val transientPromoted = if (requiresForeground) {
+        completeTransientForegroundHandshake(
+          config = null,
+          computedFgsType = computeForegroundServiceTypes(this, enableGpsFromIntent)
+        )
+      } else {
+        false
+      }
+      var wasPreviouslyPromoted = false
+      val (shouldTeardownSuperseded, fallbackSnapshot) = synchronized(stateLock) {
+        if (pendingStartCount > 0) {
+          Pair(false, null)
+        } else {
+          wasPreviouslyPromoted = isForegroundPromoted
+          isForegroundPromoted = false
+          val cfg = activeOngoingConfig
+          val fallback = if (cfg != null && shouldRepostFallbackAfterTeardown(
+              hasActiveConfig = true,
+              isPromoted = false,
+              pendingStartCount = 0
+            )
+          ) {
+            ActiveSessionSnapshot(activeEnableGps, cfg, sessionGeneration)
+          } else {
+            null
+          }
+          Pair(true, fallback)
+        }
+      }
+      if (shouldTeardownSuperseded) {
+        releaseWakeLock()
+        if (transientPromoted || wasPreviouslyPromoted) {
+          try {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+          } catch (_: Throwable) {}
+        }
+        synchronized(stateLock) {
+          if (activeOngoingConfig == null) {
+            try {
+              NotificationManagerCompat.from(applicationContext).cancel(NOTIFICATION_ID)
+            } catch (_: Throwable) {}
+          }
+        }
+        stopSelf(startId)
+        if (fallbackSnapshot != null) {
+          postFallbackOngoingNotification(
+            applicationContext,
+            fallbackSnapshot.config,
+            fallbackSnapshot.generation
+          )
+        }
+      }
+      return START_NOT_STICKY
+    }
+    if (!promoteToForeground(snapshot.enableGps, snapshot.config, snapshot.generation, startId, requiresForeground)) {
+      return START_NOT_STICKY
+    }
+    val stillActive = synchronized(stateLock) {
+      val active = isOngoingSessionActive(
+        activeOngoingConfig != null,
+        snapshot.generation,
+        sessionGeneration
+      )
+      if (active) {
+        isForegroundPromoted = true
+      }
+      active
+    }
+    if (!stillActive) {
+      stopForegroundService(startId)
       return START_NOT_STICKY
     }
     acquireWakeLock()
-    return START_STICKY
+    return START_NOT_STICKY
+  }
+
+  override fun onTimeout(startId: Int) {
+    handleShortServiceTimeout(startId)
+  }
+
+  override fun onTimeout(startId: Int, fgsType: Int) {
+    handleShortServiceTimeout(startId)
+  }
+
+  private fun handleShortServiceTimeout(startId: Int) {
+    val fallbackSnapshot = synchronized(stateLock) {
+      isForegroundPromoted = false
+      val cfg = activeOngoingConfig
+      if (cfg != null && pendingStartCount == 0) {
+        ActiveSessionSnapshot(activeEnableGps, cfg, sessionGeneration)
+      } else {
+        null
+      }
+    }
+    releaseWakeLock()
+    try {
+      ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    } catch (_: Throwable) {}
+    stopSelf(startId)
+    if (fallbackSnapshot != null) {
+      postFallbackOngoingNotification(
+        applicationContext,
+        fallbackSnapshot.config,
+        fallbackSnapshot.generation
+      )
+    }
   }
 
   override fun onDestroy() {
     releaseWakeLock()
+    val fallbackSnapshot = synchronized(stateLock) {
+      isForegroundPromoted = false
+      val cfg = activeOngoingConfig
+      if (cfg != null && shouldRepostFallbackAfterTeardown(
+          hasActiveConfig = true,
+          isPromoted = false,
+          pendingStartCount = pendingStartCount
+        )
+      ) {
+        ActiveSessionSnapshot(activeEnableGps, cfg, sessionGeneration)
+      } else {
+        null
+      }
+    }
+    if (fallbackSnapshot != null) {
+      postFallbackOngoingNotification(
+        applicationContext,
+        fallbackSnapshot.config,
+        fallbackSnapshot.generation
+      )
+    }
     super.onDestroy()
   }
 
-  private fun promoteToForeground(enableGps: Boolean): Boolean {
+  private fun completeTransientForegroundHandshake(
+    config: WorkoutOngoingConfig?,
+    computedFgsType: Int
+  ): Boolean {
+    val primaryType = transientHandshakeForegroundType(Build.VERSION.SDK_INT, computedFgsType)
+    runCatching { ensureNotificationChannel(this) }
+    val notification = if (config != null) {
+      runCatching { buildWorkoutNotification(this, config) }
+        .getOrElse { buildMinimalTransientNotification(this) }
+    } else {
+      buildMinimalTransientNotification(this)
+    }
     return try {
-      val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
-        val channel = NotificationChannel(
-          CHANNEL_ID,
-          getString(R.string.notification_channel_workout_tracking),
-          NotificationManager.IMPORTANCE_LOW
-        ).apply {
-          setShowBadge(false)
-        }
-        nm.createNotificationChannel(channel)
-      }
-      val launchIntent = Intent(this, MainActivity::class.java).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-      }
-      val pi = PendingIntent.getActivity(
-        this,
-        0,
-        launchIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-      )
-      val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        Notification.Builder(this, CHANNEL_ID)
-      } else {
-        @Suppress("DEPRECATION")
-        Notification.Builder(this)
-      }
-      val notification = builder
-        .setContentTitle(getString(R.string.app_name))
-        .setContentText(
-          if (enableGps) getString(R.string.notification_recording_run_hr)
-          else getString(R.string.notification_recording_workout)
-        )
-        .setSmallIcon(android.R.drawable.ic_menu_compass)
-        .setContentIntent(pi)
-        .setOngoing(true)
-        .build()
-
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        var fgsType = 0
-        val hasSensors = ContextCompat.checkSelfPermission(
-          this,
-          Manifest.permission.BODY_SENSORS
-        ) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(
-          this,
-          Manifest.permission.ACTIVITY_RECOGNITION
-        ) == PackageManager.PERMISSION_GRANTED
-        if (hasSensors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-          fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
-        }
-        val hasLocation = ContextCompat.checkSelfPermission(
-          this,
-          Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(
-          this,
-          Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        if (enableGps && hasLocation) {
-          fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-        }
-        if (fgsType != 0) {
-          startForeground(NOTIFICATION_ID, notification, fgsType)
+      try {
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, primaryType)
+        true
+      } catch (t: Throwable) {
+        if (
+          Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+          primaryType != ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
+        ) {
+          ServiceCompat.startForeground(
+            this,
+            NOTIFICATION_ID,
+            notification,
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
+          )
+          true
         } else {
-          startForeground(NOTIFICATION_ID, notification)
+          throw t
         }
-      } else {
-        startForeground(NOTIFICATION_ID, notification)
       }
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun demoteAndFallback(
+    ongoingConfig: WorkoutOngoingConfig,
+    generation: Long,
+    startId: Int,
+    requiresForeground: Boolean
+  ) {
+    var wasPreviouslyPromoted = false
+    val shouldSelfStop = synchronized(stateLock) {
+      wasPreviouslyPromoted = isForegroundPromoted
+      if (sessionGeneration == generation) {
+        isForegroundPromoted = false
+      }
+      pendingStartCount == 0
+    }
+    val transientPromoted = if (requiresForeground) {
+      // Fulfill Android's startForegroundService() contract via a transient SHORT_SERVICE
+      // handshake and immediately demote so the service never stays running as SHORT_SERVICE.
+      completeTransientForegroundHandshake(
+        config = ongoingConfig,
+        computedFgsType = 0
+      )
+    } else {
+      false
+    }
+    if (transientPromoted || wasPreviouslyPromoted) {
+      try {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+      } catch (_: Throwable) {}
+    }
+    releaseWakeLock()
+    if (shouldSelfStop) {
+      stopSelf(startId)
+    }
+    postFallbackOngoingNotification(applicationContext, ongoingConfig, generation)
+  }
+
+  private fun promoteToForeground(
+    enableGps: Boolean,
+    ongoingConfig: WorkoutOngoingConfig,
+    generation: Long,
+    startId: Int,
+    requiresForeground: Boolean
+  ): Boolean {
+    return try {
+      val fgsType = computeForegroundServiceTypes(this, enableGps)
+      if (!canStartForegroundService(Build.VERSION.SDK_INT, fgsType)) {
+        demoteAndFallback(ongoingConfig, generation, startId, requiresForeground)
+        return false
+      }
+      ensureNotificationChannel(this)
+      val notification = buildWorkoutNotification(this, ongoingConfig)
+      ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
       true
     } catch (_: Throwable) {
-      releaseWakeLock()
-      stopSelf()
+      // On API 34+, startForeground can still throw SecurityException if permissions or system
+      // toggles change mid-flight. Satisfy any pending startForegroundService() contract via a
+      // transient SHORT_SERVICE handshake, demote immediately, and preserve the OngoingActivity
+      // chip via direct notification while this workout session remains active.
+      demoteAndFallback(ongoingConfig, generation, startId, requiresForeground)
       false
     }
   }
@@ -2588,42 +2961,533 @@ class WorkoutSensorForegroundService : Service() {
     wakeLock = null
   }
 
-  private fun stopForegroundService() {
+  private fun stopForegroundService(startId: Int? = null) {
+    val (shouldDemote, shouldSelfStop) = synchronized(stateLock) {
+      if (activeOngoingConfig != null) {
+        Pair(false, false)
+      } else {
+        isForegroundPromoted = false
+        Pair(true, pendingStartCount == 0)
+      }
+    }
+    if (!shouldDemote) return
     releaseWakeLock()
     try {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        stopForeground(STOP_FOREGROUND_REMOVE)
-      } else {
-        @Suppress("DEPRECATION")
-        stopForeground(true)
-      }
+      ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
     } catch (_: Throwable) {}
-    stopSelf()
+    synchronized(stateLock) {
+      if (activeOngoingConfig == null) {
+        try {
+          NotificationManagerCompat.from(applicationContext).cancel(NOTIFICATION_ID)
+        } catch (_: Throwable) {}
+      }
+    }
+    if (shouldSelfStop) {
+      if (startId != null) {
+        stopSelf(startId)
+      } else {
+        stopSelf()
+      }
+    }
   }
 
+  internal enum class ForegroundState {
+    IDLE,
+    PENDING,
+    PROMOTED
+  }
+
+  private data class ActiveSessionSnapshot(
+    val enableGps: Boolean,
+    val config: WorkoutOngoingConfig,
+    val generation: Long
+  )
+
   companion object {
-    private const val CHANNEL_ID = "sparky_wear_workout_channel"
-    private const val NOTIFICATION_ID = 3052
+    internal const val CHANNEL_ID = "sparky_wear_workout_channel"
+    internal const val NOTIFICATION_ID = 3052
     private const val ACTION_START = "com.sparkyapps.sparkyfitness.wear.START_SENSORS"
     private const val ACTION_STOP = "com.sparkyapps.sparkyfitness.wear.STOP_SENSORS"
     private const val EXTRA_ENABLE_GPS = "enable_gps"
+    private const val EXTRA_SESSION_GENERATION = "ongoing_session_generation"
+    private const val EXTRA_REQUIRES_FOREGROUND = "ongoing_requires_foreground"
 
-    fun start(context: Context, enableGps: Boolean) {
+    private val stateLock = Any()
+    private var activeEnableGps: Boolean = false
+    private var activeOngoingConfig: WorkoutOngoingConfig? = null
+    private var sessionGeneration: Long = 0L
+    private var pendingStartCount: Int = 0
+    private var isForegroundPromoted: Boolean = false
+
+    internal fun resolveForegroundState(
+      pendingStartCount: Int,
+      isPromoted: Boolean
+    ): ForegroundState = when {
+      pendingStartCount > 0 -> ForegroundState.PENDING
+      isPromoted -> ForegroundState.PROMOTED
+      else -> ForegroundState.IDLE
+    }
+
+    /**
+     * Only call `Context.stopService()` once the service has completed `startForeground()`.
+     * Calling `stopService()` while a `startForegroundService()` promotion is still `PENDING`
+     * can tear down the unpromoted service record on Android 12–15 and trigger
+     * `ForegroundServiceDidNotStartInTimeException`; when `PENDING`, `onStartCommand()` observes
+     * `activeOngoingConfig == null`, completes the brief `startForeground()` handshake, and stops.
+     */
+    internal fun shouldStopServiceDirectly(foregroundState: ForegroundState): Boolean =
+      foregroundState == ForegroundState.PROMOTED
+
+    internal fun isSupersededStartCommand(
+      intentGeneration: Long,
+      hasActiveConfig: Boolean,
+      currentGeneration: Long
+    ): Boolean = !hasActiveConfig || (intentGeneration >= 0L && intentGeneration != currentGeneration)
+
+    internal fun shouldRepostFallbackAfterTeardown(
+      hasActiveConfig: Boolean,
+      isPromoted: Boolean,
+      pendingStartCount: Int
+    ): Boolean = hasActiveConfig && !isPromoted && pendingStartCount == 0
+
+    internal fun shouldRetryForegroundPromotion(
+      hasActiveConfig: Boolean,
+      foregroundState: ForegroundState,
+      canStartFgs: Boolean
+    ): Boolean = hasActiveConfig && foregroundState == ForegroundState.IDLE && canStartFgs
+
+    internal fun isOngoingSessionActive(
+      hasActiveConfig: Boolean,
+      expectedGeneration: Long,
+      currentGeneration: Long
+    ): Boolean = hasActiveConfig && expectedGeneration == currentGeneration
+
+    /**
+     * Converts a wall-clock workout start timestamp (`System.currentTimeMillis()`) into the
+     * monotonic `SystemClock.elapsedRealtime()` origin expected by [Status.StopwatchPart],
+     * accounting for excluded pause durations and future wall-clock skew while preserving
+     * signed pre-boot origins (supported by `wear-ongoing` `TimerStatusPart`).
+     */
+    internal fun computeElapsedRealtimeStartMs(
+      startedAtEpochMs: Long,
+      nowEpochMs: Long,
+      nowElapsedRealtimeMs: Long,
+      excludedPausedMs: Long = 0L
+    ): Long {
+      val safeNowElapsed = nowElapsedRealtimeMs.coerceAtLeast(0L)
+      if (startedAtEpochMs <= 0L) return safeNowElapsed
+      val safeExcluded = excludedPausedMs.coerceAtLeast(0L)
+      val effectiveElapsedMs = (nowEpochMs - startedAtEpochMs - safeExcluded).coerceAtLeast(0L)
+      return safeNowElapsed - effectiveElapsedMs
+    }
+
+    internal fun computeForegroundServiceTypes(
+      sdkInt: Int,
+      enableGps: Boolean,
+      hasBodySensors: Boolean,
+      hasActivityRecognition: Boolean,
+      hasFineLocation: Boolean,
+      hasCoarseLocation: Boolean,
+      isLocationEnabled: Boolean = true
+    ): Int {
+      if (sdkInt < Build.VERSION_CODES.Q) return 0
+      var fgsType = 0
+      val hasSensors = hasBodySensors || hasActivityRecognition
+      if (hasSensors && sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+      }
+      val hasLocation = hasFineLocation || hasCoarseLocation
+      if (enableGps && hasLocation && isLocationEnabled) {
+        fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+      }
+      return fgsType
+    }
+
+    fun computeForegroundServiceTypes(context: Context, enableGps: Boolean): Int {
+      val appCtx = context.applicationContext
+      val hasBodySensors = ContextCompat.checkSelfPermission(
+        appCtx,
+        Manifest.permission.BODY_SENSORS
+      ) == PackageManager.PERMISSION_GRANTED
+      val hasActivityRecognition = ContextCompat.checkSelfPermission(
+        appCtx,
+        Manifest.permission.ACTIVITY_RECOGNITION
+      ) == PackageManager.PERMISSION_GRANTED
+      val hasFineLocation = ContextCompat.checkSelfPermission(
+        appCtx,
+        Manifest.permission.ACCESS_FINE_LOCATION
+      ) == PackageManager.PERMISSION_GRANTED
+      val hasCoarseLocation = ContextCompat.checkSelfPermission(
+        appCtx,
+        Manifest.permission.ACCESS_COARSE_LOCATION
+      ) == PackageManager.PERMISSION_GRANTED
+      val locationManager = appCtx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+      val isLocationEnabled = locationManager != null &&
+        LocationManagerCompat.isLocationEnabled(locationManager)
+      return computeForegroundServiceTypes(
+        sdkInt = Build.VERSION.SDK_INT,
+        enableGps = enableGps,
+        hasBodySensors = hasBodySensors,
+        hasActivityRecognition = hasActivityRecognition,
+        hasFineLocation = hasFineLocation,
+        hasCoarseLocation = hasCoarseLocation,
+        isLocationEnabled = isLocationEnabled
+      )
+    }
+
+    /**
+     * On Android 14+ (API 34+), starting a foreground service declared with `health|location`
+     * without any granted qualifying permission (`fgsType == 0`) fails with a FGS type/security
+     * exception. Calling `startForegroundService()` without promoting to foreground also triggers
+     * `ForegroundServiceDidNotStartInTimeException`, so callers must gate on this helper first.
+     */
+    internal fun canStartForegroundService(sdkInt: Int, fgsType: Int): Boolean =
+      sdkInt < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || fgsType != 0
+
+    /**
+     * Resolves the foreground service type to pass to `ServiceCompat.startForeground()` for a
+     * transient `startForegroundService()` handshake when no long-running workout FGS type
+     * (`health` / `location`) is available on API 34+ (e.g. Location Services turned off
+     * mid-IPC). Returns [ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE] on API 34+ so
+     * Android's foreground-start contract is fulfilled before immediately demoting and stopping.
+     */
+    internal fun transientHandshakeForegroundType(sdkInt: Int, computedFgsType: Int): Int =
+      when {
+        computedFgsType != 0 -> computedFgsType
+        sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
+        else -> 0
+      }
+
+    @StringRes
+    internal fun ongoingContentDescriptionRes(isPaused: Boolean): Int =
+      if (isPaused) {
+        R.string.ongoing_activity_workout_paused_cd
+      } else {
+        R.string.ongoing_activity_workout_cd
+      }
+
+    @StringRes
+    internal fun workoutNotificationTextRes(isPaused: Boolean): Int =
+      if (isPaused) {
+        R.string.notification_workout_paused
+      } else {
+        R.string.notification_recording_workout
+      }
+
+    internal fun canPostNotifications(
+      sdkInt: Int,
+      hasPostNotificationsPermission: Boolean
+    ): Boolean = sdkInt < Build.VERSION_CODES.TIRAMISU || hasPostNotificationsPermission
+
+    private fun canPostNotifications(context: Context): Boolean {
+      val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ContextCompat.checkSelfPermission(
+          context,
+          Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+      } else {
+        true
+      }
+      return canPostNotifications(Build.VERSION.SDK_INT, granted)
+    }
+
+    private fun ensureNotificationChannel(context: Context) {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+      val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        ?: return
+      val channel = NotificationChannel(
+        CHANNEL_ID,
+        context.getString(R.string.notification_channel_workout_tracking),
+        NotificationManager.IMPORTANCE_LOW
+      ).apply {
+        setShowBadge(false)
+      }
+      nm.createNotificationChannel(channel)
+    }
+
+    private fun buildOngoingStatus(context: Context, config: WorkoutOngoingConfig): Status {
+      val safeLabel = config.label.takeIf { it.isNotBlank() }
+        ?: context.getString(R.string.workout_new_fallback_title)
+      return if (config.isPaused) {
+        Status.Builder()
+          .addTemplate("#type# · #state#")
+          .addTemplate("#state#")
+          .addPart("type", Status.TextPart(safeLabel))
+          .addPart("state", Status.TextPart(context.getString(R.string.workout_new_paused)))
+          .build()
+      } else {
+        val elapsedStartMs = computeElapsedRealtimeStartMs(
+          startedAtEpochMs = config.startedAtEpochMs,
+          nowEpochMs = System.currentTimeMillis(),
+          nowElapsedRealtimeMs = SystemClock.elapsedRealtime(),
+          excludedPausedMs = config.excludedPausedMs
+        )
+        Status.Builder()
+          .addTemplate("#type# #time#")
+          .addTemplate("#time#")
+          .addPart("type", Status.TextPart(safeLabel))
+          .addPart("time", Status.StopwatchPart(elapsedStartMs))
+          .build()
+      }
+    }
+
+    /**
+     * Minimal non-session notification used solely to satisfy Android's transient
+     * `startForegroundService()` handshake on retired/superseded commands or when constructing
+     * the full OngoingActivity notification fails—never includes workout labels or actions.
+     */
+    private fun buildMinimalTransientNotification(context: Context): Notification {
+      val appCtx = context.applicationContext
+      return NotificationCompat.Builder(appCtx, CHANNEL_ID)
+        .setContentTitle(appCtx.getString(R.string.app_name))
+        .setContentText(appCtx.getString(R.string.notification_recording_workout))
+        .setSmallIcon(R.drawable.ic_tile_exercise)
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setCategory(NotificationCompat.CATEGORY_WORKOUT)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .build()
+    }
+
+    private fun buildWorkoutNotification(
+      context: Context,
+      config: WorkoutOngoingConfig
+    ): Notification {
+      val appCtx = context.applicationContext
+      val safeLabel = config.label.takeIf { it.isNotBlank() }
+        ?: appCtx.getString(R.string.workout_new_fallback_title)
+      val launchIntent = Intent(appCtx, MainActivity::class.java).apply {
+        putExtra("target_page", WatchPage.WORKOUT.key)
+        addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+      }
+      val touchPendingIntent = PendingIntent.getActivity(
+        appCtx,
+        NOTIFICATION_ID,
+        launchIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+      )
+      val contentText = if (config.isPaused) {
+        appCtx.getString(workoutNotificationTextRes(isPaused = true), safeLabel)
+      } else {
+        appCtx.getString(workoutNotificationTextRes(isPaused = false))
+      }
+      // Redacted lock-screen version avoids exposing custom user-defined workout names when
+      // the watch is configured to hide sensitive notification content while locked.
+      val publicNotification = NotificationCompat.Builder(appCtx, CHANNEL_ID)
+        .setContentTitle(appCtx.getString(R.string.app_name))
+        .setContentText(appCtx.getString(R.string.notification_recording_workout))
+        .setSmallIcon(R.drawable.ic_tile_exercise)
+        .setOngoing(true)
+        .setCategory(NotificationCompat.CATEGORY_WORKOUT)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .build()
+
+      val notificationBuilder = NotificationCompat.Builder(appCtx, CHANNEL_ID)
+        .setContentTitle(appCtx.getString(R.string.app_name))
+        .setContentText(contentText)
+        .setSmallIcon(R.drawable.ic_tile_exercise)
+        .setContentIntent(touchPendingIntent)
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setCategory(NotificationCompat.CATEGORY_WORKOUT)
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .setPublicVersion(publicNotification)
+
+      val ongoingActivity = OngoingActivity.Builder(appCtx, NOTIFICATION_ID, notificationBuilder)
+        .setStaticIcon(R.drawable.ic_tile_exercise)
+        .setTouchIntent(touchPendingIntent)
+        .setCategory(NotificationCompat.CATEGORY_WORKOUT)
+        .setContentDescription(appCtx.getString(ongoingContentDescriptionRes(config.isPaused), safeLabel))
+        .setStatus(buildOngoingStatus(appCtx, config))
+        .build()
+      ongoingActivity.apply(appCtx)
+
+      return notificationBuilder.build()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun postFallbackOngoingNotification(
+      appCtx: Context,
+      config: WorkoutOngoingConfig,
+      generation: Long
+    ) {
+      if (!canPostNotifications(appCtx)) return
       try {
-        val appCtx = context.applicationContext
-        val intent = Intent(appCtx, WorkoutSensorForegroundService::class.java).apply {
-          action = ACTION_START
-          putExtra(EXTRA_ENABLE_GPS, enableGps)
+        ensureNotificationChannel(appCtx)
+        val notification = buildWorkoutNotification(appCtx, config)
+        synchronized(stateLock) {
+          if (!isOngoingSessionActive(activeOngoingConfig != null, generation, sessionGeneration)) {
+            return
+          }
+          NotificationManagerCompat.from(appCtx).notify(NOTIFICATION_ID, notification)
         }
-        ContextCompat.startForegroundService(appCtx, intent)
       } catch (_: Throwable) {}
     }
 
-    fun stop(context: Context) {
+    fun start(
+      context: Context,
+      enableGps: Boolean,
+      ongoingConfig: WorkoutOngoingConfig = WorkoutOngoingConfig(
+        label = context.applicationContext.getString(R.string.workout_new_fallback_title),
+        startedAtEpochMs = System.currentTimeMillis()
+      )
+    ) {
+      startInternal(
+        appCtx = context.applicationContext,
+        enableGps = enableGps,
+        ongoingConfig = ongoingConfig,
+        retryOnlyForGeneration = null
+      )
+    }
+
+    private fun startInternal(
+      appCtx: Context,
+      enableGps: Boolean,
+      ongoingConfig: WorkoutOngoingConfig,
+      retryOnlyForGeneration: Long?
+    ) {
+      val fgsType = computeForegroundServiceTypes(appCtx, enableGps)
+      val canStartFgs = canStartForegroundService(Build.VERSION.SDK_INT, fgsType)
+      val generation: Long
+      var stopStalePromotedService = false
+      synchronized(stateLock) {
+        if (retryOnlyForGeneration != null) {
+          val fgState = resolveForegroundState(pendingStartCount, isForegroundPromoted)
+          if (
+            !isOngoingSessionActive(activeOngoingConfig != null, retryOnlyForGeneration, sessionGeneration) ||
+            !shouldRetryForegroundPromotion(hasActiveConfig = true, foregroundState = fgState, canStartFgs = canStartFgs)
+          ) {
+            return
+          }
+        }
+        sessionGeneration += 1L
+        generation = sessionGeneration
+        activeEnableGps = enableGps
+        activeOngoingConfig = ongoingConfig
+        if (canStartFgs) {
+          pendingStartCount += 1
+        } else if (shouldStopServiceDirectly(resolveForegroundState(pendingStartCount, isForegroundPromoted))) {
+          isForegroundPromoted = false
+          stopStalePromotedService = true
+        }
+      }
+      if (canStartFgs) {
+        try {
+          val intent = Intent(appCtx, WorkoutSensorForegroundService::class.java).apply {
+            action = ACTION_START
+            putExtra(EXTRA_ENABLE_GPS, enableGps)
+            putExtra(EXTRA_SESSION_GENERATION, generation)
+            putExtra(EXTRA_REQUIRES_FOREGROUND, false)
+          }
+          val started = try {
+            // Prefer startService() when foregrounded so there is no fgRequired crash if a
+            // qualifying toggle (e.g. Location Services) changes before onStartCommand(); the
+            // service still promotes via ServiceCompat.startForeground() in onStartCommand().
+            appCtx.startService(intent)
+          } catch (_: IllegalStateException) {
+            // App is backgrounded on Android 8+: retry via startForegroundService().
+            intent.putExtra(EXTRA_REQUIRES_FOREGROUND, true)
+            appCtx.startForegroundService(intent)
+          }
+          if (started != null) {
+            return
+          }
+          synchronized(stateLock) {
+            pendingStartCount = (pendingStartCount - 1).coerceAtLeast(0)
+          }
+        } catch (_: Throwable) {
+          synchronized(stateLock) {
+            pendingStartCount = (pendingStartCount - 1).coerceAtLeast(0)
+          }
+          // Fall through to direct OngoingActivity notification if service start fails.
+        }
+      } else if (stopStalePromotedService) {
+        try {
+          appCtx.stopService(Intent(appCtx, WorkoutSensorForegroundService::class.java))
+        } catch (_: Throwable) {}
+      }
+      postFallbackOngoingNotification(appCtx, ongoingConfig, generation)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun updateStatus(context: Context, ongoingConfig: WorkoutOngoingConfig) {
+      val appCtx = context.applicationContext
+      val snapshot = synchronized(stateLock) {
+        if (activeOngoingConfig == null) return
+        activeOngoingConfig = ongoingConfig
+        ActiveSessionSnapshot(activeEnableGps, ongoingConfig, sessionGeneration)
+      }
+      if (!canPostNotifications(appCtx)) return
       try {
-        val appCtx = context.applicationContext
-        appCtx.stopService(Intent(appCtx, WorkoutSensorForegroundService::class.java))
+        ensureNotificationChannel(appCtx)
+        val notification = buildWorkoutNotification(appCtx, snapshot.config)
+        synchronized(stateLock) {
+          if (!isOngoingSessionActive(activeOngoingConfig != null, snapshot.generation, sessionGeneration)) {
+            return
+          }
+          NotificationManagerCompat.from(appCtx).notify(NOTIFICATION_ID, notification)
+        }
       } catch (_: Throwable) {}
+    }
+
+    /**
+     * Refreshes an active workout session after runtime permissions or foreground state change:
+     * - If the session is currently unpromoted ([ForegroundState.IDLE]) and now qualifies for FGS
+     *   promotion (e.g. `BODY_SENSORS` / `ACTIVITY_RECOGNITION` or Location was just granted, or
+     *   a prior background start failed), retries FGS promotion cleanly.
+     * - Otherwise, optionally re-posts the OngoingActivity notification when
+     *   [repostFallbackIfNotPromoted] is `true` (e.g. right after `POST_NOTIFICATIONS` is granted).
+     */
+    @SuppressLint("MissingPermission")
+    fun refreshIfActive(
+      context: Context,
+      repostFallbackIfNotPromoted: Boolean = true
+    ) {
+      val appCtx = context.applicationContext
+      val (snapshot, fgState) = synchronized(stateLock) {
+        val cfg = activeOngoingConfig ?: return
+        Pair(
+          ActiveSessionSnapshot(activeEnableGps, cfg, sessionGeneration),
+          resolveForegroundState(pendingStartCount, isForegroundPromoted)
+        )
+      }
+      val fgsType = computeForegroundServiceTypes(appCtx, snapshot.enableGps)
+      val canStartFgs = canStartForegroundService(Build.VERSION.SDK_INT, fgsType)
+      if (shouldRetryForegroundPromotion(hasActiveConfig = true, foregroundState = fgState, canStartFgs = canStartFgs)) {
+        startInternal(
+          appCtx = appCtx,
+          enableGps = snapshot.enableGps,
+          ongoingConfig = snapshot.config,
+          retryOnlyForGeneration = snapshot.generation
+        )
+        return
+      }
+      if (repostFallbackIfNotPromoted) {
+        postFallbackOngoingNotification(appCtx, snapshot.config, snapshot.generation)
+      }
+    }
+
+    fun stop(context: Context) {
+      val appCtx = context.applicationContext
+      val callStopService = synchronized(stateLock) {
+        sessionGeneration += 1L
+        activeOngoingConfig = null
+        try {
+          NotificationManagerCompat.from(appCtx).cancel(NOTIFICATION_ID)
+        } catch (_: Throwable) {}
+        val fgState = resolveForegroundState(pendingStartCount, isForegroundPromoted)
+        val directStop = shouldStopServiceDirectly(fgState)
+        if (directStop) {
+          isForegroundPromoted = false
+        }
+        directStop
+      }
+      if (callStopService) {
+        try {
+          appCtx.stopService(Intent(appCtx, WorkoutSensorForegroundService::class.java))
+        } catch (_: Throwable) {}
+      }
     }
   }
 }

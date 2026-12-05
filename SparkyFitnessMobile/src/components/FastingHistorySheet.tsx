@@ -20,7 +20,11 @@ import Toast from 'react-native-toast-message';
 
 import Icon from './Icon';
 import { DeleteRowAction } from './SwipeableDeleteRow';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import FastingEditSheet, { type FastingEditSheetRef } from './FastingEditSheet';
 import { FastingProtocolBadge } from './FastingSharedComponents';
 import { useFastingHistory, useDeleteFast } from '../hooks/useFasting';
@@ -118,6 +122,7 @@ const FastingHistorySheet = forwardRef<FastingHistorySheetRef>(
   (_props, ref) => {
     const { t } = useTranslation();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
+    const { sheetStyle } = useSheetEdgeInsets();
     const editSheetRef = useRef<FastingEditSheetRef>(null);
 
     const [limit, setLimit] = useState(PAGE_SIZE);
@@ -191,6 +196,7 @@ const FastingHistorySheet = forwardRef<FastingHistorySheetRef>(
       <>
         <BottomSheetModal
           ref={bottomSheetRef}
+          style={sheetStyle}
           enableDynamicSizing
           backdropComponent={renderBackdrop}
           containerComponent={sheetContainer}

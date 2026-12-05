@@ -96,17 +96,23 @@ const MealManagement: React.FC = () => {
   const [showRecipeImport, setShowRecipeImport] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const parsedRecipe = recipeImportPreviewRequestSchema.safeParse({
-    providerId: searchParams.get('mealieProvider'),
-    recipeSlug: searchParams.get('mealieRecipe'),
+    providerId:
+      searchParams.get('recipeProvider') ?? searchParams.get('mealieProvider'),
+    recipeSlug:
+      searchParams.get('recipeSlug') ?? searchParams.get('mealieRecipe'),
   });
   const initialRecipe = parsedRecipe.success ? parsedRecipe.data : undefined;
   function closeRecipeImport() {
     setShowRecipeImport(false);
     if (
+      searchParams.has('recipeProvider') ||
+      searchParams.has('recipeSlug') ||
       searchParams.has('mealieProvider') ||
       searchParams.has('mealieRecipe')
     ) {
       const next = new URLSearchParams(searchParams);
+      next.delete('recipeProvider');
+      next.delete('recipeSlug');
       next.delete('mealieProvider');
       next.delete('mealieRecipe');
       setSearchParams(next, { replace: true });

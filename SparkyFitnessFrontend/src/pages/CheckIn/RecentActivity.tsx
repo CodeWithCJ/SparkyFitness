@@ -18,6 +18,17 @@ import { useTranslation } from 'react-i18next';
 import { CombinedMeasurement } from '@/types/checkin';
 import { formatWeight, formatHeight } from '@/utils/numberFormatting';
 import { healthMetricLabel } from '@/utils/healthMetricLabels';
+import { isRawSeriesCategory } from '@workspace/shared';
+import { rawSeriesSummary } from '@/utils/rawStressSeries';
+
+// Every row shows the day it belongs to (entry_date). Standard check-in values
+// and Daily custom measurements hold one value per day and their timestamp is
+// only when the row was last written (a sync rewrites every day in its range),
+// so they show no time (#3849).
+const isDayOnlyMeasurement = (measurement: CombinedMeasurement) =>
+  measurement.type === 'standard' ||
+  (measurement.type === 'custom' &&
+    measurement.custom_categories?.frequency?.toLowerCase() === 'daily');
 
 interface RecentActivityProps {
   convertMeasurement: (
@@ -69,7 +80,7 @@ export const RecentActivity: React.FC<RecentActivityProps> = ({
             {description ||
               t(
                 'checkIn.recentMeasurementsDescription',
-                'Your latest logs including measurements, completed fasts, and synced health data.'
+                'Your latest logged weight, body metrics, and custom categories.'
               )}
           </CardDescription>
         </CardHeader>
@@ -96,7 +107,12 @@ export const RecentActivity: React.FC<RecentActivityProps> = ({
                   const isConvertible = shouldConvertCustomMeasurement(
                     measurement.custom_categories.measurement_type
                   );
-                  if (isConvertible) {
+                  if (isRawSeriesCategory(measurement.custom_categories)) {
+                    // Only a row of a data series saved by hand reaches this
+                    // list (useCheckInLogic), kept so it can be deleted; it is
+                    // summarised, never printed.
+                    displayString = rawSeriesSummary(t, measurement.value);
+                  } else if (isConvertible) {
                     const isWeight =
                       measurement.custom_categories.measurement_type === 'kg' ||
                       measurement.custom_categories.measurement_type ===
@@ -198,10 +214,19 @@ export const RecentActivity: React.FC<RecentActivityProps> = ({
                             : measurementName}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {formatTime(measurement.entry_timestamp)} &middot;{' '}
-                          {formatDateInUserTimezone(
-                            measurement.entry_timestamp,
-                            'MMM d'
+                          {isDayOnlyMeasurement(measurement) ? (
+                            formatDateInUserTimezone(
+                              measurement.entry_date,
+                              'MMM d'
+                            )
+                          ) : (
+                            <>
+                              {formatTime(measurement.entry_timestamp)} &middot;{' '}
+                              {formatDateInUserTimezone(
+                                measurement.entry_date,
+                                'MMM d'
+                              )}
+                            </>
                           )}
                         </p>
                       </div>

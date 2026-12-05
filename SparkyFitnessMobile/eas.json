@@ -23,7 +23,8 @@
       },
       "autoIncrement": true,
       "android": {
-        "buildType": "app-bundle"
+        "buildType": "app-bundle",
+        "gradleCommand": ":app:bundleRelease --no-parallel --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process -PreactNativeArchitectures=armeabi-v7a,arm64-v8a"
       },
       "ios": {
         "resourceClass": "medium",

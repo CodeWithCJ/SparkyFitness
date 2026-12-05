@@ -26,6 +26,7 @@ import {
 import { CustomCategoriesResponse } from '@workspace/shared';
 import { formatHeight, formatWeight } from './unitConversions';
 import type { DailyCalorieBalanceRow } from '@workspace/shared';
+import { toCsvLine } from './csvLine';
 
 /**
  * The day's real calorie budget from a server-computed balance row.
@@ -52,11 +53,6 @@ export const effectiveCalorieGoal = (
   eatenCalories?: number
 ): number | undefined =>
   balance ? (eatenCalories ?? balance.eaten) + balance.remaining : undefined;
-
-interface StressDataPoint {
-  time: string;
-  stress_level: number;
-}
 
 interface NutrientTotals {
   calories?: number;
@@ -565,9 +561,7 @@ export const exportFoodDiary = async ({
         ]);
       });
 
-    const csvContent = [csvHeaders, ...csvRows]
-      .map((row) => row.map((cell) => `"${cell}"`).join(','))
-      .join('\n');
+    const csvContent = [csvHeaders, ...csvRows].map(toCsvLine).join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -701,11 +695,7 @@ export const exportExerciseEntries = async ({
       entry.exercises.secondary_muscles?.join(', ') || '',
     ]);
 
-    const csvContent = [csvHeaders, ...csvRows]
-      .map((row) =>
-        row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')
-      )
-      .join('\n');
+    const csvContent = [csvHeaders, ...csvRows].map(toCsvLine).join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -864,11 +854,7 @@ export const exportBodyMeasurements = async ({
           : '',
       ]);
 
-    const csvContent = [csvHeaders, ...csvRows]
-      .map((row) =>
-        row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')
-      )
-      .join('\n');
+    const csvContent = [csvHeaders, ...csvRows].map(toCsvLine).join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -979,9 +965,7 @@ export const exportCustomMeasurement = async ({
       ];
     });
 
-    const csvContent = [csvHeaders, ...csvRows]
-      .map((row) => row.map((cell) => `"${cell}"`).join(','))
-      .join('\n');
+    const csvContent = [csvHeaders, ...csvRows].map(toCsvLine).join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -1111,50 +1095,6 @@ export const formatCustomChartData = (
         notes: d.notes,
       };
     });
-  }
-};
-
-export const parseStressMeasurement = (
-  value: string | number
-): StressDataPoint[] => {
-  if (typeof value !== 'string') return [];
-
-  let cleaned = value.trim();
-
-  if (cleaned.startsWith('{"{') || cleaned.startsWith('{"{\\"')) {
-    cleaned = `[${cleaned.substring(1, cleaned.length - 1)}]`;
-  }
-
-  cleaned = cleaned.replace(/\\"/g, '"');
-
-  cleaned = cleaned.replace(/"(\{.*?\})"/g, '$1');
-
-  if (cleaned.match(/\}\s*\{/)) {
-    cleaned = `[${cleaned.replace(/\}\s*\{/g, '},{')}]`;
-  }
-
-  try {
-    const parsed: unknown = JSON.parse(cleaned);
-
-    if (Array.isArray(parsed)) {
-      const result: StressDataPoint[] = [];
-      parsed.forEach((val) => {
-        if (Array.isArray(val)) {
-          result.push(...(val as StressDataPoint[]));
-        } else if (typeof val === 'object' && val !== null) {
-          result.push(val as StressDataPoint);
-        }
-      });
-      return result;
-    }
-
-    if (typeof parsed === 'object' && parsed !== null) {
-      return [parsed as StressDataPoint];
-    }
-
-    return [];
-  } catch (error) {
-    return [];
   }
 };
 

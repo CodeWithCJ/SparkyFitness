@@ -6,6 +6,8 @@ import {
   isPlannedEntryRow,
   isWarmupSetType,
   RIR_MIN,
+  DEFAULT_AMRAP_BONUS_MULTIPLIER,
+  DEFAULT_DELOAD_PERCENT,
   decideAdaptiveAdjustment,
   shouldSuggestVariation,
   todayInZone,
@@ -58,6 +60,7 @@ import {
   workoutExerciseSchema,
   workoutExercisesSchema,
   workoutSetSchema,
+  dropNotSetFields,
   type WorkoutExerciseInput,
 } from './schemas/exercise.js';
 import { optionalDateSchema } from './schemas/common.js';
@@ -129,6 +132,10 @@ type WorkoutPresetExerciseRow = {
   increment_value?: number | null;
   equipment_brand?: string | null;
   ramp_increment?: number | null;
+  failures_allowed?: number | null;
+  deload_percent?: number | null;
+  amrap_bonus_reps?: number | null;
+  amrap_bonus_multiplier?: number | null;
   sets?: WorkoutPresetSetRow[] | null;
 };
 
@@ -147,6 +154,18 @@ function formatPresetProgression(ex: WorkoutPresetExerciseRow): string | null {
     parts.push(
       `increment_type ${ex.increment_type ?? 'weight'}`,
       `increment_value ${ex.increment_value}${unit}`
+    );
+  }
+  if (isSet(ex.failures_allowed)) {
+    parts.push(
+      `failures_allowed ${ex.failures_allowed}`,
+      `deload_percent ${ex.deload_percent ?? DEFAULT_DELOAD_PERCENT}`
+    );
+  }
+  if (isSet(ex.amrap_bonus_reps)) {
+    parts.push(
+      `amrap_bonus_reps ${ex.amrap_bonus_reps}`,
+      `amrap_bonus_multiplier ${ex.amrap_bonus_multiplier ?? DEFAULT_AMRAP_BONUS_MULTIPLIER}`
     );
   }
   return parts.join(', ');
@@ -273,24 +292,28 @@ interface ExerciseSetInput {
 
 // The set rows the exercise-entry repository expects: 1-based set_number plus
 // explicit nulls for absent fields (mirrors MCP's per-set INSERT defaults).
+// JSON-string sets skip the schema, so a blank value can still arrive here.
+const setValue = <T>(value: T | null | undefined) =>
+  typeof value === 'string' && value.trim() === '' ? null : (value ?? null);
+
 function toRepoSets(sets: ExerciseSetInput[]) {
   return sets.map((s, i) => ({
     set_number: i + 1,
-    set_type: s.set_type || 'Working Set',
-    reps: s.reps ?? null,
-    weight: s.weight ?? null,
+    set_type: setValue(s.set_type) || 'Working Set',
+    reps: setValue(s.reps),
+    weight: setValue(s.weight),
     // Sets may arrive as a JSON string that bypasses schema validation, so
     // round here to keep the integer-seconds duration column safe.
     duration: typeof s.duration === 'number' ? Math.round(s.duration) : null,
-    distance: s.distance ?? null,
-    rest_time: s.rest_time ?? null,
-    rpe: s.rpe ?? null,
+    distance: setValue(s.distance),
+    rest_time: setValue(s.rest_time),
+    rpe: setValue(s.rpe),
     // JSON-string sets skip the schema, so clamp to the column's range here.
     rir:
       typeof s.rir === 'number'
         ? Math.min(RIR_MAX, Math.max(RIR_MIN, s.rir))
         : null,
-    notes: s.notes ?? null,
+    notes: setValue(s.notes),
   }));
 }
 
@@ -682,6 +705,10 @@ const PRESET_PROGRESSION_KEYS = [
   'increment_value',
   'equipment_brand',
   'ramp_increment',
+  'failures_allowed',
+  'deload_percent',
+  'amrap_bonus_reps',
+  'amrap_bonus_multiplier',
 ] as const;
 
 type PresetProgressionSettings = Pick<
@@ -738,36 +765,24 @@ const LOG_ONLY_ITEM_KEYS = [
 ] as const;
 const LOG_ONLY_SET_KEYS = ['rpe', 'rir'] as const;
 
-// Models send null or "" for fields they don't use. On log_workout items and
-// sets both mean "not set": the strict schema would reject a null note or an
-// empty exercise_name next to an ID, and z.coerce turns a null or "" rir into
-// 0 (to failure).
-// null is dropped for any key, as the MCP route already does for arrays.
-// A blank string only for known keys: a blank "weigth" must still fail the
-// strict schema.
+// On log_workout items and sets, null and "" mean "not set" (see
+// dropNotSetFields): the strict schema would reject a null note or an empty
+// exercise_name next to an ID, and z.coerce turns a null or "" rir into 0.
 const WORKOUT_ITEM_KEYS = new Set(Object.keys(workoutExerciseSchema.shape));
 const WORKOUT_SET_KEYS = new Set(Object.keys(workoutSetSchema.shape));
 
 function dropNullFields(items: unknown): unknown {
   if (!Array.isArray(items)) return items;
-  const strip = (value: unknown, keys: Set<string>): unknown => {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      return value;
-    }
-    const copy = Object.fromEntries(
-      Object.entries(value).filter(
-        ([key, v]) =>
-          v !== null &&
-          !(keys.has(key) && typeof v === 'string' && v.trim() === '')
-      )
-    );
-    return copy;
-  };
   // Only items carry sets; a set is filtered without looking inside it.
   return items.map((item) => {
-    const copy = strip(item, WORKOUT_ITEM_KEYS) as Record<string, unknown>;
+    const copy = dropNotSetFields(item, WORKOUT_ITEM_KEYS) as Record<
+      string,
+      unknown
+    >;
     if (copy && Array.isArray(copy.sets)) {
-      copy.sets = copy.sets.map((set) => strip(set, WORKOUT_SET_KEYS));
+      copy.sets = copy.sets.map((set) =>
+        dropNotSetFields(set, WORKOUT_SET_KEYS)
+      );
     }
     return copy;
   });
@@ -1418,7 +1433,7 @@ Actions:
 - update_exercise_entry(entry_id, entry_date?, duration_minutes?, calories_burned?, notes?, distance?, avg_heart_rate?, steps?, sets?) — only the provided fields change; sets, when provided, replace all existing sets
 - delete_exercise_entry(entry_id)
 - get_exercise_details(exercise_id?|exercise_name?)
-- create_workout_preset(name, exercises, description?, is_public?, workout_format?, time_cap_seconds?) — exercises: array or JSON string of [{exercise_id, sets?:[{reps,weight,duration,distance,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?}]; items sharing the same superset_group are grouped as a superset; progression_mode/rep_goal/increment_type/increment_value (kg for weight) are between-session overload; ramp_increment (kg, may be negative) pre-fills each successive working set that much heavier within one session — e.g. "+10 lb per set" is 4.54 — distinct from between-session progression
+- create_workout_preset(name, exercises, description?, is_public?, workout_format?, time_cap_seconds?) — exercises: array or JSON string of [{exercise_id, sets?:[{reps,weight,duration,distance,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?}]; items sharing the same superset_group are grouped as a superset; progression_mode/rep_goal/increment_type/increment_value (kg for weight) are between-session overload; ramp_increment (kg, may be negative) pre-fills each successive working set that much heavier within one session — e.g. "+10 lb per set" is 4.54 — distinct from between-session progression
 - update_workout_preset(preset_id, confirmed, name?, description?, is_public?, workout_format?, time_cap_seconds?, exercises?) — only the provided fields change; exercises, when provided, REPLACES the entire exercise list (same shape as create_workout_preset), so call get_workout_preset first and include every exercise that should remain, not just the ones being changed. Progression and ramp fields left out on an exercise keep their current values; send null to clear one. confirmed=true is required to apply; without it the tool returns a prompt and does not change anything. Get the user's go-ahead first, especially if YOU decided what to change (e.g. "review my workouts and improve them").
 - delete_workout_preset(preset_id, confirmed) — permanently deletes the preset. confirmed=true is required; without it the tool returns a prompt and does not delete. Confirm with the user first.
 - get_exercise_progress(exercise_id?|exercise_name?, start_date?, end_date?, limit?, offset?) — returns paginated performance history per day. ${EXERCISE_PROGRESS_FIELDS}
@@ -1714,7 +1729,7 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                   parsedSets = undefined;
                 }
               } else {
-                parsedSets = args.sets;
+                parsedSets = args.sets ?? undefined;
               }
               let exerciseId = args.exercise_id;
               if (!exerciseId && args.exercise_name) {
@@ -2181,7 +2196,7 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                   return ERRORS.VALIDATION('Invalid JSON format for sets');
                 }
               } else {
-                parsedSets = args.sets;
+                parsedSets = args.sets ?? undefined;
               }
               try {
                 await exerciseService.updateExerciseEntry(

@@ -36,6 +36,10 @@ SparkyFitness es una plataforma autoalojada de seguimiento fitness compuesta por
 
 Almacena y gestiona los datos de salud en una infraestructura que tú controlas, sin depender de servicios de terceros.
 
+## Home Assistant
+
+Muestra las calorías, macros, entrenamientos y más de hoy en [Home Assistant](https://www.home-assistant.io/), y registra agua, medicación, cepillado y peso desde tus automatizaciones. Necesita un servidor SparkyFitness en funcionamiento y una clave de API. Consulta la [guía de configuración](https://codewithcj.github.io/SparkyFitness/features/home-assistant).
+
 ## Funciones principales
 
 - Seguimiento de nutrición, ejercicio, hidratación, sueño, ayuno, estado de ánimo y medidas corporales
@@ -99,13 +103,15 @@ SparkyFitness se integra con plataformas externas, wearables y bases de datos de
 
 ### Bases de datos de alimentos y nutrición
 
+En la aplicación hay trece proveedores disponibles: las bases de datos de abajo (excepto Nutritionix), además de Mealie y Tandoor en Gestores de recetas.
+
 - **Open Food Facts**
 - **USDA FoodData Central**
 - **CookTool** (ingredientes de referencia del USDA)
 - **NutrientGraph** (base de datos en grafo multilingüe con los conjuntos de datos del USDA y del CIQUAL francés)
 - **food-info.org** (panel de composición de alimentos)
 - **FatSecret**
-- **Nutritionix**
+- **Nutritionix** (heredado; sigue permitiendo búsquedas donde ya hay un proveedor Nutritionix activo; no se cuenta entre los 13)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

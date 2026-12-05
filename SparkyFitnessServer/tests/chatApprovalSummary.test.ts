@@ -219,6 +219,62 @@ it.each(['delete', 'delete_with_history'])(
     expect(foodRepository.getFoodEntryById).not.toHaveBeenCalled();
   }
 );
+it('names the foods merge_foods deletes and the one it keeps', async () => {
+  const names: Record<string, string> = {
+    keep: 'Greek Yogurt',
+    a: 'greek yogurt',
+    b: 'Greek-Yogurt',
+  };
+  vi.mocked(foodRepository.getFoodById).mockImplementation(
+    async (foodId: string) => ({ name: names[foodId] })
+  );
+  expect(
+    await getChatApprovalSummary(
+      'sparky_manage_food',
+      {
+        action: 'merge_foods',
+        keep_food_id: 'keep',
+        remove_food_ids: ['a', 'b'],
+      },
+      'owner'
+    )
+  ).toEqual({
+    text: 'Delete greek yogurt, Greek-Yogurt, merged into Greek Yogurt',
+    kind: 'delete',
+  });
+  // A comma-separated string counts every id, without the kept one.
+  expect(
+    await getChatApprovalSummary(
+      'sparky_manage_food',
+      {
+        action: 'merge_foods',
+        keep_food_id: 'keep',
+        remove_food_ids: 'a, b, c, keep, a',
+      },
+      'owner'
+    )
+  ).toEqual({
+    text: 'Delete greek yogurt, Greek-Yogurt, 1 other food, merged into Greek Yogurt',
+    kind: 'delete',
+  });
+});
+it('keeps the kept food in a merge_foods card with long names', async () => {
+  vi.mocked(foodRepository.getFoodById).mockImplementation(
+    async (foodId: string) => ({
+      name:
+        foodId === 'keep' ? 'Skyr' : `Very long product name ${'x'.repeat(80)}`,
+    })
+  );
+  const summary = await getChatApprovalSummary(
+    'sparky_manage_food',
+    { action: 'merge_foods', keep_food_id: 'keep', remove_food_ids: ['a'] },
+    'owner'
+  );
+  expect(summary?.text.length).toBeLessThanOrEqual(80);
+  expect(summary?.text).toMatch(
+    /^Delete Very long product name x+…, merged into Skyr$/
+  );
+});
 it('describes the diary entry for delete_entry with mixed IDs', async () => {
   vi.mocked(foodRepository.getFoodEntryById).mockResolvedValue({
     food_name: 'Diary eggs',

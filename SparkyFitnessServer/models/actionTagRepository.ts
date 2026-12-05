@@ -125,7 +125,7 @@ export async function createActionTag(
       `INSERT INTO action_tags (
          user_id, tag_code, label, action, ask_before_running, allow_amount_adjustment,
          allow_custom_timestamp, tap_to_log, preset_amounts, created_by_user_id
-       ) VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10::jsonb, $11)
+       ) VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9::jsonb, $10)
        RETURNING ${ACTION_TAG_COLUMNS}`,
       [
         userId,

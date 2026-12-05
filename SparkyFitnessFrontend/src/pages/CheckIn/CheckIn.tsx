@@ -24,7 +24,9 @@ import {
   Moon,
   Camera,
   HeartPulse,
+  Smile,
   Sparkles,
+  Gauge,
   type LucideIcon,
 } from 'lucide-react';
 import { filterByFeature, type FeatureKey } from '@workspace/shared';
@@ -32,6 +34,7 @@ import Tooth from '@/components/icons/Tooth';
 import { useTranslation } from 'react-i18next';
 import { MindfulnessSection } from './MindfulnessSection';
 import { OralCareSection } from './OralCareSection';
+import { BloodPressureSection } from './BloodPressureSection';
 import { FeatureRoute } from '@/components/FeatureRoute';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 
@@ -107,6 +110,10 @@ const CheckIn = () => {
 
   const activeTab = searchParams.get('tab') || 'measurements';
   const { isShown } = useWebFeatures();
+  // Mood shares the fasting tab, so the tab stays while fasting is off
+  // (Settings > Features): it is then named Mood and holds only the check-ins.
+  // Its id and `?tab=fasting` never change.
+  const showFasting = isShown('fasting');
 
   // A tab of an optional feature names it in `feature`; its button leaves
   // while that feature is off (Settings > Features).
@@ -123,19 +130,28 @@ const CheckIn = () => {
     },
     {
       id: 'fasting',
-      label: t('checkIn.tabs.fasting', 'Fasting & Mood'),
-      icon: Timer,
+      label: showFasting
+        ? t('checkIn.tabs.fasting', 'Fasting & Mood')
+        : t('checkIn.tabs.mood', 'Mood'),
+      icon: showFasting ? Timer : Smile,
     },
     {
       id: 'mindfulness',
       label: t('checkIn.tabs.mindfulness', 'Mindfulness'),
       icon: Sparkles,
+      feature: 'mindfulness',
     },
     {
       id: 'oralCare',
       label: t('checkIn.tabs.oralCare', 'Oral care'),
       icon: Tooth,
       feature: 'oralCare',
+    },
+    {
+      id: 'bloodPressure',
+      label: t('checkIn.tabs.bloodPressure', 'Blood pressure'),
+      icon: Gauge,
+      feature: 'bloodPressure',
     },
     {
       id: 'sleep',
@@ -226,22 +242,25 @@ const CheckIn = () => {
             onCreateCheckin={handleCreateMoodCheckin}
             onUpdateCheckin={handleUpdateMoodCheckin}
             onDeleteCheckin={handleDeleteMoodCheckin}
+            showFasting={showFasting}
           />
-          <RecentActivity
-            convertMeasurement={convertMeasurement}
-            convertWeight={convertWeight}
-            handleDeleteMeasurementClick={handleDeleteMeasurementClick}
-            recentMeasurements={recentMeasurements.filter(
-              (m) => m.type === 'fasting'
-            )}
-            shouldConvertCustomMeasurement={shouldConvertCustomMeasurement}
-            handleEditFastClick={handleEditFastClick}
-            title={t('checkIn.recentFasts', 'Recent Fasts')}
-            description={t(
-              'checkIn.recentFastsDescription',
-              'Your latest fasting logs and status.'
-            )}
-          />
+          {showFasting && (
+            <RecentActivity
+              convertMeasurement={convertMeasurement}
+              convertWeight={convertWeight}
+              handleDeleteMeasurementClick={handleDeleteMeasurementClick}
+              recentMeasurements={recentMeasurements.filter(
+                (m) => m.type === 'fasting'
+              )}
+              shouldConvertCustomMeasurement={shouldConvertCustomMeasurement}
+              handleEditFastClick={handleEditFastClick}
+              title={t('checkIn.recentFasts', 'Recent Fasts')}
+              description={t(
+                'checkIn.recentFastsDescription',
+                'Your latest fasting logs and status.'
+              )}
+            />
+          )}
         </TabsContent>
 
         <TabsContent
@@ -302,12 +321,23 @@ const CheckIn = () => {
         </TabsContent>
 
         <TabsContent value="mindfulness" className="focus-visible:outline-none">
-          <MindfulnessSection selectedDate={selectedDate} />
+          <FeatureRoute feature="mindfulness">
+            <MindfulnessSection selectedDate={selectedDate} />
+          </FeatureRoute>
         </TabsContent>
 
         <TabsContent value="oralCare" className="focus-visible:outline-none">
           <FeatureRoute feature="oralCare">
             <OralCareSection selectedDate={selectedDate} />
+          </FeatureRoute>
+        </TabsContent>
+
+        <TabsContent
+          value="bloodPressure"
+          className="focus-visible:outline-none"
+        >
+          <FeatureRoute feature="bloodPressure">
+            <BloodPressureSection selectedDate={selectedDate} />
           </FeatureRoute>
         </TabsContent>
 
@@ -343,12 +373,14 @@ const CheckIn = () => {
         </TabsContent>
       </Tabs>
 
-      <EditFastDialog
-        isOpen={isEditFastOpen}
-        onClose={() => setIsEditFastOpen(false)}
-        fast={editingFast}
-        onSave={updateFast}
-      />
+      {showFasting && (
+        <EditFastDialog
+          isOpen={isEditFastOpen}
+          onClose={() => setIsEditFastOpen(false)}
+          fast={editingFast}
+          onSave={updateFast}
+        />
+      )}
     </div>
   );
 };

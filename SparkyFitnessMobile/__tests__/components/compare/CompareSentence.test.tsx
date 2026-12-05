@@ -10,6 +10,13 @@ import type { CompareQuestion } from '@workspace/shared';
 const t = ((key: string, options: Record<string, unknown>) =>
   i18n.t(key, options)) as never;
 
+let mockMindfulnessOn = true;
+jest.mock('../../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({
+    isEnabled: (key: string) => key !== 'mindfulness' || mockMindfulnessOn,
+  }),
+}));
+
 jest.mock('../../../src/components/BottomSheetPicker', () => {
   const React = require('react');
   const { Pressable, Text, View } = require('react-native');
@@ -56,6 +63,45 @@ jest.mock('../../../src/components/BottomSheetPicker', () => {
 describe('CompareSentence', () => {
   beforeAll(async () => {
     await initializeI18n('en');
+  });
+
+  beforeEach(() => {
+    mockMindfulnessOn = true;
+  });
+
+  it('offers the meditation metrics only while mindfulness is on in the app (#3487)', () => {
+    const { getByTestId, unmount } = render(
+      <CompareSentence question={{ choice: 'sameDay' }} onChange={jest.fn()} />
+    );
+    expect(getByTestId('First thing-meditated')).toBeTruthy();
+    unmount();
+
+    mockMindfulnessOn = false;
+    const { queryByTestId, getByTestId: getOff } = render(
+      <CompareSentence question={{ choice: 'sameDay' }} onChange={jest.fn()} />
+    );
+    for (const key of [
+      'meditated',
+      'meditationMinutes',
+      'meditationSessions7d',
+    ]) {
+      expect(queryByTestId(`First thing-${key}`)).toBeNull();
+      expect(queryByTestId(`Second thing-${key}`)).toBeNull();
+    }
+    expect(getOff('First thing-mood')).toBeTruthy();
+  });
+
+  it('keeps the words of a meditation question already picked while mindfulness is off', () => {
+    mockMindfulnessOn = false;
+    const question = {
+      a: 'meditated',
+      b: 'mood',
+      choice: 'sameDay',
+    } as const;
+    const { getByLabelText } = render(
+      <CompareSentence question={question} onChange={jest.fn()} />
+    );
+    expect(getByLabelText(/^First thing: meditat/)).toBeTruthy();
   });
 
   it('shows empty slots as "something"', () => {

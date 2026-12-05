@@ -11,6 +11,8 @@ import {
   inclineAdjustmentText,
   measureFitnessTest,
   measureIndoorTest,
+  measureWatchIndoorTest,
+  measureWatchOutdoorTest,
   parseClockText,
   paceChangeText,
   paceInUnit,
@@ -447,5 +449,272 @@ describe('treadmill words', () => {
       )
     ).toBeNull();
     expect(inclineAdjustmentText(t, fitnessTest(), 'km')).toBeNull();
+  });
+});
+
+describe('measureWatchIndoorTest', () => {
+  // 3 m/s: 1500 m in 500 s, 5000 m in 1666.7 s.
+  const series = (seconds: number) =>
+    Array.from({ length: Math.floor(seconds / 10) }, (_, i) => [
+      (i + 1) * 10,
+      (i + 1) * 30,
+    ]);
+
+  it('reads the 5K time off the curve when the run went past 5 km', () => {
+    const measured = measureWatchIndoorTest(
+      '5k',
+      {
+        distanceMeters: 5400,
+        activeSeconds: 1800,
+        planCompleted: true,
+        distanceSeries: series(1800),
+      },
+      2
+    );
+    expect(measured).toMatchObject({
+      type: '5k',
+      distanceMeters: 5000,
+      durationSeconds: 1667,
+      inclinePercent: 2,
+    });
+  });
+
+  it('uses the clock when the run ended at the treadmill 5 km', () => {
+    const measured = measureWatchIndoorTest(
+      '5k',
+      {
+        distanceMeters: 4800,
+        activeSeconds: 1600,
+        planCompleted: true,
+        distanceSeries: series(1600),
+      },
+      null
+    );
+    expect(measured?.durationSeconds).toBe(1600);
+  });
+
+  it('is not a test when the run stopped well short of 5 km', () => {
+    expect(
+      measureWatchIndoorTest(
+        '5k',
+        {
+          distanceMeters: 3000,
+          activeSeconds: 1000,
+          planCompleted: true,
+          distanceSeries: series(1000),
+        },
+        null
+      )
+    ).toBeNull();
+  });
+
+  it('reads the Cooper distance at exactly 12 minutes', () => {
+    const measured = measureWatchIndoorTest(
+      'cooper',
+      {
+        distanceMeters: 2400,
+        activeSeconds: 800,
+        planCompleted: true,
+        distanceSeries: series(800),
+      },
+      1
+    );
+    expect(measured).toMatchObject({
+      distanceMeters: 2160,
+      durationSeconds: 720,
+    });
+  });
+
+  it('reads the 30-minute total and its 10-minute split', () => {
+    const measured = measureWatchIndoorTest(
+      '30min',
+      {
+        distanceMeters: 5400,
+        activeSeconds: 1800,
+        planCompleted: true,
+        distanceSeries: series(1800),
+      },
+      1
+    );
+    expect(measured).toMatchObject({
+      distanceMeters: 5400,
+      splitDistanceMeters: 1800,
+      durationSeconds: 1800,
+    });
+  });
+
+  it('is not a test when the clock had not run out', () => {
+    expect(
+      measureWatchIndoorTest(
+        'cooper',
+        {
+          distanceMeters: 1500,
+          activeSeconds: 500,
+          planCompleted: true,
+          distanceSeries: series(500),
+        },
+        1
+      )
+    ).toBeNull();
+  });
+
+  it('scores a treadmill 5K ended at the 5 km mark before the timed step ran out', () => {
+    // The indoor 5K is a timed step, so the plan is never "completed" by an
+    // early finish: the treadmill figure decides.
+    const measured = measureWatchIndoorTest(
+      '5k',
+      {
+        distanceMeters: 4800,
+        activeSeconds: 1400,
+        planCompleted: false,
+        distanceSeries: series(1400),
+      },
+      0
+    );
+    expect(measured).toMatchObject({ type: '5k', durationSeconds: 1400 });
+  });
+
+  it('judges the 5K on the treadmill figure, so a correction cannot push a finished 5K under the line', () => {
+    const measured = measureWatchIndoorTest(
+      '5k',
+      {
+        // Corrected down from the 5000 m the treadmill showed.
+        distanceMeters: 4300,
+        treadmillDisplayMeters: 5000,
+        activeSeconds: 1500,
+        planCompleted: false,
+        distanceSeries: series(1500),
+      },
+      0
+    );
+    expect(measured).toMatchObject({ type: '5k', durationSeconds: 1500 });
+  });
+
+  it('leaves a run the treadmill showed well short of 5 km an ordinary run', () => {
+    expect(
+      measureWatchIndoorTest(
+        '5k',
+        {
+          distanceMeters: 3500,
+          treadmillDisplayMeters: 4000,
+          activeSeconds: 1500,
+          planCompleted: true,
+          distanceSeries: series(1500),
+        },
+        0
+      )
+    ).toBeNull();
+  });
+});
+
+describe('measureWatchOutdoorTest', () => {
+  // 3 m/s: 5000 m at 1666.7 s.
+  const series = (seconds: number) =>
+    Array.from({ length: Math.floor(seconds / 10) }, (_, i) => [
+      (i + 1) * 10,
+      (i + 1) * 30,
+    ]);
+
+  it('reads the route when it reaches 5 km', () => {
+    const measured = measureWatchOutdoorTest(
+      '5k',
+      {
+        distanceMeters: 5010,
+        activeSeconds: 1700,
+        planCompleted: true,
+        distanceSeries: series(1700),
+      },
+      steadyRun(1800, 3)
+    );
+    expect(measured).toMatchObject({ distanceMeters: 5000 });
+    expect(measured?.durationSeconds).toBe(1667);
+  });
+
+  it('times a completed 5K whose route falls short at the watch distance mark, not the whole run', () => {
+    const measured = measureWatchOutdoorTest(
+      '5k',
+      {
+        distanceMeters: 6000,
+        activeSeconds: 2000,
+        planCompleted: true,
+        // 5000 m at 1500 s, then a slow cooldown to 6000 m at 2000 s: scaling
+        // the whole run would give 1667 instead.
+        distanceSeries: [
+          ...Array.from({ length: 150 }, (_, i) => [
+            (i + 1) * 10,
+            ((i + 1) * 10 * 5000) / 1500,
+          ]),
+          ...Array.from({ length: 50 }, (_, i) => [
+            1500 + (i + 1) * 10,
+            5000 + (i + 1) * 20,
+          ]),
+        ],
+      },
+      steadyRun(1600, 3)
+    );
+    expect(measured).toMatchObject({ type: '5k', distanceMeters: 5000 });
+    expect(measured?.durationSeconds).toBe(1500);
+  });
+
+  it('leaves the run ordinary without a distance series', () => {
+    expect(
+      measureWatchOutdoorTest(
+        '5k',
+        {
+          distanceMeters: 5000,
+          activeSeconds: 1700,
+          planCompleted: true,
+          distanceSeries: [],
+        },
+        steadyRun(1600, 3)
+      )
+    ).toBeNull();
+  });
+
+  it('places the 5 km mark when the run ends within one sampling interval after it', () => {
+    // Rows stop at 1660 s (4980 m); the run ended at 1668 s with 5004 m.
+    const measured = measureWatchOutdoorTest(
+      '5k',
+      {
+        distanceMeters: 5004,
+        activeSeconds: 1668,
+        planCompleted: true,
+        distanceSeries: series(1660),
+      },
+      steadyRun(1600, 3)
+    );
+    expect(measured).toMatchObject({ type: '5k', distanceMeters: 5000 });
+    expect(measured?.durationSeconds).toBeGreaterThan(1660);
+    expect(measured?.durationSeconds).toBeLessThanOrEqual(1668);
+  });
+
+  it('leaves the run ordinary when the series never reaches 5 km', () => {
+    expect(
+      measureWatchOutdoorTest(
+        '5k',
+        {
+          distanceMeters: 6000,
+          activeSeconds: 2200,
+          planCompleted: true,
+          distanceSeries: [[10, 40]],
+        },
+        steadyRun(1600, 3)
+      )
+    ).toBeNull();
+  });
+
+  it('leaves a 5K the watch did not complete unscored', () => {
+    expect(
+      measureWatchOutdoorTest(
+        '5k',
+        {
+          distanceMeters: 4900,
+          activeSeconds: 1700,
+          planCompleted: false,
+          distanceSeries: series(1700),
+        },
+        steadyRun(1600, 3)
+      )
+    ).toBeNull();
   });
 });

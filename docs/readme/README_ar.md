@@ -36,6 +36,10 @@ SparkyFitness منصة مُستضافة ذاتيًا لتتبّع اللياقة
 
 تخزّن البيانات الصحية وتديرها على بنية تحتية تتحكّم بها أنت، دون الاعتماد على خدمات أطراف ثالثة.
 
+## Home Assistant
+
+اعرض سعرات اليوم والعناصر الغذائية الكبرى والتمارين وغيرها في [Home Assistant](https://www.home-assistant.io/)، وسجّل الماء والدواء وتنظيف الأسنان والوزن من أتمتتك. يتطلب خادم SparkyFitness قيد التشغيل ومفتاح API. راجع [دليل الإعداد](https://codewithcj.github.io/SparkyFitness/features/home-assistant).
+
 ## الميزات الأساسية
 
 - تتبّع التغذية والتمارين وشرب الماء والنوم والصيام والمزاج وقياسات الجسم
@@ -99,13 +103,15 @@ SparkyFitness منصة مُستضافة ذاتيًا لتتبّع اللياقة
 
 ### قواعد بيانات الأطعمة والتغذية
 
+يتوفر 13 مزوّدًا في التطبيق: قواعد البيانات أدناه (باستثناء Nutritionix)، إضافةً إلى Mealie وTandoor ضمن مديري الوصفات.
+
 - **Open Food Facts**
 - **USDA FoodData Central**
 - **CookTool** (مكونات مرجعية من USDA)
 - **NutrientGraph** (قاعدة بيانات رسومية متعددة اللغات تضم مجموعات بيانات USDA وCIQUAL الفرنسية)
 - **food-info.org** (لوحة تركيب الأطعمة)
 - **FatSecret**
-- **Nutritionix**
+- **Nutritionix** (قديم؛ ما زال البحث متاحًا حيث يوجد مزوّد Nutritionix نشط مُعدّ مسبقًا، ولا يُحتسب ضمن الثلاثة عشر)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

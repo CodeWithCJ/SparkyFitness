@@ -1,0 +1,215 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to SparkyFitness",
+        "description": "Enter your server address and an API key (Settings > API keys). A read-only key gives sensors only; actions need a full-access key.",
+        "data": {
+          "url": "Address of your SparkyFitness server, with the port if it is not the default",
+          "api_key": "API key"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "The server rejected the API key. Enter a new one.",
+        "data": {
+          "api_key": "API key"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot reach the server. Check the address.",
+      "invalid_auth": "The API key was rejected.",
+      "forbidden": "This API key is not allowed to read your data."
+    },
+    "abort": {
+      "already_configured": "This server is already set up.",
+      "single_instance_allowed": "Only one SparkyFitness server can be set up.",
+      "reauth_successful": "The new API key was accepted."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "SparkyFitness options",
+        "data": {
+          "scan_interval": "How often to check the server (minutes)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "calories_eaten": {
+        "name": "Calories eaten"
+      },
+      "calories_remaining": {
+        "name": "Calories remaining"
+      },
+      "calories_burned": {
+        "name": "Calories burned"
+      },
+      "calorie_goal": {
+        "name": "Calorie goal"
+      },
+      "protein": {
+        "name": "Protein"
+      },
+      "carbs": {
+        "name": "Carbs"
+      },
+      "fat": {
+        "name": "Fat"
+      },
+      "water": {
+        "name": "Water"
+      },
+      "workouts_today": {
+        "name": "Workouts today"
+      },
+      "weight": {
+        "name": "Weight"
+      },
+      "steps": {
+        "name": "Steps"
+      },
+      "sleep_duration": {
+        "name": "Sleep duration"
+      },
+      "sleep_score": {
+        "name": "Sleep score"
+      },
+      "mood": {
+        "name": "Mood"
+      },
+      "brushes_today": {
+        "name": "Brushing today"
+      },
+      "brushing_streak": {
+        "name": "Brushing streak"
+      },
+      "medications_taken": {
+        "name": "Medications taken today"
+      },
+      "fast_started": {
+        "name": "Fast started"
+      },
+      "fast_target_end": {
+        "name": "Fast target end"
+      },
+      "body_fat": {
+        "name": "Body fat"
+      },
+      "waist": {
+        "name": "Waist"
+      },
+      "muscle_mass": {
+        "name": "Muscle mass"
+      },
+      "bone_mass": {
+        "name": "Bone mass"
+      },
+      "body_water": {
+        "name": "Body water"
+      },
+      "resting_heart_rate": {
+        "name": "Resting heart rate"
+      },
+      "last_workout": {
+        "name": "Last workout"
+      },
+      "last_workout_date": {
+        "name": "Last workout date"
+      },
+      "days_since_workout": {
+        "name": "Days since last workout"
+      }
+    },
+    "binary_sensor": {
+      "fasting": {
+        "name": "Fasting"
+      },
+      "brushing_goal_met": {
+        "name": "Brushing goal met"
+      }
+    }
+  },
+  "services": {
+    "log_water": {
+      "name": "Log water",
+      "description": "Add a drink to today's water intake.",
+      "fields": {
+        "amount_ml": {
+          "name": "Amount (mL)",
+          "description": "Millilitres drunk."
+        }
+      }
+    },
+    "log_medication": {
+      "name": "Log medication",
+      "description": "Record a dose as taken, by medication name or id.",
+      "fields": {
+        "medication": {
+          "name": "Medication",
+          "description": "Name or id of the medication."
+        },
+        "once_per_day": {
+          "name": "Only once a day",
+          "description": "Skip it when a dose of this medication is already logged as taken today, so a button pressed twice usually logs one dose. Two calls at the very same moment can still both log."
+        }
+      }
+    },
+    "log_oral_care": {
+      "name": "Log oral care",
+      "description": "Record an oral care session for today.",
+      "fields": {
+        "care_type": {
+          "name": "Type",
+          "description": "For example brushing."
+        }
+      }
+    },
+    "log_weight": {
+      "name": "Log weight",
+      "description": "Save today's weight.",
+      "fields": {
+        "weight_kg": {
+          "name": "Weight (kg)",
+          "description": "Weight in kilograms."
+        }
+      }
+    },
+    "log_mood": {
+      "name": "Log mood",
+      "description": "Save today's mood.",
+      "fields": {
+        "mood_value": {
+          "name": "Mood",
+          "description": "From 10 (low) to 100 (high)."
+        },
+        "notes": {
+          "name": "Notes",
+          "description": "An optional note."
+        }
+      }
+    },
+    "start_fast": {
+      "name": "Start fast",
+      "description": "Start a fast now with an end goal, so the app shows progress.",
+      "fields": {
+        "fasting_type": {
+          "name": "Fasting type",
+          "description": "A name such as 16:8. The first number is the length in hours when Hours is empty. Defaults to 16:8, or Custom Fast when Hours is set."
+        },
+        "hours": {
+          "name": "Hours",
+          "description": "How long the fast should last, 1 to 72. Overrides the number in the fasting type."
+        }
+      }
+    },
+    "end_fast": {
+      "name": "End fast",
+      "description": "End the running fast now."
+    }
+  }
+}

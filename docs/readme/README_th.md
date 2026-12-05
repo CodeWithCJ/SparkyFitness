@@ -36,6 +36,10 @@ SparkyFitness คือแพลตฟอร์มติดตามฟิตเ
 
 ระบบจัดเก็บและจัดการข้อมูลสุขภาพบนโครงสร้างพื้นฐานที่คุณควบคุมเอง โดยไม่ต้องพึ่งพาบริการของบุคคลที่สาม
 
+## Home Assistant
+
+แสดงแคลอรี สารอาหารหลัก การออกกำลังกาย และอื่น ๆ ของวันนี้ใน [Home Assistant](https://www.home-assistant.io/) และบันทึกน้ำ ยา การแปรงฟัน และน้ำหนักจากระบบอัตโนมัติของคุณ ต้องมีเซิร์ฟเวอร์ SparkyFitness ที่ทำงานอยู่และ API key ดู[คู่มือการตั้งค่า](https://codewithcj.github.io/SparkyFitness/features/home-assistant)
+
 ## ฟีเจอร์หลัก
 
 - ติดตามโภชนาการ การออกกำลังกาย การดื่มน้ำ การนอนหลับ การอดอาหาร อารมณ์ และสัดส่วนร่างกาย
@@ -99,13 +103,15 @@ SparkyFitness เชื่อมต่อกับแพลตฟอร์มภ
 
 ### ฐานข้อมูลอาหารและโภชนาการ
 
+แอปมีผู้ให้บริการ 13 ราย ได้แก่ฐานข้อมูลด้านล่าง (ยกเว้น Nutritionix) รวมถึง Mealie และ Tandoor ในส่วนตัวจัดการสูตรอาหาร
+
 - **Open Food Facts**
 - **USDA FoodData Central**
 - **CookTool** (วัตถุดิบอ้างอิงจาก USDA)
 - **NutrientGraph** (ฐานข้อมูลกราฟหลายภาษาที่มีชุดข้อมูล USDA และ CIQUAL ของฝรั่งเศส)
 - **food-info.org** (แผงองค์ประกอบอาหาร)
 - **FatSecret**
-- **Nutritionix**
+- **Nutritionix** (รุ่นเก่า ยังค้นหาได้ในที่ที่ตั้งค่าผู้ให้บริการ Nutritionix ที่ใช้งานอยู่ไว้แล้ว และไม่นับรวมใน 13 ราย)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

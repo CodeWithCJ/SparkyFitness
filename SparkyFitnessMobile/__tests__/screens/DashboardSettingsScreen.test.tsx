@@ -56,6 +56,8 @@ let mockCycleOn = false;
 let mockMedicationsOn = true;
 let mockLabResultsOn = true;
 let mockOralCareOn = true;
+let mockFastingOn = true;
+let mockMindfulnessOn = true;
 let mockDiscreet = false;
 jest.mock('../../src/hooks/useMobileFeatures', () => ({
   useMobileFeatures: () => ({
@@ -68,7 +70,11 @@ jest.mock('../../src/hooks/useMobileFeatures', () => ({
             ? mockLabResultsOn
             : key === 'oralCare'
               ? mockOralCareOn
-              : true,
+              : key === 'fasting'
+                ? mockFastingOn
+                : key === 'mindfulness'
+                  ? mockMindfulnessOn
+                  : true,
   }),
 }));
 jest.mock('../../src/hooks/useDiscreetMode', () => ({
@@ -116,6 +122,8 @@ describe('DashboardSettingsScreen', () => {
     mockMedicationsOn = true;
     mockLabResultsOn = true;
     mockOralCareOn = true;
+    mockFastingOn = true;
+    mockMindfulnessOn = true;
     mockDiscreet = false;
   });
 
@@ -180,6 +188,55 @@ describe('DashboardSettingsScreen', () => {
     expect(state.oralCareCardVisible).toBe(true);
     expect(state.dashboardCardOrder.indexOf('oralCare')).toBe(
       DASHBOARD_CARD_KEYS.indexOf('oralCare')
+    );
+  });
+
+  test('leaves out the Fasting card while fasting is off, and keeps its choices', () => {
+    mockCycleOn = true;
+    mockFastingOn = false;
+    useAppPreferencesStore.setState({ fastingCardVisible: false });
+    renderScreen();
+
+    expect(orderedRowKeys()).toEqual(
+      DASHBOARD_CARD_KEYS.filter((key) => key !== 'fasting')
+    );
+    expect(screen.getAllByText('Some features are turned off')).toHaveLength(1);
+    const state = useAppPreferencesStore.getState();
+    expect(state.fastingCardVisible).toBe(false);
+    expect(state.dashboardCardOrder.indexOf('fasting')).toBe(
+      DASHBOARD_CARD_KEYS.indexOf('fasting')
+    );
+  });
+
+  test('the Fasting card keeps its place while the cards around it move', () => {
+    mockCycleOn = true;
+    mockFastingOn = false;
+    renderScreen();
+
+    // Fasting sits between Blood alcohol and Cycle, and is off.
+    moveRow('cycle', 'decrement');
+
+    const order = useAppPreferencesStore.getState().dashboardCardOrder;
+    expect(order.indexOf('fasting')).toBe(
+      DASHBOARD_CARD_KEYS.indexOf('fasting')
+    );
+    expect(order.indexOf('cycle')).toBeLessThan(order.indexOf('bloodAlcohol'));
+  });
+
+  test('leaves out the Mindfulness card while mindfulness is off, and keeps its choices (#3487)', () => {
+    mockCycleOn = true;
+    mockMindfulnessOn = false;
+    useAppPreferencesStore.setState({ mindfulnessCardVisible: false });
+    renderScreen();
+
+    expect(orderedRowKeys()).toEqual(
+      DASHBOARD_CARD_KEYS.filter((key) => key !== 'mindfulness')
+    );
+    expect(screen.getAllByText('Some features are turned off')).toHaveLength(1);
+    const state = useAppPreferencesStore.getState();
+    expect(state.mindfulnessCardVisible).toBe(false);
+    expect(state.dashboardCardOrder.indexOf('mindfulness')).toBe(
+      DASHBOARD_CARD_KEYS.indexOf('mindfulness')
     );
   });
 

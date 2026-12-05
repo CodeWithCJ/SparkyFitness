@@ -69,6 +69,13 @@ android {
             shrinkResources false
         }
     }
+
+    lint {
+        // Non-English values-*/strings.xml are owned by Weblate and pruned on
+        // the next translation sync, so orphan keys left between removing an
+        // English string and the sync PR must not fail release builds.
+        warning.add('ExtraTranslation')
+    }
 }
 
 // Play needs a version code that is unique across form factors and rises with
@@ -108,6 +115,7 @@ dependencies {
     implementation 'androidx.wear.compose:compose-material3:1.7.2'
     implementation 'androidx.wear.compose:compose-foundation:1.7.2'
     implementation 'androidx.wear.compose:compose-ui-tooling:1.7.2'
+    implementation 'androidx.wear:wear-ongoing:1.1.0'
     implementation 'androidx.wear.watchface:watchface-complications-data-source-ktx:1.2.1'
     implementation 'androidx.wear.tiles:tiles:1.6.2'
     implementation 'androidx.wear.protolayout:protolayout:1.4.2'

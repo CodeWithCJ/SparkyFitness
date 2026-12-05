@@ -36,6 +36,10 @@ SparkyFitness एक सेल्फ-होस्टेड फ़िटनेस
 
 यह स्वास्थ्य डेटा को आपके अपने नियंत्रण वाले इन्फ्रास्ट्रक्चर पर संग्रहीत और प्रबंधित करता है, बिना किसी थर्ड-पार्टी सेवा पर निर्भर हुए।
 
+## Home Assistant
+
+आज की कैलोरी, मैक्रो, वर्कआउट और बहुत कुछ [Home Assistant](https://www.home-assistant.io/) में दिखाएँ, और अपने ऑटोमेशन से पानी, दवा, ब्रशिंग और वज़न लॉग करें। इसके लिए चालू SparkyFitness सर्वर और एक API कुंजी चाहिए। [सेटअप गाइड](https://codewithcj.github.io/SparkyFitness/features/home-assistant) देखें।
+
 ## मुख्य सुविधाएँ
 
 - पोषण, व्यायाम, हाइड्रेशन, नींद, उपवास, मूड और शारीरिक माप की ट्रैकिंग
@@ -99,13 +103,15 @@ SparkyFitness स्वास्थ्य, पोषण और फ़िटन�
 
 ### भोजन और पोषण डेटाबेस
 
+ऐप में तेरह प्रदाता उपलब्ध हैं: नीचे दिए गए डेटाबेस (Nutritionix को छोड़कर), साथ ही रेसिपी मैनेजर में Mealie और Tandoor।
+
 - **Open Food Facts**
 - **USDA FoodData Central**
 - **CookTool** (USDA संदर्भ सामग्री)
 - **NutrientGraph** (USDA और फ़्रांसीसी CIQUAL डेटासेट वाला बहुभाषी ग्राफ़ डेटाबेस)
 - **food-info.org** (खाद्य संरचना पैनल)
 - **FatSecret**
-- **Nutritionix**
+- **Nutritionix** (पुराना; जहाँ सक्रिय Nutritionix प्रदाता पहले से कॉन्फ़िगर है वहाँ अब भी खोज-योग्य, 13 में गिना नहीं गया)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**

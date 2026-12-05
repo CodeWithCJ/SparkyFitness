@@ -2,7 +2,9 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, Text, ScrollView, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
+import type { ExerciseEntryResponse } from '@workspace/shared';
 
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useCardioSessionDetail } from '../hooks/useCardioSessionDetail';
@@ -31,6 +33,9 @@ import HeartRateZones from '../components/exerciseStats/HeartRateZones';
 import ProgramWorkoutBadge from '../components/recording/ProgramWorkoutBadge';
 import FitnessTestBadge from '../components/recording/FitnessTestBadge';
 import ShoePickerCard from '../components/ShoePickerCard';
+import Vo2EstimateForEntry from '../components/Vo2EstimateForEntry';
+import { WorkoutNotesForEntry } from '../components/WorkoutNotesCard';
+import { cardioSessionDetailQueryKey } from '../hooks/queryKeys';
 import type { RootStackScreenProps } from '../types/navigation';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 
@@ -53,6 +58,8 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
   const { session, distanceUnit, diaryEntry } = route.params;
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
+  const [savingNote, setSavingNote] = React.useState(false);
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
 
   const header = useScreenHeader({
@@ -62,20 +69,30 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     nativeTitle: session.exerciseName,
     left: { kind: 'back' },
     // A run or walk made in the app opens here from the diary; its editor is
-    // the activity screen, which this hands over to.
-    right: diaryEntry
-      ? {
-          kind: 'text',
-          label: t('common.edit', { defaultValue: 'Edit' }),
-          role: 'secondary',
-          onPress: () =>
-            navigation.replace('ActivityDetail', { session: diaryEntry }),
-          accessibilityLabel: t('activityDetail.accessibility.edit', {
-            defaultValue: 'Edit activity',
-          }),
-          identifier: 'cardio-session-edit',
-        }
-      : null,
+    // the activity screen, which this hands over to. Hide while a note save
+    // is pending so the editor cannot open with a stale pre-save note.
+    right:
+      diaryEntry && !savingNote
+        ? {
+            kind: 'text',
+            label: t('common.edit', { defaultValue: 'Edit' }),
+            role: 'secondary',
+            onPress: () => {
+              const cached = queryClient.getQueryData<ExerciseEntryResponse>(
+                cardioSessionDetailQueryKey('entry', session.id)
+              );
+              navigation.replace('ActivityDetail', {
+                session: cached
+                  ? { ...diaryEntry, notes: cached.notes }
+                  : diaryEntry,
+              });
+            },
+            accessibilityLabel: t('activityDetail.accessibility.edit', {
+              defaultValue: 'Edit activity',
+            }),
+            identifier: 'cardio-session-edit',
+          }
+        : null,
   });
 
   const detail = useCardioSessionDetail(session.id, session.entryDate);
@@ -211,6 +228,11 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
           })}
         </Button>
         <ShoePickerCard exerciseEntryId={session.id} />
+        <Vo2EstimateForEntry exerciseEntryId={session.id} />
+        <WorkoutNotesForEntry
+          exerciseEntryId={session.id}
+          onSavingChange={setSavingNote}
+        />
 
         {/* A duration-only workout (a jump rope) has no distance, so no route. */}
         {(session.modality ?? 'duration_distance') !== 'duration' ? (

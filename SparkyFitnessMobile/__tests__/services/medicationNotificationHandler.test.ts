@@ -49,6 +49,7 @@ jest.mock('../../src/services/storage', () => ({
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
 
 const DATE = '2026-08-12';
+const ACTIVE_SERVER = { id: 'server-a' };
 
 type ResponseListener = (response: unknown) => void;
 type TaskExecutor = (body: {
@@ -124,6 +125,8 @@ describe('logging a dose from a notification action', () => {
     spy = jest
       .spyOn(queryClient, 'invalidateQueries')
       .mockImplementation(() => undefined as never);
+    // Writes are sent with the account that was active when the press was handled.
+    mockActiveServer.mockResolvedValue(ACTIVE_SERVER);
     (listEntries as jest.Mock).mockResolvedValue([]);
     (listMedications as jest.Mock).mockResolvedValue([
       { id: 'm1' },
@@ -182,7 +185,8 @@ describe('logging a dose from a notification action', () => {
           schedule_id: 's1',
           status: 'taken',
           entry_date: DATE,
-        })
+        }),
+        ACTIVE_SERVER
       );
       expect(createEntry).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -190,7 +194,8 @@ describe('logging a dose from a notification action', () => {
           schedule_id: 's2',
           status: 'taken',
           entry_date: DATE,
-        })
+        }),
+        ACTIVE_SERVER
       );
       expect(dismissDeliveredNotification).toHaveBeenCalledWith(
         'group-notif-1'
@@ -210,7 +215,8 @@ describe('logging a dose from a notification action', () => {
           status: 'skipped',
           entry_date: DATE,
           taken_at: undefined,
-        })
+        }),
+        ACTIVE_SERVER
       );
       expect(createEntry).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -219,7 +225,8 @@ describe('logging a dose from a notification action', () => {
           status: 'skipped',
           entry_date: DATE,
           taken_at: undefined,
-        })
+        }),
+        ACTIVE_SERVER
       );
     });
 
@@ -242,7 +249,8 @@ describe('logging a dose from a notification action', () => {
           medication_id: 'm2',
           schedule_id: 's2',
           status: 'taken',
-        })
+        }),
+        ACTIVE_SERVER
       );
     });
 
@@ -493,7 +501,8 @@ describe('logging a dose from a notification action', () => {
         expect.objectContaining({
           medication_id: 'med-of-A',
           schedule_id: 'sched-A',
-        })
+        }),
+        ACTIVE_SERVER
       );
     });
 
@@ -607,8 +616,97 @@ describe('logging a dose from a notification action', () => {
         expect.objectContaining({
           medication_id: 'm2',
           schedule_id: 's2',
-        })
+        }),
+        ACTIVE_SERVER
       );
+    });
+  });
+
+  describe('an account switch on the same server while a press is being written', () => {
+    const OTHER_ACCOUNT = { id: 'server-a', apiKey: 'account-B' };
+
+    function racePress() {
+      return {
+        actionIdentifier: MEDICATION_TAKEN_ACTION,
+        notification: {
+          request: {
+            identifier: 'notif-race',
+            content: {
+              data: {
+                medicationId: 'm-race',
+                scheduleId: 's-race',
+                entryDate: DATE,
+                key: 'med_race',
+                baseKey: 'med_race',
+              },
+            },
+          },
+        },
+      };
+    }
+
+    it('sends every request of a queued replay with the account it was checked against', async () => {
+      if (!registeredTaskExecutor) throw new Error('executor not registered');
+      (listMedications as jest.Mock).mockResolvedValue([{ id: 'm-race' }]);
+      // The press is queued: the server could not be reached.
+      (createEntry as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+      await registeredTaskExecutor({ data: racePress(), error: null });
+      (createEntry as jest.Mock).mockClear();
+      (listEntries as jest.Mock).mockClear();
+      (listMedications as jest.Mock).mockClear();
+
+      // Account B takes over while the ownership read is in flight.
+      (listMedications as jest.Mock).mockImplementationOnce(async () => {
+        mockActiveServer.mockResolvedValue(OTHER_ACCOUNT);
+        return [{ id: 'm-race' }];
+      });
+      const { flushPendingMedicationNotificationActions } =
+        require('../../src/services/medicationNotificationHandler') as typeof import('../../src/services/medicationNotificationHandler');
+      await flushPendingMedicationNotificationActions();
+
+      expect(listMedications).toHaveBeenCalledWith({
+        serverConfig: ACTIVE_SERVER,
+      });
+      expect(listEntries).toHaveBeenCalledWith(
+        expect.objectContaining({ serverConfig: ACTIVE_SERVER })
+      );
+      expect(createEntry).toHaveBeenCalledWith(
+        expect.objectContaining({ medication_id: 'm-race' }),
+        ACTIVE_SERVER
+      );
+    });
+
+    it('sends a live press with the account its ownership was checked against', async () => {
+      if (!registeredTaskExecutor) throw new Error('executor not registered');
+      (listMedications as jest.Mock).mockImplementationOnce(async () => {
+        mockActiveServer.mockResolvedValue(OTHER_ACCOUNT);
+        return [{ id: 'm-race' }];
+      });
+      (createEntry as jest.Mock).mockResolvedValue({ id: 'e-race' });
+
+      await registeredTaskExecutor({ data: racePress(), error: null });
+
+      expect(listMedications).toHaveBeenCalledWith({
+        serverConfig: ACTIVE_SERVER,
+      });
+      expect(listEntries).toHaveBeenCalledWith(
+        expect.objectContaining({ serverConfig: ACTIVE_SERVER })
+      );
+      expect(createEntry).toHaveBeenCalledWith(
+        expect.objectContaining({ medication_id: 'm-race' }),
+        ACTIVE_SERVER
+      );
+    });
+
+    it('keeps the queue when no account is signed in', async () => {
+      mockActiveServer.mockResolvedValue(null);
+      const { flushPendingMedicationNotificationActions } =
+        require('../../src/services/medicationNotificationHandler') as typeof import('../../src/services/medicationNotificationHandler');
+      (createEntry as jest.Mock).mockClear();
+      await expect(flushPendingMedicationNotificationActions()).resolves.toBe(
+        false
+      );
+      expect(createEntry).not.toHaveBeenCalled();
     });
   });
 
@@ -726,7 +824,8 @@ describe('logging a dose from a notification action', () => {
           schedule_id: 's1',
           status: 'taken',
           entry_date: DATE,
-        })
+        }),
+        ACTIVE_SERVER
       );
     });
 
