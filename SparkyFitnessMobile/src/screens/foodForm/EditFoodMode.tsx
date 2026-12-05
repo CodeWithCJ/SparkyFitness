@@ -839,7 +839,9 @@ export function EditFoodMode({
       }
 
       await persistPortions();
-      setEquivalentBaseline(equivalentDraft);
+      if (!skipPortionScaling) {
+        setEquivalentBaseline(equivalentDraft);
+      }
 
       Toast.show({
         type: 'success',
