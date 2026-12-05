@@ -4796,7 +4796,9 @@ CREATE TABLE public.profiles (
     sd_workday_hours numeric(4,2),
     sd_freeday_hours numeric(4,2),
     baseline_sleep_need numeric(4,2) DEFAULT 8.25,
-    social_jetlag_hours numeric(4,2)
+    social_jetlag_hours numeric(4,2),
+    menstruation_status text,
+    CONSTRAINT profiles_menstruation_status_check CHECK (((menstruation_status IS NULL) OR (menstruation_status = ANY (ARRAY['menstruating'::text, 'not_menstruating'::text, 'postmenopausal'::text]))))
 );
 
 
