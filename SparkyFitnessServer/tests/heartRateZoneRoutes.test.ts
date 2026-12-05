@@ -6,6 +6,8 @@ import errorHandler from '../middleware/errorHandler.js';
 import heartRateZoneRoutes from '../routes/v2/heartRateZoneRoutes.js';
 import heartRateZoneService from '../services/heartRateZoneService.js';
 import { ValidationError } from '../utils/errors.js';
+import { getGarminHeartRateZones } from '../services/garminHeartRateZoneImport.js';
+import externalProviderRepository from '../models/externalProviderRepository.js';
 
 vi.mock('../middleware/authMiddleware.js', () => ({
   authenticate: (
@@ -19,6 +21,13 @@ vi.mock('../services/heartRateZoneService.js', () => ({
     getHeartRateZones: vi.fn(),
     updateHeartRateZones: vi.fn(),
   },
+}));
+
+vi.mock('../services/garminHeartRateZoneImport.js', () => ({
+  getGarminHeartRateZones: vi.fn(),
+}));
+vi.mock('../models/externalProviderRepository.js', () => ({
+  default: { getExternalDataProviderByUserIdAndProviderName: vi.fn() },
 }));
 
 let actingAs = 'test-user-id';
@@ -131,5 +140,48 @@ describe('heart rate zone routes', () => {
     expect(put.status).toBe(403);
     expect(heartRateZoneService.getHeartRateZones).not.toHaveBeenCalled();
     expect(heartRateZoneService.updateHeartRateZones).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/v2/heart-rate-zones/garmin', () => {
+  const link = vi.mocked(
+    externalProviderRepository.getExternalDataProviderByUserIdAndProviderName
+  );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    actingAs = 'test-user-id';
+  });
+
+  it('returns the Garmin zones for a linked account', async () => {
+    link.mockResolvedValue({ id: 'p' } as never);
+    const zones = {
+      sport: 'RUNNING',
+      max_heart_rate: 190,
+      resting_heart_rate: 52,
+      custom_floors: [95, 114, 133, 152, 171],
+    };
+    vi.mocked(getGarminHeartRateZones).mockResolvedValue(zones);
+    const res = await request(app).get('/api/v2/heart-rate-zones/garmin');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(zones);
+  });
+
+  it('says so when Garmin is not linked or has no zones', async () => {
+    link.mockResolvedValue(null as never);
+    expect(
+      (await request(app).get('/api/v2/heart-rate-zones/garmin')).status
+    ).toBe(400);
+    link.mockResolvedValue({ id: 'p' } as never);
+    vi.mocked(getGarminHeartRateZones).mockResolvedValue(null);
+    expect(
+      (await request(app).get('/api/v2/heart-rate-zones/garmin')).status
+    ).toBe(404);
+  });
+
+  it('is refused while acting for someone else', async () => {
+    actingAs = 'delegate-id';
+    const res = await request(app).get('/api/v2/heart-rate-zones/garmin');
+    expect(res.status).toBe(403);
   });
 });

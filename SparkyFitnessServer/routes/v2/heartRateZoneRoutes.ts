@@ -3,6 +3,8 @@ import { updateHeartRateZonesBodySchema } from '@workspace/shared';
 import { authenticate } from '../../middleware/authMiddleware.js';
 import requireSelfActor from '../../middleware/requireSelfMiddleware.js';
 import heartRateZoneService from '../../services/heartRateZoneService.js';
+import { getGarminHeartRateZones } from '../../services/garminHeartRateZoneImport.js';
+import externalProviderRepository from '../../models/externalProviderRepository.js';
 
 /**
  * A person's heart rate zone settings (max and resting heart rate, zone
@@ -48,6 +50,47 @@ router.get('/', async (req, res, next) => {
         req.authenticatedUserId
       )
     );
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * @swagger
+ * /v2/heart-rate-zones/garmin:
+ *   get:
+ *     summary: Read the heart rate zones set on the linked Garmin account
+ *     description: Returns the five zone floors and the max and resting heart rate Garmin uses (running zones, else Garmin's default profile). Nothing is saved; apply them with PUT using method `custom`.
+ *     tags: [Fitness & Workouts]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: The Garmin zones.
+ *       400:
+ *         description: Garmin is not linked.
+ *       404:
+ *         description: Garmin has no usable zones for this account.
+ */
+router.get('/garmin', async (req, res, next) => {
+  try {
+    const provider =
+      await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
+        req.userId,
+        'garmin'
+      );
+    if (!provider) {
+      return res
+        .status(400)
+        .json({ error: 'Garmin Connect account not found for this user.' });
+    }
+    const zones = await getGarminHeartRateZones(req.userId);
+    if (!zones) {
+      return res
+        .status(404)
+        .json({ error: 'Garmin has no heart rate zones for this account.' });
+    }
+    res.json(zones);
   } catch (error) {
     next(error);
   }

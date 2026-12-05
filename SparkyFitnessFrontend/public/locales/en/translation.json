@@ -3752,6 +3752,8 @@
       "abv": "{{abvPercent}}% ABV"
     },
     "heartRateZones": {
+      "importGarmin": "Import from Garmin",
+      "garminFailed": "Could not read heart rate zones from Garmin Connect.",
       "title": "Heart Rate Zones",
       "description": "Max and resting heart rate, and how your five zones are worked out",
       "loading": "Loading your heart rate zones…",

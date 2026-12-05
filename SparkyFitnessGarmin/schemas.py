@@ -7,6 +7,11 @@ class GarminLoginRequest(BaseModel):
     user_id: str
 
 
+class HeartRateZonesRequest(BaseModel):
+    user_id: str
+    tokens: str
+
+
 class HealthAndWellnessRequest(BaseModel):
     user_id: str
     tokens: str
