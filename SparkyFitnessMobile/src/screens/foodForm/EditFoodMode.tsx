@@ -356,6 +356,19 @@ export function EditFoodMode({
       !equivalentsDiffer(equivalentDraft, equivalentBaseline)
     ) {
       setEquivalentDraft(otherSiblings);
+    } else {
+      setEquivalentDraft((prev) =>
+        prev.map((eq) => {
+          if (eq.id) return eq;
+          const saved = otherSiblings.find(
+            (s) =>
+              Number(s.serving_size) === Number(eq.serving_size) &&
+              (s.serving_unit ?? '').trim().toLowerCase() ===
+                (eq.serving_unit ?? '').trim().toLowerCase()
+          );
+          return saved ? { ...eq, id: saved.id } : eq;
+        })
+      );
     }
     setEquivalentBaseline(otherSiblings);
   }
@@ -821,6 +834,20 @@ export function EditFoodMode({
           diff.updates.filter((u) => u.id !== currentVariantId).length +
           diff.deletes.length;
 
+        const deletingDefault = diff.deletes.some(
+          (delId) => variants?.find((v) => v.id === delId)?.is_default
+        );
+        if (deletingDefault) {
+          const deleteSet = new Set(diff.deletes);
+          const fallback =
+            (currentVariantId && !deleteSet.has(currentVariantId)
+              ? variants?.find((v) => v.id === currentVariantId)
+              : undefined) ?? variants?.find((v) => !deleteSet.has(v.id));
+          if (fallback) {
+            await setDefaultFoodVariant(foodId, fallback.id);
+          }
+        }
+
         const writes: Promise<unknown>[] = [];
 
         if (hasFoodMetadataChange) {
@@ -841,19 +868,6 @@ export function EditFoodMode({
         }
 
         if (writes.length > 0) {
-          const deletingDefault = diff.deletes.some(
-            (delId) => variants?.find((v) => v.id === delId)?.is_default
-          );
-          if (deletingDefault) {
-            const deleteSet = new Set(diff.deletes);
-            const fallback =
-              (currentVariantId && !deleteSet.has(currentVariantId)
-                ? variants?.find((v) => v.id === currentVariantId)
-                : undefined) ?? variants?.find((v) => !deleteSet.has(v.id));
-            if (fallback) {
-              await setDefaultFoodVariant(foodId, fallback.id);
-            }
-          }
           await Promise.all(writes);
           invalidateFoodCaches(queryClient, foodId);
         }
