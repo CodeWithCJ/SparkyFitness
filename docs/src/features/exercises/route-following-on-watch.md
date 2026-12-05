@@ -44,4 +44,13 @@ The route card says **Out of date, send again**. Press **Send to watch** to copy
 
 The maps are Apple Maps, and the watch asks Apple for the tiles on screen. SparkyFitness has no map server and sends no position anywhere. Without a signal the map is blank and the route still draws. Punches and voice pause with the run, and following a route uses the run's own GPS.
 
+## Send a route to a Garmin watch
+
+If your Garmin account is linked, open a saved route and press **Send to Garmin**. Sparky creates a private course on your Garmin account, and your watch gets it the next time it syncs with Garmin Connect.
+
+- Sending again creates another course. Sparky does not track or delete courses on Garmin, so remove old ones in Garmin Connect.
+- Distance and climb are measured again from the route's points, so they can differ slightly from the numbers Sparky shows.
+- Garmin does not document its course format. If a send fails or the course looks wrong on the watch, tell us which watch you use.
+
 Next step: [Exercise Diary](/features/diary/exercise) to carry on from here.
+>>>>>>> 3406749da (docs: describe sending a route to Garmin)
