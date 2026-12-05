@@ -7072,6 +7072,7 @@
       "hint": "Tap a workout for its route and heart rate.",
       "empty": "No cardio workouts in this range",
       "loadFailed": "Failed to load cardio sessions",
+      "paceByZoneFailed": "Failed to load pace by heart rate zone",
       "olderSessions": "Older sessions",
       "unitKm": "km",
       "unitMi": "mi",

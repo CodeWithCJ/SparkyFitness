@@ -248,7 +248,25 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
             distanceUnit={cardio.distanceUnit}
           />
         ) : null}
-        {paceByZone.zones?.some((z) => z.months.some((m) => m.runs > 0)) ? (
+        {paceByZone.isError ? (
+          <StatusView
+            inline
+            icon="alert-circle"
+            iconTone="danger"
+            title={t('exerciseStatistics.cardio.paceByZoneFailed', {
+              defaultValue: 'Failed to load pace by heart rate zone',
+            })}
+            subtitle={t('common.connectionRetry', {
+              defaultValue: 'Please check your connection and try again.',
+            })}
+            action={{
+              label: t('common.retry', { defaultValue: 'Retry' }),
+              onPress: paceByZone.refetch,
+            }}
+          />
+        ) : paceByZone.isLoading ? (
+          <StatusView inline loading />
+        ) : paceByZone.zones?.some((z) => z.months.some((m) => m.runs > 0)) ? (
           <PaceByZoneCard
             zones={paceByZone.zones}
             distanceUnit={cardio.distanceUnit}

@@ -117,7 +117,7 @@ export const fetchPersonalRecords = (
 
 const WINDOW_PAGE_SIZE = 100;
 /** A safety stop; a few months of workouts is a few pages at most. */
-const WINDOW_MAX_PAGES = 10;
+const WINDOW_MAX_PAGES = 50;
 
 /** Every cardio session between two days (YYYY-MM-DD), newest first, in metric units. */
 export async function fetchCardioSessionsWindow(
@@ -134,7 +134,10 @@ export async function fetchCardioSessionsWindow(
       unitSystem: 'metric',
     });
     items.push(...result.items);
-    if (page >= result.totalPages) break;
+    if (page >= result.totalPages) return items;
   }
-  return items;
+  // A truncated window would feed averages and trend baselines as if complete.
+  throw new Error(
+    `Cardio session window exceeds ${WINDOW_MAX_PAGES * WINDOW_PAGE_SIZE} entries`
+  );
 }

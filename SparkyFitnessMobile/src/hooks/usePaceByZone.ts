@@ -4,7 +4,7 @@ import { buildPaceByZone, paceByZoneStartDay } from '@workspace/shared';
 import { fetchCardioSessionsWindow } from '../services/api/exerciseStatsApi';
 import { paceByZoneQueryKey } from './queryKeys';
 import { useHeartRateZones } from './useHeartRateZones';
-import { getTodayDate } from '../utils/dateUtils';
+import { useTodayOnFocus } from './useTodayOnFocus';
 
 /** Calendar months of running shown on the card, the current one included. */
 export const PACE_BY_ZONE_MONTHS = 4;
@@ -16,9 +16,10 @@ export const PACE_BY_ZONE_MONTHS = 4;
  * invalidation reload it with the session list.
  */
 export function usePaceByZone(enabled = true) {
-  const today = getTodayDate();
+  const today = useTodayOnFocus();
   const startDate = paceByZoneStartDay(today, PACE_BY_ZONE_MONTHS);
-  const { zones } = useHeartRateZones(enabled);
+  const heartRateZones = useHeartRateZones(enabled);
+  const zones = heartRateZones.zones;
 
   const sessions = useQuery({
     queryKey: paceByZoneQueryKey(startDate, today),
@@ -40,7 +41,11 @@ export function usePaceByZone(enabled = true) {
 
   return {
     zones: result,
-    isLoading: sessions.isLoading,
-    isError: sessions.isError,
+    isLoading: sessions.isLoading || heartRateZones.isLoading,
+    isError: sessions.isError || heartRateZones.isError,
+    refetch: () => {
+      if (sessions.isError) void sessions.refetch();
+      if (heartRateZones.isError) void heartRateZones.refetch();
+    },
   };
 }

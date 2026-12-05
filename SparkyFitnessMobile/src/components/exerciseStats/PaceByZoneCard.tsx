@@ -137,6 +137,7 @@ const PaceByZoneCard: React.FC<PaceByZoneCardProps> = ({
 }) => {
   const { t } = useTranslation();
   const successGlyph = useCSSVariable('--color-icon-success') as string;
+  const secondaryText = useCSSVariable('--color-text-secondary') as string;
   const perUnit = distanceUnit === 'miles' ? KM_PER_MILE : 1;
   const unitLabel =
     distanceUnit === 'miles'
@@ -196,11 +197,12 @@ const PaceByZoneCard: React.FC<PaceByZoneCardProps> = ({
                   ) : (
                     <Text
                       className="text-xs font-semibold mt-0.5"
-                      style={
-                        month.changeSeconds < 0
-                          ? { color: successGlyph }
-                          : undefined
-                      }
+                      style={{
+                        color:
+                          month.changeSeconds < 0
+                            ? successGlyph
+                            : secondaryText,
+                      }}
                     >
                       {signedSeconds(
                         month.changeSeconds * perUnit,
