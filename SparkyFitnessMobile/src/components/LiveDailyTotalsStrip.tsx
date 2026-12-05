@@ -6,6 +6,7 @@ import type { LiveNutritionDelta } from '@workspace/shared';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { useLiveDailyTotals } from '../hooks/useLiveDailyTotals';
+import { formatLocalizedNumber } from '../localization';
 import { energyUnitLabel, formatEnergyNumber } from '../utils/energyUnit';
 import { getNetCarbsValue } from '../utils/nutrientUtils';
 
@@ -228,16 +229,25 @@ const LiveDailyTotalsStrip: React.FC<LiveDailyTotalsStripProps> = ({
               macro.remaining >= 0
                 ? t('liveDailyTotals.macroLeft', {
                     defaultValue: '{{value}}g left',
-                    value: Math.round(macro.remaining),
+                    value: formatLocalizedNumber(Math.round(macro.remaining)),
                   })
                 : t('liveDailyTotals.macroOver', {
                     defaultValue: '-{{value}}g',
-                    value: Math.round(Math.abs(macro.remaining)),
+                    value: formatLocalizedNumber(
+                      Math.round(Math.abs(macro.remaining))
+                    ),
                   });
           } else if (hasMacroGoal) {
-            valueText = `${Math.round(macro.consumed)}/${Math.round(macro.goal)}g`;
+            valueText = t('liveDailyTotals.macroConsumedWithGoal', {
+              defaultValue: '{{consumed}}/{{goal}}g',
+              consumed: formatLocalizedNumber(Math.round(macro.consumed)),
+              goal: formatLocalizedNumber(Math.round(macro.goal)),
+            });
           } else {
-            valueText = `${Math.round(macro.consumed)}g`;
+            valueText = t('liveDailyTotals.macroConsumed', {
+              defaultValue: '{{value}}g',
+              value: formatLocalizedNumber(Math.round(macro.consumed)),
+            });
           }
 
           return (

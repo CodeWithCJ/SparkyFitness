@@ -366,7 +366,7 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
     let fat = 0;
     let fiber = 0;
     for (const row of selection.basketRows) {
-      if (!isRowQuantityValid(row)) continue;
+      if (!isRowQuantityValid(row) || row.outcome === 'unknown') continue;
       const defaultBasis = row.food.default_variant;
       const basis = row.variant ?? defaultBasis;
       if (!basis) continue;

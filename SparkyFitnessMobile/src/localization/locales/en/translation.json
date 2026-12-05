@@ -1653,6 +1653,8 @@
     "dayTotal": "Day total",
     "dayRemaining": "Remaining",
     "leftShort": "left",
+    "macroConsumedWithGoal": "{{consumed}}/{{goal}}g",
+    "macroConsumed": "{{value}}g",
     "macroLeft": "{{value}}g left",
     "macroOver": "-{{value}}g",
     "accessibilityLabel": "Live daily totals",
