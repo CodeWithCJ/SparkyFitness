@@ -17,6 +17,7 @@
       --color-background: hsl(220, 25%, 96%);
       --color-surface: hsl(220, 20%, 98%);
       --color-raised: hsl(0, 0%, 100%);
+      --color-control: hsl(220, 20%, 93%);
       --color-chrome: hsl(0, 0%, 100%);
 
       --color-border: hsl(213, 16%, 90%);
@@ -34,7 +35,9 @@
       /* --color-accent-primary:    hsl(20, 89%, 48%);    */
       --color-accent-primary: hsl(220, 91%, 64%);
       --color-accent-muted: hsl(220, 49%, 55%);
+      --color-accent-ink: hsl(221, 83%, 38%);
       --color-accent-text: hsl(220, 88%, 94%);
+      --color-on-accent: hsl(0, 0%, 100%);
 
       --color-tab-active: hsl(220, 91%, 64%);
       --color-tab-inactive: hsl(220, 16%, 47%);
@@ -58,6 +61,13 @@
       --color-cat-blue: hsl(217, 80%, 52%);
       --color-cat-teal: hsl(182, 64%, 33%);
       --color-cat-amber: hsl(40, 88%, 43%);
+      --color-superset: hsl(280, 55%, 50%);
+      --color-effort: hsl(280, 55%, 50%);
+      --color-rest: hsl(24, 92%, 46%);
+      --color-hold: hsl(38, 92%, 40%);
+      --color-hold-text: hsl(36, 95%, 25%);
+      --color-on-rest: hsl(33, 100%, 6%);
+      --color-on-hold: hsl(38, 100%, 8%);
 
       --color-progress-track: hsl(218, 29%, 92%);
       --color-progress-rail: hsl(218, 29%, 95%);
@@ -82,12 +92,42 @@
          moderate RPE and a superset rail on the same live-workout screen. */
       --color-pr: hsl(36, 92%, 44%);
 
+      /* Competition plate colours for the focus view's bar drawing, plus
+         the bar steel, sleeve and the label ink on light plates. */
+      --color-plate-red: hsl(358, 75%, 55%);
+      --color-plate-blue: hsl(219, 74%, 50%);
+      --color-plate-yellow: hsl(44, 85%, 55%);
+      --color-plate-green: hsl(145, 50%, 42%);
+      --color-plate-white: hsl(220, 14%, 88%);
+      --color-plate-grey: hsl(218, 8%, 58%);
+      --color-plate-steel: hsl(222, 8%, 60%);
+      --color-plate-sleeve: hsl(218, 8%, 42%);
+      --color-plate-label: hsl(220, 84%, 10%);
+
       /* Heart rate and active energy on a logged workout. Separate from
          --color-calories, which is the dietary-calorie ring on the dashboard:
          these two mark what a watch measured during the session, not what was
          eaten, and the summary card shows them side by side. */
       --color-heart-rate: hsl(358, 75%, 55%);
       --color-active-energy: hsl(24, 90%, 52%);
+
+      /* Training calendar and load by sport: one tint per sport group. */
+      --color-sport-running: hsl(14, 77%, 54%);
+      --color-sport-cycling: hsl(198, 58%, 43%);
+      --color-sport-walking: hsl(123, 30%, 50%);
+      --color-sport-cardio: hsl(173, 58%, 39%);
+      --color-sport-strength: hsl(264, 29%, 51%);
+      --color-sport-other: hsl(219, 6%, 57%);
+
+      /* The watch's own face in the Complications preview: always black with
+         white text, in every theme, because the watch has one look. Phone-side
+         controls use the shared tokens instead. */
+      --color-watch-face: hsl(0, 0%, 0%);
+      --color-watch-face-text: hsl(0, 0%, 100%);
+      --color-watch-face-text-muted: hsla(0, 0%, 100%, 0.6);
+      --color-watch-face-text-faint: hsla(0, 0%, 100%, 0.5);
+      --color-watch-face-chip: hsla(0, 0%, 100%, 0.14);
+      --color-watch-face-track: hsla(0, 0%, 100%, 0.25);
 
       --color-wellness-menstrual: hsl(354, 75%, 55%);
       --color-wellness-follicular: hsl(158, 55%, 45%);
@@ -103,6 +143,7 @@
       --color-background: hsl(220, 20%, 6%);
       --color-surface: hsl(220, 18%, 9%);
       --color-raised: hsl(220, 16%, 13%);
+      --color-control: hsl(220, 14%, 19%);
       --color-chrome: hsl(220, 22%, 7%);
 
       --color-border-subtle: hsl(220, 15%, 14%);
@@ -117,7 +158,9 @@
 
       --color-accent-primary: hsl(220, 85%, 60%);
       --color-accent-muted: hsl(220, 65%, 66%);
+      --color-accent-ink: hsl(220, 85%, 60%);
       --color-accent-text: hsl(221, 100%, 97%);
+      --color-on-accent: hsl(222, 70%, 11%);
 
       --color-text-link: hsl(220, 80%, 65%);
 
@@ -143,6 +186,13 @@
       --color-cat-blue: hsl(217, 55%, 62%);
       --color-cat-teal: hsl(182, 35%, 52%);
       --color-cat-amber: hsl(40, 60%, 58%);
+      --color-superset: hsl(282, 70%, 72%);
+      --color-effort: hsl(282, 70%, 72%);
+      --color-rest: hsl(25, 100%, 66%);
+      --color-hold: hsl(38, 90%, 60%);
+      --color-hold-text: hsl(38, 90%, 60%);
+      --color-on-rest: hsl(33, 100%, 6%);
+      --color-on-hold: hsl(38, 100%, 8%);
 
       --color-progress-track: hsl(218, 41%, 23%);
       --color-progress-rail: hsl(218, 41%, 16%);
@@ -166,8 +216,37 @@
 
       --color-pr: hsl(42, 88%, 64%);
 
+      /* Competition plate colours for the focus view's bar drawing, plus
+         the bar steel, sleeve and the label ink on light plates. */
+      --color-plate-red: hsl(358, 75%, 59%);
+      --color-plate-blue: hsl(219, 74%, 53%);
+      --color-plate-yellow: hsl(44, 79%, 60%);
+      --color-plate-green: hsl(145, 50%, 47%);
+      --color-plate-white: hsl(0, 0%, 95%);
+      --color-plate-grey: hsl(218, 6%, 57%);
+      --color-plate-steel: hsl(222, 7%, 67%);
+      --color-plate-sleeve: hsl(218, 5%, 35%);
+      --color-plate-label: hsl(220, 84%, 10%);
+
       --color-heart-rate: hsl(358, 75%, 65%);
       --color-active-energy: hsl(24, 75%, 62%);
+
+      --color-sport-running: hsl(14, 69%, 62%);
+      --color-sport-cycling: hsl(198, 52%, 51%);
+      --color-sport-walking: hsl(123, 27%, 58%);
+      --color-sport-cardio: hsl(173, 52%, 47%);
+      --color-sport-strength: hsl(264, 26%, 59%);
+      --color-sport-other: hsl(219, 6%, 65%);
+
+      /* The watch's own face in the Complications preview: always black with
+         white text, in every theme, because the watch has one look. Phone-side
+         controls use the shared tokens instead. */
+      --color-watch-face: hsl(0, 0%, 0%);
+      --color-watch-face-text: hsl(0, 0%, 100%);
+      --color-watch-face-text-muted: hsla(0, 0%, 100%, 0.6);
+      --color-watch-face-text-faint: hsla(0, 0%, 100%, 0.5);
+      --color-watch-face-chip: hsla(0, 0%, 100%, 0.14);
+      --color-watch-face-track: hsla(0, 0%, 100%, 0.25);
 
       --color-wellness-menstrual: hsl(354, 75%, 65%);
       --color-wellness-follicular: hsl(158, 55%, 55%);
@@ -183,6 +262,7 @@
       --color-background: hsl(0, 0%, 0%);
       --color-surface: hsl(220, 18%, 4%);
       --color-raised: hsl(220, 16%, 8%);
+      --color-control: hsl(220, 14%, 14%);
       --color-chrome: hsla(0, 0%, 0%, 0.9);
 
       --color-border-subtle: hsl(220, 15%, 10%);
@@ -197,7 +277,9 @@
 
       --color-accent-primary: hsl(220, 85%, 60%);
       --color-accent-muted: hsl(220, 65%, 66%);
+      --color-accent-ink: hsl(220, 85%, 60%);
       --color-accent-text: hsl(221, 100%, 97%);
+      --color-on-accent: hsl(222, 70%, 11%);
 
       --color-text-link: hsl(220, 80%, 65%);
 
@@ -223,6 +305,13 @@
       --color-cat-blue: hsl(217, 55%, 62%);
       --color-cat-teal: hsl(182, 35%, 52%);
       --color-cat-amber: hsl(40, 60%, 58%);
+      --color-superset: hsl(282, 70%, 72%);
+      --color-effort: hsl(282, 70%, 72%);
+      --color-rest: hsl(25, 100%, 66%);
+      --color-hold: hsl(38, 90%, 60%);
+      --color-hold-text: hsl(38, 90%, 60%);
+      --color-on-rest: hsl(33, 100%, 6%);
+      --color-on-hold: hsl(38, 100%, 8%);
 
       --color-progress-track: hsl(218, 41%, 15%);
       --color-progress-rail: hsl(218, 41%, 9%);
@@ -245,8 +334,37 @@
 
       --color-pr: hsl(42, 88%, 64%);
 
+      /* Competition plate colours for the focus view's bar drawing, plus
+         the bar steel, sleeve and the label ink on light plates. */
+      --color-plate-red: hsl(358, 75%, 59%);
+      --color-plate-blue: hsl(219, 74%, 53%);
+      --color-plate-yellow: hsl(44, 79%, 60%);
+      --color-plate-green: hsl(145, 50%, 47%);
+      --color-plate-white: hsl(0, 0%, 95%);
+      --color-plate-grey: hsl(218, 6%, 57%);
+      --color-plate-steel: hsl(222, 7%, 67%);
+      --color-plate-sleeve: hsl(218, 5%, 35%);
+      --color-plate-label: hsl(220, 84%, 10%);
+
       --color-heart-rate: hsl(358, 75%, 65%);
       --color-active-energy: hsl(24, 75%, 62%);
+
+      --color-sport-running: hsl(14, 69%, 62%);
+      --color-sport-cycling: hsl(198, 52%, 51%);
+      --color-sport-walking: hsl(123, 27%, 58%);
+      --color-sport-cardio: hsl(173, 52%, 47%);
+      --color-sport-strength: hsl(264, 26%, 59%);
+      --color-sport-other: hsl(219, 6%, 65%);
+
+      /* The watch's own face in the Complications preview: always black with
+         white text, in every theme, because the watch has one look. Phone-side
+         controls use the shared tokens instead. */
+      --color-watch-face: hsl(0, 0%, 0%);
+      --color-watch-face-text: hsl(0, 0%, 100%);
+      --color-watch-face-text-muted: hsla(0, 0%, 100%, 0.6);
+      --color-watch-face-text-faint: hsla(0, 0%, 100%, 0.5);
+      --color-watch-face-chip: hsla(0, 0%, 100%, 0.14);
+      --color-watch-face-track: hsla(0, 0%, 100%, 0.25);
 
       --color-wellness-menstrual: hsl(354, 75%, 65%);
       --color-wellness-follicular: hsl(158, 55%, 55%);

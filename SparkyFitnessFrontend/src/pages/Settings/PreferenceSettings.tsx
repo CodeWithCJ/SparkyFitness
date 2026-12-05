@@ -2,6 +2,7 @@ import {
   getSupportedLanguages,
   getLanguageDisplayName,
 } from '@/utils/languageUtils'; // Import language utilities
+import { useOnChange } from '@/hooks/useOnChange';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { TimeInput } from '@/components/ui/TimeInput';
@@ -17,14 +18,31 @@ import { Switch } from '@/components/ui/switch';
 import { Save, Settings as SettingsIcon } from 'lucide-react';
 import { AccordionTrigger, AccordionContent } from '@/components/ui/accordion'; // Import Accordion components
 import { useTranslation } from 'react-i18next';
-import { STANDARD_DRINK_PRESETS } from '@workspace/shared';
+import {
+  BAC_DISTRIBUTION_FORMULAS,
+  BAC_ELIMINATION_RATE_RANGE,
+  DEFAULT_BAC_ELIMINATION_RATE,
+  type BacDisplayUnit,
+  type BacDistributionFormula,
+  type GlucoseUnit,
+  STANDARD_DRINK_PRESETS,
+} from '@workspace/shared';
 import {
   usePreferences,
   WeightUnit,
   MeasurementUnit,
 } from '@/contexts/PreferencesContext';
-import type { ChartScaleMode } from '@workspace/shared';
-import { useEffect, useState } from 'react';
+import type {
+  ChartScaleMode,
+  TemperatureUnit,
+  WeightTrendMethod,
+} from '@workspace/shared';
+import {
+  MAX_WEIGHT_TREND_EMA_ALPHA,
+  MIN_WEIGHT_TREND_EMA_ALPHA,
+} from '@workspace/shared';
+import { Slider } from '@/components/ui/slider';
+import { useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from '@/hooks/use-toast';
 import { DayOfWeek } from '@/types/settings';
@@ -48,6 +66,14 @@ export const PreferenceSettings = () => {
     setTimeFormat,
     chartScaleMode,
     setChartScaleMode,
+    weightTrendSmoothing,
+    setWeightTrendSmoothing,
+    weightTrendEmaAlpha,
+    setWeightTrendEmaAlpha,
+    glucoseUnit,
+    setGlucoseUnit,
+    temperatureUnit,
+    setTemperatureUnit,
     itemDisplayLimit,
     setItemDisplayLimit, // Add itemDisplayLimit and setItemDisplayLimit
     autoScaleOpenFoodFactsImports,
@@ -71,15 +97,74 @@ export const PreferenceSettings = () => {
     setCaffeineHalfLifeHours,
     targetBedtime,
     setTargetBedtime,
+    bacDistributionFormula,
+    setBacDistributionFormula,
+    bacEliminationRate,
+    setBacEliminationRate,
+    bacDisplayUnit,
+    setBacDisplayUnit,
     saveAllPreferences,
   } = usePreferences();
 
   const [localLoggingLevel, setLocalLoggingLevel] = useState(loggingLevel);
   const [loading, setLoading] = useState<boolean>(false);
+  // Typed freely and applied on blur: clamping each keystroke would turn the
+  // "0" of "0.12" into the minimum before the rest could be typed.
+  const [bacRateText, setBacRateText] = useState(String(bacEliminationRate));
 
-  useEffect(() => {
+  useOnChange([loggingLevel], () => {
     setLocalLoggingLevel(loggingLevel);
-  }, [loggingLevel]);
+  });
+
+  useOnChange([bacEliminationRate], () => {
+    setBacRateText(String(bacEliminationRate));
+  });
+
+  const commitBacRate = () => {
+    const parsed = parseFloat(bacRateText);
+    const rate = Number.isFinite(parsed)
+      ? Math.min(
+          BAC_ELIMINATION_RATE_RANGE.max,
+          Math.max(BAC_ELIMINATION_RATE_RANGE.min, parsed)
+        )
+      : DEFAULT_BAC_ELIMINATION_RATE;
+    setBacRateText(String(rate));
+    if (rate !== bacEliminationRate) setBacEliminationRate(rate);
+  };
+
+  const bacFormulaLabels: Record<
+    BacDistributionFormula,
+    { name: string; description: string }
+  > = {
+    widmark: {
+      name: t('settings.preferences.bacFormula.widmark', 'Widmark'),
+      description: t(
+        'settings.preferences.bacFormula.widmarkDescription',
+        'Fixed body water share by sex. Needs sex and weight.'
+      ),
+    },
+    watson: {
+      name: t('settings.preferences.bacFormula.watson', 'Watson (default)'),
+      description: t(
+        'settings.preferences.bacFormula.watsonDescription',
+        'Body water from sex, age, height and weight.'
+      ),
+    },
+    seidl: {
+      name: t('settings.preferences.bacFormula.seidl', 'Seidl'),
+      description: t(
+        'settings.preferences.bacFormula.seidlDescription',
+        'From sex, height and weight.'
+      ),
+    },
+    forrest: {
+      name: t('settings.preferences.bacFormula.forrest', 'Forrest'),
+      description: t(
+        'settings.preferences.bacFormula.forrestDescription',
+        'From sex and body mass index (height and weight).'
+      ),
+    },
+  };
 
   const handlePreferencesUpdate = async () => {
     if (!user) return;
@@ -99,12 +184,19 @@ export const PreferenceSettings = () => {
         firstDayOfWeek,
         measurementDecimalPlaces,
         chartScaleMode,
+        weightTrendSmoothing,
+        weightTrendEmaAlpha,
+        temperatureUnit,
+        glucoseUnit,
         timezone,
         loggingLevel: localLoggingLevel,
         standardDrinkGrams,
         weeklyAlcoholLimitG,
         caffeineHalfLifeHours,
         targetBedtime,
+        bacDistributionFormula,
+        bacEliminationRate,
+        bacDisplayUnit,
       });
       toast({
         title: t('settings.preferences.successTitle', 'Success'),
@@ -152,6 +244,12 @@ export const PreferenceSettings = () => {
                   {t(
                     'settings.preferenceSettings.ddMMYyyy2512',
                     'dd/MM/yyyy (25/12/2024)'
+                  )}
+                </SelectItem>
+                <SelectItem value="dd.MM.yyyy">
+                  {t(
+                    'settings.preferenceSettings.ddMMDotYyyy2512',
+                    'dd.MM.yyyy (25.12.2024)'
                   )}
                 </SelectItem>
                 <SelectItem value="dd-MMM-yyyy">
@@ -232,6 +330,96 @@ export const PreferenceSettings = () => {
             </Select>
           </div>
           <div>
+            <Label htmlFor="weight_trend_smoothing">
+              {t(
+                'settings.preferences.weightTrendSmoothing',
+                'Weight trend smoothing'
+              )}
+            </Label>
+            <Select
+              value={weightTrendSmoothing}
+              onValueChange={(value) =>
+                setWeightTrendSmoothing(value as WeightTrendMethod)
+              }
+            >
+              <SelectTrigger id="weight_trend_smoothing">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="sma">
+                  {t(
+                    'settings.preferences.weightTrendSma',
+                    '7-day average (default)'
+                  )}
+                </SelectItem>
+                <SelectItem value="ema">
+                  {t(
+                    'settings.preferences.weightTrendEma',
+                    'Exponential moving average'
+                  )}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {t(
+                'settings.preferences.weightTrendSmoothingHint',
+                'How the weight trend line and goal projection on your charts are smoothed. This changes only how charts look; your calorie targets use their own calculation.'
+              )}
+            </p>
+            {weightTrendSmoothing === 'ema' && (
+              <div className="mt-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="weight_trend_ema_alpha">
+                    {t(
+                      'settings.preferences.weightTrendEmaAlpha',
+                      "Share of each new day's weight"
+                    )}
+                  </Label>
+                  <span className="text-sm text-muted-foreground">
+                    {t('settings.preferences.weightTrendEmaAlphaValue', {
+                      defaultValue: '{{percent}}% of each new day',
+                      percent: Math.round(weightTrendEmaAlpha * 100),
+                    })}
+                  </span>
+                </div>
+                <Slider
+                  id="weight_trend_ema_alpha"
+                  min={Math.round(MIN_WEIGHT_TREND_EMA_ALPHA * 100)}
+                  max={Math.round(MAX_WEIGHT_TREND_EMA_ALPHA * 100)}
+                  step={5}
+                  value={[Math.round(weightTrendEmaAlpha * 100)]}
+                  onValueChange={([value]) =>
+                    setWeightTrendEmaAlpha((value ?? 25) / 100)
+                  }
+                  valueText={t(
+                    'settings.preferences.weightTrendEmaAlphaValue',
+                    {
+                      defaultValue: '{{percent}}% of each new day',
+                      percent: Math.round(weightTrendEmaAlpha * 100),
+                    }
+                  )}
+                />
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span>
+                    {t(
+                      'settings.preferences.weightTrendEmaSmoother',
+                      'Smoother'
+                    )}
+                  </span>
+                  <span>
+                    {t('settings.preferences.weightTrendEmaQuicker', 'Quicker')}
+                  </span>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  {t(
+                    'settings.preferences.weightTrendEmaHint',
+                    'Each new weigh-in moves the trend by this share of the way to it. Higher reacts sooner; lower hides more day-to-day noise.'
+                  )}
+                </p>
+              </div>
+            )}
+          </div>
+          <div>
             <Label htmlFor="weight_unit">
               {t('settings.preferences.weightUnit', 'Weight Unit')}
             </Label>
@@ -301,6 +489,46 @@ export const PreferenceSettings = () => {
                 </SelectItem>
                 <SelectItem value="miles">
                   {t('settings.preferences.miles', 'Miles (miles)')}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label htmlFor="glucose_unit">
+              {t('settings.preferences.glucoseUnit', 'Glucose Unit')}
+            </Label>
+            <Select
+              value={glucoseUnit}
+              onValueChange={(value) => setGlucoseUnit(value as GlucoseUnit)}
+            >
+              <SelectTrigger id="glucose_unit">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="mmol/L">mmol/L</SelectItem>
+                <SelectItem value="mg/dL">mg/dL</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label htmlFor="temperature_unit">
+              {t('settings.preferences.temperatureUnit', 'Temperature Unit')}
+            </Label>
+            <Select
+              value={temperatureUnit}
+              onValueChange={(value) =>
+                setTemperatureUnit(value as TemperatureUnit)
+              }
+            >
+              <SelectTrigger id="temperature_unit">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="celsius">
+                  {t('settings.preferences.celsius', 'Celsius (°C)')}
+                </SelectItem>
+                <SelectItem value="fahrenheit">
+                  {t('settings.preferences.fahrenheit', 'Fahrenheit (°F)')}
                 </SelectItem>
               </SelectContent>
             </Select>
@@ -426,6 +654,84 @@ export const PreferenceSettings = () => {
               value={targetBedtime}
               onChange={setTargetBedtime}
             />
+          </div>
+          <div>
+            <Label htmlFor="bac_distribution_formula">
+              {t(
+                'settings.preferences.bacDistributionFormula',
+                'Blood Alcohol Estimate Formula'
+              )}
+            </Label>
+            <Select
+              value={bacDistributionFormula}
+              onValueChange={(value) =>
+                setBacDistributionFormula(value as BacDistributionFormula)
+              }
+            >
+              <SelectTrigger id="bac_distribution_formula">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {BAC_DISTRIBUTION_FORMULAS.map((formula) => (
+                  <SelectItem key={formula} value={formula}>
+                    {bacFormulaLabels[formula].name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground mt-1">
+              {bacFormulaLabels[bacDistributionFormula].description}
+            </p>
+          </div>
+          <div>
+            <Label htmlFor="bac_elimination_rate">
+              {t(
+                'settings.preferences.bacEliminationRate',
+                'Alcohol Elimination Rate (‰ per Hour)'
+              )}
+            </Label>
+            <Input
+              id="bac_elimination_rate"
+              type="number"
+              min={BAC_ELIMINATION_RATE_RANGE.min}
+              max={BAC_ELIMINATION_RATE_RANGE.max}
+              step="0.01"
+              value={bacRateText}
+              onChange={(e) => setBacRateText(e.target.value)}
+              onBlur={commitBacRate}
+            />
+            <p className="text-xs text-muted-foreground mt-1">
+              {t('settings.preferences.bacEliminationRateHint', {
+                defaultValue:
+                  'Between {{min}} and {{max}}, always in ‰ per hour. {{default}} is a common average.',
+                min: BAC_ELIMINATION_RATE_RANGE.min,
+                max: BAC_ELIMINATION_RATE_RANGE.max,
+                default: DEFAULT_BAC_ELIMINATION_RATE,
+              })}
+            </p>
+          </div>
+          <div>
+            <Label htmlFor="bac_display_unit">
+              {t('settings.preferences.bacDisplayUnit', 'Blood Alcohol Unit')}
+            </Label>
+            <Select
+              value={bacDisplayUnit}
+              onValueChange={(value) =>
+                setBacDisplayUnit(value as BacDisplayUnit)
+              }
+            >
+              <SelectTrigger id="bac_display_unit">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="permille">
+                  {t('settings.preferences.bacPermille', 'Per mille (‰)')}
+                </SelectItem>
+                <SelectItem value="percent">
+                  {t('settings.preferences.bacPercent', 'Percent (%)')}
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div>
             <Label htmlFor="measurement_decimal_places">

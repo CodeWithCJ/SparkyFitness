@@ -14,6 +14,7 @@ import { useCSSVariable } from 'uniwind';
 import Icon from './Icon';
 import MarkdownMessage from './chat/MarkdownMessage';
 import { apiFetch } from '../services/api/apiClient';
+import { useSideInsets } from '../hooks/useVerticalBar';
 
 export const DISMISSED_ANNOUNCEMENT_KEY = 'dismissed_announcement_id';
 
@@ -32,6 +33,7 @@ interface AnnouncementPayload {
 
 export const AnnouncementModal: React.FC = () => {
   const { t } = useTranslation();
+  const side = useSideInsets();
   const [announcement, setAnnouncement] = useState<AnnouncementPayload | null>(
     null
   );
@@ -119,7 +121,15 @@ export const AnnouncementModal: React.FC = () => {
       animationType="fade"
       onRequestClose={handleClose}
     >
-      <View style={styles.overlay}>
+      <View
+        style={[
+          styles.overlay,
+          {
+            paddingLeft: 20 + side.left,
+            paddingRight: 20 + side.right,
+          },
+        ]}
+      >
         <View
           style={[
             styles.modalCard,

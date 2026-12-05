@@ -37,6 +37,7 @@ export const exerciseEntriesSchema = z.object({
   sort_order: z.number().nullable(),
   superset_group: z.number().nullable(),
   modality: z.string().nullable(),
+  health_activity_type: z.string().nullable(),
   // New telemetry fields
   max_heart_rate: z.number().nullable(),
   heart_rate_recovery_1min: z.number().nullable(),
@@ -81,6 +82,8 @@ export const exerciseEntriesSchema = z.object({
   gear_external_id: z.string().nullable(),
   workout_effort: z.number().int().min(1).max(10).nullable(),
   calories_applied: z.number().min(0).nullable().optional(),
+  /** Only true is stored; NULL means the run counts. */
+  exclude_from_vo2_estimate: z.boolean().nullable().optional(),
   calorie_link_id: z.string().nullable().optional(),
   calorie_link_resolution: z.string().nullable().optional(),
   shoe_id: z.string().nullable().optional(),
@@ -126,6 +129,7 @@ export const exerciseEntriesInitializerSchema = z.object({
   sort_order: z.number().optional().nullable(),
   superset_group: z.number().optional().nullable(),
   modality: z.string().optional().nullable(),
+  health_activity_type: z.string().optional().nullable(),
   max_heart_rate: z.number().optional().nullable(),
   heart_rate_recovery_1min: z.number().optional().nullable(),
   avg_respiration_brpm: z.number().optional().nullable(),
@@ -168,6 +172,8 @@ export const exerciseEntriesInitializerSchema = z.object({
   gear_external_id: z.string().optional().nullable(),
   workout_effort: z.number().int().min(1).max(10).optional().nullable(),
   calories_applied: z.number().min(0).optional().nullable(),
+  /** Only true is stored; NULL means the run counts. */
+  exclude_from_vo2_estimate: z.boolean().nullable().optional(),
   calorie_link_id: z.string().optional().nullable(),
   calorie_link_resolution: z.string().optional().nullable(),
   shoe_id: z.string().optional().nullable(),

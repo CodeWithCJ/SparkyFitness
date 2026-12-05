@@ -22,6 +22,10 @@ import {
   type BarcodeLookupContext,
 } from '../utils/barcodeFoods';
 import type { FoodInfoItem } from '../types/foodInfo';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import { energyUnitLabel } from '../utils/energyUnit';
+import { energyFromKcal } from '@workspace/shared';
+import { useSideInsets } from '../hooks/useVerticalBar';
 
 interface Props {
   context: BarcodeLookupContext;
@@ -31,6 +35,8 @@ interface Props {
 
 export default function BarcodeSources({ context, disabled, onSelect }: Props) {
   const { t } = useTranslation();
+  const side = useSideInsets();
+  const energyUnit = useEnergyUnit();
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -166,7 +172,13 @@ export default function BarcodeSources({ context, disabled, onSelect }: Props) {
         onRequestClose={() => setVisible(false)}
       >
         <View className="flex-1 justify-end bg-black/40">
-          <View className="max-h-[85%] rounded-t-2xl bg-background p-5 pb-8">
+          <View
+            className="max-h-[85%] rounded-t-2xl bg-background p-5 pb-8"
+            style={{
+              marginLeft: side.left,
+              marginRight: side.right,
+            }}
+          >
             <Text className="text-lg font-semibold text-text-primary">
               {t('barcodeSources.otherSources', {
                 defaultValue: 'Other sources',
@@ -252,10 +264,15 @@ export default function BarcodeSources({ context, disabled, onSelect }: Props) {
                           })}
                         </Text>
                         <Text className="text-sm text-text-primary">
-                          {t('barcodeSources.macros', {
+                          {t('barcodeSources.macrosWithUnit', {
                             defaultValue:
-                              '{{calories}} kcal · Protein {{protein}} g · Carbs {{carbs}} g · Fat {{fat}} g',
-                            calories: number(preview.calories),
+                              '{{calories}} {{unit}} · Protein {{protein}} g · Carbs {{carbs}} g · Fat {{fat}} g',
+                            calories: number(
+                              preview.calories == null
+                                ? null
+                                : energyFromKcal(preview.calories, energyUnit)
+                            ),
+                            unit: energyUnitLabel(energyUnit, t),
                             protein: number(preview.protein),
                             carbs: number(preview.carbs),
                             fat: number(preview.fat),

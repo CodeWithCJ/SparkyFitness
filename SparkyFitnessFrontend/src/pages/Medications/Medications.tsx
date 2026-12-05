@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useMemo } from 'react';
+import { useOnChange } from '@/hooks/useOnChange';
 import { Trans, useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import DayNavigator from '@/components/DayNavigator';
@@ -18,7 +19,7 @@ import {
   todayInZone,
   addDays,
   getDueDosesForDate,
-  formatDose,
+  formatDoseWithTotal,
   formatStrengthPerUnit,
   filterEntriesBySubtype,
   filterMedsBySubtype,
@@ -43,12 +44,14 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import type { MedicationDetail } from '@/types/medications';
 import Glp1Coach from './Glp1Coach';
 import AddMedicationDialog, { MedTypeIcon } from './AddMedicationDialog';
-import { countMedicationNutrients } from './medicationUtils';
+import {
+  countMedicationNutrients,
+  formatAllSchedulesSummary,
+} from './medicationUtils';
 import ScheduleManager from './ScheduleManager';
 import TodayMedications from './TodayMedications';
 import SymptomsHub from '../Symptoms/SymptomsHub';
 import MedicationDisclaimer from './MedicationDisclaimer';
-import { formatScheduleDescription } from './medicationUtils';
 
 export default function Medications() {
   const { t } = useTranslation();
@@ -88,12 +91,12 @@ export default function Medications() {
     () => dateParam || today
   );
 
-  useEffect(() => {
+  useOnChange([dateParam, today, selectedDate], () => {
     const targetDate = dateParam || today;
     if (targetDate !== selectedDate) {
       setSelectedDate(targetDate);
     }
-  }, [dateParam, today, selectedDate]);
+  });
 
   const thirtyDaysAgo = useMemo(
     () => addDays(selectedDate, -30),
@@ -157,17 +160,18 @@ export default function Medications() {
   // Supplement-only users land on the Supplements view — but only as a one-time soft
   // default that never overrides a filter the user has already chosen and saved.
   const [autoDefaulted, setAutoDefaulted] = useState(false);
-  useEffect(() => {
+  const supplementsOnly =
+    !loadingMeds && meds.length > 0 && meds.every((m) => m.is_supplement);
+  useOnChange([autoDefaulted, loadingMeds, supplementsOnly], () => {
     if (autoDefaulted || loadingMeds) return;
     setAutoDefaulted(true);
     if (
       localStorage.getItem('medications.subtypeFilter') === null &&
-      meds.length > 0 &&
-      meds.every((m) => m.is_supplement)
+      supplementsOnly
     ) {
       setSubtype('supplements');
     }
-  }, [autoDefaulted, loadingMeds, meds]);
+  });
 
   // Mutations
   const removeMedMutation = useDeleteMedicationMutation();
@@ -439,13 +443,13 @@ export default function Medications() {
                           {med.display_name || med.name}
                         </p>
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-                          <span>{formatDose(med) ?? med.type_id}</span>
-                          {med.schedules?.[0] && (
+                          <span>{formatDoseWithTotal(med) ?? med.type_id}</span>
+                          {med.schedules && med.schedules.length > 0 && (
                             <>
                               <span>·</span>
                               <span>
-                                {formatScheduleDescription(
-                                  med.schedules[0],
+                                {formatAllSchedulesSummary(
+                                  med.schedules,
                                   timeFormat
                                 )}
                               </span>
@@ -533,7 +537,7 @@ export default function Medications() {
                         </div>
                         <CardDescription className="text-xs mt-0.5">
                           {[
-                            formatDose(selected),
+                            formatDoseWithTotal(selected),
                             formatStrengthPerUnit(selected),
                           ]
                             .filter(Boolean)

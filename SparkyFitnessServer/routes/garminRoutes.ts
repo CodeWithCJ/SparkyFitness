@@ -2,6 +2,7 @@ import { resolveMockDataOptions } from '../utils/mockDataOptions.js';
 import express from 'express';
 import { authenticate } from '../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
+import requireSelfActor from '../middleware/requireSelfMiddleware.js';
 import garminConnectService from '../integrations/garminconnect/garminConnectService.js';
 import externalProviderRepository from '../models/externalProviderRepository.js';
 import measurementService from '../services/measurementService.js';
@@ -9,7 +10,11 @@ import { parseGarminHealthMeasurements } from '../integrations/garminconnect/gar
 import { log } from '../config/logging.js';
 import moment from 'moment';
 import garminService from '../services/garminService.js';
-import { getGarminSyncPhaseErrors } from '../services/garminSyncResult.js';
+import {
+  getGarminSyncPhaseErrors,
+  isGarminServiceUnreachable,
+  type GarminSyncResult,
+} from '../services/garminSyncResult.js';
 import {
   SYNC_ALREADY_RUNNING_RESPONSE,
   startProviderSync,
@@ -17,6 +22,21 @@ import {
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 const router = express.Router();
 router.use(express.json());
+
+interface GarminManualSyncResponse extends GarminSyncResult {
+  failedPhases: string[];
+  serviceUnreachable: boolean;
+}
+
+interface GarminStatusResponse {
+  isLinked: boolean;
+  lastUpdated?: Date | string | null;
+  lastSyncAt?: Date | string | null;
+  tokenExpiresAt?: Date | string | null;
+  /** Only checked while a Garmin provider exists. */
+  serviceReachable?: boolean;
+  message: string;
+}
 /**
  * A sealed sign-in can be answered again after a wrong code until it expires,
  * so cap the codes a user can try in that window; Garmin's own throttling is
@@ -100,7 +120,11 @@ function validateDateRange(startDate: any, endDate: any) {
 router.post(
   '/login',
   authenticate,
-  checkPermissionMiddleware('diary'),
+  // Linking a provider is self-only: binding Garmin tokens onto the owner's row
+  // from a switched/delegated context would let a delegate attach their own
+  // Garmin account to the owner. See the matching Oura/Fitbit/Strava/Google
+  // Health callbacks for the same pattern.
+  requireSelfActor,
   async (req, res, next) => {
     try {
       const userId = req.userId;
@@ -167,7 +191,9 @@ router.post(
 router.post(
   '/resume_login',
   authenticate,
-  checkPermissionMiddleware('diary'),
+  // Same self-only requirement as /login: this route is the MFA continuation
+  // that also binds Garmin tokens onto the user's row.
+  requireSelfActor,
   async (req, res, next) => {
     try {
       const userId = req.userId;
@@ -448,7 +474,11 @@ router.post(
  *       - cookieAuth: []
  *     responses:
  *       200:
- *         description: Full sync result.
+ *         description: >-
+ *           Full sync result per phase (health, activities, nutrition), plus
+ *           failedPhases (phases with an error) and serviceUnreachable (the
+ *           errors show the Garmin microservice could not be reached). A
+ *           partly failed sync still answers 200.
  */
 router.post(
   '/sync',
@@ -501,7 +531,12 @@ router.post(
           `[garminRoutes] Skipping Garmin last_sync_at update for user ${userId}; failed phases: ${failedPhases.join(', ')}`
         );
       }
-      res.status(200).json(result);
+      const body: GarminManualSyncResponse = {
+        ...result,
+        failedPhases,
+        serviceUnreachable: isGarminServiceUnreachable(result),
+      };
+      res.status(200).json(body);
     } catch (error) {
       next(error);
     }
@@ -541,18 +576,25 @@ router.get(
         // For security, do not send raw tokens to the frontend.
         // Instead, send status, last updated, and token expiry.
         // You might also send a masked external_user_id if available and useful for display.
-        res.status(200).json({
+        const body: GarminStatusResponse = {
           isLinked: true,
+          // updated_at moves on any change to the provider row; kept for
+          // older clients. lastSyncAt is the last completed sync.
           lastUpdated: provider.updated_at,
+          lastSyncAt: provider.last_sync_at ?? null,
           tokenExpiresAt: provider.token_expires_at,
+          serviceReachable:
+            await garminConnectService.checkGarminMicroserviceHealth(),
           // externalUserId: provider.external_user_id ? `${provider.external_user_id.substring(0, 4)}...` : null, // Example masking
           message: 'Garmin Connect is linked.',
-        });
+        };
+        res.status(200).json(body);
       } else {
-        res.status(200).json({
+        const body: GarminStatusResponse = {
           isLinked: false,
           message: 'Garmin Connect is not linked.',
-        });
+        };
+        res.status(200).json(body);
       }
     } catch (error) {
       next(error);

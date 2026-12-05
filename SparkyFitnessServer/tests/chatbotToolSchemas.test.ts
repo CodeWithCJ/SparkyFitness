@@ -1,10 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { readdirSync } from 'node:fs';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { zodSchema } from 'ai';
-import type { z } from 'zod';
+import { z } from 'zod';
+import {
+  DAY_TIMEZONE_NOTE,
+  dateSchema,
+  optionalDateSchema,
+  withDayNote,
+} from '../ai/tools/schemas/common.js';
 import { manageFoodInput, manageFoodSchema } from '../ai/tools/schemas/food.js';
 import {
   manageExerciseInput,
   manageExerciseSchema,
+  presetExerciseSchema,
 } from '../ai/tools/schemas/exercise.js';
 import {
   manageWorkoutPlansInput,
@@ -62,6 +70,64 @@ function toJson(schema: z.ZodType): JsonSchemaObject {
   return zodSchema(schema).jsonSchema as JsonSchemaObject;
 }
 
+describe('update_existing_entries in the published food schema', () => {
+  it('stays a boolean with its description', () => {
+    const prop = toJson(manageFoodInput).properties?.update_existing_entries as
+      { type?: string; description?: string } | undefined;
+    expect(prop?.type).toBe('boolean');
+    expect(prop?.description).toContain('existing diary entries');
+  });
+});
+
+describe('update_existing_entries through the published food schema', () => {
+  const parseFlag = (value: unknown) =>
+    manageFoodInput.safeParse({
+      action: 'update_food_variant',
+      update_existing_entries: value,
+    });
+
+  it.each([
+    [true, true],
+    [false, false],
+    ['true', true],
+    ['TRUE', true],
+    ['false', false],
+    [' false ', false],
+    ['1', true],
+    ['0', false],
+    [1, true],
+    [0, false],
+    [null, undefined],
+    ['', undefined],
+    ['  ', undefined],
+  ])('reads %j as %j', (value, expected) => {
+    const result = parseFlag(value);
+    expect(result.success).toBe(true);
+    expect(result.data?.update_existing_entries).toBe(expected);
+  });
+
+  it.each(['yes please', 2, 'on'])('rejects %j', (value) => {
+    expect(parseFlag(value).success).toBe(false);
+  });
+
+  it.each([null, '', undefined])(
+    'leaves entries alone for %j after the strict parse',
+    (value) => {
+      const result = manageFoodSchema.safeParse({
+        action: 'update_food_variant',
+        food_id: '00000000-0000-4000-8000-000000000001',
+        update_existing_entries: value,
+      });
+      expect(result.success).toBe(true);
+      expect(
+        result.success && 'update_existing_entries' in result.data
+          ? result.data.update_existing_entries
+          : 'missing'
+      ).toBe(false);
+    }
+  );
+});
+
 describe('published (flat) chatbot tool schemas', () => {
   const flatCases: Array<{
     name: string;
@@ -82,6 +148,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'serving_size',
         'serving_unit',
         'brand',
+        'new_name',
         'barcode',
         'quantity',
         'unit',
@@ -90,9 +157,15 @@ describe('published (flat) chatbot tool schemas', () => {
         'entry_date',
         'entry_time',
         'is_quick_food',
+        'estimate_confidence',
         'meal_id',
         'meal_name',
         'search_type',
+        'sort',
+        'used_only',
+        'days',
+        'keep_food_id',
+        'remove_food_ids',
         'limit',
         'offset',
         'calories',
@@ -142,12 +215,16 @@ describe('published (flat) chatbot tool schemas', () => {
         'update_entry',
         'set_food_notes',
         'set_food_barcode',
+        'update_food',
         'update_food_variant',
         'copy_from_yesterday',
         'save_as_meal_template',
         'log_water',
         'get_nutritional_summary',
         'get_water_history',
+        'list_frequent_foods',
+        'find_duplicate_foods',
+        'merge_foods',
       ],
     },
     {
@@ -174,6 +251,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'calories_per_hour',
         'description',
         'modality',
+        'health_activity_type',
         'entry_date',
         'entry_time',
         'duration_minutes',
@@ -190,6 +268,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'time_cap_seconds',
         'wod_score',
         'location',
+        'create_if_missing',
         'confirmed',
         'entry_id',
         'start_date',
@@ -203,6 +282,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'get_workout_presets',
         'get_workout_preset',
         'log_workout_preset',
+        'log_workout',
         'update_exercise_entry',
         'delete_exercise_entry',
         'get_exercise_details',
@@ -274,6 +354,12 @@ describe('published (flat) chatbot tool schemas', () => {
         'energy_value',
         'focus_value',
         'mood_tags',
+        'systolic_mmhg',
+        'diastolic_mmhg',
+        'pulse_bpm',
+        'arm',
+        'body_position',
+        'taken_at',
         'start_time',
         'end_time',
         'fasting_status',
@@ -298,6 +384,10 @@ describe('published (flat) chatbot tool schemas', () => {
         'get_fasting_status',
         'get_biometrics_history',
         'get_custom_metrics_history',
+        'get_oral_care_summary',
+        'log_blood_pressure',
+        'get_blood_pressure_summary',
+        'list_immunizations',
       ],
     },
     {
@@ -313,6 +403,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'fat',
         'water_goal_ml',
         'weight',
+        'weight_unit',
         'saturated_fat',
         'polyunsaturated_fat',
         'monounsaturated_fat',
@@ -344,6 +435,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'default_weight_unit',
         'default_measurement_unit',
         'default_distance_unit',
+        'default_temperature_unit',
         'water_display_unit',
       ],
       actions: [
@@ -481,15 +573,112 @@ describe('published (flat) chatbot tool schemas', () => {
     }
   );
 
-  // create_food stores quantity × unit as the serving the nutrients describe and
-  // logs that same amount. A client reading only "Amount consumed" sends
-  // per-100 g values with the amount eaten and stores them per that amount.
-  it('manageFoodInput tells create_food clients that quantity is the serving the nutrients are for', () => {
+  // create_food takes the nutrient basis from serving_size/serving_unit, and
+  // quantity × unit is only the amount logged. A client reading only "Amount
+  // consumed" must not send per-serving values as the amount eaten.
+  it('manageFoodInput tells create_food clients that quantity is the amount logged, not the serving', () => {
     const properties = toJson(manageFoodInput).properties ?? {};
 
     expect(properties.quantity?.description).toContain(
-      'For create_food, also the serving the nutrients are for.'
+      'For create_food, the amount logged when meal_type_id or meal_type is given'
     );
+    expect(properties.quantity?.description).toContain(
+      'serving_size/serving_unit'
+    );
+  });
+});
+
+describe('shared date params', () => {
+  it('say which timezone days and "today" use', () => {
+    const note =
+      'profile timezone (UTC if none is set), so "today" resolves there.';
+    const dateJson = toJson(z.object({ d: dateSchema, o: optionalDateSchema }));
+
+    expect(dateJson.properties?.d?.description).toContain(note);
+    expect(dateJson.properties?.o?.description).toContain(note);
+  });
+
+  it('keep the note when a call site re-describes the shared schema', () => {
+    const json = toJson(
+      z.object({ d: dateSchema.describe(withDayNote('Date to log for')) })
+    );
+
+    expect(json.properties?.d?.description).toMatch(
+      /^Date to log for\. Days are calendar days in the active account's profile timezone/
+    );
+    expect(
+      toJson(manageFoodInput).properties?.entry_date?.description
+    ).toContain('profile timezone');
+  });
+});
+
+describe('date params in the flat tool inputs', () => {
+  // Every date, entry_date and *_date param carries the note. Symptom from/to
+  // are not resolved as day keywords, so they must not (tested below).
+  const modules: Record<string, Record<string, unknown>> = {};
+  beforeAll(async () => {
+    const dir = new URL('../ai/tools/schemas/', import.meta.url);
+    for (const file of readdirSync(dir).filter((f) => f.endsWith('.ts'))) {
+      modules[file] = await import(`../ai/tools/schemas/${file}`);
+    }
+  });
+
+  const collect = () =>
+    Object.entries(modules).flatMap(([file, exports]) =>
+      Object.entries(exports)
+        .filter(
+          ([name, value]) =>
+            /Input$/.test(name) &&
+            typeof value === 'object' &&
+            value !== null &&
+            'safeParse' in value
+        )
+        .map(([name, value]) => ({
+          key: `${file}:${name}`,
+          schema: value as z.ZodType,
+        }))
+    );
+
+  it('finds the flat inputs', () => {
+    expect(collect().length).toBeGreaterThan(20);
+  });
+
+  it('mention the timezone note on every date, entry_date and *_date param', () => {
+    const missing: string[] = [];
+    for (const { key, schema } of collect()) {
+      for (const [prop, def] of Object.entries(
+        toJson(schema).properties ?? {}
+      )) {
+        if (!/^(date|entry_date|.+_date)$/.test(prop)) continue;
+        if (!def.description?.includes(DAY_TIMEZONE_NOTE)) {
+          missing.push(`${key}.${prop}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  // Symptom from/to are not run through the day-keyword resolver, so they
+  // must not promise that "today" works.
+  it('keeps the timezone note off symptom from/to', () => {
+    const symptoms = collect().find((c) =>
+      c.key.endsWith(':manageSymptomsInput')
+    );
+    expect(symptoms).toBeDefined();
+    const props = toJson(symptoms!.schema).properties ?? {};
+    expect(props.from).toBeDefined();
+    expect(props.to).toBeDefined();
+    expect(props.from?.description ?? '').not.toContain(DAY_TIMEZONE_NOTE);
+    expect(props.to?.description ?? '').not.toContain(DAY_TIMEZONE_NOTE);
+  });
+
+  it('still accept "yesterday" and reject malformed days', () => {
+    const schema = optionalDateSchema;
+    expect(schema.safeParse('yesterday').success).toBe(true);
+    expect(schema.safeParse('2026-11-25').success).toBe(true);
+    expect(schema.safeParse(undefined).success).toBe(true);
+    expect(schema.safeParse('25.11.2026').success).toBe(false);
+    expect(dateSchema.safeParse('next week').success).toBe(false);
   });
 });
 
@@ -735,5 +924,31 @@ describe('strict discriminated-union validation schemas', () => {
       plan_name: 'Updated Plan Name',
     });
     expect(result.success).toBe(true);
+  });
+});
+
+describe('preset failure handling fields (#3834)', () => {
+  const exerciseId = '00000000-0000-4000-8000-000000000001';
+  const parse = (failures_allowed: unknown) =>
+    presetExerciseSchema.safeParse({
+      exercise_id: exerciseId,
+      failures_allowed,
+    });
+
+  it('rejects a boolean or empty string rather than reading it as 0', () => {
+    expect(parse(false).success).toBe(false);
+    expect(parse(true).success).toBe(false);
+    expect(parse('').success).toBe(false);
+    expect(parse('  ').success).toBe(false);
+  });
+
+  it('accepts 0, numeric strings, null and leaving it out', () => {
+    expect(parse(0).data?.failures_allowed).toBe(0);
+    expect(parse('2').data?.failures_allowed).toBe(2);
+    expect(parse(null).data?.failures_allowed).toBeNull();
+    expect(
+      presetExerciseSchema.safeParse({ exercise_id: exerciseId }).data
+        ?.failures_allowed
+    ).toBeUndefined();
   });
 });

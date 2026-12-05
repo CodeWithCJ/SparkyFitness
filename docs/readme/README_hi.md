@@ -32,13 +32,19 @@ SparkyFitness एक सेल्फ-होस्टेड फ़िटनेस
 - एक बैकएंड सर्वर (API + डेटा स्टोरेज)
 - एक वेब-आधारित फ़्रंटएंड
 - iOS और Android के लिए नेटिव मोबाइल ऐप्स
+- Apple Watch और Wear OS के लिए साथी ऐप्स
 
 यह स्वास्थ्य डेटा को आपके अपने नियंत्रण वाले इन्फ्रास्ट्रक्चर पर संग्रहीत और प्रबंधित करता है, बिना किसी थर्ड-पार्टी सेवा पर निर्भर हुए।
+
+## Home Assistant
+
+आज की कैलोरी, मैक्रो, वर्कआउट और बहुत कुछ [Home Assistant](https://www.home-assistant.io/) में दिखाएँ, और अपने ऑटोमेशन से पानी, दवा, ब्रशिंग और वज़न लॉग करें। इसके लिए चालू SparkyFitness सर्वर और एक API कुंजी चाहिए। [सेटअप गाइड](https://codewithcj.github.io/SparkyFitness/features/home-assistant) देखें।
 
 ## मुख्य सुविधाएँ
 
 - पोषण, व्यायाम, हाइड्रेशन, नींद, उपवास, मूड और शारीरिक माप की ट्रैकिंग
 - लक्ष्य निर्धारण और दैनिक चेक-इन
+- [Apple Watch और Wear OS ऐप्स](https://codewithcj.github.io/SparkyFitness/mobile-app/watch-apps): लक्ष्य, पानी, वज़न, उपवास, दवाएँ, वर्कआउट और वॉच फ़ेस कॉम्प्लिकेशन
 - इंटरैक्टिव चार्ट और दीर्घकालिक रिपोर्ट
 - कई यूज़र प्रोफ़ाइल और परिवार के लिए एक्सेस
 - लाइट और डार्क थीम
@@ -71,34 +77,65 @@ SparkyFitness एक सेल्फ-होस्टेड फ़िटनेस
 
 **[पूरी तुलना देखें →](https://codewithcj.github.io/SparkyFitness/features/comparison)** — सेल्फ-होस्टेड, पोषण, विशेषज्ञ और डिवाइस-इकोसिस्टम श्रेणियों के 17 ऐप्स, साथ ही यह भी कि उनमें से हर एक हमसे कहाँ बेहतर है।
 
-## स्वास्थ्य और डिवाइस इंटीग्रेशन
+## स्वास्थ्य, डिवाइस और डेटा इंटीग्रेशन
 
-SparkyFitness कई स्वास्थ्य और फ़िटनेस प्लेटफ़ॉर्म से डेटा सिंक कर सकता है:
+SparkyFitness स्वास्थ्य, पोषण और फ़िटनेस से जुड़े बाहरी प्लेटफ़ॉर्म, वियरेबल्स और संदर्भ डेटाबेस के साथ इंटीग्रेट होता है:
+
+### वियरेबल्स और स्वास्थ्य प्लेटफ़ॉर्म
 
 - **Apple Health** (iOS)
 - **Google Health Connect** (Android)
-- **Google Health API** 
-- **Fitbit**
+- **Google Health API**
 - **Garmin Connect**
-- **Withings**
-- **Polar Flow** 
+- **Fitbit**
+- **Polar Flow**
 - **Oura**
-- **Hevy**
-- **OpenFoodFacts**
-- **USDA**
-- **Fatsecret**
-- **Nutritionix**
-- **Mealie**
-- **Tandoor**
-- **Strava** (आंशिक रूप से परीक्षित)
+- **Withings**
 - **COROS**
-- **Norish**
-- **Yazio** (अनौपचारिक API का उपयोग करता है)
+- **Amazfit / Zepp** (प्रायोगिक, ZeppBridge के ज़रिए)
+
+### वर्कआउट और गतिविधि ट्रैकिंग
+
+- **Strava** (आंशिक रूप से परीक्षित)
+- **Hevy**
+- **Liftosaur**
+- **Intervals.icu**
+
+### भोजन और पोषण डेटाबेस
+
+ऐप में तेरह प्रदाता उपलब्ध हैं: नीचे दिए गए डेटाबेस (Nutritionix को छोड़कर), साथ ही रेसिपी मैनेजर में Mealie और Tandoor।
+
+- **Open Food Facts**
+- **USDA FoodData Central**
+- **CookTool** (USDA संदर्भ सामग्री)
+- **NutrientGraph** (USDA और फ़्रांसीसी CIQUAL डेटासेट वाला बहुभाषी ग्राफ़ डेटाबेस)
+- **food-info.org** (खाद्य संरचना पैनल)
+- **FatSecret**
+- **Nutritionix** (पुराना; जहाँ सक्रिय Nutritionix प्रदाता पहले से कॉन्फ़िगर है वहाँ अब भी खोज-योग्य, 13 में गिना नहीं गया)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
-- **Free Exercise DB** (Github)
+- **Norish**
+- **Yazio** (अनौपचारिक API का उपयोग करता है)
+
+### रेसिपी मैनेजर
+
+- **Mealie**
+- **Tandoor**
+
+### व्यायाम लाइब्रेरी
+
+- **Free Exercise DB** (GitHub)
 - **Wger**
+
+### सप्लीमेंट और सूक्ष्म पोषक तत्व
+
+- **NIH Dietary Supplement Label Database**
+
+### रूट और मौसम
+
+- **Valhalla** (ऊँचाई और रूट विश्लेषण)
+- **Open-Meteo** (ऐतिहासिक मौसम और पूर्वानुमान)
 
 इंटीग्रेशन कदम, वर्कआउट और नींद जैसे गतिविधि डेटा के साथ-साथ वज़न और शारीरिक माप जैसे स्वास्थ्य मेट्रिक्स को अपने-आप आपके SparkyFitness सर्वर पर सिंक कर देते हैं।
 
@@ -110,7 +147,12 @@ SparkyAI डेटा दर्ज करने और प्रगति की
 - भोजन को अपने-आप दर्ज करने के लिए खाने की तस्वीरें अपलोड करें
 - आगे की बातचीत के लिए बातचीत का इतिहास सहेजकर रखता है
 
-नोट: AI सुविधाएँ फ़िलहाल बीटा में हैं।
+### समर्थित AI प्रदाता (BYOK और लोकल)
+
+- **लोकल और सेल्फ़-होस्टेड**: Ollama, OpenAI-संगत (LocalAI, vLLM, LM Studio)
+- **क्लाउड प्रदाता**: OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Mistral, xAI (Grok), Perplexity
+
+नोट: AI सुविधाएँ पूरी तरह वैकल्पिक हैं।
 
 ## इंस्टॉलेशन
 

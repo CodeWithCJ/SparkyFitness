@@ -22,27 +22,45 @@ import android.os.Build
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import androidx.annotation.StringRes
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
+import androidx.wear.ongoing.OngoingActivity
+import androidx.wear.ongoing.Status
+import com.SparkyApps.SparkyFitnessMobile.R
+import com.google.android.gms.wearable.Asset
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
+import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicLong
+import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 import java.util.UUID
@@ -54,8 +72,10 @@ class WearSessionManager private constructor(private val appContext: Context) :
 
   val checkInStore = CheckInStore(appContext)
   val workoutStore = WorkoutSessionStore(appContext)
-  val recordingStore = RecordingStore()
+  val recordingStore = RecordingStore(appContext)
   val runStore = WatchRunStore(appContext)
+  val demoStore = ExerciseDemoStore(appContext)
+  val customComplicationStore = CustomComplicationStore(appContext)
   val sensorsController = WatchSensorsController(appContext, this)
 
   private val _requestedPage = MutableStateFlow<WatchPage?>(null)
@@ -67,6 +87,101 @@ class WearSessionManager private constructor(private val appContext: Context) :
   private var telemetryOwner: String = "watch"
   private val seenCommandKeys = LinkedHashSet<String>()
   private val lastContextRequestMs = AtomicLong(0L)
+  private val lastDirectRefreshMs = AtomicLong(0L)
+  private val outboundSeq = AtomicLong(0L)
+  private val refreshRequestSeq = AtomicLong(0L)
+  private val lastAppliedRefreshSeq = AtomicLong(0L)
+  private var revocationPersistRetryJob: Job? = null
+  private val waterReconcileLock = Any()
+  private var pendingWaterReconcileState = PendingWaterReconcileState()
+  private var pendingWaterReconcileJob: Job? = null
+
+  internal data class PendingWaterReconcileState(
+    val ownerId: String? = null,
+    val accountGen: Long = 0L,
+    val retryCount: Int = 0
+  ) {
+    val isPending: Boolean get() = !ownerId.isNullOrEmpty() && accountGen > 0L
+  }
+
+  private sealed interface OutboundOp {
+    data class Send(
+      val payload: JSONObject,
+      val queueType: String,
+      val queueKey: String,
+      val enqueuedGeneration: Long,
+      val opToken: Long,
+      val onResult: ((Boolean) -> Unit)? = null
+    ) : OutboundOp
+
+    data class ClearQueued(val retiredThroughGeneration: Long) : OutboundOp
+  }
+
+  internal data class PendingWorkoutRecovery(
+    val ownerId: String,
+    val presetId: String,
+    val sessionId: String,
+    val accountGen: Long,
+    val deliveredToPhone: Boolean = false
+  )
+
+  internal enum class CancelledWaterTapAction {
+    APPLY_NORMALLY,
+    COMPENSATE_DELETE,
+    RECONCILE_VIA_REFRESH
+  }
+
+  internal enum class WorkoutRecoveryUpdateResult {
+    UPDATED,
+    NOT_FOUND,
+    COMMIT_FAILED
+  }
+
+  internal data class MainDirectOutcomeDecision(
+    val shouldApplyOnMain: Boolean,
+    val postAction: CancelledWaterTapAction
+  )
+
+  private val directOutboundChannel = Channel<OutboundOp.Send>(Channel.UNLIMITED)
+  private val bridgeOutboundChannel = Channel<OutboundOp>(Channel.UNLIMITED)
+  private val dataLayerQueueMutex = Mutex()
+  private val inFlightTracker = InFlightClientTracker()
+  private val workoutRecoveryPrefs by lazy {
+    appContext.getSharedPreferences(WORKOUT_RECOVERY_PREFS, Context.MODE_PRIVATE)
+  }
+  private val workoutRecoveryLock = Any()
+
+  override fun isClientIdInFlight(clientId: String): Boolean =
+    inFlightTracker.isInFlight(clientId)
+
+  private fun enqueueOutboundSend(
+    payload: JSONObject,
+    queueType: String,
+    queueKey: String,
+    onResult: ((Boolean) -> Unit)? = null
+  ) {
+    val clientId = payload.optString("clientId", "")
+    val enqueuedGen = checkInStore.currentAccountGeneration()
+    val opToken = outboundSeq.incrementAndGet()
+    inFlightTracker.register(clientId, opToken, enqueuedGen)
+    val op = OutboundOp.Send(
+      payload = payload,
+      queueType = queueType,
+      queueKey = queueKey,
+      enqueuedGeneration = enqueuedGen,
+      opToken = opToken,
+      onResult = onResult
+    )
+    val type = payload.optString("type", "")
+    val sent = if (DIRECT_HTTP_TYPES.contains(type)) {
+      directOutboundChannel.trySend(op).isSuccess
+    } else {
+      bridgeOutboundChannel.trySend(op).isSuccess
+    }
+    if (!sent) {
+      inFlightTracker.release(clientId, opToken)
+    }
+  }
 
   private fun firstTime(key: String?): Boolean {
     if (key.isNullOrEmpty()) return true
@@ -79,10 +194,13 @@ class WearSessionManager private constructor(private val appContext: Context) :
 
   init {
     Haptics.init(appContext)
+    Haptics.hapticsEnabledProvider = { checkInStore.watchContext.value.effectiveHapticsEnabled }
+    Haptics.restBuzzEnabledProvider = { checkInStore.watchContext.value.effectiveRestBuzzEnabled }
     checkInStore.session = this
     workoutStore.session = this
     workoutStore.sensors = sensorsController
     workoutStore.checkInStore = checkInStore
+    workoutStore.demoStore = demoStore
     recordingStore.session = this
     recordingStore.sensors = sensorsController
     recordingStore.checkInStore = checkInStore
@@ -93,7 +211,529 @@ class WearSessionManager private constructor(private val appContext: Context) :
     sensorsController.startPassiveStepCounter { stepsToday ->
       checkInStore.updateLiveSteps(stepsToday)
     }
+    startOutboundWorker()
     pullInitialDataItems()
+  }
+
+  private fun startOutboundWorker() {
+    // Direct Watch -> Server HTTP worker for supported health/diary writes only.
+    scope.launch(Dispatchers.IO) {
+      for (op in directOutboundChannel) {
+        val clientId = op.payload.optString("clientId", "")
+        val payloadOwner = op.payload.optString("ownerId", "")
+        val opGen = op.enqueuedGeneration
+        try {
+          if (checkInStore.currentAccountGeneration() != opGen) {
+            op.onResult?.invoke(false)
+            continue
+          }
+          val activeTimeFormat = checkInStore.watchContext.value.timeFormat
+          val payloadType = op.payload.optString("type", "")
+          if (payloadType == "waterIntake") {
+            if (isWaterIntakePayloadExpired(op.payload.optString("entryDate", ""), CheckInDate.today())) {
+              if (clientId.isNotEmpty()) {
+                checkInStore.consumeWaterTapCancelled(clientId)
+              }
+              op.onResult?.invoke(false)
+              continue
+            }
+            if (clientId.isNotEmpty() && checkInStore.consumeWaterTapCancelled(clientId)) {
+              op.onResult?.invoke(false)
+              continue
+            }
+          }
+          val isFastOp = payloadType == "fastStart" || payloadType == "fastEnd"
+          val holdDependentFastOp = shouldHoldDependentFastOp(
+            payloadType = payloadType,
+            hasEarlierUnsettledOp = isFastOp &&
+              checkInStore.hasEarlierUnsettledFastOp(ownerId = payloadOwner, clientId = clientId)
+          )
+          if (holdDependentFastOp) {
+            op.onResult?.invoke(false)
+            continue
+          }
+          val direct = WearDirectApiClient.executeOutbound(
+            context = appContext,
+            payload = op.payload,
+            timeFormat = activeTimeFormat,
+            isAccountActive = { checkInStore.currentAccountGeneration() == opGen }
+          )
+          when (direct) {
+            is DirectWriteOutcome.Applied -> {
+              if (checkInStore.currentAccountGeneration() != opGen || payloadOwner.isEmpty()) {
+                op.onResult?.invoke(false)
+              } else {
+                val mainDecision = withContext(Dispatchers.Main.immediate) {
+                  val accountMatches = checkInStore.currentAccountGeneration() == opGen &&
+                    checkInStore.activeOwnerId() == payloadOwner
+                  val cancelledOnMain = accountMatches &&
+                    payloadType == "waterIntake" &&
+                    clientId.isNotEmpty() &&
+                    checkInStore.consumeWaterTapCancelled(clientId)
+                  val decision = decideMainDirectOutcome(
+                    accountMatchesOnMain = accountMatches,
+                    isWaterIntake = payloadType == "waterIntake",
+                    wasCancelledOnMain = cancelledOnMain,
+                    createdEntryId = direct.createdWaterEntryId
+                  )
+                  if (decision?.shouldApplyOnMain == true) {
+                    checkInStore.applyDirectWriteOutcome(clientId, direct)
+                  }
+                  decision
+                }
+                when (mainDecision?.postAction) {
+                  null -> {
+                    op.onResult?.invoke(false)
+                  }
+                  CancelledWaterTapAction.COMPENSATE_DELETE -> {
+                    val createdId = direct.createdWaterEntryId!!
+                    val undoClientId = UUID.randomUUID().toString()
+                    val undoPayload = OutboundPayloads.waterDelete(
+                      clientId = undoClientId,
+                      entryId = createdId,
+                      ownerId = payloadOwner
+                    )
+                    val undoOutcome = WearDirectApiClient.executeOutbound(
+                      context = appContext,
+                      payload = undoPayload,
+                      timeFormat = activeTimeFormat,
+                      isAccountActive = { checkInStore.currentAccountGeneration() == opGen }
+                    )
+                    when (undoOutcome) {
+                      is DirectWriteOutcome.Applied -> {
+                        var undoApplied = false
+                        withContext(Dispatchers.Main.immediate) {
+                          if (
+                            checkInStore.currentAccountGeneration() == opGen &&
+                            checkInStore.activeOwnerId() == payloadOwner
+                          ) {
+                            checkInStore.applyDirectWriteOutcome(undoClientId, undoOutcome)
+                            undoApplied = true
+                          }
+                        }
+                        if (undoApplied) {
+                          val syncNotice = buildDirectSyncNotice(
+                            domain = undoOutcome.syncedDomain,
+                            ownerId = payloadOwner,
+                            entryDate = null,
+                            clientId = undoClientId
+                          )
+                          val sentLive = sendLiveMessage(syncNotice)
+                          if (!sentLive && checkInStore.currentAccountGeneration() == opGen) {
+                            enqueueDataItem(
+                              type = "watchDirectSynced",
+                              key = "${opGen}_${undoOutcome.syncedDomain}_$undoClientId",
+                              payload = syncNotice,
+                              accountGen = opGen
+                            )
+                          }
+                        }
+                      }
+                      DirectWriteOutcome.FallbackToPhone -> {
+                        if (checkInStore.currentAccountGeneration() == opGen) {
+                          val live = sendLiveMessage(undoPayload)
+                          if (!live && checkInStore.currentAccountGeneration() == opGen) {
+                            enqueueDataItem("waterDelete", undoClientId, undoPayload, opGen)
+                          }
+                        }
+                        refreshLiveFromServerThrottled(force = true)
+                      }
+                      is DirectWriteOutcome.Rejected -> {
+                        refreshLiveFromServerThrottled(force = true)
+                      }
+                    }
+                    op.onResult?.invoke(false)
+                  }
+                  CancelledWaterTapAction.RECONCILE_VIA_REFRESH -> {
+                    val syncEntryDate = direct.entryDate?.takeIf {
+                      it.isNotEmpty() && direct.deletedWaterEntryId == null
+                    }
+                    val syncNotice = buildDirectSyncNotice(
+                      domain = direct.syncedDomain,
+                      ownerId = payloadOwner,
+                      entryDate = syncEntryDate,
+                      clientId = clientId,
+                      fastStartOutcome = direct.fastStartOutcome,
+                      fastId = if (direct.fastStartOutcome == "confirmed") direct.fast?.id else null
+                    )
+                    val sentLive = sendLiveMessage(syncNotice)
+                    if (!sentLive && checkInStore.currentAccountGeneration() == opGen) {
+                      val keySuffix = clientId.ifEmpty { syncEntryDate ?: "latest" }
+                      enqueueDataItem(
+                        type = "watchDirectSynced",
+                        key = "${opGen}_${direct.syncedDomain}_$keySuffix",
+                        payload = syncNotice,
+                        accountGen = opGen
+                      )
+                    }
+                    refreshLiveFromServerThrottled(force = true)
+                    op.onResult?.invoke(false)
+                  }
+                  CancelledWaterTapAction.APPLY_NORMALLY -> {
+                    op.onResult?.invoke(true)
+                    val syncEntryDate = direct.entryDate?.takeIf {
+                      it.isNotEmpty() && direct.deletedWaterEntryId == null
+                    }
+                    val syncNotice = buildDirectSyncNotice(
+                      domain = direct.syncedDomain,
+                      ownerId = payloadOwner,
+                      entryDate = syncEntryDate,
+                      clientId = clientId,
+                      fastStartOutcome = direct.fastStartOutcome,
+                      fastId = if (direct.fastStartOutcome == "confirmed") direct.fast?.id else null
+                    )
+                    val sentLive = sendLiveMessage(syncNotice)
+                    if (!sentLive && checkInStore.currentAccountGeneration() == opGen) {
+                      val keySuffix = clientId.ifEmpty { syncEntryDate ?: "latest" }
+                      enqueueDataItem(
+                        type = "watchDirectSynced",
+                        key = "${opGen}_${direct.syncedDomain}_$keySuffix",
+                        payload = syncNotice,
+                        accountGen = opGen
+                      )
+                    }
+                  }
+                }
+              }
+            }
+            is DirectWriteOutcome.Rejected -> {
+              if (payloadType == "waterIntake" && clientId.isNotEmpty()) {
+                checkInStore.consumeWaterTapCancelled(clientId)
+              }
+              if (clientId.isNotEmpty() && payloadOwner.isNotEmpty()) {
+                withContext(Dispatchers.Main.immediate) {
+                  if (
+                    checkInStore.currentAccountGeneration() == opGen &&
+                    checkInStore.activeOwnerId() == payloadOwner
+                  ) {
+                    checkInStore.revertDirectRejection(clientId)
+                  }
+                }
+              }
+              op.onResult?.invoke(false)
+            }
+            DirectWriteOutcome.FallbackToPhone -> {
+              val waterExpired = payloadType == "waterIntake" &&
+                isWaterIntakePayloadExpired(op.payload.optString("entryDate", ""), CheckInDate.today())
+              if (waterExpired) {
+                if (clientId.isNotEmpty()) {
+                  checkInStore.consumeWaterTapCancelled(clientId)
+                }
+                op.onResult?.invoke(false)
+              } else {
+                val cancelledOnMain = if (payloadType == "waterIntake" && clientId.isNotEmpty()) {
+                  withContext(Dispatchers.Main.immediate) {
+                    checkInStore.consumeWaterTapCancelled(clientId)
+                  }
+                } else {
+                  false
+                }
+                if (cancelledOnMain) {
+                  refreshLiveFromServerThrottled(force = true)
+                  op.onResult?.invoke(false)
+                } else if (checkInStore.currentAccountGeneration() != opGen) {
+                  op.onResult?.invoke(false)
+                } else {
+                  val live = sendLiveMessage(op.payload)
+                  if (!live && checkInStore.currentAccountGeneration() == opGen) {
+                    enqueueDataItem(op.queueType, op.queueKey, op.payload, opGen)
+                  }
+                  op.onResult?.invoke(live)
+                }
+              }
+            }
+          }
+        } finally {
+          inFlightTracker.release(clientId, op.opToken)
+        }
+      }
+    }
+
+    // Non-blocking phone-bridge worker for workout telemetry, set logs, runs, and queue clears.
+    scope.launch(Dispatchers.IO) {
+      for (op in bridgeOutboundChannel) {
+        when (op) {
+          is OutboundOp.Send -> {
+            val clientId = op.payload.optString("clientId", "")
+            val opGen = op.enqueuedGeneration
+            try {
+              if (checkInStore.currentAccountGeneration() != opGen) {
+                op.onResult?.invoke(false)
+              } else {
+                val live = sendLiveMessage(op.payload)
+                if (!live && checkInStore.currentAccountGeneration() == opGen) {
+                  enqueueDataItem(op.queueType, op.queueKey, op.payload, opGen)
+                }
+                op.onResult?.invoke(live)
+              }
+            } finally {
+              inFlightTracker.release(clientId, op.opToken)
+            }
+          }
+          is OutboundOp.ClearQueued -> {
+            inFlightTracker.clearRetired(op.retiredThroughGeneration)
+            dataLayerQueueMutex.withLock {
+              try {
+                val dataClient = Wearable.getDataClient(appContext)
+                val items = dataClient.getDataItems(
+                  android.net.Uri.parse("wear://*$PREFIX_WATCH_TO_PHONE"),
+                  DataClient.FILTER_PREFIX
+                ).await()
+                val urisToDelete = mutableListOf<android.net.Uri>()
+                try {
+                  for (item in items) {
+                    val itemGen = DataMapItem.fromDataItem(item).dataMap.getLong("watchAccountGen", 0L)
+                    if (itemGen <= op.retiredThroughGeneration) {
+                      urisToDelete.add(item.uri)
+                    }
+                  }
+                } finally {
+                  items.release()
+                }
+                for (uri in urisToDelete) {
+                  try {
+                    dataClient.deleteDataItems(uri, DataClient.FILTER_LITERAL).await()
+                  } catch (_: Throwable) {}
+                }
+              } catch (_: Throwable) {}
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private val inFlightLiveRefreshLock = Any()
+  private var inFlightLiveRefresh: CompletableDeferred<Unit>? = null
+
+  /**
+   * Coalesces midnight/stale complication wakes so multiple simultaneous callers
+   * share one direct Wear → Server refresh batch and await up to [timeoutMs].
+   */
+  suspend fun refreshLiveFromServerIfStale(timeoutMs: Long = 3_500L) {
+    val ownerId = checkInStore.activeOwnerId()?.takeIf { it.isNotEmpty() } ?: return
+    val nutritionToday = checkInStore.nutrition.value?.isToday == true
+    val waterToday = checkInStore.water.value?.isToday == true
+    if (nutritionToday && waterToday) return
+    refreshLiveFromServerThrottled(force = false)
+    val pending = synchronized(inFlightLiveRefreshLock) { inFlightLiveRefresh } ?: return
+    withTimeoutOrNull(timeoutMs) {
+      pending.await()
+    }
+  }
+
+  /**
+   * Refreshes today's water, nutrition, medications, weight/body-fat history, and active
+   * fast directly from the SparkyFitness server when credentials are available.
+   */
+  override fun refreshLiveFromServerThrottled(force: Boolean) {
+    val now = SystemClock.elapsedRealtime().coerceAtLeast(1L)
+    val prev = lastDirectRefreshMs.get()
+    if (!force && prev != 0L && now - prev < 8_000L) return
+    if (!force && !lastDirectRefreshMs.compareAndSet(prev, now)) return
+    if (force) lastDirectRefreshMs.set(now)
+
+    val reqSeq = refreshRequestSeq.incrementAndGet()
+    val startGen = checkInStore.currentAccountGeneration()
+    val startRev = checkInStore.currentMutationRevision()
+    val refreshDone = CompletableDeferred<Unit>()
+    synchronized(inFlightLiveRefreshLock) {
+      inFlightLiveRefresh = refreshDone
+    }
+    scope.launch(Dispatchers.IO) {
+      try {
+        val ownerId = checkInStore.activeOwnerId()?.takeIf { it.isNotEmpty() } ?: run {
+          refreshDone.complete(Unit)
+          return@launch
+        }
+        val today = CheckInDate.today()
+        val waterUnit = checkInStore.waterDisplayUnit.value
+        val timeFormat = checkInStore.watchContext.value.timeFormat
+        val medicationsOff = checkInStore.watchContext.value.isFeatureOff("medications")
+        val existingMeds = if (medicationsOff) null else checkInStore.currentBaseMedications()
+        val existingNutrition = checkInStore.currentBaseNutrition()
+        val existingWater = checkInStore.currentBaseWater()
+        val snapshot = WearDirectApiClient.fetchLiveRefresh(
+          context = appContext,
+          ownerId = ownerId,
+          today = today,
+          waterDisplayUnit = waterUnit,
+          existingMedications = existingMeds,
+          includeMedications = !medicationsOff,
+          timeFormat = timeFormat,
+          existingNutrition = existingNutrition,
+          existingWater = existingWater,
+          isAccountActive = {
+            checkInStore.currentAccountGeneration() == startGen &&
+              checkInStore.activeOwnerId() == ownerId
+          }
+        )
+        if (snapshot == null) {
+          scope.launch {
+            try {
+              val currentGen = checkInStore.currentAccountGeneration()
+              val activeOwner = checkInStore.activeOwnerId()
+              val sameAccountAndOwner = startGen == currentGen && activeOwner == ownerId
+              val wasRequiredReconcile = force || isPendingWaterReconcileFor(ownerId, startGen)
+              if (
+                shouldRetryPendingWaterReconcileOnNullOrPartial(
+                  wasRequiredReconcile = wasRequiredReconcile,
+                  sameAccountAndOwner = sameAccountAndOwner,
+                  isCredSessionCurrent = true,
+                  snapshotIsNull = true,
+                  snapshotSuppliedWater = false
+                )
+              ) {
+                scheduleCoalescedWaterReconcile(ownerId, startGen, useBackoff = true)
+              }
+            } finally {
+              refreshDone.complete(Unit)
+            }
+          }
+          return@launch
+        }
+        scope.launch {
+          try {
+            val currentGen = checkInStore.currentAccountGeneration()
+            val currentRev = checkInStore.currentMutationRevision()
+            val activeOwner = checkInStore.activeOwnerId()
+            val currentCredWriteId = WearServerCredentialsStore.currentWriteId(appContext)
+            val credCurrent = snapshot.credentialWriteId <= 0L ||
+              WearServerCredentialsStore.isWriteIdCurrent(appContext, ownerId, snapshot.credentialWriteId)
+            val canApply = shouldApplyLiveRefresh(
+              startGen = startGen,
+              currentGen = currentGen,
+              startRev = startRev,
+              currentRev = currentRev,
+              expectedOwnerId = ownerId,
+              activeOwnerId = activeOwner,
+              snapshotOwnerId = snapshot.ownerId,
+              snapshotCredWriteId = snapshot.credentialWriteId,
+              currentCredWriteId = currentCredWriteId,
+              isCredSessionCurrent = credCurrent
+            )
+            val sameAccountAndOwner = startGen == currentGen &&
+              activeOwner == ownerId &&
+              snapshot.ownerId == ownerId
+            val wasRequiredReconcile = force || isPendingWaterReconcileFor(ownerId, startGen)
+            val snapshotSuppliedWater = snapshot.waterConsumedMl != null && snapshot.waterLog != null
+            if (canApply && tryAdvanceRefreshSeq(lastAppliedRefreshSeq, reqSeq)) {
+              checkInStore.applyDirectServerRefresh(snapshot)
+              if (snapshotSuppliedWater) {
+                clearPendingWaterReconcileIfMatches(ownerId, startGen)
+              } else if (
+                shouldRetryPendingWaterReconcileOnNullOrPartial(
+                  wasRequiredReconcile = wasRequiredReconcile,
+                  sameAccountAndOwner = sameAccountAndOwner,
+                  isCredSessionCurrent = credCurrent,
+                  snapshotIsNull = false,
+                  snapshotSuppliedWater = false
+                )
+              ) {
+                scheduleCoalescedWaterReconcile(ownerId, startGen, useBackoff = true)
+              }
+            } else {
+              val discardedByMutationRevision = sameAccountAndOwner && credCurrent && startRev != currentRev
+              if (
+                shouldScheduleReplacementWaterReconcile(
+                  wasRequiredReconcile = wasRequiredReconcile,
+                  sameAccountAndOwner = sameAccountAndOwner,
+                  isCredSessionCurrent = credCurrent,
+                  discardedByMutationRevision = discardedByMutationRevision
+                )
+              ) {
+                scheduleCoalescedWaterReconcile(ownerId, startGen, useBackoff = false)
+              }
+            }
+          } finally {
+            refreshDone.complete(Unit)
+          }
+        }
+      } catch (t: Throwable) {
+        refreshDone.complete(Unit)
+        throw t
+      }
+    }
+  }
+
+  private fun isPendingWaterReconcileFor(ownerId: String, accountGen: Long): Boolean = synchronized(waterReconcileLock) {
+    pendingWaterReconcileState.ownerId == ownerId && pendingWaterReconcileState.accountGen == accountGen
+  }
+
+  private fun clearPendingWaterReconcileIfMatches(ownerId: String, accountGen: Long) {
+    val jobToCancel = synchronized(waterReconcileLock) {
+      val next = clearPendingWaterReconcileOnComplete(pendingWaterReconcileState, ownerId, accountGen)
+      if (next == pendingWaterReconcileState) {
+        null
+      } else {
+        pendingWaterReconcileState = next
+        val j = pendingWaterReconcileJob
+        pendingWaterReconcileJob = null
+        j
+      }
+    }
+    jobToCancel?.cancel()
+  }
+
+  private fun clearRetiredPendingWaterReconcile(retiredThroughGeneration: Long) {
+    val jobToCancel = synchronized(waterReconcileLock) {
+      val next = clearPendingWaterReconcileOnAccountRetirement(pendingWaterReconcileState, retiredThroughGeneration)
+      if (next == pendingWaterReconcileState) {
+        null
+      } else {
+        pendingWaterReconcileState = next
+        val j = pendingWaterReconcileJob
+        pendingWaterReconcileJob = null
+        j
+      }
+    }
+    jobToCancel?.cancel()
+  }
+
+  private fun scheduleCoalescedWaterReconcile(
+    ownerId: String,
+    accountGen: Long,
+    useBackoff: Boolean = false
+  ) {
+    val (shouldLaunch, delayMs) = synchronized(waterReconcileLock) {
+      val maxRetries = if (useBackoff) MAX_WATER_RECONCILE_BACKOFF_RETRIES else MAX_WATER_RECONCILE_RETRIES
+      val (nextState, scheduled) = recordPendingWaterReconcile(
+        current = pendingWaterReconcileState,
+        ownerId = ownerId,
+        accountGen = accountGen,
+        maxRetries = maxRetries
+      )
+      pendingWaterReconcileState = nextState
+      val waitMs = if (useBackoff) {
+        waterReconcileBackoffDelayMs(nextState.retryCount)
+      } else {
+        WATER_RECONCILE_RETRY_DELAY_MS
+      }
+      (scheduled && pendingWaterReconcileJob?.isActive != true) to waitMs
+    }
+    if (!shouldLaunch) return
+    val job = scope.launch {
+      delay(delayMs)
+      val activeForTarget = synchronized(waterReconcileLock) {
+        pendingWaterReconcileJob = null
+        pendingWaterReconcileState.ownerId == ownerId &&
+          pendingWaterReconcileState.accountGen == accountGen
+      }
+      if (
+        activeForTarget &&
+        checkInStore.currentAccountGeneration() == accountGen &&
+        checkInStore.activeOwnerId() == ownerId
+      ) {
+        refreshLiveFromServerThrottled(force = true)
+      }
+    }
+    synchronized(waterReconcileLock) {
+      if (pendingWaterReconcileState.ownerId == ownerId && pendingWaterReconcileState.accountGen == accountGen) {
+        pendingWaterReconcileJob = job
+      } else {
+        job.cancel()
+      }
+    }
   }
 
   /**
@@ -130,9 +770,9 @@ class WearSessionManager private constructor(private val appContext: Context) :
    * Requests a fresh context push from the phone, throttled to at most once every 15 seconds.
    */
   fun requestContextFromPhoneThrottled() {
-    val now = System.currentTimeMillis()
+    val now = SystemClock.elapsedRealtime().coerceAtLeast(1L)
     val prev = lastContextRequestMs.get()
-    if (now - prev < 15_000L) return
+    if (prev != 0L && now - prev < 15_000L) return
     if (!lastContextRequestMs.compareAndSet(prev, now)) return
     pullInitialDataItems()
   }
@@ -141,7 +781,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
    * Reads persisted DataClient context and queued transfers and requests a live context refresh from the phone.
    */
   fun pullInitialDataItems() {
-    val requestStartedAt = System.currentTimeMillis()
+    val requestStartedAt = SystemClock.elapsedRealtime().coerceAtLeast(1L)
     lastContextRequestMs.set(requestStartedAt)
     scope.launch {
       checkInStore.pruneStaleDayData()
@@ -151,10 +791,28 @@ class WearSessionManager private constructor(private val appContext: Context) :
         val dataItems = Wearable.getDataClient(appContext).dataItems.await()
         for (item in dataItems) {
           val path = item.uri.path ?: continue
-          if (path == PATH_CONTEXT) {
+          if (
+            path == PATH_CONTEXT ||
+            path == PATH_COMPLICATION_CONFIG ||
+            path == PATH_CREDENTIALS ||
+            path == PATH_REVOCATION
+          ) {
             val dataMap = DataMapItem.fromDataItem(item).dataMap
             val raw = dataMap.getString("json") ?: continue
             handleIncomingPayloadString(raw)
+          } else if (path.startsWith(PREFIX_PHONE_TO_WATCH_EXERCISE_IMAGE)) {
+            val dataMap = DataMapItem.fromDataItem(item).dataMap
+            val key = dataMap.getString("key")
+            val index = dataMap.getInt("index", -1)
+            val validTarget = !key.isNullOrEmpty() && index in 0..ExerciseDemoFiles.MAX_INDEX
+            val gen = demoStore.currentGeneration()
+            val asset = dataMap.getAsset("asset")
+            val bytes = if (validTarget) readExerciseImageBytes(dataMap) else null
+            if (validTarget && bytes == null && asset != null) continue
+            if (validTarget && bytes != null) {
+              demoStore.receive(key!!, index, bytes, workoutStore.activeDemoKeys(), expectedGeneration = gen)
+            }
+            Wearable.getDataClient(appContext).deleteDataItems(item.uri).await()
           } else if (path.startsWith(PREFIX_PHONE_TO_WATCH)) {
             val dataMap = DataMapItem.fromDataItem(item).dataMap
             val raw = dataMap.getString("json")
@@ -164,8 +822,16 @@ class WearSessionManager private constructor(private val appContext: Context) :
         }
         dataItems.release()
       } catch (_: Throwable) {}
+      withContext(Dispatchers.Main.immediate) {
+        if (shouldResendQueuedOnStartup(checkInStore.activeOwnerId())) {
+          checkInStore.resendQueued()
+        }
+      }
+      replayPendingWorkoutRecoveries()
+      refreshLiveFromServerThrottled()
       try {
-        if (!sendLiveMessage(OutboundPayloads.contextRequest())) {
+        val needsCredentials = WearServerCredentialsStore.load(appContext, checkInStore.activeOwnerId()) == null
+        if (!sendLiveMessage(OutboundPayloads.contextRequest(needsCredentials = needsCredentials))) {
           lastContextRequestMs.compareAndSet(requestStartedAt, 0L)
         }
       } catch (_: Throwable) {
@@ -174,26 +840,145 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
   }
 
+  private suspend fun readExerciseImageBytes(dataMap: DataMap): ByteArray? {
+    dataMap.getByteArray("data")?.let { return it }
+    val asset = dataMap.getAsset("asset") ?: return null
+    return readAssetBytes(asset)
+  }
+
+  private suspend fun readAssetBytes(asset: Asset): ByteArray? {
+    return try {
+      val response = Wearable.getDataClient(appContext).getFdForAsset(asset).await()
+      try {
+        response.inputStream?.use { it.readBytes() }
+      } finally {
+        response.release()
+      }
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
   fun onMessageReceived(event: MessageEvent) {
     val raw = String(event.data, StandardCharsets.UTF_8)
     handleIncomingPayloadString(raw)
+  }
+
+  private enum class DataItemExistence {
+    PRESENT,
+    ABSENT,
+    LOOKUP_FAILED
   }
 
   fun onDataChanged(events: DataEventBuffer) {
     for (event in events) {
       val item = event.dataItem
       val path = item.uri.path ?: continue
-      if (event.type == DataEvent.TYPE_DELETED && path == PATH_CONTEXT) {
-        scope.launch {
-          checkInStore.clearAccountState(newOwnerId = null)
-          clearQueuedWatchTransfers()
+      if (event.type == DataEvent.TYPE_DELETED && shouldHandleDeletedDataPath(path)) {
+        val uri = item.uri
+        val isContextDelete = path == PATH_CONTEXT
+        val deletedItemCtxGen = runCatching {
+          DataMapItem.fromDataItem(item).dataMap.getString("json")?.let { raw ->
+            JSONObject(raw).optLong("generation", 0L).takeIf { it > 0L }
+          }
+        }.getOrNull() ?: 0L
+        val genAtEvent = checkInStore.currentAccountGeneration()
+        val ctxGenAtEvent = checkInStore.currentAcceptedContextGeneration()
+        val deletedContextGen = deletedItemCtxGen
+        val ctxSeqAtEvent = checkInStore.currentAcceptedContextSeq()
+        val credGenAtEvent = WearServerCredentialsStore.lastGeneration(appContext)
+        val credWriteIdAtEvent = WearServerCredentialsStore.currentWriteId(appContext)
+        scope.launch(Dispatchers.IO) {
+          val existence = try {
+            val existing = Wearable.getDataClient(appContext).getDataItems(uri, DataClient.FILTER_LITERAL).await()
+            try {
+              if (existing.count > 0) DataItemExistence.PRESENT else DataItemExistence.ABSENT
+            } finally {
+              existing.release()
+            }
+          } catch (_: Throwable) {
+            DataItemExistence.LOOKUP_FAILED
+          }
+          if (existence != DataItemExistence.ABSENT) return@launch
+          if (
+            isStaleDeleteEvent(
+              genAtEvent = genAtEvent,
+              currentGen = checkInStore.currentAccountGeneration(),
+              ctxGenAtEvent = ctxGenAtEvent,
+              currentCtxGen = checkInStore.currentAcceptedContextGeneration(),
+              ctxSeqAtEvent = ctxSeqAtEvent,
+              currentCtxSeq = checkInStore.currentAcceptedContextSeq(),
+              credGenAtEvent = credGenAtEvent,
+              currentCredGen = WearServerCredentialsStore.lastGeneration(appContext),
+              credWriteIdAtEvent = credWriteIdAtEvent,
+              currentCredWriteId = WearServerCredentialsStore.currentWriteId(appContext),
+              isContextDelete = isContextDelete
+            )
+          ) {
+            return@launch
+          }
+          if (isContextDelete) {
+            val (shouldRevoke, revGen) = resolveContextDeleteRevocationGeneration(
+              deletedContextGen = deletedContextGen,
+              currentCredGen = WearServerCredentialsStore.lastGeneration(appContext)
+            )
+            if (!shouldRevoke) return@launch
+            val result = WearServerCredentialsStore.tryClearForRevocation(
+              context = appContext,
+              generation = revGen,
+              activeContextGeneration = checkInStore.currentAcceptedContextGeneration(),
+              expectedWriteId = credWriteIdAtEvent
+            )
+            if (result.accepted) {
+              if (!result.persisted) scheduleRevocationPersistRetry(result)
+              scope.launch {
+                if (
+                  checkInStore.currentAccountGeneration() != genAtEvent ||
+                  checkInStore.currentAcceptedContextGeneration() > ctxGenAtEvent ||
+                  checkInStore.currentAcceptedContextSeq() != ctxSeqAtEvent
+                ) {
+                  return@launch
+                }
+                val retiredGen = checkInStore.clearAccountState(
+                  newOwnerId = null,
+                  expectedCredentialWriteId = result.targetWriteId
+                )
+                demoStore.clear()
+                clearQueuedWatchTransfers(retiredThroughGeneration = retiredGen)
+              }
+            }
+          }
         }
         continue
       }
       if (event.type != DataEvent.TYPE_CHANGED) continue
-      if (path == PATH_CONTEXT) {
+      if (
+        path == PATH_CONTEXT ||
+        path == PATH_COMPLICATION_CONFIG ||
+        path == PATH_CREDENTIALS ||
+        path == PATH_REVOCATION
+      ) {
         val raw = DataMapItem.fromDataItem(item).dataMap.getString("json") ?: continue
         handleIncomingPayloadString(raw)
+      } else if (path.startsWith(PREFIX_PHONE_TO_WATCH_EXERCISE_IMAGE)) {
+        val dataMap = DataMapItem.fromDataItem(item).dataMap
+        val key = dataMap.getString("key")
+        val index = dataMap.getInt("index", -1)
+        val validTarget = !key.isNullOrEmpty() && index in 0..ExerciseDemoFiles.MAX_INDEX
+        val inlineBytes = dataMap.getByteArray("data")
+        val asset = dataMap.getAsset("asset")
+        val gen = demoStore.currentGeneration()
+        val uri = item.uri
+        scope.launch(Dispatchers.IO) {
+          val bytes = if (validTarget) inlineBytes ?: asset?.let { readAssetBytes(it) } else null
+          if (validTarget && bytes == null && asset != null) return@launch
+          if (validTarget && bytes != null) {
+            demoStore.receive(key!!, index, bytes, workoutStore.activeDemoKeys(), expectedGeneration = gen)
+          }
+          try {
+            Wearable.getDataClient(appContext).deleteDataItems(uri).await()
+          } catch (_: Throwable) {}
+        }
       } else if (path.startsWith(PREFIX_PHONE_TO_WATCH)) {
         val raw = DataMapItem.fromDataItem(item).dataMap.getString("json")
         if (raw != null) handleIncomingPayloadString(raw)
@@ -218,12 +1003,164 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
   }
 
+  private fun scheduleRevocationPersistRetry(result: WearServerCredentialsStore.RevocationResult) {
+    if (!result.accepted || result.persisted) return
+    revocationPersistRetryJob?.cancel()
+    revocationPersistRetryJob = scope.launch(Dispatchers.IO) {
+      val delaysMs = longArrayOf(2_000L, 5_000L, 12_000L, 30_000L)
+      for (waitMs in delaysMs) {
+        delay(waitMs)
+        if (
+          WearServerCredentialsStore.persistPendingRevocationBarrier(
+            context = appContext,
+            minRevokedGeneration = result.revokedGeneration,
+            expectedWriteId = result.targetWriteId
+          )
+        ) {
+          return@launch
+        }
+      }
+    }
+  }
+
   private fun dispatchIncoming(json: JSONObject, raw: String) {
     val type = json.optString("type")
     when {
       type == "accountCleared" -> {
-        checkInStore.clearAccountState(newOwnerId = null)
-        clearQueuedWatchTransfers()
+        val gen = json.optLong("generation", 0L).takeIf { it > 0L }
+        val genBefore = checkInStore.currentAccountGeneration()
+        val activeCtxGen = checkInStore.currentAcceptedContextGeneration()
+        scope.launch(Dispatchers.IO) {
+          val result = WearServerCredentialsStore.tryClearForRevocation(
+            context = appContext,
+            generation = gen,
+            activeContextGeneration = activeCtxGen
+          )
+          if (result.accepted) {
+            if (!result.persisted) scheduleRevocationPersistRetry(result)
+            scope.launch {
+              if (
+                checkInStore.currentAccountGeneration() != genBefore ||
+                checkInStore.currentAcceptedContextGeneration() > activeCtxGen
+              ) {
+                return@launch
+              }
+              val retiredGen = checkInStore.clearAccountState(
+                newOwnerId = null,
+                expectedCredentialWriteId = result.targetWriteId
+              )
+              demoStore.clear()
+              clearQueuedWatchTransfers(retiredThroughGeneration = retiredGen)
+            }
+          }
+        }
+      }
+      type == "serverCredentials" -> {
+        val incomingOwner = json.optString("ownerId", "").trim()
+        val isMtlsNotice = json.optBoolean("requiresClientCertificate", false)
+        if (incomingOwner.isEmpty() && !isMtlsNotice) {
+          val gen = json.optLong("generation", 0L).takeIf { it > 0L }
+          val activeCtxGen = checkInStore.currentAcceptedContextGeneration()
+          scope.launch(Dispatchers.IO) {
+            val result = WearServerCredentialsStore.tryClearForRevocation(
+              context = appContext,
+              generation = gen,
+              activeContextGeneration = activeCtxGen
+            )
+            if (result.accepted && !result.persisted) {
+              scheduleRevocationPersistRetry(result)
+            }
+          }
+          return
+        }
+        val genBefore = checkInStore.currentAccountGeneration()
+        val currentActive = checkInStore.activeOwnerId()
+        if (!currentActive.isNullOrEmpty() && incomingOwner.isNotEmpty() && currentActive != incomingOwner) return
+        scope.launch(Dispatchers.IO) {
+          if (checkInStore.currentAccountGeneration() != genBefore) return@launch
+          val activeNow = checkInStore.activeOwnerId()
+          if (!activeNow.isNullOrEmpty() && incomingOwner.isNotEmpty() && activeNow != incomingOwner) return@launch
+          val outcome = WearServerCredentialsStore.saveWithWatermark(
+            context = appContext,
+            json = json,
+            activeOwnerId = activeNow
+          )
+          if (checkInStore.currentAccountGeneration() != genBefore) {
+            if (outcome is WearServerCredentialsStore.SaveResult.Saved) {
+              WearServerCredentialsStore.clearIfWriteIdMatches(appContext, outcome.writeId)
+            }
+            return@launch
+          }
+          val incomingGen = json.optLong("generation", 0L)
+          val incomingTransportRev = json.optLong("transportRevision", 0L)
+          if (outcome is WearServerCredentialsStore.SaveResult.Duplicate && !isMtlsNotice && incomingOwner.isNotEmpty()) {
+            scope.launch {
+              sendLiveMessage(
+                OutboundPayloads.credentialsAck(
+                  generation = incomingGen,
+                  transportRevision = incomingTransportRev,
+                  ownerId = incomingOwner
+                )
+              )
+            }
+          }
+          if (outcome is WearServerCredentialsStore.SaveResult.Saved) {
+            scope.launch {
+              if (checkInStore.currentAccountGeneration() != genBefore) {
+                scope.launch(Dispatchers.IO) {
+                  WearServerCredentialsStore.clearIfWriteIdMatches(appContext, outcome.writeId)
+                }
+                return@launch
+              }
+              val activeAfter = checkInStore.activeOwnerId()
+              when {
+                activeAfter == outcome.ownerId -> {
+                  if (!isMtlsNotice) {
+                    sendLiveMessage(
+                      OutboundPayloads.credentialsAck(
+                        generation = incomingGen,
+                        transportRevision = incomingTransportRev,
+                        ownerId = outcome.ownerId
+                      )
+                    )
+                  }
+                  checkInStore.resendQueued()
+                  replayPendingWorkoutRecoveries()
+                  refreshLiveFromServerThrottled(force = true)
+                }
+                !activeAfter.isNullOrEmpty() && activeAfter != outcome.ownerId -> {
+                  scope.launch(Dispatchers.IO) {
+                    WearServerCredentialsStore.clearIfWriteIdMatches(appContext, outcome.writeId)
+                  }
+                }
+                else -> {
+                  // Newly paired watch before first context arrives: retain credentials until owner is confirmed.
+                  if (!isMtlsNotice) {
+                    sendLiveMessage(
+                      OutboundPayloads.credentialsAck(
+                        generation = incomingGen,
+                        transportRevision = incomingTransportRev,
+                        ownerId = outcome.ownerId
+                      )
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      type == "exerciseImage" -> {
+        val key = json.optString("key")
+        val index = json.optInt("index", -1)
+        val dataBase64 = json.optString("dataBase64")
+        if (key.isNotEmpty() && index in 0..ExerciseDemoFiles.MAX_INDEX && dataBase64.isNotEmpty()) {
+          val keepKeys = workoutStore.activeDemoKeys()
+          val gen = demoStore.currentGeneration()
+          scope.launch(Dispatchers.IO) {
+            demoStore.receiveBase64(key, index, dataBase64, keepKeys, expectedGeneration = gen)
+          }
+        }
       }
       type == "context" || json.has("today") || json.has("caloriesConsumed") || json.has("waterConsumedMl") -> {
         checkInStore.applyRemoteContextJson(json, rawJson = raw)
@@ -231,13 +1168,35 @@ class WearSessionManager private constructor(private val appContext: Context) :
       type == "ack" -> {
         val clientId = json.optString("clientId")
         val ok = if (json.has("ok")) json.optBoolean("ok", true) else json.optString("status") != "failed"
+        val fastKnown = json.optBoolean("fastKnown", false)
+        val settledFast = if (fastKnown) ContextPayloadMapper.parseFast(json.optJSONObject("fast")) else null
         if (clientId.isNotEmpty()) {
-          checkInStore.acknowledge(clientId, ok)
+          checkInStore.acknowledge(
+            clientId = clientId,
+            ok = ok,
+            fastKnown = fastKnown,
+            settledFast = settledFast
+          )
         } else {
           checkInStore.handleAck(if (ok) "saved" else "failed")
         }
       }
       type == "workoutStart" || type == "workoutPlanUpdate" -> {
+        if (
+          type == "workoutStart" &&
+          !shouldAcceptIncomingWorkoutStart(
+            payloadOwnerId = json.optStringOrNull("ownerId"),
+            payloadAccountGen = json.optLong("accountGen", 0L),
+            activeOwnerId = checkInStore.activeOwnerId(),
+            currentAccountGen = checkInStore.currentAccountGeneration()
+          )
+        ) {
+          val staleSessionId = json.optString("sessionId", "")
+          if (staleSessionId.isNotEmpty()) {
+            clearPendingWorkoutRecoveryBySession(staleSessionId)
+          }
+          return
+        }
         val identity = if (type == "workoutStart") {
           listOf(json.optString("sessionId"), json.optString("armedAt"))
         } else {
@@ -246,15 +1205,19 @@ class WearSessionManager private constructor(private val appContext: Context) :
         if (identity.all { it.isNotEmpty() } &&
           !firstTime("$type:${identity.joinToString("|")}")) return
         val plan = ContextPayloadMapper.parseWorkoutPlan(json, allowEmpty = true) ?: return
+        clearPendingWorkoutRecoveryBySession(plan.sessionId)
         workoutStore.startOrUpdatePlan(plan)
         requestNavigateTo(WatchPage.WORKOUT)
         bringAppToForeground()
       }
       type == "workoutStop" -> {
-        val identity = listOf(json.optString("sessionId"), json.optString("stoppedAt"))
+        val sessionId = json.optString("sessionId")
+        val identity = listOf(sessionId, json.optString("stoppedAt"))
         if (identity.all { it.isNotEmpty() } &&
           !firstTime("workoutStop:${identity.joinToString("|")}")) return
-        workoutStore.discardWorkout(notifyPhone = false)
+        clearPendingWorkoutRecoveryBySession(sessionId)
+        val discarded = json.optBoolean("discarded", false)
+        workoutStore.handleRemoteWorkoutStop(sessionId = sessionId, discarded = discarded)
       }
       type == "setTargetsUpdate" || type == "setTargets" -> {
         val update = ContextPayloadMapper.parseSetTargets(json) ?: return
@@ -297,6 +1260,9 @@ class WearSessionManager private constructor(private val appContext: Context) :
           runStore.acknowledgeCue(id)
         }
       }
+      type == "complicationConfig" -> {
+        customComplicationStore.applyConfigJson(json)
+      }
     }
   }
 
@@ -310,30 +1276,303 @@ class WearSessionManager private constructor(private val appContext: Context) :
   }
 
   override fun sendWeightCheckIn(payload: JSONObject, onResult: (Boolean) -> Unit) {
-    scope.launch(Dispatchers.IO) {
-      val live = sendLiveMessage(payload)
-      if (!live) {
-        enqueueDataItem("checkIn", payload.optString("clientId", UUID.randomUUID().toString()), payload)
+    val key = payload.optString("clientId").ifEmpty { UUID.randomUUID().toString() }
+    enqueueOutboundSend(payload, "checkIn", key, onResult)
+  }
+
+  private fun loadPendingWorkoutRecoveries(): List<PendingWorkoutRecovery> = synchronized(workoutRecoveryLock) {
+    deserializeWorkoutRecoveries(workoutRecoveryPrefs.getString(KEY_PENDING_WORKOUT_RECOVERIES, null))
+  }
+
+  private fun persistWorkoutRecoveryIfGenCurrent(recovery: PendingWorkoutRecovery): Boolean = synchronized(workoutRecoveryLock) {
+    if (checkInStore.currentAccountGeneration() != recovery.accountGen) return false
+    val current = deserializeWorkoutRecoveries(workoutRecoveryPrefs.getString(KEY_PENDING_WORKOUT_RECOVERIES, null))
+    val updated = recordWorkoutRecovery(current, recovery)
+    val serialized = serializeWorkoutRecoveries(updated)
+    val committed = workoutRecoveryPrefs.edit()
+      .putString(KEY_PENDING_WORKOUT_RECOVERIES, serialized)
+      .commit() || workoutRecoveryPrefs.edit()
+      .putString(KEY_PENDING_WORKOUT_RECOVERIES, serialized)
+      .commit()
+    if (!committed) {
+      // Restore prior persisted state in memory if disk commit failed.
+      val rollbackEd = workoutRecoveryPrefs.edit()
+      if (current.isEmpty()) rollbackEd.remove(KEY_PENDING_WORKOUT_RECOVERIES)
+      else rollbackEd.putString(KEY_PENDING_WORKOUT_RECOVERIES, serializeWorkoutRecoveries(current))
+      rollbackEd.apply()
+    }
+    committed
+  }
+
+  private fun updateWorkoutRecoveryIfPresent(
+    sessionId: String,
+    accountGen: Long,
+    transform: (PendingWorkoutRecovery) -> PendingWorkoutRecovery
+  ): WorkoutRecoveryUpdateResult = synchronized(workoutRecoveryLock) {
+    if (checkInStore.currentAccountGeneration() != accountGen) {
+      return@synchronized WorkoutRecoveryUpdateResult.NOT_FOUND
+    }
+    val current = deserializeWorkoutRecoveries(workoutRecoveryPrefs.getString(KEY_PENDING_WORKOUT_RECOVERIES, null))
+    val updated = updateExistingWorkoutRecovery(current, sessionId, accountGen, transform)
+      ?: return@synchronized WorkoutRecoveryUpdateResult.NOT_FOUND
+    val committed = workoutRecoveryPrefs.edit()
+      .putString(KEY_PENDING_WORKOUT_RECOVERIES, serializeWorkoutRecoveries(updated))
+      .commit()
+    if (committed) {
+      WorkoutRecoveryUpdateResult.UPDATED
+    } else {
+      val rollbackEd = workoutRecoveryPrefs.edit()
+      if (current.isEmpty()) rollbackEd.remove(KEY_PENDING_WORKOUT_RECOVERIES)
+      else rollbackEd.putString(KEY_PENDING_WORKOUT_RECOVERIES, serializeWorkoutRecoveries(current))
+      rollbackEd.apply()
+      WorkoutRecoveryUpdateResult.COMMIT_FAILED
+    }
+  }
+
+  private fun pruneRetiredWorkoutRecoveriesLocked(retiredThroughGeneration: Long) = synchronized(workoutRecoveryLock) {
+    val current = deserializeWorkoutRecoveries(workoutRecoveryPrefs.getString(KEY_PENDING_WORKOUT_RECOVERIES, null))
+    val pruned = pruneRetiredWorkoutRecoveries(current, retiredThroughGeneration)
+    if (pruned.size != current.size) {
+      val ed = workoutRecoveryPrefs.edit()
+      if (pruned.isEmpty()) {
+        ed.remove(KEY_PENDING_WORKOUT_RECOVERIES)
+      } else {
+        ed.putString(KEY_PENDING_WORKOUT_RECOVERIES, serializeWorkoutRecoveries(pruned))
       }
-      onResult(live)
+      ed.commit()
+    }
+  }
+
+  private fun clearPendingWorkoutRecoveryBySession(sessionId: String) {
+    if (sessionId.isBlank()) return
+    val removed = synchronized(workoutRecoveryLock) {
+      val current = deserializeWorkoutRecoveries(workoutRecoveryPrefs.getString(KEY_PENDING_WORKOUT_RECOVERIES, null))
+      val matching = current.filter { it.sessionId == sessionId }
+      val updated = removeWorkoutRecoveryBySession(current, sessionId)
+      if (updated.size != current.size) {
+        val ed = workoutRecoveryPrefs.edit()
+        if (updated.isEmpty()) ed.remove(KEY_PENDING_WORKOUT_RECOVERIES)
+        else ed.putString(KEY_PENDING_WORKOUT_RECOVERIES, serializeWorkoutRecoveries(updated))
+        ed.commit()
+      }
+      matching
+    }
+    if (removed.isNotEmpty()) {
+      scope.launch(Dispatchers.IO) {
+        for (rec in removed) {
+          deleteQueuedDataItem("workoutStartRequested", "${rec.accountGen}_${rec.sessionId}")
+        }
+      }
+    }
+  }
+
+  private fun isWorkoutRecoveryPresentLocked(sessionId: String, accountGen: Long): Boolean =
+    synchronized(workoutRecoveryLock) {
+      if (checkInStore.currentAccountGeneration() != accountGen) return@synchronized false
+      val current = deserializeWorkoutRecoveries(workoutRecoveryPrefs.getString(KEY_PENDING_WORKOUT_RECOVERIES, null))
+      isWorkoutRecoveryPresent(current, sessionId, accountGen)
+    }
+
+  private suspend fun enqueueWorkoutRecoveryDataItemIfPresent(
+    sessionId: String,
+    accountGen: Long,
+    payload: JSONObject
+  ): Boolean {
+    val key = "${accountGen}_${sessionId}"
+    val stillPresent = isWorkoutRecoveryPresentLocked(sessionId, accountGen)
+    if (!shouldEnqueueWorkoutRecoveryFallback(stillPresent, checkInStore.currentAccountGeneration() == accountGen)) {
+      return false
+    }
+    val queued = enqueueDataItem("workoutStartRequested", key, payload, accountGen)
+    if (!queued) return false
+    val updateResult = updateWorkoutRecoveryIfPresent(sessionId, accountGen) { it.copy(deliveredToPhone = true) }
+    if (shouldCleanupWorkoutRecoveryDataItem(queued = true, updateResult = updateResult)) {
+      deleteQueuedDataItem("workoutStartRequested", key)
+      return false
+    }
+    return true
+  }
+
+  private fun replayPendingWorkoutRecoveries() {
+    val currentGen = checkInStore.currentAccountGeneration()
+    val ownerId = checkInStore.activeOwnerId()?.takeIf { it.isNotEmpty() } ?: return
+    val replayable = replayableWorkoutRecoveries(loadPendingWorkoutRecoveries(), ownerId, currentGen)
+    if (replayable.isEmpty()) return
+    scope.launch(Dispatchers.IO) {
+      for (rec in replayable) {
+        if (!isWorkoutRecoveryPresentLocked(rec.sessionId, rec.accountGen) || checkInStore.activeOwnerId() != rec.ownerId) {
+          continue
+        }
+        val recoveryPayload = buildUnconfirmedWorkoutRecoveryPayload(
+          OutboundPayloads.workoutStartRequest(rec.presetId, rec.ownerId),
+          rec.sessionId,
+          rec.accountGen
+        )
+        val live = sendLiveMessage(recoveryPayload)
+        if (!live && !rec.deliveredToPhone) {
+          enqueueWorkoutRecoveryDataItemIfPresent(rec.sessionId, rec.accountGen, recoveryPayload)
+        }
+      }
     }
   }
 
   override fun sendWorkoutStartRequest(payload: JSONObject, onResult: (Boolean) -> Unit) {
+    val startGen = checkInStore.currentAccountGeneration()
+    val serverId = payload.optString("serverId", "").ifEmpty { checkInStore.activeOwnerId() ?: "" }
     scope.launch(Dispatchers.IO) {
-      val live = sendLiveMessage(payload)
-      onResult(live)
+      if (checkInStore.currentAccountGeneration() != startGen) {
+        onResult(false)
+        return@launch
+      }
+      val presetId = payload.optString("presetId", "")
+      val existingRecovery = matchingWorkoutRecovery(
+        existing = loadPendingWorkoutRecoveries(),
+        ownerId = serverId,
+        presetId = presetId,
+        currentGen = startGen
+      )
+      val hadExistingRecovery = existingRecovery != null
+      val isStartStillActive: () -> Boolean = {
+        checkInStore.currentAccountGeneration() == startGen &&
+          checkInStore.activeOwnerId() == serverId
+      }
+      val canAttemptDirect = presetId.isNotEmpty() && serverId.isNotEmpty() && isStartStillActive()
+      val candidateSessionId = resolveWorkoutStartSessionId(existingRecovery) { UUID.randomUUID().toString() }
+      var prePersistedNewRecovery = false
+      if (canAttemptDirect && !hadExistingRecovery) {
+        val preRecord = PendingWorkoutRecovery(
+          ownerId = serverId,
+          presetId = presetId,
+          sessionId = candidateSessionId,
+          accountGen = startGen,
+          deliveredToPhone = false
+        )
+        if (!persistWorkoutRecoveryIfGenCurrent(preRecord)) {
+          onResult(false)
+          return@launch
+        }
+        prePersistedNewRecovery = true
+      }
+
+      var directOutcome: PresetWorkoutDirectResult = if (canAttemptDirect) {
+        WearDirectApiClient.startPresetWorkoutDirect(
+          context = appContext,
+          ownerId = serverId,
+          presetIdStr = presetId,
+          preMintedSessionId = candidateSessionId,
+          isAccountActive = isStartStillActive
+        )
+      } else {
+        PresetWorkoutDirectResult.FailedBeforeCreate
+      }
+
+      if (
+        directOutcome is PresetWorkoutDirectResult.UnconfirmedCreate &&
+        isStartStillActive()
+      ) {
+        val retryOutcome = WearDirectApiClient.startPresetWorkoutDirect(
+          context = appContext,
+          ownerId = serverId,
+          presetIdStr = presetId,
+          preMintedSessionId = directOutcome.sessionId,
+          isAccountActive = isStartStillActive
+        )
+        directOutcome = resolvePresetWorkoutRetryOutcome(
+          initial = directOutcome,
+          retry = retryOutcome
+        )
+      }
+
+      when (val resolved = directOutcome) {
+        is PresetWorkoutDirectResult.Started -> {
+          if (
+            checkInStore.currentAccountGeneration() != startGen ||
+            checkInStore.activeOwnerId() != serverId
+          ) {
+            onResult(false)
+            return@launch
+          }
+          scope.launch {
+            if (
+              shouldClearWorkoutRecoveryAfterPlanStore(
+                startGen = startGen,
+                currentGen = checkInStore.currentAccountGeneration(),
+                expectedOwnerId = serverId,
+                activeOwnerId = checkInStore.activeOwnerId()
+              )
+            ) {
+              workoutStore.startOrUpdatePlan(resolved.plan)
+              clearPendingWorkoutRecoveryBySession(candidateSessionId)
+              if (resolved.plan.sessionId != candidateSessionId) {
+                clearPendingWorkoutRecoveryBySession(resolved.plan.sessionId)
+              }
+              requestNavigateTo(WatchPage.WORKOUT)
+              bringAppToForeground()
+              onResult(true)
+            } else {
+              onResult(false)
+            }
+          }
+          val syncNotice = JSONObject()
+            .put("type", "watchDirectSynced")
+            .put("domain", "workout")
+            .put("ownerId", serverId)
+          val sentLive = sendLiveMessage(syncNotice)
+          if (!sentLive && checkInStore.currentAccountGeneration() == startGen) {
+            enqueueDataItem("watchDirectSynced", "${startGen}_workout_latest", syncNotice, startGen)
+          }
+        }
+        is PresetWorkoutDirectResult.UnconfirmedCreate -> {
+          if (checkInStore.currentAccountGeneration() != startGen) {
+            onResult(false)
+            return@launch
+          }
+          if (resolved.sessionId != candidateSessionId || !prePersistedNewRecovery && !hadExistingRecovery) {
+            val recoveryRecord = PendingWorkoutRecovery(
+              ownerId = serverId,
+              presetId = presetId,
+              sessionId = resolved.sessionId,
+              accountGen = startGen,
+              deliveredToPhone = false
+            )
+            if (!persistWorkoutRecoveryIfGenCurrent(recoveryRecord)) {
+              onResult(false)
+              return@launch
+            }
+          }
+          val fallbackPayload = buildUnconfirmedWorkoutRecoveryPayload(payload, resolved.sessionId, startGen)
+          val live = sendLiveMessage(fallbackPayload)
+          if (!live) {
+            enqueueWorkoutRecoveryDataItemIfPresent(resolved.sessionId, startGen, fallbackPayload)
+          }
+          onResult(live)
+        }
+        PresetWorkoutDirectResult.FailedBeforeCreate -> {
+          if (prePersistedNewRecovery && shouldClearRecoveryAfterFailedBeforeCreate(hadExistingRecovery = hadExistingRecovery)) {
+            clearPendingWorkoutRecoveryBySession(candidateSessionId)
+          }
+          if (checkInStore.currentAccountGeneration() != startGen) {
+            onResult(false)
+            return@launch
+          }
+          val fallbackPayload = if (existingRecovery != null) {
+            buildUnconfirmedWorkoutRecoveryPayload(payload, existingRecovery.sessionId, startGen)
+          } else {
+            JSONObject(payload.toString()).put("accountGen", startGen)
+          }
+          val live = sendLiveMessage(fallbackPayload)
+          if (!live && existingRecovery != null) {
+            enqueueWorkoutRecoveryDataItemIfPresent(existingRecovery.sessionId, startGen, fallbackPayload)
+          }
+          onResult(live)
+        }
+      }
     }
   }
 
   override fun sendMessageOrQueue(payload: JSONObject, queueType: String) {
-    scope.launch(Dispatchers.IO) {
-      val live = sendLiveMessage(payload)
-      if (!live) {
-        val key = payload.optString("clientId").ifEmpty { UUID.randomUUID().toString() }
-        enqueueDataItem(queueType, key, payload)
-      }
-    }
+    val key = payload.optString("clientId").ifEmpty { UUID.randomUUID().toString() }
+    enqueueOutboundSend(payload, queueType, key)
   }
 
   override fun sendLiveOnly(payload: JSONObject) {
@@ -344,41 +1583,104 @@ class WearSessionManager private constructor(private val appContext: Context) :
 
   override fun sendWatchRunFinished(result: WatchRunResult) {
     val payload = OutboundPayloads.runFinished(result)
-    scope.launch(Dispatchers.IO) {
-      val live = sendLiveMessage(payload)
-      if (!live) {
-        enqueueDataItem("runFinished", result.clientId, payload)
-      }
-    }
+    enqueueOutboundSend(payload, "runFinished", result.clientId)
   }
 
   override fun sendHeartRateBatch(batch: HeartRateBatch) {
     if (telemetryOwner == "phone") return
     val payload = OutboundPayloads.heartRateBatch(batch)
+    enqueueOutboundSend(payload, "heartRateBatch", batch.clientId)
+  }
+
+  override fun cancelWaterTap(clientId: String, ownerId: String) {
+    if (clientId.isBlank()) return
+    val cancelGen = checkInStore.currentAccountGeneration()
+    val payload = OutboundPayloads.waterTapCancel(clientId = clientId, ownerId = ownerId)
     scope.launch(Dispatchers.IO) {
+      deleteQueuedDataItem("waterIntake", clientId)
+      if (checkInStore.currentAccountGeneration() != cancelGen) return@launch
       val live = sendLiveMessage(payload)
-      if (!live) {
-        enqueueDataItem("heartRateBatch", batch.clientId, payload)
+      if (shouldEnqueueDurableWaterTapCancel(checkInStore.currentAccountGeneration() == cancelGen, live)) {
+        enqueueDataItem(
+          type = "waterTapCancel",
+          key = waterTapCancelDataItemKey(ownerId, clientId, cancelGen),
+          payload = payload,
+          accountGen = cancelGen
+        )
       }
     }
   }
 
-  override fun clearQueuedWatchTransfers() {
+  override fun clearQueuedWatchTransfers(retiredThroughGeneration: Long) {
+    val cutoff = if (retiredThroughGeneration > 0L) {
+      retiredThroughGeneration
+    } else {
+      checkInStore.currentAccountGeneration()
+    }
+    WorkoutSensorForegroundService.stop(appContext)
+    scope.launch {
+      runAccountRetirementWorkoutCleanup(
+        resetWorkoutStore = { workoutStore.resetForAccountClear() },
+        resetRecordingStore = { recordingStore.resetForAccountClear() },
+        resetRunStore = { runStore.resetForAccountClear() },
+        stopWorkoutSensors = { sensorsController.stopWorkoutSensors() },
+        stopOngoingService = { WorkoutSensorForegroundService.stop(appContext) }
+      )
+    }
+    clearRetiredPendingWaterReconcile(cutoff)
+    inFlightTracker.clearRetired(cutoff)
+    pruneRetiredWorkoutRecoveriesLocked(cutoff)
+    bridgeOutboundChannel.trySend(OutboundOp.ClearQueued(cutoff))
+  }
+
+  override fun onOwnerConfirmed() {
+    val confirmedGen = checkInStore.currentAccountGeneration()
+    val confirmedOwner = checkInStore.activeOwnerId()
+    checkInStore.resendQueued()
+    replayPendingWorkoutRecoveries()
+    refreshLiveFromServerThrottled(force = true)
+    if (confirmedOwner.isNullOrEmpty()) return
     scope.launch(Dispatchers.IO) {
+      if (
+        checkInStore.currentAccountGeneration() != confirmedGen ||
+        checkInStore.activeOwnerId() != confirmedOwner
+      ) {
+        return@launch
+      }
       try {
-        Wearable.getDataClient(appContext).deleteDataItems(
-          android.net.Uri.parse("wear://*$PREFIX_WATCH_TO_PHONE"),
-          DataClient.FILTER_PREFIX
+        val items = Wearable.getDataClient(appContext).getDataItems(
+          android.net.Uri.parse("wear://*$PATH_CREDENTIALS"),
+          DataClient.FILTER_LITERAL
         ).await()
+        val payloads = mutableListOf<String>()
+        try {
+          for (item in items) {
+            val raw = DataMapItem.fromDataItem(item).dataMap.getString("json")
+            if (!raw.isNullOrEmpty()) {
+              payloads.add(raw)
+            }
+          }
+        } finally {
+          items.release()
+        }
+        if (
+          checkInStore.currentAccountGeneration() == confirmedGen &&
+          checkInStore.activeOwnerId() == confirmedOwner
+        ) {
+          for (raw in payloads) {
+            handleIncomingPayloadString(raw)
+          }
+        }
       } catch (_: Throwable) {}
     }
   }
 
   private suspend fun sendLiveMessage(payload: JSONObject): Boolean {
     return try {
+      val bytes = payload.toString().toByteArray(StandardCharsets.UTF_8)
+      if (bytes.size > MAX_INLINE_WEARABLE_BYTES) return false
       val nodes = Wearable.getNodeClient(appContext).connectedNodes.await()
       if (nodes.isEmpty()) return false
-      val bytes = payload.toString().toByteArray(StandardCharsets.UTF_8)
       val msgClient = Wearable.getMessageClient(appContext)
       for (node in nodes) {
         msgClient.sendMessage(node.id, PATH_MESSAGE, bytes).await()
@@ -389,22 +1691,461 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
   }
 
-  private suspend fun enqueueDataItem(type: String, key: String, payload: JSONObject) {
-    try {
-      val safeKey = key.replace("/", "_")
-      val req = PutDataMapRequest.create("$PREFIX_WATCH_TO_PHONE$type/$safeKey").apply {
-        dataMap.putString("json", payload.toString())
-        dataMap.putLong("ts", System.currentTimeMillis())
-      }.asPutDataRequest().setUrgent()
-      Wearable.getDataClient(appContext).putDataItem(req).await()
-    } catch (_: Throwable) {}
+  private suspend fun enqueueDataItem(
+    type: String,
+    key: String,
+    payload: JSONObject,
+    accountGen: Long = checkInStore.currentAccountGeneration()
+  ): Boolean {
+    return dataLayerQueueMutex.withLock {
+      if (checkInStore.currentAccountGeneration() != accountGen) return false
+      try {
+        val safeKey = key.replace("/", "_")
+        val req = PutDataMapRequest.create("$PREFIX_WATCH_TO_PHONE$type/$safeKey").apply {
+          dataMap.putString("json", payload.toString())
+          dataMap.putLong("ts", System.currentTimeMillis())
+          dataMap.putLong("seq", outboundSeq.incrementAndGet())
+          dataMap.putLong("watchAccountGen", accountGen)
+        }.asPutDataRequest().setUrgent()
+        Wearable.getDataClient(appContext).putDataItem(req).await()
+        true
+      } catch (_: Throwable) {
+        false
+      }
+    }
+  }
+
+  private suspend fun deleteQueuedDataItem(type: String, key: String) {
+    dataLayerQueueMutex.withLock {
+      try {
+        val safeKey = key.replace("/", "_")
+        val dataClient = Wearable.getDataClient(appContext)
+        val items = dataClient.getDataItems(
+          android.net.Uri.parse("wear://*$PREFIX_WATCH_TO_PHONE$type/$safeKey"),
+          DataClient.FILTER_LITERAL
+        ).await()
+        val uris = mutableListOf<android.net.Uri>()
+        try {
+          for (item in items) {
+            uris.add(item.uri)
+          }
+        } finally {
+          items.release()
+        }
+        for (uri in uris) {
+          try {
+            dataClient.deleteDataItems(uri, DataClient.FILTER_LITERAL).await()
+          } catch (_: Throwable) {}
+        }
+      } catch (_: Throwable) {}
+    }
   }
 
   companion object {
     const val PATH_CONTEXT = "/sparky/context"
+    const val PATH_CREDENTIALS = "/sparky/credentials"
+    const val PATH_REVOCATION = "/sparky/revocation"
+    const val PATH_COMPLICATION_CONFIG = "/sparky/complicationConfig"
     const val PATH_MESSAGE = "/sparky/message"
     const val PREFIX_PHONE_TO_WATCH = "/sparky/transfer/phone/"
+    const val PREFIX_PHONE_TO_WATCH_EXERCISE_IMAGE = "/sparky/transfer/phone/exerciseImage/"
     const val PREFIX_WATCH_TO_PHONE = "/sparky/transfer/watch/"
+    private const val MAX_INLINE_WEARABLE_BYTES = 80 * 1024
+    private const val WORKOUT_RECOVERY_PREFS = "sparky_wear_workout_recovery"
+    private const val KEY_PENDING_WORKOUT_RECOVERIES = "pending_workout_recoveries"
+    internal val DIRECT_HTTP_TYPES = setOf(
+      "medicationTaken",
+      "waterIntake",
+      "waterDelete",
+      "checkIn",
+      "fastStart",
+      "fastEnd"
+    )
+
+    internal fun runAccountRetirementWorkoutCleanup(
+      resetWorkoutStore: () -> Unit,
+      resetRecordingStore: () -> Unit,
+      resetRunStore: () -> Unit,
+      stopWorkoutSensors: () -> Unit,
+      stopOngoingService: () -> Unit
+    ) {
+      resetWorkoutStore()
+      resetRecordingStore()
+      resetRunStore()
+      stopWorkoutSensors()
+      stopOngoingService()
+    }
+
+    internal fun serializeWorkoutRecoveries(list: List<PendingWorkoutRecovery>): String {
+      val arr = JSONArray()
+      for (rec in list) {
+        arr.put(
+          JSONObject()
+            .put("ownerId", rec.ownerId)
+            .put("presetId", rec.presetId)
+            .put("sessionId", rec.sessionId)
+            .put("accountGen", rec.accountGen)
+            .put("deliveredToPhone", rec.deliveredToPhone)
+        )
+      }
+      return arr.toString()
+    }
+
+    internal fun deserializeWorkoutRecoveries(raw: String?): List<PendingWorkoutRecovery> {
+      if (raw.isNullOrBlank()) return emptyList()
+      return try {
+        val arr = JSONArray(raw)
+        val out = mutableListOf<PendingWorkoutRecovery>()
+        for (i in 0 until arr.length()) {
+          val o = arr.optJSONObject(i) ?: continue
+          val ownerId = o.optString("ownerId", "").trim()
+          val presetId = o.optString("presetId", "").trim()
+          val sessionId = o.optString("sessionId", "").trim()
+          val accountGen = o.optLong("accountGen", 0L)
+          if (ownerId.isEmpty() || presetId.isEmpty() || sessionId.isEmpty() || accountGen <= 0L) continue
+          out.removeAll { it.sessionId == sessionId }
+          out.add(
+            PendingWorkoutRecovery(
+              ownerId = ownerId,
+              presetId = presetId,
+              sessionId = sessionId,
+              accountGen = accountGen,
+              deliveredToPhone = o.optBoolean("deliveredToPhone", false)
+            )
+          )
+        }
+        out
+      } catch (_: Throwable) {
+        emptyList()
+      }
+    }
+
+    internal fun recordWorkoutRecovery(
+      existing: List<PendingWorkoutRecovery>,
+      recovery: PendingWorkoutRecovery
+    ): List<PendingWorkoutRecovery> {
+      if (recovery.ownerId.isBlank() || recovery.presetId.isBlank() || recovery.sessionId.isBlank() || recovery.accountGen <= 0L) {
+        return existing
+      }
+      return existing.filterNot {
+        it.sessionId == recovery.sessionId ||
+          (it.ownerId == recovery.ownerId && it.presetId == recovery.presetId && it.accountGen == recovery.accountGen)
+      } + recovery
+    }
+
+    internal fun removeWorkoutRecoveryBySession(
+      existing: List<PendingWorkoutRecovery>,
+      sessionId: String
+    ): List<PendingWorkoutRecovery> =
+      if (sessionId.isBlank()) existing else existing.filterNot { it.sessionId == sessionId }
+
+    internal fun pruneRetiredWorkoutRecoveries(
+      existing: List<PendingWorkoutRecovery>,
+      retiredThroughGeneration: Long
+    ): List<PendingWorkoutRecovery> = existing.filter { it.accountGen > retiredThroughGeneration }
+
+    internal fun matchingWorkoutRecovery(
+      existing: List<PendingWorkoutRecovery>,
+      ownerId: String,
+      presetId: String,
+      currentGen: Long
+    ): PendingWorkoutRecovery? = existing.lastOrNull {
+      it.ownerId == ownerId && it.presetId == presetId && it.accountGen == currentGen
+    }
+
+    internal fun resolveCancelledWaterTapPostAction(
+      isWaterIntake: Boolean,
+      wasCancelledDuringFlight: Boolean,
+      createdEntryId: String?
+    ): CancelledWaterTapAction = when {
+      !isWaterIntake || !wasCancelledDuringFlight -> CancelledWaterTapAction.APPLY_NORMALLY
+      !createdEntryId.isNullOrBlank() -> CancelledWaterTapAction.COMPENSATE_DELETE
+      else -> CancelledWaterTapAction.RECONCILE_VIA_REFRESH
+    }
+
+    internal fun decideMainDirectOutcome(
+      accountMatchesOnMain: Boolean,
+      isWaterIntake: Boolean,
+      wasCancelledOnMain: Boolean,
+      createdEntryId: String?
+    ): MainDirectOutcomeDecision? {
+      if (!accountMatchesOnMain) return null
+      val action = resolveCancelledWaterTapPostAction(
+        isWaterIntake = isWaterIntake,
+        wasCancelledDuringFlight = wasCancelledOnMain,
+        createdEntryId = createdEntryId
+      )
+      return MainDirectOutcomeDecision(
+        shouldApplyOnMain = action != CancelledWaterTapAction.COMPENSATE_DELETE,
+        postAction = action
+      )
+    }
+
+    internal fun isWaterIntakePayloadExpired(
+      entryDate: String?,
+      localToday: String
+    ): Boolean {
+      val trimmed = entryDate?.trim().orEmpty()
+      return trimmed.isEmpty() || (localToday.isNotBlank() && trimmed != localToday)
+    }
+
+    internal fun waterIntakeDataItemPath(clientId: String): String =
+      "${PREFIX_WATCH_TO_PHONE}waterIntake/${clientId.replace("/", "_")}"
+
+    internal fun waterTapCancelDataItemKey(ownerId: String, clientId: String, accountGen: Long): String =
+      "${accountGen}_${ownerId.replace("/", "_")}_${clientId.replace("/", "_")}"
+
+    internal fun shouldEnqueueDurableWaterTapCancel(
+      accountStillCurrent: Boolean,
+      liveMessageSucceeded: Boolean
+    ): Boolean = accountStillCurrent
+
+    internal fun isWorkoutRecoveryPresent(
+      existing: List<PendingWorkoutRecovery>,
+      sessionId: String,
+      accountGen: Long
+    ): Boolean = existing.any { it.sessionId == sessionId && it.accountGen == accountGen }
+
+    internal fun shouldEnqueueWorkoutRecoveryFallback(
+      recordStillPresent: Boolean,
+      accountGenCurrent: Boolean
+    ): Boolean = recordStillPresent && accountGenCurrent
+
+    internal fun shouldCleanupWorkoutRecoveryDataItem(
+      queued: Boolean,
+      updateResult: WorkoutRecoveryUpdateResult
+    ): Boolean = queued && updateResult == WorkoutRecoveryUpdateResult.NOT_FOUND
+
+    internal fun shouldAcceptIncomingWorkoutStart(
+      payloadOwnerId: String?,
+      payloadAccountGen: Long,
+      activeOwnerId: String?,
+      currentAccountGen: Long
+    ): Boolean {
+      val cleanOwner = payloadOwnerId?.trim().orEmpty()
+      if (cleanOwner.isNotEmpty() && activeOwnerId != cleanOwner) {
+        return false
+      }
+      if (payloadAccountGen > 0L && payloadAccountGen != currentAccountGen) {
+        return false
+      }
+      return true
+    }
+
+    internal fun shouldResendQueuedOnStartup(activeOwnerId: String?): Boolean =
+      !activeOwnerId.isNullOrBlank()
+
+    internal fun resolveWorkoutStartSessionId(
+      existingRecovery: PendingWorkoutRecovery?,
+      generateId: () -> String
+    ): String = existingRecovery?.sessionId?.takeIf { it.isNotBlank() } ?: generateId()
+
+    internal fun shouldClearRecoveryAfterFailedBeforeCreate(hadExistingRecovery: Boolean): Boolean =
+      !hadExistingRecovery
+
+    private const val WATER_RECONCILE_RETRY_DELAY_MS = 350L
+    private const val MAX_WATER_RECONCILE_RETRIES = 5
+    private const val MAX_WATER_RECONCILE_BACKOFF_RETRIES = 4
+    private val WATER_RECONCILE_BACKOFF_DELAYS_MS = longArrayOf(2_000L, 5_000L, 12_000L, 25_000L)
+
+    internal fun waterReconcileBackoffDelayMs(retryCount: Int): Long {
+      val idx = (retryCount - 1).coerceIn(0, WATER_RECONCILE_BACKOFF_DELAYS_MS.lastIndex)
+      return WATER_RECONCILE_BACKOFF_DELAYS_MS[idx]
+    }
+
+    internal fun shouldClearWorkoutRecoveryAfterPlanStore(
+      startGen: Long,
+      currentGen: Long,
+      expectedOwnerId: String,
+      activeOwnerId: String?
+    ): Boolean = currentGen == startGen && activeOwnerId == expectedOwnerId
+
+    internal fun shouldRetryPendingWaterReconcileOnNullOrPartial(
+      wasRequiredReconcile: Boolean,
+      sameAccountAndOwner: Boolean,
+      isCredSessionCurrent: Boolean,
+      snapshotIsNull: Boolean,
+      snapshotSuppliedWater: Boolean
+    ): Boolean =
+      wasRequiredReconcile &&
+        sameAccountAndOwner &&
+        isCredSessionCurrent &&
+        (snapshotIsNull || !snapshotSuppliedWater)
+
+    internal fun shouldScheduleReplacementWaterReconcile(
+      wasRequiredReconcile: Boolean,
+      sameAccountAndOwner: Boolean,
+      isCredSessionCurrent: Boolean,
+      discardedByMutationRevision: Boolean
+    ): Boolean = wasRequiredReconcile && sameAccountAndOwner && isCredSessionCurrent && discardedByMutationRevision
+
+    internal fun recordPendingWaterReconcile(
+      current: PendingWaterReconcileState,
+      ownerId: String,
+      accountGen: Long,
+      maxRetries: Int = MAX_WATER_RECONCILE_RETRIES
+    ): Pair<PendingWaterReconcileState, Boolean> {
+      if (ownerId.isBlank() || accountGen <= 0L) return current to false
+      val sameTarget = current.ownerId == ownerId && current.accountGen == accountGen
+      val nextRetries = if (sameTarget) current.retryCount + 1 else 1
+      if (nextRetries > maxRetries) {
+        return PendingWaterReconcileState() to false
+      }
+      return PendingWaterReconcileState(
+        ownerId = ownerId,
+        accountGen = accountGen,
+        retryCount = nextRetries
+      ) to true
+    }
+
+    internal fun clearPendingWaterReconcileOnComplete(
+      current: PendingWaterReconcileState,
+      ownerId: String,
+      accountGen: Long
+    ): PendingWaterReconcileState =
+      if (current.ownerId == ownerId && current.accountGen == accountGen) {
+        PendingWaterReconcileState()
+      } else {
+        current
+      }
+
+    internal fun clearPendingWaterReconcileOnAccountRetirement(
+      current: PendingWaterReconcileState,
+      retiredThroughGeneration: Long
+    ): PendingWaterReconcileState =
+      if (current.isPending && current.accountGen <= retiredThroughGeneration) {
+        PendingWaterReconcileState()
+      } else {
+        current
+      }
+
+    internal fun updateExistingWorkoutRecovery(
+      existing: List<PendingWorkoutRecovery>,
+      sessionId: String,
+      accountGen: Long,
+      transform: (PendingWorkoutRecovery) -> PendingWorkoutRecovery
+    ): List<PendingWorkoutRecovery>? {
+      val idx = existing.indexOfFirst { it.sessionId == sessionId && it.accountGen == accountGen }
+      if (idx < 0) return null
+      val updated = existing.toMutableList()
+      updated[idx] = transform(existing[idx])
+      return updated
+    }
+
+    internal fun replayableWorkoutRecoveries(
+      existing: List<PendingWorkoutRecovery>,
+      ownerId: String,
+      currentGen: Long
+    ): List<PendingWorkoutRecovery> = existing.filter {
+      it.ownerId == ownerId && it.accountGen == currentGen
+    }
+
+    internal fun shouldHoldDependentFastOp(
+      payloadType: String,
+      hasEarlierUnsettledOp: Boolean
+    ): Boolean = (payloadType == "fastStart" || payloadType == "fastEnd") && hasEarlierUnsettledOp
+
+    internal fun shouldDeferFastEndToPhone(
+      payloadType: String,
+      hasPrecedingPendingStart: Boolean
+    ): Boolean = payloadType == "fastEnd" && hasPrecedingPendingStart
+
+    internal fun shouldDeferFastOpToPhone(
+      payloadType: String,
+      hasEarlierUnsettledOp: Boolean
+    ): Boolean = shouldHoldDependentFastOp(payloadType, hasEarlierUnsettledOp)
+
+    internal fun buildUnconfirmedWorkoutRecoveryPayload(
+      basePayload: JSONObject,
+      sessionId: String,
+      accountGen: Long = 0L
+    ): JSONObject = JSONObject(basePayload.toString()).apply {
+      put("sessionId", sessionId)
+      if (accountGen > 0L) put("accountGen", accountGen)
+    }
+
+    internal fun resolvePresetWorkoutRetryOutcome(
+      initial: PresetWorkoutDirectResult.UnconfirmedCreate,
+      retry: PresetWorkoutDirectResult
+    ): PresetWorkoutDirectResult = when (retry) {
+      is PresetWorkoutDirectResult.Started -> retry
+      is PresetWorkoutDirectResult.UnconfirmedCreate -> retry
+      PresetWorkoutDirectResult.FailedBeforeCreate -> initial
+    }
+
+    internal fun buildDirectSyncNotice(
+      domain: String,
+      ownerId: String,
+      entryDate: String?,
+      clientId: String,
+      fastStartOutcome: String? = null,
+      fastId: String? = null
+    ): JSONObject = JSONObject()
+      .put("type", "watchDirectSynced")
+      .put("domain", domain)
+      .put("ownerId", ownerId)
+      .apply {
+        if (!entryDate.isNullOrEmpty()) put("entryDate", entryDate)
+        if (clientId.isNotEmpty()) put("clientId", clientId)
+        if (!fastStartOutcome.isNullOrEmpty()) put("fastStartOutcome", fastStartOutcome)
+        if (!fastId.isNullOrEmpty()) put("fastId", fastId)
+      }
+
+    internal fun shouldApplyLiveRefresh(
+      startGen: Long,
+      currentGen: Long,
+      startRev: Long,
+      currentRev: Long,
+      expectedOwnerId: String,
+      activeOwnerId: String?,
+      snapshotOwnerId: String,
+      snapshotCredWriteId: Long,
+      currentCredWriteId: Long,
+      isCredSessionCurrent: Boolean = true
+    ): Boolean =
+      currentGen == startGen &&
+        currentRev == startRev &&
+        activeOwnerId == expectedOwnerId &&
+        snapshotOwnerId == expectedOwnerId &&
+        (snapshotCredWriteId <= 0L || (currentCredWriteId == snapshotCredWriteId && isCredSessionCurrent))
+
+    internal fun shouldHandleDeletedDataPath(path: String): Boolean =
+      path == PATH_CONTEXT
+
+    internal fun resolveContextDeleteRevocationGeneration(
+      deletedContextGen: Long,
+      currentCredGen: Long
+    ): Pair<Boolean, Long?> = when {
+      deletedContextGen > 0L -> true to deletedContextGen
+      currentCredGen > 0L -> false to null
+      else -> true to null
+    }
+
+    internal fun isStaleDeleteEvent(
+      genAtEvent: Long,
+      currentGen: Long,
+      ctxGenAtEvent: Long,
+      currentCtxGen: Long,
+      ctxSeqAtEvent: Long,
+      currentCtxSeq: Long,
+      credGenAtEvent: Long,
+      currentCredGen: Long,
+      credWriteIdAtEvent: Long = 0L,
+      currentCredWriteId: Long = 0L,
+      isContextDelete: Boolean = true
+    ): Boolean =
+      currentGen != genAtEvent ||
+        (isContextDelete && (currentCtxGen > ctxGenAtEvent || currentCtxSeq != ctxSeqAtEvent)) ||
+        currentCredGen > credGenAtEvent ||
+        currentCredWriteId != credWriteIdAtEvent
+
+    internal fun tryAdvanceRefreshSeq(lastApplied: AtomicLong, reqSeq: Long): Boolean {
+      while (true) {
+        val current = lastApplied.get()
+        if (reqSeq <= current) return false
+        if (lastApplied.compareAndSet(current, reqSeq)) return true
+      }
+    }
 
     @Volatile
     private var INSTANCE: WearSessionManager? = null
@@ -413,6 +2154,50 @@ class WearSessionManager private constructor(private val appContext: Context) :
       return INSTANCE ?: synchronized(this) {
         INSTANCE ?: WearSessionManager(context.applicationContext).also { INSTANCE = it }
       }
+    }
+  }
+}
+
+internal class InFlightClientTracker {
+  private val lock = Any()
+  private val byClientId = mutableMapOf<String, MutableMap<Long, Long>>()
+
+  fun register(clientId: String, opToken: Long, enqueuedGeneration: Long) {
+    if (clientId.isEmpty()) return
+    synchronized(lock) {
+      val tokens = byClientId.getOrPut(clientId) { mutableMapOf() }
+      tokens[opToken] = enqueuedGeneration
+    }
+  }
+
+  fun release(clientId: String, opToken: Long) {
+    if (clientId.isEmpty()) return
+    synchronized(lock) {
+      val tokens = byClientId[clientId] ?: return
+      tokens.remove(opToken)
+      if (tokens.isEmpty()) {
+        byClientId.remove(clientId)
+      }
+    }
+  }
+
+  fun clearRetired(retiredThroughGeneration: Long) {
+    synchronized(lock) {
+      val iter = byClientId.entries.iterator()
+      while (iter.hasNext()) {
+        val (_, tokens) = iter.next()
+        tokens.entries.removeAll { it.value <= retiredThroughGeneration }
+        if (tokens.isEmpty()) {
+          iter.remove()
+        }
+      }
+    }
+  }
+
+  fun isInFlight(clientId: String): Boolean {
+    if (clientId.isEmpty()) return false
+    synchronized(lock) {
+      return byClientId[clientId]?.isNotEmpty() == true
     }
   }
 }
@@ -430,15 +2215,100 @@ class WearDataListenerService : WearableListenerService() {
   }
 }
 
+enum class WorkoutSensorOwner(val priority: Int) {
+  RECORDING(1),
+  WORKOUT_SESSION(2),
+  WATCH_RUN(3)
+}
+
+internal data class SensorAccumulators(
+  val accumulatedDistanceMeters: Double = 0.0,
+  val accumulatedCalories: Double = 0.0,
+  val reportedCalories: Double = 0.0
+)
+
+internal object WorkoutSensorArbitrator {
+  enum class Decision {
+    ACTIVATE,
+    DEFERRED,
+    STOP_ALL,
+    HANDOFF,
+    NOOP
+  }
+
+  fun selectWinningOwner(activeOwners: Set<WorkoutSensorOwner>): WorkoutSensorOwner? =
+    activeOwners.maxByOrNull { it.priority }
+
+  fun shouldApplyStatusUpdate(
+    caller: WorkoutSensorOwner,
+    activeOwners: Set<WorkoutSensorOwner>
+  ): Boolean = selectWinningOwner(activeOwners) == caller
+
+  fun onStartDecision(
+    caller: WorkoutSensorOwner,
+    activeOwnersBefore: Set<WorkoutSensorOwner>
+  ): Decision =
+    if (selectWinningOwner(activeOwnersBefore + caller) == caller) {
+      Decision.ACTIVATE
+    } else {
+      Decision.DEFERRED
+    }
+
+  fun onStopDecision(
+    caller: WorkoutSensorOwner,
+    activeOwnersBefore: Set<WorkoutSensorOwner>
+  ): Pair<Decision, WorkoutSensorOwner?> {
+    val previousWinner = selectWinningOwner(activeOwnersBefore)
+    val nextWinner = selectWinningOwner(activeOwnersBefore - caller)
+    return when {
+      previousWinner != caller -> Pair(Decision.NOOP, previousWinner)
+      nextWinner == null -> Pair(Decision.STOP_ALL, null)
+      else -> Pair(Decision.HANDOFF, nextWinner)
+    }
+  }
+
+  /**
+   * Returns the previously active owner whose live [SensorAccumulators] should be snapshotted
+   * before activating [nextOwner]: only when a different owner was preempted and remains
+   * registered, so resuming it on [Decision.HANDOFF] restores exact cumulative totals while a
+   * fresh session for the same owner starts cleanly at `0.0`.
+   */
+  fun ownerToSnapshotOnSwitch(
+    currentActiveOwner: WorkoutSensorOwner?,
+    nextOwner: WorkoutSensorOwner,
+    stillRegisteredOwners: Set<WorkoutSensorOwner>
+  ): WorkoutSensorOwner? =
+    currentActiveOwner?.takeIf { it != nextOwner && stillRegisteredOwners.contains(it) }
+}
+
 class WatchSensorsController(
   private val context: Context,
   private val transport: WearSessionTransport
 ) {
+  private data class ActiveSensorRegistration(
+    val owner: WorkoutSensorOwner,
+    val sessionId: String,
+    val exerciseEntryIdProvider: () -> String,
+    val enableGps: Boolean,
+    val indoorStrideMeters: Double,
+    val sendAsRecordingHr: Boolean,
+    val ongoingConfig: WorkoutOngoingConfig,
+    val onHeartRate: (Double) -> Unit,
+    val onCalories: (Double) -> Unit,
+    val onDistance: (Double) -> Unit,
+    val onLocationPoint: ((Double, Double, Long) -> Unit)?,
+    val accumulators: SensorAccumulators = SensorAccumulators()
+  )
+
   private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
   private val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  private val ownerLock = Any()
+  private val activeRegistrations = LinkedHashMap<WorkoutSensorOwner, ActiveSensorRegistration>()
+  private var currentActiveOwner: WorkoutSensorOwner? = null
 
   private var hrListener: SensorEventListener? = null
+  private var passiveStepListener: SensorEventListener? = null
   private var indoorStepListener: SensorEventListener? = null
   private var locationListener: LocationListener? = null
   private var batchFlushJob: Job? = null
@@ -446,9 +2316,9 @@ class WatchSensorsController(
 
   private val pendingHrSamples = mutableListOf<HeartRateSample>()
   private var lastLocation: Location? = null
-  private var accumulatedDistanceMeters = 0.0
-  private var accumulatedCalories = 0.0
-  private var reportedCalories = 0.0
+  @Volatile private var accumulatedDistanceMeters = 0.0
+  @Volatile private var accumulatedCalories = 0.0
+  @Volatile private var reportedCalories = 0.0
   private var latestHrBpm: Double? = null
 
   private val _gpsAccuracyMeters = MutableStateFlow<Double?>(null)
@@ -462,6 +2332,7 @@ class WatchSensorsController(
     if (System.currentTimeMillis() - lastSpeedUpdateMs > staleAfterMs) 0.0 else _currentSpeedMps.value
 
   fun startPassiveStepCounter(onStepsToday: (Int) -> Unit) {
+    if (passiveStepListener != null) return
     val sm = sensorManager ?: return
     val stepSensor = sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) ?: return
     val prefs = context.getSharedPreferences("sparky_wear_steps", Context.MODE_PRIVATE)
@@ -486,29 +2357,86 @@ class WatchSensorsController(
       override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
     }
     try {
-      sm.registerListener(listener, stepSensor, SensorManager.SENSOR_DELAY_NORMAL)
+      if (sm.registerListener(listener, stepSensor, SensorManager.SENSOR_DELAY_NORMAL)) {
+        passiveStepListener = listener
+      }
     } catch (_: Throwable) {}
   }
 
   @SuppressLint("MissingPermission")
   fun startWorkoutSensors(
+    owner: WorkoutSensorOwner,
     sessionId: String,
     exerciseEntryIdProvider: () -> String,
     enableGps: Boolean,
     indoorStrideMeters: Double = 0.0,
     sendAsRecordingHr: Boolean = false,
+    ongoingConfig: WorkoutOngoingConfig = WorkoutOngoingConfig(
+      label = context.getString(R.string.workout_new_fallback_title),
+      startedAtEpochMs = System.currentTimeMillis()
+    ),
     onHeartRate: (Double) -> Unit,
     onCalories: (Double) -> Unit,
     onDistance: (Double) -> Unit,
     onLocationPoint: ((Double, Double, Long) -> Unit)? = null
   ) {
-    stopWorkoutSensors()
-    WorkoutSensorForegroundService.start(context, enableGps)
+    val registration = ActiveSensorRegistration(
+      owner = owner,
+      sessionId = sessionId,
+      exerciseEntryIdProvider = exerciseEntryIdProvider,
+      enableGps = enableGps,
+      indoorStrideMeters = indoorStrideMeters,
+      sendAsRecordingHr = sendAsRecordingHr,
+      ongoingConfig = ongoingConfig,
+      onHeartRate = onHeartRate,
+      onCalories = onCalories,
+      onDistance = onDistance,
+      onLocationPoint = onLocationPoint
+    )
+    synchronized(ownerLock) {
+      val decision = WorkoutSensorArbitrator.onStartDecision(owner, activeRegistrations.keys.toSet())
+      activeRegistrations[owner] = registration
+      if (decision != WorkoutSensorArbitrator.Decision.ACTIVATE) {
+        return
+      }
+      activateRegistrationLocked(registration)
+    }
+  }
+
+  @SuppressLint("MissingPermission")
+  private fun activateRegistrationLocked(registration: ActiveSensorRegistration) {
+    stopHardwareListenersOnlyLocked()
+    WorkoutSensorArbitrator.ownerToSnapshotOnSwitch(
+      currentActiveOwner = currentActiveOwner,
+      nextOwner = registration.owner,
+      stillRegisteredOwners = activeRegistrations.keys.toSet()
+    )?.let { preemptedOwner ->
+      activeRegistrations[preemptedOwner]?.let { existing ->
+        activeRegistrations[preemptedOwner] = existing.copy(
+          accumulators = SensorAccumulators(
+            accumulatedDistanceMeters = accumulatedDistanceMeters,
+            accumulatedCalories = accumulatedCalories,
+            reportedCalories = reportedCalories
+          )
+        )
+      }
+    }
+    currentActiveOwner = registration.owner
+    WorkoutSensorForegroundService.start(context, registration.enableGps, registration.ongoingConfig)
+    val sessionId = registration.sessionId
+    val exerciseEntryIdProvider = registration.exerciseEntryIdProvider
+    val enableGps = registration.enableGps
+    val indoorStrideMeters = registration.indoorStrideMeters
+    val sendAsRecordingHr = registration.sendAsRecordingHr
+    val onHeartRate = registration.onHeartRate
+    val onCalories = registration.onCalories
+    val onDistance = registration.onDistance
+    val onLocationPoint = registration.onLocationPoint
     pendingHrSamples.clear()
     lastLocation = null
-    accumulatedDistanceMeters = 0.0
-    accumulatedCalories = 0.0
-    reportedCalories = 0.0
+    accumulatedDistanceMeters = registration.accumulators.accumulatedDistanceMeters
+    accumulatedCalories = registration.accumulators.accumulatedCalories
+    reportedCalories = registration.accumulators.reportedCalories
     latestHrBpm = null
     _gpsAccuracyMeters.value = null
     _currentSpeedMps.value = 0.0
@@ -657,7 +2585,7 @@ class WatchSensorsController(
     }
   }
 
-  fun stopWorkoutSensors() {
+  private fun stopHardwareListenersOnlyLocked() {
     batchFlushJob?.cancel()
     batchFlushJob = null
     calorieTickerJob?.cancel()
@@ -686,9 +2614,68 @@ class WatchSensorsController(
     _gpsAccuracyMeters.value = null
     _currentSpeedMps.value = 0.0
     lastSpeedUpdateMs = 0L
-    WorkoutSensorForegroundService.stop(context)
+  }
+
+  fun stopWorkoutSensors(owner: WorkoutSensorOwner? = null) {
+    synchronized(ownerLock) {
+      if (owner == null) {
+        activeRegistrations.clear()
+        currentActiveOwner = null
+        stopHardwareListenersOnlyLocked()
+        WorkoutSensorForegroundService.stop(context)
+        return
+      }
+      val (decision, nextOwner) = WorkoutSensorArbitrator.onStopDecision(
+        caller = owner,
+        activeOwnersBefore = activeRegistrations.keys.toSet()
+      )
+      activeRegistrations.remove(owner)
+      when (decision) {
+        WorkoutSensorArbitrator.Decision.NOOP -> return
+        WorkoutSensorArbitrator.Decision.STOP_ALL -> {
+          currentActiveOwner = null
+          stopHardwareListenersOnlyLocked()
+          WorkoutSensorForegroundService.stop(context)
+        }
+        WorkoutSensorArbitrator.Decision.HANDOFF -> {
+          val nextRegistration = nextOwner?.let { activeRegistrations[it] }
+          if (nextRegistration != null) {
+            activateRegistrationLocked(nextRegistration)
+          } else {
+            currentActiveOwner = null
+            stopHardwareListenersOnlyLocked()
+            WorkoutSensorForegroundService.stop(context)
+          }
+        }
+        WorkoutSensorArbitrator.Decision.ACTIVATE,
+        WorkoutSensorArbitrator.Decision.DEFERRED -> Unit
+      }
+    }
+  }
+
+  fun updateWorkoutOngoingStatus(owner: WorkoutSensorOwner, ongoingConfig: WorkoutOngoingConfig) {
+    synchronized(ownerLock) {
+      val existing = activeRegistrations[owner]
+      if (existing != null) {
+        activeRegistrations[owner] = existing.copy(ongoingConfig = ongoingConfig)
+      }
+      if (!WorkoutSensorArbitrator.shouldApplyStatusUpdate(owner, activeRegistrations.keys.toSet())) {
+        return
+      }
+      WorkoutSensorForegroundService.updateStatus(context, ongoingConfig)
+    }
   }
 }
+
+/**
+ * Metadata rendered in the active workout notification and Wear OS [OngoingActivity] chip.
+ */
+data class WorkoutOngoingConfig(
+  val label: String,
+  val startedAtEpochMs: Long,
+  val isPaused: Boolean = false,
+  val excludedPausedMs: Long = 0L
+)
 
 class WorkoutSensorForegroundService : Service() {
   private var wakeLock: PowerManager.WakeLock? = null
@@ -696,93 +2683,259 @@ class WorkoutSensorForegroundService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    if (intent?.action == ACTION_STOP) {
-      stopForegroundService()
+    if (intent == null || intent.action == ACTION_STOP) {
+      stopForegroundService(startId)
       return START_NOT_STICKY
     }
-    val enableGps = intent?.getBooleanExtra(EXTRA_ENABLE_GPS, false) ?: false
-    if (!promoteToForeground(enableGps)) {
+    val enableGpsFromIntent = intent.getBooleanExtra(EXTRA_ENABLE_GPS, false)
+    val intentGeneration = intent.getLongExtra(EXTRA_SESSION_GENERATION, -1L)
+    val requiresForeground = intent.getBooleanExtra(EXTRA_REQUIRES_FOREGROUND, true)
+    val snapshot = synchronized(stateLock) {
+      pendingStartCount = (pendingStartCount - 1).coerceAtLeast(0)
+      val cfg = activeOngoingConfig
+      if (isSupersededStartCommand(intentGeneration, cfg != null, sessionGeneration) || cfg == null) {
+        null
+      } else {
+        ActiveSessionSnapshot(activeEnableGps, cfg, sessionGeneration)
+      }
+    }
+    if (snapshot == null) {
+      // stop() ran or a newer workout superseded this queued service start before
+      // onStartCommand() fired. Only perform the brief startForeground() handshake when the
+      // caller had to use startForegroundService() (so Android never throws
+      // ForegroundServiceDidNotStartInTimeException), using a generic non-session notification
+      // so retired account labels are never briefly displayed, then tear down when no newer start
+      // is pending and re-post any replacement fallback workout notification.
+      val transientPromoted = if (requiresForeground) {
+        completeTransientForegroundHandshake(
+          config = null,
+          computedFgsType = computeForegroundServiceTypes(this, enableGpsFromIntent)
+        )
+      } else {
+        false
+      }
+      var wasPreviouslyPromoted = false
+      val (shouldTeardownSuperseded, fallbackSnapshot) = synchronized(stateLock) {
+        if (pendingStartCount > 0) {
+          Pair(false, null)
+        } else {
+          wasPreviouslyPromoted = isForegroundPromoted
+          isForegroundPromoted = false
+          val cfg = activeOngoingConfig
+          val fallback = if (cfg != null && shouldRepostFallbackAfterTeardown(
+              hasActiveConfig = true,
+              isPromoted = false,
+              pendingStartCount = 0
+            )
+          ) {
+            ActiveSessionSnapshot(activeEnableGps, cfg, sessionGeneration)
+          } else {
+            null
+          }
+          Pair(true, fallback)
+        }
+      }
+      if (shouldTeardownSuperseded) {
+        releaseWakeLock()
+        if (transientPromoted || wasPreviouslyPromoted) {
+          try {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+          } catch (_: Throwable) {}
+        }
+        synchronized(stateLock) {
+          if (activeOngoingConfig == null) {
+            try {
+              NotificationManagerCompat.from(applicationContext).cancel(NOTIFICATION_ID)
+            } catch (_: Throwable) {}
+          }
+        }
+        stopSelf(startId)
+        if (fallbackSnapshot != null) {
+          postFallbackOngoingNotification(
+            applicationContext,
+            fallbackSnapshot.config,
+            fallbackSnapshot.generation
+          )
+        }
+      }
+      return START_NOT_STICKY
+    }
+    if (!promoteToForeground(snapshot.enableGps, snapshot.config, snapshot.generation, startId, requiresForeground)) {
+      return START_NOT_STICKY
+    }
+    val stillActive = synchronized(stateLock) {
+      val active = isOngoingSessionActive(
+        activeOngoingConfig != null,
+        snapshot.generation,
+        sessionGeneration
+      )
+      if (active) {
+        isForegroundPromoted = true
+      }
+      active
+    }
+    if (!stillActive) {
+      stopForegroundService(startId)
       return START_NOT_STICKY
     }
     acquireWakeLock()
-    return START_STICKY
+    return START_NOT_STICKY
+  }
+
+  override fun onTimeout(startId: Int) {
+    handleShortServiceTimeout(startId)
+  }
+
+  override fun onTimeout(startId: Int, fgsType: Int) {
+    handleShortServiceTimeout(startId)
+  }
+
+  private fun handleShortServiceTimeout(startId: Int) {
+    val fallbackSnapshot = synchronized(stateLock) {
+      isForegroundPromoted = false
+      val cfg = activeOngoingConfig
+      if (cfg != null && pendingStartCount == 0) {
+        ActiveSessionSnapshot(activeEnableGps, cfg, sessionGeneration)
+      } else {
+        null
+      }
+    }
+    releaseWakeLock()
+    try {
+      ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    } catch (_: Throwable) {}
+    stopSelf(startId)
+    if (fallbackSnapshot != null) {
+      postFallbackOngoingNotification(
+        applicationContext,
+        fallbackSnapshot.config,
+        fallbackSnapshot.generation
+      )
+    }
   }
 
   override fun onDestroy() {
     releaseWakeLock()
+    val fallbackSnapshot = synchronized(stateLock) {
+      isForegroundPromoted = false
+      val cfg = activeOngoingConfig
+      if (cfg != null && shouldRepostFallbackAfterTeardown(
+          hasActiveConfig = true,
+          isPromoted = false,
+          pendingStartCount = pendingStartCount
+        )
+      ) {
+        ActiveSessionSnapshot(activeEnableGps, cfg, sessionGeneration)
+      } else {
+        null
+      }
+    }
+    if (fallbackSnapshot != null) {
+      postFallbackOngoingNotification(
+        applicationContext,
+        fallbackSnapshot.config,
+        fallbackSnapshot.generation
+      )
+    }
     super.onDestroy()
   }
 
-  private fun promoteToForeground(enableGps: Boolean): Boolean {
+  private fun completeTransientForegroundHandshake(
+    config: WorkoutOngoingConfig?,
+    computedFgsType: Int
+  ): Boolean {
+    val primaryType = transientHandshakeForegroundType(Build.VERSION.SDK_INT, computedFgsType)
+    runCatching { ensureNotificationChannel(this) }
+    val notification = if (config != null) {
+      runCatching { buildWorkoutNotification(this, config) }
+        .getOrElse { buildMinimalTransientNotification(this) }
+    } else {
+      buildMinimalTransientNotification(this)
+    }
     return try {
-      val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
-        val channel = NotificationChannel(
-          CHANNEL_ID,
-          "Workout Tracking",
-          NotificationManager.IMPORTANCE_LOW
-        ).apply {
-          setShowBadge(false)
-        }
-        nm.createNotificationChannel(channel)
-      }
-      val launchIntent = Intent(this, MainActivity::class.java).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-      }
-      val pi = PendingIntent.getActivity(
-        this,
-        0,
-        launchIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-      )
-      val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        Notification.Builder(this, CHANNEL_ID)
-      } else {
-        @Suppress("DEPRECATION")
-        Notification.Builder(this)
-      }
-      val notification = builder
-        .setContentTitle("SparkyFitness")
-        .setContentText(if (enableGps) "Recording run & heart rate" else "Recording workout")
-        .setSmallIcon(android.R.drawable.ic_menu_compass)
-        .setContentIntent(pi)
-        .setOngoing(true)
-        .build()
-
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        var fgsType = 0
-        val hasSensors = ContextCompat.checkSelfPermission(
-          this,
-          Manifest.permission.BODY_SENSORS
-        ) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(
-          this,
-          Manifest.permission.ACTIVITY_RECOGNITION
-        ) == PackageManager.PERMISSION_GRANTED
-        if (hasSensors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-          fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
-        }
-        val hasLocation = ContextCompat.checkSelfPermission(
-          this,
-          Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(
-          this,
-          Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        if (enableGps && hasLocation) {
-          fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-        }
-        if (fgsType != 0) {
-          startForeground(NOTIFICATION_ID, notification, fgsType)
+      try {
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, primaryType)
+        true
+      } catch (t: Throwable) {
+        if (
+          Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+          primaryType != ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
+        ) {
+          ServiceCompat.startForeground(
+            this,
+            NOTIFICATION_ID,
+            notification,
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
+          )
+          true
         } else {
-          startForeground(NOTIFICATION_ID, notification)
+          throw t
         }
-      } else {
-        startForeground(NOTIFICATION_ID, notification)
       }
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun demoteAndFallback(
+    ongoingConfig: WorkoutOngoingConfig,
+    generation: Long,
+    startId: Int,
+    requiresForeground: Boolean
+  ) {
+    var wasPreviouslyPromoted = false
+    val shouldSelfStop = synchronized(stateLock) {
+      wasPreviouslyPromoted = isForegroundPromoted
+      if (sessionGeneration == generation) {
+        isForegroundPromoted = false
+      }
+      pendingStartCount == 0
+    }
+    val transientPromoted = if (requiresForeground) {
+      // Fulfill Android's startForegroundService() contract via a transient SHORT_SERVICE
+      // handshake and immediately demote so the service never stays running as SHORT_SERVICE.
+      completeTransientForegroundHandshake(
+        config = ongoingConfig,
+        computedFgsType = 0
+      )
+    } else {
+      false
+    }
+    if (transientPromoted || wasPreviouslyPromoted) {
+      try {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+      } catch (_: Throwable) {}
+    }
+    releaseWakeLock()
+    if (shouldSelfStop) {
+      stopSelf(startId)
+    }
+    postFallbackOngoingNotification(applicationContext, ongoingConfig, generation)
+  }
+
+  private fun promoteToForeground(
+    enableGps: Boolean,
+    ongoingConfig: WorkoutOngoingConfig,
+    generation: Long,
+    startId: Int,
+    requiresForeground: Boolean
+  ): Boolean {
+    return try {
+      val fgsType = computeForegroundServiceTypes(this, enableGps)
+      if (!canStartForegroundService(Build.VERSION.SDK_INT, fgsType)) {
+        demoteAndFallback(ongoingConfig, generation, startId, requiresForeground)
+        return false
+      }
+      ensureNotificationChannel(this)
+      val notification = buildWorkoutNotification(this, ongoingConfig)
+      ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
       true
     } catch (_: Throwable) {
-      releaseWakeLock()
-      stopSelf()
+      // On API 34+, startForeground can still throw SecurityException if permissions or system
+      // toggles change mid-flight. Satisfy any pending startForegroundService() contract via a
+      // transient SHORT_SERVICE handshake, demote immediately, and preserve the OngoingActivity
+      // chip via direct notification while this workout session remains active.
+      demoteAndFallback(ongoingConfig, generation, startId, requiresForeground)
       false
     }
   }
@@ -808,42 +2961,533 @@ class WorkoutSensorForegroundService : Service() {
     wakeLock = null
   }
 
-  private fun stopForegroundService() {
+  private fun stopForegroundService(startId: Int? = null) {
+    val (shouldDemote, shouldSelfStop) = synchronized(stateLock) {
+      if (activeOngoingConfig != null) {
+        Pair(false, false)
+      } else {
+        isForegroundPromoted = false
+        Pair(true, pendingStartCount == 0)
+      }
+    }
+    if (!shouldDemote) return
     releaseWakeLock()
     try {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        stopForeground(STOP_FOREGROUND_REMOVE)
-      } else {
-        @Suppress("DEPRECATION")
-        stopForeground(true)
-      }
+      ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
     } catch (_: Throwable) {}
-    stopSelf()
+    synchronized(stateLock) {
+      if (activeOngoingConfig == null) {
+        try {
+          NotificationManagerCompat.from(applicationContext).cancel(NOTIFICATION_ID)
+        } catch (_: Throwable) {}
+      }
+    }
+    if (shouldSelfStop) {
+      if (startId != null) {
+        stopSelf(startId)
+      } else {
+        stopSelf()
+      }
+    }
   }
 
+  internal enum class ForegroundState {
+    IDLE,
+    PENDING,
+    PROMOTED
+  }
+
+  private data class ActiveSessionSnapshot(
+    val enableGps: Boolean,
+    val config: WorkoutOngoingConfig,
+    val generation: Long
+  )
+
   companion object {
-    private const val CHANNEL_ID = "sparky_wear_workout_channel"
-    private const val NOTIFICATION_ID = 3052
+    internal const val CHANNEL_ID = "sparky_wear_workout_channel"
+    internal const val NOTIFICATION_ID = 3052
     private const val ACTION_START = "com.sparkyapps.sparkyfitness.wear.START_SENSORS"
     private const val ACTION_STOP = "com.sparkyapps.sparkyfitness.wear.STOP_SENSORS"
     private const val EXTRA_ENABLE_GPS = "enable_gps"
+    private const val EXTRA_SESSION_GENERATION = "ongoing_session_generation"
+    private const val EXTRA_REQUIRES_FOREGROUND = "ongoing_requires_foreground"
 
-    fun start(context: Context, enableGps: Boolean) {
+    private val stateLock = Any()
+    private var activeEnableGps: Boolean = false
+    private var activeOngoingConfig: WorkoutOngoingConfig? = null
+    private var sessionGeneration: Long = 0L
+    private var pendingStartCount: Int = 0
+    private var isForegroundPromoted: Boolean = false
+
+    internal fun resolveForegroundState(
+      pendingStartCount: Int,
+      isPromoted: Boolean
+    ): ForegroundState = when {
+      pendingStartCount > 0 -> ForegroundState.PENDING
+      isPromoted -> ForegroundState.PROMOTED
+      else -> ForegroundState.IDLE
+    }
+
+    /**
+     * Only call `Context.stopService()` once the service has completed `startForeground()`.
+     * Calling `stopService()` while a `startForegroundService()` promotion is still `PENDING`
+     * can tear down the unpromoted service record on Android 12–15 and trigger
+     * `ForegroundServiceDidNotStartInTimeException`; when `PENDING`, `onStartCommand()` observes
+     * `activeOngoingConfig == null`, completes the brief `startForeground()` handshake, and stops.
+     */
+    internal fun shouldStopServiceDirectly(foregroundState: ForegroundState): Boolean =
+      foregroundState == ForegroundState.PROMOTED
+
+    internal fun isSupersededStartCommand(
+      intentGeneration: Long,
+      hasActiveConfig: Boolean,
+      currentGeneration: Long
+    ): Boolean = !hasActiveConfig || (intentGeneration >= 0L && intentGeneration != currentGeneration)
+
+    internal fun shouldRepostFallbackAfterTeardown(
+      hasActiveConfig: Boolean,
+      isPromoted: Boolean,
+      pendingStartCount: Int
+    ): Boolean = hasActiveConfig && !isPromoted && pendingStartCount == 0
+
+    internal fun shouldRetryForegroundPromotion(
+      hasActiveConfig: Boolean,
+      foregroundState: ForegroundState,
+      canStartFgs: Boolean
+    ): Boolean = hasActiveConfig && foregroundState == ForegroundState.IDLE && canStartFgs
+
+    internal fun isOngoingSessionActive(
+      hasActiveConfig: Boolean,
+      expectedGeneration: Long,
+      currentGeneration: Long
+    ): Boolean = hasActiveConfig && expectedGeneration == currentGeneration
+
+    /**
+     * Converts a wall-clock workout start timestamp (`System.currentTimeMillis()`) into the
+     * monotonic `SystemClock.elapsedRealtime()` origin expected by [Status.StopwatchPart],
+     * accounting for excluded pause durations and future wall-clock skew while preserving
+     * signed pre-boot origins (supported by `wear-ongoing` `TimerStatusPart`).
+     */
+    internal fun computeElapsedRealtimeStartMs(
+      startedAtEpochMs: Long,
+      nowEpochMs: Long,
+      nowElapsedRealtimeMs: Long,
+      excludedPausedMs: Long = 0L
+    ): Long {
+      val safeNowElapsed = nowElapsedRealtimeMs.coerceAtLeast(0L)
+      if (startedAtEpochMs <= 0L) return safeNowElapsed
+      val safeExcluded = excludedPausedMs.coerceAtLeast(0L)
+      val effectiveElapsedMs = (nowEpochMs - startedAtEpochMs - safeExcluded).coerceAtLeast(0L)
+      return safeNowElapsed - effectiveElapsedMs
+    }
+
+    internal fun computeForegroundServiceTypes(
+      sdkInt: Int,
+      enableGps: Boolean,
+      hasBodySensors: Boolean,
+      hasActivityRecognition: Boolean,
+      hasFineLocation: Boolean,
+      hasCoarseLocation: Boolean,
+      isLocationEnabled: Boolean = true
+    ): Int {
+      if (sdkInt < Build.VERSION_CODES.Q) return 0
+      var fgsType = 0
+      val hasSensors = hasBodySensors || hasActivityRecognition
+      if (hasSensors && sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+      }
+      val hasLocation = hasFineLocation || hasCoarseLocation
+      if (enableGps && hasLocation && isLocationEnabled) {
+        fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+      }
+      return fgsType
+    }
+
+    fun computeForegroundServiceTypes(context: Context, enableGps: Boolean): Int {
+      val appCtx = context.applicationContext
+      val hasBodySensors = ContextCompat.checkSelfPermission(
+        appCtx,
+        Manifest.permission.BODY_SENSORS
+      ) == PackageManager.PERMISSION_GRANTED
+      val hasActivityRecognition = ContextCompat.checkSelfPermission(
+        appCtx,
+        Manifest.permission.ACTIVITY_RECOGNITION
+      ) == PackageManager.PERMISSION_GRANTED
+      val hasFineLocation = ContextCompat.checkSelfPermission(
+        appCtx,
+        Manifest.permission.ACCESS_FINE_LOCATION
+      ) == PackageManager.PERMISSION_GRANTED
+      val hasCoarseLocation = ContextCompat.checkSelfPermission(
+        appCtx,
+        Manifest.permission.ACCESS_COARSE_LOCATION
+      ) == PackageManager.PERMISSION_GRANTED
+      val locationManager = appCtx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+      val isLocationEnabled = locationManager != null &&
+        LocationManagerCompat.isLocationEnabled(locationManager)
+      return computeForegroundServiceTypes(
+        sdkInt = Build.VERSION.SDK_INT,
+        enableGps = enableGps,
+        hasBodySensors = hasBodySensors,
+        hasActivityRecognition = hasActivityRecognition,
+        hasFineLocation = hasFineLocation,
+        hasCoarseLocation = hasCoarseLocation,
+        isLocationEnabled = isLocationEnabled
+      )
+    }
+
+    /**
+     * On Android 14+ (API 34+), starting a foreground service declared with `health|location`
+     * without any granted qualifying permission (`fgsType == 0`) fails with a FGS type/security
+     * exception. Calling `startForegroundService()` without promoting to foreground also triggers
+     * `ForegroundServiceDidNotStartInTimeException`, so callers must gate on this helper first.
+     */
+    internal fun canStartForegroundService(sdkInt: Int, fgsType: Int): Boolean =
+      sdkInt < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || fgsType != 0
+
+    /**
+     * Resolves the foreground service type to pass to `ServiceCompat.startForeground()` for a
+     * transient `startForegroundService()` handshake when no long-running workout FGS type
+     * (`health` / `location`) is available on API 34+ (e.g. Location Services turned off
+     * mid-IPC). Returns [ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE] on API 34+ so
+     * Android's foreground-start contract is fulfilled before immediately demoting and stopping.
+     */
+    internal fun transientHandshakeForegroundType(sdkInt: Int, computedFgsType: Int): Int =
+      when {
+        computedFgsType != 0 -> computedFgsType
+        sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
+        else -> 0
+      }
+
+    @StringRes
+    internal fun ongoingContentDescriptionRes(isPaused: Boolean): Int =
+      if (isPaused) {
+        R.string.ongoing_activity_workout_paused_cd
+      } else {
+        R.string.ongoing_activity_workout_cd
+      }
+
+    @StringRes
+    internal fun workoutNotificationTextRes(isPaused: Boolean): Int =
+      if (isPaused) {
+        R.string.notification_workout_paused
+      } else {
+        R.string.notification_recording_workout
+      }
+
+    internal fun canPostNotifications(
+      sdkInt: Int,
+      hasPostNotificationsPermission: Boolean
+    ): Boolean = sdkInt < Build.VERSION_CODES.TIRAMISU || hasPostNotificationsPermission
+
+    private fun canPostNotifications(context: Context): Boolean {
+      val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ContextCompat.checkSelfPermission(
+          context,
+          Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+      } else {
+        true
+      }
+      return canPostNotifications(Build.VERSION.SDK_INT, granted)
+    }
+
+    private fun ensureNotificationChannel(context: Context) {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+      val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        ?: return
+      val channel = NotificationChannel(
+        CHANNEL_ID,
+        context.getString(R.string.notification_channel_workout_tracking),
+        NotificationManager.IMPORTANCE_LOW
+      ).apply {
+        setShowBadge(false)
+      }
+      nm.createNotificationChannel(channel)
+    }
+
+    private fun buildOngoingStatus(context: Context, config: WorkoutOngoingConfig): Status {
+      val safeLabel = config.label.takeIf { it.isNotBlank() }
+        ?: context.getString(R.string.workout_new_fallback_title)
+      return if (config.isPaused) {
+        Status.Builder()
+          .addTemplate("#type# · #state#")
+          .addTemplate("#state#")
+          .addPart("type", Status.TextPart(safeLabel))
+          .addPart("state", Status.TextPart(context.getString(R.string.workout_new_paused)))
+          .build()
+      } else {
+        val elapsedStartMs = computeElapsedRealtimeStartMs(
+          startedAtEpochMs = config.startedAtEpochMs,
+          nowEpochMs = System.currentTimeMillis(),
+          nowElapsedRealtimeMs = SystemClock.elapsedRealtime(),
+          excludedPausedMs = config.excludedPausedMs
+        )
+        Status.Builder()
+          .addTemplate("#type# #time#")
+          .addTemplate("#time#")
+          .addPart("type", Status.TextPart(safeLabel))
+          .addPart("time", Status.StopwatchPart(elapsedStartMs))
+          .build()
+      }
+    }
+
+    /**
+     * Minimal non-session notification used solely to satisfy Android's transient
+     * `startForegroundService()` handshake on retired/superseded commands or when constructing
+     * the full OngoingActivity notification fails—never includes workout labels or actions.
+     */
+    private fun buildMinimalTransientNotification(context: Context): Notification {
+      val appCtx = context.applicationContext
+      return NotificationCompat.Builder(appCtx, CHANNEL_ID)
+        .setContentTitle(appCtx.getString(R.string.app_name))
+        .setContentText(appCtx.getString(R.string.notification_recording_workout))
+        .setSmallIcon(R.drawable.ic_tile_exercise)
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setCategory(NotificationCompat.CATEGORY_WORKOUT)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .build()
+    }
+
+    private fun buildWorkoutNotification(
+      context: Context,
+      config: WorkoutOngoingConfig
+    ): Notification {
+      val appCtx = context.applicationContext
+      val safeLabel = config.label.takeIf { it.isNotBlank() }
+        ?: appCtx.getString(R.string.workout_new_fallback_title)
+      val launchIntent = Intent(appCtx, MainActivity::class.java).apply {
+        putExtra("target_page", WatchPage.WORKOUT.key)
+        addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+      }
+      val touchPendingIntent = PendingIntent.getActivity(
+        appCtx,
+        NOTIFICATION_ID,
+        launchIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+      )
+      val contentText = if (config.isPaused) {
+        appCtx.getString(workoutNotificationTextRes(isPaused = true), safeLabel)
+      } else {
+        appCtx.getString(workoutNotificationTextRes(isPaused = false))
+      }
+      // Redacted lock-screen version avoids exposing custom user-defined workout names when
+      // the watch is configured to hide sensitive notification content while locked.
+      val publicNotification = NotificationCompat.Builder(appCtx, CHANNEL_ID)
+        .setContentTitle(appCtx.getString(R.string.app_name))
+        .setContentText(appCtx.getString(R.string.notification_recording_workout))
+        .setSmallIcon(R.drawable.ic_tile_exercise)
+        .setOngoing(true)
+        .setCategory(NotificationCompat.CATEGORY_WORKOUT)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .build()
+
+      val notificationBuilder = NotificationCompat.Builder(appCtx, CHANNEL_ID)
+        .setContentTitle(appCtx.getString(R.string.app_name))
+        .setContentText(contentText)
+        .setSmallIcon(R.drawable.ic_tile_exercise)
+        .setContentIntent(touchPendingIntent)
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setCategory(NotificationCompat.CATEGORY_WORKOUT)
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .setPublicVersion(publicNotification)
+
+      val ongoingActivity = OngoingActivity.Builder(appCtx, NOTIFICATION_ID, notificationBuilder)
+        .setStaticIcon(R.drawable.ic_tile_exercise)
+        .setTouchIntent(touchPendingIntent)
+        .setCategory(NotificationCompat.CATEGORY_WORKOUT)
+        .setContentDescription(appCtx.getString(ongoingContentDescriptionRes(config.isPaused), safeLabel))
+        .setStatus(buildOngoingStatus(appCtx, config))
+        .build()
+      ongoingActivity.apply(appCtx)
+
+      return notificationBuilder.build()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun postFallbackOngoingNotification(
+      appCtx: Context,
+      config: WorkoutOngoingConfig,
+      generation: Long
+    ) {
+      if (!canPostNotifications(appCtx)) return
       try {
-        val appCtx = context.applicationContext
-        val intent = Intent(appCtx, WorkoutSensorForegroundService::class.java).apply {
-          action = ACTION_START
-          putExtra(EXTRA_ENABLE_GPS, enableGps)
+        ensureNotificationChannel(appCtx)
+        val notification = buildWorkoutNotification(appCtx, config)
+        synchronized(stateLock) {
+          if (!isOngoingSessionActive(activeOngoingConfig != null, generation, sessionGeneration)) {
+            return
+          }
+          NotificationManagerCompat.from(appCtx).notify(NOTIFICATION_ID, notification)
         }
-        ContextCompat.startForegroundService(appCtx, intent)
       } catch (_: Throwable) {}
     }
 
-    fun stop(context: Context) {
+    fun start(
+      context: Context,
+      enableGps: Boolean,
+      ongoingConfig: WorkoutOngoingConfig = WorkoutOngoingConfig(
+        label = context.applicationContext.getString(R.string.workout_new_fallback_title),
+        startedAtEpochMs = System.currentTimeMillis()
+      )
+    ) {
+      startInternal(
+        appCtx = context.applicationContext,
+        enableGps = enableGps,
+        ongoingConfig = ongoingConfig,
+        retryOnlyForGeneration = null
+      )
+    }
+
+    private fun startInternal(
+      appCtx: Context,
+      enableGps: Boolean,
+      ongoingConfig: WorkoutOngoingConfig,
+      retryOnlyForGeneration: Long?
+    ) {
+      val fgsType = computeForegroundServiceTypes(appCtx, enableGps)
+      val canStartFgs = canStartForegroundService(Build.VERSION.SDK_INT, fgsType)
+      val generation: Long
+      var stopStalePromotedService = false
+      synchronized(stateLock) {
+        if (retryOnlyForGeneration != null) {
+          val fgState = resolveForegroundState(pendingStartCount, isForegroundPromoted)
+          if (
+            !isOngoingSessionActive(activeOngoingConfig != null, retryOnlyForGeneration, sessionGeneration) ||
+            !shouldRetryForegroundPromotion(hasActiveConfig = true, foregroundState = fgState, canStartFgs = canStartFgs)
+          ) {
+            return
+          }
+        }
+        sessionGeneration += 1L
+        generation = sessionGeneration
+        activeEnableGps = enableGps
+        activeOngoingConfig = ongoingConfig
+        if (canStartFgs) {
+          pendingStartCount += 1
+        } else if (shouldStopServiceDirectly(resolveForegroundState(pendingStartCount, isForegroundPromoted))) {
+          isForegroundPromoted = false
+          stopStalePromotedService = true
+        }
+      }
+      if (canStartFgs) {
+        try {
+          val intent = Intent(appCtx, WorkoutSensorForegroundService::class.java).apply {
+            action = ACTION_START
+            putExtra(EXTRA_ENABLE_GPS, enableGps)
+            putExtra(EXTRA_SESSION_GENERATION, generation)
+            putExtra(EXTRA_REQUIRES_FOREGROUND, false)
+          }
+          val started = try {
+            // Prefer startService() when foregrounded so there is no fgRequired crash if a
+            // qualifying toggle (e.g. Location Services) changes before onStartCommand(); the
+            // service still promotes via ServiceCompat.startForeground() in onStartCommand().
+            appCtx.startService(intent)
+          } catch (_: IllegalStateException) {
+            // App is backgrounded on Android 8+: retry via startForegroundService().
+            intent.putExtra(EXTRA_REQUIRES_FOREGROUND, true)
+            appCtx.startForegroundService(intent)
+          }
+          if (started != null) {
+            return
+          }
+          synchronized(stateLock) {
+            pendingStartCount = (pendingStartCount - 1).coerceAtLeast(0)
+          }
+        } catch (_: Throwable) {
+          synchronized(stateLock) {
+            pendingStartCount = (pendingStartCount - 1).coerceAtLeast(0)
+          }
+          // Fall through to direct OngoingActivity notification if service start fails.
+        }
+      } else if (stopStalePromotedService) {
+        try {
+          appCtx.stopService(Intent(appCtx, WorkoutSensorForegroundService::class.java))
+        } catch (_: Throwable) {}
+      }
+      postFallbackOngoingNotification(appCtx, ongoingConfig, generation)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun updateStatus(context: Context, ongoingConfig: WorkoutOngoingConfig) {
+      val appCtx = context.applicationContext
+      val snapshot = synchronized(stateLock) {
+        if (activeOngoingConfig == null) return
+        activeOngoingConfig = ongoingConfig
+        ActiveSessionSnapshot(activeEnableGps, ongoingConfig, sessionGeneration)
+      }
+      if (!canPostNotifications(appCtx)) return
       try {
-        val appCtx = context.applicationContext
-        appCtx.stopService(Intent(appCtx, WorkoutSensorForegroundService::class.java))
+        ensureNotificationChannel(appCtx)
+        val notification = buildWorkoutNotification(appCtx, snapshot.config)
+        synchronized(stateLock) {
+          if (!isOngoingSessionActive(activeOngoingConfig != null, snapshot.generation, sessionGeneration)) {
+            return
+          }
+          NotificationManagerCompat.from(appCtx).notify(NOTIFICATION_ID, notification)
+        }
       } catch (_: Throwable) {}
+    }
+
+    /**
+     * Refreshes an active workout session after runtime permissions or foreground state change:
+     * - If the session is currently unpromoted ([ForegroundState.IDLE]) and now qualifies for FGS
+     *   promotion (e.g. `BODY_SENSORS` / `ACTIVITY_RECOGNITION` or Location was just granted, or
+     *   a prior background start failed), retries FGS promotion cleanly.
+     * - Otherwise, optionally re-posts the OngoingActivity notification when
+     *   [repostFallbackIfNotPromoted] is `true` (e.g. right after `POST_NOTIFICATIONS` is granted).
+     */
+    @SuppressLint("MissingPermission")
+    fun refreshIfActive(
+      context: Context,
+      repostFallbackIfNotPromoted: Boolean = true
+    ) {
+      val appCtx = context.applicationContext
+      val (snapshot, fgState) = synchronized(stateLock) {
+        val cfg = activeOngoingConfig ?: return
+        Pair(
+          ActiveSessionSnapshot(activeEnableGps, cfg, sessionGeneration),
+          resolveForegroundState(pendingStartCount, isForegroundPromoted)
+        )
+      }
+      val fgsType = computeForegroundServiceTypes(appCtx, snapshot.enableGps)
+      val canStartFgs = canStartForegroundService(Build.VERSION.SDK_INT, fgsType)
+      if (shouldRetryForegroundPromotion(hasActiveConfig = true, foregroundState = fgState, canStartFgs = canStartFgs)) {
+        startInternal(
+          appCtx = appCtx,
+          enableGps = snapshot.enableGps,
+          ongoingConfig = snapshot.config,
+          retryOnlyForGeneration = snapshot.generation
+        )
+        return
+      }
+      if (repostFallbackIfNotPromoted) {
+        postFallbackOngoingNotification(appCtx, snapshot.config, snapshot.generation)
+      }
+    }
+
+    fun stop(context: Context) {
+      val appCtx = context.applicationContext
+      val callStopService = synchronized(stateLock) {
+        sessionGeneration += 1L
+        activeOngoingConfig = null
+        try {
+          NotificationManagerCompat.from(appCtx).cancel(NOTIFICATION_ID)
+        } catch (_: Throwable) {}
+        val fgState = resolveForegroundState(pendingStartCount, isForegroundPromoted)
+        val directStop = shouldStopServiceDirectly(fgState)
+        if (directStop) {
+          isForegroundPromoted = false
+        }
+        directStop
+      }
+      if (callStopService) {
+        try {
+          appCtx.stopService(Intent(appCtx, WorkoutSensorForegroundService::class.java))
+        } catch (_: Throwable) {}
+      }
     }
   }
 }

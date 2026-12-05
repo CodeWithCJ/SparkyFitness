@@ -11,6 +11,7 @@ import { log } from '../../config/logging.js';
 import calorieTargetReviewService from '../../services/calorieTargetReviewService.js';
 import preferenceService from '../../services/preferenceService.js';
 import coachRepository from '../../models/coachRepository.js';
+import reportRepository from '../../models/reportRepository.js';
 import symptomRepository from '../../models/symptomRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
 import { normalizeDayKeywords } from './dates.js';
@@ -24,6 +25,7 @@ import {
   GenerateCoachingPlanSchema,
   ReviewCalorieTargetSchema,
 } from './schemas/coach.js';
+import { actorUserIdFor } from '../../db/poolManager.js';
 
 // Trend math and pattern classification ported from MCP's coachService; the
 // SQL lives in models/coachRepository.ts.
@@ -50,6 +52,22 @@ async function getHealthSummary(
     startDate,
     end
   );
+  // The same per-day rows sparky_get_nutrition_summary reports, so the daily
+  // averages here multiply back to that tool's totals for the same range.
+  const nutritionDays = await reportRepository.getDailyNutritionTotalsRange(
+    userId,
+    startDate,
+    end
+  );
+  const daysLogged = nutritionDays.length;
+  const sumOf = (key: string) =>
+    nutritionDays.reduce(
+      (sum: number, day: Record<string, unknown>) =>
+        sum + (Number(day[key]) || 0),
+      0
+    );
+  const dailyAverage = (key: string) =>
+    daysLogged > 0 ? sumOf(key) / daysLogged : 0;
   const exercise = await coachRepository.getExerciseAggregates(
     userId,
     startDate,
@@ -76,11 +94,13 @@ async function getHealthSummary(
   return {
     period: { start_date: startDate, end_date: end },
     nutrition: {
-      total_calories: Number(nutrition.total_calories),
-      avg_protein: Number(Number(nutrition.avg_protein).toFixed(1)),
-      avg_carbs: Number(Number(nutrition.avg_carbs).toFixed(1)),
-      avg_fat: Number(Number(nutrition.avg_fat).toFixed(1)),
-      entry_count: nutrition.entry_count,
+      total_calories: Math.round(sumOf('calories')),
+      days_logged: daysLogged,
+      avg_daily_calories: Math.round(dailyAverage('calories')),
+      avg_daily_protein: Number(dailyAverage('protein').toFixed(1)),
+      avg_daily_carbs: Number(dailyAverage('carbs').toFixed(1)),
+      avg_daily_fat: Number(dailyAverage('fat').toFixed(1)),
+      entry_count: Number(nutrition.entry_count),
     },
     fitness: {
       total_calories_burned: resolvedBurned,
@@ -422,7 +442,7 @@ function formatCalorieTargetReview(
   if (review.status === 'learning') {
     lines.push(
       '',
-      'The maintenance estimate is still learning (it needs about two weeks of food and weight logs). Do not recommend changing the target yet; say what to keep logging.'
+      'The maintenance estimate is still learning; it needs a full window of reliable food and weight history. Do not recommend changing the target yet; explain that consistent logging and time for recent changes to settle are needed.'
     );
   } else if (review.status === 'low_logging') {
     lines.push(
@@ -431,7 +451,7 @@ function formatCalorieTargetReview(
     );
   } else {
     lines.push(
-      `- Average logged intake: ${review.averageIntakeKcal ?? 'n/a'} kcal${review.adherencePercent === null ? '' : ` (${review.adherencePercent}% of target)`}`,
+      `- Logged intake used by the estimate: ${review.averageIntakeKcal ?? 'n/a'} kcal${review.adherencePercent === null ? '' : ` (${review.adherencePercent}% of target)`}`,
       `- Rate the target implies: ${rate(review.impliedKgPerWeek)}`,
       `- Rate the weight trend shows: ${rate(review.observedKgPerWeek)}`
     );
@@ -486,7 +506,7 @@ export function buildCoachTools(userId: string, tz: string) {
   return {
     sparky_get_health_summary: tool({
       description:
-        "Get a summary of the user's health status (Nutrition, Fitness, Vitals, Hydration) for a specific date range.",
+        "Get a summary of the user's health status (Nutrition, Fitness, Vitals, Hydration) for a specific date range. Nutrition values are in kcal and grams, from the same per-day totals as sparky_get_nutrition_summary (supplement doses included); avg_daily_* average over the days_logged days with any food or supplement logged. workout_count excludes a device's daily Active Calories summary.",
       inputSchema: GetHealthSummarySchema,
       execute: async (rawArgs) => {
         const rawArgsWithDefaults = {
@@ -536,7 +556,7 @@ export function buildCoachTools(userId: string, tz: string) {
 
     sparky_get_30_day_trends: tool({
       description:
-        'Get comprehensive trends for the last 30 days including food, exercise, mood, sleep, and biometrics.',
+        "Get comprehensive trends for the last 30 days including food, exercise, mood, sleep, and biometrics. total_workouts and active_days exclude a device's daily Active Calories summary.",
       inputSchema: Get30DayTrendsSchema,
       execute: async (rawArgs) => {
         const parsed = Get30DayTrendsSchema.safeParse(
@@ -616,7 +636,10 @@ export function buildCoachTools(userId: string, tz: string) {
               userId,
               parsed.data.desired_kg_per_week
             ),
-            preferenceService.getUserPreferences(userId, userId),
+            preferenceService.getUserPreferences(
+              actorUserIdFor(userId),
+              userId
+            ),
           ]);
           return formatCalorieTargetReview(
             review,

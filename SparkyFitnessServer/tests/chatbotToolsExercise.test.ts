@@ -1,5 +1,5 @@
-import { vi, beforeEach, describe, expect, it } from 'vitest';
-import { todayInZone } from '@workspace/shared';
+import { vi, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
+import { entryOneRepMaxKg, todayInZone } from '@workspace/shared';
 import { buildExerciseTools } from '../ai/tools/exerciseTools.js';
 import exerciseService from '../services/exerciseService.js';
 import workoutPresetService from '../services/workoutPresetService.js';
@@ -11,6 +11,8 @@ import { getExerciseAlternatives } from '../services/exerciseAlternativesService
 import { setWorkoutFeedbackForEntry } from '../services/workoutCoachingService.js';
 import { getWorkoutCoachingSignals } from '../services/adaptiveWorkoutService.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
+import { manageExerciseInput } from '../ai/tools/schemas/exercise.js';
+import { withFixedActor } from '../db/poolManager.js';
 
 vi.mock('../services/exerciseService', () => ({
   default: {
@@ -24,6 +26,8 @@ vi.mock('../services/exerciseService', () => ({
     getExerciseById: vi.fn(),
     getExerciseProgressData: vi.fn(),
     logWorkoutPresetGrouped: vi.fn(),
+    createGroupedWorkoutSession: vi.fn(),
+    deleteExercise: vi.fn(),
   },
 }));
 vi.mock('../services/workoutPresetService', () => ({
@@ -37,6 +41,8 @@ vi.mock('../services/workoutPresetService', () => ({
 }));
 vi.mock('../models/exercise', () => ({
   default: {
+    getExerciseById: vi.fn(),
+    getExerciseDeletionImpact: vi.fn(),
     getExercisesWithPagination: vi.fn(),
     countExercises: vi.fn(),
   },
@@ -384,7 +390,9 @@ describe('log_exercise', () => {
       { action: 'log_exercise', entry_date: '2026-06-10' },
       opts
     );
-    expect(result).toBe('✅ Exercise logged for 2026-06-10.');
+    expect(result).toBe(
+      '✅ Exercise logged for 2026-06-10.\nentry_id: 11111111-1111-4111-8111-111111111111'
+    );
     expect(exerciseService.createExercise).toHaveBeenCalledWith(
       'user-1',
       expect.objectContaining({ name: 'General Exercise' })
@@ -519,7 +527,9 @@ describe('log_exercise', () => {
       opts
     );
 
-    expect(result).toBe('✅ Exercise logged for 2026-06-10.');
+    expect(result).toBe(
+      '✅ Exercise logged for 2026-06-10.\nentry_id: 11111111-1111-4111-8111-111111111111'
+    );
     expect(exerciseService.searchExercises).not.toHaveBeenCalled();
     expect(exerciseService.createExerciseEntry).toHaveBeenCalledWith(
       'user-1',
@@ -629,7 +639,9 @@ describe('log_exercise', () => {
       opts
     );
 
-    expect(result).toBe('✅ Exercise logged for 2026-06-10.');
+    expect(result).toBe(
+      '✅ Exercise logged for 2026-06-10.\nentry_id: 11111111-1111-4111-8111-111111111111'
+    );
     expect(exerciseService.createExercise).toHaveBeenCalledWith('user-1', {
       name: 'Underwater Hockey',
       category: 'custom',
@@ -702,6 +714,124 @@ describe('log_exercise', () => {
     const call = vi.mocked(exerciseService.createExerciseEntry).mock
       .calls[0]![2] as { sets: { rir: number | null }[] };
     expect(call.sets.map((set) => set.rir)).toEqual([2, 10]);
+  });
+
+  it('keeps a null set field as not set instead of 0', async () => {
+    vi.mocked(exerciseService.createExerciseEntry).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+    // The published schema runs first, as in the MCP and chat paths.
+    const args = manageExerciseInput.parse({
+      action: 'log_exercise',
+      exercise_id: EXERCISE_ID,
+      entry_date: '2026-06-10',
+      sets: [
+        {
+          reps: 5,
+          weight: 100,
+          duration: null,
+          distance: null,
+          rest_time: null,
+          rpe: null,
+          rir: null,
+          notes: null,
+        },
+      ],
+    });
+
+    await tools.sparky_manage_exercise.execute!(args, opts);
+
+    const call = vi.mocked(exerciseService.createExerciseEntry).mock
+      .calls[0]![2] as { sets: Record<string, unknown>[] };
+    // rir 0 would mean "to failure".
+    expect(call.sets[0]).toMatchObject({
+      reps: 5,
+      weight: 100,
+      duration: null,
+      distance: null,
+      rest_time: null,
+      rpe: null,
+      notes: null,
+    });
+    expect(call.sets[0].rir).toBeNull();
+  });
+
+  it('keeps a blank set field as not set and an explicit 0 as 0', async () => {
+    vi.mocked(exerciseService.createExerciseEntry).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+    const args = manageExerciseInput.parse({
+      action: 'log_exercise',
+      exercise_id: EXERCISE_ID,
+      entry_date: '2026-06-10',
+      sets: [
+        { reps: 5, weight: '', rpe: ' ', rir: '', set_type: null, notes: '' },
+        { reps: 0, weight: 0, rir: 0 },
+      ],
+    });
+
+    await tools.sparky_manage_exercise.execute!(args, opts);
+
+    const call = vi.mocked(exerciseService.createExerciseEntry).mock
+      .calls[0]![2] as { sets: Record<string, unknown>[] };
+    expect(call.sets[0]).toMatchObject({
+      reps: 5,
+      weight: null,
+      rpe: null,
+      set_type: 'Working Set',
+      notes: null,
+    });
+    expect(call.sets[0].rir).toBeNull();
+    expect(call.sets[1]).toMatchObject({ reps: 0, weight: 0, rir: 0 });
+  });
+
+  it('keeps a blank field as not set in JSON-string sets', async () => {
+    vi.mocked(exerciseService.createExerciseEntry).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+
+    await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'log_exercise',
+        exercise_id: EXERCISE_ID,
+        entry_date: '2026-06-10',
+        sets: '[{"reps":5,"weight":"","rpe":"","rir":null,"distance":" ","notes":"","set_type":" "},{"reps":0,"weight":0}]',
+      },
+      opts
+    );
+
+    const call = vi.mocked(exerciseService.createExerciseEntry).mock
+      .calls[0]![2] as { sets: Record<string, unknown>[] };
+    expect(call.sets[0]).toMatchObject({
+      reps: 5,
+      weight: null,
+      rpe: null,
+      rir: null,
+      distance: null,
+      notes: null,
+      set_type: 'Working Set',
+    });
+    expect(call.sets[1]).toMatchObject({ reps: 0, weight: 0 });
+  });
+
+  it('logs without sets when sets is null', async () => {
+    vi.mocked(exerciseService.createExerciseEntry).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+    const args = manageExerciseInput.parse({
+      action: 'log_exercise',
+      exercise_id: EXERCISE_ID,
+      entry_date: '2026-06-10',
+      duration_minutes: 30,
+      sets: null,
+    });
+
+    const result = await tools.sparky_manage_exercise.execute!(args, opts);
+
+    expect(result).toContain('Exercise logged');
+    const call = vi.mocked(exerciseService.createExerciseEntry).mock
+      .calls[0]![2] as { sets?: unknown[] };
+    expect(call.sets ?? []).toEqual([]);
   });
 
   it('persists per-set distance for cardio sets', async () => {
@@ -786,13 +916,1349 @@ describe('log_exercise', () => {
       opts
     );
 
-    expect(result).toBe('✅ Exercise logged for 2026-06-10.');
+    expect(result).toBe(
+      '✅ Exercise logged for 2026-06-10.\nentry_id: 11111111-1111-4111-8111-111111111111'
+    );
     expect(exerciseService.createExerciseEntry).toHaveBeenCalledWith(
       'user-1',
       'user-1',
       expect.objectContaining({ sets: undefined }),
       { skipDuplicateCheck: true }
     );
+  });
+});
+
+describe('log_workout', () => {
+  const LIBRARY = [
+    'Deadlift (Barbell)',
+    'Leg Press',
+    'Lying Leg Curl',
+    'Row (Plate Loaded One Hand)',
+    'Chin Up',
+    'Face Pull',
+    'Bicep Curl (Dumbbell)',
+    'Plank',
+  ].map((name, i) => ({
+    id: `00000000-0000-4000-8000-00000000000${i}`,
+    name,
+  }));
+
+  // Substring search, like the real one.
+  function mockLibrary(rows = LIBRARY) {
+    vi.mocked(exerciseService.searchExercises).mockImplementation(
+      async (_user, term) =>
+        rows.filter((r) =>
+          r.name.toLowerCase().includes(String(term).toLowerCase())
+        )
+    );
+  }
+
+  // Echoes the session the service would build, entries in sort_order.
+  function mockSession() {
+    vi.mocked(exerciseService.createGroupedWorkoutSession).mockImplementation(
+      async (_user, _actor, data) =>
+        ({
+          id: 'session-1',
+          name: data.name,
+          exercises: data.exercises.map(
+            (e: { exercise_id: string; sets: unknown[] }, i: number) => ({
+              id: `entry-${i + 1}`,
+              exercise_id: e.exercise_id,
+              exercise_snapshot: {
+                name:
+                  LIBRARY.find((r) => r.id === e.exercise_id)?.name ??
+                  'Created',
+              },
+              sets: e.sets,
+            })
+          ),
+        }) as never
+    );
+  }
+
+  function logWorkout(args: Record<string, unknown>) {
+    return tools.sparky_manage_exercise.execute!(
+      { action: 'log_workout', entry_date: '2026-11-24', ...args },
+      opts
+    ) as Promise<string>;
+  }
+
+  it('logs eight exercises in one session and returns their entry IDs in order', async () => {
+    mockLibrary();
+    mockSession();
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue({ id: 'x' });
+
+    const exercises = LIBRARY.map((row, i) =>
+      i === 4
+        ? { exercise_id: row.id, sets: [{ reps: 4 }, { reps: 3 }] }
+        : {
+            exercise_name: row.name.toUpperCase(),
+            sets: [{ reps: 10, weight: 40, rpe: 8 }],
+          }
+    );
+    const result = await logWorkout({
+      name: 'Pull day',
+      notes: 'Felt strong',
+      entry_time: '13:30',
+      exercises,
+    });
+
+    expect(result.split('\n')).toEqual([
+      '✅ Logged workout "Pull day" for 2026-11-24 with 8 exercises. session_id: session-1',
+      ...LIBRARY.map(
+        (row, i) =>
+          `${i + 1}. ${row.name} — ${i === 4 ? '2 sets' : '1 set'}, entry_id: entry-${i + 1}, exercise_id: ${row.id}`
+      ),
+    ]);
+    expect(exerciseService.createGroupedWorkoutSession).toHaveBeenCalledTimes(
+      1
+    );
+    const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+      .mock.calls[0];
+    expect(data).toMatchObject({
+      entry_date: '2026-11-24',
+      name: 'Pull day',
+      notes: 'Felt strong',
+      source: 'manual',
+    });
+    // Like a web form log: no live timing, so no finished_at (status derives
+    // as completed), and never the current time for a past day.
+    expect(data).not.toHaveProperty('finished_at');
+    expect(
+      data.exercises.map((e: { sort_order: number }) => e.sort_order)
+    ).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(data.exercises[0]).toMatchObject({
+      exercise_id: LIBRARY[0].id,
+      entry_time: '13:30',
+      sets: [
+        {
+          set_number: 1,
+          set_type: 'Working Set',
+          reps: 10,
+          weight: 40,
+          rpe: 8,
+        },
+      ],
+    });
+    expect(exerciseService.createExercise).not.toHaveBeenCalled();
+  });
+
+  it('logs nothing when a name has no exact match and lists close matches', async () => {
+    mockLibrary();
+    const result = await logWorkout({
+      exercises: [
+        { exercise_name: 'Leg Press' },
+        { exercise_name: 'Row (Plate Loaded)' },
+        { exercise_name: 'Zercher Squat' },
+      ],
+    });
+
+    expect(result).toBe(
+      [
+        'Error [NOT_FOUND]: Nothing was logged.',
+        '2. No exercise matches "Row (Plate Loaded)". Close matches:',
+        `   - "Row (Plate Loaded One Hand)", exercise_id: ${LIBRARY[3].id}`,
+        '3. No exercise is named "Zercher Squat", and none is close.',
+        '',
+        'Suggestion: Ask the user which exercise they mean, then retry with its exercise_id, or set create_if_missing=true to create the missing names as custom exercises.',
+      ].join('\n')
+    );
+    expect(exerciseService.createExercise).not.toHaveBeenCalled();
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('logs nothing for an exercise_id that does not exist', async () => {
+    mockLibrary();
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue(undefined);
+    const result = await logWorkout({
+      exercises: [{ exercise_name: 'Plank' }, { exercise_id: EXERCISE_ID }],
+    });
+
+    expect(result).toContain(`2. No exercise has exercise_id ${EXERCISE_ID}.`);
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('creates a missing name once with create_if_missing and logs it', async () => {
+    mockLibrary();
+    mockSession();
+    vi.mocked(exerciseService.createExercise).mockResolvedValue({
+      id: 'new-exercise',
+    });
+    const result = await logWorkout({
+      create_if_missing: 'true',
+      exercises: [
+        { exercise_name: 'Zercher Squat', sets: [{ reps: 5, weight: 60 }] },
+        { exercise_name: 'Plank' },
+        { exercise_name: 'zercher squat ' },
+      ],
+    });
+
+    expect(exerciseService.createExercise).toHaveBeenCalledTimes(1);
+    expect(exerciseService.createExercise).toHaveBeenCalledWith('user-1', {
+      name: 'Zercher Squat',
+      category: 'custom',
+      calories_per_hour: 300,
+      is_custom: true,
+      shared_with_public: false,
+      source: 'manual',
+    });
+    const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+      .mock.calls[0];
+    expect(data.name).toBe('Workout');
+    expect(
+      data.exercises.map((e: { exercise_id: string }) => e.exercise_id)
+    ).toEqual(['new-exercise', LIBRARY[7].id, 'new-exercise']);
+    expect(result).toContain(
+      'Created as custom exercises: "Zercher Squat" (exercise_id: new-exercise)'
+    );
+  });
+
+  it.each([
+    ['Squats', 'Squat'],
+    ['squat', 'Squats'],
+    ['Deadlifts (Barbell)', 'Deadlift (Barbell)'],
+    ['Lunges', 'Lunge'],
+    ['Pull Ups', 'Pull-Up'],
+    ['Fly', 'Flies'],
+    ['Barbell Squats', 'Barbell Squat'],
+    ['Glute Squeezes', 'Glute Squeeze'],
+    ['Dumbbell Fly', 'Dumbbell Flies'],
+    ['Cable Flyes', 'Cable Fly'],
+    ['Farmers Walk', "Farmer's Walk"],
+    ['Farmer’s Walk', 'Farmers Walk'],
+  ])(
+    'matches %s to the library exercise %s instead of creating a copy',
+    async (given, stored) => {
+      mockLibrary([{ id: EXERCISE_ID, name: stored }]);
+      mockSession();
+      const result = await logWorkout({
+        create_if_missing: true,
+        exercises: [{ exercise_name: given }],
+      });
+      expect(result).toContain('with 1 exercise');
+      expect(exerciseService.createExercise).not.toHaveBeenCalled();
+      const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+        .mock.calls[0];
+      expect(data.exercises[0].exercise_id).toBe(EXERCISE_ID);
+    }
+  );
+
+  it("prefers the user's own plural match over a System one", async () => {
+    mockLibrary([
+      { id: 'system', name: 'Fly', user_id: null } as never,
+      { id: 'own', name: 'Flies', user_id: 'user-1' } as never,
+    ]);
+    mockSession();
+    await logWorkout({ exercises: [{ exercise_name: 'Flys' }] });
+    const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+      .mock.calls[0];
+    expect(data.exercises[0].exercise_id).toBe('own');
+  });
+
+  it('prefers an exact name over a plural match', async () => {
+    mockLibrary([
+      { id: 'plural', name: 'Squats' },
+      { id: EXERCISE_ID, name: 'Squat' },
+    ]);
+    mockSession();
+    await logWorkout({ exercises: [{ exercise_name: 'Squat' }] });
+    const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+      .mock.calls[0];
+    expect(data.exercises[0].exercise_id).toBe(EXERCISE_ID);
+  });
+
+  it('creates "Zercher Squats" and "zercher squat" only once', async () => {
+    mockLibrary();
+    mockSession();
+    vi.mocked(exerciseService.createExercise).mockResolvedValue({
+      id: 'new-exercise',
+    });
+    await logWorkout({
+      create_if_missing: true,
+      exercises: [
+        { exercise_name: 'Zercher Squats' },
+        { exercise_name: 'zercher squat' },
+      ],
+    });
+    expect(exerciseService.createExercise).toHaveBeenCalledTimes(1);
+    const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+      .mock.calls[0];
+    expect(
+      data.exercises.map((e: { exercise_id: string }) => e.exercise_id)
+    ).toEqual(['new-exercise', 'new-exercise']);
+  });
+
+  it('rejects an assisted weight on a new exercise before creating it', async () => {
+    mockLibrary();
+    mockSession();
+    const result = await logWorkout({
+      create_if_missing: true,
+      exercises: [
+        { exercise_name: 'Assisted Dips', sets: [{ reps: 8, weight: -20 }] },
+      ],
+    });
+    expect(result).toContain('Nothing was logged');
+    expect(result).toContain('modality: bodyweight_reps');
+    expect(exerciseService.createExercise).not.toHaveBeenCalled();
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('keeps the library searches for a long name bounded', async () => {
+    mockLibrary();
+    mockSession();
+    const name = Array.from(
+      { length: 40 },
+      (_, i) => `${String.fromCharCode(97 + (i % 26))}${i}y`
+    ).join(' ');
+    vi.mocked(exerciseService.searchExercises).mockClear();
+    const result = await logWorkout({ exercises: [{ exercise_name: name }] });
+    expect(result).toContain('Nothing was logged');
+    expect(
+      vi.mocked(exerciseService.searchExercises).mock.calls.length
+    ).toBeLessThanOrEqual(12);
+  });
+
+  it('creates a multi-line exercise name on one line', async () => {
+    mockLibrary();
+    mockSession();
+    vi.mocked(exerciseService.createExercise).mockResolvedValue({
+      id: 'new-exercise',
+    });
+    await logWorkout({
+      create_if_missing: true,
+      exercises: [{ exercise_name: 'Zercher\n  Squat' }],
+    });
+    expect(
+      vi.mocked(exerciseService.createExercise).mock.calls[0][1]
+    ).toMatchObject({ name: 'Zercher Squat' });
+  });
+
+  it('refuses create_if_missing for a family member and writes nothing', async () => {
+    mockLibrary();
+    mockSession();
+    const result = await withFixedActor('family-delegate', () =>
+      logWorkout({
+        create_if_missing: true,
+        exercises: [
+          { exercise_name: 'Plank' },
+          { exercise_name: 'Zercher Squat' },
+        ],
+      })
+    );
+    expect(result).toContain('Error [VALIDATION]');
+    expect(result).toContain('"Zercher Squat"');
+    expect(exerciseService.createExercise).not.toHaveBeenCalled();
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('logs existing exercises for a family member', async () => {
+    mockLibrary();
+    mockSession();
+    const result = await withFixedActor('family-delegate', () =>
+      logWorkout({
+        create_if_missing: true,
+        exercises: [{ exercise_name: 'Plank' }],
+      })
+    );
+    expect(result).toContain('with 1 exercise');
+    const [, actor] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+      .mock.calls[0];
+    expect(actor).toBe('family-delegate');
+  });
+
+  it('treats null fields on items and sets as not set', async () => {
+    mockLibrary();
+    mockSession();
+    const result = await logWorkout({
+      exercises: [
+        {
+          exercise_name: 'Plank',
+          exercise_id: null,
+          notes: null,
+          duration_minutes: null,
+          sets: [{ reps: 5, weight: 20, rir: null, rpe: null, notes: null }],
+        },
+      ],
+    });
+    expect(result).toContain('with 1 exercise');
+    const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+      .mock.calls[0];
+    expect(data.exercises[0].notes).toBeNull();
+    // A null rir must not become 0 (to failure).
+    expect(data.exercises[0].sets[0].rir).toBeNull();
+    expect(data.exercises[0].sets[0].rpe).toBeNull();
+  });
+
+  it('treats empty strings as not set', async () => {
+    mockLibrary();
+    mockSession();
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue({
+      id: EXERCISE_ID,
+      name: 'Squat',
+    });
+    const result = await logWorkout({
+      exercises: [
+        {
+          exercise_id: EXERCISE_ID,
+          exercise_name: '',
+          notes: ' ',
+          calories_burned: '',
+          sets: [{ reps: 5, rir: '', rpe: '' }],
+        },
+      ],
+    });
+    expect(result).toContain('with 1 exercise');
+    const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+      .mock.calls[0];
+    // "" must not become 0 (to failure, or a 0 kcal override).
+    expect(data.exercises[0].sets[0].rir).toBeNull();
+    expect(data.exercises[0].sets[0].rpe).toBeNull();
+    expect(data.exercises[0].calories_burned).toBeUndefined();
+  });
+
+  it('rejects an unknown item or set key from an array instead of dropping it', async () => {
+    mockLibrary();
+    mockSession();
+    for (const item of [
+      { exercise_name: 'Plank', sets: [{ reps: 5, weigth: 20 }] },
+      { exercise_name: 'Plank', reps: 10 },
+    ]) {
+      const args = manageExerciseInput.parse({
+        action: 'log_workout',
+        entry_date: '2026-11-24',
+        exercises: [item],
+      });
+      const result = (await tools.sparky_manage_exercise.execute!(
+        args,
+        opts
+      )) as string;
+      expect(result).toContain('Unrecognized key');
+    }
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('accepts a blank exercise_id and set_type from an array', async () => {
+    mockLibrary();
+    mockSession();
+    const args = manageExerciseInput.parse({
+      action: 'log_workout',
+      entry_date: '2026-11-24',
+      exercises: [
+        {
+          exercise_id: '',
+          exercise_name: 'Plank',
+          sets: [{ duration: 60, set_type: '' }],
+        },
+      ],
+    });
+    const result = (await tools.sparky_manage_exercise.execute!(
+      args,
+      opts
+    )) as string;
+    expect(result).toContain('with 1 exercise');
+  });
+
+  it.each([null, ''])(
+    'logs an array item with sets: %j and no sets',
+    async (sets) => {
+      mockLibrary();
+      mockSession();
+      const args = manageExerciseInput.parse({
+        action: 'log_workout',
+        entry_date: '2026-11-24',
+        exercises: [{ exercise_name: 'Plank', duration_minutes: 2, sets }],
+      });
+      const result = (await tools.sparky_manage_exercise.execute!(
+        args,
+        opts
+      )) as string;
+      expect(result).toContain('with 1 exercise');
+      const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+        .mock.calls[0];
+      expect(data.exercises[0].sets).toEqual([]);
+    }
+  );
+
+  it('rejects a blank unknown set key instead of dropping it', async () => {
+    mockLibrary();
+    mockSession();
+    const result = await logWorkout({
+      exercises: [{ exercise_name: 'Plank', sets: [{ reps: 5, weigth: ' ' }] }],
+    });
+    expect(result).toContain('Unrecognized key');
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('rejects a deeply nested set as invalid input, not a database error', async () => {
+    mockLibrary();
+    mockSession();
+    let set: Record<string, unknown> = { reps: 1 };
+    for (let i = 0; i < 20000; i++) set = { sets: [set] };
+    const result = await logWorkout({
+      exercises: JSON.stringify([{ exercise_name: 'Plank', sets: [set] }]),
+    });
+    expect(result).toContain('Unrecognized key');
+    expect(result).not.toContain('DB_ERROR');
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('treats a whitespace-only set note as not set in both encodings', async () => {
+    const exercises = [
+      {
+        exercise_name: 'Plank',
+        sets: [{ duration: 60, notes: ' '.repeat(1001) }],
+      },
+    ];
+    for (const encoded of [exercises, JSON.stringify(exercises)]) {
+      mockLibrary();
+      mockSession();
+      vi.mocked(exerciseService.createGroupedWorkoutSession).mockClear();
+      const args = manageExerciseInput.parse({
+        action: 'log_workout',
+        entry_date: '2026-11-24',
+        exercises: encoded,
+      });
+      const result = (await tools.sparky_manage_exercise.execute!(
+        args,
+        opts
+      )) as string;
+      expect(result).toContain('with 1 exercise');
+      const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+        .mock.calls[0];
+      expect(data.exercises[0].sets[0].notes ?? null).toBeNull();
+    }
+  });
+
+  it('rejects a fractional rest_time before writing anything', async () => {
+    mockLibrary();
+    mockSession();
+    const result = await logWorkout({
+      exercises: [
+        { exercise_name: 'Plank', sets: [{ reps: 5, rest_time: 7.5 }] },
+      ],
+    });
+    expect(result).toContain('rest_time');
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+    vi.mocked(exerciseService.createGroupedWorkoutSession).mockClear();
+    mockSession();
+    const ok = await logWorkout({
+      exercises: [
+        { exercise_name: 'Plank', sets: [{ reps: 5, rest_time: 8 }] },
+      ],
+    });
+    expect(ok).toContain('with 1 exercise');
+  });
+
+  it('keeps a boolean superset_group for an array preset', async () => {
+    const args = manageExerciseInput.parse({
+      action: 'create_workout_preset',
+      name: 'Push',
+      exercises: [{ exercise_id: EXERCISE_ID, superset_group: true }],
+    });
+    expect(args.exercises).toEqual([
+      { exercise_id: EXERCISE_ID, superset_group: true },
+    ]);
+  });
+
+  it.each(['reps', 'duration', 'rest_time'])(
+    'rejects a %s above the integer column range before writing',
+    async (field) => {
+      mockLibrary();
+      mockSession();
+      const result = await logWorkout({
+        exercises: [
+          { exercise_name: 'Plank', sets: [{ reps: 5, [field]: 2147483648 }] },
+        ],
+      });
+      expect(result).toContain(field);
+      expect(
+        exerciseService.createGroupedWorkoutSession
+      ).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    ['weight', { reps: 5, weight: 100_000_000 }, undefined],
+    ['weight', { reps: 5, weight: -100_000_000 }, undefined],
+    ['superset_group', { reps: 5 }, 2147483648],
+  ])(
+    'rejects a %s outside its column range before writing',
+    async (field, set, group) => {
+      mockLibrary();
+      mockSession();
+      const result = await logWorkout({
+        exercises: [
+          { exercise_name: 'Plank', sets: [set], superset_group: group },
+        ],
+      });
+      expect(result).toContain(field);
+      expect(
+        exerciseService.createGroupedWorkoutSession
+      ).not.toHaveBeenCalled();
+    }
+  );
+
+  it('keeps boolean set metrics for an array preset and coerces them', async () => {
+    const args = manageExerciseInput.parse({
+      action: 'create_workout_preset',
+      name: 'Push',
+      exercises: [{ exercise_id: EXERCISE_ID, sets: [{ reps: true }] }],
+    });
+    vi.mocked(workoutPresetService.createWorkoutPreset).mockResolvedValue({
+      id: 'preset-1',
+      name: 'Push',
+      exercises: [],
+    } as never);
+    const result = await tools.sparky_manage_exercise.execute!(args, opts);
+    expect(String(result)).not.toMatch(/error/i);
+    const [, data] = vi.mocked(workoutPresetService.createWorkoutPreset).mock
+      .calls[0];
+    expect(data.exercises[0].sets[0].reps).toBe(1);
+  });
+
+  it('accepts a boolean rpe on an array preset, as main did', async () => {
+    const args = manageExerciseInput.parse({
+      action: 'create_workout_preset',
+      name: 'Push',
+      exercises: [{ exercise_id: EXERCISE_ID, sets: [{ reps: 5, rpe: true }] }],
+    });
+    vi.mocked(workoutPresetService.createWorkoutPreset).mockResolvedValue({
+      id: 'preset-1',
+      name: 'Push',
+      exercises: [],
+    } as never);
+    const result = await tools.sparky_manage_exercise.execute!(args, opts);
+    expect(String(result)).not.toMatch(/error/i);
+    expect(workoutPresetService.createWorkoutPreset).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a boolean set metric on log_workout', async () => {
+    mockLibrary();
+    mockSession();
+    const args = manageExerciseInput.parse({
+      action: 'log_workout',
+      entry_date: '2026-11-24',
+      exercises: [{ exercise_name: 'Plank', sets: [{ reps: true }] }],
+    });
+    const result = (await tools.sparky_manage_exercise.execute!(
+      args,
+      opts
+    )) as string;
+    expect(result).toContain('reps');
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('rejects a boolean superset_group on log_workout', async () => {
+    mockLibrary();
+    mockSession();
+    const result = await logWorkout({
+      exercises: [{ exercise_name: 'Plank', superset_group: true }],
+    });
+    expect(result).toContain('superset_group');
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('still rejects a set note over 1000 characters', async () => {
+    mockLibrary();
+    mockSession();
+    const result = await logWorkout({
+      exercises: [
+        {
+          exercise_name: 'Plank',
+          sets: [{ duration: 60, notes: 'x'.repeat(1001) }],
+        },
+      ],
+    });
+    expect(result).toContain('<=1000 characters');
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('passes a negative (assisted) weight on to the insert', async () => {
+    mockLibrary();
+    mockSession();
+    const result = await logWorkout({
+      exercises: [{ exercise_name: 'Plank', sets: [{ reps: 8, weight: -20 }] }],
+    });
+    expect(result).toContain('with 1 exercise');
+    const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+      .mock.calls[0];
+    expect(data.exercises[0].sets[0].weight).toBe(-20);
+  });
+
+  it('searches the library once per term when a name repeats', async () => {
+    mockLibrary();
+    await logWorkout({
+      exercises: [{ exercise_name: 'Station Incline Press' }],
+    });
+    const once = vi.mocked(exerciseService.searchExercises).mock.calls.length;
+    vi.mocked(exerciseService.searchExercises).mockClear();
+    const result = await logWorkout({
+      exercises: Array.from({ length: 5 }, () => ({
+        exercise_name: 'Station Incline Press',
+      })),
+    });
+    // Every item still gets its own numbered problem.
+    expect(result).toContain('5. No exercise matches "Station Incline Press"');
+    expect(vi.mocked(exerciseService.searchExercises).mock.calls.length).toBe(
+      once
+    );
+  });
+
+  it.each([
+    { calories_burned: false },
+    { duration_minutes: true },
+    { sets: [{ reps: true }] },
+    { sets: [{ weight: [20] }] },
+  ])(
+    'rejects a non-numeric metric in a JSON-string list: %j',
+    async (extra) => {
+      mockLibrary();
+      mockSession();
+      const result = await logWorkout({
+        exercises: JSON.stringify([{ exercise_name: 'Plank', ...extra }]),
+      });
+      expect(result).toMatch(/^Error \[VALIDATION\]/);
+      expect(
+        exerciseService.createGroupedWorkoutSession
+      ).not.toHaveBeenCalled();
+    }
+  );
+
+  it('does not suggest create_if_missing when only an exercise_id is wrong', async () => {
+    mockLibrary();
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue(undefined);
+    const result = await logWorkout({
+      exercises: [{ exercise_id: EXERCISE_ID }],
+    });
+    expect(result).toContain('No exercise has exercise_id');
+    expect(result).not.toContain('create_if_missing');
+    expect(result).toContain('search_exercises');
+  });
+
+  it('keeps a multi-line exercise name on one result line', async () => {
+    mockLibrary();
+    vi.mocked(exerciseService.createGroupedWorkoutSession).mockResolvedValue({
+      id: 'session-1',
+      name: 'Workout',
+      exercises: [
+        {
+          id: 'entry-1',
+          exercise_id: EXERCISE_ID,
+          exercise_snapshot: { name: 'Leg\nPress' },
+          sets: [],
+        },
+      ],
+    } as never);
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue({
+      id: EXERCISE_ID,
+      name: 'Leg Press',
+    });
+    const result = await logWorkout({
+      exercises: [{ exercise_id: EXERCISE_ID }],
+    });
+    expect(result).toContain('1. Leg Press — 0 sets, entry_id: entry-1');
+  });
+
+  it('keeps null set metrics unset through the published schema', async () => {
+    mockLibrary();
+    mockSession();
+    // The model's call goes through the flat schema first, as on MCP.
+    const args = manageExerciseInput.parse({
+      action: 'log_workout',
+      entry_date: '2026-11-24',
+      exercises: [
+        {
+          exercise_id: null,
+          exercise_name: 'Plank',
+          superset_group: null,
+          sets: [
+            {
+              duration: 60,
+              reps: null,
+              weight: null,
+              distance: null,
+              rest_time: null,
+              set_type: null,
+              notes: null,
+            },
+            { reps: 0, weight: '20' },
+          ],
+        },
+      ],
+    });
+    const result = (await tools.sparky_manage_exercise.execute!(
+      args,
+      opts
+    )) as string;
+    expect(result).toContain('with 1 exercise');
+    const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+      .mock.calls[0];
+    const [unset, zero] = data.exercises[0].sets;
+    expect(unset.duration).toBe(60);
+    expect(unset.reps).toBeNull();
+    expect(unset.weight).toBeNull();
+    expect(unset.distance).toBeNull();
+    // An explicit 0 stays 0.
+    expect(zero.reps).toBe(0);
+    expect(zero.weight).toBe(20);
+  });
+
+  it("finds the user's own -ies plural when a System plural matches first", async () => {
+    mockLibrary([
+      { id: 'system', name: 'Chest Flys', user_id: null } as never,
+      { id: 'own', name: 'Chest Flies', user_id: 'user-1' } as never,
+    ]);
+    mockSession();
+    await logWorkout({ exercises: [{ exercise_name: 'Chest Fly' }] });
+    const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+      .mock.calls[0];
+    expect(data.exercises[0].exercise_id).toBe('own');
+  });
+
+  it('rejects a name with no letters or digits instead of creating it', async () => {
+    mockLibrary();
+    mockSession();
+    const result = await logWorkout({
+      create_if_missing: true,
+      exercises: [{ exercise_name: '???' }],
+    });
+    expect(result).toContain('"???" is not an exercise name');
+    expect(result).not.toContain('create_if_missing');
+    expect(exerciseService.createExercise).not.toHaveBeenCalled();
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('does not suggest create_if_missing when logging for a family member', async () => {
+    mockLibrary();
+    const result = await withFixedActor('family-delegate', () =>
+      logWorkout({ exercises: [{ exercise_name: 'Zercher Squat' }] })
+    );
+    expect(result).toContain('Nothing was logged');
+    expect(result).toContain(
+      'create_if_missing is not available when logging for a family member'
+    );
+    expect(result).not.toContain('set create_if_missing=true');
+  });
+
+  it('accepts exercises as a JSON string and rejects broken JSON', async () => {
+    mockLibrary();
+    mockSession();
+    const ok = await logWorkout({
+      exercises: JSON.stringify([{ exercise_name: 'Plank' }]),
+    });
+    expect(ok).toContain('with 1 exercise. session_id: session-1');
+
+    const broken = await logWorkout({ exercises: '[{"exercise_name":' });
+    expect(broken).toBe(
+      'Error [VALIDATION]: Invalid JSON format for exercises'
+    );
+  });
+
+  it('names the field of a bad set', async () => {
+    const result = await logWorkout({
+      exercises: [
+        { exercise_name: 'Plank' },
+        {
+          exercise_name: 'Leg Press',
+          sets: [{ reps: 5, set_type: 'Warm-up' }],
+        },
+      ],
+    });
+    expect(result).toContain('1.sets.0.set_type');
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('rejects an exercise with neither exercise_id nor exercise_name', async () => {
+    const result = await logWorkout({ exercises: [{ notes: 'what?' }] });
+    expect(result).toContain(
+      'Each exercise needs exercise_id or exercise_name'
+    );
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('creates nothing with create_if_missing when another item fails', async () => {
+    mockLibrary();
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue(undefined);
+    const result = await logWorkout({
+      create_if_missing: true,
+      exercises: [
+        { exercise_name: 'Zercher Squat' },
+        { exercise_id: EXERCISE_ID },
+      ],
+    });
+    expect(result).toContain('Nothing was logged.');
+    expect(exerciseService.createExercise).not.toHaveBeenCalled();
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('removes the exercises it created when the session write fails', async () => {
+    mockLibrary();
+    vi.mocked(exerciseService.createExercise)
+      .mockResolvedValueOnce({ id: 'new-1' })
+      .mockResolvedValueOnce({ id: 'new-2' });
+    vi.mocked(exerciseDb.getExerciseDeletionImpact).mockImplementation(
+      async (id) => ({ totalReferences: id === 'new-2' ? 1 : 0 }) as never
+    );
+    vi.mocked(exerciseService.deleteExercise).mockRejectedValueOnce(
+      new Error('cleanup failed')
+    );
+    vi.mocked(exerciseService.createGroupedWorkoutSession).mockRejectedValue(
+      Object.assign(new Error('boom'), { code: '23514', constraint: 'x' })
+    );
+    const result = await logWorkout({
+      create_if_missing: true,
+      exercises: [
+        { exercise_name: 'Zercher Squat' },
+        { exercise_name: 'Nordic Curl' },
+      ],
+    });
+    // The session's error is reported, not the cleanup's.
+    expect(result).toMatch(/^Error \[/);
+    expect(result).toContain('check constraint x');
+    expect(result).not.toContain('cleanup failed');
+    // An exercise something already points at is kept.
+    expect(exerciseService.deleteExercise).toHaveBeenCalledTimes(1);
+    expect(exerciseService.deleteExercise).toHaveBeenCalledWith(
+      'user-1',
+      'new-1'
+    );
+  });
+
+  it('removes earlier created exercises when a later create fails', async () => {
+    mockLibrary();
+    vi.mocked(exerciseService.createExercise)
+      .mockResolvedValueOnce({ id: 'new-1' })
+      .mockRejectedValueOnce(new Error('create failed'));
+    vi.mocked(exerciseDb.getExerciseDeletionImpact).mockResolvedValue({
+      totalReferences: 0,
+    } as never);
+    vi.mocked(exerciseService.deleteExercise).mockResolvedValue(
+      undefined as never
+    );
+    const result = await logWorkout({
+      create_if_missing: true,
+      exercises: [
+        { exercise_name: 'Zercher Squat' },
+        { exercise_name: 'Nordic Curl' },
+      ],
+    });
+    expect(result).toMatch(/^Error \[/);
+    expect(exerciseService.deleteExercise).toHaveBeenCalledWith(
+      'user-1',
+      'new-1'
+    );
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('says so when the session was saved but not read back, and keeps created exercises', async () => {
+    mockLibrary();
+    vi.mocked(exerciseService.createExercise).mockResolvedValue({
+      id: 'new-1',
+    });
+    vi.mocked(exerciseService.createGroupedWorkoutSession).mockResolvedValue(
+      null as never
+    );
+    const result = await logWorkout({
+      create_if_missing: true,
+      exercises: [{ exercise_name: 'Zercher Squat' }],
+    });
+    expect(result).toContain(
+      '✅ Workout logged for 2026-11-24, but it could not be read back. Check list_exercise_diary for 2026-11-24 before logging it again.'
+    );
+    expect(result).toContain('"Zercher Squat" (exercise_id: new-1)');
+    expect(exerciseService.createExercise).toHaveBeenCalledTimes(1);
+    expect(exerciseDb.getExerciseDeletionImpact).not.toHaveBeenCalled();
+    expect(exerciseService.deleteExercise).not.toHaveBeenCalled();
+  });
+
+  it('rejects a blank exercise_name and creates nothing', async () => {
+    const result = await logWorkout({
+      create_if_missing: true,
+      exercises: [{ exercise_name: '   ' }],
+    });
+    expect(result).toMatch(/^Error \[VALIDATION\]/);
+    expect(result).toContain('exercise_name');
+    expect(exerciseService.createExercise).not.toHaveBeenCalled();
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('treats blank session fields as not set', async () => {
+    mockLibrary();
+    mockSession();
+    const args = manageExerciseInput.parse({
+      action: 'log_workout',
+      entry_date: '2026-11-24',
+      name: '  ',
+      notes: '  ',
+      location: '',
+      exercises: [{ exercise_name: 'Plank', sets: [{ duration: 60 }] }],
+    });
+    const result = await tools.sparky_manage_exercise.execute!(args, opts);
+    expect(result).toContain('with 1 exercise');
+    const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+      .mock.calls[0];
+    expect(data.name).toBe('Workout');
+    expect(data.notes ?? null).toBeNull();
+    expect(data.location ?? null).toBeNull();
+  });
+
+  it.each(['2026-02-30', '2026-13-01'])(
+    'rejects %s before creating anything',
+    async (entry_date) => {
+      mockLibrary();
+      mockSession();
+      const result = await logWorkout({
+        entry_date,
+        create_if_missing: true,
+        exercises: [{ exercise_name: 'Zercher Squat' }],
+      });
+      expect(result).toContain('Date is not a real day');
+      expect(exerciseService.createExercise).not.toHaveBeenCalled();
+      expect(
+        exerciseService.createGroupedWorkoutSession
+      ).not.toHaveBeenCalled();
+    }
+  );
+
+  it('takes 1 to 30 exercises', async () => {
+    const none = await logWorkout({ exercises: [] });
+    const tooMany = await logWorkout({
+      exercises: Array.from({ length: 31 }, () => ({ exercise_name: 'Plank' })),
+    });
+    expect(none).toMatch(/^Error \[VALIDATION\]/);
+    expect(tooMany).toMatch(/^Error \[VALIDATION\]/);
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+
+    mockLibrary();
+    mockSession();
+    const thirty = await logWorkout({
+      exercises: Array.from({ length: 30 }, () => ({ exercise_name: 'Plank' })),
+    });
+    expect(thirty).toContain('with 30 exercises');
+  });
+
+  it('refuses an exercise_id whose name does not match the given name', async () => {
+    mockLibrary();
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue({
+      id: EXERCISE_ID,
+      name: 'Leg Press',
+    });
+    const result = await logWorkout({
+      exercises: [{ exercise_id: EXERCISE_ID, exercise_name: 'Chin Up' }],
+    });
+    expect(result).toContain(
+      `1. exercise_id ${EXERCISE_ID} is "Leg Press", not "Chin Up".`
+    );
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it("prefers the user's own exercise when several have the exact name", async () => {
+    mockLibrary([
+      { id: 'system-bench', name: 'Bench Press', user_id: null },
+      { id: 'own-bench', name: 'bench press', user_id: 'user-1' },
+    ] as never);
+    mockSession();
+    await logWorkout({ exercises: [{ exercise_name: 'Bench Press' }] });
+    const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+      .mock.calls[0];
+    expect(data.exercises[0].exercise_id).toBe('own-bench');
+  });
+
+  it('passes cardio fields through to the entry', async () => {
+    mockLibrary();
+    mockSession();
+    await logWorkout({
+      location: 'Home gym',
+      exercises: [
+        {
+          exercise_name: 'Plank',
+          distance: 2.8,
+          avg_heart_rate: 150,
+          duration_minutes: 25,
+          calories_burned: 200,
+          superset_group: 1,
+        },
+        { exercise_name: 'Leg Press', superset_group: 1 },
+      ],
+    });
+    const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+      .mock.calls[0];
+    expect(data.location).toBe('Home gym');
+    expect(data.exercises[0]).toMatchObject({
+      distance: 2.8,
+      avg_heart_rate: 150,
+      duration_minutes: 25,
+      calories_burned: 200,
+      superset_group: 1,
+    });
+    expect(data.exercises[1].superset_group).toBe(1);
+    expect(data.exercises[1]).not.toHaveProperty('calories_burned');
+  });
+
+  it('keeps preset inference for an undated list of IDs and for preset fields', async () => {
+    vi.mocked(workoutPresetService.createWorkoutPreset).mockResolvedValue({
+      id: 9,
+      name: 'Leg Day',
+      exercises: [{}],
+    });
+    const undated = await tools.sparky_manage_exercise.execute!(
+      { name: 'Leg Day', exercises: [{ exercise_id: EXERCISE_ID }] },
+      opts
+    );
+    expect(undated).toContain('Workout preset "Leg Day" created');
+    expect(workoutPresetService.createWorkoutPreset).toHaveBeenCalledTimes(1);
+    // Preset fields win over a date: still a preset call, so entry_date is
+    // rejected rather than logged as a session.
+    const amrap = await tools.sparky_manage_exercise.execute!(
+      {
+        name: 'Leg Day',
+        entry_date: '2026-11-24',
+        workout_format: 'amrap',
+        time_cap_seconds: 600,
+        exercises: [{ exercise_id: EXERCISE_ID }],
+      },
+      opts
+    );
+    expect(amrap).toContain('Unrecognized key: "entry_date"');
+    expect(workoutPresetService.createWorkoutPreset).toHaveBeenCalledTimes(1);
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no date, names only', { exercises: [{ exercise_name: 'Plank' }] }],
+    [
+      'is_public',
+      {
+        entry_date: '2026-11-24',
+        is_public: false,
+        exercises: [{ exercise_id: EXERCISE_ID }],
+      },
+    ],
+    [
+      'description',
+      {
+        entry_date: '2026-11-24',
+        description: 'x',
+        exercises: [{ exercise_id: EXERCISE_ID }],
+      },
+    ],
+    [
+      'workout_format alone',
+      {
+        entry_date: '2026-11-24',
+        workout_format: 'emom',
+        exercises: [{ exercise_id: EXERCISE_ID }],
+      },
+    ],
+    [
+      'an item with progression',
+      {
+        entry_date: '2026-11-24',
+        exercises: [{ exercise_id: EXERCISE_ID, progression_mode: 'fixed' }],
+      },
+    ],
+    [
+      'a JSON list with progression',
+      {
+        entry_date: '2026-11-24',
+        exercises: JSON.stringify([
+          { exercise_id: EXERCISE_ID, progression_mode: 'fixed' },
+        ]),
+      },
+    ],
+  ])('is not inferred for %s', async (_label, args) => {
+    const result = await tools.sparky_manage_exercise.execute!(
+      { name: 'Leg Day', ...args } as never,
+      opts
+    );
+    // The preset schemas reject what log_workout would accept: an
+    // exercise_name without an ID, or an entry_date.
+    expect(result).toContain(
+      'entry_date' in args
+        ? 'Unrecognized key: "entry_date"'
+        : 'exercises: Invalid input'
+    );
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('accepts a shorter name echoed next to an exercise_id', async () => {
+    mockLibrary();
+    mockSession();
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue({
+      id: EXERCISE_ID,
+      name: 'Bench Press (Barbell)',
+    });
+    const result = await logWorkout({
+      exercises: [{ exercise_id: EXERCISE_ID, exercise_name: ' bench press ' }],
+    });
+    expect(result).toContain('with 1 exercise');
+  });
+
+  it.each([
+    ['Row', 'Barbell Row', true],
+    ['Dip', 'Dip (Weighted)', true],
+    ['Row', 'Arrow Drill', false],
+    ['Leg', 'Bench Press', false],
+    ['Press', 'Compression Drill', false],
+    ['Barbell Bench Press', 'Bench Press (Barbell)', true],
+    ['Up', 'Up', true],
+    ['Cable Row', 'Row Row', false],
+    ['Row', 'Row Row', true],
+    ['Bench Press', 'Bench Press (Barbell)', true],
+    ['Up', 'Pull Up', false],
+    ['Жим', 'Жим лёжа', true],
+    ['Squats', 'Squat', true],
+    ['Bicep Curls', 'Bicep Curl (Dumbbell)', true],
+    ['Lunge', 'Walking Lunges', true],
+    ['Bench Presses', 'Bench Press', true],
+    ['Crunches', 'Crunch', true],
+    ['Chest Flies', 'Chest Fly', true],
+    ['Squats', 'Front Raise', false],
+    // A name that adds a variant is a different exercise.
+    ['Incline Bench Press', 'Bench Press', false],
+    ['Walking Lunges', 'Lunge', false],
+  ])('short name %s next to %s accepted: %s', async (given, stored, ok) => {
+    mockLibrary();
+    mockSession();
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue({
+      id: EXERCISE_ID,
+      name: stored,
+    });
+    const result = await logWorkout({
+      exercises: [{ exercise_id: EXERCISE_ID, exercise_name: given }],
+    });
+    if (ok) expect(result).toContain('with 1 exercise');
+    else expect(result).toContain('Nothing was logged');
+  });
+
+  it.each([
+    { duration_minutes: -1 },
+    { avg_heart_rate: 301 },
+    { calories_burned: -1 },
+    { distance: -1 },
+    { sets: [{ reps: 5, rir: -99 }] },
+    { sets: [{ reps: 5, rpe: 11 }] },
+    { sets: [{ reps: 5, rir: 99 }] },
+  ])('rejects an out-of-range value: %j', async (item) => {
+    const result = await logWorkout({
+      exercises: [{ exercise_id: EXERCISE_ID, ...item }],
+    });
+    const field =
+      'sets' in item && item.sets
+        ? Object.keys(item.sets[0]).find((key) => key !== 'reps')!
+        : Object.keys(item)[0];
+    expect(result).toMatch(/^Error \[VALIDATION\]/);
+    expect(result).toContain(field);
+    expect(exerciseDb.getExerciseById).not.toHaveBeenCalled();
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('takes the preset path for a JSON list with progression, like an array', async () => {
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        name: 'Leg Day',
+        entry_date: '2026-11-24',
+        exercises: JSON.stringify([
+          { exercise_id: EXERCISE_ID, progression_mode: 'fixed' },
+        ]),
+      } as never,
+      opts
+    );
+    // The preset schema has no entry_date, so it names that key, not the
+    // progression field log_workout would reject.
+    expect(result).toContain('Unrecognized key: "entry_date"');
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('lists an exercise that shares one word when none has them all', async () => {
+    mockLibrary([{ id: 'row', name: 'Row' }] as never);
+    const result = await logWorkout({
+      exercises: [{ exercise_name: 'Row (Plate Loaded One Hand)' }],
+    });
+    expect(result).toContain('"Row", exercise_id: row');
+  });
+
+  it('ranks close matches by how many words they share', async () => {
+    // "station" is searched first and finds only Leg Station; Incline Press
+    // matches two words and must still come first.
+    mockLibrary([
+      { id: 'leg', name: 'Leg Station' },
+      { id: 'incline', name: 'Incline Press' },
+    ] as never);
+    const result = await logWorkout({
+      exercises: [{ exercise_name: 'Station Incline Press' }],
+    });
+    const incline = result.indexOf('exercise_id: incline');
+    const leg = result.indexOf('exercise_id: leg');
+    expect(incline).toBeGreaterThanOrEqual(0);
+    expect(leg).toBeGreaterThanOrEqual(0);
+    expect(incline).toBeLessThan(leg);
+  });
+
+  it('finds close matches by the longest word and lists at most five', async () => {
+    mockLibrary([
+      ...Array.from({ length: 7 }, (_, i) => ({
+        id: `row-${i}`,
+        name: `Row Variation ${i}`,
+      })),
+    ] as never);
+    const result = await logWorkout({
+      exercises: [{ exercise_name: 'Heavy Variation Rows' }],
+    });
+    expect(result).toContain('Close matches:');
+    expect(result.match(/^ {3}- /gm)).toHaveLength(5);
+  });
+
+  it('prefers a System exercise over a family-shared one of the same name', async () => {
+    mockLibrary([
+      { id: 'family-bench', name: 'Bench Press', user_id: 'someone-else' },
+      { id: 'system-bench', name: 'Bench Press', user_id: null },
+    ] as never);
+    mockSession();
+    await logWorkout({ exercises: [{ exercise_name: 'Bench Press' }] });
+    const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+      .mock.calls[0];
+    expect(data.exercises[0].exercise_id).toBe('system-bench');
+  });
+
+  it('is inferred from a dated JSON-string list with a null preset key', async () => {
+    mockLibrary();
+    mockSession();
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        entry_date: '2026-11-24',
+        exercises: JSON.stringify([{ exercise_name: 'Plank', rep_goal: null }]),
+      },
+      opts
+    );
+    expect(result).toContain('for 2026-11-24 with 1 exercise');
+    expect(workoutPresetService.createWorkoutPreset).not.toHaveBeenCalled();
+  });
+
+  it('is inferred from a dated exercise list and defaults the date to today', async () => {
+    // Fixed clock, so the call and the assertion can't straddle midnight.
+    vi.useFakeTimers({
+      toFake: ['Date'],
+      now: new Date('2026-11-28T12:00:00Z'),
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    mockLibrary();
+    mockSession();
+    const inferred = await tools.sparky_manage_exercise.execute!(
+      { entry_date: '2026-11-24', exercises: [{ exercise_name: 'Plank' }] },
+      opts
+    );
+    expect(inferred).toContain('for 2026-11-24 with 1 exercise');
+
+    await tools.sparky_manage_exercise.execute!(
+      { action: 'log_workout', exercises: [{ exercise_name: 'Plank' }] },
+      opts
+    );
+    const [, , data] = vi.mocked(exerciseService.createGroupedWorkoutSession)
+      .mock.calls[1];
+    expect(data.entry_date).toBe('2026-11-28');
   });
 });
 
@@ -873,6 +2339,30 @@ describe('list_exercise_diary', () => {
       'user-1',
       '2026-06-10'
     );
+  });
+
+  it('rounds minutes and kcal, singularises one set and omits zero distance', async () => {
+    vi.mocked(exerciseService.getExerciseEntriesByDate).mockResolvedValue([
+      {
+        type: 'individual',
+        id: 'ee-9',
+        name: 'Traditional Strength Training',
+        sets: [{ reps: 5, weight: 100 }],
+        duration_minutes: 52.76422733267148,
+        calories_burned: 405.0732454710547,
+        distance: 0,
+        avg_heart_rate: 120,
+        created_at: '2026-06-10T07:00:00Z',
+      },
+    ]);
+    const result = await tools.sparky_manage_exercise.execute!(
+      { action: 'list_exercise_diary', entry_date: '2026-06-10' },
+      opts
+    );
+    expect(result).toContain(
+      '**Traditional Strength Training** — 1 set | 53 min | 405 kcal | 120 bpm'
+    );
+    expect(result).not.toContain('dist');
   });
 
   it('renders an empty diary', async () => {
@@ -1085,6 +2575,228 @@ describe('workout presets', () => {
       opts
     );
     expect(result).toBe(NOT_FOUND_RESOURCE_TEXT);
+  });
+
+  it('create_workout_preset drops log-only keys the flat schema lets through', async () => {
+    vi.mocked(workoutPresetService.createWorkoutPreset).mockResolvedValue({
+      id: 9,
+      name: 'Leg Day',
+      exercises: [{}],
+    });
+    const args = manageExerciseInput.parse({
+      action: 'create_workout_preset',
+      name: 'Leg Day',
+      exercises: [
+        {
+          exercise_id: EXERCISE_ID,
+          exercise_name: 'Leg Press',
+          notes: 'from the diary',
+          // Out of range for log_workout, but ignored on a preset.
+          duration_minutes: -5,
+          calories_burned: null,
+          sets: [{ reps: 10, weight: 80, rpe: 11, rir: 2 }],
+        },
+      ],
+    });
+    const result = await tools.sparky_manage_exercise.execute!(args, opts);
+
+    expect(result).toBe(
+      '✅ Workout preset "Leg Day" created with 1 exercises.'
+    );
+    const [, data] = vi.mocked(workoutPresetService.createWorkoutPreset).mock
+      .calls[0];
+    expect(data.exercises[0].exercise_id).toBe(EXERCISE_ID);
+    // Presets have no rpe column; the set is stored without it, as before.
+    expect(data.exercises[0].sets[0]).toMatchObject({
+      reps: 10,
+      weight: 80,
+      rpe: null,
+    });
+    expect(data.exercises[0]).not.toHaveProperty('notes');
+  });
+
+  it('create_workout_preset still drops unknown keys from an array', async () => {
+    vi.mocked(workoutPresetService.createWorkoutPreset).mockResolvedValue({
+      id: 9,
+      name: 'Leg Day',
+      exercises: [{}],
+    });
+    const args = manageExerciseInput.parse({
+      action: 'create_workout_preset',
+      name: 'Leg Day',
+      exercises: [
+        {
+          exercise_id: EXERCISE_ID,
+          bogus_field: 1,
+          sets: [{ reps: 5, weigth: 2 }],
+        },
+      ],
+    });
+    const result = await tools.sparky_manage_exercise.execute!(args, opts);
+    expect(result).toBe(
+      '✅ Workout preset "Leg Day" created with 1 exercises.'
+    );
+    const [, data] = vi.mocked(workoutPresetService.createWorkoutPreset).mock
+      .calls[0];
+    expect(data.exercises[0]).not.toHaveProperty('bogus_field');
+    expect(data.exercises[0].sets[0]).not.toHaveProperty('weigth');
+  });
+
+  it('update_workout_preset rejects an out-of-range number in a JSON string instead of clearing it', async () => {
+    vi.mocked(workoutPresetService.getWorkoutPresetById).mockResolvedValue({
+      id: PRESET_ID,
+      name: 'Leg Day',
+      exercises: [],
+    });
+    const args = manageExerciseInput.parse({
+      action: 'update_workout_preset',
+      preset_id: PRESET_ID,
+      confirmed: true,
+      exercises: `[{"exercise_id":"${EXERCISE_ID}","rep_goal":1e400}]`,
+    });
+    const result = await tools.sparky_manage_exercise.execute!(args, opts);
+    expect(result).toMatch(/^Error \[/);
+    expect(workoutPresetService.updateWorkoutPreset).not.toHaveBeenCalled();
+  });
+
+  it('create_workout_preset still rejects sets: null', async () => {
+    const args = manageExerciseInput.parse({
+      action: 'create_workout_preset',
+      name: 'Leg Day',
+      exercises: [{ exercise_id: EXERCISE_ID, sets: null }],
+    });
+    const result = await tools.sparky_manage_exercise.execute!(args, opts);
+    expect(result).toMatch(/^Error \[/);
+    expect(workoutPresetService.createWorkoutPreset).not.toHaveBeenCalled();
+  });
+
+  it('create_workout_preset drops log-only keys from a JSON-string list too', async () => {
+    vi.mocked(workoutPresetService.createWorkoutPreset).mockResolvedValue({
+      id: 9,
+      name: 'Leg Day',
+      exercises: [{}],
+    });
+    const args = manageExerciseInput.parse({
+      action: 'create_workout_preset',
+      name: 'Leg Day',
+      exercises: JSON.stringify([
+        {
+          exercise_id: EXERCISE_ID,
+          duration_minutes: 20,
+          sets: [{ reps: 10, weight: 80, rpe: 8 }],
+        },
+      ]),
+    });
+    const result = await tools.sparky_manage_exercise.execute!(args, opts);
+
+    expect(result).toBe(
+      '✅ Workout preset "Leg Day" created with 1 exercises.'
+    );
+    const [, data] = vi.mocked(workoutPresetService.createWorkoutPreset).mock
+      .calls[0];
+    expect(data.exercises[0].sets[0]).toMatchObject({ reps: 10, rpe: null });
+    expect(data.exercises[0]).not.toHaveProperty('duration_minutes');
+  });
+
+  it.each([
+    ['[{"exercise_id": ', 'Invalid JSON format for exercises'],
+    ['{}', 'exercises must be a JSON array'],
+    ['5', 'exercises must be a JSON array'],
+  ])(
+    'create_workout_preset rejects the JSON string %s',
+    async (exercises, message) => {
+      const result = await tools.sparky_manage_exercise.execute!(
+        manageExerciseInput.parse({
+          action: 'create_workout_preset',
+          name: 'Leg Day',
+          exercises,
+        }),
+        opts
+      );
+      expect(result).toContain(message);
+      expect(workoutPresetService.createWorkoutPreset).not.toHaveBeenCalled();
+    }
+  );
+
+  it('create_workout_preset still rejects unknown keys in a JSON-string list', async () => {
+    const result = await tools.sparky_manage_exercise.execute!(
+      manageExerciseInput.parse({
+        action: 'create_workout_preset',
+        name: 'Leg Day',
+        exercises: JSON.stringify([
+          { exercise_id: EXERCISE_ID, bogus_field: 1 },
+        ]),
+      }),
+      opts
+    );
+    expect(result).toContain('Unrecognized key: "bogus_field"');
+    expect(workoutPresetService.createWorkoutPreset).not.toHaveBeenCalled();
+  });
+
+  it('update_workout_preset drops log-only keys from a JSON-string list', async () => {
+    vi.mocked(workoutPresetService.getWorkoutPresetById).mockResolvedValue({
+      id: PRESET_ID,
+      name: 'Leg Day',
+      exercises: [],
+    });
+    vi.mocked(workoutPresetService.updateWorkoutPreset).mockResolvedValue({
+      id: PRESET_ID,
+      name: 'Leg Day',
+      exercises: [{}],
+    });
+    const result = await tools.sparky_manage_exercise.execute!(
+      manageExerciseInput.parse({
+        action: 'update_workout_preset',
+        preset_id: PRESET_ID,
+        confirmed: true,
+        exercises: JSON.stringify([
+          {
+            exercise_id: EXERCISE_ID,
+            notes: 'from the diary',
+            sets: [{ reps: 8, rir: 2 }],
+          },
+        ]),
+      }),
+      opts
+    );
+    expect(result).toBe('✅ Workout preset "Leg Day" updated.');
+    const [, , data] = vi.mocked(workoutPresetService.updateWorkoutPreset).mock
+      .calls[0];
+    expect(data.exercises[0].exercise_id).toBe(EXERCISE_ID);
+    expect(data.exercises[0]).not.toHaveProperty('notes');
+  });
+
+  it('update_workout_preset drops log-only keys the flat schema lets through', async () => {
+    vi.mocked(workoutPresetService.getWorkoutPresetById).mockResolvedValue({
+      id: PRESET_ID,
+      name: 'Leg Day',
+      exercises: [],
+    });
+    vi.mocked(workoutPresetService.updateWorkoutPreset).mockResolvedValue({
+      id: PRESET_ID,
+      name: 'Leg Day',
+      exercises: [{}],
+    });
+    const args = manageExerciseInput.parse({
+      action: 'update_workout_preset',
+      preset_id: PRESET_ID,
+      confirmed: true,
+      exercises: [
+        {
+          exercise_id: EXERCISE_ID,
+          exercise_name: 'Leg Press',
+          notes: 'from the diary',
+          sets: [{ reps: 10, rpe: 8, rir: 2 }],
+        },
+      ],
+    });
+    const result = await tools.sparky_manage_exercise.execute!(args, opts);
+
+    expect(result).toBe('✅ Workout preset "Leg Day" updated.');
+    const [, , data] = vi.mocked(workoutPresetService.updateWorkoutPreset).mock
+      .calls[0];
+    expect(data.exercises[0]).not.toHaveProperty('notes');
+    expect(data.exercises[0].sets[0]).toMatchObject({ reps: 10, rpe: null });
   });
 
   it('create_workout_preset builds ordered exercises and confirms', async () => {
@@ -1649,6 +3361,7 @@ describe('workout presets', () => {
       name: 'Bench Press',
       category: 'strength',
       modality: 'weight_reps',
+      health_activity_type: 'weightlifting',
       calories_per_hour: 300,
       description: 'Flat bench',
       level: 'intermediate',
@@ -1683,6 +3396,7 @@ describe('workout presets', () => {
       name: 'Bench Press (copy)',
       category: 'strength',
       modality: 'weight_reps',
+      health_activity_type: 'weightlifting',
       calories_per_hour: 300,
       description: 'Flat bench',
       level: 'intermediate',
@@ -1919,7 +3633,7 @@ describe('workout presets', () => {
       opts
     );
 
-    expect(result).toContain('**Pull-up** — 1 sets');
+    expect(result).toContain('**Pull-up** — 1 set');
     expect(result).toContain(
       'Score: AMRAP 20:00 cap — 18 rounds + 7 reps (Rx)'
     );
@@ -2298,6 +4012,25 @@ describe('workout presets', () => {
 });
 
 describe('update_exercise_entry / delete_exercise_entry', () => {
+  it('keeps a null set field as not set when it replaces sets', async () => {
+    vi.mocked(exerciseService.updateExerciseEntry).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+    const args = manageExerciseInput.parse({
+      action: 'update_exercise_entry',
+      entry_id: ENTRY_ID,
+      sets: [{ reps: null, weight: null, rpe: null, rir: null }],
+    });
+
+    await tools.sparky_manage_exercise.execute!(args, opts);
+
+    const [, , , data] = vi.mocked(exerciseService.updateExerciseEntry).mock
+      .calls[0]!;
+    expect((data as { sets: Record<string, unknown>[] }).sets[0]).toMatchObject(
+      { reps: null, weight: null, rpe: null, rir: null }
+    );
+  });
+
   it('updates only the provided fields and replaces sets', async () => {
     vi.mocked(exerciseService.updateExerciseEntry).mockResolvedValue({
       id: ENTRY_ID,
@@ -2477,8 +4210,8 @@ describe('get_exercise_progress (manage action)', () => {
 
     expect(result).toBe(
       '# Exercise Progress: bench press\n\n' +
-        '**2026-06-01**: Max Weight: 80kg | Max Reps: 10 | Volume: 1560kg\n\n' +
-        '**2026-06-05**: Max Weight: 50kg | Max Reps: 12 | Volume: 0kg\n\n' +
+        '**2026-06-01**: Max Weight: 80kg | Max Reps: 10 | Volume: 1560kg | Top set: 80kg×5 | e1RM: 93.3kg | Working: 3 sets, 1560kg\n\n' +
+        '**2026-06-05**: Max Weight: 50kg | Max Reps: 12 | Volume: 0kg | Top set: 12 reps | Working: 1 set, 0kg\n\n' +
         '---\nShowing 2 of 2 results.'
     );
     expect(exerciseService.getExerciseProgressData).toHaveBeenCalledWith(
@@ -2837,6 +4570,10 @@ describe('sparky_get_exercise_progress', () => {
             max_weight: 60,
             max_reps: 10,
             total_volume: 600,
+            working_sets: 1,
+            working_volume: 600,
+            top_set: { weight: 60, reps: 10 },
+            e1rm: 80,
           },
         ],
         has_more: false,
@@ -2871,6 +4608,10 @@ describe('sparky_get_exercise_progress', () => {
             max_weight: 70,
             max_reps: 10,
             total_volume: 10 * 60 + 8 * 70,
+            working_sets: 2,
+            working_volume: 10 * 60 + 8 * 70,
+            top_set: { weight: 70, reps: 8 },
+            e1rm: 88.7,
           },
         ],
         has_more: false,
@@ -2878,6 +4619,401 @@ describe('sparky_get_exercise_progress', () => {
         total_count: 1,
       })
     );
+  });
+});
+
+describe('get_exercise_progress e1rm parity with training_review', () => {
+  type Row = {
+    entry_date: string;
+    entry_modality: string | null;
+    modality: string | null;
+    exercise_name: string;
+    sets: { reps?: number; weight?: number | null; set_type?: string }[];
+  };
+  const row = (over: Partial<Row>): Row => ({
+    entry_date: '2026-06-01',
+    entry_modality: 'weight_reps',
+    modality: 'weight_reps',
+    exercise_name: 'Bench Press',
+    sets: [{ reps: 5, weight: 100 }],
+    ...over,
+  });
+  const check = async (rows: Row[], expected: number | undefined) => {
+    vi.mocked(exerciseService.getExerciseProgressData).mockResolvedValue(
+      rows as never
+    );
+    const result = await tools.sparky_get_exercise_progress.execute!(
+      { exercise_id: EXERCISE_ID },
+      opts
+    );
+    const [day] = JSON.parse(result as string).data;
+    // What training_review's per-entry estimate says for the same rows.
+    const review = Math.max(
+      0,
+      ...rows.map((r) =>
+        entryOneRepMaxKg({
+          exercise_name: r.exercise_name,
+          exercise_modality: r.entry_modality,
+          sets: r.sets,
+        })
+      )
+    );
+    expect(day.e1rm).toBe(
+      review > 0 ? Math.round(review * 10) / 10 : undefined
+    );
+    expect(day.e1rm).toBe(expected);
+  };
+
+  it('plain weighted day', () =>
+    check(
+      [
+        row({
+          sets: [
+            { reps: 5, weight: 100 },
+            { reps: 3, weight: 110 },
+          ],
+        }),
+      ],
+      121
+    ));
+
+  it('mixed day: the weighted entry supplies the estimate', () =>
+    check(
+      [
+        row({
+          entry_modality: 'bodyweight_reps',
+          modality: 'bodyweight_reps',
+          sets: [{ reps: 10, weight: 50 }],
+        }),
+        row({ sets: [{ reps: 3, weight: 100 }] }),
+      ],
+      110
+    ));
+
+  it('NULL entry modality still gets an estimate', () =>
+    check([row({ entry_modality: null, modality: 'weight_reps' })], 116.7));
+
+  it('12 reps count, 13 do not', async () => {
+    await check([row({ sets: [{ reps: 12, weight: 60 }] })], 84);
+    await check([row({ sets: [{ reps: 13, weight: 60 }] })], undefined);
+  });
+
+  it('an Active Calories row with weighted reps has no estimate', () =>
+    check([row({ exercise_name: 'Active Calories' })], undefined));
+
+  it('a duration_distance entry with reps has no estimate', () =>
+    check(
+      [
+        row({
+          entry_modality: 'duration_distance',
+          modality: 'duration_distance',
+          sets: [{ reps: 5, weight: 100 }],
+        }),
+      ],
+      undefined
+    ));
+});
+
+describe('sparky_get_exercise_progress top set', () => {
+  const run = async (rows: unknown[]) => {
+    vi.mocked(exerciseService.getExerciseProgressData).mockResolvedValue(
+      rows as never
+    );
+    const result = await tools.sparky_get_exercise_progress.execute!(
+      { exercise_id: EXERCISE_ID },
+      opts
+    );
+    return JSON.parse(result as string).data;
+  };
+
+  it('picks the heaviest working set, not a warm-up, with matching e1rm', async () => {
+    const [day] = await run([
+      {
+        entry_date: '2026-06-01',
+        notes: 'different machine',
+        sets: [
+          { reps: 5, weight: 60, set_type: 'warmup' },
+          { reps: 1, weight: 100, set_type: 'Working Set' },
+          { reps: 3, weight: 110, set_type: 'Working Set', rpe: 9 },
+        ],
+      },
+    ]);
+    expect(day.top_set).toEqual({ weight: 110, reps: 3, rpe: 9 });
+    // Epley, as personal_records: 110 * (1 + 3/30)
+    expect(day.e1rm).toBe(121);
+    expect(day.max_reps).toBe(5);
+    expect(day.total_volume).toBe(300 + 100 + 330);
+    expect(day.working_sets).toBe(2);
+    expect(day.working_volume).toBe(430);
+    expect(day.notes).toBe('different machine');
+  });
+
+  it('breaks weight ties by reps and treats Warm-up labels as warm-ups', async () => {
+    const [day] = await run([
+      {
+        entry_date: '2026-06-01',
+        sets: [
+          { reps: 8, weight: 120, set_type: 'Warm-up' },
+          { reps: 3, weight: 100 },
+          { reps: 5, weight: 100 },
+        ],
+      },
+    ]);
+    expect(day.top_set).toEqual({ weight: 100, reps: 5 });
+  });
+
+  it('falls back to all sets when a day only has warm-ups', async () => {
+    const [day] = await run([
+      {
+        entry_date: '2026-06-01',
+        sets: [
+          { reps: 5, weight: 40, set_type: 'warmup' },
+          { reps: 5, weight: 60, set_type: 'warmup' },
+        ],
+      },
+    ]);
+    expect(day.top_set).toEqual({ weight: 60, reps: 5 });
+    expect(day.e1rm).toBeUndefined();
+    expect(day.working_sets).toBe(0);
+    expect(day.working_volume).toBe(0);
+  });
+
+  it('takes e1rm from the best estimate, not from the top set', async () => {
+    const [day] = await run([
+      {
+        entry_date: '2026-06-01',
+        sets: [
+          { reps: 1, weight: 100 },
+          { reps: 8, weight: 90 },
+        ],
+      },
+    ]);
+    expect(day.top_set).toEqual({ weight: 100, reps: 1 });
+    expect(day.e1rm).toBe(114); // 90 * (1 + 8/30)
+  });
+
+  it('gives no e1rm when every working set is above 12 reps', async () => {
+    const [day] = await run([
+      { entry_date: '2026-06-01', sets: [{ reps: 15, weight: 40 }] },
+    ]);
+    expect(day.top_set).toEqual({ weight: 40, reps: 15 });
+    expect(day.e1rm).toBeUndefined();
+    expect(day.working_sets).toBe(1);
+  });
+
+  it('gives no e1rm for a bodyweight_reps day and uses the raw weight', async () => {
+    const [day] = await run([
+      {
+        entry_date: '2026-06-01',
+        modality: 'bodyweight_reps',
+        entry_modality: 'bodyweight_reps',
+        body_weight_kg: 80,
+        sets: [{ reps: 5, weight: 20 }],
+      },
+    ]);
+    expect(day.e1rm).toBeUndefined();
+    expect(day.top_set).toEqual({ weight: 20, reps: 5 });
+    expect(day.working_volume).toBe(100);
+    expect(day.total_volume).toBe(100);
+  });
+
+  it('counts a performed plan row (edited) and a started session', async () => {
+    const days = await run([
+      {
+        entry_date: '2026-06-01',
+        provider_name: 'Workout Plan',
+        edited: true,
+        session: null,
+        sets: [{ reps: 5, weight: 100 }],
+      },
+      {
+        entry_date: '2026-06-02',
+        provider_name: 'Workout Plan',
+        edited: false,
+        session: {
+          source: 'Workout Plan',
+          finished_at: null,
+          edited: false,
+          has_plan_assignment: true,
+          sets: [{ started_at: '2026-06-02T10:00:00Z', completed_at: null }],
+        },
+        sets: [{ reps: 5, weight: 100 }],
+      },
+    ]);
+    for (const day of days) {
+      expect(day.top_set).toEqual({ weight: 100, reps: 5 });
+      expect(day.working_sets).toBe(1);
+    }
+  });
+
+  it('ignores notes of planned rows and treats an empty workout_format as standard', async () => {
+    const [day] = await run([
+      {
+        entry_date: '2026-06-01',
+        provider_name: 'Workout Plan',
+        edited: false,
+        session: null,
+        notes: 'planned note',
+        sets: [{ reps: 5, weight: 100 }],
+      },
+      {
+        entry_date: '2026-06-01',
+        workout_format: '',
+        notes: 'real note',
+        sets: [{ reps: 5, weight: 60 }],
+      },
+    ]);
+    expect(day.notes).toBe('real note');
+    expect(day.working_sets).toBe(1);
+  });
+
+  it('merges two entries on one date and joins their notes', async () => {
+    const [day] = await run([
+      {
+        entry_date: '2026-06-01',
+        notes: 'machine  A',
+        sets: [{ reps: 5, weight: 60 }],
+      },
+      {
+        entry_date: '2026-06-01',
+        notes: 'machine A\n',
+        sets: [{ reps: 5, weight: 80 }],
+      },
+      {
+        entry_date: '2026-06-01',
+        notes: 'second',
+        sets: [{ reps: 1, weight: 90 }],
+      },
+    ]);
+    expect(day.working_sets).toBe(3);
+    expect(day.top_set).toEqual({ weight: 90, reps: 1 });
+    expect(day.notes).toBe('machine A | second');
+  });
+
+  it('normalises workout_format: " Standard " counts, "AMRAP" does not', async () => {
+    const [std, amrap] = await run([
+      {
+        entry_date: '2026-06-01',
+        workout_format: ' Standard ',
+        sets: [{ reps: 5, weight: 100 }],
+      },
+      {
+        entry_date: '2026-06-02',
+        workout_format: 'AMRAP',
+        sets: [{ reps: 5, weight: 100 }],
+      },
+    ]);
+    expect(std.working_sets).toBeGreaterThan(0);
+    expect(std.e1rm).toBeDefined();
+    expect(amrap.working_sets).toBe(0);
+    expect(amrap.e1rm).toBeUndefined();
+  });
+
+  it.each([[null], [''], ['STANDARD']])(
+    'counts workout_format %j as standard',
+    async (workout_format) => {
+      const [day] = await run([
+        {
+          entry_date: '2026-06-01',
+          workout_format,
+          sets: [{ reps: 5, weight: 100 }],
+        },
+      ]);
+      expect(day.working_sets).toBeGreaterThan(0);
+    }
+  );
+
+  it('treats a non-numeric weight as 0 everywhere', async () => {
+    const [day] = await run([
+      {
+        entry_date: '2026-06-01',
+        sets: [
+          { reps: 5, weight: 'abc' as never },
+          { reps: 3, weight: 80 },
+        ],
+      },
+    ]);
+    for (const value of [
+      day.max_weight,
+      day.total_volume,
+      day.working_volume,
+      day.top_set.weight,
+    ]) {
+      expect(Number.isFinite(value)).toBe(true);
+    }
+    expect(day.top_set).toEqual({ weight: 80, reps: 3 });
+  });
+
+  it('keys the bodyweight skip on the raw entry modality', async () => {
+    // Matches training_review, which reads the entry's own stored modality:
+    // an entry_modality of null is not bodyweight even if the exercise is.
+    const [day] = await run([
+      {
+        entry_date: '2026-06-01',
+        modality: 'bodyweight_reps',
+        entry_modality: null,
+        sets: [{ reps: 5, weight: 20 }],
+      },
+    ]);
+    expect(day.e1rm).toBe(23.3);
+  });
+
+  it('has no top set for a duration-only day', async () => {
+    const [day] = await run([
+      { entry_date: '2026-06-01', sets: [{ duration: 60 }] },
+    ]);
+    expect(day.top_set).toBeUndefined();
+    expect(day.e1rm).toBeUndefined();
+    expect(day.working_sets).toBe(0);
+  });
+
+  it('keeps a heavier warm-up in max_weight but not in top_set', async () => {
+    const [day] = await run([
+      {
+        entry_date: '2026-06-01',
+        sets: [
+          { reps: 1, weight: 120, set_type: 'warmup' },
+          { reps: 5, weight: 100, set_type: 'Working Set' },
+        ],
+      },
+    ]);
+    expect(day.max_weight).toBe(120);
+    expect(day.top_set).toEqual({ weight: 100, reps: 5 });
+  });
+
+  it('ignores planned rows and interval sessions for top_set but not max_*', async () => {
+    const days = await run([
+      {
+        entry_date: '2026-06-01',
+        provider_name: 'Workout Plan',
+        edited: false,
+        session: null,
+        sets: [{ reps: 5, weight: 100 }],
+      },
+      {
+        entry_date: '2026-06-02',
+        workout_format: 'amrap',
+        sets: [{ reps: 5, weight: 100 }],
+      },
+    ]);
+    for (const day of days) {
+      expect(day.max_weight).toBe(100);
+      expect(day.top_set).toBeUndefined();
+      expect(day.e1rm).toBeUndefined();
+      expect(day.working_sets).toBe(0);
+    }
+  });
+
+  it('truncates long notes to 80 characters', async () => {
+    const [day] = await run([
+      {
+        entry_date: '2026-06-01',
+        notes: 'x'.repeat(200),
+        sets: [{ reps: 5, weight: 60 }],
+      },
+    ]);
+    expect(day.notes).toHaveLength(80);
+    expect(day.notes.endsWith('…')).toBe(true);
   });
 });
 

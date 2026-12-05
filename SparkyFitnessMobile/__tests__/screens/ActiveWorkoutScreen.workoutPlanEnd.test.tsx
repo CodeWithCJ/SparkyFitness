@@ -37,6 +37,7 @@ import type { RootStackScreenProps } from '../../src/types/navigation';
 // the PUT and back. Only the network and cache side-effects are mocked.
 
 jest.mock('../../src/services/api/exerciseApi', () => ({
+  getWorkout: jest.fn(),
   updateWorkout: jest.fn(),
   deleteWorkout: jest.fn(),
 }));
@@ -73,12 +74,6 @@ jest.mock('../../src/hooks/useNavigationActionGuard', () => ({
   })),
 }));
 
-// Keep the real useSupersetBorders; only the rail's rendering is stubbed out.
-jest.mock('../../src/components/ActiveWorkoutRail', () => {
-  const actual = jest.requireActual('../../src/components/ActiveWorkoutRail');
-  return { __esModule: true, ...actual, default: () => null };
-});
-
 jest.mock('../../src/components/ActiveWorkoutHeader', () => {
   const React = require('react');
   const { View } = require('react-native');
@@ -90,14 +85,16 @@ jest.mock('../../src/components/ActiveWorkoutHeader', () => {
   };
 });
 
-// Minimal card stand-ins: the suite completes sets through the store, so the
-// card only needs to render without touching the network.
-jest.mock('../../src/components/ActiveWorkoutExerciseCard', () => {
+// The suite completes sets through the store, so the focus view only needs
+// to render without touching the network.
+jest.mock('../../src/components/ActiveWorkoutFocusView', () => {
   const React = require('react');
   const { View } = require('react-native');
   return {
     __esModule: true,
-    default: (props: any) => <View testID={`card-${props.exercise.id}`} />,
+    default: ({ children }: { children?: React.ReactNode }) => (
+      <View testID="focus-view">{children}</View>
+    ),
   };
 });
 
@@ -116,11 +113,6 @@ jest.mock('../../src/components/RestPeriodSheet', () => {
     default: Component,
   };
 });
-
-jest.mock('../../src/components/WorkoutReorderList', () => ({
-  __esModule: true,
-  default: () => null,
-}));
 
 jest.mock('../../src/components/WorkoutDurationSheet', () => {
   const React = require('react');
@@ -195,6 +187,7 @@ function makeSession(): PresetSessionResponse {
     description: null,
     notes: null,
     source: 'Workout Plan',
+    revision: 1,
     total_duration_minutes: 60,
     activity_details: [],
     exercises: [
@@ -345,13 +338,20 @@ describe('ActiveWorkoutScreen workout-plan end-to-end save', () => {
         const serverSession = JSON.parse(
           JSON.stringify(getStore().session)
         ) as PresetSessionResponse;
-        const sentSet = (
+        const exercises = (
           payload as {
-            exercises: {
+            exercises?: {
               sets: { id?: number; completed_at: string | null }[];
             }[];
           }
-        ).exercises[0].sets[0];
+        ).exercises;
+        // #1995 phase 1: the finish flow stamps the lifecycle end with a
+        // finished_at-only PUT after the final flush; echo the session
+        // unchanged for that call.
+        if (!exercises || exercises.length === 0) {
+          return serverSession;
+        }
+        const sentSet = exercises[0].sets[0];
         sentCompletedAt = sentSet?.completed_at;
         if (sentSet?.completed_at) {
           serverSession.exercises[0].sets[0].completed_at =

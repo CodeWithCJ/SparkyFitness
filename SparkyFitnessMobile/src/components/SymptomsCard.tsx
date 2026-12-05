@@ -14,7 +14,8 @@ import {
   useSymptomFreeDays,
   useSymptomActions,
 } from '../hooks/useSymptoms';
-import { addDays, getTodayDate } from '../utils/dateUtils';
+import { useToday } from '../hooks/useDeviceClock';
+import { addDays } from '../utils/dateUtils';
 import type { RootStackParamList, TabParamList } from '../types/navigation';
 
 type SymptomsCardNavigation = CompositeNavigationProp<
@@ -29,7 +30,7 @@ interface SymptomsCardProps {
 
 export default function SymptomsCard({ navigation, date }: SymptomsCardProps) {
   const { t } = useTranslation();
-  const today = getTodayDate();
+  const today = useToday();
   const selectedDate = date || today;
 
   const [accentPrimary] = useCSSVariable(['--color-accent-primary']) as [

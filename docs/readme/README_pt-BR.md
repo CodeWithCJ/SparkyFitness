@@ -32,13 +32,19 @@ SparkyFitness é uma plataforma auto-hospedada de acompanhamento fitness compost
 - Um servidor backend (API + armazenamento de dados)
 - Um frontend web
 - Apps móveis nativos para iOS e Android
+- Apps complementares para Apple Watch e Wear OS
 
 Ele armazena e gerencia dados de saúde em uma infraestrutura que você controla, sem depender de serviços de terceiros.
+
+## Home Assistant
+
+Mostre as calorias, macros, treinos e mais de hoje no [Home Assistant](https://www.home-assistant.io/) e registre água, medicamentos, escovação e peso a partir das suas automações. É preciso ter um servidor SparkyFitness em execução e uma chave de API. Veja o [guia de configuração](https://codewithcj.github.io/SparkyFitness/features/home-assistant).
 
 ## Principais recursos
 
 - Acompanhamento de nutrição, exercícios, hidratação, sono, jejum, humor e medidas corporais
 - Definição de metas e check-ins diários
+- [Apps para Apple Watch e Wear OS](https://codewithcj.github.io/SparkyFitness/mobile-app/watch-apps): metas, água, peso, jejum, medicamentos, treinos e complicações do mostrador
 - Gráficos interativos e relatórios de longo prazo
 - Vários perfis de usuário e acesso familiar
 - Temas claro e escuro
@@ -71,34 +77,65 @@ A maioria dos apps faz uma coisa só. Um bom app de nutrição custa de US$ 40 a
 
 **[Veja a comparação completa →](https://codewithcj.github.io/SparkyFitness/features/comparison)** — 17 apps nas categorias auto-hospedados, nutrição, especializados e ecossistemas de dispositivos, além de onde cada um deles se sai melhor que nós.
 
-## Integrações de saúde e dispositivos
+## Integrações de saúde, dispositivos e dados
 
-O SparkyFitness pode sincronizar dados de várias plataformas de saúde e fitness:
+O SparkyFitness se integra a plataformas externas, wearables e bancos de dados de referência de saúde, nutrição e fitness:
+
+### Wearables e plataformas de saúde
 
 - **Apple Health** (iOS)
 - **Google Health Connect** (Android)
-- **Google Health API** 
-- **Fitbit**
+- **Google Health API**
 - **Garmin Connect**
-- **Withings**
-- **Polar Flow** 
+- **Fitbit**
+- **Polar Flow**
 - **Oura**
-- **Hevy**
-- **OpenFoodFacts**
-- **USDA**
-- **Fatsecret**
-- **Nutritionix**
-- **Mealie**
-- **Tandoor**
-- **Strava** (parcialmente testado)
+- **Withings**
 - **COROS**
-- **Norish**
-- **Yazio** (usa uma API não oficial)
+- **Amazfit / Zepp** (experimental, via ZeppBridge)
+
+### Treinos e monitoramento de atividades
+
+- **Strava** (parcialmente testado)
+- **Hevy**
+- **Liftosaur**
+- **Intervals.icu**
+
+### Bancos de dados de alimentos e nutrição
+
+Treze provedores estão disponíveis no app: os bancos de dados abaixo (exceto o Nutritionix), mais Mealie e Tandoor em Gerenciadores de receitas.
+
+- **Open Food Facts**
+- **USDA FoodData Central**
+- **CookTool** (ingredientes de referência do USDA)
+- **NutrientGraph** (banco de dados em grafo multilíngue com os conjuntos de dados do USDA e do CIQUAL francês)
+- **food-info.org** (painel de composição de alimentos)
+- **FatSecret**
+- **Nutritionix** (legado; ainda pesquisável onde já há um provedor Nutritionix ativo configurado, não contado entre os 13)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
-- **Free Exercise DB** (Github)
+- **Norish**
+- **Yazio** (usa uma API não oficial)
+
+### Gerenciadores de receitas
+
+- **Mealie**
+- **Tandoor**
+
+### Bibliotecas de exercícios
+
+- **Free Exercise DB** (GitHub)
 - **Wger**
+
+### Suplementos e micronutrientes
+
+- **NIH Dietary Supplement Label Database**
+
+### Rotas e clima
+
+- **Valhalla** (análise de altitude e rotas)
+- **Open-Meteo** (clima histórico e previsão)
 
 As integrações sincronizam automaticamente com o seu servidor SparkyFitness dados de atividade como passos, treinos e sono, além de métricas de saúde como peso e medidas corporais.
 
@@ -110,7 +147,12 @@ O SparkyAI oferece uma interface de conversa para registrar dados e acompanhar s
 - Envie fotos de comida para registrar refeições automaticamente
 - Mantém o histórico da conversa para perguntas de acompanhamento
 
-Observação: os recursos de IA estão atualmente em beta.
+### Provedores de IA compatíveis (BYOK e local)
+
+- **Locais e auto-hospedados**: Ollama, compatíveis com OpenAI (LocalAI, vLLM, LM Studio)
+- **Provedores em nuvem**: OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Mistral, xAI (Grok), Perplexity
+
+Observação: os recursos de IA são totalmente opcionais.
 
 ## Instalação
 

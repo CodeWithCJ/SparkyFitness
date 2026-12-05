@@ -1,0 +1,13 @@
+{
+  "domain": "sparkyfitness",
+  "name": "SparkyFitness",
+  "codeowners": ["@Jerrys-modz"],
+  "config_flow": true,
+  "documentation": "https://github.com/CodeWithCJ/SparkyFitness",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/CodeWithCJ/SparkyFitness/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.2.0"
+}

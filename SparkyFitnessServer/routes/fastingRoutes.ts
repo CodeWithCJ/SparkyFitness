@@ -1,9 +1,13 @@
 import express from 'express';
-import fastingRepository from '../models/fastingRepository.js';
+import fastingRepository, {
+  FASTING_LOG_CLIENT_ID_INDEX,
+} from '../models/fastingRepository.js';
 import fastingPreferencesRepository from '../models/fastingPreferencesRepository.js';
 import fastingAutoCalculationService from '../services/fastingAutoCalculationService.js';
 import moodRepository from '../models/moodRepository.js';
 import { log } from '../config/logging.js';
+import { describeError } from '../utils/errors.js';
+import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import {
   todayInZone,
@@ -11,6 +15,7 @@ import {
   userFastingPreferencesMutatorSchema,
   clampStoredMoodValue,
   instantToDay,
+  clientRequestIdSchema,
 } from '@workspace/shared';
 import { authenticate } from '../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
@@ -125,7 +130,17 @@ router.get('/current', async (req, res) => {
  *               fasting_type:
  *                 type: string
  *                 description: The type of fast (e.g., "Intermittent Fasting").
+ *               client_id:
+ *                 type: string
+ *                 format: uuid
+ *                 description: Optional client-minted UUID for idempotent fast start replays.
  *     responses:
+ *       200:
+ *         description: Idempotent replay of an existing fast created with the same client_id.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/FastingLog'
  *       201:
  *         description: Success starting fast.
  *         content:
@@ -141,7 +156,8 @@ router.get('/current', async (req, res) => {
  */
 router.post('/start', async (req, res) => {
   const userId = req.userId;
-  const { start_time, target_end_time, fasting_type } = req.body;
+  const { start_time, target_end_time, fasting_type, client_id } = req.body;
+  let normalizedClientId: string | null = null;
   try {
     // Validation
     if (!start_time || !fasting_type) {
@@ -149,21 +165,65 @@ router.post('/start', async (req, res) => {
         .status(400)
         .json({ error: 'Start time and fasting type are required' });
     }
+    if (client_id !== undefined && client_id !== null) {
+      const parsedClientId = clientRequestIdSchema.safeParse(client_id);
+      if (!parsedClientId.success) {
+        return res.status(400).json({ error: 'client_id must be a UUID.' });
+      }
+      normalizedClientId = parsedClientId.data;
+    }
+    if (normalizedClientId) {
+      const existing = await fastingRepository.findFastingLogByClientId(
+        userId,
+        normalizedClientId
+      );
+      if (existing) {
+        return res.status(200).json(existing);
+      }
+    }
     // Check if there is already an active fast
     const activeFast = await fastingRepository.getCurrentFast(userId);
     if (activeFast) {
+      if (normalizedClientId) {
+        const racedExisting = await fastingRepository.findFastingLogByClientId(
+          userId,
+          normalizedClientId
+        );
+        if (racedExisting) {
+          return res.status(200).json(racedExisting);
+        }
+      }
       return res.status(400).json({ error: 'There is already an active fast' });
     }
     const newFast = await fastingRepository.createFastingLog(
       userId,
       start_time,
       target_end_time,
-      fasting_type
+      fasting_type,
+      normalizedClientId
     );
     res.status(201).json(newFast);
   } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    log('error', `Error starting fast: ${error.message}`);
+    if (
+      normalizedClientId &&
+      isUniqueViolationOn(error, FASTING_LOG_CLIENT_ID_INDEX)
+    ) {
+      try {
+        const winner = await fastingRepository.findFastingLogByClientId(
+          userId,
+          normalizedClientId
+        );
+        if (winner) {
+          return res.status(200).json(winner);
+        }
+      } catch (lookupError) {
+        log(
+          'error',
+          `Error recovering fasting log after client_id conflict: ${describeError(lookupError)}`
+        );
+      }
+    }
+    log('error', `Error starting fast: ${describeError(error)}`);
     res.status(500).json({ error: 'Failed to start fast' });
   }
 });
@@ -188,12 +248,18 @@ router.post('/start', async (req, res) => {
  *             properties:
  *               id:
  *                 type: string
- *                 format: uuid
- *                 description: The ID of the fast to end.
+ *                 description: The ID of the fast to end (UUID or auto-* identifier).
  *               start_time:
  *                 type: string
  *                 format: date-time
  *                 description: Optional start time to override.
+ *               target_end_time:
+ *                 type: string
+ *                 format: date-time
+ *                 description: Optional target end time of the fast.
+ *               fasting_type:
+ *                 type: string
+ *                 description: Optional fasting protocol (e.g. 16:8).
  *               end_time:
  *                 type: string
  *                 format: date-time
@@ -225,7 +291,8 @@ router.post('/start', async (req, res) => {
 // End an active fast
 router.post('/end', async (req, res) => {
   const userId = req.userId;
-  const { id, start_time, end_time, mood } = req.body; // mood: { value, notes }
+  const { id, start_time, end_time, target_end_time, fasting_type, mood } =
+    req.body; // mood: { value, notes }
   if (!id || !end_time) {
     return res.status(400).json({ error: 'Fast ID and end time are required' });
   }
@@ -241,18 +308,37 @@ router.post('/end', async (req, res) => {
     }
   }
   try {
-    if (id === 'auto-current') {
+    if (!id || typeof id !== 'string') {
+      return res.status(400).json({ error: 'Valid fast id is required' });
+    }
+    if (id.startsWith('auto-eating-window-')) {
+      return res
+        .status(400)
+        .json({ error: 'Cannot end an eating window as a fast' });
+    }
+    const isAutoFast = id === 'auto-current' || id.startsWith('auto-');
+    if (isAutoFast) {
       const tz = await loadUserTimezone(userId);
       const activeAuto = await fastingAutoCalculationService.getCurrentAutoFast(
         userId,
         tz
       );
-      if (!activeAuto) {
+      if (!activeAuto && !start_time) {
         return res.status(404).json({ error: 'Fast not found' });
       }
 
-      const startUsed = start_time || activeAuto.start_time;
-      if (new Date(startUsed) > new Date(end_time)) {
+      const startUsed = start_time || activeAuto?.start_time;
+      if (!startUsed) {
+        return res.status(400).json({ error: 'Start time is required' });
+      }
+      const startTimeMs = new Date(startUsed).getTime();
+      const endTimeMs = new Date(end_time).getTime();
+      if (isNaN(startTimeMs) || isNaN(endTimeMs)) {
+        return res
+          .status(400)
+          .json({ error: 'Valid start_time and end_time are required' });
+      }
+      if (startTimeMs > endTimeMs) {
         return res
           .status(400)
           .json({ error: 'start_time must be before end_time' });
@@ -260,12 +346,10 @@ router.post('/end', async (req, res) => {
 
       const durationMinutes = Math.max(
         0,
-        Math.round(
-          (new Date(end_time).getTime() - new Date(startUsed).getTime()) / 60000
-        )
+        Math.round((endTimeMs - startTimeMs) / 60000)
       );
-      const targetEnd = activeAuto.target_end_time || null;
-      const fastingType = activeAuto.fasting_type || '16:8';
+      const targetEnd = target_end_time || activeAuto?.target_end_time || null;
+      const fastingType = fasting_type || activeAuto?.fasting_type || '16:8';
 
       const completed = await fastingRepository.createCompletedFast(
         userId,
@@ -283,7 +367,30 @@ router.post('/end', async (req, res) => {
         mood?.notes,
         end_time
       );
-      return res.json(completed);
+      let resultFast = completed;
+      if (!resultFast) {
+        const existing = await fastingRepository.findFastNearStartTime(
+          userId,
+          new Date(startUsed),
+          60
+        );
+        if (existing) {
+          if (existing.status === 'ACTIVE') {
+            resultFast = await fastingRepository.endFast(
+              existing.id,
+              userId,
+              end_time,
+              durationMinutes
+            );
+          } else {
+            resultFast = await fastingRepository.getFastingById(
+              existing.id,
+              userId
+            );
+          }
+        }
+      }
+      return res.json(resultFast);
     }
 
     const fast = await fastingRepository.getFastingById(id, userId);

@@ -3,8 +3,17 @@ import express, {
   type Request,
   type Response,
 } from 'express';
+import { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
 import reportService from '../services/reportService.js';
+import trainingCalendarService from '../services/trainingCalendarService.js';
+import { CalendarEntryLimitError } from '../utils/errors.js';
+import {
+  daysBetween,
+  isDayString,
+  MAX_TRAINING_CALENDAR_DAYS,
+  trainingCalendarQuerySchema,
+} from '@workspace/shared';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 const router = express.Router();
 /**
@@ -338,6 +347,61 @@ router.get('/training-consistency', authenticate, async (req, res, next) => {
   }
 });
 /**
+ * @swagger
+ * /reports/strength-volume:
+ *   get:
+ *     summary: Get weekly hard sets per muscle (this and last week) against a target range, and a deload suggestion
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: userId
+ *         schema: { type: 'string', format: 'uuid' }
+ *     responses:
+ *       200:
+ *         description: Read-only; nothing is changed by the suggestion.
+ */
+router.get('/strength-volume', authenticate, async (req, res, next) => {
+  const parsedQuery = z
+    .object({ userId: z.string().uuid().optional() })
+    .safeParse(req.query);
+  if (!parsedQuery.success) {
+    return res.status(400).json({ error: 'userId must be a valid UUID.' });
+  }
+  const { userId } = parsedQuery.data;
+  const targetUserId = userId || req.userId;
+  if (!targetUserId) {
+    return res.status(400).json({ error: 'Target User ID is required.' });
+  }
+  const actorId = req.authenticatedUserId || req.userId;
+  // Checked against the effective target, not only an explicit userId: a
+  // delegate acting as another user (req.userId) has the reports permission
+  // verified too, while reading one's own data stays allowed.
+  if (targetUserId !== actorId) {
+    const hasPermission = await canAccessUserData(
+      targetUserId,
+      'reports',
+      actorId
+    );
+    if (!hasPermission) {
+      return res.status(403).json({
+        error:
+          'Forbidden: You do not have permission to view reports for this user.',
+      });
+    }
+  }
+  try {
+    const data = await reportService.getStrengthVolume(
+      req.userId,
+      String(targetUserId)
+    );
+    res.status(200).json(data);
+  } catch (error) {
+    next(error);
+  }
+});
+/**
  * A GET report keyed on `?userId=`: checks the `reports` permission for another
  * user's data, then answers with `load(authenticatedUser, targetUser)`.
  */
@@ -410,6 +474,81 @@ router.get(
   authenticate,
   ownReportHandler(reportService.getFitnessFatigue)
 );
+/**
+ * @swagger
+ * /reports/training-calendar:
+ *   get:
+ *     summary: Get planned against completed training for a range of days, with load per sport
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: start
+ *         required: true
+ *         schema: { type: 'string', format: 'date' }
+ *       - in: query
+ *         name: end
+ *         required: true
+ *         schema: { type: 'string', format: 'date' }
+ *       - in: query
+ *         name: userId
+ *         schema: { type: 'string', format: 'uuid' }
+ *     responses:
+ *       200:
+ *         description: Planned items (run program, workout plans) with a status, completed diary workouts, weekly totals and training load per sport group.
+ *       400:
+ *         description: Missing or invalid range (at most 120 days), or a range with more workouts than one request reads.
+ */
+router.get('/training-calendar', authenticate, async (req, res, next) => {
+  const parsed = trainingCalendarQuerySchema.safeParse(req.query);
+  if (
+    !parsed.success ||
+    !isDayString(parsed.data.start) ||
+    !isDayString(parsed.data.end) ||
+    daysBetween(parsed.data.start, parsed.data.end) >=
+      MAX_TRAINING_CALENDAR_DAYS
+  ) {
+    return res.status(400).json({
+      error: `A start and end day (YYYY-MM-DD) at most ${MAX_TRAINING_CALENDAR_DAYS} days apart are required.`,
+    });
+  }
+  const { start, end, userId } = parsed.data;
+  const authenticatedUserId = req.authenticatedUserId || req.userId;
+  const targetUserId = userId || req.userId;
+  if (!targetUserId || !authenticatedUserId) {
+    return res.status(400).json({ error: 'Target User ID is required.' });
+  }
+  // Check against the signed-in person, not the switched-to account, so a
+  // delegate acting as the owner is still held to their own grant.
+  if (String(targetUserId) !== authenticatedUserId) {
+    const hasPermission = await canAccessUserData(
+      String(targetUserId),
+      'reports',
+      authenticatedUserId
+    );
+    if (!hasPermission) {
+      return res.status(403).json({
+        error:
+          'Forbidden: You do not have permission to view reports for this user.',
+      });
+    }
+  }
+  try {
+    const data = await trainingCalendarService.getTrainingCalendar(
+      authenticatedUserId,
+      String(targetUserId),
+      start,
+      end
+    );
+    res.status(200).json(data);
+  } catch (error) {
+    if (error instanceof CalendarEntryLimitError) {
+      return res.status(400).json({ error: error.message });
+    }
+    next(error);
+  }
+});
 /**
  * @swagger
  * /reports/run-estimates:

@@ -10,7 +10,12 @@ import {
   CopySelectedFoodEntriesFromUserBodySchema,
   CopyReviewedFoodEntriesToUserBodySchema,
   CopySelectedFoodEntriesToUserBodySchema,
+  clientRequestIdSchema,
   isEntryTimeString,
+  isValidCookedQuantity,
+  lastCookedFoodEntryQuerySchema,
+  moveDiaryEntriesBodySchema,
+  type LastCookedFoodEntryResponse,
 } from '@workspace/shared';
 import {
   uploadImages,
@@ -69,6 +74,27 @@ function registerActorScopedCopyRoute<T extends { familyUserId: string }>(
     }
   });
 }
+
+router.post('/move', authenticate, async (req, res, next) => {
+  const parsed = moveDiaryEntriesBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'Invalid diary move',
+      details: parsed.error.flatten(),
+    });
+    return;
+  }
+
+  try {
+    const userId = req.userId;
+    const actorId = req.originalUserId || req.authenticatedUserId || userId;
+    await foodEntryService.moveDiaryEntries(userId, actorId, parsed.data);
+    clearUserTdeeCache(userId);
+    res.sendStatus(204);
+  } catch (error) {
+    next(error);
+  }
+});
 
 /**
  * @swagger
@@ -177,7 +203,7 @@ router.post('/import-from-csv', authenticate, async (req, res, next) => {
  *   post:
  *     summary: Create a new food entry
  *     tags: [Nutrition & Meals]
- *     description: Adds a new food entry to the user's diary for a specific meal and date.
+ *     description: Adds a new food entry to the user's diary for a specific meal and date. An optional `client_id` (UUID) makes the call idempotent. A repeat with the same id returns the entry the first call created.
  *     requestBody:
  *       required: true
  *       content:
@@ -213,6 +239,24 @@ router.post(
       ) {
         return res.status(400).json({
           error: 'entry_time must be in HH:MM (24h) format.',
+        });
+      }
+      if (
+        req.body.cooked_quantity !== undefined &&
+        !isValidCookedQuantity(req.body.cooked_quantity)
+      ) {
+        return res.status(400).json({
+          error: 'cooked_quantity must be a positive number or null.',
+        });
+      }
+
+      if (
+        req.body.client_id !== undefined &&
+        req.body.client_id !== null &&
+        !clientRequestIdSchema.safeParse(req.body.client_id).success
+      ) {
+        return res.status(400).json({
+          error: 'client_id must be a UUID.',
         });
       }
 
@@ -1020,6 +1064,14 @@ router.put(
         error: 'entry_time must be in HH:MM (24h) format.',
       });
     }
+    if (
+      req.body.cooked_quantity !== undefined &&
+      !isValidCookedQuantity(req.body.cooked_quantity)
+    ) {
+      return res.status(400).json({
+        error: 'cooked_quantity must be a positive number or null.',
+      });
+    }
     try {
       const updatedEntry = await foodEntryService.updateFoodEntry(
         req.userId,
@@ -1168,6 +1220,66 @@ router.get(
         // @ts-expect-error TS(2571): Object is of type 'unknown'.
         return res.status(403).json({ error: error.message });
       }
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
+ * /food-entries/last-cooked:
+ *   get:
+ *     summary: Get the most recent cooked entry of a food
+ *     tags: [Nutrition & Meals]
+ *     description: Returns the person's most recent diary entry of a food that was weighed cooked (cooked_quantity set), so the add form can pre-fill the batch yield (cooked_quantity / quantity). Components of logged meals are not considered.
+ *     parameters:
+ *       - in: query
+ *         name: food_id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: query
+ *         name: userId
+ *         required: false
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: Diary owner when acting for another user.
+ *     responses:
+ *       200:
+ *         description: The entry, or null when the food was never logged cooked.
+ *       400:
+ *         description: Invalid query.
+ *       403:
+ *         description: User does not have permission to access this resource.
+ */
+router.get(
+  '/last-cooked',
+  authenticate,
+  checkPermissionMiddleware('diary'),
+  async (req, res, next) => {
+    const parsed = lastCookedFoodEntryQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'food_id must be a valid UUID.' });
+    }
+    const { food_id: foodId, userId } = parsed.data;
+    const targetUserId = userId ?? req.userId;
+    try {
+      if (userId && userId !== req.userId) {
+        const hasPermission = await canAccessUserData(
+          userId,
+          'diary',
+          req.originalUserId || req.userId
+        );
+        if (!hasPermission) return res.status(403).json({ error: 'Forbidden' });
+      }
+      const entry = await foodEntryService.getLastCookedFoodEntry(
+        targetUserId,
+        foodId
+      );
+      const body: LastCookedFoodEntryResponse = { entry };
+      res.status(200).json(body);
+    } catch (error) {
       next(error);
     }
   }
@@ -1441,7 +1553,10 @@ router.post(
       } catch (persistError) {
         // The files are already out of staging, so cleanupStagedImages can no
         // longer reach them; remove them here or they leak permanently.
-        await removeOrphanedImages(uploadedPaths, []);
+        await removeOrphanedImages(uploadedPaths, [], {
+          domain: 'food_entries',
+          entityId: id,
+        });
         throw persistError;
       }
 

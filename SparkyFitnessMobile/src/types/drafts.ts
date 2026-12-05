@@ -65,12 +65,19 @@ export interface WorkoutDraftExercise {
   equipmentBrand?: string | null;
   /** Within-session per-set ramp, kg (negative ramps down). Null = off. */
   rampIncrement?: number | null;
+  /** Failure handling and AMRAP bonus (#3834). Null = off / default. */
+  failuresAllowed?: number | null;
+  deloadPercent?: number | null;
+  amrapBonusReps?: number | null;
+  amrapBonusMultiplier?: number | null;
 }
 
 export interface WorkoutDraft {
   type: 'workout';
   name: string;
   nameManuallySet?: boolean;
+  /** Set by the reducer once an edit form has been filled from its session. */
+  populatedFromSession?: boolean;
   description?: string;
   entryDate: string;
   notes?: string;

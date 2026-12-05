@@ -23,11 +23,12 @@
       },
       "autoIncrement": true,
       "android": {
-        "buildType": "app-bundle"
+        "buildType": "app-bundle",
+        "gradleCommand": ":app:bundleRelease --no-parallel --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process -PreactNativeArchitectures=armeabi-v7a,arm64-v8a"
       },
       "ios": {
         "resourceClass": "medium",
-        "image": "macos-tahoe-26.6-xcode-27.0"
+        "image": "macos-tahoe-26.6-xcode-27.2"
       }
     },
     "wearos": {
@@ -50,7 +51,7 @@
     },
     "wearos": {
       "android": {
-        "track": "wear:alpha"
+        "track": "wear:WearAlpha"
       }
     }
   }

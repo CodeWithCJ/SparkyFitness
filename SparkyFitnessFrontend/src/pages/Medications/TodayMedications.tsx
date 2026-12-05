@@ -27,10 +27,11 @@ import {
   localDateTimeToUtc,
   utcToLocalDateTimeInput,
   visibleDoseCards,
-  formatDose,
+  formatDoseWithTotal,
   INJECTION_SITES,
   type MedSubtype,
   type SharedScheduleRule,
+  type MedicationWithMeal,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -59,6 +60,7 @@ import {
 } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { formatTimeOfDayString } from '@/utils/timeFormatters';
+import { translateMealRelation } from './medicationUtils';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import {
@@ -270,7 +272,10 @@ export default function TodayMedications({
                 entry &&
                 (entry.status === 'taken' || entry.status === 'skipped');
               const isSnoozed = entry && entry.status === 'snoozed';
-              const doseLabel = formatDose(due.medication, due.schedule);
+              const doseLabel = formatDoseWithTotal(
+                due.medication,
+                due.schedule
+              );
 
               return (
                 <div
@@ -327,6 +332,16 @@ export default function TodayMedications({
                               )
                             : t('medications.schedule.anyTime', 'Any time')}
                         </span>
+                        {due.schedule.with_meal && (
+                          <>
+                            <span>•</span>
+                            <span className="font-medium text-foreground">
+                              {translateMealRelation(
+                                due.schedule.with_meal as MedicationWithMeal
+                              )}
+                            </span>
+                          </>
+                        )}
                       </div>
                       {!isLogged && (
                         <Input
@@ -450,7 +465,7 @@ export default function TodayMedications({
                           {med.display_name || med.name}
                         </p>
                         <p className="text-[10px] text-muted-foreground">
-                          {formatDose(med) ?? med.type_id}
+                          {formatDoseWithTotal(med) ?? med.type_id}
                         </p>
                       </div>
                     </div>

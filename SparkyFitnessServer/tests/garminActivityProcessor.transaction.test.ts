@@ -1,9 +1,11 @@
 import { vi, beforeEach, describe, it, expect } from 'vitest';
 
-// processActivitiesAndWorkouts owns one transaction around the range delete
-// and every re-created entry. Before that, the delete committed on its own
+// processActivitiesAndWorkouts owns one transaction around every written
+// entry and the range cleanup. Before that, the delete committed on its own
 // connection first, so a failure part-way through the re-creates wiped the
-// user's whole synced range until the next successful sync.
+// user's whole synced range until the next successful sync. The cleanup now
+// runs after the writes and keeps the rows they wrote or updated, so a
+// re-sent activity keeps its entry and what the person edited on it (#3467).
 
 const { clientQuery, clientRelease, fakeClient } = vi.hoisted(() => {
   const clientQuery = vi.fn().mockResolvedValue({ rows: [] });
@@ -20,6 +22,7 @@ vi.mock('../db/poolManager.js', () => ({
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../models/exerciseEntry.js', () => ({
+  acquireExerciseEntrySyncLockWithClient: vi.fn(),
   default: {
     deleteExerciseEntriesByEntrySourceAndDateWithClient: vi.fn(),
     _createExerciseEntryWithClient: vi.fn(),
@@ -41,12 +44,16 @@ vi.mock('../models/workoutPresetRepository.js', () => ({
 vi.mock('../models/activityDetailsRepository.js', () => ({
   default: {
     _createActivityDetailWithClient: vi.fn(),
+    _deleteActivityDetailsByEntryIdAndProviderWithClient: vi.fn(),
   },
 }));
 vi.mock('../models/workoutTelemetryRepository.js', () => ({
   _bulkInsertExerciseEntryLapsWithClient: vi.fn(),
+  _deleteExerciseEntryLapsWithClient: vi.fn(),
+  _deleteExerciseEntryGpsPointsWithClient: vi.fn(),
   _bulkInsertExerciseEntryGpsPointsWithClient: vi.fn(),
   _bulkInsertExerciseEntryHrZonesWithClient: vi.fn(),
+  _replaceExerciseEntryHrZonesWithClient: vi.fn(),
 }));
 vi.mock('../services/garmin/garminExerciseMapper.js', () => ({
   getOrCreateGarminExercise: vi
@@ -100,7 +107,7 @@ beforeEach(() => {
 });
 
 describe('processActivitiesAndWorkouts transaction boundary', () => {
-  it('runs the range deletes and re-creates on one client between BEGIN and COMMIT', async () => {
+  it('writes first, then cleans up the range keeping what it wrote, on one client between BEGIN and COMMIT', async () => {
     const result = await processActivitiesAndWorkouts(
       UID,
       { activities: [simpleActivity] },
@@ -119,7 +126,10 @@ describe('processActivitiesAndWorkouts transaction boundary', () => {
       '2026-08-01',
       '2026-08-02',
       'garmin',
-      'Active Calories'
+      'Active Calories',
+      undefined,
+      undefined,
+      ['entry-1']
     );
     expect(
       exercisePresetEntryRepository.deleteExercisePresetEntriesByEntrySourceAndDateWithClient
@@ -128,21 +138,93 @@ describe('processActivitiesAndWorkouts transaction boundary', () => {
       UID,
       '2026-08-01',
       '2026-08-02',
-      'garmin'
+      'garmin',
+      []
     );
     expect(
       exerciseEntryRepository._createExerciseEntryWithClient
     ).toHaveBeenCalledWith(
       fakeClient,
       UID,
-      expect.objectContaining({ exercise_id: 'exercise-1' }),
+      expect.objectContaining({ exercise_id: 'exercise-1', source_id: '42' }),
       UID,
       'garmin'
     );
+    // The write runs before the cleanup, so the cleanup can keep it.
+    const createOrder = vi.mocked(
+      exerciseEntryRepository._createExerciseEntryWithClient
+    ).mock.invocationCallOrder[0];
+    const deleteOrder = vi.mocked(
+      exerciseEntryRepository.deleteExerciseEntriesByEntrySourceAndDateWithClient
+    ).mock.invocationCallOrder[0];
+    expect(createOrder).toBeLessThan(deleteOrder);
     expect(clientRelease).toHaveBeenCalled();
   });
 
-  it('rolls the delete back when a re-create fails, instead of leaving the range wiped', async () => {
+  it('replaces the activity detail instead of adding another copy', async () => {
+    await processActivitiesAndWorkouts(
+      UID,
+      { activities: [simpleActivity] },
+      '2026-08-01',
+      '2026-08-02',
+      'UTC'
+    );
+
+    expect(
+      activityDetailsRepository._deleteActivityDetailsByEntryIdAndProviderWithClient
+    ).toHaveBeenCalledWith(
+      fakeClient,
+      UID,
+      'entry-1',
+      'garmin',
+      'full_activity_data'
+    );
+    expect(
+      activityDetailsRepository._createActivityDetailWithClient
+    ).toHaveBeenCalledWith(
+      fakeClient,
+      expect.objectContaining({
+        exercise_entry_id: 'entry-1',
+        detail_type: 'full_activity_data',
+      })
+    );
+  });
+
+  it('deletes nothing when the payload carries no list of activities', async () => {
+    await processActivitiesAndWorkouts(UID, {}, '2026-08-01', '2026-08-02');
+
+    expect(
+      exerciseEntryRepository.deleteExerciseEntriesByEntrySourceAndDateWithClient
+    ).not.toHaveBeenCalled();
+    expect(
+      exercisePresetEntryRepository.deleteExercisePresetEntriesByEntrySourceAndDateWithClient
+    ).not.toHaveBeenCalled();
+  });
+
+  it('still clears the range when Garmin reports no activities for it', async () => {
+    await processActivitiesAndWorkouts(
+      UID,
+      { activities: [] },
+      '2026-08-01',
+      '2026-08-02'
+    );
+
+    expect(
+      exerciseEntryRepository.deleteExerciseEntriesByEntrySourceAndDateWithClient
+    ).toHaveBeenCalledWith(
+      fakeClient,
+      UID,
+      '2026-08-01',
+      '2026-08-02',
+      'garmin',
+      'Active Calories',
+      undefined,
+      undefined,
+      []
+    );
+  });
+
+  it('rolls back and deletes nothing when a write fails, instead of leaving the range wiped', async () => {
     vi.mocked(
       exerciseEntryRepository._createExerciseEntryWithClient
     ).mockRejectedValue(new Error('insert blew up'));
@@ -161,16 +243,10 @@ describe('processActivitiesAndWorkouts transaction boundary', () => {
     expect(statements).toContain('BEGIN');
     expect(statements).toContain('ROLLBACK');
     expect(statements).not.toContain('COMMIT');
+    // The cleanup runs only after every write succeeded.
     expect(
       exerciseEntryRepository.deleteExerciseEntriesByEntrySourceAndDateWithClient
-    ).toHaveBeenCalledWith(
-      fakeClient,
-      UID,
-      '2026-08-01',
-      '2026-08-02',
-      'garmin',
-      'Active Calories'
-    );
+    ).not.toHaveBeenCalled();
     expect(clientRelease).toHaveBeenCalled();
   });
 

@@ -78,6 +78,8 @@ jest.mock('recharts', () => {
     <div>{children}</div>
   );
   return {
+    useXAxisScale: () => undefined,
+    usePlotArea: () => undefined,
     ResponsiveContainer: Passthrough,
     ScatterChart: Passthrough,
     LineChart: Passthrough,
@@ -459,7 +461,7 @@ describe('CompareSinceChart', () => {
     expect(screen.getByText('Mood: 7.0')).toBeInTheDocument();
   });
 
-  test('past 120 days the axis names months with their year', () => {
+  test('uses day or month axis labels without years', () => {
     mockFormatDate = (d, format) => `${format}:${d}`;
     const { unmount } = render(
       <CompareSinceChart response={sinceResponse('mood', 70)} />
@@ -476,7 +478,7 @@ describe('CompareSinceChart', () => {
       since: { ...long.result.since!, from: '2026-04-01', to: '2026-06-30' },
     };
     render(<CompareSinceChart response={long} />);
-    expect(xAxis.tickFormatter?.(0)).toBe('MMM yyyy:2026-01-01');
+    expect(xAxis.tickFormatter?.(0)).toBe('MMM:2026-01-01');
   });
 
   test('says nothing was logged when no day has a value', () => {

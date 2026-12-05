@@ -53,6 +53,14 @@ jest.mock('../../src/hooks/useTrainingConsistency', () => ({
   }),
 }));
 
+jest.mock('../../src/hooks/useStrengthVolume', () => ({
+  useStrengthVolume: () => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+  }),
+}));
+
 const mockTrainingLoad = jest.fn();
 jest.mock('../../src/hooks/useTrainingLoad', () => ({
   useTrainingLoad: () => mockTrainingLoad(),
@@ -74,6 +82,13 @@ jest.mock('../../src/hooks/useFitnessFatigue', () => ({
 const mockUsePaceZones = jest.fn();
 jest.mock('../../src/hooks/usePaceZones', () => ({
   usePaceZones: (...args: unknown[]) => mockUsePaceZones(...args),
+}));
+jest.mock('../../src/hooks/useTrainingCalendar', () => ({
+  useTrainingCalendar: () => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+  }),
 }));
 jest.mock('../../src/hooks/useCardioSessions', () => ({
   useCardioSessions: jest.fn(),
@@ -551,6 +566,8 @@ describe('ExerciseStatisticsScreen', () => {
     const screen = render(<ExerciseStatisticsScreen {...props} />);
     expect(screen.getByText('No workouts in this range')).toBeTruthy();
     expect(screen.getAllByTestId('training-load-bar')).toHaveLength(4);
+    // The load by sport card has its own window too, so an empty range keeps it.
+    expect(screen.getByText('Load by Sport')).toBeTruthy();
   });
 
   it('keeps showing cached stats when a refetch fails', () => {

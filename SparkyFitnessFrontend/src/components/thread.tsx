@@ -5,10 +5,15 @@ import {
 } from '@/components/attachment';
 import { MarkdownText } from '@/components/markdown-text';
 import { Reasoning } from '@/components/reasoning';
-import { ASK_USER_TOOL_NAME } from '@workspace/shared';
+import { ASK_USER_TOOL_NAME, readChatCoachMessage } from '@workspace/shared';
 import { AskUserToolUI } from '@/components/ai/AskUserToolUI';
 import { FoodPhotoEstimateToolUI } from '@/components/ai/FoodPhotoEstimateToolUI';
 import { ToolFallback } from '@/components/tool-fallback';
+import { ApprovalCard } from '@/components/ai/ApprovalCard';
+import { OutsideSourceLine } from '@/components/ai/OutsideSourceLine';
+import { CoachMessageHeader } from '@/components/ai/CoachMessageHeader';
+import { CoachMessageFooter } from '@/components/ai/CoachMessageFooter';
+import { useCoachTemplateText } from '@/hooks/Coaches/useCoachTemplateText';
 import { TooltipIconButton } from '@/components/tooltip-icon-button';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -28,6 +33,7 @@ import {
 import type {
   AssistantRuntime,
   SourceMessagePartProps,
+  ToolCallMessagePartComponent,
 } from '@assistant-ui/react';
 import { getThreadMessageTokenUsage } from '@assistant-ui/react-ai-sdk';
 import { useChatbotVisibility } from '@/contexts/ChatbotVisibilityContext';
@@ -53,21 +59,28 @@ import { VoiceInputControl } from '@/components/ai/VoiceInputControl';
 
 interface ThreadProps {
   runtime?: AssistantRuntime;
+  onClearChat?: () => void;
   welcome?: { message?: string };
+  /** Shows the messages without a composer (no AI provider to answer with). */
+  readOnly?: boolean;
 }
 
-export const Thread: FC<ThreadProps> = ({ runtime }) => {
+export const Thread: FC<ThreadProps> = ({ runtime, onClearChat, readOnly }) => {
   if (runtime) {
     return (
       <AssistantRuntimeProvider runtime={runtime}>
-        <ThreadInner />
+        <ThreadInner onClearChat={onClearChat} readOnly={readOnly} />
       </AssistantRuntimeProvider>
     );
   }
-  return <ThreadInner />;
+  return <ThreadInner onClearChat={onClearChat} readOnly={readOnly} />;
 };
 
-const ThreadInner: FC = () => {
+const ThreadInner: FC<{ onClearChat?: () => void; readOnly?: boolean }> = ({
+  onClearChat,
+  readOnly,
+}) => {
+  const { t } = useTranslation();
   return (
     <ThreadPrimitive.Root
       className="aui-root aui-thread-root bg-background @container flex h-full flex-col"
@@ -92,14 +105,23 @@ const ThreadInner: FC = () => {
             className="mb-10 flex flex-col gap-y-8 empty:hidden"
           >
             <ThreadPrimitive.Messages>
-              {() => <ThreadMessage />}
+              {() => <ThreadMessage onClearChat={onClearChat} />}
             </ThreadPrimitive.Messages>
           </div>
 
           <ThreadPrimitive.ViewportFooter className="aui-thread-viewport-footer bg-background sticky bottom-0 mt-auto flex flex-col gap-4 overflow-visible pb-4 md:pb-6">
             <ThreadScrollToBottom />
             <SessionTokenUsage />
-            <Composer />
+            {readOnly ? (
+              <p className="rounded-md border p-3 text-sm text-muted-foreground">
+                {t(
+                  'coaches.thread.readOnly',
+                  'Add an AI provider in Settings to reply to your coaches.'
+                )}
+              </p>
+            ) : (
+              <Composer />
+            )}
           </ThreadPrimitive.ViewportFooter>
         </div>
       </ThreadPrimitive.Viewport>
@@ -107,13 +129,13 @@ const ThreadInner: FC = () => {
   );
 };
 
-const ThreadMessage: FC = () => {
+const ThreadMessage: FC<{ onClearChat?: () => void }> = ({ onClearChat }) => {
   const role = useAuiState((s) => s.message.role);
   const isEditing = useAuiState((s) => s.message.composer.isEditing);
 
   if (isEditing) return <EditComposer />;
   if (role === 'user') return <UserMessage />;
-  return <AssistantMessage />;
+  return <AssistantMessage onClearChat={onClearChat} />;
 };
 
 const ThreadScrollToBottom: FC = () => {
@@ -186,6 +208,18 @@ const ThreadSuggestionItem: FC<{ prompt: string }> = ({ prompt }) => {
 const Composer: FC = () => {
   const { t, i18n } = useTranslation();
   const aui = useAui();
+  const pendingApproval = useAuiState(
+    (state) =>
+      state.thread.messages
+        .at(-1)
+        ?.content.some(
+          (part) =>
+            part.type === 'tool-call' &&
+            part.approval &&
+            part.approval.approved === undefined &&
+            !part.approval.resolution
+        ) ?? false
+  );
   const running = useAuiState((state) => state.thread.isRunning);
   const { data: preferences } = useUserAIPreferences();
   const voiceEnabled =
@@ -210,6 +244,11 @@ const Composer: FC = () => {
         }
       }}
     >
+      {pendingApproval && (
+        <p className="text-sm text-muted-foreground px-3">
+          {t('chat.approval.composerHint')}
+        </p>
+      )}
       <ComposerPrimitive.AttachmentDropzone asChild>
         <div
           data-slot="aui_composer-shell"
@@ -476,7 +515,13 @@ const FoodResearchSource: FC<SourceMessagePartProps> = ({ url, title }) => {
   );
 };
 
-const AssistantMessage: FC = () => {
+const ApprovalToolFallback: ToolCallMessagePartComponent = (props) =>
+  props.approval ? <ApprovalCard {...props} /> : <ToolFallback {...props} />;
+
+const AssistantMessage: FC<{ onClearChat?: () => void }> = ({
+  onClearChat,
+}) => {
+  const templateText = useCoachTemplateText();
   return (
     <MessagePrimitive.Root
       data-slot="aui_assistant-message-root"
@@ -487,20 +532,32 @@ const AssistantMessage: FC = () => {
         data-slot="aui_assistant-message-content"
         className="text-foreground px-2 leading-relaxed wrap-break-word"
       >
-        <MessagePrimitive.Parts
-          components={{
-            Text: MarkdownText,
-            Reasoning: Reasoning,
-            Source: FoodResearchSource,
-            tools: {
-              by_name: {
-                [ASK_USER_TOOL_NAME]: AskUserToolUI,
-                sparky_analyze_food_image: FoodPhotoEstimateToolUI,
+        <CoachMessageHeader />
+        {templateText ? (
+          <p>{templateText}</p>
+        ) : (
+          <MessagePrimitive.Parts
+            components={{
+              Text: MarkdownText,
+              Reasoning: Reasoning,
+              Source: FoodResearchSource,
+              tools: {
+                by_name: {
+                  [ASK_USER_TOOL_NAME]: AskUserToolUI,
+                  sparky_analyze_food_image: (props) =>
+                    props.approval ? (
+                      <ApprovalCard {...props} />
+                    ) : (
+                      <FoodPhotoEstimateToolUI {...props} />
+                    ),
+                },
+                Fallback: ApprovalToolFallback,
               },
-              Fallback: ToolFallback,
-            },
-          }}
-        />
+            }}
+          />
+        )}
+        <CoachMessageFooter />
+        <OutsideSourceLine onClearChat={onClearChat} />
         <MessageError />
       </div>
 
@@ -518,6 +575,10 @@ const AssistantMessage: FC = () => {
 
 const AssistantActionBar: FC = () => {
   const { t } = useTranslation();
+  // A coach's message answers a check-in, so asking the model to redo it makes no sense.
+  const isCoachMessage = useAuiState(
+    (s) => readChatCoachMessage(s.message.metadata) !== null
+  );
   return (
     <ActionBarPrimitive.Root
       hideWhenRunning
@@ -534,11 +595,13 @@ const AssistantActionBar: FC = () => {
           </AuiIf>
         </TooltipIconButton>
       </ActionBarPrimitive.Copy>
-      <ActionBarPrimitive.Reload asChild>
-        <TooltipIconButton tooltip={t('thread.refresh', 'Refresh')}>
-          <RefreshCwIcon />
-        </TooltipIconButton>
-      </ActionBarPrimitive.Reload>
+      {!isCoachMessage && (
+        <ActionBarPrimitive.Reload asChild>
+          <TooltipIconButton tooltip={t('thread.refresh', 'Refresh')}>
+            <RefreshCwIcon />
+          </TooltipIconButton>
+        </ActionBarPrimitive.Reload>
+      )}
       <ActionBarMorePrimitive.Root>
         <ActionBarMorePrimitive.Trigger asChild>
           <TooltipIconButton

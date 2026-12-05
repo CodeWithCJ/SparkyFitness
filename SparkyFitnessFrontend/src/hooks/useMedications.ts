@@ -39,11 +39,13 @@ const medKeys = {
 // Call this from any mutation that changes data surfaced there so the report
 // refreshes without a manual page reload. refetchType: 'all' also refreshes the
 // cache while the Reports tab isn't mounted (e.g. editing from Cabinet or Symptoms).
-const invalidateReports = (queryClient: QueryClient) =>
-  queryClient.invalidateQueries({
+const invalidateReports = (queryClient: QueryClient) => {
+  void queryClient.invalidateQueries({ queryKey: ['glucoseContext'] });
+  return queryClient.invalidateQueries({
     queryKey: reportKeys.all,
     refetchType: 'all',
   });
+};
 
 // A supplement dose contributes its nutrient payload to the day's totals, so logging,
 // editing or undoing one moves the Diary's calories/macros and goal progress just as a
@@ -632,6 +634,33 @@ export const useAddScheduleMutation = (medId: string) => {
       successMessage: i18n.t(
         'hooks.useMedications.scheduleAdded',
         'Schedule added.'
+      ),
+    },
+  });
+};
+
+export const useUpdateScheduleMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: Partial<MedicationSchedule>;
+    }) => medicationService.updateSchedule(id, body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['medications'] });
+      invalidateReports(queryClient);
+    },
+    meta: {
+      errorMessage: i18n.t(
+        'hooks.useMedications.couldNotUpdateSchedule',
+        'Could not update schedule.'
+      ),
+      successMessage: i18n.t(
+        'hooks.useMedications.scheduleUpdated',
+        'Schedule updated.'
       ),
     },
   });
