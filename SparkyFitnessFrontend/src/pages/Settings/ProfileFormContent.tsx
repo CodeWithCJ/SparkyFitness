@@ -25,7 +25,10 @@ import { useUpdateProfileMutation } from '@/hooks/Settings/useProfile';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { Profile, ProfileFormState } from '@/types/settings';
 import { useMostRecentHeightQuery } from '@/hooks/Diary/useDailyProgress';
-import { UpdateCheckInMeasurementsRequest } from '@workspace/shared';
+import {
+  isMenstruationStatus,
+  UpdateCheckInMeasurementsRequest,
+} from '@workspace/shared';
 import { useSaveCheckInMeasurementsMutation } from '@/hooks/CheckIn/useCheckIn';
 import { UnitInput } from '@/components/ui/UnitInput';
 
@@ -46,6 +49,7 @@ export const ProfileFormContent = ({ profile }: { profile: Profile }) => {
     date_of_birth: profile.date_of_birth || '',
     bio: profile.bio || '',
     gender: profile.gender || '',
+    menstruation_status: profile.menstruation_status || '',
     height: '',
   });
   const [heightTouched, setHeightTouched] = useState(false);
@@ -63,6 +67,11 @@ export const ProfileFormContent = ({ profile }: { profile: Profile }) => {
         date_of_birth: profileForm.date_of_birth || null,
         bio: profileForm.bio,
         gender: profileForm.gender || null,
+        // Only women can set it; changing the gender clears it.
+        menstruation_status:
+          profileForm.gender === 'female'
+            ? profileForm.menstruation_status || null
+            : null,
       });
       if (heightTouched) {
         const heightCm =
@@ -195,6 +204,61 @@ export const ProfileFormContent = ({ profile }: { profile: Profile }) => {
             </SelectContent>
           </Select>
         </div>
+        {profileForm.gender === 'female' && (
+          <div>
+            <Label htmlFor="menstruation_status">
+              {t(
+                'settings.profileInformation.menstruationStatus',
+                'Menstruation status'
+              )}
+            </Label>
+            <Select
+              value={profileForm.menstruation_status || 'not_set'}
+              onValueChange={(value) =>
+                setProfileForm((prev) => ({
+                  ...prev,
+                  menstruation_status: isMenstruationStatus(value) ? value : '',
+                }))
+              }
+            >
+              <SelectTrigger id="menstruation_status">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="not_set">
+                  {t(
+                    'settings.profileInformation.menstruationNotSet',
+                    'Not set'
+                  )}
+                </SelectItem>
+                <SelectItem value="menstruating">
+                  {t(
+                    'settings.profileInformation.menstruating',
+                    'Menstruating'
+                  )}
+                </SelectItem>
+                <SelectItem value="not_menstruating">
+                  {t(
+                    'settings.profileInformation.notMenstruating',
+                    'No periods (e.g. continuous birth control)'
+                  )}
+                </SelectItem>
+                <SelectItem value="postmenopausal">
+                  {t(
+                    'settings.profileInformation.postmenopausal',
+                    'Postmenopausal'
+                  )}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground mt-1">
+              {t(
+                'settings.profileInformation.menstruationStatusHint',
+                'Optional. Only the D-A-CH and EFSA nutrient options read it, to pick the matching reference value.'
+              )}
+            </p>
+          </div>
+        )}
         <div>
           <Label htmlFor="height">
             {t('settings.profileInformation.height', 'Height')}
