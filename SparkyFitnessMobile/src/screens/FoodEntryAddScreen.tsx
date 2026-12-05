@@ -71,6 +71,7 @@ import {
   userHourMinute,
   recipeImportInitialQuantity,
   isCookedWeightUnit,
+  isRecipeImportProviderType,
   evaluateArithmetic,
 } from '@workspace/shared';
 import CookedWeightSection, {
@@ -2390,7 +2391,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           !isFoodSelectionMode(pickerMode) &&
           recipeOwnerScope &&
           activeItem.recipeImportScope === recipeOwnerScope &&
-          activeItem.provider_type === 'mealie' &&
+          isRecipeImportProviderType(activeItem.provider_type) &&
           activeItem.recipe_has_nutrition === false &&
           activeItem.recipeProviderId &&
           activeItem.provider_external_id && (
@@ -2398,7 +2399,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
               <Text className="text-text-secondary">
                 {t('recipeImport.missingNutritionHint', {
                   defaultValue:
-                    'This Mealie recipe has no declared nutrition. Calculate it from matched ingredients.',
+                    'This recipe has no declared nutrition. Calculate it from matched ingredients.',
                 })}
               </Text>
               <Button

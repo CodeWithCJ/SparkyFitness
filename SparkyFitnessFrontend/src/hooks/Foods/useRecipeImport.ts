@@ -68,6 +68,8 @@ export function useRecipeImport(preview: RecipeImportPreview) {
     allowed.current = !isActingOnBehalf && !!activeUserId;
   }, [activeUserId, isActingOnBehalf]);
   const [suggestions, setSuggestions] = useState<Suggestions>([]);
+  const [removedIds, setRemovedIds] = useState<string[]>([]);
+  const removedIdsRef = useRef<Set<string>>(new Set());
   const [suggesting, setSuggesting] = useState(false);
   const suggestingRef = useRef(false);
   const [progress, setProgress] = useState<{
@@ -130,6 +132,25 @@ export function useRecipeImport(preview: RecipeImportPreview) {
     return true;
   }
 
+  function removeIngredient(ingredientId: string) {
+    if (!alive.current || !allowed.current || save.isPending) return;
+    if (!removedIdsRef.current.has(ingredientId)) {
+      removedIdsRef.current = new Set(removedIdsRef.current).add(ingredientId);
+      setRemovedIds((previous) =>
+        previous.includes(ingredientId) ? previous : [...previous, ingredientId]
+      );
+    }
+    if (mappingsRef.current[ingredientId]) {
+      const next = { ...mappingsRef.current };
+      delete next[ingredientId];
+      mappingsRef.current = next;
+      setMappings(next);
+    }
+    setSuggestions((previous) =>
+      previous.filter((row) => row.ingredientId !== ingredientId)
+    );
+  }
+
   async function suggest(useAi: boolean) {
     if (suggestingRef.current || !allowed.current) return;
     suggestingRef.current = true;
@@ -139,6 +160,7 @@ export function useRecipeImport(preview: RecipeImportPreview) {
     const ids = preview.ingredients
       .filter(
         (row) =>
+          !removedIdsRef.current.has(row.ingredientId) &&
           !mappingsRef.current[row.ingredientId] &&
           !row.issues.includes('linked_recipe')
       )
@@ -257,7 +279,9 @@ export function useRecipeImport(preview: RecipeImportPreview) {
 
   return {
     mappings,
+    removedIds,
     confirm,
+    removeIngredient,
     forgetSavedMapping,
     suggestions,
     suggest,
