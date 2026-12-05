@@ -1,5 +1,74 @@
 # Changelog
 
+## [1.14.0](https://github.com/CodeWithCJ/SparkyFitness/compare/v1.13.2...v1.14.0) (2026-12-05)
+
+
+### Features
+
+* a Fasting switch in Settings → Features on web and mobile ([#3925](https://github.com/CodeWithCJ/SparkyFitness/issues/3925)) ([b6c1446](https://github.com/CodeWithCJ/SparkyFitness/commit/b6c14465bb96163a8dc1eb6d916cba8046c6cf1c))
+* add D-A-CH and EFSA reference values as mineral and vitamin options ([#3993](https://github.com/CodeWithCJ/SparkyFitness/issues/3993)) ([ebefffd](https://github.com/CodeWithCJ/SparkyFitness/commit/ebefffd4b1b1497517f136744517b071b948fa31))
+* add Home Assistant integration ([#3969](https://github.com/CodeWithCJ/SparkyFitness/issues/3969)) ([3e12c2b](https://github.com/CodeWithCJ/SparkyFitness/commit/3e12c2b08ca36885c3954ec57ed05a39a59ab7a3))
+* blood pressure tracking on web, mobile, sync and the assistant ([#3876](https://github.com/CodeWithCJ/SparkyFitness/issues/3876)) ([6be0bf0](https://github.com/CodeWithCJ/SparkyFitness/commit/6be0bf0c8a32dda64a8bdef8346e2dd395426bf5))
+* **ccda import:** Direct clinical health record import ([#3827](https://github.com/CodeWithCJ/SparkyFitness/issues/3827)) ([5891db6](https://github.com/CodeWithCJ/SparkyFitness/commit/5891db6b30e5fc2f2e0655f40adf608fed5de873))
+* **exercise:** allow editing notes on synced workouts and preserve across re-syncs ([#3467](https://github.com/CodeWithCJ/SparkyFitness/issues/3467)) ([#3976](https://github.com/CodeWithCJ/SparkyFitness/issues/3976)) ([0af4cb9](https://github.com/CodeWithCJ/SparkyFitness/commit/0af4cb9e0a8eaaf531dd510fe3ff28a58842cc34))
+* **exercise:** weekly hard sets per muscle and a deload suggestion ([#3959](https://github.com/CodeWithCJ/SparkyFitness/issues/3959)) ([77d7561](https://github.com/CodeWithCJ/SparkyFitness/commit/77d756194852f2c4f9d9dad0c91d3b59222b2673))
+* expenditure chart, selectable weight-trend smoothing and custom reports ([#3935](https://github.com/CodeWithCJ/SparkyFitness/issues/3935)) ([ebf2b51](https://github.com/CodeWithCJ/SparkyFitness/commit/ebf2b51e08ef6a7c15c8caee3960e7ea471d07de))
+* **features:** turn mindfulness on or off in Settings → Features ([#3487](https://github.com/CodeWithCJ/SparkyFitness/issues/3487) step 9) ([#3869](https://github.com/CodeWithCJ/SparkyFitness/issues/3869)) ([ccd9581](https://github.com/CodeWithCJ/SparkyFitness/commit/ccd958118d465dc63948667f84637dcb09e589c2))
+* **immunizations:** add immunization records, API and web page ([#3941](https://github.com/CodeWithCJ/SparkyFitness/issues/3941)) ([28866ae](https://github.com/CodeWithCJ/SparkyFitness/commit/28866ae361f0ffd0fba63344c62b1022d8dc400e))
+* leave a run out of the estimated VO2 max ([#3890](https://github.com/CodeWithCJ/SparkyFitness/issues/3890)) ([f80a2f1](https://github.com/CodeWithCJ/SparkyFitness/commit/f80a2f16c336e553964666ff03da3823562f6c35))
+* **mcp:** rank food search by what the user logs, merge duplicate foods ([#3957](https://github.com/CodeWithCJ/SparkyFitness/issues/3957)) ([a31ae48](https://github.com/CodeWithCJ/SparkyFitness/commit/a31ae4866f266c7fa088d5ff6cf9c756f94cb3e9))
+* **mobile:** add blood pressure to the Health Trends pager ([#3940](https://github.com/CodeWithCJ/SparkyFitness/issues/3940)) ([8377e97](https://github.com/CodeWithCJ/SparkyFitness/commit/8377e97dd0b0999e3e6470ef71e948bd132fbf42))
+* **mobile:** offer convertible units in the serving picker ([#3917](https://github.com/CodeWithCJ/SparkyFitness/issues/3917)) ([aeec509](https://github.com/CodeWithCJ/SparkyFitness/commit/aeec50971cdb6798f6aa65a4f389eacd86d18b8c))
+* **mobile:** record fitness tests on the Apple Watch ([#3961](https://github.com/CodeWithCJ/SparkyFitness/issues/3961)) ([49080f9](https://github.com/CodeWithCJ/SparkyFitness/commit/49080f901e683dab2064361f1c277bf76b565149))
+* **mobile:** set default and delete serving sizes ([#3982](https://github.com/CodeWithCJ/SparkyFitness/issues/3982)) ([69a8df8](https://github.com/CodeWithCJ/SparkyFitness/commit/69a8df8e52e099d2210d53385ca5fb342c933c5d))
+* **mobile:** show live daily calorie and macro totals when logging or editing food ([#3979](https://github.com/CodeWithCJ/SparkyFitness/issues/3979)) ([56a0e1a](https://github.com/CodeWithCJ/SparkyFitness/commit/56a0e1a957398a338ec71f6c993ff5268f1bb566))
+* **mobile:** write the estimated VO2 max to Health Connect and Apple… ([#3922](https://github.com/CodeWithCJ/SparkyFitness/issues/3922)) ([f224480](https://github.com/CodeWithCJ/SparkyFitness/commit/f2244801ba5e673a57b7a76d2e648466ddcdea5f))
+* **recipe-import:** support Tandoor and Norish imports with nutrition preview ([#3994](https://github.com/CodeWithCJ/SparkyFitness/issues/3994)) ([828d914](https://github.com/CodeWithCJ/SparkyFitness/commit/828d914b4b34d22ba04810bdd0e501832b933089))
+* **shared:** rate VO2 max by age and sex and estimate a fitness age ([#3889](https://github.com/CodeWithCJ/SparkyFitness/issues/3889)) ([4eab1f3](https://github.com/CodeWithCJ/SparkyFitness/commit/4eab1f3ea10293a1a13ba57cfb6e76438b346527))
+* VO2 max in the AI assistant and Compare ([#3910](https://github.com/CodeWithCJ/SparkyFitness/issues/3910)) ([c1dce59](https://github.com/CodeWithCJ/SparkyFitness/commit/c1dce595a9db7ba7abf3da5508698ba281e65aaa))
+* **wearos:** swipe into native system media controls and add ongoing workout activity ([#3918](https://github.com/CodeWithCJ/SparkyFitness/issues/3918)) ([029b0cd](https://github.com/CodeWithCJ/SparkyFitness/commit/029b0cd85ac030b6fb2d31c56c1e0f10e7e52a10))
+* **web:** VO2 max trend with a rating for age and sex ([#3908](https://github.com/CodeWithCJ/SparkyFitness/issues/3908)) ([fbd787f](https://github.com/CodeWithCJ/SparkyFitness/commit/fbd787f60699c5bba342507d78507d2700901d6b))
+
+
+### Bug Fixes
+
+* **action-tags:** match INSERT VALUES placeholders to target columns ([#3999](https://github.com/CodeWithCJ/SparkyFitness/issues/3999)) ([04733dc](https://github.com/CodeWithCJ/SparkyFitness/commit/04733dc3507222555c9727d3dc0555e9d094fcb3)), closes [#3942](https://github.com/CodeWithCJ/SparkyFitness/issues/3942)
+* **ai:** keep a null or blank set field as not set in log_exercise ([#3919](https://github.com/CodeWithCJ/SparkyFitness/issues/3919)) ([55d6af8](https://github.com/CodeWithCJ/SparkyFitness/commit/55d6af8145640a954a3f10262294e8f5d3a46706))
+* **chat:** send earlier tool calls back as real calls, not prose (prose replay taught models to write fake tool calls) ([#3984](https://github.com/CodeWithCJ/SparkyFitness/issues/3984)) ([7c44ecd](https://github.com/CodeWithCJ/SparkyFitness/commit/7c44ecd993a45d2cf6bd740415ddfb7e4e7b3578))
+* convert live workout volume to preferred weight unit ([#3955](https://github.com/CodeWithCJ/SparkyFitness/issues/3955)) ([1aa68ce](https://github.com/CodeWithCJ/SparkyFitness/commit/1aa68ceb861a0ac4024e0fa3e05f09fd8f803de2))
+* **foods:** hide a food that other accounts only favorite, map or link ([#3971](https://github.com/CodeWithCJ/SparkyFitness/issues/3971)) ([6869170](https://github.com/CodeWithCJ/SparkyFitness/commit/6869170be3615758b466a3dfa69118706e64369c))
+* **frontend:** show check-in values with their own day in recent measurements ([#3913](https://github.com/CodeWithCJ/SparkyFitness/issues/3913)) ([74e184c](https://github.com/CodeWithCJ/SparkyFitness/commit/74e184ca3ff00e8260e12aeda351eac1eb101e1d))
+* **garmin:** put weigh-ins on Garmin's calendar date ([#3931](https://github.com/CodeWithCJ/SparkyFitness/issues/3931)) ([66f2c0c](https://github.com/CodeWithCJ/SparkyFitness/commit/66f2c0c093cba3930fb40405caf553ca3f956a26))
+* **garmin:** stamp daily totals with the watch's last upload, not the sync time ([#3930](https://github.com/CodeWithCJ/SparkyFitness/issues/3930)) ([b7ed639](https://github.com/CodeWithCJ/SparkyFitness/commit/b7ed6395999a926e4e4b33103c3cfaba5860fbef))
+* keep formula-like cells inert in CSV exports ([#3939](https://github.com/CodeWithCJ/SparkyFitness/issues/3939)) ([8f72629](https://github.com/CodeWithCJ/SparkyFitness/commit/8f726293e91cbae9c3d353e1cf18cccd4f3b3327))
+* keep Garmin raw stress data out of check-ins and report tables ([#3927](https://github.com/CodeWithCJ/SparkyFitness/issues/3927)) ([c0eb31e](https://github.com/CodeWithCJ/SparkyFitness/commit/c0eb31e0b9c972bd17fc80a8fae5d172477084fa))
+* **measurements:** answer 400 for an unknown custom category frequency ([#3907](https://github.com/CodeWithCJ/SparkyFitness/issues/3907)) ([418d012](https://github.com/CodeWithCJ/SparkyFitness/commit/418d01221bb473e3d56cec3859cf58c5fae9cdb4))
+* **mobile:** count down a planned hold on the watch and enlarge the Next card ([#3893](https://github.com/CodeWithCJ/SparkyFitness/issues/3893)) ([a86e2b2](https://github.com/CodeWithCJ/SparkyFitness/commit/a86e2b2a85b7cf8bb9b2132445a672a0a079828f))
+* **mobile:** dismiss the completed workout summary ([#3966](https://github.com/CodeWithCJ/SparkyFitness/issues/3966)) ([65de765](https://github.com/CodeWithCJ/SparkyFitness/commit/65de76500f53a7f531d8f819e010a2de405fde29)), closes [#3965](https://github.com/CodeWithCJ/SparkyFitness/issues/3965)
+* **mobile:** keep AddSheet action button labels single-line ([#3997](https://github.com/CodeWithCJ/SparkyFitness/issues/3997)) ([0db1074](https://github.com/CodeWithCJ/SparkyFitness/commit/0db1074961945366a44812ed074b42fc081177a1))
+* **mobile:** keep Duo workout, sheets and Live Activity timer clear of vertical status strip ([#3936](https://github.com/CodeWithCJ/SparkyFitness/issues/3936)) ([029d0e5](https://github.com/CodeWithCJ/SparkyFitness/commit/029d0e51f45229fa3a5aac4f149188088c9f4cf3))
+* **mobile:** list every saved unit in the serving picker ([#3914](https://github.com/CodeWithCJ/SparkyFitness/issues/3914)) ([6b5ea10](https://github.com/CodeWithCJ/SparkyFitness/commit/6b5ea108c7bb1dfbab93e25a613371ed01bdb39d))
+* **mobile:** offer the same symptoms as the web and let the app hide them ([#3911](https://github.com/CodeWithCJ/SparkyFitness/issues/3911)) ([3e7e6c1](https://github.com/CodeWithCJ/SparkyFitness/commit/3e7e6c1b8ef2e0843e7d6baa1ee90f80bf156662))
+* **mobile:** pick up cycle turned on or off elsewhere on return and on pull ([#3928](https://github.com/CodeWithCJ/SparkyFitness/issues/3928)) ([0fa08ee](https://github.com/CodeWithCJ/SparkyFitness/commit/0fa08eedeaa6c2677e2cd670436d96bc00ca7f66))
+* **mobile:** preserve custom nutrients in external food imports ([#3874](https://github.com/CodeWithCJ/SparkyFitness/issues/3874)) ([730b672](https://github.com/CodeWithCJ/SparkyFitness/commit/730b672da02a0c88af5f1535de1f4cce359506aa))
+* **mobile:** read today's date and the time zone through a hook so they don't freeze ([#3903](https://github.com/CodeWithCJ/SparkyFitness/issues/3903)) ([9830a16](https://github.com/CodeWithCJ/SparkyFitness/commit/9830a162130919ad12b6bdea6c0a2ee91a6865b5))
+* **openfoodfacts:** use Search-a-licious for Open Food Facts country sites ([#3932](https://github.com/CodeWithCJ/SparkyFitness/issues/3932)) ([f95674a](https://github.com/CodeWithCJ/SparkyFitness/commit/f95674a0e8d100359fa4baf0895829a7f0ef89d4))
+* **reports:** include supplement nutrients in mini nutrition trends ([#3953](https://github.com/CodeWithCJ/SparkyFitness/issues/3953)) ([96fdd9f](https://github.com/CodeWithCJ/SparkyFitness/commit/96fdd9fb556e4a72053fa37f6f0c2f98d5bd00f2))
+* **wearos:** inset top status row inside circular bezel ([#3977](https://github.com/CodeWithCJ/SparkyFitness/issues/3977)) ([5ece25d](https://github.com/CodeWithCJ/SparkyFitness/commit/5ece25d6ff0c4f3320015a95c289dad78bd2cf65)), closes [#3902](https://github.com/CodeWithCJ/SparkyFitness/issues/3902)
+
+
+### Security
+
+* **docker:** bump frontend nginx to 1.30.8 and hide its version ([#3951](https://github.com/CodeWithCJ/SparkyFitness/issues/3951)) ([846c7a9](https://github.com/CodeWithCJ/SparkyFitness/commit/846c7a9be63e6a0b9b84d15ae3283d5b8274eec5))
+
+
+### Documentation
+
+* add a VO2 max feature page ([#3909](https://github.com/CodeWithCJ/SparkyFitness/issues/3909)) ([596e945](https://github.com/CodeWithCJ/SparkyFitness/commit/596e9458be0d4e925820f198af782ce9583b2e62))
+* Issue version check ([#3950](https://github.com/CodeWithCJ/SparkyFitness/issues/3950)) ([7542ce7](https://github.com/CodeWithCJ/SparkyFitness/commit/7542ce7dbf3dfc7480ed5423f70f077b25a65667))
+* refresh feature comparison and add Challenges guide ([#3921](https://github.com/CodeWithCJ/SparkyFitness/issues/3921)) ([c958f19](https://github.com/CodeWithCJ/SparkyFitness/commit/c958f1963c934c4bfd0c3c690a4f700b367a5827))
+* update issue templates with version fields and watch areas ([#3947](https://github.com/CodeWithCJ/SparkyFitness/issues/3947)) ([2f74c67](https://github.com/CodeWithCJ/SparkyFitness/commit/2f74c6725c7a93eeff9430b8296bdabc53f4010e))
+
 ## [1.13.2](https://github.com/CodeWithCJ/SparkyFitness/compare/v1.13.1...v1.13.2) (2026-11-30)
 
 
