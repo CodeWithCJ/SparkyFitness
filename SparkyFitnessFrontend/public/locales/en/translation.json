@@ -3255,6 +3255,9 @@
       "vitaminTitle": "Vitamin Calculation Algorithm",
       "selectVitamin": "Select Vitamin Algorithm",
       "vitaminHint": "Algorithm for calculating Vitamin A and C targets.",
+      "vitaminLabels": {
+        "EFSA_DRV": "EFSA Dietary Reference Values (vitamin A as RE)"
+      },
       "sugarTitle": "Sugar Calculation Algorithm",
       "selectSugar": "Select Sugar Algorithm",
       "sugarHint": "Maximum sugar intake as a percentage of total calories.",
@@ -7138,7 +7141,7 @@
         "IMMUNE_SUPPORT": "Immune Support",
         "ANTIOXIDANT_FOCUS": "Antioxidant Focus",
         "DACH_REFERENCE": "D-A-CH Reference Values (DGE/ÖGE)",
-        "EFSA_DRV": "EFSA Dietary Reference Values"
+        "EFSA_DRV": "EFSA Dietary Reference Values (vitamin A as RE)"
       },
       "sugarAlgorithms": {
         "WHO_GUIDELINES": "WHO Guidelines (10% max)",

@@ -306,7 +306,7 @@ These pickers choose a formula for suggesting gram targets for certain nutrient 
 
 - **Fat Breakdown Algorithm** (AHA Guidelines / Keto-Adapted / Mediterranean): suggests how to split total fat into saturated, polyunsaturated, monounsaturated, and trans fat.
 - **Mineral Calculation Algorithm** (RDA Standard / Athletic Performance / Heart Health / D-A-CH Reference Values / EFSA Dietary Reference Values): suggests sodium, potassium, calcium, and iron targets.
-- **Vitamin Calculation Algorithm** (RDA Standard / Immune Support / Antioxidant Focus / D-A-CH Reference Values / EFSA Dietary Reference Values): suggests Vitamin A and C targets.
+- **Vitamin Calculation Algorithm** (RDA Standard / Immune Support / Antioxidant Focus / D-A-CH Reference Values / EFSA Dietary Reference Values (vitamin A as RE)): suggests Vitamin A and C targets.
 - **Sugar Calculation Algorithm** (WHO Guidelines 10% max / Low-Carb-Keto 5% max / Balanced 15% max): suggests a target for the built-in **Total Sugar** goal, as a percentage of your daily calories.
 
 ### D-A-CH and EFSA reference values

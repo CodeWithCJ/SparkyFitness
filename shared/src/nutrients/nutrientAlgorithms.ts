@@ -68,7 +68,8 @@ export const VitaminCalculationAlgorithmLabels: Record<
   [VitaminCalculationAlgorithm.ANTIOXIDANT_FOCUS]: 'Antioxidant Focus',
   [VitaminCalculationAlgorithm.DACH_REFERENCE]:
     'D-A-CH Reference Values (DGE/ÖGE)',
-  [VitaminCalculationAlgorithm.EFSA_DRV]: 'EFSA Dietary Reference Values',
+  [VitaminCalculationAlgorithm.EFSA_DRV]:
+    'EFSA Dietary Reference Values (vitamin A as RE)',
 };
 
 export const SugarCalculationAlgorithmLabels: Record<
