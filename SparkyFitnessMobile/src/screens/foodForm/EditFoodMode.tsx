@@ -33,6 +33,7 @@ import {
   createFoodVariant,
   fetchFoodVariants,
   deleteFoodVariant,
+  setDefaultFoodVariant,
   updateFoodVariant,
   updateFood,
   updateFoodEntriesSnapshot,
@@ -347,8 +348,15 @@ export function EditFoodMode({
     .join(',')}`;
   const [seededKey, setSeededKey] = useState<string | null>(null);
   if (seededKey !== seedKey) {
+    const variantChanged =
+      seededKey === null || !seededKey.startsWith(`${currentVariantId}|`);
     setSeededKey(seedKey);
-    setEquivalentDraft(otherSiblings);
+    if (
+      variantChanged ||
+      !equivalentsDiffer(equivalentDraft, equivalentBaseline)
+    ) {
+      setEquivalentDraft(otherSiblings);
+    }
     setEquivalentBaseline(otherSiblings);
   }
 
@@ -833,6 +841,19 @@ export function EditFoodMode({
         }
 
         if (writes.length > 0) {
+          const deletingDefault = diff.deletes.some(
+            (delId) => variants?.find((v) => v.id === delId)?.is_default
+          );
+          if (deletingDefault) {
+            const deleteSet = new Set(diff.deletes);
+            const fallback =
+              (currentVariantId && !deleteSet.has(currentVariantId)
+                ? variants?.find((v) => v.id === currentVariantId)
+                : undefined) ?? variants?.find((v) => !deleteSet.has(v.id));
+            if (fallback) {
+              await setDefaultFoodVariant(foodId, fallback.id);
+            }
+          }
           await Promise.all(writes);
           invalidateFoodCaches(queryClient, foodId);
         }
