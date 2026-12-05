@@ -38,6 +38,7 @@ const DEFAULT_VARIANT_JSON_SQL = `
     'caffeine_mg', fv.caffeine_mg,
     'water_ml', fv.water_ml,
     'alcohol_g', fv.alcohol_g,
+    'added_sugars', fv.added_sugars,
     'abv_percent', fv.abv_percent,
     'is_default', fv.is_default,
     'glycemic_index', fv.glycemic_index,
@@ -110,6 +111,9 @@ async function getRecentFoods(
         f.provider_type,
         f.provider_verified,
         f.images,
+        f.fruit_veg_legume_percent,
+        f.provider_nutriscore_grade,
+        f.nutri_score_category,
         rfe.last_used_date,
         ${DEFAULT_VARIANT_JSON_SQL}
       FROM foods f
@@ -162,6 +166,9 @@ async function getTopFoods(
         f.provider_type,
         f.provider_verified,
         f.images,
+        f.fruit_veg_legume_percent,
+        f.provider_nutriscore_grade,
+        f.nutri_score_category,
         tfe.usage_count,
         ${DEFAULT_VARIANT_JSON_SQL}
       FROM foods f
@@ -192,6 +199,9 @@ async function getFavoriteFoods(userId: string) {
         f.provider_type,
         f.provider_verified,
         f.images,
+        f.fruit_veg_legume_percent,
+        f.provider_nutriscore_grade,
+        f.nutri_score_category,
         ff.created_at AS favorited_at,
         ${DEFAULT_VARIANT_JSON_SQL}
       FROM food_favorites ff
@@ -622,25 +632,26 @@ async function updateFoodEntriesSnapshot(
           caffeine_mg = $24,
           water_ml = $25,
           alcohol_g = $26,
+          added_sugars = $27,
           -- Right-hand sides read the row as it was, so serving_unit here is
           -- the entry's old unit. Converted rows move to the new unit.
           quantity = COALESCE(
             (SELECT v.quantity
-               FROM unnest($30::text[], $31::numeric[]) AS v(id, quantity)
+               FROM unnest($31::text[], $32::numeric[]) AS v(id, quantity)
               WHERE v.id = food_entries.id::text),
             quantity
           ),
           unit = CASE
-            WHEN food_entries.id::text = ANY($30::text[]) THEN $4
+            WHEN food_entries.id::text = ANY($31::text[]) THEN $4
             ELSE unit
           END
           -- The user picked "nutrition only", so the photo column is left out
           -- of the statement and every entry keeps the photo it shows today.
-          ${syncImages ? ', images = $33::jsonb' : ''}
-       WHERE user_id = $27 AND food_id = $28 AND variant_id = $29
+          ${syncImages ? ', images = $34::jsonb' : ''}
+       WHERE user_id = $28 AND food_id = $29 AND variant_id = $30
          -- Only the rows locked and read above: an entry logged after that
          -- read would otherwise get the new serving with an unconverted quantity.
-         AND food_entries.id::text = ANY($32::text[])
+         AND food_entries.id::text = ANY($33::text[])
        RETURNING id`,
       [
         newSnapshotData.food_name,
@@ -669,6 +680,7 @@ async function updateFoodEntriesSnapshot(
         newSnapshotData.caffeine_mg,
         newSnapshotData.water_ml,
         newSnapshotData.alcohol_g,
+        newSnapshotData.added_sugars,
         userId,
         foodId,
         variantId,
@@ -676,7 +688,7 @@ async function updateFoodEntriesSnapshot(
         convertedQuantities,
         updatableIds,
         // Postgres rejects a bind with more parameters than the statement
-        // references, so $33 is only supplied when the SET clause uses it.
+        // references, so $34 is only supplied when the SET clause uses it.
         ...(syncImages ? [JSON.stringify(newSnapshotData.images ?? [])] : []),
       ]
     );

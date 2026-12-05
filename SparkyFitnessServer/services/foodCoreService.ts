@@ -20,6 +20,7 @@ import {
   mapFatSecretFood,
 } from '../integrations/fatsecret/fatsecretService.js';
 import { searchYazioByBarcode } from '../integrations/yazio/yazioService.js';
+import { fetchProviderFoodDetails } from './foodProviderDetailService.js';
 import { sanitizeBoolean } from '../models/food.js';
 import type {
   BulkImportFoodData,
@@ -38,6 +39,7 @@ import {
   BARCODE_FALLBACK_PROVIDER_ID,
   getFoodProviderMetadata,
   type FoodProviderType,
+  withFoodHealthScore,
 } from '@workspace/shared';
 import {
   FOOD_PROVIDER_ADAPTERS,
@@ -92,8 +94,8 @@ async function searchFoods(
         mealType
       );
       return {
-        recentFoods,
-        topFoods,
+        recentFoods: recentFoods.map(withFoodHealthScore),
+        topFoods: topFoods.map(withFoodHealthScore),
       };
     } else {
       // Otherwise, perform a regular search
@@ -113,7 +115,7 @@ async function searchFoods(
         checkCustom,
         limit // Pass the limit to the repository search function
       );
-      return { searchResults: foods };
+      return { searchResults: foods.map(withFoodHealthScore) };
     }
   } catch (error) {
     log(
@@ -170,8 +172,22 @@ async function refreshExistingExternalFoodMetadata(
     metadata.is_quick_food = false;
   }
 
+  const backfilled =
+    sameProviderIdentity &&
+    (await foodRepository.backfillMissingComposition(
+      existingFood.id,
+      authenticatedUserId,
+      foodData
+    ));
+
   if (Object.keys(metadata).length === 0) {
-    return existingFood;
+    if (!backfilled) return existingFood;
+    return (
+      (await foodRepository.getFoodById(
+        existingFood.id,
+        authenticatedUserId
+      )) ?? existingFood
+    );
   }
 
   // updateFood localizes the images it just stored and returns the row with
@@ -221,17 +237,93 @@ function deriveAlcoholGramsIfMissing<
 
 const FOOD_CLIENT_ID_INDEX = 'idx_foods_user_client_id';
 
-async function createFood(authenticatedUserId: string, foodData: FoodInput) {
+const OFF_VERIFY_TIMEOUT_MS = 10_000;
+
+interface VerifiedOffFood {
+  provider_nutriscore_grade?: string | null;
+  nutri_score_category?: string | null;
+}
+
+type OffVerification =
+  | { status: 'verified'; food: VerifiedOffFood }
+  | { status: 'not_found' }
+  | { status: 'unavailable' };
+
+async function fetchVerifiedOffFood(
+  userId: string,
+  externalId: string
+): Promise<OffVerification> {
+  try {
+    const detail = (await fetchProviderFoodDetails({
+      credentialUserId: userId,
+      dataUserId: userId,
+      providerType: 'openfoodfacts',
+      externalId,
+      signal: AbortSignal.timeout(OFF_VERIFY_TIMEOUT_MS),
+    })) as (VerifiedOffFood & { provider_type?: string }) | null;
+    // The OFF adapter answers null only when OFF itself reports the product missing.
+    return detail?.provider_type === 'openfoodfacts'
+      ? { status: 'verified', food: detail }
+      : { status: 'not_found' };
+  } catch (error) {
+    log(
+      'warn',
+      `Open Food Facts verification failed for ${externalId}:`,
+      error
+    );
+    return { status: 'unavailable' };
+  }
+}
+
+/**
+ * Client payloads never set the provider Nutri-Score grade. A claim to be an
+ * Open Food Facts food is re-fetched from OFF and the grade is taken from that
+ * response. When OFF is down or times out, the identity and the client's
+ * category are kept and only the grade is dropped; the identity is cleared only
+ * when OFF reports the product does not exist. Other provider types carry no
+ * scoring trust and keep the client-supplied identity that dedup and
+ * refresh-from-source rely on.
+ */
+async function withTrustedProvenance(
+  userId: string,
+  foodData: FoodInput
+): Promise<FoodInput> {
+  const food = { ...foodData };
+  delete food.provider_nutriscore_grade;
+  if (food.provider_type !== 'openfoodfacts') return food;
+
+  const verification: OffVerification = food.provider_external_id
+    ? await fetchVerifiedOffFood(userId, String(food.provider_external_id))
+    : { status: 'not_found' };
+  if (verification.status === 'unavailable') return food;
+  if (verification.status === 'not_found') {
+    food.provider_type = null;
+    food.provider_external_id = null;
+    return food;
+  }
+  const verified = verification.food;
+  food.provider_nutriscore_grade = verified.provider_nutriscore_grade ?? null;
+  food.nutri_score_category ||= verified.nutri_score_category ?? null;
+  return food;
+}
+
+async function createFood(
+  authenticatedUserId: string,
+  clientFoodData: FoodInput
+) {
   try {
     // A repeat of a request that already created the food (the phone's answer
     // was lost) gets that food back and nothing is created twice.
-    if (foodData.client_id) {
+    if (clientFoodData.client_id) {
       const stored = await foodRepository.findFoodByClientId(
         authenticatedUserId,
-        foodData.client_id
+        clientFoodData.client_id
       );
       if (stored) return stored;
     }
+    // An existing food keeps its stored grade; OFF is asked only for a new one.
+    const foodData: FoodInput = { ...clientFoodData };
+    delete foodData.provider_nutriscore_grade;
     if (foodData.barcode) {
       const existingFood = await foodRepository.findFoodByBarcode(
         foodData.barcode,
@@ -268,7 +360,9 @@ async function createFood(authenticatedUserId: string, foodData: FoodInput) {
         );
       }
     }
-    const processedFoodData = deriveAlcoholGramsIfMissing(foodData);
+    const processedFoodData = deriveAlcoholGramsIfMissing(
+      await withTrustedProvenance(authenticatedUserId, foodData)
+    );
     try {
       const newFood = await foodRepository.createFood({
         ...processedFoodData,
@@ -316,12 +410,12 @@ async function getFoodById(authenticatedUserId: string, foodId: string) {
       );
       if (publicFood && !publicFood.is_custom) {
         // Assuming public foods are not custom
-        return publicFood;
+        return withFoodHealthScore(publicFood);
       }
       throw new Error('Food not found.');
     }
     const food = await foodRepository.getFoodById(foodId, authenticatedUserId);
-    return food;
+    return food && withFoodHealthScore(food);
   } catch (error) {
     log(
       'error',
@@ -357,9 +451,16 @@ async function updateFood(
         : ((await foodRepository.getFoodById(foodId, foodOwnerId))?.images ??
           []);
 
+    // Provenance is set at import time only; an edit must not forge or rewrite it.
+    const {
+      provider_nutriscore_grade: _forgedGrade,
+      provider_type: _forgedType,
+      ...editableFoodData
+    } = foodData;
+
     // Update the food's main details
     const updatedFood = await foodRepository.updateFood(foodId, foodOwnerId, {
-      ...foodData,
+      ...editableFoodData,
       custom_nutrients: sanitizeCustomNutrients(foodData.custom_nutrients),
     });
     if (!updatedFood) {
@@ -558,7 +659,7 @@ async function getFoodsWithPagination(
         providerType
       ),
     ]);
-    return { foods, totalCount };
+    return { foods: foods.map(withFoodHealthScore), totalCount };
   } catch (error) {
     log(
       'error',
@@ -887,7 +988,8 @@ async function importFoodsInBulk(
     }
     return await foodRepository.createFoodsInBulk(
       authenticatedUserId,
-      foodDataArray.map((food) => ({
+      // The bulk insert never writes a grade; provider_type is import-only.
+      foodDataArray.map(({ provider_type: _forgedType, ...food }) => ({
         ...food,
         glycemic_index: food.glycemic_index || null,
         custom_nutrients: sanitizeCustomNutrients(food.custom_nutrients),
@@ -952,6 +1054,7 @@ async function updateSnapshotForVariant(
     caffeine_mg: variant.caffeine_mg,
     water_ml: variant.water_ml,
     alcohol_g: variant.alcohol_g,
+    added_sugars: variant.added_sugars,
     glycemic_index: variant.glycemic_index,
     custom_nutrients: sanitizeCustomNutrients(variant.custom_nutrients),
   };

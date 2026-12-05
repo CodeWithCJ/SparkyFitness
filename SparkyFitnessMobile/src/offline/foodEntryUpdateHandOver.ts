@@ -93,6 +93,7 @@ const DISPLAY_KEYS = [
   'caffeine_mg',
   'water_ml',
   'alcohol_g',
+  'added_sugars',
   'cholesterol',
   'vitamin_a',
   'vitamin_c',

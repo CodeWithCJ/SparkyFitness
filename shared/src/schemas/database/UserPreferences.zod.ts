@@ -18,6 +18,7 @@ import {
   BAC_ELIMINATION_RATE_RANGE,
 } from '../../nutrients/alcoholKinetics.ts';
 import { featureChoicesSchema } from '../../features/optionalFeatures.ts';
+import { FRONT_OF_PACK_REGIONS } from '../../nutrients/foodHealthScore.ts';
 import {
   MAX_WEIGHT_TREND_EMA_ALPHA,
   MIN_WEIGHT_TREND_EMA_ALPHA,
@@ -122,6 +123,7 @@ export const userPreferencesSchema = z.object({
     .min(MIN_CALORIE_SAFETY_FLOOR)
     .max(MAX_CALORIE_SAFETY_FLOOR),
   chart_scale_mode: z.enum(CHART_SCALE_MODES),
+  front_of_pack_region: z.enum(FRONT_OF_PACK_REGIONS),
   // Manually added (#1560; ts-to-zod precedent: UserWaterContainers.zod.ts).
   adaptive_workout_suggestions: z.boolean(),
   intervals_push_nutrition: z.boolean(),
@@ -246,6 +248,7 @@ export const userPreferencesInitializerSchema = z.object({
   chart_scale_mode: z.enum(CHART_SCALE_MODES).optional(),
   adaptive_workout_suggestions: z.boolean().optional(),
   intervals_push_nutrition: z.boolean().optional(),
+  front_of_pack_region: z.enum(FRONT_OF_PACK_REGIONS).optional(),
   measurement_decimal_places: z.number().int().min(0).optional(),
   use_external_bmr: z.boolean().optional(),
   use_move_ring_active_calories: z.boolean().optional(),
@@ -363,6 +366,7 @@ export const userPreferencesMutatorSchema = z.object({
   chart_scale_mode: z.enum(CHART_SCALE_MODES).optional(),
   adaptive_workout_suggestions: z.boolean().optional(),
   intervals_push_nutrition: z.boolean().optional(),
+  front_of_pack_region: z.enum(FRONT_OF_PACK_REGIONS).optional(),
   measurement_decimal_places: z.number().int().min(0).optional(),
   use_external_bmr: z.boolean().optional(),
   use_move_ring_active_calories: z.boolean().optional(),

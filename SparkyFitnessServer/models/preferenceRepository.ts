@@ -157,6 +157,7 @@ async function updateUserPreferences(
         calorie_safety_floor_mode = COALESCE($45, calorie_safety_floor_mode),
         calorie_safety_floor_value = COALESCE($46, calorie_safety_floor_value),
         chart_scale_mode = COALESCE($53, chart_scale_mode),
+        front_of_pack_region = COALESCE($70, front_of_pack_region),
         updated_at = now()
       WHERE user_id = $28
       RETURNING *`,
@@ -230,6 +231,7 @@ async function updateUserPreferences(
         preferenceData.bac_display_unit,
         preferenceData.weight_trend_smoothing,
         preferenceData.weight_trend_ema_alpha,
+        preferenceData.front_of_pack_region,
       ]
     );
     return result.rows[0];
@@ -342,6 +344,7 @@ async function upsertUserPreferences(
        bac_display_unit,
        weight_trend_smoothing,
        weight_trend_ema_alpha,
+       front_of_pack_region,
        created_at, updated_at
      ) VALUES (
        $1, COALESCE($2, 'yyyy-MM-dd'), COALESCE($44, 'HH:mm'), COALESCE($3, 'lbs'), COALESCE($4, 'in'), COALESCE($5, 'km'),
@@ -395,6 +398,7 @@ async function upsertUserPreferences(
        COALESCE($67, 'permille'),
        COALESCE($68, 'sma'),
        COALESCE($69, 0.25),
+       COALESCE($70, 'none'),
        now(), now()
      )
      ON CONFLICT (user_id) DO UPDATE SET
@@ -469,6 +473,7 @@ async function upsertUserPreferences(
        time_format = COALESCE($44, user_preferences.time_format),
        -- Read $53 directly rather than EXCLUDED, for the same reason as $47.
        chart_scale_mode = COALESCE($53, user_preferences.chart_scale_mode),
+       front_of_pack_region = COALESCE($70, user_preferences.front_of_pack_region),
        updated_at = now()
      RETURNING *`,
       [
@@ -541,6 +546,7 @@ async function upsertUserPreferences(
         preferenceData.bac_display_unit,
         preferenceData.weight_trend_smoothing,
         preferenceData.weight_trend_ema_alpha,
+        preferenceData.front_of_pack_region,
       ]
     );
     return result.rows[0];

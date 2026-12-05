@@ -12,6 +12,7 @@ import {
   useDeleteFood,
   useFavorites,
   useFoodVariants,
+  usePreferences,
   useProfile,
   useServerConnection,
   useToggleFavorite,
@@ -49,6 +50,12 @@ jest.mock('../../src/hooks', () => ({
   })),
 }));
 
+let mockNutriScoreOn = false;
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({
+    isEnabled: (key: string) => key === 'nutriScore' && mockNutriScoreOn,
+  }),
+}));
 jest.mock('../../src/components/ActiveWorkoutBar', () => ({
   useActiveWorkoutBarPadding: jest.fn(() => 0),
 }));
@@ -527,6 +534,62 @@ describe('FoodDetailScreen', () => {
     expect(navigation.setParams).toHaveBeenCalledWith({
       updatedItem: undefined,
       updatedSelectedVariantId: undefined,
+    });
+  });
+
+  describe('Nutri-Score and front-of-pack warnings', () => {
+    const healthScore = {
+      nutri_score: { grade: 'd', score: 12, source: 'computed' },
+      warnings: {
+        brazil: ['added_sugars', 'sodium'],
+        chile: ['calories'],
+        mexico: [],
+      },
+    };
+    const withPreferences = (preferences: Record<string, unknown>) =>
+      (usePreferences as jest.Mock).mockReturnValue({
+        preferences,
+        isLoading: false,
+        isError: false,
+        refetch: jest.fn(),
+      });
+
+    afterEach(() => {
+      mockNutriScoreOn = false;
+    });
+
+    it('hides the badge and the warnings while Nutri-Score and the region are off', () => {
+      withPreferences({});
+      const screen = renderScreen({ healthScore });
+
+      expect(screen.queryByTestId('nutri-score-badge')).toBeNull();
+      expect(screen.queryByTestId('front-of-pack-warnings-brazil')).toBeNull();
+    });
+
+    it('shows the badge once the Nutri-Score feature is on', () => {
+      mockNutriScoreOn = true;
+      withPreferences({});
+      const screen = renderScreen({ healthScore });
+
+      expect(screen.getByTestId('nutri-score-badge')).toBeTruthy();
+      expect(screen.queryByTestId('front-of-pack-warnings-brazil')).toBeNull();
+    });
+
+    it('shows the warnings of the chosen region only', () => {
+      withPreferences({ front_of_pack_region: 'brazil' });
+      const screen = renderScreen({ healthScore });
+
+      expect(screen.queryByTestId('nutri-score-badge')).toBeNull();
+      expect(screen.getByText('High in added sugar')).toBeTruthy();
+      expect(screen.getByText('High in sodium')).toBeTruthy();
+      expect(screen.queryByText('High in calories')).toBeNull();
+    });
+
+    it('renders nothing for a region with no warnings', () => {
+      withPreferences({ front_of_pack_region: 'mexico' });
+      const screen = renderScreen({ healthScore });
+
+      expect(screen.queryByTestId('front-of-pack-warnings-mexico')).toBeNull();
     });
   });
 });
