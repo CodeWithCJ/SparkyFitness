@@ -506,11 +506,16 @@ export function EditFoodMode({
         const snapshot = variants?.find(
           (variant) => variant.id === currentVariantId
         );
-        const canScale = !!metricUnit && !skipPortionScaling;
+        const canScale = !!metricUnit;
         // Editing a named row changes that row; metric reference edits recalculate
         // all named sizes from the latest values without touching diary snapshots.
+        // When "Only this serving" is chosen, keep newly added portions (!id)
+        // while leaving existing calculated portions untouched.
         const scalablePortions = portionDraft.filter(
-          (portion) => !portion.preserveNutrition && portion.unit === metricUnit
+          (portion) =>
+            !portion.preserveNutrition &&
+            portion.unit === metricUnit &&
+            (!skipPortionScaling || !portion.id)
         );
         // Only rows shown in the original draft can be explicitly removed.
         // Refetches must not turn unseen additions into deletions or lose intent.
