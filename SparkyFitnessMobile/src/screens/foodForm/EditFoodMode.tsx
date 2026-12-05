@@ -10,6 +10,10 @@ import {
   isCalculatedFoodPortion,
   type EditableFoodPortion,
 } from '../../utils/namedFoodPortions';
+import ActionSheet, {
+  type ActionSheetItem,
+  type ActionSheetRef,
+} from '../../components/ActionSheet';
 import FoodForm, { type FoodFormData } from '../../components/FoodForm';
 import FoodImagePicker from '../../components/FoodImagePicker';
 import { ScanNutritionLabelButton } from './ScanNutritionLabelButton';
@@ -130,6 +134,68 @@ export function EditFoodMode({
   const usesNativeHeader = useNativeIOSHeadersActive();
   const queryClient = useQueryClient();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const variantSaveSheetRef = useRef<ActionSheetRef>(null);
+  const variantSaveResolveRef = useRef<
+    ((choice: 'single' | 'all' | 'new' | 'cancel') => void) | null
+  >(null);
+  const [variantSaveUnitLabel, setVariantSaveUnitLabel] = useState('');
+
+  const resolveVariantSaveSheet = useCallback(
+    (choice: 'single' | 'all' | 'new' | 'cancel') => {
+      const resolve = variantSaveResolveRef.current;
+      variantSaveResolveRef.current = null;
+      resolve?.(choice);
+    },
+    []
+  );
+
+  const promptPairedVariantSave = useCallback((unitLabel: string) => {
+    return new Promise<'single' | 'all' | 'new' | 'cancel'>((resolve) => {
+      variantSaveResolveRef.current = resolve;
+      setVariantSaveUnitLabel(unitLabel);
+      variantSaveSheetRef.current?.present();
+    });
+  }, []);
+
+  const variantSaveSheetItems = useMemo<ActionSheetItem[]>(
+    () => [
+      {
+        key: 'single',
+        label: t('foodForm.saveOnlyThisServing', {
+          defaultValue: 'Only "{{unitLabel}}"',
+          unitLabel: variantSaveUnitLabel,
+        }),
+        description: t('foodForm.saveOnlyThisServingDesc', {
+          defaultValue:
+            'Updates only this serving and separates it from the paired ones.',
+        }),
+        onPress: () => resolveVariantSaveSheet('single'),
+      },
+      {
+        key: 'all',
+        label: t('foodForm.saveAllPairedServings', {
+          defaultValue: 'All paired servings',
+        }),
+        description: t('foodForm.saveAllPairedServingsDesc', {
+          defaultValue:
+            'Updates "{{unitLabel}}" and its paired servings together.',
+          unitLabel: variantSaveUnitLabel,
+        }),
+        onPress: () => resolveVariantSaveSheet('all'),
+      },
+      {
+        key: 'new',
+        label: t('foodFormPersistence.saveAsNew', {
+          defaultValue: 'Add as new serving',
+        }),
+        description: t('foodForm.saveAsNewServingDesc', {
+          defaultValue: 'Keeps existing servings unchanged and adds a new one.',
+        }),
+        onPress: () => resolveVariantSaveSheet('new'),
+      },
+    ],
+    [resolveVariantSaveSheet, t, variantSaveUnitLabel]
+  );
   const [pickerImages, setPickerImages] = useState<PickerImage[]>(() =>
     toSavedImages(item?.images)
   );
@@ -584,6 +650,8 @@ export function EditFoodMode({
           ) ||
           (currentCustomNutrients != null &&
             !customNutrientsMatch(currentCustomNutrients, activeStoredCustom));
+        let effectiveCurrentRows = currentRows;
+        let effectiveDesired = desired;
         if (nutritionChanged && currentVariantId) {
           const activeVariant = variants?.find(
             (v) => v.id === currentVariantId
@@ -591,10 +659,19 @@ export function EditFoodMode({
           const unitLabel = activeVariant
             ? `${formatServingSizeForDisplay(activeVariant.serving_size)} ${localizeFoodUnit(activeVariant.serving_unit, t)}`
             : data.servingUnit;
-          const choice = await confirmVariantOverwrite(unitLabel);
+          const choice =
+            cleanEquivalents.length > 0
+              ? await promptPairedVariantSave(unitLabel)
+              : await confirmVariantOverwrite(unitLabel);
           if (choice === 'cancel') {
             setIsSubmitting(false);
             return;
+          }
+          if (choice === 'single') {
+            effectiveCurrentRows = (variants ?? []).filter(
+              (v) => v.id === currentVariantId
+            );
+            effectiveDesired = [activeRow];
           }
           if (choice === 'new') {
             const pendingSelection =
@@ -625,11 +702,15 @@ export function EditFoodMode({
             if (hasFoodMetadataChange) {
               await updateFood(foodId, foodPayload, imageArgs);
             }
-            // The new variant has no saved siblings yet, so create the drafted
-            // equivalent units with its nutrition, as the overwrite path does.
-            const newSiblings = equivalentDraft.filter(
-              (eq) => !isBlankEquivalent(eq)
-            );
+            // Create drafted equivalent units only if the user explicitly
+            // added or edited them; otherwise "Save as new" would clone the
+            // old variant's equivalent siblings (e.g. 100 g) onto the new one.
+            const newSiblings = equivalentsDiffer(
+              equivalentDraft,
+              equivalentBaseline
+            )
+              ? equivalentDraft.filter((eq) => !isBlankEquivalent(eq))
+              : [];
             if (newSiblings.length > 0) {
               const groupNutrition = buildGroupNutrition(
                 data,
@@ -711,10 +792,10 @@ export function EditFoodMode({
             navigation.goBack();
             return;
           }
-          // choice === 'overwrite': fall through to normal diff/update path
+          // choice === 'overwrite' / 'all' / 'single': fall through to diff/update path
         }
 
-        const diff = diffSiblingRows(currentRows, desired);
+        const diff = diffSiblingRows(effectiveCurrentRows, effectiveDesired);
         equivalentChangedCount =
           diff.creates.length +
           diff.updates.filter((u) => u.id !== currentVariantId).length +
@@ -896,6 +977,16 @@ export function EditFoodMode({
         portions={{ items: portionDraft, onChange: setPortionDraft }}
         customNutrients={currentCustomNutrients}
         onCustomNutrientsChange={setCurrentCustomNutrients}
+      />
+
+      <ActionSheet
+        ref={variantSaveSheetRef}
+        title={t('foodFormPersistence.saveNutritionTitle', {
+          defaultValue: 'Save nutrition',
+        })}
+        items={variantSaveSheetItems}
+        showCancel
+        onDismiss={() => resolveVariantSaveSheet('cancel')}
       />
     </View>
   );

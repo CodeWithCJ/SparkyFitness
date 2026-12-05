@@ -740,6 +740,18 @@ async function deleteFoodVariant(
         'Forbidden: You do not have permission to delete this food variant.'
       );
     }
+    const variants = await foodRepository.getFoodVariantsByFoodId(
+      variant.food_id,
+      authenticatedUserId
+    );
+    if (variants.length <= 1) {
+      throw new Error('Cannot delete the last remaining serving size.');
+    }
+    if (variant.is_default) {
+      throw new Error(
+        'Cannot delete the default serving size. Set another serving as default first.'
+      );
+    }
     const success = await foodRepository.deleteFoodVariant(
       variantId,
       authenticatedUserId

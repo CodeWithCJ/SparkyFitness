@@ -1,4 +1,5 @@
 import React from 'react';
+import { Alert } from 'react-native';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -10,18 +11,29 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import FoodDetailScreen from '../../src/screens/FoodDetailScreen';
 import {
   useDeleteFood,
+  useDeleteFoodVariant,
   useFavorites,
   useFoodVariants,
   useProfile,
   useServerConnection,
+  useSetDefaultFoodVariant,
   useToggleFavorite,
 } from '../../src/hooks';
 
 jest.mock('../../src/hooks', () => ({
   useNutrientDisplayPreferences: jest.fn(() => ({ preferences: [] })),
   useDeleteFood: jest.fn(),
+  useDeleteFoodVariant: jest.fn(() => ({
+    deleteVariant: jest.fn(),
+    isPending: false,
+  })),
   useFoodVariants: jest.fn(),
+  useSetDefaultFoodVariant: jest.fn(() => ({
+    setDefaultVariant: jest.fn(),
+    isPending: false,
+  })),
   useProfile: jest.fn(),
+  useRefetchOnFocus: jest.fn(),
   useServerConnection: jest.fn(),
   useUpdateFood: jest.fn(() => ({ updateFood: jest.fn(), isPending: false })),
   usePreferences: jest.fn(() => ({
@@ -135,6 +147,13 @@ const mockUseFavorites = useFavorites as jest.MockedFunction<
 >;
 const mockUseToggleFavorite = useToggleFavorite as jest.MockedFunction<
   typeof useToggleFavorite
+>;
+const mockUseSetDefaultFoodVariant =
+  useSetDefaultFoodVariant as jest.MockedFunction<
+    typeof useSetDefaultFoodVariant
+  >;
+const mockUseDeleteFoodVariant = useDeleteFoodVariant as jest.MockedFunction<
+  typeof useDeleteFoodVariant
 >;
 const mockBuildDeleteOptions = jest.fn(() => [
   {
@@ -528,5 +547,128 @@ describe('FoodDetailScreen', () => {
       updatedItem: undefined,
       updatedSelectedVariantId: undefined,
     });
+  });
+
+  it('sets a non-default serving as default and deletes a non-default serving', async () => {
+    const setDefaultVariant = jest.fn().mockResolvedValue({});
+    const deleteVariant = jest.fn().mockResolvedValue({ message: 'deleted' });
+    mockUseSetDefaultFoodVariant.mockReturnValue({
+      setDefaultVariant,
+      isPending: false,
+    });
+    mockUseDeleteFoodVariant.mockReturnValue({
+      deleteVariant,
+      isPending: false,
+    });
+    mockUseFoodVariants.mockReturnValue({
+      variants: [
+        {
+          id: 'variant-1',
+          food_id: 'food-1',
+          serving_size: 1,
+          serving_unit: 'cup',
+          calories: 100,
+          protein: 15,
+          carbs: 6,
+          fat: 0,
+          is_default: true,
+        },
+        {
+          id: 'variant-2',
+          food_id: 'food-1',
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: 60,
+          protein: 10,
+          carbs: 4,
+          fat: 0,
+          is_default: false,
+        },
+      ],
+      isLoading: false,
+      isError: false,
+    });
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation((_title, _message, buttons) => {
+        const deleteButton = buttons?.find(
+          (button) => button.style === 'destructive'
+        );
+        deleteButton?.onPress?.();
+      });
+
+    const screen = renderScreen();
+
+    expect(screen.getByText('Default')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Switch to another serving to change the default or delete it.'
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText('Set as default')).toBeNull();
+
+    // Switch to the non-default serving in the picker
+    fireEvent.press(screen.getByText('100 g (60 cal)'));
+
+    await waitFor(() => {
+      expect(screen.getByText('Set as default')).toBeTruthy();
+      expect(screen.getByText('Delete serving')).toBeTruthy();
+    });
+
+    fireEvent.press(screen.getByText('Set as default'));
+    await waitFor(() => {
+      expect(setDefaultVariant).toHaveBeenCalledWith({
+        foodId: 'food-1',
+        variantId: 'variant-2',
+      });
+    });
+
+    fireEvent.press(screen.getByText('Delete serving'));
+    await waitFor(() => {
+      expect(deleteVariant).toHaveBeenCalledWith({
+        foodId: 'food-1',
+        variantId: 'variant-2',
+      });
+    });
+
+    alertSpy.mockRestore();
+  });
+
+  it('hides serving management actions when user does not own the food', () => {
+    mockUseFoodVariants.mockReturnValue({
+      variants: [
+        {
+          id: 'variant-1',
+          food_id: 'food-1',
+          serving_size: 1,
+          serving_unit: 'cup',
+          calories: 100,
+          protein: 15,
+          carbs: 6,
+          fat: 0,
+          is_default: true,
+        },
+        {
+          id: 'variant-2',
+          food_id: 'food-1',
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: 60,
+          protein: 10,
+          carbs: 4,
+          fat: 0,
+          is_default: false,
+        },
+      ],
+      isLoading: false,
+      isError: false,
+    });
+
+    const screen = renderScreen({ userId: 'other-user' });
+    fireEvent.press(screen.getByText('100 g (60 cal)'));
+
+    expect(screen.queryByText('Set as default')).toBeNull();
+    expect(screen.queryByText('Delete serving')).toBeNull();
   });
 });
