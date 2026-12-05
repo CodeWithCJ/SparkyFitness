@@ -8,6 +8,7 @@ import genericHealthRoutes from '../routes/genericHealthRoutes.js';
 import { upsertSamplesByDay } from '../services/healthMetricSampleWriter.js';
 import { isRequestAllowedForReadOnlyKey } from '../utils/apiKeyScope.js';
 import { attachHeartRateToImportedWorkouts } from '../services/importedWorkoutHeartRate.js';
+import { pendingBackgroundWorkCount } from '../utils/shutdownHooks.js';
 
 // Toggle for the mocked permission middleware so a test can assert the 403 path.
 // The real middleware logic is covered by checkPermissionMiddleware.test.ts.
@@ -223,6 +224,22 @@ describe('POST /api/generic-health/samples', () => {
         '2026-10-28'
       )
     );
+  });
+
+  it('registers the fill so a graceful shutdown waits for it', async () => {
+    let finish: (value: number) => void = () => {};
+    vi.mocked(attachHeartRateToImportedWorkouts).mockImplementationOnce(
+      () => new Promise<number>((resolve) => (finish = resolve))
+    );
+
+    await request(app).post('/api/generic-health/samples').send(heartRateBody);
+
+    await vi.waitFor(() =>
+      expect(attachHeartRateToImportedWorkouts).toHaveBeenCalled()
+    );
+    expect(pendingBackgroundWorkCount()).toBe(1);
+    finish(0);
+    await vi.waitFor(() => expect(pendingBackgroundWorkCount()).toBe(0));
   });
 
   it('fills only the latest 31 days of a long upload', async () => {

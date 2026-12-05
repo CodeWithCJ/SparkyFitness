@@ -11,6 +11,7 @@ import {
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { attachHeartRateToImportedWorkouts } from '../services/importedWorkoutHeartRate.js';
 import { log } from '../config/logging.js';
+import { trackBackgroundWork } from '../utils/shutdownHooks.js';
 import {
   healthMetricSchema,
   healthMetricSamplesWriteBodySchema,
@@ -325,12 +326,15 @@ const postHealthMetricSamplesHandler: RequestHandler = async (
       days_written: daysWritten,
       samples_written: flatSamples.length,
     });
-    // After the response, so the upload never waits on it.
+    // After the response, so the upload never waits on it. Tracked, so a
+    // graceful shutdown waits for it before closing the pools.
     if (body.metric === 'heart_rate' && flatSamples.length > 0) {
-      void fillImportedWorkoutHeartRate(
-        userId,
-        actorUserId,
-        flatSamples.map((sample) => sample.entry_date)
+      void trackBackgroundWork(
+        fillImportedWorkoutHeartRate(
+          userId,
+          actorUserId,
+          flatSamples.map((sample) => sample.entry_date)
+        )
       );
     }
   } catch (error) {
