@@ -2,6 +2,11 @@ import { useTranslation } from 'react-i18next';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Moon, Heart, Activity, Battery, Wind, Waves } from 'lucide-react';
 import type { SleepEntry } from '@/types';
+import {
+  sleepScoreOf,
+  sleepScoreSourceOf,
+  sourceDisplayName,
+} from '@workspace/shared';
 import { usePreferences } from '@/contexts/PreferencesContext';
 
 interface SleepSummaryCardProps {
@@ -37,6 +42,15 @@ const SleepSummaryCard = ({ latestSleepEntry }: SleepSummaryCardProps) => {
     return 'text-orange-500';
   };
 
+  // Whose number is the headline: the source's own score, else Sparky's.
+  const scoreLabel =
+    sleepScoreSourceOf(latestSleepEntry) === 'device'
+      ? t('sleepSummary.sleepScoreFrom', {
+          defaultValue: 'Sleep Score ({{source}})',
+          source: sourceDisplayName(latestSleepEntry.source),
+        })
+      : t('sleepSummary.sleepScoreSparky', 'Sleep Score (Sparky)');
+
   const stats = [
     {
       icon: Moon,
@@ -46,11 +60,23 @@ const SleepSummaryCard = ({ latestSleepEntry }: SleepSummaryCardProps) => {
     },
     {
       icon: Activity,
-      label: t('sleepSummary.sleepScore', 'Sleep Score'),
-      value: latestSleepEntry.sleep_score
-        ? `${latestSleepEntry.sleep_score}`
+      label: scoreLabel,
+      value: sleepScoreOf(latestSleepEntry)
+        ? `${Math.round(sleepScoreOf(latestSleepEntry) ?? 0)}`
         : '--',
-      color: getScoreColor(latestSleepEntry.sleep_score),
+      color: getScoreColor(sleepScoreOf(latestSleepEntry)),
+    },
+    {
+      icon: Activity,
+      label: t('sleepSummary.sparkyScore', 'Sparky score'),
+      // Shown only when the source reported its own (the headline) and Sparky
+      // scored the night too, so the two are never confused.
+      value:
+        sleepScoreSourceOf(latestSleepEntry) === 'device' &&
+        latestSleepEntry.sparky_sleep_score
+          ? `${Math.round(latestSleepEntry.sparky_sleep_score)}`
+          : '--',
+      color: 'text-muted-foreground',
     },
     {
       icon: Heart,

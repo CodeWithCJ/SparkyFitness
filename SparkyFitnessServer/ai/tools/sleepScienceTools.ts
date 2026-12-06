@@ -1,6 +1,7 @@
 import { tool } from 'ai';
 import { log } from '../../config/logging.js';
 import sleepScienceService from '../../services/sleepScienceService.js';
+import dailyScoresService from '../../services/dailyScoresService.js';
 import { ERRORS } from './errors.js';
 import {
   changedKeys,
@@ -138,7 +139,7 @@ export function buildSleepScienceTools(userId: string, tz: string) {
   return {
     sparky_get_sleep_science: tool({
       description:
-        'Read sleep-science analytics: sleep debt (sleep_debt), MCTQ chronotype stats (mctq_stats), daily sleep need for a date (daily_need), circadian energy curve (energy_curve), chronotype summary (chronotype), data sufficiency check (data_sufficiency), and recalculate the baseline sleep need (recalculate_baseline). Mostly read-only; recalculate_baseline persists an updated baseline.',
+        'Read sleep-science analytics: sleep debt (sleep_debt), MCTQ chronotype stats (mctq_stats), daily sleep need for a date (daily_need), circadian energy curve (energy_curve), chronotype summary (chronotype), data sufficiency check (data_sufficiency), Recovery, Strain and Sleep scores for a date with what moved them (daily_scores), and recalculate the baseline sleep need (recalculate_baseline). Mostly read-only; recalculate_baseline persists an updated baseline.',
       inputSchema: sleepScienceInput,
       execute: async (rawArgs) => {
         const normalized = normalizeActionArgs(
@@ -272,6 +273,62 @@ export function buildSleepScienceTools(userId: string, tz: string) {
                 `- Projected confidence: ${suf.projectedConfidence}`,
                 `- Recommendation: ${suf.recommendation}`,
               ].join('\n');
+            }
+            case 'daily_scores': {
+              const date = args.date ?? todayInZone(tz);
+              const scores = await dailyScoresService.getDailyScores(
+                userId,
+                date
+              );
+              const show = (score: number | null, status: string) =>
+                score === null
+                  ? status === 'learning'
+                    ? 'still learning your usual range'
+                    : 'no data'
+                  : `${score}/100${status === 'learning' ? ' (still learning your usual range)' : ''}`;
+              const lines = [
+                `# Daily Scores (${scores.date})`,
+                '',
+                `- Recovery: ${show(scores.recovery.score, scores.recovery.status)}`,
+                `- Strain: ${show(scores.strain.score, scores.strain.status)}${
+                  scores.strain.score === null
+                    ? ''
+                    : ` (cardio ${scores.strain.components.cardio}, lifting ${scores.strain.components.muscular}, all-day heart rate ${scores.strain.components.allDay} load points${scores.strain.effortAssumed ? '; lifting effort assumed where no RPE or RIR was logged' : ''})`
+                }`,
+                `- Sleep: ${show(scores.sleep.score, scores.sleep.status)}${
+                  scores.sleep.scoreSource === 'device'
+                    ? ` (reported by ${scores.sleep.source ?? 'the device'}${
+                        (scores.sleep.sparkyScore ?? null) !== null
+                          ? `; Sparky's own score is ${scores.sleep.sparkyScore}`
+                          : ''
+                      })`
+                    : scores.sleep.scoreSource === 'sparky'
+                      ? ' (Sparky’s own score; the source gave none)'
+                      : ''
+                }`,
+              ];
+              const factors = Object.entries(scores.recovery.readiness.factors);
+              if (factors.length > 0) {
+                lines.push(
+                  '',
+                  `Recovery factors (0-100): ${factors.map(([k, v]) => `${k} ${v}`).join(', ')}`
+                );
+              }
+              if (scores.recovery.readiness.warnings?.length) {
+                lines.push(
+                  `Recovery is capped by: ${scores.recovery.readiness.warnings.join(', ')} well above the usual.`
+                );
+              }
+              if (scores.recovery.readiness.overreachingPattern) {
+                lines.push(
+                  'HRV above and resting heart rate below the usual with heavy training can be a sign of overreaching, so a high score is not an all-clear.'
+                );
+              }
+              lines.push(
+                '',
+                'These are estimates against the person’s own history, not medical measurements; a normal score does not rule out illness.'
+              );
+              return lines.join('\n');
             }
             case 'recalculate_baseline': {
               const result = (await sleepScienceService.calculateBaseline(

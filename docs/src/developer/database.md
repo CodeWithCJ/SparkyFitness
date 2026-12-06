@@ -142,7 +142,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `water_intake` | Total water logged for the day |
 | `water_intake_entries` | Individual logged water cups |
 | `water_containers` | Configured container sizes |
-| `sleep_entries` | Sleep logs (bedtime, wake time) |
+| `sleep_entries` | Sleep logs (bedtime, wake time). `sleep_score` is only what a device reported; `sparky_sleep_score` is Sparky's own score for every night |
 | `sleep_entry_stages` | Sleep stage breakdowns (REM, Deep, Light) |
 | `sleep_need_calculations` | AI sleep need calculations |
 | `daily_sleep_need` | Sleep goals calculated for the day |

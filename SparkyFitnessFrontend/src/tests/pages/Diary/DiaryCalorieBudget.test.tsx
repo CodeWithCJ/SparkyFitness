@@ -60,6 +60,9 @@ jest.mock('@/hooks/Challenges/useChallenges', () => ({
 jest.mock('@/hooks/useGenericHealth', () => ({
   useDailyHealthMetrics: () => ({ data: [] }),
 }));
+jest.mock('@/hooks/Reports/useReports', () => ({
+  useDailyScores: () => ({ data: undefined }),
+}));
 jest.mock('@/pages/Diary/DiaryWidgetGrid', () => ({
   __esModule: true,
   default: ({ widgets }: { widgets: DiaryWidget[] }) => {

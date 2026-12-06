@@ -5,6 +5,7 @@ import { compareDays } from '@workspace/shared';
 import type {
   AlcoholWeekResponse,
   HydrationNutritionRangeResponse,
+  DailyScoresResponse,
   FitnessFatigueResponse,
   RunningEstimatesResponse,
   TrainingConsistency,
@@ -71,6 +72,19 @@ export const getFitnessFatigue = async (
   if (userId) params.append('userId', userId);
   const query = params.toString();
   return apiCall(`/reports/fitness-fatigue${query ? `?${query}` : ''}`, {
+    method: 'GET',
+  });
+};
+
+export const getDailyScores = async (
+  date?: string,
+  userId?: string
+): Promise<DailyScoresResponse> => {
+  const params = new URLSearchParams();
+  if (date) params.append('date', date);
+  if (userId) params.append('userId', userId);
+  const query = params.toString();
+  return apiCall(`/reports/daily-scores${query ? `?${query}` : ''}`, {
     method: 'GET',
   });
 };

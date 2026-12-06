@@ -143,6 +143,7 @@ import SymptomDefinitionEditorScreen from '../screens/SymptomDefinitionEditorScr
 import DailyNutritionDetailsScreen from '../screens/DailyNutritionDetailsScreen';
 import NutrientTrendsScreen from '../screens/NutrientTrendsScreen';
 import ExerciseStatisticsScreen from '../screens/ExerciseStatisticsScreen';
+import DailyScoresDetailScreen from '../screens/DailyScoresDetailScreen';
 import ReportsScreen from '../screens/ReportsScreen';
 import NutritionReportScreen from '../screens/NutritionReportScreen';
 import SleepAnalyticsScreen from '../screens/SleepAnalyticsScreen';
@@ -297,6 +298,7 @@ export const SafeWhatsNew = withErrorBoundary(WhatsNewScreen, 'WhatsNew', { canG
 export const SafeDailyNutritionDetails = withErrorBoundary(DailyNutritionDetailsScreen, 'DailyNutritionDetails', { canGoBack: true });
 export const SafeNutrientTrends = withErrorBoundary(NutrientTrendsScreen, 'NutrientTrends', { canGoBack: true });
 export const SafeExerciseStatistics = withErrorBoundary(ExerciseStatisticsScreen, 'ExerciseStatistics', { canGoBack: true });
+export const SafeDailyScoresDetail = withErrorBoundary(DailyScoresDetailScreen, 'DailyScoresDetail', { canGoBack: true });
 export const SafeRecordActivity = withErrorBoundary(RecordActivityScreen, 'RecordActivity', { canGoBack: true });
 export const SafeReports = withErrorBoundary(ReportsScreen, 'Reports', { canGoBack: true });
 export const SafeNutritionReport = withErrorBoundary(NutritionReportScreen, 'NutritionReport', { canGoBack: true });

@@ -1,4 +1,5 @@
 import { addDays, daysBetween } from './timezone.ts';
+import { median } from './baselineBand.ts';
 import { FALLBACK_MAX_HR as DEFAULT_MAX_HEART_RATE } from './heartRateZones.ts';
 
 /** One logged run, as far as the estimates are concerned. */
@@ -151,14 +152,6 @@ export interface RunningEstimates {
   vo2Max: Vo2MaxEstimate | null;
   /** Null without a body weight or a usable run. */
   power: RunningPower | null;
-}
-
-function median(values: readonly number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2
-    ? (sorted[mid] ?? 0)
-    : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
 }
 
 /**

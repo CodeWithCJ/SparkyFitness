@@ -587,6 +587,22 @@ describe('processPolarCardioLoad', () => {
       })
     );
   });
+
+  it('skips entries with LOAD_STATUS_NOT_AVAILABLE and -1 sentinels', async () => {
+    await processPolarCardioLoad(UID, CID, [
+      {
+        date: '2026-08-24',
+        cardio_load_status: 'LOAD_STATUS_NOT_AVAILABLE',
+        strain: 0,
+        tolerance: -1,
+        cardio_load_ratio: -1,
+      },
+    ]);
+
+    expect(
+      genericHealthRepository.upsertDailyHealthMetrics
+    ).not.toHaveBeenCalled();
+  });
 });
 
 describe('processPolarNightlyRecharge HRV samples series', () => {
