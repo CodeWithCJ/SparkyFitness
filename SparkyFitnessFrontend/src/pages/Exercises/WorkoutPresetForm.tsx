@@ -92,7 +92,9 @@ const WorkoutPresetForm: React.FC<WorkoutPresetFormProps> = ({
     isOpen &&
     !machinesQuery.isFetching &&
     freshMachinesAt != null &&
-    machinesQuery.dataUpdatedAt === freshMachinesAt;
+    // The opening read, or a later successful one in the same session.
+    machinesQuery.isSuccess &&
+    machinesQuery.dataUpdatedAt >= freshMachinesAt;
 
   const replaceCandidates = exercises.map((exercise) => ({
     exerciseId: exercise.exercise_id,
