@@ -29,7 +29,7 @@ vi.mock('../models/genericHealthRepository.js', () => ({
   getHealthMetricSamples: vi.fn(),
 }));
 vi.mock('../services/exerciseEntryService.js', () => ({
-  default: { attachWatchTelemetryToExerciseEntry: vi.fn() },
+  default: { attachWatchTelemetryToExerciseEntry: vi.fn(async () => true) },
 }));
 /**
  * A stand-in for Postgres session advisory locks: one lock per key, shared by
@@ -502,6 +502,39 @@ describe('attachHeartRateToImportedWorkouts', () => {
     expect(second.some((t) => first.has(t))).toBe(false);
   });
 
+  it('neither counts nor claims a workout that got heart rate meanwhile', async () => {
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
+      session('entry-a'),
+      // Starts five minutes into the first one.
+      { ...session('entry-b'), entry_time: '13:21:00' },
+    ]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([
+      bucket(
+        'SparkyFitness Mobile',
+        perMinute('2026-11-25T12:00:00Z', '2026-11-25T12:50:00Z')
+      ),
+    ]);
+    // Heart rate was entered by hand on the first one after the read.
+    vi.mocked(exerciseEntryService.attachWatchTelemetryToExerciseEntry)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+
+    const attached = await attachHeartRateToImportedWorkouts(
+      userId,
+      '2026-11-25',
+      '2026-11-25',
+      NOW
+    );
+
+    expect(attached).toBe(1);
+    const calls = vi.mocked(
+      exerciseEntryService.attachWatchTelemetryToExerciseEntry
+    ).mock.calls;
+    expect(calls[0]![10]).toEqual({ onlyIfSessionHasNoHeartRate: true });
+    // The overlap the first one would have taken stays with the second.
+    expect(calls[1]![3]).toHaveLength(14);
+  });
+
   it('reads a long sync a month at a time and skips days no workout needs', async () => {
     vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
       { ...session('entry-sep'), entry_date: '2026-09-15' },
@@ -769,7 +802,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
     ]);
     vi.mocked(exerciseEntryService.attachWatchTelemetryToExerciseEntry)
       .mockRejectedValueOnce(new Error('gone'))
-      .mockResolvedValueOnce(undefined);
+      .mockResolvedValueOnce(true);
 
     expect(
       await attachHeartRateToImportedWorkouts(

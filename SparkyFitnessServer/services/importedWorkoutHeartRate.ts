@@ -494,18 +494,23 @@ async function attachChunk(
     try {
       // Kept under the source the readings came from, so the series replaces
       // the untagged copies in that span instead of storing them twice.
-      await exerciseEntryService.attachWatchTelemetryToExerciseEntry(
-        userId,
-        userId,
-        session.id,
-        source.during,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        source.provider
-      );
+      // Rechecked under the entry's lock: heart rate entered by hand since
+      // the candidates were read is kept, and its readings stay unclaimed.
+      const written =
+        await exerciseEntryService.attachWatchTelemetryToExerciseEntry(
+          userId,
+          userId,
+          session.id,
+          source.during,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          source.provider,
+          { onlyIfSessionHasNoHeartRate: true }
+        );
+      if (!written) continue;
       attached += 1;
       for (const reading of source.during) {
         claimed.add(claimKey(source.provider, Date.parse(reading.t)));

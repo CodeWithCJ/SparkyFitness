@@ -272,7 +272,7 @@ describe('attachHeartRateToLoggedWorkouts', () => {
     );
     vi.mocked(exerciseEntryService.attachWatchTelemetryToExerciseEntry)
       .mockRejectedValueOnce(new Error('gone'))
-      .mockResolvedValueOnce(undefined);
+      .mockResolvedValueOnce(true);
 
     await expect(
       attachHeartRateToLoggedWorkouts(
