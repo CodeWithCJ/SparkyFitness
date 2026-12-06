@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Cog, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Cog, Pencil, Trash2 } from 'lucide-react';
 import {
   gymMachineTitle,
   type CreateGymMachineBody,
@@ -66,9 +66,23 @@ const MachineCard: React.FC<{
   );
 };
 
+interface MachinesSectionProps {
+  canWrite: boolean;
+  /** The add/edit dialog is opened from the Equipment card header too. */
+  dialogOpen: boolean;
+  onDialogOpenChange: (open: boolean) => void;
+  /** The machine being edited; null adds a new one. */
+  editing: GymMachineResponse | null;
+  onEdit: (machine: GymMachineResponse) => void;
+}
+
 /** The gym machines a person trains on (#3990), next to shoes and plates. */
-export const MachinesSection: React.FC<{ canWrite: boolean }> = ({
+export const MachinesSection: React.FC<MachinesSectionProps> = ({
   canWrite,
+  dialogOpen,
+  onDialogOpenChange,
+  editing,
+  onEdit,
 }) => {
   const { t } = useTranslation();
   const { data: machines, isLoading, isError } = useGymMachines();
@@ -76,16 +90,10 @@ export const MachinesSection: React.FC<{ canWrite: boolean }> = ({
   const updateMachine = useUpdateGymMachineMutation();
   const deleteMachine = useDeleteGymMachineMutation();
 
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [editing, setEditing] = useState<GymMachineResponse | null>(null);
   const [pendingDelete, setPendingDelete] = useState<GymMachineResponse | null>(
     null
   );
 
-  const openAdd = () => {
-    setEditing(null);
-    setDialogOpen(true);
-  };
   const handleSubmit = (data: CreateGymMachineBody) =>
     editing
       ? updateMachine.mutateAsync({ id: editing.id, data })
@@ -93,18 +101,10 @@ export const MachinesSection: React.FC<{ canWrite: boolean }> = ({
 
   return (
     <section className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-lg font-semibold">
-          <Cog className="h-5 w-5" />
-          {t('machines.title', 'Machines')}
-        </h3>
-        {canWrite && (
-          <Button size="sm" variant="outline" onClick={openAdd}>
-            <Plus className="mr-1 h-3.5 w-3.5" />
-            {t('machines.addMachine', 'Add machine')}
-          </Button>
-        )}
-      </div>
+      <h3 className="flex items-center gap-2 text-lg font-semibold">
+        <Cog className="h-5 w-5" />
+        {t('machines.title', 'Machines')}
+      </h3>
       {isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Skeleton className="h-28" />
@@ -128,10 +128,7 @@ export const MachinesSection: React.FC<{ canWrite: boolean }> = ({
               key={machine.id}
               machine={machine}
               readOnly={!canWrite}
-              onEdit={() => {
-                setEditing(machine);
-                setDialogOpen(true);
-              }}
+              onEdit={() => onEdit(machine)}
               onDelete={() => setPendingDelete(machine)}
             />
           ))}
@@ -140,7 +137,7 @@ export const MachinesSection: React.FC<{ canWrite: boolean }> = ({
 
       <MachineFormDialog
         open={dialogOpen}
-        onOpenChange={setDialogOpen}
+        onOpenChange={onDialogOpenChange}
         machine={editing}
         onSubmit={handleSubmit}
         isSaving={createMachine.isPending || updateMachine.isPending}

@@ -6538,6 +6538,7 @@
   },
   "equipment": {
     "title": "Equipment",
+    "subtitle": "Your running shoes, plates and bars, and gym machines.",
     "barbell": "Barbell",
     "dumbbell": "Dumbbell",
     "kettlebells": "Kettlebells",

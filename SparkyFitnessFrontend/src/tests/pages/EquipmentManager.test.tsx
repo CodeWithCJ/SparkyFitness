@@ -210,6 +210,12 @@ describe('Shoes page', () => {
       expect(screen.getByRole('button', { name: 'Add machine' })).toBeTruthy();
     });
 
+    it('opens the machine form from the card header', () => {
+      renderWithClient(<EquipmentManager />);
+      fireEvent.click(screen.getByRole('button', { name: 'Add machine' }));
+      expect(screen.getByText(/Save a machine from your gym/)).toBeTruthy();
+    });
+
     it('lists a machine with its number, brand and settings', () => {
       mockMachines = [machine({})];
       renderWithClient(<EquipmentManager />);
