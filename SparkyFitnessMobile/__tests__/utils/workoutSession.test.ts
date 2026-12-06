@@ -1851,6 +1851,20 @@ describe('workoutSession', () => {
       expect(buildPresetExercisesPayload([], 'kg')).toEqual([]);
     });
 
+    it('sends the machine of each exercise, null when none is linked (#3990)', () => {
+      const payload = buildPresetExercisesPayload(
+        [
+          makeDraftExercise({ machineId: 'machine-1' }),
+          makeDraftExercise({ exerciseId: 'ex-2' }),
+        ],
+        'kg'
+      );
+      expect(payload.map((exercise) => exercise.machine_id)).toEqual([
+        'machine-1',
+        null,
+      ]);
+    });
+
     it('preserves exercises with zero sets so saving an unrelated edit does not delete them', () => {
       const payload = buildPresetExercisesPayload(
         [
@@ -5345,6 +5359,20 @@ describe('workoutSession', () => {
               failures_allowed: null,
               amrap_bonus_reps: null,
             });
+          });
+
+          it('keeps the preset machine for the live workout (#3990)', () => {
+            const machine = {
+              id: 'machine-1',
+              name: 'Chest press',
+              label: 'R04',
+              brand: null,
+              notes: 'Seat 4',
+            };
+            expect(liveExerciseConfigFromPreset({ machine }).machine).toEqual(
+              machine
+            );
+            expect(liveExerciseConfigFromPreset({}).machine).toBeNull();
           });
         });
 

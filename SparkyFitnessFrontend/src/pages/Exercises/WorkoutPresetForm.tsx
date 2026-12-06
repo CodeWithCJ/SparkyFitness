@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Dialog,
@@ -20,6 +20,7 @@ import { DndContext, closestCenter } from '@dnd-kit/core';
 import { SortableContext } from '@dnd-kit/sortable';
 import { SortableExerciseItem } from './SortableExerciseItem';
 import { useWorkoutPresetForm } from '@/hooks/Exercises/useWorkoutPresetForm';
+import { useGymMachines } from '@/hooks/GymMachines/useGymMachines';
 import { buildExerciseReplaceContext } from '@/utils/exerciseAlternatives';
 
 interface WorkoutPresetFormProps {
@@ -70,6 +71,28 @@ const WorkoutPresetForm: React.FC<WorkoutPresetFormProps> = ({
     handleDragEnd,
     handleSubmit,
   } = useWorkoutPresetForm({ onSave, initialPreset });
+  // Machines to pick from per exercise (#3990). The list is read again when
+  // the form opens; only that fresh read may tell a deleted machine from one
+  // this browser has not seen yet.
+  const machinesQuery = useGymMachines({ enabled: isOpen });
+  const { refetch: refetchMachines } = machinesQuery;
+  const [freshMachinesAt, setFreshMachinesAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    void refetchMachines().then((result) => {
+      if (active && result.isSuccess) setFreshMachinesAt(result.dataUpdatedAt);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, refetchMachines]);
+  const machines = machinesQuery.data;
+  const machinesConfirmed =
+    isOpen &&
+    !machinesQuery.isFetching &&
+    freshMachinesAt != null &&
+    machinesQuery.dataUpdatedAt === freshMachinesAt;
 
   const replaceCandidates = exercises.map((exercise) => ({
     exerciseId: exercise.exercise_id,
@@ -259,6 +282,8 @@ const WorkoutPresetForm: React.FC<WorkoutPresetFormProps> = ({
                         onAddSet={handleAddSet}
                         onReorderSets={handleReorderSets}
                         onExerciseFieldChange={handleExerciseFieldChange}
+                        machines={machines}
+                        machinesConfirmed={machinesConfirmed}
                         simplified
                       />
                     );
