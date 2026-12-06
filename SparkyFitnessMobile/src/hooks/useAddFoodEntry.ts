@@ -166,7 +166,12 @@ export interface AddFoodEntryInput {
 }
 
 export type PhotoOutcome =
-  'none' | 'saved' | 'skippedOffline' | 'entryFailed' | 'foodFailed';
+  | 'none'
+  | 'saved'
+  | 'skippedOffline'
+  | 'entryFailed'
+  | 'foodFailed'
+  | 'foodFull';
 
 /**
  * Uploads the photos picked while logging: to the entry, then to its food
@@ -205,17 +210,14 @@ async function attachEntryPhotos(
     return 'foodFailed';
   }
 
-  // The server keeps MAX_IMAGES; drop from the end so the cut is not silent
-  // on its side and the new photos always fit.
-  const kept = foodImages.slice(
-    0,
-    Math.max(0, MAX_IMAGES - photos.order.length)
-  );
+  // The server keeps MAX_IMAGES and deletes every photo left out of the
+  // order, so a food with no room keeps its photos and gets none of these.
+  if (photos.order.length + foodImages.length > MAX_IMAGES) return 'foodFull';
   try {
     await updateFood(
       entry.food_id,
       {},
-      { order: [...photos.order, ...kept], newUris: photos.newUris }
+      { order: [...photos.order, ...foodImages], newUris: photos.newUris }
     );
   } catch (error) {
     void addLog('Food photo upload failed after logging food', 'ERROR', [
@@ -493,6 +495,14 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
           type: 'error',
           text1: t('foodEntryAdd.errors.foodPhotoNotSaved', {
             defaultValue: 'Photo saved to this entry, but not to the food',
+          }),
+        });
+      } else if (photoOutcome === 'foodFull') {
+        Toast.show({
+          type: 'info',
+          text1: t('foodEntryAdd.errors.foodPhotosFull', {
+            defaultValue:
+              'Photo saved to this entry. The food has no room for more photos.',
           }),
         });
       }

@@ -2085,6 +2085,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         variant_id: created.id,
         unit: created.serving_unit,
       },
+      ...entryPhotoInput(),
     });
   };
 

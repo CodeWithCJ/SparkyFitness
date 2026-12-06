@@ -4673,6 +4673,50 @@ describe('FoodEntryAddScreen', () => {
       );
     });
 
+    it('sends the photo when a local food is logged with a unit it is converted to', async () => {
+      mockUseFoodVariants.mockReturnValue({
+        variants: [
+          {
+            id: 'variant-1',
+            food_id: 'food-1',
+            serving_size: 100,
+            serving_unit: 'g',
+            calories: 200,
+            protein: 20,
+            carbs: 10,
+            fat: 5,
+          },
+        ] as any,
+        isLoading: false,
+        isError: false,
+      });
+      mockCreateVariant.mockResolvedValue({
+        id: 'variant-oz',
+        food_id: 'food-1',
+        serving_size: 1,
+        serving_unit: 'oz',
+      });
+      const screen = renderWithPhoto({
+        item: { ...baseLocalItem, servingSize: 100, servingUnit: 'g' },
+        mealTypeId: 'meal-1',
+      });
+      fireEvent.press(screen.getByText('oz'));
+
+      fireEvent.press(screen.getByText('Add Food'));
+
+      await waitFor(() =>
+        expect(mockAddEntry).toHaveBeenCalledWith(
+          expect.objectContaining({
+            createEntryPayload: expect.objectContaining({
+              variant_id: 'variant-oz',
+            }),
+            entryImages: pickedPhoto,
+            alsoSetFoodImages: true,
+          })
+        )
+      );
+    });
+
     it('sends the photo when an external food is saved with a converted unit', async () => {
       const screen = renderWithPhoto({
         item: baseExternalItem,

@@ -1251,13 +1251,11 @@ describe('useAddFoodEntry', () => {
       );
     });
 
-    test('never sends the food more photos than the server keeps', async () => {
-      const existing = Array.from(
-        { length: 10 },
-        (_, i) => `/uploads/${i}.jpg`
-      );
-      mockCreateFoodEntry.mockResolvedValue(createdEntry(existing));
-      const { result } = setup();
+    test("leaves the food's photos alone when the new ones do not all fit", async () => {
+      const existing = Array.from({ length: 9 }, (_, i) => `/uploads/${i}.jpg`);
+      const created = createdEntry(existing);
+      mockCreateFoodEntry.mockResolvedValue(created);
+      const { result, onSuccess } = setup();
 
       await act(async () => {
         await result.current.addEntryAsync({
@@ -1270,8 +1268,29 @@ describe('useAddFoodEntry', () => {
         });
       });
 
-      const order = mockUpdateFood.mock.calls[0][2]?.order;
-      expect(order).toEqual(['__new__0', '__new__1', ...existing.slice(0, 8)]);
+      expect(mockSetFoodEntryImages).toHaveBeenCalledTimes(1);
+      expect(mockUpdateFood).not.toHaveBeenCalled();
+      expect(onSuccess).toHaveBeenCalledWith(created, 'foodFull');
+      expect(Toast.show).toHaveBeenCalledTimes(1);
+    });
+
+    test('fills the food up to the number of photos the server keeps', async () => {
+      const existing = Array.from({ length: 9 }, (_, i) => `/uploads/${i}.jpg`);
+      mockCreateFoodEntry.mockResolvedValue(createdEntry(existing));
+      const { result } = setup();
+
+      await act(async () => {
+        await result.current.addEntryAsync({
+          createEntryPayload,
+          entryImages,
+          alsoSetFoodImages: true,
+        });
+      });
+
+      expect(mockUpdateFood.mock.calls[0][2]?.order).toEqual([
+        '__new__0',
+        ...existing,
+      ]);
     });
 
     test('updates the food it just imported, by the saved id', async () => {
