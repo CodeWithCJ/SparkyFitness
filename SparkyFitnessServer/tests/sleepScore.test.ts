@@ -126,6 +126,14 @@ describe('computeSleepScore', () => {
   it('has no score without time asleep', () => {
     expect(computeSleepScore({ timeAsleepSeconds: 0 }).score).toBeNull();
   });
+
+  it('skips regularity for naps under 3 hours', () => {
+    const result = computeSleepScore(
+      { timeAsleepSeconds: 90 * 60, midSleepMinutes: 840 },
+      { previousMidSleepMinutes: [180, 185, 175] }
+    );
+    expect(result.parts.find((p) => p.key === 'regularity')?.score).toBeNull();
+  });
 });
 
 describe('interruptions without awake data', () => {

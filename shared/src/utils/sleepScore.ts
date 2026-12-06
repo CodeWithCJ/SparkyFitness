@@ -39,6 +39,8 @@ export const REGULARITY_FULL_AT_MINUTES = 30;
 export const REGULARITY_ZERO_AT_MINUTES = 90;
 /** Earlier nights needed before regularity counts. */
 export const REGULARITY_MIN_PREVIOUS_NIGHTS = 3;
+/** Naps under 3 hours are not judged against main-night mid-sleep timing. */
+export const REGULARITY_MIN_DURATION_SECONDS = 3 * 3600;
 /** Awake time after falling asleep that costs nothing (minutes), then 1.5 points per minute. */
 export const WASO_FREE_MINUTES = 20;
 export const WASO_POINTS_PER_MINUTE = 1.5;
@@ -142,6 +144,7 @@ function regularityPart(
     Number.isFinite(v)
   );
   if (
+    night.timeAsleepSeconds < REGULARITY_MIN_DURATION_SECONDS ||
     night.midSleepMinutes == null ||
     previous.length < REGULARITY_MIN_PREVIOUS_NIGHTS
   ) {

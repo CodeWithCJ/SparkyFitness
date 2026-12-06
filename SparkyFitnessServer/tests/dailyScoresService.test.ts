@@ -170,6 +170,30 @@ describe('getDailyScores', () => {
     expect(sleep.deviceScore).toBeNull();
   });
 
+  it('headlines the stored sparky_sleep_score instead of recomputing on read', async () => {
+    m.getSleepEntries.mockResolvedValue([
+      {
+        id: 's3',
+        entry_date: DAY,
+        bedtime: '2026-11-01T23:00:00Z',
+        duration_in_seconds: 8 * 3600,
+        time_asleep_in_seconds: 7.5 * 3600,
+        sleep_score: null,
+        sparky_sleep_score: 74,
+        source: 'Health Connect',
+      },
+    ]);
+    m.explainSleepScore.mockResolvedValue({
+      score: 82,
+      needHours: 7,
+      parts: [{ key: 'duration', weight: 45, score: 100, points: 45 }],
+    });
+    const { sleep } = await getDailyScores('u1', DAY);
+    expect(sleep.score).toBe(74);
+    expect(sleep.sparkyScore).toBe(74);
+    expect(sleep.parts).toHaveLength(1);
+  });
+
   it('a failing recovery read leaves the other scores', async () => {
     m.buildFitnessFatigue.mockRejectedValue(new Error('boom'));
     const result = await getDailyScores('u1', DAY);

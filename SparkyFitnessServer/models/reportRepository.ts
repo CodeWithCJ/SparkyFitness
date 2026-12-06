@@ -942,12 +942,13 @@ async function getTrainingLoadSessions(
     const result = await client.query(
       // A workout logged without a duration still has its sets: their timing
       // (seconds, per set) stands in for the length before the positive filter.
-      `SELECT day, duration_minutes, avg_heart_rate, zone_seconds, sets
+      `SELECT day, duration_minutes, avg_heart_rate, zone_seconds, sets, category
        FROM (
          SELECT ee.entry_date,
                 TO_CHAR(ee.entry_date, 'YYYY-MM-DD') AS day,
                 ${ENTRY_DURATION_SQL} AS duration_minutes,
                 ee.avg_heart_rate,
+                LOWER(COALESCE(ee.category, x.category)) AS category,
                 (SELECT json_agg(json_build_object('zoneIndex', z.zone_index, 'seconds', z.seconds_in_zone))
                  FROM exercise_entry_hr_zones z
                  WHERE z.exercise_entry_id = ee.id AND z.seconds_in_zone > 0) AS zone_seconds,
@@ -957,6 +958,7 @@ async function getTrainingLoadSessions(
                  FROM exercise_entry_sets s
                  WHERE s.exercise_entry_id = ee.id) AS sets
          FROM exercise_entries ee
+         LEFT JOIN exercises x ON x.id = ee.exercise_id
          WHERE ee.user_id = $1
            AND ee.entry_date BETWEEN $2 AND $3
            AND ee.exercise_name != 'Active Calories'
@@ -972,9 +974,13 @@ async function getTrainingLoadSessions(
         avg_heart_rate: string | number | null;
         zone_seconds: { zoneIndex: number; seconds: number }[] | null;
         sets?: StrengthSetInput[] | null;
+        category?: string | null;
       }) => {
         const durationMinutes = Number(row.duration_minutes);
-        const muscular = muscularLoad(row.sets, durationMinutes);
+        const muscular =
+          row.category === 'strength'
+            ? muscularLoad(row.sets, durationMinutes)
+            : null;
         return {
           day: row.day,
           durationMinutes,

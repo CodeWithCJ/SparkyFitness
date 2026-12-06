@@ -171,9 +171,9 @@ async function getSleep(
     };
   }
   const explained = await explainSleepScore(userId, main.id).catch(() => null);
-  // The parts are worked out now, so the number that goes with them is too;
-  // it equals the stored score unless an earlier night changed since.
-  const sparky = explained?.score ?? toNumber(main.sparky_sleep_score);
+  // Headline the stored `sparky_sleep_score` so the ring agrees with the Sleep
+  // report, Compare and coaches; `explained` only supplies the breakdown parts.
+  const sparky = toNumber(main.sparky_sleep_score) ?? explained?.score ?? null;
   const device = toNumber(main.sleep_score);
   const deviceScore = device !== null && device > 0 ? device : null;
   // The device's own score is the headline when it gave one.

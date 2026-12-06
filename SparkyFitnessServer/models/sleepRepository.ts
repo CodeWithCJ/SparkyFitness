@@ -720,14 +720,10 @@ async function getSleepStageEventsByEntryId(userId: any, entryId: any) {
 }
 
 async function updateSleepEntryAggregatesUnscored(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entryId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  aggregates: any
+  userId: string,
+  entryId: string,
+  actingUserId: string,
+  aggregates: SleepAggregatesInput
 ) {
   const client = await getClient(userId);
   try {
@@ -844,14 +840,17 @@ async function getSleepEntriesByUserIdAndDateRange(
 }
 
 async function updateSleepEntryUnscored(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entryId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData: any
+  userId: string,
+  entryId: string,
+  actingUserId: string,
+  updateData: Record<string, unknown> & {
+    stage_events?: Array<{
+      stage_type: unknown;
+      start_time: unknown;
+      end_time: unknown;
+      duration_in_seconds?: unknown;
+    }>;
+  }
 ) {
   const client = await getClient(userId);
   try {
@@ -1349,7 +1348,14 @@ async function updateSleepEntry(
   userId: string,
   entryId: string,
   actingUserId: string,
-  updateData: Record<string, unknown>
+  updateData: Record<string, unknown> & {
+    stage_events?: Array<{
+      stage_type: unknown;
+      start_time: unknown;
+      end_time: unknown;
+      duration_in_seconds?: unknown;
+    }>;
+  }
 ) {
   const result = await updateSleepEntryUnscored(
     userId,
