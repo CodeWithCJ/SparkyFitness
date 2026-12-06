@@ -137,6 +137,14 @@ calorie settings. Earlier days keep their own on/off choice: enabling it does no
 raise past macro targets, and disabling it does not remove past exercise credit.
 Turning it off restores the existing macro calculation from today onward.
 
+### Body-weight (`g/kg`) macro goals and weigh-ins
+
+In Daily Goals, Edit Goals for Today, Goal Presets (web), and Goals (mobile), you can set Protein, Carbs, and Fat independently in grams (`g`), percentage of calories (`%`), or grams per kilogram of body weight (`g/kg`). When using `g/kg`, you also set a reference weight (prefilled from your latest weigh-in or entered manually in your preferred weight unit), and the saved `g/kg` multiplier and reference weight are preserved alongside the calculated gram target.
+
+**Auto-update g/kg macro goals after weigh-ins** is available in web Calculation Settings and mobile Calorie Settings. It is off by default.
+
+When enabled, any macro configured in `g/kg` automatically recalculates for each diary day using the latest recorded or synced weigh-in on or before that day (manual Check-Ins, Apple Health, Health Connect, Garmin, Withings, Fitbit, Polar, Zepp, or Home Assistant). Gram and percentage targets stay unchanged. Changes apply from today in your timezone; earlier days keep their setting.
+
 ## 4. Goal Mode & Caloric Deficits
 
 **Goal Mode** adjusts your baseline calorie target. Select **Weekly weight change** to enter a desired weekly change directly, or keep one of the existing percentage-based modes.
