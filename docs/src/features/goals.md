@@ -4,6 +4,20 @@ SparkyFitness allows you to set and track various fitness and nutrition goals, h
 
 ---
 
+## Macro Goals (`g`, `%`, `g/kg`)
+
+In **Daily Goals**, **Edit Goals for Today**, **Goal Presets** (web), and **Goals** (mobile), you can choose the unit for **Protein**, **Carbs**, and **Fat** independently:
+
+- **Grams (`g`)** — fixed daily gram target.
+- **Percentage (`%`)** — percentage of your daily calorie goal (after dietary fiber allocation). When all three macros use `%`, they must total `100%`.
+- **Body weight (`g/kg`)** — grams per kilogram of body weight (for example, `2.0 g/kg` protein at `70 kg` = `140 g/day`).
+
+When any macro is set to `g/kg`, a **Reference Weight** field appears in your preferred weight unit (`kg` or `lbs`), prefilled from your latest weigh-in when no reference weight is saved yet. If a goal already has a saved reference weight, the editor displays that saved weight instead of the latest weigh-in; click or tap **Use latest weigh-in** to replace it. Both your `g/kg` multiplier and reference weight are saved alongside the calculated gram target.
+
+To automatically recalculate `g/kg` macro targets whenever a new weigh-in is logged or synced, enable **Auto-update g/kg macro goals after weigh-ins** in [Calculation Settings → Goal Mode](/features/settings/calculation-settings#body-weight-gkg-macro-goals-and-weigh-ins) (web) or **Settings → Calorie Settings** (mobile).
+
+---
+
 ## Goal Weight
 
 Set your goal weight under **Goals**. It was previously only asked once during onboarding. Enter it in your preferred weight unit (stones and pounds users enter pounds); it is stored in kilograms. **Clear** removes it. The mobile Weight chart uses it for the dashed goal line and the projected goal date.

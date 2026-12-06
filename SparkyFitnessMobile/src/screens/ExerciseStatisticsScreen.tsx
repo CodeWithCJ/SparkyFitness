@@ -16,6 +16,7 @@ import { useTrainingConsistency } from '../hooks/useTrainingConsistency';
 import { useStrengthVolume } from '../hooks/useStrengthVolume';
 import { useCardioSessions } from '../hooks/useCardioSessions';
 import { useRunningTrends } from '../hooks/useRunningTrends';
+import { usePaceByZone } from '../hooks/usePaceByZone';
 import { usePaceZones } from '../hooks/usePaceZones';
 import { usePreferences } from '../hooks/usePreferences';
 import { useProfile } from '../hooks/useProfile';
@@ -31,6 +32,7 @@ import CollapsibleSection from '../components/CollapsibleSection';
 import RunningFormCard from '../components/exerciseStats/RunningFormCard';
 import CardioSessionList from '../components/exerciseStats/CardioSessionList';
 import RunningTrendsCard from '../components/exerciseStats/RunningTrendsCard';
+import PaceByZoneCard from '../components/exerciseStats/PaceByZoneCard';
 import TrainingConsistencyCard from '../components/exerciseStats/TrainingConsistencyCard';
 import StrengthVolumeCard from '../components/exerciseStats/StrengthVolumeCard';
 import PaceZonesCard from '../components/exerciseStats/PaceZonesCard';
@@ -154,6 +156,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
   const sportLoad = useTrainingCalendar(sportRange.start, sportRange.end);
   const cardio = useCardioSessions(range, view === 'cardio', customRange);
   const running = useRunningTrends(view === 'cardio');
+  const paceByZone = usePaceByZone(view === 'cardio');
   const paceZones = usePaceZones(view === 'cardio');
   const formTrend = useMemo(
     () => runFormTrend(cardio.sessions),
@@ -242,12 +245,39 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
     />
   ) : null;
 
+  // Fixed four-month window: independent of the selected range, so it is
+  // rendered even when the range holds no sessions.
+  const paceBlock = paceByZone.isError ? (
+    <StatusView
+      inline
+      icon="alert-circle"
+      iconTone="danger"
+      title={t('exerciseStatistics.cardio.paceByZoneFailed', {
+        defaultValue: 'Failed to load pace by heart rate zone',
+      })}
+      subtitle={t('common.connectionRetry', {
+        defaultValue: 'Please check your connection and try again.',
+      })}
+      action={{
+        label: t('common.retry', { defaultValue: 'Retry' }),
+        onPress: paceByZone.refetch,
+      }}
+    />
+  ) : paceByZone.isLoading ? (
+    <StatusView inline loading />
+  ) : paceByZone.zones?.some((z) => z.months.some((m) => m.runs > 0)) ? (
+    <PaceByZoneCard
+      zones={paceByZone.zones}
+      distanceUnit={cardio.distanceUnit}
+    />
+  ) : null;
+
   const renderCardio = () => {
     if (cardio.isLoading) {
       return <StatusView inline loading />;
     }
     if (cardio.sessions.length === 0) {
-      return cardio.isError ? (
+      const sessionListState = cardio.isError ? (
         <StatusView
           inline
           icon="alert-circle"
@@ -269,6 +299,12 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
           })}
         />
       );
+      return (
+        <>
+          {paceBlock}
+          {sessionListState}
+        </>
+      );
     }
     return (
       <>
@@ -279,6 +315,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
             distanceUnit={cardio.distanceUnit}
           />
         ) : null}
+        {paceBlock}
         {paceZones.result ? (
           <PaceZonesCard
             result={paceZones.result}

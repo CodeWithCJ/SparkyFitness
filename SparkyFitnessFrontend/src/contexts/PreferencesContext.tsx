@@ -167,6 +167,7 @@ interface PreferencesContextType {
   goalModeCalculationMethod: GoalModeCalculationMethod;
   adaptiveActivitySeparate: boolean;
   adjustMacrosWithExercise: boolean;
+  autoUpdateMacrosWithWeighIn: boolean;
   calorieCyclingMode: CalorieCyclingMode;
   calorieCyclingOffsets: number[];
   goalModeCustomPercentage: number;
@@ -318,6 +319,7 @@ export interface DefaultPreferences {
   goal_mode_calculation_method: GoalModeCalculationMethod;
   adaptive_activity_separate?: boolean;
   adjust_macros_with_exercise?: boolean;
+  auto_update_macros_with_weigh_in?: boolean;
   calorie_cycling_mode?: CalorieCyclingMode;
   calorie_cycling_offsets?: number[];
   goal_mode_custom_percentage: number;
@@ -464,6 +466,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   const [goalModeCalculationMethod, setGoalModeCalculationMethodState] =
     useState<GoalModeCalculationMethod>('manual');
   const [adjustMacrosWithExercise, setAdjustMacrosWithExerciseState] =
+    useState(false);
+  const [autoUpdateMacrosWithWeighIn, setAutoUpdateMacrosWithWeighInState] =
     useState(false);
   const [calorieCyclingMode, setCalorieCyclingModeState] =
     useState<CalorieCyclingMode>('off');
@@ -948,6 +952,9 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
             setAdjustMacrosWithExerciseState(
               data.adjust_macros_with_exercise ?? false
             );
+            setAutoUpdateMacrosWithWeighInState(
+              data.auto_update_macros_with_weigh_in ?? false
+            );
             setCalorieCyclingModeState(data.calorie_cycling_mode ?? 'off');
             setCalorieCyclingOffsetsState(
               parseCalorieCyclingOffsets(data.calorie_cycling_offsets) ?? [
@@ -1231,6 +1238,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
           edits.adaptiveActivitySeparate ?? adaptiveActivitySeparate,
         adjust_macros_with_exercise:
           edits.adjustMacrosWithExercise ?? adjustMacrosWithExercise,
+        auto_update_macros_with_weigh_in:
+          edits.autoUpdateMacrosWithWeighIn ?? autoUpdateMacrosWithWeighIn,
         calorie_cycling_mode: edits.calorieCyclingMode ?? calorieCyclingMode,
         calorie_cycling_offsets:
           edits.calorieCyclingOffsets ?? calorieCyclingOffsets,
@@ -1361,6 +1370,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       goalModeCalculationMethod,
       adaptiveActivitySeparate,
       adjustMacrosWithExercise,
+      autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
       goalModeCustomPercentage,
@@ -1702,6 +1712,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       goalModeCalculationMethod,
       adaptiveActivitySeparate,
       adjustMacrosWithExercise,
+      autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
       goalModeCustomPercentage,
@@ -1831,6 +1842,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       goalModeCalculationMethod,
       adaptiveActivitySeparate,
       adjustMacrosWithExercise,
+      autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
       goalModeCustomPercentage,

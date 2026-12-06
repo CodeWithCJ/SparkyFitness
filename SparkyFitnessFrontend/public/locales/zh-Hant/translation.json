@@ -2365,7 +2365,38 @@
         "title": "訓練活動（FIT）"
       },
       "importButton": "匯入",
-      "title": "資料匯入"
+      "title": "資料匯入",
+      "clinical": {
+        "launcherTitle": "C-CDA 病歷紀錄",
+        "launcherDescription": "從 MyChart C-CDA XML 或 Lucy .zip 套件匯入生命徵象與檢驗組合。",
+        "title": "匯入 C-CDA 臨床紀錄",
+        "description": "上傳 C-CDA XML 匯出檔（例如 Epic MyChart 的 DOC*.XML）或 Lucy .zip 壓縮檔，即可匯入生命徵象與歷史檢驗組合。",
+        "selectFilePrompt": "拖放或選擇未壓縮的 C-CDA .xml 檔案，或 MyChart Lucy .zip 壓縮檔",
+        "dropPrompt": "將您的 C-CDA 檔案拖放到此處",
+        "chooseFile": "選擇檔案",
+        "documentsDetected": "偵測到 {{count}} 份文件",
+        "countsSummary": "{{vitals}} 項生命徵象 · {{labs}} 項檢驗結果",
+        "recordsDetected": "偵測到 {{count}} 筆紀錄",
+        "toggleVitals": "切換生命徵象匯入",
+        "toggleLabs": "切換檢驗匯入",
+        "vitalsTab": "生命徵象",
+        "labsTab": "檢驗結果",
+        "samplePreviewTitle": "資料樣本預覽",
+        "samplePreviewHint": "顯示前 {{count}} 筆紀錄",
+        "importCountButton": "匯入 {{count}} 筆紀錄",
+        "noVitals": "文件中找不到生命徵象",
+        "noLabs": "文件中找不到檢驗結果",
+        "noRowsSelected": "未選擇任何生命徵象或檢驗項目匯入",
+        "importSuccess": "已匯入 {{vitals}} 項生命徵象與 {{labs}} 項檢驗結果",
+        "importSuccessWithReasons": "已匯入 {{vitals}} 項生命徵象與 {{labs}} 項檢驗結果（略過 {{reasons}} 項）",
+        "launcherDescriptionVitalsOnly": "從 MyChart C-CDA XML 或 Lucy .zip 套件匯入生命徵象。",
+        "duplicatesSkipped": "{{count}} 筆重複",
+        "nonNumericSkipped": "{{count}} 筆非數字",
+        "rangeInvalidSkipped": "{{count}} 筆範圍無效",
+        "partialImportWithErrors": "{{success}}。錯誤：{{errors}}",
+        "importFailed": "無法匯入臨床紀錄",
+        "readFailed": "無法讀取臨床健康文件"
+      }
     },
     "developerResources": {
       "description": "存取 API 文件與資源",
@@ -3710,7 +3741,13 @@
     "nextDay": "後一天",
     "average": "平均",
     "range": "範圍",
-    "retry": "重試"
+    "retry": "重試",
+    "changeFile": "更換檔案",
+    "importing": "匯入中…",
+    "notice": "提示",
+    "type": "類型",
+    "unit": "單位",
+    "value": "數值"
   },
   "diary": {
     "nutritionSummary": "營養攝取總覽",
@@ -9472,6 +9509,9 @@
       "updatedOfFoodS": "已更新 {{updated}}／{{total}} 種食物。",
       "syncFailed": "同步失敗",
       "couldNotSyncAllergensPlease": "無法同步過敏原。請再試一次。"
+    },
+    "useVo2MaxReadings": {
+      "failedToLoad": "無法載入 VO2 max 讀數。"
     }
   },
   "allergenBadges": {
@@ -10318,7 +10358,8 @@
       "strengthVolume": "力量訓練量",
       "trainingLoad": "訓練負荷",
       "weightTrend": "體重趨勢",
-      "steps": "步數"
+      "steps": "步數",
+      "vo2Max": "VO2 max"
     },
     "metricNouns": {
       "meditated": "冥想中"
@@ -10872,7 +10913,10 @@
       "nothingFound": "該報告中找不到結果。",
       "readFailed": "無法開啟該檔案。",
       "photoTooLarge": "此相片過大無法讀取（上限 6 MB）。請試較小的相片或截圖。",
-      "unconfirmedNoKey": "儲存未完成，且此瀏覽器無法標記報告以確保再次儲存僅存一次。報告可能仍在儲存中。請關閉此視窗，等幾分鐘檢查您的檢驗結果，再進行匯入，以免重複儲存。"
+      "unconfirmedNoKey": "儲存未完成，且此瀏覽器無法標記報告以確保再次儲存僅存一次。報告可能仍在儲存中。請關閉此視窗，等幾分鐘檢查您的檢驗結果，再進行匯入，以免重複儲存。",
+      "dataCta": "匯入資料",
+      "fromReport": "從報告（PDF／圖片）",
+      "clinicalRecord": "從 C-CDA（XML／zip）"
     },
     "moreActions": "更多操作",
     "deleteMarker": "刪除指標與所有結果",
@@ -10883,7 +10927,9 @@
     "notes": "備註",
     "valueInvalid": "請輸入指標與數字結果。",
     "historyCutOff": "歷史最多顯示最新 {{count}} 個結果。",
-    "dateInvalid": "請輸入檢驗日期。"
+    "dateInvalid": "請輸入檢驗日期。",
+    "refRange": "參考範圍",
+    "testName": "檢驗名稱"
   },
   "recipeImport": {
     "inactive": "未啟用",
@@ -12017,6 +12063,24 @@
     "errors": {
       "save": "無法儲存讀數。",
       "delete": "無法刪除讀數。"
+    }
+  },
+  "vo2MaxTrend": {
+    "title": "VO₂ max",
+    "subtitle": "讀數來自您的手錶或健康資料來源。評級與體能年齡會與一般人口比較，並非醫療建議。",
+    "unit": "ml/kg/min",
+    "ratingFor": "依您的年齡與性別",
+    "noRating": "在個人檔案填寫出生日期與性別（男／女）即可取得評級。評級涵蓋 20 至 79 歲。",
+    "fitnessAge": "體能年齡（估算）",
+    "fitnessAgeYounger": "{{age}} 歲或更年輕",
+    "fitnessAgeOlder": "{{age}} 歲或以上",
+    "change": "所顯示日期之間的變化",
+    "rating": {
+      "poor": "差",
+      "fair": "尚可",
+      "good": "良好",
+      "excellent": "優秀",
+      "superior": "優異"
     }
   }
 }

@@ -9553,7 +9553,6 @@
     "result": {
       "missing": "Този тест вече не е запазен.",
       "when": "{{date}} · {{test}}",
-      "derived": "Прагово темпо {{pace}}. За 5 км това се равнява на около {{time}}.",
       "changeTitle": "От теста ви на {{date}}",
       "changeThreshold": "Прагово темпо: {{change}}.",
       "pacesTitle": "Вашите тренировъчни темпове",

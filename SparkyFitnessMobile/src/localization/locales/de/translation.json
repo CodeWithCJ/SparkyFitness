@@ -1536,7 +1536,9 @@
       "trainingCalendar": "Trainingskalender",
       "trainingCalendarSubtitle": "Geplante und absolvierte Trainingseinheiten sowie Trainingsbelastung nach Sportart",
       "challenges": "Challenges",
-      "challengesSubtitle": "Bestenlisten mit Freunden & Familie"
+      "challengesSubtitle": "Bestenlisten mit Freunden & Familie",
+      "bloodPressure": "Blutdruck",
+      "bloodPressureSubtitle": "Messwerte, Durchschnitte und Trend"
     },
     "sleep": "Schlaf",
     "healthTrendsSettings": "Gesundheitstrends",
@@ -1597,7 +1599,10 @@
     "trainingCalendar": "Trainingskalender",
     "treadmillSettings": "Laufband & Schrittlänge",
     "features": "Funktionen",
-    "offlineSettings": "Offline"
+    "offlineSettings": "Offline",
+    "bloodPressure": "Blutdruck",
+    "bloodPressureAdd": "Messwert hinzufügen",
+    "bloodPressureEdit": "Messwert bearbeiten"
   },
   "healthCategories": {
     "Common": "Allgemein",
@@ -4357,7 +4362,9 @@
       "savedFoodUnitFailedDetails": "Du kannst das Lebensmittel trotzdem hinzufügen und dann versuchen, die Einheit erneut zu speichern.",
       "chooseDifferentServing": "Wähle eine andere Portion.",
       "tagNeedsSavedServing": "Wähle eine Portionsgröße dieses Lebensmittels aus",
-      "tagNeedsSavedServingDetails": "Ein Tag erfasst jedes Mal eine gespeicherte Portion. Eine hier manuell geänderte Portion kann daher nicht verwendet werden."
+      "tagNeedsSavedServingDetails": "Ein Tag erfasst jedes Mal eine gespeicherte Portion. Eine hier manuell geänderte Portion kann daher nicht verwendet werden.",
+      "unitNotSaved": "Neue Einheit konnte nicht gespeichert werden",
+      "unitNotSavedDetails": "Prüfe deine Verbindung und versuche es erneut."
     },
     "actions": {
       "adjustNutrition": "Nährwerte anpassen",
@@ -4386,7 +4393,8 @@
     },
     "pickers": {
       "selectServing": "Portion auswählen",
-      "selectMeal": "Mahlzeit auswählen"
+      "selectMeal": "Mahlzeit auswählen",
+      "convertTo": "Umrechnen in"
     },
     "cooked": {
       "switch": "Gekocht gewogen",
@@ -6324,7 +6332,15 @@
     "startDate": "Datum",
     "startDateA11y": "Startdatum, {{date}}",
     "startTime": "Uhrzeit",
-    "startTimeA11y": "Startzeit, {{time}}"
+    "startTimeA11y": "Startzeit, {{time}}",
+    "yourSymptoms": "Deine Symptome",
+    "hide": "Verbergen",
+    "hideA11y": "{{name}} verbergen",
+    "show": "Einblenden",
+    "showA11y": "{{name}} einblenden",
+    "hiddenSection": "Ausgeblendet",
+    "pickedUnavailable": "Dieses Symptom ist nicht mehr verfügbar. Wähle ein anderes.",
+    "definitionsNotLoaded": "Deine Symptome werden noch geladen. Versuche es gleich noch einmal."
   },
   "waterIntake": {
     "updateFailed": "Fehler",
@@ -9717,7 +9733,8 @@
       "strengthVolume": "Kraftvolumen",
       "trainingLoad": "Trainingsbelastung",
       "weightTrend": "Gewichtstrend",
-      "steps": "Schritte"
+      "steps": "Schritte",
+      "vo2Max": "VO2max"
     },
     "metricNouns": {
       "meditated": "Meditation"
@@ -10210,7 +10227,6 @@
     "result": {
       "missing": "Dieser Test ist nicht mehr gespeichert.",
       "when": "{{date}} · {{test}}",
-      "derived": "Schwellentempo {{pace}}. Über 5 km sind das etwa {{time}}.",
       "changeTitle": "Seit deinem Test am {{date}}",
       "changeThreshold": "Schwellentempo: {{change}}.",
       "pacesTitle": "Deine Trainingstempos",
@@ -11129,6 +11145,14 @@
     "oralCare": {
       "title": "Mundpflege",
       "description": "Erfasse Zähneputzen, Zahnseide und mehr mit Tagesziel und Serie. Ist die Funktion aus, pausieren die Erinnerungen und sind beim Aktivieren wieder da."
+    },
+    "mindfulness": {
+      "title": "Achtsamkeit",
+      "description": "Erfasse Atem- & Meditationssitzungen mit Atem-Pacer und Meditationstimer."
+    },
+    "bloodPressure": {
+      "title": "Blutdruck",
+      "description": "Erfasse Blutdruckwerte und verfolge den Trend."
     }
   },
   "bloodAlcohol": {
@@ -12046,5 +12070,66 @@
     "zoomHint": "Zuziehen zum Zoomen · Doppeltippen zum Zurücksetzen",
     "pause": "Pause",
     "play": "Abspielen"
+  },
+  "writebackVo2Max": {
+    "label": "Geschätzte VO2max"
+  },
+  "vo2Estimate": {
+    "include": "Für VO2max-Schätzung verwenden",
+    "hint": "Bei Wettkämpfen, Trailläufen oder Läufen mit fehlerhafter Herzfrequenz deaktivieren. Zählt überall sonst weiterhin als Lauf.",
+    "saveFailed": "VO2max-Schätzung konnte nicht aktualisiert werden"
+  },
+  "bloodPressure": {
+    "add": "Messwert hinzufügen",
+    "latest": "Aktuellster",
+    "average": "Durchschnitt",
+    "morning": "Morgendurchschnitt",
+    "evening": "Abenddurchschnitt",
+    "homeAverage": "Heimdurchschnitt",
+    "loadFailed": "Deine Blutdruckwerte konnten nicht geladen werden.",
+    "empty": "In diesem Zeitraum gibt es noch keine Messwerte. Füge einen hinzu, um deinen Blutdruck zu verfolgen.",
+    "chartEmpty": "Noch keine Messwerte",
+    "homeNeedsDays": "Für den Heimschnitt werden Messwerte an mindestens 5 verschiedenen Tagen benötigt.",
+    "hint": "Tippe auf einen Messwert, um ihn zu bearbeiten. Werte von einem Gerät oder einer Gesundheits-App behalten ihre Messwerte und Uhrzeit; Arm, Position, Puls und eine Notiz kannst du ergänzen. Halte einen Messwert gedrückt, um ihn zu löschen.",
+    "disclaimer": "Nur zur Information, keine medizinische Diagnose. Besprich deine Werte mit ärztlichem Fachpersonal.",
+    "deleteTitle": "Diesen Messwert löschen?",
+    "deleteMessage": "Ein Messwert von einem Gerät kann bei der nächsten Synchronisierung erneut erscheinen.",
+    "deleteFailed": "Messwert konnte nicht gelöscht werden",
+    "saveFailed": "Messwert konnte nicht gespeichert werden",
+    "duplicate": "Für diesen genauen Zeitpunkt existiert bereits ein Messwert",
+    "systolic": "Systolisch",
+    "diastolic": "Diastolisch",
+    "pulse": "Puls (bpm)",
+    "optional": "Optional",
+    "arm": "Arm",
+    "position": "Position",
+    "date": "Datum",
+    "time": "Uhrzeit",
+    "valuesInvalid": "Gib ganze Zahlen in mmHg ein, wobei der systolische Wert über dem diastolischen liegen muss.",
+    "pulseInvalid": "Gib einen Puls zwischen 20 und 300 ein.",
+    "dateFuture": "Das Datum darf nicht in der Zukunft liegen.",
+    "timeFuture": "Die Uhrzeit darf nicht in der Zukunft liegen.",
+    "syncedEditNote": "Dieser Messwert stammt von einem Gerät oder einer Gesundheits-App. Werte und Uhrzeit bleiben wie gemessen; du kannst Arm, Position, Puls und eine Notiz ergänzen.",
+    "note": "Notiz",
+    "notePlaceholder": "Notiz hinzufügen (optional)",
+    "categories": {
+      "normal": "Normal",
+      "elevated": "Erhöht",
+      "stage1": "Stufe 1",
+      "stage2": "Stufe 2",
+      "severe": "Stark erhöht"
+    },
+    "arms": {
+      "left": "Linker Arm",
+      "right": "Rechter Arm"
+    },
+    "positions": {
+      "sitting": "Sitzend",
+      "standing": "Stehend",
+      "lying": "Liegend",
+      "reclining": "Zurückgelehnt"
+    },
+    "unit": "mmHg",
+    "pulseValue": "{{value}} bpm"
   }
 }

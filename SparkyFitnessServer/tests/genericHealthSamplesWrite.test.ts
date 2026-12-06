@@ -313,6 +313,8 @@ describe('POST /api/generic-health/samples', () => {
     'SparkyFitness Watch',
     'manual',
     'Manual',
+    'Google Health',
+    'googlehealth',
   ])(
     'rejects the source name %s the server writes samples under',
     async (source) => {

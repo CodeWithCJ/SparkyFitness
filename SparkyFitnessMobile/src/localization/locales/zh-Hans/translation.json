@@ -4300,7 +4300,9 @@
       "savedFoodUnitFailedDetails": "你仍可添加该食物，之后再尝试保存该单位。",
       "chooseDifferentServing": "请选择不同的份量。",
       "tagNeedsSavedServing": "请选择该食物的其中一个已保存份量",
-      "tagNeedsSavedServingDetails": "标签每次都会记录一个已保存份量，因此在这里更改过的份量无法使用。"
+      "tagNeedsSavedServingDetails": "标签每次都会记录一个已保存份量，因此在这里更改过的份量无法使用。",
+      "unitNotSaved": "无法保存新单位",
+      "unitNotSavedDetails": "请检查网络连接后重试。"
     },
     "actions": {
       "adjustNutrition": "调整营养",
@@ -4327,7 +4329,8 @@
     },
     "pickers": {
       "selectServing": "选择份量",
-      "selectMeal": "选择餐食"
+      "selectMeal": "选择餐食",
+      "convertTo": "转换为"
     },
     "cooked": {
       "switch": "按熟重称量",
@@ -9547,7 +9550,8 @@
       "strengthVolume": "力量训练量",
       "trainingLoad": "训练负荷",
       "weightTrend": "体重趋势",
-      "steps": "步数"
+      "steps": "步数",
+      "vo2Max": "VO2 max"
     },
     "metricNouns": {
       "meditated": "冥想中"
@@ -10304,7 +10308,6 @@
     "result": {
       "missing": "该测试已不再保存。",
       "when": "{{date}} · {{test}}",
-      "derived": "阈值配速 {{pace}}。换算 5K 约 {{time}}。",
       "changeTitle": "对比你 {{date}} 的测试",
       "changeThreshold": "阈值配速：{{change}}。",
       "pacesTitle": "你的训练配速",
@@ -11888,5 +11891,8 @@
     },
     "unit": "mmHg",
     "pulseValue": "{{value}} bpm"
+  },
+  "writebackVo2Max": {
+    "label": "估算 VO2 max"
   }
 }

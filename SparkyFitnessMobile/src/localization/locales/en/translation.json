@@ -1538,6 +1538,10 @@
     "useExternalBmrIosNote": "Apple Health’s Resting Energy already includes light daily activity, so consider setting Activity Level to None (×1.0) to avoid counting it twice.",
     "adjustMacrosWithExercise": "Adjust percentage macro goals with exercise calories",
     "adjustMacrosWithExerciseHint": "Increase protein, carbohydrate and fat targets using your saved percentages when exercise adds calories to your daily budget. Respects exercise earn-back settings. Goals entered in grams stay unchanged. Changes apply from today; earlier days keep their setting.",
+    "autoUpdateMacrosWithWeighIn": "Auto-update g/kg macro goals after weigh-ins",
+    "autoUpdateMacrosWithWeighInHint": "Automatically recalculate body-weight (g/kg) macro targets when a new weigh-in is logged or synced. Gram and percentage goals stay unchanged. Changes apply from today; earlier days keep their setting.",
+    "autoUpdateMacrosWithWeighIn": "Auto-update g/kg macro goals after weigh-ins",
+    "autoUpdateMacrosWithWeighInHint": "Automatically recalculate body-weight (g/kg) macro targets when a new weigh-in is logged or synced. Gram and percentage goals stay unchanged. Changes apply from today; earlier days keep their setting.",
     "useMoveRingActiveCalories": "Use Move ring for active calories",
     "useMoveRingActiveCaloriesHint": "Off by default, active calories come from the Apple Health Active Energy total. When on, they come from your Move ring, so they match the Fitness app. The ring counts what your Apple Watch and iPhone measure, and workouts other apps save to Apple Health can add to it too. A day with no ring, such as when Activity access is off, uses the Active Energy total. Applies to days synced after the change.",
     "energyUnitLabel": "Energy Unit",
@@ -8180,6 +8184,7 @@
       "hint": "Tap a workout for its route and heart rate.",
       "empty": "No cardio workouts in this range",
       "loadFailed": "Failed to load cardio sessions",
+      "paceByZoneFailed": "Failed to load pace by heart rate zone",
       "olderSessions": "Older sessions",
       "unitKm": "km",
       "unitMi": "mi",
@@ -8334,6 +8339,27 @@
       "formLabel": "Form",
       "title": "Readiness and Form",
       "subtitle": "How ready you are today, from training form, sleep and resting heart rate."
+    },
+    "paceByZone": {
+      "title": "Pace by Heart Rate Zone",
+      "subtitle": "Pace trends matched to your heart rate zones, using monthly averages from your runs.",
+      "secondsShort": "s",
+      "zone2": "Zone 2 Easy Aerobic",
+      "zone2Hint": "Monthly average pace for low-intensity efforts.",
+      "zone2Faster_one": "Aerobic fitness improving ({{change}} over {{count}} month)",
+      "zone2Faster_other": "Aerobic fitness improving ({{change}} over {{count}} months)",
+      "zone2Slower_one": "Easy pace slowing ({{change}} over {{count}} month)",
+      "zone2Slower_other": "Easy pace slowing ({{change}} over {{count}} months)",
+      "zone2Steady_one": "Easy pace steady over {{count}} month",
+      "zone2Steady_other": "Easy pace steady over {{count}} months",
+      "zone3": "Zone 3 Tempo",
+      "zone3Hint": "Monthly average pace for moderate-intensity efforts.",
+      "zone3Faster_one": "Tempo fitness improving ({{change}} over {{count}} month)",
+      "zone3Faster_other": "Tempo fitness improving ({{change}} over {{count}} months)",
+      "zone3Slower_one": "Tempo pace slowing ({{change}} over {{count}} month)",
+      "zone3Slower_other": "Tempo pace slowing ({{change}} over {{count}} months)",
+      "zone3Steady_one": "Tempo pace steady over {{count}} month",
+      "zone3Steady_other": "Tempo pace steady over {{count}} months"
     },
     "paceZones": {
       "title": "Pace zones",
@@ -9158,6 +9184,18 @@
   },
   "goals": {
     "title": "Goals",
+    "goalsSettings": {
+      "unitGramsShort": "g",
+      "unitPercentShort": "%",
+      "unitGPerKgShort": "g/kg",
+      "referenceWeightWithUnit": "Reference weight ({{unit}})",
+      "useLatestWeighIn": "Use latest ({{weight}} {{unit}})",
+      "referenceWeightRequired": "Enter a reference weight to calculate g/kg targets.",
+      "calculatedMacroGrams": "= {{grams}} g"
+    },
+    "mealDistribution": {
+      "mustBe100": "Must be 100% to save"
+    },
     "description": "Daily targets that apply from today onward. Past days keep their goals.",
     "loading": "Loading goals…",
     "loadFailed": "Could not load your goals.",
