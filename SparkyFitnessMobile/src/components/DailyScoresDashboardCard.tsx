@@ -13,7 +13,7 @@ import { formatLocalizedNumber } from '../localization';
 import { useDailyScores } from '../hooks/useDailyScores';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import {
-  DAILY_SCORE_COLORS,
+  DAILY_SCORE_COLOR_VARS,
   recoverySubLabel,
   sleepSubLabel,
   strainSubLabel,
@@ -41,6 +41,11 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
   const { t } = useTranslation();
   const ringTrack = useCSSVariable('--color-progress-track') as string;
   const accentPrimary = useCSSVariable('--color-accent-primary') as string;
+  const recoveryColor = useCSSVariable(
+    DAILY_SCORE_COLOR_VARS.recovery
+  ) as string;
+  const strainColor = useCSSVariable(DAILY_SCORE_COLOR_VARS.strain) as string;
+  const sleepColor = useCSSVariable(DAILY_SCORE_COLOR_VARS.sleep) as string;
   const { recovery, strain, sleep } = scores;
 
   const rings = [
@@ -48,21 +53,21 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
       key: 'recovery',
       label: t('dailyScores.recovery', { defaultValue: 'Recovery' }),
       value: recovery.score,
-      color: DAILY_SCORE_COLORS.recovery,
+      color: recoveryColor,
       sub: recoverySubLabel(t, recovery),
     },
     {
       key: 'strain',
       label: t('dailyScores.strain', { defaultValue: 'Strain' }),
       value: strain.score,
-      color: DAILY_SCORE_COLORS.strain,
+      color: strainColor,
       sub: strainSubLabel(t, strain),
     },
     {
       key: 'sleep',
       label: t('dailyScores.sleep', { defaultValue: 'Sleep' }),
       value: sleep.score,
-      color: DAILY_SCORE_COLORS.sleep,
+      color: sleepColor,
       sub: sleepSubLabel(t, sleep),
     },
   ];

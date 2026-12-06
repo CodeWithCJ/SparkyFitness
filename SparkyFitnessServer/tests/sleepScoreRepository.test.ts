@@ -93,8 +93,8 @@ describe('rescoreSleepEntry', () => {
     const previous = [1, 2, 3].map((d) =>
       night({
         id: `p${d}`,
-        bedtime: new Date(`2026-10-${30 + d - 1}T23:00:00Z`),
-        wake_time: new Date(`2026-10-${30 + d}T07:00:00Z`),
+        bedtime: new Date(`2026-10-${27 + d - 1}T23:00:00Z`),
+        wake_time: new Date(`2026-10-${27 + d}T07:00:00Z`),
         record_utc_offset_minutes: 120,
       })
     );
@@ -104,12 +104,25 @@ describe('rescoreSleepEntry', () => {
         calls
       )
     );
-    await rescoreSleepEntry('u1', 'e1');
+    const sameZoneScore = await rescoreSleepEntry('u1', 'e1');
     const lookback = calls.find((c) =>
       /DISTINCT ON \(se\.entry_date\)/.test(c.sql)
     );
     // The lookback excludes naps and looks only before this night.
     expect(lookback?.params).toEqual(['u1', '2026-11-02', 7, 10800]);
+
+    // If the night was recorded at -04:00 instead of +02:00, its local
+    // mid-sleep shifts by 6 hours from the +02:00 history, lowering regularity.
+    m.getClient.mockResolvedValue(
+      fakeClient(
+        { entry: night({ record_utc_offset_minutes: -240 }), previous },
+        calls
+      )
+    );
+    const shiftedZoneScore = await rescoreSleepEntry('u1', 'e1');
+    expect(sameZoneScore).not.toBeNull();
+    expect(shiftedZoneScore).not.toBeNull();
+    expect(sameZoneScore!).toBeGreaterThan(shiftedZoneScore!);
   });
 
   it('never throws: a failed score returns null so a sync is not failed', async () => {

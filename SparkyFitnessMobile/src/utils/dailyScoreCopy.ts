@@ -9,10 +9,10 @@ import {
 export type DailyScoreTone = 'recovery' | 'strain' | 'sleep';
 
 // Neutral hues on purpose: none of the three reads as a warning colour.
-export const DAILY_SCORE_COLORS: Record<DailyScoreTone, string> = {
-  recovery: '#22c55e',
-  strain: '#3b82f6',
-  sleep: '#6366f1',
+export const DAILY_SCORE_COLOR_VARS: Record<DailyScoreTone, string> = {
+  recovery: '--color-cat-green',
+  strain: '--color-cat-blue',
+  sleep: '--color-cat-violet',
 };
 
 export const recoverySubLabel = (

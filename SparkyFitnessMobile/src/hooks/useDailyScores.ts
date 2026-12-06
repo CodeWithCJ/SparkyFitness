@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { fetchDailyScores } from '../services/api/reportsApi';
-import { getTodayDate } from '../utils/dateUtils';
+import { useToday } from './useDeviceClock';
 import { dailyScoresQueryKey } from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 
@@ -11,7 +11,7 @@ import { useRefetchOnFocus } from './useRefetchOnFocus';
  * request.
  */
 export function useDailyScores(enabled = true) {
-  const today = getTodayDate();
+  const today = useToday();
   const query = useQuery({
     queryKey: dailyScoresQueryKey(today),
     queryFn: () => fetchDailyScores(today),

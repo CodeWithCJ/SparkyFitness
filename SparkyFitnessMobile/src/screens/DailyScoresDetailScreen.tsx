@@ -18,7 +18,7 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useDailyScores } from '../hooks/useDailyScores';
 import { formatLocalizedNumber } from '../localization';
 import {
-  DAILY_SCORE_COLORS,
+  DAILY_SCORE_COLOR_VARS,
   recoveryHeroLabel,
   strainSubLabel,
   type DailyScoreTone,
@@ -113,6 +113,16 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const textSecondary = useCSSVariable('--color-text-secondary') as string;
   const textMuted = useCSSVariable('--color-text-muted') as string;
+  const recoveryColor = useCSSVariable(
+    DAILY_SCORE_COLOR_VARS.recovery
+  ) as string;
+  const strainColor = useCSSVariable(DAILY_SCORE_COLOR_VARS.strain) as string;
+  const sleepColor = useCSSVariable(DAILY_SCORE_COLOR_VARS.sleep) as string;
+  const scoreColors: Record<DailyScoreTone, string> = {
+    recovery: recoveryColor,
+    strain: strainColor,
+    sleep: sleepColor,
+  };
 
   const [tab, setTab] = useState<DailyScoreTone>(
     route.params?.initialTab ?? 'recovery'
@@ -129,17 +139,17 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
     {
       key: 'recovery',
       label: t('dailyScores.recovery', { defaultValue: 'Recovery' }),
-      color: DAILY_SCORE_COLORS.recovery,
+      color: scoreColors.recovery,
     },
     {
       key: 'strain',
       label: t('dailyScores.strain', { defaultValue: 'Strain' }),
-      color: DAILY_SCORE_COLORS.strain,
+      color: scoreColors.strain,
     },
     {
       key: 'sleep',
       label: t('dailyScores.sleep', { defaultValue: 'Sleep' }),
-      color: DAILY_SCORE_COLORS.sleep,
+      color: scoreColors.sleep,
     },
   ];
 
@@ -317,7 +327,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
           {tab === 'recovery' ? (
             <View>
               <HeroBanner
-                color={DAILY_SCORE_COLORS.recovery}
+                color={scoreColors.recovery}
                 value={recovery.score}
                 label={recoveryHeroLabel(t, recovery)}
                 sub={t('dailyScores.heroSub', {
@@ -345,7 +355,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
                 return (
                   <BarRow
                     key={key}
-                    color={DAILY_SCORE_COLORS.recovery}
+                    color={scoreColors.recovery}
                     icon={icon}
                     label={label}
                     hint={t('dailyScores.weight', {
@@ -394,7 +404,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
           {tab === 'strain' ? (
             <View>
               <HeroBanner
-                color={DAILY_SCORE_COLORS.strain}
+                color={scoreColors.strain}
                 value={strain.score}
                 label={strainSubLabel(t, strain)}
                 sub={t('dailyScores.heroSub', {
@@ -449,7 +459,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
                   ).map(([icon, label, load, explain]) => (
                     <BarRow
                       key={label}
-                      color={DAILY_SCORE_COLORS.strain}
+                      color={scoreColors.strain}
                       icon={icon}
                       label={label}
                       valueText={formatLocalizedNumber(load)}
@@ -491,7 +501,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
           {tab === 'sleep' ? (
             <View>
               <HeroBanner
-                color={DAILY_SCORE_COLORS.sleep}
+                color={scoreColors.sleep}
                 value={sleep.score}
                 label={sleepHeroLabel}
                 sub={sleepHeroSub}
@@ -523,7 +533,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
                     return (
                       <BarRow
                         key={part.key}
-                        color={DAILY_SCORE_COLORS.sleep}
+                        color={scoreColors.sleep}
                         icon={meta.icon}
                         label={meta.label}
                         hint={t('dailyScores.weight', {
