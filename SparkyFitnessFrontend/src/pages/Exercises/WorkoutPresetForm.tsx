@@ -80,7 +80,9 @@ const WorkoutPresetForm: React.FC<WorkoutPresetFormProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
-    void refetchMachines().then((result) => {
+    // cancelRefetch drops a read already in flight and starts a new one, so
+    // the confirmation always comes from a read started after opening.
+    void refetchMachines({ cancelRefetch: true }).then((result) => {
       if (active && result.isSuccess) setFreshMachinesAt(result.dataUpdatedAt);
     });
     return () => {
