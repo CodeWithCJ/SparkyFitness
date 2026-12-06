@@ -8528,7 +8528,33 @@
   "equipmentHub": {
     "title": "Equipment",
     "shoesSubtitle": "Running shoes and their mileage",
-    "platesSubtitle": "The bars and plates you own, for the plate calculator"
+    "platesSubtitle": "The bars and plates you own, for the plate calculator",
+    "machinesSubtitle": "Your gym machines, their numbers and your settings"
+  },
+  "machines": {
+    "title": "Machines",
+    "machine": "Machine",
+    "noMachine": "No machine",
+    "add": "Add",
+    "addMachine": "Add machine",
+    "editMachine": "Edit machine",
+    "name": "Name",
+    "namePlaceholder": "e.g. Chest press",
+    "nameRequired": "Enter a name.",
+    "label": "Number",
+    "labelPlaceholder": "e.g. R04",
+    "brand": "Brand",
+    "notes": "Settings & notes",
+    "notesPlaceholder": "e.g. Seat 4, back pad 2, low grip",
+    "presetCount_one": "Used in {{count}} workout preset",
+    "presetCount_other": "Used in {{count}} workout presets",
+    "empty": "No machines yet",
+    "emptyHint": "Add the machines from your gym with their number and your settings, then pick one for an exercise in a workout preset.",
+    "deleteTitle": "Delete this machine?",
+    "deleteDescription": "Workout presets that use this machine stay as they are; their exercises are just no longer linked to a machine.",
+    "loadFailed": "Could not load your machines.",
+    "notFound": "Machine not found.",
+    "saveFailed": "Failed to save machine"
   },
   "workoutNotes": {
     "title": "Notes",

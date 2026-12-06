@@ -52,8 +52,11 @@ import {
   DELOAD_PERCENT_MAX,
   DELOAD_PERCENT_MIN,
   FAILURES_ALLOWED_MAX,
+  gymMachineTitle,
   PresetSessionResponse,
   resolveExerciseModality,
+  type GymMachineResponse,
+  type PresetExerciseMachine,
 } from '@workspace/shared';
 import { SetColumnHeaders } from './SetHeader';
 import { toSetTableModality } from '@/constants/exercises';
@@ -130,6 +133,8 @@ interface SortableExerciseItemProps {
     amrap_bonus_reps?: number | null;
     amrap_bonus_multiplier?: number | null;
     superset_group?: number | null;
+    machine_id?: string | null;
+    machine?: PresetExerciseMachine | null;
   };
   exerciseIndex: number;
   onRemoveExercise: (index: number) => void;
@@ -160,6 +165,11 @@ interface SortableExerciseItemProps {
   weightUnit: string;
   workoutPresets?: PresetMetadata[];
   simplified?: boolean;
+  /**
+   * The person's gym machines (#3990). Given only where a machine can be
+   * saved (the preset form); without it no machine picker is shown.
+   */
+  machines?: readonly GymMachineResponse[];
 }
 
 /** A stored kg increment in the lifter's unit, trimmed for an input. */
@@ -223,6 +233,7 @@ export const SortableExerciseItem = ({
   weightUnit,
   workoutPresets,
   simplified = false,
+  machines,
 }: SortableExerciseItemProps) => {
   const { t } = useTranslation();
   const [isExpanded, setIsExpanded] = useState(true);
@@ -267,6 +278,9 @@ export const SortableExerciseItem = ({
   );
   const [equipmentBrand, setEquipmentBrand] = useState<string>(
     ex.equipment_brand ?? ''
+  );
+  const [machineId, setMachineId] = useState<string | null>(
+    ex.machine_id ?? null
   );
   const [supersetGroup, setSupersetGroup] = useState<number | null>(
     ex.superset_group ?? null
@@ -428,6 +442,23 @@ export const SortableExerciseItem = ({
       text.trim() || null
     );
   };
+
+  const handleMachineChange = (val: string) => {
+    const next = val === 'none' ? null : val;
+    setMachineId(next);
+    onExerciseFieldChange?.(exerciseIndex, 'machine_id', next);
+  };
+
+  // The linked machine stays listed while the machine list is loading.
+  const machineOptions = (() => {
+    const list: { id: string; name: string; label?: string | null }[] = [
+      ...(machines ?? []),
+    ];
+    if (machineId && ex.machine && !list.some((m) => m.id === machineId)) {
+      list.unshift(ex.machine);
+    }
+    return list;
+  })();
 
   const handleSupersetChange = (val: string) => {
     const groupNum = val === 'none' ? null : parseInt(val, 10);
@@ -923,6 +954,33 @@ export const SortableExerciseItem = ({
                   onChange={(e) => handleEquipmentChange(e.target.value)}
                 />
               </div>
+
+              {/* Gym machine (#3990) */}
+              {machines && (
+                <div>
+                  <Label
+                    htmlFor={`machine-${sortableId}`}
+                    className="text-[11px] font-semibold text-muted-foreground uppercase mb-1 block"
+                  >
+                    {t('machines.machine', 'Machine')}
+                  </Label>
+                  <select
+                    id={`machine-${sortableId}`}
+                    className="h-8 w-full text-xs rounded-md border border-input bg-background px-2 py-1 text-foreground"
+                    value={machineId ?? 'none'}
+                    onChange={(e) => handleMachineChange(e.target.value)}
+                  >
+                    <option value="none">
+                      {t('machines.noMachine', 'No machine')}
+                    </option>
+                    {machineOptions.map((machine) => (
+                      <option key={machine.id} value={machine.id}>
+                        {gymMachineTitle(machine)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               {/* Per-set ramp within one workout (not between sessions) */}
               {modality !== 'reps_only' && (

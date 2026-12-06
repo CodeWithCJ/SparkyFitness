@@ -20,6 +20,7 @@ import { DndContext, closestCenter } from '@dnd-kit/core';
 import { SortableContext } from '@dnd-kit/sortable';
 import { SortableExerciseItem } from './SortableExerciseItem';
 import { useWorkoutPresetForm } from '@/hooks/Exercises/useWorkoutPresetForm';
+import { useGymMachines } from '@/hooks/GymMachines/useGymMachines';
 import { buildExerciseReplaceContext } from '@/utils/exerciseAlternatives';
 
 interface WorkoutPresetFormProps {
@@ -70,6 +71,8 @@ const WorkoutPresetForm: React.FC<WorkoutPresetFormProps> = ({
     handleDragEnd,
     handleSubmit,
   } = useWorkoutPresetForm({ onSave, initialPreset });
+  // Machines to pick from per exercise (#3990).
+  const { data: machines } = useGymMachines({ enabled: isOpen });
 
   const replaceCandidates = exercises.map((exercise) => ({
     exerciseId: exercise.exercise_id,
@@ -259,6 +262,7 @@ const WorkoutPresetForm: React.FC<WorkoutPresetFormProps> = ({
                         onAddSet={handleAddSet}
                         onReorderSets={handleReorderSets}
                         onExerciseFieldChange={handleExerciseFieldChange}
+                        machines={machines ?? []}
                         simplified
                       />
                     );

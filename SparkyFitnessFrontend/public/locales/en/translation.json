@@ -10584,6 +10584,32 @@
     "failedToDelete": "Failed to delete shoe.",
     "failedToAssign": "Failed to update the shoe for this run."
   },
+  "machines": {
+    "title": "Machines",
+    "machine": "Machine",
+    "noMachine": "No machine",
+    "addMachine": "Add machine",
+    "editMachine": "Edit machine",
+    "formDescription": "Save a machine from your gym with its number and your settings, then pick it for an exercise in a workout preset.",
+    "name": "Name",
+    "namePlaceholder": "e.g. Chest press",
+    "label": "Number",
+    "labelPlaceholder": "e.g. R04",
+    "brand": "Brand",
+    "notes": "Settings & notes",
+    "notesPlaceholder": "e.g. Seat 4, back pad 2, low grip",
+    "presetCount_one": "Used in {{count}} workout preset",
+    "presetCount_other": "Used in {{count}} workout presets",
+    "empty": "No machines yet. Add the machines from your gym with their number and your settings, then pick one for an exercise in a workout preset.",
+    "deleteTitle": "Delete this machine?",
+    "deleteDescription": "Workout presets that use this machine stay as they are; their exercises are just no longer linked to a machine.",
+    "added": "Machine added.",
+    "updated": "Machine updated.",
+    "deleted": "Machine deleted.",
+    "failedToLoad": "Failed to load machines.",
+    "failedToSave": "Failed to save machine.",
+    "failedToDelete": "Failed to delete machine."
+  },
   "trainingPrograms": {
     "banner": {
       "markDone": "Mark as done",

@@ -9,6 +9,7 @@ import type {
   ExerciseStatsResponse,
   EntryExerciseSnapshotResponse,
   ExerciseSessionResponse,
+  PresetExerciseMachine,
   PresetSessionExerciseRequest,
   PresetSessionResponse,
   ProgressionEvaluationResult,
@@ -892,6 +893,9 @@ export interface WorkoutCardExercise {
   deload_percent?: number | null;
   amrap_bonus_reps?: number | null;
   amrap_bonus_multiplier?: number | null;
+  /** Gym machine linked in a preset (#3990), shown under the name. */
+  machine_id?: string | null;
+  machine?: PresetExerciseMachine | null;
 }
 
 /**
@@ -928,6 +932,8 @@ export function draftExerciseToCardExercise(
     deload_percent: exercise.deloadPercent ?? null,
     amrap_bonus_reps: exercise.amrapBonusReps ?? null,
     amrap_bonus_multiplier: exercise.amrapBonusMultiplier ?? null,
+    machine_id: exercise.machineId ?? null,
+    machine: exercise.machine ?? null,
     exercise_snapshot: snapshot,
     sets: exercise.sets.map((set, index) => {
       const weight = parseSetWeight(set.weight, modality);
@@ -973,6 +979,8 @@ export function presetExerciseToCardExercise(
     deload_percent: exercise.deload_percent ?? null,
     amrap_bonus_reps: exercise.amrap_bonus_reps ?? null,
     amrap_bonus_multiplier: exercise.amrap_bonus_multiplier ?? null,
+    machine_id: exercise.machine_id ?? null,
+    machine: exercise.machine ?? null,
     exercise_snapshot: {
       name: exercise.exercise_name,
       category: exercise.category ?? null,
@@ -1420,6 +1428,8 @@ export function resolveAssumedSetValues(
  * Increments that are weights are kg.
  */
 export interface LiveExerciseConfig {
+  /** The gym machine linked in the preset and its settings (#3990). */
+  machine?: PresetExerciseMachine | null;
   progression_mode?: 'rep_goal' | 'fixed' | 'step_load' | 'manual' | null;
   rep_goal?: number | null;
   increment_type?: 'weight' | 'reps' | null;
@@ -1441,6 +1451,7 @@ export function liveExerciseConfigFromPreset(
   exercise: Partial<LiveExerciseConfig>
 ): LiveExerciseConfig {
   return {
+    machine: exercise.machine ?? null,
     progression_mode: exercise.progression_mode ?? null,
     rep_goal: exercise.rep_goal ?? null,
     increment_type: exercise.increment_type ?? null,
@@ -2719,6 +2730,9 @@ export function buildPresetExercisesPayload(
         deload_percent: exercise.deloadPercent ?? null,
         amrap_bonus_reps: exercise.amrapBonusReps ?? null,
         amrap_bonus_multiplier: exercise.amrapBonusMultiplier ?? null,
+        // Always sent: an exercise added in the form starts without a machine
+        // instead of the server carrying one over (#3990).
+        machine_id: exercise.machineId ?? null,
         sets: exercise.sets.map((set, setIndex) => {
           const weight = parseSetWeight(set.weight, modality);
           const reps = parseInt(set.reps, 10);

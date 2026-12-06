@@ -26,6 +26,7 @@ import {
 } from '../hooks/useWorkoutPresetForm';
 import { type ExerciseProgressionPatch } from '../hooks/draftExercisesSlice';
 import { useExerciseImageSource } from '../hooks/useExerciseImageSource';
+import { useGymMachines } from '../hooks/useGymMachines';
 import { type HeaderItem } from '../hooks/useScreenHeader';
 import {
   buildPresetExercisesPayload,
@@ -162,6 +163,8 @@ const PresetFormBody: React.FC<PresetFormBodyProps> = ({
 }) => {
   const { t } = useTranslation();
   const { getImageSource } = useExerciseImageSource();
+  // Machines to link per exercise (#3990).
+  const { machines } = useGymMachines();
 
   return (
     <View className="gap-4">
@@ -281,6 +284,7 @@ const PresetFormBody: React.FC<PresetFormBodyProps> = ({
           onAddSet={exerciseSetEditing.handleAddSet}
           onRemoveExercise={exerciseSetEditing.handleRemoveExercise}
           setExerciseProgression={setExerciseProgression}
+          machines={machines}
           setExerciseRest={setExerciseRest}
           onReplaceExercise={onReplaceExercise}
           onDuplicateExercise={onDuplicateExercise}

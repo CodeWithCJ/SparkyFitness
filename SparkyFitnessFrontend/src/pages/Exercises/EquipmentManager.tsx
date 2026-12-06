@@ -37,6 +37,7 @@ import {
 } from '@/components/PlateCalculator/plateFormat';
 import { ShoeFormDialog } from './ShoeFormDialog';
 import { PlateInventoryDialog } from './PlateInventoryDialog';
+import { MachinesSection } from './MachinesSection';
 
 const ShoeCard: React.FC<{
   shoe: ShoeResponse;
@@ -263,8 +264,8 @@ const PlateInventorySection: React.FC<{ canWrite: boolean }> = ({
 };
 
 /**
- * The Equipment section of the Exercises page: running shoes and the plates
- * and bars used by the plate calculator.
+ * The Equipment section of the Exercises page: running shoes, the plates
+ * and bars used by the plate calculator, and gym machines.
  */
 const EquipmentManager: React.FC = () => {
   const { t } = useTranslation();
@@ -371,6 +372,8 @@ const EquipmentManager: React.FC = () => {
         )}
 
         {!isActingOnBehalf && <PlateInventorySection canWrite={canWrite} />}
+
+        <MachinesSection canWrite={canWrite} />
 
         <ShoeFormDialog
           open={dialogOpen}

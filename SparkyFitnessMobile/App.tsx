@@ -138,6 +138,8 @@ import {
   SafeShoes,
   SafeShoeForm,
   SafePlateInventory,
+  SafeMachines,
+  SafeMachineForm,
   SafeAiSettings,
   SafeFoodSettings,
   SafeCustomNutrients,
@@ -1397,6 +1399,16 @@ function AppContent() {
             name="PlateInventory"
             component={SafePlateInventory}
             options={createStackScreenOptions(t('plates.title', { defaultValue: 'Plates & bars' }), { headerBackTitle: t('equipmentHub.title', { defaultValue: 'Equipment' }) })}
+          />
+          <Stack.Screen
+            name="Machines"
+            component={SafeMachines}
+            options={createStackScreenOptions(t('machines.title', { defaultValue: 'Machines' }), { headerBackTitle: t('equipmentHub.title', { defaultValue: 'Equipment' }) })}
+          />
+          <Stack.Screen
+            name="MachineForm"
+            component={SafeMachineForm}
+            options={createStackScreenOptions(t('machines.title', { defaultValue: 'Machines' }), { headerBackTitle: t('machines.title', { defaultValue: 'Machines' }) })}
           />
           <Stack.Screen
             name="DashboardSettings"

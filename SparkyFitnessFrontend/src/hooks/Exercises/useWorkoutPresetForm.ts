@@ -385,6 +385,9 @@ export function useWorkoutPresetForm({
       time_cap_seconds: timeCapSeconds,
       exercises: exercises.map((ex, index) => ({
         ...ex,
+        // Always sent, so an exercise added in this form starts without a
+        // machine instead of the server carrying one over (#3990).
+        machine_id: ex.machine_id ?? null,
         sort_order: index,
         sets: ex.sets.map((set) => ({
           ...set,

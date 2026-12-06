@@ -316,6 +316,7 @@ describe('WorkoutPresetDetailScreen', () => {
           deload_percent: null,
           amrap_bonus_reps: 10,
           amrap_bonus_multiplier: null,
+          machine_id: null,
           sets: [
             {
               set_number: 1,

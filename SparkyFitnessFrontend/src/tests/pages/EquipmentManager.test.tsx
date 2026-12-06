@@ -1,5 +1,5 @@
-import { fireEvent, screen } from '@testing-library/react';
-import type { ShoeResponse } from '@workspace/shared';
+import { fireEvent, screen, within } from '@testing-library/react';
+import type { GymMachineResponse, ShoeResponse } from '@workspace/shared';
 import { renderWithClient } from '../test-utils';
 import EquipmentManager from '@/pages/Exercises/EquipmentManager';
 import { useShoes } from '@/hooks/Shoes/useShoes';
@@ -16,6 +16,26 @@ jest.mock('@/hooks/Shoes/useShoes', () => ({
     isPending: false,
   }),
   useDeleteShoeMutation: () => ({ mutate: jest.fn() }),
+}));
+
+const mockDeleteMachine = jest.fn();
+let mockMachines: GymMachineResponse[] = [];
+
+jest.mock('@/hooks/GymMachines/useGymMachines', () => ({
+  useGymMachines: () => ({
+    data: mockMachines,
+    isLoading: false,
+    isError: false,
+  }),
+  useCreateGymMachineMutation: () => ({
+    mutateAsync: jest.fn(),
+    isPending: false,
+  }),
+  useUpdateGymMachineMutation: () => ({
+    mutateAsync: jest.fn(),
+    isPending: false,
+  }),
+  useDeleteGymMachineMutation: () => ({ mutate: mockDeleteMachine }),
 }));
 
 jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
@@ -75,6 +95,7 @@ describe('Shoes page', () => {
     jest.clearAllMocks();
     mockCanWrite = true;
     mockActingOnBehalf = false;
+    mockMachines = [];
   });
 
   it('lists the standard bars and plates until the person saves their own', () => {
@@ -160,5 +181,66 @@ describe('Shoes page', () => {
     expect(screen.queryByRole('button', { name: 'Retire' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.queryByText(/has reached its limit/i)).toBeNull();
+  });
+
+  describe('machines (#3990)', () => {
+    const machine = (
+      overrides: Partial<GymMachineResponse>
+    ): GymMachineResponse => ({
+      id: 'machine-1',
+      user_id: 'user-1',
+      name: 'Chest press',
+      label: 'R04',
+      brand: 'gym80',
+      notes: 'Seat 4, low grip',
+      preset_count: 2,
+      created_at: '2026-12-01T00:00:00.000Z',
+      updated_at: '2026-12-01T00:00:00.000Z',
+      ...overrides,
+    });
+
+    beforeEach(() => {
+      (useShoes as jest.Mock).mockReturnValue({ data: [], isLoading: false });
+    });
+
+    it('shows the empty state with an add button', () => {
+      renderWithClient(<EquipmentManager />);
+      expect(screen.getByText('Machines')).toBeTruthy();
+      expect(screen.getByText(/No machines yet/)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Add machine' })).toBeTruthy();
+    });
+
+    it('lists a machine with its number, brand and settings', () => {
+      mockMachines = [machine({})];
+      renderWithClient(<EquipmentManager />);
+      expect(screen.getByText('R04 · Chest press')).toBeTruthy();
+      expect(screen.getByText('gym80')).toBeTruthy();
+      expect(screen.getByText('Seat 4, low grip')).toBeTruthy();
+    });
+
+    it('still shows machines when acting on behalf of someone', () => {
+      mockActingOnBehalf = true;
+      mockMachines = [machine({ label: null })];
+      renderWithClient(<EquipmentManager />);
+      expect(screen.getByText('Chest press')).toBeTruthy();
+    });
+
+    it('asks before deleting a machine', () => {
+      mockMachines = [machine({})];
+      renderWithClient(<EquipmentManager />);
+      const card = screen.getByTestId('machine-card');
+      fireEvent.click(within(card).getByRole('button', { name: 'Delete' }));
+      expect(mockDeleteMachine).not.toHaveBeenCalled();
+      expect(screen.getByText('Delete this machine?')).toBeTruthy();
+    });
+
+    it('gives a read-only delegate no machine controls', () => {
+      mockCanWrite = false;
+      mockMachines = [machine({})];
+      renderWithClient(<EquipmentManager />);
+      expect(screen.getByText('R04 · Chest press')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Add machine' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    });
   });
 });
