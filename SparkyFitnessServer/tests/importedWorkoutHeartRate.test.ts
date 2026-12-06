@@ -40,26 +40,35 @@ const { lockState } = vi.hoisted(() => ({
     held: new Set<string>(),
     unlockFails: false,
     released: [] as boolean[],
+    /** Releases of a connection whose lock attempt was refused. */
+    refusedReleases: 0,
   },
 }));
 vi.mock('../db/poolManager.js', () => ({
-  getSystemClient: vi.fn(async () => ({
-    query: vi.fn(async (sql: string, [key]: [string]) => {
-      if (sql.includes('pg_try_advisory_lock')) {
-        if (lockState.held.has(key)) return { rows: [{ locked: false }] };
-        lockState.held.add(key);
-        return { rows: [{ locked: true }] };
-      }
-      if (sql.includes('pg_advisory_unlock')) {
-        if (lockState.unlockFails) throw new Error('connection lost');
-        return { rows: [{ unlocked: lockState.held.delete(key) }] };
-      }
-      throw new Error(`unexpected query ${sql}`);
-    }),
-    release: vi.fn((destroy?: boolean) => {
-      lockState.released.push(destroy === true);
-    }),
-  })),
+  getSystemClient: vi.fn(async () => {
+    let refused = false;
+    return {
+      query: vi.fn(async (sql: string, [key]: [string]) => {
+        if (sql.includes('pg_try_advisory_lock')) {
+          if (lockState.held.has(key)) {
+            refused = true;
+            return { rows: [{ locked: false }] };
+          }
+          lockState.held.add(key);
+          return { rows: [{ locked: true }] };
+        }
+        if (sql.includes('pg_advisory_unlock')) {
+          if (lockState.unlockFails) throw new Error('connection lost');
+          return { rows: [{ unlocked: lockState.held.delete(key) }] };
+        }
+        throw new Error(`unexpected query ${sql}`);
+      }),
+      release: vi.fn((destroy?: boolean) => {
+        lockState.released.push(destroy === true);
+        if (refused) lockState.refusedReleases += 1;
+      }),
+    };
+  }),
 }));
 vi.mock('../utils/shutdownHooks.js', () => ({
   isShuttingDown: vi.fn(() => false),
@@ -131,6 +140,7 @@ beforeEach(() => {
   lockState.held.clear();
   lockState.unlockFails = false;
   lockState.released = [];
+  lockState.refusedReleases = 0;
 });
 
 describe('readingsBySource', () => {
@@ -589,6 +599,10 @@ describe('attachHeartRateToImportedWorkouts', () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(order).toEqual(['start 2026-11-23']);
+    // The waiting pass was refused the lock and gave that connection back,
+    // whole, while the first pass was still running.
+    expect(lockState.refusedReleases).toBeGreaterThan(0);
+    expect(lockState.released.every((destroyed) => !destroyed)).toBe(true);
     release();
     await Promise.all([firstPass, secondPass]);
 
@@ -599,8 +613,6 @@ describe('attachHeartRateToImportedWorkouts', () => {
       'end 2026-11-24',
     ]);
     expect(lockState.held.size).toBe(0);
-    // The waiting pass gave its connection back between tries.
-    expect(lockState.released.every((destroyed) => !destroyed)).toBe(true);
   });
 
   it('lets only two passes per instance hold a pool connection at once', async () => {
