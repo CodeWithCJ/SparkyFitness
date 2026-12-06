@@ -253,6 +253,7 @@ async function applyProteinBump(
       {
         protein: suggestion.to,
         protein_percentage: null,
+        protein_g_per_kg: null,
         carbs_percentage: null,
         fat_percentage: null,
       },

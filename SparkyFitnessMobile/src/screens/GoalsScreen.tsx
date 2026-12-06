@@ -177,19 +177,19 @@ const toMacroModeDrafts = (goals: DailyGoals): Record<MacroKey, string> => ({
     macroModeOf(goals, 'protein') === 'percentage'
       ? formatGoalDraft(goals.protein_percentage, 1)
       : macroModeOf(goals, 'protein') === 'g_per_kg'
-        ? formatGoalDraft(goals.protein_g_per_kg, 2)
+        ? formatGoalDraft(goals.protein_g_per_kg, 3)
         : formatGoalDraft(goals.protein, 1),
   carbs:
     macroModeOf(goals, 'carbs') === 'percentage'
       ? formatGoalDraft(goals.carbs_percentage, 1)
       : macroModeOf(goals, 'carbs') === 'g_per_kg'
-        ? formatGoalDraft(goals.carbs_g_per_kg, 2)
+        ? formatGoalDraft(goals.carbs_g_per_kg, 3)
         : formatGoalDraft(goals.carbs, 1),
   fat:
     macroModeOf(goals, 'fat') === 'percentage'
       ? formatGoalDraft(goals.fat_percentage, 1)
       : macroModeOf(goals, 'fat') === 'g_per_kg'
-        ? formatGoalDraft(goals.fat_g_per_kg, 2)
+        ? formatGoalDraft(goals.fat_g_per_kg, 3)
         : formatGoalDraft(goals.fat, 1),
 });
 

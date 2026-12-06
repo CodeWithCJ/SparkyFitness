@@ -30,11 +30,11 @@ function applyPresetMacroModes(presetData: Record<string, unknown>) {
   const rawRefWeightKg = Number(presetData.macro_reference_weight_kg);
   const hasRefWeight = Number.isFinite(rawRefWeightKg) && rawRefWeightKg > 0;
   const refWeightKg = hasRefWeight
-    ? Math.round(rawRefWeightKg * 100) / 100
+    ? Math.round(rawRefWeightKg * 1000) / 1000
     : NaN;
-  if (hasRefWeight && refWeightKg > 9999.99) {
+  if (hasRefWeight && refWeightKg > 999.999) {
     const err = new Error(
-      'macro_reference_weight_kg must be between 0 and 9999.99.'
+      'macro_reference_weight_kg must be between 0 and 999.999.'
     ) as Error & { statusCode?: number };
     err.statusCode = 400;
     throw err;
@@ -88,6 +88,8 @@ function applyPresetMacroModes(presetData: Record<string, unknown>) {
 
   if (!anyGPerKg) {
     presetData.macro_reference_weight_kg = null;
+  } else if (hasRefWeight) {
+    presetData.macro_reference_weight_kg = refWeightKg;
   }
 }
 
@@ -99,6 +101,9 @@ async function createGoalPreset(userId: any, presetData: any) {
     const newPreset = await goalPresetRepository.createGoalPreset(dbPresetData);
     return newPreset;
   } catch (error) {
+    if ((error as { statusCode?: number })?.statusCode) {
+      throw error;
+    }
     // @ts-expect-error TS(2571): Object is of type 'unknown'.
     if (error.code === '23505') {
       throw new Error('A goal preset with this name already exists.', {
@@ -147,6 +152,9 @@ async function updateGoalPreset(presetId: any, userId: any, presetData: any) {
     );
     return updatedPreset;
   } catch (error) {
+    if ((error as { statusCode?: number })?.statusCode) {
+      throw error;
+    }
     // @ts-expect-error TS(2571): Object is of type 'unknown'.
     if (error.code === '23505') {
       throw new Error('A goal preset with this name already exists.', {

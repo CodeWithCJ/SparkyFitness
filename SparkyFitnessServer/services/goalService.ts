@@ -815,10 +815,10 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
     if (!anyGPerKg) {
       refWeightKg = null;
     } else if (refWeightKg !== null) {
-      refWeightKg = Math.round(refWeightKg * 100) / 100;
-      if (refWeightKg <= 0 || refWeightKg > 9999.99) {
+      refWeightKg = Math.round(refWeightKg * 1000) / 1000;
+      if (refWeightKg <= 0 || refWeightKg > 999.999) {
         const err = new Error(
-          'macro_reference_weight_kg must be between 0 and 9999.99.'
+          'macro_reference_weight_kg must be between 0 and 999.999.'
         ) as Error & { statusCode?: number };
         err.statusCode = 400;
         throw err;
