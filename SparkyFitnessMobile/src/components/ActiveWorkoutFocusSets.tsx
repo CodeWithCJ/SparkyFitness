@@ -62,6 +62,7 @@ import {
   quantizeSetWeightKg,
   rendersCardioEffortForm,
   resolveSnapshotModality,
+  sessionStoresSetStart,
   setDistanceUnitLabel,
   setTypeLetter,
   type AssumedSetValues,
@@ -69,6 +70,7 @@ import {
   type WorkoutCardSet,
 } from '../utils/workoutSession';
 import {
+  useActiveWorkoutStore,
   type ActiveSetPatch,
   type CompletedSetMap,
 } from '../stores/activeWorkoutStore';
@@ -350,6 +352,20 @@ const FocusSetRow = React.memo(function FocusSetRow({
   const isDone = state === 'done';
   const showWeight = modality !== 'reps_only';
   const bodyweight = isBodyweightModality(modality);
+  // Optional start tap for the current set (#2840): records when the set
+  // began and ends a rest still counting down before it. Only weight/reps
+  // rows come here; timed and hold sets take their stopwatch start. Hidden
+  // on a server that doesn't store a set's start, so the tap never records
+  // something that can't be saved.
+  const setStarted = useActiveWorkoutStore(
+    (s) => s.setStartedAt[setId] != null
+  );
+  const serverStoresStart = useActiveWorkoutStore((s) =>
+    sessionStoresSetStart(s.session)
+  );
+  const handleStartSet = useCallback(() => {
+    useActiveWorkoutStore.getState().startSet(setId);
+  }, [setId]);
 
   const weight = useStepperField({
     value:
@@ -636,6 +652,44 @@ const FocusSetRow = React.memo(function FocusSetRow({
               })}
             </Text>
           )}
+          {serverStoresStart &&
+            (setStarted ? (
+              <View
+                testID="set-started"
+                accessible
+                accessibilityLabel={t('activeWorkout.focus.hero.setStarted', {
+                  defaultValue: 'Set {{setNumber}} started',
+                  setNumber: displayNumber,
+                })}
+                className={`${plannedReps == null ? 'ml-auto ' : ''}h-[26px] flex-row items-center gap-1 rounded-full bg-accent-primary/10 px-2.5`}
+              >
+                <Icon name="timer" size={12} color={accentPrimary} />
+                <Text className="text-xs font-semibold text-accent-primary">
+                  {t('activeWorkout.focus.hero.started', {
+                    defaultValue: 'Started',
+                  })}
+                </Text>
+              </View>
+            ) : (
+              <Pressable
+                testID="start-set"
+                onPress={handleStartSet}
+                hitSlop={{ top: 9, bottom: 9, left: 4, right: 4 }}
+                accessibilityRole="button"
+                accessibilityLabel={t('activeWorkout.focus.hero.startSet', {
+                  defaultValue: 'Start set {{setNumber}}',
+                  setNumber: displayNumber,
+                })}
+                className={`${plannedReps == null ? 'ml-auto ' : ''}h-[26px] flex-row items-center gap-1 rounded-full bg-accent-primary/15 px-2.5 active:opacity-70`}
+              >
+                <Icon name="play" size={12} color={accentPrimary} />
+                <Text className="text-xs font-semibold text-accent-primary">
+                  {t('activeWorkout.focus.hero.start', {
+                    defaultValue: 'Start',
+                  })}
+                </Text>
+              </Pressable>
+            ))}
         </View>
         <View className="flex-row gap-2">
           {showWeight && (
