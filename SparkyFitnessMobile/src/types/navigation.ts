@@ -1,5 +1,6 @@
 import type { RecipeImportPickerTarget } from '../services/recipeImportSelection';
 import type { BarcodeLookupContext } from '../utils/barcodeFoods';
+import type { PickerImage } from '../utils/pickerImages';
 import type { RunSummaryParams } from '../utils/runSummary';
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -266,6 +267,10 @@ export type RootStackParamList = {
     barcodeLookup?: BarcodeLookupContext;
     entryNotes?: string;
     entryTime?: string;
+    /** Photos picked for the entry, carried across a barcode source switch. */
+    entryPhotos?: PickerImage[];
+    /** The food-photo switch as the user set it; absent follows the default. */
+    foodPhotoChoice?: boolean;
     item: FoodInfoItem;
     date?: string;
     adjustedValues?: FoodFormData;

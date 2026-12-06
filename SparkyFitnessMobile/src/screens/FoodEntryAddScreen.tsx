@@ -626,10 +626,14 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   const [entryNotes, setEntryNotes] = useState(route.params.entryNotes ?? '');
   // Photos of this serving. They belong to the diary entry; the switch under
   // them also makes them the food's own photos.
-  const [entryPhotos, setEntryPhotos] = useState<PickerImage[]>([]);
+  const [entryPhotos, setEntryPhotos] = useState<PickerImage[]>(
+    route.params.entryPhotos ?? []
+  );
   // null follows the default, so the switch tracks the food on screen when it
   // changes (a barcode source switch) until the user sets it by hand.
-  const [foodPhotoChoice, setFoodPhotoChoice] = useState<boolean | null>(null);
+  const [foodPhotoChoice, setFoodPhotoChoice] = useState<boolean | null>(
+    route.params.foodPhotoChoice ?? null
+  );
   const { profile } = useProfile();
   const foodHasPicture =
     activeItem.source === 'external'
@@ -2493,6 +2497,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
                 mealPlanTarget,
                 entryNotes,
                 entryTime: entryTimeTouched.current ? entryTime : undefined,
+                entryPhotos: entryPhotos.length > 0 ? entryPhotos : undefined,
+                foodPhotoChoice: foodPhotoChoice ?? undefined,
               });
             }}
           />

@@ -4673,6 +4673,39 @@ describe('FoodEntryAddScreen', () => {
       );
     });
 
+    it('carries the photo and a flipped switch across a barcode source switch', () => {
+      const barcodeLookup: BarcodeLookupContext = {
+        barcode: '1234567890123',
+        providerId: 'local',
+      };
+      const screen = renderWithPhoto({ item: baseLocalItem, barcodeLookup });
+      fireEvent(screen.getByLabelText(SWITCH_LABEL), 'valueChange', false);
+
+      const props = mockBarcodeSources.mock.lastCall?.[0] as {
+        onSelect: (item: FoodInfoItem, context: BarcodeLookupContext) => void;
+      };
+      props.onSelect(baseExternalItem as FoodInfoItem, barcodeLookup);
+
+      const carried = mockNavigation.replace.mock.lastCall?.[1];
+      expect(carried).toEqual(
+        expect.objectContaining({
+          entryPhotos: [{ kind: 'new', uri: 'file:///plate.jpg', id: 'new-1' }],
+          foodPhotoChoice: false,
+        })
+      );
+
+      screen.unmount();
+      const next = renderScreen({ date: '2026-04-23', ...carried });
+      expect(next.getByLabelText(SWITCH_LABEL).props.value).toBe(false);
+      fireEvent.press(next.getByText('Add Food'));
+      expect(mockAddEntry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          entryImages: pickedPhoto,
+          alsoSetFoodImages: false,
+        })
+      );
+    });
+
     it('sends the photo when a local food is logged with a unit it is converted to', async () => {
       mockUseFoodVariants.mockReturnValue({
         variants: [
