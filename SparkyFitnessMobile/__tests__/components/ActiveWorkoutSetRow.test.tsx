@@ -7,6 +7,7 @@ import type {
   ExerciseEntrySetResponse,
   ExerciseModality,
   ExerciseRecentSessionSet,
+  PresetSessionResponse,
 } from '@workspace/shared';
 import ActiveWorkoutSetRow, {
   parseRirInput,
@@ -20,6 +21,10 @@ import type {
 } from '../../src/utils/workoutSession';
 import type { ActiveWorkoutMetricColumn } from '../../src/stores/appPreferencesStore';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import {
+  __resetActiveWorkoutStoreForTests,
+  useActiveWorkoutStore,
+} from '../../src/stores/activeWorkoutStore';
 
 jest.mock('../../src/components/Icon', () => {
   const { View } = require('react-native');
@@ -2293,6 +2298,79 @@ describe('ActiveWorkoutSetRow', () => {
       });
       expect(getByLabelText('Weight').props.value).toBe('100');
       expect(getByLabelText('Reps').props.value).toBe('5');
+    });
+  });
+
+  describe('start set tap (#2840)', () => {
+    /** A live session whose server stores a set's start (`started_at` key). */
+    function serveSession(stores: boolean) {
+      useActiveWorkoutStore.setState({
+        session: {
+          exercises: [
+            { sets: [stores ? { id: 101, started_at: null } : { id: 101 }] },
+          ],
+        } as unknown as PresetSessionResponse,
+        steps: [
+          {
+            exerciseId: 'ex-uuid-1',
+            setId: '101',
+            exerciseName: 'Bench Press',
+            exerciseImage: null,
+            restSec: 90,
+          },
+        ],
+        activeSetId: '101',
+        setStartedAt: {},
+      });
+    }
+
+    afterEach(() => {
+      __resetActiveWorkoutStoreForTests();
+    });
+
+    it('shows a start button on the current weight/reps row and records the start', () => {
+      serveSession(true);
+      const { getByTestId, queryByTestId } = renderRow();
+      expect(queryByTestId('set-started')).toBeNull();
+
+      fireEvent.press(getByTestId('start-set'));
+
+      expect(useActiveWorkoutStore.getState().setStartedAt['101']).toEqual(
+        expect.any(Number)
+      );
+      expect(getByTestId('set-started')).toBeTruthy();
+      expect(queryByTestId('start-set')).toBeNull();
+    });
+
+    it('shows the started state once the set has a start', () => {
+      serveSession(true);
+      useActiveWorkoutStore.setState({ setStartedAt: { '101': 1 } });
+      const { getByTestId, queryByTestId } = renderRow();
+      expect(getByTestId('set-started')).toBeTruthy();
+      expect(queryByTestId('start-set')).toBeNull();
+    });
+
+    it('hides the button on a server that does not store a start', () => {
+      serveSession(false);
+      const { queryByTestId } = renderRow();
+      expect(queryByTestId('start-set')).toBeNull();
+    });
+
+    it('hides the button on upcoming, done and edit rows', () => {
+      serveSession(true);
+      expect(
+        renderRow({ state: 'upcoming' }).queryByTestId('start-set')
+      ).toBeNull();
+      expect(
+        renderRow({ state: 'done' }).queryByTestId('start-set')
+      ).toBeNull();
+      expect(renderRow({ mode: 'edit' }).queryByTestId('start-set')).toBeNull();
+    });
+
+    it('leaves timed sets to their stopwatch', () => {
+      serveSession(true);
+      const { queryByTestId } = renderRow({ modality: 'duration' });
+      expect(queryByTestId('start-set')).toBeNull();
     });
   });
 });

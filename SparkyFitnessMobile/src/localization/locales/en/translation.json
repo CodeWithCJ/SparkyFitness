@@ -565,6 +565,8 @@
       "fillFromPrevious": "Fill set {{setNumber}} from previous",
       "startTimer": "Start stopwatch",
       "stopTimer": "Stop stopwatch",
+      "startSet": "Start set {{setNumber}}",
+      "setStarted": "Set {{setNumber}} started",
       "inputToolbar": "Set entry actions"
     },
     "columns": {

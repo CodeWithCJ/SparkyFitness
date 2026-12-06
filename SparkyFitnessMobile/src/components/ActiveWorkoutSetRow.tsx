@@ -56,6 +56,7 @@ import {
   isWeightDurationModality,
   previousSetFillPatch,
   quantizeSetWeightKg,
+  sessionStoresSetStart,
   setDistanceFromKm,
   setDistanceToKm,
   setLoadKg,
@@ -1364,8 +1365,60 @@ function ActiveWorkoutSetRow({
       />
     </View>
   );
+  // Optional start tap for weight/reps sets (#2840), on the cursor row only.
+  // Timed and hold sets record their start through the stopwatch instead.
+  // Hidden on a server that doesn't store a set's start, so the tap never
+  // records something that can't be saved.
+  const setStarted = useActiveWorkoutStore(
+    (s) => s.setStartedAt[setId] != null
+  );
+  const serverStoresStart = useActiveWorkoutStore((s) =>
+    sessionStoresSetStart(s.session)
+  );
+  const showStartSet =
+    isLive &&
+    state === 'current' &&
+    serverStoresStart &&
+    !durationLike &&
+    !weightDuration &&
+    !weightDistance;
+  const handleStartSet = useCallback(() => {
+    useActiveWorkoutStore.getState().startSet(setId);
+  }, [setId]);
+  const startSetControl = !showStartSet ? null : setStarted ? (
+    <View
+      testID="set-started"
+      accessible
+      accessibilityLabel={t('activeWorkout.setRow.setStarted', {
+        defaultValue: 'Set {{setNumber}} started',
+        setNumber: set.set_number,
+      })}
+      className="p-1.5 rounded-full"
+      style={{ backgroundColor: withAlpha(accentPrimary, 0.15) }}
+    >
+      <Icon name="timer" size={12} color={accentPrimary} />
+    </View>
+  ) : (
+    <Pressable
+      testID="start-set"
+      onPress={handleStartSet}
+      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+      accessibilityRole="button"
+      accessibilityLabel={t('activeWorkout.setRow.startSet', {
+        defaultValue: 'Start set {{setNumber}}',
+        setNumber: set.set_number,
+      })}
+      className="p-1.5 rounded-full"
+      style={{ backgroundColor: withAlpha(accentPrimary, 0.15) }}
+    >
+      <Icon name="play" size={12} color={accentPrimary} />
+    </Pressable>
+  );
   const repsInputCell = (
-    <View className="flex-1 items-center">
+    <View
+      className="flex-1 flex-row items-center justify-center"
+      style={startSetControl != null ? { gap: 4 } : undefined}
+    >
       <CellInput
         inputRef={repsInputRef}
         value={isEdit ? editRepsText : repsDraft}
@@ -1386,6 +1439,7 @@ function ActiveWorkoutSetRow({
         }
         flat
       />
+      {startSetControl}
     </View>
   );
   const assumedDistanceText =

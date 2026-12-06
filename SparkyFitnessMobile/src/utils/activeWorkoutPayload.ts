@@ -21,6 +21,7 @@ export type ActiveWorkoutSnapshot = Pick<
   | 'intervalStatus'
   | 'intervalScalingNotes'
   | 'pendingCreate'
+  | 'setStartedAt'
 > & { session: PresetSessionResponse };
 
 /**
@@ -66,7 +67,8 @@ export function buildActiveWorkoutUpdateBody(
       state.completedSetIds,
       state.prSetIds,
       state.startedAt,
-      state.resumedDurationMinutes
+      state.resumedDurationMinutes,
+      state.setStartedAt
     ),
     activity_details: activityDetails,
   };
