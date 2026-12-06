@@ -305,7 +305,7 @@ async function applyCalorieTarget(
     userId,
     today,
     today,
-    true
+    false
   )) as Record<string, GoalRow>;
   const goal = goals[today];
   if (!goal) throw new CoachSuggestionError('expired', 'No goals today.');

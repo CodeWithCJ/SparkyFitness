@@ -814,10 +814,14 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
         actorUserId
       );
       if (!hasCheckinRead) {
-        const existingGoal = await goalRepository.getMostRecentGoalBeforeDate(
+        const existingGoals = (await getUserGoalsForRange(
           authenticatedUserId,
-          p_start_date
-        );
+          p_start_date,
+          p_start_date,
+          false,
+          { includeCheckin: true }
+        )) as Record<string, Record<string, unknown>>;
+        const existingGoal = existingGoals[p_start_date];
         if (existingGoal) {
           const sameGrams = (incoming: unknown, existing: unknown) =>
             Math.round(Number(incoming) || 0) ===
