@@ -156,16 +156,53 @@ const ENERGY_FIELDS: ReadonlySet<GoalField> = new Set([
   'target_exercise_calories_burned',
 ]);
 
+const formatGoalDraft = (
+  value: number | null | undefined,
+  decimals = 2
+): string => {
+  const num = Number(value ?? 0);
+  if (!Number.isFinite(num)) return '0';
+  return String(Number(num.toFixed(decimals)));
+};
+
+const toMacroModeDrafts = (goals: DailyGoals): Record<MacroKey, string> => ({
+  protein:
+    macroModeOf(goals, 'protein') === 'percentage'
+      ? formatGoalDraft(goals.protein_percentage, 1)
+      : macroModeOf(goals, 'protein') === 'g_per_kg'
+        ? formatGoalDraft(goals.protein_g_per_kg, 2)
+        : formatGoalDraft(goals.protein, 1),
+  carbs:
+    macroModeOf(goals, 'carbs') === 'percentage'
+      ? formatGoalDraft(goals.carbs_percentage, 1)
+      : macroModeOf(goals, 'carbs') === 'g_per_kg'
+        ? formatGoalDraft(goals.carbs_g_per_kg, 2)
+        : formatGoalDraft(goals.carbs, 1),
+  fat:
+    macroModeOf(goals, 'fat') === 'percentage'
+      ? formatGoalDraft(goals.fat_percentage, 1)
+      : macroModeOf(goals, 'fat') === 'g_per_kg'
+        ? formatGoalDraft(goals.fat_g_per_kg, 2)
+        : formatGoalDraft(goals.fat, 1),
+});
+
 const toDrafts = (
   goals: DailyGoals,
   waterUnit: string
 ): Record<GoalField, string> => {
   const drafts = Object.fromEntries(
-    ALL_FIELDS.map((field) => [field, String(goals[field] ?? 0)])
+    ALL_FIELDS.map((field) => [
+      field,
+      formatGoalDraft(
+        goals[field],
+        field === 'protein' || field === 'carbs' || field === 'fat' ? 1 : 2
+      ),
+    ])
   ) as Record<GoalField, string>;
   // Water is stored in ml; the field is edited in the user's water unit.
-  drafts.water_goal_ml = String(
-    Number(volumeFromMl(goals.water_goal_ml ?? 0, waterUnit).toFixed(2))
+  drafts.water_goal_ml = formatGoalDraft(
+    volumeFromMl(goals.water_goal_ml ?? 0, waterUnit),
+    2
   );
   return drafts;
 };
@@ -342,26 +379,7 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
   );
   const [macroModeDrafts, setMacroModeDrafts] = useState<
     Record<MacroKey, string>
-  >(() => ({
-    protein:
-      macroModeOf(goals, 'protein') === 'percentage'
-        ? String(goals.protein_percentage ?? 0)
-        : macroModeOf(goals, 'protein') === 'g_per_kg'
-          ? String(goals.protein_g_per_kg ?? 0)
-          : String(goals.protein ?? 0),
-    carbs:
-      macroModeOf(goals, 'carbs') === 'percentage'
-        ? String(goals.carbs_percentage ?? 0)
-        : macroModeOf(goals, 'carbs') === 'g_per_kg'
-          ? String(goals.carbs_g_per_kg ?? 0)
-          : String(goals.carbs ?? 0),
-    fat:
-      macroModeOf(goals, 'fat') === 'percentage'
-        ? String(goals.fat_percentage ?? 0)
-        : macroModeOf(goals, 'fat') === 'g_per_kg'
-          ? String(goals.fat_g_per_kg ?? 0)
-          : String(goals.fat ?? 0),
-  }));
+  >(() => toMacroModeDrafts(goals));
   const [refWeightDraft, setRefWeightDraft] = useState<string>(() => {
     const kg =
       goals.macro_reference_weight_kg && goals.macro_reference_weight_kg > 0
@@ -901,26 +919,7 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
       carbs: macroModeOf(nextBase, 'carbs'),
       fat: macroModeOf(nextBase, 'fat'),
     });
-    setMacroModeDrafts({
-      protein:
-        macroModeOf(nextBase, 'protein') === 'percentage'
-          ? String(nextBase.protein_percentage ?? 0)
-          : macroModeOf(nextBase, 'protein') === 'g_per_kg'
-            ? String(nextBase.protein_g_per_kg ?? 0)
-            : String(nextBase.protein ?? 0),
-      carbs:
-        macroModeOf(nextBase, 'carbs') === 'percentage'
-          ? String(nextBase.carbs_percentage ?? 0)
-          : macroModeOf(nextBase, 'carbs') === 'g_per_kg'
-            ? String(nextBase.carbs_g_per_kg ?? 0)
-            : String(nextBase.carbs ?? 0),
-      fat:
-        macroModeOf(nextBase, 'fat') === 'percentage'
-          ? String(nextBase.fat_percentage ?? 0)
-          : macroModeOf(nextBase, 'fat') === 'g_per_kg'
-            ? String(nextBase.fat_g_per_kg ?? 0)
-            : String(nextBase.fat ?? 0),
-    });
+    setMacroModeDrafts(toMacroModeDrafts(nextBase));
     const nextRefKg =
       nextBase.macro_reference_weight_kg &&
       nextBase.macro_reference_weight_kg > 0
