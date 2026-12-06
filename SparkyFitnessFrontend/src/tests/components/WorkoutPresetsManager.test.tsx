@@ -76,7 +76,9 @@ const presetFixture: WorkoutPreset = {
   ],
 } as unknown as WorkoutPreset;
 
-const mockRefetchMachines = jest.fn();
+const mockRefetchMachines = jest.fn(() =>
+  Promise.resolve({ isSuccess: true, dataUpdatedAt: 0 })
+);
 jest.mock('@/hooks/GymMachines/useGymMachines', () => ({
   useGymMachines: () => ({
     data: [],

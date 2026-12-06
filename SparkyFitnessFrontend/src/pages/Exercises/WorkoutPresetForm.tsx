@@ -74,19 +74,25 @@ const WorkoutPresetForm: React.FC<WorkoutPresetFormProps> = ({
   // Machines to pick from per exercise (#3990). The list is read again when
   // the form opens; only that fresh read may tell a deleted machine from one
   // this browser has not seen yet.
-  const [openedAt, setOpenedAt] = useState(() => Date.now());
   const machinesQuery = useGymMachines({ enabled: isOpen });
   const { refetch: refetchMachines } = machinesQuery;
+  const [freshMachinesAt, setFreshMachinesAt] = useState<number | null>(null);
   useEffect(() => {
     if (!isOpen) return;
-    setOpenedAt(Date.now());
-    void refetchMachines();
+    let active = true;
+    void refetchMachines().then((result) => {
+      if (active && result.isSuccess) setFreshMachinesAt(result.dataUpdatedAt);
+    });
+    return () => {
+      active = false;
+    };
   }, [isOpen, refetchMachines]);
   const machines = machinesQuery.data;
   const machinesConfirmed =
-    machinesQuery.isSuccess &&
+    isOpen &&
     !machinesQuery.isFetching &&
-    machinesQuery.dataUpdatedAt >= openedAt;
+    freshMachinesAt != null &&
+    machinesQuery.dataUpdatedAt === freshMachinesAt;
 
   const replaceCandidates = exercises.map((exercise) => ({
     exerciseId: exercise.exercise_id,
