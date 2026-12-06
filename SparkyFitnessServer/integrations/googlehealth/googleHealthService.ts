@@ -782,8 +782,11 @@ async function fetchHeartRateSamples(
   const accessToken =
     providedToken || ((await getValidAccessToken(userId)) as string);
   try {
+    // The API's maximum page size: trackers report every few seconds, so a
+    // full day is 30,000+ readings and smaller pages mean many more requests
+    // against Google Health's per-minute quota.
     return await fetchDataPointsList(accessToken, 'heart-rate', {
-      pageSize: 1000,
+      pageSize: 10000,
       filter: `heart_rate.sample_time.physical_time >= "${startIso}" AND heart_rate.sample_time.physical_time < "${endIso}"`,
     });
   } catch (error) {

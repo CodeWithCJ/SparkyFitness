@@ -36,7 +36,7 @@ describe('fetchHeartRateSamples', () => {
     const [url, config] = vi.mocked(axios.get).mock.calls[0];
     expect(url).toMatch(/\/heart-rate\/dataPoints$/);
     expect(config?.params).toEqual({
-      pageSize: 1000,
+      pageSize: 10000,
       filter:
         'heart_rate.sample_time.physical_time >= "2026-11-02T17:00:00.000Z" AND heart_rate.sample_time.physical_time < "2026-11-02T17:40:00.000Z"',
     });

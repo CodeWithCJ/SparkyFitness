@@ -4,6 +4,7 @@ import googleHealthIntegrationService from '../integrations/googlehealth/googleH
 import googleHealthDataProcessor from '../integrations/googlehealth/googleHealthDataProcessor.js';
 import { isPermissionRejection } from './providerFetchResult.js';
 import { attachHeartRateToLoggedWorkouts } from '../integrations/googlehealth/googleHealthWorkoutHeartRate.js';
+import { syncIntradayHeartRate } from '../integrations/googlehealth/googleHealthIntradayHeartRate.js';
 import { getSystemClient } from '../db/poolManager.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { todayInZone, addDays } from '@workspace/shared';
@@ -709,6 +710,18 @@ async function syncGoogleHealthData(
       log(
         'warn',
         `[googleHealthService] Failed to attach heart rate to logged workouts for user ${userId}: ${(error as Error).message}`
+      );
+    }
+
+    // All-day heart rate (not just resting and workouts). Best effort like the
+    // workout heart rate above: a failure is logged and the sync stands.
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await syncIntradayHeartRate(userId, startDate, endDate, tz, accessToken);
+    } catch (error) {
+      log(
+        'warn',
+        `[googleHealthService] Failed to sync all-day heart rate for user ${userId}: ${(error as Error).message}`
       );
     }
 
