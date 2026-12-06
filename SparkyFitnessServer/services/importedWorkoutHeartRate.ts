@@ -37,6 +37,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STORAGE_DAY_MARGIN = 2;
 
 /**
+ * Days before the filled days that a workout may be logged on and still have
+ * readings in them: the zone margin plus a day for a workout up to a day long
+ * (MAX_WORKOUT_MS) that runs into the next day.
+ */
+const CANDIDATE_LOOKBACK_DAYS = STORAGE_DAY_MARGIN + 1;
+
+/**
  * The most calendar days of readings held in memory at once. A full sync can
  * span years, and all-day heart rate stores a reading a minute or more, so the
  * readings are read a chunk of workouts at a time and dropped once used.
@@ -362,12 +369,14 @@ async function attachOnce(
   try {
     // A workout's logged day is in the zone it was recorded in, while its
     // readings sit under their day in the user's zone at upload; the two can
-    // be two days apart (UTC+14 against UTC-12), and a workout late the day
-    // before can end inside these days. So workouts two days either side are
-    // looked at; storageDays below decides which readings each one gets.
+    // be two days apart (UTC+14 against UTC-12). A workout can also last up
+    // to a day (MAX_WORKOUT_MS), so its last readings can be three days after
+    // its logged day, but never more than two before it. So workouts from
+    // three days before to two days after are looked at; storageDays below
+    // decides which readings each one gets.
     const sessions = await getImportedSessionsWithoutHeartRate(
       userId,
-      addDays(startDate, -STORAGE_DAY_MARGIN),
+      addDays(startDate, -CANDIDATE_LOOKBACK_DAYS),
       addDays(endDate, STORAGE_DAY_MARGIN),
       SOURCES_WITHOUT_HEART_RATE
     );

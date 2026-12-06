@@ -365,10 +365,11 @@ describe('attachHeartRateToImportedWorkouts', () => {
     );
 
     expect(attached).toBe(1);
-    // Two days either side: logged and storage days can be that far apart.
+    // Logged and storage days can be two days apart, and a workout up to a
+    // day long can end a day later still: three days back, two ahead.
     expect(getImportedSessionsWithoutHeartRate).toHaveBeenCalledWith(
       userId,
-      '2026-11-17',
+      '2026-11-16',
       '2026-11-28',
       SOURCES_WITHOUT_HEART_RATE
     );
@@ -456,7 +457,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
 
     expect(getImportedSessionsWithoutHeartRate).toHaveBeenCalledWith(
       userId,
-      '2026-11-21',
+      '2026-11-20',
       '2026-11-25',
       SOURCES_WITHOUT_HEART_RATE
     );
@@ -579,7 +580,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
     vi.mocked(getImportedSessionsWithoutHeartRate).mockImplementation(
       async (_user, start) => {
         order.push(`start ${start}`);
-        if (start === '2026-11-23') await gate;
+        if (start === '2026-11-22') await gate;
         order.push(`end ${start}`);
         return [];
       }
@@ -598,7 +599,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
       NOW
     );
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(order).toEqual(['start 2026-11-23']);
+    expect(order).toEqual(['start 2026-11-22']);
     // The waiting pass was refused the lock and gave that connection back,
     // whole, while the first pass was still running.
     expect(lockState.refusedReleases).toBeGreaterThan(0);
@@ -607,10 +608,10 @@ describe('attachHeartRateToImportedWorkouts', () => {
     await Promise.all([firstPass, secondPass]);
 
     expect(order).toEqual([
+      'start 2026-11-22',
+      'end 2026-11-22',
       'start 2026-11-23',
       'end 2026-11-23',
-      'start 2026-11-24',
-      'end 2026-11-24',
     ]);
     expect(lockState.held.size).toBe(0);
   });
