@@ -79,7 +79,6 @@ describe('syncIntradayHeartRate', () => {
       '2026-12-05',
       '2026-12-06',
       'Australia/Perth',
-      'token',
       NOW,
       0
     );
@@ -90,15 +89,13 @@ describe('syncIntradayHeartRate', () => {
       1,
       'user-1',
       '2026-12-04T16:00:00.000Z',
-      '2026-12-05T16:00:00.000Z',
-      'token'
+      '2026-12-05T16:00:00.000Z'
     );
     expect(fetchHeartRateSamples).toHaveBeenNthCalledWith(
       2,
       'user-1',
       '2026-12-05T16:00:00.000Z',
-      '2026-12-06T09:00:00.000Z',
-      'token'
+      '2026-12-06T09:00:00.000Z'
     );
 
     const calls = vi.mocked(upsertSamplesByDay).mock.calls;
@@ -158,7 +155,6 @@ describe('syncIntradayHeartRate', () => {
       '2020-01-01',
       '2026-12-06',
       'Australia/Perth',
-      'token',
       NOW,
       0
     );
@@ -180,7 +176,6 @@ describe('syncIntradayHeartRate', () => {
       '2026-12-05',
       '2027-12-06',
       'Australia/Perth',
-      'token',
       NOW,
       0
     );
@@ -198,7 +193,6 @@ describe('syncIntradayHeartRate', () => {
       '2026-12-07',
       '2026-12-07',
       'Australia/Perth',
-      'token',
       NOW,
       0
     );

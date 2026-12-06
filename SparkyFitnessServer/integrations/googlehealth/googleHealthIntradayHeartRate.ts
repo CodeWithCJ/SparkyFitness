@@ -80,6 +80,10 @@ const DAY_PAUSE_MS = 1500;
  * ranges longer than MAX_INTRADAY_DAYS keep only the most recent days.
  * Returns the number of per-minute samples written.
  *
+ * Each day's fetch looks up a valid access token itself (refreshing it when
+ * close to expiry) instead of reusing one token for the whole loop, which a
+ * long range with pauses between days could outlive.
+ *
  * Each day is written in merge mode over that day's window with keepLinked,
  * so the per-workout series attachHeartRateToLoggedWorkouts stores under the
  * same source (tagged with their exercise entry) survive every resync, and
@@ -92,7 +96,6 @@ export async function syncIntradayHeartRate(
   startDate: string,
   endDate: string,
   timezone: string,
-  accessToken: string,
   nowMs = Date.now(),
   pauseMs = DAY_PAUSE_MS
 ): Promise<number> {
@@ -124,12 +127,12 @@ export async function syncIntradayHeartRate(
       await new Promise((resolve) => setTimeout(resolve, pauseMs));
     }
     fetched = true;
+    // No token passed: the fetch gets (and if needed refreshes) one per day.
     const raw = parseHeartRateSamples(
       await fetchHeartRateSamples(
         userId,
         new Date(startMs).toISOString(),
-        new Date(endMs).toISOString(),
-        accessToken
+        new Date(endMs).toISOString()
       )
     );
     readings += raw.length;

@@ -717,7 +717,7 @@ async function syncGoogleHealthData(
     // workout heart rate above: a failure is logged and the sync stands.
     try {
       await new Promise((resolve) => setTimeout(resolve, 1500));
-      await syncIntradayHeartRate(userId, startDate, endDate, tz, accessToken);
+      await syncIntradayHeartRate(userId, startDate, endDate, tz);
     } catch (error) {
       log(
         'warn',
