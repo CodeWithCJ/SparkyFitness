@@ -13,12 +13,10 @@ import { fetchHeartRateSamples } from './googleHealthService.js';
 import { parseHeartRateSamples } from './googleHealthWorkoutHeartRate.js';
 
 /**
- * Stores the all-day heart rate a Fitbit or other Google Health tracker
- * records, not just resting heart rate and the readings during logged
- * workouts. Fills the same health_metric_samples 'heart_rate' rows the mobile
- * Health Connect sync and the Garmin and Polar integrations write, so the
- * heart rate reports (daily average, day timeline) work from the server sync
- * alone.
+ * Stores the all-day heart rate a Fitbit Air or other Google Health trackers
+ * record. Fills the same health_metric_samples 'heart_rate' rows the mobile
+ * Health Connect sync and the Garmin/Polar integrations write, so the
+ * heart rate reports the daily average and day timeline.
  */
 
 /** Same label the workout heart rate path stores its samples under. */
