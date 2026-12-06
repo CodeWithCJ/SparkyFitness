@@ -42,20 +42,22 @@ export function setLoadSql(entryAlias: string, setAlias: string): string {
  * as cardio. Strength is out even when an old row was stored with category
  * Cardio, or when a gym session has a little distance from walking between
  * sets. Mobility, stretching and flexibility are out too: a timed stretch is
- * not cardio just because its modality is duration (#3998). Past those
- * exclusions, any positive distance counts: a synced paddle
- * can reuse a "General" reps-only custom exercise and still carry a route.
+ * not cardio just because its modality is duration (#3998). Categories are
+ * compared trimmed, so a stored ' Mobility ' still counts as mobility (the
+ * shared category normalization trims too). Past those exclusions, any
+ * positive distance counts: a synced paddle can reuse a "General" reps-only
+ * custom exercise and still carry a route.
  */
 export function cardioPredicateSql(entryAlias?: string): string {
   const c = (column: string) =>
     entryAlias ? `${entryAlias}.${column}` : column;
   return `(
         COALESCE(${c('modality')}, '') NOT IN ('weight_reps', 'weight_duration', 'weight_distance')
-        AND LOWER(COALESCE(${c('category')}, '')) NOT IN ('strength', 'powerlifting', 'olympic weightlifting', 'strongman', 'mobility', 'stretching', 'flexibility')
+        AND LOWER(TRIM(COALESCE(${c('category')}, ''))) NOT IN ('strength', 'powerlifting', 'olympic weightlifting', 'strongman', 'mobility', 'stretching', 'flexibility')
         AND LOWER(${c('exercise_name')}) !~* '\\m(strength|crunch|sit-?up|plank)\\M'
         AND (
           COALESCE(${c('modality')}, '') IN ('duration', 'duration_distance')
-          OR LOWER(COALESCE(${c('category')}, '')) IN ('cardio', 'running', 'cycling', 'walking', 'swimming', 'endurance', 'garmin')
+          OR LOWER(TRIM(COALESCE(${c('category')}, ''))) IN ('cardio', 'running', 'cycling', 'walking', 'swimming', 'endurance', 'garmin')
           OR LOWER(${c('exercise_name')}) ~* '\\m(run(ning|s)?|walk(ing|s)?|cycl(e|ing)|bike|biking|swim(ming)?|hik(e|ing)|treadmill|elliptical|rower|rowing|cardio|stairs?)\\M'
           OR COALESCE(${c('distance')}, 0) > 0
         )

@@ -455,8 +455,13 @@ describe('exerciseStatsService', () => {
       // A timed Mobility stretch is not cardio just because its modality is
       // duration, and neither is any other stretching/flexibility entry
       // (#3998).
+      // Categories are compared trimmed, so a stored ' Mobility ' (with
+      // surrounding whitespace) is still excluded from cardio.
       expect(sql).toContain(
-        "NOT IN ('strength', 'powerlifting', 'olympic weightlifting', 'strongman', 'mobility', 'stretching', 'flexibility')"
+        "LOWER(TRIM(COALESCE(category, ''))) NOT IN ('strength', 'powerlifting', 'olympic weightlifting', 'strongman', 'mobility', 'stretching', 'flexibility')"
+      );
+      expect(sql).toContain(
+        "LOWER(TRIM(COALESCE(category, ''))) IN ('cardio', 'running', 'cycling', 'walking', 'swimming', 'endurance', 'garmin')"
       );
     });
   });
