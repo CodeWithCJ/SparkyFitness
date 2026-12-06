@@ -73,6 +73,10 @@ const GOAL_FIELDS = [
   'protein_percentage',
   'carbs_percentage',
   'fat_percentage',
+  'protein_g_per_kg',
+  'carbs_g_per_kg',
+  'fat_g_per_kg',
+  'macro_reference_weight_kg',
   'breakfast_percentage',
   'lunch_percentage',
   'dinner_percentage',
@@ -120,7 +124,7 @@ async function buildProteinBump(
     userId,
     today,
     today,
-    false
+    true
   )) as Record<string, GoalRow>;
   const from = Number(goals[today]?.protein);
   if (!Number.isFinite(from) || from <= 0)
@@ -219,8 +223,11 @@ async function applyProteinBump(
 ) {
   const today = todayInZone(tz);
   const tomorrow = addDays(today, 1);
-  const [effective, explicit, plans] = await Promise.all([
+  const [effective, todayAdjusted, explicit, plans] = await Promise.all([
     goalService.getUserGoalsForRange(userId, today, tomorrow, false) as Promise<
+      Record<string, GoalRow>
+    >,
+    goalService.getUserGoalsForRange(userId, today, today, true) as Promise<
       Record<string, GoalRow>
     >,
     goalRepository.getGoalsInRange(userId, today, tomorrow),
@@ -233,7 +240,10 @@ async function applyProteinBump(
   const todayGoal = effective[today];
   const tomorrowGoal = effective[tomorrow];
   if (!todayGoal) throw new CoachSuggestionError('expired', 'No goals today.');
-  if (Math.round(Number(todayGoal.protein)) !== Math.round(suggestion.from)) {
+  const effectiveProtein = Number(
+    todayAdjusted[today]?.protein ?? todayGoal.protein
+  );
+  if (Math.round(effectiveProtein) !== Math.round(suggestion.from)) {
     throw new CoachSuggestionError(
       'expired',
       'The current protein target has changed since this suggestion.'
@@ -249,6 +259,7 @@ async function applyProteinBump(
       {
         protein: suggestion.to,
         protein_percentage: null,
+        protein_g_per_kg: null,
         carbs_percentage: null,
         fat_percentage: null,
       },

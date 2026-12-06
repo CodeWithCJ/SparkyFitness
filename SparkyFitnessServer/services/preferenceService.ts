@@ -66,6 +66,16 @@ function validateActivityPreferences(
     );
   }
   if (
+    !userPreferencesMutatorSchema.shape.auto_update_macros_with_weigh_in.safeParse(
+      preferences.auto_update_macros_with_weigh_in
+    ).success
+  ) {
+    throw Object.assign(
+      new Error('auto_update_macros_with_weigh_in must be a boolean.'),
+      { status: 400 }
+    );
+  }
+  if (
     !userPreferencesMutatorSchema.shape.adaptive_activity_separate.safeParse(
       preferences.adaptive_activity_separate
     ).success
@@ -366,6 +376,7 @@ function getDefaultPreferences() {
     calorie_goal_adjustment_mode: 'dynamic',
     adaptive_activity_separate: false,
     adjust_macros_with_exercise: false,
+    auto_update_macros_with_weigh_in: false,
     show_net_carbs: false,
     use_move_ring_active_calories: false,
     timezone: null,
