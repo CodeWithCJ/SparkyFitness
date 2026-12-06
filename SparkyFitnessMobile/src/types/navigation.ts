@@ -1,5 +1,6 @@
 import type { RecipeImportPickerTarget } from '../services/recipeImportSelection';
 import type { BarcodeLookupContext } from '../utils/barcodeFoods';
+import type { PickerImage } from '../utils/pickerImages';
 import type { RunSummaryParams } from '../utils/runSummary';
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -266,6 +267,10 @@ export type RootStackParamList = {
     barcodeLookup?: BarcodeLookupContext;
     entryNotes?: string;
     entryTime?: string;
+    /** Photos picked for the entry, carried across a barcode source switch. */
+    entryPhotos?: PickerImage[];
+    /** The food-photo switch as the user set it; absent follows the default. */
+    foodPhotoChoice?: boolean;
     item: FoodInfoItem;
     date?: string;
     adjustedValues?: FoodFormData;
@@ -647,6 +652,8 @@ export type FoodPhotoFlowParamList = {
   EstimateReview: {
     date?: string;
     estimate: FoodPhotoEstimateResponse;
+    /** The photos the estimate was made from, attached to what gets logged. */
+    photoUris?: string[];
     request: {
       description?: string;
       totalWeight?: number;
@@ -665,12 +672,16 @@ export type FoodPhotoFlowParamList = {
         date?: string;
         /** Preselected meal type when the flow was started from a meal detail. */
         mealTypeId?: string;
+        /** The photos the estimate was made from, attached to the diary entry. */
+        photoUris?: string[];
         mode: 'combined';
         saveFoodPayload: SaveFoodPayload;
       }
     | {
         date?: string;
         mealTypeId?: string;
+        /** The photos the estimate was made from, attached to the logged meal. */
+        photoUris?: string[];
         mode: 'grouped';
         /** Meal name for the ad-hoc food_entry_meals parent. */
         mealName: string;

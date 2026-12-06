@@ -91,8 +91,8 @@ import {
   confirmDiscardEquivalents,
   equivalentsDiffer,
   isBlankEquivalent,
-  invalidateFoodCaches,
 } from './persistence';
+import { invalidateFoodCaches } from '../../hooks/invalidateFoodCache';
 
 type CreateFoodParams = Extract<
   FoodFormScreenProps['route']['params'],
