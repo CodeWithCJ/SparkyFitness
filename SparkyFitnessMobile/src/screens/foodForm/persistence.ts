@@ -5,7 +5,8 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { FoodFormData } from '../../components/FoodForm';
 import { parseOptional } from '../../types/foodInfo';
 import { updateFoodVariant, updateFood } from '../../services/api/foodsApi';
-import { foodVariantsQueryKey, foodsQueryKey } from '../../hooks/queryKeys';
+import { foodVariantsQueryKey } from '../../hooks/queryKeys';
+import { invalidateFoodCaches } from '../../hooks/invalidateFoodCache';
 import type { FoodVariantDetail } from '../../types/foods';
 import type {
   EquivalentUnit,
@@ -296,28 +297,6 @@ export function hasFoodFormChanges(
 
     return parseDecimalInput(initialValue) !== parseDecimalInput(nextValue);
   });
-}
-
-export function invalidateFoodCaches(
-  queryClient: QueryClient,
-  foodId: string
-): void {
-  for (const queryKey of [
-    foodVariantsQueryKey(foodId),
-    foodsQueryKey,
-    ['foodsLibrary'],
-    ['foodSearch'],
-    ['foodDetail', foodId],
-    ['favorites'],
-    ['meals'],
-    ['mealDetail'],
-    ['mealPlans'],
-    ['mealPlanTemplate'],
-    ['dailySummary'],
-    ['foodEntryMealDetail'],
-  ]) {
-    void queryClient.invalidateQueries({ queryKey, refetchType: 'all' });
-  }
 }
 
 function updateFoodVariantCache(
