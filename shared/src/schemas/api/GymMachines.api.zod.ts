@@ -24,10 +24,11 @@ export const createGymMachineBodySchema = z.object({
   /** The person's settings: seat height, pads, grip. */
   notes: optionalText(GYM_MACHINE_NOTES_MAX),
 });
-export type CreateGymMachineBody = z.infer<typeof createGymMachineBodySchema>;
+/** What a client sends; the server stores the parsed (trimmed) form. */
+export type CreateGymMachineBody = z.input<typeof createGymMachineBodySchema>;
 
 export const updateGymMachineBodySchema = createGymMachineBodySchema.partial();
-export type UpdateGymMachineBody = z.infer<typeof updateGymMachineBodySchema>;
+export type UpdateGymMachineBody = z.input<typeof updateGymMachineBodySchema>;
 
 export const gymMachineResponseSchema = z.object({
   id: z.string(),

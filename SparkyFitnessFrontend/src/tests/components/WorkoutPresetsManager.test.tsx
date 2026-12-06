@@ -76,6 +76,10 @@ const presetFixture: WorkoutPreset = {
   ],
 } as unknown as WorkoutPreset;
 
+jest.mock('@/hooks/GymMachines/useGymMachines', () => ({
+  useGymMachines: () => ({ data: [], isLoading: false, isError: false }),
+}));
+
 jest.mock('@/hooks/Exercises/useWorkoutPresets', () => ({
   useWorkoutPresets: (...args: unknown[]) => mockUseWorkoutPresets(...args),
   useCreateWorkoutPresetMutation: () => ({
