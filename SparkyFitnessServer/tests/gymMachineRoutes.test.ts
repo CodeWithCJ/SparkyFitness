@@ -54,6 +54,11 @@ app.use('/api/v2/gym-machines', gymMachineRoutes);
 app.use(errorHandler);
 
 const MACHINE_ID = uuidv4();
+// The router installs its permission guard on import; keep the record before
+// beforeEach clears the mocks.
+const permissionGuardCalls = vi
+  .mocked(checkPermissionMiddleware)
+  .mock.calls.slice();
 
 type Machine = Awaited<ReturnType<typeof machineRepo.createGymMachine>>;
 
@@ -63,7 +68,7 @@ describe('Gym machine routes (v2)', () => {
   });
 
   it('is guarded by the diary permission', () => {
-    expect(checkPermissionMiddleware).toHaveBeenCalledWith('diary');
+    expect(permissionGuardCalls).toContainEqual(['diary']);
   });
 
   it('lists machines', async () => {
