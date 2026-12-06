@@ -265,7 +265,7 @@ describe('POST /api/generic-health/samples', () => {
   });
 
   it('fills in no workouts for other metrics or an empty merge', async () => {
-    await request(app)
+    const spo2 = await request(app)
       .post('/api/generic-health/samples')
       .send({
         metric: 'spo2',
@@ -273,9 +273,13 @@ describe('POST /api/generic-health/samples', () => {
         mode: 'replace',
         samples: [{ t: '2026-10-28T06:00:00+01:00', percentage: 97 }],
       });
-    await request(app)
+    const emptyMerge = await request(app)
       .post('/api/generic-health/samples')
       .send({ ...heartRateBody, samples: [] });
+
+    // Both are stored, so a missing fill is not just a rejected request.
+    expect(spo2.statusCode).toBe(200);
+    expect(emptyMerge.statusCode).toBe(200);
 
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(attachHeartRateToImportedWorkouts).not.toHaveBeenCalled();
