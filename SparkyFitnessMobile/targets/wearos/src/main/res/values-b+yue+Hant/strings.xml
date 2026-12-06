@@ -450,4 +450,7 @@
     <string name="tile_meds_card_cd_mark_taken_failed">%1$s（%2$s），%3$s，撳一下標記為已服</string>
     <string name="tile_meds_card_cd_open">%1$s（%2$s），%3$s，打開藥物</string>
     <string name="tile_water_card_cd_open">%1$s（%2$s），打開飲水</string>
+    <string name="notification_workout_paused">%1$s · 已暫停</string>
+    <string name="ongoing_activity_workout_cd">%1$s 進行中，撳一下返回</string>
+    <string name="ongoing_activity_workout_paused_cd">%1$s 已暫停，撳一下返回</string>
 </resources>

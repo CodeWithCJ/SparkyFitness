@@ -833,7 +833,38 @@
         "title": "Atividades de treino (FIT)"
       },
       "importButton": "Importar",
-      "title": "Importação de dados"
+      "title": "Importação de dados",
+      "clinical": {
+        "launcherTitle": "Prontuários C-CDA",
+        "launcherDescription": "Importe sinais vitais e painéis de exames de arquivos XML C-CDA do MyChart ou pacotes .zip do Lucy.",
+        "title": "Importar prontuários clínicos C-CDA",
+        "description": "Envie uma exportação XML C-CDA (ex.: Epic MyChart DOC*.XML) ou um arquivo .zip do Lucy para importar sinais vitais e o histórico de painéis de exames.",
+        "selectFilePrompt": "Arraste e solte ou escolha um arquivo .xml C-CDA não compactado ou um arquivo .zip do Lucy do MyChart",
+        "dropPrompt": "Solte seu arquivo C-CDA aqui",
+        "chooseFile": "Escolher arquivo",
+        "documentsDetected": "{{count}} documento(s) detectado(s)",
+        "countsSummary": "{{vitals}} sinais vitais · {{labs}} resultados de exame",
+        "recordsDetected": "{{count}} registros detectados",
+        "toggleVitals": "Ativar/desativar importação de sinais vitais",
+        "toggleLabs": "Ativar/desativar importação de exames",
+        "vitalsTab": "Sinais vitais",
+        "labsTab": "Exames laboratoriais",
+        "samplePreviewTitle": "Prévia dos dados",
+        "samplePreviewHint": "Mostrando os primeiros {{count}} registros",
+        "importCountButton": "Importar {{count}} registros",
+        "noVitals": "Nenhum sinal vital encontrado no documento",
+        "noLabs": "Nenhum resultado de exame encontrado no documento",
+        "noRowsSelected": "Nenhum sinal vital ou exame selecionado para importação",
+        "importSuccess": "Importados: {{vitals}} sinal(is) vital(is) e {{labs}} resultado(s) de exame",
+        "importSuccessWithReasons": "Importados: {{vitals}} sinal(is) vital(is) e {{labs}} resultado(s) de exame (ignorados: {{reasons}})",
+        "launcherDescriptionVitalsOnly": "Importe sinais vitais de arquivos XML C-CDA do MyChart ou pacotes .zip do Lucy.",
+        "duplicatesSkipped": "{{count}} duplicado(s)",
+        "nonNumericSkipped": "{{count}} não numérico(s)",
+        "rangeInvalidSkipped": "{{count}} com faixa inválida",
+        "partialImportWithErrors": "{{success}}. Erros: {{errors}}",
+        "importFailed": "Falha ao importar os prontuários clínicos",
+        "readFailed": "Falha ao ler o documento clínico de saúde"
+      }
     },
     "developerResources": {
       "description": "Acesse a documentação e os recursos da API",
@@ -5132,7 +5163,13 @@
     "nextDay": "Próximo dia",
     "average": "Média",
     "range": "Intervalo",
-    "retry": "Tentar de novo"
+    "retry": "Tentar de novo",
+    "changeFile": "Trocar arquivo",
+    "importing": "Importando...",
+    "notice": "Aviso",
+    "type": "Tipo",
+    "unit": "Unidade",
+    "value": "Valor"
   },
   "documentationViewer": {
     "loadingAiContext": "Carregando o contexto de IA...",
@@ -9540,6 +9577,9 @@
       "updatedOfFoodS": "{{updated}} de {{total}} alimento(s) atualizado(s).",
       "syncFailed": "Falha na sincronização",
       "couldNotSyncAllergensPlease": "Não foi possível sincronizar os alérgenos. Tente novamente."
+    },
+    "useVo2MaxReadings": {
+      "failedToLoad": "Falha ao carregar as leituras de VO₂ máx."
     }
   },
   "allergenBadges": {
@@ -10412,7 +10452,8 @@
       "strengthVolume": "Volume de força",
       "trainingLoad": "Carga de treino",
       "weightTrend": "Tendência de peso",
-      "steps": "Passos"
+      "steps": "Passos",
+      "vo2Max": "VO₂ máx."
     },
     "metricNouns": {
       "meditated": "meditar"
@@ -10988,7 +11029,10 @@
       "readFailed": "Não foi possível abrir esse arquivo.",
       "photoTooLarge": "Essa foto é grande demais para ser lida (limite de 6 MB). Tente uma foto menor ou uma captura de tela.",
       "lockedAfterFailedSave": "O salvamento não terminou, então esta revisão está bloqueada: salvar de novo envia exatamente o mesmo laudo, que é armazenado uma única vez. Para alterar valores, escolha o laudo novamente.",
-      "unconfirmedNoKey": "O salvamento não terminou, e este navegador não consegue marcar o laudo para que salvar de novo o armazene uma única vez. O laudo ainda pode estar sendo salvo. Feche esta janela e confira os seus exames daqui a alguns minutos antes de importar qualquer coisa de novo, para ele não ser salvo duas vezes."
+      "unconfirmedNoKey": "O salvamento não terminou, e este navegador não consegue marcar o laudo para que salvar de novo o armazene uma única vez. O laudo ainda pode estar sendo salvo. Feche esta janela e confira os seus exames daqui a alguns minutos antes de importar qualquer coisa de novo, para ele não ser salvo duas vezes.",
+      "dataCta": "Importar dados",
+      "fromReport": "De um laudo (PDF / imagem)",
+      "clinicalRecord": "De um C-CDA (XML / zip)"
     },
     "moreActions": "Mais ações",
     "deleteMarker": "Excluir marcador e todos os resultados",
@@ -11005,7 +11049,9 @@
     "rangeHigh": "Máximo",
     "rangeLow": "Mínimo",
     "unit": "Unidade",
-    "notes": "Notas"
+    "notes": "Notas",
+    "refRange": "Faixa de ref.",
+    "testName": "Nome do exame"
   },
   "oralCare": {
     "types": {
@@ -12148,6 +12194,24 @@
     "errors": {
       "save": "Não foi possível salvar a medição.",
       "delete": "Não foi possível excluir a medição."
+    }
+  },
+  "vo2MaxTrend": {
+    "title": "VO₂ máx.",
+    "subtitle": "Leituras do seu relógio ou da sua fonte de dados de saúde. A classificação e a idade de condicionamento comparam você com a população em geral e não são orientação médica.",
+    "unit": "ml/kg/min",
+    "ratingFor": "Para sua idade e sexo",
+    "noRating": "Adicione sua data de nascimento e seu sexo (masculino ou feminino) no perfil para ver a classificação. As classificações abrangem idades de 20 a 79 anos.",
+    "fitnessAge": "Idade de condicionamento (estimativa)",
+    "fitnessAgeYounger": "{{age}} ou menos",
+    "fitnessAgeOlder": "{{age}} ou mais",
+    "change": "Variação no período exibido",
+    "rating": {
+      "poor": "Ruim",
+      "fair": "Regular",
+      "good": "Bom",
+      "excellent": "Excelente",
+      "superior": "Superior"
     }
   }
 }

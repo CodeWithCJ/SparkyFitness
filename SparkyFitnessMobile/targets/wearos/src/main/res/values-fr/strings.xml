@@ -464,4 +464,7 @@
         <item quantity="many">%1$s portions</item>
         <item quantity="other">%1$s portions</item>
     </plurals>
+    <string name="notification_workout_paused">%1$s · En pause</string>
+    <string name="ongoing_activity_workout_cd">%1$s en cours, touchez pour revenir</string>
+    <string name="ongoing_activity_workout_paused_cd">%1$s en pause, touchez pour revenir</string>
 </resources>
