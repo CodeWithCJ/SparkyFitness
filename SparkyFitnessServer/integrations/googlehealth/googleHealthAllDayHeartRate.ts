@@ -41,8 +41,9 @@ export interface AllDayHeartRateResult {
 
 /**
  * Fetches and stores the readings for every calendar day from `startDate` to
- * `endDate` (inclusive) in `timezone`. A range longer than
- * `MAX_ALL_DAY_HEART_RATE_DAYS` is clamped to the most recent days. A failed
+ * `endDate` (inclusive) in `timezone`. Future days are left out first. A
+ * range longer than `MAX_ALL_DAY_HEART_RATE_DAYS` started days is clamped
+ * to the most recent of those. A failed
  * day is logged and skipped; the other days still run. A day Google Health
  * returns no readings for is left as stored, so a tracker that has not
  * uploaded yet never clears saved readings.
@@ -63,14 +64,18 @@ export async function syncAllDayHeartRate(
   };
 
   const requestedDays = daysInRange(startDate, endDate);
+  const startedDays = requestedDays.filter((day) => {
+    const { start } = dayToUtcRange(day, timezone);
+    return start.getTime() <= nowMs;
+  });
   const days =
-    requestedDays.length > MAX_ALL_DAY_HEART_RATE_DAYS
-      ? requestedDays.slice(-MAX_ALL_DAY_HEART_RATE_DAYS)
-      : requestedDays;
-  if (days.length < requestedDays.length) {
+    startedDays.length > MAX_ALL_DAY_HEART_RATE_DAYS
+      ? startedDays.slice(-MAX_ALL_DAY_HEART_RATE_DAYS)
+      : startedDays;
+  if (days.length < startedDays.length) {
     log(
       'warn',
-      `[googleHealthAllDayHeartRate] All-day heart rate for user ${userId} requested ${requestedDays.length} days; processing the most recent ${days.length}.`
+      `[googleHealthAllDayHeartRate] All-day heart rate for user ${userId} requested ${startedDays.length} days; processing the most recent ${days.length}.`
     );
   }
 

@@ -270,6 +270,33 @@ describe('syncAllDayHeartRate', () => {
     );
   });
 
+  it('keeps already-started days when the range also includes a year of future days', async () => {
+    vi.mocked(fetchHeartRateSamples).mockResolvedValue({ dataPoints: [] });
+
+    await syncAllDayHeartRate(
+      userId,
+      '2026-11-03',
+      '2027-11-05',
+      TZ,
+      'token',
+      0,
+      NOW
+    );
+
+    expect(fetchHeartRateSamples).toHaveBeenCalledTimes(3);
+    expect(
+      vi.mocked(fetchHeartRateSamples).mock.calls.map((call) => call[1])
+    ).toEqual([
+      dayToUtcRange('2026-11-03', TZ).start.toISOString(),
+      dayToUtcRange('2026-11-04', TZ).start.toISOString(),
+      dayToUtcRange('2026-11-05', TZ).start.toISOString(),
+    ]);
+    expect(log).not.toHaveBeenCalledWith(
+      'warn',
+      expect.stringMatching(/processing the most recent/)
+    );
+  });
+
   it('stops the loop when the sync is aborted and does not fetch further days', async () => {
     const controller = new AbortController();
     const reason = new Error('provider sync stopped');
