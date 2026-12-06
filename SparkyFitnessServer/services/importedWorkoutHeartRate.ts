@@ -200,11 +200,37 @@ function lockKey(userId: string): string {
 }
 
 /**
+ * How many passes on one instance may hold their lock at once. Each holds a
+ * connection of the system pool (10) for its whole run, so without a cap
+ * fills for many users at once could take every connection and starve other
+ * system work. The rest queue here without holding one.
+ */
+const MAX_LOCKED_PASSES = 2;
+
+let lockedPasses = 0;
+const slotQueue: (() => void)[] = [];
+
+async function takeSlot(): Promise<void> {
+  if (lockedPasses < MAX_LOCKED_PASSES) {
+    lockedPasses += 1;
+    return;
+  }
+  // The pass giving up its slot hands it straight over, so the count stays.
+  await new Promise<void>((resolve) => slotQueue.push(resolve));
+}
+
+function giveSlot(): void {
+  const next = slotQueue.shift();
+  if (next) next();
+  else lockedPasses -= 1;
+}
+
+/**
  * Runs `pass` while holding the user's session advisory lock, so passes for
  * one user never overlap on any instance. Waits for a pass already running,
- * without holding a connection meanwhile, and returns null when it gives up
- * or shutdown begins. The lock lives on its own connection, so an instance
- * that dies mid-pass frees it with the connection.
+ * without holding a connection or a slot meanwhile, and returns null when it
+ * gives up or shutdown begins. The lock lives on its own connection, so an
+ * instance that dies mid-pass frees it with the connection.
  */
 async function withUserLock(
   userId: string,
@@ -213,38 +239,44 @@ async function withUserLock(
   const key = lockKey(userId);
   const giveUpAt = Date.now() + LOCK_WAIT_MS;
   for (;;) {
-    const client = await getSystemClient();
-    let locked: boolean;
+    await takeSlot();
     try {
-      const { rows }: { rows: { locked: boolean }[] } = await client.query(
-        'SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked',
-        [key]
-      );
-      locked = rows[0]!.locked;
-    } catch (error) {
-      client.release(true);
-      throw error;
-    }
-    if (locked) {
+      if (isShuttingDown()) return null;
+      const client = await getSystemClient();
+      let locked: boolean;
       try {
-        return await pass();
-      } finally {
-        // A pooled connection would keep the lock, so one whose unlock did not
-        // go through is closed instead (a dead one has already lost it).
-        const unlocked = await client
-          .query(
-            'SELECT pg_advisory_unlock(hashtextextended($1, 0)) AS unlocked',
-            [key]
-          )
-          .then(
-            ({ rows }: { rows: { unlocked: boolean }[] }) =>
-              rows[0]?.unlocked === true
-          )
-          .catch(() => false);
-        client.release(!unlocked);
+        const { rows }: { rows: { locked: boolean }[] } = await client.query(
+          'SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked',
+          [key]
+        );
+        locked = rows[0]!.locked;
+      } catch (error) {
+        client.release(true);
+        throw error;
       }
+      if (locked) {
+        try {
+          return await pass();
+        } finally {
+          // A pooled connection would keep the lock, so one whose unlock did
+          // not go through is closed instead (a dead one has already lost it).
+          const unlocked = await client
+            .query(
+              'SELECT pg_advisory_unlock(hashtextextended($1, 0)) AS unlocked',
+              [key]
+            )
+            .then(
+              ({ rows }: { rows: { unlocked: boolean }[] }) =>
+                rows[0]?.unlocked === true
+            )
+            .catch(() => false);
+          client.release(!unlocked);
+        }
+      }
+      client.release();
+    } finally {
+      giveSlot();
     }
-    client.release();
     if (isShuttingDown() || Date.now() >= giveUpAt) return null;
     await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
   }

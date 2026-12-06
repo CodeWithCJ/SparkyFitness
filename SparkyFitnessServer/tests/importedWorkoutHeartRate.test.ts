@@ -521,6 +521,8 @@ describe('attachHeartRateToImportedWorkouts', () => {
 
   it('stops before the next chunk once shutdown begins', async () => {
     vi.mocked(isShuttingDown)
+      // Before taking the lock, then before each chunk.
+      .mockReturnValueOnce(false)
       .mockReturnValueOnce(false)
       .mockReturnValueOnce(true);
     vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
@@ -599,6 +601,31 @@ describe('attachHeartRateToImportedWorkouts', () => {
     expect(lockState.held.size).toBe(0);
     // The waiting pass gave its connection back between tries.
     expect(lockState.released.every((destroyed) => !destroyed)).toBe(true);
+  });
+
+  it('lets only two passes per instance hold a pool connection at once', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockImplementation(
+      async () => {
+        await gate;
+        return [];
+      }
+    );
+
+    const passes = ['user-a', 'user-b', 'user-c'].map((user) =>
+      attachHeartRateToImportedWorkouts(user, '2026-11-25', '2026-11-25', NOW)
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(getImportedSessionsWithoutHeartRate).toHaveBeenCalledTimes(2);
+    expect(getSystemClient).toHaveBeenCalledTimes(2);
+
+    release();
+    await Promise.all(passes);
+    expect(getImportedSessionsWithoutHeartRate).toHaveBeenCalledTimes(3);
+    expect(lockState.held.size).toBe(0);
   });
 
   it('waits for a pass another instance holds the lock for', async () => {
