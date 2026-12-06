@@ -647,6 +647,8 @@ export type FoodPhotoFlowParamList = {
   EstimateReview: {
     date?: string;
     estimate: FoodPhotoEstimateResponse;
+    /** The photos the estimate was made from, attached to what gets logged. */
+    photoUris?: string[];
     request: {
       description?: string;
       totalWeight?: number;
@@ -665,12 +667,16 @@ export type FoodPhotoFlowParamList = {
         date?: string;
         /** Preselected meal type when the flow was started from a meal detail. */
         mealTypeId?: string;
+        /** The photos the estimate was made from, attached to the diary entry. */
+        photoUris?: string[];
         mode: 'combined';
         saveFoodPayload: SaveFoodPayload;
       }
     | {
         date?: string;
         mealTypeId?: string;
+        /** The photos the estimate was made from, attached to the logged meal. */
+        photoUris?: string[];
         mode: 'grouped';
         /** Meal name for the ad-hoc food_entry_meals parent. */
         mealName: string;

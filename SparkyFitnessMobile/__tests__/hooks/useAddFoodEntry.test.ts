@@ -168,7 +168,7 @@ describe('useAddFoodEntry', () => {
         finish(variant);
       });
       await waitFor(() => {
-        expect(onSuccess).toHaveBeenCalledWith(entry);
+        expect(onSuccess).toHaveBeenCalledWith(entry, 'none');
 
         const mutations = queryClient.getMutationCache().getAll();
         expect(mutations).toHaveLength(1);
@@ -1342,30 +1342,33 @@ describe('useAddFoodEntry', () => {
     });
 
     test.each([
-      ['the entry upload', () => mockSetFoodEntryImages],
-      ['the food upload', () => mockUpdateFood],
-    ])('still logs once and succeeds when %s fails', async (_name, failing) => {
-      const created = createdEntry([]);
-      mockCreateFoodEntry.mockResolvedValue(created);
-      failing().mockRejectedValue(new Error('upload failed'));
-      const { result, onSuccess } = setup();
+      ['the entry upload', () => mockSetFoodEntryImages, 'entryFailed'],
+      ['the food upload', () => mockUpdateFood, 'foodFailed'],
+    ])(
+      'still logs once and succeeds when %s fails',
+      async (_name, failing, outcome) => {
+        const created = createdEntry([]);
+        mockCreateFoodEntry.mockResolvedValue(created);
+        failing().mockRejectedValue(new Error('upload failed'));
+        const { result, onSuccess } = setup();
 
-      let resolved: FoodEntry | undefined;
-      await act(async () => {
-        resolved = await result.current.addEntryAsync({
-          createEntryPayload,
-          entryImages,
-          alsoSetFoodImages: true,
+        let resolved: FoodEntry | undefined;
+        await act(async () => {
+          resolved = await result.current.addEntryAsync({
+            createEntryPayload,
+            entryImages,
+            alsoSetFoodImages: true,
+          });
         });
-      });
 
-      expect(mockCreateFoodEntry).toHaveBeenCalledTimes(1);
-      expect(resolved).toBe(created);
-      expect(onSuccess).toHaveBeenCalledWith(created);
-      expect(Toast.show).toHaveBeenCalledTimes(1);
-      expect(Toast.show).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'error' })
-      );
-    });
+        expect(mockCreateFoodEntry).toHaveBeenCalledTimes(1);
+        expect(resolved).toBe(created);
+        expect(onSuccess).toHaveBeenCalledWith(created, outcome);
+        expect(Toast.show).toHaveBeenCalledTimes(1);
+        expect(Toast.show).toHaveBeenCalledWith(
+          expect.objectContaining({ type: 'error' })
+        );
+      }
+    );
   });
 });

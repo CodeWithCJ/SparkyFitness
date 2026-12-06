@@ -165,7 +165,7 @@ export interface AddFoodEntryInput {
   alsoSetFoodImages?: boolean;
 }
 
-type PhotoOutcome =
+export type PhotoOutcome =
   'none' | 'saved' | 'skippedOffline' | 'entryFailed' | 'foodFailed';
 
 /**
@@ -229,7 +229,7 @@ async function attachEntryPhotos(
 
 interface UseAddFoodEntryOptions {
   onFoodSaved?: (food: FoodItem) => void;
-  onSuccess?: (entry: FoodEntry) => void;
+  onSuccess?: (entry: FoodEntry, photoOutcome: PhotoOutcome) => void;
 }
 
 type StoredServingReference = Pick<
@@ -501,7 +501,7 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
       if (entry.meal_id) {
         invalidateMealUsageCaches(queryClient);
       }
-      options?.onSuccess?.(entry);
+      options?.onSuccess?.(entry, photoOutcome);
     },
     onError: (error) => {
       const text2 =

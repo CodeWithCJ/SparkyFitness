@@ -7,7 +7,7 @@ import {
   setDefaultFoodVariant,
 } from '../services/api/foodsApi';
 import type { FoodVariantDetail } from '../types/foods';
-import { invalidateFoodCaches } from '../screens/foodForm/persistence';
+import { invalidateFoodCaches } from './invalidateFoodCache';
 import {
   foodSearchQueryKey,
   foodsLibraryQueryKey,
