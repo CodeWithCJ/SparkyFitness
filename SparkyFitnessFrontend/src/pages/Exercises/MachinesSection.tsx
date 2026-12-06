@@ -1,14 +1,19 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Cog, Pencil, Trash2 } from 'lucide-react';
-import {
-  gymMachineTitle,
-  type CreateGymMachineBody,
-  type GymMachineResponse,
-} from '@workspace/shared';
+import type { ColumnDef } from '@tanstack/react-table';
+import { Cog, Edit, MoreHorizontal, Trash2 } from 'lucide-react';
+import type { GymMachineResponse } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
+import { DataTable } from '@/components/ui/DataTable';
+import type { DataTableFeatures } from '@/components/ui/dataTableFeatures';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import ConfirmationDialog from '@/components/ui/ConfirmationDialog';
 import {
   useCreateGymMachineMutation,
@@ -17,54 +22,6 @@ import {
   useUpdateGymMachineMutation,
 } from '@/hooks/GymMachines/useGymMachines';
 import { MachineFormDialog } from './MachineFormDialog';
-
-const MachineCard: React.FC<{
-  machine: GymMachineResponse;
-  onEdit: () => void;
-  onDelete: () => void;
-  readOnly: boolean;
-}> = ({ machine, onEdit, onDelete, readOnly }) => {
-  const { t } = useTranslation();
-  return (
-    <Card data-testid="machine-card">
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">
-          <span className="break-words">{gymMachineTitle(machine)}</span>
-        </CardTitle>
-        {machine.brand && (
-          <p className="text-sm text-muted-foreground">{machine.brand}</p>
-        )}
-      </CardHeader>
-      <CardContent className="space-y-3 text-sm">
-        {machine.notes && (
-          <p className="whitespace-pre-line">{machine.notes}</p>
-        )}
-        <p className="text-muted-foreground">
-          {t('machines.presetCount', {
-            count: machine.preset_count,
-            defaultValue: 'Used in {{count}} workout presets',
-          })}
-        </p>
-        {!readOnly && (
-          <div className="flex justify-end gap-2">
-            <Button size="sm" variant="outline" onClick={onEdit}>
-              <Pencil className="mr-1 h-3.5 w-3.5" />
-              {t('common.edit', 'Edit')}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={onDelete}
-              aria-label={t('common.delete', 'Delete')}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
-};
 
 interface MachinesSectionProps {
   canWrite: boolean;
@@ -76,7 +33,20 @@ interface MachinesSectionProps {
   onEdit: (machine: GymMachineResponse) => void;
 }
 
-/** The gym machines a person trains on (#3990), next to shoes and plates. */
+/** Case-insensitive match on number, name, brand and settings. */
+function matchesSearch(machine: GymMachineResponse, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  return [machine.label, machine.name, machine.brand, machine.notes].some(
+    (value) => value?.toLowerCase().includes(needle)
+  );
+}
+
+/**
+ * The gym machines a person trains on (#3990), next to shoes and plates. A
+ * gym can have dozens, so they use the searchable, paged DataTable the
+ * exercise, food and preset libraries use rather than one card each.
+ */
 export const MachinesSection: React.FC<MachinesSectionProps> = ({
   canWrite,
   dialogOpen,
@@ -90,14 +60,103 @@ export const MachinesSection: React.FC<MachinesSectionProps> = ({
   const updateMachine = useUpdateGymMachineMutation();
   const deleteMachine = useDeleteGymMachineMutation();
 
+  const [search, setSearch] = useState('');
   const [pendingDelete, setPendingDelete] = useState<GymMachineResponse | null>(
     null
   );
 
-  const handleSubmit = (data: CreateGymMachineBody) =>
+  const handleSubmit = (
+    data: Parameters<typeof createMachine.mutateAsync>[0]
+  ) =>
     editing
       ? updateMachine.mutateAsync({ id: editing.id, data })
       : createMachine.mutateAsync(data);
+
+  const filtered = useMemo(
+    () => (machines ?? []).filter((machine) => matchesSearch(machine, search)),
+    [machines, search]
+  );
+
+  const columns = useMemo<ColumnDef<DataTableFeatures, GymMachineResponse>[]>(
+    () => [
+      {
+        accessorKey: 'label',
+        header: t('machines.label', 'Number'),
+        cell: ({ row }) => (
+          <span className="font-mono">{row.original.label ?? '–'}</span>
+        ),
+      },
+      {
+        accessorKey: 'name',
+        header: t('machines.name', 'Name'),
+        cell: ({ row }) => (
+          <span className="font-semibold">{row.original.name}</span>
+        ),
+      },
+      {
+        accessorKey: 'brand',
+        header: t('machines.brand', 'Brand'),
+        cell: ({ row }) => row.original.brand ?? '–',
+        meta: { hideOnMobile: true },
+      },
+      {
+        accessorKey: 'notes',
+        header: t('machines.notes', 'Settings & notes'),
+        enableSorting: false,
+        cell: ({ row }) => (
+          <span className="whitespace-pre-line text-sm">
+            {row.original.notes ?? '–'}
+          </span>
+        ),
+        meta: { colSpan: 2 },
+      },
+      {
+        accessorKey: 'preset_count',
+        header: t('machines.presets', 'Presets'),
+        cell: ({ row }) => row.original.preset_count,
+        meta: { hideOnMobile: true },
+      },
+      ...(canWrite
+        ? [
+            {
+              id: 'actions',
+              header: t('common.actions', 'Actions'),
+              cell: ({ row }) => (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" className="h-8 w-8 p-0">
+                      <span className="sr-only">
+                        {t('machines.openMenu', 'Open menu')}
+                      </span>
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuLabel>
+                      {t('common.actions', 'Actions')}
+                    </DropdownMenuLabel>
+                    <DropdownMenuItem onClick={() => onEdit(row.original)}>
+                      <Edit className="mr-2 h-4 w-4" />
+                      {t('common.edit', 'Edit')}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      className="text-destructive focus:text-destructive"
+                      onClick={() => setPendingDelete(row.original)}
+                    >
+                      <Trash2 className="mr-2 h-4 w-4" />
+                      {t('common.delete', 'Delete')}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ),
+              enableSorting: false,
+            } satisfies ColumnDef<DataTableFeatures, GymMachineResponse>,
+          ]
+        : []),
+    ],
+    [t, canWrite, onEdit]
+  );
 
   return (
     <section className="space-y-3">
@@ -105,16 +164,11 @@ export const MachinesSection: React.FC<MachinesSectionProps> = ({
         <Cog className="h-5 w-5" />
         {t('machines.title', 'Machines')}
       </h3>
-      {isLoading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Skeleton className="h-28" />
-          <Skeleton className="h-28" />
-        </div>
-      ) : isError ? (
+      {isError ? (
         <p className="text-sm text-destructive">
           {t('machines.failedToLoad', 'Failed to load machines.')}
         </p>
-      ) : (machines ?? []).length === 0 ? (
+      ) : !isLoading && (machines ?? []).length === 0 ? (
         <p className="py-4 text-center text-sm text-muted-foreground">
           {t(
             'machines.empty',
@@ -122,17 +176,16 @@ export const MachinesSection: React.FC<MachinesSectionProps> = ({
           )}
         </p>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {(machines ?? []).map((machine) => (
-            <MachineCard
-              key={machine.id}
-              machine={machine}
-              readOnly={!canWrite}
-              onEdit={() => onEdit(machine)}
-              onDelete={() => setPendingDelete(machine)}
-            />
-          ))}
-        </div>
+        <DataTable
+          columns={columns}
+          data={filtered}
+          isLoading={isLoading}
+          titleColumnId="name"
+          getRowId={(machine) => machine.id}
+          onRowDoubleClick={canWrite ? onEdit : undefined}
+          searchPlaceholder={t('machines.search', 'Search machines...')}
+          onSearchChange={setSearch}
+        />
       )}
 
       <MachineFormDialog

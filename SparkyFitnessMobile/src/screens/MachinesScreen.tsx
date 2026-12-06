@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { FlatList, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { gymMachineTitle, type GymMachineResponse } from '@workspace/shared';
 
+import LibrarySearchBar from '../components/LibrarySearchBar';
 import StatusView from '../components/StatusView';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { useScreenHeader } from '../hooks/useScreenHeader';
@@ -12,46 +13,30 @@ import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'Machines'>;
 
-const MachineCard: React.FC<{
-  machine: GymMachineResponse;
-  onPress: () => void;
-}> = ({ machine, onPress }) => {
-  const { t } = useTranslation();
-  const title = gymMachineTitle(machine);
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={title}
-      className="bg-surface rounded-xl p-4 mb-3 shadow-sm"
-    >
-      <Text className="text-base font-semibold text-text-primary">{title}</Text>
-      {machine.brand ? (
-        <Text className="text-sm text-text-secondary" numberOfLines={1}>
-          {machine.brand}
-        </Text>
-      ) : null}
-      {machine.notes ? (
-        <Text className="text-sm text-text-primary mt-2">{machine.notes}</Text>
-      ) : null}
-      <Text className="text-xs text-text-secondary mt-2">
-        {t('machines.presetCount', {
-          count: machine.preset_count,
-          defaultValue: 'Used in {{count}} workout presets',
-          defaultValue_one: 'Used in {{count}} workout preset',
-          defaultValue_other: 'Used in {{count}} workout presets',
-        })}
-      </Text>
-    </Pressable>
+/** Case-insensitive match on number, name, brand and settings. */
+function matchesSearch(machine: GymMachineResponse, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  return [machine.label, machine.name, machine.brand, machine.notes].some(
+    (value) => value?.toLowerCase().includes(needle)
   );
-};
+}
 
-/** The gym machines a person trains on (#3990). */
+/**
+ * The gym machines a person trains on (#3990). A gym can have dozens, so
+ * this is a searchable list like the library screens, not a card each.
+ */
 const MachinesScreen: React.FC<Props> = ({ navigation }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const { machines, isLoading, isError, refetch } = useGymMachines();
+  const [searchText, setSearchText] = useState('');
+
+  const filtered = useMemo(
+    () => machines.filter((machine) => matchesSearch(machine, searchText)),
+    [machines, searchText]
+  );
 
   const header = useScreenHeader({
     title: t('machines.title', { defaultValue: 'Machines' }),
@@ -65,10 +50,46 @@ const MachinesScreen: React.FC<Props> = ({ navigation }) => {
     ],
   });
 
-  return (
-    <View className="flex-1 bg-background">
-      {header}
-      {isError ? (
+  const renderRow = ({
+    item,
+    index,
+  }: {
+    item: GymMachineResponse;
+    index: number;
+  }) => {
+    const title = gymMachineTitle(item);
+    const subtitle = [item.brand, item.notes].filter(Boolean).join(' · ');
+    return (
+      <TouchableOpacity
+        className={`px-4 py-3 ${index < filtered.length - 1 ? 'border-b border-border-subtle' : ''}`}
+        activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        onPress={() =>
+          navigation.navigate('MachineForm', { machineId: item.id })
+        }
+      >
+        <Text
+          className="text-text-primary text-base font-medium"
+          numberOfLines={1}
+        >
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text
+            className="text-sm mt-0.5 text-text-secondary"
+            numberOfLines={2}
+          >
+            {subtitle}
+          </Text>
+        ) : null}
+      </TouchableOpacity>
+    );
+  };
+
+  const renderContent = () => {
+    if (isError) {
+      return (
         <StatusView
           icon="alert-circle"
           iconTone="danger"
@@ -80,9 +101,11 @@ const MachinesScreen: React.FC<Props> = ({ navigation }) => {
             onPress: () => void refetch(),
           }}
         />
-      ) : isLoading ? (
-        <StatusView loading />
-      ) : machines.length === 0 ? (
+      );
+    }
+    if (isLoading) return <StatusView loading />;
+    if (machines.length === 0) {
+      return (
         <StatusView
           icon="exercise-weights"
           title={t('machines.empty', { defaultValue: 'No machines yet' })}
@@ -95,24 +118,43 @@ const MachinesScreen: React.FC<Props> = ({ navigation }) => {
             onPress: () => navigation.navigate('MachineForm', {}),
           }}
         />
-      ) : (
-        <ScrollView
-          contentContainerStyle={{
-            padding: 16,
-            paddingBottom: insets.bottom + 24 + activeWorkoutBarPadding,
-          }}
-        >
-          {machines.map((machine) => (
-            <MachineCard
-              key={machine.id}
-              machine={machine}
-              onPress={() =>
-                navigation.navigate('MachineForm', { machineId: machine.id })
-              }
-            />
-          ))}
-        </ScrollView>
-      )}
+      );
+    }
+    return (
+      <FlatList
+        data={filtered}
+        keyExtractor={(item) => item.id}
+        renderItem={renderRow}
+        keyboardShouldPersistTaps="handled"
+        ListEmptyComponent={
+          <StatusView
+            icon="search"
+            title={t('machines.noMatches', {
+              defaultValue: 'No machines match your search',
+            })}
+          />
+        }
+        contentContainerStyle={{
+          paddingBottom: insets.bottom + activeWorkoutBarPadding + 16,
+          flexGrow: 1,
+        }}
+      />
+    );
+  };
+
+  return (
+    <View className="flex-1 bg-background">
+      {header}
+      {machines.length > 0 && !isError ? (
+        <LibrarySearchBar
+          value={searchText}
+          onChangeText={setSearchText}
+          placeholder={t('machines.search', {
+            defaultValue: 'Search machines...',
+          })}
+        />
+      ) : null}
+      {renderContent()}
     </View>
   );
 };

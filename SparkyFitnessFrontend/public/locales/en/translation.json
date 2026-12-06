@@ -10599,8 +10599,6 @@
     "brand": "Brand",
     "notes": "Settings & notes",
     "notesPlaceholder": "e.g. Seat 4, back pad 2, low grip",
-    "presetCount_one": "Used in {{count}} workout preset",
-    "presetCount_other": "Used in {{count}} workout presets",
     "empty": "No machines yet. Add the machines from your gym with their number and your settings, then pick one for an exercise in a workout preset.",
     "deleteTitle": "Delete this machine?",
     "deleteDescription": "Workout presets that use this machine stay as they are; their exercises are just no longer linked to a machine.",
@@ -10609,7 +10607,10 @@
     "deleted": "Machine deleted.",
     "failedToLoad": "Failed to load machines.",
     "failedToSave": "Failed to save machine.",
-    "failedToDelete": "Failed to delete machine."
+    "failedToDelete": "Failed to delete machine.",
+    "search": "Search machines...",
+    "presets": "Presets",
+    "openMenu": "Open menu"
   },
   "trainingPrograms": {
     "banner": {

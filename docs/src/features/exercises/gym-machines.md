@@ -30,7 +30,7 @@ The machine and its settings are copied into the workout when it starts, so they
 
 ## Editing and deleting
 
-Changing a machine's settings updates every preset that uses it. Each machine shows how many presets use it.
+Changing a machine's settings updates every preset that uses it. On the web the table shows how many presets use each machine.
 
 **Delete** removes the machine. The presets that use it stay as they are; their exercises are just no longer linked to a machine. Your workout history is not affected.
 

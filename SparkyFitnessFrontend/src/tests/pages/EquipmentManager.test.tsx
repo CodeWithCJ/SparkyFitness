@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import type { GymMachineResponse, ShoeResponse } from '@workspace/shared';
 import { renderWithClient } from '../test-utils';
 import EquipmentManager from '@/pages/Exercises/EquipmentManager';
@@ -199,11 +199,23 @@ describe('Shoes page', () => {
       ...overrides,
     });
 
+    // DataTable renders a desktop table and mobile cards at once (CSS picks
+    // one), so each value appears more than once in jsdom.
+    const openRowMenu = () => {
+      const trigger = screen.getAllByRole('button', { name: /open menu/i })[0]!;
+      fireEvent.pointerDown(trigger, {
+        button: 0,
+        ctrlKey: false,
+        pointerId: 1,
+      });
+      fireEvent.click(trigger);
+    };
+
     beforeEach(() => {
       (useShoes as jest.Mock).mockReturnValue({ data: [], isLoading: false });
     });
 
-    it('shows the empty state with an add button', () => {
+    it('shows the empty state and an add button in the card header', () => {
       renderWithClient(<EquipmentManager />);
       expect(screen.getByText('Machines')).toBeTruthy();
       expect(screen.getByText(/No machines yet/)).toBeTruthy();
@@ -216,26 +228,35 @@ describe('Shoes page', () => {
       expect(screen.getByText(/Save a machine from your gym/)).toBeTruthy();
     });
 
-    it('lists a machine with its number, brand and settings', () => {
-      mockMachines = [machine({})];
+    it('lists machines in a searchable table', () => {
+      mockMachines = [
+        machine({}),
+        machine({ id: 'machine-2', name: 'Leg press', label: 'B02' }),
+      ];
       renderWithClient(<EquipmentManager />);
-      expect(screen.getByText('R04 · Chest press')).toBeTruthy();
-      expect(screen.getByText('gym80')).toBeTruthy();
-      expect(screen.getByText('Seat 4, low grip')).toBeTruthy();
+      expect(screen.getAllByText('Chest press').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Seat 4, low grip').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Leg press').length).toBeGreaterThan(0);
+
+      fireEvent.change(screen.getByPlaceholderText('Search machines...'), {
+        target: { value: 'b02' },
+      });
+      expect(screen.queryAllByText('Chest press')).toHaveLength(0);
+      expect(screen.getAllByText('Leg press').length).toBeGreaterThan(0);
     });
 
     it('still shows machines when acting on behalf of someone', () => {
       mockActingOnBehalf = true;
       mockMachines = [machine({ label: null })];
       renderWithClient(<EquipmentManager />);
-      expect(screen.getByText('Chest press')).toBeTruthy();
+      expect(screen.getAllByText('Chest press').length).toBeGreaterThan(0);
     });
 
-    it('asks before deleting a machine', () => {
+    it('asks before deleting a machine', async () => {
       mockMachines = [machine({})];
       renderWithClient(<EquipmentManager />);
-      const card = screen.getByTestId('machine-card');
-      fireEvent.click(within(card).getByRole('button', { name: 'Delete' }));
+      openRowMenu();
+      fireEvent.click((await screen.findAllByText('Delete'))[0]!);
       expect(mockDeleteMachine).not.toHaveBeenCalled();
       expect(screen.getByText('Delete this machine?')).toBeTruthy();
     });
@@ -244,9 +265,11 @@ describe('Shoes page', () => {
       mockCanWrite = false;
       mockMachines = [machine({})];
       renderWithClient(<EquipmentManager />);
-      expect(screen.getByText('R04 · Chest press')).toBeTruthy();
+      expect(screen.getAllByText('Chest press').length).toBeGreaterThan(0);
       expect(screen.queryByRole('button', { name: 'Add machine' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+      expect(
+        screen.queryAllByRole('button', { name: /open menu/i })
+      ).toHaveLength(0);
     });
   });
 });

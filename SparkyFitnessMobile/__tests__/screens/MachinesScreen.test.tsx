@@ -61,11 +61,25 @@ describe('MachinesScreen (#3990)', () => {
     mockMachines([machine]);
     renderScreen();
     expect(screen.getByText('R04 · Chest press')).toBeTruthy();
-    expect(screen.getByText('Seat 4')).toBeTruthy();
+    expect(screen.getByText('gym80 · Seat 4')).toBeTruthy();
     fireEvent.press(screen.getByLabelText('R04 · Chest press'));
     expect(navigate).toHaveBeenCalledWith('MachineForm', {
       machineId: 'machine-1',
     });
+  });
+
+  it('filters by number, name, brand or settings', () => {
+    mockMachines([
+      machine,
+      { ...machine, id: 'machine-2', name: 'Leg press', label: 'B02' },
+    ]);
+    renderScreen();
+    fireEvent.changeText(
+      screen.getByPlaceholderText('Search machines...'),
+      'b02'
+    );
+    expect(screen.queryByText('R04 · Chest press')).toBeNull();
+    expect(screen.getByText('B02 · Leg press')).toBeTruthy();
   });
 
   it('offers to add the first machine', () => {

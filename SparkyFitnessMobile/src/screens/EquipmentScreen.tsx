@@ -44,16 +44,6 @@ const EquipmentScreen: React.FC<Props> = ({ navigation }) => {
             testID="equipment-shoes"
           />
           <SettingsRow
-            icon="exercise-weights"
-            title={t('plates.title', { defaultValue: 'Plates & bars' })}
-            subtitle={t('equipmentHub.platesSubtitle', {
-              defaultValue:
-                'The bars and plates you own, for the plate calculator',
-            })}
-            onPress={() => navigation.navigate('PlateInventory')}
-            testID="equipment-plates"
-          />
-          <SettingsRow
             icon="wrench"
             title={t('machines.title', { defaultValue: 'Machines' })}
             subtitle={t('equipmentHub.machinesSubtitle', {
@@ -62,6 +52,16 @@ const EquipmentScreen: React.FC<Props> = ({ navigation }) => {
             })}
             onPress={() => navigation.navigate('Machines')}
             testID="equipment-machines"
+          />
+          <SettingsRow
+            icon="exercise-weights"
+            title={t('plates.title', { defaultValue: 'Plates & bars' })}
+            subtitle={t('equipmentHub.platesSubtitle', {
+              defaultValue:
+                'The bars and plates you own, for the plate calculator',
+            })}
+            onPress={() => navigation.navigate('PlateInventory')}
+            testID="equipment-plates"
           />
         </SettingsRowGroup>
       </ScrollView>
