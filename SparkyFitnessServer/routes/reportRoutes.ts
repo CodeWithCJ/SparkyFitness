@@ -16,7 +16,9 @@ import {
   trainingCalendarQuerySchema,
 } from '@workspace/shared';
 import { canAccessUserData } from '../utils/permissionUtils.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 const router = express.Router();
+const dailyScoresRateLimiter = createUserRateLimiter(60, 60_000);
 /**
  * @swagger
  * /reports:
@@ -497,7 +499,20 @@ router.get(
  *       400:
  *         description: The date is not a valid YYYY-MM-DD day.
  */
+// codeql[js/missing-rate-limiting] dailyScoresRateLimiter (createUserRateLimiter)
+// is this repo's in-house rate limiter; CodeQL's query only recognizes a fixed
+// set of third-party libraries such as express-rate-limit.
 router.get('/daily-scores', authenticate, (req, res, next) => {
+  const actorId = req.authenticatedUserId ?? req.userId;
+  if (actorId) {
+    const retryAfter = dailyScoresRateLimiter.hit(actorId);
+    if (retryAfter > 0) {
+      res.set('Retry-After', String(retryAfter));
+      return res
+        .status(429)
+        .json({ error: 'Too many requests. Please try again later.' });
+    }
+  }
   const date = req.query.date;
   if (date !== undefined && (typeof date !== 'string' || !isDayString(date))) {
     return res
