@@ -1,26 +1,38 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { GymMachineResponse } from '@workspace/shared';
 import MachinesScreen from '../../src/screens/MachinesScreen';
 import { useGymMachines } from '../../src/hooks/useGymMachines';
 import { initializeI18n } from '../../src/localization/i18n';
 import type { RootStackScreenProps } from '../../src/types/navigation';
+import { pressAction } from './helpers/nativeHeaderTestUtils';
 
 jest.mock('../../src/hooks/useGymMachines', () => ({
   useGymMachines: jest.fn(),
 }));
-jest.mock('../../src/hooks/useScreenHeader', () => ({
-  useScreenHeader: () => null,
-}));
-jest.mock('../../src/services/nativeTabBarPreference', () => ({
-  useNativeIOSHeadersActive: () => false,
-}));
-jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 jest.mock('../../src/components/ActiveWorkoutBar', () => ({
   useActiveWorkoutBarPadding: () => 0,
 }));
+// Mutable so a test can drop to the custom header bar.
+let mockNativeHeadersActive = true;
+jest.mock('../../src/services/nativeTabBarPreference', () => ({
+  useNativeIOSHeadersActive: () => mockNativeHeadersActive,
+  useNativeIOSTabsActive: () => false,
+}));
+const mockNavigation = {
+  navigate: jest.fn(),
+  goBack: jest.fn(),
+  setOptions: jest.fn(),
+  dispatch: jest.fn(),
+};
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  useNavigation: () => mockNavigation,
+}));
+
+const insets = { top: 0, bottom: 0, left: 0, right: 0 };
+const frame = { x: 0, y: 0, width: 390, height: 844 };
 
 const machine = {
   id: 'machine-1',
@@ -31,22 +43,16 @@ const machine = {
   preset_count: 1,
 } as GymMachineResponse;
 
-const navigate = jest.fn();
 const renderScreen = () =>
   render(
-    <MachinesScreen
-      {...({
-        navigation: { navigate },
-      } as unknown as RootStackScreenProps<'Machines'>)}
-    />
+    <SafeAreaProvider initialMetrics={{ insets, frame }}>
+      <MachinesScreen
+        {...({
+          navigation: mockNavigation,
+        } as unknown as RootStackScreenProps<'Machines'>)}
+      />
+    </SafeAreaProvider>
   );
-
-beforeAll(async () => {
-  await initializeI18n();
-});
-beforeEach(() => {
-  jest.clearAllMocks();
-});
 
 const mockMachines = (machines: GymMachineResponse[]) =>
   jest.mocked(useGymMachines).mockReturnValue({
@@ -56,6 +62,14 @@ const mockMachines = (machines: GymMachineResponse[]) =>
     refetch: jest.fn(),
   } as unknown as ReturnType<typeof useGymMachines>);
 
+beforeAll(async () => {
+  await initializeI18n();
+});
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockNativeHeadersActive = true;
+});
+
 describe('MachinesScreen (#3990)', () => {
   it('lists machines and opens one for editing', () => {
     mockMachines([machine]);
@@ -63,7 +77,7 @@ describe('MachinesScreen (#3990)', () => {
     expect(screen.getByText('R04 · Chest press')).toBeTruthy();
     expect(screen.getByText('gym80 · Seat 4')).toBeTruthy();
     fireEvent.press(screen.getByLabelText('R04 · Chest press'));
-    expect(navigate).toHaveBeenCalledWith('MachineForm', {
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('MachineForm', {
       machineId: 'machine-1',
     });
   });
@@ -82,11 +96,22 @@ describe('MachinesScreen (#3990)', () => {
     expect(screen.getByText('B02 · Leg press')).toBeTruthy();
   });
 
+  it.each([
+    ['native', true],
+    ['custom', false],
+  ])('adds a machine from the %s header', (_path, nativeHeaders) => {
+    mockNativeHeadersActive = nativeHeaders;
+    mockMachines([machine]);
+    renderScreen();
+    pressAction(screen, mockNavigation, 'Add');
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('MachineForm', {});
+  });
+
   it('offers to add the first machine', () => {
     mockMachines([]);
     renderScreen();
     expect(screen.getByText('No machines yet')).toBeTruthy();
     fireEvent.press(screen.getByText('Add machine'));
-    expect(navigate).toHaveBeenCalledWith('MachineForm', {});
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('MachineForm', {});
   });
 });

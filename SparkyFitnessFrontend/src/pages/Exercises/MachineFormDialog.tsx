@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   GYM_MACHINE_BRAND_MAX,
@@ -49,8 +49,13 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
   const [brand, setBrand] = useState('');
   const [notes, setNotes] = useState('');
 
+  // Each opening is its own editing session; a slow save from an earlier
+  // session must not close the dialog while another machine is being edited.
+  const sessionRef = useRef(0);
+
   useOnChange([open, machine], () => {
     if (!open) return;
+    sessionRef.current += 1;
     setName(machine?.name ?? '');
     setLabel(machine?.label ?? '');
     setBrand(machine?.brand ?? '');
@@ -62,6 +67,7 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!isValid) return;
+    const session = sessionRef.current;
     try {
       await onSubmit({
         name: name.trim(),
@@ -69,7 +75,7 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
         brand: optionalText(brand),
         notes: optionalText(notes),
       });
-      onOpenChange(false);
+      if (sessionRef.current === session) onOpenChange(false);
     } catch {
       // The mutation already shows the error toast; keep the dialog open.
     }

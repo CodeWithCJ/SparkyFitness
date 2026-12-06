@@ -120,6 +120,10 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
     profile?.id === preset.user_id
   );
 
+  // Known to belong to someone else; false while the profile is loading.
+  const isOtherPersonsPreset =
+    profile?.id != null && profile.id !== preset.user_id;
+
   const isPublic = !!preset.is_public;
   const { updatePresetAsync, isPending: isSharePending } =
     useUpdateWorkoutPreset();
@@ -309,8 +313,11 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
           amrap_bonus_reps: exercise.amrap_bonus_reps ?? null,
           amrap_bonus_multiplier: exercise.amrap_bonus_multiplier ?? null,
           // A copy of your own preset keeps its machines (#3990); someone
-          // else's machines can't be linked from your account.
-          machine_id: canManagePreset ? (exercise.machine_id ?? null) : null,
+          // else's machines can't be linked from your account. While the
+          // profile is still unknown the links are kept, never dropped.
+          machine_id: isOtherPersonsPreset
+            ? null
+            : (exercise.machine_id ?? null),
           sets: exercise.sets.map((set) => ({
             set_number: set.set_number,
             set_type: set.set_type,
@@ -337,7 +344,7 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
     } catch {
       // useCreateWorkoutPreset already shows an error Toast on failure.
     }
-  }, [createPresetAsync, preset, navigation, t, canManagePreset]);
+  }, [createPresetAsync, preset, navigation, t, isOtherPersonsPreset]);
 
   const rightItems: HeaderItem[] = canManagePreset
     ? [

@@ -14,6 +14,7 @@ vi.mock('../config/logging', () => ({
 const USER_ID = '99999999-9999-4999-8999-999999999999';
 const CHEST_PRESS = '11111111-1111-4111-8111-111111111111';
 const LAT_PULL = '22222222-2222-4222-8222-222222222222';
+const BUTTERFLY = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const MACHINE_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const MACHINE_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 // Index of machine_id in the preset exercise INSERT parameters.
@@ -176,5 +177,33 @@ describe('workoutPresetRepository machine links (#3990)', () => {
       );
       expect(sql).toContain('AS machine,');
     }
+  });
+
+  it('treats UUIDs case-insensitively', async () => {
+    const client = makeClient({
+      ownedMachines: [MACHINE_A],
+      previousRows: [{ exercise_id: BUTTERFLY, machine_id: MACHINE_B }],
+    });
+    vi.mocked(getClient).mockResolvedValue(client as never);
+    await workoutPresetRepository.createWorkoutPreset({
+      user_id: USER_ID,
+      name: 'A',
+      description: null,
+      is_public: false,
+      exercises: [
+        exercise(CHEST_PRESS, { machine_id: MACHINE_A }),
+        exercise(LAT_PULL, { machine_id: MACHINE_A.toUpperCase() }),
+      ],
+    });
+    const lookup = client.query.mock.calls.find(([sql]) =>
+      /FROM gym_machines WHERE id = ANY/.test(sql)
+    );
+    expect(lookup?.[1]?.[0]).toEqual([MACHINE_A]);
+
+    // An uppercase exercise id still finds the link it had before.
+    await workoutPresetRepository.updateWorkoutPreset(7, USER_ID, {
+      exercises: [exercise(BUTTERFLY.toUpperCase())],
+    });
+    expect(insertedMachineIds(client).at(-1)).toBe(MACHINE_B);
   });
 });

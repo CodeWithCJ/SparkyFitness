@@ -4,7 +4,11 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import WorkoutPresetDetailScreen from '../../src/screens/WorkoutPresetDetailScreen';
-import { usePreferences, useCreateWorkoutPreset } from '../../src/hooks';
+import {
+  usePreferences,
+  useCreateWorkoutPreset,
+  useProfile,
+} from '../../src/hooks';
 import { useStartLiveWorkout } from '../../src/hooks/useStartLiveWorkout';
 import { loadActiveDraft } from '../../src/services/workoutDraftService';
 import {
@@ -685,5 +689,69 @@ describe('WorkoutPresetDetailScreen', () => {
     expect(screen.getByText('Sec')).toBeTruthy();
     expect(screen.getByText('45')).toBeTruthy();
     expect(screen.getByText('90')).toBeTruthy();
+  });
+
+  describe('duplicating a preset with a linked machine (#3990)', () => {
+    const MACHINE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const presetWithMachine = buildPreset({
+      exercises: [
+        {
+          id: 'pe-1',
+          exercise_id: 'ex-1',
+          exercise_name: 'Chest Press',
+          image_url: null,
+          machine_id: MACHINE_ID,
+          machine: {
+            id: MACHINE_ID,
+            name: 'Chest press',
+            label: 'R04',
+            brand: null,
+            notes: 'Seat 4',
+          },
+          sets: [buildSet()],
+        },
+      ],
+    });
+
+    const duplicateAs = async (profileId: string | undefined) => {
+      jest.mocked(useProfile).mockReturnValue({
+        profile: profileId ? { id: profileId } : undefined,
+        isLoading: false,
+        isError: false,
+        refetch: jest.fn(),
+      } as unknown as ReturnType<typeof useProfile>);
+      const createPresetAsync = jest
+        .fn()
+        .mockResolvedValue(buildPreset({ id: 8 }));
+      mockUseCreateWorkoutPreset.mockReturnValue({
+        createPresetAsync,
+        isPending: false,
+      });
+      const screen = renderScreen(presetWithMachine);
+      fireEvent.press(screen.getByLabelText('Duplicate workout preset'));
+      await waitFor(() => expect(createPresetAsync).toHaveBeenCalledTimes(1));
+      return createPresetAsync.mock.calls[0][0].exercises[0].machine_id;
+    };
+
+    afterEach(() => {
+      jest.mocked(useProfile).mockReturnValue({
+        profile: undefined,
+        isLoading: false,
+        isError: false,
+        refetch: jest.fn(),
+      } as unknown as ReturnType<typeof useProfile>);
+    });
+
+    it('keeps the machine for the owner', async () => {
+      expect(await duplicateAs('user-1')).toBe(MACHINE_ID);
+    });
+
+    it("leaves out someone else's machine", async () => {
+      expect(await duplicateAs('someone-else')).toBeNull();
+    });
+
+    it('keeps the machine while the profile is unknown', async () => {
+      expect(await duplicateAs(undefined)).toBe(MACHINE_ID);
+    });
   });
 });

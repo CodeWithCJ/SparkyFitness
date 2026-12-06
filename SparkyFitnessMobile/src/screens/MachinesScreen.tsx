@@ -9,6 +9,7 @@ import StatusView from '../components/StatusView';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useGymMachines } from '../hooks/useGymMachines';
+import { useNavigationActionGuard } from '../hooks/useNavigationActionGuard';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'Machines'>;
@@ -32,6 +33,12 @@ const MachinesScreen: React.FC<Props> = ({ navigation }) => {
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const { machines, isLoading, isError, refetch } = useGymMachines();
   const [searchText, setSearchText] = useState('');
+  // One form push at a time, even on a double tap during the transition.
+  const { runNavigationAction } = useNavigationActionGuard(navigation);
+  const openForm = (machineId?: string) =>
+    runNavigationAction(() =>
+      navigation.navigate('MachineForm', machineId ? { machineId } : {})
+    );
 
   const filtered = useMemo(
     () => machines.filter((machine) => matchesSearch(machine, searchText)),
@@ -45,7 +52,7 @@ const MachinesScreen: React.FC<Props> = ({ navigation }) => {
       {
         kind: 'primary',
         label: t('machines.add', { defaultValue: 'Add' }),
-        onPress: () => navigation.navigate('MachineForm', {}),
+        onPress: () => openForm(),
       },
     ],
   });
@@ -65,9 +72,7 @@ const MachinesScreen: React.FC<Props> = ({ navigation }) => {
         activeOpacity={0.7}
         accessibilityRole="button"
         accessibilityLabel={title}
-        onPress={() =>
-          navigation.navigate('MachineForm', { machineId: item.id })
-        }
+        onPress={() => openForm(item.id)}
       >
         <Text
           className="text-text-primary text-base font-medium"
@@ -115,7 +120,7 @@ const MachinesScreen: React.FC<Props> = ({ navigation }) => {
           })}
           action={{
             label: t('machines.addMachine', { defaultValue: 'Add machine' }),
-            onPress: () => navigation.navigate('MachineForm', {}),
+            onPress: () => openForm(),
           }}
         />
       );

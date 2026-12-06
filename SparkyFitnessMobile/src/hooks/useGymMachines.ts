@@ -9,7 +9,8 @@ import {
   fetchGymMachines,
   updateGymMachine,
 } from '../services/api/gymMachinesApi';
-import { gymMachinesQueryKey, workoutPresetsQueryKey } from './queryKeys';
+import { gymMachinesQueryKey } from './queryKeys';
+import { invalidateWorkoutPresetCaches } from './useWorkoutPresetMutations';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 
 /** The person's gym machines (#3990). */
@@ -39,9 +40,7 @@ export function useGymMachineMutations() {
   // the machine is deleted.
   const refreshMachinesAndPresets = () => {
     refreshMachines();
-    void queryClient.invalidateQueries({
-      queryKey: [...workoutPresetsQueryKey],
-    });
+    invalidateWorkoutPresetCaches(queryClient);
   };
 
   const createMutation = useMutation({

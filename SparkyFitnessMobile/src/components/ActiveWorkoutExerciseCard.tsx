@@ -545,20 +545,17 @@ function ActiveWorkoutExerciseCard({
   const machine = exercise.machine ?? liveConfig?.machine ?? null;
   const equipmentBrand =
     exercise.equipment_brand ?? liveConfig?.equipment_brand ?? null;
-  const machineOptions = useMemo(() => {
-    const list: { id: string; name: string; label?: string | null }[] = [
-      ...(machines ?? []),
-    ];
-    // The linked machine stays listed while the list is loading.
-    if (
-      exercise.machine_id &&
-      exercise.machine &&
-      !list.some((m) => m.id === exercise.machine_id)
-    ) {
-      list.unshift(exercise.machine);
+  // `machines` arrives once the list has loaded. A linked machine missing
+  // from it was deleted meanwhile: clear the link so the save isn't rejected.
+  const linkedMachineDeleted =
+    machines != null &&
+    exercise.machine_id != null &&
+    !machines.some((m) => m.id === exercise.machine_id);
+  useEffect(() => {
+    if (linkedMachineDeleted && onUpdateProgression) {
+      onUpdateProgression(exercise.id, { machineId: null, machine: null });
     }
-    return list;
-  }, [machines, exercise.machine_id, exercise.machine]);
+  }, [linkedMachineDeleted, onUpdateProgression, exercise.id]);
 
   const handleCommitProgression = useCallback(
     (patch: ExerciseProgressionPatch) => {
@@ -997,7 +994,7 @@ function ActiveWorkoutExerciseCard({
                         defaultValue: 'No machine',
                       }),
                     },
-                    ...machineOptions.map((option) => ({
+                    ...machines.map((option) => ({
                       id: option.id,
                       title: gymMachineTitle(option),
                     })),
@@ -1012,7 +1009,6 @@ function ActiveWorkoutExerciseCard({
                             option.id == null
                               ? null
                               : (machines.find((m) => m.id === option.id) ??
-                                exercise.machine ??
                                 null);
                           handleCommitProgression({
                             machineId: option.id,

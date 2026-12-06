@@ -92,12 +92,15 @@ export async function createGymMachine(
   const client = await getClient(userId, authenticatedUserId);
   try {
     const actor = authenticatedUserId ?? userId;
+    // Returned by the INSERT itself: a later lookup could miss a machine
+    // that another request deleted in between. A new machine has no presets.
     const inserted = await client.query(
       `INSERT INTO gym_machines (
          user_id, name, label, brand, notes,
          created_by_user_id, updated_by_user_id
        ) VALUES ($1, $2, $3, $4, $5, $6, $6)
-       RETURNING id`,
+       RETURNING id, user_id, name, label, brand, notes, created_at,
+         updated_at, 0 AS preset_count`,
       [
         userId,
         data.name,
@@ -107,12 +110,7 @@ export async function createGymMachine(
         actor,
       ]
     );
-    const machine = await fetchMachineWithClient(
-      client,
-      userId,
-      String(inserted.rows[0].id)
-    );
-    return machine as GymMachineResponse;
+    return mapRow(inserted.rows[0]);
   } finally {
     client.release();
   }

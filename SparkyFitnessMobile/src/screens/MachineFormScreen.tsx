@@ -129,7 +129,7 @@ const MachineForm: React.FC<{
           accessibilityLabel={t('machines.name', { defaultValue: 'Name' })}
         />
         {nameMissing && (
-          <Text className="text-sm text-red-500 mt-1">
+          <Text className="text-sm text-icon-danger mt-1">
             {t('machines.nameRequired', { defaultValue: 'Enter a name.' })}
           </Text>
         )}
@@ -208,16 +208,19 @@ const MachineFormScreen: React.FC<Props> = ({ navigation, route }) => {
     ? (machines.find((m) => m.id === machineId) ?? null)
     : null;
 
+  const title = machineId
+    ? t('machines.editMachine', { defaultValue: 'Edit machine' })
+    : t('machines.addMachine', { defaultValue: 'Add machine' });
   const header = useScreenHeader({
-    title: machineId
-      ? t('machines.editMachine', { defaultValue: 'Edit machine' })
-      : t('machines.addMachine', { defaultValue: 'Add machine' }),
+    title,
+    nativeTitle: title,
     left: { kind: 'back' },
   });
 
-  // Wait for the list before mounting the form so its fields start from the
-  // saved values instead of a blank machine.
-  const ready = !machineId || (!isLoading && !isError && machine !== null);
+  // Mount the form once the machine is known, so its fields start from the
+  // saved values; keep it mounted when a later background refetch fails, so
+  // typed changes are not lost.
+  const ready = !machineId || machine !== null;
 
   return (
     <View className="flex-1 bg-background">

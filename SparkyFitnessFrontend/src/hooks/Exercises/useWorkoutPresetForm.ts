@@ -105,6 +105,9 @@ export function useWorkoutPresetForm({
               exercise,
               category: exercise.category ?? '',
               modality,
+              // The machine belonged to the replaced exercise (#3990).
+              machine_id: null,
+              machine: null,
               sets: modalityChanged
                 ? [
                     {

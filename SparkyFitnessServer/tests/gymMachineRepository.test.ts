@@ -72,6 +72,9 @@ describe('gymMachineRepository', () => {
       null,
       'delegate-1',
     ]);
+    // One statement: the INSERT returns the machine, no second lookup.
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][0]).toContain('RETURNING');
   });
 
   it('changes only the fields given and lets null clear one', async () => {

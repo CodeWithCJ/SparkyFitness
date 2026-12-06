@@ -49,8 +49,13 @@ async function assertMachinesBelongToUser(
   ownerId: string,
   machineIds: readonly (string | null | undefined)[]
 ) {
+  // UUIDs compare case-insensitively in PostgreSQL; dedupe them the same way.
   const wanted = [
-    ...new Set(machineIds.filter((id): id is string => Boolean(id))),
+    ...new Set(
+      machineIds
+        .filter((id): id is string => Boolean(id))
+        .map((id) => id.toLowerCase())
+    ),
   ];
   if (wanted.length === 0) return;
   const result = await client.query<{ id: string }>(
@@ -90,13 +95,13 @@ async function resolveUpdatedMachineIds(
   );
   const earlier = new Map<string, (string | null)[]>();
   for (const row of previous.rows) {
-    const key = String(row.exercise_id);
+    const key = String(row.exercise_id).toLowerCase();
     const list = earlier.get(key) ?? [];
     list.push(row.machine_id ? String(row.machine_id) : null);
     earlier.set(key, list);
   }
   const resolved = exercises.map((exercise) => {
-    const key = String(exercise.exercise_id);
+    const key = String(exercise.exercise_id).toLowerCase();
     const kept = earlier.get(key)?.shift() ?? null;
     return exercise.machine_id === undefined ? kept : exercise.machine_id;
   });

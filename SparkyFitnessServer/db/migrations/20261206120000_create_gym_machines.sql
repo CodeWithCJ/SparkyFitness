@@ -14,8 +14,9 @@ CREATE TABLE IF NOT EXISTS public.gym_machines (
     notes TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    created_by_user_id UUID REFERENCES public."user"(id),
-    updated_by_user_id UUID REFERENCES public."user"(id)
+    -- Audit columns: deleting the delegate who made a change keeps the row.
+    created_by_user_id UUID REFERENCES public."user"(id) ON DELETE SET NULL,
+    updated_by_user_id UUID REFERENCES public."user"(id) ON DELETE SET NULL
 );
 
 ALTER TABLE public.gym_machines

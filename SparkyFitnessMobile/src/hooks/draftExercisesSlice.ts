@@ -206,6 +206,9 @@ export function draftExercisesReducer(
           exerciseModality: action.exercise.modality ?? null,
           exerciseEquipment: action.exercise.equipment ?? null,
           images: action.exercise.images ?? [],
+          // The machine belonged to the replaced exercise (#3990).
+          machineId: null,
+          machine: null,
           sets,
         };
       });

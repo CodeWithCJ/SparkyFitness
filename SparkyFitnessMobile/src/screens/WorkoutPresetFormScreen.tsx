@@ -163,8 +163,16 @@ const PresetFormBody: React.FC<PresetFormBodyProps> = ({
 }) => {
   const { t } = useTranslation();
   const { getImageSource } = useExerciseImageSource();
-  // Machines to link per exercise (#3990).
-  const { machines } = useGymMachines();
+  // Machines to link per exercise (#3990). The pickers get the list only once
+  // it has loaded, so they never offer a partial or failed list.
+  const {
+    machines,
+    isLoading: machinesLoading,
+    isError: machinesError,
+    refetch: refetchMachines,
+  } = useGymMachines();
+  const loadedMachines =
+    machinesLoading || machinesError ? undefined : machines;
 
   return (
     <View className="gap-4">
@@ -266,6 +274,28 @@ const PresetFormBody: React.FC<PresetFormBodyProps> = ({
 
       {/* Pull back part of FormScreenChrome's px-4 so the cards sit at the
           same 12px inset as the active workout screen (px-3). */}
+      {machinesError ? (
+        <View
+          className="flex-row items-center justify-between gap-2 rounded-lg bg-raised px-3 py-2"
+          testID="preset-form-machines-error"
+        >
+          <Text className="flex-1 text-sm text-icon-danger">
+            {t('machines.loadFailed', {
+              defaultValue: 'Could not load your machines.',
+            })}
+          </Text>
+          <Pressable
+            onPress={() => void refetchMachines()}
+            accessibilityRole="button"
+            hitSlop={8}
+          >
+            <Text className="text-sm font-semibold text-accent-primary">
+              {t('common.retry', { defaultValue: 'Retry' })}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       <View className="-mx-1">
         <WorkoutFormExerciseList
           ref={listRef}
@@ -284,7 +314,7 @@ const PresetFormBody: React.FC<PresetFormBodyProps> = ({
           onAddSet={exerciseSetEditing.handleAddSet}
           onRemoveExercise={exerciseSetEditing.handleRemoveExercise}
           setExerciseProgression={setExerciseProgression}
-          machines={machines}
+          machines={loadedMachines}
           setExerciseRest={setExerciseRest}
           onReplaceExercise={onReplaceExercise}
           onDuplicateExercise={onDuplicateExercise}

@@ -71,7 +71,8 @@ const WorkoutPresetForm: React.FC<WorkoutPresetFormProps> = ({
     handleDragEnd,
     handleSubmit,
   } = useWorkoutPresetForm({ onSave, initialPreset });
-  // Machines to pick from per exercise (#3990).
+  // Machines to pick from per exercise (#3990); undefined until loaded, so
+  // the picker never offers a partial list.
   const { data: machines } = useGymMachines({ enabled: isOpen });
 
   const replaceCandidates = exercises.map((exercise) => ({
@@ -262,7 +263,7 @@ const WorkoutPresetForm: React.FC<WorkoutPresetFormProps> = ({
                         onAddSet={handleAddSet}
                         onReorderSets={handleReorderSets}
                         onExerciseFieldChange={handleExerciseFieldChange}
-                        machines={machines ?? []}
+                        machines={machines}
                         simplified
                       />
                     );

@@ -465,3 +465,35 @@ describe('useWorkoutPresetForm machine links (#3990)', () => {
     expect(saved[0].machine_id).toBeNull();
   });
 });
+
+describe('useWorkoutPresetForm replace clears the machine (#3990)', () => {
+  it('drops the replaced exercise machine link', () => {
+    const preset = {
+      ...presetWithTimedSet,
+      exercises: [
+        {
+          ...presetWithTimedSet.exercises[0]!,
+          machine_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        },
+      ],
+    } as WorkoutPreset;
+    const { result } = renderHook(() =>
+      useWorkoutPresetForm({ initialPreset: preset, onSave: jest.fn() })
+    );
+
+    act(() => {
+      result.current.handleOpenReplaceExercise(0);
+    });
+    act(() => {
+      result.current.handleAddExercise({
+        id: 'exercise-2',
+        name: 'Squat',
+        category: 'strength',
+        images: [],
+      } as unknown as Exercise);
+    });
+
+    expect(result.current.exercises[0]?.exercise_id).toBe('exercise-2');
+    expect(result.current.exercises[0]?.machine_id).toBeNull();
+  });
+});
