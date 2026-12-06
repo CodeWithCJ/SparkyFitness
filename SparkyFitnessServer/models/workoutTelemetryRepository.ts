@@ -520,6 +520,11 @@ export async function getImportedSessionsWithoutHeartRate(
              WHERE exercise_entry_id = e.id
                AND provider_name = e.source
                AND detail_type = 'full_activity_data'
+             -- An edit can append a second raw row; prefer one that carries
+             -- the workout's timing, then the oldest (the import's own).
+             ORDER BY (detail_data #> '{workout,start_time}' IS NULL
+                       AND detail_data #> '{workout,durationSeconds}' IS NULL),
+                      created_at NULLS LAST, id
              LIMIT 1
            ) d ON TRUE
          ) exercise_entries
