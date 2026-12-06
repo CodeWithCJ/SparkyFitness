@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Dialog,
@@ -71,9 +71,22 @@ const WorkoutPresetForm: React.FC<WorkoutPresetFormProps> = ({
     handleDragEnd,
     handleSubmit,
   } = useWorkoutPresetForm({ onSave, initialPreset });
-  // Machines to pick from per exercise (#3990); undefined until loaded, so
-  // the picker never offers a partial list.
-  const { data: machines } = useGymMachines({ enabled: isOpen });
+  // Machines to pick from per exercise (#3990). The list is read again when
+  // the form opens; only that fresh read may tell a deleted machine from one
+  // this browser has not seen yet.
+  const [openedAt, setOpenedAt] = useState(() => Date.now());
+  const machinesQuery = useGymMachines({ enabled: isOpen });
+  const { refetch: refetchMachines } = machinesQuery;
+  useEffect(() => {
+    if (!isOpen) return;
+    setOpenedAt(Date.now());
+    void refetchMachines();
+  }, [isOpen, refetchMachines]);
+  const machines = machinesQuery.data;
+  const machinesConfirmed =
+    machinesQuery.isSuccess &&
+    !machinesQuery.isFetching &&
+    machinesQuery.dataUpdatedAt >= openedAt;
 
   const replaceCandidates = exercises.map((exercise) => ({
     exerciseId: exercise.exercise_id,
@@ -264,6 +277,7 @@ const WorkoutPresetForm: React.FC<WorkoutPresetFormProps> = ({
                         onReorderSets={handleReorderSets}
                         onExerciseFieldChange={handleExerciseFieldChange}
                         machines={machines}
+                        machinesConfirmed={machinesConfirmed}
                         simplified
                       />
                     );

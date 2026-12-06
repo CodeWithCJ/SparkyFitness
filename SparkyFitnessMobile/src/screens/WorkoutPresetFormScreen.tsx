@@ -163,16 +163,22 @@ const PresetFormBody: React.FC<PresetFormBodyProps> = ({
 }) => {
   const { t } = useTranslation();
   const { getImageSource } = useExerciseImageSource();
-  // Machines to link per exercise (#3990). The pickers get the list only once
-  // it has loaded, so they never offer a partial or failed list.
+  // Machines to link per exercise (#3990). The screen re-reads the list when
+  // it gains focus; only a read made after the form opened may tell a
+  // deleted machine from one this phone has not seen yet.
+  const [openedAt] = useState(() => Date.now());
   const {
     machines,
     isLoading: machinesLoading,
     isError: machinesError,
+    isFetching: machinesFetching,
+    isSuccess: machinesLoaded,
+    dataUpdatedAt: machinesUpdatedAt,
     refetch: refetchMachines,
   } = useGymMachines();
-  const loadedMachines =
-    machinesLoading || machinesError ? undefined : machines;
+  const loadedMachines = machinesLoading ? undefined : machines;
+  const machinesConfirmed =
+    machinesLoaded && !machinesFetching && machinesUpdatedAt >= openedAt;
 
   return (
     <View className="gap-4">
@@ -315,6 +321,7 @@ const PresetFormBody: React.FC<PresetFormBodyProps> = ({
           onRemoveExercise={exerciseSetEditing.handleRemoveExercise}
           setExerciseProgression={setExerciseProgression}
           machines={loadedMachines}
+          machinesConfirmed={machinesConfirmed}
           setExerciseRest={setExerciseRest}
           onReplaceExercise={onReplaceExercise}
           onDuplicateExercise={onDuplicateExercise}

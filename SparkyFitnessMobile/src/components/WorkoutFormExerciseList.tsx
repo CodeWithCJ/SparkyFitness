@@ -116,6 +116,8 @@ interface WorkoutFormExerciseListProps {
   ) => void;
   /** Preset form only: the person's gym machines for the machine picker (#3990). */
   machines?: readonly GymMachineResponse[];
+  /** `machines` was read after the form opened (see the card). */
+  machinesConfirmed?: boolean;
   /**
    * Enables the per-exercise inline calories field (workout edit). Absent for
    * the create and preset forms, which have no stored calories to override.
@@ -222,6 +224,7 @@ const WorkoutFormExerciseList = forwardRef<
     setExerciseRest,
     setExerciseProgression,
     machines,
+    machinesConfirmed,
     setExerciseCalories,
     setExerciseNotes,
     onReplaceExercise,
@@ -847,6 +850,7 @@ const WorkoutFormExerciseList = forwardRef<
             onRegisterAccessoryHandle={onRegisterAccessoryHandle}
             onUpdateProgression={setExerciseProgression}
             machines={machines}
+            machinesConfirmed={machinesConfirmed}
           />
         );
 

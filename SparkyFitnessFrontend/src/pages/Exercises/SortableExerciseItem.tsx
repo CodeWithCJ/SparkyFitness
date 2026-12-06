@@ -170,6 +170,11 @@ interface SortableExerciseItemProps {
    * saved (the preset form); without it no machine picker is shown.
    */
   machines?: readonly GymMachineResponse[];
+  /**
+   * `machines` comes from a server read made after the form opened, so a
+   * linked machine missing from it really was deleted.
+   */
+  machinesConfirmed?: boolean;
 }
 
 /** A stored kg increment in the lifter's unit, trimmed for an input. */
@@ -234,6 +239,7 @@ export const SortableExerciseItem = ({
   workoutPresets,
   simplified = false,
   machines,
+  machinesConfirmed = false,
 }: SortableExerciseItemProps) => {
   const { t } = useTranslation();
   const [isExpanded, setIsExpanded] = useState(true);
@@ -450,12 +456,18 @@ export const SortableExerciseItem = ({
     );
   };
 
-  // `machines` arrives once the list has loaded. A linked machine missing from
-  // it was deleted meanwhile; clear the link so the save is not rejected.
-  const linkedMachineDeleted =
+  // A linked machine missing from a confirmed (fresh) list was deleted
+  // meanwhile; clear the link so the save is not rejected.
+  const linkedMachineMissing =
     machines != null &&
     machineId != null &&
     !machines.some((machine) => machine.id === machineId);
+  const linkedMachineDeleted = machinesConfirmed && linkedMachineMissing;
+  // Until then a cached list may just not know the machine yet: keep it listed.
+  const machineOptions: { id: string; name: string; label?: string | null }[] =
+    linkedMachineMissing && !linkedMachineDeleted && ex.machine
+      ? [ex.machine, ...(machines ?? [])]
+      : [...(machines ?? [])];
   useEffect(() => {
     if (linkedMachineDeleted) {
       onExerciseFieldChange?.(exerciseIndex, 'machine_id', null);
@@ -480,7 +492,7 @@ export const SortableExerciseItem = ({
           onChange={(e) => handleMachineChange(e.target.value)}
         >
           <option value="none">{t('machines.noMachine', 'No machine')}</option>
-          {machines.map((machine) => (
+          {machineOptions.map((machine) => (
             <option key={machine.id} value={machine.id}>
               {gymMachineTitle(machine)}
             </option>

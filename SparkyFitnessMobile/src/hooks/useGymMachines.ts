@@ -27,6 +27,11 @@ export function useGymMachines(options?: { enabled?: boolean }) {
     machines: query.data ?? [],
     isLoading: query.isLoading,
     isError: query.isError,
+    /** Set by a read in flight; a cached list may be older than it. */
+    isFetching: query.isFetching,
+    isSuccess: query.isSuccess,
+    /** When the list was last read from the server (ms since epoch). */
+    dataUpdatedAt: query.dataUpdatedAt,
     refetch: query.refetch,
   };
 }

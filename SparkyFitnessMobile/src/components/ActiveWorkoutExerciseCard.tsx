@@ -255,6 +255,11 @@ interface ActiveWorkoutExerciseCardProps {
    * onUpdateProgression, renders a machine picker.
    */
   machines?: readonly GymMachineResponse[];
+  /**
+   * `machines` comes from a server read made after the form opened, so a
+   * linked machine missing from it really was deleted.
+   */
+  machinesConfirmed?: boolean;
 }
 
 /** A stored kg increment shown in the lifter's unit, trimmed for an input. */
@@ -378,6 +383,7 @@ function ActiveWorkoutExerciseCard({
   onRegisterAccessoryHandle,
   onUpdateProgression,
   machines,
+  machinesConfirmed = false,
 }: ActiveWorkoutExerciseCardProps) {
   const { t } = useTranslation();
   const readOnly = mode === 'view';
@@ -545,17 +551,25 @@ function ActiveWorkoutExerciseCard({
   const machine = exercise.machine ?? liveConfig?.machine ?? null;
   const equipmentBrand =
     exercise.equipment_brand ?? liveConfig?.equipment_brand ?? null;
-  // `machines` arrives once the list has loaded. A linked machine missing
-  // from it was deleted meanwhile: clear the link so the save isn't rejected.
-  const linkedMachineDeleted =
+  const linkedMachineMissing =
     machines != null &&
     exercise.machine_id != null &&
     !machines.some((m) => m.id === exercise.machine_id);
+  // Only a fresh list proves a deletion: clear that link so the save isn't
+  // rejected. Until then a cached list may just not know the machine yet.
+  const linkedMachineDeleted = machinesConfirmed && linkedMachineMissing;
   useEffect(() => {
     if (linkedMachineDeleted && onUpdateProgression) {
       onUpdateProgression(exercise.id, { machineId: null, machine: null });
     }
   }, [linkedMachineDeleted, onUpdateProgression, exercise.id]);
+  const machineOptions = useMemo(
+    () =>
+      linkedMachineMissing && !linkedMachineDeleted && exercise.machine
+        ? [exercise.machine, ...(machines ?? [])]
+        : [...(machines ?? [])],
+    [linkedMachineMissing, linkedMachineDeleted, exercise.machine, machines]
+  );
 
   const handleCommitProgression = useCallback(
     (patch: ExerciseProgressionPatch) => {
@@ -994,7 +1008,7 @@ function ActiveWorkoutExerciseCard({
                         defaultValue: 'No machine',
                       }),
                     },
-                    ...machines.map((option) => ({
+                    ...machineOptions.map((option) => ({
                       id: option.id,
                       title: gymMachineTitle(option),
                     })),
@@ -1008,8 +1022,9 @@ function ActiveWorkoutExerciseCard({
                           const picked =
                             option.id == null
                               ? null
-                              : (machines.find((m) => m.id === option.id) ??
-                                null);
+                              : (machineOptions.find(
+                                  (m) => m.id === option.id
+                                ) ?? null);
                           handleCommitProgression({
                             machineId: option.id,
                             machine: picked
