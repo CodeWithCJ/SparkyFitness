@@ -76,9 +76,9 @@ const DAY_PAUSE_MS = 1500;
 /**
  * Fetches and stores all-day heart rate for the calendar days
  * [startDate, endDate] in the user's timezone, one day at a time so peak
- * memory is a single day of readings. Ranges longer than MAX_INTRADAY_DAYS
- * keep only the most recent days. Returns the number of per-minute samples
- * written.
+ * memory is a single day of readings. Days after today are ignored, and
+ * ranges longer than MAX_INTRADAY_DAYS keep only the most recent days.
+ * Returns the number of per-minute samples written.
  *
  * Each day is written in merge mode over that day's window with keepLinked,
  * so the per-workout series attachHeartRateToLoggedWorkouts stores under the
@@ -96,11 +96,17 @@ export async function syncIntradayHeartRate(
   nowMs = Date.now(),
   pauseMs = DAY_PAUSE_MS
 ): Promise<number> {
-  let days = daysInRange(startDate, endDate);
+  // Drop days that have not started yet before applying the cap, so a range
+  // that runs past today cannot use up the cap with days that have no readings.
+  const today = instantToDay(nowMs, timezone);
+  const lastDay = endDate > today ? today : endDate;
+  if (startDate > lastDay) return 0;
+
+  let days = daysInRange(startDate, lastDay);
   if (days.length > MAX_INTRADAY_DAYS) {
     log(
       'warn',
-      `[googleHealthIntradayHeartRate] Range ${startDate} to ${endDate} is ${days.length} days; storing only the most recent ${MAX_INTRADAY_DAYS} for user ${userId}.`
+      `[googleHealthIntradayHeartRate] Range ${startDate} to ${lastDay} is ${days.length} days; storing only the most recent ${MAX_INTRADAY_DAYS} for user ${userId}.`
     );
     days = days.slice(-MAX_INTRADAY_DAYS);
   }

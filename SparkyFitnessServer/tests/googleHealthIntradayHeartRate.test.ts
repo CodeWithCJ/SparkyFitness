@@ -170,6 +170,28 @@ describe('syncIntradayHeartRate', () => {
     expect(calls[calls.length - 1][5]?.days).toEqual(['2026-12-06']);
   });
 
+  it('drops future days before applying the cap', async () => {
+    vi.mocked(fetchHeartRateSamples).mockResolvedValue({ dataPoints: [] });
+
+    // Runs a year past today: without trimming first, the cap would keep only
+    // future days and Dec 5-6 would never be fetched.
+    await syncIntradayHeartRate(
+      'user-1',
+      '2026-12-05',
+      '2027-12-06',
+      'Australia/Perth',
+      'token',
+      NOW,
+      0
+    );
+
+    expect(fetchHeartRateSamples).toHaveBeenCalledTimes(2);
+    const days = vi
+      .mocked(upsertSamplesByDay)
+      .mock.calls.map((call) => call[5]?.days);
+    expect(days).toEqual([['2026-12-05'], ['2026-12-06']]);
+  });
+
   it('does nothing for a range entirely in the future', async () => {
     const written = await syncIntradayHeartRate(
       'user-1',
