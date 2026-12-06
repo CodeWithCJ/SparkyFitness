@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { NumericInput } from '@/components/NumericInput';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { getNutrientMetadata } from '@/utils/nutrientUtils';
 import {
   allMacrosArePercentage,
   hasAnyGPerKgMacro,
@@ -114,12 +115,15 @@ export function MacroTargetsSection<T extends MacroEditableGoal>({
           updated.macro_reference_weight_kg = null;
         }
       } else if (nextMode === 'percentage') {
-        const currentCal = Number(prev.calories) || 0;
+        const macroCal = Math.max(
+          0,
+          (Number(prev.calories) || 0) - (Number(prev.dietary_fiber) || 0) * 2
+        );
         const estimatedPct =
-          currentCal > 0
+          macroCal > 0
             ? Math.round(
                 ((resolvedGrams[macro] * MACRO_KCAL_PER_GRAM[macro]) /
-                  currentCal) *
+                  macroCal) *
                   100
               )
             : 0;
@@ -196,10 +200,23 @@ export function MacroTargetsSection<T extends MacroEditableGoal>({
             onValueChange={(val) => {
               const num = val ?? 0;
               const kg = num > 0 ? convertWeight(num, weightUnit, 'kg') : null;
-              onUpdate((prev) => ({
-                ...prev,
-                macro_reference_weight_kg: kg,
-              }));
+              onUpdate((prev) => {
+                const updated: T = {
+                  ...prev,
+                  macro_reference_weight_kg: kg,
+                };
+                for (const key of MACRO_KEYS) {
+                  if (macroModeOf(updated, key) === 'g_per_kg') {
+                    updated[key] = resolveMacroGrams({
+                      macro: key,
+                      mode: 'g_per_kg',
+                      value: Number(updated[`${key}_g_per_kg`]) || 0,
+                      referenceWeightKg: kg,
+                    });
+                  }
+                }
+                return updated;
+              });
             }}
           />
           {refWeightKg === null && (
@@ -234,12 +251,12 @@ export function MacroTargetsSection<T extends MacroEditableGoal>({
             <div key={m} className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <Label className="text-xs">
-                  <span className="capitalize">{t(m, m)}</span> (
+                  <span>{getNutrientMetadata(m).label}</span> (
                   {modeLabels[mode]})
                 </Label>
                 <div
                   role="group"
-                  aria-label={`${t(m, m)} ${t('goals.goalsSettings.unit', 'unit')}`}
+                  aria-label={`${getNutrientMetadata(m).label} ${t('goals.goalsSettings.unit', 'unit')}`}
                   className="inline-flex rounded-md border bg-muted p-0.5"
                 >
                   {(['grams', 'percentage', 'g_per_kg'] as const).map((opt) => (
@@ -266,10 +283,25 @@ export function MacroTargetsSection<T extends MacroEditableGoal>({
                 max={mode === 'percentage' ? 100 : undefined}
                 value={inputValue}
                 onValueChange={(val) => {
-                  onUpdate((prev) => ({
-                    ...prev,
-                    [fieldKey]: val ?? 0,
-                  }));
+                  onUpdate((prev) => {
+                    const nextVal = val ?? 0;
+                    const updated: T = {
+                      ...prev,
+                      [fieldKey]: nextVal,
+                    };
+                    if (mode !== 'grams') {
+                      updated[m] = resolveMacroGrams({
+                        macro: m,
+                        mode,
+                        value: nextVal,
+                        calories: Number(prev.calories) || 0,
+                        dietaryFiber: Number(prev.dietary_fiber) || 0,
+                        referenceWeightKg:
+                          prev.macro_reference_weight_kg ?? latestWeightKg,
+                      });
+                    }
+                    return updated;
+                  });
                 }}
               />
               {mode !== 'grams' && (

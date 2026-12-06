@@ -27,8 +27,18 @@ function applyPresetMacroModes(presetData: Record<string, unknown>) {
     presetData.calories !== undefined &&
     Number.isFinite(calories);
   const dietaryFiber = Number(presetData.dietary_fiber) || 0;
-  const refWeightKg = Number(presetData.macro_reference_weight_kg);
-  const hasRefWeight = Number.isFinite(refWeightKg) && refWeightKg > 0;
+  const rawRefWeightKg = Number(presetData.macro_reference_weight_kg);
+  const hasRefWeight = Number.isFinite(rawRefWeightKg) && rawRefWeightKg > 0;
+  const refWeightKg = hasRefWeight
+    ? Math.round(rawRefWeightKg * 100) / 100
+    : NaN;
+  if (hasRefWeight && refWeightKg > 9999.99) {
+    const err = new Error(
+      'macro_reference_weight_kg must be between 0 and 9999.99.'
+    ) as Error & { statusCode?: number };
+    err.statusCode = 400;
+    throw err;
+  }
   let anyGPerKg = false;
 
   const isPresentNumber = (v: unknown) =>
@@ -51,12 +61,21 @@ function applyPresetMacroModes(presetData: Record<string, unknown>) {
       }
       presetData[`${macro}_g_per_kg`] = null;
     } else if (isPresentNumber(gPerKg) && Number(gPerKg) >= 0) {
+      const roundedRate = Math.round(Number(gPerKg) * 1000) / 1000;
+      if (roundedRate > 999.999) {
+        const err = new Error(
+          'g/kg macro rate must be between 0 and 999.999.'
+        ) as Error & { statusCode?: number };
+        err.statusCode = 400;
+        throw err;
+      }
       anyGPerKg = true;
+      presetData[`${macro}_g_per_kg`] = roundedRate;
       if (hasRefWeight) {
         presetData[macro] = resolveMacroGrams({
           macro,
           mode: 'g_per_kg',
-          value: Number(gPerKg),
+          value: roundedRate,
           referenceWeightKg: refWeightKg,
         });
       }

@@ -168,12 +168,15 @@ async function getUserGoalsForRange(
     activityAccess.actorUserId ??
     dbContextStorage.getStore()?.authenticatedUserId ??
     userId;
-  let includeMacroCheckin = false;
+  const includeMacroCheckin =
+    activityAccess.includeCheckin ??
+    (actorUserId === userId
+      ? true
+      : await canAccessUserData(userId, 'checkin_read', actorUserId));
   if (adjust && userPreferences) {
     let anyAdaptiveDay = false;
     let anyDeviceProjectionDay = false;
     let anyExerciseMacroDay = false;
-    let anyWeighInMacroDay = false;
     for (
       let day = parseISO(startDate);
       !isAfter(day, end);
@@ -182,17 +185,11 @@ async function getUserGoalsForRange(
       const dayPreferences = preferencesOn(format(day, 'yyyy-MM-dd'));
       const adjustmentMode = dayPreferences?.calorie_goal_adjustment_mode;
       anyExerciseMacroDay ||= !!dayPreferences?.adjust_macros_with_exercise;
-      anyWeighInMacroDay ||= !!dayPreferences?.auto_update_macros_with_weigh_in;
       anyAdaptiveDay ||=
         adjustmentMode === 'adaptive' ||
         dayPreferences?.goal_mode_calculation_method === 'adaptive';
       anyDeviceProjectionDay ||=
         adjustmentMode === 'tdee' || adjustmentMode === 'smart';
-    }
-    if (anyExerciseMacroDay || anyWeighInMacroDay) {
-      includeMacroCheckin =
-        activityAccess.includeCheckin ??
-        (await canAccessUserData(userId, 'checkin_read', actorUserId));
     }
     if (anyExerciseMacroDay) {
       activityCaloriesByDate = await getAdaptiveActivityCalories(
@@ -639,6 +636,16 @@ async function getUserGoalsForRange(
       }
     }
 
+    if (!includeMacroCheckin) {
+      processedGoals = {
+        ...processedGoals,
+        protein_g_per_kg: null,
+        carbs_g_per_kg: null,
+        fat_g_per_kg: null,
+        macro_reference_weight_kg: null,
+      };
+    }
+
     result[dateStr] = processedGoals;
     cursor = addDays(cursor, 1);
   }
@@ -764,12 +771,33 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
     const cleanedProteinPct = cleanNumber(p_protein_percentage, true);
     const cleanedCarbsPct = cleanNumber(p_carbs_percentage, true);
     const cleanedFatPct = cleanNumber(p_fat_percentage, true);
+    const roundGPerKg = (val: number | null) =>
+      val === null ? null : Math.round(val * 1000) / 1000;
     const cleanedProteinGPerKg =
-      cleanedProteinPct !== null ? null : cleanNumber(p_protein_g_per_kg, true);
+      cleanedProteinPct !== null
+        ? null
+        : roundGPerKg(cleanNumber(p_protein_g_per_kg, true));
     const cleanedCarbsGPerKg =
-      cleanedCarbsPct !== null ? null : cleanNumber(p_carbs_g_per_kg, true);
+      cleanedCarbsPct !== null
+        ? null
+        : roundGPerKg(cleanNumber(p_carbs_g_per_kg, true));
     const cleanedFatGPerKg =
-      cleanedFatPct !== null ? null : cleanNumber(p_fat_g_per_kg, true);
+      cleanedFatPct !== null
+        ? null
+        : roundGPerKg(cleanNumber(p_fat_g_per_kg, true));
+    for (const rate of [
+      cleanedProteinGPerKg,
+      cleanedCarbsGPerKg,
+      cleanedFatGPerKg,
+    ]) {
+      if (rate !== null && (rate < 0 || rate > 999.999)) {
+        const err = new Error(
+          'g/kg macro rate must be between 0 and 999.999.'
+        ) as Error & { statusCode?: number };
+        err.statusCode = 400;
+        throw err;
+      }
+    }
     let refWeightKg = cleanNumber(p_macro_reference_weight_kg, true);
     const anyGPerKg =
       cleanedProteinGPerKg !== null ||
@@ -786,6 +814,15 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
     }
     if (!anyGPerKg) {
       refWeightKg = null;
+    } else if (refWeightKg !== null) {
+      refWeightKg = Math.round(refWeightKg * 100) / 100;
+      if (refWeightKg <= 0 || refWeightKg > 9999.99) {
+        const err = new Error(
+          'macro_reference_weight_kg must be between 0 and 9999.99.'
+        ) as Error & { statusCode?: number };
+        err.statusCode = 400;
+        throw err;
+      }
     }
 
     const resolveOneMacro = (

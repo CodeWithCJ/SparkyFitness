@@ -433,9 +433,6 @@ const CalculationSettings = () => {
       }
       setAdaptiveActivitySeparate(contextAdaptiveActivitySeparate ?? false);
       setAdjustMacrosWithExercise(contextAdjustMacrosWithExercise ?? false);
-      setAutoUpdateMacrosWithWeighIn(
-        contextAutoUpdateMacrosWithWeighIn ?? false
-      );
       if (contextGoalModeCustomPercentage !== undefined) {
         setGoalModeCustomPercentage(contextGoalModeCustomPercentage);
         setCustomPercentageInput(String(contextGoalModeCustomPercentage));
@@ -459,6 +456,10 @@ const CalculationSettings = () => {
       setIsLoading(false);
     }
   );
+
+  useOnChange([contextAutoUpdateMacrosWithWeighIn], () => {
+    setAutoUpdateMacrosWithWeighIn(contextAutoUpdateMacrosWithWeighIn ?? false);
+  });
 
   useOnChange([contextGoalModeWeeklyChangeKg], () => {
     if (contextGoalModeWeeklyChangeKg !== undefined) {

@@ -1,7 +1,14 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
+import { formatLocalizedNumber } from '../localization';
 import FormInput from '../components/FormInput';
 import FormScreenChrome from '../components/FormScreenChrome';
 import GoalPresetsSection from '../components/GoalPresetsSection';
@@ -388,6 +395,20 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
     if (!kg || kg <= 0) return '';
     return String(Math.round(weightFromKg(kg, weightUnit) * 10) / 10);
   });
+  const prevWeightUnitRef = useRef<'kg' | 'lbs'>(weightUnit);
+  useEffect(() => {
+    const prevUnit = prevWeightUnitRef.current;
+    if (prevUnit === weightUnit) return;
+    prevWeightUnitRef.current = weightUnit;
+    setRefWeightDraft((current) => {
+      const parsed = parseDraft(current);
+      if (!current.trim() || !Number.isFinite(parsed) || parsed <= 0) {
+        return current;
+      }
+      const kg = weightToKg(parsed, prevUnit);
+      return String(Math.round(weightFromKg(kg, weightUnit) * 10) / 10);
+    });
+  }, [weightUnit]);
   const { isConnected } = useServerConnection();
   const { customNutrients } = useCustomNutrients({ enabled: isConnected });
   const [initialCustomDrafts, setInitialCustomDrafts] = useState(() =>
@@ -586,6 +607,12 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
   const buildGoals = useCallback((): DailyGoals | null => {
     const next: DailyGoals = { ...base };
     for (const field of ALL_FIELDS) {
+      if (
+        (field === 'protein' || field === 'carbs' || field === 'fat') &&
+        macroModes[field] !== 'grams'
+      ) {
+        continue;
+      }
       // Leave untouched fields exactly as the server returned them, so an
       // unset goal (null/absent) is not saved back as 0.
       if (drafts[field] === initialDrafts[field]) continue;
@@ -1078,10 +1105,11 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
     if (nextMode === 'grams') {
       setDrafts((prev) => ({ ...prev, [macro]: String(currentGrams) }));
     } else if (nextMode === 'percentage') {
+      const macroCal = Math.max(0, cal - fiberNum * 2);
       const est =
-        cal > 0
+        macroCal > 0
           ? Math.round(
-              ((currentGrams * MACRO_KCAL_PER_GRAM[macro]) / cal) * 100
+              ((currentGrams * MACRO_KCAL_PER_GRAM[macro]) / macroCal) * 100
             )
           : 0;
       setMacroModeDrafts((prev) => ({ ...prev, [macro]: String(est) }));
@@ -1166,7 +1194,7 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
                 }
               }}
               keyboardType="decimal-pad"
-              accessibilityLabel={labels[field]}
+              accessibilityLabel={fieldLabel}
               testID={`goal-input-${field}`}
             />
           )}
@@ -1174,7 +1202,7 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
             <Text className="text-xs text-text-secondary">
               {t('goals.goalsSettings.calculatedMacroGrams', {
                 defaultValue: '= {{grams}} g',
-                grams: previewGrams,
+                grams: formatLocalizedNumber(previewGrams),
               })}
             </Text>
           )}
@@ -1318,9 +1346,10 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
               >
                 {t('goals.goalsSettings.useLatestWeighIn', {
                   defaultValue: 'Use latest ({{weight}} {{unit}})',
-                  weight:
+                  weight: formatLocalizedNumber(
                     Math.round(weightFromKg(latestWeightKg, weightUnit) * 10) /
-                    10,
+                      10
+                  ),
                   unit: weightUnit,
                 })}
               </Button>
