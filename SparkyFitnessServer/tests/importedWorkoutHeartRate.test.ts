@@ -361,7 +361,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
       userId,
       '2026-11-19',
       '2026-11-26',
-      NOW
+      { nowMs: NOW }
     );
 
     expect(attached).toBe(1);
@@ -384,12 +384,45 @@ describe('attachHeartRateToImportedWorkouts', () => {
     const call = vi.mocked(
       exerciseEntryService.attachWatchTelemetryToExerciseEntry
     ).mock.calls[0]!;
+    // A sync writes as the owner.
+    expect(call[1]).toBe(userId);
     expect(call[2]).toBe('entry-owner');
     expect(call[3]).toHaveLength(14);
     expect(call[3]![0]).toEqual({ t: '2026-11-25T12:16:00.000Z', bpm: 115 });
     // No calories: they stay as imported.
     expect(call[4]).toBeUndefined();
     expect(call[9]).toBe('SparkyFitness Mobile');
+  });
+
+  it('writes as the delegate whose upload started it, reading as the owner', async () => {
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
+      session(),
+    ]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([
+      bucket(
+        'SparkyFitness Mobile',
+        perMinute('2026-11-25T12:00:00Z', '2026-11-25T12:40:00Z')
+      ),
+    ]);
+
+    await attachHeartRateToImportedWorkouts(
+      userId,
+      '2026-11-25',
+      '2026-11-25',
+      {
+        actingUserId: 'delegate-1',
+        nowMs: NOW,
+      }
+    );
+
+    const write = vi.mocked(
+      exerciseEntryService.attachWatchTelemetryToExerciseEntry
+    ).mock.calls[0]!;
+    expect(write[0]).toBe(userId);
+    expect(write[1]).toBe('delegate-1');
+    const read = vi.mocked(getHealthMetricSamples).mock.calls[0]!;
+    expect(read[0]).toBe(userId);
+    expect(read[1]).toBe(userId);
   });
 
   it('looks up which tagged entries still exist, by uuid only', async () => {
@@ -412,7 +445,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
       userId,
       '2026-11-25',
       '2026-11-25',
-      NOW
+      { nowMs: NOW }
     );
 
     expect(getExistingExerciseEntryIds).toHaveBeenCalledWith(userId, [live]);
@@ -452,7 +485,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
       userId,
       '2026-11-23',
       '2026-11-23',
-      NOW
+      { nowMs: NOW }
     );
 
     expect(getImportedSessionsWithoutHeartRate).toHaveBeenCalledWith(
@@ -488,7 +521,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
       userId,
       '2026-11-25',
       '2026-11-25',
-      NOW
+      { nowMs: NOW }
     );
 
     const calls = vi.mocked(
@@ -523,7 +556,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
       userId,
       '2026-11-25',
       '2026-11-25',
-      NOW
+      { nowMs: NOW }
     );
 
     expect(attached).toBe(1);
@@ -548,7 +581,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
       userId,
       '2026-01-01',
       '2026-11-25',
-      NOW
+      { nowMs: NOW }
     );
 
     const ranges = vi
@@ -579,7 +612,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
       userId,
       '2026-01-01',
       '2026-11-25',
-      NOW
+      { nowMs: NOW }
     );
 
     expect(getHealthMetricSamples).toHaveBeenCalledTimes(1);
@@ -598,7 +631,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
       userId,
       '2026-11-25',
       '2026-11-25',
-      NOW
+      { nowMs: NOW }
     );
 
     expect(getHealthMetricSamples).not.toHaveBeenCalled();
@@ -623,13 +656,13 @@ describe('attachHeartRateToImportedWorkouts', () => {
       userId,
       '2026-11-25',
       '2026-11-25',
-      NOW
+      { nowMs: NOW }
     );
     const secondPass = attachHeartRateToImportedWorkouts(
       userId,
       '2026-11-26',
       '2026-11-26',
-      NOW
+      { nowMs: NOW }
     );
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(order).toEqual(['start 2026-11-22']);
@@ -662,7 +695,9 @@ describe('attachHeartRateToImportedWorkouts', () => {
     );
 
     const passes = ['user-a', 'user-b', 'user-c'].map((user) =>
-      attachHeartRateToImportedWorkouts(user, '2026-11-25', '2026-11-25', NOW)
+      attachHeartRateToImportedWorkouts(user, '2026-11-25', '2026-11-25', {
+        nowMs: NOW,
+      })
     );
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(getImportedSessionsWithoutHeartRate).toHaveBeenCalledTimes(2);
@@ -682,7 +717,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
       userId,
       '2026-11-25',
       '2026-11-25',
-      NOW
+      { nowMs: NOW }
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(getImportedSessionsWithoutHeartRate).not.toHaveBeenCalled();
@@ -698,7 +733,9 @@ describe('attachHeartRateToImportedWorkouts', () => {
     vi.mocked(isShuttingDown).mockReturnValueOnce(true);
 
     await expect(
-      attachHeartRateToImportedWorkouts(userId, '2026-11-25', '2026-11-25', NOW)
+      attachHeartRateToImportedWorkouts(userId, '2026-11-25', '2026-11-25', {
+        nowMs: NOW,
+      })
     ).resolves.toBe(0);
     expect(getImportedSessionsWithoutHeartRate).not.toHaveBeenCalled();
   });
@@ -711,7 +748,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
       userId,
       '2026-11-25',
       '2026-11-25',
-      NOW
+      { nowMs: NOW }
     );
 
     // Back in the pool, the connection would keep the lock.
@@ -722,7 +759,9 @@ describe('attachHeartRateToImportedWorkouts', () => {
     vi.mocked(getSystemClient).mockRejectedValueOnce(new Error('pool closed'));
 
     await expect(
-      attachHeartRateToImportedWorkouts(userId, '2026-11-25', '2026-11-25', NOW)
+      attachHeartRateToImportedWorkouts(userId, '2026-11-25', '2026-11-25', {
+        nowMs: NOW,
+      })
     ).resolves.toBe(0);
     expect(log).toHaveBeenCalledWith(
       'warn',
@@ -739,7 +778,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
       userId,
       '2026-11-25',
       '2026-11-25',
-      Date.parse('2026-11-25T12:20:00Z')
+      { nowMs: Date.parse('2026-11-25T12:20:00Z') }
     );
 
     expect(attached).toBe(0);
@@ -753,7 +792,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
         userId,
         '2026-11-25',
         '2026-11-25',
-        NOW
+        { nowMs: NOW }
       )
     ).toBe(0);
     expect(getHealthMetricSamples).not.toHaveBeenCalled();
@@ -767,7 +806,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
         userId,
         '2026-11-25',
         '2026-11-25',
-        NOW
+        { nowMs: NOW }
       )
     ).toBe(0);
     expect(
@@ -781,7 +820,9 @@ describe('attachHeartRateToImportedWorkouts', () => {
     );
 
     await expect(
-      attachHeartRateToImportedWorkouts(userId, '2026-11-25', '2026-11-25', NOW)
+      attachHeartRateToImportedWorkouts(userId, '2026-11-25', '2026-11-25', {
+        nowMs: NOW,
+      })
     ).resolves.toBe(0);
     expect(log).toHaveBeenCalledWith(
       'warn',
@@ -809,7 +850,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
         userId,
         '2026-11-25',
         '2026-11-25',
-        NOW
+        { nowMs: NOW }
       )
     ).toBe(1);
   });

@@ -2,7 +2,9 @@
  * The imported-workout heart rate fill against a real database. The fill
  * reads its candidate workouts before it locks one, so the write itself has
  * to recheck, under the entry's row lock, that the workout's session still has
- * no heart rate: one entered by hand meanwhile must be kept.
+ * no heart rate: one entered by hand meanwhile must be kept. A pass started
+ * by a delegate's upload writes as that delegate, so row-level security
+ * checks their own grant at the write.
  *
  * Skipped unless a test database is reachable.
  */
@@ -12,6 +14,8 @@ import pg from 'pg';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { endPool } from '../db/poolManager.js';
 import exerciseEntryService from '../services/exerciseEntryService.js';
+import { upsertSamplesByDay } from '../services/healthMetricSampleWriter.js';
+import { attachHeartRateToImportedWorkouts } from '../services/importedWorkoutHeartRate.js';
 
 function ownerClient() {
   return new pg.Client({
@@ -55,6 +59,7 @@ const READINGS = Array.from({ length: 14 }, (_, minute) => ({
 describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
   let db: pg.Client;
   const userId = randomUUID();
+  const delegateId = randomUUID();
 
   /** A Liftosaur session of two exercises; returns [timed, other]. */
   const insertSession = async (): Promise<[string, string]> => {
@@ -114,6 +119,23 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
       'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
       [userId, `imported-hr-${userId}@example.test`]
     );
+    await db.query(
+      'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
+      [delegateId, `imported-hr-delegate-${delegateId}@example.test`]
+    );
+    // What a delegate needs to upload readings and have workouts filled.
+    await db.query(
+      `INSERT INTO public.family_access
+         (owner_user_id, family_user_id, family_email, access_permissions,
+          is_active, status)
+       VALUES ($1, $2, $3, $4::jsonb, true, 'active')`,
+      [
+        userId,
+        delegateId,
+        `imported-hr-delegate-${delegateId}@example.test`,
+        JSON.stringify({ can_manage_diary: true, can_manage_checkin: true }),
+      ]
+    );
   });
 
   afterAll(async () => {
@@ -128,7 +150,13 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
       'DELETE FROM public.exercise_preset_entries WHERE user_id = $1',
       [userId]
     );
-    await db.query('DELETE FROM public."user" WHERE id = $1', [userId]);
+    await db.query(
+      'DELETE FROM public.family_access WHERE owner_user_id = $1',
+      [userId]
+    );
+    await db.query('DELETE FROM public."user" WHERE id = ANY($1::uuid[])', [
+      [userId, delegateId],
+    ]);
     await db.end();
     await endPool();
   });
@@ -168,5 +196,63 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
 
     expect(await fill(timed)).toBe(false);
     expect((await heartRate(timed)).avg).toBeNull();
+  });
+
+  describe('a pass started by a delegate', () => {
+    const seedReadings = () =>
+      upsertSamplesByDay(
+        userId,
+        userId,
+        'heart_rate',
+        'Fitbit',
+        READINGS.map((reading) => ({
+          entry_date: reading.t.slice(0, 10),
+          timestamp: new Date(reading.t),
+          bpm: reading.bpm,
+        })),
+        { mode: 'replace' }
+      );
+    const passAs = (actingUserId: string) =>
+      attachHeartRateToImportedWorkouts(userId, '2026-11-25', '2026-11-25', {
+        actingUserId,
+        nowMs: Date.parse('2026-11-26T12:00:00Z'),
+      });
+    const clearSessions = async () => {
+      await db.query('DELETE FROM public.exercise_entries WHERE user_id = $1', [
+        userId,
+      ]);
+      await db.query(
+        'DELETE FROM public.exercise_preset_entries WHERE user_id = $1',
+        [userId]
+      );
+    };
+
+    it('fills the workout with diary access', async () => {
+      await clearSessions();
+      await seedReadings();
+      const [timed] = await insertSession();
+
+      expect(await passAs(delegateId)).toBe(1);
+      expect((await heartRate(timed)).avg).toBe(117);
+    });
+
+    it('writes nothing once the grant is revoked', async () => {
+      await clearSessions();
+      await seedReadings();
+      const [timed] = await insertSession();
+      await db.query(
+        'UPDATE public.family_access SET is_active = false WHERE owner_user_id = $1',
+        [userId]
+      );
+      try {
+        expect(await passAs(delegateId)).toBe(0);
+        expect((await heartRate(timed)).avg).toBeNull();
+      } finally {
+        await db.query(
+          'UPDATE public.family_access SET is_active = true WHERE owner_user_id = $1',
+          [userId]
+        );
+      }
+    });
   });
 });

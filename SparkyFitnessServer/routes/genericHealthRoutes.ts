@@ -244,7 +244,11 @@ async function fillImportedWorkoutHeartRate(
     const earliest = addDays(lastDay, -(UPLOAD_FILL_DAYS - 1));
     const firstDay =
       compareDays(sorted[0]!, earliest) < 0 ? earliest : sorted[0]!;
-    await attachHeartRateToImportedWorkouts(userId, firstDay, lastDay);
+    // Written as the actor, so a delegate's own access is checked at the
+    // write, not only here before the pass (which can wait for another).
+    await attachHeartRateToImportedWorkouts(userId, firstDay, lastDay, {
+      actingUserId: actorUserId,
+    });
   } catch (error) {
     log(
       'warn',

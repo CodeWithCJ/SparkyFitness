@@ -300,16 +300,24 @@ async function withUserLock(
  * so two overlapping passes could give one reading to two workouts; a user's
  * passes therefore run one after another under an advisory lock, and each
  * reads what the one before it stored.
+ *
+ * `actingUserId` is who the workouts are written as: the delegate whose
+ * upload started the pass, so the database checks their own access when the
+ * write happens (a grant revoked while the pass waited stops it). Syncs run
+ * as the owner. Candidates and readings are always read as the owner.
  */
 export async function attachHeartRateToImportedWorkouts(
   userId: string,
   startDate: string,
   endDate: string,
-  nowMs = Date.now()
+  {
+    actingUserId = userId,
+    nowMs = Date.now(),
+  }: { actingUserId?: string; nowMs?: number } = {}
 ): Promise<number> {
   try {
     const attached = await withUserLock(userId, () =>
-      attachOnce(userId, startDate, endDate, nowMs)
+      attachOnce(userId, actingUserId, startDate, endDate, nowMs)
     );
     if (attached === null) {
       log(
@@ -362,6 +370,7 @@ export function chunkByStorageDays(
 
 async function attachOnce(
   userId: string,
+  actingUserId: string,
   startDate: string,
   endDate: string,
   nowMs: number
@@ -427,7 +436,7 @@ async function attachOnce(
     let attached = 0;
     for (const chunk of chunkByStorageDays(timed)) {
       if (isShuttingDown()) break;
-      attached += await attachChunk(userId, chunk, claimed);
+      attached += await attachChunk(userId, actingUserId, chunk, claimed);
     }
     if (attached > 0) {
       log(
@@ -448,6 +457,7 @@ async function attachOnce(
 /** Reads one chunk's readings and attaches them; they are dropped on return. */
 async function attachChunk(
   userId: string,
+  actingUserId: string,
   chunk: readonly TimedSession[],
   claimed: Set<string>
 ): Promise<number> {
@@ -499,7 +509,7 @@ async function attachChunk(
       const written =
         await exerciseEntryService.attachWatchTelemetryToExerciseEntry(
           userId,
-          userId,
+          actingUserId,
           session.id,
           source.during,
           undefined,

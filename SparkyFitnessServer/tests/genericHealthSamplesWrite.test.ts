@@ -193,7 +193,8 @@ describe('POST /api/generic-health/samples', () => {
       expect(attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
         'user-1',
         '2026-10-28',
-        '2026-10-29'
+        '2026-10-29',
+        { actingUserId: 'user-1' }
       )
     );
   });
@@ -212,7 +213,7 @@ describe('POST /api/generic-health/samples', () => {
     expect(attachHeartRateToImportedWorkouts).not.toHaveBeenCalled();
   });
 
-  it('fills workouts for a delegate with diary access', async () => {
+  it('fills workouts for a delegate with diary access, written as the delegate', async () => {
     actorState.originalUserId = 'delegate-1';
 
     await request(app).post('/api/generic-health/samples').send(heartRateBody);
@@ -221,7 +222,8 @@ describe('POST /api/generic-health/samples', () => {
       expect(attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
         'user-1',
         '2026-10-28',
-        '2026-10-28'
+        '2026-10-28',
+        { actingUserId: 'delegate-1' }
       )
     );
   });
@@ -259,7 +261,8 @@ describe('POST /api/generic-health/samples', () => {
       expect(attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
         'user-1',
         '2026-09-28',
-        '2026-10-28'
+        '2026-10-28',
+        { actingUserId: 'user-1' }
       )
     );
   });
