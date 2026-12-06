@@ -1157,7 +1157,7 @@
       "title": "Прогрессия",
       "manualOff": "Вручную (выключено)",
       "fixedSummary": "Фиксированная цель · +{{value}} {{unit}}",
-      "stepLoadSummary": "Ступенчатая нагрузка · {{reps}} повт. · +{{value}} повт.",
+      "stepLoadSummary": "Ступенчатая нагрузка · {{reps}} повт. · +{{value}} повторов",
       "repGoalSummary": "Цель повторений · {{reps}} повт. · +{{value}} {{unit}}",
       "overloadMode": "Режим прогрессии нагрузки",
       "modeRepGoal": "Цель повторений",
@@ -1356,7 +1356,6 @@
     "watchRunLiveJumpRope": "Прыжки со скакалкой на часах",
     "watchWalkLive": "Ходьба на часах",
     "allergenSettings": "Аллергены",
-    "runProgramCalendar": "Календарь программы",
     "runProgramEdit": "Изменить план",
     "runProgramNew": "Новый план",
     "runProgramRace": "Запланировать забег",
@@ -1900,9 +1899,7 @@
     "duckMusicSubtitle": "Ненадолго снижать громкость музыки из других приложений при звуковом сигнале или голосовой подсказке тренировки.",
     "duckMusicAccessibility": "Приглушать музыку во время подсказок",
     "warmupCalculator": "Калькулятор разминки",
-    "warmupCalculatorSubtitle": "Схема увеличения веса и его округление для разминочных подходов, добавляемых к упражнению.",
-    "nowCard": "Карточка текущего подхода",
-    "nowCardSubtitle": "Закрепляет текущий подход над списком упражнений: крупная цель, фото упражнения, следующий шаг и кнопка «Сменить», чтобы сначала выполнить другое упражнение."
+    "warmupCalculatorSubtitle": "Схема увеличения веса и его округление для разминочных подходов, добавляемых к упражнению."
   },
   "restPeriod": {
     "title": "Период отдыха",
@@ -2330,10 +2327,6 @@
     "title": {
       "wellness": "Настройки самочувствия",
       "cyclePregnancy": "Менструальный цикл и беременность"
-    },
-    "enable": {
-      "title": "Включить отслеживание менструального цикла и беременности",
-      "subtitle": "Включите ведение журнала, прогнозы и историю"
     },
     "groups": {
       "features": "Настройка функций",
@@ -6331,15 +6324,12 @@
   "plates": {
     "plateWeight": "Вес",
     "barName": "Название",
-    "manage": "Управление",
     "removeBarShort": "Удалить",
     "barWeightUnit": "Вес ({{unit}})",
     "title": "Диски и грифы",
     "calculatorTitle": "Калькулятор дисков",
     "enterWeight": "Сначала укажите вес для подхода.",
     "collarsWeight": "замки {{weight}} {{unit}}",
-    "loadSummary": "{{perSide}} {{unit}} с каждой стороны · всего {{total}} {{unit}}",
-    "cannotLoad": "Из ваших дисков нельзя собрать ровно {{weight}} {{unit}}.",
     "nearestBelow": "Ближайший меньший вес: {{weight}} {{unit}}",
     "nearestAbove": "Ближайший больший вес: {{weight}} {{unit}}",
     "shortBy": "До цели не хватает {{diff}} {{unit}}",
@@ -6367,7 +6357,6 @@
     "collarWeight": "Вес одного замка ({{unit}})",
     "resetToStandard": "Восстановить стандартный набор",
     "invalid": "Проверьте вес и пары: в весе не более 3 знаков после запятой, каждый вес диска указан один раз, число пар — целое до 20.",
-    "dismiss": "Закрыть калькулятор дисков",
     "startFrom": "Начать с",
     "fewerPairs": "Меньше пар по {{weight}}",
     "morePairs": "Больше пар по {{weight}}",
@@ -6388,10 +6377,6 @@
     "graphicNotExact": "Из ваших дисков нельзя собрать ровно {{weight}} {{unit}}.",
     "graphicNearest": "Диски: ближайший вес {{weight}} {{unit}}",
     "graphicBelowBar": "Диски: целевой вес меньше веса грифа",
-    "targetWeight": "Целевой вес: {{weight}} {{unit}}",
-    "availableEquipment": "Доступное оборудование",
-    "platesUnit": "Диски ({{unit}})",
-    "barUnit": "Гриф ({{unit}})",
     "calculatorShort": "Калькулятор",
     "barCard": "Гриф {{number}}: {{name}}"
   },
@@ -7349,8 +7334,8 @@
     "stageLight": "Лёгкий",
     "tooltip": "{{value}} · {{date}}",
     "averages": "Средние за период",
-    "noChange": "Без изменений относительно предыдущих {{days}} дн.",
-    "changeHint": "{{change}} относительно предыдущих {{days}} дн.",
+    "noChange": "Без изменений относительно предыдущих {{days}} дней",
+    "changeHint": "{{change}} относительно предыдущих {{days}} дней",
     "routine": "Режим",
     "efficiency": "Эффективность сна",
     "efficiencyHint": "Доля времени сна во времени, проведённом в постели",
@@ -7572,13 +7557,6 @@
         "miles": "мили"
       },
       "pickDate": "Выберите дату"
-    },
-    "monthGrid": {
-      "previous": "Предыдущий месяц",
-      "next": "Следующий месяц"
-    },
-    "calendarScreen": {
-      "today": "Сегодня"
     },
     "detail": {
       "runTime": "Бег",
@@ -7805,5 +7783,32 @@
   },
   "workoutEffort": {
     "value": "{{rating}}/10"
+  },
+  "recipeImport": {
+    "inactive": "Неактивный",
+    "inactiveManagement": "Активируйте этого провайдера в настройках, чтобы импортировать рецепты. Сохранёнными вариантами по-прежнему можно управлять здесь.",
+    "syncEnergy": "Энергия",
+    "syncProtein": "Белок",
+    "syncCarbs": "Углеводы",
+    "syncFat": "Жиры",
+    "syncSaturatedFat": "Насыщенные жиры",
+    "syncTransFat": "Трансжиры",
+    "syncUnsaturatedFat": "Ненасыщенные жиры",
+    "syncCholesterol": "Холестерин",
+    "syncSodium": "Натрий",
+    "syncFiber": "Пищевые волокна",
+    "syncSugars": "Сахара",
+    "syncPotassium": "Калий",
+    "syncVitaminA": "Витамин А",
+    "syncVitaminC": "Витамин C",
+    "syncCalcium": "Кальций",
+    "syncIron": "Железо",
+    "syncCaffeine": "Кофеин",
+    "syncAlcohol": "Алкоголь",
+    "syncWater": "Вода",
+    "syncSavedValues": "Это сохранённые значения ингредиентов. Чтобы применить исправление из базы продуктов, замените затронутый ингредиент на его исправленный вариант, проверьте показатели и затем сохраните блюдо.",
+    "syncSavedAt": "Последнее сохранение: {{date}}",
+    "syncSavedAtUnknown": "Последнее сохраненное время недоступно.",
+    "syncSkippedUnknown": "Пропущено: не известное значение ингредиента."
   }
 }

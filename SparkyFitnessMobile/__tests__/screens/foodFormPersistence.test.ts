@@ -79,9 +79,7 @@ describe('confirmSyncPastEntries', () => {
       void confirmSyncPastEntries();
 
       expect(spy).toHaveBeenCalled();
-      expect(buttons().find((b) => b.style === 'cancel')?.text).toBe(
-        "Don't Update"
-      );
+      expect(buttons().find((b) => b.style === 'cancel')?.text).toBe('No');
     });
 
     it('stays a two-way choice', () => {
@@ -98,7 +96,7 @@ describe('confirmSyncPastEntries', () => {
       const result = confirmSyncPastEntries();
 
       buttons()
-        .find((b) => b.text === 'Update')
+        .find((b) => b.text === 'Yes')
         ?.onPress?.();
       await expect(result).resolves.toBe('nutrition');
     });
@@ -108,7 +106,7 @@ describe('confirmSyncPastEntries', () => {
       const result = confirmSyncPastEntries();
 
       buttons()
-        .find((b) => b.text === "Don't Update")
+        .find((b) => b.text === 'No')
         ?.onPress?.();
       await expect(result).resolves.toBe('none');
     });
@@ -221,8 +219,8 @@ describe('confirmVariantOverwrite', () => {
     expect(message).not.toContain('unitLabel');
     expect(buttons.map((button) => button.text)).toEqual([
       'Cancel',
-      'Save as new',
-      'Update existing',
+      'Add as new serving',
+      'Update saved serving',
     ]);
 
     buttons[1].onPress?.();

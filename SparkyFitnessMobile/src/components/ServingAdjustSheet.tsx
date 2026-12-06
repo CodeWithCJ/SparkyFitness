@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import { View, Text } from 'react-native';
 import Button from './ui/Button';
-import { useSheetBackdrop } from './ui/sheetChrome';
+import { useSheetBackdrop, useSheetEdgeInsets } from './ui/sheetChrome';
 import {
   BottomSheetModal,
   BottomSheetView,
@@ -33,6 +33,7 @@ const ServingAdjustSheet = forwardRef<
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const { sheetStyle } = useSheetEdgeInsets();
   const [entry, setEntry] = useState<FoodEntry | null>(null);
   const [quantityText, setQuantityText] = useState('0');
   const [surfaceBg, textMuted] = useCSSVariable([
@@ -50,6 +51,11 @@ const ServingAdjustSheet = forwardRef<
     entryId: entry?.id ?? '',
     entryDate: entry?.entry_date ?? '',
     onSuccess: () => {
+      invalidateCache();
+      bottomSheetRef.current?.dismiss();
+    },
+    // Kept on the phone: the day is re-read with the new amount on it.
+    onKeptOnPhone: () => {
       invalidateCache();
       bottomSheetRef.current?.dismiss();
     },
@@ -109,6 +115,7 @@ const ServingAdjustSheet = forwardRef<
   return (
     <BottomSheetModal
       ref={bottomSheetRef}
+      style={sheetStyle}
       enableDynamicSizing
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"

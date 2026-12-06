@@ -1,6 +1,7 @@
 import { Alert, AppState, Linking, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
 import Toast from 'react-native-toast-message';
 import { addLog } from './LogService';
 import {
@@ -9,6 +10,8 @@ import {
   MOOD_CHECKIN_KIND,
   ORAL_CARE_REMINDER_KIND,
 } from '../utils/checkinReminderTimes';
+import { CHALLENGE_WEEK_LEADER_KIND } from '../utils/challenges';
+import { IMMUNIZATION_REMINDER_KIND } from '../utils/immunizationReminders';
 import i18n from '../localization/i18n';
 import { fireSuccessHaptic } from './haptics';
 import {
@@ -24,11 +27,18 @@ import {
 
 const CHANNEL_ID = 'workout-timer';
 const FASTING_CHANNEL_ID = 'fasting';
+/** Marks the fasting goal and pre-goal alerts, so turning Fasting off can
+ * clear every one already shown (#3487). */
+const FASTING_GOAL_ALERT_KIND = 'fasting-goal';
 const HYDRATION_CHANNEL_ID = 'hydration';
 export const MOOD_CHECKIN_CHANNEL_ID = 'mood-checkin';
 export const ORAL_CARE_CHANNEL_ID = 'oral-care';
+export const IMMUNIZATION_CHANNEL_ID = 'immunizations';
 const MINDFULNESS_CHANNEL_ID = 'mindfulness';
 export const MEDICATION_REMINDER_CHANNEL_ID = 'medication-reminders';
+export const CHALLENGES_CHANNEL_ID = 'challenges';
+export const COACHES_CHANNEL_ID = 'coaches';
+export const COACH_MESSAGE_KIND = 'coach-message';
 const EXACT_ALARM_PROMPT_KEY = '@SparkyFitness/exactAlarmPromptShown';
 
 export function notificationCopy(
@@ -82,12 +92,12 @@ export async function registerLocalizedNotificationPresentation(): Promise<void>
         'notifications.channels.workoutTimer',
         'Workout timer'
       ),
-      importance: Notifications.AndroidImportance.HIGH,
+      importance: AndroidImportance.HIGH,
       enableVibrate: true,
     });
     await Notifications.setNotificationChannelAsync(FASTING_CHANNEL_ID, {
       name: notificationCopy('notifications.channels.fasting', 'Fasting'),
-      importance: Notifications.AndroidImportance.HIGH,
+      importance: AndroidImportance.HIGH,
       enableVibrate: true,
     });
     await Notifications.setNotificationChannelAsync(HYDRATION_CHANNEL_ID, {
@@ -95,7 +105,7 @@ export async function registerLocalizedNotificationPresentation(): Promise<void>
         'notifications.channels.hydration',
         'Hydration reminders'
       ),
-      importance: Notifications.AndroidImportance.HIGH,
+      importance: AndroidImportance.HIGH,
       enableVibrate: true,
     });
     await ensureMoodCheckinChannel();
@@ -107,7 +117,7 @@ export async function registerLocalizedNotificationPresentation(): Promise<void>
           'notifications.channels.medicationReminders',
           'Medication reminders'
         ),
-        importance: Notifications.AndroidImportance.HIGH,
+        importance: AndroidImportance.HIGH,
         enableVibrate: true,
       }
     );
@@ -210,7 +220,7 @@ export async function ensureMoodCheckinChannel(): Promise<void> {
       'notifications.channels.moodCheckin',
       'Mood check-ins'
     ),
-    importance: Notifications.AndroidImportance.HIGH,
+    importance: AndroidImportance.HIGH,
     enableVibrate: true,
   });
 }
@@ -222,8 +232,35 @@ export async function ensureOralCareChannel(): Promise<void> {
       'notifications.channels.oralCare',
       'Brushing reminders'
     ),
-    importance: Notifications.AndroidImportance.HIGH,
+    importance: AndroidImportance.HIGH,
     enableVibrate: true,
+  });
+}
+
+export async function ensureImmunizationChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync(IMMUNIZATION_CHANNEL_ID, {
+    name: notificationCopy(
+      'notifications.channels.immunizations',
+      'Vaccine reminders'
+    ),
+    importance: AndroidImportance.DEFAULT,
+  });
+}
+
+export async function ensureCoachesChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync(COACHES_CHANNEL_ID, {
+    name: notificationCopy('notifications.channels.coaches', 'Coaches'),
+    importance: AndroidImportance.DEFAULT,
+  });
+}
+
+export async function ensureChallengesChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync(CHALLENGES_CHANNEL_ID, {
+    name: notificationCopy('notifications.channels.challenges', 'Challenges'),
+    importance: AndroidImportance.DEFAULT,
   });
 }
 
@@ -234,7 +271,7 @@ async function ensureMindfulnessChannel(): Promise<void> {
       'notifications.channels.mindfulness',
       'Meditation timer'
     ),
-    importance: Notifications.AndroidImportance.HIGH,
+    importance: AndroidImportance.HIGH,
     enableVibrate: true,
   });
 }
@@ -248,7 +285,7 @@ export async function ensureMedicationReminderChannel(): Promise<void> {
         'notifications.channels.medicationReminders',
         'Medication reminders'
       ),
-      importance: Notifications.AndroidImportance.HIGH,
+      importance: AndroidImportance.HIGH,
       enableVibrate: true,
     }
   );
@@ -261,7 +298,7 @@ export async function ensureSymptomReminderChannel(): Promise<void> {
       'notifications.channels.symptomReminders',
       'Symptom reminders'
     ),
-    importance: Notifications.AndroidImportance.HIGH,
+    importance: AndroidImportance.HIGH,
     enableVibrate: true,
   });
 }
@@ -323,8 +360,12 @@ export async function initNotifications(): Promise<void> {
           category === MEDICATION_REMINDER_GROUP_CATEGORY;
         const isRestPing = category === REST_COMPLETE_CATEGORY;
         const kind = notification.request.content.data?.kind;
+        const isCoachMessage = kind === COACH_MESSAGE_KIND;
         const isMoodCheckin =
-          kind === MOOD_CHECKIN_KIND || kind === ORAL_CARE_REMINDER_KIND;
+          kind === MOOD_CHECKIN_KIND ||
+          kind === ORAL_CARE_REMINDER_KIND ||
+          kind === IMMUNIZATION_REMINDER_KIND ||
+          kind === CHALLENGE_WEEK_LEADER_KIND;
         // iOS also runs this while the app is frontmost-but-inactive (screen
         // locking, app switcher), where the chime never plays — so there the
         // ping carries the cue itself instead of being hidden as a duplicate.
@@ -339,11 +380,13 @@ export async function initNotifications(): Promise<void> {
           shouldShowBanner:
             isMedReminder ||
             isMoodCheckin ||
+            isCoachMessage ||
             restPingOwnsCue ||
             brushingPingOwnsCue,
           shouldShowList:
             isMedReminder ||
             isMoodCheckin ||
+            isCoachMessage ||
             restPingOwnsCue ||
             brushingPingOwnsCue,
           // Muted only while the chime owns the cue, so the two never double up.
@@ -717,6 +760,27 @@ export function addNotificationResponseListener(
 }
 
 /**
+ * Clears the fasting goal and pre-goal alerts already shown in the
+ * notification tray, whichever fast they were for: once that fast has ended
+ * its alerts are no longer on record (#3487).
+ */
+export async function dismissDeliveredFastGoalAlerts(): Promise<void> {
+  try {
+    const presented = await Notifications.getPresentedNotificationsAsync();
+    await Promise.all(
+      presented
+        .filter((n) => n.request.content.data?.kind === FASTING_GOAL_ALERT_KIND)
+        .map((n) => dismissDeliveredNotification(n.request.identifier))
+    );
+  } catch (err) {
+    addLog(
+      `dismissDeliveredFastGoalAlerts failed: ${(err as Error).message}`,
+      'ERROR'
+    );
+  }
+}
+
+/**
  * Schedules a local notification to fire at a fast's goal (target end) time.
  * Returns the scheduled notification id, or `null` when the target is already
  * past / invalid, or notification permission was denied.
@@ -748,6 +812,7 @@ export async function scheduleFastGoalNotification(
           "You've hit your fasting goal. Great work!"
         ),
         sound: true,
+        data: { kind: FASTING_GOAL_ALERT_KIND },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -762,6 +827,38 @@ export async function scheduleFastGoalNotification(
       'ERROR'
     );
     return null;
+  }
+}
+
+/**
+ * Tells the person, once, that a workout logged without a connection has
+ * waited a week to upload (#1983). Shown now, without asking for permission:
+ * a reminder nobody asked for must not open a permission prompt.
+ */
+export async function showOfflineUploadReminder(): Promise<boolean> {
+  if (!useAppPreferencesStore.getState().notificationsEnabled) return false;
+  if (!(await hasNotificationPermission())) return false;
+  try {
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: notificationCopy(
+          'notifications.offlineUploads.title',
+          'A workout is waiting to upload'
+        ),
+        body: notificationCopy(
+          'notifications.offlineUploads.body',
+          'Open SparkyFitness when your server can be reached.'
+        ),
+      },
+      trigger: null,
+    });
+    return true;
+  } catch (err) {
+    addLog(
+      `showOfflineUploadReminder failed: ${(err as Error).message}`,
+      'ERROR'
+    );
+    return false;
   }
 }
 
@@ -798,6 +895,7 @@ export async function scheduleFastPreEndNotification(
           { minutes: preEndMinutes }
         ),
         sound: true,
+        data: { kind: FASTING_GOAL_ALERT_KIND },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,

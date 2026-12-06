@@ -21,7 +21,11 @@ import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
 import Toast from 'react-native-toast-message';
 
 import Icon from './Icon';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import { useUpdateFast, useDeleteFast } from '../hooks/useFasting';
 import { usePreferences } from '../hooks/usePreferences';
 import { formatHoursMinutes, formatDateTime } from '../utils/fasting';
@@ -45,6 +49,7 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
     const { t } = useTranslation();
     const { preferences } = usePreferences();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
+    const { sheetStyle } = useSheetEdgeInsets();
 
     const use12Hours = is12HourTimeFormat(preferences?.time_format);
 
@@ -292,6 +297,7 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
+        style={sheetStyle}
         enableDynamicSizing
         // On Android the sheet's content pan gesture steals vertical drags from
         // the time picker's wheels (plain FlatLists), so content panning stays

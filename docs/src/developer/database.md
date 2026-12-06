@@ -1,6 +1,6 @@
 # Database Schema & Migrations
 
-*Last updated: 2026-10-20*
+*Last updated: 2026-11-17*
 
 This document covers the database structure, schema design, and migration process for SparkyFitness.
 
@@ -161,6 +161,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `lab_markers` | A user's own lab markers with optional default reference range (built-in markers are defined in `@workspace/shared`) |
 | `lab_results` | Lab results with their own unit and reference range, for built-in or custom markers |
 | `lab_reports` | One imported lab report (a PDF or photo read into results); results link to it with `report_id`, and the report itself is not stored. `client_request_id` makes a retried import save once |
+| `immunizations` | One vaccine a person has had (name, date, dose, lot, administered by, optional next-due date) |
 | `user_custom_moods` | User-defined mood tags (icon/color) |
 | `medications` | Custom medication inventory lists |
 | `medication_schedules` | Reminders and schedules for medications |
@@ -174,6 +175,19 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `symptom_entry_treatments` | Medications and relief methods used for a symptom entry, with effectiveness |
 | `symptom_entry_photos` | Photos attached to a symptom entry |
 | `symptom_free_days` | Explicit "no symptoms today" markers |
+
+### Challenges (Tier 2: Member-Read, Server-Write)
+Written only by the server (owner pool) after `services/challengeService.ts` has checked membership or the host role; members read them through `is_challenge_member(challenge_id)`. Family delegation never applies.
+
+| Table | Purpose |
+|-------|---------|
+| `challenges` | A challenge: host, name, `rules` JSONB (the shared versioned `challengeRulesSchema`), start and end dates, the time zone that decides when a period is over, member limit, late joining, the sha256 of the current invite code and its expiry, and `frozen_period_starts` (the periods already frozen, kept here so an account deletion never reopens one) |
+| `challenge_members` | Who is in a challenge (`host` or `member`), the display name other members see, the personal goal type and `share_routes` (off by default). Leaving deletes the row and, by cascade, the member's scores, cards and queued days |
+| `challenge_daily_scores` | One member's computed value for one day (points parts, minutes, steps, workouts, and a `detail` breakdown); read by standings |
+| `challenge_activity_cards` | The per-workout summary members see (type, name, minutes, distance in metres, pace, heart rate, points); deleted with the workout |
+| `challenge_results` | A finished period frozen once its 48 h late-sync window has passed, one row per member; never rewritten; removed with the member's account |
+| `challenge_rule_changes` | Every rules change with the day it takes effect (the challenge start, or the next period once running), visible to all members |
+| `challenge_score_queue` | Member-days waiting to be scored again, filled by the `queue_challenge_scores` triggers (workouts, sets checked off, sessions finished, steps), rules changes and the nightly catch-up; drained by the score job. Deny-all to the app role |
 
 ### Cycle & Pregnancy (Tier 1: Owner-Only)
 | Table | Purpose |
@@ -199,13 +213,14 @@ These tables are managed by Better Auth and are not exposed through family shari
 | Table | Purpose |
 |-------|---------|
 | `profiles` | User full name, height, display metrics |
-| `user_preferences` | Unit, formatting, chart display, heart rate zone and optional feature (`feature_choices`, per platform) preferences |
+| `user_preferences` | Unit, formatting, chart display, heart rate zone, weight trend smoothing (`weight_trend_smoothing`, `weight_trend_ema_alpha`, display only) and optional feature (`feature_choices`, per platform) preferences |
 | `user_nutrient_display_preferences` | Nutrient column display preferences |
 | `user_meal_visibilities` | Visibility settings for meals |
 | `user_goals` | Active daily calorie/macro goals |
 | `user_custom_nutrients` | Custom nutrient definitions |
 | `user_nutrient_goal_preferences` | Per-user minimum/maximum/target goal direction override per nutrient (predefined or custom) |
 | `user_water_containers` | Configured container sizes |
+| `custom_reports` | A person's saved Custom reports (Reports > Custom, web): a name and a validated JSON config of up to six metric or formula series, chart options and bucket. Owner-only, up to 50 per person, names unique per person |
 | `user_calorie_rule_history` | Calorie settings in force from each change on, so past days keep their target |
 | `user_dashboard_layouts` | Rearranged dashboard widget positions, and the main web tabs a person hid (`page_key` `web-tabs`) |
 | `user_medication_display_preferences` | GLP-1/Medication display preferences |
@@ -218,6 +233,9 @@ These tables are managed by Better Auth and are not exposed through family shari
 | Table | Purpose |
 |-------|---------|
 | `sparky_chat_history` | AI Assistant chat messages and history |
+| `coach_profile` | AI coaches: shared "About me", check-in times, daily message limit, pause |
+| `user_coaches` | AI coaches a person switched on or created, with rule changes and settings |
+| `coach_nudges` | Messages AI coaches sent, why, and whether they were read |
 | `food_assistant_preferences` | Explicit lasting food preferences, independently editable and forgettable |
 | `food_assistant_tasks` | Versioned food tasks, recoverable recipe ingredients and source evidence |
 | `food_assistant_operations` | Idempotent task operations and before/after checkpoints |
@@ -226,7 +244,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 ### Admin & System (Tier 1: Admin-Only or Public)
 | Table | Purpose |
 |-------|---------|
-| `global_settings` | Application feature flags and config |
+| `global_settings` | Application feature flags and config (including `enable_challenges`, the Challenges switch, on by default) |
 | `sso_provider` | Active Single Sign-On providers |
 | `oidc_providers` | OpenID Connect integration settings |
 | `external_provider_types` | Search provider configurations (FatSecret, USDA, Canadian Nutrient File, Livsmedelsverket) |

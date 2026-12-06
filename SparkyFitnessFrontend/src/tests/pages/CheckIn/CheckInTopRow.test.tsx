@@ -84,6 +84,7 @@ const renderRow = (over: Partial<Props> = {}) => {
     onCreateCheckin: jest.fn().mockResolvedValue(true),
     onUpdateCheckin: jest.fn().mockResolvedValue(true),
     onDeleteCheckin: jest.fn().mockResolvedValue(true),
+    showFasting: true,
     ...over,
   };
   const utils = render(<CheckInTopRow {...props} />);
@@ -476,5 +477,22 @@ describe('CheckInTopRow day list', () => {
       'aria-busy',
       'true'
     );
+  });
+});
+
+describe('CheckInTopRow fasting timer', () => {
+  test('shows the fasting timer next to the check-ins while fasting shows', () => {
+    renderRow();
+    expect(screen.getByTestId('fasting')).toBeInTheDocument();
+    expect(meter()).toBeInTheDocument();
+  });
+
+  test('leaves the fasting timer out, and keeps the check-ins, while fasting is off', () => {
+    renderRow({ showFasting: false, checkins: [stored] });
+    expect(screen.queryByTestId('fasting')).not.toBeInTheDocument();
+    expect(meter()).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Edit check-in at 09:30' })
+    ).toBeInTheDocument();
   });
 });

@@ -8,7 +8,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.ceil
 import kotlin.math.round
+import kotlin.math.sqrt
 
 class WorkoutDomainTest {
 
@@ -614,5 +616,121 @@ class WorkoutDomainTest {
         assertEquals(listOf("sq-1", "sq-2", "sq-3", "cu-1", "cu-2"), dissolved.map { it.setId })
         assertEquals(null, dissolved[0].supersetRun)
         assertEquals(null, dissolved[0].supersetWith)
+    }
+
+    // ---- Round display top-row chord inset (#3902) ----
+
+    @Test
+    fun `roundScreenChordExtraInsetDp keeps top row inside circular bezel across round watch sizes`() {
+        // Pre-fix Pixel Watch 3 45mm geometry (456x456 px @ 320 dpi = 228 dp):
+        // ScreenScaffoldDefaults top = ceil(10%) = 23 dp, horiz = ceil(5.2%) + 10 dp = 22 dp.
+        val pw3Radius = 114f
+        val preFixDx = 22f - pw3Radius
+        val preFixDy = 23f - pw3Radius
+        assertTrue(
+            "Expected pre-fix corner (22, 23) to fall outside the 228 dp circle",
+            preFixDx * preFixDx + preFixDy * preFixDy > pw3Radius * pw3Radius
+        )
+
+        val diameters = listOf(192f, 204f, 227f, 228f, 240f)
+        val margin = 4f
+        for (d in diameters) {
+            val radius = d / 2f
+            val baseTop = ceil(d * 0.10f)
+            val baseHoriz = ceil(d * 0.052f)
+
+            for ((columnPad, extraTop, minSafeWidth) in listOf(
+                Triple(10f, 4f, 118f), // ActiveWorkoutView
+                Triple(6f, 0f, 108f)   // WatchRunActiveView
+            )) {
+                val y = baseTop + extraTop
+                val existing = baseHoriz + columnPad
+                val extra = roundScreenChordExtraInsetDp(
+                    screenWidthDp = d,
+                    screenHeightDp = d,
+                    topOffsetDp = y,
+                    existingHorizontalInsetDp = existing,
+                    edgeMarginDp = margin
+                )
+                assertTrue("Expected positive extra inset for d=$d, y=$y", extra > 0f)
+
+                val x = existing + extra
+                val chordInset = radius - sqrt(y * (d - y))
+                assertTrue(
+                    "Expected x=$x >= chordInset($chordInset) + margin($margin) for d=$d, y=$y",
+                    x >= chordInset + margin - 1e-3f
+                )
+                val dx = x - radius
+                val dy = y - radius
+                assertTrue(
+                    "Expected corner ($x, $y) inside circle for d=$d",
+                    dx * dx + dy * dy < radius * radius
+                )
+                val rightDx = (d - x) - radius
+                assertTrue(
+                    "Expected right corner (${d - x}, $y) inside circle for d=$d",
+                    rightDx * rightDx + dy * dy < radius * radius
+                )
+                val safeWidth = d - 2f * x
+                assertTrue(
+                    "Expected safeWidth=$safeWidth >= $minSafeWidth for d=$d, y=$y",
+                    safeWidth >= minSafeWidth
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `roundScreenChordExtraInsetDp returns zero at equator and for already-safe insets`() {
+        // Equator (y = R) only needs edgeMarginDp (4 dp), already covered by 22 dp.
+        assertEquals(
+            0f,
+            roundScreenChordExtraInsetDp(
+                screenWidthDp = 228f,
+                screenHeightDp = 228f,
+                topOffsetDp = 114f,
+                existingHorizontalInsetDp = 22f
+            ),
+            1e-4f
+        )
+        // Existing inset larger than required inset returns 0.
+        assertEquals(
+            0f,
+            roundScreenChordExtraInsetDp(
+                screenWidthDp = 228f,
+                screenHeightDp = 228f,
+                topOffsetDp = 27f,
+                existingHorizontalInsetDp = 60f
+            ),
+            1e-4f
+        )
+    }
+
+    @Test
+    fun `roundScreenChordExtraInsetDp clamps extreme and invalid bounds safely`() {
+        assertEquals(0f, roundScreenChordExtraInsetDp(0f, 228f, 23f, 22f), 1e-4f)
+        assertEquals(0f, roundScreenChordExtraInsetDp(228f, -10f, 23f, 22f), 1e-4f)
+        assertEquals(0f, roundScreenChordExtraInsetDp(Float.NaN, 228f, 23f, 22f), 1e-4f)
+        assertEquals(0f, roundScreenChordExtraInsetDp(228f, 228f, Float.POSITIVE_INFINITY, 22f), 1e-4f)
+
+        // At top edge (y = 0) required inset clamps to half width so start + end never exceeds screen width.
+        val extraAtTop = roundScreenChordExtraInsetDp(
+            screenWidthDp = 228f,
+            screenHeightDp = 228f,
+            topOffsetDp = 0f,
+            existingHorizontalInsetDp = 22f
+        )
+        assertEquals(114f - 22f, extraAtTop, 1e-3f)
+
+        // Non-square bounds with centered inscribed circle (240 x 200 -> diameter 200, x offset 20).
+        val wideExtra = roundScreenChordExtraInsetDp(
+            screenWidthDp = 240f,
+            screenHeightDp = 200f,
+            topOffsetDp = 20f,
+            existingHorizontalInsetDp = 20f,
+            edgeMarginDp = 4f
+        )
+        // At y = 20 on D = 200 (R = 100): chord inset = 100 - sqrt(3600) = 40; +20 center offset +4 margin = 64.
+        assertEquals(44f, wideExtra, 1e-3f)
     }
 }

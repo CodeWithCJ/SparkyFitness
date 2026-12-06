@@ -1,10 +1,13 @@
-import type {
-  ExerciseDashboardSummary,
-  RunningEstimatesResponse,
-  FitnessFatigueResponse,
-  TrainingCalendarResponse,
-  TrainingConsistency,
-  TrainingLoad,
+import {
+  adaptiveTdeeRangeResponseSchema,
+  type AdaptiveTdeeRangeResponse,
+  type ExerciseDashboardSummary,
+  type RunningEstimatesResponse,
+  type FitnessFatigueResponse,
+  type TrainingCalendarResponse,
+  type TrainingConsistency,
+  type StrengthVolume,
+  type TrainingLoad,
 } from '@workspace/shared';
 import { apiFetch } from './apiClient';
 
@@ -64,6 +67,13 @@ export const fetchTrainingConsistency = (): Promise<TrainingConsistency> =>
     operation: 'fetch training consistency',
   });
 
+export const fetchStrengthVolume = (): Promise<StrengthVolume> =>
+  apiFetch<StrengthVolume>({
+    endpoint: '/api/reports/strength-volume',
+    serviceName: 'Reports API',
+    operation: 'fetch strength volume',
+  });
+
 export const fetchTrainingLoad = (): Promise<TrainingLoad> =>
   apiFetch<TrainingLoad>({
     endpoint: '/api/reports/training-load',
@@ -77,6 +87,25 @@ export const fetchFitnessFatigue = (): Promise<FitnessFatigueResponse> =>
     serviceName: 'Reports API',
     operation: 'fetch fitness and fatigue',
   });
+
+/**
+ * The adaptive TDEE estimate across a range, for the expenditure chart: a point a day up
+ * to six months, a point a week beyond. Nothing is stored; the server works each day out
+ * from the logs and the calorie settings in force on it.
+ */
+export const fetchAdaptiveTdeeRange = async (
+  startDate: string,
+  endDate: string
+): Promise<AdaptiveTdeeRangeResponse> =>
+  adaptiveTdeeRangeResponseSchema.parse(
+    await apiFetch<unknown>({
+      endpoint: `/api/adaptive-tdee/range?startDate=${encodeURIComponent(
+        startDate
+      )}&endDate=${encodeURIComponent(endDate)}`,
+      serviceName: 'Reports API',
+      operation: 'fetch expenditure history',
+    })
+  );
 
 export const fetchRunEstimates = (): Promise<RunningEstimatesResponse> =>
   apiFetch<RunningEstimatesResponse>({

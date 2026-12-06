@@ -1,10 +1,12 @@
 import { renderHook, waitFor, act } from '@testing-library/react-native';
 import Toast from 'react-native-toast-message';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ApiError } from '../../src/services/api/errors';
 import { useWaterIntakeMutation } from '../../src/hooks/useWaterIntakeMutation';
 import {
   fetchWaterContainers,
   changeWaterIntake,
+  logCustomWaterAmount,
 } from '../../src/services/api/measurementsApi';
 import type { DailySummaryRawData } from '../../src/hooks/useDailySummary';
 import {
@@ -20,6 +22,18 @@ import {
 jest.mock('../../src/services/api/measurementsApi', () => ({
   fetchWaterContainers: jest.fn(),
   changeWaterIntake: jest.fn(),
+  logCustomWaterAmount: jest.fn(),
+}));
+
+const mockQueueWaterDrink = jest.fn();
+const mockRemoveLatestDrink = jest.fn();
+const mockQueueWaterCustomAmount = jest.fn();
+jest.mock('../../src/offline/waterHandOver', () => ({
+  queueWaterDrink: (...args: unknown[]) => mockQueueWaterDrink(...args),
+  removeLatestDrinkOffline: (...args: unknown[]) =>
+    mockRemoveLatestDrink(...args),
+  queueWaterCustomAmount: (...args: unknown[]) =>
+    mockQueueWaterCustomAmount(...args),
 }));
 
 jest.mock('../../src/services/LogService', () => ({
@@ -41,6 +55,9 @@ const mockFetchWaterContainers = fetchWaterContainers as jest.MockedFunction<
 >;
 const mockChangeWaterIntake = changeWaterIntake as jest.MockedFunction<
   typeof changeWaterIntake
+>;
+const mockLogCustomWaterAmount = logCustomWaterAmount as jest.MockedFunction<
+  typeof logCustomWaterAmount
 >;
 
 const primaryContainer = {
@@ -74,6 +91,8 @@ describe('useWaterIntakeMutation', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockQueueWaterDrink.mockReset();
+    mockRemoveLatestDrink.mockReset();
     queryClient = createTestQueryClient();
   });
 
@@ -163,6 +182,7 @@ describe('useWaterIntakeMutation', () => {
         entryDate: testDate,
         changeDrinks: 1,
         containerId: 9,
+        clientId: expect.any(String),
       });
     });
   });
@@ -187,8 +207,10 @@ describe('useWaterIntakeMutation', () => {
     expect(result.current.isReady).toBe(false);
   });
 
-  test('increment shows toast when no primary container', async () => {
-    mockFetchWaterContainers.mockResolvedValue([]);
+  // The fetch never settles here, so the press lands while containers are
+  // still loading; nothing says yet whether the person has any.
+  test('increment is ignored while containers are still loading', async () => {
+    mockFetchWaterContainers.mockReturnValue(new Promise(() => {}));
 
     const { result } = renderHook(
       () => useWaterIntakeMutation({ date: testDate }),
@@ -205,18 +227,13 @@ describe('useWaterIntakeMutation', () => {
       result.current.increment();
     });
 
-    expect(Toast.show).toHaveBeenCalledWith({
-      type: 'info',
-      text1: 'No Water Containers',
-      text2: 'Add a water container to start tracking hydration.',
-      visibilityTime: 4000,
-    });
+    expect(Toast.show).not.toHaveBeenCalled();
     expect(mockChangeWaterIntake).not.toHaveBeenCalled();
-    expect(mockNavigate).toHaveBeenCalledWith('WaterContainers');
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  test('decrement shows toast when no primary container', async () => {
-    mockFetchWaterContainers.mockResolvedValue([]);
+  test('decrement is ignored while containers are still loading', async () => {
+    mockFetchWaterContainers.mockReturnValue(new Promise(() => {}));
 
     const { result } = renderHook(
       () => useWaterIntakeMutation({ date: testDate }),
@@ -233,14 +250,9 @@ describe('useWaterIntakeMutation', () => {
       result.current.decrement();
     });
 
-    expect(Toast.show).toHaveBeenCalledWith({
-      type: 'info',
-      text1: 'No Water Containers',
-      text2: 'Add a water container to start tracking hydration.',
-      visibilityTime: 4000,
-    });
+    expect(Toast.show).not.toHaveBeenCalled();
     expect(mockChangeWaterIntake).not.toHaveBeenCalled();
-    expect(mockNavigate).toHaveBeenCalledWith('WaterContainers');
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   describe('with primary container loaded', () => {
@@ -275,8 +287,120 @@ describe('useWaterIntakeMutation', () => {
           entryDate: testDate,
           changeDrinks: 1,
           containerId: 1,
+          clientId: expect.any(String),
         });
       });
+    });
+
+    test('a press made while the server is unreachable is kept for upload', async () => {
+      mockChangeWaterIntake.mockRejectedValue(
+        new TypeError('Network request failed')
+      );
+      mockQueueWaterDrink.mockResolvedValue(true);
+      queryClient.setQueryData(
+        dailySummaryQueryKey(testDate),
+        makeRawData(500)
+      );
+
+      const { result } = renderHook(
+        () => useWaterIntakeMutation({ date: testDate }),
+        { wrapper: createQueryWrapper(queryClient) }
+      );
+      await waitFor(() => expect(result.current.isReady).toBe(true));
+
+      await act(async () => {
+        result.current.increment();
+      });
+
+      await waitFor(() => expect(mockQueueWaterDrink).toHaveBeenCalledTimes(1));
+      // The key the failed request carried is the key the upload will carry.
+      const sentKey = mockChangeWaterIntake.mock.calls[0][0].clientId;
+      expect(mockQueueWaterDrink).toHaveBeenCalledWith(
+        sentKey,
+        {
+          entryDate: testDate,
+          containerId: 1,
+        },
+        expect.any(Number)
+      );
+      // The press stays on screen and no error is shown.
+      const cached = queryClient.getQueryData<DailySummaryRawData>(
+        dailySummaryQueryKey(testDate)
+      );
+      expect(cached?.waterIntake.water_ml).toBe(750);
+      expect(Toast.show).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error' })
+      );
+    });
+
+    test('a press that timed out is not queued, since the server may have it', async () => {
+      const { TimeoutError } = require('../../src/utils/concurrency');
+      mockChangeWaterIntake.mockRejectedValue(new TimeoutError('slow'));
+
+      const { result } = renderHook(
+        () => useWaterIntakeMutation({ date: testDate }),
+        { wrapper: createQueryWrapper(queryClient) }
+      );
+      await waitFor(() => expect(result.current.isReady).toBe(true));
+
+      await act(async () => {
+        result.current.increment();
+      });
+
+      await waitFor(() =>
+        expect(Toast.show).toHaveBeenCalledWith(
+          expect.objectContaining({ type: 'error' })
+        )
+      );
+      expect(mockQueueWaterDrink).not.toHaveBeenCalled();
+    });
+
+    test('taking a drink off is kept on the phone when the server was not reached', async () => {
+      mockChangeWaterIntake.mockRejectedValue(
+        new TypeError('Network request failed')
+      );
+      mockRemoveLatestDrink.mockResolvedValue('queued');
+
+      const { result } = renderHook(
+        () => useWaterIntakeMutation({ date: testDate }),
+        { wrapper: createQueryWrapper(queryClient) }
+      );
+      await waitFor(() => expect(result.current.isReady).toBe(true));
+
+      await act(async () => {
+        result.current.decrement();
+      });
+
+      await waitFor(() =>
+        expect(Toast.show).toHaveBeenCalledWith(
+          expect.objectContaining({ type: 'info' })
+        )
+      );
+      expect(mockRemoveLatestDrink).toHaveBeenCalledWith(
+        testDate,
+        expect.any(Number)
+      );
+      expect(mockQueueWaterDrink).not.toHaveBeenCalled();
+    });
+
+    test('taking off a drink that was still waiting needs no toast', async () => {
+      mockChangeWaterIntake.mockRejectedValue(
+        new TypeError('Network request failed')
+      );
+      mockRemoveLatestDrink.mockResolvedValue('cancelled');
+
+      const { result } = renderHook(
+        () => useWaterIntakeMutation({ date: testDate }),
+        { wrapper: createQueryWrapper(queryClient) }
+      );
+      await waitFor(() => expect(result.current.isReady).toBe(true));
+
+      await act(async () => {
+        result.current.decrement();
+      });
+
+      await waitFor(() => expect(mockRemoveLatestDrink).toHaveBeenCalled());
+      expect(Toast.show).not.toHaveBeenCalled();
     });
 
     test('decrement calls changeWaterIntake with -1', async () => {
@@ -401,7 +525,9 @@ describe('useWaterIntakeMutation', () => {
       const summary = makeRawData(500);
       queryClient.setQueryData(dailySummaryQueryKey(testDate), summary);
 
-      mockChangeWaterIntake.mockRejectedValue(new Error('Network error'));
+      // A refusal of the request itself (not a lost connection), which is
+      // never queued.
+      mockChangeWaterIntake.mockRejectedValue(new ApiError('Bad request', 400));
 
       const invalidateSpy = jest.spyOn(queryClient, 'invalidateQueries');
 
@@ -489,6 +615,94 @@ describe('useWaterIntakeMutation', () => {
         });
       });
       invalidateSpy.mockRestore();
+    });
+
+    test('logCustomAmount calls logCustomWaterAmount with the given amount', async () => {
+      mockLogCustomWaterAmount.mockResolvedValue({
+        id: '1',
+        water_ml: 430,
+        entry_date: testDate,
+      });
+
+      const { result } = renderHook(
+        () => useWaterIntakeMutation({ date: testDate }),
+        { wrapper: createQueryWrapper(queryClient) }
+      );
+      await waitFor(() => expect(result.current.isReady).toBe(true));
+
+      await act(async () => {
+        result.current.logCustomAmount(180);
+      });
+
+      await waitFor(() => {
+        expect(mockLogCustomWaterAmount).toHaveBeenCalledWith({
+          entryDate: testDate,
+          waterMl: 180,
+          clientId: expect.any(String),
+        });
+      });
+    });
+
+    test("invalidates the day's water log after a custom amount is logged", async () => {
+      mockLogCustomWaterAmount.mockResolvedValue({
+        id: '1',
+        water_ml: 430,
+        entry_date: testDate,
+      });
+      const invalidateSpy = jest.spyOn(queryClient, 'invalidateQueries');
+
+      const { result } = renderHook(
+        () => useWaterIntakeMutation({ date: testDate }),
+        { wrapper: createQueryWrapper(queryClient) }
+      );
+      await waitFor(() => expect(result.current.isReady).toBe(true));
+
+      await act(async () => {
+        result.current.logCustomAmount(180);
+      });
+
+      await waitFor(() => {
+        expect(invalidateSpy).toHaveBeenCalledWith({
+          queryKey: waterIntakeLogQueryKey(testDate),
+        });
+      });
+      invalidateSpy.mockRestore();
+    });
+
+    test('a custom amount logged while the server is unreachable is kept for upload', async () => {
+      mockLogCustomWaterAmount.mockRejectedValue(
+        new TypeError('Network request failed')
+      );
+      mockQueueWaterCustomAmount.mockResolvedValue(true);
+
+      const { result } = renderHook(
+        () => useWaterIntakeMutation({ date: testDate }),
+        { wrapper: createQueryWrapper(queryClient) }
+      );
+      await waitFor(() => expect(result.current.isReady).toBe(true));
+
+      await act(async () => {
+        result.current.logCustomAmount(180);
+      });
+
+      await waitFor(() =>
+        expect(mockQueueWaterCustomAmount).toHaveBeenCalledTimes(1)
+      );
+      const sentKey = mockLogCustomWaterAmount.mock.calls[0][0].clientId;
+      expect(mockQueueWaterCustomAmount).toHaveBeenCalledWith(
+        sentKey,
+        {
+          entryDate: testDate,
+          waterMl: 180,
+        },
+        expect.any(Number)
+      );
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'info',
+          text1: 'Saved on this phone',
+        })
+      );
     });
 
     test('optimistic decrement clamps to zero', async () => {

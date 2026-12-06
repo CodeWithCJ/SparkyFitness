@@ -32,13 +32,19 @@ SparkyFitness is een zelf-gehost platform voor het bijhouden van fitness, bestaa
 - Een backendserver (API + gegevensopslag)
 - Een webgebaseerde frontend
 - Native mobiele apps voor iOS en Android
+- Begeleidende apps voor Apple Watch en Wear OS
 
 Het slaat gezondheidsgegevens op en beheert ze op infrastructuur die jij beheert, zonder afhankelijk te zijn van diensten van derden.
+
+## Home Assistant
+
+Toon de calorieën, macro's, trainingen en meer van vandaag in [Home Assistant](https://www.home-assistant.io/) en registreer water, medicatie, tandenpoetsen en gewicht vanuit je automatiseringen. Je hebt een draaiende SparkyFitness-server en een API-sleutel nodig. Zie de [installatiehandleiding](https://codewithcj.github.io/SparkyFitness/features/home-assistant).
 
 ## Kernfuncties
 
 - Bijhouden van voeding, training, hydratatie, slaap, vasten, stemming en lichaamsmaten
 - Doelen stellen en dagelijkse check-ins
+- [Apps voor Apple Watch en Wear OS](https://codewithcj.github.io/SparkyFitness/mobile-app/watch-apps): doelen, water, gewicht, vasten, medicatie, workouts en complicaties op de wijzerplaat
 - Interactieve grafieken en langetermijnrapporten
 - Meerdere gebruikersprofielen en toegang voor het gezin
 - Lichte en donkere thema's
@@ -71,34 +77,65 @@ De meeste apps doen één ding. Eén goede voedingsapp kost $40–$100 per jaar;
 
 **[Bekijk de volledige vergelijking →](https://codewithcj.github.io/SparkyFitness/features/comparison)** — 17 apps in de categorieën zelf-gehost, voeding, specialistisch en apparaat-ecosystemen, plus waar elk ervan beter is dan wij.
 
-## Integraties met gezondheidsplatforms en apparaten
+## Integraties met gezondheidsplatforms, apparaten en gegevensbronnen
 
-SparkyFitness kan gegevens synchroniseren vanaf meerdere gezondheids- en fitnessplatforms:
+SparkyFitness integreert met externe platforms, wearables en referentiedatabases op het gebied van gezondheid, voeding en fitness:
+
+### Wearables en gezondheidsplatforms
 
 - **Apple Health** (iOS)
 - **Google Health Connect** (Android)
-- **Google Health API** 
-- **Fitbit**
+- **Google Health API**
 - **Garmin Connect**
-- **Withings**
-- **Polar Flow** 
+- **Fitbit**
+- **Polar Flow**
 - **Oura**
-- **Hevy**
-- **OpenFoodFacts**
-- **USDA**
-- **Fatsecret**
-- **Nutritionix**
-- **Mealie**
-- **Tandoor**
-- **Strava** (gedeeltelijk getest)
+- **Withings**
 - **COROS**
-- **Norish**
-- **Yazio** (gebruikt een onofficiële API)
+- **Amazfit / Zepp** (experimenteel, via ZeppBridge)
+
+### Workouts en activiteiten bijhouden
+
+- **Strava** (gedeeltelijk getest)
+- **Hevy**
+- **Liftosaur**
+- **Intervals.icu**
+
+### Databases voor voeding en levensmiddelen
+
+Dertien aanbieders zijn beschikbaar in de app: de databases hieronder (behalve Nutritionix), plus Mealie en Tandoor onder Receptbeheerders.
+
+- **Open Food Facts**
+- **USDA FoodData Central**
+- **CookTool** (referentie-ingrediënten van de USDA)
+- **NutrientGraph** (meertalige grafendatabase met datasets van de USDA en het Franse CIQUAL)
+- **food-info.org** (paneel voor voedingssamenstelling)
+- **FatSecret**
+- **Nutritionix** (verouderd; nog doorzoekbaar waar al een actieve Nutritionix-aanbieder is ingesteld, niet meegeteld in de 13)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
-- **Free Exercise DB** (Github)
+- **Norish**
+- **Yazio** (gebruikt een onofficiële API)
+
+### Receptbeheerders
+
+- **Mealie**
+- **Tandoor**
+
+### Oefeningenbibliotheken
+
+- **Free Exercise DB** (GitHub)
 - **Wger**
+
+### Supplementen en micronutriënten
+
+- **NIH Dietary Supplement Label Database**
+
+### Routes en weer
+
+- **Valhalla** (hoogte- en routeanalyse)
+- **Open-Meteo** (historisch weer en weersverwachting)
 
 Integraties synchroniseren automatisch activiteitsgegevens zoals stappen, trainingen en slaap, samen met gezondheidsmetingen zoals gewicht en lichaamsmaten, naar je SparkyFitness-server.
 
@@ -110,7 +147,12 @@ SparkyAI biedt een conversationele interface om gegevens te registreren en je vo
 - Upload foto's van eten om maaltijden automatisch te registreren
 - Bewaart de gespreksgeschiedenis voor vervolgvragen
 
-Let op: AI-functies zijn momenteel in bèta.
+### Ondersteunde AI-providers (BYOK en lokaal)
+
+- **Lokaal en zelf gehost**: Ollama, OpenAI-compatibel (LocalAI, vLLM, LM Studio)
+- **Cloudproviders**: OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Mistral, xAI (Grok), Perplexity
+
+Let op: AI-functies zijn volledig optioneel.
 
 ## Installatie
 

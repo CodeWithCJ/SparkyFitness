@@ -18,8 +18,12 @@ SparkyFitness supports integration with the following health and fitness data pr
 - [Hevy](/features/settings/hevy)
 - [Liftosaur](/features/settings/liftosaur)
 - [Intervals.icu](/features/settings/intervals)
+- [ZeppBridge (Amazfit / Zepp)](/features/settings/zeppbridge)
 - [Canadian Nutrient File (Health Canada)](/features/settings/canadian-nutrient-file)
 - [Swedish Food Agency (Livsmedelsverket)](/features/settings/livsmedelsverket)
+- [CookTool](/features/settings/cooktool)
+- [NutrientGraph](/features/settings/nutrientgraph)
+- [Food Info](/features/settings/food-info)
 - Swiss Food Composition Database
 - OpenFoodFacts
 - USDA
@@ -34,12 +38,12 @@ SparkyFitness supports integration with the following health and fitness data pr
 - [MCP tool server](/features/ai-assistant#tools-from-an-outside-mcp-server) (gives chat the tools of another MCP server; admins only, under Admin → Global Data Providers)
 - NIH Dietary Supplement Label Database (fills in a supplement from its barcode; public, no key, active by default — deactivate it to turn it off). Open Food Facts is the fallback for supplement barcodes the NIH database does not have, mostly outside the US; with both off the supplement barcode scan is hidden
 
-## Mealie ingredient meals
+## Recipe ingredient meals {#mealie-ingredient-meals}
 
-Mealie recipes can be imported as editable meals with separate ingredients. The existing option to import a recipe as a single food remains available.
+Mealie, Tandoor and Norish recipes can be imported as editable meals with separate ingredients. The existing option to import a recipe as a single food remains available.
 
-1. Add an active Mealie provider under **Settings → Food & Exercise Data Providers**, using your Mealie instance URL and API token.
-2. Open your meals library and choose **Import Mealie ingredients**. Select the provider and recipe. Results use the food search and show declared nutrition per Mealie serving. For a recipe with no declared nutrition, its food details also offer **Import ingredients as a meal**.
+1. Add an active Mealie, Tandoor or Norish provider under **Settings → Food & Exercise Data Providers**, using your instance URL and API token.
+2. Open your meals library and choose **Import recipe ingredients**. Select the provider and recipe. Results use the food search and show declared nutrition per serving. For a recipe with no declared nutrition, its food details also offer **Import ingredients as a meal**. For Tandoor recipes, food-specific gram conversions reported by Tandoor are applied automatically when available.
 3. Match each ingredient to a food with nutrition data. You can search manually or request suggestions. Optional AI matching uses your configured AI service to choose from retrieved foods; review each selection before saving. The numbered rows distinguish the Mealie ingredient from its selected food and amount. Saved choices are suggestions for the same Mealie food and unit across recipes and require confirmation for this import. Use **Forget saved choice** on a row or **Manage saved choices** in the recipe browser to remove a remembered match; this does not change saved meals or diary entries. You can still select a deactivated provider to manage saved choices; activate it in Settings before searching or importing recipes.
 4. Check the quantities and units for the whole recipe. For weighed portions, enter the finished weight of the entire cooked dish in grams, without the pot. Save the meal, then log the amount you ate through the normal meal diary.
 
@@ -53,7 +57,7 @@ Mealie's explicit standard-unit factors are respected, including teaspoons, tabl
 
 If saving times out or returns an uncertain server error, check the meals library before starting again. Retry is blocked within that review, but reopening starts a new import and can create another meal. Deliberate repeated imports remain supported; imports do not have an exactly-once guarantee across reopened reviews.
 
-### Updating nutrition in Mealie
+### Updating nutrition in Mealie (Mealie only)
 
 Saving or editing a meal does not write to Mealie. Use **Sync nutrition to Mealie** to preview the current saved meal's nutrition against the current Mealie recipe and its serving count. The preview lists every supported nutrient, marks partial ingredient coverage, and explains fields that will be skipped. It identifies the saved meal and its save time: correcting a food in your library does not silently replace these saved ingredient values. To include a correction, replace the affected ingredient using the corrected food variant (remove and add it again), check the resulting values, then save the meal. Review the current and proposed values, then choose **Confirm nutrition sync**, or cancel without writing. Your Mealie token must permit recipe updates.
 

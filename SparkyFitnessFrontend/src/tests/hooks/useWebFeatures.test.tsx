@@ -1,14 +1,17 @@
 import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { SharedCycleSettings } from '@workspace/shared';
+import type {
+  FeatureChoicesResponse,
+  SharedCycleSettings,
+} from '@workspace/shared';
 import { cycleKeys, useUpsertCycleSettingsMutation } from '@/hooks/useCycle';
 import {
   useCycleSwitch,
   useWebFeatures,
-  withoutHiddenCategories,
 } from '@/hooks/Settings/useWebFeatures';
 import { getSettings, putSettings } from '@/api/Cycle/cycleService';
+import { getFeatureChoices } from '@/api/Settings/featureChoices';
 
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
@@ -19,9 +22,18 @@ jest.mock('@/api/Cycle/cycleService', () => ({
   putSettings: jest.fn(),
 }));
 
+jest.mock('@/api/Settings/featureChoices', () => ({
+  getFeatureChoices: jest.fn(),
+  updateFeatureChoices: jest.fn(),
+}));
+
 let mockActingOnBehalf = false;
+let mockSignedIn = true;
 jest.mock('@/contexts/ActiveUserContext', () => ({
-  useActiveUser: () => ({ isActingOnBehalf: mockActingOnBehalf }),
+  useActiveUser: () => ({
+    isActingOnBehalf: mockActingOnBehalf,
+    activeUserId: mockSignedIn ? 'user-1' : null,
+  }),
 }));
 
 const mockNavigate = jest.fn();
@@ -31,6 +43,7 @@ jest.mock('react-router-dom', () => ({
 
 const getMock = getSettings as jest.Mock;
 const putMock = putSettings as jest.Mock;
+const getChoicesMock = getFeatureChoices as jest.Mock;
 
 const cycleRow = (
   overrides: Partial<SharedCycleSettings> = {}
@@ -63,6 +76,19 @@ function setup() {
   return { ...rendered, client };
 }
 
+// Only the hook the chat button reaches on every page, the sign-in ones
+// included; `useCycleSwitch` belongs to Settings, behind the sign-in.
+function setupFeaturesOnly() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const rendered = renderHook(() => useWebFeatures(), { wrapper });
+  return { ...rendered, client };
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((res) => {
@@ -75,6 +101,108 @@ describe('useWebFeatures', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     mockActingOnBehalf = false;
+    mockSignedIn = true;
+    getChoicesMock.mockResolvedValue({ feature_choices: {} });
+  });
+
+  it('asks the server for nothing while nobody is signed in', async () => {
+    mockSignedIn = false;
+    getMock.mockResolvedValue(cycleRow());
+    getChoicesMock.mockResolvedValue({
+      feature_choices: { web: { labResults: false } },
+    });
+    const { result, client } = setupFeaturesOnly();
+    // Let a request that should not have started show itself.
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(getMock).not.toHaveBeenCalled();
+    expect(getChoicesMock).not.toHaveBeenCalled();
+    expect(client.getQueryState(cycleKeys.settings())?.fetchStatus).toBe(
+      'idle'
+    );
+    expect(client.getQueryState(['featureChoices'])?.fetchStatus).toBe('idle');
+    // Every feature is at its default, as while the choices load.
+    expect(result.current.isEnabled('cycle')).toBe(false);
+    expect(result.current.isEnabled('labResults')).toBe(true);
+    expect(result.current.isEnabled('aiCoaches')).toBe(false);
+    expect(result.current.hiddenCustomCategories.size).toBe(0);
+  });
+
+  it('reads the switches once someone signs in', async () => {
+    mockSignedIn = false;
+    getMock.mockResolvedValue(cycleRow());
+    getChoicesMock.mockResolvedValue({
+      feature_choices: { web: { labResults: false } },
+    });
+    const { result, rerender } = setupFeaturesOnly();
+    expect(getMock).not.toHaveBeenCalled();
+    expect(getChoicesMock).not.toHaveBeenCalled();
+
+    mockSignedIn = true;
+    rerender();
+
+    await waitFor(() =>
+      expect(result.current.isEnabled('labResults')).toBe(false)
+    );
+    await waitFor(() => expect(result.current.isEnabled('cycle')).toBe(true));
+    expect(getMock).toHaveBeenCalledTimes(1);
+    expect(getChoicesMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['no choice', {}, true],
+    ['turned off on the website', { web: { labResults: false } }, false],
+    [
+      'turned off in the mobile app only',
+      { mobile: { labResults: false } },
+      true,
+    ],
+    ['turned back on', { web: { labResults: true } }, true],
+  ] as const)(
+    'lab results with %s',
+    async (_label, feature_choices, expected) => {
+      getMock.mockResolvedValue(null);
+      getChoicesMock.mockResolvedValue({ feature_choices });
+      const { result, client } = setup();
+      await waitFor(() =>
+        expect(client.getQueryState(['featureChoices'])?.status).toBe('success')
+      );
+      expect(result.current.features.isEnabled('labResults')).toBe(expected);
+      expect(result.current.features.isExplicitlyOff('labResults')).toBe(
+        !expected
+      );
+    }
+  );
+
+  it('keeps lab results on with a server older than Features', async () => {
+    getMock.mockResolvedValue(null);
+    getChoicesMock.mockResolvedValue(null);
+    const { result, client } = setup();
+    await waitFor(() =>
+      expect(client.getQueryState(['featureChoices'])?.status).toBe('success')
+    );
+    expect(client.getQueryData(['featureChoices'])).toBeNull();
+    expect(result.current.features.isEnabled('labResults')).toBe(true);
+    expect(result.current.features.isExplicitlyOff('labResults')).toBe(false);
+  });
+
+  it('keeps lab results on while the choices load or after they fail', async () => {
+    getMock.mockResolvedValue(null);
+    const pending = deferred<FeatureChoicesResponse>();
+    getChoicesMock.mockReturnValueOnce(pending.promise);
+    const { result, client } = setup();
+    expect(result.current.features.isEnabled('labResults')).toBe(true);
+
+    getChoicesMock.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => {
+      await client.resetQueries({ queryKey: ['featureChoices'] });
+    });
+    await waitFor(() =>
+      expect(client.getQueryState(['featureChoices'])?.status).toBe('error')
+    );
+    expect(result.current.features.isEnabled('labResults')).toBe(true);
   });
 
   it.each([
@@ -107,6 +235,60 @@ describe('useWebFeatures', () => {
       expect(hiddenCustomCategories.has('ovulation_test')).toBe(hidden);
     }
   );
+
+  it.each([
+    ['no choice', {}, true],
+    ['turned off on the website', { web: { medications: false } }, false],
+    [
+      'turned off in the mobile app only',
+      { mobile: { medications: false } },
+      true,
+    ],
+  ] as const)(
+    'medications with %s',
+    async (_label, feature_choices, expected) => {
+      getMock.mockResolvedValue(null);
+      getChoicesMock.mockResolvedValue({ feature_choices });
+      const { result, client } = setup();
+      await waitFor(() =>
+        expect(client.getQueryState(['featureChoices'])?.status).toBe('success')
+      );
+      const { isEnabled, isShown, hiddenCustomCategories } =
+        result.current.features;
+      expect(isEnabled('medications')).toBe(expected);
+      expect(isShown('medications')).toBe(expected);
+      // The GLP-1 check-in answers hide only while it is off on purpose.
+      expect(hiddenCustomCategories.has('GLP Hunger')).toBe(!expected);
+    }
+  );
+
+  it('shows medications while the choices load', () => {
+    getMock.mockResolvedValue(null);
+    getChoicesMock.mockReturnValue(new Promise(() => {}));
+    const { result } = setup();
+    expect(result.current.features.isShown('medications')).toBe(true);
+    expect(result.current.features.hiddenCustomCategories.size).toBe(0);
+  });
+
+  it("ignores the owner's choices while acting for them", async () => {
+    mockActingOnBehalf = true;
+    getMock.mockResolvedValue(cycleRow({ enabled: false }));
+    getChoicesMock.mockResolvedValue({
+      feature_choices: { web: { medications: false, labResults: false } },
+    });
+    const { result, client } = setup();
+    await waitFor(() =>
+      expect(client.getQueryState(['featureChoices'])?.status).toBe('success')
+    );
+    await waitFor(() => expect(getMock).toHaveBeenCalled());
+    const { isEnabled, isShown, hiddenCustomCategories } =
+      result.current.features;
+    // The owner's own switch is unchanged; what the delegate sees is not.
+    expect(isEnabled('medications')).toBe(false);
+    expect(isShown('medications')).toBe(true);
+    expect(isShown('labResults')).toBe(true);
+    expect(hiddenCustomCategories.size).toBe(0);
+  });
 
   it('hides nothing while cycle settings load', () => {
     getMock.mockReturnValue(new Promise(() => {}));
@@ -175,6 +357,7 @@ describe('useCycleSwitch', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     mockActingOnBehalf = false;
+    mockSignedIn = true;
   });
 
   it('turns cycle on without marking it set up, and opens the setup the first time', async () => {
@@ -252,23 +435,11 @@ describe('useCycleSwitch', () => {
   });
 });
 
-describe('withoutHiddenCategories', () => {
-  it('leaves out the hidden category names and keeps the rest', () => {
-    const categories = [
-      { id: '1', name: 'blood_glucose' },
-      { id: '2', name: 'menstruation_flow' },
-    ];
-    expect(
-      withoutHiddenCategories(categories, new Set(['menstruation_flow']))
-    ).toEqual([{ id: '1', name: 'blood_glucose' }]);
-    expect(withoutHiddenCategories(categories, new Set())).toEqual(categories);
-  });
-});
-
 describe('useUpsertCycleSettingsMutation', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     mockActingOnBehalf = false;
+    mockSignedIn = true;
     getMock.mockResolvedValue(null);
   });
 

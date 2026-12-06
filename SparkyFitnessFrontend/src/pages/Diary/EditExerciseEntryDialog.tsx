@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo } from 'react';
+import { useOnChange } from '@/hooks/useOnChange';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -45,7 +46,12 @@ import {
   activityDetailsOptions as fetchActivityDetailsOptions,
   useActivityDetailsQuery,
 } from '@/hooks/Exercises/useExercises';
-import { useUpdateExerciseEntryMutation } from '@/hooks/Exercises/useExerciseEntries';
+import {
+  useSetVo2EstimateMutation,
+  useUpdateExerciseEntryMutation,
+} from '@/hooks/Exercises/useExerciseEntries';
+import { exerciseEntrySport } from '@workspace/shared';
+import { Switch } from '@/components/ui/switch';
 import {
   DndContext,
   closestCenter,
@@ -299,6 +305,9 @@ const EditExerciseEntryDialog = ({
     entry.exercise_snapshot?.category
   );
   const isCardio = modality === 'duration_distance';
+  // The server's reading of the sport, from the same provider data as the
+  // VO2 max report; the diary's own copy of that data is stripped.
+  const isRun = exerciseEntrySport(entry) === 'running';
 
   // Laps/GPS only exist for cardio (duration_distance) entries; skip the request
   // entirely for strength-set edits instead of firing two calls that always come back
@@ -528,89 +537,94 @@ const EditExerciseEntryDialog = ({
   // the dialog stays open; without this guard, that refetch re-runs the
   // whole seeding block below and overwrites any field the user has already
   // typed into but not yet saved.
-  const hasSeededRef = useRef(false);
-  useEffect(() => {
-    if (!open) {
-      hasSeededRef.current = false;
-      return;
-    }
-  }, [open]);
+  const [hasSeeded, setHasSeeded] = useState(false);
+  useOnChange([open], () => {
+    if (!open) setHasSeeded(false);
+  });
 
-  useEffect(() => {
-    if (!open || hasSeededRef.current || !activityDataFetched) return;
-    hasSeededRef.current = true;
-    const extracted = extractTelemetry(entry, activityData);
-    if (extracted.maxHeartRate !== '')
-      setMaxHeartRateInput(extracted.maxHeartRate);
-    if (extracted.avgRespiration !== '')
-      setAvgRespirationInput(extracted.avgRespiration);
-    if (extracted.maxRespiration !== '')
-      setMaxRespirationInput(extracted.maxRespiration);
-    if (extracted.avgSpeedMps !== '')
-      setAvgSpeedMpsInput(extracted.avgSpeedMps);
-    if (extracted.maxSpeedMps !== '')
-      setMaxSpeedMpsInput(extracted.maxSpeedMps);
-    if (extracted.avgCadence !== '') setAvgCadenceInput(extracted.avgCadence);
-    if (extracted.maxCadence !== '') setMaxCadenceInput(extracted.maxCadence);
-    if (extracted.avgPowerWatts !== '')
-      setAvgPowerWattsInput(extracted.avgPowerWatts);
-    if (extracted.maxPowerWatts !== '')
-      setMaxPowerWattsInput(extracted.maxPowerWatts);
-    if (extracted.elevationGain !== '')
-      setElevationGainInput(extracted.elevationGain);
-    if (extracted.elevationLoss !== '')
-      setElevationLossInput(extracted.elevationLoss);
-    if (extracted.floorsClimbed !== '')
-      setFloorsClimbedInput(extracted.floorsClimbed);
-    if (extracted.strokeCount !== '')
-      setStrokeCountInput(extracted.strokeCount);
-    if (extracted.trainingLoad !== '')
-      setTrainingLoadInput(extracted.trainingLoad);
-    if (extracted.aerobicEffect !== '')
-      setAerobicEffectInput(extracted.aerobicEffect);
-    if (extracted.anaerobicEffect !== '')
-      setAnaerobicEffectInput(extracted.anaerobicEffect);
-    if (extracted.vo2Max !== '') setVo2MaxInput(extracted.vo2Max);
-    if (extracted.avgTemp !== '') setTempCelsiusInput(extracted.avgTemp);
-    if (extracted.weatherCondition)
-      setWeatherCondInput(extracted.weatherCondition);
-    if (extracted.gearName) setGearNameInput(extracted.gearName);
-    if (extracted.steps !== '') setStepsInput(extracted.steps);
-    if (extracted.waterEstimated !== '')
-      setWaterEstimatedInput(extracted.waterEstimated);
-    if (extracted.movingTime !== '') setMovingTimeInput(extracted.movingTime);
-    if (extracted.elapsedTime !== '')
-      setElapsedTimeInput(extracted.elapsedTime);
-    if (extracted.activeCalories !== '')
-      setActiveCaloriesInput(extracted.activeCalories);
-    if (extracted.restingCalories !== '')
-      setRestingCaloriesInput(extracted.restingCalories);
-    if (extracted.groundContact !== '')
-      setGroundContactInput(extracted.groundContact);
-    if (extracted.verticalOscillation !== '')
-      setVerticalOscillationInput(extracted.verticalOscillation);
-    if (extracted.strideLength !== '')
-      setStrideLengthInput(extracted.strideLength);
-    if (extracted.normPower !== '') setNormPowerInput(extracted.normPower);
-    if (extracted.tss !== '') setTssInput(extracted.tss);
-    if (extracted.minElevation !== '')
-      setMinElevationInput(extracted.minElevation);
-    if (extracted.maxElevation !== '')
-      setMaxElevationInput(extracted.maxElevation);
-    if (extracted.avgMovingSpeed !== '')
-      setAvgMovingSpeedInput(extracted.avgMovingSpeed);
-    if (extracted.weatherTemp !== '')
-      setWeatherTempInput(extracted.weatherTemp);
-    if (extracted.windSpeed !== '') setWindSpeedInput(extracted.windSpeed);
-    if (extracted.humidity !== '') setHumidityInput(extracted.humidity);
-    if (entry.duration_minutes != null && entry.duration_minutes > 0) {
-      setDurationInput(seedDurationInput(entry));
+  useOnChange(
+    [open, hasSeeded, entry, activityData, activityDataFetched],
+    () => {
+      if (!open || hasSeeded || !activityDataFetched) return;
+      setHasSeeded(true);
+      const extracted = extractTelemetry(entry, activityData);
+      if (extracted.maxHeartRate !== '')
+        setMaxHeartRateInput(extracted.maxHeartRate);
+      if (extracted.avgRespiration !== '')
+        setAvgRespirationInput(extracted.avgRespiration);
+      if (extracted.maxRespiration !== '')
+        setMaxRespirationInput(extracted.maxRespiration);
+      if (extracted.avgSpeedMps !== '')
+        setAvgSpeedMpsInput(extracted.avgSpeedMps);
+      if (extracted.maxSpeedMps !== '')
+        setMaxSpeedMpsInput(extracted.maxSpeedMps);
+      if (extracted.avgCadence !== '') setAvgCadenceInput(extracted.avgCadence);
+      if (extracted.maxCadence !== '') setMaxCadenceInput(extracted.maxCadence);
+      if (extracted.avgPowerWatts !== '')
+        setAvgPowerWattsInput(extracted.avgPowerWatts);
+      if (extracted.maxPowerWatts !== '')
+        setMaxPowerWattsInput(extracted.maxPowerWatts);
+      if (extracted.elevationGain !== '')
+        setElevationGainInput(extracted.elevationGain);
+      if (extracted.elevationLoss !== '')
+        setElevationLossInput(extracted.elevationLoss);
+      if (extracted.floorsClimbed !== '')
+        setFloorsClimbedInput(extracted.floorsClimbed);
+      if (extracted.strokeCount !== '')
+        setStrokeCountInput(extracted.strokeCount);
+      if (extracted.trainingLoad !== '')
+        setTrainingLoadInput(extracted.trainingLoad);
+      if (extracted.aerobicEffect !== '')
+        setAerobicEffectInput(extracted.aerobicEffect);
+      if (extracted.anaerobicEffect !== '')
+        setAnaerobicEffectInput(extracted.anaerobicEffect);
+      if (extracted.vo2Max !== '') setVo2MaxInput(extracted.vo2Max);
+      if (extracted.avgTemp !== '') setTempCelsiusInput(extracted.avgTemp);
+      if (extracted.weatherCondition)
+        setWeatherCondInput(extracted.weatherCondition);
+      if (extracted.gearName) setGearNameInput(extracted.gearName);
+      if (extracted.steps !== '') setStepsInput(extracted.steps);
+      if (extracted.waterEstimated !== '')
+        setWaterEstimatedInput(extracted.waterEstimated);
+      if (extracted.movingTime !== '') setMovingTimeInput(extracted.movingTime);
+      if (extracted.elapsedTime !== '')
+        setElapsedTimeInput(extracted.elapsedTime);
+      if (extracted.activeCalories !== '')
+        setActiveCaloriesInput(extracted.activeCalories);
+      if (extracted.restingCalories !== '')
+        setRestingCaloriesInput(extracted.restingCalories);
+      if (extracted.groundContact !== '')
+        setGroundContactInput(extracted.groundContact);
+      if (extracted.verticalOscillation !== '')
+        setVerticalOscillationInput(extracted.verticalOscillation);
+      if (extracted.strideLength !== '')
+        setStrideLengthInput(extracted.strideLength);
+      if (extracted.normPower !== '') setNormPowerInput(extracted.normPower);
+      if (extracted.tss !== '') setTssInput(extracted.tss);
+      if (extracted.minElevation !== '')
+        setMinElevationInput(extracted.minElevation);
+      if (extracted.maxElevation !== '')
+        setMaxElevationInput(extracted.maxElevation);
+      if (extracted.avgMovingSpeed !== '')
+        setAvgMovingSpeedInput(extracted.avgMovingSpeed);
+      if (extracted.weatherTemp !== '')
+        setWeatherTempInput(extracted.weatherTemp);
+      if (extracted.windSpeed !== '') setWindSpeedInput(extracted.windSpeed);
+      if (extracted.humidity !== '') setHumidityInput(extracted.humidity);
+      if (entry.duration_minutes != null && entry.duration_minutes > 0) {
+        setDurationInput(seedDurationInput(entry));
+      }
     }
-  }, [open, entry, activityData, activityDataFetched]);
+  );
 
   const { mutateAsync: updateExerciseEntry, isPending: loading } =
     useUpdateExerciseEntryMutation();
   const { mutateAsync: assignShoe } = useAssignShoeMutation();
+  const { mutate: setVo2Estimate, isPending: vo2EstimatePending } =
+    useSetVo2EstimateMutation();
+  const [excludeFromVo2, setExcludeFromVo2] = useState(
+    entry.exclude_from_vo2_estimate === true
+  );
   const queryClient = useQueryClient();
 
   const handleCopyRawData = async () => {
@@ -1020,6 +1034,34 @@ const EditExerciseEntryDialog = ({
                 id="exercise-entry-shoe"
                 value={shoeId}
                 onChange={setShoeId}
+              />
+            </div>
+          )}
+
+          {isCardio && isRun && (
+            <div className="flex items-center justify-between gap-3 rounded-md border border-border/60 p-3">
+              <div className="space-y-0.5">
+                <Label htmlFor="exercise-entry-vo2-estimate">
+                  {t('exercise.vo2Estimate.include', 'Use in VO₂ max estimate')}
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    'exercise.vo2Estimate.hint',
+                    'Turn off for a race, a trail run or a run with a bad heart rate reading. It still counts as a run everywhere else.'
+                  )}
+                </p>
+              </div>
+              <Switch
+                id="exercise-entry-vo2-estimate"
+                checked={!excludeFromVo2}
+                disabled={vo2EstimatePending}
+                onCheckedChange={(include) => {
+                  setExcludeFromVo2(!include);
+                  setVo2Estimate(
+                    { entryId: entry.id, excluded: !include },
+                    { onError: () => setExcludeFromVo2(include) }
+                  );
+                }}
               />
             </div>
           )}

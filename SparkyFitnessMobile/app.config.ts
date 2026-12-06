@@ -13,7 +13,8 @@ const ANDROID_PROD_BUNDLE_IDENTIFIER = 'com.SparkyApps.SparkyFitnessMobile';
 const IOS_PROD_BUNDLE_IDENTIFIER = 'com.SparkyApps.SparkyFitnessMobile';
 const DEV_APPLE_TEAM_ID = process.env.EXPO_DEV_APPLE_TEAM_ID || '';
 const PROD_APPLE_TEAM_ID = process.env.EXPO_PROD_APPLE_TEAM_ID || '';
-// Optional. With it, Android draws cardio routes over Google Maps; without
+// Optional. With it, Android's route editors use Google Maps (still route
+// previews stay on OpenStreetMap, see RoutePreviewMapSurface.android.tsx); without
 // it, Android draws them over OpenStreetMap vector tiles with MapLibre, no key
 // needed. iOS uses Apple Maps and needs no key either. Supply it from the
 // build environment (an EAS secret, for instance), never from the repo.
@@ -84,6 +85,15 @@ const androidPermissions = [
   'android.permission.health.WRITE_EXERCISE',
   'android.permission.health.WRITE_ACTIVE_CALORIES_BURNED',
   'android.permission.health.WRITE_DISTANCE',
+  // Body measurement write-back (#2465): the check-in's weight, body fat,
+  // height, bone mass and body water.
+  'android.permission.health.WRITE_WEIGHT',
+  'android.permission.health.WRITE_BODY_FAT',
+  'android.permission.health.WRITE_HEIGHT',
+  'android.permission.health.WRITE_BONE_MASS',
+  'android.permission.health.WRITE_BODY_WATER_MASS',
+  // Estimated VO2 max write-back: the run-based estimate, one record per run day.
+  'android.permission.health.WRITE_VO2_MAX',
   // Exact rest-complete alerts: without this special access (user-granted via
   // "Alarms & reminders" on Android 13+), expo-notifications falls back to
   // inexact alarms that the OS batches ~15s late.
@@ -95,17 +105,13 @@ const devAndroidPermissions = [
   'android.permission.health.WRITE_BASAL_METABOLIC_RATE',
   'android.permission.health.WRITE_BLOOD_GLUCOSE',
   'android.permission.health.WRITE_BLOOD_PRESSURE',
-  'android.permission.health.WRITE_BODY_FAT',
   'android.permission.health.WRITE_BODY_TEMPERATURE',
-  'android.permission.health.WRITE_BODY_WATER_MASS',
-  'android.permission.health.WRITE_BONE_MASS',
   'android.permission.health.WRITE_CERVICAL_MUCUS',
   'android.permission.health.WRITE_CYCLING_PEDALING_CADENCE',
   'android.permission.health.WRITE_EXERCISE_ROUTE',
   'android.permission.health.WRITE_ELEVATION_GAINED',
   'android.permission.health.WRITE_FLOORS_CLIMBED',
   'android.permission.health.WRITE_HEART_RATE',
-  'android.permission.health.WRITE_HEIGHT',
   // WRITE_HYDRATION moved to the base androidPermissions list (writeback feature).
   'android.permission.health.WRITE_LEAN_BODY_MASS',
   'android.permission.health.WRITE_INTERMENSTRUAL_BLEEDING',
@@ -121,7 +127,6 @@ const devAndroidPermissions = [
   'android.permission.health.WRITE_STEPS_CADENCE',
   'android.permission.health.WRITE_TOTAL_CALORIES_BURNED',
   'android.permission.health.WRITE_VO2_MAX',
-  'android.permission.health.WRITE_WEIGHT',
   'android.permission.health.WRITE_WHEELCHAIR_PUSHES',
 ];
 
@@ -184,8 +189,19 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
         ? DEV_BUNDLE_IDENTIFIER
         : IOS_PROD_BUNDLE_IDENTIFIER,
       appleTeamId: isDev ? DEV_APPLE_TEAM_ID : PROD_APPLE_TEAM_ID,
-      supportsTablet: false,
+      // Universal app: runs natively on iPad. Screens centre their content in a
+      // readable column on wide windows (src/components/ReadableWidthLayout.tsx).
+      supportsTablet: true,
       infoPlist: {
+        // iPhone stays portrait (the `orientation` in app.json). iPad allows
+        // every orientation, which iPadOS also requires for Split View, Slide
+        // Over and Stage Manager windows.
+        'UISupportedInterfaceOrientations~ipad': [
+          'UIInterfaceOrientationPortrait',
+          'UIInterfaceOrientationPortraitUpsideDown',
+          'UIInterfaceOrientationLandscapeLeft',
+          'UIInterfaceOrientationLandscapeRight',
+        ],
         NSLocalNetworkUsageDescription:
           'SparkyFitness connects to self-hosted servers on your local network.',
         // Required by the food/meal photo picker and the label/barcode
@@ -232,12 +248,22 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
         // Lets iOS honour the `timeSensitive` rest alert (see
         // `scheduleRestNotification`); without it a Focus mode silences it.
         'com.apple.developer.usernotifications.time-sensitive': true,
+        // Protect files at rest while allowing background tasks (offline outbox
+        // drain, background sync, GPS recording) to access storage once the device
+        // has been unlocked after boot.
+        'com.apple.developer.default-data-protection':
+          'NSFileProtectionCompleteUntilFirstUserAuthentication',
       },
       icon: './assets/icons/appicon.icon',
     },
     android: {
       package: isDev ? DEV_PACKAGE : PROD_PACKAGE,
       permissions: androidPermissions,
+      // Exclude the app's files from Android Auto Backup / adb backup. The
+      // offline SQLite cache (src/offline) holds health data in cleartext, and
+      // Keystore-backed SecureStore entries cannot be restored to another
+      // device anyway, so backing the data dir up only risks exposing it.
+      allowBackup: false,
       // NFC tag links (#941): production, or a dev build with ENABLE_NFC_LINKS=1.
       // The tag site lists the production package and signing keys, so an
       // unlisted dev build would only add a chooser. This is the verified web link Android 16 and later use; older
@@ -265,6 +291,8 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
       ...(isDev ? devPlugins : []),
       ...(config.plugins ?? []),
       'expo-image',
+      // Local database behind offline workouts (src/offline/).
+      'expo-sqlite',
       [
         // System voice input (Android/iOS speech recognition) for chat dictation.
         'expo-speech-recognition',
@@ -327,10 +355,10 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
       './plugins/withExactAlarmModule',
       './plugins/withBackgroundWater',
       './plugins/withQuickActionLaunchGuard',
+      './plugins/withTabletRotation',
       './plugins/withWorkoutNotification',
       './plugins/withWearOs',
       './plugins/withEnrichedMarkdownNoMath',
-      './plugins/withSceneLifecycle',
       [
         'react-native-maps',
         {

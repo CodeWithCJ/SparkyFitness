@@ -4,20 +4,27 @@ import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
+import FeaturesOffNotice from '../components/FeaturesOffNotice';
 import { ReorderSwitchList } from '../components/ReorderSwitchList';
 import { HEALTH_TREND_LABELS } from '../constants/healthTrends';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import { useServerConnection } from '../hooks/useServerConnection';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import type { RootStackScreenProps } from '../types/navigation';
-import { resolveHealthTrendOrder } from '../utils/healthTrendPreferences';
+import {
+  resolveHealthTrendOrder,
+  selectTrendsShownByFeature,
+} from '../utils/healthTrendPreferences';
+import { mergeSubsetOrder } from '../utils/reorderUtils';
 
 type HealthTrendsSettingsScreenProps =
   RootStackScreenProps<'HealthTrendsSettings'>;
 
-const HealthTrendsSettingsScreen: React.FC<
-  HealthTrendsSettingsScreenProps
-> = () => {
+const HealthTrendsSettingsScreen: React.FC<HealthTrendsSettingsScreenProps> = ({
+  navigation,
+}) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
@@ -34,13 +41,23 @@ const HealthTrendsSettingsScreen: React.FC<
     (s) => s.setHealthTrendHidden
   );
 
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  const { isConnected } = useServerConnection();
+
+  const orderedKeys = useMemo(
+    () => resolveHealthTrendOrder(healthTrendOrder),
+    [healthTrendOrder]
+  );
+  // The graphs of features turned off in Settings → Features are left out, as the
+  // Dashboard leaves them out; their place and switch are kept for when the feature
+  // comes back.
   const items = useMemo(
     () =>
-      resolveHealthTrendOrder(healthTrendOrder).map((key) => ({
+      selectTrendsShownByFeature(orderedKeys, isFeatureOn).map((key) => ({
         key,
         label: HEALTH_TREND_LABELS[key](t),
       })),
-    [healthTrendOrder, t]
+    [orderedKeys, isFeatureOn, t]
   );
 
   const header = useScreenHeader({
@@ -49,10 +66,7 @@ const HealthTrendsSettingsScreen: React.FC<
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         contentContainerStyle={{
@@ -76,7 +90,11 @@ const HealthTrendsSettingsScreen: React.FC<
           testIDPrefix="health-trend"
           isEnabled={(key) => !hiddenHealthTrends.includes(key)}
           onToggle={(key, enabled) => setHealthTrendHidden(key, !enabled)}
-          onReorder={setHealthTrendOrder}
+          // A drag in the shortened list is merged back into the full order, so the
+          // hidden graphs keep their places.
+          onReorder={(reordered) =>
+            setHealthTrendOrder(mergeSubsetOrder(orderedKeys, reordered))
+          }
           reorderA11yLabel={(name) =>
             t('healthTrendsSettings.reorder', {
               defaultValue: 'Reorder {{name}}',
@@ -87,6 +105,16 @@ const HealthTrendsSettingsScreen: React.FC<
             defaultValue: 'Reorder this graph in your Dashboard health trends',
           })}
         />
+        {items.length < orderedKeys.length && (
+          <FeaturesOffNotice
+            className="mt-4"
+            onManage={
+              isConnected
+                ? () => navigation.navigate('FeatureSettings')
+                : undefined
+            }
+          />
+        )}
       </ScrollView>
     </View>
   );

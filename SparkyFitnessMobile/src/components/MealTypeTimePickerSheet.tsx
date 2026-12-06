@@ -9,7 +9,11 @@ import { useTranslation } from 'react-i18next';
 import { Platform, Text, TouchableOpacity, View } from 'react-native';
 import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import MealTypeTimeWheel from './MealTypeTimeWheel';
 import Icon from './Icon';
 import Button from './ui/Button';
@@ -44,6 +48,7 @@ const MealTypeTimePickerSheet = forwardRef<MealTypeTimePickerSheetRef>(
   (_props, ref) => {
     const { t } = useTranslation();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
+    const { sheetStyle } = useSheetEdgeInsets();
     const [surfaceBg, textMuted, textPrimary] = useCSSVariable([
       '--color-surface',
       '--color-text-muted',
@@ -88,6 +93,7 @@ const MealTypeTimePickerSheet = forwardRef<MealTypeTimePickerSheetRef>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
+        style={sheetStyle}
         enableDynamicSizing
         enableContentPanningGesture={Platform.OS !== 'android'}
         backdropComponent={renderBackdrop}

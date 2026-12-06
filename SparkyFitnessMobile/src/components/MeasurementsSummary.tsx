@@ -11,6 +11,7 @@ import {
 import type { CheckInMeasurement } from '../types/measurements';
 import type { CustomMeasurementEntry } from '../types/customMeasurements';
 import { isManualSource } from '../utils/customMeasurementsForm';
+import { isRawSeriesCategory } from '@workspace/shared';
 
 interface MeasurementsSummaryProps {
   measurements: CheckInMeasurement | undefined;
@@ -153,10 +154,13 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
     // Health-synced entries (healthkit / Health Connect / garmin / oura /
     // fitbit / polar / withings / ...) are filtered before presentation so
     // they never render as editable summary tiles. Ordinary built-in
-    // measurements are untouched.
+    // measurements are untouched. A raw data series category (Garmin's "Raw
+    // Stress Data") holds chart data, so even a row of it saved by hand (an
+    // older app's copy, say) never becomes a tile (#3848).
     for (const entry of customMeasurements) {
       if (!isManualSource(entry.source)) continue;
       const cat = entry.custom_categories;
+      if (isRawSeriesCategory(cat)) continue;
       const label = cat?.display_name ?? cat?.name ?? 'Measurement';
       const suffix = cat?.measurement_type ? ` ${cat.measurement_type}` : '';
       rows.push({

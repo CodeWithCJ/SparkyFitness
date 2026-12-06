@@ -8,6 +8,8 @@ import { workoutFormatSchema } from './WorkoutPresets.api.zod.ts';
 import { gpsTrackPointSchema } from '../database/ExerciseEntryGpsPoints.zod.ts';
 import { CALORIE_LINK_RESOLUTIONS } from '../../utils/exerciseCalorieLink.ts';
 import { WORKOUT_SESSION_STATUSES } from '../../constants/exercise.ts';
+import { PROGRESSION_HISTORY_SESSIONS } from '../../types/progression.ts';
+import { ACTIVITY_SPORTS } from '../../utils/activitySport.ts';
 
 export const calorieLinkResolutionSchema = z.enum(CALORIE_LINK_RESOLUTIONS);
 
@@ -60,6 +62,35 @@ export const exerciseStatsQuerySchema = z.object({
    */
   presetId: z.coerce.number().int().positive().optional(),
 });
+
+/** Most items one batch stats request may carry. */
+export const EXERCISE_STATS_BATCH_MAX_ITEMS = 100;
+
+/**
+ * Body of POST /api/v2/exercises/stats/batch: the same question as the
+ * per-exercise stats endpoint, asked for many exercises in one request so a
+ * client preparing offline data does not send one request per exercise.
+ */
+export const exerciseStatsBatchRequestSchema = z
+  .object({
+    items: z
+      .array(
+        z
+          .object({
+            exerciseId: z.string().uuid(),
+            /** Scopes recentSessions, as `presetId` does on the single endpoint. */
+            presetId: z.number().int().positive().optional(),
+          })
+          .strict()
+      )
+      .min(1)
+      .max(EXERCISE_STATS_BATCH_MAX_ITEMS),
+  })
+  .strict();
+
+export type ExerciseStatsBatchRequest = z.infer<
+  typeof exerciseStatsBatchRequestSchema
+>;
 
 // --- Building blocks ---
 
@@ -259,6 +290,11 @@ export const wodScoreDetailDataSchema = z.object({
 // Both sources can also be provided together (e.g. client starts from a preset with client-supplied sets).
 export const createPresetSessionRequestSchema = z
   .object({
+    // Session id minted by the client (offline workouts, #1983). Makes the
+    // create safe to repeat: a second request with the same id returns the
+    // stored session (200) instead of creating another (201). Omitted, the
+    // server assigns the id as before.
+    id: z.string().uuid().optional(),
     workout_preset_id: z.number().int().nullable().optional(),
     entry_date: dateStringSchema,
     name: z.string().nullable().optional(),
@@ -445,6 +481,26 @@ export const createExerciseEntryRequestSchema = z
     calories_burned: z.coerce.number().min(0).default(0),
     entry_date: dateStringSchema,
     entry_time: timeStringSchema.nullish(),
+    /**
+     * The IANA zone `entry_time` was read in, when it is not the profile's
+     * (a phone abroad). Without it the time is taken in the profile zone.
+     */
+    record_timezone: z
+      .string()
+      .min(1)
+      .max(64)
+      .refine(
+        (zone) => {
+          try {
+            new Intl.DateTimeFormat('en-US', { timeZone: zone });
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        { message: 'Unknown time zone' }
+      )
+      .nullish(),
     notes: z.string().nullable().optional(),
     sets: z.array(exerciseEntrySetRequestSchema).optional(),
     reps: z.coerce.number().nullable().optional(),
@@ -578,6 +634,14 @@ export const exerciseEntryResponseSchema = z.object({
   shoe_id: z.string().nullable().optional(),
   /** Calories the daily balance counts instead of `calories_burned`; null counts the estimate. */
   calories_applied: z.number().nullable().optional(),
+  /** The person left this run out of the estimated VO2 max. */
+  exclude_from_vo2_estimate: z.boolean().optional(),
+  /**
+   * The sport the reports read this entry as, worked out on the server from
+   * the unmasked provider data (list responses strip it). Set by the diary and
+   * history lists only for entries with a distance and a duration.
+   */
+  activity_sport: z.enum(ACTIVITY_SPORTS).optional(),
   /** Shared by the two sides of a calorie link; null when not linked. */
   calorie_link_id: z.string().nullable().optional(),
   calorie_link_resolution: calorieLinkResolutionSchema.nullable().optional(),
@@ -610,15 +674,39 @@ export const exerciseProgressResponseSchema = z.object({
   provider_name: z.string().nullable(),
   exercise_preset_entry_id: z.string().nullable().optional(),
   exercise_preset_entry_name: z.string().nullable().optional(),
+  /** Format of the logged workout session (standard, amrap, ...), as stored when it was logged; null for an entry outside a session. Kept a plain string so a new format can't fail the whole list. */
+  workout_format: z.string().nullable().optional(),
+  /** True when the entry has a route, laps or time in zone to draw, from any source; summary columns alone do not count. */
   has_telemetry: z.boolean().nullable().optional(),
   category: z.string().nullable().optional(),
   /** The entry's modality; `bodyweight_reps` sets add body weight to load. */
   modality: exerciseModalitySchema.nullable().optional(),
   /** How the entry's logged weight and reps count toward volume; missing is `total`. */
   load_convention: exerciseLoadConventionSchema.optional(),
+  /** The entry's own stored modality (null when unset), as training_review reads it. */
+  entry_modality: z.string().nullable().optional(),
+  exercise_name: z.string().nullable().optional(),
   /** The lifter's body weight that day (kg), null with no check-ins. */
   body_weight_kg: z.number().nullable().optional(),
   sets: z.array(exerciseProgressSetSchema),
+  /** The member changed the row after it was created (isPlannedEntryRow). */
+  edited: z.boolean().optional(),
+  /** The grouped session the row belongs to, for isPlannedEntryRow. */
+  session: z
+    .object({
+      source: z.string().nullable(),
+      finished_at: z.string().nullable(),
+      edited: z.boolean(),
+      has_plan_assignment: z.boolean(),
+      sets: z.array(
+        z.object({
+          completed_at: z.string().nullable().optional(),
+          started_at: z.string().nullable().optional(),
+        })
+      ),
+    })
+    .nullable()
+    .optional(),
 });
 
 // --- Session types (discriminated by "type") ---
@@ -749,9 +837,34 @@ export const exerciseStatsResponseSchema = z
   .object({
     bestSet: exerciseSetStatsSchema.nullable(),
     lastSet: exerciseSetStatsSchema.nullable(),
-    recentSessions: z.array(exerciseRecentSessionSchema).max(3),
+    recentSessions: z
+      .array(exerciseRecentSessionSchema)
+      .max(PROGRESSION_HISTORY_SESSIONS),
   })
   .strict();
+
+/**
+ * Response of POST /api/v2/exercises/stats/batch. One item per requested
+ * exercise and preset pair, in request order, each holding what the single
+ * endpoint returns for that pair. A pair asked for twice is answered once.
+ */
+export const exerciseStatsBatchResponseSchema = z
+  .object({
+    items: z.array(
+      z
+        .object({
+          exerciseId: z.string(),
+          presetId: z.number().int().nullable(),
+          stats: exerciseStatsResponseSchema,
+        })
+        .strict()
+    ),
+  })
+  .strict();
+
+export type ExerciseStatsBatchResponse = z.infer<
+  typeof exerciseStatsBatchResponseSchema
+>;
 
 // --- Types ---
 
@@ -902,6 +1015,16 @@ export const setExerciseEntryEffortRequestSchema = z
     rating: z.number().int().min(1).max(10),
   })
   .strict();
+
+/** Leaves one run out of the estimated VO2 max, or puts it back. */
+export const setExerciseEntryVo2EstimateRequestSchema = z
+  .object({
+    excluded: z.boolean(),
+  })
+  .strict();
+export type SetExerciseEntryVo2EstimateRequest = z.infer<
+  typeof setExerciseEntryVo2EstimateRequestSchema
+>;
 export type SetCalorieLinkRequest = z.infer<typeof setCalorieLinkRequestSchema>;
 export type SetCalorieLinkResponse = z.infer<
   typeof setCalorieLinkResponseSchema

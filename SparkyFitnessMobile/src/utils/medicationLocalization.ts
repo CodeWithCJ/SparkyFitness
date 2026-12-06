@@ -1,9 +1,38 @@
 import type { TFunction } from 'i18next';
 import {
   formatDose,
+  calculateTotalMedicationDose,
   type Medication,
   type SharedScheduleRule,
+  type MedicationDoseFields,
 } from '@workspace/shared';
+import { formatLocalizedNumber } from '../localization';
+
+/**
+ * Formats dose with localized calculated total, e.g. "3 pills (1,5 mg)" in European locales
+ * or "3 pills (1.5 mg)" in English.
+ */
+export function formatLocalizedDoseWithTotal(
+  med: MedicationDoseFields,
+  schedule?: Pick<SharedScheduleRule, 'dose_amount'> | null,
+  locale?: string
+): string | null {
+  const baseDose = formatDose(med, schedule);
+  if (!baseDose) return null;
+
+  const total = calculateTotalMedicationDose(med, schedule);
+  if (total) {
+    const formattedAmount = locale
+      ? total.totalAmount.toLocaleString(locale, {
+          maximumSignificantDigits: 7,
+        })
+      : formatLocalizedNumber(total.totalAmount, {
+          maximumSignificantDigits: 7,
+        });
+    return `${baseDose} (${formattedAmount} ${total.totalUnit})`;
+  }
+  return baseDose;
+}
 
 export function medicationTypeLabel(
   typeId: string | null | undefined,
@@ -77,6 +106,10 @@ export function mealTimingLabel(value: string, t: TFunction): string {
       return t('medications.types.withMeal', { defaultValue: 'With meal' });
     case 'after':
       return t('medications.types.afterMeal', { defaultValue: 'After meal' });
+    case 'away_from_meals':
+      return t('medications.types.awayFromMeals', {
+        defaultValue: 'Away from meals',
+      });
     default:
       return value;
   }
@@ -173,13 +206,18 @@ export function glp1CheckInMetricLabel(
   }
 }
 
-/** 'Tablet · 2 tablets' style secondary line for a dose row. */
+/** 'Tablet · 2 tablets · With meal' style secondary line for a dose row. */
 export function medicationDoseSubtitle(
   med: Medication,
   schedule: SharedScheduleRule | undefined,
   t: TFunction
 ): string {
-  return [medicationTypeLabel(med.type_id, t), formatDose(med, schedule)]
-    .filter(Boolean)
-    .join(' · ');
+  const parts = [
+    medicationTypeLabel(med.type_id, t),
+    formatLocalizedDoseWithTotal(med, schedule),
+  ];
+  if (schedule?.with_meal) {
+    parts.push(mealTimingLabel(schedule.with_meal, t));
+  }
+  return parts.filter(Boolean).join(' · ');
 }

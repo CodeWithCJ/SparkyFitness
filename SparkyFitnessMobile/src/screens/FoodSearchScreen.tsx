@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { isRecipeImportProviderType } from '@workspace/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   observeRecipeImportOwner,
@@ -19,11 +20,13 @@ import {
   SectionList,
   TextInput,
   Platform,
+  type ViewInstance,
 } from 'react-native';
 import Button from '../components/ui/Button';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import Icon from '../components/Icon';
+import OfflineBanner from '../components/OfflineBanner';
 import AnchoredMenu, {
   AnchorRect,
   measureAnchoredMenuTrigger,
@@ -120,6 +123,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
     (recipeImportTarget ? 'meal-builder' : 'log-entry');
   const mealTypeId = route.params?.mealTypeId;
   const mealPlanTarget = route.params?.mealPlanTarget;
+  const returnRoute = route.params?.returnRoute;
   const isMealBuilderMode = pickerMode === 'meal-builder';
   const selectionPickerMode = isFoodSelectionMode(pickerMode)
     ? pickerMode
@@ -136,7 +140,11 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
   const { defaultColor: headerActionColor } = useHeaderActionColors();
   const usesNativeHeader = useNativeIOSHeadersActive();
 
-  const { isConnected } = useServerConnection();
+  const { isConnected, status: connectionStatus } = useServerConnection();
+  // The foods, their servings and the recent lists are kept on the phone, so
+  // they are read while the server is unreachable too (the API clients answer
+  // from the saved copy). Everything else on this screen needs the server.
+  const canReadSavedFoods = isConnected || connectionStatus === 'unreachable';
   const { profile } = useProfile();
   const ownershipFilter = useAppPreferencesStore(
     (s) => s.foodSearchOwnershipFilter
@@ -150,9 +158,9 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
   // sections entirely, matching web.
   const onlineAllowedByOwnership =
     ownershipFilter === 'all' || ownershipFilter === 'public';
-  const { preferences } = usePreferences({ enabled: isConnected });
+  const { preferences } = usePreferences({ enabled: canReadSavedFoods });
   const { recentFoods, topFoods, isLoading, isError, refetch } = useFoods({
-    enabled: isConnected,
+    enabled: canReadSavedFoods,
   });
   const { favoriteFoods, favoriteMeals } = useFavorites({
     enabled: isConnected,
@@ -211,7 +219,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
   } | null>(null);
 
   // "+" New Food / New Meal menu, anchored under the button.
-  const addButtonRef = useRef<View>(null);
+  const addButtonRef = useRef<ViewInstance>(null);
   const [menuVisible, setMenuVisible] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<AnchorRect | null>(null);
 
@@ -259,9 +267,25 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
     [toggleFoodSelection, t, selectionMaxItems]
   );
 
+  // Adding several foods at once sends them straight to the server and keeps
+  // nothing on the phone, so it waits for a connection.
+  const multiAddUnavailable = connectionStatus === 'unreachable';
+
   const openMultiAddReview = useCallback(() => {
+    if (multiAddUnavailable) {
+      Toast.show({
+        type: 'info',
+        text1: t('foodSearch.multiSelect.needsConnection', {
+          defaultValue: 'Adding several foods needs a connection',
+        }),
+        text2: t('foodSearch.multiSelect.needsConnectionHint', {
+          defaultValue: 'Add them one at a time to keep them on this phone.',
+        }),
+      });
+      return;
+    }
     navigation.navigate('FoodEntryMultiAdd', { date, mealTypeId });
-  }, [navigation, date, mealTypeId]);
+  }, [navigation, date, mealTypeId, multiAddUnavailable, t]);
 
   const handleSelectAllInSection = useCallback(
     (entries: LandingEntry[]) => {
@@ -296,31 +320,35 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
   const { searchResults, isSearching, isSearchActive } = useFoodSearch(
     searchText,
     {
-      enabled: isConnected,
+      enabled: canReadSavedFoods,
     }
   );
 
   // Local meals (never mixed in while building a meal).
   const { searchResults: mealResults, isSearching: isMealSearching } =
-    useMealSearch(searchText, { enabled: isConnected && !isMealBuilderMode });
+    useMealSearch(searchText, {
+      // The meals are kept on the phone too, so a saved meal can be found
+      // with the server away (a saved meal can be logged offline).
+      enabled: canReadSavedFoods && !isMealBuilderMode,
+    });
 
   // Online provider results stream in below the local results, always fetched
   // (no separate Online tab). Provider is the user's default.
   const { providers } = useExternalProviders({ enabled: isConnected });
   const getProviderColor = useProviderColor(providers);
   const [selectedProvider, setSelectedProvider] = useState<string | null>(null);
-  const hasUserSelectedProvider = useRef(false);
+  const [hasUserSelectedProvider, setHasUserSelectedProvider] = useState(false);
 
   // Sync to the user's default (or first) provider until the user taps the
   // online section header to peek at a different provider's results.
-  React.useEffect(() => {
-    if (providers.length === 0) return;
+  const defaultProviderChoice = (() => {
+    if (providers.length === 0) return null;
     if (
-      hasUserSelectedProvider.current &&
+      hasUserSelectedProvider &&
       ((selectedProvider === ALL_PROVIDERS_VALUE && providers.length > 1) ||
         providers.some((provider) => provider.id === selectedProvider))
     ) {
-      return;
+      return null;
     }
     // Persisted "All Providers" default. It has its own boolean preference rather
     // than living in default_food_data_provider_id, which is a uuid column and
@@ -332,20 +360,20 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
       preferences?.food_search_all_providers_default &&
       providers.length > 1
     ) {
-      setSelectedProvider(ALL_PROVIDERS_VALUE);
-      return;
+      return ALL_PROVIDERS_VALUE;
     }
     const defaultId = preferences?.default_food_data_provider_id;
     const defaultProvider = defaultId
       ? providers.find((provider) => provider.id === defaultId)
       : undefined;
-    setSelectedProvider(defaultProvider?.id ?? providers[0].id);
-  }, [
-    preferences?.default_food_data_provider_id,
-    preferences?.food_search_all_providers_default,
-    providers,
-    selectedProvider,
-  ]);
+    return defaultProvider?.id ?? providers[0].id;
+  })();
+  if (
+    defaultProviderChoice !== null &&
+    defaultProviderChoice !== selectedProvider
+  ) {
+    setSelectedProvider(defaultProviderChoice);
+  }
 
   const providerOptions = useMemo(() => {
     const opts = providers.map((p) => ({
@@ -368,7 +396,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
   }, [providers, t]);
   // Temporary peek at another provider; does not change the saved default.
   const handleSelectProvider = useCallback((id: string) => {
-    hasUserSelectedProvider.current = true;
+    setHasUserSelectedProvider(true);
     setSelectedProvider(id);
   }, []);
 
@@ -401,10 +429,12 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
   // query resets it.
   const [showAllFoods, setShowAllFoods] = useState(false);
   const [showAllMeals, setShowAllMeals] = useState(false);
-  React.useEffect(() => {
+  const [lastSearchText, setLastSearchText] = useState(searchText);
+  if (lastSearchText !== searchText) {
+    setLastSearchText(searchText);
     setShowAllFoods(false);
     setShowAllMeals(false);
-  }, [searchText]);
+  }
   const handleShowAllLocal = useCallback((section: 'foods' | 'meals') => {
     if (section === 'foods') setShowAllFoods(true);
     else setShowAllMeals(true);
@@ -460,6 +490,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
         returnDepth: basketTapReturnDepth,
         mealTypeId,
         mealPlanTarget,
+        returnRoute,
       });
     },
     [
@@ -470,6 +501,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
       selectionPickerMode,
       recipeImportTarget,
       basketTapReturnDepth,
+      returnRoute,
     ]
   );
 
@@ -506,6 +538,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
       // Preserve the originating meal type (MealTypeDetail → FoodSearch → scan).
       mealTypeId: mealTypeId ?? undefined,
       mealPlanTarget,
+      returnRoute,
       // Deliberately no providerId. The food-search provider is not the barcode
       // provider, and the server treats an explicit providerId as winning over
       // default_barcode_provider_id, so forwarding it here silently overrode the
@@ -520,6 +553,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
     selectionPickerMode,
     basketTapReturnDepth,
     recipeImportTarget,
+    returnRoute,
   ]);
 
   // Only the custom-header path opens the JS menu; on the native path the
@@ -738,7 +772,8 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
           ? providers.find((p) => p.provider_type === item.source)?.id
           : selectedProvider);
       const toFoodInfo = (value: ExternalFoodItem) =>
-        value.source === 'mealie' || value.provider_type === 'mealie'
+        isRecipeImportProviderType(value.source) ||
+        isRecipeImportProviderType(value.provider_type)
           ? {
               ...externalFoodItemToFoodInfo({
                 ...value,
@@ -1395,7 +1430,9 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
   // --- Body ---
 
   const renderBody = () => {
-    if (!isConnected) {
+    // With the server away the foods kept on the phone are still searched; only
+    // with no server at all is there nothing to show.
+    if (!canReadSavedFoods) {
       return (
         <View className="flex-1 justify-center items-center px-6">
           <Icon name="cloud-offline" size={48} color={accentColor} />
@@ -1533,6 +1570,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
       style={Platform.OS === 'android' ? { paddingTop: insets.top } : undefined}
     >
       {renderHeaderBar()}
+      {connectionStatus === 'unreachable' ? <OfflineBanner /> : null}
       {renderBody()}
       {/* Basket bar: visible whenever anything is selected in a
           diary-logging context, in or out of select mode, so a basket built
@@ -1581,6 +1619,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
             <Button
               variant="ghost"
               onPress={openMultiAddReview}
+              disabled={multiAddUnavailable}
               className="p-0"
               accessibilityLabel={t('foodSearch.multiSelect.review', {
                 defaultValue: 'Review',

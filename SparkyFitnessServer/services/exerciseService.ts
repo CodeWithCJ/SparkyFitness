@@ -29,12 +29,17 @@ import {
   toNumber,
   parseCsv,
   DEFAULT_CSV_FORMAT,
+  PROGRESSION_HISTORY_SESSIONS,
+  type ActivitySport,
+  type CreatePresetSessionRequest,
   type PresetSessionExerciseRequest,
+  type PresetSessionResponse,
   type UpdateExerciseEntryRequest,
 } from '@workspace/shared';
 import {
   getGroupedExerciseSessionById,
   getGroupedExerciseSessionByIdWithClient,
+  getActivitySportsByEntryId,
 } from './exerciseEntryHistoryService.js';
 import {
   forceMap,
@@ -277,11 +282,13 @@ async function getExerciseStats(
     // Recent sessions feed the live "Previous" placeholders; scoping to the
     // preset that started the workout (when supplied) means those placeholders
     // reflect this preset's own history instead of a different preset's.
+    // Enough of them are returned for progression to count consecutive
+    // failed sessions (#3834).
     exerciseEntryDb.getRecentSessionsForExercise(
       userId,
       exerciseId,
       excludePresetEntryId,
-      undefined,
+      PROGRESSION_HISTORY_SESSIONS,
       presetId
     ),
   ]);
@@ -290,6 +297,53 @@ async function getExerciseStats(
     lastSet: lastRow ? mapSetStatsRow(lastRow) : null,
     recentSessions: recentRows.map(mapRecentSessionRow),
   };
+}
+
+/** How many exercises of one batch are read from the database at a time. */
+const EXERCISE_STATS_BATCH_CONCURRENCY = 5;
+
+/**
+ * Stats for many exercise and preset pairs in one call (offline preparation
+ * on mobile). Each pair gets exactly what `getExerciseStats` returns for it;
+ * a pair asked for twice is answered once. Results keep the request order.
+ */
+async function getExerciseStatsBatch(
+  userId: string,
+  items: ReadonlyArray<{ exerciseId: string; presetId?: number }>
+) {
+  const seen = new Set<string>();
+  const unique = items.filter((item) => {
+    const key = `${item.exerciseId}|${item.presetId ?? ''}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const results: Array<{
+    exerciseId: string;
+    presetId: number | null;
+    stats: Awaited<ReturnType<typeof getExerciseStats>>;
+  }> = [];
+  for (
+    let start = 0;
+    start < unique.length;
+    start += EXERCISE_STATS_BATCH_CONCURRENCY
+  ) {
+    const chunk = unique.slice(start, start + EXERCISE_STATS_BATCH_CONCURRENCY);
+    const chunkResults = await Promise.all(
+      chunk.map(async (item) => ({
+        exerciseId: item.exerciseId,
+        presetId: item.presetId ?? null,
+        stats: await getExerciseStats(
+          userId,
+          item.exerciseId,
+          null,
+          item.presetId ?? null
+        ),
+      }))
+    );
+    results.push(...chunkResults);
+  }
+  return results;
 }
 async function getAvailableEquipment() {
   try {
@@ -478,7 +532,23 @@ async function getExerciseEntryById(authenticatedUserId: any, id: any) {
         authenticatedUserId,
         id
       );
-    return { ...entry, activity_details: activityDetails };
+    // The same reading of the sport as the VO2 max report, so the app shows
+    // the "use in VO2 max estimate" switch for exactly the runs it counts.
+    const client = await getClient(authenticatedUserId);
+    let activitySport: ActivitySport | undefined;
+    try {
+      activitySport = (await getActivitySportsByEntryId(client, [id])).get(id);
+    } finally {
+      client.release();
+    }
+    return {
+      ...entry,
+      // Only true is stored (NULL counts), so answer the boolean the response
+      // schema declares, as the diary and history lists do.
+      exclude_from_vo2_estimate: entry?.exclude_from_vo2_estimate === true,
+      activity_details: activityDetails,
+      ...(activitySport ? { activity_sport: activitySport } : {}),
+    };
   } catch (error) {
     log(
       'error',
@@ -1941,6 +2011,65 @@ async function getGroupedWorkoutSessionById(userId: any, presetEntryId: any) {
   return getGroupedExerciseSessionById(userId, presetEntryId);
 }
 
+/**
+ * Postgres unique-violation on the session's primary key: the client-minted
+ * id is already taken, by this user (a repeated create) or by someone else.
+ */
+function isPresetEntryIdTaken(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const pgError = error as { code?: unknown; constraint?: unknown };
+  return (
+    pgError.code === '23505' &&
+    pgError.constraint === 'exercise_preset_entries_pkey'
+  );
+}
+
+/**
+ * Creates a grouped workout session, or, when the request carries a
+ * client-minted `id` that this user has already created, returns that stored
+ * session untouched (`replayed: true`). A client that never heard the answer
+ * to its first create can therefore send it again without making a second
+ * workout. The stored copy may be older than the repeated request, so the
+ * caller follows a replay with an ordinary update.
+ */
+async function createOrReplayGroupedWorkoutSession(
+  userId: string,
+  actingUserId: string,
+  sessionData: CreatePresetSessionRequest
+): Promise<{ session: PresetSessionResponse; replayed: boolean }> {
+  const clientSessionId = sessionData.id ?? null;
+  if (clientSessionId !== null) {
+    const existing = await getGroupedExerciseSessionById(
+      userId,
+      clientSessionId
+    );
+    if (existing) return { session: existing, replayed: true };
+  }
+  try {
+    const session: PresetSessionResponse | null =
+      await createGroupedWorkoutSession(userId, actingUserId, sessionData);
+    if (!session) {
+      throw createServiceError(500, 'Created workout session was not found.');
+    }
+    return { session, replayed: false };
+  } catch (error) {
+    if (clientSessionId === null || !isPresetEntryIdTaken(error)) throw error;
+    // The id was taken between the lookup and the insert. If it is this
+    // user's (two copies of the same create racing), hand back the stored
+    // session. Otherwise it belongs to someone else, which row-level
+    // security hides from the lookup: refuse without saying whose it is.
+    const existing = await getGroupedExerciseSessionById(
+      userId,
+      clientSessionId
+    );
+    if (existing) return { session: existing, replayed: true };
+    throw createServiceError(
+      409,
+      'A workout session with this id cannot be created.'
+    );
+  }
+}
+
 async function createGroupedWorkoutSession(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
@@ -1981,6 +2110,7 @@ async function createGroupedWorkoutSession(
           client,
           userId,
           {
+            id: sessionData.id ?? null,
             workout_preset_id,
             name: name || workoutPreset.name,
             description:
@@ -2015,6 +2145,7 @@ async function createGroupedWorkoutSession(
           client,
           userId,
           {
+            id: sessionData.id ?? null,
             workout_preset_id: null,
             name,
             description: description ?? null,
@@ -2755,6 +2886,7 @@ export { getExercisesWithPagination };
 export { searchExercises };
 export { searchExercisesPaginated };
 export { getExerciseStats };
+export { getExerciseStatsBatch };
 export { getAvailableEquipment };
 export { getAvailableMuscleGroups };
 export { createExercise };
@@ -2784,6 +2916,7 @@ export { updateExerciseEntriesSnapshot };
 export { getActivityDetailsByExerciseEntryIdAndProvider };
 export { logWorkoutPresetGrouped };
 export { createGroupedWorkoutSession };
+export { createOrReplayGroupedWorkoutSession };
 export { updateGroupedWorkoutSession };
 export { getGroupedWorkoutSessionById };
 export default {
@@ -2793,6 +2926,7 @@ export default {
   searchExercises,
   searchExercisesPaginated,
   getExerciseStats,
+  getExerciseStatsBatch,
   getAvailableEquipment,
   getAvailableMuscleGroups,
   createExercise,
@@ -2821,6 +2955,7 @@ export default {
   getActivityDetailsByExerciseEntryIdAndProvider,
   logWorkoutPresetGrouped,
   createGroupedWorkoutSession,
+  createOrReplayGroupedWorkoutSession,
   updateGroupedWorkoutSession,
   getGroupedWorkoutSessionById,
 };

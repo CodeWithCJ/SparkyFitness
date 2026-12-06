@@ -61,15 +61,22 @@ interface Omission {
 
 const DELIBERATE_OMISSIONS: Omission[] = [
   {
+    file: /^services\/customReportService\.ts$/,
+    columns: TRACKED_COLUMNS,
+    reason:
+      "Custom reports offer a curated set of food nutrients as metrics (fibre, sodium, iron and so on), not every nutrient column. Caffeine and alcohol come through Compare's metrics, and water from its own ledger.",
+  },
+  {
     file: /^models\/(goalRepository|goalPresetRepository)\.ts$/,
     columns: ['water_ml'],
     reason:
       'user_goals/goal_presets have no water_ml column — water_goal_ml is the one water goal (NON_GOAL_NUTRIENT_KEYS).',
   },
   {
-    file: /^services\/goalService\.ts$/,
+    file: /^services\/(goalService|coachSuggestionService)\.ts$/,
     columns: ['water_ml'],
-    reason: 'Water is not a nutrient goal; see goalRepository above.',
+    reason:
+      'Water is not a nutrient goal; see goalRepository above. The coach suggestion service repeats a goal row column by column.',
   },
   {
     file: /^models\/coachRepository\.ts$/,

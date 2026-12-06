@@ -104,6 +104,17 @@ export function syncWatchIntervalTiming(timing: {
   });
 }
 
+/**
+ * What creating a session on the server needs beyond the session the store
+ * already holds (its id, name, exercises and sets).
+ */
+export interface PendingSessionCreate {
+  /** Calendar day (YYYY-MM-DD) the workout was started on. */
+  entryDate: string;
+  workoutPresetId: number | null;
+  workoutPlanAssignmentId: number | null;
+}
+
 /** Monotonic counter used to reject stale async schedule resolutions. */
 let restInstanceCounter = 0;
 
@@ -216,6 +227,29 @@ export interface ActiveWorkoutState {
    */
   createdByLiveStart: boolean;
   /**
+   * Set while the session exists only on this phone (#1983): it was started
+   * with no connection, or its create has not been confirmed. Holds what the
+   * create request needs besides the session itself. The next save sends a
+   * create (carrying the phone-minted session id) instead of an update, and
+   * clears this once the server has the session. Persisted, so a workout
+   * started offline survives a restart still knowing it must be created.
+   */
+  pendingCreate: PendingSessionCreate | null;
+  /**
+   * True once a create for this session has been sent, whatever came of it.
+   * A create whose answer was lost may have reached the server, so a later
+   * create can come back with that older stored copy; the save after it then
+   * sends the phone's current sets instead of taking the answer as current.
+   */
+  createAttempted: boolean;
+  /**
+   * The server revision last seen before this phone lost the connection
+   * while changing a session the server already had. Presented with the
+   * first save once back online, so a change made elsewhere meanwhile is
+   * noticed instead of overwritten. Null when there is nothing to guard.
+   */
+  offlineBaseRevision: number | null;
+  /**
    * Per-exercise historical best captured once at the start of the session
    * (keyed by `exercise_id`). Key absent = not yet captured; `null` = captured
    * with no history (first-ever exercise). The PR baseline is a store snapshot
@@ -275,6 +309,11 @@ export interface ActiveWorkoutState {
    * row renders. Persisted so a cold-start resume keeps resolving.
    */
   previousSessionSets: Record<string, ExerciseRecentSessionSet[]>;
+  /**
+   * The sessions before that one, newest first, captured with it; progression
+   * reads them only to count consecutive failed sessions (#3834).
+   */
+  earlierSessionSets: Record<string, ExerciseRecentSessionSet[][]>;
   /**
    * Preset progression and ramp settings per session exercise id, captured at
    * live start — session entries on the server don't carry them. Persisted
@@ -341,6 +380,8 @@ export interface ActiveWorkoutState {
     session: PresetSessionResponse,
     opts?: {
       createdByLiveStart?: boolean;
+      /** Present when the session has not been created on the server yet. */
+      pendingCreate?: PendingSessionCreate;
       plannedSetValues?: PlannedSetValues[][];
       /** Positional with `session.exercises`, like `plannedSetValues`. */
       exerciseConfigs?: LiveExerciseConfig[];
@@ -378,7 +419,8 @@ export interface ActiveWorkoutState {
    */
   capturePreviousSessionSets: (
     exerciseId: string | null,
-    sets: ExerciseRecentSessionSet[]
+    sets: ExerciseRecentSessionSet[],
+    earlierSessions?: ExerciseRecentSessionSet[][]
   ) => void;
   /**
    * Record adaptive signals for exercises not captured yet. No-op outside a
@@ -632,6 +674,9 @@ const initialData: Pick<
   | 'sessionRevision'
   | 'hasUnsavedChanges'
   | 'createdByLiveStart'
+  | 'pendingCreate'
+  | 'createAttempted'
+  | 'offlineBaseRevision'
   | 'prBaseline'
   | 'prSetIds'
   | 'resumedDurationMinutes'
@@ -639,6 +684,7 @@ const initialData: Pick<
   | 'setTimerStartedAt'
   | 'plannedSetValues'
   | 'previousSessionSets'
+  | 'earlierSessionSets'
   | 'exerciseConfigs'
   | 'coachingSignals'
   | 'declinedAdaptive'
@@ -670,6 +716,9 @@ const initialData: Pick<
   sessionRevision: 0,
   hasUnsavedChanges: false,
   createdByLiveStart: false,
+  pendingCreate: null,
+  createAttempted: false,
+  offlineBaseRevision: null,
   prBaseline: {},
   prSetIds: {},
   resumedDurationMinutes: {},
@@ -677,6 +726,7 @@ const initialData: Pick<
   setTimerStartedAt: {},
   plannedSetValues: {},
   previousSessionSets: {},
+  earlierSessionSets: {},
   exerciseConfigs: {},
   coachingSignals: {},
   declinedAdaptive: {},
@@ -980,6 +1030,7 @@ function adoptAssumedSetValues(
     ActiveWorkoutState,
     | 'session'
     | 'previousSessionSets'
+    | 'earlierSessionSets'
     | 'plannedSetValues'
     | 'exerciseConfigs'
     | 'coachingSignals'
@@ -1102,6 +1153,41 @@ function restSecBeforeNextSet(
     return 0;
   }
   return from.exercise.sets[from.setIndex]?.rest_time ?? getDefaultRestSec();
+}
+
+/**
+ * The step after `setId` once it is logged: the first uncompleted step after
+ * it, else the earliest uncompleted hole anywhere, else null when every set is
+ * done. `completedSetIds` is the map with `setId` already in it.
+ */
+function nextStepAfter(
+  steps: WorkoutStep[],
+  completedSetIds: CompletedSetMap,
+  setId: string
+): WorkoutStep | null {
+  const index = steps.findIndex((s) => s.setId === setId);
+  return (
+    steps.slice(index + 1).find((s) => completedSetIds[s.setId] == null) ??
+    steps.find((s) => completedSetIds[s.setId] == null) ??
+    null
+  );
+}
+
+/**
+ * The rest logging `setId` would start: the break before the next-up set, 0
+ * when none is owed (back-to-back superset partners, a drop set next), null
+ * when it is the last set so no rest follows. The one rule `completeSet` and
+ * the focus view's Log set button share.
+ */
+export function restSecAfterLoggingSet(
+  session: PresetSessionResponse,
+  steps: WorkoutStep[],
+  completedSetIds: CompletedSetMap,
+  setId: string
+): number | null {
+  if (!steps.some((s) => s.setId === setId)) return null;
+  const next = nextStepAfter(steps, { ...completedSetIds, [setId]: 0 }, setId);
+  return next == null ? null : restSecBeforeNextSet(session, setId, next.setId);
 }
 
 /**
@@ -1521,6 +1607,11 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           sessionRevision: 0,
           hasUnsavedChanges: false,
           createdByLiveStart: opts?.createdByLiveStart ?? false,
+          pendingCreate: opts?.pendingCreate ?? null,
+          createAttempted: false,
+          offlineBaseRevision: null,
+          // A session the server does not have yet is unsaved by definition.
+          ...(opts?.pendingCreate ? { hasUnsavedChanges: true } : {}),
           // Baseline is captured lazily per exercise by the live card; stamps
           // resume from the server.
           prBaseline: {},
@@ -1532,6 +1623,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           // Previous-session sets are captured lazily per exercise by the
           // live card, like the PR baseline.
           previousSessionSets: {},
+          earlierSessionSets: {},
           exerciseConfigs,
           // Adaptive signals are fetched after start, like the history.
           coachingSignals: {},
@@ -1594,6 +1686,9 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           sessionRevision: addedPriors ? 1 : 0,
           hasUnsavedChanges: addedPriors,
           createdByLiveStart: false,
+          pendingCreate: null,
+          createAttempted: false,
+          offlineBaseRevision: null,
           // Backfilled priors are never PRs (detection lives only in
           // completeActiveSet); stamps resume from the server.
           prBaseline: {},
@@ -1605,6 +1700,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           // are real. Previous-session sets re-capture lazily.
           plannedSetValues: {},
           previousSessionSets: {},
+          earlierSessionSets: {},
           // Nor its preset progression/ramp settings — same as the plan.
           exerciseConfigs: {},
           coachingSignals: {},
@@ -1810,7 +1906,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         set({ prBaseline: { ...state.prBaseline, [exerciseId]: baseline } });
       },
 
-      capturePreviousSessionSets: (exerciseId, sets) => {
+      capturePreviousSessionSets: (exerciseId, sets, earlierSessions = []) => {
         const state = get();
         // Same gating as capturePrBaseline: live workout only, once per
         // exercise, not a session edit.
@@ -1822,6 +1918,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           previousSessionSets: {
             ...state.previousSessionSets,
             [exerciseId]: sets,
+          },
+          earlierSessionSets: {
+            ...state.earlierSessionSets,
+            [exerciseId]: earlierSessions,
           },
         });
       },
@@ -1908,12 +2008,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         // it (its "next set"), else the earliest uncompleted hole anywhere (so
         // logging the last set with earlier holes circles back to them), else
         // null when every set is done.
-        const nextStep =
-          state.steps
-            .slice(targetIndex + 1)
-            .find((s) => completedSetIds[s.setId] == null) ??
-          state.steps.find((s) => completedSetIds[s.setId] == null) ??
-          null;
+        const nextStep = nextStepAfter(state.steps, completedSetIds, setId);
 
         if (!nextStep) {
           // No uncompleted step remains: workout is done. No final rest timer.
@@ -1945,8 +2040,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           activeSetId: nextStep.setId,
           // Zero rest (back-to-back superset partners, or an explicit rest_time
           // of 0) advances straight to ready — no timer flash.
+          // Interval formats own their timing (the HUD's work/rest phases), so
+          // no second rest timer runs alongside it.
           rest:
-            restSec > 0
+            restSec > 0 && state.workoutFormat === 'standard'
               ? startRestForStep(
                   state.steps,
                   nextStep.setId,
@@ -2856,10 +2953,24 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const items = buildExerciseReorderItems(session.exercises);
         const from = items.findIndex((i) => i.entryIds.includes(entryId));
         const to = items.findIndex((i) => i.entryIds.includes(currentEntryId));
-        if (from < 0 || to < 0 || from <= to) return;
+        // The exercise is the current one (or its superset partner): nothing
+        // to move in front of.
+        if (from < 0 || to < 0 || from === to) return;
+        // A finished exercise has nothing left to do.
+        const todo = session.exercises
+          .find((e) => e.id === entryId)
+          ?.sets.some((x) => state.completedSetIds[String(x.id)] == null);
+        if (!todo) return;
+        // One before the current exercise in the order goes just in front of
+        // it (removing it first shifts the current one up a place); one after
+        // it moves up into its place. One already right in front stays put.
+        const target = from < to ? to - 1 : to;
         const edit = buildSessionEditState(state, {
           ...session,
-          exercises: moveSessionExerciseItem(session.exercises, from, to),
+          exercises:
+            from === target
+              ? session.exercises
+              : moveSessionExerciseItem(session.exercises, from, target),
         });
         const picked = edit.session?.exercises.find((e) => e.id === entryId);
         const firstToDo = picked?.sets
@@ -3097,6 +3208,9 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         // next launch. sessionRevision is deliberately transient.
         hasUnsavedChanges: state.hasUnsavedChanges,
         createdByLiveStart: state.createdByLiveStart,
+        pendingCreate: state.pendingCreate,
+        createAttempted: state.createAttempted,
+        offlineBaseRevision: state.offlineBaseRevision,
         // Baseline and stamps survive a cold-start resume.
         prBaseline: state.prBaseline,
         prSetIds: state.prSetIds,
@@ -3106,6 +3220,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         // may adopt before any card remounts to re-capture history.
         plannedSetValues: state.plannedSetValues,
         previousSessionSets: state.previousSessionSets,
+        earlierSessionSets: state.earlierSessionSets,
         exerciseConfigs: state.exerciseConfigs,
         coachingSignals: state.coachingSignals,
         declinedAdaptive: state.declinedAdaptive,

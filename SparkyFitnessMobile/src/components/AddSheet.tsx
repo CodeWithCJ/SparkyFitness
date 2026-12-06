@@ -23,18 +23,21 @@ import { useSheetBackdrop, useSheetHardwareBack } from './ui/sheetChrome';
 import {
   ADD_MENU_CARD_LABELS,
   ADD_MENU_ITEM_ICONS,
+  ADD_MENU_ITEM_KEYS,
   ADD_MENU_ITEM_LABELS,
   ADD_MENU_ITEM_TINTS,
   type AddMenuItemKey,
   type AddMenuRowStyle,
 } from '../constants/addMenuItems';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
+import { useAddMenuItemAvailable } from '../hooks/useAddMenuItemAvailable';
 import {
   chunkIntoLines,
   groupRowsByStyle,
   resolveAddMenuCards,
   rowKeys,
 } from '../utils/addMenu';
+import { useSideInsets } from '../hooks/useVerticalBar';
 
 export interface AddSheetRef {
   present: (options?: { initialMenu?: 'exercise' }) => void;
@@ -59,9 +62,9 @@ interface AddSheetProps {
   onAddMood?: () => void;
   onAddMindfulness?: () => void;
   onAddOralCare?: () => void;
+  onCopyFromYesterday?: () => void;
   onRecordActivity?: () => void;
   onOpenCycle?: () => void;
-  showCycleCard?: boolean;
   cycleLabel?: string;
   cycleIcon?: IconName;
   onDismissWithoutAction?: () => void;
@@ -94,9 +97,9 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
       onAddMood,
       onAddMindfulness,
       onAddOralCare,
+      onCopyFromYesterday,
       onRecordActivity,
       onOpenCycle,
-      showCycleCard,
       cycleLabel,
       cycleIcon,
       onDismissWithoutAction,
@@ -104,10 +107,18 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     ref
   ) => {
     const { t } = useTranslation();
+    const isItemAvailable = useAddMenuItemAvailable();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
     // The camera cutout and status icons sit in the safe area on the Duo's
     // folded and unfolded-portrait poses; keep the sheet clear of them.
     const sheetInsets = useSafeAreaInsets();
+    const side = useSideInsets();
+    // Without a vertical bar the side insets are a notch: keep the content
+    // clear of it as before. Beside a bar the sheet itself moves instead.
+    const notchPadding =
+      side.left + side.right === 0
+        ? { paddingLeft: sheetInsets.left, paddingRight: sheetInsets.right }
+        : undefined;
     const isDismissingRef = useRef(false);
     const isOpenRef = useRef(false);
     const isPresentingRef = useRef(false);
@@ -435,7 +446,10 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
             color={isAccent ? accentPrimary : textSecondary}
           />
           <Text
-            className="text-text-primary text-base font-medium ml-2"
+            className="text-text-primary text-base font-medium ml-2 shrink"
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
             style={isAccent ? { color: accentPrimary } : undefined}
           >
             {def.label}
@@ -483,12 +497,13 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
 
     // Everything the app can offer right now, keyed so the saved arrangement
     // from Settings → Quick Actions can place it. An item whose handler or
-    // feature is off is simply absent, whatever the arrangement says. Names
-    // come from the shared labels so the sheet and its settings cannot drift;
-    // only the hints are the sheet's own, and the cycle row is named by the
-    // cycle mode.
+    // feature is off is simply absent, whatever the arrangement says
+    // (`itemDefs` drops the items of features turned off in Settings →
+    // Features, as Quick Actions settings and its preview do). Names come from
+    // the shared labels so the sheet and its settings cannot drift; only the
+    // hints are the sheet's own, and the cycle row is named by the cycle mode.
     const labelOf = (key: AddMenuItemKey) => ADD_MENU_ITEM_LABELS[key](t);
-    const itemDefs: Partial<Record<AddMenuItemKey, MenuItemDef>> = {
+    const allItemDefs: Partial<Record<AddMenuItemKey, MenuItemDef>> = {
       food: {
         label: labelOf('food'),
         icon: ADD_MENU_ITEM_ICONS.food,
@@ -522,14 +537,11 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         icon: ADD_MENU_ITEM_ICONS.progressPhotos,
         onPress: onAddProgressPhotos,
       },
-      wellness:
-        showCycleCard && onOpenCycle
-          ? {
-              label: cycleLabel ?? labelOf('wellness'),
-              icon: cycleIcon ?? ADD_MENU_ITEM_ICONS.wellness,
-              onPress: onOpenCycle,
-            }
-          : undefined,
+      wellness: onOpenCycle && {
+        label: cycleLabel ?? labelOf('wellness'),
+        icon: cycleIcon ?? ADD_MENU_ITEM_ICONS.wellness,
+        onPress: onOpenCycle,
+      },
       symptoms: onAddSymptoms && {
         label: labelOf('symptoms'),
         hint: t('addSheet.symptomsHint', { defaultValue: 'Log' }),
@@ -558,6 +570,14 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         icon: ADD_MENU_ITEM_ICONS.oralCare,
         onPress: onAddOralCare,
       },
+      copyFromYesterday: onCopyFromYesterday && {
+        label: labelOf('copyFromYesterday'),
+        hint: t('addSheet.copyFromYesterdayHint', {
+          defaultValue: 'Repeat meals',
+        }),
+        icon: ADD_MENU_ITEM_ICONS.copyFromYesterday,
+        onPress: onCopyFromYesterday,
+      },
       askSparky: {
         label: labelOf('askSparky'),
         icon: ADD_MENU_ITEM_ICONS.askSparky,
@@ -569,12 +589,25 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         onPress: onSyncHealthData,
       },
     };
+    const itemDefs: Partial<Record<AddMenuItemKey, MenuItemDef>> = {};
+    for (const key of ADD_MENU_ITEM_KEYS) {
+      const def = allItemDefs[key];
+      if (def && isItemAvailable(key)) itemDefs[key] = def;
+    }
     const cardKeys = resolveAddMenuCards(addMenuCards);
     // The four cards share one panel. An unavailable one leaves its slot
     // empty so the others keep their width.
     const cards = cardKeys.map((key) => {
       const def = itemDefs[key];
-      return def ? renderCard(key, def) : <View key={key} className="flex-1" />;
+      return def ? (
+        renderCard(key, def)
+      ) : (
+        <View
+          key={key}
+          testID={`add-sheet-empty-card-${key}`}
+          className="flex-1"
+        />
+      );
     });
     // Below the cards, each style gathers in its own place, keeping the
     // arranged order within it: list rows and compact pairs in one panel,
@@ -634,6 +667,10 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         ref={bottomSheetRef}
         enableDynamicSizing
         topInset={sheetInsets.top}
+        style={{
+          marginLeft: side.left,
+          marginRight: side.right,
+        }}
         backdropComponent={renderBackdrop}
         backgroundStyle={{ backgroundColor: surfaceBg }}
         handleIndicatorStyle={{ backgroundColor: textMuted }}
@@ -641,13 +678,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         onChange={handleChange}
         onDismiss={handleDismiss}
       >
-        <BottomSheetView
-          className="pb-safe-or-5 px-2.5"
-          style={{
-            paddingLeft: sheetInsets.left,
-            paddingRight: sheetInsets.right,
-          }}
-        >
+        <BottomSheetView className="pb-safe-or-5 px-2.5" style={notchPadding}>
           {showExerciseMenu ? (
             <>
               <View className="flex-row items-center justify-between px-3 pt-1 pb-3">

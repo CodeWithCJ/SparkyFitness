@@ -15,7 +15,11 @@ import {
 } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import Button from './ui/Button';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import CollapsibleSection from './CollapsibleSection';
 import StepperInput from './StepperInput';
 import { formatRestLabel } from './RestPeriodChip';
@@ -45,6 +49,7 @@ const RestPeriodSheet = forwardRef<RestPeriodSheetRef, RestPeriodSheetProps>(
   ({ onChange }, ref) => {
     const { t } = useTranslation();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
+    const { sheetStyle } = useSheetEdgeInsets();
     const [accentPrimary, surfaceBg, textMuted] = useCSSVariable([
       '--color-accent-primary',
       '--color-surface',
@@ -114,6 +119,7 @@ const RestPeriodSheet = forwardRef<RestPeriodSheetRef, RestPeriodSheetProps>(
       <BottomSheetModal
         ref={bottomSheetRef}
         enableDynamicSizing
+        style={sheetStyle}
         keyboardBehavior="interactive"
         keyboardBlurBehavior="restore"
         android_keyboardInputMode="adjustPan"

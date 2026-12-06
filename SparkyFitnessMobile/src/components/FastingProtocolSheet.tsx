@@ -20,7 +20,11 @@ import Toast from 'react-native-toast-message';
 import { useAppLocale } from '../localization';
 
 import Button from './ui/Button';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import Icon from './Icon';
 import StepperInput from './StepperInput';
 import { useStartFast } from '../hooks/useFasting';
@@ -32,6 +36,7 @@ import {
   CUSTOM_PRESET_ID,
 } from '../constants/fasting';
 import { addLog } from '../services/LogService';
+import type { TranslateFn } from '../localization/translateFn';
 
 const MS_PER_HOUR = 1000 * 60 * 60;
 const MIN_CUSTOM_HOURS = 1;
@@ -45,7 +50,7 @@ export interface FastingProtocolSheetRef {
 }
 
 function getPresetCopy(
-  t: (key: string, options?: Record<string, unknown>) => string,
+  t: TranslateFn,
   id: string,
   field: 'name' | 'description',
   fallback: string
@@ -102,6 +107,7 @@ const FastingProtocolSheet = forwardRef<FastingProtocolSheetRef>(
     const appLocale = useAppLocale();
     const { preferences } = usePreferences();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
+    const { sheetStyle } = useSheetEdgeInsets();
 
     const use12Hours = is12HourTimeFormat(preferences?.time_format);
 
@@ -228,6 +234,7 @@ const FastingProtocolSheet = forwardRef<FastingProtocolSheetRef>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
+        style={sheetStyle}
         enableDynamicSizing
         keyboardBehavior="interactive"
         keyboardBlurBehavior="restore"

@@ -13,8 +13,6 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import Icon from '../components/Icon';
 import { getAppLocale } from '../localization';
@@ -27,7 +25,8 @@ import {
 } from '../hooks/useSymptoms';
 import { usePreferences } from '../hooks/usePreferences';
 import SymptomCalendar from '../components/symptoms/SymptomCalendar';
-import { addDays, getDeviceTimezone, getTodayDate } from '../utils/dateUtils';
+import { useDeviceTimezone, useToday } from '../hooks/useDeviceClock';
+import { addDays } from '../utils/dateUtils';
 import { monthGrid } from '../utils/symptomReport';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
@@ -36,9 +35,8 @@ type Props = NativeStackScreenProps<RootStackParamList, 'SymptomHistory'>;
 
 export default function SymptomHistoryScreen({ navigation }: Props) {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
-  const today = getTodayDate();
+  const today = useToday();
+  const deviceTimezone = useDeviceTimezone();
   const thirtyDaysAgo = addDays(today, -29);
   // Episode days are read in the profile timezone, the one the server files a
   // symptom's day in. Until one is saved (the app saves the device's at
@@ -47,7 +45,7 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
   const timezone =
     preferences?.timezone && isValidTimeZone(preferences.timezone)
       ? preferences.timezone
-      : getDeviceTimezone();
+      : deviceTimezone;
   // The clock is kept in state and read again on each tap of a day: the React
   // Compiler caches what render works out, so a today read there would stay on
   // the old day after midnight.
@@ -199,10 +197,7 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
 
       {/* Filter Chips */}

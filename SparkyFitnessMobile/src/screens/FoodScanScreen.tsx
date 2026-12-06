@@ -44,6 +44,7 @@ import {
   scanNutritionLabel,
 } from '../services/api/externalFoodSearchApi';
 import { getApiErrorMessage } from '../services/api/errors';
+import { serverMayBeDown } from '../utils/serverErrors';
 import { TimeoutError } from '../utils/concurrency';
 import { fireSuccessHaptic } from '../services/haptics';
 import {
@@ -71,6 +72,7 @@ import {
 } from '../services/foodPhotoIntro';
 import { addLog } from '../services/LogService';
 import { isFoodSelectionMode } from '../utils/foodPickerMode';
+import { useSideInsets } from '../hooks/useVerticalBar';
 
 type FoodScanScreenProps = RootStackScreenProps<'FoodScan'>;
 
@@ -104,6 +106,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const side = useSideInsets();
   const accentPrimary = String(useCSSVariable('--color-accent-primary'));
   const [permission, requestPermission] = useCameraPermissions();
   const soundsEnabled = useAppPreferencesStore((s) => s.soundsEnabled);
@@ -194,6 +197,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
   const date = lookupParams?.date;
   const pickerMode = lookupParams?.pickerMode ?? 'log-entry';
   const returnDepth = lookupParams?.returnDepth;
+  const returnRoute = lookupParams?.returnRoute;
   const providerId = lookupParams?.providerId;
   const isSelectionMode = isFoodSelectionMode(pickerMode);
   const selectionPickerMode = isSelectionMode ? pickerMode : undefined;
@@ -237,11 +241,11 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
   }, [cancelBarcodeLookup, restartCamera]);
 
   useEffect(() => {
-    if (!isFocused) {
+    return navigation.addListener('blur', () => {
       cancelBarcodeLookup();
       restartCamera();
-    }
-  }, [isFocused, cancelBarcodeLookup, restartCamera]);
+    });
+  }, [navigation, cancelBarcodeLookup, restartCamera]);
 
   // Photo estimation always logs to the diary; hide it for meal-builder
   // scans so we don't drop the user into a flow that ignores pickerMode.
@@ -364,6 +368,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           returnDepth,
           mealTypeId,
           mealPlanTarget,
+          returnRoute,
           barcodeLookup: {
             barcode,
             accountId,
@@ -382,9 +387,17 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
               defaultValue: 'Request timed out. Check your server connection.',
             })
           : (getApiErrorMessage(error) ??
-            t('foodScan.errors.lookupBarcode', {
-              defaultValue: "Couldn't look up this barcode. Please try again.",
-            }));
+            (serverMayBeDown(error)
+              ? // The phone has no copy of this barcode, and only the server
+                // can ask the providers, so say what is possible.
+                t('foodScan.errors.offlineBarcode', {
+                  defaultValue:
+                    "No connection. This barcode isn't in the foods saved on your phone.",
+                })
+              : t('foodScan.errors.lookupBarcode', {
+                  defaultValue:
+                    "Couldn't look up this barcode. Please try again.",
+                })));
       setLookupError({ barcode, message });
     } finally {
       if (isCurrentRequest()) {
@@ -688,28 +701,31 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
   };
 
   // Photo-mode gate: drives the gate overlay and the one-time intro push.
-  // Triggered via effect (not just segment change) so deep-link entries
+  // Derived from the deps (not just segment change) so deep-link entries
   // with `initialMode: 'photo'` still hit the gate.
-  useEffect(() => {
-    if (isCaptureBarcodeMode) return;
-    if (isBasketOriginScan) {
+  const gateKey = `${isCaptureBarcodeMode}|${isBasketOriginScan}|${scanMode}|${aiSettingQuery.isLoading}|${photoModeAvailable}`;
+  const [syncedGateKey, setSyncedGateKey] = useState<string | null>(null);
+  if (syncedGateKey !== gateKey) {
+    setSyncedGateKey(gateKey);
+    if (isCaptureBarcodeMode) {
+      // Capture-only scans have no photo gate.
+    } else if (isBasketOriginScan) {
       // Basket-origin scans cannot use photo mode at all (its flow pops to
       // the diary root and would drop the basket): hide the gate, snap the
       // segment back to barcode, and never reach the availability fetch —
       // including deep-link photo entries the filtered segments can't stop.
       setPhotoGateVisible(false);
       setScanMode('barcode');
-      return;
+    } else if (scanMode === 'photo' && !aiSettingQuery.isLoading) {
+      setPhotoGateVisible(!photoModeAvailable);
     }
+  }
+  useEffect(() => {
+    if (isCaptureBarcodeMode || isBasketOriginScan) return;
     if (scanMode !== 'photo') return;
     if (aiSettingQuery.isLoading) return;
+    if (!photoModeAvailable) return;
 
-    if (!photoModeAvailable) {
-      setPhotoGateVisible(true);
-      return;
-    }
-
-    setPhotoGateVisible(false);
     if (introCheckedRef.current) return;
     introCheckedRef.current = true;
     void (async () => {
@@ -876,7 +892,6 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           key={`${scanMode}-${cameraSession}`}
           ref={cameraRef}
           facing="back"
-          autofocus="on"
           onCameraReady={() => {
             if (
               appActiveRef.current &&
@@ -1526,7 +1541,11 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
         >
           <ScrollView
             contentContainerClassName="justify-center items-center p-6"
-            contentContainerStyle={{ flexGrow: 1 }}
+            contentContainerStyle={{
+              flexGrow: 1,
+              paddingLeft: 24 + side.left,
+              paddingRight: 24 + side.right,
+            }}
             keyboardShouldPersistTaps="handled"
             style={{ backgroundColor: 'rgba(0, 0, 0, 0.5)' }}
             bounces={false}

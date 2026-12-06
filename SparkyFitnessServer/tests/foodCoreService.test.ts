@@ -184,6 +184,33 @@ describe('foodCoreService.createFood', () => {
     });
   });
 
+  it('keeps the default variant when it backfills an image', async () => {
+    const defaultVariant = { id: 'variant-1', calories: 250 };
+    const existingFood = makeExistingFood({
+      images: [],
+      default_variant: defaultVariant,
+    });
+    // @ts-expect-error TS(2339): mock typing on the repository default export
+    foodRepository.findFoodByBarcode.mockResolvedValue(existingFood);
+    // The UPDATE ... RETURNING row has no joined default_variant.
+    const { default_variant: _dropped, ...bareRow } = existingFood;
+    // @ts-expect-error TS(2339): mock typing on the repository default export
+    foodRepository.updateFood.mockResolvedValue({
+      ...bareRow,
+      images: ['/uploads/foods/food-existing-456/f.jpg'],
+    });
+
+    const result = await foodCoreService.createFood(
+      TEST_USER_ID,
+      makeFoodData({ image_url: 'https://images.openfoodfacts.org/f.jpg' })
+    );
+
+    expect(result).toMatchObject({
+      default_variant: defaultVariant,
+      images: ['/uploads/foods/food-existing-456/f.jpg'],
+    });
+  });
+
   it('does not overwrite images the existing food already has', async () => {
     const existingFood = makeExistingFood({
       images: ['/uploads/foods/food-existing-456/mine.jpg'],
@@ -462,11 +489,20 @@ describe('foodCoreService.deleteFoodVariant', () => {
   });
 
   it('should successfully delete a food variant if authenticated user owns the parent food', async () => {
-    const variant = { id: 'variant-789', food_id: 'food-456' };
+    const variant = {
+      id: 'variant-789',
+      food_id: 'food-456',
+      is_default: false,
+    };
     // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
     foodRepository.getFoodVariantById.mockResolvedValue(variant);
     // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
     foodRepository.getFoodOwnerId.mockResolvedValue(TEST_USER_ID);
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodVariantsByFoodId.mockResolvedValue([
+      { id: 'variant-default', food_id: 'food-456', is_default: true },
+      variant,
+    ]);
     // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
     foodRepository.deleteFoodVariant.mockResolvedValue(true);
 
@@ -483,11 +519,58 @@ describe('foodCoreService.deleteFoodVariant', () => {
       'food-456',
       TEST_USER_ID
     );
+    expect(foodRepository.getFoodVariantsByFoodId).toHaveBeenCalledWith(
+      'food-456',
+      TEST_USER_ID
+    );
     expect(foodRepository.deleteFoodVariant).toHaveBeenCalledWith(
       'variant-789',
       TEST_USER_ID
     );
     expect(result).toBe(true);
+  });
+
+  it('should throw an error when trying to delete the last remaining variant', async () => {
+    const variant = {
+      id: 'variant-789',
+      food_id: 'food-456',
+      is_default: true,
+    };
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodVariantById.mockResolvedValue(variant);
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodOwnerId.mockResolvedValue(TEST_USER_ID);
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodVariantsByFoodId.mockResolvedValue([variant]);
+
+    await expect(
+      foodCoreService.deleteFoodVariant(TEST_USER_ID, 'variant-789')
+    ).rejects.toThrow('Cannot delete the last remaining serving size.');
+    expect(foodRepository.deleteFoodVariant).not.toHaveBeenCalled();
+  });
+
+  it('should throw an error when trying to delete the default variant', async () => {
+    const variant = {
+      id: 'variant-789',
+      food_id: 'food-456',
+      is_default: true,
+    };
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodVariantById.mockResolvedValue(variant);
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodOwnerId.mockResolvedValue(TEST_USER_ID);
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodVariantsByFoodId.mockResolvedValue([
+      variant,
+      { id: 'variant-other', food_id: 'food-456', is_default: false },
+    ]);
+
+    await expect(
+      foodCoreService.deleteFoodVariant(TEST_USER_ID, 'variant-789')
+    ).rejects.toThrow(
+      'Cannot delete the default serving size. Set another serving as default first.'
+    );
+    expect(foodRepository.deleteFoodVariant).not.toHaveBeenCalled();
   });
 
   it('should throw an error if variant is not found', async () => {
@@ -561,5 +644,76 @@ describe('updateFoodVariant custom_nutrients', () => {
 
     const sent = vi.mocked(foodRepository.updateFoodVariant).mock.calls[0][1];
     expect(sent.custom_nutrients).toEqual({ Zinc: 3 });
+  });
+});
+
+describe('foodCoreService.createFood with a client id (offline replay)', () => {
+  const CLIENT_ID = '22222222-2222-4222-8222-222222222222';
+  const plain = (overrides = {}) =>
+    makeFoodData({
+      barcode: null,
+      provider_type: null,
+      provider_external_id: null,
+      client_id: CLIENT_ID,
+      ...overrides,
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(foodRepository.findFoodByClientId).mockResolvedValue(null);
+  });
+
+  it('returns the food an earlier request created and creates nothing', async () => {
+    const stored = makeExistingFood();
+    vi.mocked(foodRepository.findFoodByClientId).mockResolvedValue(
+      stored as never
+    );
+
+    const result = await foodCoreService.createFood(TEST_USER_ID, plain());
+
+    expect(result).toBe(stored);
+    expect(foodRepository.createFood).not.toHaveBeenCalled();
+  });
+
+  it('creates the food with the key when none is stored', async () => {
+    vi.mocked(foodRepository.createFood).mockResolvedValue(
+      makeExistingFood() as never
+    );
+
+    await foodCoreService.createFood(TEST_USER_ID, plain());
+
+    expect(foodRepository.createFood).toHaveBeenCalledWith(
+      expect.objectContaining({ client_id: CLIENT_ID })
+    );
+  });
+
+  it('answers a lost race with the winning food', async () => {
+    const winner = makeExistingFood({ id: 'winner' });
+    vi.mocked(foodRepository.findFoodByClientId)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(winner as never);
+    vi.mocked(foodRepository.createFood).mockRejectedValue(
+      Object.assign(new Error('duplicate'), {
+        code: '23505',
+        constraint: 'idx_foods_user_client_id',
+      })
+    );
+
+    const result = await foodCoreService.createFood(TEST_USER_ID, plain());
+
+    expect(result).toBe(winner);
+  });
+
+  it('does not look anything up without a key', async () => {
+    vi.mocked(foodRepository.createFood).mockResolvedValue(
+      makeExistingFood() as never
+    );
+
+    await foodCoreService.createFood(
+      TEST_USER_ID,
+      plain({ client_id: undefined })
+    );
+
+    expect(foodRepository.findFoodByClientId).not.toHaveBeenCalled();
   });
 });

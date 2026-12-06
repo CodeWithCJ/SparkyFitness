@@ -1,4 +1,5 @@
 import type React from 'react';
+import { useOnChange } from '@/hooks/useOnChange';
 import {
   createContext,
   useContext,
@@ -48,6 +49,11 @@ import {
   type BacDistributionFormula,
   type BacDisplayUnit,
   DEFAULT_CHART_SCALE_MODE,
+  DEFAULT_WEIGHT_TREND_EMA_ALPHA,
+  DEFAULT_WEIGHT_TREND_METHOD,
+  clampEmaAlpha,
+  isWeightTrendMethod,
+  type WeightTrendMethod,
   DEFAULT_TEMPERATURE_UNIT,
   isTemperatureUnit,
   isGlucoseUnit,
@@ -148,6 +154,11 @@ interface PreferencesContextType {
   measurementDecimalPlaces: number;
   chartScaleMode: ChartScaleMode;
   setChartScaleMode: (mode: ChartScaleMode) => void;
+  /** How the weight trend on charts is smoothed (display only; never reaches a calorie target). */
+  weightTrendSmoothing: WeightTrendMethod;
+  setWeightTrendSmoothing: (method: WeightTrendMethod) => void;
+  weightTrendEmaAlpha: number;
+  setWeightTrendEmaAlpha: (alpha: number) => void;
   glucoseUnit: GlucoseUnit;
   setGlucoseUnit: (unit: GlucoseUnit) => void;
   temperatureUnit: TemperatureUnit;
@@ -156,6 +167,7 @@ interface PreferencesContextType {
   goalModeCalculationMethod: GoalModeCalculationMethod;
   adaptiveActivitySeparate: boolean;
   adjustMacrosWithExercise: boolean;
+  autoUpdateMacrosWithWeighIn: boolean;
   calorieCyclingMode: CalorieCyclingMode;
   calorieCyclingOffsets: number[];
   goalModeCustomPercentage: number;
@@ -299,12 +311,15 @@ export interface DefaultPreferences {
   first_day_of_week: number;
   measurement_decimal_places: number;
   chart_scale_mode: ChartScaleMode;
+  weight_trend_smoothing?: WeightTrendMethod;
+  weight_trend_ema_alpha?: number;
   default_glucose_unit?: GlucoseUnit;
   default_temperature_unit?: TemperatureUnit;
   goal_mode: GoalMode;
   goal_mode_calculation_method: GoalModeCalculationMethod;
   adaptive_activity_separate?: boolean;
   adjust_macros_with_exercise?: boolean;
+  auto_update_macros_with_weigh_in?: boolean;
   calorie_cycling_mode?: CalorieCyclingMode;
   calorie_cycling_offsets?: number[];
   goal_mode_custom_percentage: number;
@@ -427,10 +442,23 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   const [chartScaleMode, setChartScaleModeState] = useState<ChartScaleMode>(
     DEFAULT_CHART_SCALE_MODE
   );
+  const [weightTrendSmoothing, setWeightTrendSmoothingState] =
+    useState<WeightTrendMethod>(DEFAULT_WEIGHT_TREND_METHOD);
+  const [weightTrendEmaAlpha, setWeightTrendEmaAlphaState] = useState<number>(
+    DEFAULT_WEIGHT_TREND_EMA_ALPHA
+  );
   const [glucoseUnit, setGlucoseUnitState] =
     useState<GlucoseUnit>(DEFAULT_GLUCOSE_UNIT);
   // Only explicit unit edits may overwrite a preference saved by another session.
   const loadedGlucoseUnit = useRef<GlucoseUnit>(DEFAULT_GLUCOSE_UNIT);
+  // What the server held when preferences loaded: a save sends the weight trend choice
+  // only when it was changed here, so another device's newer choice is not overwritten.
+  const loadedWeightTrendSmoothing = useRef<WeightTrendMethod>(
+    DEFAULT_WEIGHT_TREND_METHOD
+  );
+  const loadedWeightTrendEmaAlpha = useRef<number>(
+    DEFAULT_WEIGHT_TREND_EMA_ALPHA
+  );
   const [temperatureUnit, setTemperatureUnitState] = useState<TemperatureUnit>(
     DEFAULT_TEMPERATURE_UNIT
   );
@@ -438,6 +466,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   const [goalModeCalculationMethod, setGoalModeCalculationMethodState] =
     useState<GoalModeCalculationMethod>('manual');
   const [adjustMacrosWithExercise, setAdjustMacrosWithExerciseState] =
+    useState(false);
+  const [autoUpdateMacrosWithWeighIn, setAutoUpdateMacrosWithWeighInState] =
     useState(false);
   const [calorieCyclingMode, setCalorieCyclingModeState] =
     useState<CalorieCyclingMode>('off');
@@ -798,178 +828,198 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // `isCurrent` lets a caller drop an answer that is out of date on arrival.
   const loadPreferences = useCallback(
-    async (isCurrent?: () => boolean) => {
-      if (!user) return;
-      try {
-        const data = await fetchUserPreferences();
-        if (isCurrent && !isCurrent()) return;
-        if (data) {
-          setWeightUnitState(data.default_weight_unit);
-          setMeasurementUnitState(data.default_measurement_unit);
-          setDistanceUnitState(data.default_distance_unit);
-          setDateFormatState(
-            data.date_format.replace(/DD/g, 'dd').replace(/YYYY/g, 'yyyy')
+    (isCurrent?: () => boolean): Promise<void> => {
+      if (!user) return Promise.resolve();
+      return fetchUserPreferences()
+        .then(async (data) => {
+          if (isCurrent && !isCurrent()) return;
+          if (data) {
+            setWeightUnitState(data.default_weight_unit);
+            setMeasurementUnitState(data.default_measurement_unit);
+            setDistanceUnitState(data.default_distance_unit);
+            setDateFormatState(
+              data.date_format.replace(/DD/g, 'dd').replace(/YYYY/g, 'yyyy')
+            );
+            setTimeFormatState(data.time_format || 'h:mm A');
+            setAutoClearHistoryState(data.auto_clear_history || 'never');
+            setLoggingLevelState(data.logging_level || 'INFO');
+            setDefaultFoodDataProviderIdState(
+              data.default_food_data_provider_id || null
+            );
+            setDefaultBarcodeProviderIdState(
+              data.default_barcode_provider_id || null
+            );
+            setBarcodeFallbackOpenFoodFactsState(
+              data.barcode_fallback_open_food_facts ?? false
+            );
+            setFoodSearchAllProvidersDefaultState(
+              data.food_search_all_providers_default ?? false
+            );
+            setTimezoneState(
+              data.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone
+            );
+            setItemDisplayLimitState(data.item_display_limit || 10);
+            setWaterDisplayUnitState(data.water_display_unit || 'ml');
+            setLanguageState(data.language || 'en');
+            setCalorieGoalAdjustmentModeState(
+              data.calorie_goal_adjustment_mode || 'dynamic'
+            );
+            setExerciseCaloriePercentageState(
+              data.exercise_calorie_percentage ?? 100
+            );
+            setActivityLevelState(
+              (data.activity_level as ActivityLevel) || 'not_much'
+            );
+            setTdeeAllowNegativeAdjustmentState(
+              data.tdee_allow_negative_adjustment ?? false
+            );
+            setEnergyUnitState(data.energy_unit || 'kcal');
+            setAutoScaleOpenFoodFactsImportsState(
+              data.auto_scale_open_food_facts_imports ?? false
+            );
+            setAutoScaleOnlineImportsState(
+              data.auto_scale_online_imports ?? true
+            );
+            setBmrAlgorithmState(
+              data.bmr_algorithm || BmrAlgorithm.MIFFLIN_ST_JEOR
+            );
+            setBodyFatAlgorithmState(
+              data.body_fat_algorithm || BodyFatAlgorithm.US_NAVY
+            );
+            setIncludeBmrInNetCaloriesState(
+              data.include_bmr_in_net_calories ?? false
+            );
+            setUseExternalBmrState(data.use_external_bmr ?? false);
+            setShowNetCarbsState(data.show_net_carbs ?? false);
+            setAddExerciseWaterToGoalState(
+              data.add_exercise_water_to_goal ?? false
+            );
+            setAddFoodWaterToIntakeState(
+              data.add_food_water_to_intake ?? false
+            );
+            setAiAssistedConversionsState(data.ai_assisted_conversions ?? true);
+            setFatBreakdownAlgorithmState(
+              data.fat_breakdown_algorithm ||
+                FatBreakdownAlgorithm.AHA_GUIDELINES
+            );
+            setMineralCalculationAlgorithmState(
+              data.mineral_calculation_algorithm ||
+                MineralCalculationAlgorithm.RDA_STANDARD
+            );
+            setVitaminCalculationAlgorithmState(
+              data.vitamin_calculation_algorithm ||
+                VitaminCalculationAlgorithm.RDA_STANDARD
+            );
+            setSugarCalculationAlgorithmState(
+              data.sugar_calculation_algorithm ||
+                SugarCalculationAlgorithm.WHO_GUIDELINES
+            );
+            setAddedSugarAlgorithmState(
+              data.added_sugar_algorithm || AddedSugarAlgorithm.WHO_IDEAL
+            );
+            setSelectedDietState(data.selected_diet || 'balanced');
+            setFirstDayOfWeekState(data.first_day_of_week ?? 0);
+            setMeasurementDecimalPlacesState(
+              data.measurement_decimal_places ?? 0
+            );
+            setChartScaleModeState(
+              data.chart_scale_mode || DEFAULT_CHART_SCALE_MODE
+            );
+            // A server older than this setting sends neither field: the long-standing 7-day average.
+            loadedWeightTrendSmoothing.current = isWeightTrendMethod(
+              data.weight_trend_smoothing
+            )
+              ? data.weight_trend_smoothing
+              : DEFAULT_WEIGHT_TREND_METHOD;
+            loadedWeightTrendEmaAlpha.current = clampEmaAlpha(
+              data.weight_trend_ema_alpha
+            );
+            setWeightTrendSmoothingState(loadedWeightTrendSmoothing.current);
+            setWeightTrendEmaAlphaState(loadedWeightTrendEmaAlpha.current);
+            loadedGlucoseUnit.current = isGlucoseUnit(data.default_glucose_unit)
+              ? data.default_glucose_unit
+              : DEFAULT_GLUCOSE_UNIT;
+            setGlucoseUnitState(loadedGlucoseUnit.current);
+            setTemperatureUnitState(
+              isTemperatureUnit(data.default_temperature_unit)
+                ? data.default_temperature_unit
+                : DEFAULT_TEMPERATURE_UNIT
+            );
+            setGoalModeState(data.goal_mode || 'maintain');
+            setGoalModeCalculationMethodState(
+              data.goal_mode_calculation_method || 'manual'
+            );
+            setAdjustMacrosWithExerciseState(
+              data.adjust_macros_with_exercise ?? false
+            );
+            setAutoUpdateMacrosWithWeighInState(
+              data.auto_update_macros_with_weigh_in ?? false
+            );
+            setCalorieCyclingModeState(data.calorie_cycling_mode ?? 'off');
+            setCalorieCyclingOffsetsState(
+              parseCalorieCyclingOffsets(data.calorie_cycling_offsets) ?? [
+                ...CALORIE_CYCLING_DEFAULT_OFFSETS,
+              ]
+            );
+            setAdaptiveActivitySeparateState(
+              data.adaptive_activity_separate ?? false
+            );
+            setGoalModeCustomPercentageState(
+              data.goal_mode_custom_percentage ?? 0
+            );
+            setGoalModeWeeklyChangeKgState(
+              data.goal_mode_weekly_change_kg ?? 0
+            );
+            setCalorieSafetyFloorModeState(
+              data.calorie_safety_floor_mode ?? 'standard'
+            );
+            setCalorieSafetyFloorValueState(
+              data.calorie_safety_floor_value ??
+                DEFAULT_CUSTOM_CALORIE_SAFETY_FLOOR
+            );
+            setStandardDrinkGramsState(
+              Number(data.standard_drink_grams) || DEFAULT_STANDARD_DRINK_GRAMS
+            );
+            setWeeklyAlcoholLimitGState(
+              data.weekly_alcohol_limit_g != null
+                ? Number(data.weekly_alcohol_limit_g)
+                : null
+            );
+            setCaffeineHalfLifeHoursState(
+              Number(data.caffeine_half_life_hours) ||
+                DEFAULT_CAFFEINE_HALF_LIFE_HOURS
+            );
+            setTargetBedtimeState(
+              data.target_bedtime
+                ? String(data.target_bedtime).slice(0, 5)
+                : '22:30'
+            );
+            setBacDistributionFormulaState(
+              isBacDistributionFormula(data.bac_distribution_formula)
+                ? data.bac_distribution_formula
+                : DEFAULT_BAC_DISTRIBUTION_FORMULA
+            );
+            // numeric(4,3) arrives from Postgres as a string.
+            setBacEliminationRateState(
+              Number(data.bac_elimination_rate) || DEFAULT_BAC_ELIMINATION_RATE
+            );
+            setBacDisplayUnitState(
+              isBacDisplayUnit(data.bac_display_unit)
+                ? data.bac_display_unit
+                : DEFAULT_BAC_DISPLAY_UNIT
+            );
+          } else {
+            await createDefaultPreferences();
+            await createDefaultWaterContainer();
+          }
+        })
+        .catch((err: unknown) => {
+          error(
+            loggingLevel,
+            'PreferencesContext: Unexpected error in loadPreferences:',
+            err
           );
-          setTimeFormatState(data.time_format || 'h:mm A');
-          setAutoClearHistoryState(data.auto_clear_history || 'never');
-          setLoggingLevelState(data.logging_level || 'INFO');
-          setDefaultFoodDataProviderIdState(
-            data.default_food_data_provider_id || null
-          );
-          setDefaultBarcodeProviderIdState(
-            data.default_barcode_provider_id || null
-          );
-          setBarcodeFallbackOpenFoodFactsState(
-            data.barcode_fallback_open_food_facts ?? false
-          );
-          setFoodSearchAllProvidersDefaultState(
-            data.food_search_all_providers_default ?? false
-          );
-          setTimezoneState(
-            data.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone
-          );
-          setItemDisplayLimitState(data.item_display_limit || 10);
-          setWaterDisplayUnitState(data.water_display_unit || 'ml');
-          setLanguageState(data.language || 'en');
-          setCalorieGoalAdjustmentModeState(
-            data.calorie_goal_adjustment_mode || 'dynamic'
-          );
-          setExerciseCaloriePercentageState(
-            data.exercise_calorie_percentage ?? 100
-          );
-          setActivityLevelState(
-            (data.activity_level as ActivityLevel) || 'not_much'
-          );
-          setTdeeAllowNegativeAdjustmentState(
-            data.tdee_allow_negative_adjustment ?? false
-          );
-          setEnergyUnitState(data.energy_unit || 'kcal');
-          setAutoScaleOpenFoodFactsImportsState(
-            data.auto_scale_open_food_facts_imports ?? false
-          );
-          setAutoScaleOnlineImportsState(
-            data.auto_scale_online_imports ?? true
-          );
-          setBmrAlgorithmState(
-            data.bmr_algorithm || BmrAlgorithm.MIFFLIN_ST_JEOR
-          );
-          setBodyFatAlgorithmState(
-            data.body_fat_algorithm || BodyFatAlgorithm.US_NAVY
-          );
-          setIncludeBmrInNetCaloriesState(
-            data.include_bmr_in_net_calories ?? false
-          );
-          setUseExternalBmrState(data.use_external_bmr ?? false);
-          setShowNetCarbsState(data.show_net_carbs ?? false);
-          setAddExerciseWaterToGoalState(
-            data.add_exercise_water_to_goal ?? false
-          );
-          setAddFoodWaterToIntakeState(data.add_food_water_to_intake ?? false);
-          setAiAssistedConversionsState(data.ai_assisted_conversions ?? true);
-          setFatBreakdownAlgorithmState(
-            data.fat_breakdown_algorithm || FatBreakdownAlgorithm.AHA_GUIDELINES
-          );
-          setMineralCalculationAlgorithmState(
-            data.mineral_calculation_algorithm ||
-              MineralCalculationAlgorithm.RDA_STANDARD
-          );
-          setVitaminCalculationAlgorithmState(
-            data.vitamin_calculation_algorithm ||
-              VitaminCalculationAlgorithm.RDA_STANDARD
-          );
-          setSugarCalculationAlgorithmState(
-            data.sugar_calculation_algorithm ||
-              SugarCalculationAlgorithm.WHO_GUIDELINES
-          );
-          setAddedSugarAlgorithmState(
-            data.added_sugar_algorithm || AddedSugarAlgorithm.WHO_IDEAL
-          );
-          setSelectedDietState(data.selected_diet || 'balanced');
-          setFirstDayOfWeekState(data.first_day_of_week ?? 0);
-          setMeasurementDecimalPlacesState(
-            data.measurement_decimal_places ?? 0
-          );
-          setChartScaleModeState(
-            data.chart_scale_mode || DEFAULT_CHART_SCALE_MODE
-          );
-          loadedGlucoseUnit.current = isGlucoseUnit(data.default_glucose_unit)
-            ? data.default_glucose_unit
-            : DEFAULT_GLUCOSE_UNIT;
-          setGlucoseUnitState(loadedGlucoseUnit.current);
-          setTemperatureUnitState(
-            isTemperatureUnit(data.default_temperature_unit)
-              ? data.default_temperature_unit
-              : DEFAULT_TEMPERATURE_UNIT
-          );
-          setGoalModeState(data.goal_mode || 'maintain');
-          setGoalModeCalculationMethodState(
-            data.goal_mode_calculation_method || 'manual'
-          );
-          setAdjustMacrosWithExerciseState(
-            data.adjust_macros_with_exercise ?? false
-          );
-          setCalorieCyclingModeState(data.calorie_cycling_mode ?? 'off');
-          setCalorieCyclingOffsetsState(
-            parseCalorieCyclingOffsets(data.calorie_cycling_offsets) ?? [
-              ...CALORIE_CYCLING_DEFAULT_OFFSETS,
-            ]
-          );
-          setAdaptiveActivitySeparateState(
-            data.adaptive_activity_separate ?? false
-          );
-          setGoalModeCustomPercentageState(
-            data.goal_mode_custom_percentage ?? 0
-          );
-          setGoalModeWeeklyChangeKgState(data.goal_mode_weekly_change_kg ?? 0);
-          setCalorieSafetyFloorModeState(
-            data.calorie_safety_floor_mode ?? 'standard'
-          );
-          setCalorieSafetyFloorValueState(
-            data.calorie_safety_floor_value ??
-              DEFAULT_CUSTOM_CALORIE_SAFETY_FLOOR
-          );
-          setStandardDrinkGramsState(
-            Number(data.standard_drink_grams) || DEFAULT_STANDARD_DRINK_GRAMS
-          );
-          setWeeklyAlcoholLimitGState(
-            data.weekly_alcohol_limit_g != null
-              ? Number(data.weekly_alcohol_limit_g)
-              : null
-          );
-          setCaffeineHalfLifeHoursState(
-            Number(data.caffeine_half_life_hours) ||
-              DEFAULT_CAFFEINE_HALF_LIFE_HOURS
-          );
-          setTargetBedtimeState(
-            data.target_bedtime
-              ? String(data.target_bedtime).slice(0, 5)
-              : '22:30'
-          );
-          setBacDistributionFormulaState(
-            isBacDistributionFormula(data.bac_distribution_formula)
-              ? data.bac_distribution_formula
-              : DEFAULT_BAC_DISTRIBUTION_FORMULA
-          );
-          // numeric(4,3) arrives from Postgres as a string.
-          setBacEliminationRateState(
-            Number(data.bac_elimination_rate) || DEFAULT_BAC_ELIMINATION_RATE
-          );
-          setBacDisplayUnitState(
-            isBacDisplayUnit(data.bac_display_unit)
-              ? data.bac_display_unit
-              : DEFAULT_BAC_DISPLAY_UNIT
-          );
-        } else {
-          await createDefaultPreferences();
-          await createDefaultWaterContainer();
-        }
-      } catch (err) {
-        error(
-          loggingLevel,
-          'PreferencesContext: Unexpected error in loadPreferences:',
-          err
-        );
-      }
+        });
     },
     [
       user,
@@ -980,14 +1030,16 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
     ]
   );
 
-  const loadNutrientDisplayPreferences = useCallback(async () => {
-    if (!user) return;
-    try {
-      const data = await queryClient.fetchQuery(preferencesOptions.nutrients());
-      setNutrientDisplayPreferences(data);
-    } catch (err: unknown) {
-      console.error('Error fetching nutrient display preferences:', err);
-    }
+  const loadNutrientDisplayPreferences = useCallback((): Promise<void> => {
+    if (!user) return Promise.resolve();
+    return queryClient
+      .fetchQuery(preferencesOptions.nutrients())
+      .then((data) => {
+        setNutrientDisplayPreferences(data);
+      })
+      .catch((err: unknown) => {
+        console.error('Error fetching nutrient display preferences:', err);
+      });
   }, [user, queryClient]);
 
   // --- Persistence and Updates ---
@@ -1186,6 +1238,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
           edits.adaptiveActivitySeparate ?? adaptiveActivitySeparate,
         adjust_macros_with_exercise:
           edits.adjustMacrosWithExercise ?? adjustMacrosWithExercise,
+        auto_update_macros_with_weigh_in:
+          edits.autoUpdateMacrosWithWeighIn ?? autoUpdateMacrosWithWeighIn,
         calorie_cycling_mode: edits.calorieCyclingMode ?? calorieCyclingMode,
         calorie_cycling_offsets:
           edits.calorieCyclingOffsets ?? calorieCyclingOffsets,
@@ -1216,6 +1270,10 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         bac_display_unit: edits.bacDisplayUnit ?? bacDisplayUnit,
       };
 
+      const smoothingMethod =
+        edits.weightTrendSmoothing ?? weightTrendSmoothing;
+      const smoothingAlpha = edits.weightTrendEmaAlpha ?? weightTrendEmaAlpha;
+
       try {
         // The reload stays in the queue too, so the last reload always runs
         // after the last save and the screen ends on the saved values.
@@ -1223,7 +1281,23 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         await runInOrder(async () => {
           try {
             if (currentAccount.current !== account) return;
-            await updatePreferences(prefsToSave);
+            // Decided here, not when the save was asked for: an earlier save in the
+            // queue may have changed what the server holds since.
+            const smoothing: Partial<DefaultPreferences> = {
+              ...(smoothingMethod !== loadedWeightTrendSmoothing.current
+                ? { weight_trend_smoothing: smoothingMethod }
+                : {}),
+              ...(smoothingAlpha !== loadedWeightTrendEmaAlpha.current
+                ? { weight_trend_ema_alpha: smoothingAlpha }
+                : {}),
+            };
+            await updatePreferences({ ...prefsToSave, ...smoothing });
+            // The server accepted it, so it is the new baseline even if the reload
+            // below fails.
+            if (currentAccount.current === account) {
+              loadedWeightTrendSmoothing.current = smoothingMethod;
+              loadedWeightTrendEmaAlpha.current = smoothingAlpha;
+            }
             // A save queued while the reload waits has newer edits and
             // reloads itself, so this answer is dropped then.
             if (queuedSaves.current === 1)
@@ -1288,12 +1362,15 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       firstDayOfWeek,
       measurementDecimalPlaces,
       chartScaleMode,
+      weightTrendSmoothing,
+      weightTrendEmaAlpha,
       temperatureUnit,
       glucoseUnit,
       goalMode,
       goalModeCalculationMethod,
       adaptiveActivitySeparate,
       adjustMacrosWithExercise,
+      autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
       goalModeCustomPercentage,
@@ -1520,71 +1597,68 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [loggingLevel]);
 
   useEffect(() => {
-    if (!loading) {
-      if (user) {
-        loadPreferences();
-        loadNutrientDisplayPreferences();
-      } else {
-        const savedWeightUnit = localStorage.getItem(
-          'weightUnit'
-        ) as WeightUnit;
-        const savedMeasurementUnit = localStorage.getItem(
-          'measurementUnit'
-        ) as MeasurementUnit;
-        const savedDistanceUnit = localStorage.getItem('distanceUnit') as
-          'km' | 'miles';
-        const savedDateFormat = localStorage.getItem('dateFormat');
-        const savedTimeFormat = localStorage.getItem('timeFormat');
-        const savedLanguage = localStorage.getItem('language');
-        // The shared union, not another hand-maintained copy: the inline one here also
-        // omitted `'smart'`, so a stored `smart` was typed as impossible while flowing
-        // through at runtime — the same gap that hid the Diary's TDEE panel.
-        const savedCalorieGoalAdjustmentMode = localStorage.getItem(
-          'calorieGoalAdjustmentMode'
-        ) as CalorieGoalAdjustmentMode;
-        const savedEnergyUnit = localStorage.getItem(
-          'energyUnit'
-        ) as EnergyUnit;
-        const savedAutoScaleOpenFoodFactsImports = localStorage.getItem(
-          'autoScaleOpenFoodFactsImports'
-        );
-
-        if (savedWeightUnit) setWeightUnitState(savedWeightUnit);
-        if (savedMeasurementUnit) setMeasurementUnitState(savedMeasurementUnit);
-        if (savedDateFormat)
-          setDateFormatState(
-            savedDateFormat.replace(/DD/g, 'dd').replace(/YYYY/g, 'yyyy')
-          );
-        if (savedTimeFormat) setTimeFormatState(savedTimeFormat);
-        if (savedDistanceUnit) setDistanceUnitState(savedDistanceUnit);
-        if (savedLanguage) setLanguageState(savedLanguage);
-        if (savedCalorieGoalAdjustmentMode)
-          setCalorieGoalAdjustmentModeState(savedCalorieGoalAdjustmentMode);
-        if (savedEnergyUnit) setEnergyUnitState(savedEnergyUnit);
-        if (savedAutoScaleOpenFoodFactsImports !== null)
-          setAutoScaleOpenFoodFactsImportsState(
-            savedAutoScaleOpenFoodFactsImports === 'true'
-          );
-        const savedAutoScaleOnlineImports = localStorage.getItem(
-          'autoScaleOnlineImports'
-        );
-        if (savedAutoScaleOnlineImports !== null)
-          setAutoScaleOnlineImportsState(
-            savedAutoScaleOnlineImports === 'true'
-          );
-        const savedChartScaleMode = localStorage.getItem(
-          'chartScaleMode'
-        ) as ChartScaleMode | null;
-        if (savedChartScaleMode) setChartScaleModeState(savedChartScaleMode);
-        const savedGlucoseUnit = localStorage.getItem('glucoseUnit');
-        if (isGlucoseUnit(savedGlucoseUnit))
-          setGlucoseUnitState(savedGlucoseUnit);
-        const savedTemperatureUnit = localStorage.getItem('temperatureUnit');
-        if (isTemperatureUnit(savedTemperatureUnit))
-          setTemperatureUnitState(savedTemperatureUnit);
-      }
+    if (!loading && user) {
+      loadPreferences();
+      loadNutrientDisplayPreferences();
     }
   }, [user, loading, loadPreferences, loadNutrientDisplayPreferences]);
+
+  // Signed out: the saved choices live in localStorage.
+  useOnChange([user, loading], () => {
+    if (!loading && !user) {
+      const savedWeightUnit = localStorage.getItem('weightUnit') as WeightUnit;
+      const savedMeasurementUnit = localStorage.getItem(
+        'measurementUnit'
+      ) as MeasurementUnit;
+      const savedDistanceUnit = localStorage.getItem('distanceUnit') as
+        'km' | 'miles';
+      const savedDateFormat = localStorage.getItem('dateFormat');
+      const savedTimeFormat = localStorage.getItem('timeFormat');
+      const savedLanguage = localStorage.getItem('language');
+      // The shared union, not another hand-maintained copy: the inline one here also
+      // omitted `'smart'`, so a stored `smart` was typed as impossible while flowing
+      // through at runtime — the same gap that hid the Diary's TDEE panel.
+      const savedCalorieGoalAdjustmentMode = localStorage.getItem(
+        'calorieGoalAdjustmentMode'
+      ) as CalorieGoalAdjustmentMode;
+      const savedEnergyUnit = localStorage.getItem('energyUnit') as EnergyUnit;
+      const savedAutoScaleOpenFoodFactsImports = localStorage.getItem(
+        'autoScaleOpenFoodFactsImports'
+      );
+
+      if (savedWeightUnit) setWeightUnitState(savedWeightUnit);
+      if (savedMeasurementUnit) setMeasurementUnitState(savedMeasurementUnit);
+      if (savedDateFormat)
+        setDateFormatState(
+          savedDateFormat.replace(/DD/g, 'dd').replace(/YYYY/g, 'yyyy')
+        );
+      if (savedTimeFormat) setTimeFormatState(savedTimeFormat);
+      if (savedDistanceUnit) setDistanceUnitState(savedDistanceUnit);
+      if (savedLanguage) setLanguageState(savedLanguage);
+      if (savedCalorieGoalAdjustmentMode)
+        setCalorieGoalAdjustmentModeState(savedCalorieGoalAdjustmentMode);
+      if (savedEnergyUnit) setEnergyUnitState(savedEnergyUnit);
+      if (savedAutoScaleOpenFoodFactsImports !== null)
+        setAutoScaleOpenFoodFactsImportsState(
+          savedAutoScaleOpenFoodFactsImports === 'true'
+        );
+      const savedAutoScaleOnlineImports = localStorage.getItem(
+        'autoScaleOnlineImports'
+      );
+      if (savedAutoScaleOnlineImports !== null)
+        setAutoScaleOnlineImportsState(savedAutoScaleOnlineImports === 'true');
+      const savedChartScaleMode = localStorage.getItem(
+        'chartScaleMode'
+      ) as ChartScaleMode | null;
+      if (savedChartScaleMode) setChartScaleModeState(savedChartScaleMode);
+      const savedGlucoseUnit = localStorage.getItem('glucoseUnit');
+      if (isGlucoseUnit(savedGlucoseUnit))
+        setGlucoseUnitState(savedGlucoseUnit);
+      const savedTemperatureUnit = localStorage.getItem('temperatureUnit');
+      if (isTemperatureUnit(savedTemperatureUnit))
+        setTemperatureUnitState(savedTemperatureUnit);
+    }
+  });
 
   // --- Context Value Memoization ---
 
@@ -1630,12 +1704,15 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       firstDayOfWeek,
       measurementDecimalPlaces,
       chartScaleMode,
+      weightTrendSmoothing,
+      weightTrendEmaAlpha,
       temperatureUnit,
       glucoseUnit,
       goalMode,
       goalModeCalculationMethod,
       adaptiveActivitySeparate,
       adjustMacrosWithExercise,
+      autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
       goalModeCustomPercentage,
@@ -1658,6 +1735,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       setStandardDrinkGrams,
       setMeasurementDecimalPlaces: setMeasurementDecimalPlacesState,
       setChartScaleMode: setChartScaleModeState,
+      setWeightTrendSmoothing: setWeightTrendSmoothingState,
+      setWeightTrendEmaAlpha: setWeightTrendEmaAlphaState,
       setTemperatureUnit: setTemperatureUnitState,
       setGlucoseUnit: setGlucoseUnitState,
       setGoalMode,
@@ -1755,12 +1834,15 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       firstDayOfWeek,
       measurementDecimalPlaces,
       chartScaleMode,
+      weightTrendSmoothing,
+      weightTrendEmaAlpha,
       temperatureUnit,
       glucoseUnit,
       goalMode,
       goalModeCalculationMethod,
       adaptiveActivitySeparate,
       adjustMacrosWithExercise,
+      autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
       goalModeCustomPercentage,

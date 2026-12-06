@@ -32,13 +32,19 @@ SparkyFitness, kendi sunucunuzda barındırılan bir fitness takip platformudur 
 - Bir arka uç sunucusu (API + veri depolama)
 - Web tabanlı bir ön yüz
 - iOS ve Android için yerel mobil uygulamalar
+- Apple Watch ve Wear OS için yardımcı uygulamalar
 
 Sağlık verilerini üçüncü taraf hizmetlere bağımlı olmadan, sizin kontrol ettiğiniz altyapıda depolar ve yönetir.
+
+## Home Assistant
+
+Bugünün kalorilerini, makrolarını, antrenmanlarını ve daha fazlasını [Home Assistant](https://www.home-assistant.io/) içinde gösterin; otomasyonlarınızdan su, ilaç, diş fırçalama ve kilo kaydedin. Çalışan bir SparkyFitness sunucusu ve bir API anahtarı gerekir. [Kurulum kılavuzuna](https://codewithcj.github.io/SparkyFitness/features/home-assistant) bakın.
 
 ## Temel Özellikler
 
 - Beslenme, egzersiz, su tüketimi, uyku, oruç, ruh hali ve vücut ölçüsü takibi
 - Hedef belirleme ve günlük check-in'ler
+- [Apple Watch ve Wear OS uygulamaları](https://codewithcj.github.io/SparkyFitness/mobile-app/watch-apps): hedefler, su, kilo, oruç, ilaçlar, antrenmanlar ve saat kadranı komplikasyonları
 - Etkileşimli grafikler ve uzun vadeli raporlar
 - Birden fazla kullanıcı profili ve aile erişimi
 - Açık ve koyu temalar
@@ -71,34 +77,65 @@ Sağlık verilerini üçüncü taraf hizmetlere bağımlı olmadan, sizin kontro
 
 **[Tam karşılaştırmayı görün →](https://codewithcj.github.io/SparkyFitness/features/comparison)** — kendi sunucunuzda barındırılan, beslenme, uzmanlık ve cihaz ekosistemi kategorilerinde 17 uygulama ve her birinin bizi nerede geride bıraktığı.
 
-## Sağlık ve Cihaz Entegrasyonları
+## Sağlık, Cihaz ve Veri Entegrasyonları
 
-SparkyFitness, birden fazla sağlık ve fitness platformundan veri senkronize edebilir:
+SparkyFitness; sağlık, beslenme ve fitness alanlarında harici platformlar, giyilebilir cihazlar ve referans veritabanlarıyla entegre olur:
+
+### Giyilebilir Cihazlar ve Sağlık Platformları
 
 - **Apple Health** (iOS)
 - **Google Health Connect** (Android)
-- **Google Health API** 
-- **Fitbit**
+- **Google Health API**
 - **Garmin Connect**
-- **Withings**
-- **Polar Flow** 
+- **Fitbit**
+- **Polar Flow**
 - **Oura**
-- **Hevy**
-- **OpenFoodFacts**
-- **USDA**
-- **Fatsecret**
-- **Nutritionix**
-- **Mealie**
-- **Tandoor**
-- **Strava** (kısmen test edildi)
+- **Withings**
 - **COROS**
-- **Norish**
-- **Yazio** (resmi olmayan API kullanır)
+- **Amazfit / Zepp** (deneysel, ZeppBridge üzerinden)
+
+### Antrenmanlar ve Aktivite Takibi
+
+- **Strava** (kısmen test edildi)
+- **Hevy**
+- **Liftosaur**
+- **Intervals.icu**
+
+### Gıda ve Beslenme Veritabanları
+
+Uygulamada on üç sağlayıcı kullanılabilir: aşağıdaki veritabanları (Nutritionix hariç) ile Tarif Yöneticileri altındaki Mealie ve Tandoor.
+
+- **Open Food Facts**
+- **USDA FoodData Central**
+- **CookTool** (USDA referans malzemeleri)
+- **NutrientGraph** (USDA ve Fransız CIQUAL veri setlerini içeren çok dilli graf veritabanı)
+- **food-info.org** (gıda bileşimi paneli)
+- **FatSecret**
+- **Nutritionix** (eski; etkin bir Nutritionix sağlayıcısının zaten yapılandırıldığı yerde hâlâ aranabilir, 13'e dahil değildir)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
-- **Free Exercise DB** (Github)
+- **Norish**
+- **Yazio** (resmi olmayan API kullanır)
+
+### Tarif Yöneticileri
+
+- **Mealie**
+- **Tandoor**
+
+### Egzersiz Kütüphaneleri
+
+- **Free Exercise DB** (GitHub)
 - **Wger**
+
+### Takviyeler ve Mikro Besinler
+
+- **NIH Dietary Supplement Label Database**
+
+### Rota ve Hava Durumu
+
+- **Valhalla** (yükselti ve rota analizi)
+- **Open-Meteo** (geçmiş ve tahmini hava durumu)
 
 Entegrasyonlar adım, antrenman ve uyku gibi aktivite verilerini; kilo ve vücut ölçüleri gibi sağlık metrikleriyle birlikte SparkyFitness sunucunuza otomatik olarak senkronize eder.
 
@@ -110,7 +147,12 @@ SparkyAI, veri kaydetmek ve ilerlemenizi incelemek için sohbet tabanlı bir ara
 - Otomatik öğün kaydı için yemek fotoğrafları yükleyin
 - Takip soruları için sohbet geçmişini saklar
 
-Not: Yapay zekâ özellikleri şu anda beta aşamasındadır.
+### Desteklenen Yapay Zekâ Sağlayıcıları (BYOK ve Yerel)
+
+- **Yerel ve Kendi Sunucunda**: Ollama, OpenAI uyumlu (LocalAI, vLLM, LM Studio)
+- **Bulut Sağlayıcıları**: OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Mistral, xAI (Grok), Perplexity
+
+Not: Yapay zekâ özellikleri tamamen isteğe bağlıdır.
 
 ## Kurulum
 

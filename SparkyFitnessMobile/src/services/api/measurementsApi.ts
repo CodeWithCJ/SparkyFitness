@@ -1,4 +1,12 @@
+import type { ServerConfig } from '../storage';
 import { apiFetch } from './apiClient';
+import { getCacheRow, putCacheRows } from '../../offline/cacheStore';
+import {
+  CACHE_COLLECTIONS,
+  SINGLE_DOCUMENT_KEY,
+} from '../../offline/collections';
+import { readSavedSingle } from '../../offline/foodLibrary';
+import { withOfflineFallback } from '../../offline/withOfflineFallback';
 import { ApiError } from './errors';
 import { getTodayDate } from '../../utils/dateUtils';
 
@@ -18,6 +26,7 @@ import type {
 import type {
   CustomCategory,
   CustomMeasurementEntry,
+  CustomMeasurementRangeRow,
   LatestManualCustomEntry,
   SaveCustomCategoryPayload,
   SaveCustomMeasurementPayload,
@@ -41,15 +50,27 @@ export const fetchMeasurements = async (
 };
 
 /**
- * Fetches water intake for a given date.
+ * Live server-backed water intake total read without offline cache fallback.
+ * Used by direct-sync acknowledgement gates that must prove fresh server state
+ * rather than an offline `dailySummary` fallback.
  */
-const fetchWaterIntake = async (date: string): Promise<WaterIntake> => {
+export const fetchWaterIntakeLive = async (
+  date: string,
+  serverConfig?: ServerConfig
+): Promise<WaterIntake> => {
   return apiFetch<WaterIntake>({
-    endpoint: `/api/measurements/water-intake/${date}`,
+    endpoint: `/api/measurements/water-intake/${encodeURIComponent(date)}`,
     serviceName: 'Measurements API',
     operation: 'fetch water intake',
+    serverConfig,
   });
 };
+
+/**
+ * Fetches water intake for a given date.
+ */
+const fetchWaterIntake = async (date: string): Promise<WaterIntake> =>
+  fetchWaterIntakeLive(date);
 
 let lastPerRecordWaterSupport: boolean | null = null;
 
@@ -81,10 +102,23 @@ export const serverSupportsPerRecordWater = async (): Promise<boolean> => {
  * Fetches available water containers.
  */
 export const fetchWaterContainers = async (): Promise<WaterContainer[]> => {
-  return apiFetch<WaterContainer[]>({
-    endpoint: '/api/water-containers',
-    serviceName: 'Measurements API',
-    operation: 'fetch water containers',
+  return withOfflineFallback<WaterContainer[]>({
+    fetch: () =>
+      apiFetch<WaterContainer[]>({
+        endpoint: '/api/water-containers',
+        serviceName: 'Measurements API',
+        operation: 'fetch water containers',
+      }),
+    store: (db, serverConfigId, containers) =>
+      putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.waterContainers, [
+        { key: SINGLE_DOCUMENT_KEY, payload: containers },
+      ]),
+    read: (db, serverConfigId) =>
+      readSavedSingle<WaterContainer[]>(
+        db,
+        serverConfigId,
+        CACHE_COLLECTIONS.waterContainers
+      ),
   });
 };
 
@@ -411,8 +445,8 @@ export const fetchCustomMeasurementsRange = async (
   categoryId: string,
   startDate: string,
   endDate: string
-): Promise<CustomMeasurementEntry[]> => {
-  return apiFetch<CustomMeasurementEntry[]>({
+): Promise<CustomMeasurementRangeRow[]> => {
+  return apiFetch<CustomMeasurementRangeRow[]>({
     endpoint: `/api/measurements/custom-measurements-range/${encodeURIComponent(categoryId)}/${startDate}/${endDate}`,
     serviceName: 'Measurements API',
     operation: 'fetch custom measurements range',
@@ -427,9 +461,15 @@ export const fetchCustomMeasurementsRange = async (
 export const fetchDailyVo2Max = async (
   startDate: string,
   endDate: string
-): Promise<{ entry_date: string; vo2_max: number | null }[]> => {
+): Promise<
+  { entry_date: string; vo2_max: number | null; source_provider?: string }[]
+> => {
   const response = await apiFetch<{
-    data: { entry_date: string; vo2_max: number | null }[];
+    data: {
+      entry_date: string;
+      vo2_max: number | null;
+      source_provider?: string;
+    }[];
   }>({
     endpoint: `/api/generic-health/metrics?startDate=${startDate}&endDate=${endDate}`,
     serviceName: 'Measurements API',
@@ -506,8 +546,22 @@ export const deleteCustomMeasurement = async (id: string): Promise<void> => {
 };
 
 /**
- * Changes water intake by adding or removing a drink.
+ * Live server-backed itemized water ledger read without offline cache fallback.
+ * Used by direct-sync acknowledgement gates that must prove the phone has read
+ * fresh server state rather than a cached SQLite copy.
  */
+export const fetchWaterIntakeLogLive = async (
+  date: string,
+  serverConfig?: ServerConfig
+): Promise<WaterIntakeLogEntry[]> => {
+  return apiFetch<WaterIntakeLogEntry[]>({
+    endpoint: `/api/v2/measurements/water-intake/${encodeURIComponent(date)}/log`,
+    serviceName: 'Measurements API',
+    operation: 'fetch water intake log',
+    serverConfig,
+  });
+};
+
 /**
  * Fetches the day's itemized water ledger (#1939): one row per logged drink,
  * each carrying its real `logged_at` timestamp and `source`. Used by
@@ -517,27 +571,73 @@ export const deleteCustomMeasurement = async (id: string): Promise<void> => {
 export const fetchWaterIntakeLog = async (
   date: string
 ): Promise<WaterIntakeLogEntry[]> => {
-  return apiFetch<WaterIntakeLogEntry[]>({
-    endpoint: `/api/v2/measurements/water-intake/${encodeURIComponent(date)}/log`,
-    serviceName: 'Measurements API',
-    operation: 'fetch water intake log',
+  return withOfflineFallback<WaterIntakeLogEntry[]>({
+    fetch: () => fetchWaterIntakeLogLive(date),
+    store: (db, serverConfigId, log) =>
+      putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.waterLog, [
+        { key: date, payload: log },
+      ]),
+    read: async (db, serverConfigId) => {
+      const row = await getCacheRow(
+        db,
+        serverConfigId,
+        CACHE_COLLECTIONS.waterLog,
+        date
+      );
+      return row ? (row.payload as WaterIntakeLogEntry[]) : null;
+    },
   });
 };
 
+/**
+ * Changes water intake by adding or removing a drink.
+ */
 export const changeWaterIntake = async (params: {
   entryDate: string;
   changeDrinks: number;
   containerId: number;
+  /**
+   * Replay key for one "+" press (only valid with `changeDrinks` of 1). The
+   * server answers a repeat of the same key without logging another drink.
+   */
+  clientId?: string;
+  /** Send to this server, not whichever is active when the request goes out. */
+  serverConfig?: ServerConfig;
 }): Promise<WaterIntakeResponse> => {
   return apiFetch<WaterIntakeResponse>({
     endpoint: '/api/measurements/water-intake',
     serviceName: 'Measurements API',
     operation: 'change water intake',
     method: 'POST',
+    serverConfig: params.serverConfig,
     body: {
       entry_date: params.entryDate,
       change_drinks: params.changeDrinks,
       container_id: params.containerId,
+      ...(params.clientId ? { client_id: params.clientId } : {}),
+    },
+  });
+};
+
+/** Logs a one-off amount with no container (#3734). */
+export const logCustomWaterAmount = async (params: {
+  entryDate: string;
+  waterMl: number;
+  /** Replay key from the mobile offline queue. */
+  clientId?: string;
+  /** Send to this server, not whichever is active when the request goes out. */
+  serverConfig?: ServerConfig;
+}): Promise<WaterIntakeResponse> => {
+  return apiFetch<WaterIntakeResponse>({
+    endpoint: '/api/v2/measurements/water-intake/custom',
+    serviceName: 'Measurements API',
+    operation: 'log custom water amount',
+    method: 'POST',
+    serverConfig: params.serverConfig,
+    body: {
+      entry_date: params.entryDate,
+      water_ml: params.waterMl,
+      ...(params.clientId ? { client_id: params.clientId } : {}),
     },
   });
 };
@@ -546,11 +646,15 @@ export const changeWaterIntake = async (params: {
  * Deletes one logged drink. The server also decrements the day's total, so
  * callers only need to refresh — no separate total adjustment.
  */
-export const deleteWaterIntakeLogEntry = async (id: string): Promise<void> => {
+export const deleteWaterIntakeLogEntry = async (
+  id: string,
+  serverConfig?: ServerConfig
+): Promise<void> => {
   await apiFetch<unknown>({
     endpoint: `/api/v2/measurements/water-intake/log/${encodeURIComponent(id)}`,
     serviceName: 'Measurements API',
     operation: 'delete water intake log entry',
     method: 'DELETE',
+    serverConfig,
   });
 };

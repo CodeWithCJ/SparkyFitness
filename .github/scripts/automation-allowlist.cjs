@@ -32,6 +32,9 @@ const ALLOWED_FILES = {
       `^SparkyFitnessMobile/targets/android-widget/res/values-${ANDROID_LANG}/widget_strings\\.xml$`,
     ),
     new RegExp(
+      `^SparkyFitnessMobile/targets/wearos/src/main/res/values-${ANDROID_LANG}/strings\\.xml$`,
+    ),
+    new RegExp(
       `^SparkyFitnessMobile/targets/widget/${LANG}\\.lproj/Localizable\\.strings$`,
     ),
   ],
@@ -151,7 +154,7 @@ const FILE_EXTENSIONS =
 const LINK = new RegExp(
   [
     // Any scheme with "//": https://, sftp://, myapp://
-    String.raw`\b[a-z][a-z0-9+.-]{1,31}:\/\/[^\s<>"'\x60]+`,
+    String.raw`\b[a-z][a-z0-9+.-]{1,31}:\/\/[^\s<>"'\x60().,;:!?{}\]][^\s<>"'\x60]*`,
     String.raw`\b(?:${BARE_SCHEMES}):[^\s<>"'\x60]+`,
     // Protocol-relative //host and www.host
     String.raw`(?:^|[\s(])\/\/[\p{L}\p{N}][^\s<>"'\x60]*`,
@@ -190,7 +193,7 @@ const linksIn = (text) =>
     (normalize(text).match(LINK) || []).map((l) =>
       l
         .trim()
-        .replace(/[.,;:!?)\]}'"]+$/, "")
+        .replace(/[.,;:!?()[\]{}'"]+$/, "")
         .toLowerCase(),
     ),
   );

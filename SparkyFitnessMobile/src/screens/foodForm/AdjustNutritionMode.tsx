@@ -1,8 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Platform, Text } from 'react-native';
+import { View, Text } from 'react-native';
 import Toast from 'react-native-toast-message';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CommonActions } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import FoodForm, { type FoodFormData } from '../../components/FoodForm';
@@ -33,6 +32,7 @@ import {
   diffSiblingRows,
   formatServingSizeForDisplay,
   groupEquivalentVariants,
+  servingVariantKey,
   toEquivalentUnit,
 } from '../../utils/foodDetails';
 import { localizeFoodUnit } from '../../utils/foodUnitLocalization';
@@ -83,7 +83,6 @@ export function AdjustNutritionMode({
     selectedUnitSelection,
   } = params;
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
   const usesNativeHeader = useNativeIOSHeadersActive();
   const queryClient = useQueryClient();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -94,7 +93,12 @@ export function AdjustNutritionMode({
 
   const [pendingUnitSelection, setPendingUnitSelection] =
     useState<FoodUnitSelectionResult | null>(selectedUnitSelection ?? null);
-  const [currentVariantId, setCurrentVariantId] = useState(variantId);
+  const [currentVariantId, setCurrentVariantId] = useState(
+    variantId ??
+      (!foodId && selectedUnitSelection?.kind === 'existing'
+        ? selectedUnitSelection.variant.id
+        : undefined)
+  );
   // Allow saving a new variant even when no currentVariantId exists yet —
   // the user may be creating a variant for the first time from an unsaved entry.
   const canUpdateVariant = !!(foodId && customNutrients !== undefined);
@@ -126,10 +130,13 @@ export function AdjustNutritionMode({
     return all.filter((eq) => eq.id !== currentVariantId);
   }, [activeGroup, currentVariantId]);
 
-  const [equivalentDraft, setEquivalentDraft] = useState<EquivalentUnit[]>([]);
+  const initialEquivalents = !foodId ? params.initialEquivalents : undefined;
+  const [equivalentDraft, setEquivalentDraft] = useState<EquivalentUnit[]>(
+    () => initialEquivalents ?? []
+  );
   const [equivalentBaseline, setEquivalentBaseline] = useState<
     EquivalentUnit[]
-  >([]);
+  >(() => initialEquivalents ?? []);
 
   // Seed the editable equivalents from the current variant's siblings whenever
   // the source signature changes. Done during render (instead of in an effect)
@@ -137,7 +144,9 @@ export function AdjustNutritionMode({
   const seedKey = `${currentVariantId}|${otherSiblings
     .map((eq) => `${eq.id ?? ''}:${eq.serving_size}:${eq.serving_unit}`)
     .join(',')}`;
-  const [seededKey, setSeededKey] = useState<string | null>(null);
+  const [seededKey, setSeededKey] = useState<string | null>(
+    initialEquivalents ? seedKey : null
+  );
   if (seededKey !== seedKey) {
     setSeededKey(seedKey);
     setEquivalentDraft(otherSiblings);
@@ -194,6 +203,18 @@ export function AdjustNutritionMode({
     async (
       selection: FoodUnitSelectionResult
     ): Promise<FoodUnitSelectionResult> => {
+      if (
+        !foodId &&
+        (!pendingUnitSelection ||
+          selection.kind !== pendingUnitSelection.kind ||
+          selection.variant.id !== pendingUnitSelection.variant.id ||
+          servingVariantKey(selection.variant) !==
+            servingVariantKey(pendingUnitSelection.variant))
+      ) {
+        // A newly selected serving replaces the unsaved equivalent draft.
+        setEquivalentDraft([]);
+        setEquivalentBaseline([]);
+      }
       if (selection.kind === 'existing') {
         setPendingUnitSelection(selection);
         const nextId = selection.variant.id ?? variantId;
@@ -214,7 +235,7 @@ export function AdjustNutritionMode({
       setCurrentCustomNutrients(selection.variant.custom_nutrients ?? {});
       return selection;
     },
-    [variantId, currentVariantId]
+    [foodId, pendingUnitSelection, variantId, currentVariantId]
   );
 
   const isDraftSelection = pendingUnitSelection?.kind === 'draft';
@@ -657,6 +678,7 @@ export function AdjustNutritionMode({
   const submitRequestRef = useRef<(() => void) | null>(null);
 
   const header = useScreenHeader({
+    topInset: 'android-only',
     title: t('foodFormPersistence.adjustNutritionTitle', {
       defaultValue: 'Adjust Nutrition',
     }),
@@ -679,10 +701,7 @@ export function AdjustNutritionMode({
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={Platform.OS === 'android' ? { paddingTop: insets.top } : undefined}
-    >
+    <View className="flex-1 bg-background">
       {header}
 
       <FoodForm

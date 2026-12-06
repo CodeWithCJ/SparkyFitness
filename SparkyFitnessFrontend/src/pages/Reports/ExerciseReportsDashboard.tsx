@@ -6,13 +6,16 @@ import WorkoutHeatmap from './WorkoutHeatmap';
 import { workoutHeatmapWindow } from '@/utils/workoutHeatmap';
 import {
   useTrainingConsistency,
+  useStrengthVolume,
   useFitnessFatigue,
   useRunEstimates,
   useWorkoutDays,
 } from '@/hooks/Reports/useReports';
 import TrainingConsistencyCard from './TrainingConsistencyCard';
+import StrengthVolumeCard from './StrengthVolumeCard';
 import FitnessFatigueCard from './FitnessFatigueCard';
 import RunEstimatesCard from './RunEstimatesCard';
+import Vo2MaxTrendCard from './Vo2MaxTrendCard';
 import MuscleGroupRecoveryTracker from './MuscleGroupRecoveryTracker';
 import { PrProgressionChart } from './PrProgressionChart';
 import ExerciseVarietyScore from './ExerciseVarietyScore';
@@ -59,6 +62,7 @@ import {
   queryExerciseActivities,
 } from '@/hooks/Reports/useExerciseStats';
 import {
+  addDays,
   predictRaceTimes,
   runningEfforts,
   todayInZone,
@@ -66,6 +70,8 @@ import {
   type ExerciseProgressResponse,
 } from '@workspace/shared';
 import { useRunningTrends } from '@/hooks/Reports/useRunningTrends';
+import { useVo2MaxReadings } from '@/hooks/Reports/useVo2MaxReadings';
+import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { RunningTrendsCard } from '@/components/ExerciseCharts/RunningTrendsCard';
 import { FitnessTestsCard } from '@/components/ExerciseCharts/FitnessTestsCard';
 import { useFitnessTests } from '@/hooks/Exercises/useFitnessTests';
@@ -180,8 +186,16 @@ const ExerciseReportsDashboard = ({
   );
   const workoutDays = workoutDaysData?.days ?? [];
   const { data: trainingConsistency } = useTrainingConsistency(activeUserId);
+  const { data: strengthVolume } = useStrengthVolume(activeUserId);
   const { data: fitnessFatigue } = useFitnessFatigue(activeUserId);
   const { data: runEstimates } = useRunEstimates(activeUserId);
+  const { data: profile } = useProfileQuery(activeUserId ?? undefined);
+  // The report's dates, or the last year when it has none.
+  const vo2MaxReadings = useVo2MaxReadings(
+    startDate ?? addDays(heatmapToday, -364),
+    endDate ?? heatmapToday,
+    activeUserId ?? undefined
+  );
 
   const { data: statsSummary } = useExerciseStatsSummary(
     statsInterval,
@@ -875,7 +889,13 @@ const ExerciseReportsDashboard = ({
           <CardioPRBadgesWidget prData={prMatrix} viewMode={viewMode} />
           <FitnessFatigueCard data={fitnessFatigue} />
           <RunEstimatesCard data={runEstimates} />
+          <Vo2MaxTrendCard
+            readings={vo2MaxReadings}
+            profile={profile}
+            today={heatmapToday}
+          />
           <TrainingConsistencyCard data={trainingConsistency} />
+          <StrengthVolumeCard data={strengthVolume} />
         </div>
 
         {/* Right Side: Workout Heatmap Calendar */}

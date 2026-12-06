@@ -22,7 +22,11 @@ import {
 } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import Icon from './Icon';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 
 export interface PickerOption<T> {
   label: string;
@@ -118,6 +122,7 @@ function BottomSheetPicker<T extends string | number>({
 }: BottomSheetPickerProps<T>) {
   const { t } = useTranslation();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const { sheetStyle } = useSheetEdgeInsets();
   const [primary, textMuted, surfaceBg] = useCSSVariable([
     '--color-accent-primary',
     '--color-text-muted',
@@ -287,6 +292,7 @@ function BottomSheetPicker<T extends string | number>({
         ref={bottomSheetRef}
         snapPoints={snapPoints}
         enableDynamicSizing={enableDynamic}
+        style={sheetStyle}
         backdropComponent={renderBackdrop}
         containerComponent={sheetContainer}
         backgroundStyle={{ backgroundColor: surfaceBg }}

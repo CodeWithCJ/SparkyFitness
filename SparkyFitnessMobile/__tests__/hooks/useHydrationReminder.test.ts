@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import {
   cancelWaterReminders,
   reconcileWaterReminders,
@@ -17,6 +17,7 @@ import {
   useAppPreferencesStore,
   __resetAppPreferencesStoreForTests,
 } from '../../src/stores/appPreferencesStore';
+import { __resetAlarmRearmForTests } from '../../src/services/reminderRearm';
 
 jest.mock('../../src/services/notifications', () => ({
   scheduleWaterReminderNotifications: jest.fn(),
@@ -54,7 +55,15 @@ async function storedIds(): Promise<string[] | null> {
   return raw ? JSON.parse(raw).notificationIds : null;
 }
 
+const setPlatform = (os: 'android' | 'ios') =>
+  Object.defineProperty(Platform, 'OS', {
+    get: () => os,
+    configurable: true,
+  });
+
 beforeEach(async () => {
+  __resetAlarmRearmForTests();
+  setPlatform('ios');
   __resetWaterReminderStateForTests();
   __resetAppPreferencesStoreForTests();
   await AsyncStorage.clear();
@@ -75,6 +84,36 @@ describe('reconcileWaterReminders', () => {
 
   it('is a no-op when nothing relevant changed', async () => {
     await reconcileWaterReminders(reconcileInput(), NOW);
+    await reconcileWaterReminders(reconcileInput(), NOW);
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
+    expect(mockCancel).not.toHaveBeenCalled();
+  });
+
+  // Android drops a force-stopped app's alarms but the saved signature still
+  // matches, so the first pass of a process must schedule the chain again (#3738).
+  it('schedules the chain again in the first pass of an Android process, then is a no-op', async () => {
+    setPlatform('android');
+    await reconcileWaterReminders(reconcileInput(), NOW);
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
+
+    // A new process: the stored signature is unchanged.
+    __resetAlarmRearmForTests();
+    mockSchedule.mockResolvedValueOnce(['n3', 'n4']);
+    await reconcileWaterReminders(reconcileInput(), NOW);
+
+    expect(mockSchedule).toHaveBeenCalledTimes(2);
+    expect(mockCancel).toHaveBeenCalledWith('n1');
+    expect(mockCancel).toHaveBeenCalledWith('n2');
+    expect(await storedIds()).toEqual(['n3', 'n4']);
+
+    await reconcileWaterReminders(reconcileInput(), NOW);
+    expect(mockSchedule).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not schedule again on iOS after a restart', async () => {
+    setPlatform('ios');
+    await reconcileWaterReminders(reconcileInput(), NOW);
+    __resetAlarmRearmForTests();
     await reconcileWaterReminders(reconcileInput(), NOW);
     expect(mockSchedule).toHaveBeenCalledTimes(1);
     expect(mockCancel).not.toHaveBeenCalled();

@@ -356,6 +356,10 @@ router.get(
  *                 type: string
  *                 format: uuid
  *                 description: Optional target user ID (requires checkin permission).
+ *               client_id:
+ *                 type: string
+ *                 format: uuid
+ *                 description: Optional idempotency key. Only valid with change_drinks of 1. A repeat returns the current totals without logging another drink.
  *             required: [entry_date, change_drinks, container_id]
  *     responses:
  *       200:
@@ -376,7 +380,7 @@ router.post(
         error: bodyResult.error.issues.map((i) => i.message).join(', '),
       });
     }
-    const { entry_date, change_drinks, container_id, user_id } =
+    const { entry_date, change_drinks, container_id, user_id, client_id } =
       bodyResult.data;
 
     const targetUserId = user_id || req.userId;
@@ -398,7 +402,8 @@ router.post(
         req.originalUserId || req.userId,
         entry_date,
         change_drinks,
-        container_id ?? null
+        container_id ?? null,
+        client_id ?? null
       );
       res.status(200).json(result);
     } catch (error) {
@@ -1038,7 +1043,8 @@ router.get(
  *                 nullable: true
  *               frequency:
  *                 type: string
- *                 description: Tracking frequency (e.g. daily, hourly).
+ *                 enum: [All, Daily, Hourly]
+ *                 description: Tracking frequency. All is shown as Unlimited in the apps.
  *               measurement_type:
  *                 type: string
  *               data_type:
@@ -1248,6 +1254,8 @@ router.delete(
  *                 nullable: true
  *               frequency:
  *                 type: string
+ *                 enum: [All, Daily, Hourly]
+ *                 description: Tracking frequency. An empty string leaves it unchanged.
  *               measurement_type:
  *                 type: string
  *               data_type:

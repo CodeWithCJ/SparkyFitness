@@ -16,6 +16,8 @@ import type {
   UpdateSymptomDefinitionBody,
   UpdateSymptomEntryBody,
 } from '@workspace/shared';
+import { withoutCycleHubSymptoms } from '@workspace/shared';
+import { useMobileFeatures } from './useMobileFeatures';
 import {
   listSymptomEntries,
   createSymptomEntry,
@@ -151,7 +153,24 @@ export function useSymptomDefinitions() {
     queryKey: symptomDefinitionsQueryKey,
     queryFn: fetchSymptomDefinitions,
   });
-  return { definitions: query.data ?? [], isLoading: query.isLoading };
+  return {
+    definitions: query.data ?? [],
+    isLoading: query.isLoading,
+    // False until the list has really arrived (a failed read is not loaded).
+    isLoaded: query.isSuccess,
+  };
+}
+
+/**
+ * Symptoms logged in the cycle hub belong to cycle tracking: while the person
+ * has turned it off on purpose (Settings → Features), lists outside the hub
+ * leave them out. They stay stored and come back when cycle is turned on.
+ * Not for `useSymptomEntries`, which the hub itself reads to save its picks.
+ */
+function useCycleHubSymptomsFilter() {
+  return useMobileFeatures().isExplicitlyOff('cycle')
+    ? withoutCycleHubSymptoms<SymptomEntryResponse>
+    : undefined;
 }
 
 export function useOngoingEpisodes(enabled = true) {
@@ -159,6 +178,7 @@ export function useOngoingEpisodes(enabled = true) {
     queryKey: symptomOngoingQueryKey,
     queryFn: fetchOngoingEpisodes,
     enabled,
+    select: useCycleHubSymptomsFilter(),
   });
   useRefetchOnFocus(query.refetch, enabled);
   return { episodes: query.data ?? [], isLoading: query.isLoading };
@@ -181,6 +201,7 @@ export function useSymptomEntriesDetailed({
     queryFn: () =>
       fetchSymptomEntriesDetailed(fromDate, toDate, { overlapping }),
     enabled,
+    select: useCycleHubSymptomsFilter(),
   });
   useRefetchOnFocus(query.refetch, enabled);
   return {

@@ -8,6 +8,10 @@ body:
       value: |
         Thanks for taking the time to report a bug! Please fill out as much as you can so we can reproduce and fix it faster.
 
+        **We only accept bug reports for the latest released version.** If you are on an older version, please update first and confirm the bug still happens before opening an issue.
+
+        **The server and the mobile app must be on matching latest versions.** If you use the mobile app, update both before reporting. A version mismatch is a common cause of errors.
+
   - type: dropdown
     id: pr_willingness
     attributes:
@@ -60,10 +64,29 @@ body:
       required: true
 
   - type: input
-    id: version
+    id: server_version
     attributes:
-      label: SparkyFitness version
+      label: Server version
+      description: Must be the latest released version. Shown in the web app's page footer (SparkyFitness v...), which opens the About dialog, or in your Docker image tag.
       placeholder: e.g. v0.16.5.0
+    validations:
+      required: true
+
+  - type: input
+    id: mobile_version
+    attributes:
+      label: Mobile app version
+      description: Must be the latest released version and match your server. Required if the issue involves the mobile app, Apple Watch or Wear OS. Found in the app under Settings → About.
+      placeholder: e.g. 1.2.3 (leave blank if not using the mobile app)
+
+  - type: dropdown
+    id: versions_updated
+    attributes:
+      label: Are you on the latest release of everything you use?
+      description: Select one. We only accept bug reports for the latest released version, with the server and mobile app matching. Reports that answer "No" are closed after 7 days unless you update, re-test and change this answer to "Yes".
+      options:
+        - Yes, server and mobile app (if I use it) are on the latest release and the bug still happens
+        - No, I'm on an older version
     validations:
       required: true
 
@@ -76,6 +99,8 @@ body:
         - Web frontend
         - Mobile app (iOS)
         - Mobile app (Android)
+        - Apple Watch
+        - Wear OS
         - Server / API
         - Database / migrations
         - AI / SparkyAI

@@ -18,6 +18,10 @@ const ICON_MAP = {
 
   // Actions
   expand: { sf: 'arrow.up.left.and.arrow.down.right', ion: 'expand-outline' },
+  contract: {
+    sf: 'arrow.down.right.and.arrow.up.left',
+    ion: 'contract-outline',
+  },
   move: {
     sf: 'arrow.up.and.down.and.arrow.left.and.right',
     ion: 'move-outline',
@@ -80,6 +84,10 @@ const ICON_MAP = {
     ion: 'swap-horizontal-outline',
   },
   'arrow-undo': { sf: 'arrow.uturn.backward', ion: 'arrow-undo-outline' },
+  'thumbs-up': { sf: 'hand.thumbsup', ion: 'thumbs-up-outline' },
+  'thumbs-up-fill': { sf: 'hand.thumbsup.fill', ion: 'thumbs-up' },
+  'thumbs-down': { sf: 'hand.thumbsdown', ion: 'thumbs-down-outline' },
+  'thumbs-down-fill': { sf: 'hand.thumbsdown.fill', ion: 'thumbs-down' },
 
   // Status
   'shield-checkmark': {
@@ -171,6 +179,13 @@ const ICON_MAP = {
   'cycling-rest': { sf: 'moon', ion: 'moon-outline' },
   'watch-settings': { sf: 'applewatch', ion: 'watch-outline' },
   'app-settings': { sf: 'slider.horizontal.3', ion: 'options-outline' },
+  'feature-settings': { sf: 'switch.2', ion: 'toggle-outline' },
+  'lab-results': { sf: 'flask', ion: 'flask-outline' },
+  immunizations: { sf: 'syringe', ion: 'medkit-outline' },
+  'blood-pressure': {
+    sf: 'gauge.with.dots.needle.bottom.50percent',
+    ion: 'speedometer-outline',
+  },
   logs: { sf: 'doc.plaintext', ion: 'document-text-outline' },
   about: { sf: 'info.circle', ion: 'information-circle-outline' },
   'whats-new': { sf: 'gift', ion: 'gift-outline' },

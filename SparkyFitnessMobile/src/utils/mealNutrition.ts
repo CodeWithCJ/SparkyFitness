@@ -19,6 +19,8 @@ export interface MealGroup {
   sortOrder: number;
   entries: FoodEntry[];
   isSystem: boolean;
+  /** The meal type's default time ('HH:MM' or 'HH:MM:SS'), when it has one. */
+  defaultTime?: string | null;
 }
 
 export interface EntryNutrition {
@@ -93,7 +95,8 @@ export function getFoodEntryMealTypeLabel(
 
 export function groupFoodEntriesByMealType(
   entries: FoodEntry[],
-  mealTypes: MealType[]
+  mealTypes: MealType[],
+  includeEmpty = false
 ): MealGroup[] {
   const typeMap = new Map<string, MealType>();
   for (const mt of mealTypes) {
@@ -157,13 +160,14 @@ export function groupFoodEntriesByMealType(
   const result: MealGroup[] = [];
   for (const mt of mealTypes) {
     const group = groupMap.get(mt.id);
-    if (group) {
+    if (group || (includeEmpty && mt.is_visible)) {
       result.push({
         mealTypeId: mt.id,
         name: mt.name,
         sortOrder: mt.sort_order ?? 999,
-        entries: group.entries,
+        entries: group?.entries ?? [],
         isSystem: mt.user_id === null,
+        defaultTime: mt.default_time ?? null,
       });
     }
   }

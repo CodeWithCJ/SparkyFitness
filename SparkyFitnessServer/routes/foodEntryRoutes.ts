@@ -10,9 +10,11 @@ import {
   CopySelectedFoodEntriesFromUserBodySchema,
   CopyReviewedFoodEntriesToUserBodySchema,
   CopySelectedFoodEntriesToUserBodySchema,
+  clientRequestIdSchema,
   isEntryTimeString,
   isValidCookedQuantity,
   lastCookedFoodEntryQuerySchema,
+  moveDiaryEntriesBodySchema,
   type LastCookedFoodEntryResponse,
 } from '@workspace/shared';
 import {
@@ -72,6 +74,27 @@ function registerActorScopedCopyRoute<T extends { familyUserId: string }>(
     }
   });
 }
+
+router.post('/move', authenticate, async (req, res, next) => {
+  const parsed = moveDiaryEntriesBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'Invalid diary move',
+      details: parsed.error.flatten(),
+    });
+    return;
+  }
+
+  try {
+    const userId = req.userId;
+    const actorId = req.originalUserId || req.authenticatedUserId || userId;
+    await foodEntryService.moveDiaryEntries(userId, actorId, parsed.data);
+    clearUserTdeeCache(userId);
+    res.sendStatus(204);
+  } catch (error) {
+    next(error);
+  }
+});
 
 /**
  * @swagger
@@ -180,7 +203,7 @@ router.post('/import-from-csv', authenticate, async (req, res, next) => {
  *   post:
  *     summary: Create a new food entry
  *     tags: [Nutrition & Meals]
- *     description: Adds a new food entry to the user's diary for a specific meal and date.
+ *     description: Adds a new food entry to the user's diary for a specific meal and date. An optional `client_id` (UUID) makes the call idempotent. A repeat with the same id returns the entry the first call created.
  *     requestBody:
  *       required: true
  *       content:
@@ -224,6 +247,16 @@ router.post(
       ) {
         return res.status(400).json({
           error: 'cooked_quantity must be a positive number or null.',
+        });
+      }
+
+      if (
+        req.body.client_id !== undefined &&
+        req.body.client_id !== null &&
+        !clientRequestIdSchema.safeParse(req.body.client_id).success
+      ) {
+        return res.status(400).json({
+          error: 'client_id must be a UUID.',
         });
       }
 
@@ -1520,7 +1553,10 @@ router.post(
       } catch (persistError) {
         // The files are already out of staging, so cleanupStagedImages can no
         // longer reach them; remove them here or they leak permanently.
-        await removeOrphanedImages(uploadedPaths, []);
+        await removeOrphanedImages(uploadedPaths, [], {
+          domain: 'food_entries',
+          entityId: id,
+        });
         throw persistError;
       }
 

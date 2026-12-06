@@ -8,6 +8,7 @@ import { addLog } from '../services/LogService';
 
 import BottomSheetPicker from '../components/BottomSheetPicker';
 import GlucoseUnitSetting from '../components/GlucoseUnitSetting';
+import WeightTrendSmoothingSetting from '../components/WeightTrendSmoothingSetting';
 import SettingsRow from '../components/SettingsRow';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import Switch from '../components/ui/Switch';
@@ -136,10 +137,7 @@ const AppSettingsScreen: React.FC<AppSettingsScreenProps> = ({
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         contentContainerStyle={{
@@ -164,6 +162,8 @@ const AppSettingsScreen: React.FC<AppSettingsScreenProps> = ({
         />
 
         <GlucoseUnitSetting />
+
+        <WeightTrendSmoothingSetting />
 
         {isIOS ? (
           <SettingsRow
