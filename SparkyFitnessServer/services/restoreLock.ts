@@ -99,28 +99,45 @@ export async function restoreInProgress(
 ): Promise<boolean> {
   const now = Date.now();
   if (cached && now - cached.checkedAt < RESTORE_FENCE_MS) return cached.active;
+  let probingMaintenance = false;
   try {
+    // The target database's oid detects a completed database swap. Do not
+    // query pg_locks: YugabyteDB requires yb_db_admin to view lock status,
+    // which application database roles must never receive.
     const { rows } = await (connection ?? getRawOwnerPool()).query(
-      `SELECT (SELECT oid::text FROM pg_database
-                WHERE datname = current_database()) AS database_id,
-              EXISTS (
-         SELECT 1 FROM pg_locks l
-           JOIN pg_database d ON d.oid = l.database
-          WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
-            AND d.datname = 'postgres'
-            AND ((l.classid::bigint << 32) | l.objid::bigint)
-                = hashtextextended($1, 0)
-       ) AS active`,
-      [restoreLockKey(process.env.SPARKY_FITNESS_DB_NAME!)]
+      'SELECT oid::text AS database_id FROM pg_database WHERE datname = current_database()'
     );
+    const databaseId = rows[0]?.database_id ?? null;
+
+    // Restore owns a session-level advisory lock in maintenance DB postgres.
+    // Probe the same key with a conflicting transaction-level try-lock there.
+    // A successful try-lock is released by ROLLBACK; no privileged catalog
+    // access and no persistent changes are needed.
+    probingMaintenance = true;
+    const probe = await openOwnerClient();
+    let active: boolean;
+    try {
+      await probe.query('BEGIN');
+      const result = await probe.query<{ acquired: boolean }>(
+        'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS acquired',
+        [restoreLockKey(process.env.SPARKY_FITNESS_DB_NAME!)]
+      );
+      active = result.rows[0]?.acquired !== true;
+    } finally {
+      await probe.query('ROLLBACK').catch(() => {});
+      await probe.end().catch(() => {});
+    }
     cached = {
       checkedAt: now,
-      active: rows[0].active === true,
-      databaseId: rows[0].database_id ?? null,
+      active,
+      databaseId,
     };
   } catch (error) {
     log('debug', 'Could not check for a running restore:', error);
     cached = null;
+    // A failed maintenance-DB probe cannot establish that the restore lock
+    // is absent. Never let a write through on a connection timeout here.
+    if (probingMaintenance) return true;
     if ((error as { code?: unknown } | null)?.code === CLOSED_TO_CONNECTIONS) {
       void reopenAfterInterruptedRestoreThrottled();
       return true;
