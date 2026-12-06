@@ -75,7 +75,17 @@ export interface SampleWriteOptions {
    * under a source a workout also used cannot erase that workout's samples.
    */
   keepLinked?: boolean;
+  /**
+   * With keepLinked: drops an incoming sample when a kept linked sample
+   * (`ex`/`sl`) falls in the same UTC clock minute. For writers that store a
+   * coarser all-day series under a source whose workouts already hold the
+   * detailed readings, so a minute is represented once and day averages do
+   * not count it twice.
+   */
+  skipLinkedMinutes?: boolean;
 }
+
+const MINUTE_MS = 60_000;
 
 const isLinked = (sample: Record<string, unknown>): boolean =>
   (typeof sample.ex === 'string' && sample.ex.length > 0) ||
@@ -207,7 +217,29 @@ export async function upsertSamplesByDay(
           );
         });
 
-        bucket.samples = retained.concat(bucket.samples);
+        let incomingSamples = bucket.samples;
+        if (options.keepLinked && options.skipLinkedMinutes) {
+          const linkedMinutes = new Set<number>();
+          for (const sample of retained) {
+            if (!isLinked(sample)) continue;
+            const ms = Date.parse(String(sample.t));
+            if (Number.isFinite(ms)) {
+              linkedMinutes.add(Math.floor(ms / MINUTE_MS));
+            }
+          }
+          if (linkedMinutes.size > 0) {
+            incomingSamples = incomingSamples.filter((sample) => {
+              if (isLinked(sample)) return true;
+              const ms = Date.parse(String(sample.t));
+              return !(
+                Number.isFinite(ms) &&
+                linkedMinutes.has(Math.floor(ms / MINUTE_MS))
+              );
+            });
+          }
+        }
+
+        bucket.samples = retained.concat(incomingSamples);
       }
 
       // Date.parse, not localeCompare: lexicographic order only agrees with

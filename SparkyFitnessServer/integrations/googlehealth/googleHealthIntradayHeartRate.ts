@@ -82,7 +82,10 @@ const DAY_PAUSE_MS = 1500;
  *
  * Each day is written in merge mode over that day's window with keepLinked,
  * so the per-workout series attachHeartRateToLoggedWorkouts stores under the
- * same source (tagged with their exercise entry) survive every resync.
+ * same source (tagged with their exercise entry) survive every resync, and
+ * with skipLinkedMinutes, so a minute a workout already covers is not stored a
+ * second time as a per-minute average (which would double-count it in daily
+ * averages and timeline buckets).
  */
 export async function syncIntradayHeartRate(
   userId: string,
@@ -135,6 +138,7 @@ export async function syncIntradayHeartRate(
       mode: 'merge',
       window: { startMs, endMs },
       keepLinked: true,
+      skipLinkedMinutes: true,
       days: [day],
     });
     written += flat.length;

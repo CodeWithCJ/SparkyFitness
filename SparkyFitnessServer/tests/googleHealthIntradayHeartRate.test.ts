@@ -121,6 +121,7 @@ describe('syncIntradayHeartRate', () => {
         endMs: Date.parse('2026-12-05T16:00:00Z'),
       },
       keepLinked: true,
+      skipLinkedMinutes: true,
       days: ['2026-12-05'],
     });
 
@@ -144,6 +145,7 @@ describe('syncIntradayHeartRate', () => {
         endMs: NOW,
       },
       keepLinked: true,
+      skipLinkedMinutes: true,
       days: ['2026-12-06'],
     });
   });

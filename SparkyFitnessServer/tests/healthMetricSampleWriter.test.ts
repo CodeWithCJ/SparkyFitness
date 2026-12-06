@@ -315,6 +315,72 @@ describe('upsertSamplesByDay', () => {
         { t: at('23:30:00'), bpm: 52, sl: 'night-1' },
       ]);
     });
+
+    it('skips incoming samples in minutes a linked sample covers when skipLinkedMinutes is set', async () => {
+      stored = [
+        { t: at('09:00:20'), bpm: 150, ex: 'workout-1' },
+        { t: at('09:00:40'), bpm: 152, ex: 'workout-1' },
+        { t: at('09:01:10'), bpm: 148, ex: 'workout-1' },
+        { t: at('09:05:00'), bpm: 80 },
+      ];
+
+      await upsertSamplesByDay(
+        'user-1',
+        'user-1',
+        'heart_rate',
+        'Google Health',
+        [
+          incoming('08:59:00', 70),
+          incoming('09:00:00', 140),
+          incoming('09:01:00', 145),
+          incoming('09:02:00', 90),
+        ],
+        {
+          mode: 'merge',
+          window: {
+            startMs: Date.parse(at('08:59:00')),
+            endMs: Date.parse(at('09:10:00')),
+          },
+          keepLinked: true,
+          skipLinkedMinutes: true,
+        }
+      );
+
+      // 09:00 and 09:01 are already covered by the workout's readings; the
+      // unlinked 09:05 sample sits in the window and is replaced.
+      expect(writtenSamples()).toEqual([
+        { t: at('08:59:00'), bpm: 70 },
+        { t: at('09:00:20'), bpm: 150, ex: 'workout-1' },
+        { t: at('09:00:40'), bpm: 152, ex: 'workout-1' },
+        { t: at('09:01:10'), bpm: 148, ex: 'workout-1' },
+        { t: at('09:02:00'), bpm: 90 },
+      ]);
+    });
+
+    it('keeps incoming samples in linked minutes without skipLinkedMinutes', async () => {
+      stored = [{ t: at('09:00:20'), bpm: 150, ex: 'workout-1' }];
+
+      await upsertSamplesByDay(
+        'user-1',
+        'user-1',
+        'heart_rate',
+        'Google Health',
+        [incoming('09:00:00', 140)],
+        {
+          mode: 'merge',
+          window: {
+            startMs: Date.parse(at('09:00:00')),
+            endMs: Date.parse(at('09:01:00')),
+          },
+          keepLinked: true,
+        }
+      );
+
+      expect(writtenSamples()).toEqual([
+        { t: at('09:00:00'), bpm: 140 },
+        { t: at('09:00:20'), bpm: 150, ex: 'workout-1' },
+      ]);
+    });
   });
 
   it('acquires multi-day merge locks in chronological order regardless of input order', async () => {
