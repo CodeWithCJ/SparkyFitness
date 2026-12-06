@@ -9,6 +9,9 @@ import {
   upsertSamplesByDay,
 } from '../services/healthMetricSampleWriter.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { attachHeartRateToImportedWorkouts } from '../services/importedWorkoutHeartRate.js';
+import { log } from '../config/logging.js';
+import { trackBackgroundWork } from '../utils/shutdownHooks.js';
 import {
   healthMetricSchema,
   healthMetricSamplesWriteBodySchema,
@@ -216,6 +219,44 @@ const getHealthMetricSamplesHandler: RequestHandler = async (
  *       403:
  *         description: No write permission for the active user, or a read-only API key.
  */
+/** How many of an upload's latest days get their imported workouts filled. */
+const UPLOAD_FILL_DAYS = 31;
+
+/**
+ * Fills in heart rate for imported strength workouts (Liftosaur, Hevy) on
+ * these days that may have been waiting for these readings. That writes the
+ * owner's diary, which this route's check-in permission does not cover, so a
+ * delegate also needs diary access; without it the readings are stored and
+ * the workouts are left alone. Best effort: it never fails the upload.
+ */
+async function fillImportedWorkoutHeartRate(
+  userId: string,
+  actorUserId: string,
+  days: string[]
+): Promise<void> {
+  try {
+    if (!(await canAccessUserData(userId, 'diary', actorUserId))) return;
+    const sorted = [...days].sort();
+    const lastDay = sorted[sorted.length - 1]!;
+    // An upload can span years (replace mode has no window limit). Only its
+    // latest days are filled here; older workouts are filled by a sync of
+    // their days (a full sync or Sync Range covers them).
+    const earliest = addDays(lastDay, -(UPLOAD_FILL_DAYS - 1));
+    const firstDay =
+      compareDays(sorted[0]!, earliest) < 0 ? earliest : sorted[0]!;
+    // Written as the actor, so a delegate's own access is checked at the
+    // write, not only here before the pass (which can wait for another).
+    await attachHeartRateToImportedWorkouts(userId, firstDay, lastDay, {
+      actingUserId: actorUserId,
+    });
+  } catch (error) {
+    log(
+      'warn',
+      `Could not fill in heart rate for imported workouts of user ${userId}: ${(error as Error).message}`
+    );
+  }
+}
+
 /**
  * POST /api/generic-health/samples
  *
@@ -292,6 +333,17 @@ const postHealthMetricSamplesHandler: RequestHandler = async (
       days_written: daysWritten,
       samples_written: flatSamples.length,
     });
+    // After the response, so the upload never waits on it. Tracked, so a
+    // graceful shutdown waits for it before closing the pools.
+    if (body.metric === 'heart_rate' && flatSamples.length > 0) {
+      void trackBackgroundWork(
+        fillImportedWorkoutHeartRate(
+          userId,
+          actorUserId,
+          flatSamples.map((sample) => sample.entry_date)
+        )
+      );
+    }
   } catch (error) {
     next(error);
   }
