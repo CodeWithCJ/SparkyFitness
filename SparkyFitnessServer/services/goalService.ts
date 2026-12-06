@@ -773,15 +773,15 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
     const cleanedFatPct = cleanNumber(p_fat_percentage, true);
     const roundGPerKg = (val: number | null) =>
       val === null ? null : Math.round(val * 1000) / 1000;
-    const cleanedProteinGPerKg =
+    let cleanedProteinGPerKg =
       cleanedProteinPct !== null
         ? null
         : roundGPerKg(cleanNumber(p_protein_g_per_kg, true));
-    const cleanedCarbsGPerKg =
+    let cleanedCarbsGPerKg =
       cleanedCarbsPct !== null
         ? null
         : roundGPerKg(cleanNumber(p_carbs_g_per_kg, true));
-    const cleanedFatGPerKg =
+    let cleanedFatGPerKg =
       cleanedFatPct !== null
         ? null
         : roundGPerKg(cleanNumber(p_fat_g_per_kg, true));
@@ -799,6 +799,65 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
       }
     }
     let refWeightKg = cleanNumber(p_macro_reference_weight_kg, true);
+    const actorUserId =
+      dbContextStorage.getStore()?.authenticatedUserId ?? authenticatedUserId;
+    if (
+      actorUserId !== authenticatedUserId &&
+      cleanedProteinGPerKg === null &&
+      cleanedCarbsGPerKg === null &&
+      cleanedFatGPerKg === null &&
+      refWeightKg === null
+    ) {
+      const hasCheckinRead = await canAccessUserData(
+        authenticatedUserId,
+        'checkin_read',
+        actorUserId
+      );
+      if (!hasCheckinRead) {
+        const existingGoal = await goalRepository.getMostRecentGoalBeforeDate(
+          authenticatedUserId,
+          p_start_date
+        );
+        if (existingGoal) {
+          const sameGrams = (incoming: unknown, existing: unknown) =>
+            Math.round(Number(incoming) || 0) ===
+            Math.round(Number(existing) || 0);
+          if (
+            cleanedProteinPct === null &&
+            existingGoal.protein_g_per_kg !== null &&
+            existingGoal.protein_g_per_kg !== undefined &&
+            sameGrams(p_protein, existingGoal.protein)
+          ) {
+            cleanedProteinGPerKg = Number(existingGoal.protein_g_per_kg);
+          }
+          if (
+            cleanedCarbsPct === null &&
+            existingGoal.carbs_g_per_kg !== null &&
+            existingGoal.carbs_g_per_kg !== undefined &&
+            sameGrams(p_carbs, existingGoal.carbs)
+          ) {
+            cleanedCarbsGPerKg = Number(existingGoal.carbs_g_per_kg);
+          }
+          if (
+            cleanedFatPct === null &&
+            existingGoal.fat_g_per_kg !== null &&
+            existingGoal.fat_g_per_kg !== undefined &&
+            sameGrams(p_fat, existingGoal.fat)
+          ) {
+            cleanedFatGPerKg = Number(existingGoal.fat_g_per_kg);
+          }
+          if (
+            (cleanedProteinGPerKg !== null ||
+              cleanedCarbsGPerKg !== null ||
+              cleanedFatGPerKg !== null) &&
+            existingGoal.macro_reference_weight_kg !== null &&
+            existingGoal.macro_reference_weight_kg !== undefined
+          ) {
+            refWeightKg = Number(existingGoal.macro_reference_weight_kg);
+          }
+        }
+      }
+    }
     const anyGPerKg =
       cleanedProteinGPerKg !== null ||
       cleanedCarbsGPerKg !== null ||

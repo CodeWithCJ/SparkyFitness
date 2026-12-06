@@ -124,7 +124,7 @@ async function buildProteinBump(
     userId,
     today,
     today,
-    false
+    true
   )) as Record<string, GoalRow>;
   const from = Number(goals[today]?.protein);
   if (!Number.isFinite(from) || from <= 0)
@@ -223,8 +223,11 @@ async function applyProteinBump(
 ) {
   const today = todayInZone(tz);
   const tomorrow = addDays(today, 1);
-  const [effective, explicit, plans] = await Promise.all([
+  const [effective, todayAdjusted, explicit, plans] = await Promise.all([
     goalService.getUserGoalsForRange(userId, today, tomorrow, false) as Promise<
+      Record<string, GoalRow>
+    >,
+    goalService.getUserGoalsForRange(userId, today, today, true) as Promise<
       Record<string, GoalRow>
     >,
     goalRepository.getGoalsInRange(userId, today, tomorrow),
@@ -237,7 +240,10 @@ async function applyProteinBump(
   const todayGoal = effective[today];
   const tomorrowGoal = effective[tomorrow];
   if (!todayGoal) throw new CoachSuggestionError('expired', 'No goals today.');
-  if (Math.round(Number(todayGoal.protein)) !== Math.round(suggestion.from)) {
+  const effectiveProtein = Number(
+    todayAdjusted[today]?.protein ?? todayGoal.protein
+  );
+  if (Math.round(effectiveProtein) !== Math.round(suggestion.from)) {
     throw new CoachSuggestionError(
       'expired',
       'The current protein target has changed since this suggestion.'
@@ -299,7 +305,7 @@ async function applyCalorieTarget(
     userId,
     today,
     today,
-    false
+    true
   )) as Record<string, GoalRow>;
   const goal = goals[today];
   if (!goal) throw new CoachSuggestionError('expired', 'No goals today.');
