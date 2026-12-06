@@ -372,6 +372,28 @@ object ComplicationModels {
   }
 
   /**
+   * The [FastingComplicationService] spec while Fasting is off in the phone app (Settings → Features):
+   * Off with an empty gauge and no running clock. Null while it is on, when the service draws the fast.
+   */
+  fun buildFastingTurnedOffSpec(
+    turnedOff: Boolean,
+    turnedOffShortText: String = "Off",
+    turnedOffText: String = "Fasting · Turned off",
+    turnedOffDescription: String = "Fasting turned off"
+  ): ComplicationDisplaySpec? {
+    if (!turnedOff) return null
+    return ComplicationDisplaySpec(
+      shortText = turnedOffShortText,
+      shortTitle = null,
+      longText = turnedOffText,
+      longTitle = null,
+      progressValue = 0f,
+      goalValue = 1f,
+      contentDescription = turnedOffDescription
+    )
+  }
+
+  /**
    * Builds the display specification for [ExerciseComplicationService], including live session and next-workout banners.
    */
   fun buildExerciseSpec(
@@ -1047,6 +1069,27 @@ class FastingComplicationService : SuspendingTimelineComplicationDataSourceServi
     val nowMs = System.currentTimeMillis()
     val tap = ComplicationUpdater.tapPendingIntent(applicationContext, WatchPage.FASTING)
     val type = request.complicationType
+
+    // Fasting off in the phone app: one Off entry, no clock or timeline, same look and tap.
+    val turnedOffSpec = ComplicationModels.buildFastingTurnedOffSpec(
+      turnedOff = store.watchContext.value.isFeatureOff("fasting"),
+      turnedOffShortText = getString(R.string.complication_fasting_off_short),
+      turnedOffText = getString(R.string.complication_fasting_long_off),
+      turnedOffDescription = getString(R.string.complication_fasting_turned_off_description)
+    )
+    if (turnedOffSpec != null) {
+      val (iconRes, colorArgb) =
+        ComplicationUpdater.resolveBuiltInStyle(this, "fasting", R.drawable.ic_complication_fasting)
+      val offData = ComplicationUpdater.buildComplicationFromSpec(
+        this,
+        type,
+        iconRes,
+        turnedOffSpec,
+        tap,
+        colorArgb = colorArgb
+      )
+      return offData?.let { ComplicationDataTimeline(it, emptyList()) }
+    }
 
     if (fast == null) {
       val idleData = buildData(type, elapsedHours = 0f, goalHours = 16f, isActive = false, presetLabel = null, tap = tap)

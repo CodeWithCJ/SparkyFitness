@@ -10,6 +10,9 @@
 "watch.energy.accessibility" = "Calories %@ of goal. Fat %@, carbs %@, protein %@ of their goals.";
 "watch.fasting.noFast" = "No fast";
 "watch.fasting.notFasting" = "Not fasting";
+"watch.fasting.off" = "Off";
+"watch.fasting.offAccessibility" = "Fasting is turned off.";
+"watch.fasting.title" = "Fasting";
 "watch.steps.accessibility" = "%lld of %lld steps.";
 "watch.steps.countLabel" = "%@ steps";
 "watch.steps.title" = "Steps";

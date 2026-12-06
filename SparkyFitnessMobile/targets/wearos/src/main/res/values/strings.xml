@@ -23,6 +23,7 @@
     <string name="complication_custom_unconfigured">Pick a complication</string>
     <string name="complication_custom_of_goal">of %1$s</string>
     <string name="complication_custom_left_unit">%1$s left</string>
+    <string name="complication_custom_off">Off</string>
     <string name="complication_custom_starter_calories_left">Calories left</string>
     <string name="complication_custom_starter_macros">Macros</string>
     <string name="complication_custom_starter_weight">Weight</string>
@@ -68,6 +69,9 @@
     <string name="complication_fasting_long_left">Fast · %1$s left</string>
     <string name="complication_fasting_long_under_min">Fast · &lt;1m left</string>
     <string name="complication_fasting_long_done">Fast · %1$s (Goal met)</string>
+    <string name="complication_fasting_off_short">Off</string>
+    <string name="complication_fasting_long_off">Fasting · Turned off</string>
+    <string name="complication_fasting_turned_off_description">Fasting turned off</string>
     <string name="complication_steps_desc">Steps: %1$d / %2$d</string>
     <string name="complication_steps_long">%1$,d / %2$,d steps</string>
     <string name="complication_sleep_prefix">Sleep</string>

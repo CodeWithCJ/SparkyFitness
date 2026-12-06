@@ -3294,6 +3294,7 @@ object WearDirectApiClient {
     waterDisplayUnit: String?,
     existingMedications: MedicationSnapshot?,
     includeMedications: Boolean = true,
+    includeFasting: Boolean = true,
     timeFormat: String? = null,
     existingNutrition: NutritionSnapshot? = null,
     existingWater: WaterSnapshot? = null,
@@ -3348,9 +3349,11 @@ object WearDirectApiClient {
     val historyDef = async {
       admittedGet("/api/measurements/check-in-measurements-range/${urlEncode(startDate)}/${urlEncode(today)}")
     }
-    val fastDef = async {
-      admittedGet("/api/fasting/current")
-    }
+    val fastDef = if (includeFasting) {
+      async {
+        admittedGet("/api/fasting/current")
+      }
+    } else null
     val dailySummaryDef = async {
       admittedGet("/api/daily-summary?date=${urlEncode(today)}")
     }
@@ -3361,7 +3364,7 @@ object WearDirectApiClient {
     val medsListRes = medsListDef?.await()
     val medEntriesRes = medEntriesDef?.await()
     val historyRes = historyDef.await()
-    val fastRes = fastDef.await()
+    val fastRes = fastDef?.await()
     val dailySummaryRes = dailySummaryDef.await()
 
     val fullMedications = if (
@@ -3400,7 +3403,7 @@ object WearDirectApiClient {
       fullMedications != null ||
       medStatuses != null ||
       historyRes.isSuccess ||
-      fastRes.isSuccess ||
+      fastRes?.isSuccess == true ||
       dailySummaryRes.isSuccess
     if (!anySucceeded) return@coroutineScope null
 
@@ -3421,7 +3424,7 @@ object WearDirectApiClient {
       parseHistoryRangeJson(historyRes.body, today)
     } else null
 
-    val (fast, fastKnown) = if (fastRes.isSuccess) {
+    val (fast, fastKnown) = if (fastRes?.isSuccess == true) {
       parseFastJson(fastRes.body)
     } else (null to false)
 
