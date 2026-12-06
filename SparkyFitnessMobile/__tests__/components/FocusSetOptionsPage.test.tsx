@@ -39,6 +39,26 @@ describe('FocusSetOptionsPage', () => {
     expect(props.onDelete).toHaveBeenCalled();
   });
 
+  it('offers the side rows and Add other side only for a one-sided set', () => {
+    const { queryByText } = setup();
+    expect(queryByText('Left side')).toBeNull();
+    expect(queryByText('Add other side')).toBeNull();
+  });
+
+  it('sets the side and adds the other side', () => {
+    const { getByText, props } = setup({
+      currentSide: 'left',
+      onSelectSide: jest.fn(),
+      onAddOtherSide: jest.fn(),
+    });
+    fireEvent.press(getByText('Right side'));
+    expect(props.onSelectSide).toHaveBeenCalledWith('right');
+    fireEvent.press(getByText('Both sides'));
+    expect(props.onSelectSide).toHaveBeenCalledWith(null);
+    fireEvent.press(getByText('Add other side'));
+    expect(props.onAddOtherSide).toHaveBeenCalled();
+  });
+
   it('hides the plate calculator and drop sets when they do not apply', () => {
     const { queryByText } = setup({
       onGenerateDropSets: undefined,
