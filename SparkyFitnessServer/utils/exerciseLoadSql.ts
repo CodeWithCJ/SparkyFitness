@@ -41,7 +41,9 @@ export function setLoadSql(entryAlias: string, setAlias: string): string {
  * Word boundaries, not substrings: "crunch" contains "run" and was showing up
  * as cardio. Strength is out even when an old row was stored with category
  * Cardio, or when a gym session has a little distance from walking between
- * sets. Past those exclusions, any positive distance counts: a synced paddle
+ * sets. Mobility, stretching and flexibility are out too: a timed stretch is
+ * not cardio just because its modality is duration (#3998). Past those
+ * exclusions, any positive distance counts: a synced paddle
  * can reuse a "General" reps-only custom exercise and still carry a route.
  */
 export function cardioPredicateSql(entryAlias?: string): string {
@@ -49,7 +51,7 @@ export function cardioPredicateSql(entryAlias?: string): string {
     entryAlias ? `${entryAlias}.${column}` : column;
   return `(
         COALESCE(${c('modality')}, '') NOT IN ('weight_reps', 'weight_duration', 'weight_distance')
-        AND LOWER(COALESCE(${c('category')}, '')) NOT IN ('strength', 'powerlifting', 'olympic weightlifting', 'strongman')
+        AND LOWER(COALESCE(${c('category')}, '')) NOT IN ('strength', 'powerlifting', 'olympic weightlifting', 'strongman', 'mobility', 'stretching', 'flexibility')
         AND LOWER(${c('exercise_name')}) !~* '\\m(strength|crunch|sit-?up|plank)\\M'
         AND (
           COALESCE(${c('modality')}, '') IN ('duration', 'duration_distance')

@@ -438,6 +438,27 @@ describe('exerciseStatsService', () => {
       expect(sql).not.toContain('(run|walk|cycle');
       expect(sql).toContain('OR COALESCE(distance, 0) > 0');
     });
+
+    it('does not treat a timed mobility or stretching session as cardio', async () => {
+      mockClient.query.mockResolvedValueOnce({ rows: [{ count: '0' }] });
+      mockClient.query.mockResolvedValueOnce({ rows: [] });
+
+      await exerciseStatsService.queryExerciseActivities('user-123', {
+        page: 1,
+        pageSize: 10,
+        sortBy: 'entry_date',
+        sortOrder: 'desc',
+        unitSystem: 'metric',
+      });
+
+      const sql = String(mockClient.query.mock.calls[0]?.[0]);
+      // A timed Mobility stretch is not cardio just because its modality is
+      // duration, and neither is any other stretching/flexibility entry
+      // (#3998).
+      expect(sql).toContain(
+        "NOT IN ('strength', 'powerlifting', 'olympic weightlifting', 'strongman', 'mobility', 'stretching', 'flexibility')"
+      );
+    });
   });
 
   describe('getPersonalRecordMatrix', () => {
