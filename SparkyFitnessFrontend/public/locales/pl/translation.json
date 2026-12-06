@@ -15,7 +15,8 @@
     "symptoms": "Objawy",
     "sparkyFitnessV": "SparkyFitness v{{version}}",
     "labs": "Wyniki badań",
-    "challenges": "Wyzwania"
+    "challenges": "Wyzwania",
+    "immunizations": "Szczepienia"
   },
   "aboutDialog": {
     "title": "O SparkyFitness",
@@ -1183,7 +1184,184 @@
       "resetZoom": "Resetuj powiększenie",
       "windowEvents": "Zdarzenia w widoku"
     },
-    "oralCareTab": "Higiena jamy ustnej"
+    "oralCareTab": "Higiena jamy ustnej",
+    "customTab": "Własne",
+    "custom": {
+      "loadListFailed": "Nie udało się wczytać zapisanych raportów.",
+      "loadDataFailed": "Nie udało się wczytać danych tego raportu.",
+      "deleted": "Raport usunięty.",
+      "deleteFailed": "Nie udało się usunąć tego raportu.",
+      "metrics": {
+        "expenditure": "Szacowany wydatek energetyczny",
+        "weight": "Masa ciała",
+        "fiber": "Błonnik",
+        "sugars": "Cukry",
+        "sodium": "Sód",
+        "saturatedFat": "Tłuszcze nasycone",
+        "cholesterol": "Cholesterol",
+        "potassium": "Potas",
+        "calcium": "Wapń",
+        "iron": "Żelazo",
+        "water": "Wypita woda",
+        "bodyFat": "Tkanka tłuszczowa",
+        "waist": "Obwód talii",
+        "systolic": "Ciśnienie krwi (górna wartość)",
+        "diastolic": "Ciśnienie krwi (dolna wartość)"
+      },
+      "showTrend": "Narysuj prostą linię trendu dla tej serii",
+      "daysUnit": "dni",
+      "summary": {
+        "title": "Podsumowanie",
+        "series": "Serie",
+        "average": "Średnia",
+        "lowest": "Najniższa",
+        "highest": "Najwyższa",
+        "change": "Zmiana",
+        "trend": "Trend",
+        "perDay": "{{value}} na dzień",
+        "perWeek": "{{value}} na tydzień",
+        "perMonth": "{{value}} na miesiąc",
+        "needsMore": "Wymaga co najmniej 3 punktów"
+      },
+      "bucket": {
+        "day": "Dzień",
+        "week": "Tydzień od",
+        "month": "Miesiąc"
+      },
+      "exportTable": "Eksportuj tabelę (CSV)",
+      "exportDaily": "Eksportuj wartości dzienne (CSV)",
+      "deleteReport": "Usuń raport",
+      "groupedBy": "Pogrupowane według: {{bucket}}. Pokazywane są daty wybrane powyżej.",
+      "byDay": "dzień",
+      "byWeek": "tydzień",
+      "byMonth": "miesiąc",
+      "rangeTooLong": "Ten zakres jest dłuższy niż {{days}} dni. Wybierz krótszy, aby zobaczyć raport.",
+      "noData": "Brak danych do pokazania dla tych wskaźników w tym zakresie dat.",
+      "rightAxisTag": "· prawa skala",
+      "ownerOnly": "Własne raporty są prywatne, więc są dostępne tylko na Twoim koncie.",
+      "deleteTitle": "Usunąć ten raport?",
+      "deleteBody": "Raport „{{name}}” zostanie usunięty. Twoje dane pozostaną bez zmian.",
+      "emptyTitle": "Zbuduj własny raport",
+      "emptyBody": "Rysuj dowolne wskaźniki razem, grupuj je według dnia, tygodnia lub miesiąca i dodaj formułę, na przykład białko na kilogram masy ciała. Zapisane raporty pozostają tutaj i korzystają z zakresu dat powyżej.",
+      "createFirst": "Utwórz raport",
+      "pickReport": "Wybierz raport",
+      "newReport": "Nowy raport",
+      "editTitle": "Edytuj raport",
+      "newTitle": "Nowy raport",
+      "builderIntro": "Wybierz, co narysować, jak grupować dni i opcjonalnie dodaj formułę zbudowaną z Twoich pozostałych serii. Zakres dat to ten wybrany u góry strony Raporty.",
+      "startFromExample": "Zacznij od przykładu",
+      "name": "Nazwa raportu",
+      "groupBy": "Grupuj według",
+      "groupDay": "Dzień",
+      "groupWeek": "Tydzień",
+      "groupMonth": "Miesiąc",
+      "groupHint": "Tydzień lub miesiąc łączy swoje dni: minuty i objętość się sumują, a poziomy takie jak masa ciała czy nastrój są uśredniane.",
+      "seriesName": "Nazwa",
+      "seriesSource": "Co rysuje",
+      "sourceMetric": "Wskaźnik",
+      "sourceFormula": "Formuła",
+      "removeSeries": "Usuń tę serię",
+      "metric": "Wskaźnik",
+      "formula": "Formuła",
+      "suggestions": "Pasujące pola",
+      "inThisReport": "W tym raporcie",
+      "formulaHint": "Zacznij wpisywać nazwę wskaźnika, aby zobaczyć podpowiedzi, na przykład protein / weight. Używaj liczb, + - * / ^ oraz ( ). Funkcje: {{functions}}. Wartość jest obliczana dla każdego dnia, tygodnia lub miesiąca z danych tego okresu.",
+      "insertMetric": "Wstaw wskaźnik",
+      "axis": "Skala",
+      "axisLeft": "Lewa skala",
+      "axisRight": "Prawa skala",
+      "chartType": "Rysowany jako",
+      "chartLine": "Linia",
+      "chartBar": "Słupki",
+      "chartArea": "Obszar",
+      "smoothing": "Wygładzanie",
+      "smoothingNone": "Bez wygładzania",
+      "smoothingSma": "Średnia z 7 punktów",
+      "smoothingEma": "Średnia wykładnicza",
+      "idInFormulas": "Nazwa w formułach",
+      "idInvalid": "Używaj małych liter, cyfr i podkreśleń, zaczynając od litery (do 24 znaków).",
+      "idIsFunction": "„{{id}}” to nazwa funkcji formuły.",
+      "idDuplicate": "Dwie serie mają nazwę „{{id}}”.",
+      "formulaNeedsMetricName": "Formuła musi używać co najmniej jednego wskaźnika.",
+      "formulaDefaultLabel": "Formuła",
+      "labelRequired": "Nadaj tej serii nazwę.",
+      "colour": "Kolor",
+      "colourN": "Kolor {{n}}",
+      "addSeries": "Dodaj serię",
+      "nameTaken": "Masz już raport o tej nazwie.",
+      "limitReached": "Możesz zapisać do 50 raportów. Usuń jeden, aby zwolnić miejsce.",
+      "saveFailed": "Nie udało się zapisać tego raportu.",
+      "formulaErrors": {
+        "empty": "Wpisz formułę",
+        "tooLong": "Formuła może mieć najwyżej {{limit}} znaków",
+        "badNumber": "„{{token}}” nie jest liczbą",
+        "badChar": "„{{token}}” nie jest tutaj dozwolone",
+        "tooManyNodes": "Ta formuła jest zbyt długa",
+        "tooDeep": "Ta formuła jest zbyt głęboko zagnieżdżona",
+        "unknownFunction": "„{{name}}” nie jest funkcją. Możesz użyć: {{allowed}}",
+        "unknownMetric": "„{{name}}” nie jest wskaźnikiem ani jedną z Twoich serii. Wybierz go z opcji Wstaw wskaźnik.",
+        "wrongArity": "{{name}} przyjmuje od {{min}} do {{max}} wartości",
+        "missingCloseParen": "Oczekiwano nawiasu zamykającego „)”",
+        "unexpectedEnd": "Formuła kończy się zbyt wcześnie",
+        "unexpectedToken": "Nieoczekiwany element „{{token}}”"
+      },
+      "templates": {
+        "proteinPerWeight": {
+          "title": "Białko na masę ciała",
+          "description": "Tygodniowe białko podzielone przez tygodniową masę ciała, aby zobaczyć, czy spożycie nadąża za utratą lub wzrostem masy."
+        },
+        "intakeVsExpenditure": {
+          "name": "Spożycie a szacowany wydatek energetyczny",
+          "description": "To, co zjadłeś, wobec tego, ile według aplikacji spalasz, oraz różnica między nimi w każdym tygodniu."
+        },
+        "weightAndCalories": {
+          "name": "Masa ciała i kalorie",
+          "description": "Masa ciała z wagi obok średniego spożycia, aby zobaczyć, jak jedno podąża za drugim."
+        },
+        "bloodPressure": {
+          "name": "Ciśnienie krwi w czasie",
+          "description": "Oba pomiary ciśnienia krwi według tygodni, każdy z prostą linią trendu."
+        },
+        "labels": {
+          "protein": "Białko",
+          "proteinPerWeight": "Białko na masę ciała",
+          "weight": "Masa ciała",
+          "calories": "Spożyte kalorie",
+          "expenditure": "Szacowany wydatek energetyczny",
+          "gap": "Zjedzone minus spalone"
+        }
+      }
+    },
+    "expenditure": {
+      "title": "Wydatek energetyczny",
+      "subtitle": "Szacowany dzienny wydatek energetyczny, obliczany na podstawie masy ciała i zapisów żywienia. To szacunek, nie pomiar.",
+      "loadFailed": "Nie udało się wczytać szacunku wydatku energetycznego.",
+      "estimate": "Szacowane spalanie",
+      "formulaEstimate": "Szacunek ze wzoru",
+      "avgIntake": "Średnie spożycie",
+      "target": "Cel kaloryczny",
+      "weightTrend": "Trend masy ciała",
+      "capped": "Utrzymywany w granicach {{value}} {{unit}} od szacunku ze wzoru",
+      "cappedLegend": "Utrzymywany w granicach {{value}} {{unit}} od wzoru",
+      "rangeTooLong": "Wybierz zakres do {{days}} dni, aby zobaczyć szacunek wydatku energetycznego.",
+      "limitAbove": "Utrzymywany na limicie: Twoje zapisy wskazują wyżej, ale szacunek może odbiegać od wzoru dla Twojego profilu najwyżej o {{value}} {{unit}}. Sprawdź, czy poziom aktywności nie jest ustawiony zbyt nisko.",
+      "limitBelow": "Utrzymywany na limicie: Twoje zapisy wskazują niżej, ale szacunek może odbiegać od wzoru dla Twojego profilu najwyżej o {{value}} {{unit}}. Sprawdź, czy poziom aktywności nie jest ustawiony zbyt wysoko.",
+      "limitUnknown": "Utrzymywany na limicie: szacunek może odbiegać od wzoru dla Twojego profilu najwyżej o {{value}} {{unit}}. Sprawdź poziom aktywności.",
+      "now": "Teraz: {{value}} {{unit}} dziennie",
+      "lastWeighIn": "Ostatnie ważenie {{days}} dni temu",
+      "emptyTitle": "Za mało danych w tym zakresie",
+      "emptyBody": "Osobisty szacunek wymaga co najmniej {{weighIns}} ważeń rozłożonych na {{span}} dni oraz {{calorieDays}} dni z zapisanym jedzeniem. Do tego czasu aplikacja używa wzoru opartego na Twoim profilu.",
+      "emptyProgress": "Dotychczas policzono: {{weighIns}} ważeń i {{calorieDays}} dni jedzenia.",
+      "weeklyNote": "Jeden punkt na tydzień przy tak długim zakresie. Szacunek nie może zmieniać się dużo szybciej. Jest liczony od nowa za każdym razem na podstawie Twoich zapisów i ówczesnych ustawień kalorii, więc poprawienie starego wpisu przerysowuje przeszłość.",
+      "dailyNote": "Każdy dzień jest liczony od nowa na podstawie Twoich zapisów i ówczesnych ustawień kalorii, więc poprawienie starego wpisu przerysowuje przeszłość.",
+      "state": {
+        "measured": "Szacunek adaptacyjny",
+        "learning": "Nadal się uczy",
+        "held": "Przeniesiony (brak ostatniego ważenia)",
+        "fading": "Powrót w stronę wzoru",
+        "fallback": "Szacunek ze wzoru (bez pomiaru)"
+      }
+    }
   },
   "exerciseReportsDashboard": {
     "compareTo": "Porównaj z",
@@ -1324,7 +1502,8 @@
     "muscleMass2": "Masa mięśniowa ({{weightUnit}})",
     "boneMass2": "Masa kostna ({{weightUnit}})",
     "bmr2": "BMR ({{energyUnitString}})",
-    "value": "Wartość ({{value}})"
+    "value": "Wartość ({{value}})",
+    "rawSeriesValue": "Wartość"
   },
   "moodReports": {
     "loading": "Ładowanie...",
@@ -1692,7 +1871,16 @@
       "bacEliminationRateHint": "Pomiędzy {{min}} a {{max}}, zawsze w ‰ na godzinę. {{default}} to typowa średnia.",
       "bacDisplayUnit": "Jednostka alkoholu we krwi",
       "bacPermille": "Promile (‰)",
-      "bacPercent": "Procent (%)"
+      "bacPercent": "Procent (%)",
+      "weightTrendSmoothing": "Wygładzanie trendu wagi",
+      "weightTrendSma": "Średnia 7-dniowa (domyślnie)",
+      "weightTrendEma": "Wykładnicza średnia krocząca",
+      "weightTrendSmoothingHint": "Sposób wygładzania linii trendu wagi i prognozy celu na wykresach. Zmienia to tylko wygląd wykresów; cele kaloryczne są obliczane osobno.",
+      "weightTrendEmaAlpha": "Udział wagi z każdego nowego dnia",
+      "weightTrendEmaAlphaValue": "{{percent}}% z każdego nowego dnia",
+      "weightTrendEmaSmoother": "Płynniejszy",
+      "weightTrendEmaQuicker": "Szybszy",
+      "weightTrendEmaHint": "Każde nowe ważenie przesuwa trend o taką część drogi do niego. Wyższa wartość reaguje szybciej; niższa lepiej ukrywa codzienne wahania."
     },
     "waterTracking": {
       "title": "Śledzenie wody",
@@ -2360,7 +2548,46 @@
         "title": "Aktywności treningowe (FIT)"
       },
       "importButton": "Importuj",
-      "title": "Import danych"
+      "title": "Import danych",
+      "clinical": {
+        "launcherTitle": "Dokumentacja medyczna C-CDA",
+        "launcherDescription": "Importuj parametry życiowe i panele badań laboratoryjnych z plików XML C-CDA (MyChart) lub paczek .zip Lucy.",
+        "title": "Importuj dokumentację kliniczną C-CDA",
+        "description": "Prześlij eksport XML C-CDA (np. Epic MyChart DOC*.XML) lub archiwum .zip Lucy, aby zaimportować parametry życiowe i historyczne panele badań.",
+        "selectFilePrompt": "Przeciągnij i upuść lub wybierz nieskompresowany plik .xml C-CDA albo archiwum .zip MyChart Lucy",
+        "dropPrompt": "Upuść plik C-CDA tutaj",
+        "chooseFile": "Wybierz plik",
+        "documentsDetected": "Wykryto dokumentów: {{count}}",
+        "countsSummary": "Parametry życiowe: {{vitals}} · Wyniki badań: {{labs}}",
+        "recordsDetected": "Wykryto rekordów: {{count}}",
+        "toggleVitals": "Przełącz import parametrów życiowych",
+        "toggleLabs": "Przełącz import wyników badań",
+        "vitalsTab": "Parametry życiowe",
+        "labsTab": "Wyniki badań",
+        "samplePreviewTitle": "Podgląd próbki danych",
+        "samplePreviewHint": "Wyświetlanie pierwszych {{count}} rekordów",
+        "importCountButton": "Importuj rekordy ({{count}})",
+        "noVitals": "Nie znaleziono parametrów życiowych w dokumencie",
+        "noLabs": "Nie znaleziono wyników badań w dokumencie",
+        "noRowsSelected": "Nie wybrano nic do importu",
+        "importSuccess": "Zaimportowano: parametry życiowe {{vitals}}, wyniki badań {{labs}}, szczepienia {{immunizations}}",
+        "importSuccessWithReasons": "Zaimportowano: parametry życiowe {{vitals}}, wyniki badań {{labs}}, szczepienia {{immunizations}} (pominięto: {{reasons}})",
+        "launcherDescriptionVitalsOnly": "Importuj parametry życiowe z plików XML C-CDA (MyChart) lub paczek .zip Lucy.",
+        "duplicatesSkipped": "duplikaty: {{count}}",
+        "nonNumericSkipped": "nieliczbowe: {{count}}",
+        "rangeInvalidSkipped": "nieprawidłowy zakres: {{count}}",
+        "partialImportWithErrors": "{{success}}. Błędy: {{errors}}",
+        "importFailed": "Nie udało się zaimportować dokumentacji klinicznej",
+        "readFailed": "Nie udało się odczytać dokumentu medycznego",
+        "countsSummaryAll": "Parametry życiowe: {{vitals}} · Wyniki badań: {{labs}} · Szczepienia: {{immunizations}}",
+        "countsSummaryImmunizations": "Parametry życiowe: {{vitals}} · Szczepienia: {{immunizations}}",
+        "toggleImmunizations": "Przełącz import szczepień",
+        "immunizationsTab": "Szczepienia",
+        "noImmunizations": "Nie znaleziono szczepień w dokumencie",
+        "vaccine": "Szczepienie",
+        "dose": "Dawka",
+        "futureSkipped": "{{count}} z datą w przyszłości"
+      }
     },
     "developerResources": {
       "description": "Uzyskaj dostęp do dokumentacji i zasobów API",
@@ -3193,6 +3420,12 @@
       },
       "bloodPressure": {
         "description": "Rejestruj pomiary ciśnienia krwi i śledź trend w sekcji Wpis dnia."
+      },
+      "immunizations": {
+        "description": "Prowadź zapis szczepień, które przyjąłeś, z dawką, serią i terminem następnej dawki."
+      },
+      "fasting": {
+        "description": "Odmierzaj posty z celem, historią i raportem. Wpisy nastroju pozostają we Wpisie dnia, a rozpoczęty post trwa dalej."
       }
     },
     "foodProviders": {
@@ -3713,7 +3946,13 @@
     "nextDay": "Następny dzień",
     "average": "Śred.",
     "range": "Zakres",
-    "retry": "Ponów"
+    "retry": "Ponów",
+    "changeFile": "Zmień plik",
+    "importing": "Importowanie...",
+    "notice": "Uwaga",
+    "type": "Typ",
+    "unit": "Jednostka",
+    "value": "Wartość"
   },
   "diary": {
     "nutritionSummary": "Podsumowanie odżywiania",
@@ -4338,7 +4577,7 @@
     "muscleMass": "Masa mięśniowa",
     "recentFasts": "Ostatnie posty",
     "recentFastsDescription": "Twoje najnowsze posty i ich status.",
-    "recentMeasurementsDescription": "Twoje najnowsze wpisy obejmujące pomiary, zakończone posty i zsynchronizowane dane zdrowotne.",
+    "recentMeasurementsDescription": "Twoje najnowsze zapisane pomiary masy ciała, wskaźniki ciała i własne kategorie.",
     "tabs": {
       "fasting": "Post i nastrój",
       "measurements": "Pomiary",
@@ -4347,7 +4586,8 @@
       "mindfulness": "Uważność",
       "symptoms": "Objawy",
       "oralCare": "Higiena jamy ustnej",
-      "bloodPressure": "Ciśnienie krwi"
+      "bloodPressure": "Ciśnienie krwi",
+      "mood": "Nastrój"
     },
     "bmr": "BMR (kcal)",
     "failedToLoadPreviousCustom": "Nie udało się wczytać poprzednich własnych wartości.",
@@ -7711,7 +7951,8 @@
       "error": "Nie udało się zapisać ustawień postu.",
       "errorLoading": "Nie udało się wczytać ustawień.",
       "retry": "Spróbuj ponownie",
-      "calorieThresholdWithUnit": "Próg kalorii ({{unit}})"
+      "calorieThresholdWithUnit": "Próg kalorii ({{unit}})",
+      "off": "Post jest wyłączony na tej stronie. Twoje ustawienia są zachowane: włącz go, aby zmienić je tutaj."
     },
     "endFastDialog": {
       "fastCompleted": "Post zakończony! 🎉",
@@ -7955,7 +8196,11 @@
     "errorLoadingBodyFat": "Nie udało się wczytać najnowszego poziomu tkanki tłuszczowej.",
     "errorLoadingHeight": "Nie udało się wczytać najnowszego wzrostu.",
     "errorLoadingWeight": "Nie udało się wczytać najnowszej masy ciała.",
-    "errorLoadingBmr": "Nie udało się wczytać najnowszego BMR."
+    "errorLoadingBmr": "Nie udało się wczytać najnowszego BMR.",
+    "rawSeries": "Seria danych",
+    "rawSeriesReadings_one": "Seria danych, {{count}} odczyt",
+    "rawSeriesReadings_few": "Seria danych, {{count}} odczyty",
+    "rawSeriesReadings_many": "Seria danych, {{count}} odczytów"
   },
   "preferences": {
     "resetError": "Nie udało się zresetować preferencji"
@@ -9563,6 +9808,9 @@
       "updatedOfFoodS": "Zaktualizowano {{updated}} z {{total}} produktów.",
       "syncFailed": "Synchronizacja nie powiodła się",
       "couldNotSyncAllergensPlease": "Nie udało się zsynchronizować alergenów. Spróbuj ponownie."
+    },
+    "useVo2MaxReadings": {
+      "failedToLoad": "Nie udało się wczytać odczytów VO2 max."
     }
   },
   "allergenBadges": {
@@ -10412,7 +10660,8 @@
       "strengthVolume": "Objętość treningu siłowego",
       "trainingLoad": "Obciążenie treningowe",
       "weightTrend": "Trend masy ciała",
-      "steps": "Kroki"
+      "steps": "Kroki",
+      "vo2Max": "VO2 max"
     },
     "metricNouns": {
       "meditated": "medytowaniu"
@@ -10994,7 +11243,10 @@
       "readFailed": "Nie udało się otworzyć tego pliku.",
       "photoTooLarge": "To zdjęcie jest za duże, aby je odczytać (limit 6 MB). Spróbuj mniejszego zdjęcia lub zrzutu ekranu.",
       "lockedAfterFailedSave": "Zapis nie został ukończony, dlatego ten przegląd jest zablokowany: ponowne zapisanie wysyła dokładnie ten sam raport i jest przechowywany tylko raz. Aby zmienić wartości, wybierz raport ponownie.",
-      "unconfirmedNoKey": "Zapis nie został ukończony, a ta przeglądarka nie może oznaczyć raportu tak, aby ponowne zapisanie zapisało go tylko raz. Raport może się jeszcze zapisywać. Zamknij to okno i sprawdź swoje wyniki laboratoryjne za kilka minut, zanim ponownie coś zaimportujesz, aby nie zapisać go dwukrotnie."
+      "unconfirmedNoKey": "Zapis nie został ukończony, a ta przeglądarka nie może oznaczyć raportu tak, aby ponowne zapisanie zapisało go tylko raz. Raport może się jeszcze zapisywać. Zamknij to okno i sprawdź swoje wyniki laboratoryjne za kilka minut, zanim ponownie coś zaimportujesz, aby nie zapisać go dwukrotnie.",
+      "dataCta": "Importuj dane",
+      "fromReport": "Z wyniku badania (PDF / zdjęcie)",
+      "clinicalRecord": "Z pliku C-CDA (XML / zip)"
     },
     "moreActions": "Więcej działań",
     "deleteMarker": "Usuń wskaźnik i wszystkie wyniki",
@@ -11005,7 +11257,9 @@
     "notes": "Notatki",
     "valueInvalid": "Podaj wskaźnik i wynik liczbowy.",
     "historyCutOff": "Historia pokazuje co najwyżej {{count}} najnowszych wyników.",
-    "dateInvalid": "Podaj datę badania."
+    "dateInvalid": "Podaj datę badania.",
+    "refRange": "Zakres referencyjny",
+    "testName": "Nazwa badania"
   },
   "oralCare": {
     "title": "Higiena jamy ustnej",
@@ -12149,5 +12403,108 @@
       "save": "Nie udało się zapisać pomiaru.",
       "delete": "Nie udało się usunąć pomiaru."
     }
+  },
+  "vo2MaxTrend": {
+    "title": "VO₂ max",
+    "subtitle": "Odczyty z zegarka lub źródła danych zdrowotnych. Ocena i wiek sprawnościowy porównują Cię z populacją ogólną i nie stanowią porady medycznej.",
+    "unit": "ml/kg/min",
+    "ratingFor": "Dla Twojego wieku i płci",
+    "noRating": "Dodaj datę urodzenia i płeć (męską lub żeńską) w profilu, aby zobaczyć ocenę. Oceny obejmują wiek od 20 do 79 lat.",
+    "fitnessAge": "Wiek sprawnościowy (szacowany)",
+    "fitnessAgeYounger": "{{age}} lub mniej",
+    "fitnessAgeOlder": "{{age}} lub więcej",
+    "change": "Zmiana w pokazanym okresie",
+    "rating": {
+      "poor": "Słaby",
+      "fair": "Dostateczny",
+      "good": "Dobry",
+      "excellent": "Bardzo dobry",
+      "superior": "Doskonały"
+    }
+  },
+  "strengthVolume": {
+    "title": "Tygodniowa objętość mięśniowa",
+    "subtitle": "Serie robocze na mięsień wobec {{min}}–{{max}} tygodniowo. Seria liczy się jako 1 na mięśniach głównych i 0,5 na mięśniach pomocniczych; rozgrzewki i serie zapisane jako łatwe są pomijane.",
+    "muscle": "Mięsień",
+    "thisWeek": "Ten tydzień",
+    "lastWeek": "Ostatni tydzień",
+    "noSets": "Brak serii roboczych w ostatnich tygodniach.",
+    "status": {
+      "under": "Poniżej",
+      "inRange": "W zakresie",
+      "over": "Ponad",
+      "building": "Budowanie"
+    },
+    "deload": {
+      "title": "Rozważ lżejszy tydzień",
+      "intro": "W przyszłym tygodniu ({{weekStart}}) spróbuj około {{setsMin}}–{{setsMax}}% zwykłej liczby serii przy {{loadMin}}–{{loadMax}}% zwykłych ciężarów.",
+      "targets": "Serie robocze na mięsień",
+      "adviceOnly": "To tylko sugestia. W Twoich planach i programach nic nie zostało zmienione.",
+      "ok": "Teraz deload nie jest potrzebny.",
+      "notEnoughData": "Zapisz kilka tygodni treningu siłowego, aby otrzymać sugestię deloadu.",
+      "recentlyDeloaded": "W zeszłym tygodniu trening był lżejszy, więc deload nie jest sugerowany."
+    },
+    "reason": {
+      "e1rm_dropping": "Szacowany maks. spadł o {{value}}% od szczytu: {{items}}.",
+      "e1rm_stalled": "Brak nowego szacowanego maks. od dwóch lub więcej tygodni: {{items}}.",
+      "rpe_rising": "Te same ciężary wydają się trudniejsze ({{items}}).",
+      "high_volume": "Dwa tygodnie z rzędu powyżej {{max}} serii dla: {{items}}.",
+      "readiness_low": "Gotowość treningowa jest o {{value}}% poniżej Twojej ostatniej normy.",
+      "hrv_low": "HRV w nocy jest o {{value}}% poniżej Twojej ostatniej normy."
+    },
+    "loadFailed": "Nie udało się wczytać tygodniowej objętości mięśniowej."
+  },
+  "immunizations": {
+    "add": "Dodaj szczepienie",
+    "administeredBy": "Podane przez",
+    "code": "Kod szczepionki (opcjonalnie)",
+    "date": "Data podania",
+    "dateFuture": "Data podania nie może być w przyszłości.",
+    "dateRequired": "Podaj datę podania.",
+    "deleteFailed": "Nie udało się usunąć szczepienia",
+    "deleteMessage": "Usunąć ten wpis szczepienia? Tej operacji nie można cofnąć.",
+    "deleteTitle": "Usuń szczepienie",
+    "dose": "Numer dawki",
+    "doseInvalid": "Numer dawki musi mieścić się w zakresie od 1 do 20.",
+    "doseShort": "Dawka {{n}}",
+    "dueBeforeGiven": "Termin następnej dawki nie może być wcześniejszy niż data podania.",
+    "dueInvalid": "Podaj prawidłowy termin następnej dawki.",
+    "edit": "Edytuj szczepienie",
+    "empty": "Nie ma jeszcze żadnych szczepień. Dodaj szczepienia, które zostały wykonane, aby mieć je w jednym miejscu.",
+    "import": {
+      "alreadyRecorded": "Już zapisano",
+      "chooseFile": "Wybierz PDF lub zdjęcie",
+      "cta": "Importuj z zapisu",
+      "clinicalCta": "Z C-CDA (XML / zip)",
+      "intro": "Wybierz PDF z zapisem szczepień albo jego zdjęcie lub zrzut ekranu. Twój dostawca AI odczyta go, a Ty sprawdzisz szczepienia, zanim cokolwiek zostanie zapisane. Sam plik nie jest przechowywany.",
+      "photoTooLarge": "To zdjęcie jest za duże do odczytania (limit 6 MB). Spróbuj mniejszego zdjęcia lub zrzutu ekranu.",
+      "readFailed": "Nie udało się otworzyć tego pliku.",
+      "reading": "Odczytywanie zapisu...",
+      "reviewHint": "Porównaj szczepienia z zapisem. Te, które masz już zapisane na ten dzień, są na początku odznaczone.",
+      "save_one": "Zapisz {{count}} szczepienie",
+      "save_few": "Zapisz {{count}} szczepienia",
+      "save_many": "Zapisz {{count}} szczepień",
+      "saveFailed": "Nie udało się zapisać wpisów. Nic nie zostało zapisane.",
+      "saved_one": "Zapisano {{count}} szczepienie",
+      "saved_few": "Zapisano {{count}} szczepienia",
+      "saved_many": "Zapisano {{count}} szczepień",
+      "scanFailed": "Nie udało się odczytać tego zapisu.",
+      "tooLarge": "Ten plik jest za duży do odczytania (limit 14 MB)."
+    },
+    "loadFailed": "Nie udało się wczytać szczepień.",
+    "lot": "Numer serii",
+    "lotShort": "Seria {{lot}}",
+    "nameRequired": "Podaj nazwę szczepionki.",
+    "nextDue": "Następny termin (opcjonalnie)",
+    "nextDueOn": "Następny termin {{date}}",
+    "notes": "Notatki",
+    "notesPlaceholder": "Dodaj notatkę (opcjonalnie)",
+    "saveFailed": "Nie udało się zapisać szczepienia",
+    "site": "Miejsce podania",
+    "status": {
+      "dueSoon": "Wkrótce",
+      "overdue": "Po terminie"
+    },
+    "vaccine": "Szczepionka"
   }
 }

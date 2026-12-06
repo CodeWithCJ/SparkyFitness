@@ -5059,7 +5059,9 @@
       "savedFoodUnitFailedDetails": "Você ainda pode adicionar o alimento e tentar salvar a unidade de novo depois.",
       "chooseDifferentServing": "Escolha outra porção.",
       "tagNeedsSavedServing": "Escolha uma das porções deste alimento",
-      "tagNeedsSavedServingDetails": "A tag registra sempre uma porção salva, então uma porção alterada aqui não pode ser usada."
+      "tagNeedsSavedServingDetails": "A tag registra sempre uma porção salva, então uma porção alterada aqui não pode ser usada.",
+      "unitNotSaved": "Não foi possível salvar a nova unidade",
+      "unitNotSavedDetails": "Confira sua conexão e tente novamente."
     },
     "actions": {
       "adjustNutrition": "Ajustar nutrientes",
@@ -5090,7 +5092,8 @@
     },
     "pickers": {
       "selectServing": "Selecionar porção",
-      "selectMeal": "Selecionar refeição"
+      "selectMeal": "Selecionar refeição",
+      "convertTo": "Converter para"
     },
     "cooked": {
       "switch": "Pesei cozido",
@@ -9933,7 +9936,8 @@
       "strengthVolume": "Volume de força",
       "trainingLoad": "Carga de treino",
       "weightTrend": "Tendência de peso",
-      "steps": "Passos"
+      "steps": "Passos",
+      "vo2Max": "VO₂ máx."
     },
     "metricNouns": {
       "meditated": "meditar"
@@ -10436,7 +10440,6 @@
     "result": {
       "missing": "Este teste não está mais salvo.",
       "when": "{{date}} · {{test}}",
-      "derived": "Ritmo de limiar {{pace}}. Em 5 km, isso dá cerca de {{time}}.",
       "changeTitle": "Desde o seu teste em {{date}}",
       "changeThreshold": "Ritmo de limiar: {{change}}.",
       "pacesTitle": "Os seus ritmos de treino",
@@ -12398,5 +12401,8 @@
     "include": "Usar na estimativa de VO2 máx.",
     "hint": "Desligue para uma prova, uma corrida de trilha ou uma corrida com leitura ruim de frequência cardíaca. Ela continua contando como corrida em todo o resto.",
     "saveFailed": "Falha ao atualizar a estimativa de VO2 máx."
+  },
+  "writebackVo2Max": {
+    "label": "VO₂ máx. estimado"
   }
 }

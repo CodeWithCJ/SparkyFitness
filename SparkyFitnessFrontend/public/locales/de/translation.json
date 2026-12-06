@@ -10338,7 +10338,8 @@
       "strengthVolume": "Kraftvolumen",
       "trainingLoad": "Trainingsbelastung",
       "weightTrend": "Gewichtstrend",
-      "steps": "Schritte"
+      "steps": "Schritte",
+      "vo2Max": "VO2max"
     },
     "metricNouns": {
       "meditated": "Meditation"
@@ -11999,5 +12000,41 @@
         "nothing_to_say": "Aktuell gibt es nichts zu melden: Keine Regel trifft auf die heutigen Daten zu oder die Coaches haben sich heute bereits gemeldet."
       }
     }
+  },
+  "bloodPressure": {
+    "average": "Durchschnitt",
+    "morning": "Morgendurchschnitt",
+    "evening": "Abenddurchschnitt",
+    "homeAverage": "Heimdurchschnitt",
+    "loadFailed": "Deine Blutdruckwerte konnten nicht geladen werden.",
+    "homeNeedsDays": "Für den Heimschnitt werden Messwerte an mindestens 5 verschiedenen Tagen benötigt.",
+    "disclaimer": "Nur zur Information, keine medizinische Diagnose. Besprich deine Werte mit ärztlichem Fachpersonal.",
+    "deleteTitle": "Diesen Messwert löschen?",
+    "systolic": "Systolisch",
+    "diastolic": "Diastolisch",
+    "pulse": "Puls (bpm)",
+    "arm": "Arm",
+    "position": "Position",
+    "time": "Uhrzeit",
+    "syncedEditNote": "Dieser Messwert stammt von einem Gerät oder einer Gesundheits-App. Werte und Uhrzeit bleiben wie gemessen; du kannst Arm, Position, Puls und eine Notiz ergänzen.",
+    "note": "Notiz",
+    "categories": {
+      "normal": "Normal",
+      "elevated": "Erhöht",
+      "stage1": "Stufe 1",
+      "stage2": "Stufe 2",
+      "severe": "Stark erhöht"
+    },
+    "arms": {
+      "left": "Linker Arm",
+      "right": "Rechter Arm"
+    },
+    "positions": {
+      "sitting": "Sitzend",
+      "standing": "Stehend",
+      "lying": "Liegend",
+      "reclining": "Zurückgelehnt"
+    },
+    "pulseValue": "{{value}} bpm"
   }
 }

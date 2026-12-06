@@ -1336,7 +1336,9 @@
       "savedFoodUnitFailedDetails": "Vous pouvez quand même ajouter l'aliment, puis réessayer d'enregistrer cette unité.",
       "chooseDifferentServing": "Choisissez une autre portion.",
       "tagNeedsSavedServing": "Choisissez une des portions de cet aliment",
-      "tagNeedsSavedServingDetails": "Un tag note toujours une portion enregistrée : une portion modifiée ici ne peut pas être utilisée."
+      "tagNeedsSavedServingDetails": "Un tag note toujours une portion enregistrée : une portion modifiée ici ne peut pas être utilisée.",
+      "unitNotSaved": "Impossible d'enregistrer la nouvelle unité",
+      "unitNotSavedDetails": "Vérifiez votre connexion et réessayez."
     },
     "actions": {
       "adjustNutrition": "Ajuster les valeurs",
@@ -1367,7 +1369,8 @@
     },
     "pickers": {
       "selectServing": "Choisir la portion",
-      "selectMeal": "Choisir le repas"
+      "selectMeal": "Choisir le repas",
+      "convertTo": "Convertir en"
     },
     "cooked": {
       "switch": "Pesé cuit",
@@ -10096,7 +10099,6 @@
     "result": {
       "missing": "Ce test n'est plus enregistré.",
       "when": "{{date}} · {{test}}",
-      "derived": "Allure seuil {{pace}}. Sur 5 km, cela donne environ {{time}}.",
       "changeTitle": "Depuis votre test du {{date}}",
       "changeThreshold": "Allure seuil : {{change}}.",
       "pacesTitle": "Vos allures d'entraînement",
@@ -10341,7 +10343,8 @@
       "strengthVolume": "Volume de musculation",
       "trainingLoad": "Charge d'entraînement",
       "weightTrend": "Tendance du poids",
-      "steps": "Nombre de pas"
+      "steps": "Nombre de pas",
+      "vo2Max": "VO2 max"
     },
     "metricNouns": {
       "meditated": "méditation"
@@ -12398,5 +12401,8 @@
     "include": "Utiliser pour l'estimation de la VO2 max",
     "hint": "Désactivez pour une compétition, un trail ou une course avec une mesure de fréquence cardiaque erronée. Elle compte toujours comme une course partout ailleurs.",
     "saveFailed": "Échec de la mise à jour de l'estimation de la VO2 max"
+  },
+  "writebackVo2Max": {
+    "label": "VO2 max estimée"
   }
 }

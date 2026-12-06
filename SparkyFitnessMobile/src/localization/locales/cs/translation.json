@@ -11024,7 +11024,6 @@
     "result": {
       "missing": "Tento test už není uložen.",
       "when": "{{date}} · {{test}}",
-      "derived": "Prahové tempo {{pace}}. Na 5 km to odpovídá asi {{time}}.",
       "changeTitle": "Od vašeho testu dne {{date}}",
       "changeThreshold": "Prahové tempo: {{change}}.",
       "pacesTitle": "Vaše tréninková tempa",
