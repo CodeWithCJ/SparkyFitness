@@ -47,8 +47,7 @@ const EquipmentScreen: React.FC<Props> = ({ navigation }) => {
             icon="wrench"
             title={t('machines.title', { defaultValue: 'Machines' })}
             subtitle={t('equipmentHub.machinesSubtitle', {
-              defaultValue:
-                'Your gym machines, their numbers and your settings',
+              defaultValue: 'Gym machines and your settings',
             })}
             onPress={() => navigation.navigate('Machines')}
             testID="equipment-machines"
