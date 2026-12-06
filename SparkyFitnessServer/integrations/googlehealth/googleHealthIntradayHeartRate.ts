@@ -1,5 +1,5 @@
 import {
-  dayRangeToUtcRange,
+  dayToUtcRange,
   daysInRange,
   instantToDay,
   type HeartRateSampleRequest,
@@ -63,13 +63,26 @@ export function downsampleToMinutes(
 }
 
 /**
+ * Most days one sync stores, matching the 365-day limit the other provider
+ * sync routes enforce. The Google Health sync route does not cap its range,
+ * and a full day is 30,000+ readings, so an unbounded window could exhaust the
+ * shared server's memory.
+ */
+export const MAX_INTRADAY_DAYS = 365;
+
+/** Same spacing as the rest of the sync: Google Health has per-minute quotas. */
+const DAY_PAUSE_MS = 1500;
+
+/**
  * Fetches and stores all-day heart rate for the calendar days
- * [startDate, endDate] in the user's timezone. Returns the number of
- * per-minute samples written.
+ * [startDate, endDate] in the user's timezone, one day at a time so peak
+ * memory is a single day of readings. Ranges longer than MAX_INTRADAY_DAYS
+ * keep only the most recent days. Returns the number of per-minute samples
+ * written.
  *
- * Writes in merge mode over the fetched window with keepLinked, so the
- * per-workout series attachHeartRateToLoggedWorkouts stores under the same
- * source (tagged with their exercise entry) survive every resync.
+ * Each day is written in merge mode over that day's window with keepLinked,
+ * so the per-workout series attachHeartRateToLoggedWorkouts stores under the
+ * same source (tagged with their exercise entry) survive every resync.
  */
 export async function syncIntradayHeartRate(
   userId: string,
@@ -77,41 +90,61 @@ export async function syncIntradayHeartRate(
   endDate: string,
   timezone: string,
   accessToken: string,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  pauseMs = DAY_PAUSE_MS
 ): Promise<number> {
-  const range = dayRangeToUtcRange(startDate, endDate, timezone);
-  const startMs = range.start.getTime();
-  const endMs = Math.min(range.end.getTime(), nowMs);
-  if (endMs <= startMs) return 0;
+  let days = daysInRange(startDate, endDate);
+  if (days.length > MAX_INTRADAY_DAYS) {
+    log(
+      'warn',
+      `[googleHealthIntradayHeartRate] Range ${startDate} to ${endDate} is ${days.length} days; storing only the most recent ${MAX_INTRADAY_DAYS} for user ${userId}.`
+    );
+    days = days.slice(-MAX_INTRADAY_DAYS);
+  }
 
-  const raw = parseHeartRateSamples(
-    await fetchHeartRateSamples(
-      userId,
-      new Date(startMs).toISOString(),
-      new Date(endMs).toISOString(),
-      accessToken
-    )
-  );
-  const perMinute = downsampleToMinutes(raw);
+  let written = 0;
+  let readings = 0;
+  let fetched = false;
+  for (const day of days) {
+    const range = dayToUtcRange(day, timezone);
+    const startMs = range.start.getTime();
+    const endMs = Math.min(range.end.getTime(), nowMs);
+    if (endMs <= startMs) continue;
 
-  const flat: FlatHealthSample[] = perMinute.map((sample) => ({
-    entry_date: instantToDay(sample.t, timezone),
-    timestamp: new Date(sample.t),
-    bpm: sample.bpm,
-  }));
+    if (fetched && pauseMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, pauseMs));
+    }
+    fetched = true;
+    const raw = parseHeartRateSamples(
+      await fetchHeartRateSamples(
+        userId,
+        new Date(startMs).toISOString(),
+        new Date(endMs).toISOString(),
+        accessToken
+      )
+    );
+    readings += raw.length;
 
-  await upsertSamplesByDay(userId, userId, 'heart_rate', SOURCE, flat, {
-    mode: 'merge',
-    window: { startMs, endMs },
-    keepLinked: true,
-    days: daysInRange(startDate, endDate),
-  });
+    const flat: FlatHealthSample[] = downsampleToMinutes(raw).map((sample) => ({
+      entry_date: instantToDay(sample.t, timezone),
+      timestamp: new Date(sample.t),
+      bpm: sample.bpm,
+    }));
+
+    await upsertSamplesByDay(userId, userId, 'heart_rate', SOURCE, flat, {
+      mode: 'merge',
+      window: { startMs, endMs },
+      keepLinked: true,
+      days: [day],
+    });
+    written += flat.length;
+  }
 
   log(
     'info',
-    `[googleHealthIntradayHeartRate] Stored ${flat.length} per-minute heart rate samples (from ${raw.length} readings) for user ${userId}, ${startDate} to ${endDate}.`
+    `[googleHealthIntradayHeartRate] Stored ${written} per-minute heart rate samples (from ${readings} readings) for user ${userId}, ${days[0]} to ${days[days.length - 1]}.`
   );
-  return flat.length;
+  return written;
 }
 
 export default { syncIntradayHeartRate };
