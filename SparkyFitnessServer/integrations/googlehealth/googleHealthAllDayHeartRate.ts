@@ -4,6 +4,7 @@ import {
   upsertSamplesByDay,
   type FlatHealthSample,
 } from '../../services/healthMetricSampleWriter.js';
+import { throwIfWorkAborted } from '../../utils/abortScope.js';
 import { fetchHeartRateSamples } from './googleHealthService.js';
 import { parseHeartRateSamples } from './googleHealthWorkoutHeartRate.js';
 
@@ -23,20 +24,28 @@ import { parseHeartRateSamples } from './googleHealthWorkoutHeartRate.js';
 
 export const GOOGLE_HEALTH_SAMPLE_SOURCE = 'Google Health';
 
+/** Longest range one sync walks. Older days in a longer range are left out. */
+export const MAX_ALL_DAY_HEART_RATE_DAYS = 365;
+
 export interface AllDayHeartRateResult {
   /** Days a row was written for. */
   daysWritten: number;
   /** Readings received from Google Health across those days. */
   samplesReceived: number;
-  /** Days whose request or write failed; the next sync retries them. */
+  /**
+   * Days whose request or write failed. Not persisted; retried only by a
+   * later sync whose range includes that day.
+   */
   failedDays: string[];
 }
 
 /**
  * Fetches and stores the readings for every calendar day from `startDate` to
- * `endDate` (inclusive) in `timezone`. A failed day is logged and skipped; the
- * other days still run. A day Google Health returns no readings for is left as
- * stored, so a tracker that has not uploaded yet never clears saved readings.
+ * `endDate` (inclusive) in `timezone`. A range longer than
+ * `MAX_ALL_DAY_HEART_RATE_DAYS` is clamped to the most recent days. A failed
+ * day is logged and skipped; the other days still run. A day Google Health
+ * returns no readings for is left as stored, so a tracker that has not
+ * uploaded yet never clears saved readings.
  */
 export async function syncAllDayHeartRate(
   userId: string,
@@ -53,7 +62,20 @@ export async function syncAllDayHeartRate(
     failedDays: [],
   };
 
-  for (const day of daysInRange(startDate, endDate)) {
+  const requestedDays = daysInRange(startDate, endDate);
+  const days =
+    requestedDays.length > MAX_ALL_DAY_HEART_RATE_DAYS
+      ? requestedDays.slice(-MAX_ALL_DAY_HEART_RATE_DAYS)
+      : requestedDays;
+  if (days.length < requestedDays.length) {
+    log(
+      'warn',
+      `[googleHealthAllDayHeartRate] All-day heart rate for user ${userId} requested ${requestedDays.length} days; processing the most recent ${days.length}.`
+    );
+  }
+
+  for (const day of days) {
+    throwIfWorkAborted();
     const { start, end } = dayToUtcRange(day, timezone);
     if (start.getTime() > nowMs) continue;
 
@@ -93,6 +115,7 @@ export async function syncAllDayHeartRate(
       result.daysWritten += 1;
       result.samplesReceived += samples.length;
     } catch (error) {
+      throwIfWorkAborted();
       result.failedDays.push(day);
       log(
         'warn',

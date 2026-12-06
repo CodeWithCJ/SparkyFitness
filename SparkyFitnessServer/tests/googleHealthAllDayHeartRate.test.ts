@@ -1,7 +1,13 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
+import { addDays, dayToUtcRange } from '@workspace/shared';
+import { log } from '../config/logging.js';
 import { fetchHeartRateSamples } from '../integrations/googlehealth/googleHealthService.js';
 import { upsertSamplesByDay } from '../services/healthMetricSampleWriter.js';
-import { syncAllDayHeartRate } from '../integrations/googlehealth/googleHealthAllDayHeartRate.js';
+import { runWithAbortSignal } from '../utils/abortScope.js';
+import {
+  MAX_ALL_DAY_HEART_RATE_DAYS,
+  syncAllDayHeartRate,
+} from '../integrations/googlehealth/googleHealthAllDayHeartRate.js';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../integrations/googlehealth/googleHealthService.js', () => ({
@@ -240,5 +246,56 @@ describe('syncAllDayHeartRate', () => {
 
     expect(result.failedDays).toEqual(['2026-11-03']);
     expect(result.daysWritten).toBe(0);
+  });
+
+  it('fetches only the latest 365 days when the range is longer', async () => {
+    vi.mocked(fetchHeartRateSamples).mockResolvedValue({ dataPoints: [] });
+    const endDate = '2026-11-04';
+    // Inclusive, so an offset of 365 is 366 days.
+    const startDate = addDays(endDate, -MAX_ALL_DAY_HEART_RATE_DAYS);
+    const firstDay = addDays(endDate, -(MAX_ALL_DAY_HEART_RATE_DAYS - 1));
+
+    await syncAllDayHeartRate(userId, startDate, endDate, TZ, 'token', 0, NOW);
+
+    expect(fetchHeartRateSamples).toHaveBeenCalledTimes(
+      MAX_ALL_DAY_HEART_RATE_DAYS
+    );
+    const { start } = dayToUtcRange(firstDay, TZ);
+    expect(vi.mocked(fetchHeartRateSamples).mock.calls[0]?.[1]).toBe(
+      start.toISOString()
+    );
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      `[googleHealthAllDayHeartRate] All-day heart rate for user ${userId} requested ${MAX_ALL_DAY_HEART_RATE_DAYS + 1} days; processing the most recent ${MAX_ALL_DAY_HEART_RATE_DAYS}.`
+    );
+  });
+
+  it('stops the loop when the sync is aborted and does not fetch further days', async () => {
+    const controller = new AbortController();
+    const reason = new Error('provider sync stopped');
+    vi.mocked(fetchHeartRateSamples).mockImplementation(async () => {
+      controller.abort(reason);
+      throw reason;
+    });
+
+    await expect(
+      runWithAbortSignal(controller.signal, () =>
+        syncAllDayHeartRate(
+          userId,
+          '2026-11-03',
+          '2026-11-05',
+          TZ,
+          'token',
+          0,
+          NOW
+        )
+      )
+    ).rejects.toBe(reason);
+
+    expect(fetchHeartRateSamples).toHaveBeenCalledTimes(1);
+    expect(log).not.toHaveBeenCalledWith(
+      'warn',
+      expect.stringMatching(/Could not sync all-day heart rate/)
+    );
   });
 });
