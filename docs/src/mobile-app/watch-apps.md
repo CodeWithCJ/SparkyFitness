@@ -34,7 +34,7 @@ Swipe between pages on the watch. Choose which pages show, and in what order, on
 | **Weight check-in** | Enter today's weight (and optional body fat %) from the wrist. |
 | **Weight trend** | A chart of your recent weight. On Wear OS, one body-fat reading enables the dual Weight + Body Fat % summary card and the **Weight** / **Body Fat** chart selector so smart-scale body fat stays visible even when the Weight check-in page is hidden, while the Body Fat trend curve requires at least two dated readings within the 14-day chart window. |
 | **Workout** | Start a saved workout preset or a walk or run, and log it live. |
-| **Fasting** | See the running fast, start a 16:8, 18:6 or 20:4 fast, or end it. |
+| **Fasting** | See the running fast, start a 16:8, 18:6 or 20:4 fast, or end it. While Fasting is turned off in the app's **Settings → Features**, this page leaves the watch (Goals shows if it was the only page) and the phone stops sending your fast to the watch. |
 | **Steps** | Today's steps against the goal. |
 
 The settings screen also picks which nutrients the Goals page lists, and:
@@ -47,6 +47,8 @@ The settings screen also picks which nutrients the Goals page lists, and:
 Start a saved workout from the phone, or from the Workout page on the watch. The watch walks you through each set with its target weight and reps, runs the rest timer, shows your live heart rate and calories, and sends each logged set to the phone. Supersets, timed holds, carries and bodyweight exercises are supported; you can add or remove sets and exercises from the wrist. When the workout ends, the summary asks how hard it was. See [Workout effort](/features/exercises/workout-effort).
 
 Walks and runs can be recorded on the watch alone with **Cardio**: outdoors with the watch's GPS or indoors on a treadmill. Training-program workouts can be followed on the watch, with pace and heart-rate alerts and buzzing or spoken cues. See [GPS activity recording](/features/exercises/gps-activity-recording) for the full behavior, including the Apple Watch details.
+
+**Wear OS media controls and ongoing activity:** On supported Wear OS watches, start a workout first; while a workout is active, close any open workout sheet or prompt and swipe past the last Workout page (swipe left in LTR layouts, or right in RTL layouts) to open the watch's built-in system Media Controls for playback, track details, output switching, and volume, then swipe back to return straight to your workout. When notifications are enabled on Wear OS 4+, you can also tap the watch-face Ongoing Activity chip at any time during an active workout to jump back into SparkyFitness (otherwise return via the app launcher).
 
 **Apple Watch only:** a saved route can be followed (and kept on the watch) during an outdoor run. See [Following a Route on Apple Watch](/features/exercises/route-following-on-watch).
 
@@ -78,13 +80,13 @@ The four sizes are circular, corner, rectangular and inline.
 
 ### Change a built-in's colour and icon
 
-On the phone, open **Settings → Apple Watch → Complications** (or **Settings → Wear OS → Complications** on Android) and scroll to **Built-in complications**. Tap Calorie Goal, Protein Goal, Carbs Goal, Fat Goal, Water Intake, Fasting or Steps, then pick a colour and an icon. **Put back the original look** undoes it. What each one shows stays the same, and a face that already uses it keeps working. On Apple Watch, Daily Energy Goal has a colour for each part it draws (the calorie ring, protein, carbs and fat) and no icon; **Put back the original colours** undoes it. For different numbers or layouts, make a custom complication instead.
+On the phone, open **Settings → Apple Watch → Complications** (or **Settings → Wear OS → Complications** on Android) and scroll to **Built-in complications**. Tap Calorie Goal, Protein Goal, Carbs Goal, Fat Goal, Water Intake, Fasting or Steps, then pick a colour and an icon. **Put back the original look** undoes it. What each one shows stays the same, and a face that already uses it keeps working. While Fasting is turned off in the app's **Settings → Features**, Fasting is not listed there; the look you chose for it is kept. On Apple Watch, Daily Energy Goal has a colour for each part it draws (the calorie ring, protein, carbs and fat) and no icon; **Put back the original colours** undoes it. For different numbers or layouts, make a custom complication instead.
 
 ### Make your own (Apple Watch and Wear OS)
 
 On the phone, open **Settings → Apple Watch → Complications** (or **Settings → Wear OS → Complications** on Android). Add as many as you like, and for each one choose:
 
-- **What it shows.** Calories (eaten, left or burned), protein, carbs, fat, water, steps, fasting time, weight, body fat, any nutrient you show on the Goals page, sleep (time, score, deep, REM and light sleep, time in bed), resting heart rate, overnight HRV, blood oxygen, exercise minutes, exercise calories, and workouts today. Sleep and exercise appear once the phone has that day's data.
+- **What it shows.** Calories (eaten, left or burned), protein, carbs, fat, water, steps, fasting time, weight, body fat, any nutrient you show on the Goals page, sleep (time, score, deep, REM and light sleep, time in bed), resting heart rate, overnight HRV, blood oxygen, exercise minutes, exercise calories, and workouts today. Sleep and exercise appear once the phone has that day's data. While Fasting is turned off in the app, fasting time is not offered for a new value, and a complication that already shows it keeps it.
 - **How it is written.** The value, the percentage of its goal, or what is left to reach it. A value with no goal, such as sleep time, can only show itself. The sleep score is out of 100, so it can show a percentage and fill a gauge.
 - **A gauge**, a **color** and an **icon**.
 - **More values.** A complication can show up to three values together: concentric rings in the circular/corner sizes (or small image slot on Wear OS), a row for each in the rectangular size, and the values joined on one line inline or in long-text slots. The editor previews the layouts as you change things.

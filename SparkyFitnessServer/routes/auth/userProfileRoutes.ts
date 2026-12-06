@@ -5,6 +5,7 @@ import {
   isDemoEmail,
 } from '../../middleware/demoGuardMiddleware.js';
 import authService from '../../services/authService.js';
+import { menstruationStatusSchema } from '@workspace/shared';
 import { makeIpRateLimit } from '../../middleware/ipRateLimit.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'mult... Remove this comment to see the full error message
 import multer from 'multer';
@@ -299,6 +300,11 @@ router.get('/profiles', authenticate, async (req, res, next) => {
  *                 type: string
  *               gender:
  *                 type: string
+ *               menstruation_status:
+ *                 type: string
+ *                 nullable: true
+ *                 enum: [menstruating, not_menstruating, postmenopausal]
+ *                 description: Women only, optional. Read only by the D-A-CH and EFSA nutrient options. Leave it out to keep the stored value; null clears it.
  *     responses:
  *       200:
  *         description: Profile updated successfully.
@@ -318,6 +324,19 @@ router.put('/profiles', authenticate, async (req, res, next) => {
       return res
         .status(400)
         .json({ error: 'Request body must be a JSON object.' });
+    }
+    if ('menstruation_status' in req.body) {
+      const parsed = menstruationStatusSchema
+        .nullable()
+        .safeParse(req.body.menstruation_status);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: 'Invalid request body',
+          details: {
+            menstruation_status: parsed.error.issues.map((i) => i.message),
+          },
+        });
+      }
     }
     // Profile updates should apply to the active user context
     const updatedProfile = await authService.updateUserProfile(

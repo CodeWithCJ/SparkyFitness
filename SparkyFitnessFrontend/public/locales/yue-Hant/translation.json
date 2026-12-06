@@ -372,7 +372,8 @@
       "todayTab": "今日",
       "adherenceDescriptionAfter": "標籤頁記錄每日攝取.",
       "drPrescriber": "{{prescriber}} 醫生",
-      "schedulesAndDailyChecklistsFor": "非 GLP-1 藥物嘅服藥時間同每日清單已經全面開咗。喺下面管理時間規則，再喺<strong>今日</strong>分頁記錄每日服用."
+      "schedulesAndDailyChecklistsFor": "非 GLP-1 藥物嘅服藥時間同每日清單已經全面開咗。喺下面管理時間規則，再喺<strong>今日</strong>分頁記錄每日服用.",
+      "calculatedTotalDose": "每次總劑量：{{amount}} {{unit}}"
     },
     "schedule": {
       "heading": "定時服藥 & 提示設定",
@@ -412,7 +413,9 @@
       "startDateRequired": "開始日期（必填）",
       "time": "一日嘅時間",
       "weekdays": "揀日期",
-      "supplementDoseScalingEnergy": "每次記錄計 {{dose}} 份：{{dose}} x {{perDose}} {{unit}} = {{total}} {{unit}}."
+      "supplementDoseScalingEnergy": "每次記錄計 {{dose}} 份：{{dose}} x {{perDose}} {{unit}} = {{total}} {{unit}}.",
+      "editRule": "編輯規則",
+      "saveRule": "儲存規則"
     },
     "reports": {
       "logTableTitle": "用藥記錄表",
@@ -645,12 +648,29 @@
     "scheduleManager": {
       "eGForPainFor": "例如：止痛用、頭痛用",
       "noScheduleRulesConfiguredYet": "未設定任何服藥時間規則.",
-      "deleteScheduleRule": "刪除服藥時間規則"
+      "deleteScheduleRule": "刪除服藥時間規則",
+      "editScheduleRule": "編輯時間表規則"
     },
     "todayMedications": {
       "prn": "PRN"
     },
-    "glp1Name": "GLP-1"
+    "glp1Name": "GLP-1",
+    "form": {
+      "scheduleAndFrequency": "時間表同時段",
+      "scheduleHint": "設定呢隻藥一日之內幾多次、幾點食.",
+      "doseOverride": "劑量",
+      "defaultDosePlaceholder": "{{dose}}（預設）",
+      "addTimeSlot": "再加一個時間",
+      "timeSlotLabel": "時段 {{index}}"
+    },
+    "frequency": {
+      "onceDaily": "每日一次",
+      "bid": "每日兩次（BID）",
+      "tid": "每日三次（TID）",
+      "qid": "每日四次（QID）",
+      "prn": "有需要時食",
+      "custom": "自訂"
+    }
   },
   "nav": {
     "diary": "每日摘要",
@@ -1296,6 +1316,11 @@
       "unlinked": "已取消連結，各自再計自己嘅熱量.",
       "unlinkError": "取消連結失敗.",
       "loadError": "載入唔到同步嘅運動."
+    },
+    "vo2Estimate": {
+      "include": "用於 VO2 max 估算",
+      "hint": "比賽、越野跑或者心率讀數唔準嘅跑步，記得關咗佢。其他場合一樣會計做跑步.",
+      "saveError": "更新唔到 VO2 max 估算."
     }
   },
   "workoutPresetsManager": {
@@ -3158,6 +3183,15 @@
       },
       "aiCoaches": {
         "description": "AI 教練會睇您嘅食物、訓練同睡眠，有值得講嘅事就發一條短訊息。喺「設定 → 健康 → 教練」度設定."
+      },
+      "oralCare": {
+        "description": "記錄擦牙、用牙線等等，有每日目標同連續紀錄."
+      },
+      "mindfulness": {
+        "description": "記錄呼吸同冥想練習，有呼吸節拍引導同冥想計時器."
+      },
+      "bloodPressure": {
+        "description": "記錄血壓讀數，喺檢視入面睇趨勢."
       }
     },
     "foodProviders": {
@@ -4308,7 +4342,8 @@
       "sleep": "瞓覺",
       "mindfulness": "正念",
       "symptoms": "症狀",
-      "oralCare": "口腔護理"
+      "oralCare": "口腔護理",
+      "bloodPressure": "血壓"
     },
     "noRecentActivity": "搵唔到近期活動.",
     "failedToLoadPreviousCustom": "載入唔到之前自訂嘅數值.",
@@ -6334,7 +6369,8 @@
       "off": "關",
       "calorieBuyback2": "卡路里回補：<span>{{addBurnedCalories}}</span>",
       "perDay": "{{unit}}／日"
-    }
+    },
+    "sexCycleHint": "揀「女性」完成設定會同時開啟週期追蹤。您可以在設定 → 功能入面關掉."
   },
   "cycle": {
     "hub": "經期同懷孕綜合面板",
@@ -9378,7 +9414,9 @@
       "couldNotAddSchedule": "加唔到時間表.",
       "scheduleAdded": "時間表已加入.",
       "couldNotDeleteSchedule": "刪除唔到時間表.",
-      "scheduleDeleted": "時間表已刪除."
+      "scheduleDeleted": "時間表已刪除.",
+      "couldNotUpdateSchedule": "更新唔到時間表.",
+      "scheduleUpdated": "時間表已更新."
     },
     "usePregnancy": {
       "failedToLoadAppointments": "載入唔到預約.",
@@ -9559,7 +9597,17 @@
       "exampleTarget8RepsYou": "• 例子：目標 8 下。您做咗 8、8、8 → 下次訓練按您嘅遞增量加（+5 磅）.",
       "bestForCalisthenicsPullUps": "• 最啱：徒手訓練（引體上升、雙槓撐體、掌上壓）同核心動作.",
       "exampleTarget40RepsAt": "• 例子：目標係自重 40 下，遞增 3 下 → 下次訓練目標 43 下！",
-      "examples24For38": "例子：24（用於 3×8）、45（用於 3×15）、75（用於 5×15）."
+      "examples24For38": "例子：24（用於 3×8）、45（用於 3×15）、75（用於 5×15）.",
+      "deloadAfterMisses": "減載前可以有幾次唔達標",
+      "deloadHint": "連續幾多次練習可以達唔到目標（即維持同一重量），先至喺下一次按減載百分比降重。填 0 就係第一次達唔到目標就減載。留空就只會維持重量.",
+      "deloadPercent": "減載 %",
+      "amrapBonus": "AMRAP 額外次數門檻",
+      "amrapBonusHint": "當最後一組正式組係 AMRAP 而且做到呢個次數，下一次加幅就會係遞增量乘呢個倍數.",
+      "amrapBonusMultiplier": "加幅倍數",
+      "deloadGuide": "只適用於重量遞增。一次達唔到目標會維持重量；當連續達唔到目標嘅次數超過您設定嘅上限，下一次就會按減載百分比降重（留空即 10%），並向下取整到可以裝到嘅重量。成功或者改過重量會重新計數.",
+      "deloadGuideExample": "例子：填 0 即第一次達唔到就減載；3 配 10%（StrongLifts 5×5）.",
+      "amrapBonusGuide": "只適用於重量遞增。當最後一組正式組係 AMRAP 而且做到呢個次數，下一次加幅就會係遞增量乘呢個倍數（留空即 2×）.",
+      "amrapBonusGuideExample": "例子：10 次、2×（GreySkull LP 喺最後一組做到 10 次以上就會雙倍加幅）."
     },
     "workoutPlansManager": {
       "openMenu": "開啟選單"
@@ -9808,7 +9856,10 @@
       "last30Days": "最近 30 日",
       "last90Days": "最近 90 日",
       "n6Months": "6 個月",
-      "n1Year": "1 年"
+      "n1Year": "1 年",
+      "n2Years": "2 年",
+      "n3Years": "3 年",
+      "n5Years": "5 年"
     },
     "dialog": {
       "closeWindow": "關閉視窗",
@@ -11911,6 +11962,61 @@
         "limit_reached": "今日訊息上限已經到咗.",
         "nothing_to_say": "而家冇嘢講：冇規則符合今日數據，或者教練今日已經講咗."
       }
+    }
+  },
+  "bloodPressure": {
+    "average": "平均",
+    "morning": "朝早平均",
+    "evening": "夜晚平均",
+    "homeAverage": "家居平均",
+    "loadFailed": "載入唔到您嘅血壓讀數.",
+    "homeNeedsDays": "家居平均至少要 5 個唔同日嘅讀數.",
+    "disclaimer": "只供參考，唔係診斷。讀數有疑問請諮詢醫生.",
+    "deleteTitle": "刪除呢個讀數？",
+    "systolic": "收縮壓",
+    "diastolic": "舒張壓",
+    "pulse": "脈搏（bpm）",
+    "arm": "手臂",
+    "position": "姿勢",
+    "time": "時間",
+    "syncedEditNote": "呢個讀數嚟自裝置或者健康 App。數值同時間會維持量度時嘅樣；您可以補返手臂、姿勢、脈搏同備註.",
+    "note": "備註",
+    "categories": {
+      "normal": "正常",
+      "elevated": "偏高",
+      "stage1": "高血壓第一期",
+      "stage2": "高血壓第二期",
+      "severe": "嚴重"
+    },
+    "arms": {
+      "left": "左臂",
+      "right": "右臂"
+    },
+    "positions": {
+      "sitting": "坐姿",
+      "standing": "站姿",
+      "lying": "平躺",
+      "reclining": "半躺"
+    },
+    "pulseValue": "{{value}} bpm",
+    "addTitle": "記錄讀數",
+    "editTitle": "編輯讀數",
+    "addDescription": "會記錄喺所選日子。mmHg.",
+    "actingOnBehalf": "讀數只可以喺您自己嘅帳戶記錄.",
+    "notSet": "未設定",
+    "save": "儲存讀數",
+    "futureTime": "時間唔可以係將來.",
+    "trendTitle": "趨勢",
+    "lastDays": "{{count}} 日",
+    "empty": "呢段時間仲未有讀數。加返一個就可以開始追蹤血壓.",
+    "readingCount": "{{count}} 個讀數",
+    "homeAtOrAbove": "家居平均（{{count}} 日，唔計第一日）已達 135/85 或以上.",
+    "homeBelow": "家居平均（{{count}} 日，唔計第一日）低過 135/85.",
+    "history": "歷史紀錄",
+    "deleteDescription": "嚟自裝置嘅讀數，下次同步可能會返返嚟.",
+    "errors": {
+      "save": "儲存唔到讀數.",
+      "delete": "刪除唔到讀數."
     }
   }
 }

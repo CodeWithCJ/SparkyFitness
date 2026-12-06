@@ -70,9 +70,6 @@
     <string name="trend_bf_summary">Últimos %1$d: %2$s%3$.1f%% (%4$.1f–%5$.1f%%)</string>
     <string name="trend_weight_summary">Últimos %1$d: %2$s%3$.1f %4$s (%5$.1f–%6$.1f)</string>
     <string name="trend_empty_state">Registre o peso em 2 dias diferentes nos últimos 14 dias para ver o gráfico de tendência.</string>
-    <string name="now_playing_title">Tocando agora</string>
-    <string name="now_playing_vol_down">Vol −</string>
-    <string name="now_playing_vol_up">Vol +</string>
     <string name="fasting_title">Jejum</string>
     <string name="fasting_title_active">Jejum (%1$s)</string>
     <string name="fasting_progress_of">%1$d%% de %2$dh</string>
@@ -145,7 +142,6 @@
     <string name="run_alert_pace_above">Ritmo acima da meta</string>
     <string name="run_cue_checkin_km">%1$d minutos. Distância: %2$.2f quilômetros.</string>
     <string name="notification_channel_workout_tracking">Gravação de treino</string>
-    <string name="notification_recording_run_hr">Gravando corrida e frequência cardíaca</string>
     <string name="notification_recording_workout">Gravando treino</string>
     <string name="workout_title">Treinos</string>
     <string name="workout_cardio_title">Cardio (corrida / caminhada)</string>
@@ -350,18 +346,6 @@
     <string name="workout_new_summary_active">Ativo</string>
     <string name="workout_new_changed_preset">Você alterou %1$s</string>
     <string name="workout_new_keep_short">Manter</string>
-    <string name="now_playing_source_phone">Celular</string>
-    <string name="now_playing_source_watch">Relógio</string>
-    <string name="now_playing_playing_on_phone">Tocando no celular</string>
-    <string name="now_playing_phone_media">Mídia do celular</string>
-    <string name="now_playing_playing_on_watch">Tocando no relógio</string>
-    <string name="now_playing_watch_media">Mídia do relógio</string>
-    <string name="now_playing_nothing_playing">Nada tocando</string>
-    <string name="now_playing_enable_track_info">Ative as informações da música nas configurações do celular</string>
-    <string name="now_playing_previous">Faixa anterior</string>
-    <string name="now_playing_play">Reproduzir</string>
-    <string name="now_playing_pause">Pausar</string>
-    <string name="now_playing_next">Próxima faixa</string>
     <string name="complication_calories_remaining_label">Sparky Calorias restantes</string>
     <string name="complication_sleep_label">Sparky Sono</string>
     <string name="complication_medications_label">Sparky Medicamentos</string>

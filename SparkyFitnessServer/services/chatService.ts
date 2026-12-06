@@ -111,6 +111,8 @@ import type {
   UIMessageChunk,
   UIMessage,
   Tool,
+  ToolCallPart,
+  ToolResultPart,
 } from 'ai';
 import {
   createChatApprovalGate,
@@ -1106,7 +1108,7 @@ export function buildChatSystem(serviceType: string, content: string) {
 
 interface LlmMessage {
   role: string;
-  content: string | ProcessedMessagePart[];
+  content: string | (ProcessedMessagePart | ToolCallPart | ToolResultPart)[];
 }
 
 // Vision images are stored as base64 data URLs and re-sent inside the context
@@ -1163,9 +1165,7 @@ const IMAGE_TOKEN_ESTIMATE = 1500;
 const CHARS_PER_TOKEN = 4;
 const PER_MESSAGE_OVERHEAD = 4;
 
-function estimateMessageTokens(
-  content: string | ProcessedMessagePart[]
-): number {
+function estimateMessageTokens(content: LlmMessage['content']): number {
   if (typeof content === 'string') {
     return PER_MESSAGE_OVERHEAD + Math.ceil(content.length / CHARS_PER_TOKEN);
   }
@@ -1174,7 +1174,13 @@ function estimateMessageTokens(
     total +=
       part.type === 'file'
         ? IMAGE_TOKEN_ESTIMATE
-        : Math.ceil((part.text?.length ?? 0) / CHARS_PER_TOKEN);
+        : part.type === 'tool-call' || part.type === 'tool-result'
+          ? Math.ceil(
+              JSON.stringify(
+                part.type === 'tool-call' ? part.input : part.output
+              ).length / CHARS_PER_TOKEN
+            )
+          : Math.ceil((part.text?.length ?? 0) / CHARS_PER_TOKEN);
   }
   return total;
 }
@@ -1910,10 +1916,85 @@ function askUserPartToText(part: ChatMessagePart): string | null {
 // without dragging whole diaries back into every subsequent request.
 const REPLAYED_TOOL_RESULT_CHARS = 600;
 
-// Replays a completed tool call from an earlier turn as plain text.
+function replayedOutput(part: ChatMessagePart): string {
+  const rawOutput =
+    typeof part.output === 'string'
+      ? part.output
+      : part.output === undefined
+        ? ''
+        : JSON.stringify(part.output);
+  return rawOutput.length > REPLAYED_TOOL_RESULT_CHARS
+    ? `${rawOutput.slice(0, REPLAYED_TOOL_RESULT_CHARS)}…[truncated]`
+    : rawOutput;
+}
+
+// A finished call to one of Sparky's own tools goes back to the model as a real
+// call and result. Written as prose inside the model's own earlier reply, a long
+// run of calls taught the model to write that prose instead of calling a tool.
+// Outside results, failed and unfinished calls stay as notes (toolPartToText),
+// and so does a call to a tool not sent this turn: some providers reject a
+// recorded call to a tool the request does not include. A very large input also
+// stays a note, where it is cut short, so it cannot crowd out the rest of the
+// history.
+const REPLAYED_TOOL_INPUT_CHARS = 2000;
+
+function isReplayedAsToolCall(
+  part: ChatMessagePart,
+  sentToolNames: ReadonlySet<string>
+): boolean {
+  return (
+    part.type.startsWith('tool-') &&
+    sentToolNames.has(part.type.slice('tool-'.length)) &&
+    part.type !== ASK_USER_PART_TYPE &&
+    part.state === 'output-available' &&
+    part.input !== undefined &&
+    JSON.stringify(part.input).length <= REPLAYED_TOOL_INPUT_CHARS &&
+    part.output !== undefined &&
+    typeof part.toolCallId === 'string' &&
+    !isMcpServerToolName(part.type.slice('tool-'.length))
+  );
+}
+
+// Each provider writes its own call ids, and Mistral refuses any id that is not
+// nine letters or digits, so a chat that changed provider would fail. Both
+// halves of a replayed pair get the same id made from the saved one.
+function replayedToolCallId(toolCallId: string): string {
+  return createHash('sha256').update(toolCallId).digest('hex').slice(0, 9);
+}
+
+function toReplayedUiParts(
+  parts: ChatMessagePart[],
+  sentToolNames: ReadonlySet<string>
+): UIMessage['parts'] {
+  return parts.flatMap((part): UIMessage['parts'] => {
+    if (part.type === 'step-start') return [{ type: 'step-start' }];
+    // The step-start after each call keeps a result ahead of whatever came next,
+    // even when the client dropped the saved markers (the mobile app does).
+    if (isReplayedAsToolCall(part, sentToolNames)) {
+      return [
+        {
+          type: part.type,
+          toolCallId: replayedToolCallId(part.toolCallId as string),
+          state: 'output-available',
+          input: part.input,
+          output: replayedOutput(part),
+        } as UIMessage['parts'][number],
+        { type: 'step-start' },
+      ];
+    }
+    // Images in earlier replies are dropped by stripHistoricalImages anyway.
+    const mapped = mapMessagePart(part);
+    return mapped.type === 'text' && mapped.text?.trim()
+      ? [{ type: 'text', text: mapped.text }]
+      : [];
+  });
+}
+
+// Replays an earlier tool call as plain text when it does not go back as a real
+// call and result (see isReplayedAsToolCall).
 //
-// Tool parts are stripped from the LLM window (only text and image survive this
-// mapper), which is what keeps an unanswered tool_use from ever reaching a
+// Tool parts are stripped by this mapper (only text and image survive it),
+// which is what keeps an unanswered tool_use from ever reaching a
 // provider. The cost is amnesia: the model could not see what it had already
 // looked up or logged, so on the next turn it would re-ask, re-log, invent a
 // result it never got, or — after the user answered a quick reply — emit a
@@ -1955,16 +2036,7 @@ function toolPartToText(part: ChatMessagePart): string | null {
   if (isMcpServerToolName(toolName)) {
     return `[Earlier this conversation you called ${toolName}(${input}). Its result came from an outside server and is no longer shown; call it again only to read; ask the user before repeating anything that changes data.]`;
   }
-  const rawOutput =
-    typeof part.output === 'string'
-      ? part.output
-      : part.output === undefined
-        ? ''
-        : JSON.stringify(part.output);
-  const output =
-    rawOutput.length > REPLAYED_TOOL_RESULT_CHARS
-      ? `${rawOutput.slice(0, REPLAYED_TOOL_RESULT_CHARS)}…[truncated]`
-      : rawOutput;
+  const output = replayedOutput(part);
 
   if (!input && !output) return null;
   return `[Earlier this conversation you called ${toolName}(${input}) and it returned: ${output || '(no output)'}]`;
@@ -2097,15 +2169,19 @@ function mapMessagePart(part: ChatMessagePart): ProcessedMessagePart {
   return { type: 'text' as const, text: String(part.text || '') };
 }
 
+function messageParts(msg: ChatMessage): ChatMessagePart[] | null {
+  return Array.isArray(msg.parts)
+    ? msg.parts
+    : Array.isArray(msg.content)
+      ? (msg.content as ChatMessagePart[])
+      : null;
+}
+
 // Maps client chat messages (parts arrays or plain strings) to CoreMessages.
 function toCoreMessages(messages: ChatMessage[]): LlmMessage[] {
   return messages.map((msg) => {
     const role = msg.role === 'assistant' ? 'assistant' : 'user';
-    const partsSource = Array.isArray(msg.parts)
-      ? msg.parts
-      : Array.isArray(msg.content)
-        ? (msg.content as ChatMessagePart[])
-        : null;
+    const partsSource = messageParts(msg);
 
     if (partsSource) {
       const parts = partsSource
@@ -2125,6 +2201,34 @@ function toCoreMessages(messages: ChatMessage[]): LlmMessage[] {
     }
     return { role, content: '' };
   });
+}
+
+// Like toCoreMessages, but an earlier reply holding a finished call to one of
+// Sparky's own tools sent this turn becomes the reply, the call and its result.
+// A provider's own tools (hosted web search) stay notes: the provider may not
+// accept its earlier calls back.
+async function toHistoryMessages(
+  messages: ChatMessage[],
+  tools: Record<string, Tool>,
+  activeToolNames: readonly string[] | undefined
+): Promise<LlmMessage[]> {
+  const sent = new Set(
+    (activeToolNames ?? Object.keys(tools)).filter(
+      (name) => tools[name]?.type !== 'provider'
+    )
+  );
+  const converted = await Promise.all(
+    messages.map((msg) => {
+      const parts = messageParts(msg);
+      return msg.role === 'assistant' &&
+        parts?.some((part) => isReplayedAsToolCall(part, sent))
+        ? (convertToModelMessages([
+            { role: 'assistant', parts: toReplayedUiParts(parts, sent) },
+          ]) as Promise<LlmMessage[]>)
+        : toCoreMessages([msg]);
+    })
+  );
+  return converted.flat();
 }
 
 /**
@@ -2613,7 +2717,11 @@ async function processChatMessage(
 
     // Map conversation history messages to CoreMessage format, then apply the
     // shared context-window controls (image strip, token budget, user-first).
-    const conversationMessages = toCoreMessages(messages);
+    const conversationMessages = await toHistoryMessages(
+      messages,
+      tools,
+      activeToolNames
+    );
     const llmMessages = buildLlmWindow(conversationMessages, toolProfile);
 
     refuseUnrenderableApprovals(tools, messages);
@@ -3533,8 +3641,10 @@ async function processChatMessageStream(
 
     // Map client messages to CoreMessage format, then apply the shared
     // context-window controls (image strip, token budget, user-first).
-    const conversationMessages = toCoreMessages(
-      continuation ? messages.slice(0, -1) : messages
+    const conversationMessages = await toHistoryMessages(
+      continuation ? messages.slice(0, -1) : messages,
+      tools,
+      activeToolNames
     );
     const llmMessages = [
       ...buildLlmWindow(conversationMessages, toolProfile),

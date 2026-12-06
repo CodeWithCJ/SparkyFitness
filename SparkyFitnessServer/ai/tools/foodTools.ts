@@ -43,7 +43,7 @@ import {
   normalizePortionUnit,
   type PortionVariant,
 } from '../../utils/foodPortionResolver.js';
-import { ERRORS, formatZodError } from './errors.js';
+import { ERRORS, formatZodError, toolError } from './errors.js';
 import {
   compactRecord,
   dayString,
@@ -65,7 +65,13 @@ import {
   manageFoodSchema,
   manageFoodInput,
   type ManageFoodInput,
+  FOOD_USAGE_WINDOW_DAYS,
+  foodSearchSortSchema,
+  usedOnlySchema,
 } from './schemas/food.js';
+import type { FoodUsageSort } from '../../models/food.js';
+import { MergeFoodsError } from '../../models/foodMerge.js';
+import type { DuplicateFoodRow } from '../../models/foodMerge.js';
 import { optionalDateSchema, uuidSchema } from './schemas/common.js';
 import { normalizeActionArgs, normalizeDayKeywords } from './dates.js';
 import {
@@ -95,6 +101,9 @@ const VALID_ACTIONS = [
   'log_water',
   'get_nutritional_summary',
   'get_water_history',
+  'list_frequent_foods',
+  'find_duplicate_foods',
+  'merge_foods',
 ];
 
 // Quick Add only skips *saving* a new food. Actions that log a food already in
@@ -456,6 +465,13 @@ function projectFoodItem(row: any) {
     variants: row.default_variant?.id
       ? [projectVariant(row.id, row.default_variant)]
       : [],
+    // Present only on usage-aware searches: 0/null when not logged.
+    ...(row.times_used !== undefined
+      ? {
+          times_used: Number(row.times_used) || 0,
+          last_used: (row.last_used as string | null) ?? null,
+        }
+      : {}),
   };
 }
 
@@ -801,18 +817,63 @@ function projectCatalogFood(row: any) {
   };
 }
 
+// Usage window for food search: the last `days` days of the profile's diary,
+// ending on the profile's own today.
+function usageWindow(today: string, days = FOOD_USAGE_WINDOW_DAYS) {
+  return { sinceDate: addDays(today, -(days - 1)), untilDate: today };
+}
+
+// A catalog row from getFoodsWithPagination, as far as the exact search
+// reads it; the rest goes to projectFoodItem untouched.
+type CatalogMatch = { id: string; name: string } & Record<string, unknown>;
+
+interface SearchUsageOptions {
+  sort: FoodUsageSort;
+  usedOnly: boolean;
+  today: string;
+}
+
+type FoodSearchResult = PaginatedResult<ReturnType<typeof projectFoodItem>> & {
+  // Matches logged in the usage window (usage-aware searches only).
+  used_count?: number;
+};
+
 // Internal food search mirroring MCP's searchFood: "broad" is a substring
-// match, "exact" a case-insensitive name-equality filter applied in the tool
-// layer over the server's substring search.
+// match, "exact" a case-insensitive name match. With `usage`, each food
+// carries the profile's times_used/last_used and results are ordered by
+// `usage.sort`, all in SQL; without it (name resolution) the exact match is
+// filtered here over the server's substring search and the order stays name
+// relevance.
 async function searchFoodInternal(
   userId: string,
   foodName: string,
   searchType: 'exact' | 'broad',
   limitArg?: number,
-  offsetArg?: number
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-): Promise<PaginatedResult<any>> {
+  offsetArg?: number,
+  usage?: SearchUsageOptions
+): Promise<FoodSearchResult> {
   const { limit, offset } = normalizePagination(limitArg, offsetArg);
+  if (usage) {
+    // Exact or broad, in SQL, so the name match and usage order apply to all
+    // of the profile's foods, not to a fetched window of them.
+    const result = await foodRepository.searchFoodsWithUsage(userId, {
+      searchTerm: foodName,
+      exactName: searchType === 'exact',
+      ...usageWindow(usage.today),
+      sort: usage.sort,
+      usedOnly: usage.usedOnly,
+      limit,
+      offset,
+    });
+    return {
+      ...buildPaginatedResult(
+        result.rows.map(projectFoodItem),
+        result.totalCount,
+        offset
+      ),
+      used_count: result.usedCount,
+    };
+  }
   if (searchType === 'exact') {
     const rows = await foodRepository.getFoodsWithPagination(
       foodName,
@@ -822,9 +883,8 @@ async function searchFoodInternal(
       0,
       null
     );
-    const matches = rows.filter(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (r: any) => String(r.name).toLowerCase() === foodName.toLowerCase()
+    const matches = (rows as CatalogMatch[]).filter(
+      (r) => String(r.name).toLowerCase() === foodName.toLowerCase()
     );
     return buildPaginatedResult(
       matches.slice(offset, offset + limit).map(projectFoodItem),
@@ -844,6 +904,75 @@ async function searchFoodInternal(
     foodRepository.countFoods(foodName, null, userId),
   ]);
   return buildPaginatedResult(rows.map(projectFoodItem), totalCount, offset);
+}
+
+// One food in a search_food / list_frequent_foods reply.
+function formatFoodSearchItem(
+  f: ReturnType<typeof projectFoodItem>,
+  days: number
+): string {
+  const v = f.variants[0];
+  let text = `**${f.name}**`;
+  if (f.brand) text += ` (${f.brand})`;
+  if (v) {
+    text += `\n  ${formatServing(v.serving_size, v.serving_unit)}: ${roundEnergy(v.calories)} kcal | P: ${roundNutrient(v.protein)}g | C: ${roundNutrient(v.carbs)}g | F: ${roundNutrient(v.fat)}g`;
+    if (v.source === 'ai_estimate') {
+      text += ` | AI estimate${v.ai_confidence ? ` (${v.ai_confidence} confidence)` : ''}`;
+    }
+  }
+  if (f.times_used !== undefined) {
+    text +=
+      f.times_used > 0
+        ? `\n  Logged ${f.times_used} time${f.times_used === 1 ? '' : 's'} in the last ${days} days, last on ${f.last_used}`
+        : `\n  Not logged in the last ${days} days`;
+  }
+  text += `\n  ID: ${f.id}`;
+  if (v) text += ` | Variant: ${v.id}`;
+  return text;
+}
+
+function formatDuplicateFoods(
+  rows: DuplicateFoodRow[],
+  truncated: boolean,
+  filtered: boolean
+) {
+  if (rows.length === 0 && !truncated) {
+    return filtered
+      ? 'No duplicate foods match that name. Call find_duplicate_foods without food_name to list all of them.'
+      : 'No duplicate foods found: none of your own foods share a name and brand.';
+  }
+  const groups = new Map<string, DuplicateFoodRow[]>();
+  for (const row of rows) {
+    const group = groups.get(row.group_key) ?? [];
+    group.push(row);
+    groups.set(row.group_key, group);
+  }
+  const blocks = [...groups.values()].map((group) => {
+    const head = group[0];
+    const lines = group.map((r) => {
+      let line = `- **${r.name}**${r.brand ? ` (${r.brand})` : ''}`;
+      if (r.calories !== null) {
+        line += ` — ${formatServing(r.serving_size, r.serving_unit)}: ${roundEnergy(r.calories)} kcal | P: ${roundNutrient(r.protein)}g | C: ${roundNutrient(r.carbs)}g | F: ${roundNutrient(r.fat)}g`;
+      }
+      line +=
+        r.times_used > 0
+          ? ` | logged ${r.times_used} time${r.times_used === 1 ? '' : 's'}, last on ${r.last_used}`
+          : ' | never logged';
+      if (r.barcode) line += ` | barcode ${r.barcode}`;
+      line += `\n  ID: ${r.id}`;
+      return line;
+    });
+    return `## ${head.name}${head.brand ? ` (${head.brand})` : ''}\n${lines.join('\n')}`;
+  });
+  let text = `# Possible duplicate foods (${groups.size} group${groups.size === 1 ? '' : 's'})\n\n${blocks.join('\n\n')}`;
+  if (truncated) {
+    text += filtered
+      ? '\n\nThere are more duplicates than fit; use a longer food_name to check the rest.'
+      : '\n\nThere are more duplicate groups than fit; pass food_name to check the rest.';
+  }
+  text +=
+    '\n\nSame name does not always mean same food: compare the nutrition, then ask the user which one to keep before calling merge_foods(keep_food_id, remove_food_ids).';
+  return text;
 }
 
 // Per-day nutrition totals with the user's energy-unit conversion applied —
@@ -1035,6 +1164,8 @@ const getFoodDetailsSchema = z.object({
 
 const searchFoodsSchema = foodPaginationSchema.extend({
   query: z.string().min(1),
+  sort: foodSearchSortSchema,
+  used_only: usedOnlySchema,
 });
 
 const recentFoodEntriesSchema = z.object({
@@ -1051,12 +1182,12 @@ export function buildFoodTools(userId: string, tz: string) {
       description: `Nutrition tracking: search food, log meals, create foods, manage diary.
 
 Actions:
-- search_food(food_name, search_type:"exact"|"broad", limit?, offset?) — an exact search with no hit lists up to 5 close matches, labelled as not exact.
+- search_food(food_name, search_type:"exact"|"broad", sort?, used_only?, limit?, offset?) — an exact search with no hit lists up to 5 close matches, labelled as not exact. Each food says how often and when the user last logged it in the last ${FOOD_USAGE_WINDOW_DAYS} days. The default sort "auto" puts close name matches the user logs most first; prefer those unless the user names another. sort: "relevance" (name match only), "most_used", "recent", "name". used_only:true returns only foods logged in that window.
 - lookup_food_nutrition(food_name, provider_type?) — the cascade lookup to run before create_food, except when the user gave the values or asked for an estimate (see create_food). Bypasses regular cascade to search specific provider (e.g. openfoodfacts, usda, yazio) if provider_type given. With provider_type "usda", send an exact food name unchanged when it has only letters, numbers, spaces, commas, periods, apostrophes and %, and no AND, OR or NOT in capitals. Otherwise wrap the whole name in double quotes and write any " inside it as \\" (USDA reads the other characters and those words as search syntax, so a lone / or unpaired " fails the search).
 - list_meal_types() — lists the user's built-in and custom meal types with IDs, names, and sort order.
 - log_food(quantity, meal_type_id?|meal_type?, food_name?|food_id?, unit?, entry_date?, variant_id?) — use meal_type_id for custom meal types; the legacy meal_type fallback accepts "breakfast"|"lunch"|"dinner"|"snacks". meal_type_id takes precedence when both are supplied. Provide food_name or food_id (an internal food UUID, never a lookup result's External ID); unit defaults to the food's serving unit, entry_date defaults to today. Works only for foods already in the database (source='internal'). When no food has that exact name it logs nothing and lists up to 5 close matches with their food_id; ask the user which one they meant before logging one.
 - log_external_food(food_name, meal_type_id?|meal_type?, quantity?, unit?, entry_date?, external_id?, provider_type?, is_quick_food?) — PREFERRED way to log an external lookup_food_nutrition match (usda/openfoodfacts/...): the server re-fetches the provider result, saves it with full nutrition, and logs it in one call. food_name is searched again, so with provider_type "usda" quote such a name as described under lookup_food_nutrition. quantity is in servings and defaults to 1. Set is_quick_food:true ONLY when the user explicitly asks to quick-add the food or not save it to their food list.
-- create_food(food_name, calories, protein, carbs, fat, brand?, barcode?, notes?, serving_size?, serving_unit?, quantity?, unit?, meal_type_id?, meal_type?, entry_date?, is_quick_food?, saturated_fat?, fiber?, sugar?, sodium?, caffeine_mg?, alcohol_g?, water_ml?, ...) — Run lookup_food_nutrition first, unless the user gave the values (for example from the label) or asked for an estimate of a home-made, restaurant or mixed meal. Use verified label/source values for custom foods, or an estimate only when the user explicitly requests one, and then set estimate_confidence (high|medium|low) so it is saved as an AI estimate; for external lookup matches use log_external_food instead. Set serving_unit (and serving_size; it defaults to 1 for serving, piece, slice, portion, unit, can, bottle, item, pack, packet, scoop and bar, to the count in a unit such as "250 ml", and to 100 otherwise, so give it for other countable units) to the serving the nutrients are for; quantity/unit is then only the amount logged, read like log_food when logging: no quantity logs one serving, no unit counts servings. Example, 380 kcal per piece and 2 eaten: {serving_size:1, serving_unit:"piece", quantity:2, unit:"piece"}. Without serving_unit, nutrients are per quantity × unit. Include meal_type_id (or legacy meal_type) + entry_date to also log the food in the same call. Include source-supported nutrients and omit unknown values; never replace unknown with zero. Set is_quick_food:true ONLY when the user explicitly asks to quick-add the food or not save it to their food list; it then requires meal_type_id (or meal_type) in the same call. Pass notes only when the user gave reference detail worth keeping on the food itself — how they order or prepare it, or a recipe; it is markdown, it is not a nutrition field, and you must never invent one.
+- create_food(food_name, calories, protein, carbs, fat, brand?, barcode?, notes?, serving_size?, serving_unit?, quantity?, unit?, meal_type_id?, meal_type?, entry_date?, is_quick_food?, saturated_fat?, fiber?, sugar?, sodium?, caffeine_mg?, alcohol_g?, water_ml?, ...) — Run lookup_food_nutrition first, unless the user gave the values (for example from the label) or asked for an estimate of a home-made, restaurant or mixed meal. Use verified label/source values for custom foods, or an estimate only when the user explicitly requests one, and then set estimate_confidence (high|medium|low) so it is saved as an AI estimate; for external lookup matches use log_external_food instead. Set serving_unit (and serving_size; it defaults to 1 for serving, piece, slice, portion, unit, can, bottle, item, pack, packet, scoop and bar, to the count in a unit such as "250 ml", and to 100 otherwise, so give it for other countable units) to the serving the nutrients are for; quantity/unit is then only the amount logged, read like log_food when logging: no quantity logs one serving, no unit counts servings. Example, 380 kcal per piece and 2 eaten: {serving_size:1, serving_unit:"piece", quantity:2, unit:"piece"}. Without serving_unit, nutrients are per quantity × unit. Include meal_type_id (or legacy meal_type) + entry_date to also log the food in the same call. Include source-supported nutrients and omit unknown values; never replace unknown with zero. Set is_quick_food:true ONLY when the user explicitly asks to quick-add the food or not save it to their food list; it then requires meal_type_id (or meal_type) in the same call. Pass notes only when the user gave reference detail worth keeping on the food itself — how they order or prepare it, or a recipe; it is markdown, it is not a nutrition field, and you must never invent one. Returns food_id, variant_id (when the food has one) and, when logged, entry_id; with a barcode the user already has, that existing food is reused unchanged, the reply says so, and its IDs are returned.
 - set_food_barcode(food_id, barcode) — updates product metadata only; it never changes variants or diary history.
 - update_food(food_id|food_name, new_name?, brand?) — renames a saved food or sets its brand. The food_id, variants and diary entries stay; past diary entries keep the name they were logged with. Owner-only.
 - search_meal(meal_name)
@@ -1071,7 +1202,10 @@ Actions:
 - save_as_meal_template(entry_date, meal_type_id?|meal_type?, meal_name, description?, notes?) — REQUIRES EXPLICIT action field. Saves diary entries for a given date and meal type as a reusable meal template. notes is an optional markdown reference note (e.g. a recipe) and is only set when the user supplied one.
 - log_water(amount_ml, entry_date)
 - get_nutritional_summary(start_date, end_date) — returns macro breakdown for a range of dates
-- get_water_history(start_date?, end_date?)`,
+- get_water_history(start_date?, end_date?)
+- list_frequent_foods(days?, limit?, offset?) — the saved foods the user logged most in the last days (default ${FOOD_USAGE_WINDOW_DAYS}), with counts and last date.
+- find_duplicate_foods(food_name?) — read-only: groups the user's own foods that share a name and brand (case, spaces and punctuation ignored), with nutrition and how often each was logged.
+- merge_foods(keep_food_id, remove_food_ids) — folds duplicates into keep_food_id: their servings, diary entries, meal templates, meal plans and plan templates, favorites, recipe import mappings, water containers and action tags move to it, and the duplicates are deleted. Refused for a food another account (a family member) logged, planned, saved or put on an action tag in their own account. Their notes, photos and provider links are not kept. Up to 20 ids. Own, non-public foods only; not in a family member's account. Logged entries keep their stored nutrition. No undo: show the user what will be merged and get a yes first.`,
       inputSchema: manageFoodInput,
       execute: async (rawArgs) => {
         const normalized = normalizeActionArgs(
@@ -1324,18 +1458,26 @@ Actions:
         try {
           switch (args.action) {
             case 'search_food': {
+              const sort = args.sort ?? 'auto';
+              const usedOnly = args.used_only === true;
               const result = await searchFoodInternal(
                 userId,
                 args.food_name,
                 args.search_type,
                 args.limit,
-                args.offset
+                args.offset,
+                { sort, usedOnly, today: todayInZone(tz) }
               );
               if (
                 args.search_type === 'exact' &&
                 !args.offset &&
                 result.total_count === 0
               ) {
+                // With used_only an empty result only means none was logged
+                // lately; saying no food has the name would invite a duplicate.
+                if (usedOnly) {
+                  return `No food named exactly "${args.food_name}" was logged in the last ${FOOD_USAGE_WINDOW_DAYS} days. Search again without used_only to see every food with that name.`;
+                }
                 const close = await findCloseFoodMatches(
                   userId,
                   args.food_name,
@@ -1345,29 +1487,148 @@ Actions:
                   return `No food is named exactly "${args.food_name}". Close matches (not exact):\n${formatCloseMatches(close)}\nAsk the user whether one of them is the food meant before using its food_id.`;
                 }
               }
-              return formatList(
+              const days = FOOD_USAGE_WINDOW_DAYS;
+              if (usedOnly && result.total_count === 0 && !args.offset) {
+                return `No food matching "${args.food_name}" was logged in the last ${days} days. Search again without used_only to see every matching food.`;
+              }
+              const title = `Food Search: "${args.food_name}" (${args.search_type}, sort: ${sort}${usedOnly ? ', logged foods only' : ''}; usage = last ${days} days)`;
+              let text = formatList(
                 result.data,
-                `Food Search: "${args.food_name}" (${args.search_type})`,
-                (f: ReturnType<typeof projectFoodItem>) => {
-                  const v = f.variants[0];
-                  let text = `**${f.name}**`;
-                  if (f.brand) text += ` (${f.brand})`;
-                  if (v) {
-                    text += `\n  ${formatServing(v.serving_size, v.serving_unit)}: ${roundEnergy(v.calories)} kcal | P: ${roundNutrient(v.protein)}g | C: ${roundNutrient(v.carbs)}g | F: ${roundNutrient(v.fat)}g`;
-                    if (v.source === 'ai_estimate') {
-                      text += ` | AI estimate${v.ai_confidence ? ` (${v.ai_confidence} confidence)` : ''}`;
-                    }
-                  }
-                  text += `\n  ID: ${f.id}`;
-                  if (v) text += ` | Variant: ${v.id}`;
-                  return text;
-                },
+                title,
+                (f: ReturnType<typeof projectFoodItem>) =>
+                  formatFoodSearchItem(f, days),
                 {
                   total_count: result.total_count,
                   has_more: result.has_more,
                   next_offset: result.next_offset,
                 }
               );
+              const used = result.used_count ?? 0;
+              if (
+                sort === 'auto' &&
+                !usedOnly &&
+                used > 0 &&
+                used < result.total_count
+              ) {
+                // After the heading, which holds the user's search text.
+                const cut = text.indexOf('\n\n', title.length) + 2;
+                text = `${text.slice(0, cut)}${used} of ${result.total_count} matches were logged in the last ${days} days; prefer those unless the user names another.\n\n${text.slice(cut)}`;
+              }
+              return text;
+            }
+
+            case 'list_frequent_foods': {
+              const days = args.days ?? FOOD_USAGE_WINDOW_DAYS;
+              const { limit, offset } = normalizePagination(
+                args.limit,
+                args.offset
+              );
+              const result = await foodRepository.searchFoodsWithUsage(userId, {
+                searchTerm: null,
+                ...usageWindow(todayInZone(tz), days),
+                sort: 'most_used',
+                usedOnly: true,
+                limit,
+                offset,
+              });
+              const page = buildPaginatedResult(
+                result.rows.map(projectFoodItem),
+                result.totalCount,
+                offset
+              );
+              return formatList(
+                page.data,
+                `Most logged foods, last ${days} days`,
+                (f: ReturnType<typeof projectFoodItem>) =>
+                  formatFoodSearchItem(f, days),
+                {
+                  total_count: page.total_count,
+                  has_more: page.has_more,
+                  next_offset: page.next_offset,
+                }
+              );
+            }
+
+            case 'find_duplicate_foods': {
+              const maxRows = 200;
+              const { rows, truncated } =
+                await foodRepository.findDuplicateFoods(
+                  userId,
+                  args.food_name,
+                  maxRows
+                );
+              return formatDuplicateFoods(
+                rows,
+                truncated,
+                !!args.food_name?.trim()
+              );
+            }
+
+            case 'merge_foods': {
+              // Only the account owner may merge: row-level security would
+              // also let a delegate write the owner's rows, and the merge
+              // deletes foods, as with other owner-level changes.
+              if (actorUserIdFor(userId) !== userId) {
+                return ERRORS.OWN_ACCOUNT_ONLY();
+              }
+              try {
+                const merged = await foodRepository.mergeFoods(
+                  userId,
+                  args.keep_food_id,
+                  args.remove_food_ids
+                );
+                const count = (n: number, one: string, many: string) =>
+                  `${n} ${n === 1 ? one : many}`;
+                const moved = (
+                  [
+                    [
+                      merged.moved_diary_entries,
+                      'diary entry',
+                      'diary entries',
+                    ],
+                    [merged.moved_variants, 'serving', 'servings'],
+                    [merged.moved_meal_items, 'meal item', 'meal items'],
+                    [
+                      merged.moved_meal_plan_items,
+                      'meal plan item',
+                      'meal plan items',
+                    ],
+                    [
+                      merged.moved_meal_plan_template_items,
+                      'meal plan template item',
+                      'meal plan template items',
+                    ],
+                    [merged.moved_favorites, 'favorite', 'favorites'],
+                    [
+                      merged.moved_recipe_mappings,
+                      'recipe import mapping',
+                      'recipe import mappings',
+                    ],
+                    [
+                      merged.moved_water_containers,
+                      'water container',
+                      'water containers',
+                    ],
+                    [merged.moved_action_tags, 'action tag', 'action tags'],
+                  ] as const
+                )
+                  .filter(([n]) => n > 0)
+                  .map(([n, one, many]) => count(n, one, many));
+                const removed = merged.removed_food_ids.length;
+                return formatConfirmation(
+                  `Merged ${count(removed, 'food', 'foods')} into ${merged.keep_food_id} and deleted ${removed === 1 ? 'it' : 'them'}.${moved.length > 0 ? ` Moved to the kept food: ${moved.join(', ')}.` : ` Nothing referenced ${removed === 1 ? 'it' : 'them'}.`}${merged.barcode_copied ? ` The kept food took over ${removed === 1 ? 'its' : 'their'} barcode.` : ''} Logged diary entries keep their stored name and nutrition.`
+                );
+              } catch (error) {
+                if (error instanceof MergeFoodsError) {
+                  if (error.code === 'NOT_FOUND' || error.code === 'BUSY') {
+                    return toolError(error.code, error.message);
+                  }
+                  return error.code === 'FORBIDDEN'
+                    ? ERRORS.FORBIDDEN(error.message)
+                    : ERRORS.VALIDATION(error.message);
+                }
+                throw error;
+              }
             }
 
             case 'list_meal_types': {
@@ -2142,6 +2403,11 @@ Actions:
               }
               const rawFoodName = args.food_name?.trim() || 'Food';
               const notes = args.notes ?? null;
+              // createFood hands back the user's food with this barcode as it
+              // is, so look it up first to tell the model which it got.
+              const barcodeFood = args.barcode
+                ? await foodRepository.findFoodByBarcode(args.barcode, userId)
+                : null;
               const food = await foodCoreService.createFood(userId, {
                 user_id: userId,
                 name: rawFoodName,
@@ -2182,10 +2448,16 @@ Actions:
                   : {}),
               });
               const v = food.default_variant;
-              let msg = `Food "${food.name}" created with ${roundEnergy(v?.calories || 0)} kcal per ${formatServing(v?.serving_size || 100, v?.serving_unit || 'g')}.`;
+              const reused = !!barcodeFood && barcodeFood.id === food?.id;
+              const perServing = `${roundEnergy(v?.calories || 0)} kcal per ${formatServing(v?.serving_size || 100, v?.serving_unit || 'g')}`;
+              let msg = reused
+                ? `Food "${food.name}" already exists with that barcode and was reused as it is (${perServing}); the values you sent were not saved.`
+                : `Food "${food.name}" created with ${perServing}.`;
+              const ids = food?.id ? [`food_id: ${food.id}`] : [];
+              if (v?.id) ids.push(`variant_id: ${v.id}`);
               if (mealType) {
                 const entryDate = args.entry_date || todayInZone(tz);
-                await foodEntryService.createFoodEntry(
+                const entry = await foodEntryService.createFoodEntry(
                   userId,
                   actorUserIdFor(userId),
                   {
@@ -2207,8 +2479,9 @@ Actions:
                 msg += usesServingFields
                   ? ` Also logged ${loggedQuantity} ${loggedUnit} to ${mealType.name} for ${entryDate}.`
                   : ` Also logged to ${mealType.name} for ${entryDate}.`;
+                if (entry?.id) ids.push(`entry_id: ${entry.id}`);
               }
-              if (args.is_quick_food) {
+              if (args.is_quick_food && !reused) {
                 msg +=
                   ' Saved as Quick Add — hidden from your food list and search.';
               }
@@ -2219,7 +2492,9 @@ Actions:
                   ? ` The food is an AI estimate (${v.ai_confidence} confidence).`
                   : ' The food is an AI estimate.';
               }
-              return formatConfirmation(msg);
+              return formatConfirmation(
+                ids.length > 0 ? `${msg}\n${ids.join(', ')}` : msg
+              );
             }
 
             case 'search_meal': {
@@ -3320,7 +3595,7 @@ Actions:
     }),
 
     sparky_search_foods: tool({
-      description: 'Searches foods by name for the authenticated user.',
+      description: `Searches foods by name for the authenticated user. Each food carries times_used and last_used: how often and when the user last logged it in the last ${FOOD_USAGE_WINDOW_DAYS} days (0/null if not). By default close name matches the user logs most come first; prefer those unless the user names another.`,
       inputSchema: searchFoodsSchema,
       execute: async (rawArgs) => {
         const parsed = searchFoodsSchema.safeParse(
@@ -3334,23 +3609,29 @@ Actions:
             parsed.data.limit,
             parsed.data.offset
           );
-          const [rows, totalCount] = await Promise.all([
-            foodRepository.getFoodsWithPagination(
-              parsed.data.query,
-              null,
-              userId,
-              limit,
-              offset,
-              null
-            ),
-            foodRepository.countFoods(parsed.data.query, null, userId),
-          ]);
+          const result = await foodRepository.searchFoodsWithUsage(userId, {
+            searchTerm: parsed.data.query,
+            ...usageWindow(todayInZone(tz)),
+            sort: parsed.data.sort ?? 'auto',
+            usedOnly: parsed.data.used_only === true,
+            limit,
+            offset,
+          });
           const data = buildPaginatedResult(
-            rows.map(projectCatalogFood),
-            totalCount,
+            result.rows.map((row) => ({
+              ...projectCatalogFood(row),
+              // Explicit 0/null: compactRecord drops a null last_used.
+              times_used: Number(row.times_used) || 0,
+              last_used: row.last_used ?? null,
+            })),
+            result.totalCount,
             offset
           );
-          return formatJsonResult(data);
+          return formatJsonResult({
+            ...data,
+            usage_window_days: FOOD_USAGE_WINDOW_DAYS,
+            used_count: result.usedCount,
+          });
         } catch (error) {
           log('error', '[Food Tool] sparky_search_foods error:', error);
           if (error instanceof Error && error.message.includes('not found')) {

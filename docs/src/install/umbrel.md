@@ -20,7 +20,7 @@ anyone else.
 
 | Setting | Value on Umbrel |
 | --- | --- |
-| App URL | `http://umbrel.local:3019` (also reachable over `https://`) |
+| App URL | `http://umbrel.local:3023` (also reachable over `https://`) |
 | Database | Bundled PostgreSQL 18, no setup needed |
 | Secrets | Derived from the device seed; never regenerated |
 | Data | `~/umbrel/app-data/sparkyfitness/data/` (database, uploads, backups) |
@@ -36,7 +36,7 @@ settings does.
 SparkyFitness manages its own accounts and two-factor authentication, so this
 package turns Umbrel's login screen **off** for the whole app
 (`PROXY_AUTH_ADD: "false"`) rather than layering the two. Anyone who can reach
-your Umbrel on port 3019 reaches the SparkyFitness sign-in page directly, the
+your Umbrel on port 3023 reaches the SparkyFitness sign-in page directly, the
 same as any other deployment of SparkyFitness — Umbrel's device password is not
 a second gate in front of it.
 
@@ -53,7 +53,7 @@ and pregnancy uploads are the exception; those subtrees are blocked outright.
 
 ### Connecting the mobile app
 
-Use **`https://umbrel.local:3019`**, or `https://<your-Umbrel-LAN-IP>:3019`.
+Use **`https://umbrel.local:3023`**, or `https://<your-Umbrel-LAN-IP>:3023`.
 
 Release builds of the mobile app reject a plain-HTTP server, because HTTPS is
 required to register passkeys, use the camera, and satisfy Apple Health and

@@ -37,6 +37,7 @@ import {
   resolveAddMenuCards,
   rowKeys,
 } from '../utils/addMenu';
+import { useSideInsets } from '../hooks/useVerticalBar';
 
 export interface AddSheetRef {
   present: (options?: { initialMenu?: 'exercise' }) => void;
@@ -111,6 +112,13 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     // The camera cutout and status icons sit in the safe area on the Duo's
     // folded and unfolded-portrait poses; keep the sheet clear of them.
     const sheetInsets = useSafeAreaInsets();
+    const side = useSideInsets();
+    // Without a vertical bar the side insets are a notch: keep the content
+    // clear of it as before. Beside a bar the sheet itself moves instead.
+    const notchPadding =
+      side.left + side.right === 0
+        ? { paddingLeft: sheetInsets.left, paddingRight: sheetInsets.right }
+        : undefined;
     const isDismissingRef = useRef(false);
     const isOpenRef = useRef(false);
     const isPresentingRef = useRef(false);
@@ -438,7 +446,10 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
             color={isAccent ? accentPrimary : textSecondary}
           />
           <Text
-            className="text-text-primary text-base font-medium ml-2"
+            className="text-text-primary text-base font-medium ml-2 shrink"
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
             style={isAccent ? { color: accentPrimary } : undefined}
           >
             {def.label}
@@ -656,6 +667,10 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         ref={bottomSheetRef}
         enableDynamicSizing
         topInset={sheetInsets.top}
+        style={{
+          marginLeft: side.left,
+          marginRight: side.right,
+        }}
         backdropComponent={renderBackdrop}
         backgroundStyle={{ backgroundColor: surfaceBg }}
         handleIndicatorStyle={{ backgroundColor: textMuted }}
@@ -663,13 +678,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         onChange={handleChange}
         onDismiss={handleDismiss}
       >
-        <BottomSheetView
-          className="pb-safe-or-5 px-2.5"
-          style={{
-            paddingLeft: sheetInsets.left,
-            paddingRight: sheetInsets.right,
-          }}
-        >
+        <BottomSheetView className="pb-safe-or-5 px-2.5" style={notchPadding}>
           {showExerciseMenu ? (
             <>
               <View className="flex-row items-center justify-between px-3 pt-1 pb-3">

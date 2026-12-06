@@ -1,7 +1,9 @@
 import * as Notifications from 'expo-notifications';
+import { Platform } from 'react-native';
 
 import { reconcileOralCareReminders } from '../../src/services/oralCareReminderService';
 import { hasNotificationPermission } from '../../src/services/notifications';
+import { __resetAlarmRearmForTests } from '../../src/services/reminderRearm';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 
 jest.mock('../../src/services/notifications', () => ({
@@ -37,6 +39,12 @@ const scheduled = (identifier: string, data: Record<string, unknown>) =>
 const brushing = (time: string, language = i18n.resolvedLanguage) =>
   scheduled(`oral_care_${time}`, { kind: 'oral-care', time, language });
 
+const setPlatform = (os: 'android' | 'ios') =>
+  Object.defineProperty(Platform, 'OS', {
+    get: () => os,
+    configurable: true,
+  });
+
 describe('reconcileOralCareReminders', () => {
   beforeAll(async () => {
     await initializeI18n('en');
@@ -47,6 +55,8 @@ describe('reconcileOralCareReminders', () => {
     mockHasPermission.mockResolvedValue(true);
     mockGetPresented.mockResolvedValue([]);
     mockGetAllScheduled.mockResolvedValue([]);
+    __resetAlarmRearmForTests();
+    setPlatform('ios');
   });
 
   it('cancels, then schedules one reminder a day per time', async () => {
@@ -177,6 +187,59 @@ describe('reconcileOralCareReminders', () => {
 
       expect(mockCancel).toHaveBeenCalled();
       expect(mockSchedule).toHaveBeenCalledTimes(2);
+    });
+
+    // Android drops a force-stopped app's alarms but keeps listing the
+    // requests, so a list that looks current proves nothing (#3738).
+    it('rewrites a list that looks current in the first pass of an Android process, then skips', async () => {
+      setPlatform('android');
+      mockGetAllScheduled.mockResolvedValue([
+        brushing('21:15'),
+        brushing('07:30'),
+      ]);
+      const plan = {
+        mode: 'on',
+        times: ['07:30', '21:15'],
+        skipWhenCurrent: true,
+      } as const;
+
+      await reconcileOralCareReminders(plan);
+      expect(mockCancel).toHaveBeenCalled();
+      expect(mockSchedule).toHaveBeenCalledTimes(2);
+
+      mockCancel.mockClear();
+      mockSchedule.mockClear();
+      await reconcileOralCareReminders(plan);
+      expect(mockCancel).not.toHaveBeenCalled();
+      expect(mockSchedule).not.toHaveBeenCalled();
+    });
+
+    it('still skips a current list on iOS', async () => {
+      setPlatform('ios');
+      mockGetAllScheduled.mockResolvedValue([brushing('07:30')]);
+      await reconcileOralCareReminders({
+        mode: 'on',
+        times: ['07:30'],
+        skipWhenCurrent: true,
+      });
+      expect(mockCancel).not.toHaveBeenCalled();
+      expect(mockSchedule).not.toHaveBeenCalled();
+    });
+
+    it('does not count a pass without notification permission as re-armed', async () => {
+      setPlatform('android');
+      mockGetAllScheduled.mockResolvedValue([brushing('07:30')]);
+      const plan = {
+        mode: 'on',
+        times: ['07:30'],
+        skipWhenCurrent: true,
+      } as const;
+      mockHasPermission.mockResolvedValueOnce(false);
+      await reconcileOralCareReminders(plan);
+      expect(mockSchedule).not.toHaveBeenCalled();
+
+      await reconcileOralCareReminders(plan);
+      expect(mockSchedule).toHaveBeenCalledTimes(1);
     });
 
     it('still cancels when off', async () => {

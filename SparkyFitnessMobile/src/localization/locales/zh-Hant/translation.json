@@ -41,7 +41,13 @@
       "invalidNumber": "無效數字",
       "invalidNumberMessage": "請為規格和劑量輸入有效的數值。",
       "updateFailed": "更新藥物失敗：{{error}}",
-      "createFailed": "建立藥物失敗：{{error}}"
+      "createFailed": "建立藥物失敗：{{error}}",
+      "scheduleAndFrequency": "時間表與時段",
+      "scheduleHint": "設定此藥物在一天中服用的頻率與時間。",
+      "doseOverride": "劑量",
+      "addTimeSlot": "新增另一個時間",
+      "removeTimeSlot": "移除時段 {{index}}",
+      "calculatedTotalDose": "每次總劑量：{{amount}} {{unit}}"
     },
     "detail": {
       "deleteTitle": "刪除藥物",
@@ -497,6 +503,14 @@
       "saved": "劑量已更新",
       "saveFailed": "儲存失敗：{{error}}",
       "site": "注射部位"
+    },
+    "frequency": {
+      "onceDaily": "每日一次",
+      "bid": "每日兩次（BID）",
+      "tid": "每日三次（TID）",
+      "qid": "每日四次（QID）",
+      "prn": "需要時服用",
+      "custom": "自訂"
     }
   },
   "common": {
@@ -1414,7 +1428,13 @@
       "rampDown": "減少",
       "rampAmountLabel": "每組增加的重量（{{unit}}）",
       "rampPlaceholder": "關閉（{{unit}}）",
-      "rampHint": "同一場訓練中，第一組之後的每組正式組會自動預填加重（或減輕）這個量。暖身組與降重組會略過。"
+      "rampHint": "同一場訓練中，第一組之後的每組正式組會自動預填加重（或減輕）這個量。暖身組與降重組會略過。",
+      "deloadAfterMisses": "減載前的未達標次數",
+      "deloadPercent": "減載 %",
+      "amrapBonusReps": "AMRAP 額外次數門檻",
+      "amrapBonusMultiplier": "加幅倍數",
+      "optionOff": "關閉",
+      "failureHint": "一次未達目標會維持重量；當連續未達目標次數超過上限，下一次會按減載 % 降重（留空為 10%）。最後一組做 AMRAP（或力竭）且達到額外次數，會將下次加幅乘以倍數（留空為 2×）。"
     },
     "failedToDeleteWorkout": "無法從日誌中刪除已放棄的訓練時段。",
     "now": {
@@ -1437,7 +1457,8 @@
         "pauseLabel": "暫停 {{name}} 動畫",
         "playLabel": "播放 {{name}} 動畫",
         "openFullScreen": "以全螢幕檢視 {{name}} 圖片",
-        "openFullScreenHint": "開啟圖片以便放大檢視"
+        "openFullScreenHint": "開啟圖片以便放大檢視",
+        "expandFullScreen": "全螢幕開啟 {{name}} 圖片"
       },
       "sets": {
         "weightHeader": "重量（{{unit}}）",
@@ -1453,7 +1474,9 @@
         "label": "第 {{number}} 個動作，共 {{total}} 個，{{name}}，{{status}}",
         "done": "已完成",
         "inProgress": "進行中",
-        "todo": "尚未開始"
+        "todo": "尚未開始",
+        "add": "新增",
+        "addExercise": "新增動作"
       },
       "plan": "計畫：{{sets}} × {{reps}}",
       "lastTime": "上次：{{sets}}",
@@ -1461,7 +1484,178 @@
       "next": "下一個",
       "previousLabel": "上一個動作，{{name}}",
       "nextLabel": "下一個動作，{{name}}",
-      "backToCurrent": "回到目前"
+      "backToCurrent": "回到目前",
+      "header": {
+        "position": "動作 {{position}}／{{total}}",
+        "list": "動作清單",
+        "heartRate": "心率 {{bpm}} bpm",
+        "calories": "能量 {{value}} {{unit}}"
+      },
+      "now": {
+        "label": "目前 · {{name}}",
+        "set": "第 {{number}}／{{total}} 組",
+        "tapBack": "點選：返回",
+        "a11y": "返回目前動作"
+      },
+      "preview": {
+        "set": "組",
+        "prev": "上次",
+        "reps": "次數",
+        "doNow": "立即做",
+        "doNowLabel": "立即做 {{name}}",
+        "doNowHeld": "需先完成或取消目前的計時"
+      },
+      "superset": {
+        "title": "超級組 {{letter}}",
+        "summary_other": "{{count}} 輪 · {{order}}，{{last}} 後休息",
+        "then": "然後",
+        "round": "第 {{round}} 輪 · {{badge}}",
+        "prev": "上次 {{value}}",
+        "log": "記錄本組",
+        "logGoTo": "記錄本組 · 前往 {{badge}}",
+        "seconds": "秒",
+        "addRound": "新增一輪",
+        "matchRounds_other": "將組數配合 {{count}} 輪",
+        "done": "超級組完成"
+      },
+      "hero": {
+        "label": "第 {{setNumber}}／{{total}} 組",
+        "setNumber": "第 {{setNumber}} 組",
+        "typedSet": "第 {{letter}} 組",
+        "fill": "上次 {{value}}",
+        "fillLabel": "用 {{value}} 填第 {{setNumber}} 組",
+        "planReps_other": "計畫 {{count}} 次",
+        "logSet": "記錄本組"
+      },
+      "plates": {
+        "perSide": "每邊：",
+        "onBar": "裝在 {{bar}} {{unit}} 的槓鈴上",
+        "nearest": "最接近 {{weight}} {{unit}}",
+        "perSideLower": "每邊",
+        "calculator": "槓片計算器"
+      },
+      "planShort": "計畫 {{sets}} × {{reps}}",
+      "lastTimeShort": "上次 {{sets}}",
+      "bestLabel": "最佳",
+      "rest": {
+        "skip": "跳過休息",
+        "next": "下一組：{{value}}",
+        "pausedTarget": "休息暫停 · 目標 {{time}}",
+        "labelTarget": "休息 · 目標 {{time}}",
+        "minus15": "−15 秒",
+        "plus15": "+15 秒",
+        "resumeButton": "繼續",
+        "pauseButton": "暫停",
+        "skipShort": "跳過"
+      },
+      "hold": {
+        "startNow": "立即開始計時",
+        "end": "結束計時並記錄本組",
+        "getReady": "準備",
+        "holding": "保持中",
+        "plan": "計畫 {{time}}",
+        "left": "剩",
+        "held": "已保持",
+        "startNowButton": "立即開始",
+        "cancel": "取消",
+        "endButton": "結束計時",
+        "setNumber": "第 {{number}} 組",
+        "ready": "準備好",
+        "planWord": "計畫",
+        "stopwatch": "計時器",
+        "timeSeconds": "時間（秒）",
+        "timeInput": "保持時間（秒）",
+        "decreaseTime": "減少保持時間",
+        "increaseTime": "增加保持時間",
+        "startHold": "開始計時",
+        "startsInShort": "幾秒後開始",
+        "pastPlan": "超出計畫",
+        "cap": "上限 {{time}}",
+        "overPlan": "超出計畫",
+        "logs": "記錄 {{time}}"
+      },
+      "exercises": {
+        "title": "動作",
+        "add": "新增動作",
+        "undo": "撤銷本組",
+        "back": "返回運動",
+        "end": "結束運動",
+        "superset": "超級組",
+        "supersetHeader": "超級組",
+        "supersetMember": "超級組 {{badge}}",
+        "setsProgress": "{{done}}／{{total}} 組"
+      },
+      "setOptions": {
+        "title": "第 {{number}} 組選項",
+        "metricColumn": "指標欄",
+        "metricHint": "訓練量、1RM 與 10RM 皆由重量與次數計算得出。",
+        "volume": "訓練量",
+        "e1rm": "1RM",
+        "tenrm": "10RM"
+      },
+      "menu": {
+        "viewHint": "說明與歷史紀錄",
+        "restTimer": "休息計時 · {{duration}}",
+        "warmupsHint": "依您的正式組重量計算"
+      },
+      "setTypes": {
+        "title": "組別類型",
+        "link": "這些類型是什麼意思？",
+        "intro": "點選組號即可變更類型。只有正式組才會有編號。",
+        "normal": "正式組。會編為 1、2、3，漸進超負荷即以此組計算。",
+        "warmup": "正式組之前的熱身組。沒有編號，不計漸進。",
+        "drop": "正式組之後立即做的遞減組。選單中「新增 {{sets}} 組遞減組」會每次降 {{percent}}% 新增 {{sets}} 組。",
+        "failure": "做到力竭的一組。標記 F，沒有編號。",
+        "inTheTable": "表格中",
+        "colSet": "組",
+        "colPrev": "上次",
+        "colReps": "次數",
+        "colVolume": "訓練量"
+      },
+      "effort": {
+        "maxEffort": "極限",
+        "noneLeft": "完全沒有餘力",
+        "repsLeft_other": "還剩 {{count}} 次",
+        "scaleRpe": "與 RPE 同一尺度，1 至 10",
+        "scaleRir": "儲備次數，0 至 5",
+        "question": "這一組有多吃力？",
+        "questionHold": "這次計時有多吃力？",
+        "questionCardio": "剛才有多吃力？",
+        "easy": "輕鬆",
+        "max": "極限",
+        "lower": "降低",
+        "higher": "提高",
+        "skip": "跳過",
+        "save": "儲存",
+        "rest": "休息 {{time}}",
+        "footer": "僅在開啟「詢問努力程度」時顯示。記錄本組時休息已開始計時。"
+      },
+      "pr": {
+        "label": "個人最佳紀錄",
+        "title": "新的個人最佳！",
+        "over": "比您先前最佳的 {{previous}} 多出 {{gain}}",
+        "continue": "繼續 · {{seconds}} 秒",
+        "autoClose": "約 5 秒後自動關閉"
+      },
+      "settings": {
+        "title": "運動設定",
+        "askEffortSubtitle": "在這裡與手錶記錄本組後都會顯示努力程度表（與手錶設定為同一開關）。休息仍在記錄本組時開始。指標欄在組別表格中選擇。",
+        "restTimer": "休息計時",
+        "restTimerSubtitle": "預設長度。休息列上有 ±15 秒按鈕。",
+        "restShorter": "縮短預設休息",
+        "restLonger": "延長預設休息",
+        "nowCard": "「目前」橫幅",
+        "nowCardSubtitle": "僅在您查看另一個動作時顯示。點選即可返回目前動作。",
+        "largeImage": "第一組前顯示大圖",
+        "largeImageSubtitle": "第 1 組前以大型圖片顯示示範，之後縮成縮圖。隨時點選圖片即可放大。",
+        "holdAtZero": "計時歸零時",
+        "holdAtZeroSubtitle": "繼續做：計時越過零後持續計上，可保持更久；點選即可結束，或達計畫時間兩倍時自動停止（45 秒計畫會在 1:30 停止）。歸零時記錄：計時立即結束，並以計畫時間記錄。",
+        "holdKeep": "繼續做",
+        "holdLog": "歸零時記錄",
+        "previousValues": "上次數值",
+        "previousValuesSubtitle": "表格每一列僅顯示一次。",
+        "footnote": "一屏一個動作。頂部的橫條用來切換動作。"
+      }
     }
   },
   "addSheet": {
@@ -1598,7 +1792,9 @@
       "labResults": "檢驗結果",
       "labResultsSubtitle": "抽血檢驗與其他指標隨時間變化",
       "challenges": "挑戰",
-      "challengesSubtitle": "與朋友家人一起玩群組排行榜"
+      "challengesSubtitle": "與朋友家人一起玩群組排行榜",
+      "bloodPressure": "血壓",
+      "bloodPressureSubtitle": "讀數、平均值與趨勢"
     },
     "sleep": "睡眠",
     "healthTrendsSettings": "健康趨勢",
@@ -1659,7 +1855,10 @@
     "labResults": "檢驗結果",
     "labResultDetail": "檢驗結果",
     "labResultAdd": "新增檢驗結果",
-    "labReportImport": "匯入報告"
+    "labReportImport": "匯入報告",
+    "bloodPressure": "血壓",
+    "bloodPressureAdd": "新增讀數",
+    "bloodPressureEdit": "編輯讀數"
   },
   "healthCategories": {
     "Common": "常用",
@@ -1851,7 +2050,8 @@
     "logDrinkFailed": "無法記錄該飲品",
     "exerciseStatistics": "統計",
     "reportsLink": "報告",
-    "ofCaloriesWithUnit": "共 {{value}} {{unit}}"
+    "ofCaloriesWithUnit": "共 {{value}} {{unit}}",
+    "customAmount": "自訂數量"
   },
   "syncScreen": {
     "healthConnectSettings": "Health Connect 設定",
@@ -2290,15 +2490,8 @@
     "plannedPlaceholdersAccessibility": "以計畫值作為提示",
     "treadmillStride": "跑步機與步幅",
     "treadmillStrideSubtitle": "檢視並設定用於推估室內距離的步幅，並校正讀數偏長或偏短的跑步機。",
-    "nowCard": "「現在」卡片",
-    "nowCardSubtitle": "將現在要做的組釘在動作清單上方：大字顯示的目標、動作照片、接下來項目，以及「更換」以先做另一個動作。",
-    "workoutView": "運動檢視",
-    "workoutViewSubtitle": "「清單」以單一可捲動清單顯示所有動作；「專注」一次顯示一個動作，搭配大張照片卡。",
-    "workoutViewGuidedSubtitle": "引導式運動一律使用清單。關閉引導模式時才會套用「專注」。",
-    "workoutViewList": "清單",
-    "workoutViewFocus": "專注",
     "focusMedia": "動作照片",
-    "focusMediaSubtitle": "以大型照片卡或小縮圖開啟專注檢視。運動期間也可以變更。",
+    "focusMediaSubtitle": "以大型圖片或小縮圖顯示動作照片。運動途中均可更改。",
     "focusMediaLarge": "大",
     "focusMediaSmall": "小"
   },
@@ -3493,9 +3686,7 @@
       "caloriesOutValue": "255",
       "eightAm": "上午 8:00",
       "eyebrow": "iOS 26",
-      "offlinePush": "推日",
       "offlineBadge": "離線",
-      "offlineSets": "已記錄 12 組",
       "offlineWaiting": "等待上傳",
       "zoneTwoBase": "Zone 2 基礎",
       "weekThree": "第 3 週",
@@ -3536,7 +3727,13 @@
       "deskTag": "桌上標籤",
       "tapped": "已輕觸",
       "tagWater": "飲水 • 500 mL",
-      "logged": "已記錄"
+      "logged": "已記錄",
+      "offlineQueueItems": "1 個運動、2 樣食物、1 杯飲品",
+      "offlineQueueAction": "立即上傳",
+      "certificateTitle": "用戶端憑證",
+      "certificateBadge": "實驗性",
+      "certificateInstalled": "憑證已安裝",
+      "certificateExpires": "2028 年到期"
     },
     "features": {
       "medications": {
@@ -3579,9 +3776,9 @@
         "cta": "試試看"
       },
       "offlineWorkouts": {
-        "eyebrow": "離線運動",
-        "headline": "沒有訊號也能訓練",
-        "body": "即使無法連線伺服器，仍可開始、記錄與完成運動。紀錄會保存在您的手機，恢復連線後自動上傳。在動作庫長按動作，也可連同照片一併離線保存。",
+        "eyebrow": "離線",
+        "headline": "運動、食物與水分離線皆可使用",
+        "body": "即使無法連線伺服器，也能開始、記錄並完成運動，或記錄食物與飲品。所有資料會保存在您的手機，恢復網路後自動上傳。設定 → 離線可查看尚待上傳的項目、立即上傳或在其他位置變更後選擇版本，並管理保存在此手機的資料。在動作庫長按動作，也可將動作照片保留供離線使用。",
         "cta": "離線設定"
       },
       "labResults": {
@@ -3643,6 +3840,12 @@
         "headline": "設定每週體重目標",
         "body": "選擇您每週想減去或增加多少體重，Sparky 就會算出您的每日熱量目標。",
         "cta": "開啟熱量設定"
+      },
+      "clientCertificate": {
+        "eyebrow": "用戶端憑證",
+        "headline": "只允許自己的裝置連線您的伺服器",
+        "body": "若反向代理要求用戶端憑證（mTLS），請在伺服器設定 → 進階選項匯入您的 .p12 檔案，App 連線時會出示。此功能仍屬實驗性，若出現問題請移除憑證。",
+        "cta": "伺服器設定"
       }
     }
   },
@@ -4139,7 +4342,18 @@
       "enterEaten": "請輸入您吃掉的熟重。"
     },
     "queued": "已儲存在這支手機",
-    "queuedMessage": "連線到您的伺服器時就會上傳。"
+    "queuedMessage": "連線到您的伺服器時就會上傳。",
+    "quantity": {
+      "chips": {
+        "toolbar": "數量運算子",
+        "plus": "加",
+        "minus": "減",
+        "multiply": "乘",
+        "divide": "除",
+        "parenOpen": "左括號",
+        "parenClose": "右括號"
+      }
+    }
   },
   "exerciseSearch": {
     "title": "動作",
@@ -4214,7 +4428,12 @@
       "noMuscles": "{{name}} 沒有記錄肌肉",
       "noMusclesHint": "在動作庫中加入主要肌肉，即可獲得建議。",
       "empty": "找不到替代動作",
-      "catalogUnavailable": "免費動作資料庫目前無法使用，因此僅顯示你的動作庫。"
+      "catalogUnavailable": "免費動作資料庫目前無法使用，因此僅顯示你的動作庫。",
+      "replaceWith": "以 {{name}} 取代",
+      "replace": "取代",
+      "cardsHint": "換成類似的動作。已記錄的組會保留在新動作下。",
+      "similarHeading": "類似動作",
+      "otherEquipmentHeading": "其他器材"
     }
   },
   "foodSearch": {
@@ -4511,6 +4730,30 @@
     },
     "units": {
       "bpm": "次(bpm)/分鐘"
+    },
+    "changes": {
+      "added": "已新增 {{name}}。",
+      "removed": "已移除 {{name}}。",
+      "setTypes": "{{name}} 的組別類型已變更。",
+      "superset": "{{name}} 的超級組已變更。",
+      "order": "動作順序已變更。",
+      "sets_other": "{{name}} {{count}} 組，原為 {{before}}。"
+    },
+    "effort": {
+      "easy": "輕鬆",
+      "moderate": "中等",
+      "hard": "吃力",
+      "allOut": "全力以赴"
+    },
+    "focus": {
+      "niceWork": "做得很好",
+      "setsDone": "完成 {{done}}／{{total}} 組",
+      "time": "時間",
+      "avgBpm": "平均 bpm",
+      "zoneLegend": "心率會依所屬心率區間顯示顏色（區間 1–5）",
+      "howHard": "努力程度",
+      "changedTitle": "您變更過這次運動",
+      "keepOriginal": "保留原本"
     }
   },
   "createFood": {
@@ -5544,7 +5787,16 @@
     "roundRest": "輪休息",
     "rest": "休息",
     "round": "輪",
-    "set": "組"
+    "set": "組",
+    "allSets": "所有組",
+    "roundRestPeriod": "將休息時間取整",
+    "restPeriod": "休息時間",
+    "pageHint": "可一次設定所有組，或逐組設定。新動作會從您的預設休息開始。",
+    "lessLabel": "減 15 秒",
+    "moreLabel": "加 15 秒",
+    "less": "−15 秒",
+    "more": "+15 秒",
+    "pageFootnote": "休息期間，計時器會變成較高的橫條置於運動畫面中，組別仍會顯示於下方。"
   },
   "pregnancyDueDate": {
     "errors": {
@@ -5632,7 +5884,9 @@
     "sets_other": "{{count}} 組",
     "drag": "拖曳以重新排序",
     "title": "重新排序動作",
-    "doneHint": "完成重新排序"
+    "doneHint": "完成重新排序",
+    "moveUp": "上移",
+    "moveDown": "下移"
   },
   "ranges": {
     "7d": "7 天",
@@ -5970,7 +6224,15 @@
     "startDate": "日期",
     "startDateA11y": "開始日期，{{date}}",
     "startTime": "時間",
-    "startTimeA11y": "開始時間，{{time}}"
+    "startTimeA11y": "開始時間，{{time}}",
+    "yourSymptoms": "您的症狀",
+    "hide": "隱藏",
+    "hideA11y": "隱藏 {{name}}",
+    "show": "顯示",
+    "showA11y": "顯示 {{name}}",
+    "hiddenSection": "已隱藏",
+    "pickedUnavailable": "該症狀已無法選擇，請選擇其他項目。",
+    "definitionsNotLoaded": "症狀清單尚未載入完成，請稍後再試。"
   },
   "waterIntake": {
     "updateFailed": "錯誤",
@@ -5983,7 +6245,9 @@
     "configureMobile": "新增水容器以開始追蹤水分。",
     "defaultContainer": "預設",
     "queued": "已儲存在這支手機",
-    "queuedMessage": "連線到您的伺服器時就會上傳。"
+    "queuedMessage": "連線到您的伺服器時就會上傳。",
+    "customAmountTitle": "記錄自訂數量",
+    "logAmount": "記錄"
   },
   "activeWorkoutAutosave": {
     "failedTitle": "訓練未儲存",
@@ -6832,18 +7096,6 @@
     "countdownSeconds": "{{seconds}} 秒",
     "holdCountdownTitle": "保持前倒數",
     "holdCountdownSubtitle": "計時保持開始前有 3、2、1「準備」畫面，讓您就位。點一下可略過。",
-    "mediaControlsTitle": "媒體控制",
-    "mediaAccessTitle": "正在播放曲目資訊",
-    "mediaAccessEnabledSubtitle": "您的手錶在運動期間控制手機媒體時，會顯示目前播放的歌曲與歌手。",
-    "mediaAccessDisabledSubtitle": "播放、跳歌與音量控制會自動生效。允許通知存取後，您的手錶即可同時顯示目前播放的歌曲與歌手，其他通知一律忽略。",
-    "mediaAccessEnabled": "已開啟",
-    "mediaAccessSetup": "設定",
-    "mediaAccessA11yLabel": "{{title}}，{{status}}",
-    "mediaAccessDisclosureTitle": "允許通知存取？",
-    "mediaAccessDisclosureBody": "Android 需要通知存取權限，Wear OS 手錶才能讀取目前播放的歌曲與歌手。SparkyFitness 只會讀取使用中的媒體工作階段，不會理會您的訊息與其他通知。",
-    "mediaAccessOpenSettings": "開啟設定",
-    "mediaAccessOpenErrorTitle": "無法開啟設定",
-    "mediaAccessOpenErrorBody": "前往 Android 設定 → 通知 → 通知讀取、回覆與控制，然後開啟 SparkyFitness 媒體控制。",
     "complicationsTitle": "複雜功能",
     "complicationsRow": "您的複雜功能",
     "complicationsSubtitle": "自行製作複雜功能放上錶面，並可匯入與匯出。",
@@ -6904,7 +7156,8 @@
       "replay": "重播指示",
       "doneNext": "完成 — 下一個",
       "doneHintReps_other": "做完 {{count}} 下時點擊",
-      "doneHint": "完成時點擊"
+      "doneHint": "完成時點擊",
+      "fromHistory": "依您上一次運動。要顯示計畫數值，需在運動設定開啟「使用計畫數值作為預填」。"
     },
     "settings": {
       "section": "引導訓練",
@@ -6921,7 +7174,7 @@
     }
   },
   "workoutFeedback": {
-    "title": "感覺如何？",
+    "title": "下次的備註",
     "subtitle": "後續建議會據此調整。",
     "difficulty": {
       "tooEasy": "太輕鬆",
@@ -9504,8 +9757,6 @@
     "calculatorTitle": "槓片計算器",
     "enterWeight": "請先輸入這組的重量。",
     "collarsWeight": "卡扣 {{weight}} {{unit}}",
-    "loadSummary": "每側 {{perSide}} {{unit}} · 共 {{total}} {{unit}}",
-    "cannotLoad": "你的槓片無法剛好組成 {{weight}} {{unit}}。",
     "nearestBelow": "最接近且低於：{{weight}} {{unit}}",
     "nearestAbove": "最接近且高於：{{weight}} {{unit}}",
     "shortBy": "距目標尚差 {{diff}} {{unit}}",
@@ -9535,7 +9786,6 @@
     "collarWeight": "單一卡扣重量（{{unit}}）",
     "resetToStandard": "還原標準",
     "invalid": "請檢查重量與對數：重量最多三位小數，每種槓片只列一次，對數為 1 至 20 的整數。",
-    "dismiss": "關閉槓片計算機",
     "startFrom": "從……開始",
     "fewerPairs": "少一對 {{weight}}",
     "morePairs": "多一對 {{weight}}",
@@ -9552,15 +9802,29 @@
     "graphicNotExact": "您的槓片無法剛好組成 {{weight}} {{unit}}。",
     "graphicNearest": "槓片：最接近 {{weight}} {{unit}}",
     "graphicBelowBar": "槓片：輕於槓重",
-    "targetWeight": "目標重量：{{weight}} {{unit}}",
-    "availableEquipment": "可用器材",
-    "manage": "管理",
-    "platesUnit": "槓片（{{unit}}）",
-    "barUnit": "槓（{{unit}}）",
     "calculatorShort": "計算機",
     "barCard": "槓 {{number}}：{{name}}",
     "removeBarShort": "移除",
-    "barWeightUnit": "重量（{{unit}}）"
+    "barWeightUnit": "重量（{{unit}}）",
+    "editInventory": "編輯槓片庫存",
+    "targetWeightLabel": "目標重量",
+    "setOf": "{{name}} · 第 {{number}} 組",
+    "perSideSummary": "{{plates}} · 每邊 {{weight}} {{unit}}",
+    "drawingLabel": "每邊：{{plates}} {{unit}}",
+    "drawingEmpty": "每邊：無槓片，空槓",
+    "setNumber": "第 {{number}} 組",
+    "barsHint": "槓鈴來自您的器材清單。",
+    "nearbyWeights": "附近可裝載的重量",
+    "lighter": "上一個重量",
+    "heavier": "下一個重量",
+    "lighterWeight": "較輕：{{weight}} {{unit}}",
+    "heavierWeight": "較重：{{weight}} {{unit}}",
+    "useWeight": "使用 {{weight}} {{unit}}",
+    "unitKg": "kg",
+    "unitLb": "lb",
+    "cantBeMade": "無法湊出該重量時",
+    "oneSide": "槓鈴一側",
+    "sheetBreakdown": "{{bar}} {{unit}} 槓鈴 + {{plates}} {{unit}} 槓片。"
   },
   "barcodeSources": {
     "currentSource": "來源：{{name}}",
@@ -9614,6 +9878,24 @@
     "aiCoaches": {
       "title": "教練",
       "description": "AI 教練會查看您的食物、訓練與睡眠，有值得說的事就送出一則短訊息。"
+    },
+    "off": {
+      "title": "{{name}} 已關閉",
+      "description": "您的紀錄會保留。重新開啟即可在此再次查看。",
+      "turnOn": "開啟",
+      "openFeatures": "開啟功能"
+    },
+    "oralCare": {
+      "title": "口腔護理",
+      "description": "記錄刷牙、使用牙線等，附每日目標與連續紀錄。關閉期間刷牙提醒會停止，開啟後會恢復。"
+    },
+    "mindfulness": {
+      "title": "正念",
+      "description": "記錄呼吸與冥想練習，附呼吸節奏引導與冥想計時器。"
+    },
+    "bloodPressure": {
+      "title": "血壓",
+      "description": "記錄血壓讀數，追蹤趨勢。"
     }
   },
   "addMenuSettings": {
@@ -11528,5 +11810,83 @@
       "all": "通知我教練的訊息",
       "coach": "通知我 {{name}} 的訊息"
     }
+  },
+  "diarySelection": {
+    "count_other": "已選 {{count}} 項",
+    "deleteConfirm_other": "刪除已選的 {{count}} 項紀錄？",
+    "deleteFailed": "有些紀錄無法刪除",
+    "move": "移動",
+    "moveFailed": "無法移動紀錄",
+    "moveMeal": "移動餐點",
+    "moveTitle": "移動紀錄",
+    "moveTo": "移至",
+    "moving": "移動中…"
+  },
+  "imageLightbox": {
+    "zoomHint": "雙指縮放 · 雙擊還原",
+    "pause": "暫停",
+    "play": "播放"
+  },
+  "vo2Estimate": {
+    "include": "用於 VO2 max 估算",
+    "hint": "比賽、越野跑或心率讀數不準的跑步請關閉。其他情況仍會計為跑步。",
+    "saveFailed": "無法更新 VO2 max 估算"
+  },
+  "bloodPressure": {
+    "add": "新增讀數",
+    "latest": "最新",
+    "average": "平均",
+    "morning": "早晨平均",
+    "evening": "晚間平均",
+    "homeAverage": "居家平均",
+    "readingCount_other": "{{count}} 個讀數",
+    "lastDays_other": "{{count}} 天",
+    "loadFailed": "無法載入您的血壓讀數。",
+    "empty": "這段期間尚無讀數。新增一筆即可開始追蹤血壓。",
+    "chartEmpty": "尚無讀數",
+    "homeAtOrAbove_other": "居家平均（{{count}} 天，不含第一天）已達 135/85 或以上。",
+    "homeBelow_other": "居家平均（{{count}} 天，不含第一天）低於 135/85。",
+    "homeNeedsDays": "居家平均至少需要 5 個不同天的讀數。",
+    "hint": "點選讀數即可編輯。來自裝置或健康 App 的讀數會保留原本數值與時間，您可補上手臂、姿勢、脈搏與備註。長按讀數即可刪除。",
+    "disclaimer": "僅供參考，並非診斷。讀數有疑問請諮詢醫師。",
+    "deleteTitle": "刪除此讀數？",
+    "deleteMessage": "來自裝置的讀數，下次同步可能會再次出現。",
+    "deleteFailed": "無法刪除讀數",
+    "saveFailed": "無法儲存讀數",
+    "duplicate": "同一時間已有讀數",
+    "systolic": "收縮壓",
+    "diastolic": "舒張壓",
+    "pulse": "脈搏（bpm）",
+    "optional": "選填",
+    "arm": "手臂",
+    "position": "姿勢",
+    "date": "日期",
+    "time": "時間",
+    "valuesInvalid": "請以整數填寫 mmHg，且收縮壓須高於舒張壓。",
+    "pulseInvalid": "脈搏請填 20 至 300 之間。",
+    "dateFuture": "日期不能為未來。",
+    "timeFuture": "時間不能為未來。",
+    "syncedEditNote": "此讀數來自裝置或健康 App。數值與時間維持量測當時的內容；您可補上手臂、姿勢、脈搏與備註。",
+    "note": "備註",
+    "notePlaceholder": "新增備註（選填）",
+    "categories": {
+      "normal": "正常",
+      "elevated": "偏高",
+      "stage1": "高血壓第一期",
+      "stage2": "高血壓第二期",
+      "severe": "重度"
+    },
+    "arms": {
+      "left": "左臂",
+      "right": "右臂"
+    },
+    "positions": {
+      "sitting": "坐姿",
+      "standing": "站姿",
+      "lying": "平躺",
+      "reclining": "半躺"
+    },
+    "unit": "mmHg",
+    "pulseValue": "{{value}} bpm"
   }
 }

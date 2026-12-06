@@ -9,8 +9,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +46,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -55,6 +59,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -66,12 +72,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Card
@@ -95,12 +104,15 @@ import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
 import androidx.wear.compose.material3.touchTargetAwareSize
+import androidx.wear.compose.ui.tooling.preview.WearPreviewDevices
+import androidx.wear.compose.ui.tooling.preview.WearPreviewFontScales
 import com.SparkyApps.SparkyFitnessMobile.R
 import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 @Composable
 fun WorkoutContainerPage(
@@ -108,27 +120,39 @@ fun WorkoutContainerPage(
   workoutStore: WorkoutSessionStore,
   recordingStore: RecordingStore,
   runStore: WatchRunStore,
-  isCurrentPage: Boolean = true
+  isCurrentPage: Boolean = true,
+  onOverlayChanged: (Boolean) -> Unit = {}
 ) {
   val runPhase by runStore.phase.collectAsState()
   val recordingState by recordingStore.state.collectAsState()
   val workoutPhase by workoutStore.phase.collectAsState()
 
+  DisposableEffect(Unit) {
+    onDispose { onOverlayChanged(false) }
+  }
+
   when {
     runPhase != WatchRunStore.RunPhase.IDLE -> {
-      WatchRunActiveView(runStore = runStore, isCurrentPage = isCurrentPage)
+      WatchRunActiveView(
+        runStore = runStore,
+        isCurrentPage = isCurrentPage,
+        onOverlayChanged = onOverlayChanged
+      )
     }
     recordingState != null && workoutPhase == WorkoutSessionStore.Phase.IDLE -> {
+      LaunchedEffect(Unit) { onOverlayChanged(false) }
       RecordingRemoteView(recordingStore = recordingStore, state = recordingState!!)
     }
     workoutPhase != WorkoutSessionStore.Phase.IDLE -> {
       ActiveWorkoutView(
         checkInStore = checkInStore,
         workoutStore = workoutStore,
-        isCurrentPage = isCurrentPage
+        isCurrentPage = isCurrentPage,
+        onOverlayChanged = onOverlayChanged
       )
     }
     else -> {
+      LaunchedEffect(Unit) { onOverlayChanged(false) }
       WorkoutIdlePickerView(
         checkInStore = checkInStore,
         workoutStore = workoutStore,
@@ -558,7 +582,8 @@ private fun CardioChoicesView(
 private fun ActiveWorkoutView(
   checkInStore: CheckInStore,
   workoutStore: WorkoutSessionStore,
-  isCurrentPage: Boolean
+  isCurrentPage: Boolean,
+  onOverlayChanged: (Boolean) -> Unit = {}
 ) {
   val phase by workoutStore.phase.collectAsState()
   val plan by workoutStore.plan.collectAsState()
@@ -581,6 +606,23 @@ private fun ActiveWorkoutView(
 
   var showOptionsSheet by remember { mutableStateOf(false) }
   var showKeypadFor by remember { mutableStateOf<String?>(null) }
+
+  val usesNewWorkout = watchCtx.effectiveNewWorkout && !(steps.isEmpty() && plan != null)
+  val isModalPhase = phase == WorkoutSessionStore.Phase.ASKING_PRESET_UPDATE ||
+    phase == WorkoutSessionStore.Phase.COMPLETED
+  val classicOverlayOpen = isModalPhase ||
+    phase == WorkoutSessionStore.Phase.RPE_PROMPT ||
+    showOptionsSheet ||
+    showKeypadFor != null
+
+  LaunchedEffect(usesNewWorkout, isModalPhase, classicOverlayOpen) {
+    if (!usesNewWorkout || isModalPhase) {
+      onOverlayChanged(classicOverlayOpen)
+    }
+  }
+  DisposableEffect(Unit) {
+    onDispose { onOverlayChanged(false) }
+  }
 
   if (phase == WorkoutSessionStore.Phase.ASKING_PRESET_UPDATE) {
     PresetUpdatePromptView(
@@ -611,12 +653,13 @@ private fun ActiveWorkoutView(
   }
 
   // Keep custom New Workout View HUD intact inside a clean ScreenScaffold
-  if (watchCtx.effectiveNewWorkout && !(steps.isEmpty() && plan != null)) {
+  if (usesNewWorkout) {
     ScreenScaffold {
       NewActiveWorkoutView(
         checkInStore = checkInStore,
         workoutStore = workoutStore,
-        isCurrentPage = isCurrentPage
+        isCurrentPage = isCurrentPage,
+        onOverlayChanged = onOverlayChanged
       )
     }
     return
@@ -708,8 +751,19 @@ private fun ActiveWorkoutView(
   val step = steps.getOrNull(stepIndex) ?: return
   val unitLabel = workoutStore.weightUnit.suffix
   var adjustMode by remember { mutableStateOf("reps") }
+  val configuration = LocalConfiguration.current
+  val layoutDirection = LocalLayoutDirection.current
+  val columnHorizontalPad = 10.dp
 
   ScreenScaffold { contentPadding ->
+    val topRowExtraPadding = roundTopRowExtraPadding(
+      screenWidth = configuration.screenWidthDp.dp,
+      screenHeight = configuration.screenHeightDp.dp,
+      contentPadding = contentPadding,
+      columnHorizontalPadding = columnHorizontalPad,
+      extraTopPadding = 4.dp,
+      layoutDirection = layoutDirection
+    )
     Column(
       modifier = Modifier
         .fillMaxSize()
@@ -722,45 +776,28 @@ private fun ActiveWorkoutView(
           }
         }
         .padding(contentPadding)
-        .padding(horizontal = 10.dp),
+        .padding(horizontal = columnHorizontalPad),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.SpaceBetween
     ) {
-      if (prBanner != null) {
-        Text(
-          text = prBanner!!,
-          style = MaterialTheme.typography.labelMedium,
-          fontWeight = FontWeight.Bold,
-          color = SparkyColors.Amber
-        )
+      val formatTag = curPlan?.workoutFormat?.takeIf { it != "standard" }?.uppercase(Locale.US)
+      val leftText = if (formatTag != null && capRemainingSec != null) {
+        "$formatTag ${formatDuration(capRemainingSec!!)}"
       } else {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          val formatTag = curPlan?.workoutFormat?.takeIf { it != "standard" }?.uppercase(Locale.US)
-          val leftText = if (formatTag != null && capRemainingSec != null) {
-            "$formatTag ${formatDuration(capRemainingSec!!)}"
-          } else {
-            formatDuration(elapsedSec)
-          }
-          Text(
-            text = leftText,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (formatTag != null) SparkyColors.Amber else MaterialTheme.colorScheme.onSurfaceVariant
-          )
-          Text(
-            text = if (heartRate != null) {
-              "♥ ${heartRate!!.toInt()}"
-            } else {
-              stringResource(R.string.workout_set_counter, step.setIndexInExercise, step.totalSetsInExercise)
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = if (heartRate != null) SparkyColors.Rose else SparkyColors.Green
-          )
-        }
+        formatDuration(elapsedSec)
       }
+      ClassicWorkoutTopStatusRow(
+        prBanner = prBanner,
+        leftText = leftText,
+        isSpecialFormat = formatTag != null,
+        heartRate = heartRate,
+        setCounterText = stringResource(
+          R.string.workout_set_counter,
+          step.setIndexInExercise,
+          step.totalSetsInExercise
+        ),
+        modifier = Modifier.padding(topRowExtraPadding)
+      )
 
       Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
@@ -963,6 +1000,137 @@ private fun ActiveWorkoutView(
       }
     }
   }
+}
+
+@Composable
+private fun ClassicWorkoutTopStatusRow(
+  prBanner: String?,
+  leftText: String,
+  isSpecialFormat: Boolean,
+  heartRate: Double?,
+  setCounterText: String,
+  modifier: Modifier = Modifier
+) {
+  if (prBanner != null) {
+    Text(
+      text = prBanner,
+      style = MaterialTheme.typography.labelMedium,
+      fontWeight = FontWeight.Bold,
+      color = SparkyColors.Amber,
+      textAlign = TextAlign.Center,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = modifier.fillMaxWidth()
+    )
+  } else {
+    Row(
+      modifier = modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Text(
+        text = leftText,
+        style = MaterialTheme.typography.labelSmall,
+        color = if (isSpecialFormat) SparkyColors.Amber else MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f)
+      )
+      if (heartRate != null) {
+        val bpm = heartRate.toInt()
+        val hrDescription = stringResource(R.string.workout_heart_rate_cd, bpm)
+        Row(
+          modifier = Modifier.clearAndSetSemantics {
+            contentDescription = hrDescription
+          },
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Favorite,
+            contentDescription = null,
+            tint = SparkyColors.Rose,
+            modifier = Modifier.size(12.dp)
+          )
+          Text(
+            text = "$bpm",
+            style = MaterialTheme.typography.labelSmall,
+            color = SparkyColors.Rose,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+      } else {
+        Text(
+          text = setCounterText,
+          style = MaterialTheme.typography.labelSmall,
+          color = SparkyColors.Green,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+      }
+    }
+  }
+}
+
+/**
+ * Computes the additional horizontal inset (in dp) required on one side so a top-edge row
+ * pinned at [topOffsetDp] stays inside a circular display's chord with [edgeMarginDp] clearance.
+ *
+ * Applied unconditionally because Wear Compose Material 3 [androidx.wear.compose.material3.AnimatedPage]
+ * clips pager pages to `CircleShape` regardless of `Configuration.isScreenRound` (including on
+ * Wear OS emulators where `isScreenRound` is unset).
+ */
+internal fun roundScreenChordExtraInsetDp(
+  screenWidthDp: Float,
+  screenHeightDp: Float,
+  topOffsetDp: Float,
+  existingHorizontalInsetDp: Float,
+  edgeMarginDp: Float = 4f
+): Float {
+  if (!screenWidthDp.isFinite() || !screenHeightDp.isFinite() ||
+    !topOffsetDp.isFinite() || !existingHorizontalInsetDp.isFinite() || !edgeMarginDp.isFinite()
+  ) {
+    return 0f
+  }
+  if (screenWidthDp <= 0f || screenHeightDp <= 0f) return 0f
+  val diameter = min(screenWidthDp, screenHeightDp)
+  val radius = diameter / 2f
+  val verticalCenterOffset = (screenHeightDp - diameter) / 2f
+  val circleY = (topOffsetDp - verticalCenterOffset).coerceIn(0f, diameter)
+  val halfChord = sqrt((circleY * (diameter - circleY)).coerceAtLeast(0f))
+  val horizontalCenterOffset = (screenWidthDp - diameter) / 2f
+  val requiredInset = (horizontalCenterOffset + (radius - halfChord) + edgeMarginDp.coerceAtLeast(0f))
+    .coerceAtMost(screenWidthDp / 2f)
+  return (requiredInset - existingHorizontalInsetDp.coerceAtLeast(0f)).coerceAtLeast(0f)
+}
+
+private fun roundTopRowExtraPadding(
+  screenWidth: Dp,
+  screenHeight: Dp,
+  contentPadding: PaddingValues,
+  columnHorizontalPadding: Dp,
+  extraTopPadding: Dp,
+  layoutDirection: LayoutDirection
+): PaddingValues {
+  val topOffsetDp = (contentPadding.calculateTopPadding() + extraTopPadding).value
+  val existingStartDp = (contentPadding.calculateStartPadding(layoutDirection) + columnHorizontalPadding).value
+  val existingEndDp = (contentPadding.calculateEndPadding(layoutDirection) + columnHorizontalPadding).value
+  return PaddingValues(
+    start = roundScreenChordExtraInsetDp(
+      screenWidthDp = screenWidth.value,
+      screenHeightDp = screenHeight.value,
+      topOffsetDp = topOffsetDp,
+      existingHorizontalInsetDp = existingStartDp
+    ).dp,
+    top = extraTopPadding,
+    end = roundScreenChordExtraInsetDp(
+      screenWidthDp = screenWidth.value,
+      screenHeightDp = screenHeight.value,
+      topOffsetDp = topOffsetDp,
+      existingHorizontalInsetDp = existingEndDp
+    ).dp
+  )
 }
 
 private fun formatWorkoutLocaleDecimal(
@@ -1771,7 +1939,11 @@ private fun RecordingRemoteView(
 }
 
 @Composable
-private fun WatchRunActiveView(runStore: WatchRunStore, isCurrentPage: Boolean) {
+private fun WatchRunActiveView(
+  runStore: WatchRunStore,
+  isCurrentPage: Boolean,
+  onOverlayChanged: (Boolean) -> Unit = {}
+) {
   val phase by runStore.phase.collectAsState()
   val req by runStore.request.collectAsState()
   val settings by runStore.settings.collectAsState()
@@ -1788,6 +1960,17 @@ private fun WatchRunActiveView(runStore: WatchRunStore, isCurrentPage: Boolean) 
   val gpsAcc = runStore.sensors?.gpsAccuracyMeters?.collectAsState()?.value
 
   var showSettings by remember { mutableStateOf(false) }
+
+  val overlayOpen = showSettings ||
+    phase == WatchRunStore.RunPhase.CONFIRMING_DISTANCE ||
+    phase == WatchRunStore.RunPhase.COMPLETED
+
+  LaunchedEffect(overlayOpen) {
+    onOverlayChanged(overlayOpen)
+  }
+  DisposableEffect(Unit) {
+    onDispose { onOverlayChanged(false) }
+  }
 
   if (phase == WatchRunStore.RunPhase.CONFIRMING_DISTANCE) {
     TreadmillDistanceView(
@@ -1880,6 +2063,9 @@ private fun WatchRunActiveView(runStore: WatchRunStore, isCurrentPage: Boolean) 
     else -> req?.kind?.replaceFirstChar { it.uppercase() } ?: stringResource(R.string.cardio_kind_run)
   }
 
+  val layoutDirection = LocalLayoutDirection.current
+  val runColumnHorizontalPad = 6.dp
+
   ScreenScaffold { contentPadding ->
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
       val hasMultiStep = (plan?.steps?.size ?: 0) > 1
@@ -1890,16 +2076,25 @@ private fun WatchRunActiveView(runStore: WatchRunStore, isCurrentPage: Boolean) 
       } else {
         stringResource(R.string.recording_lap)
       }
+      val topRowExtraPadding = roundTopRowExtraPadding(
+        screenWidth = maxWidth,
+        screenHeight = maxHeight,
+        contentPadding = contentPadding,
+        columnHorizontalPadding = runColumnHorizontalPad,
+        extraTopPadding = 0.dp,
+        layoutDirection = layoutDirection
+      )
 
       Column(
         modifier = Modifier
           .fillMaxSize()
           .padding(contentPadding)
-          .padding(horizontal = 6.dp),
+          .padding(horizontal = runColumnHorizontalPad),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
       ) {
         Row(
+          modifier = Modifier.padding(topRowExtraPadding),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
@@ -2398,5 +2593,51 @@ fun formatDuration(totalSeconds: Int): String {
     String.format(Locale.US, "%d:%02d:%02d", hrs, mins, rem)
   } else {
     String.format(Locale.US, "%02d:%02d", mins, rem)
+  }
+}
+
+@WearPreviewDevices
+@WearPreviewFontScales
+@Composable
+private fun ClassicWorkoutTopStatusRowPreview() {
+  SparkyWearTheme {
+    val layoutDirection = LocalLayoutDirection.current
+    val columnHorizontalPad = 10.dp
+    AppScaffold(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(Color.Black)
+    ) {
+      ScreenScaffold { contentPadding ->
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+          val topRowExtraPadding = roundTopRowExtraPadding(
+            screenWidth = maxWidth,
+            screenHeight = maxHeight,
+            contentPadding = contentPadding,
+            columnHorizontalPadding = columnHorizontalPad,
+            extraTopPadding = 4.dp,
+            layoutDirection = layoutDirection
+          )
+          Column(
+            modifier = Modifier
+              .fillMaxSize()
+              .padding(contentPadding)
+              .padding(horizontal = columnHorizontalPad),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+          ) {
+            ClassicWorkoutTopStatusRow(
+              prBanner = null,
+              leftText = formatDuration(6),
+              isSpecialFormat = false,
+              heartRate = 142.0,
+              setCounterText = stringResource(R.string.workout_set_counter, 1, 4),
+              modifier = Modifier.padding(topRowExtraPadding)
+            )
+            Spacer(Modifier.height(1.dp))
+          }
+        }
+      }
+    }
   }
 }

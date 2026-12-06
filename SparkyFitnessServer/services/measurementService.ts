@@ -64,10 +64,10 @@ import {
   resolveHandler,
   customMeasurementHandler,
   createCategoryResolver,
-  HEALTH_TYPE_DISPLAY_NAMES,
   HEALTH_TYPE_HANDLERS,
   invalidWorkoutReason,
 } from './healthDataHandlers.js';
+import { HEALTH_TYPE_DISPLAY_NAMES } from '../utils/healthCategoryDisplayNames.js';
 import { isUserOriginatedSource } from '../models/syncedDataRepository.js';
 import type {
   HandleBatchFn,

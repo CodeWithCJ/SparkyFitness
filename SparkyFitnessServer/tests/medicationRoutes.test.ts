@@ -7,6 +7,7 @@ import medicationPenRepository from '../models/medicationPenRepository.js';
 import injectionRepository from '../models/injectionRepository.js';
 import titrationRepository from '../models/titrationRepository.js';
 import medicationEntryRepository from '../models/medicationEntryRepository.js';
+import { MedicationEntryReferenceError } from '../utils/medicationEntryErrors.js';
 import medicationDisplayPreferenceRepository from '../models/medicationDisplayPreferenceRepository.js';
 import glp1Service from '../services/glp1Service.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
@@ -1270,6 +1271,40 @@ describe('Medication Routes V2', () => {
         });
       expect(res.statusCode).toBe(201);
       expect(res.body).toEqual(entry);
+    });
+
+    it("returns 404 when the medication is not the caller's", async () => {
+      vi.mocked(medicationEntryRepository.createEntry).mockRejectedValue(
+        new MedicationEntryReferenceError('medication_not_found')
+      );
+      const res = await request(app)
+        .post('/api/v2/medications/entries')
+        .set('Cookie', cookie)
+        .send({ medication_id: UID, status: 'taken' });
+      expect(res.statusCode).toBe(404);
+      expect(res.body).toEqual({ error: 'Medication not found' });
+    });
+
+    it("returns 400 when the schedule is not the medication's", async () => {
+      vi.mocked(medicationEntryRepository.createEntry).mockRejectedValue(
+        new MedicationEntryReferenceError('schedule_mismatch')
+      );
+      const res = await request(app)
+        .post('/api/v2/medications/entries')
+        .set('Cookie', cookie)
+        .send({ medication_id: UID, schedule_id: UID, status: 'taken' });
+      expect(res.statusCode).toBe(400);
+    });
+
+    it('returns 400 when an update names a schedule of another medication', async () => {
+      vi.mocked(medicationEntryRepository.updateEntry).mockRejectedValue(
+        new MedicationEntryReferenceError('schedule_mismatch')
+      );
+      const res = await request(app)
+        .put(`/api/v2/medications/entries/${UID}`)
+        .set('Cookie', cookie)
+        .send({ schedule_id: UID });
+      expect(res.statusCode).toBe(400);
     });
 
     it('returns 400 when creating with invalid status', async () => {

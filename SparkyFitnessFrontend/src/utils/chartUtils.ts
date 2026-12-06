@@ -323,7 +323,7 @@ export function prepareTimeChartData<T extends object>(
  */
 export function createDateTickFormatter(
   formatDate: (date: Date | string, formatStr?: string) => string,
-  pattern: string = 'MMM dd'
+  pattern: string = 'MMM dd, yyyy'
 ): (value: unknown) => string {
   return (value) => {
     if (typeof value === 'number') {
@@ -364,7 +364,7 @@ export function getTimeXAxisProps(options: TimeXAxisOptions): TimeXAxisProps {
   const {
     chartScaleMode,
     formatDate,
-    pattern,
+    pattern = 'MMM dd',
     dateKey = 'date',
     timestampKey = 'timestamp',
   } = options;

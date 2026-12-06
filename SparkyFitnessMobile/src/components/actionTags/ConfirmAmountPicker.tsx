@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Ionicons } from '@expo/vector-icons';
+import { useCSSVariable } from 'uniwind';
 import {
   ACTION_TAG_MAX_QUANTITY,
   type ActionTagResponse,
@@ -49,6 +50,9 @@ export const ConfirmAmountPicker: React.FC<{
   onCancel: () => void;
 }> = ({ tag, entryDate, onOpenSettings, onConfirm, onCancel }) => {
   const { t } = useTranslation();
+  const textPrimaryColor = useCSSVariable('--color-text-primary') as string;
+  const textSecondaryColor = useCSSVariable('--color-text-secondary') as string;
+  const primaryColor = useCSSVariable('--color-accent-primary') as string;
   const action = tag.action;
   const isWater = action.type === 'water';
   const tapToLogEnabled = Boolean(tag.tap_to_log);
@@ -561,7 +565,7 @@ export const ConfirmAmountPicker: React.FC<{
             onPress={onCancel}
             className="w-10 h-10 rounded-full items-center justify-center bg-surface"
           >
-            <Ionicons name="close" size={22} className="text-text-primary" />
+            <Ionicons name="close" size={22} color={textPrimaryColor} />
           </Pressable>
 
           <View className="flex-row items-center gap-2 flex-1 justify-end ml-3">
@@ -582,7 +586,7 @@ export const ConfirmAmountPicker: React.FC<{
               <Ionicons
                 name="settings-outline"
                 size={20}
-                className="text-text-primary"
+                color={textPrimaryColor}
               />
             </Pressable>
           </View>
@@ -601,7 +605,7 @@ export const ConfirmAmountPicker: React.FC<{
                 <Ionicons
                   name={isWater ? 'water' : 'nutrition'}
                   size={24}
-                  className="text-primary"
+                  color={primaryColor}
                 />
               </View>
             )}
@@ -613,11 +617,11 @@ export const ConfirmAmountPicker: React.FC<{
                 {livePreview.title}
               </Text>
               <Text className="text-xs text-text-secondary mt-0.5">
-                {formatDisplayNumber(selectedValue)} {selectedUnit} ?{' '}
+                {formatDisplayNumber(selectedValue)} {selectedUnit} ·{' '}
                 {formatDisplayNumber(livePreview.calories, 0)}{' '}
                 {t('actionTags.scan.kcalUnit', { defaultValue: 'kcal' })}
                 {livePreview.goalPercent !== null
-                  ? ` ? ${formatDisplayNumber(livePreview.goalPercent, 0)}% ${t(
+                  ? ` · ${formatDisplayNumber(livePreview.goalPercent, 0)}% ${t(
                       'actionTags.scan.ofGoal',
                       {
                         defaultValue: 'of daily goal',
@@ -777,7 +781,7 @@ export const ConfirmAmountPicker: React.FC<{
               <Ionicons
                 name={unitPickerOpen ? 'chevron-up' : 'chevron-down'}
                 size={16}
-                className="text-text-secondary"
+                color={textSecondaryColor}
               />
             </Pressable>
           </View>

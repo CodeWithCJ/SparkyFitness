@@ -15,12 +15,13 @@
  * still apply while a feature is on, and are kept while it is off.
  *
  * The switch hides UI only. No route, importer, sync or MCP tool checks it,
- * with two exceptions: the mobile app's medication and brushing reminders stop
- * while `medications` or `oralCare` is off there, come back when it is on, and
- * stay on or off as they were while the app cannot tell (see the repo-root
- * AGENTS.md); and the AI coaches check-in job on the server runs only for
- * people who have turned `aiCoaches` on in at least one app
- * (`isFeatureEnabledAnywhere`).
+ * with two exceptions: the mobile app's medication and brushing reminders and
+ * fasting goal alerts stop while `medications`, `oralCare` or `fasting` is off
+ * there and come back when it is on. While the app cannot tell, reminders
+ * stay on or off as they were and a goal alert already set still follows its
+ * fast, but no new one is set (see the repo-root AGENTS.md); and the AI coaches check-in
+ * job on the server runs only for people who have turned `aiCoaches` on in at
+ * least one app (`isFeatureEnabledAnywhere`).
  *
  * A feature that has shipped on one platform only lists that platform in
  * `platforms`; each app's Features screen then offers it only where it exists
@@ -60,7 +61,9 @@ export type FeatureGroup = (typeof FEATURE_GROUPS)[number];
  * Where a feature's on/off value lives: `choices` is
  * `user_preferences.feature_choices`; `cycleSettings` is
  * `cycle_settings.enabled`, which cycle tracking already had, so the two can
- * never disagree.
+ * never disagree. Cycle is off by default (no row), and the server creates the
+ * row turned on, not set up, when someone with no row finishes the onboarding
+ * as Female (#3487 step 7).
  */
 export type FeatureStorage = 'choices' | 'cycleSettings';
 
@@ -76,7 +79,20 @@ export const OPTIONAL_FEATURES = {
   cycle: { group: 'health', defaultEnabled: false, storage: 'cycleSettings' },
   medications: { group: 'health', defaultEnabled: true, storage: 'choices' },
   labResults: { group: 'health', defaultEnabled: true, storage: 'choices' },
+  immunizations: {
+    group: 'health',
+    defaultEnabled: true,
+    storage: 'choices',
+    platforms: ['web', 'mobile'],
+  },
+  bloodPressure: {
+    group: 'health',
+    defaultEnabled: true,
+    storage: 'choices',
+  },
   oralCare: { group: 'health', defaultEnabled: true, storage: 'choices' },
+  fasting: { group: 'nutrition', defaultEnabled: true, storage: 'choices' },
+  mindfulness: { group: 'wellbeing', defaultEnabled: true, storage: 'choices' },
   aiCoaches: {
     group: 'wellbeing',
     defaultEnabled: false,

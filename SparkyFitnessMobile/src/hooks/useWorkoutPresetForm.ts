@@ -97,6 +97,10 @@ export function presetFormReducer(
           incrementValue: exercise.increment_value ?? 5,
           equipmentBrand: exercise.equipment_brand ?? null,
           rampIncrement: exercise.ramp_increment ?? null,
+          failuresAllowed: exercise.failures_allowed ?? null,
+          deloadPercent: exercise.deload_percent ?? null,
+          amrapBonusReps: exercise.amrap_bonus_reps ?? null,
+          amrapBonusMultiplier: exercise.amrap_bonus_multiplier ?? null,
           sets: exercise.sets.map((set, setIdx) => ({
             clientId: action.clientIds[exerciseIdx].setClientIds[setIdx],
             restTime: set.rest_time,

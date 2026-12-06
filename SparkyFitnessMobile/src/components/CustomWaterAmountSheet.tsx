@@ -8,7 +8,11 @@ import {
 } from 'react';
 import { View, Text } from 'react-native';
 import Button from './ui/Button';
-import { useSheetBackdrop, useSheetHardwareBack } from './ui/sheetChrome';
+import {
+  useSheetBackdrop,
+  useSheetHardwareBack,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import {
   BottomSheetModal,
   BottomSheetView,
@@ -73,6 +77,7 @@ const CustomWaterAmountSheet = forwardRef<
 >(({ unit, onSubmit }, ref) => {
   const { t } = useTranslation();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const { sheetStyle } = useSheetEdgeInsets();
   const [amountText, setAmountText] = useState('0');
   const [surfaceBg, textMuted] = useCSSVariable([
     '--color-surface',
@@ -148,6 +153,7 @@ const CustomWaterAmountSheet = forwardRef<
   return (
     <BottomSheetModal
       ref={bottomSheetRef}
+      style={sheetStyle}
       enableDynamicSizing
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"

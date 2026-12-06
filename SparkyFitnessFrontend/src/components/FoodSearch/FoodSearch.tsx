@@ -22,6 +22,7 @@ import {
   Filter,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { isRecipeImportProviderType } from '@workspace/shared';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { toast } from '@/hooks/use-toast';
 import { usePreferences } from '@/contexts/PreferencesContext';
@@ -1689,7 +1690,7 @@ const EnhancedFoodSearch = ({
           foodDataProviders.some(
             (provider) =>
               provider.id === editingRecipeProviderId &&
-              provider.provider_type === 'mealie' &&
+              isRecipeImportProviderType(provider.provider_type) &&
               provider.is_active &&
               'user_id' in provider &&
               provider.user_id === user?.id

@@ -156,23 +156,6 @@
     <string name="trend_empty_bf_state">Sync or log body fat to see your trend.</string>
     <string name="trend_empty_state">Log weight on 2 different days in the last 14 days to see your trend chart.</string>
 
-    <!-- Now Playing Screen -->
-    <string name="now_playing_title">Now Playing</string>
-    <string name="now_playing_vol_down">Vol −</string>
-    <string name="now_playing_vol_up">Vol +</string>
-    <string name="now_playing_source_phone">Phone</string>
-    <string name="now_playing_source_watch">Watch</string>
-    <string name="now_playing_playing_on_phone">Playing on phone</string>
-    <string name="now_playing_phone_media">Phone media</string>
-    <string name="now_playing_playing_on_watch">Playing on watch</string>
-    <string name="now_playing_watch_media">Watch media</string>
-    <string name="now_playing_nothing_playing">Nothing playing</string>
-    <string name="now_playing_enable_track_info">Enable track info in phone settings</string>
-    <string name="now_playing_previous">Previous track</string>
-    <string name="now_playing_play">Play</string>
-    <string name="now_playing_pause">Pause</string>
-    <string name="now_playing_next">Next track</string>
-
     <!-- Fasting Screen -->
     <string name="fasting_title">Fasting</string>
     <string name="fasting_title_active">Fasting (%1$s)</string>
@@ -299,8 +282,10 @@
 
     <!-- Workout Foreground Service Notification -->
     <string name="notification_channel_workout_tracking">Workout Tracking</string>
-    <string name="notification_recording_run_hr">Recording run &amp; heart rate</string>
     <string name="notification_recording_workout">Recording workout</string>
+    <string name="notification_workout_paused">%1$s · Paused</string>
+    <string name="ongoing_activity_workout_cd">%1$s in progress, tap to return</string>
+    <string name="ongoing_activity_workout_paused_cd">%1$s paused, tap to return</string>
 
     <!-- Workout & Cardio Screens -->
     <string name="workout_title">Workouts</string>
@@ -324,6 +309,7 @@
     <string name="workout_preset_fallback">Preset</string>
     <string name="workout_keypad_reps">Reps</string>
     <string name="workout_set_counter">Set %1$d/%2$d</string>
+    <string name="workout_heart_rate_cd">Heart rate, %1$d beats per minute</string>
     <string name="workout_step_set_short">S%1$d</string>
     <string name="workout_superset_badge">• SS#%1$d</string>
     <string name="workout_reps_label">reps</string>

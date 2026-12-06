@@ -225,7 +225,7 @@ const ExerciseDetailScreen: React.FC<ExerciseDetailScreenProps> = ({
   const lastSet = stats?.lastSet ?? null;
   // The trend is for lifts with a load (weight × reps, or body weight ±
   // added) once two sessions exist, at any time: recentSessions holds up to
-  // the last three.
+  // the last six.
   const trendModality = resolveSnapshotModality(exercise);
   const showTrend =
     historyAvailable &&

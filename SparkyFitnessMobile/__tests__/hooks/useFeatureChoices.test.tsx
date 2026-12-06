@@ -215,6 +215,73 @@ describe('useSetMobileFeatureChoice', () => {
     expect(cached()?.feature_choices.mobile).toEqual({ labResults: false });
   });
 
+  it('keeps a save when a read started while it was being sent answers late, and reads the choices again', async () => {
+    getMock.mockResolvedValueOnce(choices({}));
+    const { result } = setup();
+    await waitFor(() => expect(result.current.write.state).toBe('ready'));
+
+    const save = deferred<FeatureChoicesResponse>();
+    updateMock.mockReturnValueOnce(save.promise);
+    act(() => result.current.write.setFeatureOn('labResults', false));
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+
+    // The app comes back while the save is on its way: a read starts, and
+    // the server answers it from before the save.
+    const late = deferred<FeatureChoicesResponse>();
+    getMock.mockReturnValueOnce(late.promise);
+    void queryClient.refetchQueries({ queryKey: featureChoicesQueryKey });
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(featureChoicesQueryKey)?.fetchStatus
+      ).toBe('fetching')
+    );
+
+    const reread = deferred<FeatureChoicesResponse>();
+    getMock.mockReturnValueOnce(reread.promise);
+    await act(async () =>
+      save.resolve(choices({ mobile: { labResults: false } }))
+    );
+    await waitFor(() =>
+      expect(cached()?.feature_choices.mobile).toEqual({ labResults: false })
+    );
+    await waitFor(() => expect(getMock).toHaveBeenCalledTimes(3));
+
+    await act(async () => late.resolve(choices({})));
+    await settle();
+    expect(cached()?.feature_choices.mobile).toEqual({ labResults: false });
+    expect(result.current.features.isEnabled('labResults')).toBe(false);
+
+    // The read made after the save answers with what the server holds now,
+    // a change made on another phone meanwhile included.
+    await act(async () =>
+      reread.resolve(
+        choices({ mobile: { labResults: false, oralCare: false } })
+      )
+    );
+    await waitFor(() =>
+      expect(cached()?.feature_choices.mobile).toEqual({
+        labResults: false,
+        oralCare: false,
+      })
+    );
+  });
+
+  it('does not read the choices again after a save when no read was on its way', async () => {
+    getMock.mockResolvedValueOnce(choices({}));
+    updateMock.mockResolvedValueOnce(
+      choices({ mobile: { labResults: false } })
+    );
+    const { result } = setup();
+    await waitFor(() => expect(result.current.write.state).toBe('ready'));
+
+    act(() => result.current.write.setFeatureOn('labResults', false));
+    await waitFor(() =>
+      expect(cached()?.feature_choices.mobile).toEqual({ labResults: false })
+    );
+    await settle();
+    expect(getMock).toHaveBeenCalledTimes(1);
+  });
+
   it('never shows an answer that arrives after another account or server took over', async () => {
     getMock.mockResolvedValueOnce(choices({}));
     const { result } = setup();

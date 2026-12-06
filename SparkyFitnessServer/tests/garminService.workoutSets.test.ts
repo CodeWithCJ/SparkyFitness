@@ -21,7 +21,12 @@ vi.mock('../models/exerciseEntry.js', () => ({
 vi.mock('../models/activityDetailsRepository.js', () => ({
   default: {
     _createActivityDetailWithClient: vi.fn(),
+    _deleteActivityDetailsByEntryIdAndProviderWithClient: vi.fn(),
   },
+}));
+vi.mock('../models/syncedWorkoutSessionRepository.js', () => ({
+  upsertSyncedSessionWithClient: vi.fn().mockResolvedValue('preset-entry-id'),
+  moveEntryToSessionWithClient: vi.fn(),
 }));
 vi.mock('../models/exercisePresetEntryRepository.js', () => ({
   default: {
@@ -118,7 +123,8 @@ describe('processGarminWorkoutSession set durations', () => {
       }),
       UID,
       'garmin',
-      'preset-entry-1'
+      // The session is kept by its Garmin activity id (#3467).
+      'preset-entry-id'
     );
     // The preset definition receives the same seconds-based sets.
     expect(

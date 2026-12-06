@@ -1,6 +1,7 @@
 import React from 'react';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSideInsets } from '../hooks/useVerticalBar';
 
 /** Spacing kept between the content and the screen's top and bottom edges. */
 const EDGE_PADDING = 16;
@@ -30,16 +31,25 @@ const FullScreenModalBody: React.FC<FullScreenModalBodyProps> = ({
   className = '',
 }) => {
   const insets = useSafeAreaInsets();
+  const side = useSideInsets();
 
   return (
+    // The side insets sit on an outer view so the caller's own horizontal
+    // padding (`px-4`) is not overridden. Beside the Duo's vertical bar the side
+    // inset is the status strip, and a header pill at the edge runs under it.
     <View
-      className={`flex-1 bg-background ${className}`}
-      style={{
-        paddingTop: insets.top + EDGE_PADDING,
-        paddingBottom: Math.max(insets.bottom, EDGE_PADDING),
-      }}
+      className="flex-1 bg-background"
+      style={{ paddingLeft: side.left, paddingRight: side.right }}
     >
-      {children}
+      <View
+        className={`flex-1 ${className}`}
+        style={{
+          paddingTop: insets.top + EDGE_PADDING,
+          paddingBottom: Math.max(insets.bottom, EDGE_PADDING),
+        }}
+      >
+        {children}
+      </View>
     </View>
   );
 };

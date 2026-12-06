@@ -12,6 +12,7 @@ import { manageFoodInput, manageFoodSchema } from '../ai/tools/schemas/food.js';
 import {
   manageExerciseInput,
   manageExerciseSchema,
+  presetExerciseSchema,
 } from '../ai/tools/schemas/exercise.js';
 import {
   manageWorkoutPlansInput,
@@ -160,6 +161,11 @@ describe('published (flat) chatbot tool schemas', () => {
         'meal_id',
         'meal_name',
         'search_type',
+        'sort',
+        'used_only',
+        'days',
+        'keep_food_id',
+        'remove_food_ids',
         'limit',
         'offset',
         'calories',
@@ -216,6 +222,9 @@ describe('published (flat) chatbot tool schemas', () => {
         'log_water',
         'get_nutritional_summary',
         'get_water_history',
+        'list_frequent_foods',
+        'find_duplicate_foods',
+        'merge_foods',
       ],
     },
     {
@@ -259,6 +268,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'time_cap_seconds',
         'wod_score',
         'location',
+        'create_if_missing',
         'confirmed',
         'entry_id',
         'start_date',
@@ -272,6 +282,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'get_workout_presets',
         'get_workout_preset',
         'log_workout_preset',
+        'log_workout',
         'update_exercise_entry',
         'delete_exercise_entry',
         'get_exercise_details',
@@ -343,6 +354,12 @@ describe('published (flat) chatbot tool schemas', () => {
         'energy_value',
         'focus_value',
         'mood_tags',
+        'systolic_mmhg',
+        'diastolic_mmhg',
+        'pulse_bpm',
+        'arm',
+        'body_position',
+        'taken_at',
         'start_time',
         'end_time',
         'fasting_status',
@@ -368,6 +385,9 @@ describe('published (flat) chatbot tool schemas', () => {
         'get_biometrics_history',
         'get_custom_metrics_history',
         'get_oral_care_summary',
+        'log_blood_pressure',
+        'get_blood_pressure_summary',
+        'list_immunizations',
       ],
     },
     {
@@ -904,5 +924,31 @@ describe('strict discriminated-union validation schemas', () => {
       plan_name: 'Updated Plan Name',
     });
     expect(result.success).toBe(true);
+  });
+});
+
+describe('preset failure handling fields (#3834)', () => {
+  const exerciseId = '00000000-0000-4000-8000-000000000001';
+  const parse = (failures_allowed: unknown) =>
+    presetExerciseSchema.safeParse({
+      exercise_id: exerciseId,
+      failures_allowed,
+    });
+
+  it('rejects a boolean or empty string rather than reading it as 0', () => {
+    expect(parse(false).success).toBe(false);
+    expect(parse(true).success).toBe(false);
+    expect(parse('').success).toBe(false);
+    expect(parse('  ').success).toBe(false);
+  });
+
+  it('accepts 0, numeric strings, null and leaving it out', () => {
+    expect(parse(0).data?.failures_allowed).toBe(0);
+    expect(parse('2').data?.failures_allowed).toBe(2);
+    expect(parse(null).data?.failures_allowed).toBeNull();
+    expect(
+      presetExerciseSchema.safeParse({ exercise_id: exerciseId }).data
+        ?.failures_allowed
+    ).toBeUndefined();
   });
 });

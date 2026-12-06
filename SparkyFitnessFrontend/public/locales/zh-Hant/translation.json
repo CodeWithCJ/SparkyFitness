@@ -349,7 +349,8 @@
       "todayTab": "今日",
       "adherenceDescriptionAfter": "分頁記錄每日攝取.",
       "drPrescriber": "{{prescriber}} 醫生",
-      "schedulesAndDailyChecklistsFor": "非 GLP-1 藥物的服藥時間與每日清單已完整啟用。請在下方管理時間規則，並從<strong>今日</strong>分頁記錄每日攝取。"
+      "schedulesAndDailyChecklistsFor": "非 GLP-1 藥物的服藥時間與每日清單已完整啟用。請在下方管理時間規則，並從<strong>今日</strong>分頁記錄每日攝取。",
+      "calculatedTotalDose": "每次總劑量：{{amount}} {{unit}}"
     },
     "schedule": {
       "heading": "服用排程與提醒設定",
@@ -389,7 +390,9 @@
       "startDateRequired": "開始日期（必填）",
       "time": "一天中的時間",
       "weekdays": "選擇日期",
-      "supplementDoseScalingEnergy": "每次紀錄計 {{dose}} 份：{{dose}} x {{perDose}} {{unit}} = {{total}} {{unit}}。"
+      "supplementDoseScalingEnergy": "每次紀錄計 {{dose}} 份：{{dose}} x {{perDose}} {{unit}} = {{total}} {{unit}}。",
+      "editRule": "編輯規則",
+      "saveRule": "儲存規則"
     },
     "gi": {
       "title": "腸胃專屬追蹤面板",
@@ -645,12 +648,29 @@
     "scheduleManager": {
       "eGForPainFor": "例如：止痛用、頭痛用",
       "noScheduleRulesConfiguredYet": "尚未設定任何服藥時間規則。",
-      "deleteScheduleRule": "刪除服藥時間規則"
+      "deleteScheduleRule": "刪除服藥時間規則",
+      "editScheduleRule": "編輯時間表規則"
     },
     "todayMedications": {
       "prn": "PRN"
     },
-    "glp1Name": "GLP-1"
+    "glp1Name": "GLP-1",
+    "form": {
+      "scheduleAndFrequency": "時間表與時段",
+      "scheduleHint": "設定此藥物在一天中服用的頻率與時間。",
+      "doseOverride": "劑量",
+      "defaultDosePlaceholder": "{{dose}}（預設）",
+      "addTimeSlot": "新增另一個時間",
+      "timeSlotLabel": "時段 {{index}}"
+    },
+    "frequency": {
+      "onceDaily": "每日一次",
+      "bid": "每日兩次（BID）",
+      "tid": "每日三次（TID）",
+      "qid": "每日四次（QID）",
+      "prn": "需要時服用",
+      "custom": "自訂"
+    }
   },
   "nav": {
     "diary": "日常紀錄",
@@ -1296,6 +1316,11 @@
       "unlinked": "已取消連結，各自重新計算自己的熱量。",
       "unlinkError": "取消連結失敗。",
       "loadError": "無法載入已同步的運動。"
+    },
+    "vo2Estimate": {
+      "include": "用於 VO2 max 估算",
+      "hint": "比賽、越野跑或心率讀數不準的跑步請關閉。其他情況仍會計為跑步。",
+      "saveError": "無法更新 VO2 max 估算。"
     }
   },
   "workoutPresetsManager": {
@@ -3158,6 +3183,15 @@
       },
       "aiCoaches": {
         "description": "AI 教練會查看您的食物、訓練與睡眠，有值得說的事就送出一則短訊息。請在「設定 → 健康 → 教練」中設定。"
+      },
+      "oralCare": {
+        "description": "記錄刷牙、使用牙線等，附每日目標與連續紀錄。"
+      },
+      "mindfulness": {
+        "description": "記錄呼吸與冥想練習，附呼吸節奏引導與冥想計時器。"
+      },
+      "bloodPressure": {
+        "description": "記錄血壓讀數，在檢視中查看趨勢。"
       }
     },
     "foodProviders": {
@@ -4308,7 +4342,8 @@
       "sleep": "睡眠",
       "mindfulness": "正念",
       "symptoms": "症狀",
-      "oralCare": "口腔護理"
+      "oralCare": "口腔護理",
+      "bloodPressure": "血壓"
     },
     "noRecentActivity": "找不到近期活動.",
     "failedToLoadPreviousCustom": "無法載入先前的自訂數值。",
@@ -6334,7 +6369,8 @@
       "off": "關閉",
       "calorieBuyback2": "熱量回補：<span>{{addBurnedCalories}}</span>",
       "perDay": "{{unit}}／天"
-    }
+    },
+    "sexCycleHint": "選擇「女性」完成設定會同時開啟週期追蹤。您可以在設定 → 功能中關閉。"
   },
   "cycle": {
     "hub": "生理週期與懷孕管理中心",
@@ -9378,7 +9414,9 @@
       "couldNotAddSchedule": "無法新增時間表。",
       "scheduleAdded": "時間表已新增。",
       "couldNotDeleteSchedule": "無法刪除時間表。",
-      "scheduleDeleted": "時間表已刪除。"
+      "scheduleDeleted": "時間表已刪除。",
+      "couldNotUpdateSchedule": "無法更新時間表。",
+      "scheduleUpdated": "時間表已更新。"
     },
     "usePregnancy": {
       "failedToLoadAppointments": "無法載入預約。",
@@ -9559,7 +9597,17 @@
       "supersetA": "超級組 A",
       "supersetB": "超級組 B",
       "supersetC": "超級組 C",
-      "supersetD": "超級組 D"
+      "supersetD": "超級組 D",
+      "deloadAfterMisses": "減載前的未達標次數",
+      "deloadHint": "連續幾次練習可以未達目標（維持同一重量），下一次才按減載百分比降重。填 0 表示第一次未達目標就減載。留空則只維持重量。",
+      "deloadPercent": "減載 %",
+      "amrapBonus": "AMRAP 額外次數門檻",
+      "amrapBonusHint": "當最後一組正式組為 AMRAP 且達到此次數，下一次加幅為遞增量乘以這個倍數。",
+      "amrapBonusMultiplier": "加幅倍數",
+      "deloadGuide": "僅適用於重量遞增。一次未達目標會維持重量；當連續未達目標次數超過您允許的上限，下一次會按減載百分比降重（留空為 10%），並向下取整到可裝載的重量。成功或改變重量會重新計數。",
+      "deloadGuideExample": "例子：填 0 即第一次未達目標就減載；3 搭配 10%（StrongLifts 5×5）。",
+      "amrapBonusGuide": "僅適用於重量遞增。當最後一組正式組為 AMRAP 且達到此次數，下一次加幅為遞增量乘以這個倍數（留空為 2×）。",
+      "amrapBonusGuideExample": "例子：10 次、2×（GreySkull LP 在最後一組達 10 次以上會加倍加幅）。"
     },
     "workoutPlansManager": {
       "openMenu": "開啟選單"
@@ -9808,7 +9856,10 @@
       "last30Days": "最近 30 天",
       "last90Days": "最近 90 天",
       "n6Months": "6 個月",
-      "n1Year": "1 年"
+      "n1Year": "1 年",
+      "n2Years": "2 年",
+      "n3Years": "3 年",
+      "n5Years": "5 年"
     },
     "dialog": {
       "closeWindow": "關閉視窗",
@@ -11911,6 +11962,61 @@
         "limit_reached": "今天的訊息上限已達到。",
         "nothing_to_say": "目前沒有要說的：沒有規則符合今天資料，或教練今天已經說過。"
       }
+    }
+  },
+  "bloodPressure": {
+    "average": "平均",
+    "morning": "早晨平均",
+    "evening": "晚間平均",
+    "homeAverage": "居家平均",
+    "loadFailed": "無法載入您的血壓讀數。",
+    "homeNeedsDays": "居家平均至少需要 5 個不同天的讀數。",
+    "disclaimer": "僅供參考，並非診斷。讀數有疑問請諮詢醫師。",
+    "deleteTitle": "刪除此讀數？",
+    "systolic": "收縮壓",
+    "diastolic": "舒張壓",
+    "pulse": "脈搏（bpm）",
+    "arm": "手臂",
+    "position": "姿勢",
+    "time": "時間",
+    "syncedEditNote": "此讀數來自裝置或健康 App。數值與時間維持量測當時的內容；您可補上手臂、姿勢、脈搏與備註。",
+    "note": "備註",
+    "categories": {
+      "normal": "正常",
+      "elevated": "偏高",
+      "stage1": "高血壓第一期",
+      "stage2": "高血壓第二期",
+      "severe": "重度"
+    },
+    "arms": {
+      "left": "左臂",
+      "right": "右臂"
+    },
+    "positions": {
+      "sitting": "坐姿",
+      "standing": "站姿",
+      "lying": "平躺",
+      "reclining": "半躺"
+    },
+    "pulseValue": "{{value}} bpm",
+    "addTitle": "記錄讀數",
+    "editTitle": "編輯讀數",
+    "addDescription": "會記錄在所選日期。mmHg。",
+    "actingOnBehalf": "讀數只能在您自己的帳戶記錄。",
+    "notSet": "未設定",
+    "save": "儲存讀數",
+    "futureTime": "時間不能為未來。",
+    "trendTitle": "趨勢",
+    "lastDays": "{{count}} 天",
+    "empty": "這段期間尚無讀數。新增一筆即可開始追蹤血壓。",
+    "readingCount": "{{count}} 個讀數",
+    "homeAtOrAbove": "居家平均（{{count}} 天，不含第一天）已達 135/85 或以上。",
+    "homeBelow": "居家平均（{{count}} 天，不含第一天）低於 135/85。",
+    "history": "歷史紀錄",
+    "deleteDescription": "來自裝置的讀數，下次同步可能會再次出現。",
+    "errors": {
+      "save": "無法儲存讀數。",
+      "delete": "無法刪除讀數。"
     }
   }
 }

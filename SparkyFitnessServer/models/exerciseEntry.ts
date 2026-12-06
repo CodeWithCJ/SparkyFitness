@@ -21,6 +21,10 @@ import {
   workoutEntryPredicateSql,
 } from '../utils/exerciseLoadSql.js';
 import { assertSetWeightSign } from '../utils/setWeightSign.js';
+import {
+  plannedEntryEditedSql,
+  plannedSessionJsonSql,
+} from '../utils/plannedEntrySql.js';
 import { getDefaultShoeForRunWithClient } from './shoeRepository.js';
 import {
   mergeManualFields,
@@ -2106,11 +2110,11 @@ async function getExerciseEntriesByDate(userId: any, selectedDate: any) {
 }
 
 /**
- * Progress rows for the reports dashboard. `has_telemetry` is derived rather
- * than selecting the ~40 telemetry columns, because the only question the
- * dashboard asks is whether an entry has anything chartable. The EXISTS clauses
- * are load-bearing: a provider-synced workout can carry all of its telemetry as
- * GPS/lap rows while every summary column on the entry itself stays null.
+ * Progress rows for the reports dashboard. `has_telemetry` says whether the
+ * web activity card has something to draw: a route, laps or time in zone.
+ * Summary columns (average heart rate, speed, ...) do not count, since a card
+ * with only those is empty, and the source is never consulted, so any
+ * provider or phone-recorded run that stores these rows gets a card.
  */
 async function getExerciseProgressData(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2146,18 +2150,17 @@ async function getExerciseProgressData(
          -- (effectiveLoadKg in @workspace/shared).
          bw.weight::float8 AS body_weight_kg,
          (
-           ee.avg_heart_rate IS NOT NULL
-           OR ee.max_heart_rate IS NOT NULL
-           OR ee.avg_speed_mps IS NOT NULL
-           OR ee.avg_power_watts IS NOT NULL
-           OR ee.elevation_gain_meters IS NOT NULL
-           OR EXISTS (
+           EXISTS (
              SELECT 1 FROM exercise_entry_gps_points eegp
               WHERE eegp.exercise_entry_id = ee.id
            )
            OR EXISTS (
              SELECT 1 FROM exercise_entry_laps eel
               WHERE eel.exercise_entry_id = ee.id
+           )
+           OR EXISTS (
+             SELECT 1 FROM exercise_entry_hr_zones eez
+              WHERE eez.exercise_entry_id = ee.id
            )
          ) AS has_telemetry,
          COALESCE(
@@ -2172,28 +2175,8 @@ async function getExerciseProgressData(
          -- What the shared isPlannedEntryRow needs, so a prefilled plan row
          -- nobody started counts as nothing on the trend charts.
          -- COALESCE: created_at is nullable, and the schema wants a boolean.
-         COALESCE(ee.updated_at > ee.created_at, false) AS edited,
-         CASE WHEN epe.id IS NULL THEN NULL ELSE json_build_object(
-           'source', epe.source,
-           'finished_at', epe.finished_at,
-           'edited', COALESCE(epe.updated_at > epe.created_at, false) OR EXISTS (
-             SELECT 1 FROM exercise_entries pe_e
-              WHERE pe_e.exercise_preset_entry_id = epe.id
-                AND pe_e.user_id = ee.user_id
-                AND pe_e.updated_at > pe_e.created_at),
-           'has_plan_assignment', EXISTS (
-             SELECT 1 FROM exercise_entries pe_e
-              WHERE pe_e.exercise_preset_entry_id = epe.id
-                AND pe_e.user_id = ee.user_id
-                AND pe_e.workout_plan_assignment_id IS NOT NULL),
-           'sets', COALESCE((
-             SELECT json_agg(json_build_object(
-                      'completed_at', pe_s.completed_at, 'started_at', pe_s.started_at))
-               FROM exercise_entry_sets pe_s
-               JOIN exercise_entries pe_e ON pe_e.id = pe_s.exercise_entry_id
-              WHERE pe_e.exercise_preset_entry_id = epe.id
-                AND pe_e.user_id = ee.user_id), '[]'::json)
-         ) END AS session
+         ${plannedEntryEditedSql('ee')} AS edited,
+         CASE WHEN epe.id IS NULL THEN NULL ELSE ${plannedSessionJsonSql('epe', 'ee')} END AS session
        FROM exercise_entries ee
        LEFT JOIN exercise_preset_entries epe ON epe.id = ee.exercise_preset_entry_id
        LEFT JOIN exercises e ON e.id = ee.exercise_id
@@ -2430,7 +2413,12 @@ async function deleteExerciseEntriesByEntrySourceAndDateWithClient(
   // deleted and exercise_id set to NULL, its snapshot name does). These are the
   // predicates upsertExerciseEntryData uses to find the summary again. Unset
   // keeps nothing extra.
-  keepDailySummaryName?: string
+  keepDailySummaryName?: string,
+  // Entry ids to keep whatever their source_id (#3467). A sync that cleans up
+  // after writing (Garmin) passes the rows it just wrote or updated, so a row
+  // without a source_id, inserted moments ago, is not swept away with the
+  // stale ones. Unset keeps nothing extra.
+  keepEntryIds?: string[]
 ) {
   await acquireExerciseEntrySyncLockWithClient(client, userId, entrySource);
   // Only added when a summary name is given, so every other caller sends
@@ -2457,6 +2445,14 @@ async function deleteExerciseEntriesByEntrySourceAndDateWithClient(
            )
          )
        )`;
+  // Same rule: only added when entry ids are given. Its parameter follows
+  // whichever of the parameters above are present.
+  const keepEntryIdsParam = keepDailySummaryName === undefined ? 7 : 8;
+  const keepEntryIdsSql =
+    keepEntryIds === undefined
+      ? ''
+      : `
+       AND NOT (id = ANY($${keepEntryIdsParam}::uuid[]))`;
   // Get IDs of exercise entries to be deleted
   const readCleanupCandidates = () =>
     client.query<{ id: string }>(
@@ -2477,7 +2473,7 @@ async function deleteExerciseEntriesByEntrySourceAndDateWithClient(
          $6::text[] IS NULL
          OR source_id IS NULL
          OR NOT (source_id = ANY($6::text[]))
-       )${keepDailySummarySql}`,
+       )${keepDailySummarySql}${keepEntryIdsSql}`,
       [
         userId,
         startDate,
@@ -2486,6 +2482,7 @@ async function deleteExerciseEntriesByEntrySourceAndDateWithClient(
         excludedExerciseName ?? null,
         keepSourceIds && keepSourceIds.length > 0 ? keepSourceIds : null,
         ...(keepDailySummaryName === undefined ? [] : [keepDailySummaryName]),
+        ...(keepEntryIds === undefined ? [] : [keepEntryIds]),
       ]
     );
   const entryIdsResult = await readCleanupCandidates();
