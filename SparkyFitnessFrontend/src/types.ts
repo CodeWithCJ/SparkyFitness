@@ -20,7 +20,10 @@ export interface SleepEntry {
   wake_time: string;
   duration_in_seconds: number;
   time_asleep_in_seconds: number | null;
+  /** What the device reported; null when it gave no score. */
   sleep_score: number | null;
+  /** Sparky's own score, worked out the same way for every source. */
+  sparky_sleep_score?: number | null;
   source: string;
   created_at: string;
   updated_at: string;

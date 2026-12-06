@@ -6,6 +6,7 @@ import express, {
 import { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
 import reportService from '../services/reportService.js';
+import dailyScoresService from '../services/dailyScoresService.js';
 import trainingCalendarService from '../services/trainingCalendarService.js';
 import { CalendarEntryLimitError } from '../utils/errors.js';
 import {
@@ -474,6 +475,39 @@ router.get(
   authenticate,
   ownReportHandler(reportService.getFitnessFatigue)
 );
+/**
+ * @swagger
+ * /reports/daily-scores:
+ *   get:
+ *     summary: Get a day's Recovery, Strain and Sleep scores (0-100, against the person's own history)
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: date
+ *         description: The day (YYYY-MM-DD); today in the person's timezone when left out.
+ *         schema: { type: 'string', format: 'date' }
+ *       - in: query
+ *         name: userId
+ *         schema: { type: 'string', format: 'uuid' }
+ *     responses:
+ *       200:
+ *         description: Recovery (readiness with its factors), Strain (zone minutes, lifting and all-day heart rate) and Sleep (Sparky's sleep score with its parts), each with a status that says whether it is still learning.
+ *       400:
+ *         description: The date is not a valid YYYY-MM-DD day.
+ */
+router.get('/daily-scores', authenticate, (req, res, next) => {
+  const date = req.query.date;
+  if (date !== undefined && (typeof date !== 'string' || !isDayString(date))) {
+    return res
+      .status(400)
+      .json({ error: 'date must be a valid day (YYYY-MM-DD).' });
+  }
+  return ownReportHandler((_authenticatedUserId, targetUserId) =>
+    dailyScoresService.getDailyScores(targetUserId, date)
+  )(req, res, next);
+});
 /**
  * @swagger
  * /reports/training-calendar:

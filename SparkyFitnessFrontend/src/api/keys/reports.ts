@@ -47,6 +47,12 @@ export const reportKeys = {
     ['reports', 'trainingConsistency', { userId }] as const,
   strengthVolume: (userId?: string, weekStart?: string) =>
     ['reports', 'strengthVolume', { userId, weekStart }] as const,
+  /** Prefix of every daily-scores query, to invalidate them all after a change. */
+  dailyScoresAll: ['reports', 'dailyScores'] as const,
+  /** Prefix of every readiness query. */
+  fitnessFatigueAll: ['reports', 'fitnessFatigue'] as const,
+  dailyScores: (date: string, userId?: string) =>
+    ['reports', 'dailyScores', date, { userId }] as const,
   fitnessFatigue: (userId?: string) =>
     ['reports', 'fitnessFatigue', { userId }] as const,
   runEstimates: (userId?: string) =>

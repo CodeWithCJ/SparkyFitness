@@ -10,12 +10,16 @@ import DailyProgress from './DailyProgress';
 import WaterIntake from './WaterIntake';
 import CaffeineCard from './CaffeineCard';
 import BloodAlcoholCard from './BloodAlcoholCard';
+import DailyScoresCard from './DailyScoresCard';
+import { hasVisibleScores } from './dailyScoresVisibility';
+import { useDailyScores } from '@/hooks/Reports/useReports';
 import ChallengeStandingsCard from './ChallengeStandingsCard';
 import MealCard from './MealCard';
 import ExerciseCard from './ExerciseCard';
 import DiaryWidgetGrid, { type DiaryWidget } from './DiaryWidgetGrid';
 import { mealWidgetKey } from '@/utils/dashboardLayout';
 import {
+  Activity,
   Flame,
   Salad,
   Droplet,
@@ -415,6 +419,10 @@ const Diary = () => {
   // single-provider by design -- it badges metrics.source_provider -- so this
   // selects one row rather than merging several, which would mislabel the badge.
   const todaysHealthMetrics = selectDisplayableHealthMetrics(healthMetricsData);
+  // The card is left out of the grid when none of the three scores has data
+  // (the card shares this query, so it costs no extra request).
+  const { data: dailyScoresData } = useDailyScores(selectedDate, activeUserId);
+  const showDailyScores = hasVisibleScores(dailyScoresData);
 
   // Challenge standings: owner-only, and only read while the admin switch is on.
   const { available: challengesAvailable } = useChallengesAvailable();
@@ -470,17 +478,37 @@ const Diary = () => {
       },
     ];
 
-    list.push({
-      key: 'healthMetrics',
-      title: t('diary.wearableHealthSummary', 'Daily Wearable Health Summary'),
-      icon: HeartPulse,
-      render: () => (
-        <DailyHealthMetricsCard
-          metrics={todaysHealthMetrics}
-          isLoading={loadingHealthMetrics}
-        />
-      ),
-    });
+    if (todaysHealthMetrics) {
+      list.push({
+        key: 'healthMetrics',
+        title: t(
+          'diary.wearableHealthSummary',
+          'Daily Wearable Health Summary'
+        ),
+        icon: HeartPulse,
+        render: () => (
+          <DailyHealthMetricsCard
+            metrics={todaysHealthMetrics}
+            isLoading={loadingHealthMetrics}
+          />
+        ),
+      });
+    }
+
+    if (showDailyScores) {
+      list.push({
+        key: 'dailyScores',
+        title: t('dailyScores.title', 'Daily scores'),
+        icon: Activity,
+        // The three cards carry their own frames, and sit apart from the meal
+        // timeline, so no frame and no rail.
+        seamless: true,
+        rail: false,
+        render: () => (
+          <DailyScoresCard date={selectedDate} userId={activeUserId} />
+        ),
+      });
+    }
 
     for (const mealTypeObj of visibleMealTypes) {
       list.push({
@@ -593,6 +621,7 @@ const Diary = () => {
     loadingHealthMetrics,
     isActingOnBehalf,
     myChallenges,
+    showDailyScores,
     t,
   ]);
 

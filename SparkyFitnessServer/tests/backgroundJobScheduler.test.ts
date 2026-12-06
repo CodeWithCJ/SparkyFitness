@@ -33,6 +33,9 @@ vi.mock('../services/coachCheckinService.js', () => ({
 vi.mock('../services/demoSeedService.js', () => ({
   scheduleDemoMidnightReset: mocks.demoReset,
 }));
+vi.mock('../models/sleepScoreRepository.js', () => ({
+  backfillSleepScores: vi.fn(async () => 0),
+}));
 vi.mock('../integrations/intervals/intervalsNutritionPush.js', () => ({
   runNightlyNutritionPush: mocks.intervalsPush,
 }));
@@ -94,7 +97,16 @@ describe('scheduleBackgroundJobs', () => {
       expect.any(Function),
       expect.objectContaining({ name: 'ai-coach-checkins', distributed: true })
     );
-    expect(mocks.schedule).toHaveBeenCalledTimes(6);
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '*/10 * * * *',
+      expect.any(Function),
+      expect.objectContaining({
+        name: 'sleep-score-backfill',
+        distributed: true,
+        noOverlap: true,
+      })
+    );
+    expect(mocks.schedule).toHaveBeenCalledTimes(7);
   });
 
   it('waits for Open Food Facts setup before starting the remaining jobs', async () => {

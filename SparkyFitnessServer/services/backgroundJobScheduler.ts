@@ -8,6 +8,8 @@ import { deleteExpiredTickets } from './passkeyTicketService.js';
 import { scheduleDemoMidnightReset } from './demoSeedService.js';
 import { log } from '../config/logging.js';
 import { scheduledJobsDisabled } from '../utils/scheduledJobs.js';
+import { backfillSleepScores } from '../models/sleepScoreRepository.js';
+import { isShuttingDown } from '../utils/shutdownHooks.js';
 import { runNightlyNutritionPush } from '../integrations/intervals/intervalsNutritionPush.js';
 import {
   finalizePeriods,
@@ -73,6 +75,29 @@ const scheduleChallengeJobs = () => {
   });
 };
 
+// Sparky's sleep score (#3776): scores stored nights that have none yet, in
+// batches, until every person's history is done. Each batch only picks nights
+// with no score, so it is safe to run twice and resumes where it stopped.
+const MAX_SLEEP_SCORE_BATCHES_PER_TICK = 20;
+const scheduleSleepScoreBackfill = () => {
+  scheduleJob(
+    'sleep-score-backfill',
+    '*/10 * * * *',
+    async () => {
+      try {
+        for (let i = 0; i < MAX_SLEEP_SCORE_BATCHES_PER_TICK; i += 1) {
+          if (isShuttingDown()) break;
+          const scored = await backfillSleepScores();
+          if (scored === 0) break;
+        }
+      } catch (error) {
+        log('error', '[CRON] Sleep score backfill failed:', error);
+      }
+    },
+    { noOverlap: true }
+  );
+};
+
 /** Registers every scheduled background job after the database is initialized. */
 export async function scheduleBackgroundJobs(): Promise<void> {
   if (scheduledJobsDisabled()) {
@@ -96,6 +121,7 @@ export async function scheduleBackgroundJobs(): Promise<void> {
   );
   scheduleDemoMidnightReset();
   scheduleChallengeJobs();
+  scheduleSleepScoreBackfill();
   // AI coaches (#2013): each person's check-in times are checked every
   // minute; a slot is claimed once, so it runs on one instance.
   scheduleJob(

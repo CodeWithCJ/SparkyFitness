@@ -2,6 +2,7 @@ import type { SleepEntry } from '../types/sleep';
 import { addDays, weekdayOfDay } from './dateUtils';
 import { average } from './mathUtils';
 import { selectMainSleep } from './sleepSessions';
+import { sleepScoreOf } from '@workspace/shared';
 
 export const SLEEP_ANALYTICS_METRICS = [
   'duration',
@@ -88,7 +89,7 @@ const readMetric = (
         ? null
         : entry.time_asleep_in_seconds / 3600;
     case 'sleepScore':
-      return entry.sleep_score;
+      return sleepScoreOf(entry);
     case 'hrv':
       return entry.avg_overnight_hrv;
     case 'restingHeartRate':

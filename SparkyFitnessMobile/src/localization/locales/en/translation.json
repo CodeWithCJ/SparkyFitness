@@ -914,6 +914,7 @@
     "symptomHistory": "Symptom History",
     "manageSymptoms": "Manage Symptoms",
     "symptomDefinition": "Symptom Details",
+    "dailyScores": "Daily Scores",
     "library": {
       "loading": "Loading library...",
       "title": "Library",
@@ -1627,6 +1628,8 @@
     "configureCard": "Configure {{name}}",
     "trainingLoad": "Training Load",
     "trainingLoadSubtitle": "Show this week against your usual training, with a nudge to rest",
+    "dailyScores": "Daily Scores",
+    "dailyScoresSubtitle": "Show Recovery, Strain and Sleep scores against your own history",
     "labResults": "Lab Results",
     "labResultsSubtitle": "Show your latest lab results and which are out of range",
     "oralCare": "Oral care",
@@ -7639,6 +7642,8 @@
     "timeAsleep": "Time asleep",
     "timeInBed": "Time in bed",
     "score": "Score",
+    "scoreFrom": "Score · {{source}}",
+    "scoreSparky": "Score · Sparky",
     "valueUnavailable": "—",
     "detailTitle": "Sleep",
     "loading": "Loading sleep...",
@@ -8266,7 +8271,7 @@
         "low": "Lighter than your usual. A good time to add a little, or enjoy the rest.",
         "steady": "In line with your usual training. A steady build.",
         "high": "Higher than your usual. Fine for a week, but keep the next few easy.",
-        "spike": "A big jump from your usual. Ramping up this fast raises the risk of injury, so ease off."
+        "spike": "Well above your usual this week (over 1.5 times your 4-week average). Go by how you feel."
       }
     },
     "runEstimates": {
@@ -8308,8 +8313,16 @@
         "high": "Ready for a hard session.",
         "moderate": "Fine for a normal session, but not your hardest.",
         "low": "Not recovered. An easy day or rest is the better call.",
-        "noData": "Not enough to go on yet. Log workouts and sleep to see your readiness."
+        "noVitals": "Recovery needs overnight HRV or resting heart rate from a watch or ring. Sync one to see your score.",
+        "learningUsual": "Learning your usual range. Keep wearing your watch or ring at night: a score appears after 14 nights, with at least 3 of the last 7."
       },
+      "warning": {
+        "respiration": "Your breathing rate last night was well above your usual. This caps today's score; it is not a diagnosis.",
+        "skinTemperature": "Your skin temperature has been well above your usual two nights running. This caps today's score; it is not a diagnosis."
+      },
+      "overreaching": "HRV is above and resting heart rate below your usual while training is heavy. That can also be a sign of overreaching, so a high score is not an all-clear.",
+      "learningShort": "Learning",
+      "disclaimer": "A guide from your own data, not a medical measurement. If how you feel disagrees, go by how you feel.",
       "form": {
         "fresh": "Fresh: recent training is light against what you have built.",
         "tired": "Tired: recent training is heavy against what you have built.",
@@ -8323,10 +8336,9 @@
         "hrv": "HRV"
       },
       "vital": {
-        "hrv": "{{current}} ms against your usual {{baseline}} ms",
-        "hrvNights": "{{current}} ms against your usual {{baseline}} ms (median of {{count}} nights)",
-        "restingHeartRate": "{{current}} bpm against your usual {{baseline}} bpm",
-        "restingHeartRateNights": "{{current}} bpm against your usual {{baseline}} bpm (median of {{count}} nights)"
+        "weekRange": "{{current}} {{unit}} over the last {{recent}} nights; your usual is {{low}} to {{high}} {{unit}} (from {{count}} nights)",
+        "weekLearning": "{{current}} {{unit}} over the last {{recent}} nights; your usual so far is {{baseline}} {{unit}} (from {{count}} nights)",
+        "lastNight": "last night {{value}} {{unit}}"
       },
       "loadFailed": "Could not load your readiness.",
       "outOf": "readiness out of 100",
@@ -8334,7 +8346,7 @@
       "fatigue": "Fatigue",
       "formLabel": "Form",
       "title": "Readiness and Form",
-      "subtitle": "How ready you are today, from training form, sleep and resting heart rate."
+      "subtitleRecovery": "How recovered you look today: overnight HRV and resting heart rate over the last 7 nights against your usual, and recent sleep. Training form is shown below but not scored."
     },
     "paceByZone": {
       "title": "Pace by Heart Rate Zone",
@@ -9852,7 +9864,7 @@
     },
     "banner": {
       "easeBack": "It's been {{days}} days since your last workout. Ease the running in the next {{workouts}} workouts by {{percent}}% to build back safely?",
-      "easeLoad": "Your training jumped well above your usual this week. Ease the running in the next {{workouts}} workouts by {{percent}}% to lower the injury risk?",
+      "easeLoad": "Your training jumped well above your usual this week. Ease the running in the next {{workouts}} workouts by {{percent}}% to bring it back toward your usual?",
       "easeBackAction": "Ease back in",
       "easeBackDismiss": "Not now",
       "scheduledToday": "Scheduled Today",
@@ -10158,6 +10170,91 @@
     "startingHint": "Raise your wrist and open SparkyFitness if it does not start on its own. The workout starts as soon as the watch gets the request.",
     "controlFailed": "Could not reach your watch"
   },
+  "dailyScores": {
+    "title": "Daily Scores",
+    "openA11y": "Open daily scores",
+    "loadFailed": "Could not load your daily scores.",
+    "recovery": "Recovery",
+    "strain": "Strain",
+    "sleep": "Sleep",
+    "eyebrow": "Behind your numbers",
+    "dialogTitle": "What moved your scores",
+    "dialogHint": "A closer look at today's contributors. Every score is relative to your own recent history.",
+    "heroSub": "Your personal daily score · out of 100",
+    "hrv": "Heart rate variability",
+    "restingHeartRate": "Resting heart rate",
+    "sleepContribution": "Sleep contribution",
+    "weight": "{{percent}}% weight",
+    "recoveryExplain": "Your recovery combines HRV, resting heart rate, and sleep. Each contribution is measured against your own recent history.",
+    "strainBarsHint": "Bars show each part against that hardest day.",
+    "sleepReportedBy": "Daily score reported by {{source}}",
+    "sleepSparkyOwn": "Sparky's own score, since your source gave none",
+    "sparkyScoredIt": "How Sparky scored the night: {{score}}",
+    "sleepDifferent": "Your device works out its own score its own way, so the two can differ. The parts below explain the Sparky score.",
+    "howWorkedOut": "How these scores are worked out, with every formula",
+    "explain": {
+      "hrv": "Your last 7 nights' HRV against your usual range from the 60 nights before. At or above your usual scores 100; it falls to 0 when well below it.",
+      "restingHeartRate": "Your last 7 nights' resting heart rate against your usual. At or below your usual scores 100; it falls to 0 when well above it.",
+      "sleepContribution": "How much you slept over the last 7 days compared with the sleep you need. Full at your need, lower the further short you fall.",
+      "cardio": "Minutes in each heart rate zone from your workouts, weighted by zone: zone 1 counts 1, zone 5 counts 5.",
+      "lifting": "The average effort of your working sets (RPE, or 10 minus reps in reserve) times minutes times 0.5. Sets with no effort logged count as RPE 8.",
+      "outside": "Heart rate in zone 2 and up outside your workouts. It adds at most 15% of your hardest day.",
+      "duration": "Time asleep against the sleep you need. Full at your need, zero at half of it. Sleeping longer never costs points.",
+      "regularity": "How steady the middle of your sleep is over the last week. Full within 30 minutes, zero at 90 minutes or more.",
+      "interruptions": "Time awake after falling asleep and how often you woke. If your source does not report those, sleep efficiency is used instead.",
+      "stages": "The share of deep and REM sleep. It counts for little, because wearables measure sleep stages only roughly."
+    },
+    "recoveryWords": {
+      "learning": "Learning your usual",
+      "high": "Ready to go",
+      "moderate": "Steady",
+      "low": "Take it easy"
+    },
+    "sleepWords": {
+      "great": "Restorative",
+      "good": "Solid night",
+      "short": "Lighter night"
+    },
+    "disclaimer": "Each score is measured against your own history. A guide, not a medical measurement.",
+    "illness": "A normal score does not rule out illness, and a low one does not diagnose it. If how you feel disagrees, go by how you feel.",
+    "learning": "Learning",
+    "learningRange": "Learning your usual range. A score appears after 14 nights of watch or ring data.",
+    "needsWatch": "Needs a watch or ring",
+    "noData": "No data",
+    "notRecorded": "not recorded",
+    "device": "Your device",
+    "sparkyScore": "Sparky score",
+    "recoveryLevel": {
+      "high": "Ready",
+      "moderate": "Steady",
+      "low": "Take it easy"
+    },
+    "strainLevel": {
+      "rest": "Rest",
+      "light": "Light",
+      "moderate": "Moderate",
+      "hard": "Hard",
+      "veryHard": "Very hard"
+    },
+    "strainNoData": "No workouts or heart rate recorded for today.",
+    "strainCardio": "Cardio workouts",
+    "strainLifting": "Lifting",
+    "strainOutside": "Outside workouts",
+    "strainAllDay": "Heart rate outside workouts (zone 2 and up)",
+    "strainLearning": "Still learning your hardest days, so 100 is set from a typical default for now.",
+    "strainAnchor": "100 is about {{anchor}} load points, set from your own hardest days.",
+    "effortAssumed": "Some lifting sets had no RPE or RIR, so they were counted as hard (RPE 8).",
+    "sleepNoData": "No sleep recorded for this night.",
+    "sleepNeed": "Scored against a need of {{hours}} h.",
+    "sleepFromDevice": "{{source}} reported this score. Sparky's own score for the night is {{sparky}}; the parts above explain that one.",
+    "sleepFromSparky": "Your source gave no sleep score, so this is Sparky's own.",
+    "sleepPart": {
+      "duration": "Time asleep",
+      "regularity": "Regular schedule",
+      "interruptions": "Interruptions",
+      "stages": "Deep and REM"
+    }
+  },
   "trainingLoadCard": {
     "loadFailed": "Could not load your training load.",
     "title": "Training Load",
@@ -10168,7 +10265,7 @@
     "low": "Lighter than usual",
     "steady": "In line with your usual",
     "high": "Higher than usual: keep the next few easy",
-    "spike": "A big jump: ease off",
+    "spike": "Well above your usual",
     "takeRest": "Take a rest day or an easy session.",
     "ready": "You are rested and ready.",
     "explain": "Adds up how long and how hard your workouts were. Usual is your 4-week average. Bars show the last 4 weeks; green is this week.",

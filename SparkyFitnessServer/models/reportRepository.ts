@@ -1,4 +1,15 @@
-import { FOOD_VARIANT_NUTRIENT_FIELDS } from '@workspace/shared';
+import {
+  FOOD_VARIANT_NUTRIENT_FIELDS,
+  addDays,
+  baselineStats,
+  muscularLoad,
+  skinTemperatureReadings,
+} from '@workspace/shared';
+import type {
+  SkinTemperatureReading,
+  SkinTemperatureSample,
+  StrengthSetInput,
+} from '@workspace/shared';
 import { CalendarEntryLimitError } from '../utils/errors.js';
 import type { FoodVariantNutrientField } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
@@ -920,6 +931,10 @@ async function getTrainingLoadSessions(
     durationMinutes: number;
     avgHeartRate: number | null;
     zoneSeconds?: { zoneIndex: number; seconds: number }[] | null;
+    /** Load of the logged sets (session RPE x minutes x 0.5); null without working sets. */
+    muscularLoad?: number | null;
+    /** True when that load assumed an effort for sets with no RPE or RIR. */
+    effortAssumed?: boolean;
   }[]
 > {
   const client = await getClient(userId);
@@ -927,7 +942,7 @@ async function getTrainingLoadSessions(
     const result = await client.query(
       // A workout logged without a duration still has its sets: their timing
       // (seconds, per set) stands in for the length before the positive filter.
-      `SELECT day, duration_minutes, avg_heart_rate, zone_seconds
+      `SELECT day, duration_minutes, avg_heart_rate, zone_seconds, sets
        FROM (
          SELECT ee.entry_date,
                 TO_CHAR(ee.entry_date, 'YYYY-MM-DD') AS day,
@@ -935,7 +950,12 @@ async function getTrainingLoadSessions(
                 ee.avg_heart_rate,
                 (SELECT json_agg(json_build_object('zoneIndex', z.zone_index, 'seconds', z.seconds_in_zone))
                  FROM exercise_entry_hr_zones z
-                 WHERE z.exercise_entry_id = ee.id AND z.seconds_in_zone > 0) AS zone_seconds
+                 WHERE z.exercise_entry_id = ee.id AND z.seconds_in_zone > 0) AS zone_seconds,
+                (SELECT json_agg(json_build_object(
+                          'set_type', s.set_type, 'reps', s.reps, 'duration', s.duration,
+                          'rpe', s.rpe, 'rir', s.rir))
+                 FROM exercise_entry_sets s
+                 WHERE s.exercise_entry_id = ee.id) AS sets
          FROM exercise_entries ee
          WHERE ee.user_id = $1
            AND ee.entry_date BETWEEN $2 AND $3
@@ -951,12 +971,67 @@ async function getTrainingLoadSessions(
         duration_minutes: string | number;
         avg_heart_rate: string | number | null;
         zone_seconds: { zoneIndex: number; seconds: number }[] | null;
+        sets?: StrengthSetInput[] | null;
+      }) => {
+        const durationMinutes = Number(row.duration_minutes);
+        const muscular = muscularLoad(row.sets, durationMinutes);
+        return {
+          day: row.day,
+          durationMinutes,
+          avgHeartRate:
+            row.avg_heart_rate === null ? null : Number(row.avg_heart_rate),
+          zoneSeconds: row.zone_seconds,
+          muscularLoad: muscular?.load ?? null,
+          effortAssumed: muscular?.effortSource === 'assumed',
+        };
+      }
+    );
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * When each of a day's workouts started and how long it ran, for leaving the
+ * heart rate recorded during a workout out of the all-day strain (the workout
+ * already counts it). Same entries and length as the training-load report.
+ */
+async function getDayWorkoutClocks(
+  userId: string,
+  day: string
+): Promise<
+  {
+    entry_date: string;
+    entry_time: string | null;
+    record_timezone: string | null;
+    duration_minutes: number;
+  }[]
+> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT TO_CHAR(ee.entry_date, 'YYYY-MM-DD') AS entry_date,
+              ee.entry_time,
+              ee.record_timezone,
+              ${ENTRY_DURATION_SQL} AS duration_minutes
+       FROM exercise_entries ee
+       WHERE ee.user_id = $1
+         AND ee.entry_date = $2
+         AND ee.exercise_name != 'Active Calories'
+         AND ee.entry_time IS NOT NULL`,
+      [userId, day]
+    );
+    return result.rows.map(
+      (row: {
+        entry_date: string;
+        entry_time: string | null;
+        record_timezone: string | null;
+        duration_minutes: string | number;
       }) => ({
-        day: row.day,
-        durationMinutes: Number(row.duration_minutes),
-        avgHeartRate:
-          row.avg_heart_rate === null ? null : Number(row.avg_heart_rate),
-        zoneSeconds: row.zone_seconds,
+        entry_date: row.entry_date,
+        entry_time: row.entry_time,
+        record_timezone: row.record_timezone,
+        duration_minutes: Number(row.duration_minutes),
       })
     );
   } finally {
@@ -1092,98 +1167,257 @@ async function getEntryDays(
   }
 }
 
-/** What the readiness score reads besides training: last night and a baseline. */
+/** Last night's value of a warning measurement against the earlier nights. */
+interface WarningVitalReading {
+  current: number;
+  baseline: number;
+  spread: number | null;
+  nights: number;
+  /** The night before, from the same source (skin temperature). */
+  previous?: number | null;
+}
+
+/** One watch measure: the recent nights and the baseline before them. */
+interface RecentVitalReading {
+  /** Mean of the recent nights (geometric for HRV). */
+  current: number;
+  /** The newest night on its own, when it ended yesterday or today. */
+  lastNight: number | null;
+  recentNights: number;
+  baseline: number;
+  /** Standard deviation of the baseline nights (of ln for HRV). */
+  spread: number | null;
+  nights: number;
+}
+
+/** What the readiness score reads besides training: recent nights and a baseline. */
 interface ReadinessVitals {
+  /** Average hours of each recent day's main sleep; null with none. */
   sleepHours: number | null;
-  restingHeartRate: number | null;
-  restingHeartRateBaseline: number | null;
-  /** Nights the resting heart rate baseline is the median of. */
-  restingHeartRateBaselineNights: number;
-  hrv: number | null;
-  hrvBaseline: number | null;
-  /** Nights the HRV baseline is the median of. */
-  hrvBaselineNights: number;
+  restingHeartRate: RecentVitalReading | null;
+  hrv: RecentVitalReading | null;
+  /** Breaths per minute asleep last night, against the usual. */
+  respiration: WarningVitalReading | null;
+  /** Skin temperature (°C, or the source's own deviation), against the usual. */
+  skinTemperature: WarningVitalReading | null;
 }
 
 const toNumberOrNull = (value: string | number | null | undefined) =>
   value === null || value === undefined ? null : Number(value);
 
 /** The sleep_entries columns the readiness vitals read. */
-type SleepVitalColumn = 'resting_heart_rate' | 'avg_overnight_hrv';
+type SleepVitalColumn =
+  'resting_heart_rate' | 'avg_overnight_hrv' | 'average_respiration_value';
 
 /**
- * The newest reading of one sleep vital (nights ending `today` or the day
- * before) and the median of the same vital over the nights from `baselineStart`
- * up to `yesterday`, taken only from the source that recorded the newest one:
- * integrations measure HRV differently (SDNN against RMSSD), so a baseline mixed
- * across sources would be compared with a number it cannot be compared with.
+ * One sleep vital from one source: each recent night's value (nights ending
+ * `recentStart` to `today`) and the median, spread and count of the nights
+ * from `baselineStart` up to `recentStart`, which is the person's usual.
+ *
+ * Only the source that recorded the newest reading is read: integrations
+ * measure HRV differently (SDNN against RMSSD) and over different windows, so a
+ * baseline mixed across sources would be compared with a number it cannot be
+ * compared with. With `logScale` (HRV) the recent mean and the spread are taken
+ * on ln(value), the scale HRV is judged on. The baseline stops before the recent
+ * nights, so a bad week never drags its own yardstick down.
  */
 async function getSleepVital(
   client: Awaited<ReturnType<typeof getClient>>,
   column: SleepVitalColumn,
   userId: string,
   today: string,
-  yesterday: string,
-  baselineStart: string
-): Promise<{ value: number | null; baseline: number | null; nights: number }> {
-  const latest = await client.query(
-    `SELECT ${column} AS value, source
+  recentStart: string,
+  baselineStart: string,
+  logScale = false
+): Promise<RecentVitalReading | null> {
+  const recent = await client.query(
+    `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day, source, AVG(${column}) AS value
      FROM sleep_entries
      WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3 AND ${column} > 0
-     ORDER BY entry_date DESC, wake_time DESC
-     LIMIT 1`,
-    [userId, yesterday, today]
+     GROUP BY entry_date, source
+     ORDER BY entry_date DESC, MAX(wake_time) DESC`,
+    [userId, recentStart, today]
   );
-  const row = latest.rows[0];
-  if (!row) return { value: null, baseline: null, nights: 0 };
+  const rows = recent.rows as Array<{
+    day: string;
+    source: string;
+    value: string | number;
+  }>;
+  const newest = rows[0];
+  if (!newest) return null;
+  const source = newest.source;
+  const nights = rows
+    .filter((row) => row.source === source)
+    .map((row) => Number(row.value))
+    .filter((value) => Number.isFinite(value) && value > 0);
+  const current = logScale
+    ? Math.exp(nights.reduce((sum, v) => sum + Math.log(v), 0) / nights.length)
+    : nights.reduce((sum, v) => sum + v, 0) / nights.length;
+
   // The median keeps one noisy night from moving the baseline.
+  const spreadSql = logScale
+    ? `STDDEV_SAMP(LN(${column}::float8))`
+    : `STDDEV_SAMP(${column}::float8)`;
   const baseline = await client.query(
     `SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY ${column}) AS baseline,
+            ${spreadSql} AS spread,
             COUNT(*) AS nights
      FROM sleep_entries
      WHERE user_id = $1 AND entry_date >= $2 AND entry_date < $3
        AND source = $4 AND ${column} > 0`,
-    [userId, baselineStart, yesterday, row.source]
+    [userId, baselineStart, recentStart, source]
   );
+  const median = toNumberOrNull(baseline.rows[0]?.baseline);
+  if (median === null) return null;
   return {
-    value: toNumberOrNull(row.value),
-    baseline: toNumberOrNull(baseline.rows[0]?.baseline),
+    current,
+    lastNight: newest.day >= addDays(today, -1) ? Number(newest.value) : null,
+    recentNights: nights.length,
+    baseline: median,
+    spread: toNumberOrNull(baseline.rows[0]?.spread),
     nights: Number(baseline.rows[0]?.nights ?? 0),
   };
 }
 
+/** A recent sleep vital as a warning reading: last night against the usual. */
+function warningReading(
+  vital: RecentVitalReading | null
+): WarningVitalReading | null {
+  if (!vital || vital.lastNight === null) return null;
+  return {
+    current: vital.lastNight,
+    baseline: vital.baseline,
+    spread: vital.spread,
+    nights: vital.nights,
+  };
+}
+
+/** Oura's nightly deviation, kept as a custom measurement under this name. */
+const OURA_SKIN_TEMPERATURE_CATEGORY = 'Skin Temperature Variation';
+
 /**
- * The latest night's sleep, resting heart rate and HRV (nights ending `today`
- * or the day before) and the median of the 14 nights before that, which the
+ * Last night's skin temperature, the night before it and the same source's
+ * nights from `baselineStart` up to `recentStart`.
+ *
+ * Readings come from `health_metric_samples` (Apple's sleeping wrist
+ * temperature, an overnight body temperature mean, Polar) and from Oura's
+ * nightly deviation custom measurement. A source and site are never mixed: the
+ * newest night picks one, and its baseline uses only that one. When that night
+ * carries a deviation (Polar, Oura), deviations are compared; otherwise the
+ * temperatures are.
+ */
+async function getSkinTemperatureVital(
+  client: Awaited<ReturnType<typeof getClient>>,
+  userId: string,
+  today: string,
+  recentStart: string,
+  baselineStart: string
+): Promise<WarningVitalReading | null> {
+  const [samples, oura] = await Promise.all([
+    client.query(
+      `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day, source_provider, samples
+       FROM health_metric_samples
+       WHERE user_id = $1 AND metric = 'skin_temperature'
+         AND entry_date >= $2 AND entry_date <= $3`,
+      [userId, baselineStart, today]
+    ),
+    client.query(
+      `SELECT TO_CHAR(cm.entry_date, 'YYYY-MM-DD') AS day, cm.value
+       FROM custom_measurements cm
+       JOIN custom_categories cc ON cc.id = cm.category_id
+       WHERE cm.user_id = $1 AND cc.name = $4
+         AND cm.entry_date >= $2 AND cm.entry_date <= $3
+       ORDER BY cm.entry_timestamp`,
+      [userId, baselineStart, today, OURA_SKIN_TEMPERATURE_CATEGORY]
+    ),
+  ]);
+
+  // day -> source -> reading (the latest wins).
+  const nights = new Map<string, Map<string, SkinTemperatureReading>>();
+  const put = (day: string, reading: SkinTemperatureReading) => {
+    const forDay = nights.get(day) ?? new Map<string, SkinTemperatureReading>();
+    forDay.set(reading.source, reading);
+    nights.set(day, forDay);
+  };
+  for (const row of samples.rows as Array<{
+    day: string;
+    source_provider: string;
+    samples: SkinTemperatureSample[] | null;
+  }>) {
+    for (const reading of skinTemperatureReadings({
+      source_provider: row.source_provider,
+      samples: Array.isArray(row.samples) ? row.samples : [],
+    })) {
+      put(row.day, reading);
+    }
+  }
+  for (const row of oura.rows as Array<{ day: string; value: string }>) {
+    const deviation = Number(row.value);
+    if (!Number.isFinite(deviation)) continue;
+    put(row.day, { celsius: null, deviation, source: 'Oura' });
+  }
+
+  const yesterday = addDays(today, -1);
+  const newestDay = [today, yesterday].find((day) => nights.has(day));
+  if (!newestDay) return null;
+  const tonight = [...nights.get(newestDay)!.values()];
+  // Prefer a source that gives the most: a deviation, then a temperature.
+  const best =
+    tonight.find((reading) => reading.deviation !== null) ?? tonight[0]!;
+  const useDeviation = best.deviation !== null;
+  const valueOf = (reading: SkinTemperatureReading | undefined) =>
+    reading ? (useDeviation ? reading.deviation : reading.celsius) : null;
+  const current = valueOf(best);
+  if (current === null) return null;
+
+  const earlier: number[] = [];
+  for (const [day, bySource] of nights) {
+    if (day >= recentStart) continue;
+    const v = valueOf(bySource.get(best.source));
+    if (v !== null) earlier.push(v);
+  }
+  const stats = baselineStats(earlier);
+  if (!stats) return null;
+  return {
+    current,
+    baseline: stats.median,
+    spread: stats.spread,
+    nights: stats.nights,
+    previous: valueOf(nights.get(addDays(newestDay, -1))?.get(best.source)),
+  };
+}
+
+/**
+ * Recent nights (wake days `recentStart` to `today`) of sleep, resting heart
+ * rate and HRV, last night's respiration and skin temperature, and the usual
+ * of each from the nights between `baselineStart` and `recentStart`, which the
  * readiness score compares them with. Any of them can be null.
  */
 async function getReadinessVitals(
   userId: string,
   today: string,
-  yesterday: string,
+  recentStart: string,
   baselineStart: string
 ): Promise<ReadinessVitals> {
   const client = await getClient(userId);
   try {
-    // Each wake day's main sleep, not a nap, then the latest such day.
-    const latest = await client.query(
-      `SELECT sleep_hours FROM (
+    // Each wake day's main sleep, not a nap, averaged over the recent days.
+    const sleep = await client.query(
+      `SELECT AVG(sleep_hours) AS sleep_hours FROM (
          SELECT DISTINCT ON (entry_date) entry_date,
                 COALESCE(time_asleep_in_seconds, duration_in_seconds) / 3600.0 AS sleep_hours
          FROM sleep_entries
          WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
          ORDER BY ${MAIN_SLEEP_ORDER_SQL}
-       ) main_sleep
-       ORDER BY entry_date DESC
-       LIMIT 1`,
-      [userId, yesterday, today]
+       ) main_sleep`,
+      [userId, recentStart, today]
     );
     const rhr = await getSleepVital(
       client,
       'resting_heart_rate',
       userId,
       today,
-      yesterday,
+      recentStart,
       baselineStart
     );
     const hrv = await getSleepVital(
@@ -1191,17 +1425,31 @@ async function getReadinessVitals(
       'avg_overnight_hrv',
       userId,
       today,
-      yesterday,
+      recentStart,
+      baselineStart,
+      true
+    );
+    const respiration = await getSleepVital(
+      client,
+      'average_respiration_value',
+      userId,
+      today,
+      recentStart,
+      baselineStart
+    );
+    const skinTemperature = await getSkinTemperatureVital(
+      client,
+      userId,
+      today,
+      recentStart,
       baselineStart
     );
     return {
-      sleepHours: toNumberOrNull(latest.rows[0]?.sleep_hours),
-      restingHeartRate: rhr.value,
-      restingHeartRateBaseline: rhr.baseline,
-      restingHeartRateBaselineNights: rhr.nights,
-      hrv: hrv.value,
-      hrvBaseline: hrv.baseline,
-      hrvBaselineNights: hrv.nights,
+      sleepHours: toNumberOrNull(sleep.rows[0]?.sleep_hours),
+      restingHeartRate: rhr,
+      hrv,
+      respiration: warningReading(respiration),
+      skinTemperature,
     };
   } finally {
     client.release();
@@ -1290,6 +1538,7 @@ async function getRunCandidates(
 
 export { getNutritionData };
 export { getTrainingLoadSessions };
+export { getDayWorkoutClocks };
 export { getCalendarEntries };
 export { getEntryDays };
 export type { CalendarEntryRow };
@@ -1316,6 +1565,7 @@ export default {
   getMiniNutritionTrends,
   getExerciseEntries,
   getTrainingLoadSessions,
+  getDayWorkoutClocks,
   getCalendarEntries,
   getEntryDays,
   getReadinessVitals,
