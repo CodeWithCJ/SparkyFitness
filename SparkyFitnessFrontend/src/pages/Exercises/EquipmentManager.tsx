@@ -386,8 +386,6 @@ const EquipmentManager: React.FC = () => {
           </>
         )}
 
-        {!isActingOnBehalf && <PlateInventorySection canWrite={canWrite} />}
-
         <MachinesSection
           canWrite={canWrite}
           dialogOpen={machineDialogOpen}
@@ -395,6 +393,8 @@ const EquipmentManager: React.FC = () => {
           editing={editingMachine}
           onEdit={openMachineDialog}
         />
+
+        {!isActingOnBehalf && <PlateInventorySection canWrite={canWrite} />}
 
         <ShoeFormDialog
           open={dialogOpen}
