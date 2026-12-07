@@ -64,8 +64,11 @@ and the saved nutrients match its product; a food whose values were changed
 before saving is scored from its own values. A food scored by SparkyFitness
 gets no grade when it lacks calories, sugars, saturated fat or sodium
 (and total fat for oils and nuts), when its serving unit has no per-100 basis
-("piece", "serving"), or when it is a solid whose serving is measured only in a
-volume unit and has no gram weight.
+("piece", "serving"), when every one of its nutrients is zero (a zero-calorie
+drink with no sugar, fat, sodium, protein or fiber), or when it is a solid whose
+default serving is measured in a volume unit: only the default serving is
+scored, so a gram weight on another serving does not help. Give the default
+serving a mass unit.
 
 Three optional fields feed the score:
 
@@ -83,12 +86,14 @@ Three optional fields feed the score:
   imports set it from the product's categories.
 
 The food CSV import accepts `added_sugars` (per serving row),
-`fruit_veg_legume_percent` and `nutri_score_category` columns; a missing column
-or a blank cell is stored as unknown, and an overwrite import keeps the stored
-value in that case. The grade published by Open Food Facts is never taken from
+`fruit_veg_legume_percent` and `nutri_score_category` columns. The category
+column takes `general`, `beverage`, `fat_oil_nut`, `cheese` or `red_meat`, not
+the labels shown in the form. A missing column or a blank cell is stored as
+unknown, and an overwrite import keeps the stored value in that case. The grade published by Open Food Facts is never taken from
 a form or CSV: only an import from Open Food Facts itself can set it.
 
-Under **Settings → Preferences → Front-of-pack warnings** you can also show a
+Under **Settings → Preferences → Front-of-pack warnings** (in the mobile app,
+**Settings → App Settings → Front-of-pack warnings**) you can also show a
 country's "high in" warnings next to the grade: Brazil (ANVISA), Chile or
 Mexico. They report whether a food crosses that country's thresholds; they do
 not know whether a product is packaged or which ingredients were added, which
