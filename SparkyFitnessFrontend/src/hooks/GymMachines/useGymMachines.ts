@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import i18n from 'i18next';
 import type {
@@ -22,6 +23,18 @@ export const useGymMachines = (options?: { enabled?: boolean }) =>
       errorMessage: i18n.t('machines.failedToLoad', 'Failed to load machines.'),
     },
   });
+
+/**
+ * Cancels machine list reads still in flight, so the next read starts fresh.
+ * `refetch` alone joins a running read while nothing is cached yet.
+ */
+export const useCancelGymMachineListReads = () => {
+  const queryClient = useQueryClient();
+  return useCallback(
+    () => queryClient.cancelQueries({ queryKey: gymMachineKeys.lists() }),
+    [queryClient]
+  );
+};
 
 export const useCreateGymMachineMutation = () => {
   const queryClient = useQueryClient();

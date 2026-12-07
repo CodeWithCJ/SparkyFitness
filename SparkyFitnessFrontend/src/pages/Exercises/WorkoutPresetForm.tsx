@@ -20,7 +20,10 @@ import { DndContext, closestCenter } from '@dnd-kit/core';
 import { SortableContext } from '@dnd-kit/sortable';
 import { SortableExerciseItem } from './SortableExerciseItem';
 import { useWorkoutPresetForm } from '@/hooks/Exercises/useWorkoutPresetForm';
-import { useGymMachines } from '@/hooks/GymMachines/useGymMachines';
+import {
+  useCancelGymMachineListReads,
+  useGymMachines,
+} from '@/hooks/GymMachines/useGymMachines';
 import { buildExerciseReplaceContext } from '@/utils/exerciseAlternatives';
 
 interface WorkoutPresetFormProps {
@@ -74,21 +77,27 @@ const WorkoutPresetForm: React.FC<WorkoutPresetFormProps> = ({
   // Machines to pick from per exercise (#3990). The list is read again when
   // the form opens; only that fresh read may tell a deleted machine from one
   // this browser has not seen yet.
+  const cancelMachineListReads = useCancelGymMachineListReads();
   const machinesQuery = useGymMachines({ enabled: isOpen });
   const { refetch: refetchMachines } = machinesQuery;
   const [freshMachinesAt, setFreshMachinesAt] = useState<number | null>(null);
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
-    // cancelRefetch drops a read already in flight and starts a new one, so
-    // the confirmation always comes from a read started after opening.
-    void refetchMachines({ cancelRefetch: true }).then((result) => {
+    const confirmMachines = async () => {
+      // Cancel a read already in flight first: with nothing cached yet,
+      // refetch would join that read instead of starting a new one, and its
+      // answer could predate the opening. The confirmation must come from a
+      // read started after the form opened.
+      await cancelMachineListReads();
+      const result = await refetchMachines();
       if (active && result.isSuccess) setFreshMachinesAt(result.dataUpdatedAt);
-    });
+    };
+    void confirmMachines();
     return () => {
       active = false;
     };
-  }, [isOpen, refetchMachines]);
+  }, [isOpen, cancelMachineListReads, refetchMachines]);
   const machines = machinesQuery.data;
   const machinesConfirmed =
     isOpen &&
