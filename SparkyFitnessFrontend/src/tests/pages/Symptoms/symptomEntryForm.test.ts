@@ -111,6 +111,16 @@ describe('buildEntryBody: timing', () => {
     expect(body.started_at).toBeNull();
   });
 
+  it('keeps the stored diary day when an edit leaves the moment unchanged', () => {
+    const body = build(blank(), choiceNamed('nausea'), {
+      isEdit: true,
+      loggedAt: '2026-12-07T08:00:00.000Z',
+      keepEntryDate: '2026-12-01',
+    });
+    expect(body.logged_at).toBe('2026-12-07T08:00:00.000Z');
+    expect(body.entry_date).toBe('2026-12-01');
+  });
+
   it('ignores a picked moment for an episode, which has its own start', () => {
     const body = build(blank({ mode: 'episode' }), choiceNamed('migraine'), {
       loggedAt: '2026-09-28T23:10:00.000Z',

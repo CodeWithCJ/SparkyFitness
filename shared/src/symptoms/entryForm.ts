@@ -99,6 +99,8 @@ export function buildEntryBody(input: {
   now?: Date;
   /** ISO instant the person chose for a quick log; leave out for the default. */
   loggedAt?: string | null;
+  /** The stored diary day, kept while an edit leaves the moment unchanged. */
+  keepEntryDate?: string | null;
 }): CreateSymptomEntryBody {
   const { state, choice, symptomId, selectedDate, today, isEdit } = input;
   const now = input.now ?? new Date();
@@ -145,6 +147,7 @@ export function buildEntryBody(input: {
   } else {
     if (input.loggedAt) {
       body.logged_at = input.loggedAt;
+      if (input.keepEntryDate) body.entry_date = input.keepEntryDate;
     } else {
       body.entry_date = selectedDate;
       body.logged_at =

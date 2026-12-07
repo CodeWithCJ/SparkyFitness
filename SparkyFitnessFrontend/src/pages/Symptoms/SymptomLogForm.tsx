@@ -311,6 +311,10 @@ export default function SymptomLogForm({
       today,
       isEdit,
       loggedAt,
+      keepEntryDate:
+        editing && loggedAt && loggedAt === editing.logged_at
+          ? editing.entry_date
+          : null,
     });
 
   const handleSave = async () => {
@@ -343,6 +347,7 @@ export default function SymptomLogForm({
       }
       setSavedId(null);
       if (!isEdit) {
+        setLoggedAt(null);
         setNotes('');
         setTriggers([]);
         setLocations([]);
@@ -466,7 +471,7 @@ export default function SymptomLogForm({
             size="sm"
             variant="outline"
             className="h-8 rounded-full px-3 text-xs"
-            onClick={() => setLoggedAt(null)}
+            onClick={() => setLoggedAt(new Date().toISOString())}
           >
             {t('symptoms.form.now', 'Now')}
           </Button>

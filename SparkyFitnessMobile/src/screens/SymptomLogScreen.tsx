@@ -135,6 +135,12 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
   );
   // Stable fallback for the pickers until a start is chosen.
   const [openedAt] = useState(() => Date.now());
+  // What an untouched quick log is saved as: now on today, midday of the
+  // target diary day otherwise (the same fallback the payload uses).
+  const quickLogFallback =
+    targetDate === openedOn
+      ? openedAt
+      : new Date(`${targetDate}T12:00:00`).getTime();
   const calendarSheetRef = useRef<CalendarSheetRef>(null);
   const timeSheetRef = useRef<TimeSheetRef>(null);
   const endedAt = existingEntry?.ended_at ?? null;
@@ -244,19 +250,21 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
 
   const handlePickStartDate = (day: string) => {
     const [year, month, dayOfMonth] = day.split('-').map(Number);
-    const d = new Date(whenIso ?? openedAt);
+    const d = new Date(whenIso ?? (isEpisodic ? openedAt : quickLogFallback));
     d.setFullYear(year, month - 1, dayOfMonth);
     applyWhen(d);
   };
 
   const handlePickStartTime = (time: string) => {
     const [hours, minutes] = time.split(':').map(Number);
-    const d = new Date(whenIso ?? openedAt);
+    const d = new Date(whenIso ?? (isEpisodic ? openedAt : quickLogFallback));
     d.setHours(hours, minutes, 0, 0);
     applyWhen(d);
   };
 
-  const startDate = new Date(whenIso ?? openedAt);
+  const startDate = new Date(
+    whenIso ?? (isEpisodic ? openedAt : quickLogFallback)
+  );
   const startDateLabel = startDate.toLocaleDateString(locale, {
     weekday: 'short',
     month: 'short',
@@ -274,6 +282,8 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
     defScale?: SymptomScaleType,
     episodic?: boolean
   ) => {
+    // A Bristol type belongs to the symptom it was chosen for.
+    if (name !== symptomName) setBristolType(null);
     setSymptomName(name);
     setSymptomId(defId || null);
     if (defScale) setScaleType(defScale);
@@ -357,7 +367,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       entry_date:
         isEpisodic && startMoved
           ? undefined
-          : !isEpisodic && loggedAt
+          : !isEpisodic && loggedAt && loggedAt !== existingEntry?.logged_at
             ? undefined
             : effectiveDate,
       ...(!isEpisodic && loggedAt ? { logged_at: loggedAt } : {}),
@@ -638,7 +648,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                     </Text>
                     {loggedAt && (
                       <TouchableOpacity
-                        onPress={() => setLoggedAt(null)}
+                        onPress={() => setLoggedAt(new Date().toISOString())}
                         className="px-2.5 py-1 rounded-lg bg-background border border-border"
                       >
                         <Text className="text-xs font-medium text-text-primary">

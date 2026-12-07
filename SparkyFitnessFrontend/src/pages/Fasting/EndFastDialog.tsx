@@ -30,7 +30,7 @@ interface EndFastDialogProps {
     weight?: number,
     mood?: { value: number; notes: string },
     outcome?: FastingOutcomeFields
-  ) => void;
+  ) => void | Promise<void>;
   durationFormatted: string;
   initialStartISO?: string | null;
   initialEndISO?: string | null;
@@ -68,6 +68,12 @@ const EndFastDialog: React.FC<EndFastDialogProps> = ({
   const [outcomeForm, setOutcomeForm] =
     React.useState<FastOutcomeForm>(emptyFastOutcomeForm);
 
+  // A new attempt (the dialog opening, or another fast) starts with no answers;
+  // a failed submit keeps them, because the dialog stays open for the retry.
+  useOnChange([isOpen, initialStartISO], () => {
+    if (isOpen) setOutcomeForm(emptyFastOutcomeForm);
+  });
+
   // Sync local inputs when props change (dialog may mount before activeFast is available)
   useOnChange([initialStartISO, initialEndISO, isOpen], () => {
     try {
@@ -80,20 +86,25 @@ const EndFastDialog: React.FC<EndFastDialogProps> = ({
     }
   });
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     // Convert local datetime-local value back to a Date object in user's local timezone
     const start = startLocal ? new Date(startLocal) : new Date();
     const end = endLocal ? new Date(endLocal) : new Date();
     // Nothing answered sends nothing, so a plain end behaves exactly as before.
-    onEnd(
-      start,
-      end,
-      undefined,
-      undefined,
-      isFastOutcomeFormEmpty(outcomeForm)
-        ? undefined
-        : fastOutcomePayload(outcomeForm)
-    );
+    try {
+      await onEnd(
+        start,
+        end,
+        undefined,
+        undefined,
+        isFastOutcomeFormEmpty(outcomeForm)
+          ? undefined
+          : fastOutcomePayload(outcomeForm)
+      );
+    } catch {
+      // The failure is reported by the mutation; keep the answers for a retry.
+      return;
+    }
     setOutcomeForm(emptyFastOutcomeForm);
     onClose();
   };

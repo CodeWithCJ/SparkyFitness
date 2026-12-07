@@ -171,6 +171,28 @@ export const FastOutcomeFields: React.FC<FastOutcomeFieldsProps> = ({
             value={[value.difficulty ?? 0]}
             hideRange={value.difficulty === null}
             onValueChange={([next]) => set({ difficulty: next ?? null })}
+            // Radix reports a change only when the value moves, so choosing 0
+            // from "Not rated" needs its own signal.
+            onPointerDown={() => {
+              if (value.difficulty === null) set({ difficulty: 0 });
+            }}
+            onKeyDown={(e) => {
+              if (
+                value.difficulty === null &&
+                [
+                  'Home',
+                  'End',
+                  'ArrowLeft',
+                  'ArrowRight',
+                  'ArrowUp',
+                  'ArrowDown',
+                  'PageUp',
+                  'PageDown',
+                ].includes(e.key)
+              ) {
+                set({ difficulty: 0 });
+              }
+            }}
           />
           <div className="flex justify-between text-xs text-muted-foreground">
             <span>{t('fasting.outcomeSection.easy', 'Easy')}</span>

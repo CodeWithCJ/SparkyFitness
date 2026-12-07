@@ -1155,6 +1155,7 @@ const options = {
                 'extended',
                 'interrupted',
                 'manual',
+                null,
               ],
               description: 'How the fast ended (optional).',
             },

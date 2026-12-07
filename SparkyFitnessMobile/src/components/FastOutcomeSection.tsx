@@ -230,6 +230,9 @@ export default function FastOutcomeSection({
               value={value.notes}
               onChangeText={(text) => set({ notes: text })}
               maxLength={FASTING_NOTES_MAX_LENGTH}
+              accessibilityLabel={t('fastingOutcome.notes', {
+                defaultValue: 'Note',
+              })}
               placeholderTextColor={textMuted}
               className="bg-background border border-border rounded-xl p-3 text-sm text-text-primary min-h-[64px]"
             />

@@ -584,7 +584,12 @@ describe('SymptomLogScreen Bristol type and quick-log time', () => {
     fireEvent.press(screen.getByText('Now'));
     await save(screen);
 
-    expect(logMutateAsync.mock.calls[0][0].logged_at).toBeUndefined();
+    // Now is the current instant, so the server derives today's day from it.
+    const body = logMutateAsync.mock.calls[0][0];
+    expect(
+      Math.abs(Date.now() - new Date(body.logged_at).getTime())
+    ).toBeLessThan(60_000);
+    expect(body.entry_date).toBeUndefined();
   });
 
   it('shows a saved Bristol type and moment when editing, and saves them unchanged', async () => {
@@ -632,6 +637,7 @@ describe('SymptomLogScreen Bristol type and quick-log time', () => {
       updateMutateAsync.mock.calls[0][0].body;
     expect(body.bristol_type).toBe(5);
     expect(body.logged_at).toBe('2026-12-01T21:40:00.000Z');
-    expect(body.entry_date).toBeUndefined();
+    // The moment is unchanged, so the stored diary day is kept.
+    expect(body.entry_date).toBe('2026-12-01');
   });
 });

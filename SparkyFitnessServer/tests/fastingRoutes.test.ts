@@ -423,6 +423,39 @@ describe('Fasting Routes', () => {
       );
     });
 
+    it('stores the answers on an auto-calculated fast that was completed first, keeping its times', async () => {
+      // @ts-expect-error TS(2339)
+      fastingAutoCalculationService.getCurrentAutoFast.mockResolvedValue({
+        start_time: '2026-07-18T00:00:00.000Z',
+      });
+      // @ts-expect-error TS(2339)
+      fastingRepository.createCompletedFast.mockResolvedValueOnce(null);
+      // @ts-expect-error TS(2339)
+      fastingRepository.findFastNearStartTime.mockResolvedValueOnce({
+        id: 'synced-fast',
+        status: 'COMPLETED',
+      });
+      // @ts-expect-error TS(2339)
+      fastingRepository.getFastingById.mockResolvedValueOnce({
+        id: 'synced-fast',
+        status: 'COMPLETED',
+        outcome: 'ended_early',
+      });
+
+      const res = await request(app)
+        .post('/fasting/end')
+        .send({ id: 'auto-current', end_time: endTime, outcome: 'ended_early' })
+        .expect(200);
+
+      expect(fastingRepository.updateFast).toHaveBeenCalledWith(
+        'synced-fast',
+        'testUserId',
+        expect.objectContaining({ outcome: 'ended_early' })
+      );
+      expect(fastingRepository.endFast).not.toHaveBeenCalled();
+      expect(res.body.outcome).toBe('ended_early');
+    });
+
     it('logs no second mood when the auto-calculated fast and its check-in are already recorded', async () => {
       // @ts-expect-error TS(2339)
       fastingAutoCalculationService.getCurrentAutoFast.mockResolvedValue({

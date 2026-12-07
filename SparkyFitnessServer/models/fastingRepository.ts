@@ -166,6 +166,7 @@ async function createManualFast(
        WHERE NOT EXISTS (
          SELECT 1 FROM fasting_logs
          WHERE user_id = $1
+           AND status <> 'CANCELLED'
            AND start_time < $3::timestamptz
            AND COALESCE(end_time, 'infinity'::timestamptz) > $2::timestamptz
        )

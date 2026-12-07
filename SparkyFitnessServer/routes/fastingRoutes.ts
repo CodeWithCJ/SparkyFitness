@@ -291,6 +291,31 @@ router.post('/start', async (req, res) => {
  *                 type: string
  *                 format: date-time
  *                 description: The end time of the fast.
+ *               outcome:
+ *                 type: string
+ *                 nullable: true
+ *                 enum: [completed, ended_early, extended, interrupted, manual, null]
+ *                 description: How the fast ended. Optional; omitted keeps the stored value, null clears it.
+ *               end_reason:
+ *                 type: string
+ *                 nullable: true
+ *                 description: Main reason the fast ended. Optional; omitted keeps the stored value, null clears it.
+ *               secondary_reasons:
+ *                 type: array
+ *                 nullable: true
+ *                 items:
+ *                   type: string
+ *                 description: Other reasons. Optional; omitted keeps the stored value, null clears it.
+ *               difficulty:
+ *                 type: integer
+ *                 nullable: true
+ *                 minimum: 0
+ *                 maximum: 10
+ *                 description: How hard the fast was, 0 to 10. Optional; omitted keeps the stored value, null clears it.
+ *               notes:
+ *                 type: string
+ *                 nullable: true
+ *                 description: A note about the fast. Optional; omitted keeps the stored value, null clears it.
  *               mood:
  *                 type: object
  *                 properties:
@@ -429,6 +454,15 @@ router.post('/end', async (req, res) => {
               outcomeFields
             );
           } else {
+            // Already completed (auto-calculation may have ended it first): keep
+            // its synced times, but do not lose the answers just given.
+            if (outcomeFields) {
+              await fastingRepository.updateFast(
+                existing.id,
+                userId,
+                outcomeFields
+              );
+            }
             resultFast = await fastingRepository.getFastingById(
               existing.id,
               userId
@@ -541,7 +575,7 @@ router.post('/end', async (req, res) => {
  *             schema:
  *               $ref: '#/components/schemas/FastingLog'
  *       400:
- *         description: Validation error, or the fast ends in the future.
+ *         description: Validation error, or the fast ends more than five minutes in the future (a small allowance for a phone clock that runs ahead).
  *       409:
  *         description: The fast overlaps another fast.
  */

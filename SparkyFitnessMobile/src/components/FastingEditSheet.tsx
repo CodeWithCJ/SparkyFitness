@@ -1,6 +1,7 @@
 import {
   forwardRef,
   useCallback,
+  useEffect,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -143,10 +144,19 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
       if (js && !Number.isNaN(js.getTime())) setEndDate(js);
     }, []);
 
+    // The clock as state, so the future-end check follows time while the sheet
+    // stays open (and the compiler cannot freeze a render-time Date.now()).
+    const [nowMs, setNowMs] = useState(() => Date.now());
+    useEffect(() => {
+      const id = setInterval(() => setNowMs(Date.now()), 30_000);
+      return () => clearInterval(id);
+    }, []);
+    // A past fast cannot end in the future (a few minutes of clock slack).
+    const endsInTime = (now: number) =>
+      endDate.getTime() <= now + 5 * 60 * 1000;
     const isValid =
       startDate.getTime() < endDate.getTime() &&
-      // A past fast cannot end in the future (a few minutes of clock slack).
-      (!isCreate || endDate.getTime() <= Date.now() + 5 * 60 * 1000);
+      (!isCreate || endsInTime(nowMs));
     const durationLabel = useMemo(
       () =>
         formatHoursMinutes(
@@ -194,7 +204,7 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
     );
 
     const handleAdd = () => {
-      if (!isValid) return;
+      if (!isValid || !endsInTime(Date.now())) return;
       addManualFast(
         {
           startTime: startDate.toISOString(),

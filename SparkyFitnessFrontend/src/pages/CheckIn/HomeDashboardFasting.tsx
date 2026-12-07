@@ -66,7 +66,7 @@ const HomeDashboardFasting = () => {
     refetch: refetchCurrentFast,
   } = useCurrentFast();
   const { mutateAsync: startFast } = useStartFastMutation();
-  const { mutate: endFast } = useEndFastMutation();
+  const { mutateAsync: endFast } = useEndFastMutation();
 
   useEffect(() => {
     if (!activeFast?.is_eating_window) return;
@@ -117,7 +117,7 @@ const HomeDashboardFasting = () => {
     setShowStartDialog(false);
   };
 
-  const handleEndFast = (
+  const handleEndFast = async (
     start: Date,
     end: Date,
     weight?: number,
@@ -125,7 +125,7 @@ const HomeDashboardFasting = () => {
     outcome?: FastingOutcomeFields
   ) => {
     if (!activeFast) return;
-    endFast({
+    await endFast({
       id: activeFast.id,
       startTime: start,
       endTime: end,
@@ -406,9 +406,9 @@ const HomeDashboardFasting = () => {
         durationFormatted={formatDuration()}
         initialStartISO={activeFast?.start_time ?? null}
         initialEndISO={new Date().toISOString()}
-        onEnd={(start, end, weight, mood, outcome) => {
-          handleEndFast(start, end, weight, mood, outcome);
-        }}
+        onEnd={(start, end, weight, mood, outcome) =>
+          handleEndFast(start, end, weight, mood, outcome)
+        }
       />
     </Card>
   );
