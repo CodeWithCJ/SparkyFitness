@@ -2482,6 +2482,13 @@ CREATE TABLE public.daily_health_metrics (
 
 
 --
+-- Name: COLUMN daily_health_metrics.recovery_time_hours; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.daily_health_metrics.recovery_time_hours IS 'Recovery time in whole hours. Garmin rows were converted from minutes by migration 20261207120000 [garmin-minutes-converted].';
+
+
+--
 -- Name: daily_sleep_need; Type: TABLE; Schema: public; Owner: -
 --
 
