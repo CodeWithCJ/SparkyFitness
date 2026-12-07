@@ -299,6 +299,31 @@ describe('FoodUnitSelector', () => {
       );
     });
 
+    it('keeps the selected unit listed when a variant reload fails', async () => {
+      mockFetchQuery.mockResolvedValue([
+        createVariant({ id: 'slice', serving_size: 1, serving_unit: 'slice' }),
+      ]);
+      const props = {
+        open: true,
+        onOpenChange: jest.fn(),
+        onSelect: jest.fn(),
+        initialVariantId: 'slice',
+      };
+      const { rerender } = await renderSelector(food(), props);
+      fireEvent.change(screen.getByLabelText(/^Quantity$/i), {
+        target: { value: '2' },
+      });
+
+      mockFetchQuery.mockRejectedValue(new Error('offline'));
+      rerender(<FoodUnitSelector food={food()} {...props} />);
+      await waitFor(() => expect(mockFetchQuery).toHaveBeenCalledTimes(2));
+      await act(async () => {});
+
+      expect(
+        screen.getByRole('button', { name: /^1 slice/i })
+      ).toBeInTheDocument();
+    });
+
     it('keeps the unit of a typed amount when the serving preference arrives', async () => {
       mockFetchQuery.mockResolvedValue([
         createVariant({

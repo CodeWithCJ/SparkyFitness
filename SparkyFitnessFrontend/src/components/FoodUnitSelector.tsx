@@ -337,6 +337,13 @@ const FoodUnitSelector = ({
     [preserveInitialAmountUnit]
   );
 
+  // A failed reload lists the primary unit only; the unit still selected has to
+  // stay in the list, or the selector shows no label for what Add submits.
+  const unitOptions =
+    selectedVariant && !variants.some((v) => v.id === selectedVariant.id)
+      ? [...variants, selectedVariant]
+      : variants;
+
   // Starting choice of unit. Once an amount has been typed the unit it was
   // typed in stays too, or the same number would mean another amount.
   const startWithVariant = useCallback(
@@ -985,7 +992,7 @@ const FoodUnitSelector = ({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {variants.map((variant) => {
+                        {unitOptions.map((variant) => {
                           const aiConfidence = getValidAiConfidence(
                             variant.ai_confidence
                           );
