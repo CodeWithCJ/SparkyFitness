@@ -1,10 +1,11 @@
 import { tool } from 'ai';
-import { todayInZone } from '@workspace/shared';
+import { MICRONUTRIENT_CATALOG, todayInZone } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import medicationRepository from '../../models/medicationRepository.js';
 import medicationEntryRepository from '../../models/medicationEntryRepository.js';
 import { MedicationEntryReferenceError } from '../../utils/medicationEntryErrors.js';
 import injectionRepository from '../../models/injectionRepository.js';
+import CustomNutrientService from '../../services/customNutrientService.js';
 import { actorUserIdFor } from '../../db/poolManager.js';
 import { stripNutritionWritesWithoutDiaryAccess } from '../../utils/supplementNutritionAccess.js';
 import { ERRORS, formatZodError } from './errors.js';
@@ -28,6 +29,7 @@ interface ScheduleSummary {
 }
 
 interface MedicationRow {
+  nutrients?: Record<string, unknown> | null;
   id: string;
   display_name: string | null;
   name: string;
@@ -154,18 +156,46 @@ const VALID_ACTIONS = [
   'delete_schedule',
 ];
 
+// Units of the built-in food nutrient columns; the rest are grams.
+const BUILTIN_NUTRIENT_UNITS: Record<string, string> = {
+  calories: 'kcal',
+  cholesterol: 'mg',
+  sodium: 'mg',
+  potassium: 'mg',
+  vitamin_a: 'µg',
+  vitamin_c: 'mg',
+  calcium: 'mg',
+  iron: 'mg',
+};
+
+/** The unit each of the person's custom nutrients was defined with. */
+async function customNutrientUnits(
+  userId: string
+): Promise<Map<string, string>> {
+  const rows: { name: string; unit: string }[] =
+    await CustomNutrientService.getCustomNutrients(userId);
+  return new Map(rows.map((row) => [row.name, row.unit]));
+}
+
 function describeNutrients(
-  nutrients: Record<string, unknown> | null | undefined
+  nutrients: Record<string, unknown> | null | undefined,
+  customUnits: Map<string, string>
 ): string {
   if (!nutrients) return '';
   const parts: string[] = [];
   for (const [key, value] of Object.entries(nutrients)) {
     if (key === 'custom_nutrients' && value && typeof value === 'object') {
       for (const [name, amount] of Object.entries(value)) {
-        parts.push(`${name} ${String(amount)}`);
+        // A name from the label catalog that was never defined as a custom
+        // nutrient is still stored in the catalog's unit.
+        const unit =
+          customUnits.get(name) ??
+          MICRONUTRIENT_CATALOG.find((entry) => entry.displayName === name)
+            ?.unit;
+        parts.push(`${name} ${String(amount)}${unit ? ` ${unit}` : ''}`);
       }
     } else if (typeof value === 'number') {
-      parts.push(`${key} ${value}`);
+      parts.push(`${key} ${value} ${BUILTIN_NUTRIENT_UNITS[key] ?? 'g'}`);
     }
   }
   return parts.join(', ');
@@ -320,6 +350,9 @@ Actions:
                   glp1Only: args.glp1_only,
                   activeOnly: args.active_only,
                 });
+              const units = meds.some((m) => m.nutrients)
+                ? await customNutrientUnits(userId)
+                : new Map<string, string>();
               return formatList(meds, 'Medications', (m) => {
                 let text = `**${m.display_name || m.name}**`;
                 if (m.strength_value && m.strength_unit) {
@@ -327,6 +360,8 @@ Actions:
                 }
                 if (!m.is_active) text += ' (inactive)';
                 text += `\n  ID: ${m.id}`;
+                const facts = describeNutrients(m.nutrients, units);
+                if (facts) text += `\n  Nutrients per serving: ${facts}`;
                 const schedules = m.schedules || [];
                 if (schedules.length > 0) {
                   const times = schedules
@@ -356,7 +391,10 @@ Actions:
               if (med.is_glp1) text += '\nType: GLP-1';
               if (med.is_supplement) {
                 text += '\nType: Supplement';
-                const facts = describeNutrients(med.nutrients);
+                const facts = describeNutrients(
+                  med.nutrients,
+                  med.nutrients ? await customNutrientUnits(userId) : new Map()
+                );
                 if (facts) text += `\nNutrients per serving: ${facts}`;
               }
               if (med.reason_text) text += `\nReason: ${med.reason_text}`;

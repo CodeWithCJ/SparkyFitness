@@ -31,6 +31,11 @@ vi.mock('../models/injectionRepository', () => ({
     listInjections: vi.fn(),
   },
 }));
+vi.mock('../services/customNutrientService.js', () => ({
+  default: {
+    getCustomNutrients: vi.fn(async () => [{ name: 'Vitamin D', unit: 'µg' }]),
+  },
+}));
 vi.mock('../config/logging', () => ({
   log: vi.fn(),
 }));
@@ -558,5 +563,28 @@ describe('sparky_manage_medications log', () => {
 
     expect(result).toContain('Error [NOT_FOUND]');
     expect(result).toContain(MED_ID);
+  });
+});
+
+describe('supplement nutrients in tool output', () => {
+  it('lists each nutrient per serving with its unit', async () => {
+    vi.mocked(medicationRepository.listMedications).mockResolvedValue([
+      {
+        id: MED_ID,
+        name: 'Multivitamin',
+        is_active: true,
+        nutrients: {
+          calcium: 200,
+          protein: 1,
+          custom_nutrients: { 'Vitamin D': 25 },
+        },
+      },
+    ]);
+    const output = await buildMedicationTools('user-1', 'UTC')
+      .sparky_manage_medications.execute!({ action: 'list_medications' }, opts);
+
+    expect(output).toContain(
+      'Nutrients per serving: calcium 200 mg, protein 1 g, Vitamin D 25 µg'
+    );
   });
 });
