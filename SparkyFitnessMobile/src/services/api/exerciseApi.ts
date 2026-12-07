@@ -24,7 +24,10 @@ import type {
   Exercise,
   SuggestedExercisesResponse,
 } from '../../types/exercise';
-import { isExerciseModality } from '@workspace/shared';
+import {
+  isExerciseLoadConvention,
+  isExerciseModality,
+} from '@workspace/shared';
 import type {
   ExerciseAlternativeMode,
   ExerciseAlternativesResponse,
@@ -435,6 +438,10 @@ export const transformExerciseRow = (
     typeof row.health_activity_type === 'string'
       ? row.health_activity_type
       : null,
+  // Older servers omit it, which reads as `total`.
+  ...(isExerciseLoadConvention(row.load_convention)
+    ? { load_convention: row.load_convention }
+    : {}),
   equipment: parseJsonArray(row.equipment),
   primary_muscles: parseJsonArray(row.primary_muscles),
   secondary_muscles: parseJsonArray(row.secondary_muscles),
