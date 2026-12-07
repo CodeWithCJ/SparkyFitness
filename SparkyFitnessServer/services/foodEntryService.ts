@@ -863,6 +863,7 @@ interface FoodEntryUpdateOptions {
   // MCP normalizes a quantity/unit edit without choosing a new catalog
   // variant, so it must preserve the historical nutrition reference.
   preserveSnapshot?: boolean;
+  syncParentMeal?: boolean;
 }
 
 async function updateFoodEntry(
@@ -1014,6 +1015,15 @@ async function updateFoodEntry(
         entryData.custom_nutrients
       );
     }
+    const parentSync =
+      options.syncParentMeal &&
+      (entryData.entry_time !== undefined ||
+        entryData.meal_type_id !== undefined)
+        ? {
+            mealTypeId: entryData.meal_type_id ?? undefined,
+            entryTime: entryData.entry_time ?? undefined,
+          }
+        : undefined;
     const updatedEntry = await foodRepository.updateFoodEntry(
       entryId,
       authenticatedUserId,
@@ -1033,7 +1043,8 @@ async function updateFoodEntry(
           entryData.notes !== undefined ? entryData.notes : existingEntry.notes,
         cooked_quantity: resolveUpdatedCookedQuantity(entryData, existingEntry),
       }, // Ensure meal_type_id and correct variant_id are passed
-      newSnapshotData // Pass the new snapshot data
+      newSnapshotData, // Pass the new snapshot data
+      ...(parentSync ? [parentSync] : [])
     );
     if (!updatedEntry) {
       throw new Error('Food entry not found or not authorized to update.');

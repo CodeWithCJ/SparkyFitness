@@ -3031,7 +3031,7 @@ Actions:
               let mealTypeChanged = mealType !== undefined;
               try {
                 if (entryType === 'food_entry') {
-                  const updatedEntry = await foodEntryService.updateFoodEntry(
+                  await foodEntryService.updateFoodEntry(
                     userId,
                     actorUserIdFor(userId),
                     entryId,
@@ -3046,38 +3046,14 @@ Actions:
                         : {}),
                       ...mealTypeUpdate,
                     },
-                    { preserveSnapshot: true }
-                  );
-                  // If the targeted food_entry belongs to a grouped meal, keep
-                  // the parent meal (and sibling components) in sync for
-                  // time/meal-type edits so the diary UI reflects the change.
-                  const parentMealId = (
-                    updatedEntry as { food_entry_meal_id?: string | null }
-                  )?.food_entry_meal_id;
-                  if (parentMealId) {
-                    if (args.entry_time !== undefined && mealType) {
-                      await foodEntryService.updateFoodEntryMealMetadata(
-                        userId,
-                        actorUserIdFor(userId),
-                        parentMealId,
-                        { mealTypeId: mealType.id, entryTime: args.entry_time }
-                      );
-                    } else if (args.entry_time !== undefined) {
-                      await foodEntryService.setFoodEntryMealTime(
-                        userId,
-                        actorUserIdFor(userId),
-                        parentMealId,
-                        args.entry_time
-                      );
-                    } else if (mealType) {
-                      await foodEntryService.moveFoodEntryMealToMealType(
-                        userId,
-                        actorUserIdFor(userId),
-                        parentMealId,
-                        mealType.id
-                      );
+                    {
+                      preserveSnapshot: true,
+                      ...(args.entry_time !== undefined ||
+                      mealType !== undefined
+                        ? { syncParentMeal: true }
+                        : {}),
                     }
-                  }
+                  );
                 } else {
                   // Lightweight parent read (no components) to decide whether
                   // the quantity/unit actually change. A redundant quantity or

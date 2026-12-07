@@ -5301,7 +5301,7 @@ describe('update_entry', () => {
         unit: undefined,
         meal_type_id: MEAL_TYPE_ID,
       },
-      { preserveSnapshot: true }
+      { preserveSnapshot: true, syncParentMeal: true }
     );
   });
 
@@ -5339,7 +5339,7 @@ describe('update_entry', () => {
         unit: undefined,
         meal_type_id: 'default-id',
       },
-      { preserveSnapshot: true }
+      { preserveSnapshot: true, syncParentMeal: true }
     );
   });
 
@@ -5429,7 +5429,7 @@ describe('update_entry', () => {
         unit: undefined,
         meal_type_id: 'dinner-id',
       },
-      { preserveSnapshot: true }
+      { preserveSnapshot: true, syncParentMeal: true }
     );
   });
 
@@ -5540,19 +5540,13 @@ describe('update_entry', () => {
       'user-1',
       ENTRY_ID,
       { quantity: undefined, unit: undefined, entry_time: '08:30' },
-      { preserveSnapshot: true }
+      { preserveSnapshot: true, syncParentMeal: true }
     );
   });
 
-  it('syncs the parent meal time when updating entry_time on a meal component food_entry', async () => {
-    const PARENT_MEAL_ID = '55555555-5555-4555-8555-555555555555';
+  it('passes syncParentMeal when updating entry_time on a food_entry', async () => {
     vi.mocked(foodEntryService.updateFoodEntry).mockResolvedValue({
       id: ENTRY_ID,
-      food_entry_meal_id: PARENT_MEAL_ID,
-    });
-    vi.mocked(foodEntryService.setFoodEntryMealTime).mockResolvedValue({
-      id: PARENT_MEAL_ID,
-      meal_type_id: MEAL_TYPE_ID,
     });
 
     const result = await tools.sparky_manage_food.execute!(
@@ -5566,11 +5560,12 @@ describe('update_entry', () => {
     );
 
     expect(result).toBe('✅ Entry updated: time to 13:30.');
-    expect(foodEntryService.setFoodEntryMealTime).toHaveBeenCalledWith(
+    expect(foodEntryService.updateFoodEntry).toHaveBeenCalledWith(
       'user-1',
       'user-1',
-      PARENT_MEAL_ID,
-      '13:30'
+      ENTRY_ID,
+      { quantity: undefined, unit: undefined, entry_time: '13:30' },
+      { preserveSnapshot: true, syncParentMeal: true }
     );
   });
 

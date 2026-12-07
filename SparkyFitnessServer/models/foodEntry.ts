@@ -587,9 +587,14 @@ async function updateFoodEntry(
   userId: string,
   actingUserId: string,
   entryData: FoodEntryInput,
-  snapshotData: FoodEntrySnapshot
+  snapshotData: FoodEntrySnapshot,
+  syncParentMeal?: { mealTypeId?: string; entryTime?: string }
 ) {
   const client = await getClient(userId, actingUserId); // User-specific operation
+  const shouldSyncParent =
+    Boolean(syncParentMeal) &&
+    (syncParentMeal?.mealTypeId !== undefined ||
+      syncParentMeal?.entryTime !== undefined);
   let mealTypeId = entryData.meal_type_id;
   if (!mealTypeId && entryData.meal_type) {
     // If we are updating the meal type and only have the name
@@ -600,6 +605,9 @@ async function updateFoodEntry(
     if (typeRes.rows.length > 0) mealTypeId = typeRes.rows[0].id;
   }
   try {
+    if (shouldSyncParent) {
+      await client.query('BEGIN');
+    }
     const result = await client.query(
       `UPDATE food_entries SET
         quantity = COALESCE($1, quantity),
@@ -694,7 +702,48 @@ async function updateFoodEntry(
         entryData.cooked_quantity ?? null,
       ]
     );
-    return result.rows[0];
+    const updatedRow = result.rows[0];
+    if (shouldSyncParent && updatedRow?.food_entry_meal_id) {
+      const parentSyncValues = [
+        syncParentMeal?.mealTypeId ?? null,
+        syncParentMeal?.entryTime ?? null,
+        actingUserId,
+        updatedRow.food_entry_meal_id,
+        userId,
+      ];
+      const parentResult = await client.query(
+        `UPDATE food_entry_meals
+         SET meal_type_id = COALESCE($1::uuid, meal_type_id),
+             entry_time = COALESCE($2::time, entry_time),
+             updated_by_user_id = $3,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $4 AND user_id = $5
+         RETURNING id`,
+        parentSyncValues
+      );
+      if (parentResult.rows.length === 0) {
+        throw new Error(
+          'Food entry meal not found or not authorized to update.'
+        );
+      }
+      await client.query(
+        `UPDATE food_entries
+         SET meal_type_id = COALESCE($1::uuid, meal_type_id),
+             entry_time = COALESCE($2::time, entry_time),
+             updated_by_user_id = $3
+         WHERE food_entry_meal_id = $4 AND user_id = $5`,
+        parentSyncValues
+      );
+    }
+    if (shouldSyncParent) {
+      await client.query('COMMIT');
+    }
+    return updatedRow;
+  } catch (error) {
+    if (shouldSyncParent) {
+      await client.query('ROLLBACK');
+    }
+    throw error;
   } finally {
     client.release();
   }
