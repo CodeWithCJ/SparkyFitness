@@ -19,6 +19,7 @@ import {
   KeyboardAvoidingView,
   ScrollView,
   AppState,
+  useWindowDimensions,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { CommonActions, useIsFocused } from '@react-navigation/native';
@@ -106,6 +107,12 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  // The meal photo guide shrinks to fit a short (landscape) window.
+  const { height: windowHeight } = useWindowDimensions();
+  const shortWindow = windowHeight < 500;
+  const photoGuideSize = shortWindow
+    ? Math.min(GUIDE_WIDTH, Math.round(windowHeight * 0.45))
+    : GUIDE_WIDTH;
   const side = useSideInsets();
   const accentPrimary = String(useCSSVariable('--color-accent-primary'));
   const [permission, requestPermission] = useCameraPermissions();
@@ -1308,9 +1315,9 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
         >
           <View
             style={{
-              width: GUIDE_WIDTH,
-              height: GUIDE_WIDTH,
-              marginBottom: 120,
+              width: photoGuideSize,
+              height: photoGuideSize,
+              marginBottom: shortWindow ? 40 : 120,
               borderWidth: 2,
               borderColor: 'rgba(255,255,255,0.85)',
               borderRadius: 12,
@@ -1318,7 +1325,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           />
           <Text
             className="text-white text-sm mt-3"
-            style={{ position: 'absolute', bottom: 220 }}
+            style={{ position: 'absolute', bottom: shortWindow ? 100 : 220 }}
           >
             {t('foodScan.photo.frameMeal', {
               defaultValue: 'Frame the whole meal',

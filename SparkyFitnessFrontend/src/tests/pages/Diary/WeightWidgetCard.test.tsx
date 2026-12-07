@@ -5,7 +5,7 @@ import WeightWidgetCard from '@/pages/Diary/WeightWidgetCard';
 
 let mockUnit = 'kg';
 let mockSmoothing: 'sma' | 'ema' = 'sma';
-let mockRows: { entry_date: string; weight: number | null }[] = [];
+let mockRows: { entry_date: string; weight: number | null }[] | undefined = [];
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -117,7 +117,10 @@ it.each(['sma', 'ema'] as const)(
       { entry_date: day(0), weight: 79 },
     ];
     const daily = computeDailyWeightTrend(
-      mockRows.map((r) => ({ date: r.entry_date, weight: r.weight as number })),
+      mockRows!.map((r) => ({
+        date: r.entry_date,
+        weight: r.weight as number,
+      })),
       { method: smoothing, alpha: 0.1 }
     );
     const last = daily[daily.length - 1]!;
@@ -135,3 +138,11 @@ it.each(['sma', 'ema'] as const)(
     );
   }
 );
+
+it('claims nothing about the age when the history could not be read', () => {
+  mockRows = undefined;
+  mockMostRecent = { weight: 82 };
+  render(<WeightWidgetCard />);
+  expect(screen.getByTestId('weight-now')).toHaveTextContent('82.0 kg');
+  expect(screen.queryByText(/Logged more than/)).not.toBeInTheDocument();
+});

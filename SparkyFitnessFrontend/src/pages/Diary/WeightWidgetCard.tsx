@@ -127,7 +127,10 @@ const WeightWidgetCard = () => {
                       'Logged {{date}}. Changes end at this weigh-in.',
                       { date: formatDateInUserTimezone(data.latest.date) }
                     )
-                  : t(
+                  : rows &&
+                    // Only a history that loaded and holds nothing says the
+                    // weigh-in is older; a failed read claims nothing.
+                    t(
                       'diary.weight.loggedEarlier',
                       'Logged more than {{days}} days ago',
                       { days: HISTORY_DAYS }

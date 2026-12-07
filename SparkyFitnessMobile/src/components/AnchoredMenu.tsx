@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   Modal,
   Platform,
@@ -122,7 +122,19 @@ const AnchoredMenu: React.FC<Props> = ({
   minWidth = 200,
 }) => {
   const { t } = useTranslation();
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  // The anchor was measured when the menu opened. After a rotation or any other
+  // size change it no longer points at its trigger, so the menu closes.
+  const openedSize = useRef<string | null>(null);
+  useEffect(() => {
+    if (!visible) {
+      openedSize.current = null;
+      return;
+    }
+    const size = `${screenWidth}x${screenHeight}`;
+    if (openedSize.current === null) openedSize.current = size;
+    else if (openedSize.current !== size) onClose();
+  }, [visible, screenWidth, screenHeight, onClose]);
   const insets = useSafeAreaInsets();
   const accentColor = String(useCSSVariable('--color-accent-primary'));
   const textPrimary = String(useCSSVariable('--color-text-primary'));
