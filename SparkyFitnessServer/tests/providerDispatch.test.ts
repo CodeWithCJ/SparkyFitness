@@ -2238,6 +2238,41 @@ describe('dispatchAiRequest — default request timeout', () => {
     expect(timeoutSpy).toHaveBeenCalledWith(600_000);
   });
 
+  it('gives a cloud request past 300 s its own dispatcher, and only then', async () => {
+    const fetchMock = mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openai',
+          request_timeout_seconds: 600,
+        }),
+      })
+    );
+    expect(fetchMock.mock.calls[0]![1]).toHaveProperty('dispatcher');
+
+    fetchMock.mockClear();
+    await dispatchAiRequest(
+      baseRequest({ provider: makeProvider({ service_type: 'openai' }) })
+    );
+    expect(fetchMock.mock.calls[0]![1]).not.toHaveProperty('dispatcher');
+  });
+
+  it('bounds the whole Ollama request, not only its waits', async () => {
+    const fetchMock = mockFetch({ message: { content: '{}' } });
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'ollama',
+          custom_url: 'http://localhost:11434',
+          request_timeout_seconds: 45,
+        }),
+        networkPolicy: PRIVATE_NETWORK_POLICY,
+      })
+    );
+    expect(timeoutSpy).toHaveBeenCalledWith(45_000);
+    expect(fetchMock.mock.calls[0]![1]).toHaveProperty('signal');
+  });
+
   it('a call-level timeoutMs still wins over the service timeout', async () => {
     mockFetch(openAiBody(JSON.stringify(SAMPLE)));
     await dispatchAiRequest(

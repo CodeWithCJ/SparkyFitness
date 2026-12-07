@@ -30,7 +30,7 @@ import {
   supportsTemperature,
 } from './modelCapabilities.js';
 
-const { Agent } = undici;
+const { Agent, EnvHttpProxyAgent } = undici;
 
 /**
  * Shared AI provider-dispatch helper.
@@ -1223,28 +1223,51 @@ async function performFetch(
   // undici waits at most 300 s for response headers and between body chunks,
   // whatever the abort signal says, so a longer allowance needs a dispatcher
   // with its own waits (one request's worth of connections, closed after).
-  // Every caller that takes a person's URL passes a network policy, so only the
-  // guarded path needs the longer waits.
+  const longWait = timeoutMs > UNDICI_DEFAULT_WAIT_MS;
   const ownGuarded =
-    networkPolicy && timeoutMs > UNDICI_DEFAULT_WAIT_MS
+    networkPolicy && longWait
       ? createGuardedFetchWithWait(networkPolicy, timeoutMs)
       : null;
+  // Cloud providers carry no network policy. Their longer wait needs its own
+  // dispatcher too, proxy-aware when the server routes through a proxy.
+  const ownAgent = !networkPolicy && longWait ? waitingAgent(timeoutMs) : null;
   const fetchImpl: typeof fetch = ownGuarded
     ? ownGuarded.fetch
     : networkPolicy
       ? createGuardedFetch(networkPolicy)
       : fetch;
   try {
-    return await performFetchWith(fetchImpl, built, timeoutMs);
+    return await performFetchWith(
+      fetchImpl,
+      built,
+      timeoutMs,
+      ownAgent ? forNativeFetch(ownAgent) : undefined
+    );
   } finally {
     ownGuarded?.close();
+    void ownAgent?.destroy();
   }
+}
+
+/** A one-request dispatcher whose header and body waits last `waitMs`. */
+function waitingAgent(
+  waitMs: number
+): InstanceType<typeof Agent> | InstanceType<typeof EnvHttpProxyAgent> {
+  const waits = { headersTimeout: waitMs, bodyTimeout: waitMs };
+  const proxied = Boolean(
+    process.env.HTTPS_PROXY ||
+    process.env.https_proxy ||
+    process.env.HTTP_PROXY ||
+    process.env.http_proxy
+  );
+  return proxied ? new EnvHttpProxyAgent(waits) : new Agent(waits);
 }
 
 async function performFetchWith(
   fetchImpl: typeof fetch,
   built: BuiltRequest,
-  timeoutMs: number
+  timeoutMs: number,
+  dispatcher?: unknown
 ): Promise<HttpOutcome> {
   let response: Response | undefined;
   for (let attempt = 0; attempt <= MAX_FETCH_RETRIES; attempt++) {
@@ -1254,7 +1277,9 @@ async function performFetchWith(
         headers: built.headers,
         body: JSON.stringify(built.body),
         signal: AbortSignal.timeout(timeoutMs),
-      });
+        // undici-only option; absent, fetch uses its usual dispatcher.
+        ...(dispatcher ? { dispatcher } : {}),
+      } as RequestInit);
     } catch (error) {
       const name = (error as { name?: string } | null)?.name;
       if (name === 'TimeoutError' || name === 'AbortError') {
@@ -1323,12 +1348,20 @@ async function performOllama(
         headers: built.headers,
         body: JSON.stringify(built.body),
         redirect: 'manual',
+        // The agent's waits are per header and per chunk; this bounds the whole
+        // request to the same time, as the other providers are bounded.
+        signal: AbortSignal.timeout(timeoutMs),
         // @ts-expect-error undici dispatcher option is not in fetch DOM types
         dispatcher: forNativeFetch(agent),
       });
     } catch (error) {
       const name = (error as { name?: string } | null)?.name;
-      if (name === 'HeadersTimeoutError' || name === 'BodyTimeoutError') {
+      if (
+        name === 'TimeoutError' ||
+        name === 'AbortError' ||
+        name === 'HeadersTimeoutError' ||
+        name === 'BodyTimeoutError'
+      ) {
         return { error: timeoutError() };
       }
       const blockedError = getOutboundUrlBlockedError(error);
