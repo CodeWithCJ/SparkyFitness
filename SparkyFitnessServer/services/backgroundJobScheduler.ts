@@ -4,6 +4,7 @@ import { scheduleBackupsOnStartup } from './backupScheduler.js';
 import { scheduleOpenFoodFactsAutoSyncOnStartup } from './openFoodFactsAutoSyncScheduler.js';
 import { startProviderSyncSchedulers } from './providerSyncScheduler.js';
 import { cleanupSessions } from '../auth.js';
+import { deleteExpiredJobs } from '../models/labReportScanJobRepository.js';
 import { deleteExpiredTickets } from './passkeyTicketService.js';
 import { scheduleDemoMidnightReset } from './demoSeedService.js';
 import { log } from '../config/logging.js';
@@ -37,6 +38,15 @@ const scheduleSessionCleanup = async () => {
       }
     } catch (error) {
       log('error', '[CRON] Passkey ticket cleanup failed:', error);
+    }
+  });
+  // Lab report scan results are medical data held only until read; sweep any
+  // that were never collected.
+  scheduleJob('lab-scan-job-cleanup', '*/15 * * * *', async () => {
+    try {
+      await deleteExpiredJobs();
+    } catch (error) {
+      log('error', '[CRON] Lab scan job cleanup failed:', error);
     }
   });
 };

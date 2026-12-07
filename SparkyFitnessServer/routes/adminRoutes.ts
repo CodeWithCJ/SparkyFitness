@@ -1,5 +1,7 @@
 import express from 'express';
 import {
+  AI_REQUEST_TIMEOUT_MAX_SECONDS,
+  AI_REQUEST_TIMEOUT_MIN_SECONDS,
   aiServiceSettingsMutatorSchema,
   MCP_SERVER_PROVIDER_TYPE,
   mcpServerToolsRequestSchema,
@@ -42,6 +44,18 @@ router.use((req, res, next) => {
     ).success
   ) {
     res.status(400).json({ error: 'Invalid reasoning effort.' });
+    return;
+  }
+  if (
+    req.path.startsWith('/ai-service-settings/global') &&
+    req.body?.request_timeout_seconds !== undefined &&
+    !aiServiceSettingsMutatorSchema.shape.request_timeout_seconds.safeParse(
+      req.body.request_timeout_seconds
+    ).success
+  ) {
+    res.status(400).json({
+      error: `Request timeout must be a whole number of seconds from ${AI_REQUEST_TIMEOUT_MIN_SECONDS} to ${AI_REQUEST_TIMEOUT_MAX_SECONDS}.`,
+    });
     return;
   }
   next();
@@ -628,6 +642,7 @@ router.post('/ai-service-settings/global', async (req, res, next) => {
       model_name,
       chat_tool_profile,
       reasoning_effort,
+      request_timeout_seconds,
     } = req.body;
     if (!service_name || !service_type) {
       return res
@@ -669,6 +684,7 @@ router.post('/ai-service-settings/global', async (req, res, next) => {
       model_name: model_name || null,
       chat_tool_profile: chat_tool_profile || 'full',
       reasoning_effort: reasoning_effort || 'medium',
+      request_timeout_seconds: request_timeout_seconds ?? null,
     };
     const result =
       await chatRepository.upsertGlobalAiServiceSetting(settingData);
@@ -747,6 +763,7 @@ router.put('/ai-service-settings/global/:id', async (req, res, next) => {
       model_name,
       chat_tool_profile,
       reasoning_effort,
+      request_timeout_seconds,
     } = req.body;
     // Verify the setting exists and is global
     const existing = await chatRepository.getGlobalAiServiceSettingById(id);
@@ -791,6 +808,7 @@ router.put('/ai-service-settings/global/:id', async (req, res, next) => {
       model_name: model_name || null,
       chat_tool_profile: chat_tool_profile ?? null,
       reasoning_effort: reasoning_effort ?? undefined,
+      request_timeout_seconds,
     };
     const result =
       await chatRepository.upsertGlobalAiServiceSetting(settingData);

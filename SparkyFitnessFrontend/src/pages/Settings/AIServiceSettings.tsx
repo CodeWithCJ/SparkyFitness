@@ -596,6 +596,7 @@ const AIServiceSettings = () => {
       chat_tool_profile: service.chat_tool_profile ?? 'full',
       reasoning_effort: service.reasoning_effort ?? 'medium',
       supports_audio_input: service.supports_audio_input,
+      request_timeout_seconds: service.request_timeout_seconds ?? null,
     });
   };
 

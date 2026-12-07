@@ -2224,6 +2224,33 @@ describe('dispatchAiRequest — default request timeout', () => {
     );
     expect(timeoutSpy).toHaveBeenCalledWith(1_000);
   });
+
+  it("the service's own request timeout replaces the default", async () => {
+    mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openai',
+          request_timeout_seconds: 600,
+        }),
+      })
+    );
+    expect(timeoutSpy).toHaveBeenCalledWith(600_000);
+  });
+
+  it('a call-level timeoutMs still wins over the service timeout', async () => {
+    mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openai',
+          request_timeout_seconds: 600,
+        }),
+        timeoutMs: 2_000,
+      })
+    );
+    expect(timeoutSpy).toHaveBeenCalledWith(2_000);
+  });
 });
 
 describe('dispatchAiRequest — Perplexity 403 deprecation handling', () => {

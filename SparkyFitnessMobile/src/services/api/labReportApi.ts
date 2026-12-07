@@ -1,34 +1,96 @@
+import {
+  labReportScanJobStartSchema,
+  labReportScanJobStatusSchema,
+} from '@workspace/shared';
 import type {
   DeleteLabImportsResponse,
   DeleteMarkerResultsResponse,
   ImportLabReportBody,
   ImportLabReportResponse,
+  LabReportScanJobStart,
   LabReportScanResponse,
 } from '@workspace/shared';
 import { apiFetch } from './apiClient';
+import { ApiError } from './errors';
 import { AI_TIMEOUT_MS } from '../../utils/concurrency';
 
 const SERVICE = 'Lab Reports API';
 
+const SCAN_POLL_FIRST_MS = 1500;
+const SCAN_POLL_MAX_MS = 8000;
+/** How long to wait for a model before giving up (the server keeps its own limit). */
+const SCAN_WAIT_MS = 35 * 60_000;
+
+const wait = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const scanRequest = (document: string, mimeType: string) => ({
+  document,
+  mime_type: mimeType,
+});
+
 /**
  * Reads a lab report (a PDF with a text layer, or a photo) with the user's AI
  * provider. Nothing is saved; the results come back for review.
- * POST /api/v2/lab-reports/scan
+ *
+ * The scan runs on the server and is polled, so a slow model is not cut off by
+ * a proxy's request timeout. A server that predates the job routes answers 404
+ * and the single long request is used instead.
+ * POST /api/v2/lab-reports/scan-jobs, then GET /api/v2/lab-reports/scan-jobs/:id
  */
-export const scanLabReport = (
+export const scanLabReport = async (
   document: string,
   mimeType: string
-): Promise<LabReportScanResponse> =>
-  apiFetch<LabReportScanResponse>({
-    endpoint: '/api/v2/lab-reports/scan',
-    serviceName: SERVICE,
-    operation: 'scan lab report',
-    method: 'POST',
-    body: { document, mime_type: mimeType },
-    timeoutMs: AI_TIMEOUT_MS,
-    // The request is a lab report, so an error body that quotes it stays out of the log.
-    logResponseBody: false,
-  });
+): Promise<LabReportScanResponse> => {
+  let started: LabReportScanJobStart;
+  try {
+    started = labReportScanJobStartSchema.parse(
+      await apiFetch<unknown>({
+        endpoint: '/api/v2/lab-reports/scan-jobs',
+        serviceName: SERVICE,
+        operation: 'start lab report scan',
+        method: 'POST',
+        body: scanRequest(document, mimeType),
+        timeoutMs: AI_TIMEOUT_MS,
+        // The request is a lab report, so an error body that quotes it stays out of the log.
+        logResponseBody: false,
+      })
+    );
+  } catch (error) {
+    if (error instanceof ApiError && error.statusCode === 404) {
+      return apiFetch<LabReportScanResponse>({
+        endpoint: '/api/v2/lab-reports/scan',
+        serviceName: SERVICE,
+        operation: 'scan lab report',
+        method: 'POST',
+        body: scanRequest(document, mimeType),
+        timeoutMs: AI_TIMEOUT_MS,
+        logResponseBody: false,
+      });
+    }
+    throw error;
+  }
+
+  const deadline = Date.now() + SCAN_WAIT_MS;
+  let delay = SCAN_POLL_FIRST_MS;
+  while (Date.now() < deadline) {
+    await wait(delay);
+    delay = Math.min(Math.round(delay * 1.5), SCAN_POLL_MAX_MS);
+    const job = labReportScanJobStatusSchema.parse(
+      await apiFetch<unknown>({
+        endpoint: `/api/v2/lab-reports/scan-jobs/${encodeURIComponent(started.job_id)}`,
+        serviceName: SERVICE,
+        operation: 'read lab report scan',
+        logResponseBody: false,
+      })
+    );
+    if (job.status === 'done') return { report: job.report };
+    if (job.status === 'failed') {
+      throw new ApiError(job.error, job.http_status);
+    }
+  }
+  throw new ApiError('The scan took too long. Try again.', 504);
+};
 
 /**
  * Saves one reviewed report and all of its results together.

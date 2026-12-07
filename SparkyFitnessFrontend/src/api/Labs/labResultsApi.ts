@@ -1,4 +1,8 @@
-import { apiCall } from '@/api/api';
+import { HttpApiError, apiCall } from '@/api/api';
+import {
+  labReportScanJobStartSchema,
+  labReportScanJobStatusSchema,
+} from '@workspace/shared';
 import type {
   CreateLabResultBody,
   DeleteLabImportsResponse,
@@ -6,6 +10,7 @@ import type {
   ImportLabReportBody,
   ImportLabReportResponse,
   LabMarkerResponse,
+  LabReportScanJobStart,
   LabReportScanResponse,
   LabResultResponse,
   UpdateLabResultBody,
@@ -49,17 +54,63 @@ export const deleteLabResult = (id: string): Promise<void> =>
 export const deleteLabMarker = (id: string): Promise<void> =>
   apiCall(`/v2/lab-results/markers/${id}`, { method: 'DELETE' });
 
-/** Reads a report. Nothing is saved; the rows come back for review. */
-export const scanLabReport = (
+const SCAN_POLL_FIRST_MS = 1500;
+const SCAN_POLL_MAX_MS = 8000;
+/** How long to wait for a model before giving up (the server keeps its own limit). */
+const SCAN_WAIT_MS = 35 * 60_000;
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Reads a report. Nothing is saved; the rows come back for review.
+ *
+ * The scan runs on the server and is polled, so a slow model is not cut off by
+ * a proxy's request timeout. A server that predates the job routes answers 404
+ * and the single long request is used instead.
+ */
+export const scanLabReport = async (
   document: string,
   mimeType: string
-): Promise<LabReportScanResponse> =>
-  apiCall('/v2/lab-reports/scan', {
-    method: 'POST',
-    body: { document, mime_type: mimeType },
-    // The import dialog reports a failure inline for the current report only.
-    suppressErrorToast: true,
-  });
+): Promise<LabReportScanResponse> => {
+  let started: LabReportScanJobStart;
+  try {
+    started = labReportScanJobStartSchema.parse(
+      await apiCall('/v2/lab-reports/scan-jobs', {
+        method: 'POST',
+        body: { document, mime_type: mimeType },
+        // The import dialog reports a failure inline for the current report only.
+        suppressErrorToast: true,
+      })
+    );
+  } catch (error) {
+    if (error instanceof HttpApiError && error.status === 404) {
+      return apiCall('/v2/lab-reports/scan', {
+        method: 'POST',
+        body: { document, mime_type: mimeType },
+        suppressErrorToast: true,
+      });
+    }
+    throw error;
+  }
+
+  const deadline = Date.now() + SCAN_WAIT_MS;
+  let delay = SCAN_POLL_FIRST_MS;
+  while (Date.now() < deadline) {
+    await wait(delay);
+    delay = Math.min(Math.round(delay * 1.5), SCAN_POLL_MAX_MS);
+    const job = labReportScanJobStatusSchema.parse(
+      await apiCall(`/v2/lab-reports/scan-jobs/${started.job_id}`, {
+        method: 'GET',
+        suppressErrorToast: true,
+      })
+    );
+    if (job.status === 'done') return { report: job.report };
+    if (job.status === 'failed') {
+      throw new HttpApiError(job.error, job.http_status);
+    }
+  }
+  throw new HttpApiError('The scan took too long. Try again.', 504);
+};
 
 export const importLabReport = (
   body: ImportLabReportBody

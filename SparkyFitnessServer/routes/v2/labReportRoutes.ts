@@ -1,4 +1,15 @@
 import express, { RequestHandler } from 'express';
+import { z } from 'zod';
+import { log } from '../../config/logging.js';
+import { describeError } from '../../utils/errors.js';
+import { trackBackgroundWork } from '../../utils/shutdownHooks.js';
+import {
+  MAX_RUNNING_SCAN_JOBS,
+  countRunningJobs,
+  createJob,
+  finishJob,
+  readJob,
+} from '../../models/labReportScanJobRepository.js';
 import { labReportScanRequestSchema } from '@workspace/shared';
 import { authenticate } from '../../middleware/authMiddleware.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
@@ -115,5 +126,121 @@ const scanLabReport: RequestHandler = async (req, res, next) => {
 };
 
 router.post('/scan', scanLabReport);
+
+/**
+ * @swagger
+ * /v2/lab-reports/scan-jobs:
+ *   post:
+ *     summary: Start a lab report scan that runs on the server
+ *     description: >
+ *       Same input and limits as `/scan`, but answers 202 at once with a job id
+ *       and runs the scan in the background, so a slow AI model is not cut off
+ *       by a proxy's request timeout. Poll `GET /scan-jobs/{id}`.
+ *     tags: [Wellness & Metrics]
+ *     security: [{ cookieAuth: [] }]
+ *     responses:
+ *       202: { description: The scan was started; the body has the job id. }
+ *       400: { description: Invalid request. }
+ *       429: { description: Too many scans in a short time or running at once. }
+ * /v2/lab-reports/scan-jobs/{id}:
+ *   get:
+ *     summary: Read a lab report scan job
+ *     description: >
+ *       `running`, or the finished report or error. A finished job is handed
+ *       over once and removed (the report is medical data); a job expires after
+ *       an hour. An unknown id, or one that belongs to someone else, is a 404.
+ *     tags: [Wellness & Metrics]
+ *     security: [{ cookieAuth: [] }]
+ *     responses:
+ *       200: { description: The job state. }
+ *       404: { description: No such job. }
+ */
+const startScanJob: RequestHandler = async (req, res, next) => {
+  try {
+    const body = labReportScanRequestSchema.safeParse(req.body);
+    if (!body.success) {
+      return res.status(400).json({
+        error: 'Invalid request',
+        details: body.error.flatten(),
+      });
+    }
+    const retryAfter = scanRateLimiter.hit(req.userId);
+    if (retryAfter > 0) {
+      res.set('Retry-After', String(retryAfter));
+      return res
+        .status(429)
+        .json({ error: 'Too many lab report scans. Try again shortly.' });
+    }
+    if ((await countRunningJobs(req.userId)) >= MAX_RUNNING_SCAN_JOBS) {
+      return res
+        .status(429)
+        .json({ error: 'Too many lab report scans are already running.' });
+    }
+    const isAdmin = await resolveIsAdmin(req.user, req.authenticatedUserId);
+    const userId = req.userId;
+    const jobId = await createJob(userId);
+
+    trackBackgroundWork(
+      (async () => {
+        try {
+          const result = await extractLabReport(
+            body.data.document,
+            body.data.mime_type,
+            userId,
+            isAdmin
+          );
+          if (!result.success) {
+            await finishJob(userId, jobId, {
+              status: 'failed',
+              httpStatus: LAB_REPORT_ERROR_HTTP_STATUS[result.category] ?? 500,
+              error: result.error,
+            });
+            return;
+          }
+          await finishJob(userId, jobId, {
+            status: 'done',
+            report: {
+              lab_name: result.report.lab_name,
+              collected_on: result.report.collected_on,
+              results: matchLabReportResults(result.report),
+            },
+          });
+        } catch (error) {
+          log(
+            'error',
+            '[LAB SCAN] Background scan failed:',
+            describeError(error)
+          );
+          await finishJob(userId, jobId, {
+            status: 'failed',
+            httpStatus: 500,
+            error: 'The scan failed.',
+          }).catch(() => undefined);
+        }
+      })()
+    ).catch(() => undefined);
+
+    res.status(202).json({ job_id: jobId });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const readScanJob: RequestHandler = async (req, res, next) => {
+  try {
+    const jobId = String(req.params['id']);
+    if (!z.string().uuid().safeParse(jobId).success) {
+      return res.status(404).json({ error: 'Scan not found.' });
+    }
+    const job = await readJob(req.userId, jobId);
+    if (!job) return res.status(404).json({ error: 'Scan not found.' });
+    res.json(job);
+  } catch (error) {
+    next(error);
+  }
+};
+
+router.post('/scan-jobs', startScanJob);
+router.get('/scan-jobs/:id', readScanJob);
 
 export default router;

@@ -47,6 +47,12 @@ export interface ProviderConfig {
   model_name?: string;
   custom_url?: string;
   reasoning_effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  /**
+   * The service's own request timeout (30 to 1800 s), set by its owner for a
+   * slow model. Unset uses the defaults below. A call's explicit `timeoutMs`
+   * still wins.
+   */
+  request_timeout_seconds?: number;
 }
 
 export interface DispatchImage {
@@ -1327,6 +1333,10 @@ async function performOllama(
 
 function resolveTimeout(req: DispatchRequest, family: ProviderFamily): number {
   if (typeof req.timeoutMs === 'number') return req.timeoutMs;
+  const own = req.provider.request_timeout_seconds;
+  if (typeof own === 'number' && Number.isFinite(own) && own > 0) {
+    return Math.round(own * 1000);
+  }
   if (family === 'ollama' || requiresCustomUrl(req.provider.service_type)) {
     return LOCAL_MODEL_TIMEOUT_MS;
   }

@@ -2791,6 +2791,11 @@
         "xhigh": "Extra high",
         "max": "Maximum",
         "description": "Higher effort gives complex food and meal tasks more reasoning time and can increase response time and cost."
+      },
+      "requestTimeout": {
+        "label": "Request timeout (seconds)",
+        "placeholder": "Default",
+        "description": "How long to wait for this service to answer one request. Leave empty for the default (90 seconds, or 5 minutes for a service on your own URL). Raise it for a slow model; {{min}} to {{max}} seconds."
       }
     },
     "apiKeyManagement": {

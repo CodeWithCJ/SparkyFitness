@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isGpt6Model } from '@workspace/shared';
+import {
+  AI_REQUEST_TIMEOUT_MAX_SECONDS,
+  AI_REQUEST_TIMEOUT_MIN_SECONDS,
+  isGpt6Model,
+} from '@workspace/shared';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -465,6 +469,44 @@ export const ServiceForm = ({
           {t(`${translationPrefix}.audioInputProviderUnsupported`)}
         </p>
       )}
+
+      <div>
+        <Label htmlFor="request_timeout_seconds">
+          {t(
+            'settings.aiService.requestTimeout.label',
+            'Request timeout (seconds)'
+          )}
+        </Label>
+        <Input
+          id="request_timeout_seconds"
+          type="number"
+          inputMode="numeric"
+          min={AI_REQUEST_TIMEOUT_MIN_SECONDS}
+          max={AI_REQUEST_TIMEOUT_MAX_SECONDS}
+          step={1}
+          value={formData.request_timeout_seconds ?? ''}
+          onChange={(e) => {
+            const raw = e.target.value.trim();
+            onFormDataChange({
+              request_timeout_seconds: raw === '' ? null : Number(raw),
+            });
+          }}
+          placeholder={t(
+            'settings.aiService.requestTimeout.placeholder',
+            'Default'
+          )}
+        />
+        <p className="text-xs text-muted-foreground mt-1">
+          {t(
+            'settings.aiService.requestTimeout.description',
+            'How long to wait for this service to answer one request. Leave empty for the default (90 seconds, or 5 minutes for a service on your own URL). Raise it for a slow model; {{min}} to {{max}} seconds.',
+            {
+              min: AI_REQUEST_TIMEOUT_MIN_SECONDS,
+              max: AI_REQUEST_TIMEOUT_MAX_SECONDS,
+            }
+          )}
+        </p>
+      </div>
 
       <div>
         <Label htmlFor="system_prompt">

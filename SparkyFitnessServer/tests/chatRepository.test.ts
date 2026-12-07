@@ -128,6 +128,7 @@ describe('chatRepository.getDecryptedAiServiceSettingById', () => {
       model_name: 'gpt-4o',
       is_public: false,
       reasoning_effort: 'medium',
+      request_timeout_seconds: null,
     });
   });
 

@@ -333,3 +333,30 @@ describe('ServiceForm — test connection button', () => {
     ).toBeNull();
   });
 });
+
+describe('ServiceForm — request timeout', () => {
+  it('shows the saved timeout and reports a typed value or null', () => {
+    const onFormDataChange = jest.fn();
+    renderWithClient(
+      <ServiceForm
+        formData={makeFormData({ request_timeout_seconds: 300 })}
+        onFormDataChange={onFormDataChange}
+        onSubmit={jest.fn()}
+        onCancel={jest.fn()}
+        translationPrefix="settings.aiService.userSettings"
+      />
+    );
+    const input = document.getElementById(
+      'request_timeout_seconds'
+    ) as HTMLInputElement;
+    expect(input.value).toBe('300');
+    fireEvent.change(input, { target: { value: '600' } });
+    expect(onFormDataChange).toHaveBeenLastCalledWith({
+      request_timeout_seconds: 600,
+    });
+    fireEvent.change(input, { target: { value: '' } });
+    expect(onFormDataChange).toHaveBeenLastCalledWith({
+      request_timeout_seconds: null,
+    });
+  });
+});
