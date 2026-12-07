@@ -30,10 +30,27 @@ WHERE c.name = 'Recovery Time'
     WHERE m.category_id = c.id AND m.source <> 'garmin'
   );
 
--- ... and convert stored Garmin rows to whole hours. Garmin's longest recovery is
--- 4 days (96 h), so only a value above 96 can still be minutes; a row already
--- converted (at most 96) is left alone, which keeps a second run harmless.
-UPDATE public.daily_health_metrics
-SET recovery_time_hours = ROUND(recovery_time_hours / 60.0)
-WHERE source_provider = 'garmin'
-  AND recovery_time_hours > 96;
+-- ... and convert stored Garmin rows to whole hours, once. Every row written
+-- before the processor changed holds raw minutes, whatever its size (a short
+-- recovery of 45 minutes included), so the conversion cannot select rows by
+-- value. A marker on the column says it has been done, so a second run (this
+-- file is re-runnable) leaves the converted hours alone.
+DO $$
+BEGIN
+  IF COALESCE(
+       col_description(
+         'public.daily_health_metrics'::regclass,
+         (SELECT attnum FROM pg_attribute
+           WHERE attrelid = 'public.daily_health_metrics'::regclass
+             AND attname = 'recovery_time_hours')
+       ),
+       ''
+     ) NOT LIKE '%[garmin-minutes-converted]%' THEN
+    UPDATE public.daily_health_metrics
+    SET recovery_time_hours = ROUND(recovery_time_hours / 60.0)
+    WHERE source_provider = 'garmin'
+      AND recovery_time_hours IS NOT NULL;
+    COMMENT ON COLUMN public.daily_health_metrics.recovery_time_hours IS
+      'Recovery time in whole hours. Garmin rows were converted from minutes by migration 20261207120000 [garmin-minutes-converted].';
+  END IF;
+END $$;
