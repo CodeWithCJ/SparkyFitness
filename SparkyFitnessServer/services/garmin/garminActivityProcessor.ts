@@ -76,8 +76,7 @@ export type GarminSessionData = {
 export type GarminSimpleActivityData = {
   activity: GarminActivityDto;
   exercise_sets?:
-    | { exerciseSets?: GarminExerciseSetDto[] }
-    | GarminExerciseSetDto[];
+    { exerciseSets?: GarminExerciseSetDto[] } | GarminExerciseSetDto[];
   exerciseSets?: GarminExerciseSetDto[];
 };
 
@@ -321,6 +320,49 @@ async function storeIndoorHeartRateSeries(
       );
     }
   }
+}
+
+/**
+ * Writes the session-wide summary Garmin reports for a whole strength
+ * workout (max heart rate, training effect and load, elapsed and moving time,
+ * weather) on the session's first exercise entry, like its zones and laps:
+ * putting it on every entry would repeat one figure per exercise and inflate
+ * anything that sums them. Calories stay per exercise, so the session's
+ * active and resting calories are left out (a stored `active_calories` would
+ * override an entry's own estimate when it is edited).
+ */
+async function attachSessionSummaryTelemetry(
+  client: PoolClient,
+  userId: string,
+  exerciseEntryId: string,
+  payload: UnknownRecord
+) {
+  const fields = extractGarminTelemetryFields(payload);
+  const summary = {
+    max_heart_rate: fields.max_heart_rate,
+    aerobic_training_effect: fields.aerobic_training_effect,
+    anaerobic_training_effect: fields.anaerobic_training_effect,
+    training_load: fields.training_load,
+    vo2_max_estimate: fields.vo2_max_estimate,
+    elapsed_time_seconds: fields.elapsed_time_seconds,
+    moving_time_seconds: fields.moving_time_seconds,
+    weather_temp_celsius: fields.weather_temp_celsius,
+    weather_condition: fields.weather_condition,
+    weather_wind_speed_mps: fields.weather_wind_speed_mps,
+    weather_humidity_percentage: fields.weather_humidity_percentage,
+  };
+  // Only what Garmin reported: the update writes the columns it is given, so
+  // a null would blank a value a previous sync stored.
+  const present = Object.fromEntries(
+    Object.entries(summary).filter(([, value]) => value !== null)
+  );
+  if (Object.keys(present).length === 0) return;
+  await exerciseEntryRepository._updateExerciseEntryTelemetryOnlyWithClient(
+    client,
+    exerciseEntryId,
+    userId,
+    present
+  );
 }
 
 export async function processActivitiesAndWorkouts(
@@ -581,8 +623,7 @@ export async function processGarminWorkoutSession(
           garminCategory;
         const setSubCategory =
           ((garminSet as Record<string, unknown>).subCategory as
-            | string
-            | undefined) ||
+            string | undefined) ||
           (garminSet.exercises?.[0]?.name as string | undefined);
 
         const matchingSumSet =
@@ -973,6 +1014,12 @@ export async function processGarminWorkoutSession(
         client,
         userId,
         entryDate,
+        createdGroups[0].id,
+        sessionData
+      );
+      await attachSessionSummaryTelemetry(
+        client,
+        userId,
         createdGroups[0].id,
         sessionData
       );
