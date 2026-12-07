@@ -136,6 +136,7 @@ const ImageLightbox: React.FC<ImageLightboxProps> = ({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       transparent={false}
       animationType="fade"

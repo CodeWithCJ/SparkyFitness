@@ -33,6 +33,7 @@ const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       transparent
       animationType="fade"

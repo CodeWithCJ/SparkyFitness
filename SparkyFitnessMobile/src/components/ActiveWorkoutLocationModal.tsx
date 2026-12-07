@@ -64,6 +64,7 @@ export default function ActiveWorkoutLocationModal({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       transparent
       animationType="fade"

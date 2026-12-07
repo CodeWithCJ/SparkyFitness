@@ -265,6 +265,7 @@ export default function IngredientQuantityModal({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       transparent
       animationType="fade"

@@ -4726,10 +4726,11 @@
     "weight": {
       "title": "Weight",
       "empty": "No weight logged yet. Add one in Check-in.",
-      "logged": "Logged {{date}}",
+      "logged": "Logged {{date}}. Changes end at this weigh-in.",
       "change7": "7 days",
       "change30": "30 days",
-      "goal": "Goal"
+      "goal": "Goal",
+      "loggedEarlier": "Logged more than {{days}} days ago"
     }
   },
   "nutrientGoalDirection": {

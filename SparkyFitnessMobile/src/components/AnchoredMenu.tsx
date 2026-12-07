@@ -156,6 +156,7 @@ const AnchoredMenu: React.FC<Props> = ({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       transparent
       // No transition: a fade-out leaves the Modal mid-dismiss for ~300ms, and

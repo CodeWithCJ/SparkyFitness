@@ -260,6 +260,7 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       animationType="slide"
       transparent

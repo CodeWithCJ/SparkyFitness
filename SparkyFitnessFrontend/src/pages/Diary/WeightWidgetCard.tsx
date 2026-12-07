@@ -1,12 +1,17 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Line, LineChart, ResponsiveContainer, YAxis } from 'recharts';
-import { addDays, computeWeightTrend, todayInZone } from '@workspace/shared';
+import {
+  addDays,
+  computeDailyWeightTrend,
+  todayInZone,
+} from '@workspace/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Scale } from 'lucide-react';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useRecentStandardMeasurements } from '@/hooks/CheckIn/useCheckIn';
+import { useMostRecentWeightQuery } from '@/hooks/Diary/useDailyProgress';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -17,15 +22,19 @@ interface TrendPoint {
   weight: number;
 }
 
-/** Change from the smoothed trend `days` ago to now, or null with no older weigh-in. */
+/**
+ * Change in the smoothed trend over the `days` that end at the latest weigh-in,
+ * at exactly that many days before it. Null when the history does not reach
+ * back that far.
+ */
 function changeOver(
-  points: readonly { date: string; trend: number }[],
+  daily: readonly { date: string; trend: number }[],
   days: number
 ): number | null {
-  const last = points[points.length - 1];
+  const last = daily[daily.length - 1];
   if (!last) return null;
   const cutoff = addDays(last.date, -days);
-  const earlier = [...points].reverse().find((p) => p.date <= cutoff);
+  const earlier = daily.find((p) => p.date === cutoff);
   return earlier ? last.trend - earlier.trend : null;
 }
 
@@ -36,6 +45,7 @@ const WeightWidgetCard = () => {
     weightUnit,
     convertWeight,
     timezone,
+    formatDateInUserTimezone,
     weightTrendSmoothing,
     weightTrendEmaAlpha,
   } = usePreferences();
@@ -46,6 +56,10 @@ const WeightWidgetCard = () => {
     endDate
   );
   const { data: profile } = useProfileQuery(user?.id);
+  // The newest weigh-in whatever its age; the range above only feeds the line
+  // and the changes.
+  const { data: mostRecent, isLoading: isLoadingRecent } =
+    useMostRecentWeightQuery();
 
   const unit = weightUnit === 'st_lbs' ? 'lbs' : weightUnit;
   // Weights are stored in kg; everything is converted only when drawn.
@@ -55,24 +69,28 @@ const WeightWidgetCard = () => {
     const samples = (rows ?? []).flatMap((r) =>
       r.weight ? [{ date: r.entry_date, weight: Number(r.weight) }] : []
     );
-    const trend = computeWeightTrend(samples, {
+    const daily = computeDailyWeightTrend(samples, {
       method: weightTrendSmoothing,
       alpha: weightTrendEmaAlpha,
     });
     const latest = samples.length
       ? samples.reduce((a, b) => (a.date >= b.date ? a : b))
       : null;
-    return { samples, trend, latest };
+    return { samples, daily, latest };
   }, [rows, weightTrendSmoothing, weightTrendEmaAlpha]);
 
-  const spark: TrendPoint[] = data.trend.map((p) => ({
+  const spark: TrendPoint[] = data.daily.map((p) => ({
     date: p.date,
     weight: show(p.trend),
   }));
   const target = profile?.target_weight ? Number(profile.target_weight) : null;
 
+  const latestKg =
+    data.latest?.weight ??
+    (mostRecent?.weight != null ? Number(mostRecent.weight) : null);
+
   const delta = (days: number) => {
-    const change = changeOver(data.trend, days);
+    const change = changeOver(data.daily, days);
     if (change == null) return '—';
     const v = show(change);
     return `${v > 0 ? '+' : ''}${v.toFixed(1)} ${unit}`;
@@ -87,9 +105,9 @@ const WeightWidgetCard = () => {
         </CardTitle>
       </CardHeader>
       <CardContent>
-        {isLoading ? (
+        {isLoading || isLoadingRecent ? (
           <Skeleton className="h-24 w-full" />
-        ) : !data.latest ? (
+        ) : latestKg === null ? (
           <p className="text-sm text-muted-foreground">
             {t(
               'diary.weight.empty',
@@ -100,12 +118,20 @@ const WeightWidgetCard = () => {
           <div className="space-y-3">
             <div>
               <div className="text-3xl font-semibold" data-testid="weight-now">
-                {show(data.latest.weight).toFixed(1)} {unit}
+                {show(latestKg).toFixed(1)} {unit}
               </div>
               <div className="text-xs text-muted-foreground">
-                {t('diary.weight.logged', 'Logged {{date}}', {
-                  date: data.latest.date,
-                })}
+                {data.latest
+                  ? t(
+                      'diary.weight.logged',
+                      'Logged {{date}}. Changes end at this weigh-in.',
+                      { date: formatDateInUserTimezone(data.latest.date) }
+                    )
+                  : t(
+                      'diary.weight.loggedEarlier',
+                      'Logged more than {{days}} days ago',
+                      { days: HISTORY_DAYS }
+                    )}
               </div>
             </div>
             {spark.length > 1 && (

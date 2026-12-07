@@ -1530,6 +1530,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       ) : null}
 
       <Modal
+        supportedOrientations={['portrait', 'landscape']}
         visible={manualEntryVisible}
         transparent
         animationType="fade"

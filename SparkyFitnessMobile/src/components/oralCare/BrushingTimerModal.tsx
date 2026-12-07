@@ -204,6 +204,7 @@ export const BrushingTimerModal: React.FC<BrushingTimerModalProps> = ({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       animationType="slide"
       transparent

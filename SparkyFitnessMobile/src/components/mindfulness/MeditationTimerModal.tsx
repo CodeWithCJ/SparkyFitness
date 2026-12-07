@@ -190,6 +190,7 @@ export const MeditationTimerModal: React.FC<MeditationTimerModalProps> = ({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       animationType="slide"
       transparent

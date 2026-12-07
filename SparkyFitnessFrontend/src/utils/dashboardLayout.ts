@@ -477,7 +477,14 @@ export function effectiveHiddenKeys(
 ): string[] {
   const base = saved?.hidden ?? defaultHidden ?? fallback;
   if (!saved || !hiddenByDefault || hiddenByDefault.length === 0) return base;
-  const placed = new Set((saved.layout?.lg ?? []).map((it) => it.i));
+  // A stored layout is untrusted: ignore a breakpoint that is not a list, and
+  // an item that is not an object, as `reconcileLayouts` does.
+  const lg = saved.layout?.lg;
+  const placed = new Set(
+    (Array.isArray(lg) ? lg : []).flatMap((it) =>
+      it && typeof it === 'object' && typeof it.i === 'string' ? [it.i] : []
+    )
+  );
   const extra = hiddenByDefault.filter(
     (key) => !placed.has(key) && !base.includes(key)
   );

@@ -66,6 +66,7 @@ function FocusPrCard({ visible, exerciseName, load, detail, onClose }: Props) {
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       animationType="fade"
       statusBarTranslucent

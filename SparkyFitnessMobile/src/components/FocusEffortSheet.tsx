@@ -83,6 +83,7 @@ function FocusEffortSheet({
           });
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       transparent
       animationType="slide"

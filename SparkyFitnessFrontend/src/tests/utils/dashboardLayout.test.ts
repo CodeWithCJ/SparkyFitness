@@ -290,6 +290,20 @@ describe('effectiveHiddenKeys', () => {
     expect(effectiveHiddenKeys(saved, ['weight'], ['weight'], [])).toEqual([]);
   });
 
+  it('survives a malformed saved breakpoint', () => {
+    const bad = [{ lg: {} }, { lg: [null] }, { lg: 'x' }, { lg: [{ i: 5 }] }];
+    for (const layout of bad) {
+      expect(
+        effectiveHiddenKeys(
+          { layout: layout as never, hidden: [] },
+          undefined,
+          ['weight'],
+          []
+        )
+      ).toEqual(['weight']);
+    }
+  });
+
   it('does not duplicate a key already hidden', () => {
     const saved = { layout: placed(['energy']), hidden: ['weight'] };
     expect(effectiveHiddenKeys(saved, undefined, ['weight'], [])).toEqual([
