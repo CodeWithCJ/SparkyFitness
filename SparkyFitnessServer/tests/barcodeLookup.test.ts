@@ -693,7 +693,7 @@ describe('mapUsdaBarcodeProduct', () => {
       is_default: false,
     });
   });
-  it('should default missing nutrients to 0', () => {
+  it('should default missing nutrients to 0, except Nutri-Score inputs which stay unknown', () => {
     const usdaFood = makeUsdaFood({
       foodNutrients: [{ nutrientId: 1008, value: 100 }],
     });
@@ -701,7 +701,9 @@ describe('mapUsdaBarcodeProduct', () => {
     expect(result.default_variant.protein).toBe(0);
     expect(result.default_variant.carbs).toBe(0);
     expect(result.default_variant.fat).toBe(0);
-    expect(result.default_variant.sodium).toBe(0);
+    expect(result.default_variant.sodium).toBeNull();
+    expect(result.default_variant.saturated_fat).toBeNull();
+    expect(result.default_variant.sugars).toBeNull();
     expect(result.default_variant.cholesterol).toBe(0);
     expect(result.default_variant.calcium).toBe(0);
     expect(result.default_variant.iron).toBe(0);
