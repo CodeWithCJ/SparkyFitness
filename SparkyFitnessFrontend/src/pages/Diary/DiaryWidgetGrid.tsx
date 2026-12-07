@@ -13,6 +13,8 @@ export interface DiaryWidget {
   render: () => ReactNode;
   /** Drop the frame outside edit mode (meal cards form one timeline). */
   seamless?: boolean;
+  /** With `seamless`, whether to draw the timeline rail (default true). */
+  rail?: boolean;
 }
 
 interface DiaryWidgetGridProps {

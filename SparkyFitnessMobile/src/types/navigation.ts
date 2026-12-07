@@ -318,6 +318,8 @@ export type RootStackParamList = {
     goal?: number;
   };
   ExerciseStatistics: undefined;
+  DailyScoresDetail:
+    { initialTab?: 'recovery' | 'strain' | 'sleep' } | undefined;
   /** `programWorkout` opens it with today's training-program workout chosen. */
   RecordActivity:
     | {

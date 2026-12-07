@@ -1,0 +1,226 @@
+import { describe, expect, it } from 'vitest';
+import {
+  allDayHeartRateLoad,
+  computeDayStrain,
+  muscularLoad,
+  percentMaxFloors,
+  sessionLoad,
+  sessionLoadParts,
+  setEffortRpe,
+  strainAnchor,
+  strainScore,
+  STRAIN_ANCHOR_FLOOR,
+  STRAIN_DEFAULT_ANCHOR,
+} from '@workspace/shared';
+
+const floors = percentMaxFloors(190);
+
+describe('muscularLoad', () => {
+  it('uses the mean recorded effort: RIR wins over RPE, warm-ups are skipped', () => {
+    const result = muscularLoad(
+      [
+        { set_type: 'warmup', reps: 10, rpe: 3 },
+        { reps: 5, rir: 2 },
+        { reps: 5, rpe: 9 },
+      ],
+      40
+    );
+    // efforts 8 and 9 -> 8.5; 8.5 x 40 min x 0.5
+    expect(result?.effort).toBe(8.5);
+    expect(result?.effortSource).toBe('recorded');
+    expect(result?.workingSets).toBe(2);
+    expect(result?.load).toBe(170);
+  });
+
+  it('assumes a hard set and says so when no effort was recorded', () => {
+    const result = muscularLoad([{ reps: 8 }, { reps: 8 }], 30);
+    expect(result?.effortSource).toBe('assumed');
+    expect(result?.load).toBe(120);
+  });
+
+  it('is null without working sets or minutes', () => {
+    expect(muscularLoad([], 30)).toBeNull();
+    expect(muscularLoad([{ set_type: 'warmup', reps: 5 }], 30)).toBeNull();
+    expect(muscularLoad([{ reps: 5 }], 0)).toBeNull();
+    expect(muscularLoad(null, 30)).toBeNull();
+  });
+
+  it('reads effort from RIR 0 to 10 and RPE 1 to 10 only', () => {
+    expect(setEffortRpe({ rir: 0 })).toBe(10);
+    expect(setEffortRpe({ rpe: 7.5 })).toBe(7.5);
+    expect(setEffortRpe({ rpe: 0 })).toBeNull();
+    expect(setEffortRpe({})).toBeNull();
+  });
+});
+
+describe('sessionLoad with a muscular part', () => {
+  const base = { durationMinutes: 40, avgHeartRate: null, zoneSeconds: null };
+
+  it('counts the sets instead of the flat minutes x 2 when there is no heart rate', () => {
+    expect(sessionLoad({ ...base, muscularLoad: 170 }, floors)).toBe(170);
+    expect(sessionLoad(base, floors)).toBe(80);
+  });
+
+  it('keeps the heart rate path when a watch recorded it', () => {
+    const withHr = sessionLoad(
+      { ...base, avgHeartRate: 150, muscularLoad: 170 },
+      floors
+    );
+    expect(withHr).not.toBe(170);
+  });
+});
+
+describe('allDayHeartRateLoad', () => {
+  const at = (minute: number, bpm: number) => ({
+    t: new Date(Date.UTC(2026, 0, 1, 10, minute)).toISOString(),
+    bpm,
+  });
+
+  it('counts only zone 2 and above', () => {
+    // zone 1 (about 100 bpm at max 190) for 10 minutes, then zone 3 for 10
+    const samples = [
+      at(0, 100),
+      at(5, 100),
+      at(10, 125),
+      at(15, 125),
+      at(20, 60),
+    ];
+    const load = allDayHeartRateLoad(samples, floors);
+    expect(load).toBeGreaterThan(0);
+    expect(
+      allDayHeartRateLoad([at(0, 100), at(5, 100), at(10, 60)], floors)
+    ).toBe(0);
+  });
+
+  it('leaves out samples inside a workout window', () => {
+    const samples = [at(0, 150), at(5, 150), at(10, 150), at(15, 60)];
+    const start = Date.parse(samples[0]!.t) - 1;
+    const end = Date.parse(samples[3]!.t) + 1;
+    expect(
+      allDayHeartRateLoad(samples, floors, [{ startMs: start, endMs: end }])
+    ).toBe(0);
+  });
+});
+
+describe('strain score', () => {
+  it('is 0 for no load and reaches 100 at the anchor, never above', () => {
+    expect(strainScore(0, 200)).toBe(0);
+    expect(strainScore(200, 200)).toBe(100);
+    expect(strainScore(5000, 200)).toBe(100);
+  });
+
+  it('reads a day at half your hardest as moderate, not hard', () => {
+    const half = strainScore(150, 300);
+    expect(half).toBeGreaterThan(55);
+    expect(half).toBeLessThan(75);
+    expect(strainScore(75, 300)).toBeGreaterThan(30);
+    expect(strainScore(75, 300)).toBeLessThan(55);
+  });
+
+  it('rises more slowly near the top', () => {
+    const low = strainScore(100, 400) - strainScore(50, 400);
+    const high = strainScore(400, 400) - strainScore(350, 400);
+    expect(low).toBeGreaterThan(high);
+  });
+
+  it('anchors on the 95th percentile with a floor, and learns first', () => {
+    expect(strainAnchor([100, 200]).learning).toBe(true);
+    expect(strainAnchor([100, 200]).anchor).toBe(STRAIN_DEFAULT_ANCHOR);
+    const light = Array.from({ length: 20 }, () => 20);
+    expect(strainAnchor(light)).toEqual({
+      anchor: STRAIN_ANCHOR_FLOOR,
+      learning: false,
+    });
+    const days = Array.from({ length: 40 }, (_, i) => 100 + i * 10);
+    expect(strainAnchor(days).anchor).toBeGreaterThan(450);
+  });
+});
+
+describe('computeDayStrain', () => {
+  const history = Array.from({ length: 30 }, () => 200);
+
+  it('is noData without any data and not zero', () => {
+    const result = computeDayStrain({
+      workoutLoad: 0,
+      muscularLoad: 0,
+      allDayLoad: 0,
+      history,
+      hasData: false,
+    });
+    expect(result.score).toBeNull();
+    expect(result.status).toBe('noData');
+  });
+
+  it('splits cardio, muscular and all-day load for the breakdown', () => {
+    const result = computeDayStrain({
+      workoutLoad: 150,
+      muscularLoad: 100,
+      allDayLoad: 30,
+      history,
+      hasData: true,
+      effortAssumed: true,
+    });
+    expect(result.components).toEqual({
+      cardio: 50,
+      muscular: 100,
+      allDay: 30,
+    });
+    expect(result.raw).toBe(180);
+    expect(result.status).toBe('ok');
+    expect(result.effortAssumed).toBe(true);
+    expect(result.score).toBeGreaterThan(80);
+  });
+
+  it('marks a short history as learning', () => {
+    const result = computeDayStrain({
+      workoutLoad: 100,
+      muscularLoad: 0,
+      allDayLoad: 0,
+      history: [100],
+      hasData: true,
+    });
+    expect(result.status).toBe('learning');
+  });
+});
+
+describe('caps and parts', () => {
+  it('counts a forgotten-stop lifting entry as at most 600 minutes', () => {
+    const sets = [{ reps: 5, rpe: 8 }];
+    expect(muscularLoad(sets, 720)?.load).toBe(muscularLoad(sets, 600)?.load);
+  });
+
+  it('lets all-day heart rate add at most 15% of your anchor', () => {
+    const history = Array.from({ length: 30 }, () => 200);
+    const capped = computeDayStrain({
+      workoutLoad: 0,
+      muscularLoad: 0,
+      allDayLoad: 500,
+      history,
+      hasData: true,
+    });
+    expect(capped.components.allDay).toBe(30);
+    expect(capped.score).toBeLessThan(35);
+    const small = computeDayStrain({
+      workoutLoad: 0,
+      muscularLoad: 0,
+      allDayLoad: 20,
+      history,
+      hasData: true,
+    });
+    expect(small.components.allDay).toBe(20);
+  });
+
+  it('says how much of a session came from lifting sets', () => {
+    const base = { durationMinutes: 40, avgHeartRate: null, zoneSeconds: null };
+    expect(sessionLoadParts({ ...base, muscularLoad: 170 }, floors)).toEqual({
+      load: 170,
+      muscular: 170,
+    });
+    expect(sessionLoadParts(base, floors)).toEqual({ load: 80, muscular: 0 });
+    const withHr = sessionLoadParts(
+      { ...base, avgHeartRate: 150, muscularLoad: 170 },
+      floors
+    );
+    expect(withHr.muscular).toBe(0);
+  });
+});
