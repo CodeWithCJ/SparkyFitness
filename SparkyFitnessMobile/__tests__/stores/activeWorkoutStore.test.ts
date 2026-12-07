@@ -19,7 +19,11 @@ import {
   fireSuccessHaptic,
 } from '../../src/services/haptics';
 import { newUuid } from '../../src/utils/ids';
-import { buildSessionExercisesPayload } from '../../src/utils/workoutSession';
+import {
+  buildSessionExercisesPayload,
+  exerciseOffersSides,
+} from '../../src/utils/workoutSession';
+import { transformExerciseRow } from '../../src/services/api/exerciseApi';
 import {
   useAppPreferencesStore,
   __resetAppPreferencesStoreForTests,
@@ -2672,6 +2676,32 @@ describe('activeWorkoutStore', () => {
         } finally {
           __resetAppPreferencesStoreForTests();
         }
+      });
+
+      it('carries a per-side exercise from the server row to the set menu', () => {
+        // The path that lets a person mark a set Left or Right: the server's
+        // exercise row -> the app's exercise -> the workout's snapshot -> the menu.
+        const fromServer = transformExerciseRow({
+          id: 'ex-arm',
+          name: 'Single-arm Row',
+          category: 'strength',
+          load_convention: 'per_side',
+        });
+        useActiveWorkoutStore.getState().addExercise(fromServer);
+        const entries = useActiveWorkoutStore.getState().session!.exercises;
+        const added = entries[entries.length - 1];
+        expect(added.exercise_snapshot?.load_convention).toBe('per_side');
+        expect(exerciseOffersSides(added)).toBe(true);
+
+        const plain = transformExerciseRow({
+          id: 'ex-bar',
+          name: 'Bench Press',
+          category: 'strength',
+          load_convention: 'total',
+        });
+        useActiveWorkoutStore.getState().addExercise(plain);
+        const after = useActiveWorkoutStore.getState().session!.exercises;
+        expect(exerciseOffersSides(after[after.length - 1])).toBe(false);
       });
 
       it('seeds a cardio exercise with zero rest instead of the default', () => {

@@ -39,6 +39,7 @@ import {
   isWeightRampActive,
   resolveExerciseModality,
   setVolumeKg as sharedSetVolumeKg,
+  volumeMultiplier,
   setsDurationMinutes,
   sourceDisplayName,
   weightRampStepIndexes,
@@ -331,8 +332,12 @@ export function buildSessionSubtitle(
         continue;
       }
       totalSets += ex.sets.length;
+      const convention = ex.exercise_snapshot?.load_convention;
       for (const set of ex.sets)
-        totalVolumeKg += (set.weight ?? 0) * (set.reps ?? 0);
+        totalVolumeKg +=
+          (set.weight ?? 0) *
+          (set.reps ?? 0) *
+          volumeMultiplier(convention, set.side);
     }
 
     const parts: string[] = [];
@@ -444,8 +449,13 @@ export function buildSessionSubtitle(
   );
   if (!cardio && session.sets.length > 0) {
     const totalSets = session.sets.length;
+    const convention = session.exercise_snapshot?.load_convention;
     const totalVolumeKg = session.sets.reduce(
-      (sum, set) => sum + (set.weight ?? 0) * (set.reps ?? 0),
+      (sum, set) =>
+        sum +
+        (set.weight ?? 0) *
+          (set.reps ?? 0) *
+          volumeMultiplier(convention, set.side),
       0
     );
     const parts: string[] = [];
@@ -657,6 +667,20 @@ export function getExerciseVolumeKg(
         ? total
         : total + setVolumeKg(set, modality, bodyWeightKg, loadConvention),
     0
+  );
+}
+
+/**
+ * Whether a set's menu offers the side rows: the exercise counts reps per
+ * side, or one of its sets already has a side.
+ */
+export function exerciseOffersSides(exercise: {
+  sets: readonly { side?: 'left' | 'right' | null }[];
+  exercise_snapshot?: { load_convention?: string | null } | null;
+}): boolean {
+  return (
+    exercise.exercise_snapshot?.load_convention === 'per_side' ||
+    exercise.sets.some((set) => set.side)
   );
 }
 

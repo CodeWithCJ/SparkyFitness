@@ -206,7 +206,7 @@ describe('replacing the sets of an entry (diary editor, provider sync)', () => {
           ],
         };
       }
-      if (/SELECT id, started_at FROM exercise_entry_sets/i.test(sql)) {
+      if (/SELECT id, started_at, side FROM exercise_entry_sets/i.test(sql)) {
         return {
           rows: [
             { id: 11, started_at: storedStart },

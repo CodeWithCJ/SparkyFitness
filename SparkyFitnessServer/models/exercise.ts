@@ -763,10 +763,12 @@ async function updateExercise(
   const healthActivityTypeUpdate = healthActivityTypeWrite(
     updateData.health_activity_type
   );
+  const loadConvention = isExerciseLoadConvention(updateData.load_convention)
+    ? updateData.load_convention
+    : null;
   try {
-    const loadConvention = isExerciseLoadConvention(updateData.load_convention)
-      ? updateData.load_convention
-      : null;
+    // The exercise and its entries' copy of the setting change together.
+    if (loadConvention) await client.query('BEGIN');
     const result = await client.query(
       `UPDATE exercises SET
         name = COALESCE($1, name),
@@ -840,7 +842,11 @@ async function updateExercise(
         [loadConvention, id]
       );
     }
+    if (loadConvention) await client.query('COMMIT');
     return result.rows[0];
+  } catch (error) {
+    if (loadConvention) await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }

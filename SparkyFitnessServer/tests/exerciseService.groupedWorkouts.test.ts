@@ -2286,9 +2286,11 @@ describe('_reconcileExerciseEntrySetsWithClient', () => {
       /UPDATE exercise_entry_sets/.test(sql)
     );
     expect(updates).toHaveLength(2);
-    expect(updates[0].sql).toMatch(/side = \$13/);
+    expect(updates[0].sql).toMatch(/side = CASE WHEN \$18::boolean THEN \$13/);
     expect(updates[0].params[12]).toBe('left');
-    expect(updates[1].params[12]).toBeNull();
+    // $18: only a set that sends `side` writes it.
+    expect(updates[0].params[17]).toBe(true);
+    expect(updates[1].params[17]).toBe(false);
 
     const insert = client.calls.find(({ sql }) =>
       /INSERT INTO exercise_entry_sets/.test(sql)
@@ -2296,6 +2298,24 @@ describe('_reconcileExerciseEntrySetsWithClient', () => {
     expect(insert).toBeDefined();
     expect(insert!.sql).toMatch(/rir, side, completed_at/);
     expect(insert!.sql).toContain("'right'");
+  });
+
+  it('keeps the stored side when a client omits it, and clears it for null', async () => {
+    const client = makeClient([1, 2]);
+    await reconcile(client, 'entry-a', [
+      { id: 1, set_number: 1, reps: 10 },
+      { id: 2, set_number: 2, reps: 10, side: null },
+    ]);
+
+    const updates = client.calls.filter(({ sql }) =>
+      /UPDATE exercise_entry_sets/.test(sql)
+    );
+    expect(updates[0].sql).toMatch(
+      /side = CASE WHEN \$18::boolean THEN \$13 ELSE side END/
+    );
+    expect(updates[0].params[17]).toBe(false);
+    expect(updates[1].params[17]).toBe(true);
+    expect(updates[1].params[12]).toBeNull();
   });
 
   it('removes existing sets that are not referenced', async () => {

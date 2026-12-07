@@ -785,6 +785,18 @@ function resolveReplacedSetStartedAt(
   return storedId === null ? null : (storedStartedAt.get(storedId) ?? null);
 }
 
+// Same rule for a set's side: an update that omits it keeps the stored side of
+// the set with the same id, an explicit null means both sides. A client from
+// before side tracking must not wipe a side set by a newer one.
+function resolveReplacedSetSide(
+  set: SetStartedAtInput & { side?: string | null },
+  storedSide: ReadonlyMap<number, string | null>
+): string | null {
+  if (set.side !== undefined) return set.side;
+  const storedId = toStoredSetId(set.id);
+  return storedId === null ? null : (storedSide.get(storedId) ?? null);
+}
+
 async function _updateExerciseEntryWithClient(
   client: PoolClient,
   id: string,
@@ -1087,7 +1099,10 @@ async function _updateExerciseEntryWithClient(
   }
   // The load convention is part of the exercise snapshot; it changes only when
   // the entry is pointed at another exercise.
-  if (mergedData.load_convention) {
+  if (
+    mergedData.load_convention &&
+    mergedData.load_convention !== currentEntry.load_convention
+  ) {
     await client.query(
       'UPDATE exercise_entries SET load_convention = $1 WHERE id = $2 AND user_id = $3',
       [mergedData.load_convention, id, userId]
@@ -1098,8 +1113,13 @@ async function _updateExerciseEntryWithClient(
     // Only modify sets if they are explicitly provided. The rows are replaced,
     // so read the stored started_at first to keep it for sets sent back by id.
     const storedStartedAtResult = await client.query(
-      'SELECT id, started_at FROM exercise_entry_sets WHERE exercise_entry_id = $1',
+      'SELECT id, started_at, side FROM exercise_entry_sets WHERE exercise_entry_id = $1',
       [id]
+    );
+    const storedSide = new Map<number, string | null>(
+      (storedStartedAtResult.rows as { id: number; side: string | null }[]).map(
+        (row) => [row.id, row.side]
+      )
     );
     const storedStartedAt = new Map<number, Date | string | null>(
       (
@@ -1127,7 +1147,7 @@ async function _updateExerciseEntryWithClient(
         set.notes,
         set.rpe,
         set.rir ?? null,
-        set.side ?? null,
+        resolveReplacedSetSide(set, storedSide),
         set.completed_at ?? null,
         set.is_pr ?? false,
         set.distance ?? null,
@@ -1816,7 +1836,7 @@ async function _reconcileExerciseEntrySetsWithClient(
            is_pr = $10,
            distance = $11,
            rir = $12,
-           side = $13,
+           side = CASE WHEN $18::boolean THEN $13 ELSE side END,
            started_at = CASE WHEN $16::boolean THEN $17::timestamptz ELSE started_at END
        WHERE id = $14 AND exercise_entry_id = $15`,
       [
@@ -1838,6 +1858,8 @@ async function _reconcileExerciseEntrySetsWithClient(
         // Omitted keeps the stored start; null clears it (#2840).
         set.started_at !== undefined,
         set.started_at ?? null,
+        // Omitted keeps the stored side; null means both sides.
+        set.side !== undefined,
       ]
     );
   }

@@ -40,6 +40,42 @@ function entry(
   };
 }
 
+describe('exerciseTrendEntryValueKg volume counting', () => {
+  it('counts a per_hand entry twice and a per_side set with no side for both sides', () => {
+    const sets = [
+      { weight: 20, reps: 10 },
+      { weight: 20, reps: 10, side: 'left' as const },
+    ];
+    expect(exerciseTrendEntryValueKg(entry('2026-11-02', sets), 'volume')).toBe(
+      400
+    );
+    expect(
+      exerciseTrendEntryValueKg(
+        entry('2026-11-02', sets, { load_convention: 'per_hand' }),
+        'volume'
+      )
+    ).toBe(800);
+    expect(
+      exerciseTrendEntryValueKg(
+        entry('2026-11-02', sets, { load_convention: 'per_side' }),
+        'volume'
+      )
+    ).toBe(600);
+  });
+
+  it('leaves max load and estimated 1RM on the logged weight', () => {
+    const sets = [{ weight: 20, reps: 10 }];
+    const total = entry('2026-11-02', sets);
+    const perHand = entry('2026-11-02', sets, { load_convention: 'per_hand' });
+    expect(exerciseTrendEntryValueKg(perHand, 'maxLoad')).toBe(
+      exerciseTrendEntryValueKg(total, 'maxLoad')
+    );
+    expect(exerciseTrendEntryValueKg(perHand, 'estimated1RM')).toBe(
+      exerciseTrendEntryValueKg(total, 'estimated1RM')
+    );
+  });
+});
+
 describe('countedTrendSets', () => {
   it('skips warm-ups', () => {
     const e = entry('2026-11-02', [

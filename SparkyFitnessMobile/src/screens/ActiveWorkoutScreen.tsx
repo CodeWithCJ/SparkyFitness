@@ -110,6 +110,7 @@ import {
   isDurationModality,
   isWeightDurationModality,
   effectiveSetDurationSec,
+  exerciseOffersSides,
   isMetricClampedToRpe,
   isWarmupSetType,
   quantizeSetWeightKg,
@@ -954,11 +955,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     const exercise = session.exercises.find((e) =>
       e.sets.some((s) => String(s.id) === setTypeMenu.setId)
     );
-    return (
-      exercise != null &&
-      (exercise.exercise_snapshot?.load_convention === 'per_side' ||
-        exercise.sets.some((s) => s.side))
-    );
+    return exercise != null && exerciseOffersSides(exercise);
   }, [setTypeMenu, session]);
 
   const { handleDiscard } = useActiveWorkoutDiscard({

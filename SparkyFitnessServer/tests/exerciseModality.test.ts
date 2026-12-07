@@ -169,13 +169,35 @@ describe('exercise modality writers', () => {
       await exerciseDb.updateExercise(id, uuidv4(), {
         load_convention: 'per_side',
       });
-      expect(mockClient.query).toHaveBeenCalledTimes(2);
+      // The exercise and its entries change in one transaction.
+      expect(mockClient.query).toHaveBeenCalledTimes(4);
+      expect(mockClient.query.mock.calls[0][0]).toBe('BEGIN');
       expect(
-        mockClient.query.mock.calls[0][1][UPDATE_LOAD_CONVENTION_PARAM]
+        mockClient.query.mock.calls[1][1][UPDATE_LOAD_CONVENTION_PARAM]
       ).toBe('per_side');
-      const [sql, params] = mockClient.query.mock.calls[1];
+      const [sql, params] = mockClient.query.mock.calls[2];
       expect(sql).toContain('UPDATE exercise_entries SET load_convention');
       expect(params).toEqual(['per_side', id]);
+      expect(mockClient.query.mock.calls[3][0]).toBe('COMMIT');
+    });
+
+    it('rolls everything back when the entries update fails', async () => {
+      const id = uuidv4();
+      mockClient.query.mockReset();
+      mockClient.query.mockImplementation(async (sql: string) => {
+        if (String(sql).startsWith('UPDATE exercise_entries')) {
+          throw new Error('deadlock detected');
+        }
+        return { rows: [{ id }] };
+      });
+      await expect(
+        exerciseDb.updateExercise(id, uuidv4(), { load_convention: 'per_hand' })
+      ).rejects.toThrow('deadlock detected');
+      const statements = mockClient.query.mock.calls.map(([sql]: [string]) =>
+        String(sql)
+      );
+      expect(statements).toContain('ROLLBACK');
+      expect(statements).not.toContain('COMMIT');
     });
   });
 
