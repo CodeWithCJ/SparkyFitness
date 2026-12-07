@@ -13,7 +13,9 @@ import {
   moveEntryToSessionWithClient,
   upsertSyncedSessionWithClient,
 } from '../../models/syncedWorkoutSessionRepository.js';
-import { todayInZone } from '@workspace/shared';
+import { instantToDay, todayInZone } from '@workspace/shared';
+import { upsertSamplesByDay } from '../healthMetricSampleWriter.js';
+import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import { getOrCreateGarminExercise } from './garminExerciseMapper.js';
 import {
   extractGarminLaps,
@@ -21,6 +23,7 @@ import {
   extractGarminHrZones,
   extractGarminTelemetryFields,
   findGroupForTimestamp,
+  isValidCoordinate,
   ExtractedLap,
   ExtractedGpsPoint,
   UnknownRecord,
@@ -73,7 +76,8 @@ export type GarminSessionData = {
 export type GarminSimpleActivityData = {
   activity: GarminActivityDto;
   exercise_sets?:
-    { exerciseSets?: GarminExerciseSetDto[] } | GarminExerciseSetDto[];
+    | { exerciseSets?: GarminExerciseSetDto[] }
+    | GarminExerciseSetDto[];
   exerciseSets?: GarminExerciseSetDto[];
 };
 
@@ -125,6 +129,15 @@ interface SessionExerciseGroup {
 export interface GarminSyncWrites {
   entryIds: string[];
   sessionIds: string[];
+  /**
+   * Per-second heart rate of activities with no GPS (indoor runs). Their
+   * points have no coordinates, so the track store drops them; the series is
+   * kept as heart rate samples tagged with the entry once the sync commits.
+   */
+  heartRateSeries?: Array<{
+    entryId: string;
+    readings: Array<{ t: string; bpm: number }>;
+  }>;
 }
 
 const GARMIN_SOURCE = 'garmin';
@@ -256,6 +269,60 @@ async function attachHrZones(
   );
 }
 
+/**
+ * Stores the per-second heart rate of GPS-less activities as `heart_rate`
+ * samples linked to the entry (the chart of an entry with no track reads
+ * those), replacing only this entry's readings. Runs after the commit and
+ * never throws: the activity itself is already saved.
+ */
+async function storeIndoorHeartRateSeries(
+  userId: string,
+  series: NonNullable<GarminSyncWrites['heartRateSeries']>
+) {
+  if (series.length === 0) return;
+  let tz: string;
+  try {
+    tz = await loadUserTimezone(userId);
+  } catch (error) {
+    log(
+      'warn',
+      `[garminActivityProcessor] Could not load the timezone to store indoor heart rate for user ${userId}: ${describeError(error)}`
+    );
+    return;
+  }
+  for (const { entryId, readings } of series) {
+    try {
+      const times = readings.map((reading) => Date.parse(reading.t));
+      await upsertSamplesByDay(
+        userId,
+        userId,
+        'heart_rate',
+        GARMIN_SOURCE,
+        readings.map((reading) => ({
+          entry_date: instantToDay(reading.t, tz),
+          timestamp: new Date(reading.t),
+          ex: entryId,
+          device_name: 'Garmin Device',
+          bpm: reading.bpm,
+        })),
+        {
+          mode: 'merge',
+          window: {
+            startMs: Math.min(...times),
+            endMs: Math.max(...times),
+          },
+          ex: entryId,
+        }
+      );
+    } catch (error) {
+      log(
+        'warn',
+        `[garminActivityProcessor] Could not store indoor heart rate for entry ${entryId}: ${describeError(error)}`
+      );
+    }
+  }
+}
+
 export async function processActivitiesAndWorkouts(
   userId: string,
   data: { activities?: unknown[]; workouts?: unknown[] },
@@ -277,7 +344,11 @@ export async function processActivitiesAndWorkouts(
   // and workout presets — are written outside it: they are get-or-create
   // lookups whose survival after a rollback is harmless.
   const client = await getClient(userId, userId);
-  const writes: GarminSyncWrites = { entryIds: [], sessionIds: [] };
+  const writes: GarminSyncWrites = {
+    entryIds: [],
+    sessionIds: [],
+    heartRateSeries: [],
+  };
   try {
     await client.query('BEGIN');
     // Serialize concurrent Garmin syncs for this user before locking any
@@ -349,6 +420,8 @@ export async function processActivitiesAndWorkouts(
   } finally {
     client.release();
   }
+
+  await storeIndoorHeartRateSeries(userId, writes.heartRateSeries ?? []);
 
   // Workout definitions are library rows written outside the transaction, so
   // a failure here must not roll back the activities committed above. Each
@@ -508,7 +581,8 @@ export async function processGarminWorkoutSession(
           garminCategory;
         const setSubCategory =
           ((garminSet as Record<string, unknown>).subCategory as
-            string | undefined) ||
+            | string
+            | undefined) ||
           (garminSet.exercises?.[0]?.name as string | undefined);
 
         const matchingSumSet =
@@ -1124,6 +1198,21 @@ export async function processGarminSimpleActivity(
   }
 
   const gpsPoints = extractGarminGpsPoints(activityData);
+  const hasRoute = gpsPoints.some((pt) =>
+    isValidCoordinate(pt.latitude, pt.longitude)
+  );
+  if (!hasRoute && writes?.heartRateSeries) {
+    // An indoor activity: every point sits at (0, 0), which the track store
+    // drops, so keep the heart rate as samples instead.
+    const readings = gpsPoints.flatMap((pt) =>
+      pt.heart_rate_bpm !== null && pt.heart_rate_bpm > 0
+        ? [{ t: pt.timestamp.toISOString(), bpm: pt.heart_rate_bpm }]
+        : []
+    );
+    if (readings.length > 0) {
+      writes.heartRateSeries.push({ entryId: newEntry.id, readings });
+    }
+  }
   if (gpsPoints.length > 0) {
     await workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient(
       client,
