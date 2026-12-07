@@ -16,6 +16,10 @@ import {
   clampStoredMoodValue,
   instantToDay,
   clientRequestIdSchema,
+  fastingOutcomeFieldsSchema,
+  manualFastRequestSchema,
+  normalizeFastingOutcomeFields,
+  type FastingOutcomeFields,
 } from '@workspace/shared';
 import { authenticate } from '../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
@@ -42,6 +46,29 @@ async function saveFastingMoodCheckin(
     entryDate: instantToDay(endTime, tz),
   });
 }
+const OUTCOME_KEYS = [
+  'outcome',
+  'end_reason',
+  'secondary_reasons',
+  'difficulty',
+  'notes',
+] as const;
+
+// Reads the optional "how did it end" fields out of a request body. Returns
+// undefined when none were sent, so existing clients behave exactly as before.
+function parseOutcomeFields(
+  body: Record<string, unknown>
+): { ok: true; fields: FastingOutcomeFields | undefined } | { ok: false } {
+  const picked: Record<string, unknown> = {};
+  for (const key of OUTCOME_KEYS) {
+    if (body[key] !== undefined) picked[key] = body[key];
+  }
+  if (Object.keys(picked).length === 0) return { ok: true, fields: undefined };
+  const parsed = fastingOutcomeFieldsSchema.safeParse(picked);
+  if (!parsed.success) return { ok: false };
+  return { ok: true, fields: normalizeFastingOutcomeFields(parsed.data) };
+}
+
 /**
  * @swagger
  * tags:
@@ -296,6 +323,11 @@ router.post('/end', async (req, res) => {
   if (!id || !end_time) {
     return res.status(400).json({ error: 'Fast ID and end time are required' });
   }
+  const outcomeParse = parseOutcomeFields(req.body);
+  if (!outcomeParse.ok) {
+    return res.status(400).json({ error: 'Invalid fasting outcome fields' });
+  }
+  const outcomeFields = outcomeParse.fields;
   // The mood lands in the same 10-100 column `POST /api/mood` writes, so it is
   // brought into range the same way, and an unparseable value is rejected here,
   // before either branch writes anything, rather than reaching the column. A
@@ -351,14 +383,25 @@ router.post('/end', async (req, res) => {
       const targetEnd = target_end_time || activeAuto?.target_end_time || null;
       const fastingType = fasting_type || activeAuto?.fasting_type || '16:8';
 
-      const completed = await fastingRepository.createCompletedFast(
-        userId,
-        startUsed,
-        end_time,
-        targetEnd,
-        durationMinutes,
-        fastingType
-      );
+      const completed = outcomeFields
+        ? await fastingRepository.createCompletedFast(
+            userId,
+            startUsed,
+            end_time,
+            targetEnd,
+            durationMinutes,
+            fastingType,
+            undefined,
+            outcomeFields
+          )
+        : await fastingRepository.createCompletedFast(
+            userId,
+            startUsed,
+            end_time,
+            targetEnd,
+            durationMinutes,
+            fastingType
+          );
       // A retried end finds the fast already recorded (null); the mood write
       // is keyed on the end time, so it is still made once and only once.
       await saveFastingMoodCheckin(
@@ -380,7 +423,10 @@ router.post('/end', async (req, res) => {
               existing.id,
               userId,
               end_time,
-              durationMinutes
+              durationMinutes,
+              undefined,
+              undefined,
+              outcomeFields
             );
           } else {
             resultFast = await fastingRepository.getFastingById(
@@ -407,13 +453,23 @@ router.post('/end', async (req, res) => {
         (new Date(end_time).getTime() - new Date(startUsed).getTime()) / 60000
       )
     );
-    const updatedFast = await fastingRepository.endFast(
-      fast.id,
-      userId,
-      end_time,
-      durationMinutes,
-      startUsed
-    );
+    const updatedFast = outcomeFields
+      ? await fastingRepository.endFast(
+          fast.id,
+          userId,
+          end_time,
+          durationMinutes,
+          startUsed,
+          undefined,
+          outcomeFields
+        )
+      : await fastingRepository.endFast(
+          fast.id,
+          userId,
+          end_time,
+          durationMinutes,
+          startUsed
+        );
     // A retry of an already completed fast still reaches here; the mood write
     // is keyed on the end time, so it is made once and only once.
     if (updatedFast) {
@@ -429,6 +485,105 @@ router.post('/end', async (req, res) => {
     // @ts-expect-error TS(2571): Object is of type 'unknown'.
     log('error', `Error ending fast: ${error.message}`);
     res.status(500).json({ error: 'Failed to end fast' });
+  }
+});
+
+/**
+ * @swagger
+ * /fasting/manual:
+ *   post:
+ *     summary: Add a fast that already happened
+ *     tags: [Wellness & Metrics]
+ *     description: Creates a completed fasting log from a start and end time in the past. It behaves like a fast made with the timer, and may carry the optional outcome fields (outcome, end_reason, secondary_reasons, difficulty, notes).
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [start_time, end_time]
+ *             properties:
+ *               start_time:
+ *                 type: string
+ *                 format: date-time
+ *               end_time:
+ *                 type: string
+ *                 format: date-time
+ *               target_end_time:
+ *                 type: string
+ *                 format: date-time
+ *                 nullable: true
+ *               fasting_type:
+ *                 type: string
+ *               outcome:
+ *                 type: string
+ *                 nullable: true
+ *               end_reason:
+ *                 type: string
+ *                 nullable: true
+ *               secondary_reasons:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *               difficulty:
+ *                 type: integer
+ *                 minimum: 0
+ *                 maximum: 10
+ *               notes:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: The new completed fast.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/FastingLog'
+ *       400:
+ *         description: Validation error, or the fast ends in the future.
+ *       409:
+ *         description: The fast overlaps another fast.
+ */
+router.post('/manual', async (req, res) => {
+  const userId = req.userId;
+  const parsed = manualFastRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues });
+  }
+  const { start_time, end_time, target_end_time, fasting_type, ...rest } =
+    parsed.data;
+  // A few minutes of slack covers a phone clock that runs ahead of the server.
+  if (new Date(end_time).getTime() > Date.now() + 5 * 60 * 1000) {
+    return res.status(400).json({ error: 'end_time cannot be in the future' });
+  }
+  try {
+    const durationMinutes = Math.max(
+      0,
+      Math.round(
+        (new Date(end_time).getTime() - new Date(start_time).getTime()) / 60000
+      )
+    );
+    const created = await fastingRepository.createManualFast(
+      userId,
+      {
+        startTime: start_time,
+        endTime: end_time,
+        targetEndTime: target_end_time ?? null,
+        durationMinutes,
+        fastingType: fasting_type ?? 'Custom',
+      },
+      normalizeFastingOutcomeFields(rest)
+    );
+    if (!created) {
+      return res
+        .status(409)
+        .json({ error: 'This fast overlaps another fast you already have.' });
+    }
+    res.status(201).json(created);
+  } catch (error) {
+    log('error', `Error adding manual fast: ${describeError(error)}`);
+    res.status(500).json({ error: 'Failed to add fast' });
   }
 });
 
@@ -549,6 +704,11 @@ router.put('/:id', async (req, res) => {
   const userId = req.userId;
   const { id } = req.params;
   const updates = req.body;
+  const outcomeParse = parseOutcomeFields(updates ?? {});
+  if (!outcomeParse.ok) {
+    return res.status(400).json({ error: 'Invalid fasting outcome fields' });
+  }
+  if (outcomeParse.fields) Object.assign(updates, outcomeParse.fields);
   try {
     const fast = await fastingRepository.getFastingById(id, userId);
     if (!fast) {

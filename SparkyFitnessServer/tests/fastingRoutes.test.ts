@@ -735,4 +735,204 @@ describe('Fasting Routes', () => {
       expect(fastingRepository.createFastingLog).not.toHaveBeenCalled();
     });
   });
+
+  describe('fast outcome fields (#2521)', () => {
+    const activeFast = {
+      id: 'fast-id',
+      user_id: 'testUserId',
+      start_time: '2026-07-18T10:00:00.000Z',
+      status: 'ACTIVE',
+    };
+    const endTime = '2026-07-19T02:00:00.000Z';
+
+    it('stores the outcome, reasons, difficulty and note when a fast ends', async () => {
+      // @ts-expect-error TS(2339)
+      fastingRepository.getFastingById.mockResolvedValue(activeFast);
+      // @ts-expect-error TS(2339)
+      fastingRepository.endFast.mockResolvedValue({ id: 'fast-id' });
+
+      await request(app)
+        .post('/fasting/end')
+        .send({
+          id: 'fast-id',
+          end_time: endTime,
+          outcome: 'ended_early',
+          end_reason: 'hunger',
+          secondary_reasons: ['social', 'hunger', 'social'],
+          difficulty: 7,
+          notes: 'Dinner out',
+        })
+        .expect(200);
+
+      expect(fastingRepository.endFast).toHaveBeenCalledWith(
+        'fast-id',
+        'testUserId',
+        endTime,
+        expect.any(Number),
+        activeFast.start_time,
+        undefined,
+        {
+          outcome: 'ended_early',
+          end_reason: 'hunger',
+          // the main reason and repeats are dropped
+          secondary_reasons: ['social'],
+          difficulty: 7,
+          notes: 'Dinner out',
+        }
+      );
+    });
+
+    it('ends a fast without outcome fields exactly as before', async () => {
+      // @ts-expect-error TS(2339)
+      fastingRepository.getFastingById.mockResolvedValue(activeFast);
+      // @ts-expect-error TS(2339)
+      fastingRepository.endFast.mockResolvedValue({ id: 'fast-id' });
+
+      await request(app)
+        .post('/fasting/end')
+        .send({ id: 'fast-id', end_time: endTime })
+        .expect(200);
+
+      expect(vi.mocked(fastingRepository.endFast).mock.calls[0]).toHaveLength(
+        5
+      );
+    });
+
+    it.each([
+      ['an unknown outcome', { outcome: 'nope' }],
+      ['an unknown reason', { end_reason: 'nope' }],
+      ['a difficulty above 10', { difficulty: 11 }],
+      ['a difficulty below 0', { difficulty: -1 }],
+      ['a note over 1000 characters', { notes: 'x'.repeat(1001) }],
+    ])('rejects %s when ending a fast', async (_label, extra) => {
+      await request(app)
+        .post('/fasting/end')
+        .send({ id: 'fast-id', end_time: endTime, ...extra })
+        .expect(400);
+
+      expect(fastingRepository.endFast).not.toHaveBeenCalled();
+    });
+
+    it('lets an edit set and clear the outcome fields', async () => {
+      // @ts-expect-error TS(2339)
+      fastingRepository.getFastingById.mockResolvedValue({
+        ...activeFast,
+        status: 'COMPLETED',
+        end_time: endTime,
+      });
+      // @ts-expect-error TS(2339)
+      fastingRepository.updateFast.mockResolvedValue({ id: 'fast-id' });
+
+      await request(app)
+        .put('/fasting/fast-id')
+        .send({ outcome: 'completed', end_reason: null, difficulty: 3 })
+        .expect(200);
+
+      expect(fastingRepository.updateFast).toHaveBeenCalledWith(
+        'fast-id',
+        'testUserId',
+        expect.objectContaining({
+          outcome: 'completed',
+          end_reason: null,
+          difficulty: 3,
+        })
+      );
+    });
+
+    it('rejects an invalid outcome on an edit', async () => {
+      await request(app)
+        .put('/fasting/fast-id')
+        .send({ outcome: 'nope' })
+        .expect(400);
+
+      expect(fastingRepository.updateFast).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /fasting/manual (#2502)', () => {
+    const body = {
+      start_time: '2026-07-01T20:00:00.000Z',
+      end_time: '2026-07-02T12:00:00.000Z',
+      fasting_type: '16:8 Leangains',
+    };
+
+    it('adds a completed past fast with its duration', async () => {
+      // @ts-expect-error TS(2339)
+      fastingRepository.createManualFast.mockResolvedValue({ id: 'new-fast' });
+
+      const res = await request(app)
+        .post('/fasting/manual')
+        .send({ ...body, outcome: 'completed', difficulty: 2 })
+        .expect(201);
+
+      expect(res.body).toEqual({ id: 'new-fast' });
+      expect(fastingRepository.createManualFast).toHaveBeenCalledWith(
+        'testUserId',
+        {
+          startTime: body.start_time,
+          endTime: body.end_time,
+          targetEndTime: null,
+          durationMinutes: 960,
+          fastingType: '16:8 Leangains',
+        },
+        { outcome: 'completed', difficulty: 2 }
+      );
+    });
+
+    it('answers 409 when the fast overlaps another one', async () => {
+      // @ts-expect-error TS(2339)
+      fastingRepository.createManualFast.mockResolvedValue(null);
+
+      const res = await request(app)
+        .post('/fasting/manual')
+        .send(body)
+        .expect(409);
+
+      expect(res.body.error).toMatch(/overlaps/i);
+    });
+
+    it('rejects a fast that ends before it starts', async () => {
+      await request(app)
+        .post('/fasting/manual')
+        .send({ ...body, end_time: body.start_time })
+        .expect(400);
+
+      expect(fastingRepository.createManualFast).not.toHaveBeenCalled();
+    });
+
+    it('rejects a fast that ends in the future', async () => {
+      const future = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
+      const start = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+
+      await request(app)
+        .post('/fasting/manual')
+        .send({ start_time: start, end_time: future })
+        .expect(400);
+
+      expect(fastingRepository.createManualFast).not.toHaveBeenCalled();
+    });
+
+    it('rejects a missing end time', async () => {
+      await request(app)
+        .post('/fasting/manual')
+        .send({ start_time: body.start_time })
+        .expect(400);
+    });
+
+    it('defaults the fasting type to Custom', async () => {
+      // @ts-expect-error TS(2339)
+      fastingRepository.createManualFast.mockResolvedValue({ id: 'new-fast' });
+
+      await request(app)
+        .post('/fasting/manual')
+        .send({ start_time: body.start_time, end_time: body.end_time })
+        .expect(201);
+
+      expect(fastingRepository.createManualFast).toHaveBeenCalledWith(
+        'testUserId',
+        expect.objectContaining({ fastingType: 'Custom' }),
+        expect.anything()
+      );
+    });
+  });
 });

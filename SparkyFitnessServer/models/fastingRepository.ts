@@ -1,5 +1,8 @@
 import { getClient } from '../db/poolManager.js';
-import { dayRangeToUtcRange } from '@workspace/shared';
+import {
+  dayRangeToUtcRange,
+  type FastingOutcomeFields,
+} from '@workspace/shared';
 import type { PoolClient } from 'pg';
 
 const FASTING_LOG_CLIENT_ID_INDEX = 'idx_fasting_logs_user_client_id';
@@ -14,8 +17,37 @@ export interface FastingLogRow {
   fasting_type: string | null;
   status: string | null;
   client_id: string | null;
+  outcome?: string | null;
+  end_reason?: string | null;
+  secondary_reasons?: string[] | null;
+  difficulty?: number | null;
+  notes?: string | null;
   created_at: Date | string | null;
   updated_at: Date | string | null;
+}
+
+const OUTCOME_COLUMNS = [
+  'outcome',
+  'end_reason',
+  'secondary_reasons',
+  'difficulty',
+  'notes',
+] as const;
+
+/** `col = $n` assignments for the outcome fields the caller actually sent. */
+function outcomeAssignments(
+  fields: FastingOutcomeFields | undefined,
+  firstParam: number
+): { sets: string[]; values: unknown[] } {
+  const sets: string[] = [];
+  const values: unknown[] = [];
+  if (!fields) return { sets, values };
+  for (const column of OUTCOME_COLUMNS) {
+    if (fields[column] === undefined) continue;
+    sets.push(column + ' = $' + (firstParam + values.length));
+    values.push(fields[column]);
+  }
+  return { sets, values };
 }
 
 async function createFastingLog(
@@ -68,27 +100,93 @@ async function createCompletedFast(
   targetEndTime: string | Date | null,
   durationMinutes: number,
   fastingType: string,
-  dbClient?: PoolClient
+  dbClient?: PoolClient,
+  outcome?: FastingOutcomeFields
 ): Promise<Record<string, unknown> | null> {
   const client = dbClient ?? (await getClient(userId));
   try {
     const result = await client.query(
-      `INSERT INTO fasting_logs (user_id, start_time, end_time, target_end_time, duration_minutes, fasting_type, status)
-       SELECT $1, $2::timestamptz, $3::timestamptz, $4::timestamptz, $5, $6, 'COMPLETED'
+      `INSERT INTO fasting_logs (user_id, start_time, end_time, target_end_time, duration_minutes, fasting_type, status,
+                                 outcome, end_reason, secondary_reasons, difficulty, notes)
+       SELECT $1, $2::timestamptz, $3::timestamptz, $4::timestamptz, $5, $6, 'COMPLETED',
+              $7, $8, $9::text[], $10::smallint, $11
        WHERE NOT EXISTS (
          SELECT 1 FROM fasting_logs
          WHERE user_id = $1
            AND start_time >= ($2::timestamptz - interval '60 minutes')
            AND start_time <= ($2::timestamptz + interval '60 minutes')
        )
-       RETURNING id, user_id, start_time, end_time, target_end_time, duration_minutes, fasting_type, status, created_at, updated_at`,
-      [userId, startTime, endTime, targetEndTime, durationMinutes, fastingType]
+       RETURNING id, user_id, start_time, end_time, target_end_time, duration_minutes, fasting_type, status,
+                 outcome, end_reason, secondary_reasons, difficulty, notes, created_at, updated_at`,
+      [
+        userId,
+        startTime,
+        endTime,
+        targetEndTime,
+        durationMinutes,
+        fastingType,
+        outcome?.outcome ?? null,
+        outcome?.end_reason ?? null,
+        outcome?.secondary_reasons ?? null,
+        outcome?.difficulty ?? null,
+        outcome?.notes ?? null,
+      ]
     );
     return (result.rows[0] as Record<string, unknown>) ?? null;
   } finally {
     if (!dbClient) {
       client.release();
     }
+  }
+}
+
+/**
+ * Adds a fast that already happened (#2502). Refuses, by returning null, when it
+ * overlaps another fast (an active one counts as running on without end), so
+ * history never double-counts the same hours.
+ */
+async function createManualFast(
+  userId: string,
+  fast: {
+    startTime: string;
+    endTime: string;
+    targetEndTime: string | null;
+    durationMinutes: number;
+    fastingType: string;
+  },
+  outcome?: FastingOutcomeFields
+): Promise<FastingLogRow | null> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `INSERT INTO fasting_logs (user_id, start_time, end_time, target_end_time, duration_minutes, fasting_type, status,
+                                 outcome, end_reason, secondary_reasons, difficulty, notes)
+       SELECT $1, $2::timestamptz, $3::timestamptz, $4::timestamptz, $5, $6, 'COMPLETED',
+              $7, $8, $9::text[], $10::smallint, $11
+       WHERE NOT EXISTS (
+         SELECT 1 FROM fasting_logs
+         WHERE user_id = $1
+           AND start_time < $3::timestamptz
+           AND COALESCE(end_time, 'infinity'::timestamptz) > $2::timestamptz
+       )
+       RETURNING *`,
+      [
+        userId,
+        fast.startTime,
+        fast.endTime,
+        fast.targetEndTime,
+        fast.durationMinutes,
+        fast.fastingType,
+        outcome?.outcome ?? null,
+        outcome?.end_reason ?? null,
+        outcome?.secondary_reasons ?? null,
+        outcome?.difficulty ?? null,
+        outcome?.notes ?? null,
+      ]
+    );
+    return (result.rows[0] as FastingLogRow | undefined) ?? null;
+  } finally {
+    client.release();
   }
 }
 
@@ -135,13 +233,14 @@ async function endFast(
   endTime: string | Date,
   durationMinutes: number,
   startTime?: string | Date | null,
-  dbClient?: PoolClient
+  dbClient?: PoolClient,
+  outcome?: FastingOutcomeFields
 ) {
   const client = dbClient ?? (await getClient(userId));
   try {
     // Build dynamic SET clause so we can optionally update start_time
-    const setParts = [];
-    const values = [];
+    const setParts: string[] = [];
+    const values: unknown[] = [];
     let idx = 1;
     setParts.push(`end_time = $${idx++}`);
     values.push(endTime);
@@ -152,6 +251,10 @@ async function endFast(
       setParts.push(`start_time = $${idx++}`);
       values.push(startTime);
     }
+    const outcomeSet = outcomeAssignments(outcome, idx);
+    setParts.push(...outcomeSet.sets);
+    values.push(...outcomeSet.values);
+    idx += outcomeSet.values.length;
     setParts.push("status = 'COMPLETED'");
     setParts.push('updated_at = NOW()');
     const whereIdPos = idx++;
@@ -232,6 +335,11 @@ async function updateFast(id: any, userId: any, updates: any) {
       duration_minutes,
       status,
       fasting_type,
+      outcome,
+      end_reason,
+      secondary_reasons,
+      difficulty,
+      notes,
     } = updates;
     //Build dynamic update query
     let query = 'UPDATE fasting_logs SET updated_at = NOW()';
@@ -261,6 +369,13 @@ async function updateFast(id: any, userId: any, updates: any) {
       query += `, fasting_type = $${paramIndex++}`;
       values.push(fasting_type);
     }
+    const outcomeSet = outcomeAssignments(
+      { outcome, end_reason, secondary_reasons, difficulty, notes },
+      paramIndex
+    );
+    for (const assignment of outcomeSet.sets) query += ', ' + assignment;
+    values.push(...outcomeSet.values);
+    paramIndex += outcomeSet.values.length;
     query += ` WHERE id = $${paramIndex++} AND user_id = $${paramIndex++} RETURNING *`;
     values.push(id, userId);
     const result = await client.query(query, values);
@@ -359,6 +474,7 @@ export { createFastingLog };
 export { FASTING_LOG_CLIENT_ID_INDEX };
 export { findFastingLogByClientId };
 export { createCompletedFast };
+export { createManualFast };
 export { findFastNearStartTime };
 export { endFast };
 export { getFastingById };
@@ -374,6 +490,7 @@ export default {
   createFastingLog,
   findFastingLogByClientId,
   createCompletedFast,
+  createManualFast,
   findFastNearStartTime,
   endFast,
   getFastingById,

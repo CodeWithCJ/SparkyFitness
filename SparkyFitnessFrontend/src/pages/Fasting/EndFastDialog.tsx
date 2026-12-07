@@ -10,6 +10,14 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { DateTimeInput } from '@/components/ui/TimeInput';
+import type { FastingOutcomeFields } from '@workspace/shared';
+import {
+  emptyFastOutcomeForm,
+  fastOutcomePayload,
+  isFastOutcomeFormEmpty,
+  type FastOutcomeForm,
+} from '@workspace/shared';
+import { FastOutcomeFields } from './FastOutcomeFields';
 
 import { Trans, useTranslation } from 'react-i18next';
 interface EndFastDialogProps {
@@ -20,7 +28,8 @@ interface EndFastDialogProps {
     startTime: Date,
     endTime: Date,
     weight?: number,
-    mood?: { value: number; notes: string }
+    mood?: { value: number; notes: string },
+    outcome?: FastingOutcomeFields
   ) => void;
   durationFormatted: string;
   initialStartISO?: string | null;
@@ -56,6 +65,9 @@ const EndFastDialog: React.FC<EndFastDialogProps> = ({
     return '';
   });
 
+  const [outcomeForm, setOutcomeForm] =
+    React.useState<FastOutcomeForm>(emptyFastOutcomeForm);
+
   // Sync local inputs when props change (dialog may mount before activeFast is available)
   useOnChange([initialStartISO, initialEndISO, isOpen], () => {
     try {
@@ -72,13 +84,23 @@ const EndFastDialog: React.FC<EndFastDialogProps> = ({
     // Convert local datetime-local value back to a Date object in user's local timezone
     const start = startLocal ? new Date(startLocal) : new Date();
     const end = endLocal ? new Date(endLocal) : new Date();
-    onEnd(start, end);
+    // Nothing answered sends nothing, so a plain end behaves exactly as before.
+    onEnd(
+      start,
+      end,
+      undefined,
+      undefined,
+      isFastOutcomeFormEmpty(outcomeForm)
+        ? undefined
+        : fastOutcomePayload(outcomeForm)
+    );
+    setOutcomeForm(emptyFastOutcomeForm);
     onClose();
   };
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {t('fasting.endFastDialog.fastCompleted', 'Fast Completed! 🎉')}
@@ -118,6 +140,7 @@ const EndFastDialog: React.FC<EndFastDialogProps> = ({
               onChange={setEndLocal}
             />
           </div>
+          <FastOutcomeFields value={outcomeForm} onChange={setOutcomeForm} />
         </div>
 
         <DialogFooter>

@@ -56,6 +56,7 @@ import {
 type Props = NativeStackScreenProps<RootStackParamList, 'SymptomLog'>;
 
 const IMPACT_OPTIONS: SymptomImpact[] = ['none', 'mild', 'moderate', 'severe'];
+const BRISTOL_TYPES = [1, 2, 3, 4, 5, 6, 7] as const;
 
 export default function SymptomLogScreen({ navigation, route }: Props) {
   const { t } = useTranslation();
@@ -122,6 +123,16 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
   const [startedAt, setStartedAt] = useState<string | null>(
     existingEntry?.started_at ?? null
   );
+  // The moment of a quick log (#3705); null keeps "now". An edit starts from the
+  // stored moment so saving a note never moves the entry.
+  const [loggedAt, setLoggedAt] = useState<string | null>(
+    existingEntry && !existingEntry.started_at
+      ? (existingEntry.logged_at ?? null)
+      : null
+  );
+  const [bristolType, setBristolType] = useState<number | null>(
+    existingEntry?.bristol_type ?? null
+  );
   // Stable fallback for the pickers until a start is chosen.
   const [openedAt] = useState(() => Date.now());
   const calendarSheetRef = useRef<CalendarSheetRef>(null);
@@ -155,6 +166,10 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
     setImpact(existingEntry.impact ?? null);
     setContextText(existingEntry.context_text ?? '');
     setStartedAt(existingEntry.started_at ?? null);
+    setLoggedAt(
+      existingEntry.started_at ? null : (existingEntry.logged_at ?? null)
+    );
+    setBristolType(existingEntry.bristol_type ?? null);
     if (existingEntry.symptom_id && definitions.length > 0) {
       const def = definitions.find((d) => d.id === existingEntry.symptom_id);
       if (def?.scale_type) {
@@ -183,6 +198,12 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
   // Only a tapped chip counts as a pick; typed text stays free text.
   const selectedChoice = choices.find((c) => c.name === pickedName);
 
+  // The Bristol scale belongs to bowel symptoms (the same sections rule as the
+  // web). An entry that already holds a type keeps showing it.
+  const showBristol =
+    (selectedChoice ?? choices.find(matchesChoice))?.sections.bristol ===
+      true || bristolType !== null;
+
   const getImpactLabel = (imp: SymptomImpact) => {
     switch (imp) {
       case 'none':
@@ -196,11 +217,15 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
     }
   };
 
-  // An episode cannot start in the future, so a picked moment is clamped to now.
-  const applyStartedAt = (d: Date) => {
+  // The moment being picked: an episode's start, or a quick log's time. Neither
+  // can be in the future, so a picked moment is clamped to now.
+  const applyWhen = (d: Date) => {
     const now = new Date();
-    setStartedAt((d > now ? now : d).toISOString());
+    const iso = (d > now ? now : d).toISOString();
+    if (isEpisodic) setStartedAt(iso);
+    else setLoggedAt(iso);
   };
+  const whenIso = isEpisodic ? startedAt : loggedAt;
 
   // The start counts as moved only when it differs from the one the form
   // opened with, to the minute: the time sheet reports Done even when nothing
@@ -214,24 +239,24 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
 
   // Back-dating offset handler
   const handleBackdate = (minutesBack: number) => {
-    applyStartedAt(new Date(Date.now() - minutesBack * 60 * 1000));
+    applyWhen(new Date(Date.now() - minutesBack * 60 * 1000));
   };
 
   const handlePickStartDate = (day: string) => {
     const [year, month, dayOfMonth] = day.split('-').map(Number);
-    const d = new Date(startedAt ?? openedAt);
+    const d = new Date(whenIso ?? openedAt);
     d.setFullYear(year, month - 1, dayOfMonth);
-    applyStartedAt(d);
+    applyWhen(d);
   };
 
   const handlePickStartTime = (time: string) => {
     const [hours, minutes] = time.split(':').map(Number);
-    const d = new Date(startedAt ?? openedAt);
+    const d = new Date(whenIso ?? openedAt);
     d.setHours(hours, minutes, 0, 0);
-    applyStartedAt(d);
+    applyWhen(d);
   };
 
-  const startDate = new Date(startedAt ?? openedAt);
+  const startDate = new Date(whenIso ?? openedAt);
   const startDateLabel = startDate.toLocaleDateString(locale, {
     weekday: 'short',
     month: 'short',
@@ -327,8 +352,16 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
           : symptomName.trim(),
       symptom_id: entrySymptomId,
       severity,
-      // A moved start re-derives the day on the server, in the profile timezone.
-      entry_date: isEpisodic && startMoved ? undefined : effectiveDate,
+      // A moved start, or a picked moment for a quick log, re-derives the day on
+      // the server, in the profile timezone.
+      entry_date:
+        isEpisodic && startMoved
+          ? undefined
+          : !isEpisodic && loggedAt
+            ? undefined
+            : effectiveDate,
+      ...(!isEpisodic && loggedAt ? { logged_at: loggedAt } : {}),
+      bristol_type: showBristol ? bristolType : null,
       started_at: isEpisodic
         ? startedAt || new Date(openedAt).toISOString()
         : null,
@@ -406,6 +439,51 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       ]
     );
   };
+
+  const whenButtons = (
+    <View className="flex-row gap-2">
+      <TouchableOpacity
+        onPress={() => calendarSheetRef.current?.present()}
+        activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityLabel={t('symptoms.startDateA11y', {
+          defaultValue: 'Start date, {{date}}',
+          date: startDateLabel,
+        })}
+        className="flex-1 bg-background border border-border rounded-xl px-3 py-2.5"
+      >
+        <Text className="text-xs text-text-muted">
+          {t('symptoms.startDate', { defaultValue: 'Date' })}
+        </Text>
+        <Text
+          className="text-sm font-semibold text-accent-primary"
+          numberOfLines={1}
+        >
+          {startDateLabel}
+        </Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        onPress={() => timeSheetRef.current?.present()}
+        activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityLabel={t('symptoms.startTimeA11y', {
+          defaultValue: 'Start time, {{time}}',
+          time: startTimeLabel,
+        })}
+        className="flex-1 bg-background border border-border rounded-xl px-3 py-2.5"
+      >
+        <Text className="text-xs text-text-muted">
+          {t('symptoms.startTime', { defaultValue: 'Time' })}
+        </Text>
+        <Text
+          className="text-sm font-semibold text-accent-primary"
+          numberOfLines={1}
+        >
+          {startTimeLabel}
+        </Text>
+      </TouchableOpacity>
+    </View>
+  );
 
   const header = useScreenHeader({
     title: existingEntry
@@ -552,6 +630,27 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                 <Switch value={isEpisodic} onValueChange={setIsEpisodic} />
               </View>
 
+              {!isEpisodic && (
+                <View className="space-y-2 pt-2 border-t border-border/50">
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-xs text-text-muted">
+                      {t('symptoms.loggedWhen', { defaultValue: 'When:' })}
+                    </Text>
+                    {loggedAt && (
+                      <TouchableOpacity
+                        onPress={() => setLoggedAt(null)}
+                        className="px-2.5 py-1 rounded-lg bg-background border border-border"
+                      >
+                        <Text className="text-xs font-medium text-text-primary">
+                          {t('symptoms.timing.now', { defaultValue: 'Now' })}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  {whenButtons}
+                </View>
+              )}
+
               {isEpisodic && (
                 <View className="space-y-2 pt-2 border-t border-border/50">
                   <Text className="text-xs text-text-muted">
@@ -602,48 +701,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                     </TouchableOpacity>
                   </View>
 
-                  <View className="flex-row gap-2">
-                    <TouchableOpacity
-                      onPress={() => calendarSheetRef.current?.present()}
-                      activeOpacity={0.7}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('symptoms.startDateA11y', {
-                        defaultValue: 'Start date, {{date}}',
-                        date: startDateLabel,
-                      })}
-                      className="flex-1 bg-background border border-border rounded-xl px-3 py-2.5"
-                    >
-                      <Text className="text-xs text-text-muted">
-                        {t('symptoms.startDate', { defaultValue: 'Date' })}
-                      </Text>
-                      <Text
-                        className="text-sm font-semibold text-accent-primary"
-                        numberOfLines={1}
-                      >
-                        {startDateLabel}
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      onPress={() => timeSheetRef.current?.present()}
-                      activeOpacity={0.7}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('symptoms.startTimeA11y', {
-                        defaultValue: 'Start time, {{time}}',
-                        time: startTimeLabel,
-                      })}
-                      className="flex-1 bg-background border border-border rounded-xl px-3 py-2.5"
-                    >
-                      <Text className="text-xs text-text-muted">
-                        {t('symptoms.startTime', { defaultValue: 'Time' })}
-                      </Text>
-                      <Text
-                        className="text-sm font-semibold text-accent-primary"
-                        numberOfLines={1}
-                      >
-                        {startTimeLabel}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
+                  {whenButtons}
 
                   {existingEntry && !endedAt && (
                     <TouchableOpacity
@@ -669,6 +727,56 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                 onChange={setSeverity}
               />
             </View>
+
+            {/* Bristol stool type, for bowel symptoms (#3799) */}
+            {showBristol && (
+              <View className="bg-surface border border-border p-3.5 rounded-2xl space-y-2">
+                <Text className="text-sm font-semibold text-text-primary">
+                  {t('symptoms.bristol.title', {
+                    defaultValue: 'Bristol stool type',
+                  })}
+                </Text>
+                <View className="flex-row gap-1.5">
+                  {BRISTOL_TYPES.map((type) => {
+                    const isSelected = bristolType === type;
+                    return (
+                      <TouchableOpacity
+                        key={type}
+                        onPress={() => setBristolType(isSelected ? null : type)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isSelected }}
+                        accessibilityLabel={t('symptoms.bristol.typeA11y', {
+                          defaultValue: 'Bristol type {{n}}',
+                          n: type,
+                        })}
+                        className={`flex-1 py-2 rounded-xl items-center border ${
+                          isSelected
+                            ? 'bg-accent-primary border-accent-primary'
+                            : 'bg-background border-border'
+                        }`}
+                      >
+                        <Text
+                          className={`text-xs font-semibold ${
+                            isSelected ? 'text-white' : 'text-text-primary'
+                          }`}
+                        >
+                          {t('symptoms.bristol.type', {
+                            defaultValue: 'T{{n}}',
+                            n: type,
+                          })}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <Text className="text-xs text-text-muted">
+                  {t('symptoms.bristol.help', {
+                    defaultValue:
+                      'T1 is hard lumps, T4 is smooth and soft, T7 is liquid. Tap again to clear.',
+                  })}
+                </Text>
+              </View>
+            )}
 
             {/* Location Picker */}
             <View className="bg-surface border border-border p-3.5 rounded-2xl space-y-2">

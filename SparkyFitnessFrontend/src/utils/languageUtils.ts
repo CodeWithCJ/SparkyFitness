@@ -1,6 +1,7 @@
 import type { Locale } from 'date-fns';
 import {
   ar,
+  bg,
   ca,
   cs,
   da,
@@ -31,6 +32,7 @@ import {
   te,
   tr,
   uk,
+  vi,
   zhCN,
   zhHK,
   zhTW,
@@ -38,6 +40,7 @@ import {
 
 const dateLocales: Record<string, Locale> = {
   ar,
+  bg,
   ca,
   cs,
   da,
@@ -68,6 +71,7 @@ const dateLocales: Record<string, Locale> = {
   te,
   tr,
   uk,
+  vi,
   'yue-Hant': zhHK,
   'zh-Hans': zhCN,
   'zh-Hant': zhTW,
@@ -84,6 +88,7 @@ export const getDateLocale = (language: string): Locale => {
 
 const languageDisplayNames: Record<string, string> = {
   ar: 'العربية',
+  bg: 'Български',
   ca: 'Català',
   cs: 'Čeština',
   da: 'Dansk',
@@ -114,6 +119,7 @@ const languageDisplayNames: Record<string, string> = {
   te: 'తెలుగు',
   tr: 'Türkçe',
   uk: 'Українська',
+  vi: 'Tiếng Việt',
   'yue-Hant': '正體粵語',
   'zh-Hans': '简体中文',
   'zh-Hant': '正體中文',

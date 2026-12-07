@@ -94,6 +94,30 @@ describe('buildEntryBody: timing', () => {
     expect(body.ended_at).toBeNull();
   });
 
+  it('sends the moment the person picked and lets the server pick the day (#3705)', () => {
+    const body = build(blank(), choiceNamed('nausea'), {
+      loggedAt: '2026-09-28T23:10:00.000Z',
+    });
+    expect(body.logged_at).toBe('2026-09-28T23:10:00.000Z');
+    expect(body).not.toHaveProperty('entry_date');
+  });
+
+  it('keeps the picked moment when an edit stays a quick log', () => {
+    const body = build(blank(), choiceNamed('nausea'), {
+      isEdit: true,
+      loggedAt: '2026-09-28T23:10:00.000Z',
+    });
+    expect(body.logged_at).toBe('2026-09-28T23:10:00.000Z');
+    expect(body.started_at).toBeNull();
+  });
+
+  it('ignores a picked moment for an episode, which has its own start', () => {
+    const body = build(blank({ mode: 'episode' }), choiceNamed('migraine'), {
+      loggedAt: '2026-09-28T23:10:00.000Z',
+    });
+    expect(body).not.toHaveProperty('logged_at');
+  });
+
   it('does not send times of its own when creating a quick log', () => {
     const body = build(blank(), choiceNamed('migraine'), { isEdit: false });
     expect(body).not.toHaveProperty('started_at');

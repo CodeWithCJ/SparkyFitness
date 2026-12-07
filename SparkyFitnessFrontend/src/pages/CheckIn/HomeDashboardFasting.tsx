@@ -33,6 +33,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import { formatTimeWithPreference } from '@/utils/timeFormatters';
 import { FASTING_PRESETS } from '@/constants/fastingPresets';
 import { parseISO, addHours, differenceInMinutes } from 'date-fns';
+import type { FastingOutcomeFields } from '@workspace/shared';
 import EndFastDialog from '../Fasting/EndFastDialog';
 import FastingZoneBar from '../Fasting/FastingZoneBar';
 import EatingWindowBar from '../Fasting/EatingWindowBar';
@@ -120,7 +121,8 @@ const HomeDashboardFasting = () => {
     start: Date,
     end: Date,
     weight?: number,
-    mood?: { value: number; notes: string }
+    mood?: { value: number; notes: string },
+    outcome?: FastingOutcomeFields
   ) => {
     if (!activeFast) return;
     endFast({
@@ -129,6 +131,7 @@ const HomeDashboardFasting = () => {
       endTime: end,
       weight: weight,
       mood: mood,
+      outcome,
     });
   };
   const formatDuration = () => {
@@ -403,8 +406,8 @@ const HomeDashboardFasting = () => {
         durationFormatted={formatDuration()}
         initialStartISO={activeFast?.start_time ?? null}
         initialEndISO={new Date().toISOString()}
-        onEnd={(start, end, weight, mood) => {
-          handleEndFast(start, end, weight, mood);
+        onEnd={(start, end, weight, mood, outcome) => {
+          handleEndFast(start, end, weight, mood, outcome);
         }}
       />
     </Card>

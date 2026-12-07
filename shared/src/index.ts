@@ -59,6 +59,8 @@ export * from './utils/immunizations.ts';
 export * from './schemas/api/ClinicalRecords.api.zod.ts';
 export * from './schemas/api/Mindfulness.api.zod.ts';
 export * from './schemas/api/OralCare.api.zod.ts';
+export * from './schemas/api/FastingOutcome.api.zod.ts';
+export * from './utils/fastingOutcomeForm.ts';
 export * from './schemas/api/Challenges.api.zod.ts';
 export * from './schemas/api/Mood.api.zod.ts';
 export * from './schemas/api/RunProgram.api.zod.ts';
