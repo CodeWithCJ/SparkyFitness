@@ -350,6 +350,12 @@ const FoodUnitSelector = ({
     []
   );
 
+  // A late preference re-runs the initialization; a conversion the person is
+  // typing an amount in stays.
+  const resetUntouchedConversion = useCallback(() => {
+    if (!quantityEdited.current) resetConversionState();
+  }, [resetConversionState]);
+
   const loadVariantsData = useCallback(() => {
     debug(loggingLevel, 'Loading food variants for food ID:', food?.id);
     return queryClient
@@ -521,7 +527,7 @@ const FoodUnitSelector = ({
           ai_confidence: food.default_variant?.ai_confidence,
         };
         setVariants([primaryUnit]);
-        setSelectedVariant(primaryUnit);
+        startWithVariant(primaryUnit, [primaryUnit]);
       })
       .finally(() => {
         setLoading(false);
@@ -628,7 +634,7 @@ const FoodUnitSelector = ({
           ) {
             const size = labelledServing.serving_size;
             setQuantity((typed) => (quantityEdited.current ? typed : size));
-            resetConversionState();
+            resetUntouchedConversion();
             return;
           }
         }
@@ -640,7 +646,7 @@ const FoodUnitSelector = ({
               : food.default_variant?.serving_size || 1;
         // A preference arriving late re-runs this; an amount already typed stays.
         setQuantity((typed) => (quantityEdited.current ? typed : start));
-        resetConversionState();
+        resetUntouchedConversion();
       }
     }
   );
