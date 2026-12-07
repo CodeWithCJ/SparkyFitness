@@ -469,14 +469,19 @@ const placeholderCount = (sql: string) =>
   Math.max(...[...sql.matchAll(/\$(\d+)/g)].map((m) => Number(m[1])));
 
 describe('chatRepository ai service writes keep their placeholders and values in step', () => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let mockClient: any;
+  let mockClient: {
+    query: Mock<
+      (sql: string, params: unknown[]) => Promise<{ rows: { id: string }[] }>
+    >;
+    release: Mock<() => void>;
+  };
 
   beforeEach(() => {
     mockClient = { query: vi.fn(), release: vi.fn() };
     vi.clearAllMocks();
-    vi.mocked(getClient).mockResolvedValue(mockClient);
-    vi.mocked(getSystemClient).mockResolvedValue(mockClient);
+    const client = mockClient as unknown as PoolClient;
+    vi.mocked(getClient).mockResolvedValue(client);
+    vi.mocked(getSystemClient).mockResolvedValue(client);
     mockClient.query.mockResolvedValue({ rows: [{ id: 'service-1' }] });
   });
 
@@ -498,7 +503,7 @@ describe('chatRepository ai service writes keep their placeholders and values in
 
   it.each(cases)('%s', async (_name, run) => {
     await run();
-    const [sql, params] = mockClient.query.mock.calls[0];
+    const [sql, params] = mockClient.query.mock.calls[0]!;
     expect(params).toHaveLength(placeholderCount(sql));
   });
 
@@ -507,12 +512,12 @@ describe('chatRepository ai service writes keep their placeholders and values in
       id: 's',
       request_timeout_seconds: 600,
     });
-    let [, params] = mockClient.query.mock.calls[0];
+    let [, params] = mockClient.query.mock.calls[0]!;
     expect(params.slice(12, 14)).toEqual([true, 600]);
 
     mockClient.query.mockClear();
     await chatRepository.upsertGlobalAiServiceSetting({ id: 's' });
-    [, params] = mockClient.query.mock.calls[0];
+    [, params] = mockClient.query.mock.calls[0]!;
     expect(params.slice(12, 14)).toEqual([false, null]);
   });
 });

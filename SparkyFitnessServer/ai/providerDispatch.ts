@@ -1223,31 +1223,21 @@ async function performFetch(
   // undici waits at most 300 s for response headers and between body chunks,
   // whatever the abort signal says, so a longer allowance needs a dispatcher
   // with its own waits (one request's worth of connections, closed after).
-  const longWait = timeoutMs > UNDICI_DEFAULT_WAIT_MS;
+  // Every caller that takes a person's URL passes a network policy, so only the
+  // guarded path needs the longer waits.
   const ownGuarded =
-    networkPolicy && longWait
+    networkPolicy && timeoutMs > UNDICI_DEFAULT_WAIT_MS
       ? createGuardedFetchWithWait(networkPolicy, timeoutMs)
-      : null;
-  const ownAgent =
-    !networkPolicy && longWait
-      ? new Agent({ headersTimeout: timeoutMs, bodyTimeout: timeoutMs })
       : null;
   const fetchImpl: typeof fetch = ownGuarded
     ? ownGuarded.fetch
-    : ownAgent
-      ? (((input: RequestInfo | URL, init?: RequestInit) =>
-          fetch(input, {
-            ...init,
-            dispatcher: forNativeFetch(ownAgent),
-          } as RequestInit & { dispatcher: unknown })) as typeof fetch)
-      : networkPolicy
-        ? createGuardedFetch(networkPolicy)
-        : fetch;
+    : networkPolicy
+      ? createGuardedFetch(networkPolicy)
+      : fetch;
   try {
     return await performFetchWith(fetchImpl, built, timeoutMs);
   } finally {
     ownGuarded?.close();
-    void ownAgent?.destroy();
   }
 }
 
