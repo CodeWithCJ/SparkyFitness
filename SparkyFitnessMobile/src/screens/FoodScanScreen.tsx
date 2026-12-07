@@ -111,8 +111,11 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
   const { height: windowHeight } = useWindowDimensions();
   const shortWindow = windowHeight < 500;
   const photoGuideSize = shortWindow
-    ? Math.min(GUIDE_WIDTH, Math.round(windowHeight * 0.45))
+    ? Math.min(GUIDE_WIDTH, Math.round(windowHeight * 0.35))
     : GUIDE_WIDTH;
+  // In a short window the caption and guide sit above the whole footer, whose
+  // height depends on the insets and the text size.
+  const [footerHeight, setFooterHeight] = useState(0);
   const side = useSideInsets();
   const accentPrimary = String(useCSSVariable('--color-accent-primary'));
   const [permission, requestPermission] = useCameraPermissions();
@@ -1317,7 +1320,12 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
             style={{
               width: photoGuideSize,
               height: photoGuideSize,
-              marginBottom: shortWindow ? 40 : 120,
+              marginBottom: shortWindow
+                ? Math.max(
+                    0,
+                    2 * (footerHeight + 36) - windowHeight + photoGuideSize
+                  )
+                : 120,
               borderWidth: 2,
               borderColor: 'rgba(255,255,255,0.85)',
               borderRadius: 12,
@@ -1327,8 +1335,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
             className="text-white text-sm mt-3"
             style={{
               position: 'absolute',
-              // Above the capture row (80 tall over the bottom padding).
-              bottom: shortWindow ? Math.max(insets.bottom, 24) + 88 : 220,
+              bottom: shortWindow ? footerHeight + 8 : 220,
             }}
           >
             {t('foodScan.photo.frameMeal', {
@@ -1383,6 +1390,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
         <View
           className="absolute bottom-0 left-0 right-0 items-center gap-4"
           style={{ paddingBottom: Math.max(insets.bottom + 8, 24) }}
+          onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}
         >
           <View className="bg-black/50 rounded-lg mx-8 self-stretch">
             <SegmentedControl
