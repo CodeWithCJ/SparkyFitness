@@ -351,7 +351,7 @@ async function getTabularFoodData(
         SUM(cfe_meal.caffeine_mg) AS caffeine_mg,
         SUM(cfe_meal.water_ml) AS water_ml,
         SUM(cfe_meal.alcohol_g) AS alcohol_g,
-        SUM(cfe_meal.added_sugars) AS added_sugars,
+        CASE WHEN COUNT(cfe_meal.added_sugars) = COUNT(*) THEN SUM(cfe_meal.added_sugars) END AS added_sugars,
         1 AS serving_size, -- Treat meal as single serving unit for calculations
         'serving' AS serving_unit,
         fem.id AS food_entry_meal_id${

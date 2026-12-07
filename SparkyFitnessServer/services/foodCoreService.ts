@@ -246,14 +246,17 @@ type OffServing = Record<string, unknown> & {
 
 interface VerifiedOffFood {
   provider_nutriscore_grade?: string | null;
+  fruit_veg_legume_percent?: number | null;
   nutri_score_category?: string | null;
   default_variant?: OffServing | null;
   variants?: OffServing[] | null;
 }
 
-// The nutrients a Nutri-Score grade is computed from.
+// The serving nutrients a Nutri-Score grade is computed from. Fat sets the
+// saturated-fat ratio of the fat, oil and nut table.
 const OFF_GRADE_NUTRIENTS = [
   'calories',
+  'fat',
   'sugars',
   'saturated_fat',
   'sodium',
@@ -274,6 +277,12 @@ const positiveNumber = (value: unknown): number | null => {
   return n !== null && n > 0 ? n : null;
 };
 const amountOrZero = (value: unknown): number => finiteNumber(value) ?? 0;
+const withinOffTolerance = (actual: number, expected: number): boolean =>
+  Math.abs(actual - expected) <=
+  Math.max(
+    Math.abs(expected) * OFF_MATCH_RELATIVE_TOLERANCE,
+    OFF_MATCH_ABSOLUTE_TOLERANCE
+  );
 
 /**
  * Whether the saved serving carries Open Food Facts' own composition. A grade
@@ -295,19 +304,20 @@ function matchesOffComposition(
   );
   if (!offServing) return false;
   const scale = size / Number(offServing.serving_size);
-  return OFF_GRADE_NUTRIENTS.every((key) => {
-    const expected = amountOrZero(offServing[key]) * scale;
-    const actual = amountOrZero(
-      (food as unknown as Record<string, unknown>)[key]
-    );
-    return (
-      Math.abs(actual - expected) <=
-      Math.max(
-        Math.abs(expected) * OFF_MATCH_RELATIVE_TOLERANCE,
-        OFF_MATCH_ABSOLUTE_TOLERANCE
+  // A per-food input, not per serving: unset scores as 0, same as the scorer.
+  const sameFruitVegLegume = withinOffTolerance(
+    amountOrZero(food.fruit_veg_legume_percent),
+    amountOrZero(verified.fruit_veg_legume_percent)
+  );
+  return (
+    sameFruitVegLegume &&
+    OFF_GRADE_NUTRIENTS.every((key) =>
+      withinOffTolerance(
+        amountOrZero((food as unknown as Record<string, unknown>)[key]),
+        amountOrZero(offServing[key]) * scale
       )
-    );
-  });
+    )
+  );
 }
 
 type OffVerification =

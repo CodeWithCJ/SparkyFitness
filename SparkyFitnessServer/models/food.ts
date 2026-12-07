@@ -1709,6 +1709,8 @@ async function createFoodsInBulk(
              -- value, like the variant nutrients below.
              fruit_veg_legume_percent = COALESCE($6, fruit_veg_legume_percent),
              nutri_score_category = COALESCE($7, nutri_score_category),
+             -- The row rewrites the nutrients a stored provider grade describes.
+             provider_nutriscore_grade = NULL,
              updated_at = now()
            WHERE id = $1`,
           [

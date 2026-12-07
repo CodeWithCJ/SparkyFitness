@@ -811,7 +811,7 @@ describe('foodCoreService provenance trust boundary', () => {
   it('keeps the grade for a smaller serving of the same composition', async () => {
     await foodCoreService.createFood(
       TEST_USER_ID,
-      makeFoodData({ serving_size: 30, calories: 60, protein: 3 })
+      makeFoodData({ serving_size: 30, calories: 60, protein: 3, fat: 2.4 })
     );
 
     expect(createdFood().provider_nutriscore_grade).toBe('c');
@@ -828,6 +828,18 @@ describe('foodCoreService provenance trust boundary', () => {
       provider_nutriscore_grade: null,
     });
   });
+
+  it.each([
+    ['total fat', { fat: 4 }],
+    ['fruit, vegetable and legume share', { fruit_veg_legume_percent: 80 }],
+  ])(
+    'drops the Open Food Facts grade when %s differs from its product',
+    async (_label, changed) => {
+      await foodCoreService.createFood(TEST_USER_ID, makeFoodData(changed));
+
+      expect(createdFood().provider_nutriscore_grade).toBeNull();
+    }
+  );
 
   it('keeps the category the user chose over the one Open Food Facts derives', async () => {
     await foodCoreService.createFood(

@@ -246,4 +246,14 @@ describe('createFoodsInBulk — health score inputs', () => {
     );
     expect(update?.params.slice(5, 7)).toEqual([null, null]);
   });
+
+  it('clears the stored provider grade on overwrite', async () => {
+    const calls = await runOverwriteImport({
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 250,
+    });
+    const update = calls.find((c) => c.sql.includes('UPDATE foods SET'));
+    expect(update?.sql).toContain('provider_nutriscore_grade = NULL');
+  });
 });
