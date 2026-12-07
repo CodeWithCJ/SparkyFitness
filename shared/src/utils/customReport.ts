@@ -2,12 +2,17 @@ import type { DaySeries } from '../compare/analyze.ts';
 import {
   COMPARE_METRIC_KEYS,
   COMPARE_METRICS,
+  type CompareMetricDef,
   type CompareMetricKey,
 } from '../compare/metrics.ts';
 import { energyFromKcal, type EnergyUnit } from './energyUnit.ts';
 import { KG_PER_LB } from './exerciseLoad.ts';
 import { evaluateFormula, parseFormula, type FormulaNode } from './formula.ts';
-import { exponentialMovingAverage, trailingMean } from './smoothing.ts';
+import {
+  exponentialMovingAverage,
+  polynomialFit,
+  trailingMean,
+} from './smoothing.ts';
 import { escapeSpreadsheetFormula } from './spreadsheetFormula.ts';
 import { compareDays, daysBetween } from './timezone.ts';
 import { weekStartOf } from './trainingConsistency.ts';
@@ -28,15 +33,63 @@ export const CUSTOM_REPORT_EXTRA_METRIC_KEYS = [
   'sugars',
   'sodium',
   'saturatedFat',
+  'polyunsaturatedFat',
+  'monounsaturatedFat',
+  'transFat',
   'cholesterol',
   'potassium',
   'calcium',
   'iron',
+  'vitaminA',
+  'vitaminC',
   'water',
   'bodyFat',
   'waist',
+  'neck',
+  'hips',
+  'muscleMass',
+  'boneMass',
+  'bodyWater',
+  'bmr',
   'systolic',
   'diastolic',
+  'bloodGlucose',
+  'bodyTemperature',
+  'fastingHours',
+  'stressLevel',
+  'maxStressLevel',
+  'bodyBatteryMax',
+  'bodyBatteryMin',
+  'bodyBatteryCharged',
+  'bodyBatteryDrained',
+  'floorsAscended',
+  'readinessScore',
+  'chronicTrainingLoad',
+  'acuteTrainingLoad',
+  'acwrRatio',
+  'exerciseCalories',
+  'exerciseDistance',
+  'workoutCount',
+  'elevationGain',
+  'respirationRate',
+  'deepSleepMinutes',
+  'remSleepMinutes',
+  'lightSleepMinutes',
+  'awakeSleepMinutes',
+  'sleepEfficiency',
+  'sleepStress',
+  'awakeCount',
+  'restlessMoments',
+  'spo2',
+  'lowestSpo2',
+  'medicationDoses',
+  'medicationAdherence',
+  'glp1DoseMg',
+  'symptomSeverity',
+  'peakSymptomSeverity',
+  'symptomCount',
+  'oralCareSessions',
+  'brushingMinutes',
 ] as const;
 export type CustomReportExtraMetricKey =
   (typeof CUSTOM_REPORT_EXTRA_METRIC_KEYS)[number];
@@ -44,8 +97,8 @@ export type CustomReportExtraMetricKey =
 export interface CustomReportExtraMetricDef {
   /** The unit a value is stored in. */
   unit: string;
-  /** Which picker group it sits under (Compare's food and body groups). */
-  group: 'food' | 'body';
+  /** Which picker group it sits under (Compare's metric groups). */
+  group: CompareMetricDef['group'];
 }
 
 export const CUSTOM_REPORT_EXTRA_METRICS: Record<
@@ -58,15 +111,63 @@ export const CUSTOM_REPORT_EXTRA_METRICS: Record<
   sugars: { unit: 'g', group: 'food' },
   sodium: { unit: 'mg', group: 'food' },
   saturatedFat: { unit: 'g', group: 'food' },
+  polyunsaturatedFat: { unit: 'g', group: 'food' },
+  monounsaturatedFat: { unit: 'g', group: 'food' },
+  transFat: { unit: 'g', group: 'food' },
   cholesterol: { unit: 'mg', group: 'food' },
   potassium: { unit: 'mg', group: 'food' },
   calcium: { unit: 'mg', group: 'food' },
   iron: { unit: 'mg', group: 'food' },
+  vitaminA: { unit: 'µg', group: 'food' },
+  vitaminC: { unit: 'mg', group: 'food' },
   water: { unit: 'ml', group: 'food' },
   bodyFat: { unit: '%', group: 'body' },
   waist: { unit: 'cm', group: 'body' },
+  neck: { unit: 'cm', group: 'body' },
+  hips: { unit: 'cm', group: 'body' },
+  muscleMass: { unit: 'kg', group: 'body' },
+  boneMass: { unit: 'kg', group: 'body' },
+  bodyWater: { unit: '%', group: 'body' },
+  bmr: { unit: 'kcal', group: 'body' },
   systolic: { unit: 'mmHg', group: 'body' },
   diastolic: { unit: 'mmHg', group: 'body' },
+  bloodGlucose: { unit: 'mg/dL', group: 'body' },
+  bodyTemperature: { unit: '°C', group: 'body' },
+  fastingHours: { unit: 'h', group: 'food' },
+  stressLevel: { unit: 'score', group: 'feelings' },
+  maxStressLevel: { unit: 'score', group: 'feelings' },
+  bodyBatteryMax: { unit: 'score', group: 'body' },
+  bodyBatteryMin: { unit: 'score', group: 'body' },
+  bodyBatteryCharged: { unit: 'score', group: 'body' },
+  bodyBatteryDrained: { unit: 'score', group: 'body' },
+  floorsAscended: { unit: 'floors', group: 'body' },
+  readinessScore: { unit: 'score', group: 'training' },
+  chronicTrainingLoad: { unit: 'points', group: 'training' },
+  acuteTrainingLoad: { unit: 'points', group: 'training' },
+  acwrRatio: { unit: 'ratio', group: 'training' },
+  exerciseCalories: { unit: 'kcal', group: 'training' },
+  exerciseDistance: { unit: 'km', group: 'training' },
+  workoutCount: { unit: 'workouts', group: 'training' },
+  elevationGain: { unit: 'm', group: 'training' },
+  respirationRate: { unit: 'brpm', group: 'sleep' },
+  deepSleepMinutes: { unit: 'min', group: 'sleep' },
+  remSleepMinutes: { unit: 'min', group: 'sleep' },
+  lightSleepMinutes: { unit: 'min', group: 'sleep' },
+  awakeSleepMinutes: { unit: 'min', group: 'sleep' },
+  sleepEfficiency: { unit: '%', group: 'sleep' },
+  sleepStress: { unit: 'score', group: 'sleep' },
+  awakeCount: { unit: 'count', group: 'sleep' },
+  restlessMoments: { unit: 'count', group: 'sleep' },
+  spo2: { unit: '%', group: 'sleep' },
+  lowestSpo2: { unit: '%', group: 'sleep' },
+  medicationDoses: { unit: 'doses', group: 'body' },
+  medicationAdherence: { unit: '%', group: 'body' },
+  glp1DoseMg: { unit: 'mg', group: 'body' },
+  symptomSeverity: { unit: 'severity', group: 'feelings' },
+  peakSymptomSeverity: { unit: 'severity', group: 'feelings' },
+  symptomCount: { unit: 'episodes', group: 'feelings' },
+  oralCareSessions: { unit: 'sessions', group: 'body' },
+  brushingMinutes: { unit: 'min', group: 'body' },
 };
 
 export function isCustomReportExtraMetric(
@@ -90,11 +191,38 @@ export function isCustomReportMetricKey(
 export const CUSTOM_REPORT_BUCKETS = ['day', 'week', 'month'] as const;
 export type CustomReportBucket = (typeof CUSTOM_REPORT_BUCKETS)[number];
 
-export const CUSTOM_REPORT_CHART_TYPES = ['line', 'bar', 'area'] as const;
+export const CUSTOM_REPORT_CHART_TYPES = [
+  'line',
+  'smooth',
+  'step',
+  'bar',
+  'area',
+  'scatter',
+] as const;
 export type CustomReportChartType = (typeof CUSTOM_REPORT_CHART_TYPES)[number];
 
-/** Per-series smoothing: none, a trailing 7-point average, or an exponential average. */
-export const CUSTOM_REPORT_SMOOTHING = ['none', 'sma', 'ema'] as const;
+/** Other Report tabs where a saved custom report can be pinned. */
+export const CUSTOM_REPORT_PLACEMENTS = [
+  'nutrition',
+  'measurements',
+  'heartRate',
+  'fasting',
+  'oralCare',
+  'exercise',
+  'sleep',
+  'stress',
+  'medications',
+  'symptoms',
+] as const;
+export type CustomReportPlacement = (typeof CUSTOM_REPORT_PLACEMENTS)[number];
+
+/** Per-series smoothing: none, a trailing average, an exponential average, or a polynomial curve fit. */
+export const CUSTOM_REPORT_SMOOTHING = [
+  'none',
+  'sma',
+  'ema',
+  'polynomial',
+] as const;
 export type CustomReportSmoothing = (typeof CUSTOM_REPORT_SMOOTHING)[number];
 
 export const CUSTOM_REPORT_MAX_SERIES = 6;
@@ -104,9 +232,14 @@ export const CUSTOM_REPORT_MAX_REPORTS = 50;
 export const CUSTOM_REPORT_COLOR_COUNT = 8;
 /** What a series is called inside a formula: lower case, so it never collides with a function name. */
 export const CUSTOM_REPORT_SERIES_ID_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
-/** Points an `sma` series averages over, and the weight an `ema` series gives the newest point. */
+/** Default points an `sma` series averages over, and the weight an `ema` series gives the newest point. */
 export const CUSTOM_REPORT_SMOOTHING_WINDOW = 7;
+export const CUSTOM_REPORT_MIN_SMA_WINDOW = 2;
+export const CUSTOM_REPORT_MAX_SMA_WINDOW = 90;
 export const CUSTOM_REPORT_SMOOTHING_ALPHA = 0.25;
+export const CUSTOM_REPORT_DEFAULT_POLY_ORDER = 2;
+export const CUSTOM_REPORT_MIN_POLY_ORDER = 2;
+export const CUSTOM_REPORT_MAX_POLY_ORDER = 5;
 
 /** What a metric is called inside a formula: `restingHeartRate` is `resting_heart_rate`. */
 export function customReportFormulaName(key: CustomReportMetricKey): string {
@@ -176,6 +309,12 @@ export interface CustomReportSeriesDef {
   chart: CustomReportChartType;
   color: number;
   smoothing: CustomReportSmoothing;
+  /** Number of points averaged when `smoothing === 'sma'` (defaults to 7). */
+  smoothingWindow?: number;
+  /** Polynomial degree when `smoothing === 'polynomial'` (defaults to 2). */
+  polyOrder?: number;
+  /** Explicitly show or hide data point markers on line/area series. */
+  showMarkers?: boolean;
   /** Draws a straight line fitted through the series' points. */
   trend?: boolean;
 }
@@ -184,6 +323,7 @@ export interface CustomReportConfigDef {
   version: 1;
   bucket: CustomReportBucket;
   series: CustomReportSeriesDef[];
+  placements?: CustomReportPlacement[];
 }
 
 export type CustomReportWeeklyRule = 'sum' | 'mean' | 'daysYes';
@@ -301,25 +441,40 @@ export interface CustomReportRow {
 
 function smoothPresent(
   rows: CustomReportRow[],
-  id: string,
-  smoothing: CustomReportSmoothing
+  series: CustomReportSeriesDef,
+  bucket: CustomReportBucket
 ): void {
-  if (smoothing === 'none') return;
+  if (series.smoothing === 'none') return;
+  const first = rows[0]?.date;
+  if (first === undefined) return;
   const present: number[] = [];
+  const xs: number[] = [];
   const at: number[] = [];
   rows.forEach((row, i) => {
-    const value = row.values[id];
-    if (value !== null && value !== undefined) {
+    const value = row.values[series.id];
+    if (value !== null && value !== undefined && Number.isFinite(value)) {
       present.push(value);
+      xs.push(bucketPosition(first, row.date, bucket));
       at.push(i);
     }
   });
-  const smoothed =
-    smoothing === 'sma'
-      ? trailingMean(present, CUSTOM_REPORT_SMOOTHING_WINDOW)
-      : exponentialMovingAverage(present, CUSTOM_REPORT_SMOOTHING_ALPHA);
+  let smoothed: number[];
+  if (series.smoothing === 'sma') {
+    smoothed = trailingMean(
+      present,
+      series.smoothingWindow ?? CUSTOM_REPORT_SMOOTHING_WINDOW
+    );
+  } else if (series.smoothing === 'polynomial') {
+    smoothed = polynomialFit(
+      xs,
+      present,
+      series.polyOrder ?? CUSTOM_REPORT_DEFAULT_POLY_ORDER
+    );
+  } else {
+    smoothed = exponentialMovingAverage(present, CUSTOM_REPORT_SMOOTHING_ALPHA);
+  }
   at.forEach((rowIndex, i) => {
-    rows[rowIndex]!.values[id] = smoothed[i]!;
+    rows[rowIndex]!.values[series.id] = smoothed[i]!;
   });
 }
 
@@ -402,7 +557,7 @@ export function buildCustomReportRows(
   });
 
   for (const series of config.series)
-    smoothPresent(rows, series.id, series.smoothing);
+    smoothPresent(rows, series, config.bucket);
   return rows;
 }
 

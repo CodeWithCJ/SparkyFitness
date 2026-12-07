@@ -5,10 +5,15 @@ import {
   CUSTOM_REPORT_CHART_TYPES,
   CUSTOM_REPORT_COLOR_COUNT,
   CUSTOM_REPORT_MAX_METRICS,
+  CUSTOM_REPORT_MAX_POLY_ORDER,
+  CUSTOM_REPORT_MAX_SMA_WINDOW,
   customReportFormulaVariables,
   customReportMetricsUsed,
   CUSTOM_REPORT_MAX_SERIES,
   CUSTOM_REPORT_METRIC_KEYS,
+  CUSTOM_REPORT_MIN_POLY_ORDER,
+  CUSTOM_REPORT_MIN_SMA_WINDOW,
+  CUSTOM_REPORT_PLACEMENTS,
   CUSTOM_REPORT_SERIES_ID_PATTERN,
   CUSTOM_REPORT_SMOOTHING,
 } from '../../utils/customReport.ts';
@@ -48,6 +53,19 @@ export const customReportSeriesSchema = z.object({
     .min(0)
     .max(CUSTOM_REPORT_COLOR_COUNT - 1),
   smoothing: z.enum(CUSTOM_REPORT_SMOOTHING),
+  smoothingWindow: z
+    .number()
+    .int()
+    .min(CUSTOM_REPORT_MIN_SMA_WINDOW)
+    .max(CUSTOM_REPORT_MAX_SMA_WINDOW)
+    .optional(),
+  polyOrder: z
+    .number()
+    .int()
+    .min(CUSTOM_REPORT_MIN_POLY_ORDER)
+    .max(CUSTOM_REPORT_MAX_POLY_ORDER)
+    .optional(),
+  showMarkers: z.boolean().optional(),
   /** Draw a fitted straight line through the series. Reports saved before it existed read as off. */
   trend: z.boolean().optional(),
 });
@@ -61,6 +79,13 @@ export const customReportConfigSchema = z
       .array(customReportSeriesSchema)
       .min(1)
       .max(CUSTOM_REPORT_MAX_SERIES),
+    placements: z
+      .array(z.enum(CUSTOM_REPORT_PLACEMENTS))
+      .max(CUSTOM_REPORT_PLACEMENTS.length)
+      .refine((arr) => new Set(arr).size === arr.length, {
+        message: 'Duplicate tab placements are not allowed',
+      })
+      .optional(),
   })
   .superRefine((config, ctx) => {
     const seen = new Set<string>();

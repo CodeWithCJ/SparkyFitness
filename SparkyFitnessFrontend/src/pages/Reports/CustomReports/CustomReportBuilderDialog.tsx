@@ -1,19 +1,29 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Trash2 } from 'lucide-react';
+import { Check, ChevronsUpDown, Plus, Trash2 } from 'lucide-react';
 import {
   CUSTOM_REPORT_COLOR_COUNT,
+  CUSTOM_REPORT_DEFAULT_POLY_ORDER,
+  CUSTOM_REPORT_MAX_POLY_ORDER,
   CUSTOM_REPORT_MAX_SERIES,
+  CUSTOM_REPORT_MAX_SMA_WINDOW,
+  CUSTOM_REPORT_MIN_POLY_ORDER,
+  CUSTOM_REPORT_MIN_SMA_WINDOW,
+  CUSTOM_REPORT_PLACEMENTS,
   CUSTOM_REPORT_SERIES_ID_PATTERN,
+  CUSTOM_REPORT_SMOOTHING_WINDOW,
   customReportConfigSchema,
   customReportFormulaVariables,
+  filterByFeature,
   FORMULA_FUNCTIONS,
   isFormulaFunction,
   parseFormula,
   type CustomReportConfig,
   type CustomReportMetricKey,
+  type CustomReportPlacement,
   type CustomReportResponse,
   type CustomReportSeries,
+  type FeatureKey,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -28,11 +38,14 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
+import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
@@ -46,6 +59,7 @@ import {
   customMetricLabel,
   metricOptionGroups,
   seriesIdFromMetric,
+  type MetricOptionGroup,
 } from './customReportLabels';
 import { CUSTOM_REPORT_TEMPLATES } from './customReportTemplates';
 import { FormulaInput } from './FormulaInput';
@@ -90,6 +104,186 @@ function blankConfig(label: string): CustomReportConfig {
   };
 }
 
+function SmaWindowInput({
+  id,
+  value,
+  onCommit,
+}: {
+  id: string;
+  value: number;
+  onCommit: (next: number) => void;
+}) {
+  const [draft, setDraft] = React.useState<string | null>(null);
+
+  const clamp = (n: number) =>
+    Math.min(
+      CUSTOM_REPORT_MAX_SMA_WINDOW,
+      Math.max(CUSTOM_REPORT_MIN_SMA_WINDOW, n)
+    );
+
+  return (
+    <Input
+      id={id}
+      type="number"
+      className="w-24"
+      min={CUSTOM_REPORT_MIN_SMA_WINDOW}
+      max={CUSTOM_REPORT_MAX_SMA_WINDOW}
+      value={draft ?? String(value)}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        const parsed = Number.parseInt(raw, 10);
+        if (
+          Number.isFinite(parsed) &&
+          parsed >= CUSTOM_REPORT_MIN_SMA_WINDOW &&
+          parsed <= CUSTOM_REPORT_MAX_SMA_WINDOW
+        ) {
+          onCommit(parsed);
+        }
+      }}
+      onBlur={() => {
+        if (draft === null) return;
+        const parsed = Number.parseInt(draft, 10);
+        const next = Number.isFinite(parsed) ? clamp(parsed) : value;
+        setDraft(null);
+        if (next !== value) onCommit(next);
+      }}
+    />
+  );
+}
+
+function MetricPicker({
+  id,
+  value,
+  groups,
+  placeholder,
+  searchPlaceholder,
+  emptyText,
+  showFormulaId = false,
+  triggerClassName,
+  ariaLabel,
+  onSelect,
+}: {
+  id?: string;
+  value: CustomReportMetricKey | '';
+  groups: readonly MetricOptionGroup[];
+  placeholder: string;
+  searchPlaceholder: string;
+  emptyText: string;
+  showFormulaId?: boolean;
+  triggerClassName?: string;
+  ariaLabel?: string;
+  onSelect: (metric: CustomReportMetricKey) => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const [query, setQuery] = React.useState('');
+
+  const selectedLabel = React.useMemo(() => {
+    if (!value) return null;
+    for (const group of groups) {
+      const match = group.metrics.find((m) => m.key === value);
+      if (match) return match.label;
+    }
+    return null;
+  }, [groups, value]);
+
+  const filteredGroups = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return groups;
+    return groups
+      .map((group) => ({
+        ...group,
+        metrics: group.metrics.filter(
+          (m) =>
+            m.label.toLowerCase().includes(q) ||
+            group.label.toLowerCase().includes(q) ||
+            seriesIdFromMetric(m.key).toLowerCase().includes(q)
+        ),
+      }))
+      .filter((group) => group.metrics.length > 0);
+  }, [groups, query]);
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery('');
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button
+          id={id}
+          type="button"
+          variant="outline"
+          role="combobox"
+          aria-expanded={open}
+          aria-label={ariaLabel}
+          className={triggerClassName ?? 'w-full justify-between font-normal'}
+        >
+          <span className="truncate">{selectedLabel ?? placeholder}</span>
+          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="w-[var(--radix-popover-trigger-width)] min-w-[260px] p-0"
+      >
+        <div className="border-b p-2">
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={searchPlaceholder}
+            className="h-8 text-sm"
+            autoFocus
+          />
+        </div>
+        <div className="max-h-64 overflow-y-auto p-1">
+          {filteredGroups.length === 0 ? (
+            <p className="px-2 py-4 text-center text-xs text-muted-foreground">
+              {emptyText}
+            </p>
+          ) : (
+            filteredGroups.map((group) => (
+              <div key={group.group} className="mb-1 last:mb-0">
+                <div className="sticky top-0 z-10 border-y bg-muted/80 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground backdrop-blur-sm first:border-t-0">
+                  {group.label}
+                </div>
+                <div className="py-1">
+                  {group.metrics.map((metric) => {
+                    const isSelected = value === metric.key;
+                    return (
+                      <button
+                        key={metric.key}
+                        type="button"
+                        className="flex w-full items-center justify-between rounded-sm py-1.5 pl-5 pr-3 text-left text-sm hover:bg-accent hover:text-accent-foreground"
+                        onClick={() => {
+                          onSelect(metric.key);
+                          setOpen(false);
+                          setQuery('');
+                        }}
+                      >
+                        <span className="truncate">
+                          {showFormulaId
+                            ? `${metric.label} (${seriesIdFromMetric(metric.key)})`
+                            : metric.label}
+                        </span>
+                        {isSelected && (
+                          <Check className="ml-2 h-4 w-4 shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function CustomReportBuilderDialog({
   open,
   onOpenChange,
@@ -106,6 +300,9 @@ export function CustomReportBuilderDialog({
   );
   const [nameError, setNameError] = React.useState<string | null>(null);
   const [formError, setFormError] = React.useState<string | null>(null);
+  const [categoryFilterByIndex, setCategoryFilterByIndex] = React.useState<
+    Record<number, string>
+  >({});
 
   // Start fresh each time the dialog opens, for the report being edited or a new one.
   const [openedFor, setOpenedFor] = React.useState<string | null>(null);
@@ -129,6 +326,7 @@ export function CustomReportBuilderDialog({
       );
       setNameError(null);
       setFormError(null);
+      setCategoryFilterByIndex({});
     }
   }
 
@@ -376,18 +574,23 @@ export function CustomReportBuilderDialog({
   };
   const chartText = {
     line: t('reports.custom.chartLine', 'Line'),
+    smooth: t('reports.custom.chartSmooth', 'Smooth line'),
+    step: t('reports.custom.chartStep', 'Step line'),
     bar: t('reports.custom.chartBar', 'Bars'),
     area: t('reports.custom.chartArea', 'Area'),
+    scatter: t('reports.custom.chartScatter', 'Scatter points'),
   };
   const smoothingText = {
     none: t('reports.custom.smoothingNone', 'No smoothing'),
-    sma: t('reports.custom.smoothingSma', '7-point average'),
+    sma: t('reports.custom.smoothingSma', 'Simple moving average'),
     ema: t('reports.custom.smoothingEma', 'Exponential average'),
+    polynomial: t('reports.custom.smoothingPolynomial', 'Polynomial curve'),
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        onInteractOutside={(event) => event.preventDefault()}
         onEscapeKeyDown={(event) => {
           // Escape closes the formula suggestions first, not the whole builder.
           if (
@@ -560,32 +763,67 @@ export function CustomReportBuilderDialog({
                 </div>
 
                 {series.source.kind === 'metric' ? (
-                  <div className="space-y-1">
-                    <Label htmlFor={`series-metric-${index}`}>
-                      {t('reports.custom.metric', 'Metric')}
-                    </Label>
-                    <Select
-                      value={series.source.metric}
-                      onValueChange={(value) =>
-                        chooseMetric(index, value as CustomReportMetricKey)
-                      }
-                    >
-                      <SelectTrigger id={`series-metric-${index}`}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {groups.map((group) => (
-                          <SelectGroup key={group.group}>
-                            <SelectLabel>{group.label}</SelectLabel>
-                            {group.metrics.map((metric) => (
-                              <SelectItem key={metric.key} value={metric.key}>
-                                {metric.label}
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                  <div className="grid gap-3 sm:grid-cols-[180px_1fr]">
+                    <div className="space-y-1">
+                      <Label htmlFor={`series-category-${index}`}>
+                        {t('reports.custom.category', 'Category')}
+                      </Label>
+                      <Select
+                        value={categoryFilterByIndex[index] ?? 'all'}
+                        onValueChange={(value) =>
+                          setCategoryFilterByIndex((prev) => ({
+                            ...prev,
+                            [index]: value,
+                          }))
+                        }
+                      >
+                        <SelectTrigger id={`series-category-${index}`}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">
+                            {t(
+                              'reports.custom.allCategories',
+                              'All categories'
+                            )}
+                          </SelectItem>
+                          {groups.map((group) => (
+                            <SelectItem key={group.group} value={group.group}>
+                              {group.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor={`series-metric-${index}`}>
+                        {t('reports.custom.metric', 'Metric')}
+                      </Label>
+                      <MetricPicker
+                        id={`series-metric-${index}`}
+                        value={series.source.metric}
+                        groups={
+                          (categoryFilterByIndex[index] ?? 'all') === 'all'
+                            ? groups
+                            : groups.filter(
+                                (g) => g.group === categoryFilterByIndex[index]
+                              )
+                        }
+                        placeholder={t(
+                          'reports.custom.selectMetric',
+                          'Select a metric...'
+                        )}
+                        searchPlaceholder={t(
+                          'reports.custom.searchMetrics',
+                          'Search metrics...'
+                        )}
+                        emptyText={t(
+                          'reports.custom.noMatchingMetrics',
+                          'No matching metrics.'
+                        )}
+                        onSelect={(metric) => chooseMetric(index, metric)}
+                      />
+                    </div>
                   </div>
                 ) : (
                   <div className="space-y-1">
@@ -604,42 +842,31 @@ export function CustomReportBuilderDialog({
                       }
                     />
                     <div className="flex flex-wrap items-center gap-2">
-                      <Select
+                      <MetricPicker
                         value=""
-                        onValueChange={(value) =>
-                          appendToFormula(
-                            index,
-                            seriesIdFromMetric(value as CustomReportMetricKey)
-                          )
+                        groups={groups}
+                        placeholder={t(
+                          'reports.custom.insertMetric',
+                          'Insert a metric'
+                        )}
+                        searchPlaceholder={t(
+                          'reports.custom.searchMetrics',
+                          'Search metrics...'
+                        )}
+                        emptyText={t(
+                          'reports.custom.noMatchingMetrics',
+                          'No matching metrics.'
+                        )}
+                        showFormulaId
+                        ariaLabel={t(
+                          'reports.custom.insertMetric',
+                          'Insert a metric'
+                        )}
+                        triggerClassName="h-7 w-auto gap-1 px-2.5 text-xs font-normal"
+                        onSelect={(metric) =>
+                          appendToFormula(index, seriesIdFromMetric(metric))
                         }
-                      >
-                        <SelectTrigger
-                          className="h-7 w-auto gap-1 text-xs"
-                          aria-label={t(
-                            'reports.custom.insertMetric',
-                            'Insert a metric'
-                          )}
-                        >
-                          <SelectValue
-                            placeholder={t(
-                              'reports.custom.insertMetric',
-                              'Insert a metric'
-                            )}
-                          />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {groups.map((group) => (
-                            <SelectGroup key={group.group}>
-                              <SelectLabel>{group.label}</SelectLabel>
-                              {group.metrics.map((metric) => (
-                                <SelectItem key={metric.key} value={metric.key}>
-                                  {`${metric.label} (${seriesIdFromMetric(metric.key)})`}
-                                </SelectItem>
-                              ))}
-                            </SelectGroup>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      />
                       {config.series
                         .filter((other) => other.source.kind === 'metric')
                         .map((other) => (
@@ -711,8 +938,15 @@ export function CustomReportBuilderDialog({
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="line">{chartText.line}</SelectItem>
+                        <SelectItem value="smooth">
+                          {chartText.smooth}
+                        </SelectItem>
+                        <SelectItem value="step">{chartText.step}</SelectItem>
                         <SelectItem value="bar">{chartText.bar}</SelectItem>
                         <SelectItem value="area">{chartText.area}</SelectItem>
+                        <SelectItem value="scatter">
+                          {chartText.scatter}
+                        </SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -722,11 +956,20 @@ export function CustomReportBuilderDialog({
                     </Label>
                     <Select
                       value={series.smoothing}
-                      onValueChange={(value) =>
+                      onValueChange={(value) => {
+                        const next = value as CustomReportSeries['smoothing'];
                         updateSeries(index, {
-                          smoothing: value as CustomReportSeries['smoothing'],
-                        })
-                      }
+                          smoothing: next,
+                          ...(next === 'sma' && series.smoothingWindow == null
+                            ? {
+                                smoothingWindow: CUSTOM_REPORT_SMOOTHING_WINDOW,
+                              }
+                            : {}),
+                          ...(next === 'polynomial' && series.polyOrder == null
+                            ? { polyOrder: CUSTOM_REPORT_DEFAULT_POLY_ORDER }
+                            : {}),
+                        });
+                      }}
                     >
                       <SelectTrigger id={`series-smoothing-${index}`}>
                         <SelectValue />
@@ -737,6 +980,9 @@ export function CustomReportBuilderDialog({
                         </SelectItem>
                         <SelectItem value="sma">{smoothingText.sma}</SelectItem>
                         <SelectItem value="ema">{smoothingText.ema}</SelectItem>
+                        <SelectItem value="polynomial">
+                          {smoothingText.polynomial}
+                        </SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -762,20 +1008,104 @@ export function CustomReportBuilderDialog({
                   <p className="text-sm text-destructive">{rowIdError}</p>
                 )}
 
-                <div className="flex items-center gap-2">
-                  <Checkbox
-                    id={`series-trend-${index}`}
-                    checked={series.trend === true}
-                    onCheckedChange={(checked) =>
-                      updateSeries(index, { trend: checked === true })
-                    }
-                  />
-                  <Label htmlFor={`series-trend-${index}`}>
-                    {t(
-                      'reports.custom.showTrend',
-                      'Draw a straight trend line through this series'
-                    )}
-                  </Label>
+                {series.smoothing === 'sma' && (
+                  <div className="flex items-center gap-3">
+                    <Label
+                      htmlFor={`series-sma-window-${index}`}
+                      className="text-sm"
+                    >
+                      {t(
+                        'reports.custom.smaWindow',
+                        'Points in moving average'
+                      )}
+                    </Label>
+                    <SmaWindowInput
+                      id={`series-sma-window-${index}`}
+                      value={
+                        series.smoothingWindow ?? CUSTOM_REPORT_SMOOTHING_WINDOW
+                      }
+                      onCommit={(smoothingWindow) =>
+                        updateSeries(index, { smoothingWindow })
+                      }
+                    />
+                  </div>
+                )}
+
+                {series.smoothing === 'polynomial' && (
+                  <div className="flex items-center gap-3">
+                    <Label
+                      htmlFor={`series-poly-order-${index}`}
+                      className="text-sm"
+                    >
+                      {t('reports.custom.polyOrder', 'Polynomial order')}
+                    </Label>
+                    <Select
+                      value={String(
+                        series.polyOrder ?? CUSTOM_REPORT_DEFAULT_POLY_ORDER
+                      )}
+                      onValueChange={(value) =>
+                        updateSeries(index, {
+                          polyOrder: Number.parseInt(value, 10),
+                        })
+                      }
+                    >
+                      <SelectTrigger
+                        id={`series-poly-order-${index}`}
+                        className="w-24"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Array.from(
+                          {
+                            length:
+                              CUSTOM_REPORT_MAX_POLY_ORDER -
+                              CUSTOM_REPORT_MIN_POLY_ORDER +
+                              1,
+                          },
+                          (_, offset) => CUSTOM_REPORT_MIN_POLY_ORDER + offset
+                        ).map((order) => (
+                          <SelectItem key={order} value={String(order)}>
+                            {order}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id={`series-trend-${index}`}
+                      checked={series.trend === true}
+                      onCheckedChange={(checked) =>
+                        updateSeries(index, { trend: checked === true })
+                      }
+                    />
+                    <Label htmlFor={`series-trend-${index}`}>
+                      {t(
+                        'reports.custom.showTrend',
+                        'Draw a straight trend line through this series'
+                      )}
+                    </Label>
+                  </div>
+                  {series.chart !== 'bar' && series.chart !== 'scatter' && (
+                    <div className="flex items-center gap-2">
+                      <Checkbox
+                        id={`series-markers-${index}`}
+                        checked={series.showMarkers === true}
+                        onCheckedChange={(checked) =>
+                          updateSeries(index, {
+                            showMarkers: checked === true,
+                          })
+                        }
+                      />
+                      <Label htmlFor={`series-markers-${index}`}>
+                        {t('reports.custom.showMarkers', 'Mark data points')}
+                      </Label>
+                    </div>
+                  )}
                 </div>
 
                 <div
@@ -817,6 +1147,70 @@ export function CustomReportBuilderDialog({
             <Plus className="mr-1 h-4 w-4" />
             {t('reports.custom.addSeries', 'Add a series')}
           </Button>
+
+          <fieldset className="space-y-2 border-t pt-3">
+            <legend className="text-sm font-medium leading-none">
+              {t('reports.custom.alsoShowIn', 'Also show in report tabs')}
+            </legend>
+            <div className="flex flex-wrap gap-x-4 gap-y-2 pt-1">
+              {filterByFeature(
+                CUSTOM_REPORT_PLACEMENTS.map((placement) => ({
+                  placement,
+                  feature: (
+                    {
+                      fasting: 'fasting',
+                      oralCare: 'oralCare',
+                      medications: 'medications',
+                    } as Partial<Record<CustomReportPlacement, FeatureKey>>
+                  )[placement],
+                })),
+                isShown
+              ).map(({ placement }) => {
+                const checked = config.placements?.includes(placement) ?? false;
+                const label = (
+                  {
+                    nutrition: t('reports.nutrientsTab', 'Nutrients'),
+                    measurements: t('reports.measurementsTab', 'Measurements'),
+                    heartRate: t('reports.heartRateTab', 'Heart Rate'),
+                    fasting: t('reports.fasting.insightsTab', 'Fasting'),
+                    oralCare: t('reports.oralCareTab', 'Oral care'),
+                    exercise: t('reports.exerciseProgressTab', 'Exercise'),
+                    sleep: t('reports.sleepTab', 'Sleep'),
+                    stress: t('reports.stressTab', 'Stress'),
+                    medications: t('reports.medicationsTab', 'Medications'),
+                    symptoms: t('reports.symptomsTab', 'Symptoms'),
+                  } satisfies Record<CustomReportPlacement, string>
+                )[placement];
+                return (
+                  <div key={placement} className="flex items-center gap-2">
+                    <Checkbox
+                      id={`report-placement-${placement}`}
+                      checked={checked}
+                      onCheckedChange={(next) => {
+                        setConfig((current) => {
+                          const existing = current.placements ?? [];
+                          const updated: CustomReportPlacement[] =
+                            next === true
+                              ? existing.includes(placement)
+                                ? existing
+                                : [...existing, placement]
+                              : existing.filter((p) => p !== placement);
+                          return {
+                            ...current,
+                            placements:
+                              updated.length > 0 ? updated : undefined,
+                          };
+                        });
+                      }}
+                    />
+                    <Label htmlFor={`report-placement-${placement}`}>
+                      {label}
+                    </Label>
+                  </div>
+                );
+              })}
+            </div>
+          </fieldset>
         </div>
 
         {formError && <p className="text-sm text-destructive">{formError}</p>}

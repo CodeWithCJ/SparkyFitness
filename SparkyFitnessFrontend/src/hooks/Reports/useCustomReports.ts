@@ -18,7 +18,7 @@ import { useAuth } from '@/hooks/useAuth';
 // Saved reports are the signed-in person's own: the server refuses anyone acting on
 // their behalf, so nothing is requested then.
 
-export const useCustomReportList = () => {
+export const useCustomReportList = (enabled = true) => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { isActingOnBehalf } = useActiveUser();
@@ -26,7 +26,7 @@ export const useCustomReportList = () => {
   return useQuery({
     queryKey: reportKeys.customReports(userId),
     queryFn: listCustomReports,
-    enabled: !!userId && !isActingOnBehalf,
+    enabled: !!userId && !isActingOnBehalf && enabled,
     meta: {
       errorMessage: t(
         'reports.custom.loadListFailed',
