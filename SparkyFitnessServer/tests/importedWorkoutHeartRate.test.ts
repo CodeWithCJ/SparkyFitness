@@ -662,7 +662,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
       userId,
       '2026-11-26',
       '2026-11-26',
-      { nowMs: NOW }
+      { nowMs: NOW, waitForLock: true }
     );
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(order).toEqual(['start 2026-11-22']);
@@ -697,6 +697,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
     const passes = ['user-a', 'user-b', 'user-c'].map((user) =>
       attachHeartRateToImportedWorkouts(user, '2026-11-25', '2026-11-25', {
         nowMs: NOW,
+        waitForLock: true,
       })
     );
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -717,7 +718,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
       userId,
       '2026-11-25',
       '2026-11-25',
-      { nowMs: NOW }
+      { nowMs: NOW, waitForLock: true }
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(getImportedSessionsWithoutHeartRate).not.toHaveBeenCalled();
@@ -735,9 +736,53 @@ describe('attachHeartRateToImportedWorkouts', () => {
     await expect(
       attachHeartRateToImportedWorkouts(userId, '2026-11-25', '2026-11-25', {
         nowMs: NOW,
+        waitForLock: true,
       })
     ).resolves.toBe(0);
     expect(getImportedSessionsWithoutHeartRate).not.toHaveBeenCalled();
+  });
+
+  it('skips, without waiting, when another pass holds the lock', async () => {
+    lockState.held.add(LOCK_KEY);
+
+    await expect(
+      attachHeartRateToImportedWorkouts(userId, '2026-11-25', '2026-11-25', {
+        nowMs: NOW,
+      })
+    ).resolves.toBe(0);
+    expect(getSystemClient).toHaveBeenCalledTimes(1);
+    expect(getImportedSessionsWithoutHeartRate).not.toHaveBeenCalled();
+    expect(lockState.released).toEqual([false]);
+  });
+
+  it('skips, without queueing, when both slots are taken', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockImplementation(
+      async () => {
+        await gate;
+        return [];
+      }
+    );
+    const running = ['user-a', 'user-b'].map((user) =>
+      attachHeartRateToImportedWorkouts(user, '2026-11-25', '2026-11-25', {
+        nowMs: NOW,
+      })
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    await expect(
+      attachHeartRateToImportedWorkouts('user-c', '2026-11-25', '2026-11-25', {
+        nowMs: NOW,
+      })
+    ).resolves.toBe(0);
+    expect(getSystemClient).toHaveBeenCalledTimes(2);
+
+    release();
+    await Promise.all(running);
+    expect(lockState.held.size).toBe(0);
   });
 
   it('closes the lock connection when the unlock does not go through', async () => {

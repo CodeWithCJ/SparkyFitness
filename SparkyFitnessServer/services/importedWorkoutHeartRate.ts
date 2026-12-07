@@ -196,9 +196,9 @@ export function sessionWindow(
 const LOCK_RETRY_MS = 250;
 
 /**
- * How long a pass waits for the one before it. A full sync's pass can take a
- * while; a pass that gives up loses nothing, since the next sync or upload of
- * those days fills the same workouts.
+ * How long a waiting pass (`waitForLock`) waits for the one before it. A full
+ * sync's pass can take a while; a pass that gives up loses nothing, since the
+ * next sync or upload of those days fills the same workouts.
  */
 const LOCK_WAIT_MS = 10 * 60_000;
 
@@ -217,6 +217,13 @@ const MAX_LOCKED_PASSES = 2;
 let lockedPasses = 0;
 const slotQueue: (() => void)[] = [];
 
+/** Takes a slot if one is free right now, without queueing. */
+function tryTakeSlot(): boolean {
+  if (lockedPasses >= MAX_LOCKED_PASSES) return false;
+  lockedPasses += 1;
+  return true;
+}
+
 async function takeSlot(): Promise<void> {
   if (lockedPasses < MAX_LOCKED_PASSES) {
     lockedPasses += 1;
@@ -234,19 +241,22 @@ function giveSlot(): void {
 
 /**
  * Runs `pass` while holding the user's session advisory lock, so passes for
- * one user never overlap on any instance. Waits for a pass already running,
- * without holding a connection or a slot meanwhile, and returns null when it
- * gives up or shutdown begins. The lock lives on its own connection, so an
- * instance that dies mid-pass frees it with the connection.
+ * one user never overlap on any instance. Returns null when the pass does not
+ * run. With `wait`, it waits for a free slot and for a pass already running,
+ * without holding a connection or a slot meanwhile, until LOCK_WAIT_MS or
+ * shutdown; without, it tries once. The lock lives on its own connection, so
+ * an instance that dies mid-pass frees it with the connection.
  */
 async function withUserLock(
   userId: string,
-  pass: () => Promise<number>
+  pass: () => Promise<number>,
+  wait: boolean
 ): Promise<number | null> {
   const key = lockKey(userId);
   const giveUpAt = Date.now() + LOCK_WAIT_MS;
   for (;;) {
-    await takeSlot();
+    if (wait) await takeSlot();
+    else if (!tryTakeSlot()) return null;
     try {
       if (isShuttingDown()) return null;
       const client = await getSystemClient();
@@ -284,7 +294,7 @@ async function withUserLock(
     } finally {
       giveSlot();
     }
-    if (isShuttingDown() || Date.now() >= giveUpAt) return null;
+    if (!wait || isShuttingDown() || Date.now() >= giveUpAt) return null;
     await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
   }
 }
@@ -301,6 +311,13 @@ async function withUserLock(
  * passes therefore run one after another under an advisory lock, and each
  * reads what the one before it stored.
  *
+ * A pass tries the lock once and is skipped when another pass holds it or
+ * the instance's slots are taken: the Hevy and Liftosaur syncs await it, and
+ * their manual sync routes reply only then, so waiting would hold the request
+ * open. A skipped pass loses nothing, since the next sync or upload of those
+ * days checks them again. `waitForLock` waits instead (up to LOCK_WAIT_MS),
+ * for the upload's fill, which runs in the background.
+ *
  * `actingUserId` is who the workouts are written as: the delegate whose
  * upload started the pass, so the database checks their own access when the
  * write happens (a grant revoked while the pass waited stops it). Syncs run
@@ -313,16 +330,19 @@ export async function attachHeartRateToImportedWorkouts(
   {
     actingUserId = userId,
     nowMs = Date.now(),
-  }: { actingUserId?: string; nowMs?: number } = {}
+    waitForLock = false,
+  }: { actingUserId?: string; nowMs?: number; waitForLock?: boolean } = {}
 ): Promise<number> {
   try {
-    const attached = await withUserLock(userId, () =>
-      attachOnce(userId, actingUserId, startDate, endDate, nowMs)
+    const attached = await withUserLock(
+      userId,
+      () => attachOnce(userId, actingUserId, startDate, endDate, nowMs),
+      waitForLock
     );
     if (attached === null) {
       log(
         'info',
-        `[importedWorkoutHeartRate] Skipped filling ${startDate} to ${endDate} for user ${userId}: another pass was still running.`
+        `[importedWorkoutHeartRate] Skipped filling ${startDate} to ${endDate} for user ${userId}: another pass was running or no slot was free.`
       );
       return 0;
     }

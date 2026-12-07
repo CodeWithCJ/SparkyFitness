@@ -246,8 +246,10 @@ async function fillImportedWorkoutHeartRate(
       compareDays(sorted[0]!, earliest) < 0 ? earliest : sorted[0]!;
     // Written as the actor, so a delegate's own access is checked at the
     // write, not only here before the pass (which can wait for another).
+    // This runs after the upload has replied, so it may wait for the lock.
     await attachHeartRateToImportedWorkouts(userId, firstDay, lastDay, {
       actingUserId: actorUserId,
+      waitForLock: true,
     });
   } catch (error) {
     log(

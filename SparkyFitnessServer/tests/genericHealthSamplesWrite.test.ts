@@ -194,7 +194,7 @@ describe('POST /api/generic-health/samples', () => {
         'user-1',
         '2026-10-28',
         '2026-10-29',
-        { actingUserId: 'user-1' }
+        { actingUserId: 'user-1', waitForLock: true }
       )
     );
   });
@@ -223,7 +223,7 @@ describe('POST /api/generic-health/samples', () => {
         'user-1',
         '2026-10-28',
         '2026-10-28',
-        { actingUserId: 'delegate-1' }
+        { actingUserId: 'delegate-1', waitForLock: true }
       )
     );
   });
@@ -262,7 +262,7 @@ describe('POST /api/generic-health/samples', () => {
         'user-1',
         '2026-09-28',
         '2026-10-28',
-        { actingUserId: 'user-1' }
+        { actingUserId: 'user-1', waitForLock: true }
       )
     );
   });
