@@ -184,6 +184,10 @@ export function CustomReportChart({
                 />
               );
             }
+            const showDot =
+              series.showMarkers !== undefined
+                ? series.showMarkers
+                : rows.length <= 40;
             if (series.chart === 'area') {
               return (
                 <Area
@@ -191,8 +195,26 @@ export function CustomReportChart({
                   {...common}
                   fill={seriesColor(series.color)}
                   fillOpacity={0.2}
+                  dot={showDot}
                   connectNulls={false}
                   type="monotone"
+                />
+              );
+            }
+            if (series.chart === 'scatter') {
+              return (
+                <Line
+                  key={series.id}
+                  {...common}
+                  stroke="transparent"
+                  strokeWidth={0}
+                  dot={{
+                    r: 3.5,
+                    fill: seriesColor(series.color),
+                    strokeWidth: 0,
+                  }}
+                  activeDot={{ r: 5 }}
+                  connectNulls={false}
                 />
               );
             }
@@ -200,8 +222,15 @@ export function CustomReportChart({
               <Line
                 key={series.id}
                 {...common}
+                type={
+                  series.chart === 'smooth'
+                    ? 'monotone'
+                    : series.chart === 'step'
+                      ? 'stepAfter'
+                      : 'linear'
+                }
                 strokeWidth={2}
-                dot={rows.length <= 40}
+                dot={showDot}
                 connectNulls={false}
               />
             );
