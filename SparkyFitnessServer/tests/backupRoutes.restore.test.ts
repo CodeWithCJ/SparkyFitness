@@ -1,4 +1,12 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'supertest'
 import request from 'supertest';
 import express, { NextFunction, Request, Response } from 'express';
@@ -17,9 +25,10 @@ const env = vi.hoisted(() => {
   );
   const uploads = pathSync.join(root, 'temp_uploads');
   const backups = pathSync.join(root, 'backup');
+  const workspace = pathSync.join(backups, '.tmp');
   fsSync.mkdirSync(backups);
   process.env.SPARKY_FITNESS_CUSTOM_TEMP_DIRECTORY = uploads;
-  return { root, uploads, backups };
+  return { root, uploads, backups, workspace };
 });
 
 const mocks = vi.hoisted(() => ({
@@ -31,6 +40,7 @@ vi.mock('../services/backupService.js', () => ({
   performRestore: mocks.performRestore,
   RestoreInProgressError: class RestoreInProgressError extends Error {},
   BACKUP_DIR: env.backups,
+  BACKUP_TEMP_DIR: env.workspace,
   BACKUP_FILE_PATTERN: /^sparkyfitness_full_backup_[\w.-]+\.tar\.gz$/,
   listBackups: vi.fn(),
 }));
@@ -39,10 +49,12 @@ vi.mock('../services/backupScheduler.js', () => ({
 }));
 vi.mock('../models/backupSettingsRepository.js', () => ({ default: {} }));
 vi.mock('../middleware/authMiddleware', () => ({
-  authenticate: vi.fn((_req: Request, _res: Response, next: NextFunction) =>
-    next()
+  authenticate: vi.fn((req: Request, res: Response, next: NextFunction) =>
+    req.get('Test-Unauthenticated') ? res.sendStatus(401) : next()
   ),
-  isAdmin: vi.fn((_req: Request, _res: Response, next: NextFunction) => next()),
+  isAdmin: vi.fn((req: Request, res: Response, next: NextFunction) =>
+    req.get('Test-Non-Admin') ? res.sendStatus(403) : next()
+  ),
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
@@ -50,6 +62,7 @@ import backupRoutes from '../routes/backupRoutes.js';
 import { RestoreInProgressError } from '../services/backupService.js';
 
 const app = express();
+app.use(express.json());
 app.use('/admin/backup', backupRoutes);
 
 const postRestore = () =>
@@ -85,6 +98,8 @@ beforeEach(() => {
   fs.rmSync(env.backups, { recursive: true, force: true });
   fs.mkdirSync(env.backups);
 });
+
+afterEach(() => vi.restoreAllMocks());
 
 afterAll(() => {
   fs.rmSync(env.root, { recursive: true, force: true });
@@ -151,5 +166,143 @@ describe('POST /admin/backup/restore while another restore runs', () => {
       message: 'Another restore is already running.',
     });
     await expectBackupFolder([]);
+  });
+});
+
+describe('POST /admin/backup/restore-existing', () => {
+  const fileName = 'sparkyfitness_full_backup_manual-copy.tar.gz';
+  const storedPath = path.join(env.backups, fileName);
+  const contents = 'stored backup contents';
+  const restoreStored = (name = fileName) =>
+    request(app)
+      .post('/admin/backup/restore-existing')
+      .send({ fileName: name });
+
+  const expectCleanWorkspace = () =>
+    vi.waitFor(() => expect(fs.readdirSync(env.workspace)).toEqual([]), {
+      timeout: 1000,
+    });
+
+  it('restores the selected archive without removing the original', async () => {
+    fs.writeFileSync(storedPath, contents);
+    mocks.performRestore.mockImplementation(async (archivePath: string) => {
+      expect(archivePath).not.toBe(storedPath);
+      expect(fs.readFileSync(archivePath, 'utf8')).toBe(contents);
+      return { success: true };
+    });
+
+    await restoreStored().expect(200);
+
+    expect(mocks.performRestore).toHaveBeenCalledOnce();
+    expect(fs.readFileSync(storedPath, 'utf8')).toBe(contents);
+    await expectCleanWorkspace();
+  });
+
+  it('reads the pinned archive if retention unlinks the original during restore', async () => {
+    fs.writeFileSync(storedPath, contents);
+    mocks.performRestore.mockImplementation(async (archivePath: string) => {
+      fs.unlinkSync(storedPath);
+      expect(fs.readFileSync(archivePath, 'utf8')).toBe(contents);
+      return { success: true };
+    });
+
+    await restoreStored().expect(200);
+
+    await expectCleanWorkspace();
+  });
+
+  it('copies into the restore workspace when the filesystem disallows hard links', async () => {
+    fs.writeFileSync(storedPath, contents);
+    vi.spyOn(fs.promises, 'link').mockRejectedValueOnce(
+      Object.assign(new Error('link unavailable'), { code: 'EPERM' })
+    );
+    mocks.performRestore.mockImplementation(async (archivePath: string) => {
+      expect(fs.readFileSync(archivePath, 'utf8')).toBe(contents);
+      expect(fs.statSync(archivePath).ino).not.toBe(
+        fs.statSync(storedPath).ino
+      );
+      return { success: true };
+    });
+
+    await restoreStored().expect(200);
+
+    expect(fs.readFileSync(storedPath, 'utf8')).toBe(contents);
+    await expectCleanWorkspace();
+  });
+
+  it('answers 404 and cleans up if retention removes the archive before it is pinned', async () => {
+    fs.writeFileSync(storedPath, contents);
+    const link = fs.promises.link;
+    vi.spyOn(fs.promises, 'link').mockImplementationOnce(async (src, dest) => {
+      fs.unlinkSync(storedPath);
+      return link(src, dest);
+    });
+
+    await restoreStored().expect(404, { message: 'Backup file not found.' });
+
+    expect(mocks.performRestore).not.toHaveBeenCalled();
+    await expectCleanWorkspace();
+  });
+
+  it('rejects an invalid name or a request without a JSON body', async () => {
+    await restoreStored('other-file.tar.gz').expect(400);
+    await request(app)
+      .post('/admin/backup/restore-existing')
+      .type('form')
+      .send({ fileName })
+      .expect(400);
+
+    expect(mocks.performRestore).not.toHaveBeenCalled();
+  });
+
+  it('rejects missing or non-regular archives', async () => {
+    await restoreStored().expect(404);
+    fs.mkdirSync(storedPath);
+    await restoreStored().expect(404);
+    fs.rmdirSync(storedPath);
+    const otherFile = path.join(env.root, 'outside-backup-folder.tar.gz');
+    fs.writeFileSync(otherFile, contents);
+    fs.symlinkSync(otherFile, storedPath);
+    await restoreStored().expect(404);
+
+    expect(mocks.performRestore).not.toHaveBeenCalled();
+  });
+
+  it('requires authentication and admin access', async () => {
+    fs.writeFileSync(storedPath, contents);
+    await restoreStored().set('Test-Unauthenticated', '1').expect(401);
+    await restoreStored().set('Test-Non-Admin', '1').expect(403);
+
+    expect(mocks.performRestore).not.toHaveBeenCalled();
+  });
+
+  it('does not use a symlink as the temporary backup directory', async () => {
+    fs.writeFileSync(storedPath, contents);
+    const otherDirectory = path.join(env.root, 'other-directory');
+    fs.mkdirSync(otherDirectory);
+    fs.symlinkSync(otherDirectory, env.workspace, 'dir');
+
+    await restoreStored().expect(500);
+
+    expect(mocks.performRestore).not.toHaveBeenCalled();
+    expect(fs.readdirSync(otherDirectory)).toEqual([]);
+  });
+
+  it('preserves the stored archive and cleans up after a failed or conflicting restore', async () => {
+    fs.writeFileSync(storedPath, contents);
+    mocks.performRestore
+      .mockResolvedValueOnce({ success: false, error: 'Invalid archive' })
+      .mockRejectedValueOnce(
+        new RestoreInProgressError('Restore in progress.')
+      );
+
+    await restoreStored().expect(500, {
+      message: 'Restore failed.',
+      error: 'Invalid archive',
+    });
+    await restoreStored().expect(409, { message: 'Restore in progress.' });
+
+    expect(fs.readFileSync(storedPath, 'utf8')).toBe(contents);
+    await expectCleanWorkspace();
   });
 });

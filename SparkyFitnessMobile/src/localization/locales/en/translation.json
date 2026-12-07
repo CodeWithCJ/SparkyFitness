@@ -4677,8 +4677,12 @@
   "foodEntryAdd": {
     "queued": "Saved on this phone",
     "queuedMessage": "It uploads when your server can be reached.",
+    "queuedPhotoNotSaved": "The photo was not saved. Add it from the entry once it uploads.",
     "errors": {
+      "entryPhotoNotSaved": "Entry logged, but the photo could not be saved",
       "equivalentsNotSaved": "Some equivalent units could not be saved",
+      "foodPhotoNotSaved": "Photo saved to this entry, but not to the food",
+      "foodPhotosFull": "Photo saved to this entry. The food has no room for more photos.",
       "invalidAmount": "Invalid amount",
       "amountGreaterThanZero": "Amount must be greater than zero.",
       "failedToAddFood": "Failed to add food",
@@ -4716,7 +4720,9 @@
       "mealMakes_other": "meal makes {{formattedCount}} servings",
       "aboutThisFood": "About this food",
       "entryNotes": "Note for this entry",
-      "entryNotesPlaceholder": "Anything specific about this time you ate it"
+      "entryNotesPlaceholder": "Anything specific about this time you ate it",
+      "photo": "Photo",
+      "alsoFoodPhoto": "Also use as this food's photo"
     },
     "pickers": {
       "selectServing": "Select Serving",

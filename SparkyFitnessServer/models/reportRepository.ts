@@ -921,6 +921,13 @@ const ENTRY_DURATION_SQL = `COALESCE(
  * day, length and average heart rate. Synced calorie summaries are not
  * workouts.
  */
+const LIFTING_CATEGORIES = new Set([
+  'strength',
+  'powerlifting',
+  'olympic weightlifting',
+  'strongman',
+]);
+
 async function getTrainingLoadSessions(
   userId: string,
   startDate: string,
@@ -978,7 +985,7 @@ async function getTrainingLoadSessions(
       }) => {
         const durationMinutes = Number(row.duration_minutes);
         const muscular =
-          row.category === 'strength'
+          row.category && LIFTING_CATEGORIES.has(row.category)
             ? muscularLoad(row.sets, durationMinutes)
             : null;
         return {
