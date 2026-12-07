@@ -1,3 +1,4 @@
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import express from 'express';
 import type { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
@@ -1206,11 +1207,19 @@ router.delete(
  *       400:
  *         description: Invalid food id.
  */
+// Opening a food dialog reads this once; a person has no reason to ask for it
+// more than a couple of times a second.
+const lastPortionLimiter = createUserRateLimiter(120, 60 * 1000);
 router.get(
   '/last-portion/:foodId',
   authenticate,
   checkPermissionMiddleware('diary'),
   async (req, res, next) => {
+    const retryAfter = lastPortionLimiter.hit(req.userId);
+    if (retryAfter > 0) {
+      res.set('Retry-After', String(retryAfter));
+      return res.status(429).json({ error: 'Too many requests.' });
+    }
     const foodId = String(req.params.foodId);
     if (
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(

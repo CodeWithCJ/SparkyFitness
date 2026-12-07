@@ -1,4 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { preferencesKeys } from '@/api/keys/settings';
+import { patchUserPreferences } from '@/api/Settings/preferences';
 import {
   DEFAULT_FOOD_QUANTITY_MODE,
   DEFAULT_NUTRIENT_DISPLAY_MODE,
@@ -7,10 +9,8 @@ import {
   type FoodQuantityMode,
   type NutrientDisplayMode,
 } from '@workspace/shared';
-import {
-  preferencesOptions,
-  useUpdatePreferencesMutation,
-} from '@/hooks/Settings/usePreferences';
+import type { DefaultPreferences } from '@/contexts/PreferencesContext';
+import { preferencesOptions } from '@/hooks/Settings/usePreferences';
 
 interface StoredFoodLoggingPreferences {
   default_food_quantity_mode?: unknown;
@@ -25,9 +25,59 @@ interface StoredFoodLoggingPreferences {
  * sent alone, so it never rewrites the rest. A server older than these
  * settings sends none of them and the long-standing behaviour applies.
  */
+type FoodLoggingPatch = Pick<
+  Partial<DefaultPreferences>,
+  | 'default_food_quantity_mode'
+  | 'nutrient_display_mode'
+  | 'default_food_share_public'
+  | 'default_exercise_share_public'
+>;
+
+/**
+ * Saves one setting at a time, in order, changing only that setting on the
+ * server (PUT, never the defaulting upsert). The cache moves at once, so a
+ * second tap reads the first one's result, and a response or a failure touches
+ * only the keys it was about, so an older answer cannot overwrite a newer one.
+ */
+function useSaveFoodLoggingPreference() {
+  const queryClient = useQueryClient();
+  const key = preferencesKeys.user();
+  const only = (source: unknown, keys: string[]) =>
+    Object.fromEntries(
+      keys.map((k) => [k, (source as Record<string, unknown> | null)?.[k]])
+    );
+  return useMutation({
+    scope: { id: 'food-logging-preferences' },
+    mutationFn: (patch: FoodLoggingPatch) => patchUserPreferences(patch),
+    onMutate: async (patch) => {
+      await queryClient.cancelQueries({ queryKey: key });
+      const keys = Object.keys(patch);
+      const before = only(queryClient.getQueryData(key), keys);
+      queryClient.setQueryData(key, (cur: unknown) => ({
+        ...((cur as object | null) ?? {}),
+        ...patch,
+      }));
+      return { before, keys };
+    },
+    onError: (_error, _patch, context) => {
+      if (!context) return;
+      queryClient.setQueryData(key, (cur: unknown) => ({
+        ...((cur as object | null) ?? {}),
+        ...context.before,
+      }));
+    },
+    onSuccess: (data, _patch, context) => {
+      queryClient.setQueryData(key, (cur: unknown) => ({
+        ...((cur as object | null) ?? {}),
+        ...only(data, context?.keys ?? []),
+      }));
+    },
+  });
+}
+
 export function useFoodLoggingPreferences() {
   const { data } = useQuery(preferencesOptions.user());
-  const { mutate } = useUpdatePreferencesMutation();
+  const { mutate } = useSaveFoodLoggingPreference();
   const stored = (data ?? {}) as StoredFoodLoggingPreferences;
 
   const quantityMode =

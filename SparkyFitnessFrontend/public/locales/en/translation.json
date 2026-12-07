@@ -4745,7 +4745,8 @@
       "pausedEarnBack": "Calorie cycling is paused: exercise calories are added back to your goal."
     },
     "left": "left",
-    "tapToChangeView": "Tap to switch between eaten, left and both"
+    "tapToChangeView": "Tap to switch between eaten, left and both",
+    "overTheGoal": "over the goal of {{goal}}{{unit}}"
   },
   "nutrientGoalDirection": {
     "min": "Min",

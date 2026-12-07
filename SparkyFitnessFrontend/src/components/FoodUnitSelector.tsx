@@ -129,6 +129,15 @@ interface FoodUnitSelectorProps {
   showCookedWeight?: boolean;
 }
 
+/** The serving a label names (not the 100 g / 100 ml reference), if any. */
+function labelledServingOf(variants: FoodVariant[]): FoodVariant | undefined {
+  return variants.find(
+    (v) =>
+      Boolean(v.serving_description) &&
+      !(v.serving_size === 100 && ['g', 'ml'].includes(String(v.serving_unit)))
+  );
+}
+
 const FoodUnitSelector = ({
   food,
   open,
@@ -168,13 +177,18 @@ const FoodUnitSelector = ({
 
   // Where the quantity starts (#3929). Editing an entry keeps its own amount.
   const { quantityMode } = useFoodLoggingPreferences();
-  const lastPortionQuery = useLastLoggedPortion(
-    food?.id,
+  // A temporary (not yet saved) food has no history to read.
+  const lastPortionEnabled =
     open &&
-      quantityMode === 'last_used' &&
-      initialQuantity === undefined &&
-      !preserveInitialAmountUnit
-  );
+    quantityMode === 'last_used' &&
+    initialQuantity === undefined &&
+    !preserveInitialAmountUnit &&
+    Boolean(food?.id) &&
+    !food?.id?.startsWith('temp-');
+  const lastPortionQuery = useLastLoggedPortion(food?.id, lastPortionEnabled);
+  // Set once the person types an amount, so a late last-portion answer or a
+  // variants load never replaces it.
+  const quantityEdited = useRef(false);
   const [variants, setVariants] = useState<FoodVariant[]>([]);
   const [selectedVariant, setSelectedVariant] = useState<FoodVariant | null>(
     null
@@ -295,6 +309,7 @@ const FoodUnitSelector = ({
   // "Last used" (#3929): once the last logged amount arrives, start from it.
   useOnChange([lastPortionQuery.data, variants], () => {
     const last = lastPortionQuery.data;
+    if (!lastPortionEnabled || quantityEdited.current) return;
     if (!last || variants.length === 0) return;
     const match =
       variants.find((v) => v.id === last.variant_id) ??
@@ -416,7 +431,17 @@ const FoodUnitSelector = ({
 
         setVariants(combinedVariants);
         const firstCombinedVariant = combinedVariants[0];
-        if (initialVariantId && firstCombinedVariant) {
+        const labelledSaved =
+          quantityMode === 'serving' &&
+          !initialVariantId &&
+          initialQuantity === undefined
+            ? labelledServingOf(combinedVariants)
+            : undefined;
+        if (labelledSaved) {
+          setSelectedVariant(labelledSaved);
+          if (labelledSaved.serving_size)
+            setQuantity(labelledSaved.serving_size);
+        } else if (initialVariantId && firstCombinedVariant) {
           const variantToSelect = combinedVariants.find(
             (v) => v.id === initialVariantId
           );
@@ -478,6 +503,8 @@ const FoodUnitSelector = ({
   }, [
     food,
     queryClient,
+    initialQuantity,
+    quantityMode,
     loggingLevel,
     initialVariantId,
     preserveInitialAmountUnit,
@@ -558,14 +585,7 @@ const FoodUnitSelector = ({
           // first; start from the serving the label names instead, if any.
           const labelledServing =
             quantityMode === 'serving' && !initialVariantId
-              ? allVariants.find(
-                  (v) =>
-                    Boolean(v.serving_description) &&
-                    !(
-                      v.serving_size === 100 &&
-                      ['g', 'ml'].includes(String(v.serving_unit))
-                    )
-                )
+              ? labelledServingOf(allVariants)
               : undefined;
           const selected =
             (initialVariantId &&
@@ -606,6 +626,7 @@ const FoodUnitSelector = ({
     });
     if (open && food) {
       recipeAmount.current = null;
+      quantityEdited.current = false;
       if (food.id && !food.id.startsWith('temp-')) {
         void loadVariantsData();
       }
@@ -898,6 +919,7 @@ const FoodUnitSelector = ({
                           quantity: newQuantity,
                           unit: displayUnit,
                         };
+                      quantityEdited.current = true;
                       setQuantity(newQuantity);
                     }}
                   />
@@ -1384,7 +1406,7 @@ const FoodUnitSelector = ({
                     createFoodVariantMutation.isPending ||
                     recipeMissingCore ||
                     (cookedSectionShown && cookedEnabled && !cookedResult) ||
-                    (preserveInitialAmountUnit &&
+                    ((preserveInitialAmountUnit || quantityMode === 'blank') &&
                       (quantity === undefined ||
                         !Number.isFinite(quantity) ||
                         quantity <= 0)) ||

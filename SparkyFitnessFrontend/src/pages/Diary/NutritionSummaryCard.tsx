@@ -274,7 +274,14 @@ const NutritionSummaryCard = ({
               canShowRemaining && nutrientDisplayMode === 'remaining'
                 ? remaining >= 0
                   ? `${t('diary.left', 'left')} ${t('diary.of', 'of')} ${displayGoal}${unit}`
-                  : `${t('diary.over', 'over')} ${t('diary.of', 'of')} ${displayGoal}${unit}`
+                  : t(
+                      'diary.overTheGoal',
+                      'over the goal of {{goal}}{{unit}}',
+                      {
+                        goal: displayGoal,
+                        unit,
+                      }
+                    )
                 : canShowRemaining && nutrientDisplayMode === 'both'
                   ? remaining >= 0
                     ? `${formatAmount(remaining)}${unit} ${t('diary.left', 'left')} ${t('diary.of', 'of')} ${displayGoal}${unit}`

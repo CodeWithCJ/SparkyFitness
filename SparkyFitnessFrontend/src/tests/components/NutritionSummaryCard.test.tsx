@@ -22,7 +22,15 @@ jest.mock('@/hooks/Settings/useFoodLoggingPreferences', () => ({
 }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (_key: string, defaultValue?: string) => defaultValue ?? _key,
+    t: (
+      _key: string,
+      defaultValue?: string,
+      options?: Record<string, string>
+    ) =>
+      (defaultValue ?? _key).replace(
+        /\{\{(\w+)\}\}/g,
+        (_m, name: string) => options?.[name] ?? ''
+      ),
   }),
 }));
 
@@ -183,7 +191,7 @@ describe('NutritionSummaryCard eaten, left or both (#2792)', () => {
     renderProtein(180, 174);
 
     expect(screen.getByText('6.0g')).toBeInTheDocument();
-    expect(screen.getByText('over of 174.0g')).toBeInTheDocument();
+    expect(screen.getByText('over the goal of 174.0g')).toBeInTheDocument();
   });
 
   it.each([

@@ -191,7 +191,7 @@ describe('FoodUnitSelector', () => {
     food: Food,
     props?: Partial<React.ComponentProps<typeof FoodUnitSelector>>
   ) => {
-    render(
+    const utils = render(
       <FoodUnitSelector
         food={food}
         open={true}
@@ -207,6 +207,7 @@ describe('FoodUnitSelector', () => {
         screen.getByRole('button', { name: /^tsp$/i })
       ).toBeInTheDocument();
     });
+    return utils;
   };
 
   beforeEach(() => {
@@ -238,6 +239,43 @@ describe('FoodUnitSelector', () => {
       await renderSelector(food());
 
       expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('');
+    });
+
+    it('keeps Add disabled until an amount is typed in the empty mode', async () => {
+      mockQuantityMode = 'blank';
+      mockFetchQuery.mockResolvedValue([]);
+      await renderSelector(food());
+
+      const add = screen.getByRole('button', { name: /Add to Meal/i });
+      expect(add).toBeDisabled();
+      fireEvent.change(screen.getByLabelText(/^Quantity$/i), {
+        target: { value: '25' },
+      });
+      expect(add).toBeEnabled();
+    });
+
+    it('does not replace an amount typed before the last amount arrives', async () => {
+      mockQuantityMode = 'last_used';
+      mockFetchQuery.mockResolvedValue([]);
+      const sameFood = food();
+      const { rerender } = await renderSelector(sameFood);
+      fireEvent.change(screen.getByLabelText(/^Quantity$/i), {
+        target: { value: '25' },
+      });
+      mockLastPortion = {
+        quantity: 42,
+        unit: 'g',
+        variant_id: 'default-variant',
+      };
+      rerender(
+        <FoodUnitSelector
+          food={sameFood}
+          open={true}
+          onOpenChange={jest.fn()}
+          onSelect={jest.fn()}
+        />
+      );
+      expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('25');
     });
 
     it('starts from the amount logged last time', async () => {
