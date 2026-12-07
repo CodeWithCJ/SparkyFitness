@@ -628,6 +628,7 @@ router.post('/ai-service-settings/global', async (req, res, next) => {
       model_name,
       chat_tool_profile,
       reasoning_effort,
+      supports_audio_input,
     } = req.body;
     if (!service_name || !service_type) {
       return res
@@ -669,6 +670,7 @@ router.post('/ai-service-settings/global', async (req, res, next) => {
       model_name: model_name || null,
       chat_tool_profile: chat_tool_profile || 'full',
       reasoning_effort: reasoning_effort || 'medium',
+      supports_audio_input: supports_audio_input === true,
     };
     const result =
       await chatRepository.upsertGlobalAiServiceSetting(settingData);
@@ -747,6 +749,7 @@ router.put('/ai-service-settings/global/:id', async (req, res, next) => {
       model_name,
       chat_tool_profile,
       reasoning_effort,
+      supports_audio_input,
     } = req.body;
     // Verify the setting exists and is global
     const existing = await chatRepository.getGlobalAiServiceSettingById(id);
@@ -791,6 +794,10 @@ router.put('/ai-service-settings/global/:id', async (req, res, next) => {
       model_name: model_name || null,
       chat_tool_profile: chat_tool_profile ?? null,
       reasoning_effort: reasoning_effort ?? undefined,
+      supports_audio_input:
+        typeof supports_audio_input === 'boolean'
+          ? supports_audio_input
+          : undefined,
     };
     const result =
       await chatRepository.upsertGlobalAiServiceSetting(settingData);
