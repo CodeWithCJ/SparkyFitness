@@ -1229,6 +1229,7 @@ Actions:
               args.entry_id &&
               (args.quantity !== undefined ||
                 args.unit ||
+                args.entry_time !== undefined ||
                 args.meal_type ||
                 args.meal_type_id)
             ) {

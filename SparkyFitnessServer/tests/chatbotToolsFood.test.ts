@@ -5650,6 +5650,33 @@ describe('update_entry', () => {
     expect(String(result)).toContain('Entry updated');
   });
 
+  it('reads a time-only edit without an action as an update, never a delete', async () => {
+    vi.mocked(foodEntryService.getFoodEntryMealMeta).mockResolvedValue({
+      id: ENTRY_ID,
+      quantity: 1,
+      unit: 'serving',
+      meal_type_id: null,
+      entry_time: '12:00:00',
+    });
+    vi.mocked(foodEntryService.setFoodEntryMealTime).mockResolvedValue({
+      id: ENTRY_ID,
+      meal_type_id: MEAL_TYPE_ID,
+    });
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        entry_id: ENTRY_ID,
+        entry_type: 'food_entry_meal',
+        entry_time: '13:15',
+      },
+      opts
+    );
+
+    expect(foodEntryService.deleteFoodEntryMeal).not.toHaveBeenCalled();
+    expect(foodEntryService.setFoodEntryMealTime).toHaveBeenCalled();
+    expect(String(result)).toContain('Entry updated');
+  });
+
   it('changes meal type and time together in one metadata update', async () => {
     vi.mocked(mealTypeRepository.getMealTypeById).mockResolvedValue({
       id: MEAL_TYPE_ID,
