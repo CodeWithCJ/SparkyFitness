@@ -607,6 +607,16 @@ async function updateFoodEntry(
   try {
     if (shouldSyncParent) {
       await client.query('BEGIN');
+      // Lock the parent meal before any component row to match the
+      // parent-to-component lock order in foodEntryMealRepository.
+      await client.query(
+        `SELECT id
+         FROM food_entry_meals
+         WHERE id = (SELECT food_entry_meal_id FROM food_entries WHERE id = $1)
+           AND user_id = $2
+         FOR UPDATE`,
+        [entryId, userId]
+      );
     }
     const result = await client.query(
       `UPDATE food_entries SET

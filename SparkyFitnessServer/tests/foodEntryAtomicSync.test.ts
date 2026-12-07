@@ -75,10 +75,11 @@ describe('foodEntry.updateFoodEntry atomic parent meal sync', () => {
     expect(updated).toEqual({ id: ENTRY_ID, food_entry_meal_id: MEAL_ID });
     const sqls = mockQuery.mock.calls.map((c) => String(c[0]));
     expect(sqls[0]).toBe('BEGIN');
-    expect(sqls[1]).toContain('UPDATE food_entries SET');
-    expect(sqls[2]).toContain('UPDATE food_entry_meals');
-    expect(sqls[3]).toContain('WHERE food_entry_meal_id = $4');
-    expect(sqls[4]).toBe('COMMIT');
+    expect(sqls[1]).toContain('FOR UPDATE');
+    expect(sqls[2]).toContain('UPDATE food_entries SET');
+    expect(sqls[3]).toContain('UPDATE food_entry_meals');
+    expect(sqls[4]).toContain('WHERE food_entry_meal_id = $4');
+    expect(sqls[5]).toBe('COMMIT');
     expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 
