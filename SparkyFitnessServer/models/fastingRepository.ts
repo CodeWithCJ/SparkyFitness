@@ -297,7 +297,7 @@ async function endFast(
     setParts.push('updated_at = NOW()');
     const whereIdPos = idx++;
     const whereUserPos = idx++;
-    const query = `UPDATE fasting_logs SET ${setParts.join(', ')} WHERE id = $${whereIdPos} AND user_id = $${whereUserPos} RETURNING *`;
+    const query = `UPDATE fasting_logs SET ${setParts.join(', ')} WHERE id = $${whereIdPos} AND user_id = $${whereUserPos} AND status = 'ACTIVE' RETURNING *`;
     values.push(id, userId);
     const result = await client.query(query, values);
     return result.rows[0];
@@ -308,8 +308,8 @@ async function endFast(
   }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function getFastingById(id: any, userId: any) {
-  const client = await getClient(userId);
+async function getFastingById(id: any, userId: any, dbClient?: PoolClient) {
+  const client = dbClient ?? (await getClient(userId));
   try {
     const result = await client.query(
       'SELECT * FROM fasting_logs WHERE id = $1 AND user_id = $2 LIMIT 1',
@@ -317,7 +317,9 @@ async function getFastingById(id: any, userId: any) {
     );
     return result.rows[0];
   } finally {
-    client.release();
+    if (!dbClient) {
+      client.release();
+    }
   }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -372,8 +374,13 @@ export interface FastUpdate extends FastingOutcomeFields {
   fasting_type?: string | null;
 }
 
-async function updateFast(id: string, userId: string, updates: FastUpdate) {
-  const client = await getClient(userId);
+async function updateFast(
+  id: string,
+  userId: string,
+  updates: FastUpdate,
+  dbClient?: PoolClient
+) {
+  const client = dbClient ?? (await getClient(userId));
   try {
     const {
       start_time,
@@ -428,7 +435,9 @@ async function updateFast(id: string, userId: string, updates: FastUpdate) {
     const result = await client.query(query, values);
     return result.rows[0];
   } finally {
-    client.release();
+    if (!dbClient) {
+      client.release();
+    }
   }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -521,7 +530,28 @@ export { createFastingLog };
 export { FASTING_LOG_CLIENT_ID_INDEX };
 export { findFastingLogByClientId };
 export { createCompletedFast };
-export { createManualFast };
+async function withUserLock<T>(
+  userId: string,
+  fn: (client: PoolClient) => Promise<T>
+): Promise<T> {
+  const client = await getClient(userId);
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `sync_auto_fasts:${userId}`,
+    ]);
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export { createManualFast, withUserLock };
 export { findFastNearStartTime, hasOverlappingFast };
 export { endFast };
 export { getFastingById };
@@ -538,6 +568,7 @@ export default {
   findFastingLogByClientId,
   createCompletedFast,
   createManualFast,
+  withUserLock,
   findFastNearStartTime,
   hasOverlappingFast,
   endFast,

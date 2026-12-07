@@ -408,74 +408,147 @@ router.post('/end', async (req, res) => {
       const targetEnd = target_end_time || activeAuto?.target_end_time || null;
       const fastingType = fasting_type || activeAuto?.fasting_type || '16:8';
 
-      // A fast starting nearby is this one (handled below). With none, one that
-      // covers part of the period, added by hand say, must not be doubled.
-      const nearby = await fastingRepository.findFastNearStartTime(
-        userId,
-        new Date(startUsed),
-        60
-      );
-      if (
-        !nearby &&
-        (await fastingRepository.hasOverlappingFast(
-          userId,
-          startUsed,
-          end_time
-        ))
-      ) {
-        return res
-          .status(409)
-          .json({ error: 'Another fast already covers part of this time.' });
-      }
+      const runLocked = fastingRepository.withUserLock
+        ? <T>(
+            fn: (
+              dbClient?: Parameters<
+                typeof fastingRepository.hasOverlappingFast
+              >[3]
+            ) => Promise<T>
+          ) => fastingRepository.withUserLock(userId, fn)
+        : <T>(
+            fn: (
+              dbClient?: Parameters<
+                typeof fastingRepository.hasOverlappingFast
+              >[3]
+            ) => Promise<T>
+          ) => fn(undefined);
 
-      const completed = outcomeFields
-        ? await fastingRepository.createCompletedFast(
+      const outcomeResult = await runLocked(async (dbClient) => {
+        // A fast starting nearby is this one (handled below). With none, one
+        // that covers part of the period, added by hand say, must not be
+        // doubled.
+        const nearby = await fastingRepository.findFastNearStartTime(
+          userId,
+          new Date(startUsed),
+          60,
+          ...(dbClient ? ([dbClient] as const) : [])
+        );
+        if (
+          !nearby &&
+          (await fastingRepository.hasOverlappingFast(
             userId,
             startUsed,
             end_time,
-            targetEnd,
-            durationMinutes,
-            fastingType,
-            undefined,
-            outcomeFields
-          )
-        : await fastingRepository.createCompletedFast(
-            userId,
-            startUsed,
-            end_time,
-            targetEnd,
-            durationMinutes,
-            fastingType
-          );
-      // Nothing was inserted: find the fast that stood in the way, and refuse
-      // before anything is written if the request cannot be honoured.
-      // Read again when the first look found nothing: the insert can lose to a
-      // copy of this request that got there first.
-      const existing = completed
-        ? null
-        : (nearby ??
-          (await fastingRepository.findFastNearStartTime(
-            userId,
-            new Date(startUsed),
-            60
-          )));
-      if (existing?.status === 'CANCELLED') {
+            ...(dbClient ? ([dbClient] as const) : [])
+          ))
+        ) {
+          return {
+            status: 409 as const,
+            error: 'Another fast already covers part of this time.',
+          };
+        }
+
+        const completed = dbClient
+          ? await fastingRepository.createCompletedFast(
+              userId,
+              startUsed,
+              end_time,
+              targetEnd,
+              durationMinutes,
+              fastingType,
+              dbClient,
+              ...(outcomeFields ? ([outcomeFields] as const) : [])
+            )
+          : outcomeFields
+            ? await fastingRepository.createCompletedFast(
+                userId,
+                startUsed,
+                end_time,
+                targetEnd,
+                durationMinutes,
+                fastingType,
+                undefined,
+                outcomeFields
+              )
+            : await fastingRepository.createCompletedFast(
+                userId,
+                startUsed,
+                end_time,
+                targetEnd,
+                durationMinutes,
+                fastingType
+              );
+        // Nothing was inserted: re-read the fast that stood in the way so we
+        // observe its current status (e.g. if auto-sync just completed it).
+        const existing = completed
+          ? null
+          : await fastingRepository.findFastNearStartTime(
+              userId,
+              new Date(startUsed),
+              60,
+              ...(dbClient ? ([dbClient] as const) : [])
+            );
+        if (existing?.status === 'CANCELLED') {
+          return {
+            status: 409 as const,
+            error: 'This fast was cancelled and cannot be ended.',
+          };
+        }
+        // Answers belong to this fast only: another one that merely starts
+        // nearby is not overwritten, and the person is told they were not
+        // saved.
+        const sameFast =
+          existing !== null &&
+          existing !== undefined &&
+          Math.abs(new Date(existing.start_time).getTime() - startTimeMs) <=
+            60_000;
+        if (existing?.status === 'COMPLETED' && outcomeFields && !sameFast) {
+          return {
+            status: 409 as const,
+            error:
+              'Another fast already covers this time, so these answers were not saved.',
+          };
+        }
+
+        let resultFast = completed;
+        if (!resultFast && existing) {
+          if (existing.status === 'ACTIVE') {
+            resultFast = await fastingRepository.endFast(
+              existing.id,
+              userId,
+              end_time,
+              durationMinutes,
+              undefined,
+              dbClient,
+              outcomeFields
+            );
+          }
+          if (!resultFast) {
+            // Already completed (auto-calculation may have ended it first):
+            // keep its synced times, but do not lose the answers just given.
+            if (outcomeFields) {
+              await fastingRepository.updateFast(
+                existing.id,
+                userId,
+                outcomeFields,
+                ...(dbClient ? ([dbClient] as const) : [])
+              );
+            }
+            resultFast = await fastingRepository.getFastingById(
+              existing.id,
+              userId,
+              ...(dbClient ? ([dbClient] as const) : [])
+            );
+          }
+        }
+        return { status: 200 as const, resultFast };
+      });
+
+      if (outcomeResult.status !== 200) {
         return res
-          .status(409)
-          .json({ error: 'This fast was cancelled and cannot be ended.' });
-      }
-      // Answers belong to this fast only: another one that merely starts nearby
-      // is not overwritten, and the person is told they were not saved.
-      const sameFast =
-        existing !== null &&
-        existing !== undefined &&
-        Math.abs(new Date(existing.start_time).getTime() - startTimeMs) <=
-          60_000;
-      if (existing?.status === 'COMPLETED' && outcomeFields && !sameFast) {
-        return res.status(409).json({
-          error:
-            'Another fast already covers this time, so these answers were not saved.',
-        });
+          .status(outcomeResult.status)
+          .json({ error: outcomeResult.error });
       }
       // A retried end finds the fast already recorded; the mood write is keyed
       // on the end time, so it is still made once and only once.
@@ -485,35 +558,7 @@ router.post('/end', async (req, res) => {
         mood?.notes,
         end_time
       );
-      let resultFast = completed;
-      if (!resultFast && existing) {
-        if (existing.status === 'ACTIVE') {
-          resultFast = await fastingRepository.endFast(
-            existing.id,
-            userId,
-            end_time,
-            durationMinutes,
-            undefined,
-            undefined,
-            outcomeFields
-          );
-        } else {
-          // Already completed (auto-calculation may have ended it first): keep
-          // its synced times, but do not lose the answers just given.
-          if (outcomeFields) {
-            await fastingRepository.updateFast(
-              existing.id,
-              userId,
-              outcomeFields
-            );
-          }
-          resultFast = await fastingRepository.getFastingById(
-            existing.id,
-            userId
-          );
-        }
-      }
-      return res.json(resultFast);
+      return res.json(outcomeResult.resultFast);
     }
 
     const fast = await fastingRepository.getFastingById(id, userId);

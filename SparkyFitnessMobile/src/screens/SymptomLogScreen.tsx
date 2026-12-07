@@ -371,7 +371,13 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       }
     }
 
-    const effectiveDate = existingEntry?.entry_date ?? targetDate;
+    // When opened on a future diary day, the untouched picker displays today's
+    // moment (`openedAt`), so keep `entry_date` on `openedOn` to match it.
+    const effectiveDate =
+      existingEntry?.entry_date ??
+      (!isEpisodic && !loggedAt && targetDate > openedOn
+        ? openedOn
+        : targetDate);
     const payload: CreateSymptomEntryBody = {
       symptom_name_snapshot:
         !existingEntry && selectedChoice

@@ -33,7 +33,9 @@ export const LanguageSelect = ({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const languages = useMemo(() => getSupportedLanguages(), []);
 
@@ -51,8 +53,36 @@ export const LanguageSelect = ({
 
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
-    if (!nextOpen) {
+    if (nextOpen) {
+      setActiveIndex(0);
+    } else {
       setSearch('');
+    }
+  };
+
+  const selectLanguage = (langCode: string) => {
+    onValueChange(langCode);
+    handleOpenChange(false);
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (filtered.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const next = Math.min(activeIndex + 1, filtered.length - 1);
+      setActiveIndex(next);
+      optionRefs.current[next]?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const prev = Math.max(activeIndex - 1, 0);
+      setActiveIndex(prev);
+      optionRefs.current[prev]?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') {
+      const selected = filtered[activeIndex];
+      if (selected) {
+        e.preventDefault();
+        selectLanguage(selected);
+      }
     }
   };
 
@@ -86,7 +116,11 @@ export const LanguageSelect = ({
               'Search languages...'
             )}
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setActiveIndex(0);
+            }}
+            onKeyDown={handleSearchKeyDown}
             className="h-8"
           />
         </div>
@@ -96,18 +130,20 @@ export const LanguageSelect = ({
               {t('settings.preferences.noLanguageFound', 'No language found.')}
             </div>
           ) : (
-            filtered.map((langCode) => (
+            filtered.map((langCode, index) => (
               <button
                 key={langCode}
+                ref={(el) => {
+                  optionRefs.current[index] = el;
+                }}
                 type="button"
                 className={cn(
-                  'relative flex w-full cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none hover:bg-accent hover:text-accent-foreground',
+                  'relative flex w-full cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                  index === activeIndex &&
+                    'bg-accent/70 text-accent-foreground',
                   value === langCode && 'bg-accent text-accent-foreground'
                 )}
-                onClick={() => {
-                  onValueChange(langCode);
-                  handleOpenChange(false);
-                }}
+                onClick={() => selectLanguage(langCode)}
               >
                 <Check
                   className={cn(

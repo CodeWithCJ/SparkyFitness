@@ -39,6 +39,9 @@ describe('Fasting Routes', () => {
     // Each case sets what these find; none may leak into the next.
     vi.mocked(fastingRepository.findFastNearStartTime).mockReset();
     vi.mocked(fastingRepository.hasOverlappingFast).mockReset();
+    vi.mocked(fastingRepository.withUserLock).mockImplementation(
+      (_userId, fn) => fn(undefined as any)
+    );
     vi.clearAllMocks();
   });
 
