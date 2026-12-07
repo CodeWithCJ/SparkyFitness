@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Alert,
@@ -127,6 +135,10 @@ import { useLiveCoachingSignals } from '../hooks/useLiveCoachingSignals';
 import { FocusLogLockContext } from '../components/focusLogLock';
 import type { RootStackScreenProps } from '../types/navigation';
 
+const ActiveWorkoutVideo = lazy(
+  () => import('../components/ActiveWorkoutVideo')
+);
+
 type Props = RootStackScreenProps<'ActiveWorkout'>;
 
 /** Breathing room kept between the sets and the floating focus rest card. */
@@ -139,6 +151,17 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   const railBeside = useVerticalBar();
   const session = useActiveWorkoutStore((s) => s.session);
   const sessionId = useActiveWorkoutStore((s) => s.sessionId);
+  const videoUrl = useActiveWorkoutStore((s) => s.videoUrl);
+  const exerciseConfigs = useActiveWorkoutStore((s) => s.exerciseConfigs);
+  const videoExercises = useMemo(
+    () =>
+      (session?.exercises ?? []).map((entry) => ({
+        ...exerciseConfigs[String(entry.id)],
+        id: String(entry.id),
+        name: entry.exercise_snapshot?.name ?? '',
+      })),
+    [session, exerciseConfigs]
+  );
   const sourcePresetId = useActiveWorkoutStore((s) => s.sourcePresetId);
   const sourceServerConfigId = useActiveWorkoutStore(
     (s) => s.sourceServerConfigId
@@ -152,7 +175,6 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   const previousSessionSets = useActiveWorkoutStore(
     (s) => s.previousSessionSets
   );
-  const exerciseConfigs = useActiveWorkoutStore((s) => s.exerciseConfigs);
   const coachingSignals = useActiveWorkoutStore((s) => s.coachingSignals);
   const declinedAdaptive = useActiveWorkoutStore((s) => s.declinedAdaptive);
   // Only the rest state's transitions reach the screen; the countdown itself
@@ -175,7 +197,10 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   const { getImageSource } = useExerciseImageSource();
 
   const workoutFormat = useActiveWorkoutStore((s) => s.workoutFormat);
-  useActiveWorkoutIntervalLifecycle(workoutFormat, guidedWorkoutEnabled);
+  useActiveWorkoutIntervalLifecycle(
+    videoUrl ? 'standard' : workoutFormat,
+    guidedWorkoutEnabled && !videoUrl
+  );
 
   const showFocusNowBanner = useAppPreferencesStore((s) => s.focusNowBanner);
   // The one-exercise view is the only layout. Guided mode and the interval
@@ -183,7 +208,9 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   // themselves, so the hold screen and the post-set effort / PR flow, which
   // belong to a plain standard workout, stay off for them.
   const standardFocus =
-    (workoutFormat ?? 'standard') === 'standard' && !guidedWorkoutEnabled;
+    (workoutFormat ?? 'standard') === 'standard' &&
+    !guidedWorkoutEnabled &&
+    !videoUrl;
   // A standard-format rest that is running blocks logging a new set (the
   // interval formats and guided mode own their rest and never lock).
   const logLocked = restState !== 'ready' && standardFocus;
@@ -951,14 +978,36 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
 
   const durationSheetRef = useRef<WorkoutDurationSheetRef>(null);
   const openMenuRef = useRef<(() => void) | null>(null);
-  const { handleConfirmEnd, handleDurationSave } = useActiveWorkoutFinish({
-    navigation,
-    session,
-    completedSetIds,
-    flush,
-    durationSheetRef,
-    safeGoBack,
-  });
+  const { handleConfirmEnd, handleDurationSave, handleFinish } =
+    useActiveWorkoutFinish({
+      navigation,
+      session,
+      completedSetIds,
+      flush,
+      durationSheetRef,
+      safeGoBack,
+    });
+
+  const handleVideoComplete = useCallback(
+    (exerciseIds: readonly string[], ended: boolean) => {
+      useActiveWorkoutStore.getState().completeVideoExercises(exerciseIds);
+      const current = useActiveWorkoutStore.getState();
+      if (
+        ended &&
+        current.session?.exercises.some(
+          (entry) =>
+            current.exerciseConfigs[String(entry.id)]?.video_start_seconds !=
+              null &&
+            entry.sets.some(
+              (set) => current.completedSetIds[String(set.id)] != null
+            )
+        )
+      ) {
+        void handleFinish();
+      }
+    },
+    [handleFinish]
+  );
 
   // Everything handed to a memoized child below is kept stable here, so a
   // screen render that changes nothing for that child (a cell gaining focus,
@@ -1018,7 +1067,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   });
   // The focus view logs a set (or starts a hold) from the active-set card, so
   // its bar only shows while a rest runs.
-  const restBarVisible = restRunning && hold.phase === 'idle';
+  const restBarVisible = restRunning && !videoUrl && hold.phase === 'idle';
   // The focus view's rest card floats over the bottom of the page, so the
   // scroll content keeps its height clear while it shows. It hides behind the
   // keyboard, whose bar carries the rest controls instead.
@@ -1033,6 +1082,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   const keyboardUp = useKeyboardState((state) => state.isVisible);
   const focusRestOverlay =
     restRunning &&
+    !videoUrl &&
     !(focusedSetKey != null && keyboardUp) &&
     (workoutFormat ?? 'standard') === 'standard';
   const scrollContentStyle = useMemo(() => {
@@ -1105,7 +1155,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
             number: activeSetDescription.setNumber,
           });
   const focusNowBanner =
-    showFocusNowBanner && activeSetDescription != null
+    showFocusNowBanner && !videoUrl && activeSetDescription != null
       ? {
           exerciseName: activeSetDescription.exerciseName,
           setNumber: activeSetDescription.setNumber,
@@ -1393,6 +1443,22 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       </View>
 
       <View className="flex-1">
+        {videoUrl && (
+          <View
+            className="px-3 pt-2"
+            style={railBeside ? railContentStyle : undefined}
+          >
+            <Suspense fallback={null}>
+              <ActiveWorkoutVideo
+                key={sessionId}
+                url={videoUrl}
+                exercises={videoExercises}
+                isFocused={isFocused}
+                onComplete={handleVideoComplete}
+              />
+            </Suspense>
+          </View>
+        )}
         <FocusLogLockContext.Provider value={logLocked}>
           <ActiveWorkoutFocusView
             scrollRef={scrollRef}
@@ -1440,10 +1506,14 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
             onActivateSet={handleActivateSet}
             onRegisterAccessoryHandle={handleRegisterAccessoryHandle}
             topSlot={
-              <ActiveWorkoutIntervalHud getImageSource={getImageSource} />
+              !videoUrl && (
+                <ActiveWorkoutIntervalHud getImageSource={getImageSource} />
+              )
             }
             guidedCard={
-              guidedWorkoutEnabled && workoutFormat === 'standard' ? (
+              guidedWorkoutEnabled &&
+              !videoUrl &&
+              workoutFormat === 'standard' ? (
                 <ActiveWorkoutGuidedCard
                   getImageSource={getImageSource}
                   onCompleteSet={handleCompleteSet}

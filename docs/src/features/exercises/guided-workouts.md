@@ -8,14 +8,14 @@ Guided mode is **off by default**. With it off, workouts look and sound exactly 
 
 ## Turning it on
 
-| Where | How |
-| :--- | :--- |
+| Where          | How                                                             |
+| :------------- | :-------------------------------------------------------------- |
 | **Mobile app** | Settings → Workout Settings → **Guided workouts** → Guided mode |
-| **Web** | Settings → Wellness → **Guided workouts** → Guided mode |
+| **Web**        | Settings → Wellness → **Guided workouts** → Guided mode         |
 
 Once guided mode is on, you can also choose:
 
-- **Voice**: any voice installed on the device or browser. The list shows voices for your app language first. *Device default* / *Browser default* follows your app language.
+- **Voice**: any voice installed on the device or browser. The list shows voices for your app language first. _Device default_ / _Browser default_ follows your app language.
 - **Speech rate**: 0.5× to 2.0×, in steps of 0.25.
 - **Get-ready countdown**: 3 to 15 seconds (default 5).
 - **Test voice**: plays a sample with your current choices.
@@ -28,12 +28,12 @@ These settings are stored on each device and browser separately, because the ins
 
 A **guided card** sits at the top of the live workout, above the normal set list. The list stays fully editable, so you can still change weights, reps, and rest times.
 
-1. **Get ready.** At the start of the workout you hear *"Get ready. Starting Push-up."* while a countdown runs, with beeps at 3-2-1.
-2. **Each set is announced**, for example *"Push-up. 12 reps."* or *"Plank. 45 seconds."*. On the first set of each exercise, every instruction line from the exercise library is read while you work.
-3. **Rep-based sets** show a large **DONE — NEXT** button. Tap it when you're done: the set is logged, the rest timer starts, and you hear *"Rest. 90 seconds. Next: Squat."*
-4. **Timed sets** (holds, planks, cardio blocks) get their own get-ready countdown. Then the timer starts by itself, you hear *"Halfway"* on sets of 10 seconds or longer, the 3-2-1 beeps play, and the set logs itself when time is up. The target duration is what gets recorded.
+1. **Get ready.** At the start of the workout you hear _"Get ready. Starting Push-up."_ while a countdown runs, with beeps at 3-2-1.
+2. **Each set is announced**, for example _"Push-up. 12 reps."_ or _"Plank. 45 seconds."_. On the first set of each exercise, every instruction line from the exercise library is read while you work.
+3. **Rep-based sets** show a large **DONE — NEXT** button. Tap it when you're done: the set is logged, the rest timer starts, and you hear _"Rest. 90 seconds. Next: Squat."_
+4. **Timed sets** (holds, planks, cardio blocks) get their own get-ready countdown. Then the timer starts by itself, you hear _"Halfway"_ on sets of 10 seconds or longer, the 3-2-1 beeps play, and the set logs itself when time is up. The target duration is what gets recorded.
 5. **When the rest ends**, the next set is announced and the cycle repeats.
-6. **At the end** you hear *"Workout complete."*
+6. **At the end** you hear _"Workout complete."_
 
 The card shows the exercise image, current set details, target information, and on-screen captions. Exercises with several library images (usually a start and an end position) flip between them every second as a movement demo; animated GIFs play as they are.
 
@@ -49,9 +49,9 @@ The card shows the exercise image, current set details, target information, and 
 For **Tabata, EMOM, AMRAP, For Time and custom interval** workouts, the interval clock and its chimes stay exactly as they are (see [Interval & WOD Workouts](./interval-wod-workouts.md)). Guided mode adds:
 
 - the exercise name spoken at the start of each work interval, with its target
-- *"Rest"* followed by the next exercise when it changes
+- _"Rest"_ followed by the next exercise when it changes
 - the current or upcoming exercise's name and image in the interval HUD
-- *"Workout complete"* when the clock runs out
+- _"Workout complete"_ when the clock runs out
 
 On mobile, the existing 5-second interval lead-in also announces the first exercise.
 
@@ -75,3 +75,11 @@ When you finish a workout on the web, a summary shows how long it took, the calo
 ## Languages
 
 Everything guided mode says (apart from the exercise instructions, which are read as written in your exercise library) goes through the app's translations and follows your app language. Choose a voice that matches that language for the best pronunciation.
+
+## Follow along with a video
+
+In the workout preset editor, add a direct link to a video file, such as a self-hosted MP4. For each exercise you want to sync, enter the start and end positions in seconds from the beginning of the video. Leave space between exercises for breaks or instructions. The video position replaces the preset’s interval or rest clock while following a video. The video link and timings follow the sharing settings of the preset.
+
+Start the preset and select **Load video**. The current exercise, remaining time, next exercise, and workout progress follow the video position. Pausing freezes the countdown. Seeking moves the display to the new position. An exercise is marked complete once its full segment has played, including if you go back and play a section you skipped.
+
+When the video ends, the workout saves the completed exercises. You can also finish early to save your progress or log sets manually. Use a video format your device can play. Use HTTPS for self-hosted videos if you use the mobile app or access your SparkyFitness site over HTTPS. Video playback requires access to the video host.
