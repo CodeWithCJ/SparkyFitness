@@ -48,8 +48,12 @@ vi.mock('undici', () => {
   const Dispatcher1Wrapper = vi.fn(function (inner: unknown) {
     return inner;
   });
+  const EnvHttpProxyAgent = vi.fn(function () {
+    return { destroy: vi.fn(), proxied: true };
+  });
   return {
-    default: { Agent, buildConnector, Dispatcher1Wrapper },
+    default: { Agent, buildConnector, Dispatcher1Wrapper, EnvHttpProxyAgent },
+    EnvHttpProxyAgent,
     Agent,
     buildConnector,
     Dispatcher1Wrapper,
@@ -2255,6 +2259,44 @@ describe('dispatchAiRequest — default request timeout', () => {
       baseRequest({ provider: makeProvider({ service_type: 'openai' }) })
     );
     expect(fetchMock.mock.calls[0]![1]).not.toHaveProperty('dispatcher');
+  });
+
+  it('uses a proxy-aware dispatcher when the server routes through a proxy', async () => {
+    vi.stubEnv('HTTPS_PROXY', 'http://proxy.example.test:3128');
+    try {
+      const fetchMock = mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+      await dispatchAiRequest(
+        baseRequest({
+          provider: makeProvider({
+            service_type: 'openai',
+            request_timeout_seconds: 600,
+          }),
+        })
+      );
+      expect(fetchMock.mock.calls[0]![1]).toMatchObject({
+        dispatcher: { proxied: true },
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('reports a deadline reached while reading the answer as a timeout', async () => {
+    const aborted = Object.assign(new Error('aborted'), {
+      name: 'TimeoutError',
+    });
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw aborted;
+      },
+    }) as typeof global.fetch;
+
+    const result = await dispatchAiRequest(
+      baseRequest({ provider: makeProvider({ service_type: 'openai' }) })
+    );
+    expect(result).toMatchObject({ ok: false, category: 'timeout' });
   });
 
   it('bounds the whole Ollama request, not only its waits', async () => {

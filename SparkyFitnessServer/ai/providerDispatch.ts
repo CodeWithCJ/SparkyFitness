@@ -1161,12 +1161,24 @@ function isImageSizeOrPatchLimitError(status: number, body: string): boolean {
   );
 }
 
+/** The names an expired deadline surfaces as, on the request or while reading. */
+function isTimeoutFailure(error: unknown): boolean {
+  const name = (error as { name?: string } | null)?.name;
+  return (
+    name === 'TimeoutError' ||
+    name === 'AbortError' ||
+    name === 'HeadersTimeoutError' ||
+    name === 'BodyTimeoutError'
+  );
+}
+
 async function readResponse(response: Response): Promise<HttpOutcome> {
   if (!response.ok) {
     let body = '';
     try {
       body = await response.text();
-    } catch {
+    } catch (error) {
+      if (isTimeoutFailure(error)) return { error: timeoutError() };
       // best-effort; body stays empty
     }
     // A 400 naming a request parameter is otherwise surfaced as raw JSON the
@@ -1204,7 +1216,8 @@ async function readResponse(response: Response): Promise<HttpOutcome> {
   }
   try {
     return { data: await response.json() };
-  } catch {
+  } catch (error) {
+    if (isTimeoutFailure(error)) return { error: timeoutError() };
     return {
       error: {
         ok: false,
