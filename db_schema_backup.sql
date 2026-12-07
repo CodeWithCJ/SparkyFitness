@@ -5073,7 +5073,9 @@ CREATE TABLE public.sleep_entries (
     created_by_user_id uuid,
     updated_by_user_id uuid,
     record_timezone text,
-    record_utc_offset_minutes integer
+    record_utc_offset_minutes integer,
+    sparky_sleep_score numeric(5,2),
+    CONSTRAINT sleep_entries_sparky_sleep_score_check CHECK (((sparky_sleep_score IS NULL) OR ((sparky_sleep_score >= (0)::numeric) AND (sparky_sleep_score <= (100)::numeric))))
 );
 
 
@@ -9697,6 +9699,13 @@ CREATE INDEX idx_shoes_user_status ON public.shoes USING btree (user_id, status)
 --
 
 CREATE INDEX idx_sleep_entries_entry_date ON public.sleep_entries USING btree (entry_date);
+
+
+--
+-- Name: idx_sleep_entries_unscored; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_sleep_entries_unscored ON public.sleep_entries USING btree (user_id, entry_date) WHERE ((sparky_sleep_score IS NULL) AND (time_asleep_in_seconds > 0));
 
 
 --
