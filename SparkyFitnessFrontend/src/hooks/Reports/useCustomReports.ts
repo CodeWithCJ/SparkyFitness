@@ -13,18 +13,15 @@ import {
 import { HttpApiError } from '@/api/api';
 import { reportKeys } from '@/api/keys/reports';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
-import { useAuth } from '@/hooks/useAuth';
 
 // Saved reports are the signed-in person's own: the server refuses anyone acting on
 // their behalf, so nothing is requested then.
 
 export const useCustomReportList = (enabled = true) => {
   const { t } = useTranslation();
-  const { user } = useAuth();
-  const { isActingOnBehalf } = useActiveUser();
-  const userId = user?.activeUserId;
+  const { activeUserId: userId, isActingOnBehalf } = useActiveUser();
   return useQuery({
-    queryKey: reportKeys.customReports(userId),
+    queryKey: reportKeys.customReports(userId ?? undefined),
     queryFn: listCustomReports,
     enabled: !!userId && !isActingOnBehalf && enabled,
     meta: {
@@ -78,11 +75,14 @@ export const useCustomReportData = (
   enabled: boolean = true
 ) => {
   const { t } = useTranslation();
-  const { user } = useAuth();
-  const { isActingOnBehalf } = useActiveUser();
-  const userId = user?.activeUserId;
+  const { activeUserId: userId, isActingOnBehalf } = useActiveUser();
   return useQuery({
-    queryKey: reportKeys.customReportData(metrics, startDate, endDate, userId),
+    queryKey: reportKeys.customReportData(
+      metrics,
+      startDate,
+      endDate,
+      userId ?? undefined
+    ),
     queryFn: () => getCustomReportData(metrics, startDate, endDate),
     enabled:
       enabled &&
