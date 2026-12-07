@@ -5,6 +5,7 @@ import type {
 } from '@workspace/shared';
 import { addUserInteractionListener } from 'expo-widgets';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import {
   __resetActiveWorkoutStoreForTests,
   useActiveWorkoutStore,
@@ -707,7 +708,9 @@ describe('workoutLiveActivity', () => {
       expect(instance.update).toHaveBeenCalledWith(
         expect.objectContaining({
           locale: 'pl',
-          labels: expect.objectContaining({ rest: 'Odpoczynek' }),
+          labels: expect.objectContaining({
+            rest: catalogText('pl', 'activeWorkout.liveActivity.rest'),
+          }),
           startedAt: FIXED_NOW,
           phase: 'active',
         })

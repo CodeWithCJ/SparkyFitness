@@ -75,6 +75,7 @@ import {
   upcomingExercises,
   resolveCurrentSetId,
 } from '../../src/utils/workoutSession';
+import { catalogText } from '../helpers/catalogText';
 import { wodScoreFormat } from '../../src/utils/wodScore';
 import type {
   ExerciseEntryResponse,
@@ -906,11 +907,20 @@ describe('workoutSession', () => {
 
       it('localizes Polish strength set counts and restores English afterwards', async () => {
         const cases: [number, string][] = [
-          [1, '1 seria'],
-          [2, '2 serie'],
-          [5, '5 serii'],
-          [22, '22 serie'],
-          [25, '25 serii'],
+          [1, catalogText('pl', 'workout.setCount_one', { formattedCount: 1 })],
+          [2, catalogText('pl', 'workout.setCount_few', { formattedCount: 2 })],
+          [
+            5,
+            catalogText('pl', 'workout.setCount_many', { formattedCount: 5 }),
+          ],
+          [
+            22,
+            catalogText('pl', 'workout.setCount_few', { formattedCount: 22 }),
+          ],
+          [
+            25,
+            catalogText('pl', 'workout.setCount_many', { formattedCount: 25 }),
+          ],
         ];
         const englishSetNoun = /\bsets?\b/i;
 
@@ -4165,20 +4175,24 @@ describe('workoutSession', () => {
         await i18n.changeLanguage('pl');
         try {
           expect(formatRecentSessionSet(recentSet(null, 1), 'kg', i18n.t)).toBe(
-            '1 powtórzenie'
+            catalogText('pl', 'workout.repCount_one', { formattedCount: 1 })
           );
           expect(formatRecentSessionSet(recentSet(null, 2), 'kg', i18n.t)).toBe(
-            '2 powtórzenia'
+            catalogText('pl', 'workout.repCount_few', { formattedCount: 2 })
           );
           expect(formatRecentSessionSet(recentSet(null, 5), 'kg', i18n.t)).toBe(
-            '5 powtórzeń'
+            catalogText('pl', 'workout.repCount_many', { formattedCount: 5 })
           );
           expect(
             formatRecentSessionSet(recentSet(null, 22), 'kg', i18n.t)
-          ).toBe('22 powtórzenia');
+          ).toBe(
+            catalogText('pl', 'workout.repCount_few', { formattedCount: 22 })
+          );
           expect(
             formatRecentSessionSet(recentSet(null, 25), 'kg', i18n.t)
-          ).toBe('25 powtórzeń');
+          ).toBe(
+            catalogText('pl', 'workout.repCount_many', { formattedCount: 25 })
+          );
           expect(
             formatSetLoad({ weightKg: 12.3, reps: null }, 'kg', i18n.t)
           ).toBe('12,3 kg');
