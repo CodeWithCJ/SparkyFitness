@@ -160,6 +160,31 @@ export const FoodPhotoEstimateToolUI: ToolCallMessagePartComponent<
   const [attachPhoto, setAttachPhoto] = useState(true);
   const { mutateAsync: setEntryImages } = useSetFoodEntryImagesMutation();
   const { mutateAsync: setMealImages } = useSetFoodEntryMealImagesMutation();
+  const attachChatPhoto = useCallback(
+    async (target: { mealId?: string | null; entryId?: string }) => {
+      if (!attachPhoto || photoSources.length === 0) return;
+      const files = (
+        await Promise.all(
+          photoSources.map((src, i) => imageSourceToFile(src, i))
+        )
+      ).filter((file): file is File => file !== null);
+      if (files.length === 0) return;
+      const upload = {
+        images: files.map((_, i) => `__new__${i}`),
+        newFiles: files,
+      };
+      try {
+        if (target.mealId) {
+          await setMealImages({ entryId: target.mealId, ...upload });
+        } else if (target.entryId) {
+          await setEntryImages({ entryId: target.entryId, ...upload });
+        }
+      } catch {
+        // Reported through the mutation's error toast.
+      }
+    },
+    [attachPhoto, photoSources, setEntryImages, setMealImages]
+  );
 
   const detectedMealType = useMemo(() => {
     if (args?.meal_type) return args.meal_type;
@@ -390,37 +415,12 @@ export const FoodPhotoEstimateToolUI: ToolCallMessagePartComponent<
 
     // The estimate is already logged; a photo that cannot be saved is reported
     // by the mutation and never undoes it.
-    if (attachPhoto && photoSources.length > 0) {
-      const files = (
-        await Promise.all(
-          photoSources.map((src, i) => imageSourceToFile(src, i))
-        )
-      ).filter((file): file is File => file !== null);
-      if (files.length > 0) {
-        try {
-          if (logResult.food_entry_meal_id) {
-            await setMealImages({
-              entryId: logResult.food_entry_meal_id,
-              images: files.map((_, i) => `__new__${i}`),
-              newFiles: files,
-            });
-          } else if (logResult.food_entry_ids[0]) {
-            await setEntryImages({
-              entryId: logResult.food_entry_ids[0],
-              images: files.map((_, i) => `__new__${i}`),
-              newFiles: files,
-            });
-          }
-        } catch {
-          // Reported through the mutation's error toast.
-        }
-      }
-    }
+    await attachChatPhoto({
+      mealId: logResult.food_entry_meal_id,
+      entryId: logResult.food_entry_ids[0],
+    });
   }, [
-    attachPhoto,
-    photoSources,
-    setEntryImages,
-    setMealImages,
+    attachChatPhoto,
     estimate,
     logged,
     isLogging,
@@ -892,7 +892,8 @@ export const FoodPhotoEstimateToolUI: ToolCallMessagePartComponent<
             foodEntryDate={entryDate}
             foodEntryMealType={mealType}
             onCancel={() => setShowMealBuilderModal(false)}
-            onSave={() => {
+            onSave={(loggedMealId) => {
+              void attachChatPhoto({ mealId: loggedMealId });
               invalidateDiary();
               setShowMealBuilderModal(false);
               setLogged(true);
