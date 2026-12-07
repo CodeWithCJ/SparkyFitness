@@ -70,7 +70,11 @@ const EndFastDialog: React.FC<EndFastDialogProps> = ({
 
   // A new attempt (the dialog opening, or another fast) starts with no answers;
   // a failed submit keeps them, because the dialog stays open for the retry.
+  // Which attempt a pending submit belongs to, so an older one finishing late
+  // cannot clear or close a newer one.
+  const attemptRef = React.useRef(0);
   useOnChange([isOpen, initialStartISO], () => {
+    attemptRef.current += 1;
     if (isOpen) setOutcomeForm(emptyFastOutcomeForm);
   });
 
@@ -91,6 +95,7 @@ const EndFastDialog: React.FC<EndFastDialogProps> = ({
     const start = startLocal ? new Date(startLocal) : new Date();
     const end = endLocal ? new Date(endLocal) : new Date();
     // Nothing answered sends nothing, so a plain end behaves exactly as before.
+    const attempt = attemptRef.current;
     try {
       await onEnd(
         start,
@@ -105,6 +110,7 @@ const EndFastDialog: React.FC<EndFastDialogProps> = ({
       // The failure is reported by the mutation; keep the answers for a retry.
       return;
     }
+    if (attempt !== attemptRef.current) return;
     setOutcomeForm(emptyFastOutcomeForm);
     onClose();
   };

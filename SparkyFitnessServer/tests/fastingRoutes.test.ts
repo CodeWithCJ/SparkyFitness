@@ -434,6 +434,7 @@ describe('Fasting Routes', () => {
       fastingRepository.findFastNearStartTime.mockResolvedValueOnce({
         id: 'synced-fast',
         status: 'COMPLETED',
+        start_time: '2026-07-18T00:00:00.000Z',
       });
       // @ts-expect-error TS(2339)
       fastingRepository.getFastingById.mockResolvedValueOnce({
@@ -454,6 +455,31 @@ describe('Fasting Routes', () => {
       );
       expect(fastingRepository.endFast).not.toHaveBeenCalled();
       expect(res.body.outcome).toBe('ended_early');
+    });
+
+    it.each([
+      ['a different fast that starts nearby', 'COMPLETED', 200],
+      ['a cancelled fast', 'CANCELLED', 409],
+    ])('does not write the answers on %s', async (_name, status, code) => {
+      // @ts-expect-error TS(2339)
+      fastingAutoCalculationService.getCurrentAutoFast.mockResolvedValue({
+        start_time: '2026-07-18T00:00:00.000Z',
+      });
+      // @ts-expect-error TS(2339)
+      fastingRepository.createCompletedFast.mockResolvedValueOnce(null);
+      // @ts-expect-error TS(2339)
+      fastingRepository.findFastNearStartTime.mockResolvedValueOnce({
+        id: 'other-fast',
+        status,
+        start_time: '2026-07-17T23:15:00.000Z',
+      });
+
+      await request(app)
+        .post('/fasting/end')
+        .send({ id: 'auto-current', end_time: endTime, outcome: 'ended_early' })
+        .expect(code);
+
+      expect(fastingRepository.updateFast).not.toHaveBeenCalled();
     });
 
     it('logs no second mood when the auto-calculated fast and its check-in are already recorded', async () => {

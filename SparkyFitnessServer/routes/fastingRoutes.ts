@@ -453,10 +453,19 @@ router.post('/end', async (req, res) => {
               undefined,
               outcomeFields
             );
+          } else if (existing.status === 'CANCELLED') {
+            return res
+              .status(409)
+              .json({ error: 'This fast was cancelled and cannot be ended.' });
           } else {
             // Already completed (auto-calculation may have ended it first): keep
-            // its synced times, but do not lose the answers just given.
-            if (outcomeFields) {
+            // its synced times, but do not lose the answers just given. Only for
+            // the same fast: another one that merely starts nearby is not
+            // overwritten.
+            const sameFast =
+              Math.abs(new Date(existing.start_time).getTime() - startTimeMs) <=
+              60_000;
+            if (outcomeFields && sameFast) {
               await fastingRepository.updateFast(
                 existing.id,
                 userId,

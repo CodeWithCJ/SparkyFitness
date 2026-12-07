@@ -282,8 +282,11 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
     defScale?: SymptomScaleType,
     episodic?: boolean
   ) => {
-    // A Bristol type belongs to the symptom it was chosen for.
-    if (name !== symptomName) setBristolType(null);
+    // A Bristol type belongs to the symptom it was chosen for. A renamed
+    // definition keeps its id, so ids decide when both are known.
+    const sameSymptom =
+      defId && symptomId ? defId === symptomId : name === symptomName;
+    if (!sameSymptom) setBristolType(null);
     setSymptomName(name);
     setSymptomId(defId || null);
     if (defScale) setScaleType(defScale);
