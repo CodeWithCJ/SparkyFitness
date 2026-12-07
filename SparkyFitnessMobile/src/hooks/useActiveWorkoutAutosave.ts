@@ -359,13 +359,26 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
   const failureToastShownRef = useRef(false);
   /** `editing` for responses that land after the render that set it. */
   const editingRef = useRef(editing);
+  /** The latest `runSave`, for the adoption that runs once editing ends. */
+  const runSaveRef = useRef<() => Promise<boolean>>(async () => true);
 
   useEffect(() => {
     editingRef.current = editing;
     if (editing) return;
     // Editing ended: take in a response held meanwhile, after the keyboard
     // has finished closing so the re-render does not land mid-animation.
-    return runAfterKeyboardSettles(adoptHeldServerSession, 0);
+    return runAfterKeyboardSettles(() => {
+      // A reply that leaves work unsent (a set start the save was built
+      // without, #2840) changes neither the revision nor the dirty flag, so
+      // the debounce would not run again: save it now. Edits made while
+      // the reply was held moved the revision and have their own debounce.
+      const sentRevision = heldResponse?.sentRevision;
+      if (!adoptHeldServerSession()) return;
+      const after = useActiveWorkoutStore.getState();
+      if (after.hasUnsavedChanges && after.sessionRevision === sentRevision) {
+        void runSaveRef.current();
+      }
+    }, 0);
   }, [editing]);
 
   // Leaving the screen mid-edit releases the hold too.
@@ -418,6 +431,10 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
     inFlightRef.current = promise;
     return promise;
   }, [performSave]);
+
+  useEffect(() => {
+    runSaveRef.current = runSave;
+  }, [runSave]);
 
   // Debounced background save: every revision bump restarts the timer.
   useEffect(() => {

@@ -657,6 +657,32 @@ describe('useActiveWorkoutAutosave', () => {
       expect(getStore().hasUnsavedChanges).toBe(false);
     });
 
+    it('sends a start a held reply left unsent once editing ends (#2840)', async () => {
+      const { rerender } = renderEditable(false);
+      act(() => {
+        getStore().startWorkout(makeSession());
+        getStore().startSet('101', SET_START_MS);
+      });
+      mockUpdateWorkout.mockImplementation(async (_id, body) =>
+        storingEcho(body)
+      );
+      const resolveSave = deferNextSave();
+      await advance(AUTOSAVE_DEBOUNCE_MS);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+
+      rerender({ editing: true });
+      await resolveSave(storingEcho(mockUpdateWorkout.mock.calls[0]![1]));
+      expect(getStore().hasUnsavedChanges).toBe(true);
+
+      rerender({ editing: false });
+      await advance(0);
+      await advance(0);
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(sentStart(1)).toBe(new Date(SET_START_MS).toISOString());
+      expect(getStore().hasUnsavedChanges).toBe(false);
+    });
+
     it('waits for the keyboard to finish closing before adopting', async () => {
       const { rerender } = renderEditable(false);
       startAndEdit(80);
