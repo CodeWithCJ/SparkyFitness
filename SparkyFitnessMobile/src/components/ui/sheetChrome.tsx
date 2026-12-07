@@ -1,8 +1,15 @@
 import React, { useCallback, useEffect } from 'react';
-import { BackHandler, Platform } from 'react-native';
+import {
+  BackHandler,
+  Platform,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
+  BottomSheetScrollView,
 } from '@gorhom/bottom-sheet';
 import { FullWindowOverlay } from 'react-native-screens';
 import { useUniwind } from 'uniwind';
@@ -80,4 +87,27 @@ export function useSheetEdgeInsets() {
   return {
     sheetStyle: { marginLeft: side.left, marginRight: side.right },
   };
+}
+
+/**
+ * The body of a sheet sized to its content. It scrolls, because a phone in
+ * landscape is shorter than most sheets and a plain `BottomSheetView` leaves
+ * the rest out of reach (#3912).
+ */
+export function SheetScrollBody({
+  className,
+  style,
+  children,
+}: {
+  className?: string;
+  style?: StyleProp<ViewStyle>;
+  children: React.ReactNode;
+}) {
+  return (
+    <BottomSheetScrollView keyboardShouldPersistTaps="handled">
+      <View className={className} style={style}>
+        {children}
+      </View>
+    </BottomSheetScrollView>
+  );
 }

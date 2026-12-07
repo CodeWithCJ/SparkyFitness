@@ -50,6 +50,8 @@ jest.mock('@gorhom/bottom-sheet', () => {
     ),
     BottomSheetView: ({ children }: any) =>
       React.createElement(View, null, children),
+    BottomSheetScrollView: ({ children }: any) =>
+      React.createElement(View, null, children),
     BottomSheetBackdrop: () => null,
   };
 });
