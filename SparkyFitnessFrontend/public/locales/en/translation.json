@@ -3194,7 +3194,6 @@
         "description": "For security, adding a passkey needs a sign-in from the last 24 hours.",
         "password": "Password",
         "continue": "Continue",
-        "usePasskey": "Use a passkey",
         "ssoHint": "No password because you sign in with SSO?",
         "signOut": "Sign out and sign in again",
         "needsFullSignIn": "Your account uses two-factor sign-in. Sign out and sign in again, then add the passkey."

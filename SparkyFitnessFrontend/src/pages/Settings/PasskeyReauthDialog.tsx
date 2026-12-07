@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -13,7 +13,6 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
-  useReauthWithPasskeyMutation,
   useReauthWithPasswordMutation,
   type ReauthResult,
 } from '@/hooks/Settings/usePasskeys';
@@ -22,7 +21,6 @@ import { getErrorMessage } from '@/utils/api';
 interface PasskeyReauthDialogProps {
   open: boolean;
   email: string;
-  hasPasskeys: boolean;
   onOpenChange: (open: boolean) => void;
   /** Called once the session is fresh again, so the caller can retry. */
   onReauthenticated: () => void;
@@ -31,12 +29,11 @@ interface PasskeyReauthDialogProps {
 
 /**
  * Adding a passkey needs a sign-in from the last 24 hours. This asks for the
- * password (or an existing passkey) again, then lets the caller retry.
+ * password again, then lets the caller retry.
  */
 export const PasskeyReauthDialog = ({
   open,
   email,
-  hasPasskeys,
   onOpenChange,
   onReauthenticated,
   onSignOut,
@@ -45,8 +42,15 @@ export const PasskeyReauthDialog = ({
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const { mutateAsync: reauthWithPassword } = useReauthWithPasswordMutation();
-  const { mutateAsync: reauthWithPasskey } = useReauthWithPasskeyMutation();
   const [errorText, setErrorText] = useState<string | null>(null);
+  // Bumped whenever the dialog is dismissed, so an attempt still in flight
+  // cannot start the retry afterwards.
+  const attemptRef = useRef(0);
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next) attemptRef.current += 1;
+    onOpenChange(next);
+  };
 
   const finish = (result: ReauthResult) => {
     if (result === 'needs_full_sign_in') {
@@ -64,19 +68,21 @@ export const PasskeyReauthDialog = ({
   };
 
   const run = async (action: () => Promise<ReauthResult>) => {
+    const attempt = attemptRef.current;
     setBusy(true);
     setErrorText(null);
     try {
-      finish(await action());
+      const result = await action();
+      if (attempt === attemptRef.current) finish(result);
     } catch (err) {
-      setErrorText(getErrorMessage(err));
+      if (attempt === attemptRef.current) setErrorText(getErrorMessage(err));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
@@ -120,16 +126,6 @@ export const PasskeyReauthDialog = ({
             </p>
           )}
           <DialogFooter className="gap-2 sm:gap-0">
-            {hasPasskeys && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void run(() => reauthWithPasskey())}
-              >
-                {t('settings.passkey.reauth.usePasskey', 'Use a passkey')}
-              </Button>
-            )}
             <Button type="submit" disabled={busy || !password}>
               {busy && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               {t('settings.passkey.reauth.continue', 'Continue')}

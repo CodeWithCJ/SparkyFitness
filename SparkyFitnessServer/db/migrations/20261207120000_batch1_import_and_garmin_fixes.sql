@@ -14,10 +14,21 @@ WHERE provider_type = 'csv_import'
 -- #3847: Garmin reports recovery time in minutes, but the "Recovery Time" custom
 -- category was created in hours and daily_health_metrics.recovery_time_hours held
 -- the raw minutes. Relabel the category (its values already are minutes) ...
-UPDATE public.custom_categories
+-- Only a category fed solely by Garmin is relabeled: one a person made by hand,
+-- or that also holds their own entries, keeps its unit (its values were never
+-- Garmin minutes).
+UPDATE public.custom_categories c
 SET measurement_type = 'minutes'
-WHERE name = 'Recovery Time'
-  AND measurement_type = 'hours';
+WHERE c.name = 'Recovery Time'
+  AND c.measurement_type = 'hours'
+  AND EXISTS (
+    SELECT 1 FROM public.custom_measurements m
+    WHERE m.category_id = c.id AND m.source = 'garmin'
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM public.custom_measurements m
+    WHERE m.category_id = c.id AND m.source <> 'garmin'
+  );
 
 -- ... and convert stored Garmin rows to whole hours. Garmin's longest recovery is
 -- 4 days (96 h), so only a value above 96 can still be minutes; a row already

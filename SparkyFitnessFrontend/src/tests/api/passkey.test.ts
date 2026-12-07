@@ -23,11 +23,17 @@ describe('passkey api', () => {
   it('maps a 403 (session not fresh) to PasskeyFreshSessionError', async () => {
     client.passkey.addPasskey.mockResolvedValue({
       data: null,
-      error: { status: 403, message: 'Forbidden' },
+      error: { status: 403, code: 'SESSION_NOT_FRESH', message: 'Forbidden' },
     });
     await expect(addPasskey('laptop')).rejects.toBeInstanceOf(
       PasskeyFreshSessionError
     );
+  });
+
+  it('keeps another 403, such as an untrusted origin, as its own error', async () => {
+    const error = { status: 403, code: 'INVALID_ORIGIN', message: 'Invalid' };
+    client.passkey.addPasskey.mockResolvedValue({ data: null, error });
+    await expect(addPasskey()).rejects.toBe(error);
   });
 
   it('passes other errors through unchanged', async () => {

@@ -5,7 +5,6 @@ import {
   deletePasskey,
   getPasskeys,
   PasskeyFreshSessionError,
-  reauthenticateWithPasskey,
   reauthenticateWithPassword,
   type PasskeyRecord,
   type ReauthResult,
@@ -75,11 +74,5 @@ export const useReauthWithPasswordMutation = () =>
     mutationFn: ({ email, password }: { email: string; password: string }) =>
       reauthenticateWithPassword(email, password),
     // The re-sign-in dialog shows the failure next to the field.
-    meta: { silentError: true },
-  });
-
-export const useReauthWithPasskeyMutation = () =>
-  useMutation({
-    mutationFn: reauthenticateWithPasskey,
     meta: { silentError: true },
   });

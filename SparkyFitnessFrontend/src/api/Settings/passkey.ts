@@ -27,7 +27,14 @@ export const addPasskey = async (name?: string) => {
     name: name || undefined,
   });
   if (error) {
-    if (error.status === 403) throw new PasskeyFreshSessionError();
+    // Only the freshness failure is fixed by signing in again; any other 403
+    // (an untrusted origin, say) keeps its own error.
+    if (
+      error.status === 403 &&
+      (error as { code?: string }).code === 'SESSION_NOT_FRESH'
+    ) {
+      throw new PasskeyFreshSessionError();
+    }
     throw error;
   }
   return data;
@@ -47,15 +54,6 @@ export const reauthenticateWithPassword = async (
   // Two-factor accounts need their code, which only the sign-in page asks for.
   if ((data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) {
     return 'needs_full_sign_in';
-  }
-  return 'ok';
-};
-
-/** Signs the current user in again with one of their passkeys. */
-export const reauthenticateWithPasskey = async (): Promise<ReauthResult> => {
-  const { error } = await authClient.signIn.passkey();
-  if (error) {
-    throw new Error(error.message || 'Passkey sign-in failed.');
   }
   return 'ok';
 };

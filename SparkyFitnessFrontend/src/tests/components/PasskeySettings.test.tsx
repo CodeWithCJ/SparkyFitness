@@ -32,7 +32,6 @@ jest.mock('@/hooks/Settings/usePasskeys', () => {
     useReauthWithPasswordMutation: () => ({
       mutateAsync: (vars: unknown) => mockReauthPassword(vars),
     }),
-    useReauthWithPasskeyMutation: () => ({ mutateAsync: jest.fn() }),
   };
 });
 jest.mock('@/hooks/Auth/useAuth', () => ({ useAuthSettings: jest.fn() }));
@@ -41,6 +40,11 @@ jest.mock('@/hooks/useAuth', () => ({
     user: { email: 'demo@example.com' },
     signOut: mockSignOut,
   }),
+}));
+jest.mock('@/lib/auth-client', () => ({
+  authClient: {
+    useSession: () => ({ data: { user: { email: 'demo@example.com' } } }),
+  },
 }));
 jest.mock('@/hooks/use-toast', () => ({
   toast: (...args: unknown[]) => mockToast(...args),

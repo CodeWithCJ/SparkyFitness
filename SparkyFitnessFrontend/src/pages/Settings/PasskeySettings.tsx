@@ -22,6 +22,7 @@ import {
 } from '@/hooks/Settings/usePasskeys';
 import { useAuthSettings } from '@/hooks/Auth/useAuth';
 import { useAuth } from '@/hooks/useAuth';
+import { authClient } from '@/lib/auth-client';
 import { toast } from '@/hooks/use-toast';
 import { PasskeyReauthDialog } from './PasskeyReauthDialog';
 
@@ -30,7 +31,10 @@ const PasskeySettings = () => {
   const { language } = usePreferences();
   const [newPasskeyName, setNewPasskeyName] = useState('');
   const [reauthOpen, setReauthOpen] = useState(false);
-  const { user, signOut } = useAuth();
+  const { signOut } = useAuth();
+  // The signed-in account's own email: while acting for a family member,
+  // useAuth's user is that member, and their email would not take this password.
+  const { data: session } = authClient.useSession();
 
   const { data: passkeys = [], isLoading: loading } = usePasskeys();
   const { data: loginSettings } = useAuthSettings();
@@ -165,8 +169,7 @@ const PasskeySettings = () => {
       </Card>
       <PasskeyReauthDialog
         open={reauthOpen}
-        email={user?.email ?? ''}
-        hasPasskeys={passkeys.length > 0}
+        email={session?.user?.email ?? ''}
         onOpenChange={setReauthOpen}
         onReauthenticated={() => {
           setReauthOpen(false);

@@ -1176,6 +1176,11 @@ const foodUsageSchema = foodDateRangeSchema.merge(foodPaginationSchema).extend({
   food_id: z.string().min(1),
 });
 
+/** `HH:MM` or `HH:MM:SS` as a full `HH:MM:SS`, so equal times compare equal. */
+function fullTime(value: string): string {
+  return value.length === 5 ? `${value}:00` : value;
+}
+
 export function buildFoodTools(userId: string, tz: string) {
   return {
     sparky_manage_food: tool({
@@ -3070,14 +3075,32 @@ Actions:
                     // (category and/or time of day), or a genuine no-op.
                     const timeChanged =
                       args.entry_time !== undefined &&
-                      args.entry_time.slice(0, 5) !==
-                        (existingMeta.entry_time ?? '').slice(0, 5);
+                      fullTime(args.entry_time) !==
+                        fullTime(existingMeta.entry_time ?? '');
                     if (!mealTypeChanged && !timeChanged) {
                       return formatConfirmation(
                         'Entry already has the requested values.'
                       );
                     }
                     const done: string[] = [];
+                    if (
+                      mealTypeChanged &&
+                      timeChanged &&
+                      mealType &&
+                      args.entry_time !== undefined
+                    ) {
+                      // Both fields in one transaction, so a failure leaves
+                      // neither changed.
+                      await foodEntryService.updateFoodEntryMealMetadata(
+                        userId,
+                        actorUserIdFor(userId),
+                        entryId,
+                        { mealTypeId: mealType.id, entryTime: args.entry_time }
+                      );
+                      return formatConfirmation(
+                        `Entry updated: meal type to ${mealType.name}, time to ${args.entry_time.slice(0, 5)}.`
+                      );
+                    }
                     if (mealTypeChanged) {
                       if (!mealType) {
                         return ERRORS.VALIDATION(
