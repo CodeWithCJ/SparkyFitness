@@ -478,6 +478,20 @@ export interface GarminExerciseEntryTelemetry {
   weather_humidity_percentage: number | null;
   gear_name: string | null;
   gear_external_id: string | null;
+  avg_power_watts: number | null;
+  max_power_watts: number | null;
+  normalized_power_watts: number | null;
+  training_load: number | null;
+  aerobic_training_effect: number | null;
+  anaerobic_training_effect: number | null;
+  ground_contact_time_ms: number | null;
+  vertical_oscillation_mm: number | null;
+  stride_length_cm: number | null;
+  avg_respiration_brpm: number | null;
+  max_respiration_brpm: number | null;
+  avg_temperature_celsius: number | null;
+  max_temperature_celsius: number | null;
+  stroke_count: number | null;
 }
 
 /**
@@ -551,6 +565,8 @@ export function extractGarminTelemetryFields(
   const gearExternalId =
     gearPkVal !== undefined && gearPkVal !== null ? String(gearPkVal) : null;
 
+  const verticalOscillationCm = firstNum(activity, ['avgVerticalOscillation']);
+
   return {
     max_heart_rate: maxHR,
     avg_speed_mps: firstNum(activity, ['averageSpeed']),
@@ -583,6 +599,22 @@ export function extractGarminTelemetryFields(
     weather_humidity_percentage: firstNum(weather, ['relativeHumidity']),
     gear_name: gearName,
     gear_external_id: gearExternalId,
+    avg_power_watts: firstNum(activity, ['avgPower', 'averagePower', 'power']),
+    max_power_watts: firstNum(activity, ['maxPower']),
+    normalized_power_watts: firstNum(activity, ['normPower']),
+    training_load: firstNum(activity, ['activityTrainingLoad']),
+    aerobic_training_effect: firstNum(activity, ['aerobicTrainingEffect']),
+    anaerobic_training_effect: firstNum(activity, ['anaerobicTrainingEffect']),
+    ground_contact_time_ms: firstNum(activity, ['avgGroundContactTime']),
+    // Garmin Connect reports vertical oscillation in centimetres.
+    vertical_oscillation_mm:
+      verticalOscillationCm !== null ? verticalOscillationCm * 10 : null,
+    stride_length_cm: firstNum(activity, ['avgStrideLength']),
+    avg_respiration_brpm: firstNum(activity, ['avgRespirationRate']),
+    max_respiration_brpm: firstNum(activity, ['maxRespirationRate']),
+    avg_temperature_celsius: firstNum(activity, ['avgTemperature']),
+    max_temperature_celsius: firstNum(activity, ['maxTemperature']),
+    stroke_count: firstInt(activity, ['strokes', 'totalStrokes']),
   };
 }
 
