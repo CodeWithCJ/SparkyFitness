@@ -5544,6 +5544,36 @@ describe('update_entry', () => {
     );
   });
 
+  it('syncs the parent meal time when updating entry_time on a meal component food_entry', async () => {
+    const PARENT_MEAL_ID = '55555555-5555-4555-8555-555555555555';
+    vi.mocked(foodEntryService.updateFoodEntry).mockResolvedValue({
+      id: ENTRY_ID,
+      food_entry_meal_id: PARENT_MEAL_ID,
+    });
+    vi.mocked(foodEntryService.setFoodEntryMealTime).mockResolvedValue({
+      id: PARENT_MEAL_ID,
+      meal_type_id: MEAL_TYPE_ID,
+    });
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'update_entry',
+        entry_id: ENTRY_ID,
+        entry_type: 'food_entry',
+        entry_time: '13:30',
+      },
+      opts
+    );
+
+    expect(result).toBe('✅ Entry updated: time to 13:30.');
+    expect(foodEntryService.setFoodEntryMealTime).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      PARENT_MEAL_ID,
+      '13:30'
+    );
+  });
+
   it('rejects an invalid entry_time', async () => {
     const result = await tools.sparky_manage_food.execute!(
       {
