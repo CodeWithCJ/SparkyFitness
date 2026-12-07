@@ -3218,7 +3218,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           }
           startUnsent = Object.entries(nextStarted).some(([id, ms]) => {
             const value = stored.get(id);
-            return value == null || Date.parse(value) !== ms;
+            // Compared at the precision the payload sends: toISOString()
+            // drops fractions of a millisecond (watch starts carry them).
+            return (
+              value == null ||
+              Date.parse(value) !== (ms == null ? null : new Date(ms).getTime())
+            );
           });
         }
 

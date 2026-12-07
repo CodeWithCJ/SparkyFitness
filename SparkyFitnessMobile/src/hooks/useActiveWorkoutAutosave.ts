@@ -69,19 +69,20 @@ let heldResponse: {
  * session (discarded and started again) is dropped here: that store is still
  * dirty, so the next save resends everything it holds.
  */
-function adoptHeldServerSession(): void {
+function adoptHeldServerSession(): boolean {
   const held = heldResponse;
-  if (held == null) return;
+  if (held == null) return false;
   heldResponse = null;
   const state = useActiveWorkoutStore.getState();
   if (state.sessionId !== held.sessionId || state.startedAt !== held.startedAt)
-    return;
+    return false;
   state.applyServerSession(
     held.result,
     held.sentRevision,
     held.sentEntryIds,
     held.sentSetIds
   );
+  return true;
 }
 
 /**
@@ -122,7 +123,8 @@ export function saveActiveWorkoutSession(
 
 async function saveNow(
   queryClient: QueryClient,
-  holdAdoption?: () => boolean
+  holdAdoption?: () => boolean,
+  followUp = false
 ): Promise<ActiveWorkoutSaveOutcome> {
   // A held response carries the ids the server assigned to new sets; a payload
   // built without them would make the server insert those sets again.
@@ -230,6 +232,7 @@ async function saveNow(
       useActiveWorkoutStore.setState({ offlineBaseRevision: null });
     }
     lastSentExercises = updateBody.exercises ?? null;
+    let adopted = false;
     if (holdAdoption?.() === true) {
       heldResponse = {
         result,
@@ -243,9 +246,24 @@ async function saveNow(
       useActiveWorkoutStore
         .getState()
         .applyServerSession(result, sentRevision, sentEntryIds, sentSetIds);
+      adopted = true;
     }
     syncExerciseSessionInCache(queryClient, result);
     lastFailureWasServerAway = false;
+    const after = useActiveWorkoutStore.getState();
+    if (
+      adopted &&
+      !followUp &&
+      after.hasUnsavedChanges &&
+      after.sessionId === sessionId &&
+      after.sessionRevision === sentRevision
+    ) {
+      // Nothing changed meanwhile, yet the reply left the store dirty: it
+      // showed the server stores set starts, and this save was built before
+      // that was known (#2840). No edit will come to trigger the autosave,
+      // so send them now, once.
+      return saveNow(queryClient, holdAdoption, true);
+    }
     return 'saved';
   } catch (error) {
     // Losing the server while changing a session it already has: remember
@@ -425,10 +443,19 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
     const before = useActiveWorkoutStore.getState();
     const entryDate = before.session?.entry_date ?? null;
     const needsSave = before.hasUnsavedChanges || inFlightRef.current != null;
-    const ok = needsSave ? await runSave() : true;
+    let ok = needsSave ? await runSave() : true;
     // A flush is a sync point (leaving the screen, finishing): whatever the
     // server sent back is taken in now, even mid-edit.
-    adoptHeldServerSession();
+    if (
+      adoptHeldServerSession() &&
+      ok &&
+      useActiveWorkoutStore.getState().hasUnsavedChanges
+    ) {
+      // The held reply left something unsent (a set start the save was
+      // built without, #2840): report success only once that is saved.
+      ok = await runSave();
+      adoptHeldServerSession();
+    }
 
     if (ok) {
       if (savedSinceInvalidateRef.current && entryDate) {

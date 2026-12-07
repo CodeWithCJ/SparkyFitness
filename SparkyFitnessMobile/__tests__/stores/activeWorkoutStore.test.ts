@@ -5088,6 +5088,18 @@ describe('activeWorkoutStore', () => {
       expect(useActiveWorkoutStore.getState().hasUnsavedChanges).toBe(false);
     });
 
+    it('acknowledges a start the watch gave with a fraction of a millisecond', () => {
+      useActiveWorkoutStore.getState().startSet('101', FIXED_NOW + 0.25);
+      const response = makeStoringSession();
+      response.exercises[0].sets[0].started_at = new Date(
+        FIXED_NOW
+      ).toISOString();
+
+      applyReply(response);
+
+      expect(useActiveWorkoutStore.getState().hasUnsavedChanges).toBe(false);
+    });
+
     it('is saved after a reply from a server that does not store starts', () => {
       useActiveWorkoutStore.getState().startWorkout(makeSession());
       useActiveWorkoutStore.getState().startSet('101');
