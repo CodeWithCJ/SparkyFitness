@@ -31,13 +31,18 @@ export function filterEntriesByModality<T extends TrainingConsistencyEntry>(
 ): T[] {
   if (modality === 'all') return [...entries];
   return entries.filter((entry) => {
-    const cardio = isCardioModality(
-      resolveExerciseModality(
-        entry.exercise_modality,
-        entry.exercise_category,
-        entry.exercise_equipment
-      )
-    );
+    // A duration-only activity (an elliptical session) has a `duration`
+    // modality, which on its own is also a strength hold (a plank), so the
+    // Cardio category decides it.
+    const cardio =
+      String(entry.exercise_category ?? '').toLowerCase() === 'cardio' ||
+      isCardioModality(
+        resolveExerciseModality(
+          entry.exercise_modality,
+          entry.exercise_category,
+          entry.exercise_equipment
+        )
+      );
     const hasSets = (entry.sets?.length ?? 0) > 0;
     const strength = hasSets && !cardio;
     return modality === 'strength' ? strength : !strength;

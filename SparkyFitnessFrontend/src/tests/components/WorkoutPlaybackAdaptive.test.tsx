@@ -56,6 +56,7 @@ jest.mock('@/hooks/Exercises/useExerciseEntries', () => ({
   fetchExerciseProgressionStats: jest.fn(async () => null),
 }));
 jest.mock('@/hooks/Exercises/useWorkoutCoaching', () => ({
+  useWorkoutCoachingSettings: () => ({ data: undefined }),
   fetchWorkoutCoachingSettings: (...args: unknown[]) =>
     mockFetchSettings(...args),
   fetchWorkoutCoachingSignals: (...args: unknown[]) =>

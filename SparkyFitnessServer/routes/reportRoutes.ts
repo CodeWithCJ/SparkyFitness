@@ -317,9 +317,15 @@ router.get('/exercise-dashboard', authenticate, async (req, res, next) => {
  *       - in: query
  *         name: userId
  *         schema: { type: 'string', format: 'uuid' }
+ *       - in: query
+ *         name: modality
+ *         description: Which workouts count for the days, streak and weekly sets. Defaults to all.
+ *         schema: { type: 'string', enum: [all, strength, cardio], default: all }
  *     responses:
  *       200:
  *         description: Training consistency over the last 26 weeks.
+ *       400:
+ *         description: An unknown modality.
  */
 router.get('/training-consistency', authenticate, async (req, res, next) => {
   const { userId } = req.query;

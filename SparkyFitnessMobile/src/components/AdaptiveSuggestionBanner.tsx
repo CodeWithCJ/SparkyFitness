@@ -74,7 +74,8 @@ const AdaptiveSuggestionBanner: React.FC<AdaptiveSuggestionBannerProps> = ({
   onSeeAlternatives,
 }) => {
   const { t } = useTranslation();
-  const { setEnabled: setVariationsEnabled } = useVariationSuggestions();
+  const { setEnabled: setVariationsEnabled, saveFailed } =
+    useVariationSuggestions();
   const [accentColor, textSecondary] = useCSSVariable([
     '--color-accent-primary',
     '--color-text-secondary',
@@ -115,6 +116,13 @@ const AdaptiveSuggestionBanner: React.FC<AdaptiveSuggestionBannerProps> = ({
         </Text>
       </View>
       <View className="flex-row flex-wrap gap-3 mt-1.5 ml-5">
+        {suggestVariation && !adjustment.reason && saveFailed && (
+          <Text className="text-xs text-text-muted">
+            {t('adaptiveCoaching.dontShowFailed', {
+              defaultValue: 'Could not save that. Try again.',
+            })}
+          </Text>
+        )}
         {suggestVariation && !adjustment.reason && (
           <Pressable
             onPress={() => setVariationsEnabled(false)}

@@ -302,4 +302,18 @@ describe('workout coaching settings (#3167)', () => {
     });
     expect(setVariationSuggestionsSetting).not.toHaveBeenCalled();
   });
+
+  it('leaves the adaptive switch alone when only the variation one is sent', async () => {
+    vi.mocked(setAdaptiveSuggestionsSetting).mockClear();
+    vi.mocked(getAdaptiveSuggestionsSetting).mockResolvedValue(false);
+    vi.mocked(setVariationSuggestionsSetting).mockResolvedValue(true);
+
+    await expect(
+      updateWorkoutCoachingSettings('u1', { variation_suggestions: true })
+    ).resolves.toEqual({
+      adaptive_suggestions: false,
+      variation_suggestions: true,
+    });
+    expect(setAdaptiveSuggestionsSetting).not.toHaveBeenCalled();
+  });
 });

@@ -19,19 +19,20 @@ export function useVariationSuggestions() {
   });
   const mutation = useMutation({
     mutationFn: (value: boolean) =>
-      saveWorkoutCoachingSettings({
-        adaptive_suggestions: query.data?.adaptive_suggestions ?? true,
-        variation_suggestions: value,
-      }),
+      // Only this switch: the adaptive one is never written from a copy.
+      saveWorkoutCoachingSettings({ variation_suggestions: value }),
     onSuccess: (saved) => {
       queryClient.setQueryData(workoutCoachingSettingsQueryKey, saved);
     },
   });
 
   return {
-    enabled: query.data?.variation_suggestions !== false,
+    // Off until the settings have loaded, so a prompt cannot show for an
+    // account that turned it off; an older server that omits the field is on.
+    enabled: query.isSuccess && query.data.variation_suggestions !== false,
     isLoading: query.isLoading,
     isUpdating: mutation.isPending,
+    saveFailed: mutation.isError,
     setEnabled: mutation.mutate,
   };
 }

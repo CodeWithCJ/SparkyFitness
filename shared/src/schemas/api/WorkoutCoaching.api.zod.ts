@@ -30,6 +30,20 @@ export type WorkoutCoachingSettings = z.infer<
   typeof workoutCoachingSettingsSchema
 >;
 
+/**
+ * A change to the settings: only the switches sent are written, so saving one
+ * can never write the other from a stale or missing copy.
+ */
+export const workoutCoachingSettingsUpdateSchema = z
+  .object({
+    adaptive_suggestions: z.boolean().optional(),
+    variation_suggestions: z.boolean().optional(),
+  })
+  .strict();
+export type WorkoutCoachingSettingsUpdate = z.infer<
+  typeof workoutCoachingSettingsUpdateSchema
+>;
+
 // --- Feedback ---
 
 /**

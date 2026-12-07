@@ -44,6 +44,8 @@ interface WorkoutPlaybackExercisesListProps {
   onReplaceExercise?: (exerciseIndex: number) => void;
   /** "Use my usual" / "Use the adjusted suggestion" (#1560). */
   onAdaptiveDeclined?: (exerciseIndex: number, declined: boolean) => void;
+  /** False hides a stored "try a variation?" prompt (the setting was turned off). */
+  variationSuggestionsOn?: boolean;
   weightUnit: WeightUnit;
 }
 
@@ -61,6 +63,7 @@ const WorkoutPlaybackExercisesList = ({
   onAddDropSets,
   onReplaceExercise,
   onAdaptiveDeclined,
+  variationSuggestionsOn = true,
   weightUnit,
 }: WorkoutPlaybackExercisesListProps) => {
   const { t } = useTranslation();
@@ -192,11 +195,15 @@ const WorkoutPlaybackExercisesList = ({
                 </button>
               </div>
             </CardHeader>
-            {(exercise.adaptive || exercise.suggest_variation) && (
+            {(exercise.adaptive ||
+              (exercise.suggest_variation && variationSuggestionsOn)) && (
               <div className="px-3 pb-2">
                 <AdaptiveSuggestionNotice
                   adaptive={exercise.adaptive ?? null}
-                  suggestVariation={exercise.suggest_variation === true}
+                  suggestVariation={
+                    exercise.suggest_variation === true &&
+                    variationSuggestionsOn
+                  }
                   onDeclinedChange={
                     onAdaptiveDeclined
                       ? (declined) =>

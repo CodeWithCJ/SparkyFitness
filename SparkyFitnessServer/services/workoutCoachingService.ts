@@ -1,5 +1,6 @@
 import type {
   WorkoutCoachingSettings,
+  WorkoutCoachingSettingsUpdate,
   WorkoutFeedbackDifficulty,
   WorkoutSessionFeedbackResponse,
 } from '@workspace/shared';
@@ -172,13 +173,16 @@ export async function getWorkoutCoachingSettings(
 
 export async function updateWorkoutCoachingSettings(
   userId: string,
-  settings: WorkoutCoachingSettings
+  settings: WorkoutCoachingSettingsUpdate
 ): Promise<WorkoutCoachingSettings> {
-  const adaptive = await setAdaptiveSuggestionsSetting(
-    userId,
-    settings.adaptive_suggestions
-  );
-  // Only a client that sends the switch changes it; older apps leave it alone.
+  // Only a switch that is sent changes; the other keeps its stored value.
+  const adaptive =
+    settings.adaptive_suggestions === undefined
+      ? await getAdaptiveSuggestionsSetting(userId, userId)
+      : await setAdaptiveSuggestionsSetting(
+          userId,
+          settings.adaptive_suggestions
+        );
   const variation =
     settings.variation_suggestions === undefined
       ? await getVariationSuggestionsSetting(userId, userId)

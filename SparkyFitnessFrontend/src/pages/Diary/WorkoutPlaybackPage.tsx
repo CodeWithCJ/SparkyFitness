@@ -73,6 +73,7 @@ import {
 import {
   fetchWorkoutCoachingSettings,
   fetchWorkoutCoachingSignals,
+  useWorkoutCoachingSettings,
 } from '@/hooks/Exercises/useWorkoutCoaching';
 import WorkoutPlaybackDialogs from './WorkoutPlaybackDialogs';
 import WorkoutPlaybackExercisesList from './WorkoutPlaybackExercisesList';
@@ -194,6 +195,11 @@ function startRestTimer(
 const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
   const { t } = useTranslation();
   const { weightUnit, timezone } = usePreferences();
+  // A resumed draft may carry a variation prompt from when it was on; the
+  // current setting decides whether it shows (the draft itself is not touched).
+  const { data: coachingSettings } = useWorkoutCoachingSettings();
+  const variationSuggestionsOn =
+    coachingSettings?.variation_suggestions !== false;
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -1307,6 +1313,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         )}
 
       <WorkoutPlaybackExercisesList
+        variationSuggestionsOn={variationSuggestionsOn}
         exercises={draft.exercises}
         setNotesVisibility={setNotesVisibility}
         onToggleSetNotesVisibility={toggleSetNotesVisibility}

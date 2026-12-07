@@ -282,11 +282,7 @@ export const GuidedWorkoutSettings = () => {
             checked={coachingSettings?.variation_suggestions ?? true}
             disabled={coachingLoading || isUpdatingCoaching}
             onCheckedChange={(checked) =>
-              updateCoachingSettings({
-                adaptive_suggestions:
-                  coachingSettings?.adaptive_suggestions ?? true,
-                variation_suggestions: checked,
-              })
+              updateCoachingSettings({ variation_suggestions: checked })
             }
           />
         </div>

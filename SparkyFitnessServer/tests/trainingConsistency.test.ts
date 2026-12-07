@@ -289,6 +289,29 @@ describe('filterEntriesByModality (#3516)', () => {
     ]);
   });
 
+  it('treats a duration-only cardio workout as cardio but keeps a strength hold', () => {
+    const elliptical = {
+      entry_date: '2026-10-05',
+      exercise_name: 'Elliptical',
+      exercise_category: 'Cardio',
+      exercise_modality: 'duration',
+      sets: [{ set_type: 'normal', duration: 1800 }],
+    };
+    const plank = {
+      entry_date: '2026-10-06',
+      exercise_name: 'Plank',
+      exercise_category: 'strength',
+      exercise_modality: 'duration',
+      sets: [{ set_type: 'normal', duration: 60 }],
+    };
+    expect(filterEntriesByModality([elliptical, plank], 'strength')).toEqual([
+      plank,
+    ]);
+    expect(filterEntriesByModality([elliptical, plank], 'cardio')).toEqual([
+      elliptical,
+    ]);
+  });
+
   it('gives a streak and training days from strength only', () => {
     const strengthOnly = buildTrainingConsistency(
       filterEntriesByModality([lift, walk, run], 'strength'),
