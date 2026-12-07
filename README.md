@@ -250,6 +250,10 @@ For full installation guides, configuration options, and development docs, pleas
  </picture>
 </a>
 
+## Related MCP resources
+
+- [Ensembl Genomics Variants MCP](https://mcpstamp.com/free-servers/ensembl-genomics-variants-mcp/) lets health AI agents query live Ensembl gene records and variant annotations with zero API key setup.
+
 ## Translations
 
 **[Weblate Translations](https://weblate.sparkyfitness.com/engage/sparkyfitness)**
