@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { EditFastDialog } from '@/pages/Fasting/EditFastDialog';
 import EndFastDialog from '@/pages/Fasting/EndFastDialog';
@@ -225,4 +231,26 @@ describe('EndFastDialog', () => {
       notes: null,
     });
   });
+
+  it.each([
+    ['the ended fast leaving', null, 1],
+    ['a different fast arriving', '2026-12-02T13:00:00.000Z', 0],
+  ])(
+    'handles %s while the end is pending',
+    async (_name, nextStart, closes) => {
+      let finish: () => void = () => {};
+      const onEnd = jest.fn(
+        () => new Promise<void>((resolve) => (finish = resolve))
+      );
+      const onClose = jest.fn();
+      const props = { ...baseProps, onEnd, onClose };
+      const { rerender } = render(<EndFastDialog {...props} />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'End Fast' }));
+      rerender(<EndFastDialog {...props} initialStartISO={nextStart} />);
+      await act(async () => finish());
+
+      expect(onClose).toHaveBeenCalledTimes(closes);
+    }
+  );
 });

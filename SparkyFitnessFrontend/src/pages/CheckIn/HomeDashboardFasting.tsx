@@ -404,7 +404,9 @@ const HomeDashboardFasting = () => {
         isOpen={showEndDialog}
         onClose={() => setShowEndDialog(false)}
         durationFormatted={formatDuration()}
-        initialStartISO={activeFast?.start_time ?? null}
+        initialStartISO={
+          activeFast?.is_eating_window ? null : (activeFast?.start_time ?? null)
+        }
         initialEndISO={new Date().toISOString()}
         onEnd={(start, end, weight, mood, outcome) =>
           handleEndFast(start, end, weight, mood, outcome)
