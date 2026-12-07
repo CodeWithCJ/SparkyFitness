@@ -35,7 +35,10 @@ vi.mock('../models/exerciseEntry.js', () => ({
   },
 }));
 vi.mock('../models/activityDetailsRepository.js', () => ({
-  default: { createActivityDetail: vi.fn().mockResolvedValue(undefined) },
+  default: {
+    createActivityDetail: vi.fn().mockResolvedValue(undefined),
+    replaceActivityDetail: vi.fn().mockResolvedValue(undefined),
+  },
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
@@ -390,7 +393,7 @@ describe('processOuraWorkouts', () => {
 
   it('counts a workout as processed and warns when only its activity detail fails', async () => {
     vi.mocked(
-      activityDetailsRepository.createActivityDetail
+      activityDetailsRepository.replaceActivityDetail
     ).mockRejectedValueOnce(new Error('detail failed'));
 
     const result = await processOuraWorkouts(UID, CID, [workout], 'UTC');
@@ -414,7 +417,15 @@ describe('processOuraWorkouts', () => {
 
     expect(
       exerciseEntryRepository.deleteExerciseEntriesByEntrySourceAndDate
-    ).toHaveBeenCalledWith(UID, '2026-07-15', '2026-07-15', 'Oura');
+    ).toHaveBeenCalledWith(
+      UID,
+      '2026-07-15',
+      '2026-07-15',
+      'Oura',
+      undefined,
+      // The workout sent again is kept and updated in place (#3467).
+      ['w-1']
+    );
 
     expect(exerciseRepository.createExercise).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -438,6 +449,27 @@ describe('processOuraWorkouts', () => {
       CID,
       'Oura'
     );
+  });
+
+  it('replaces the workout detail instead of adding another copy (#3467)', async () => {
+    vi.mocked(
+      exerciseEntryRepository.createExerciseEntry
+    ).mockResolvedValueOnce({ id: 'entry-1' } as never);
+    await processOuraWorkouts(UID, CID, [workout], 'UTC');
+
+    expect(
+      activityDetailsRepository.replaceActivityDetail
+    ).toHaveBeenCalledWith(
+      UID,
+      expect.objectContaining({
+        exercise_entry_id: 'entry-1',
+        provider_name: 'Oura',
+        detail_type: 'workout_summary',
+      })
+    );
+    expect(
+      activityDetailsRepository.createActivityDetail
+    ).not.toHaveBeenCalled();
   });
 
   it('keeps several same-day sessions of one activity as separate entries', async () => {

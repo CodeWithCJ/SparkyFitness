@@ -56,6 +56,28 @@ jest.mock('../../src/hooks/useSupplementLookup', () => ({
 }));
 
 const mockEnsureCatalog = jest.fn();
+jest.mock('../../src/hooks/usePreferences', () => ({
+  usePreferences: () => ({
+    preferences: { time_format: '12h' },
+    isLoading: false,
+  }),
+}));
+jest.mock('../../src/components/TimeSheet', () => {
+  const ReactModule = require('react');
+  const { Pressable, Text } = require('react-native');
+  const MockTimeSheet = ReactModule.forwardRef(
+    (
+      { onSelectTime }: { onSelectTime: (time: string) => void },
+      _ref: unknown
+    ) => (
+      <Pressable onPress={() => onSelectTime('21:15')}>
+        <Text>mock-time-sheet</Text>
+      </Pressable>
+    )
+  );
+  MockTimeSheet.displayName = 'MockTimeSheet';
+  return { __esModule: true, default: MockTimeSheet };
+});
 jest.mock('../../src/hooks/useCustomNutrients', () => ({
   useCustomNutrients: () => ({ customNutrients: [] }),
   useEnsureCatalogNutrients: () => ({
@@ -1032,5 +1054,20 @@ describe('MedicationFormScreen — converting to a supplement', () => {
       })
     );
     expect(mockUpdateScheduleAsync).not.toHaveBeenCalled();
+  });
+
+  it('renders calculated total dose preview when strength and dose are countable', async () => {
+    setup();
+    const screen = renderScreen();
+
+    const strengthInput = screen.getByPlaceholderText('10');
+    const doseInput = screen.getByLabelText('Dose');
+
+    fireEvent.changeText(strengthInput, '30');
+    fireEvent.changeText(doseInput, '3');
+
+    await waitFor(() => {
+      expect(screen.getByText('Total per dose: 90 mg')).toBeTruthy();
+    });
   });
 });

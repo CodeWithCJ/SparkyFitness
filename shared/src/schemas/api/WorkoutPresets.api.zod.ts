@@ -5,13 +5,20 @@ import {
   parseWorkoutVideoUrl,
 } from '../../utils/workoutVideo.ts';
 import { exerciseModalitySchema } from './Exercises.api.zod.ts';
+import {
+  AMRAP_BONUS_MULTIPLIER_MAX,
+  AMRAP_BONUS_REPS_MAX,
+  DELOAD_PERCENT_MAX,
+  DELOAD_PERCENT_MIN,
+  FAILURES_ALLOWED_MAX,
+} from '../../types/progression.ts';
 
 const videoUrlSchema = z
   .string()
   .trim()
   .max(2048)
   .refine((value) => parseWorkoutVideoUrl(value) !== null, {
-    message: 'Use a YouTube video link or a direct HTTP(S) video URL.',
+    message: 'Use a direct HTTP(S) video URL.',
   })
   .nullable()
   .optional();
@@ -82,6 +89,15 @@ export const workoutPresetExerciseResponseSchema = z.object({
    * the between-session progression step. Optional: older servers omit it.
    */
   ramp_increment: z.number().nullable().optional(),
+  /**
+   * Failure handling and AMRAP bonus for weight progression (#3834); null =
+   * off (deload_percent and amrap_bonus_multiplier fall back to 10 and 2).
+   * Optional: older servers omit them.
+   */
+  failures_allowed: z.number().int().nullable().optional(),
+  deload_percent: z.number().nullable().optional(),
+  amrap_bonus_reps: z.number().int().nullable().optional(),
+  amrap_bonus_multiplier: z.number().nullable().optional(),
   /**
    * Library equipment for this exercise. Warm-up rounding uses it to pick the
    * dumbbell step instead of the plate step. Optional: older servers omit it.
@@ -165,6 +181,33 @@ export const workoutPresetExerciseRequestSchema = z
       .number()
       .min(-RAMP_INCREMENT_MAX_KG)
       .max(RAMP_INCREMENT_MAX_KG)
+      .nullable()
+      .optional(),
+    // Failure handling and AMRAP bonus (#3834); ranges match the table checks.
+    failures_allowed: z
+      .number()
+      .int()
+      .min(0)
+      .max(FAILURES_ALLOWED_MAX)
+      .nullable()
+      .optional(),
+    deload_percent: z
+      .number()
+      .min(DELOAD_PERCENT_MIN)
+      .max(DELOAD_PERCENT_MAX)
+      .nullable()
+      .optional(),
+    amrap_bonus_reps: z
+      .number()
+      .int()
+      .positive()
+      .max(AMRAP_BONUS_REPS_MAX)
+      .nullable()
+      .optional(),
+    amrap_bonus_multiplier: z
+      .number()
+      .gt(1)
+      .max(AMRAP_BONUS_MULTIPLIER_MAX)
       .nullable()
       .optional(),
     sets: z.array(workoutPresetSetRequestSchema).optional(),

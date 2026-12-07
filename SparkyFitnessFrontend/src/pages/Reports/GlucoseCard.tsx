@@ -54,6 +54,7 @@ import { useHealthMetricSamples } from '@/hooks/useGenericHealth';
 import { useGlucoseContext } from '@/hooks/Reports/useGlucoseContext';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
 
 const CONTEXT_COLORS: Record<GlucoseContextKind, string> = {
   meal: '#d97706',
@@ -266,7 +267,7 @@ export default function GlucoseCard({ startDate, endDate }: GlucoseCardProps) {
     return result;
   }, [dayData, source, unit]);
   const labelTime = (time: number) =>
-    `${formatDateInUserTimezone(new Date(time), 'MMM d', { asInstant: true })} ${formatTime(new Date(time), { asInstant: true })}`;
+    `${formatDateInUserTimezone(new Date(time), 'MMM d, yyyy', { asInstant: true })} ${formatTime(new Date(time), { asInstant: true })}`;
   return (
     <Card>
       <CardHeader>
@@ -398,6 +399,14 @@ export default function GlucoseCard({ startDate, endDate }: GlucoseCardProps) {
                   strokeDasharray="3 3"
                   stroke="hsl(var(--border))"
                 />
+                <YearBoundaryLines
+                  points={points.map((point) => ({
+                    date: new Date(point.time).toISOString(),
+                    timestamp: point.time,
+                  }))}
+                  mode="time"
+                  timezone={timezone}
+                />
                 <XAxis
                   tick={{ fill: 'hsl(var(--muted-foreground))' }}
                   dataKey="time"
@@ -407,10 +416,8 @@ export default function GlucoseCard({ startDate, endDate }: GlucoseCardProps) {
                   ticks={[0, 0.25, 0.5, 0.75, 1].map(
                     (fraction) => from + fraction * (to - from)
                   )}
-                  tickFormatter={(value: number) =>
-                    startDate === endDate
-                      ? formatTime(new Date(value), { asInstant: true })
-                      : labelTime(value)
+                  tickFormatter={(time: number) =>
+                    `${formatDateInUserTimezone(new Date(time), 'MMM d', { asInstant: true })} ${formatTime(new Date(time), { asInstant: true })}`
                   }
                 />
                 <YAxis

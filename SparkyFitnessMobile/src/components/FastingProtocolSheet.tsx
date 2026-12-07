@@ -20,7 +20,11 @@ import Toast from 'react-native-toast-message';
 import { useAppLocale } from '../localization';
 
 import Button from './ui/Button';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import Icon from './Icon';
 import StepperInput from './StepperInput';
 import { useStartFast } from '../hooks/useFasting';
@@ -103,6 +107,7 @@ const FastingProtocolSheet = forwardRef<FastingProtocolSheetRef>(
     const appLocale = useAppLocale();
     const { preferences } = usePreferences();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
+    const { sheetStyle } = useSheetEdgeInsets();
 
     const use12Hours = is12HourTimeFormat(preferences?.time_format);
 
@@ -229,6 +234,7 @@ const FastingProtocolSheet = forwardRef<FastingProtocolSheetRef>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
+        style={sheetStyle}
         enableDynamicSizing
         keyboardBehavior="interactive"
         keyboardBlurBehavior="restore"

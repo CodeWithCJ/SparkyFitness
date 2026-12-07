@@ -10,6 +10,11 @@ import moodRepository, {
 import fastingRepository from '../models/fastingRepository.js';
 import sleepRepository from '../models/sleepRepository.js';
 import * as oralCareService from '../services/oralCareService.js';
+import {
+  latestImmunizationDays,
+  listImmunizations,
+} from '../models/immunizationRepository.js';
+import * as bloodPressureService from '../services/bloodPressureService.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 import { CustomCategoryExistsError } from '../utils/errors.js';
 
@@ -88,9 +93,17 @@ vi.mock('../models/sleepRepository', () => ({
     getSleepEntriesByUserIdAndDateRange: vi.fn(),
   },
 }));
+vi.mock('../models/immunizationRepository.js', () => ({
+  listImmunizations: vi.fn(),
+  latestImmunizationDays: vi.fn(),
+}));
 vi.mock('../services/oralCareService', () => ({
   MAX_HISTORY_DAYS: 366,
   getHistory: vi.fn(),
+}));
+vi.mock('../services/bloodPressureService', () => ({
+  logBloodPressure: vi.fn(),
+  getBloodPressureRange: vi.fn(),
 }));
 vi.mock('../config/logging', () => ({
   log: vi.fn(),
@@ -877,6 +890,16 @@ describe('log_fasting', () => {
   it('creates an active fast without a follow-up update', async () => {
     vi.mocked(fastingRepository.createFastingLog).mockResolvedValue({
       id: 'f1',
+      user_id: 'user-1',
+      start_time: '2026-06-01T20:00:00Z',
+      end_time: null,
+      target_end_time: null,
+      duration_minutes: null,
+      fasting_type: null,
+      status: 'ACTIVE',
+      client_id: null,
+      created_at: null,
+      updated_at: null,
     });
 
     const result = await tools.sparky_manage_checkin.execute!(
@@ -897,6 +920,16 @@ describe('log_fasting', () => {
   it('records a completed window via a follow-up update', async () => {
     vi.mocked(fastingRepository.createFastingLog).mockResolvedValue({
       id: 'f1',
+      user_id: 'user-1',
+      start_time: '2026-06-01T20:00:00Z',
+      end_time: null,
+      target_end_time: null,
+      duration_minutes: null,
+      fasting_type: null,
+      status: 'ACTIVE',
+      client_id: null,
+      created_at: null,
+      updated_at: null,
     });
     vi.mocked(fastingRepository.updateFast).mockResolvedValue({ id: 'f1' });
 
@@ -1702,6 +1735,35 @@ describe('check-in tool output size and local times', () => {
     );
   });
 
+  it('leaves the Garmin series out by its category name after its unit was edited', async () => {
+    mockEmptyDiary();
+    vi.mocked(
+      measurementService.getCustomMeasurementEntriesByDate
+    ).mockResolvedValue([
+      {
+        id: 'm1',
+        value:
+          '{"{\\"time\\":\\"2026-06-01T00:00:00+00:00\\",\\"stress_level\\":30}"}',
+        notes: null,
+        entry_date: '2026-06-01',
+        created_at: '2026-06-01T09:00:00Z',
+        custom_categories: {
+          name: 'Raw Stress Data',
+          measurement_type: 'text',
+        },
+      },
+    ]);
+
+    const result = await tools.sparky_manage_checkin.execute!(
+      { action: 'list_checkin_diary', entry_date: '2026-06-01' },
+      opts
+    );
+
+    expect(result).toContain(
+      '- **Raw Stress Data**: (raw data series, not shown)\n'
+    );
+  });
+
   const historyRows = [
     {
       id: 'c1',
@@ -2160,5 +2222,366 @@ describe('get_oral_care_summary', () => {
     expect(vi.mocked(oralCareService.getHistory).mock.calls[0]![2]).toBe(
       '2025-11-08'
     );
+  });
+});
+
+describe('list_immunizations', () => {
+  const record = (over: Record<string, unknown> = {}) => ({
+    id: 'i1',
+    user_id: 'user-1',
+    vaccine_name: 'Influenza',
+    vaccine_code: null,
+    administered_on: '2025-10-01',
+    dose_number: null,
+    lot_number: 'AB1',
+    administered_by: 'Walgreens',
+    site: null,
+    next_due_on: '2026-10-01',
+    notes: null,
+    source: 'manual',
+    created_at: '2025-10-01T10:00:00.000Z',
+    updated_at: '2025-10-01T10:00:00.000Z',
+    ...over,
+  });
+
+  it('lists the vaccines with how they stand against today', async () => {
+    vi.mocked(listImmunizations).mockResolvedValue([
+      record(),
+      record({ id: 'i2', vaccine_name: 'Tdap', next_due_on: null }),
+    ] as never);
+    const result = String(
+      await tools.sparky_manage_checkin.execute!(
+        { action: 'list_immunizations' },
+        opts
+      )
+    );
+    expect(listImmunizations).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({ limit: 201 }),
+      'user-1'
+    );
+    expect(result).toContain('"count":2');
+    expect(result).toContain('"vaccine":"Influenza"');
+    expect(result).toContain('"given_on":"2025-10-01"');
+    expect(result).toContain('"due_status":"overdue"');
+    expect(result).toContain('"due_status":"none"');
+  });
+
+  it('gives no due status to a row whose vaccine has a later dose', async () => {
+    vi.mocked(listImmunizations).mockResolvedValue([
+      record({
+        id: 'i2',
+        administered_on: '2025-12-01',
+        next_due_on: '2026-01-01',
+        lot_number: 'LATER',
+      }),
+      record({
+        id: 'i1',
+        administered_on: '2025-10-01',
+        next_due_on: '2025-11-01',
+        lot_number: 'EARLIER',
+      }),
+    ] as never);
+    const result = JSON.parse(
+      String(
+        await tools.sparky_manage_checkin.execute!(
+          { action: 'list_immunizations' },
+          opts
+        )
+      )
+    ) as {
+      immunizations: {
+        lot_number: string;
+        next_due_on: string;
+        due_status: string;
+      }[];
+    };
+    const byLot = Object.fromEntries(
+      result.immunizations.map((r) => [r.lot_number, r])
+    );
+    expect(byLot.LATER?.due_status).toBe('overdue');
+    expect(byLot.EARLIER).toMatchObject({
+      next_due_on: '2025-11-01',
+      due_status: 'none',
+    });
+  });
+
+  it('judges due status from the whole history when the window is filtered', async () => {
+    const october = record({
+      id: 'oct',
+      administered_on: '2025-10-01',
+      next_due_on: '2025-11-01',
+    });
+    const december = record({
+      id: 'dec',
+      administered_on: '2025-12-01',
+      next_due_on: null,
+    });
+    // The filtered window holds October only; a December dose lies outside it.
+    vi.mocked(listImmunizations).mockResolvedValueOnce([october] as never);
+    vi.mocked(latestImmunizationDays).mockResolvedValueOnce(
+      new Map([['influenza', december.administered_on]])
+    );
+    const result = JSON.parse(
+      String(
+        await tools.sparky_manage_checkin.execute!(
+          { action: 'list_immunizations', end_date: '2025-11-30' },
+          opts
+        )
+      )
+    ) as {
+      count: number;
+      immunizations: {
+        given_on: string;
+        next_due_on: string;
+        due_status: string;
+      }[];
+    };
+    expect(vi.mocked(listImmunizations)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(listImmunizations).mock.calls[0]![1]).toMatchObject({
+      endDate: '2025-11-30',
+    });
+    expect(latestImmunizationDays).toHaveBeenCalledWith('user-1', 'user-1');
+    expect(result.count).toBe(1);
+    expect(result.immunizations[0]).toMatchObject({
+      given_on: '2025-10-01',
+      next_due_on: '2025-11-01',
+      due_status: 'none',
+    });
+  });
+
+  it('keeps a due date open when it is the newest dose, however long the history', async () => {
+    // The newest dose of the vaccine is the displayed one: nothing supersedes it.
+    vi.mocked(listImmunizations).mockResolvedValueOnce([
+      record({ id: 'newest', administered_on: '2025-10-01' }),
+    ] as never);
+    vi.mocked(latestImmunizationDays).mockResolvedValueOnce(
+      new Map([['influenza', '2025-10-01']])
+    );
+    const result = JSON.parse(
+      String(
+        await tools.sparky_manage_checkin.execute!(
+          { action: 'list_immunizations', start_date: '2025-01-01' },
+          opts
+        )
+      )
+    ) as { immunizations: { due_status: string }[] };
+    expect(result.immunizations[0]?.due_status).toBe('overdue');
+  });
+
+  it('says so when the list was cut off at 200', async () => {
+    vi.mocked(listImmunizations).mockResolvedValue(
+      Array.from({ length: 201 }, (_, index) =>
+        record({ id: `i${index}`, vaccine_name: `Vaccine ${index}` })
+      ) as never
+    );
+    const result = String(
+      await tools.sparky_manage_checkin.execute!(
+        { action: 'list_immunizations' },
+        opts
+      )
+    );
+    expect(vi.mocked(listImmunizations).mock.calls[0]![1]).toMatchObject({
+      limit: 201,
+    });
+    expect(result).toContain('"count":200');
+    expect(result).toContain('"truncated":true');
+    expect(result).toContain('narrow start_date and end_date');
+    expect(result).not.toContain('Vaccine 200');
+  });
+
+  it('does not say truncated for a short list', async () => {
+    vi.mocked(listImmunizations).mockResolvedValue([record()] as never);
+    const result = String(
+      await tools.sparky_manage_checkin.execute!(
+        { action: 'list_immunizations' },
+        opts
+      )
+    );
+    expect(result).not.toContain('truncated');
+  });
+
+  it('passes the day range through and refuses a reversed one', async () => {
+    vi.mocked(listImmunizations).mockResolvedValue([] as never);
+    await tools.sparky_manage_checkin.execute!(
+      {
+        action: 'list_immunizations',
+        start_date: '2025-01-01',
+        end_date: '2025-12-31',
+      },
+      opts
+    );
+    expect(vi.mocked(listImmunizations).mock.calls[0]![1]).toMatchObject({
+      startDate: '2025-01-01',
+      endDate: '2025-12-31',
+    });
+    const reversed = String(
+      await tools.sparky_manage_checkin.execute!(
+        {
+          action: 'list_immunizations',
+          start_date: '2026-01-01',
+          end_date: '2025-01-01',
+        },
+        opts
+      )
+    );
+    expect(reversed).toContain('start_date must not be after end_date');
+  });
+});
+
+describe('blood pressure actions', () => {
+  const view = {
+    id: 'v1',
+    timestamp: '2026-11-20T13:05:00.000Z',
+    date: '2026-11-20',
+    hour: 13,
+    systolic: 122,
+    diastolic: 79,
+    pulse: 64,
+    arm: 'left',
+    bodyPosition: 'sitting',
+    note: null,
+    source: 'manual',
+    category: 'stage1',
+  } as const;
+
+  it('logs a reading at the given time and reports its category', async () => {
+    vi.mocked(bloodPressureService.logBloodPressure).mockResolvedValue({
+      status: 'ok',
+      reading: view,
+    });
+    const result = await tools.sparky_manage_checkin.execute!(
+      {
+        action: 'log_blood_pressure',
+        systolic_mmhg: 122,
+        diastolic_mmhg: 79,
+        pulse_bpm: 64,
+        arm: 'left',
+        taken_at: '2026-11-20T13:05:00.000Z',
+      },
+      opts
+    );
+    expect(bloodPressureService.logBloodPressure).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      expect.any(String),
+      new Date('2026-11-20T13:05:00.000Z'),
+      expect.objectContaining({
+        systolic_mmhg: 122,
+        diastolic_mmhg: 79,
+        pulse_bpm: 64,
+        arm: 'left',
+      })
+    );
+    expect(String(result)).toContain('122/79 mmHg');
+    expect(String(result)).toContain('stage1');
+  });
+
+  it('infers the action from the values alone', async () => {
+    vi.mocked(bloodPressureService.logBloodPressure).mockResolvedValue({
+      status: 'ok',
+      reading: view,
+    });
+    await tools.sparky_manage_checkin.execute!(
+      { systolic_mmhg: 122, diastolic_mmhg: 79 },
+      opts
+    );
+    expect(bloodPressureService.logBloodPressure).toHaveBeenCalled();
+  });
+
+  it('reads a reading with a note as blood pressure, not as a mood check-in', async () => {
+    vi.mocked(bloodPressureService.logBloodPressure).mockClear();
+    vi.mocked(bloodPressureService.logBloodPressure).mockResolvedValue({
+      status: 'ok',
+      reading: view,
+    });
+    const result = await tools.sparky_manage_checkin.execute!(
+      { systolic_mmhg: 122, diastolic_mmhg: 79, notes: 'After breakfast' },
+      opts
+    );
+    expect(bloodPressureService.logBloodPressure).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      expect.any(String),
+      expect.any(Date),
+      expect.objectContaining({ note: 'After breakfast' })
+    );
+    expect(String(result)).toContain('122/79 mmHg');
+    expect(String(result)).not.toContain('Error');
+  });
+
+  it('still reads a note without pressure values as a mood check-in', async () => {
+    vi.mocked(bloodPressureService.logBloodPressure).mockClear();
+    vi.mocked(moodRepository.createCheckin).mockResolvedValue(moodRow());
+    await tools.sparky_manage_checkin.execute!(
+      { notes: 'Feeling calm today' },
+      opts
+    );
+    expect(moodRepository.createCheckin).toHaveBeenCalled();
+    expect(bloodPressureService.logBloodPressure).not.toHaveBeenCalled();
+  });
+
+  it('refuses a reading whose systolic is not above diastolic', async () => {
+    vi.mocked(bloodPressureService.logBloodPressure).mockClear();
+    const result = await tools.sparky_manage_checkin.execute!(
+      { action: 'log_blood_pressure', systolic_mmhg: 80, diastolic_mmhg: 90 },
+      opts
+    );
+    expect(String(result)).toContain('Systolic must be higher');
+    expect(bloodPressureService.logBloodPressure).not.toHaveBeenCalled();
+  });
+
+  it('refuses a reading in the future', async () => {
+    vi.mocked(bloodPressureService.logBloodPressure).mockClear();
+    const result = await tools.sparky_manage_checkin.execute!(
+      {
+        action: 'log_blood_pressure',
+        systolic_mmhg: 120,
+        diastolic_mmhg: 80,
+        taken_at: new Date(Date.now() + 86_400_000).toISOString(),
+      },
+      opts
+    );
+    expect(String(result)).toContain('not in the future');
+    expect(bloodPressureService.logBloodPressure).not.toHaveBeenCalled();
+  });
+
+  it('says so when a reading already exists at that instant', async () => {
+    vi.mocked(bloodPressureService.logBloodPressure).mockResolvedValue({
+      status: 'duplicate',
+    });
+    const result = await tools.sparky_manage_checkin.execute!(
+      { action: 'log_blood_pressure', systolic_mmhg: 120, diastolic_mmhg: 80 },
+      opts
+    );
+    expect(String(result)).toContain('already exists at this exact time');
+  });
+
+  it('summarises the last 30 days with averages and the disclaimer', async () => {
+    vi.mocked(bloodPressureService.getBloodPressureRange).mockResolvedValue({
+      readings: [view],
+      summary: {
+        overall: { systolic: 122, diastolic: 79, count: 1 },
+        morning: null,
+        evening: null,
+        highest: { systolic: 122, diastolic: 79 },
+        lowest: { systolic: 122, diastolic: 79 },
+      },
+      home: null,
+    });
+    const result = await tools.sparky_manage_checkin.execute!(
+      { action: 'get_blood_pressure_summary', end_date: '2026-11-24' },
+      opts
+    );
+    expect(bloodPressureService.getBloodPressureRange).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      '2026-10-26',
+      '2026-11-24',
+      expect.any(String)
+    );
+    expect(String(result)).toContain('"reading_count":1');
+    expect(String(result)).toContain('not a diagnosis');
+    expect(String(result)).toContain('"home_average":null');
   });
 });

@@ -14,7 +14,8 @@
     "wellness": "Welzijn",
     "symptoms": "Symptomen",
     "sparkyFitnessV": "SparkyFitness v{{version}}",
-    "labs": "Labuitslagen"
+    "labs": "Labuitslagen",
+    "challenges": "Uitdagingen"
   },
   "aboutDialog": {
     "title": "Over SparkyFitness",
@@ -2703,9 +2704,6 @@
       "openFoodFactsPasswordOptional": "Open Voeding Facts Wachtwoord (Optional)",
       "leaveBlankToKeepExisting2": "•••••••• (leave blank to behouden bestaande)",
       "appURL": "App URL",
-      "eGHttpsNorishYour": "e.g., https://norish.your-domain.com",
-      "eGHttpYourTandoor": "e.g., http://your-tandoor-instance.com",
-      "eGHttpYourMealie": "e.g., http://your-mealie-instance.com",
       "apiKey": "API-sleutel",
       "enterNorishAPIKey": "Enter Norish API-sleutel",
       "enterTandoorAPIKey": "Enter Tandoor API-sleutel",
@@ -2947,7 +2945,6 @@
     },
     "providerSpecificFields": {
       "appURL": "App URL",
-      "eGHttpYourInstance": "e.g., http://your-{{provider_type}}-instance.com",
       "clientID": "Client ID",
       "yazioEmailUsername": "YAZIO email / gebruikersnaam",
       "appID": "App ID",
@@ -3107,6 +3104,20 @@
         "scope": "één switch voor de website en de mobile app.",
         "setupHint": "Answer a few questions to finish setting it up.",
         "setupAction": "Set up"
+      }
+    },
+    "foodProviders": {
+      "common": {
+        "getApiKey": "Haal API-sleutel op",
+        "terms": "Voorwaarden"
+      },
+      "cooktool": {
+        "help": "Gratis plan bevat 1.000 bevragingen per dag. Accepteer CookTool's voorwaarden onder jouw eigen sleutel. Bevragingen worden 24 uur tijdelijk opgeslagen.",
+        "portalLabel": "CookTool documentatie"
+      },
+      "nutrientgraph": {
+        "help": "Gratis plan bevat 2.500 eenheden per maand. Het bedekt de USDA, Franse CIQUAL en producten uit de VS in vijf talen. Bevragingen worden voor 24 uur tijdelijk opgeslagen.",
+        "portalLabel": "NutrientGraph documentatie"
       }
     }
   },
@@ -8509,8 +8520,8 @@
   },
   "muscles": {
     "abdominals": "Buikspieren",
-    "abductors": "Abductoren",
-    "adductors": "Adductoren",
+    "abductors": "Abductors",
+    "adductors": "Adductors",
     "biceps": "Biceps",
     "calves": "Kuiten",
     "chest": "Borst",
@@ -8533,7 +8544,7 @@
     "cable": "Kabel",
     "machine": "Machine",
     "bands": "Weerstandsbanden",
-    "body only": "Alleen Lichaamsgewicht",
+    "body only": "Alleen lichaamsgewicht",
     "medicine ball": "Medicijnbal",
     "exercise ball": "Gymbal",
     "foam roll": "Foamroller",

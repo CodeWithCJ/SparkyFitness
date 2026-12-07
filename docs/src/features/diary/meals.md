@@ -51,10 +51,10 @@ Meal Management:
 Adding a meal:
 ![image](https://github.com/user-attachments/assets/827cc881-5472-461f-94e4-3f86023b58c1)
 
-### Importing a Mealie recipe
+### Importing a recipe as a meal
 
-Choose **Import Mealie ingredients** in your meals library to turn a recipe into a normal editable meal. Review the ingredient-to-food matches and the amounts used for the whole dish. See [Mealie ingredient meals](/features/settings/external-providers#mealie-ingredient-meals) for setup, optional AI suggestions and nutrition sync.
+Choose **Import recipe ingredients** in your meals library to turn a Mealie, Tandoor or Norish recipe into a normal editable meal. Review the ingredient-to-food matches and the amounts used for the whole dish. See [Recipe ingredient meals](/features/settings/external-providers#mealie-ingredient-meals) for setup, optional AI suggestions and Mealie nutrition sync.
 
 You can portion an imported meal by servings or by its finished cooked weight. For example, a whole dish containing **2,400 kcal** that weighs **1,800 g** after cooking provides **600 kcal** for a **450 g** portion. Enter the cooked whole-dish weight without the pot during import; enter the grams you actually ate when logging it. Cooking water changes the weight used for portioning, while ingredient nutrition determines the total calories.
 
-Adjust the ingredient amounts or swap a food in the meal editor for your next cooking session. Previously logged diary entries retain their saved nutrition. These local changes do not automatically update the original Mealie recipe.
+Adjust the ingredient amounts or swap a food in the meal editor for your next cooking session. Previously logged diary entries retain their saved nutrition. These local changes do not automatically update the original source recipe.

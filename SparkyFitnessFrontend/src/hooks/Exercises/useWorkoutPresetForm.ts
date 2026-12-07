@@ -404,7 +404,7 @@ export function useWorkoutPresetForm({
         title: t('workoutPresetForm.validationErrorTitle', 'Validation Error'),
         description: t(
           'workoutPresetForm.videoValidationError',
-          'Enter a YouTube or direct video link and valid, non-overlapping start and end times.'
+          'Enter a direct video link and valid, non-overlapping start and end times.'
         ),
         variant: 'destructive',
       });

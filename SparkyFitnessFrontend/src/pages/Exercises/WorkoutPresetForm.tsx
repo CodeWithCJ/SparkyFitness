@@ -224,7 +224,7 @@ const WorkoutPresetForm: React.FC<WorkoutPresetFormProps> = ({
                 >
                   {t(
                     'workoutPresetForm.videoHelp',
-                    'Use a YouTube link or a direct link to a video file. Set start and end times for the exercises you want to follow.'
+                    'Use a direct link to a video file. Set start and end times for the exercises you want to follow.'
                   )}
                 </p>
               </div>

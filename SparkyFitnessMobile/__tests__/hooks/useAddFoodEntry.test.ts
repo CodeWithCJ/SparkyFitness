@@ -6,13 +6,21 @@ import {
   createFoodVariant,
   fetchFoodVariants,
   saveFood,
+  updateFood,
 } from '../../src/services/api/foodsApi';
+import { setFoodEntryImages } from '../../src/services/api/entryImagesApi';
 import {
   createTestQueryClient,
   createQueryWrapper,
   type QueryClient,
 } from './queryTestUtils';
 import type { FoodItem, FoodVariantDetail } from '../../src/types/foods';
+import * as account from '../../src/offline/accountGeneration';
+import {
+  foodDetailQueryKey,
+  foodVariantsQueryKey,
+} from '../../src/hooks/queryKeys';
+import type { FoodEntry } from '../../src/types/foodEntries';
 
 jest.mock('../../src/services/api/foodEntriesApi', () => ({
   createFoodEntry: jest.fn(),
@@ -22,6 +30,11 @@ jest.mock('../../src/services/api/foodsApi', () => ({
   createFoodVariant: jest.fn(),
   fetchFoodVariants: jest.fn(),
   saveFood: jest.fn(),
+  updateFood: jest.fn(),
+}));
+
+jest.mock('../../src/services/api/entryImagesApi', () => ({
+  setFoodEntryImages: jest.fn(),
 }));
 
 jest.mock('../../src/services/LogService', () => ({
@@ -38,6 +51,10 @@ const mockFetchFoodVariants = fetchFoodVariants as jest.MockedFunction<
   typeof fetchFoodVariants
 >;
 const mockSaveFood = saveFood as jest.MockedFunction<typeof saveFood>;
+const mockUpdateFood = updateFood as jest.MockedFunction<typeof updateFood>;
+const mockSetFoodEntryImages = setFoodEntryImages as jest.MockedFunction<
+  typeof setFoodEntryImages
+>;
 
 function makeStoredVariant(
   id: string,
@@ -70,6 +87,233 @@ describe('useAddFoodEntry', () => {
 
   afterEach(() => {
     queryClient.clear();
+  });
+
+  test('awaits all deferred servings even when one fails, without failing the saved diary entry', async () => {
+    const entry = {
+      id: 'entry-1',
+      food_id: 'food-1',
+      variant_id: 'variant-1',
+      meal_type: 'breakfast',
+      quantity: 1,
+      unit: 'bar',
+      entry_date: '2026-04-23',
+      serving_size: 1,
+      calories: 200,
+    };
+    mockCreateFoodEntry.mockResolvedValue(entry);
+    const variant = makeStoredVariant('equivalent-2', 'kg', 200);
+    const cachedKeys = [
+      foodVariantsQueryKey(entry.food_id),
+      foodDetailQueryKey(entry.food_id),
+      ['foodSearch', 'cached-foods'],
+      ['foodsLibrary', 'cached-foods'],
+    ] as const;
+
+    for (const queryKey of cachedKeys) {
+      queryClient.setQueryData(queryKey, []);
+    }
+    let finish!: (value: FoodVariantDetail) => void;
+    mockCreateFoodVariant
+      .mockRejectedValueOnce(new Error('variant failed'))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          })
+      );
+    const onSuccess = jest.fn();
+    const { result } = renderHook(() => useAddFoodEntry({ onSuccess }), {
+      wrapper: createQueryWrapper(queryClient),
+    });
+    const nutrition = {
+      calories: 200,
+      protein: 20,
+      carbs: 22,
+      fat: 7,
+      custom_nutrients: { Magnesium: 0, Selenium: 0.000042 },
+    };
+    try {
+      await act(async () => {
+        result.current.addEntry({
+          createEntryPayload: {
+            food_id: entry.food_id,
+            variant_id: entry.variant_id,
+            meal_type_id: 'breakfast',
+            quantity: 1,
+            unit: 'bar',
+            entry_date: entry.entry_date,
+          },
+          deferredEquivalentVariants: [
+            { ...nutrition, serving_size: 50, serving_unit: 'g' },
+            { ...nutrition, serving_size: 0.05, serving_unit: 'kg' },
+          ],
+        });
+      });
+      await waitFor(() => {
+        expect(mockCreateFoodVariant).toHaveBeenCalledTimes(2);
+
+        const mutations = queryClient.getMutationCache().getAll();
+        expect(mutations).toHaveLength(1);
+        expect(mutations[0]?.state.status).toBe('pending');
+
+        expect(result.current.isPending).toBe(true);
+        expect(onSuccess).not.toHaveBeenCalled();
+      });
+
+      for (const queryKey of cachedKeys) {
+        expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(false);
+      }
+      await act(async () => {
+        finish(variant);
+      });
+      await waitFor(() => {
+        expect(onSuccess).toHaveBeenCalledWith(entry, 'none');
+
+        const mutations = queryClient.getMutationCache().getAll();
+        expect(mutations).toHaveLength(1);
+        expect(mutations[0]?.state.status).toBe('success');
+
+        expect(result.current.isPending).toBe(false);
+      });
+
+      for (const queryKey of cachedKeys) {
+        expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
+      }
+      expect(mockCreateFoodEntry).toHaveBeenCalledTimes(1);
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'error',
+          text1: 'Some equivalent units could not be saved',
+        })
+      );
+      expect(Toast.show).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          text1: 'Failed to add food',
+        })
+      );
+    } finally {
+      if (finish)
+        await act(async () => {
+          finish(variant);
+        });
+    }
+  });
+
+  test('does not create deferred servings until a diary submission succeeds', async () => {
+    const entry = {
+      id: 'entry-1',
+      food_id: 'food-1',
+      variant_id: 'variant-1',
+      meal_type: 'breakfast',
+      quantity: 1,
+      unit: 'bar',
+      entry_date: '2026-04-23',
+      serving_size: 1,
+      calories: 200,
+    };
+    mockCreateFoodEntry
+      .mockRejectedValueOnce(new Error('entry failed'))
+      .mockResolvedValueOnce(entry);
+    mockCreateFoodVariant.mockResolvedValue(
+      makeStoredVariant('equivalent', 'g', 200)
+    );
+    const onSuccess = jest.fn();
+    const { result } = renderHook(() => useAddFoodEntry({ onSuccess }), {
+      wrapper: createQueryWrapper(queryClient),
+    });
+    const input: Parameters<typeof result.current.addEntryAsync>[0] = {
+      createEntryPayload: {
+        food_id: entry.food_id,
+        variant_id: entry.variant_id,
+        meal_type_id: 'breakfast',
+        quantity: 1,
+        unit: 'bar',
+        entry_date: entry.entry_date,
+      },
+      deferredEquivalentVariants: [
+        {
+          serving_size: 50,
+          serving_unit: 'g',
+          calories: 200,
+          protein: 20,
+          carbs: 22,
+          fat: 7,
+          custom_nutrients: { Magnesium: 60 },
+        },
+      ],
+    };
+    await act(async () => {
+      await expect(result.current.addEntryAsync(input)).rejects.toThrow(
+        'entry failed'
+      );
+    });
+    expect(mockCreateFoodVariant).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    await act(async () => {
+      await expect(result.current.addEntryAsync(input)).resolves.toEqual(entry);
+    });
+    expect(mockCreateFoodVariant).toHaveBeenCalledTimes(1);
+    expect(mockCreateFoodVariant).toHaveBeenCalledWith({
+      ...input.deferredEquivalentVariants?.[0],
+      food_id: entry.food_id,
+    });
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  test('does not start deferred variant writes after the account changes', async () => {
+    const entry = {
+      id: 'entry-1',
+      food_id: 'food-1',
+      variant_id: 'variant-1',
+      meal_type: 'breakfast',
+      quantity: 1,
+      unit: 'bar',
+      entry_date: '2026-04-23',
+      serving_size: 1,
+      calories: 200,
+    };
+    const generation = jest
+      .spyOn(account, 'accountGeneration')
+      .mockReturnValue(1);
+    const onSuccess = jest.fn();
+    mockCreateFoodEntry.mockImplementationOnce(async () => {
+      generation.mockReturnValue(2);
+      return entry;
+    });
+    const { result } = renderHook(() => useAddFoodEntry({ onSuccess }), {
+      wrapper: createQueryWrapper(queryClient),
+    });
+    try {
+      await act(async () => {
+        await expect(
+          result.current.addEntryAsync({
+            createEntryPayload: {
+              food_id: entry.food_id,
+              variant_id: entry.variant_id,
+              meal_type_id: 'breakfast',
+              quantity: 1,
+              unit: 'bar',
+              entry_date: entry.entry_date,
+            },
+            deferredEquivalentVariants: [
+              {
+                serving_size: 50,
+                serving_unit: 'g',
+                calories: 200,
+                protein: 20,
+                carbs: 22,
+                fat: 7,
+              },
+            ],
+          })
+        ).resolves.toEqual(entry);
+      });
+      expect(mockCreateFoodVariant).not.toHaveBeenCalled();
+      expect(onSuccess).not.toHaveBeenCalled();
+    } finally {
+      generation.mockRestore();
+    }
   });
 
   test.each(['fresh', 'failed', 'cached'] as const)(
@@ -913,5 +1157,237 @@ describe('useAddFoodEntry', () => {
       food_id: 'food-1',
       variant_id: 'package-400',
     });
+  });
+
+  describe('photos picked while logging', () => {
+    const entryImages = { order: ['__new__0'], newUris: ['file:///plate.jpg'] };
+    const createEntryPayload = {
+      meal_type_id: 'meal-type-1',
+      quantity: 1,
+      unit: 'serving',
+      entry_date: '2026-04-25',
+      food_id: 'food-1',
+      variant_id: 'variant-1',
+    };
+
+    function createdEntry(
+      images?: string[] | null,
+      foodId = 'food-1'
+    ): FoodEntry {
+      return {
+        id: 'entry-1',
+        food_id: foodId,
+        meal_type: 'breakfast',
+        quantity: 1,
+        unit: 'serving',
+        entry_date: '2026-04-25',
+        serving_size: 1,
+        calories: 200,
+        ...(images !== undefined ? { images } : {}),
+      };
+    }
+
+    function setup() {
+      const onSuccess = jest.fn();
+      const hook = renderHook(() => useAddFoodEntry({ onSuccess }), {
+        wrapper: createQueryWrapper(queryClient),
+      });
+      return { ...hook, onSuccess };
+    }
+
+    beforeEach(() => {
+      mockSetFoodEntryImages.mockReset();
+      mockUpdateFood.mockReset();
+      mockSetFoodEntryImages.mockResolvedValue(createdEntry([]));
+      mockUpdateFood.mockResolvedValue({ id: 'food-1' } as FoodItem);
+    });
+
+    test('uploads to the created entry and leaves the food alone when not asked', async () => {
+      mockCreateFoodEntry.mockResolvedValue(createdEntry(['/uploads/a.jpg']));
+      const { result } = setup();
+
+      await act(async () => {
+        await result.current.addEntryAsync({ createEntryPayload, entryImages });
+      });
+
+      expect(mockSetFoodEntryImages).toHaveBeenCalledWith(
+        'entry-1',
+        ['__new__0'],
+        ['file:///plate.jpg']
+      );
+      expect(mockUpdateFood).not.toHaveBeenCalled();
+      expect(Toast.show).not.toHaveBeenCalled();
+    });
+
+    test('puts the new photo first on the food and keeps its existing ones', async () => {
+      mockCreateFoodEntry.mockResolvedValue(
+        createdEntry(['/uploads/a.jpg', 'https://provider.example/b.jpg'])
+      );
+      const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+      const { result } = setup();
+
+      await act(async () => {
+        await result.current.addEntryAsync({
+          createEntryPayload,
+          entryImages,
+          alsoSetFoodImages: true,
+        });
+      });
+
+      expect(mockUpdateFood).toHaveBeenCalledWith(
+        'food-1',
+        {},
+        {
+          order: [
+            '__new__0',
+            '/uploads/a.jpg',
+            'https://provider.example/b.jpg',
+          ],
+          newUris: ['file:///plate.jpg'],
+        }
+      );
+      expect(invalidate).toHaveBeenCalledWith(
+        expect.objectContaining({ queryKey: ['foodDetail', 'food-1'] })
+      );
+    });
+
+    test("leaves the food's photos alone when the new ones do not all fit", async () => {
+      const existing = Array.from({ length: 9 }, (_, i) => `/uploads/${i}.jpg`);
+      const created = createdEntry(existing);
+      mockCreateFoodEntry.mockResolvedValue(created);
+      const { result, onSuccess } = setup();
+
+      await act(async () => {
+        await result.current.addEntryAsync({
+          createEntryPayload,
+          entryImages: {
+            order: ['__new__0', '__new__1'],
+            newUris: ['file:///1.jpg', 'file:///2.jpg'],
+          },
+          alsoSetFoodImages: true,
+        });
+      });
+
+      expect(mockSetFoodEntryImages).toHaveBeenCalledTimes(1);
+      expect(mockUpdateFood).not.toHaveBeenCalled();
+      expect(onSuccess).toHaveBeenCalledWith(created, 'foodFull');
+      expect(Toast.show).toHaveBeenCalledTimes(1);
+    });
+
+    test('fills the food up to the number of photos the server keeps', async () => {
+      const existing = Array.from({ length: 9 }, (_, i) => `/uploads/${i}.jpg`);
+      mockCreateFoodEntry.mockResolvedValue(createdEntry(existing));
+      const { result } = setup();
+
+      await act(async () => {
+        await result.current.addEntryAsync({
+          createEntryPayload,
+          entryImages,
+          alsoSetFoodImages: true,
+        });
+      });
+
+      expect(mockUpdateFood.mock.calls[0][2]?.order).toEqual([
+        '__new__0',
+        ...existing,
+      ]);
+    });
+
+    test('updates the food it just imported, by the saved id', async () => {
+      mockSaveFood.mockResolvedValue({
+        id: 'food-9',
+        name: 'Imported',
+        default_variant: makeStoredVariant('variant-9', 'serving', 200),
+      } as FoodItem);
+      mockFetchFoodVariants.mockResolvedValue([
+        makeStoredVariant('variant-9', 'serving', 200),
+      ]);
+      mockCreateFoodEntry.mockImplementation(async (payload) =>
+        createdEntry([], payload.food_id)
+      );
+      const { result } = setup();
+
+      await act(async () => {
+        await result.current.addEntryAsync({
+          saveFoodPayload: {
+            name: 'Imported',
+            brand: null,
+            serving_size: 1,
+            serving_unit: 'serving',
+            calories: 200,
+            protein: 1,
+            carbs: 10,
+            fat: 1,
+          },
+          createEntryPayload: {
+            meal_type_id: 'meal-type-1',
+            quantity: 1,
+            unit: 'serving',
+            entry_date: '2026-04-25',
+          },
+          entryImages,
+          alsoSetFoodImages: true,
+        });
+      });
+
+      expect(mockUpdateFood).toHaveBeenCalledWith(
+        'food-9',
+        {},
+        {
+          order: ['__new__0'],
+          newUris: ['file:///plate.jpg'],
+        }
+      );
+    });
+
+    test("leaves the food alone when the entry did not return the food's photos", async () => {
+      mockCreateFoodEntry.mockResolvedValue(createdEntry(undefined));
+      const { result, onSuccess } = setup();
+
+      await act(async () => {
+        await result.current.addEntryAsync({
+          createEntryPayload,
+          entryImages,
+          alsoSetFoodImages: true,
+        });
+      });
+
+      expect(mockSetFoodEntryImages).toHaveBeenCalledTimes(1);
+      expect(mockUpdateFood).not.toHaveBeenCalled();
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error' })
+      );
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+      ['the entry upload', () => mockSetFoodEntryImages, 'entryFailed'],
+      ['the food upload', () => mockUpdateFood, 'foodFailed'],
+    ])(
+      'still logs once and succeeds when %s fails',
+      async (_name, failing, outcome) => {
+        const created = createdEntry([]);
+        mockCreateFoodEntry.mockResolvedValue(created);
+        failing().mockRejectedValue(new Error('upload failed'));
+        const { result, onSuccess } = setup();
+
+        let resolved: FoodEntry | undefined;
+        await act(async () => {
+          resolved = await result.current.addEntryAsync({
+            createEntryPayload,
+            entryImages,
+            alsoSetFoodImages: true,
+          });
+        });
+
+        expect(mockCreateFoodEntry).toHaveBeenCalledTimes(1);
+        expect(resolved).toBe(created);
+        expect(onSuccess).toHaveBeenCalledWith(created, outcome);
+        expect(Toast.show).toHaveBeenCalledTimes(1);
+        expect(Toast.show).toHaveBeenCalledWith(
+          expect.objectContaining({ type: 'error' })
+        );
+      }
+    );
   });
 });

@@ -15,7 +15,7 @@ import {
 } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import Button from './ui/Button';
-import { useSheetBackdrop } from './ui/sheetChrome';
+import { useSheetBackdrop, useSheetEdgeInsets } from './ui/sheetChrome';
 import StepperInput from './StepperInput';
 import { formatDuration } from '../utils/workoutSession';
 
@@ -40,6 +40,7 @@ const WorkoutDurationSheet = forwardRef<
 >(({ onSave }, ref) => {
   const { t } = useTranslation();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const { sheetStyle } = useSheetEdgeInsets();
   const [surfaceBg, textMuted] = useCSSVariable([
     '--color-surface',
     '--color-text-muted',
@@ -103,6 +104,7 @@ const WorkoutDurationSheet = forwardRef<
     <BottomSheetModal
       ref={bottomSheetRef}
       enableDynamicSizing
+      style={sheetStyle}
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"
       android_keyboardInputMode="adjustPan"

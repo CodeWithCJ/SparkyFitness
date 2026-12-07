@@ -137,7 +137,6 @@ export default function ActiveWorkoutVideo({
             source={documentSource}
             originWhitelist={['https://*', 'http://*', 'about:blank']}
             onShouldStartLoadWithRequest={(request) =>
-              !request.isTopFrame ||
               request.url === 'about:blank' ||
               request.url === origin ||
               request.url === `${origin}/`
@@ -145,11 +144,7 @@ export default function ActiveWorkoutVideo({
             javaScriptCanOpenWindowsAutomatically={false}
             setSupportMultipleWindows={false}
             allowFileAccess={false}
-            mixedContentMode={
-              source?.kind === 'file' && source.url.startsWith('http:')
-                ? 'always'
-                : 'never'
-            }
+            mixedContentMode={source?.startsWith('http:') ? 'always' : 'never'}
             allowsInlineMediaPlayback
             mediaPlaybackRequiresUserAction
             scrollEnabled={false}

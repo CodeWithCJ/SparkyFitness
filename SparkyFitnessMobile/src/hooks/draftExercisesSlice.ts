@@ -34,6 +34,11 @@ export type ExerciseProgressionPatch = {
   incrementValue?: number | null;
   equipmentBrand?: string | null;
   rampIncrement?: number | null;
+  /** Failure handling and AMRAP bonus (#3834). Null = off / default. */
+  failuresAllowed?: number | null;
+  deloadPercent?: number | null;
+  amrapBonusReps?: number | null;
+  amrapBonusMultiplier?: number | null;
 };
 
 export type DraftExercisesAction =
@@ -129,6 +134,10 @@ export function draftExercisesReducer(
           incrementValue: 5,
           equipmentBrand: null,
           rampIncrement: null,
+          failuresAllowed: null,
+          deloadPercent: null,
+          amrapBonusReps: null,
+          amrapBonusMultiplier: null,
           sets: [
             {
               clientId: action.setClientId,

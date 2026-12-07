@@ -32,13 +32,19 @@ SparkyFitness 是一個自行架設的健身追蹤平台，由以下部分組成
 - 後端伺服器（API + 資料儲存）
 - 網頁版前端
 - 適用於 iOS 與 Android 的原生行動應用程式
+- 適用於 Apple Watch 與 Wear OS 的配套 App
 
 它在你掌控的基礎設施上儲存並管理健康資料，無需仰賴第三方服務。
+
+## Home Assistant
+
+在 [Home Assistant](https://www.home-assistant.io/) 中顯示今日的熱量、巨量營養素、運動等資料，並透過自動化記錄飲水、用藥、刷牙和體重。需要一台執行中的 SparkyFitness 伺服器和一組 API 金鑰。請參閱[設定指南](https://codewithcj.github.io/SparkyFitness/features/home-assistant)。
 
 ## 核心功能
 
 - 營養、運動、飲水、睡眠、斷食、心情與身體圍度追蹤
 - 目標設定與每日打卡
+- [Apple Watch 與 Wear OS App](https://codewithcj.github.io/SparkyFitness/mobile-app/watch-apps)：目標、飲水、體重、斷食、用藥、訓練與錶面複雜功能
 - 互動式圖表與長期報告
 - 多個使用者檔案與家庭存取
 - 淺色與深色主題
@@ -71,34 +77,65 @@ SparkyFitness 是一個自行架設的健身追蹤平台，由以下部分組成
 
 **[查看完整比較 →](https://codewithcj.github.io/SparkyFitness/features/comparison)** —— 涵蓋自行架設、營養、專業與裝置生態系等類別的 17 款應用程式，以及它們各自勝過我們的地方。
 
-## 健康與裝置整合
+## 健康、裝置與資料整合
 
-SparkyFitness 可以從多個健康與健身平台同步資料：
+SparkyFitness 可與健康、營養和健身領域的外部平台、穿戴式裝置及參考資料庫整合：
+
+### 穿戴式裝置與健康平台
 
 - **Apple Health** (iOS)
 - **Google Health Connect** (Android)
-- **Google Health API** 
-- **Fitbit**
+- **Google Health API**
 - **Garmin Connect**
-- **Withings**
-- **Polar Flow** 
+- **Fitbit**
+- **Polar Flow**
 - **Oura**
-- **Hevy**
-- **OpenFoodFacts**
-- **USDA**
-- **Fatsecret**
-- **Nutritionix**
-- **Mealie**
-- **Tandoor**
-- **Strava**（部分測試）
+- **Withings**
 - **COROS**
-- **Norish**
-- **Yazio**（使用非官方 API）
+- **Amazfit / Zepp**（實驗性，透過 ZeppBridge）
+
+### 訓練與活動追蹤
+
+- **Strava**（部分測試）
+- **Hevy**
+- **Liftosaur**
+- **Intervals.icu**
+
+### 食品與營養資料庫
+
+應用程式內提供 13 個提供者：下列資料庫（Nutritionix 除外），以及食譜管理器中的 Mealie 和 Tandoor。
+
+- **Open Food Facts**
+- **USDA FoodData Central**
+- **CookTool**（USDA 參考食材）
+- **NutrientGraph**（包含 USDA 與法國 CIQUAL 資料集的多語言圖形資料庫）
+- **food-info.org**（食品成分面板）
+- **FatSecret**
+- **Nutritionix** （舊版；若已設定並啟用 Nutritionix 提供者，仍可搜尋，不計入這 13 個）
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
-- **Free Exercise DB** (Github)
+- **Norish**
+- **Yazio**（使用非官方 API）
+
+### 食譜管理工具
+
+- **Mealie**
+- **Tandoor**
+
+### 運動資料庫
+
+- **Free Exercise DB** (GitHub)
 - **Wger**
+
+### 補充品與微量營養素
+
+- **NIH Dietary Supplement Label Database**
+
+### 路線與天氣
+
+- **Valhalla**（海拔與路線分析）
+- **Open-Meteo**（歷史天氣與預報）
 
 整合功能會自動將步數、訓練與睡眠等活動資料，以及體重與身體圍度等健康指標同步到你的 SparkyFitness 伺服器。
 
@@ -110,7 +147,12 @@ SparkyAI 提供對話式介面，用來記錄資料與檢視進度。
 - 上傳食物照片即可自動記錄餐點
 - 保留對話紀錄，方便後續追問
 
-注意：AI 功能目前仍處於 Beta 階段。
+### 支援的 AI 供應商（BYOK 與本機）
+
+- **本機與自架**：Ollama, OpenAI 相容 (LocalAI, vLLM, LM Studio)
+- **雲端供應商**：OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Mistral, xAI (Grok), Perplexity
+
+注意：AI 功能完全為選用。
 
 ## 安裝
 

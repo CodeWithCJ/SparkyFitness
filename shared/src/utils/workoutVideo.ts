@@ -16,18 +16,9 @@ export interface WorkoutVideoRange {
   end: number;
 }
 
-export type WorkoutVideoSource =
-  { kind: 'youtube'; id: string } | { kind: 'file'; url: string };
+const youtubeDomains = ['youtube.com', 'youtube-nocookie.com', 'youtu.be'];
 
-const youtubeHosts = new Set([
-  'youtube.com',
-  'www.youtube.com',
-  'm.youtube.com',
-  'youtube-nocookie.com',
-  'www.youtube-nocookie.com',
-]);
-
-export function parseWorkoutVideoUrl(value: string): WorkoutVideoSource | null {
+export function parseWorkoutVideoUrl(value: string): string | null {
   let url: URL;
   try {
     url = new URL(value);
@@ -42,20 +33,16 @@ export function parseWorkoutVideoUrl(value: string): WorkoutVideoSource | null {
     return null;
   }
 
-  if (url.hostname === 'youtu.be' || youtubeHosts.has(url.hostname)) {
-    const [, first, second, extra] = url.pathname.split('/');
-    const id =
-      url.hostname === 'youtu.be' && !second
-        ? first
-        : first === 'watch'
-          ? url.searchParams.get('v')
-          : (first === 'embed' || first === 'shorts') && !extra
-            ? second
-            : null;
-    return id && /^[\w-]{11}$/.test(id) ? { kind: 'youtube', id } : null;
+  const hostname = url.hostname.replace(/\.$/, '');
+  if (
+    youtubeDomains.some(
+      (domain) => hostname === domain || hostname.endsWith(`.${domain}`)
+    )
+  ) {
+    return null;
   }
 
-  return { kind: 'file', url: url.href };
+  return url.href;
 }
 
 export function hasInvalidWorkoutVideoTiming(

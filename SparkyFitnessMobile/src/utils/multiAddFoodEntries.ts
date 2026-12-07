@@ -1,3 +1,4 @@
+import type { LiveNutritionDelta } from '@workspace/shared';
 import type { CreateFoodEntryPayload } from '../services/api/foodEntriesApi';
 import type { FoodItem } from '../types/foods';
 
@@ -21,6 +22,11 @@ export interface DraftVariantServing {
   id?: string;
   serving_size: number;
   serving_unit: string;
+  calories?: number;
+  protein?: number;
+  carbs?: number;
+  fat?: number;
+  dietary_fiber?: number;
 }
 
 /**
@@ -181,4 +187,49 @@ export function partitionDrafts(
     }
   }
   return result;
+}
+
+export interface MultiAddDeltaRow {
+  food: { default_variant?: DraftVariantServing };
+  variant?: DraftVariantServing;
+  quantityText: string;
+  outcome?: string;
+}
+
+/**
+ * Sums live nutrition across retryable basket rows. When a non-default variant
+ * (`variant.id` set) is selected, never fall back to `default_variant` nutrition
+ * for optional fields like `dietary_fiber` that may be absent on the variant.
+ */
+export function computeMultiAddLiveDelta(
+  rows: readonly MultiAddDeltaRow[]
+): LiveNutritionDelta {
+  let calories = 0;
+  let protein = 0;
+  let carbs = 0;
+  let fat = 0;
+  let fiber = 0;
+
+  for (const row of rows) {
+    if (row.outcome === 'unknown') continue;
+    const quantity = parseDecimalInput(row.quantityText);
+    if (!Number.isFinite(quantity) || quantity <= 0) continue;
+
+    const defaultBasis = row.food.default_variant;
+    const basis = row.variant ?? defaultBasis;
+    if (!basis) continue;
+
+    const fallbackBasis = row.variant?.id ? undefined : defaultBasis;
+    const servingSize = basis.serving_size > 0 ? basis.serving_size : 1;
+    const factor = quantity / servingSize;
+
+    calories += (basis.calories ?? fallbackBasis?.calories ?? 0) * factor;
+    protein += (basis.protein ?? fallbackBasis?.protein ?? 0) * factor;
+    carbs += (basis.carbs ?? fallbackBasis?.carbs ?? 0) * factor;
+    fat += (basis.fat ?? fallbackBasis?.fat ?? 0) * factor;
+    fiber +=
+      (basis.dietary_fiber ?? fallbackBasis?.dietary_fiber ?? 0) * factor;
+  }
+
+  return { calories, protein, carbs, fat, fiber };
 }

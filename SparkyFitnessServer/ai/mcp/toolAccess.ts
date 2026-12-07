@@ -51,6 +51,8 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'list_diary',
     'get_nutritional_summary',
     'get_water_history',
+    'list_frequent_foods',
+    'find_duplicate_foods',
   ],
   sparky_list_foods: 'read',
   sparky_get_food_details: 'read',
@@ -83,6 +85,8 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'get_biometrics_history',
     'get_custom_metrics_history',
     'get_oral_care_summary',
+    'get_blood_pressure_summary',
+    'list_immunizations',
   ],
   sparky_manage_progress_photos: ['list_photo_dates', 'list_photos'],
   // recalculate_baseline stores a new baseline, so it stays out.
@@ -93,6 +97,7 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'energy_curve',
     'chronotype',
     'data_sufficiency',
+    'daily_scores',
   ],
   sparky_manage_symptoms: [
     'list_definitions',

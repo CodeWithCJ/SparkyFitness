@@ -16,6 +16,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useOralCareHistory } from '@/hooks/CheckIn/useOralCare';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { dateAxisPoints } from '@/utils/yearBoundaryLines';
 
 interface OralCareReportProps {
   startDate: string;
@@ -47,11 +49,16 @@ const OralCareReport = ({ startDate, endDate }: OralCareReportProps) => {
     () =>
       (data?.days ?? []).map((d) => ({
         ...d,
-        label: formatDateInUserTimezone(d.date, 'MMM d'),
         minutes: Math.round((d.brushing_seconds / 60) * 10) / 10,
       })),
-    [data?.days, formatDateInUserTimezone]
+    [data?.days]
   );
+  const datePoints = useMemo(
+    () => dateAxisPoints(chartData.map((row) => row.date)),
+    [chartData]
+  );
+  const formatChartDate = (date: string) =>
+    formatDateInUserTimezone(date, 'MMM d, yyyy');
   const summary = useMemo(
     () => summarizeOralCareRange(data?.days ?? []),
     [data?.days]
@@ -155,9 +162,18 @@ const OralCareReport = ({ startDate, endDate }: OralCareReportProps) => {
             >
               <BarChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="label" minTickGap={16} />
+                <YearBoundaryLines points={datePoints} mode="point" />
+                <XAxis
+                  dataKey="date"
+                  tickFormatter={(date: string) =>
+                    formatDateInUserTimezone(date, 'MMM d')
+                  }
+                  minTickGap={16}
+                />
                 <YAxis allowDecimals={false} />
-                <Tooltip />
+                <Tooltip
+                  labelFormatter={(value) => formatChartDate(String(value))}
+                />
                 <ReferenceLine
                   y={target}
                   stroke="#f59e0b"
@@ -199,9 +215,18 @@ const OralCareReport = ({ startDate, endDate }: OralCareReportProps) => {
             >
               <BarChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="label" minTickGap={16} />
+                <YearBoundaryLines points={datePoints} mode="point" />
+                <XAxis
+                  dataKey="date"
+                  tickFormatter={(date: string) =>
+                    formatDateInUserTimezone(date, 'MMM d')
+                  }
+                  minTickGap={16}
+                />
                 <YAxis />
-                <Tooltip />
+                <Tooltip
+                  labelFormatter={(value) => formatChartDate(String(value))}
+                />
                 <ReferenceLine
                   y={targetMinutes}
                   stroke="#f59e0b"

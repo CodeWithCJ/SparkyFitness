@@ -1,6 +1,8 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import { buildMedicationTools } from '../ai/tools/medicationTools.js';
 import medicationRepository from '../models/medicationRepository.js';
+import medicationEntryRepository from '../models/medicationEntryRepository.js';
+import { MedicationEntryReferenceError } from '../utils/medicationEntryErrors.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 
 vi.mock('../models/medicationRepository', () => ({
@@ -340,3 +342,19 @@ type MedicationDetailScheduleShape = {
   dose_amount: number | null;
   prn_reason: string | null;
 }[];
+
+describe('sparky_manage_medications log', () => {
+  it("says the medication was not found when it is not the caller's", async () => {
+    vi.mocked(medicationEntryRepository.createEntry).mockRejectedValue(
+      new MedicationEntryReferenceError('medication_not_found')
+    );
+
+    const result = await tools.sparky_manage_medications.execute!(
+      { action: 'log', medication_id: MED_ID, status: 'taken' },
+      opts
+    );
+
+    expect(result).toContain('Error [NOT_FOUND]');
+    expect(result).toContain(MED_ID);
+  });
+});

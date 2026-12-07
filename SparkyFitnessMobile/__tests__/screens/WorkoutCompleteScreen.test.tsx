@@ -12,7 +12,10 @@ import { getActiveServerConfig } from '../../src/services/storage';
 import { useUpdateWorkoutPreset } from '../../src/hooks/useWorkoutPresetMutations';
 import { fireSuccessHaptic } from '../../src/services/haptics';
 import type { PresetSessionResponse } from '@workspace/shared';
-import type { RootStackParamList } from '../../src/types/navigation';
+import type {
+  RootStackParamList,
+  RootStackScreenProps,
+} from '../../src/types/navigation';
 import type {
   WorkoutPreset,
   WorkoutPresetSet,
@@ -170,23 +173,26 @@ const baseParams: RootStackParamList['WorkoutComplete'] = {
   plannedSetValues: {},
 };
 
+type WorkoutCompleteProps = RootStackScreenProps<'WorkoutComplete'>;
+
 const navigation = {
   goBack: jest.fn(),
   navigate: jest.fn(),
+  popTo: jest.fn(),
   replace: jest.fn(),
   canGoBack: jest.fn(() => true),
   addListener: jest.fn(() => jest.fn()),
-} as any;
+} satisfies Partial<WorkoutCompleteProps['navigation']>;
 
 function renderScreen(paramOverrides?: Partial<typeof baseParams>) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  const route = {
+  const route: WorkoutCompleteProps['route'] = {
     key: 'WorkoutComplete-1',
     name: 'WorkoutComplete',
     params: { ...baseParams, ...paramOverrides },
-  } as any;
+  };
   return render(
     <SafeAreaProvider
       initialMetrics={{
@@ -195,7 +201,10 @@ function renderScreen(paramOverrides?: Partial<typeof baseParams>) {
       }}
     >
       <QueryClientProvider client={queryClient}>
-        <WorkoutCompleteScreen navigation={navigation} route={route} />
+        <WorkoutCompleteScreen
+          navigation={navigation as WorkoutCompleteProps['navigation']}
+          route={route}
+        />
       </QueryClientProvider>
     </SafeAreaProvider>
   );
@@ -489,15 +498,18 @@ describe('WorkoutCompleteScreen', () => {
     expect(queryByText('Max HR')).toBeNull();
   });
 
-  it('Done returns to the Diary tab', () => {
-    const { getByText } = renderScreen();
+  it.each([{ focusStyle: false }, { focusStyle: true }])(
+    'Done dismisses the summary and returns to the Diary tab ($focusStyle)',
+    ({ focusStyle }) => {
+      const { getByText } = renderScreen({ focusStyle });
 
-    fireEvent.press(getByText('Done'));
+      fireEvent.press(getByText('Done'));
 
-    expect(navigation.navigate).toHaveBeenCalledWith('Tabs', {
-      screen: 'Diary',
-    });
-  });
+      expect(navigation.popTo).toHaveBeenCalledWith('Tabs', {
+        screen: 'Diary',
+      });
+    }
+  );
 
   it('Save as Preset opens the prefilled preset create form', () => {
     const { getByText } = renderScreen();

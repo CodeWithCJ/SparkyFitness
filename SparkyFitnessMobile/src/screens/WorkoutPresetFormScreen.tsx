@@ -128,7 +128,7 @@ function validatePresetVideo(state: PresetDraft, t: TranslateFn): boolean {
     }),
     text2: t('workoutPresetForm.videoValidationError', {
       defaultValue:
-        'Enter a YouTube or direct video link and valid, non-overlapping start and end times.',
+        'Enter a direct video link and valid, non-overlapping start and end times.',
     }),
   });
   return false;
@@ -304,7 +304,7 @@ const PresetFormBody: React.FC<PresetFormBodyProps> = ({
             defaultValue: 'Video link',
           })}
           placeholder={t('workoutPresetForm.videoPlaceholder', {
-            defaultValue: 'YouTube or direct video link',
+            defaultValue: 'Direct video link',
           })}
           keyboardType="url"
           autoCapitalize="none"

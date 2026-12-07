@@ -72,6 +72,7 @@ import {
 } from '../services/foodPhotoIntro';
 import { addLog } from '../services/LogService';
 import { isFoodSelectionMode } from '../utils/foodPickerMode';
+import { useSideInsets } from '../hooks/useVerticalBar';
 
 type FoodScanScreenProps = RootStackScreenProps<'FoodScan'>;
 
@@ -105,6 +106,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const side = useSideInsets();
   const accentPrimary = String(useCSSVariable('--color-accent-primary'));
   const [permission, requestPermission] = useCameraPermissions();
   const soundsEnabled = useAppPreferencesStore((s) => s.soundsEnabled);
@@ -195,6 +197,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
   const date = lookupParams?.date;
   const pickerMode = lookupParams?.pickerMode ?? 'log-entry';
   const returnDepth = lookupParams?.returnDepth;
+  const returnRoute = lookupParams?.returnRoute;
   const providerId = lookupParams?.providerId;
   const isSelectionMode = isFoodSelectionMode(pickerMode);
   const selectionPickerMode = isSelectionMode ? pickerMode : undefined;
@@ -365,6 +368,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           returnDepth,
           mealTypeId,
           mealPlanTarget,
+          returnRoute,
           barcodeLookup: {
             barcode,
             accountId,
@@ -888,7 +892,6 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           key={`${scanMode}-${cameraSession}`}
           ref={cameraRef}
           facing="back"
-          autofocus="on"
           onCameraReady={() => {
             if (
               appActiveRef.current &&
@@ -1538,7 +1541,11 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
         >
           <ScrollView
             contentContainerClassName="justify-center items-center p-6"
-            contentContainerStyle={{ flexGrow: 1 }}
+            contentContainerStyle={{
+              flexGrow: 1,
+              paddingLeft: 24 + side.left,
+              paddingRight: 24 + side.right,
+            }}
             keyboardShouldPersistTaps="handled"
             style={{ backgroundColor: 'rgba(0, 0, 0, 0.5)' }}
             bounces={false}

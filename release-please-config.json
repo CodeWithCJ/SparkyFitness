@@ -50,6 +50,11 @@
           "path": "SparkyFitnessMobile/app.json",
           "jsonpath": "$.expo.version"
         },
+        {
+          "type": "json",
+          "path": "custom_components/sparkyfitness/manifest.json",
+          "jsonpath": "$.version"
+        },
         { "type": "generic", "path": "helm/chart/Chart.yaml" }
       ]
     }

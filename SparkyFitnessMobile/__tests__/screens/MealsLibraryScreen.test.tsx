@@ -121,9 +121,9 @@ describe('MealsLibraryScreen', () => {
     });
   });
 
-  it('opens the visible Mealie ingredient import entry', () => {
+  it('opens the visible recipe ingredient import entry', () => {
     const screen = renderScreen();
-    fireEvent.press(screen.getByText('Import Mealie ingredients'));
+    fireEvent.press(screen.getByText('Import recipe ingredients'));
     expect(navigation.navigate).toHaveBeenCalledWith('RecipeImport');
   });
 

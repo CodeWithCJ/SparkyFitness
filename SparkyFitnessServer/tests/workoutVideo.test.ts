@@ -20,23 +20,21 @@ const timeline = [
 ];
 
 describe('follow-along workout video', () => {
-  it('accepts common YouTube links and direct HTTP(S) video URLs', () => {
-    expect(parseWorkoutVideoUrl('https://youtu.be/H6x1X1A2HjA?t=10')).toEqual({
-      kind: 'youtube',
-      id: 'H6x1X1A2HjA',
-    });
-    expect(
-      parseWorkoutVideoUrl('https://www.youtube.com/watch?v=H6x1X1A2HjA')
-    ).toEqual({ kind: 'youtube', id: 'H6x1X1A2HjA' });
-    expect(parseWorkoutVideoUrl('https://videos.example/workout.mp4')).toEqual({
-      kind: 'file',
-      url: 'https://videos.example/workout.mp4',
-    });
+  it.each([
+    'https://videos.example/workout.mp4',
+    'http://videos.example/workout?token=sample',
+  ])('accepts a direct HTTP(S) video URL (%s)', (url) => {
+    expect(parseWorkoutVideoUrl(url)).toBe(url);
   });
 
   it.each([
     'javascript:alert(1)',
     'https://secret@example.com/video.mp4',
+    'https://youtu.be/H6x1X1A2HjA?t=10',
+    'https://www.youtube.com/watch?v=H6x1X1A2HjA',
+    'https://m.youtube.com/shorts/H6x1X1A2HjA',
+    'https://www.youtube-nocookie.com/embed/H6x1X1A2HjA',
+    'https://www.youtube.com./watch?v=H6x1X1A2HjA',
     'https://www.youtube.com/playlist?list=workouts',
   ])('rejects an unusable source (%s)', (url) => {
     expect(parseWorkoutVideoUrl(url)).toBeNull();
@@ -100,7 +98,7 @@ describe('follow-along workout video', () => {
   it('keeps video data in saved presets and rejects incomplete or overlapping timestamps', () => {
     const data = {
       name: 'Follow along',
-      video_url: 'https://youtu.be/H6x1X1A2HjA',
+      video_url: 'https://videos.example/workout.mp4',
       exercises: [
         {
           exercise_id: 'stretch',
@@ -115,6 +113,17 @@ describe('follow-along workout video', () => {
       ],
     };
     expect(workoutPresetCreateRequestSchema.parse(data)).toMatchObject(data);
+    const youtubeUrl = 'https://youtu.be/H6x1X1A2HjA';
+    expect(
+      workoutPresetCreateRequestSchema.safeParse({
+        ...data,
+        video_url: youtubeUrl,
+      }).success
+    ).toBe(false);
+    expect(
+      workoutPresetUpdateRequestSchema.safeParse({ video_url: youtubeUrl })
+        .success
+    ).toBe(false);
     expect(workoutPresetUpdateRequestSchema.parse({ video_url: null })).toEqual(
       {
         video_url: null,
@@ -175,7 +184,7 @@ describe('follow-along workout video', () => {
 
   it('passes source data to the embedded document without creating new markup', () => {
     const document = buildWorkoutVideoDocument(
-      { kind: 'file', url: 'https://videos.example/workout.mp4' },
+      'https://videos.example/workout.mp4',
       'https://example.com',
       '</script><video autoplay>',
       'test-player'
@@ -184,155 +193,59 @@ describe('follow-along workout video', () => {
     expect(document.match(/<script>/g)).toHaveLength(1);
   });
 
-  it('tracks YouTube playback through buffering, clock corrections and speed changes', async () => {
+  it('reports the direct video playhead without treating a seek as playback', () => {
+    const url = 'https://videos.example/workout.mp4';
     const html = buildWorkoutVideoDocument(
-      { kind: 'youtube', id: 'H6x1X1A2HjA' },
+      url,
       'https://example.com',
       'Workout video',
       'test-player'
     );
+    expect(html).not.toMatch(/youtube|ytimg/i);
     const script = /<script>([\s\S]+)<\/script>/.exec(html)?.[1];
-    expect(script).toBeDefined();
+    if (!script) throw new Error('Missing workout video script');
 
-    let seconds = 0;
-    let now = 0;
-    let rate = 1;
-    let changeState: ((state: number) => void) | undefined;
-    let changeRate: ((rate: number) => void) | undefined;
-    let pollClock: (() => void) | undefined;
+    const listeners = new Map<string, () => void>();
     const messages: unknown[] = [];
-    const playerState = { PLAYING: 1, ENDED: 0, PAUSED: 2, BUFFERING: 3 };
-    const player = {
-      getCurrentTime: () => seconds,
-      getPlaybackRate: () => rate,
-      getIframe: () => ({}),
-    };
-    const window = {
-      onYouTubeIframeAPIReady: () => undefined,
-      parent: {
-        postMessage: (data: string) => messages.push(JSON.parse(data)),
+    const video = {
+      src: '',
+      currentTime: 25,
+      ended: false,
+      played: {
+        length: 1,
+        start: () => 0,
+        end: () => 8,
       },
-      YT: {
-        Player: class {
-          constructor(
-            _element: object,
-            options: {
-              events: {
-                onReady: (event: { target: typeof player }) => void;
-                onStateChange: (event: { data: number }) => void;
-                onPlaybackRateChange: (event: { data: number }) => void;
-              };
-            }
-          ) {
-            changeState = (data) => options.events.onStateChange({ data });
-            changeRate = (data) => {
-              rate = data;
-              options.events.onPlaybackRateChange({ data });
-            };
-            queueMicrotask(() => options.events.onReady({ target: player }));
-            Object.assign(this, player);
-          }
-        },
-        PlayerState: playerState,
+      setAttribute() {},
+      addEventListener(event: string, listener: () => void) {
+        listeners.set(event, listener);
       },
     };
-    runInNewContext(script!, {
-      window,
+    runInNewContext(script, {
       document: {
-        createElement: () => ({}),
+        createElement(tag: string) {
+          expect(tag).toBe('video');
+          return video;
+        },
         body: { append() {} },
-        head: { append() {} },
       },
-      performance: { now: () => now },
-      setInterval: (callback: () => void) => {
-        pollClock = callback;
-        return 1;
+      window: {
+        parent: {
+          postMessage: (data: string) => messages.push(JSON.parse(data)),
+        },
       },
     });
-    window.onYouTubeIframeAPIReady();
-    await Promise.resolve();
 
-    function sample(at: number, position: number, state?: number) {
-      now = at;
-      seconds = position;
-      if (state === undefined) pollClock?.();
-      else changeState?.(state);
-      return messages.at(-1);
-    }
-
-    sample(990, 0);
-    expect(sample(1000, 0.3, playerState.PLAYING)).toMatchObject({
-      ranges: [{ start: 0, end: 0.3 }],
-    });
-    sample(1200, 0.5);
-    sample(1400, 0.51);
-    sample(1600, 0.52);
-    expect(sample(1800, 1.08)).toMatchObject({
-      ranges: [{ start: 0.52, end: 1.08 }],
-    });
-    expect(sample(1810, 0.8)).toMatchObject({ ranges: [] });
-    expect(sample(2010, 1.28)).toMatchObject({
-      ranges: [{ start: 1.08, end: 1.28 }],
-    });
-    sample(2110, 1.38, playerState.BUFFERING);
-    sample(2870, 1.38);
-    expect(sample(2880, 1.76, playerState.PLAYING)).toMatchObject({
-      ranges: [{ start: 1.38, end: 1.76 }],
-    });
-    sample(3080, 1.96);
-    expect(sample(3290, 7)).toMatchObject({ seconds: 7, ranges: [] });
-    expect(sample(3490, 7.2)).toMatchObject({
-      ranges: [{ start: 7, end: 7.2 }],
-    });
-    sample(3590, 7.3, playerState.PAUSED);
-    expect(sample(3890, 12)).toMatchObject({ seconds: 12, ranges: [] });
-    expect(sample(4090, 12.12, playerState.PLAYING)).toMatchObject({
-      ranges: [{ start: 12, end: 12.12 }],
-    });
-    expect(sample(4215, 12.37)).toMatchObject({
-      seconds: 12.37,
-      ranges: [{ start: 12.12, end: expect.closeTo(12.245) }],
-    });
-    sample(4500, 12.4, playerState.PAUSED);
-    sample(4510, 12.4, playerState.BUFFERING);
-    expect(sample(4625, 12.65, playerState.PLAYING)).toMatchObject({
-      seconds: 12.65,
-      ranges: [],
-    });
-    expect(sample(4825, 12.85)).toMatchObject({
-      ranges: [{ start: 12.65, end: expect.closeTo(12.85, 3) }],
-    });
-    sample(5000, 50);
-    now = 5010;
-    seconds = 50.01;
-    changeRate?.(2);
-    now = 5160;
-    seconds = 50.31;
-    changeRate?.(0.25);
-    expect(messages.at(-1)).toMatchObject({
-      ranges: [{ start: expect.closeTo(50.01), end: expect.closeTo(50.31) }],
-    });
-    expect(sample(5360, 50.36)).toMatchObject({
-      ranges: [{ start: expect.closeTo(50.31), end: expect.closeTo(50.36) }],
-    });
-
-    const beforeEnd = messages.length;
-    sample(7700, 51, playerState.ENDED);
-    expect(messages.slice(beforeEnd)).toContainEqual(
-      expect.objectContaining({
-        ended: true,
-        ranges: [{ start: expect.closeTo(50.36), end: 51 }],
-      })
-    );
-
-    sample(8000, 0);
-    sample(8050, 0, playerState.PLAYING);
-    const beforeJumpToEnd = messages.length;
-    sample(8200, 51, playerState.ENDED);
-    expect(messages.slice(beforeJumpToEnd)).not.toContainEqual(
-      expect.objectContaining({
-        ranges: expect.arrayContaining([expect.anything()]),
-      })
-    );
+    expect(video.src).toBe(url);
+    listeners.get('seeked')?.();
+    expect(messages).toEqual([
+      {
+        workoutVideo: true,
+        token: 'test-player',
+        seconds: 25,
+        ended: false,
+        ranges: [{ start: 0, end: 8 }],
+      },
+    ]);
   });
 });

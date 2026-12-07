@@ -109,6 +109,17 @@ Imports body measurements, sleep, vitals, activity, hydration, and mood. The imp
 
 Each category has a downloadable template and a set of accepted values shown in the UI.
 
+## C-CDA Health Records (MyChart / Lucy)
+
+Import clinical vitals, historical lab panels and immunizations directly from electronic health records in C-CDA format under **Settings → Data Import → C-CDA Health Records**:
+
+- Accepts uncompressed XML files (such as Epic MyChart `DOC*.XML`) or MyChart Lucy `.zip` archives.
+- Extracts vitals (blood pressure, heart rate, oxygen saturation, temperature, weight, height) lab results and vaccines (from the Immunizations section of the record, with the lot number, dose, site and who gave it when the record has them).
+- Provides an interactive preview to inspect parsed records and select whether to import vitals, labs, immunizations, or any mix. Categories you turned off in **Settings → Features** are left out.
+- A vaccine already recorded with the same name on the same day, or dated in the future, is skipped. The same import is also reachable from the Immunizations page (**From C-CDA**).
+- Vitals with multiple same-day readings are preserved with their respective timestamps.
+- Lab results are matched to standard built-in marker presets and tracked across your history.
+
 ## Migrating from MyFitnessPal
 
 MyFitnessPal's file export is a **Premium / Premium+** feature — free accounts can't download the CSVs (they can print a report or share their diary, but that's not the same as the export).

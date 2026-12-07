@@ -13,6 +13,12 @@ export interface LoadSession {
   avgHeartRate: number | null;
   /** Seconds recorded per heart rate zone 1-5, used before the average heart rate. */
   zoneSeconds?: readonly { zoneIndex: number; seconds: number }[] | null;
+  /**
+   * Load of the logged sets (session RPE x minutes x 0.5, `muscularLoad` in
+   * `dailyStrain.ts`). Used when the session has no heart rate, in place of the
+   * flat minutes x 2, so a lifting session counts by how hard it was.
+   */
+  muscularLoad?: number | null;
 }
 
 /** Sessions longer than this are treated as this long (a forgotten stop). */
@@ -35,13 +41,13 @@ export type RecoveryHint = 'ready' | 'ok' | 'takeRest';
  * used when present, else the average heart rate. A session without a heart
  * rate counts as moderate, so a run from a phone with no watch still counts.
  */
-export function sessionLoad(
+export function sessionLoadParts(
   session: Pick<
     LoadSession,
-    'durationMinutes' | 'avgHeartRate' | 'zoneSeconds'
+    'durationMinutes' | 'avgHeartRate' | 'zoneSeconds' | 'muscularLoad'
   >,
   zoneFloors: readonly number[]
-): number {
+): { load: number; muscular: number } {
   const recorded = (session.zoneSeconds ?? []).filter(
     (zone) => Number.isFinite(zone.seconds) && zone.seconds > 0
   );
@@ -53,9 +59,13 @@ export function sessionLoad(
     );
     const total = recorded.reduce((sum, zone) => sum + zone.seconds / 60, 0);
     // Scale a forgotten stop down to the same cap as the other paths.
-    return total > MAX_SESSION_MINUTES
-      ? weighted * (MAX_SESSION_MINUTES / total)
-      : weighted;
+    return {
+      load:
+        total > MAX_SESSION_MINUTES
+          ? weighted * (MAX_SESSION_MINUTES / total)
+          : weighted,
+      muscular: 0,
+    };
   }
   const minutes = Math.min(
     MAX_SESSION_MINUTES,
@@ -63,10 +73,25 @@ export function sessionLoad(
   );
   const bpm = session.avgHeartRate;
   if (bpm == null || !Number.isFinite(bpm) || bpm <= 0) {
-    return minutes * UNKNOWN_HEART_RATE_WEIGHT;
+    const muscular = session.muscularLoad;
+    if (muscular != null && Number.isFinite(muscular) && muscular > 0) {
+      return { load: muscular, muscular };
+    }
+    return { load: minutes * UNKNOWN_HEART_RATE_WEIGHT, muscular: 0 };
   }
   const weight = Math.max(1, heartRateZoneFor(bpm, zoneFloors));
-  return minutes * weight;
+  return { load: minutes * weight, muscular: 0 };
+}
+
+/** Load points of one session; `sessionLoadParts` also says how much of it came from lifting sets. */
+export function sessionLoad(
+  session: Pick<
+    LoadSession,
+    'durationMinutes' | 'avgHeartRate' | 'zoneSeconds' | 'muscularLoad'
+  >,
+  zoneFloors: readonly number[]
+): number {
+  return sessionLoadParts(session, zoneFloors).load;
 }
 
 export interface TrainingLoad {
@@ -85,9 +110,12 @@ export interface TrainingLoad {
 }
 
 /**
- * Acute (7 days) against chronic (4-week average) load, the usual guide to
- * ramping up too fast: a ratio of 0.8 to 1.3 is steady, above 1.5 is a spike
- * where injury risk climbs. Pure; `today` and the days are local YYYY-MM-DD.
+ * This week's load against the 4-week average, as a ratio. The bands only
+ * describe how this week compares with the person's own usual (0.8 to 1.3 is
+ * about their usual, above 1.5 is well above it). The acute:chronic ratio is a
+ * descriptive number, not an injury predictor: its published injury link is
+ * disputed (Lolli 2019, Impellizzeri 2020), so no wording or colour says
+ * "danger". Pure; `today` and the days are local YYYY-MM-DD.
  */
 export function computeTrainingLoad(
   sessions: readonly LoadSession[],

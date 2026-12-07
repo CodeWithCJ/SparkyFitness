@@ -688,7 +688,7 @@ final class WatchRunStore: ObservableObject {
     private func pushLive(force: Bool = false, ended: Bool = false) {
         guard ended || phase == .running || phase == .paused else { return }
         let elapsed = healthKit.elapsed
-        let position = healthKit.planPosition()
+        let position = currentPlanPosition()
         let step = (position?.finished ?? true) ? nil : position
         WatchSessionManager.shared.sendRunLive(
             OutboundPayloads.runLive(
@@ -751,13 +751,20 @@ final class WatchRunStore: ObservableObject {
         }
         let first = cuedStep < 0
         cuedStep = position.index
+        // The clock reaching the stand-in step's end is not the test's end.
+        if isIndoorFitnessTest5K { return }
         Haptics.step()
         if !first && !position.finished, healthKit.markLap(force: true) {
             lapCount = healthKit.lapCount
         }
         guard settings.voiceCues else { return }
         if position.finished {
-            WatchRunCues.shared.speak(String(localized: "watch.run.cue.planComplete", defaultValue: "Plan complete."), interrupt: true)
+            // A fitness test's only step is the test, so reaching its mark is
+            // the test being done: say what to do next, not just "Plan complete".
+            let text = plan.id.hasPrefix("fitness-test:")
+                ? String(localized: "watch.run.cue.fitnessTestComplete", defaultValue: "Test complete. Slow down and finish.")
+                : String(localized: "watch.run.cue.planComplete", defaultValue: "Plan complete.")
+            WatchRunCues.shared.speak(text, interrupt: true)
         } else {
             // The first step of a program workout comes with its place in the
             // program, in one cue: a second would cut the first off.
@@ -780,12 +787,15 @@ final class WatchRunStore: ObservableObject {
         guard plan != nil || checkInMinutes > 0 || place == .outdoor else { return }
         let elapsed = healthKit.elapsed
         // Indoors the distance is only an estimate, so no milestones there.
+        // The indoor 5K's stand-in step gives no warning, halfway or last-minute
+        // cue; the wearer's own check-ins still apply.
+        let coachedPlan = isIndoorFitnessTest5K ? nil : plan
         let result = WatchCoaching.next(
             elapsed: elapsed,
-            plan: plan,
+            plan: coachedPlan,
             checkInMinutes: checkInMinutes,
             distanceMeters: place == .indoor ? nil : metrics.distanceMeters,
-            cursor: plan == nil ? nil : healthKit.planCursorValue,
+            cursor: coachedPlan == nil ? nil : healthKit.planCursorValue,
             planMeters: metrics.distanceMeters,
             state: coaching
         )
@@ -826,9 +836,17 @@ final class WatchRunStore: ObservableObject {
         WatchRunCues.shared.speak(WatchRunCues.toGoText(inMiles: position.inMiles), interrupt: true)
     }
 
+    /// A treadmill 5K is scored from the distance the treadmill shows, and the
+    /// wearer ends it there. Its one timed step is only a stand-in the phone
+    /// needs to recognise the test, so nothing may be announced, counted down
+    /// or shown against it: the 25:00 mark means nothing for a slower 5K.
+    private var isIndoorFitnessTest5K: Bool {
+        place == .indoor && plan?.id.hasPrefix("fitness-test:5k") == true
+    }
+
     /// Where the plan stands now, for the run screen.
     func currentPlanPosition() -> WatchRunPlan.Position? {
-        healthKit.planPosition()
+        isIndoorFitnessTest5K ? nil : healthKit.planPosition()
     }
 
     /// The language of words the phone wrote: the app's when the phone has said

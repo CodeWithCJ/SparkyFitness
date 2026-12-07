@@ -14,7 +14,7 @@
     "foodLog": "Journal alimentaire",
     "symptoms": "Symptômes",
     "sparkyFitnessV": "SparkyFitness v{{version}}",
-    "labs": "Résultats d'analyses",
+    "labs": "Labo",
     "challenges": "Défis"
   },
   "settings": {
@@ -1024,7 +1024,38 @@
         "title": "Activités sportives (FIT)"
       },
       "importButton": "Importer",
-      "title": "Import de données"
+      "title": "Import de données",
+      "clinical": {
+        "launcherTitle": "Dossiers médicaux C-CDA",
+        "launcherDescription": "Importez les constantes et les bilans biologiques depuis un fichier XML C-CDA de MyChart ou une archive .zip Lucy.",
+        "title": "Importer des dossiers médicaux C-CDA",
+        "description": "Téléversez un export XML C-CDA (par ex. DOC*.XML d'Epic MyChart) ou une archive .zip Lucy pour importer les constantes et l'historique des bilans biologiques.",
+        "selectFilePrompt": "Glissez-déposez ou choisissez un fichier .xml C-CDA non compressé ou une archive .zip Lucy de MyChart",
+        "dropPrompt": "Déposez votre fichier C-CDA ici",
+        "chooseFile": "Choisir un fichier",
+        "documentsDetected": "{{count}} document(s) détecté(s)",
+        "countsSummary": "{{vitals}} constante(s) · {{labs}} résultat(s) d'analyse",
+        "recordsDetected": "{{count}} enregistrement(s) détecté(s)",
+        "toggleVitals": "Activer ou désactiver l'import des constantes",
+        "toggleLabs": "Activer ou désactiver l'import des analyses",
+        "vitalsTab": "Constantes",
+        "labsTab": "Résultats d'analyses",
+        "samplePreviewTitle": "Aperçu d'un échantillon des données",
+        "samplePreviewHint": "Affichage des {{count}} premiers enregistrements",
+        "importCountButton": "Importer {{count}} enregistrement(s)",
+        "noVitals": "Aucune constante trouvée dans le document",
+        "noLabs": "Aucun résultat d'analyse trouvé dans le document",
+        "noRowsSelected": "Aucune constante ni analyse sélectionnée pour l'import",
+        "importSuccess": "{{vitals}} constante(s) et {{labs}} résultat(s) d'analyse importé(s)",
+        "importSuccessWithReasons": "{{vitals}} constante(s) et {{labs}} résultat(s) d'analyse importé(s) (ignorés : {{reasons}})",
+        "launcherDescriptionVitalsOnly": "Importez les constantes depuis un fichier XML C-CDA de MyChart ou une archive .zip Lucy.",
+        "duplicatesSkipped": "{{count}} doublon(s)",
+        "nonNumericSkipped": "{{count}} non numérique(s)",
+        "rangeInvalidSkipped": "{{count}} hors plage valide",
+        "partialImportWithErrors": "{{success}}. Erreurs : {{errors}}",
+        "importFailed": "Échec de l'import des dossiers médicaux",
+        "readFailed": "Échec de la lecture du document médical"
+      }
     },
     "developerResources": {
       "description": "Accédez à la documentation de l'API et aux ressources",
@@ -1184,9 +1215,6 @@
       "openFoodFactsPasswordOptional": "Mot de passe Open Food Facts (facultatif)",
       "leaveBlankToKeepExisting2": "•••••••• (laisser vide pour conserver l'actuel)",
       "appURL": "URL de l'app",
-      "eGHttpsNorishYour": "ex. https://norish.votre-domaine.com",
-      "eGHttpYourTandoor": "ex. http://votre-instance-tandoor.com",
-      "eGHttpYourMealie": "ex. http://votre-instance-mealie.com",
       "apiKey": "Clé API",
       "enterNorishAPIKey": "Saisissez la clé API Norish",
       "enterTandoorAPIKey": "Saisissez la clé API Tandoor",
@@ -1355,7 +1383,6 @@
     },
     "providerSpecificFields": {
       "appURL": "URL de l'app",
-      "eGHttpYourInstance": "ex. http://votre-instance-{{provider_type}}.com",
       "clientID": "ID client",
       "yazioEmailUsername": "E-mail / nom d'utilisateur YAZIO",
       "appID": "App ID",
@@ -1559,6 +1586,21 @@
       },
       "labResults": {
         "description": "Enregistrez vos analyses de sang et suivez chaque marqueur dans le temps."
+      },
+      "medications": {
+        "description": "Suivi des médicaments, des compléments et des GLP-1. Les nutriments des compléments restent comptés dans vos totaux."
+      },
+      "aiCoaches": {
+        "description": "Des coachs IA qui suivent votre alimentation, votre entraînement et votre sommeil, et envoient un court message quand quelque chose mérite d'être dit. Configurez-les dans Paramètres → Bien-être → Coachs."
+      },
+      "oralCare": {
+        "description": "Notez le brossage, le fil dentaire et le reste, avec un objectif quotidien et une série."
+      },
+      "mindfulness": {
+        "description": "Notez vos séances de respiration et de méditation, avec un guide de respiration et un minuteur de méditation."
+      },
+      "bloodPressure": {
+        "description": "Notez vos mesures de tension artérielle et suivez leur évolution dans Enregistrement."
       }
     },
     "chatMcp": {
@@ -2201,6 +2243,11 @@
       "unlinked": "Séances dissociées. Chacune compte de nouveau ses propres calories.",
       "unlinkError": "Échec de la dissociation des séances.",
       "loadError": "Impossible de charger les séances synchronisées."
+    },
+    "vo2Estimate": {
+      "include": "Utiliser pour l'estimation de la VO₂ max",
+      "hint": "Désactivez pour une compétition, un trail ou une course avec une mesure de fréquence cardiaque erronée. Elle compte toujours comme une course partout ailleurs.",
+      "saveError": "Échec de la mise à jour de l'estimation de la VO2 max."
     }
   },
   "workoutPresetsManager": {
@@ -2501,7 +2548,7 @@
       "mcpOAuthAccessWarning": "Approuver une application lui donne un accès MCP complet, y compris aux outils qui peuvent modifier ou supprimer des données. N'approuvez que des applications de confiance.",
       "mcpOAuthHttpsRequired": "L'OAuth MCP distant exige un accès HTTPS public. Le HTTP simple n'est accepté que pour le développement en boucle locale.",
       "mcpOAuthRedirectAllowlist": "URI de redirection OAuth autorisées",
-      "mcpOAuthRedirectAllowlistDescription": "Saisissez une URI exacte ou un motif de boucle locale par ligne. Utilisez http://localhost:*, http://127.0.0.1:* ou http://[::1]:* pour autoriser les clients de bureau sur n'importe quel port de rappel local.",
+      "mcpOAuthRedirectAllowlistDescription": "Saisissez une URI exacte ou un motif par ligne. Utilisez http://localhost:*, http://127.0.0.1:* ou http://[::1]:* pour autoriser les clients de bureau sur n'importe quel port de rappel local. Une URI HTTPS se terminant par /* autorise tous les chemins situés en dessous sur cet hôte, comme l'exige Gemini (https://oauth-redirect.googleusercontent.com/r/*).",
       "saveMcpOAuthRedirects": "Enregistrer la liste des redirections OAuth",
       "mcpOAuthRedirectsUpdated": "Liste des redirections OAuth mise à jour avec succès.",
       "mcpOAuthRedirectsFailed": "Échec de l'enregistrement de la liste des redirections OAuth.",
@@ -2949,7 +2996,13 @@
     "nextDay": "Jour suivant",
     "average": "Moy",
     "range": "Plage",
-    "retry": "Réessayer"
+    "retry": "Réessayer",
+    "changeFile": "Changer de fichier",
+    "importing": "Import…",
+    "notice": "Avertissement",
+    "type": "Type",
+    "unit": "Unité",
+    "value": "Valeur"
   },
   "diary": {
     "nutritionSummary": "Résumé nutritionnel",
@@ -3447,7 +3500,9 @@
     "editFoodDatabase": "Modifier dans la base d'aliments",
     "editFoodDatabaseDescription": "Modifiez les informations nutritionnelles de cet aliment dans votre base.",
     "editingTemporarilyUnavailable": "La modification des détails de l'aliment est temporairement indisponible en raison de changements de schéma.",
-    "copyFood": "Copier l'aliment"
+    "copyFood": "Copier l'aliment",
+    "fromTime": "à partir de {{time}}",
+    "nothingLogged": "Rien d'enregistré pour l'instant, ajoutez un aliment"
   },
   "checkIn": {
     "neutral": "Neutre",
@@ -3582,7 +3637,8 @@
       "sleep": "Sommeil",
       "mindfulness": "Pleine conscience",
       "symptoms": "Symptômes",
-      "oralCare": "Hygiène dentaire"
+      "oralCare": "Hygiène dentaire",
+      "bloodPressure": "Tension artérielle"
     },
     "noRecentActivity": "Aucune activité récente trouvée.",
     "newCheckin": "Nouvelle saisie",
@@ -4201,7 +4257,7 @@
       "caloriesBurned": "Calories brûlées",
       "sets": "Séries",
       "reps": "Répétitions",
-      "weight": "Poids",
+      "weight": "Poids ({{unit}})",
       "notes": "Notes",
       "category": "Catégorie",
       "equipment": "Équipement",
@@ -5808,7 +5864,8 @@
       "adherenceDescriptionBefore": "Les calendriers et les listes de contrôle quotidiennes pour les médicaments autres que les agonistes du GLP-1 sont pleinement fonctionnels. Gérez les règles de planification ci-dessous et enregistrez la prise quotidienne à partir de",
       "adherenceDescriptionAfter": "tab.",
       "drPrescriber": "Dr {{prescriber}}",
-      "schedulesAndDailyChecklistsFor": "Les programmes et les listes de prises quotidiennes sont entièrement actifs pour les médicaments hors GLP-1. Gérez les règles de programme ci-dessous et notez les prises quotidiennes depuis l'onglet <strong>Aujourd'hui</strong>."
+      "schedulesAndDailyChecklistsFor": "Les programmes et les listes de prises quotidiennes sont entièrement actifs pour les médicaments hors GLP-1. Gérez les règles de programme ci-dessous et notez les prises quotidiennes depuis l'onglet <strong>Aujourd'hui</strong>.",
+      "calculatedTotalDose": "Total par dose : {{amount}} {{unit}}"
     },
     "schedule": {
       "heading": "Horaires et rappels",
@@ -5843,12 +5900,14 @@
       "startDateRequired": "Date de début (Obligatoire)",
       "weekdays": "Sélectionner des jours",
       "supplementDoseScaling": "Chaque entrée correspond à {{dose}} portions ; les valeurs nutritionnelles saisies par portion sont donc multipliées par {{dose}}.",
-      "servingsPerLog": "Portions par bûche",
-      "cycleOff": "Jours de congé",
-      "cycleOn": "Jours de travail",
+      "servingsPerLog": "Portions par prise",
+      "cycleOff": "Jours d'arrêt",
+      "cycleOn": "Jours de prise",
       "doseAmount": "Quantité de la dose (priorité manuelle)",
       "time": "Moment de la journée",
-      "supplementDoseScalingEnergy": "Chaque prise compte {{dose}} portions : {{dose}} × {{perDose}} {{unit}} = {{total}} {{unit}}."
+      "supplementDoseScalingEnergy": "Chaque prise compte {{dose}} portions : {{dose}} × {{perDose}} {{unit}} = {{total}} {{unit}}.",
+      "editRule": "Modifier la règle",
+      "saveRule": "Enregistrer la règle"
     },
     "reports": {
       "logTableTitle": "Tableau du journal des médicaments",
@@ -6083,12 +6142,29 @@
     "scheduleManager": {
       "eGForPainFor": "ex. Contre la douleur, contre le mal de tête",
       "noScheduleRulesConfiguredYet": "Aucune règle de programme configurée pour l'instant.",
-      "deleteScheduleRule": "Supprimer la règle de programme"
+      "deleteScheduleRule": "Supprimer la règle de programme",
+      "editScheduleRule": "Modifier la règle de prise"
     },
     "todayMedications": {
       "prn": "PRN"
     },
-    "glp1Name": "GLP-1"
+    "glp1Name": "GLP-1",
+    "form": {
+      "scheduleAndFrequency": "Fréquence et horaires",
+      "scheduleHint": "Indiquez à quelle fréquence et à quelles heures ce médicament est pris dans la journée.",
+      "doseOverride": "Dose",
+      "addTimeSlot": "Ajouter un horaire",
+      "defaultDosePlaceholder": "{{dose}} (par défaut)",
+      "timeSlotLabel": "Horaire {{index}}"
+    },
+    "frequency": {
+      "onceDaily": "Une fois par jour",
+      "bid": "2 fois par jour (BID)",
+      "tid": "3 fois par jour (TID)",
+      "qid": "4 fois par jour (QID)",
+      "prn": "Au besoin",
+      "custom": "Personnalisée"
+    }
   },
   "chat": {
     "toolCategories": {
@@ -6497,7 +6573,8 @@
       "off": "NON",
       "calorieBuyback2": "Calories d'exercice récupérées : <span>{{addBurnedCalories}}</span>",
       "perDay": "{{unit}} / jour"
-    }
+    },
+    "sexCycleHint": "Terminer avec « Femme » active aussi le suivi du cycle. Vous pouvez le désactiver dans Paramètres → Fonctionnalités."
   },
   "cycle": {
     "hub": "Centre cycle et grossesse",
@@ -9567,7 +9644,17 @@
       "supersetA": "SUPERSET A",
       "supersetB": "SUPERSET B",
       "supersetC": "SUPERSET C",
-      "supersetD": "SUPERSET D"
+      "supersetD": "SUPERSET D",
+      "deloadAfterMisses": "Échecs avant décharge",
+      "deloadHint": "Nombre de séances d'affilée pouvant manquer l'objectif (le poids est maintenu) avant que la suivante baisse du pourcentage de décharge. 0 : décharge dès le premier échec. Laissez vide pour simplement maintenir le poids.",
+      "deloadPercent": "Décharge (%)",
+      "amrapBonus": "Bonus AMRAP à partir de (rép)",
+      "amrapBonusHint": "Si la dernière série de travail est une série AMRAP et atteint ce nombre de répétitions, la hausse suivante vaut l'incrément multiplié par ce coefficient.",
+      "amrapBonusMultiplier": "Multiplicateur d'incrément",
+      "deloadGuide": "Progression du poids uniquement. Une séance manquée maintient le poids ; dès que plus de séances d'affilée échouent que vous ne l'autorisez, la suivante baisse du pourcentage de décharge (10 % si vide), arrondi au poids chargeable inférieur. Une réussite ou un changement de poids remet le compte à zéro.",
+      "deloadGuideExample": "Exemples : 0 décharge dès le premier échec ; 3 et 10 % (StrongLifts 5×5).",
+      "amrapBonusGuide": "Progression du poids uniquement. Si la dernière série de travail est une série AMRAP et atteint ce nombre de répétitions, la hausse suivante vaut l'incrément multiplié par le coefficient (2× si vide).",
+      "amrapBonusGuideExample": "Exemple : 10 rép, 2× (GreySkull LP double le saut après 10 rép ou plus sur la dernière série)."
     },
     "workoutPlansManager": {
       "openMenu": "Ouvrir le menu"
@@ -10040,7 +10127,9 @@
       "couldNotAddSchedule": "Impossible d'ajouter le programme.",
       "scheduleAdded": "Programme ajouté.",
       "couldNotDeleteSchedule": "Impossible de supprimer le programme.",
-      "scheduleDeleted": "Programme supprimé."
+      "scheduleDeleted": "Programme supprimé.",
+      "couldNotUpdateSchedule": "Impossible de mettre à jour le programme.",
+      "scheduleUpdated": "Programme mis à jour."
     },
     "usePregnancy": {
       "failedToLoadAppointments": "Échec du chargement des rendez-vous.",
@@ -10096,6 +10185,9 @@
       "updatedOfFoodS": "{{updated}} aliment(s) sur {{total}} mis à jour.",
       "syncFailed": "Échec de la synchronisation",
       "couldNotSyncAllergensPlease": "Impossible de synchroniser les allergènes. Veuillez réessayer."
+    },
+    "useVo2MaxReadings": {
+      "failedToLoad": "Échec du chargement des mesures de VO2 max."
     }
   },
   "draggableChatbotButton": {
@@ -10157,7 +10249,10 @@
       "last30Days": "30 derniers jours",
       "last90Days": "90 derniers jours",
       "n6Months": "6 mois",
-      "n1Year": "1 an"
+      "n1Year": "1 an",
+      "n2Years": "2 ans",
+      "n3Years": "3 ans",
+      "n5Years": "5 ans"
     },
     "dialog": {
       "closeWindow": "Fermer la fenêtre",
@@ -10491,7 +10586,8 @@
       "strengthVolume": "Volume de musculation",
       "trainingLoad": "Charge d'entraînement",
       "weightTrend": "Tendance du poids",
-      "steps": "Nombre de pas"
+      "steps": "Nombre de pas",
+      "vo2Max": "VO2 max"
     },
     "metricNouns": {
       "meditated": "méditation"
@@ -11042,7 +11138,10 @@
       "readFailed": "Impossible d'ouvrir ce fichier.",
       "photoTooLarge": "Cette photo est trop volumineuse pour être lue (limite : 6 Mo). Essayez une photo plus petite ou une capture d'écran.",
       "lockedAfterFailedSave": "L'enregistrement n'a pas abouti, cette vérification est donc verrouillée : « Enregistrer » renvoie exactement le même compte rendu, qui n'est stocké qu'une seule fois. Pour modifier des valeurs, choisissez à nouveau le compte rendu.",
-      "unconfirmedNoKey": "L'enregistrement n'a pas abouti, et ce navigateur ne peut pas marquer le compte rendu pour qu'un nouvel enregistrement ne le stocke qu'une seule fois. Il est peut-être encore en cours d'enregistrement. Fermez cette fenêtre et vérifiez vos résultats d'analyses dans quelques minutes avant de réimporter quoi que ce soit, afin qu'il ne soit pas enregistré deux fois."
+      "unconfirmedNoKey": "L'enregistrement n'a pas abouti, et ce navigateur ne peut pas marquer le compte rendu pour qu'un nouvel enregistrement ne le stocke qu'une seule fois. Il est peut-être encore en cours d'enregistrement. Fermez cette fenêtre et vérifiez vos résultats d'analyses dans quelques minutes avant de réimporter quoi que ce soit, afin qu'il ne soit pas enregistré deux fois.",
+      "dataCta": "Importer des données",
+      "fromReport": "Depuis un compte rendu (PDF / image)",
+      "clinicalRecord": "Depuis un fichier C-CDA (XML / zip)"
     },
     "moreActions": "Plus d'actions",
     "deleteMarker": "Supprimer le marqueur et ses résultats",
@@ -11053,7 +11152,9 @@
     "notes": "Notes",
     "valueInvalid": "Saisissez un marqueur et un résultat numérique.",
     "historyCutOff": "L'historique affiche au plus les {{count}} résultats les plus récents.",
-    "dateInvalid": "Saisissez la date de l'analyse."
+    "dateInvalid": "Saisissez la date de l'analyse.",
+    "refRange": "Valeurs de référence",
+    "testName": "Analyse"
   },
   "recipeImport": {
     "inactive": "Inactif",
@@ -11669,6 +11770,448 @@
       "lift": "charges",
       "distance": "distance",
       "pace": "allure"
+    }
+  },
+  "coaches": {
+    "saved": "Enregistré.",
+    "saveFailed": "Impossible d'enregistrer les paramètres de vos coachs.",
+    "previewFailed": "Impossible de tester ce coach.",
+    "because": "Pourquoi : {{reason}}",
+    "rulesToggle": "Quand il intervient",
+    "settings": {
+      "title": "Coachs",
+      "description": "Des coachs IA qui regardent vos données et interviennent quand c'est utile",
+      "off": "Les coachs sont désactivés. Activez-les pour recevoir des messages courts et opportuns de coachs qui suivent votre alimentation, votre entraînement et votre sommeil.",
+      "turnOn": "Activer les coachs",
+      "loadError": "Impossible de charger vos coachs.",
+      "weekday": "Jour d'exécution",
+      "focusHabit": "Habitude à travailler",
+      "noHabit": "Aucune pour l'instant"
+    },
+    "aboutMe": {
+      "title": "À mon sujet",
+      "description": "Vos coachs et le chat Sparky s'en servent. Vous pouvez le modifier ou l'effacer à tout moment.",
+      "diet": "Régime alimentaire",
+      "tone": "Ton",
+      "notSet": "Non défini",
+      "foodsAvoid": "Aliments à éviter",
+      "foodsPrefer": "Aliments que j'aime",
+      "notes": "Autres informations utiles pour les coachs",
+      "allergies": "Allergies",
+      "noAllergies": "Aucune enregistrée.",
+      "allergiesHint": "Se gèrent dans Paramètres → Nutrition et alimentation → Préférences d'allergènes.",
+      "clear": "Tout effacer",
+      "clearTitle": "Effacer « À mon sujet » ?",
+      "clearDescription": "Votre régime, votre ton, vos aliments et vos notes sont supprimés pour tous les coachs et pour le chat Sparky. Les allergies ne sont pas concernées."
+    },
+    "diets": {
+      "omnivore": "Aucune restriction",
+      "vegetarian": "Végétarien",
+      "vegan": "Végan",
+      "pescatarian": "Pescétarien",
+      "keto": "Cétogène",
+      "halal": "Halal",
+      "kosher": "Casher",
+      "other": "Autre"
+    },
+    "tones": {
+      "friendly": "Amical et bref",
+      "direct": "Direct",
+      "encouraging": "Encourageant",
+      "neutral": "Neutre"
+    },
+    "schedule": {
+      "title": "Quand les coachs vérifient",
+      "description": "Les coachs ne regardent vos données qu'à ces heures, dans votre fuseau horaire, et n'interviennent que si quelque chose mérite d'être dit.",
+      "checkInTime": "Heure de vérification",
+      "removeTime": "Supprimer cette heure",
+      "addTime": "Ajouter une heure",
+      "maxMessages": "Nombre maximal de messages par jour",
+      "maxMessagesTooltip": "Plafonne le total quotidien des messages de tous les coachs actifs, pour éviter l'avalanche de notifications et limiter l'usage de l'IA."
+    },
+    "pause": {
+      "title": "Mettre les coachs en pause",
+      "description": "Malade, en voyage ou blessé ? Les coachs restent silencieux jusqu'à la date choisie.",
+      "until": "En pause jusqu'au {{date}}.",
+      "untilLabel": "Jusqu'au",
+      "reason": "Motif",
+      "pause": "Mettre en pause",
+      "resume": "Reprendre maintenant",
+      "reasons": {
+        "sick": "Malade",
+        "travel": "En voyage",
+        "injury": "Blessure",
+        "other": "Autre"
+      }
+    },
+    "list": {
+      "title": "Vos coachs",
+      "cost": "Les coachs n'utilisent votre fournisseur d'IA que lorsqu'une règle correspond. Sans fournisseur, vous recevez à la place un court message prédéfini.",
+      "create": "Créer votre propre coach",
+      "limit": "Vous avez atteint la limite de coachs personnels ({{count}}).",
+      "aiDecides": "L'IA décide quand il intervient.",
+      "customRules": "Règles : {{count}}"
+    },
+    "preview": {
+      "button": "Interviendrait-il maintenant ?",
+      "tooltip": "Simule ce coach sur les aliments et exercices notés aujourd'hui. Indique si une règle se déclenche maintenant, sans consommer de jetons d'IA.",
+      "yes": "Oui, il dirait :",
+      "no": "Non. Rien ne correspond pour l'instant, il resterait donc silencieux.",
+      "today": "Tester sur aujourd'hui",
+      "aiDecides": "L'IA décide à chaque vérification : il n'y a donc rien à tester ici."
+    },
+    "thread": {
+      "sparky": "Sparky",
+      "label": "Discuter avec",
+      "unread": "Non lus : {{count}}",
+      "readOnly": "Ajoutez un fournisseur d'IA dans Paramètres pour répondre à vos coachs.",
+      "otherUnread": "Messages non lus"
+    },
+    "names": {
+      "recovery": "Récupération",
+      "consistency": "Régularité",
+      "nutrition": "Nutrition",
+      "sleep_recovery": "Sommeil et récupération",
+      "custom": "Coach",
+      "daily_outlook": "Programme du jour",
+      "weekly_review": "Bilan de la semaine",
+      "training": "Entraînement",
+      "habits": "Habitudes"
+    },
+    "descriptions": {
+      "recovery": "Croise entraînement et alimentation pour que vous mangiez assez de protéines et de glucides après les séances difficiles.",
+      "consistency": "Repère les interruptions de saisie et les séries, et vous aide à reprendre en douceur.",
+      "nutrition": "Compare les protéines, fibres, calories et l'eau du jour à vos objectifs.",
+      "sleep_recovery": "Compare le sommeil de la nuit dernière à vos habitudes et à votre entraînement récent.",
+      "daily_outlook": "Chaque matin : se dépasser, journée normale ou y aller doucement, selon votre sommeil et votre entraînement récent.",
+      "weekly_review": "Une fois par semaine : le bilan de la semaine et, si la tendance de votre poids l'indique, un nouvel objectif calorique à appliquer.",
+      "training": "Suit vos exercices de musculation et propose des modifications du plan quand les charges peuvent augmenter ou diminuer.",
+      "habits": "Vous aide sur une petite habitude à la fois, avec un rappel bienveillant le soir."
+    },
+    "when": {
+      "morning": "Matin",
+      "evening": "Soir",
+      "any": "À chaque vérification",
+      "first_morning": "Première vérification du matin",
+      "weekday": "Une fois par semaine",
+      "after_workout": "Après une séance"
+    },
+    "units": {
+      "percent": "%",
+      "hours": "h",
+      "minutes": "min",
+      "days": "j"
+    },
+    "directions": {
+      "toward": "dans le sens de votre objectif",
+      "away": "à l'opposé de votre objectif",
+      "flat": "stable",
+      "fertile": "fertile",
+      "ovulation": "ovulatoire",
+      "menstrual": "menstruelle",
+      "follicular": "folliculaire",
+      "luteal": "lutéale"
+    },
+    "ops": {
+      "lt": "est en dessous de",
+      "lte": "vaut au plus",
+      "gt": "est au-dessus de",
+      "gte": "vaut au moins",
+      "eq": "est"
+    },
+    "signals": {
+      "protein_pct_of_goal": "Protéines (% de l'objectif)",
+      "carbs_pct_of_goal": "Glucides (% de l'objectif)",
+      "fiber_pct_of_goal": "Fibres (% de l'objectif)",
+      "calories_pct_of_goal": "Calories (% de l'objectif)",
+      "water_pct_of_goal": "Eau (% de l'objectif)",
+      "hours_since_strength": "Heures depuis la dernière séance de musculation",
+      "hours_since_hard_cardio": "Heures depuis le dernier cardio intense",
+      "sleep_minutes_vs_avg": "Sommeil par rapport à l'habitude",
+      "training_load_ratio": "Charge d'entraînement / moyenne sur 4 semaines",
+      "weight_trend_direction": "Tendance du poids",
+      "days_since_last_log": "Jours depuis votre dernière saisie",
+      "logging_streak_days": "Série de saisies",
+      "new_prs_since_last_checkin": "Nouveaux records personnels",
+      "protein_goal_hit_streak_days": "Jours d'affilée avec l'objectif de protéines atteint",
+      "calorie_goal_hit_streak_days": "Jours d'affilée dans votre objectif calorique",
+      "stalled_lifts": "Exercices de musculation qui stagnent",
+      "mood_checkin_today": "Saisie d'humeur aujourd'hui (1 = oui)",
+      "focus_habit_done_today": "Habitude travaillée faite aujourd'hui (1 = oui)",
+      "focus_habit_streak_days": "Série de l'habitude travaillée",
+      "cycle_phase": "Phase du cycle",
+      "workout_is_strength": "Séance de musculation (1 = oui)",
+      "workout_is_cardio": "Séance de cardio (1 = oui)",
+      "workout_duration_min": "Durée de la séance",
+      "workout_hard": "Séance difficile (1 = oui)",
+      "workout_new_pr": "Record battu pendant la séance (1 = oui)"
+    },
+    "rules": {
+      "recovery": {
+        "protein_after_strength": "Protéines insuffisantes après une séance de musculation",
+        "carbs_after_hard_cardio": "Glucides insuffisants après un cardio intense",
+        "after_strength_session": "Après une séance de musculation difficile",
+        "new_pr": "Vous avez battu un record"
+      },
+      "consistency": {
+        "logging_gap": "Aucune saisie depuis un moment",
+        "nothing_logged_today": "Rien de noté aujourd'hui",
+        "streak_7": "Une semaine de saisies d'affilée",
+        "streak_30": "Un mois de saisies d'affilée",
+        "energy_question": "Me demander comment va mon énergie"
+      },
+      "nutrition": {
+        "fiber_low": "Fibres insuffisantes",
+        "protein_low": "Protéines insuffisantes",
+        "water_low": "Eau insuffisante",
+        "protein_streak": "Objectif de protéines atteint plusieurs jours d'affilée"
+      },
+      "sleep_recovery": {
+        "short_sleep_high_load": "Sommeil court avant une semaine chargée",
+        "short_sleep": "Sommeil bien plus court que d'habitude"
+      },
+      "daily_outlook": {
+        "outlook": "Programme du matin"
+      },
+      "weekly_review": {
+        "weekly": "Bilan de la semaine"
+      },
+      "training": {
+        "weekly_plan_review": "Revue hebdomadaire du plan",
+        "stall": "Un exercice ne progresse plus",
+        "after_workout_review": "Après une séance"
+      },
+      "habits": {
+        "not_done_evening": "Habitude pas encore faite aujourd'hui",
+        "streak_win": "Série de l'habitude"
+      }
+    },
+    "templates": {
+      "recovery": {
+        "protein_after_strength": "Vous êtes à {{protein_pct_of_goal}} % de votre objectif de protéines après une séance de musculation il y a {{hours_since_strength}} h. Un repas riche en protéines aiderait votre récupération.",
+        "carbs_after_hard_cardio": "Vous êtes à {{carbs_pct_of_goal}} % de votre objectif de glucides après un cardio intense. Un apport en glucides vous aiderait à refaire le plein.",
+        "after_strength_session": "Belle séance ({{workout_minutes}} min). Un repas riche en protéines dans les prochaines heures aidera votre récupération.",
+        "new_pr": "Vous avez battu un record personnel. Bravo."
+      },
+      "consistency": {
+        "logging_gap": "Votre dernière saisie remonte à {{days_since_last_log}} jours. Inutile de rattraper : noter votre prochain repas suffit pour reprendre le fil.",
+        "nothing_logged_today": "Rien de noté aujourd'hui pour l'instant. Noter votre prochain repas suffit pour démarrer.",
+        "streak_7": "Vous avez fait vos saisies {{logging_streak_days}} jours d'affilée. Belle régularité.",
+        "streak_30": "{{logging_streak_days}} jours de saisies d'affilée. C'est devenu une vraie habitude."
+      },
+      "nutrition": {
+        "fiber_low": "Les fibres sont à {{fiber_pct_of_goal}} % de votre objectif. Des légumes, des fruits, des légumineuses ou des flocons d'avoine aideraient.",
+        "protein_low": "Les protéines sont à {{protein_pct_of_goal}} % de votre objectif aujourd'hui. Pensez à un repas riche en protéines.",
+        "water_low": "L'eau est à {{water_pct_of_goal}} % de votre objectif. Un verre ou deux aideraient.",
+        "protein_streak": "Vous avez atteint votre objectif de protéines {{protein_goal_hit_streak_days}} jours d'affilée."
+      },
+      "sleep_recovery": {
+        "short_sleep_high_load": "Vous avez moins dormi que d'habitude et votre charge d'entraînement est élevée. Envisagez une séance plus légère aujourd'hui.",
+        "short_sleep": "Vous avez beaucoup moins dormi que d'habitude. Allez-y doucement aujourd'hui et protégez votre sommeil de ce soir."
+      },
+      "daily_outlook": {
+        "outlook": {
+          "push": "Bonne journée pour vous dépasser : votre charge d'entraînement récente est légère et vous êtes reposé.",
+          "normal": "Journée d'entraînement normale : sommeil et charge d'entraînement semblent stables.",
+          "easy": "Allez-y doucement aujourd'hui : un sommeil court ou une semaine d'entraînement chargée invitent à récupérer."
+        }
+      },
+      "weekly_review": {
+        "weekly": "Votre semaine : vous avez suivi votre objectif environ {{followed_target_percent}} % du temps sur {{days_logged}} jours saisis."
+      },
+      "training": {
+        "weekly_plan_review": "Un regard hebdomadaire sur votre plan d'entraînement.",
+        "stall": "Exercices de musculation qui ne progressent plus : {{stalled_lifts}}.",
+        "after_workout_review": "Bon travail pendant cette séance ({{workout_minutes}} min)."
+      },
+      "habits": {
+        "streak_win": "{{focus_habit_streak_days}} jours d'affilée sur votre habitude. Continuez comme ça."
+      }
+    },
+    "answerFailed": "Impossible d'enregistrer votre réponse.",
+    "kind": {
+      "win": "Réussite",
+      "outlook": "Programme"
+    },
+    "weekdays": {
+      "0": "Dimanche",
+      "1": "Lundi",
+      "2": "Mardi",
+      "3": "Mercredi",
+      "4": "Jeudi",
+      "5": "Vendredi",
+      "6": "Samedi"
+    },
+    "editor": {
+      "created": "Coach créé.",
+      "deleted": "Coach supprimé.",
+      "newTitle": "Créer votre propre coach",
+      "editTitle": "Modifier le coach",
+      "description": "Choisissez ses sujets, ce qu'il peut consulter et quand il intervient.",
+      "name": "Nom",
+      "instructions": "Comment il doit me parler",
+      "access": "Ce qu'il peut consulter",
+      "when": "Quand il doit intervenir",
+      "modeRules": "Seulement quand ces règles correspondent",
+      "modeRulesHint": "Aucune IA n'est utilisée tant qu'aucune règle ne correspond.",
+      "modeAi": "Laisser l'IA décider",
+      "modeAiHint": "Un appel à l'IA à chaque vérification (jusqu'à {{count}} par jour) pour décider s'il faut intervenir.",
+      "modeAiNeedsProvider": "Nécessite un fournisseur d'IA. Ajoutez-en un d'abord dans Paramètres.",
+      "aiRule": "Que doit-il surveiller ?",
+      "aiRulePlaceholder": "Dites-moi si quelque chose cloche pour mon semi-marathon du 14 mars.",
+      "addRule": "Ajouter une règle",
+      "removeRule": "Supprimer cette règle",
+      "addCondition": "et une autre condition",
+      "removeCondition": "Supprimer cette condition",
+      "whenLabel": "Quand",
+      "signalLabel": "Valeur à surveiller",
+      "valueLabel": "Valeur",
+      "opLabel": "Comparaison",
+      "deleteTitle": "Supprimer ce coach ?",
+      "deleteBody": "Ses paramètres sont supprimés. Les messages déjà envoyés restent dans votre chat."
+    },
+    "suggestion": {
+      "goalDayProtein": "Relever l'objectif de protéines du jour à {{to}} g (au lieu de {{from}} g) ? Demain, retour à votre objectif habituel.",
+      "calorieTarget": "Nouvel objectif calorique quotidien à partir d'aujourd'hui : {{to}} {{unit}} (actuellement {{from}}).",
+      "planChanges": "Modifications de votre plan d'entraînement : charges augmentées : {{up}}, jours allégés : {{down}}.",
+      "apply": "Appliquer",
+      "dismiss": "Non merci",
+      "applyFailed": "Impossible d'appliquer cette suggestion. Elle a peut-être déjà été traitée ou ne s'applique plus.",
+      "status": {
+        "applied": "Appliquée.",
+        "dismissed": "Non appliquée.",
+        "expired": "Cette suggestion concernait un autre jour."
+      }
+    },
+    "feedback": {
+      "helpful": "Utile",
+      "notHelpful": "Pas utile"
+    },
+    "knowledge": {
+      "title": "Ce que savent mes coachs",
+      "nothing": "Rien d'enregistré dans « À mon sujet » pour l'instant.",
+      "avoids": "Évite : {{foods}}",
+      "likes": "Aime : {{foods}}",
+      "allergies": "Allergies : {{list}}",
+      "noCoaches": "Aucun coach n'est activé.",
+      "muted": "Ne mentionne plus : {{rule}}",
+      "unmute": "Réactiver"
+    },
+    "questions": {
+      "answer": "Votre réponse",
+      "low": "Faible",
+      "high": "Élevée",
+      "yes": "Oui",
+      "notYetButton": "Pas encore",
+      "markedDone": "Marquée comme faite.",
+      "notYet": "C'est noté. Pas encore aujourd'hui.",
+      "saved": "Ajouté à votre enregistrement du jour.",
+      "energy": {
+        "ask": "Comment est votre énergie aujourd'hui ?"
+      },
+      "mood": {
+        "ask": "Comment est votre humeur aujourd'hui ?"
+      },
+      "focus": {
+        "ask": "Comment est votre concentration aujourd'hui ?"
+      },
+      "habit_done": {
+        "ask": "Avez-vous fait votre habitude aujourd'hui ?"
+      }
+    },
+    "checkInNow": {
+      "title": "Vérifier maintenant",
+      "tooltip": "Force les coachs à examiner votre journal actuel et à évaluer les règles tout de suite, sans attendre la prochaine vérification planifiée.",
+      "button": "Vérifier maintenant",
+      "resetToday": "Remettre à zéro le compteur du jour",
+      "resetFailed": "Impossible de remettre à zéro le compteur du jour.",
+      "openChat": "Ouvrir le chat",
+      "failed": "Impossible de lancer une vérification.",
+      "last": "Dernière vérification : {{when}}.",
+      "never": "Aucune vérification n'a encore eu lieu. Elles se font à vos heures de vérification.",
+      "where": "Les messages apparaissent dans le bouton du chat Sparky, sous le coach qui les a écrits.",
+      "sent_one": "{{count}} nouveau message. Ouvrez le chat pour le lire.",
+      "sent_many": "{{count}} nouveaux messages. Ouvrez le chat pour les lire.",
+      "sent_other": "{{count}} nouveaux messages. Ouvrez le chat pour les lire.",
+      "reason": {
+        "paused": "Les coachs sont en pause.",
+        "no_coaches": "Aucun coach n'est activé. Activez-en un dans la liste ci-dessous.",
+        "limit_reached": "La limite de messages du jour est déjà atteinte.",
+        "nothing_to_say": "Rien à dire pour l'instant : aucune règle ne correspond aux données du jour, ou les coachs l'ont déjà dit aujourd'hui."
+      }
+    }
+  },
+  "bloodPressure": {
+    "addTitle": "Noter une mesure",
+    "editTitle": "Modifier la mesure",
+    "addDescription": "Enregistrée au jour sélectionné. En mmHg.",
+    "actingOnBehalf": "Les mesures ne peuvent être notées que sur votre propre compte.",
+    "systolic": "Systolique",
+    "diastolic": "Diastolique",
+    "pulse": "Pouls (bpm)",
+    "pulseValue": "{{value}} bpm",
+    "time": "Heure",
+    "arm": "Bras",
+    "position": "Position",
+    "note": "Note",
+    "notSet": "Non renseigné",
+    "save": "Enregistrer la mesure",
+    "futureTime": "L'heure ne peut pas être dans le futur.",
+    "syncedEditNote": "Cette mesure provient d'un appareil ou d'une app santé. Ses valeurs et son heure restent celles mesurées ; vous pouvez ajouter le bras, la position, le pouls et une note.",
+    "trendTitle": "Tendance",
+    "disclaimer": "À titre informatif uniquement, ce n'est pas un diagnostic. Parlez de vos mesures à un professionnel de santé.",
+    "lastDays": "{{count}} derniers jours",
+    "loadFailed": "Impossible de charger vos mesures de tension artérielle.",
+    "empty": "Aucune mesure sur cette période pour l'instant.",
+    "average": "Moyenne",
+    "morning": "Moyenne du matin",
+    "evening": "Moyenne du soir",
+    "homeAverage": "Moyenne à domicile",
+    "readingCount": "Mesures : {{count}}",
+    "homeAtOrAbove": "La moyenne à domicile sur {{count}} j (premier jour exclu) est égale ou supérieure à 135/85.",
+    "homeBelow": "La moyenne à domicile sur {{count}} j (premier jour exclu) est inférieure à 135/85.",
+    "homeNeedsDays": "La moyenne à domicile nécessite des mesures sur au moins 5 jours différents.",
+    "history": "Historique",
+    "deleteTitle": "Supprimer cette mesure ?",
+    "deleteDescription": "Une mesure provenant d'un appareil peut réapparaître à la prochaine synchronisation.",
+    "categories": {
+      "normal": "Normale",
+      "elevated": "Élevée",
+      "stage1": "Stade 1",
+      "stage2": "Stade 2",
+      "severe": "Sévère"
+    },
+    "arms": {
+      "left": "Bras gauche",
+      "right": "Bras droit"
+    },
+    "positions": {
+      "sitting": "Assis",
+      "standing": "Debout",
+      "lying": "Allongé",
+      "reclining": "Semi-allongé"
+    },
+    "errors": {
+      "save": "Impossible d'enregistrer la mesure.",
+      "delete": "Impossible de supprimer la mesure."
+    }
+  },
+  "vo2MaxTrend": {
+    "title": "VO₂ max",
+    "subtitle": "Mesures issues de votre montre ou de votre source de santé. Le niveau et l'âge de forme vous comparent à la population générale et ne constituent pas un avis médical.",
+    "unit": "ml/kg/min",
+    "ratingFor": "Pour votre âge et votre sexe",
+    "noRating": "Ajoutez votre date de naissance et votre sexe (homme ou femme) dans votre profil pour obtenir un niveau. Les niveaux couvrent les 20 à 79 ans.",
+    "fitnessAge": "Âge de forme (estimation)",
+    "fitnessAgeYounger": "{{age}} ou moins",
+    "fitnessAgeOlder": "{{age}} ou plus",
+    "change": "Évolution sur la période affichée",
+    "rating": {
+      "poor": "Faible",
+      "fair": "Passable",
+      "good": "Bon",
+      "excellent": "Excellent",
+      "superior": "Supérieur"
     }
   }
 }

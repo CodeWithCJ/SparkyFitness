@@ -1,5 +1,7 @@
+import { DEFAULT_SLEEP_NEED_HOURS as SHARED_DEFAULT_SLEEP_NEED_HOURS } from '@workspace/shared';
 const DECAY_LAMBDA = 0.5;
-const DEFAULT_SLEEP_NEED_HOURS = 8.25;
+// One default for the whole app: readiness and the daily scores use it too.
+const DEFAULT_SLEEP_NEED_HOURS = SHARED_DEFAULT_SLEEP_NEED_HOURS;
 const DEBT_WINDOW_DAYS = 14;
 const DEBT_THRESHOLDS = {
   low: { min: 0, max: 2 },

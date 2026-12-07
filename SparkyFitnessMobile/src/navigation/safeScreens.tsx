@@ -1,4 +1,5 @@
 import SyncScreen from '../screens/SyncScreen';
+import CoachSettingsScreen from '../screens/CoachSettingsScreen';
 import ImportHistoryScreen from '../screens/ImportHistoryScreen';
 import LogScreen from '../screens/LogScreen';
 import { useFoodSearchSelectionStore } from '../stores/foodSearchSelectionStore';
@@ -19,7 +20,12 @@ import RecipeImportScreen from '../screens/RecipeImportScreen';
 import MealsLibraryScreen from '../screens/MealsLibraryScreen';
 import MealPlansScreen from '../screens/MealPlansScreen';
 import RunProgramsScreen from '../screens/RunProgramsScreen';
+import ImmunizationFormScreen from '../screens/ImmunizationFormScreen';
+import ImmunizationImportScreen from '../screens/ImmunizationImportScreen';
+import ImmunizationsScreen from '../screens/ImmunizationsScreen';
 import LabReportImportScreen from '../screens/LabReportImportScreen';
+import BloodPressureAddScreen from '../screens/BloodPressureAddScreen';
+import BloodPressureScreen from '../screens/BloodPressureScreen';
 import LabResultAddScreen from '../screens/LabResultAddScreen';
 import LabResultDetailScreen from '../screens/LabResultDetailScreen';
 import LabResultsScreen from '../screens/LabResultsScreen';
@@ -137,6 +143,7 @@ import SymptomDefinitionEditorScreen from '../screens/SymptomDefinitionEditorScr
 import DailyNutritionDetailsScreen from '../screens/DailyNutritionDetailsScreen';
 import NutrientTrendsScreen from '../screens/NutrientTrendsScreen';
 import ExerciseStatisticsScreen from '../screens/ExerciseStatisticsScreen';
+import DailyScoresDetailScreen from '../screens/DailyScoresDetailScreen';
 import ReportsScreen from '../screens/ReportsScreen';
 import NutritionReportScreen from '../screens/NutritionReportScreen';
 import SleepAnalyticsScreen from '../screens/SleepAnalyticsScreen';
@@ -168,6 +175,11 @@ export const SafeMealsLibrary = withErrorBoundary(MealsLibraryScreen, 'MealsLibr
 export const SafeMealPlans = withErrorBoundary(MealPlansScreen, 'MealPlans', { canGoBack: true });
 export const SafeWatchRunLive = withErrorBoundary(WatchRunLiveScreen, 'WatchRunLive', { canGoBack: true });
 export const SafeLabReportImport = withErrorBoundary(LabReportImportScreen, 'LabReportImport', { canGoBack: true });
+export const SafeImmunizations = withErrorBoundary(ImmunizationsScreen, 'Immunizations', { canGoBack: true });
+export const SafeImmunizationForm = withErrorBoundary(ImmunizationFormScreen, 'ImmunizationForm', { canGoBack: true });
+export const SafeImmunizationImport = withErrorBoundary(ImmunizationImportScreen, 'ImmunizationImport', { canGoBack: true });
+export const SafeBloodPressure = withErrorBoundary(BloodPressureScreen, 'BloodPressure', { canGoBack: true });
+export const SafeBloodPressureAdd = withErrorBoundary(BloodPressureAddScreen, 'BloodPressureAdd', { canGoBack: true });
 export const SafeLabResults = withErrorBoundary(LabResultsScreen, 'LabResults', { canGoBack: true });
 export const SafeChallenges = withErrorBoundary(ChallengesScreen, 'Challenges', { canGoBack: true });
 export const SafeChallengeDetail = withErrorBoundary(ChallengeDetailScreen, 'ChallengeDetail', { canGoBack: true });
@@ -263,6 +275,7 @@ export const SafeCustomNutrientForm = withErrorBoundary(CustomNutrientFormScreen
 export const SafeNutrientDisplaySettings = withErrorBoundary(NutrientDisplaySettingsScreen, 'NutrientDisplaySettings', { canGoBack: true });
 export const SafeAllergenSettings = withErrorBoundary(AllergenSettingsScreen, 'AllergenSettings', { canGoBack: true });
 export const SafeDashboardSettings = withErrorBoundary(DashboardSettingsScreen, 'DashboardSettings', { canGoBack: true });
+export const SafeCoachSettings = withErrorBoundary(CoachSettingsScreen, 'CoachSettings', { canGoBack: true });
 export const SafeHealthTrendsSettings = withErrorBoundary(HealthTrendsSettingsScreen, 'HealthTrendsSettings', { canGoBack: true });
 export const SafeWatchSettings = withErrorBoundary(WatchSettingsScreen, 'WatchSettings', { canGoBack: true });
 export const SafeWatchComplications = withErrorBoundary(WatchComplicationsScreen, 'WatchComplications', { canGoBack: true });
@@ -285,6 +298,7 @@ export const SafeWhatsNew = withErrorBoundary(WhatsNewScreen, 'WhatsNew', { canG
 export const SafeDailyNutritionDetails = withErrorBoundary(DailyNutritionDetailsScreen, 'DailyNutritionDetails', { canGoBack: true });
 export const SafeNutrientTrends = withErrorBoundary(NutrientTrendsScreen, 'NutrientTrends', { canGoBack: true });
 export const SafeExerciseStatistics = withErrorBoundary(ExerciseStatisticsScreen, 'ExerciseStatistics', { canGoBack: true });
+export const SafeDailyScoresDetail = withErrorBoundary(DailyScoresDetailScreen, 'DailyScoresDetail', { canGoBack: true });
 export const SafeRecordActivity = withErrorBoundary(RecordActivityScreen, 'RecordActivity', { canGoBack: true });
 export const SafeReports = withErrorBoundary(ReportsScreen, 'Reports', { canGoBack: true });
 export const SafeNutritionReport = withErrorBoundary(NutritionReportScreen, 'NutritionReport', { canGoBack: true });

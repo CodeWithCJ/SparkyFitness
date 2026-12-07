@@ -57,8 +57,12 @@ jest.mock('@/hooks/Reports/useReports', () => ({
   useRawStressData: () => mockLoaded(),
   useReportsData: () => ({ data: {}, isLoading: false }),
 }));
+// The fasting report reads its own data, only on its own tab.
+const mockUseFastingDataRange = jest.fn(
+  (): { data: unknown[] | undefined; isLoading: boolean } => mockLoaded()
+);
 jest.mock('@/hooks/Fasting/useFasting', () => ({
-  useFastingDataRange: () => mockLoaded(),
+  useFastingDataRange: () => mockUseFastingDataRange(),
 }));
 jest.mock('@/hooks/Goals/useGoals', () => ({
   useDailyGoalsRange: () => ({ data: undefined }),
@@ -83,7 +87,7 @@ jest.mock('@/components/ui/DateRangeWithPresets', () => ({
   DateRangePickerWithPresets: () => null,
 }));
 jest.mock('@/pages/Reports/FastingReport', () => ({
-  FastingReport: () => null,
+  FastingReport: () => <p>Fasting report</p>,
 }));
 jest.mock('@/pages/Symptoms/SymptomsReport', () => ({
   __esModule: true,
@@ -135,7 +139,7 @@ jest.mock('@/pages/Reports/MoodChart', () => ({
 }));
 jest.mock('@/pages/Reports/OralCareReport', () => ({
   __esModule: true,
-  default: () => null,
+  default: () => <p>Oral care report</p>,
 }));
 jest.mock('@/pages/Reports/CustomCategoryReport', () => ({
   CustomCategoryReport: () => null,
@@ -143,15 +147,18 @@ jest.mock('@/pages/Reports/CustomCategoryReport', () => ({
 jest.mock('@/pages/Reports/Compare/CompareReport', () => ({
   CompareReport: () => null,
 }));
+jest.mock('@/hooks/Reports/useCustomReports', () => ({
+  useCustomReportList: () => ({ data: [], isLoading: false }),
+}));
 jest.mock('@/utils/reportUtil', () => ({}));
 
 function CurrentSearch() {
   return <p data-testid="search">{useLocation().search}</p>;
 }
 
-function renderReports() {
+function renderReports(tab = 'medications-reports') {
   return render(
-    <MemoryRouter initialEntries={['/reports?tab=medications-reports']}>
+    <MemoryRouter initialEntries={[`/reports?tab=${tab}`]}>
       <Reports />
       <CurrentSearch />
     </MemoryRouter>
@@ -205,5 +212,100 @@ describe('Reports > Medications by address', () => {
     mockActingOnBehalf = true;
     renderReports();
     expect(screen.getByText('Medication report')).toBeInTheDocument();
+  });
+});
+
+describe('Reports > Oral care by address', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockActingOnBehalf = false;
+    setWebFeatureChoices({});
+  });
+
+  it('shows the report while oral care is on or its choice is loading, not while it is off', () => {
+    const { unmount } = renderReports('oral-care');
+    expect(screen.getByText('Oral care report')).toBeInTheDocument();
+    unmount();
+
+    setWebFeatureChoices(undefined);
+    const loading = renderReports('oral-care');
+    expect(screen.getByText('Oral care report')).toBeInTheDocument();
+    loading.unmount();
+
+    setWebFeatureChoices({ oralCare: false });
+    renderReports('oral-care');
+    expect(screen.queryByText('Oral care report')).not.toBeInTheDocument();
+  });
+
+  it('says oral care is off instead of the report, and keeps the tab', () => {
+    setWebFeatureChoices({ oralCare: false });
+    renderReports('oral-care');
+    expect(screen.getByText('Oral care is turned off')).toBeInTheDocument();
+    expect(screen.getByTestId('search')).toHaveTextContent('tab=oral-care');
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    expect(setWebFeatureOn).toHaveBeenCalledWith('oralCare', true);
+  });
+
+  it("shows the report to someone acting for the owner, whatever the owner's choice", () => {
+    setWebFeatureChoices({ oralCare: false });
+    mockActingOnBehalf = true;
+    renderReports('oral-care');
+    expect(screen.getByText('Oral care report')).toBeInTheDocument();
+  });
+});
+
+describe('Reports > Fasting by address', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockActingOnBehalf = false;
+    setWebFeatureChoices({});
+    mockUseFastingDataRange.mockImplementation(() => mockLoaded());
+  });
+
+  it('shows the report while fasting is on or its choice is loading, not while it is off', () => {
+    const { unmount } = renderReports('fasting');
+    expect(screen.getByText('Fasting report')).toBeInTheDocument();
+    unmount();
+
+    setWebFeatureChoices(undefined);
+    const loading = renderReports('fasting');
+    expect(screen.getByText('Fasting report')).toBeInTheDocument();
+    loading.unmount();
+
+    setWebFeatureChoices({ fasting: false });
+    renderReports('fasting');
+    expect(screen.queryByText('Fasting report')).not.toBeInTheDocument();
+  });
+
+  it('says fasting is off instead of the report, keeps the tab and reads no fasting data', () => {
+    setWebFeatureChoices({ fasting: false });
+    renderReports('fasting');
+    expect(screen.getByText('Fasting is turned off')).toBeInTheDocument();
+    expect(screen.getByTestId('search')).toHaveTextContent('tab=fasting');
+    expect(mockUseFastingDataRange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    expect(setWebFeatureOn).toHaveBeenCalledWith('fasting', true);
+  });
+
+  it("shows the report to someone acting for the owner, whatever the owner's choice", () => {
+    setWebFeatureChoices({ fasting: false });
+    mockActingOnBehalf = true;
+    renderReports('fasting');
+    expect(screen.getByText('Fasting report')).toBeInTheDocument();
+  });
+
+  it('waits for the fasting data only on its own tab', () => {
+    mockUseFastingDataRange.mockImplementation(() => ({
+      data: undefined,
+      isLoading: true,
+    }));
+    const other = renderReports();
+    expect(screen.getByText('Medication report')).toBeInTheDocument();
+    expect(mockUseFastingDataRange).not.toHaveBeenCalled();
+    other.unmount();
+
+    renderReports('fasting');
+    expect(screen.queryByText('Fasting report')).not.toBeInTheDocument();
+    expect(screen.getByText('Loading reports...')).toBeInTheDocument();
   });
 });

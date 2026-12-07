@@ -1,4 +1,5 @@
 import { addDays, daysBetween } from './timezone.ts';
+import { median } from './baselineBand.ts';
 import { FALLBACK_MAX_HR as DEFAULT_MAX_HEART_RATE } from './heartRateZones.ts';
 
 /** One logged run, as far as the estimates are concerned. */
@@ -10,6 +11,8 @@ export interface RunForEstimate {
   avgHeartRate: number | null;
   /** Total climb; null when not measured. */
   elevationGainMeters: number | null;
+  /** The person left this run out of the VO2 max estimate (power still counts it). */
+  excludeFromVo2?: boolean;
 }
 
 /** Runs older than this are left out of the VO2 max estimate. */
@@ -151,14 +154,6 @@ export interface RunningEstimates {
   power: RunningPower | null;
 }
 
-function median(values: readonly number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2
-    ? (sorted[mid] ?? 0)
-    : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
-}
-
 /**
  * VO2 max and running power from recent runs. VO2 max is the median over the
  * last six weeks, so one hot or hilly day does not swing it; power covers the
@@ -179,7 +174,9 @@ export function computeRunningEstimates(
 
   const vo2Start = addDays(today, -(VO2_WINDOW_DAYS - 1));
   const vo2Runs = runs
-    .filter((run) => run.day >= vo2Start && run.day <= today)
+    .filter(
+      (run) => !run.excludeFromVo2 && run.day >= vo2Start && run.day <= today
+    )
     .flatMap((run) => {
       const value = vo2MaxFromRun(run, resting, max);
       return value === null ? [] : [{ day: run.day, value }];

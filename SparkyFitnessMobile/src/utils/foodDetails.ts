@@ -146,6 +146,20 @@ export function formatServingSizeDisplay(value: number): string {
   return formatPreciseNumber(value, 4);
 }
 
+/**
+ * An amount for the quantity box after a unit conversion. Keeps six significant
+ * digits, so 0.06 g in kg stays 0.00006 instead of rounding to 0.0001 as the
+ * four-decimal display does, and never uses exponent notation, which the
+ * quantity parser cannot read.
+ */
+export function formatConvertedQuantity(value: number): string {
+  if (!Number.isFinite(value)) return '0';
+  return Number(value.toPrecision(6))
+    .toFixed(12)
+    .replace(/(\.\d*?)0+$/, '$1')
+    .replace(/\.$/, '');
+}
+
 export function formatFoodFormNumber(
   value: number | undefined,
   kind: 'servingSize' | 'calories' | 'nutrient' = 'nutrient'
@@ -349,6 +363,7 @@ export function externalVariantToUnitVariant(
     caffeine_mg: variant.caffeine_mg,
     water_ml: variant.water_ml,
     alcohol_g: variant.alcohol_g,
+    custom_nutrients: variant.custom_nutrients ?? undefined,
   };
 }
 
@@ -528,8 +543,82 @@ export function formatVariantLabel(
   return `${servingLabel} (${formatCaloriesForDisplay(values.calories)} cal)`;
 }
 
-function getVisibleLocalVariantGroups(groups: VariantGroup[]) {
-  return groups;
+function getSelectableVariantGroups<T extends FoodVariantDetail>(
+  variants: T[] = [],
+  { expandEquivalents = false }: { expandEquivalents?: boolean } = {}
+): VariantGroup<T>[] {
+  return groupEquivalentVariants(variants).flatMap((group) => {
+    if (!expandEquivalents) {
+      // Provider foods fold a serving's weight into its label ("3 oz (85 g)");
+      // only a 100 g/ml reference stays selectable beside a named portion.
+      if (isMetricUnit(group.base.serving_unit)) return [group];
+      const references = variants.filter(
+        (variant) =>
+          isReferenceServing(variant.serving_size, variant.serving_unit) &&
+          group.equivalents.some((equivalent) => equivalent.id === variant.id)
+      );
+      return [
+        group,
+        ...references.map((reference) => ({
+          base: reference,
+          equivalents: [],
+        })),
+      ];
+    }
+
+    // Saved foods list every saved unit, as the web does: the main unit keeps
+    // its metric equivalent in the label, and each equivalent follows as a row
+    // of its own so "1 serving" or "28 g" can be picked and logged. A row that
+    // only restates one already listed is left out.
+    const rows: VariantGroup<T>[] = [group];
+    for (const variant of variants) {
+      if (!group.equivalents.some((equivalent) => equivalent.id === variant.id))
+        continue;
+      if (rows.some((row) => isSameVariant(row.base, variant))) continue;
+      rows.push({ base: variant, equivalents: [] });
+    }
+    return rows;
+  });
+}
+
+/**
+ * The amount that keeps the same food when the picker moves between two units
+ * saved as equal (0.5 cup to 2 servings or 56 g). `shownServing` is the serving
+ * the quantity is currently in; the amount is only converted when it is the
+ * `from` unit as saved, so a unit changed on the adjust screen or since the
+ * entry was logged is never converted through the wrong size. Undefined when
+ * the units are not equal, so the caller keeps its own default.
+ */
+export function equivalentQuantityOnSwitch(
+  variants: FoodVariantDetail[] | undefined,
+  fromVariantId: string | undefined,
+  toVariantId: string,
+  quantity: number,
+  shownServing: { servingSize?: number; servingUnit?: string }
+): number | undefined {
+  if (!fromVariantId || fromVariantId === toVariantId || !(quantity > 0))
+    return undefined;
+  const from = variants?.find((variant) => variant.id === fromVariantId);
+  const to = variants?.find((variant) => variant.id === toVariantId);
+  if (!from || !to) return undefined;
+  if (
+    from.serving_size !== shownServing.servingSize ||
+    from.serving_unit !== shownServing.servingUnit
+  ) {
+    return undefined;
+  }
+  // Same nutrition means the same amount of food, whether the saved rows are
+  // grouped (a named portion and its gram weight are not) or not.
+  if (
+    !nutritionMatches(from, to) ||
+    hasConflictingMetricServingContext(from, to)
+  )
+    return undefined;
+  return convertEquivalentVariantQuantity(
+    quantity,
+    from.serving_size,
+    to.serving_size
+  );
 }
 
 export function resolveLocalPickerVariantId(
@@ -538,30 +627,24 @@ export function resolveLocalPickerVariantId(
 ): string | undefined {
   if (!selectedVariantId) return undefined;
 
-  const localVariants = variants ?? [];
-  const groups = groupEquivalentVariants(localVariants);
-  const visibleGroups = getVisibleLocalVariantGroups(groups);
-  const selectedGroup = groups.find(
-    ({ base, equivalents }) =>
-      base.id === selectedVariantId ||
+  const groups = getSelectableVariantGroups(variants, {
+    expandEquivalents: true,
+  });
+  const selectedGroup =
+    groups.find(({ base }) => base.id === selectedVariantId) ??
+    groups.find(({ equivalents }) =>
       equivalents.some((equivalent) => equivalent.id === selectedVariantId)
-  );
+    );
 
-  if (selectedGroup && visibleGroups.includes(selectedGroup)) {
-    return selectedGroup.base.id;
-  }
-
-  return undefined;
+  return selectedGroup?.base.id;
 }
 
 export function buildLocalVariantOptions(
   variants?: FoodVariantDetail[]
 ): FoodVariantOptionData[] {
-  const localVariants = variants ?? [];
-
-  return getVisibleLocalVariantGroups(
-    groupEquivalentVariants(localVariants)
-  ).map(({ base, equivalents }) => {
+  return getSelectableVariantGroups(variants, {
+    expandEquivalents: true,
+  }).map(({ base, equivalents }) => {
     const values = {
       servingSize: base.serving_size,
       servingUnit: base.serving_unit,
@@ -613,7 +696,7 @@ export function buildExternalVariantOptions(
     })
   );
 
-  return groupEquivalentVariants(optionVariants).map(
+  return getSelectableVariantGroups(optionVariants).map(
     ({ base, equivalents }) => {
       const servingDescription = base.serving_description ?? undefined;
       const values = {

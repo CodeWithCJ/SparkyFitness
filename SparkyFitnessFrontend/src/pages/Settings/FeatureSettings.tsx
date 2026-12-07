@@ -1,11 +1,18 @@
 import type { ReactElement } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { ToggleRight, type LucideIcon } from 'lucide-react';
+import {
+  Gauge,
+  Sparkles,
+  Timer,
+  ToggleRight,
+  type LucideIcon,
+} from 'lucide-react';
 import {
   FEATURE_GROUPS,
   FEATURE_KEYS,
   OPTIONAL_FEATURES,
+  isFeatureOffered,
   type ChoiceFeatureKey,
   type FeatureGroup,
   type FeatureKey,
@@ -26,6 +33,7 @@ import {
   cycleTabLabel,
   webTabIcon,
 } from '@/constants/webTabs';
+import Tooth from '@/components/icons/Tooth';
 import { CycleSetupPrompt } from './CycleSetupPrompt';
 
 function FeatureIcon({ icon: Icon }: { icon: LucideIcon }) {
@@ -207,6 +215,97 @@ function LabResultsFeatureRow() {
   );
 }
 
+function ImmunizationsFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="immunizations"
+      icon={webTabIcon('immunizations')}
+      label={choiceFeatureLabel(t, 'immunizations')}
+      description={t(
+        'settings.features.immunizations.description',
+        'Keep a record of the vaccines you have had, with dose, lot and next-due date.'
+      )}
+    />
+  );
+}
+
+function BloodPressureFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="bloodPressure"
+      icon={Gauge}
+      label={choiceFeatureLabel(t, 'bloodPressure')}
+      description={t(
+        'settings.features.bloodPressure.description',
+        'Log blood pressure readings and follow the trend in Check-In.'
+      )}
+    />
+  );
+}
+
+function OralCareFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="oralCare"
+      icon={Tooth}
+      label={choiceFeatureLabel(t, 'oralCare')}
+      description={t(
+        'settings.features.oralCare.description',
+        'Log brushing, flossing and the rest, with a daily goal and a streak.'
+      )}
+    />
+  );
+}
+
+function FastingFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="fasting"
+      icon={Timer}
+      label={choiceFeatureLabel(t, 'fasting')}
+      description={t(
+        'settings.features.fasting.description',
+        'Time your fasts, with a goal, a history and a report. Mood check-ins stay in Check-In, and a fast already running keeps running.'
+      )}
+    />
+  );
+}
+
+/** Named and drawn like its Check-In tab. */
+function MindfulnessFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="mindfulness"
+      icon={Sparkles}
+      label={choiceFeatureLabel(t, 'mindfulness')}
+      description={t(
+        'settings.features.mindfulness.description',
+        'Log breathing and meditation sessions, with a breathing pacer and a meditation timer.'
+      )}
+    />
+  );
+}
+
+function AiCoachesFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="aiCoaches"
+      icon={Sparkles}
+      label={choiceFeatureLabel(t, 'aiCoaches')}
+      description={t(
+        'settings.features.aiCoaches.description',
+        'AI coaches that watch your food, training and sleep and send a short message when something is worth saying. Set them up in Settings → Wellness → Coaches.'
+      )}
+    />
+  );
+}
+
 /** One row per feature. A new registry key needs its own row here. */
 function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
   switch (feature) {
@@ -216,6 +315,18 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <MedicationsFeatureRow />;
     case 'labResults':
       return <LabResultsFeatureRow />;
+    case 'immunizations':
+      return <ImmunizationsFeatureRow />;
+    case 'bloodPressure':
+      return <BloodPressureFeatureRow />;
+    case 'oralCare':
+      return <OralCareFeatureRow />;
+    case 'fasting':
+      return <FastingFeatureRow />;
+    case 'mindfulness':
+      return <MindfulnessFeatureRow />;
+    case 'aiCoaches':
+      return <AiCoachesFeatureRow />;
   }
 }
 
@@ -251,7 +362,9 @@ export const FeatureSettings = () => {
         ) : (
           FEATURE_GROUPS.map((group) => {
             const keys = FEATURE_KEYS.filter(
-              (key) => OPTIONAL_FEATURES[key].group === group
+              (key) =>
+                OPTIONAL_FEATURES[key].group === group &&
+                isFeatureOffered(key, 'web')
             );
             if (keys.length === 0) return null;
             return (

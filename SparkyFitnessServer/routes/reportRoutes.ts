@@ -3,8 +3,10 @@ import express, {
   type Request,
   type Response,
 } from 'express';
+import { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
 import reportService from '../services/reportService.js';
+import dailyScoresService from '../services/dailyScoresService.js';
 import trainingCalendarService from '../services/trainingCalendarService.js';
 import { CalendarEntryLimitError } from '../utils/errors.js';
 import {
@@ -14,7 +16,9 @@ import {
   trainingCalendarQuerySchema,
 } from '@workspace/shared';
 import { canAccessUserData } from '../utils/permissionUtils.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 const router = express.Router();
+const dailyScoresRateLimiter = createUserRateLimiter(60, 60_000);
 /**
  * @swagger
  * /reports:
@@ -346,6 +350,61 @@ router.get('/training-consistency', authenticate, async (req, res, next) => {
   }
 });
 /**
+ * @swagger
+ * /reports/strength-volume:
+ *   get:
+ *     summary: Get weekly hard sets per muscle (this and last week) against a target range, and a deload suggestion
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: userId
+ *         schema: { type: 'string', format: 'uuid' }
+ *     responses:
+ *       200:
+ *         description: Read-only; nothing is changed by the suggestion.
+ */
+router.get('/strength-volume', authenticate, async (req, res, next) => {
+  const parsedQuery = z
+    .object({ userId: z.string().uuid().optional() })
+    .safeParse(req.query);
+  if (!parsedQuery.success) {
+    return res.status(400).json({ error: 'userId must be a valid UUID.' });
+  }
+  const { userId } = parsedQuery.data;
+  const targetUserId = userId || req.userId;
+  if (!targetUserId) {
+    return res.status(400).json({ error: 'Target User ID is required.' });
+  }
+  const actorId = req.authenticatedUserId || req.userId;
+  // Checked against the effective target, not only an explicit userId: a
+  // delegate acting as another user (req.userId) has the reports permission
+  // verified too, while reading one's own data stays allowed.
+  if (targetUserId !== actorId) {
+    const hasPermission = await canAccessUserData(
+      targetUserId,
+      'reports',
+      actorId
+    );
+    if (!hasPermission) {
+      return res.status(403).json({
+        error:
+          'Forbidden: You do not have permission to view reports for this user.',
+      });
+    }
+  }
+  try {
+    const data = await reportService.getStrengthVolume(
+      req.userId,
+      String(targetUserId)
+    );
+    res.status(200).json(data);
+  } catch (error) {
+    next(error);
+  }
+});
+/**
  * A GET report keyed on `?userId=`: checks the `reports` permission for another
  * user's data, then answers with `load(authenticatedUser, targetUser)`.
  */
@@ -420,6 +479,52 @@ router.get(
 );
 /**
  * @swagger
+ * /reports/daily-scores:
+ *   get:
+ *     summary: Get a day's Recovery, Strain and Sleep scores (0-100, against the person's own history)
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: date
+ *         description: The day (YYYY-MM-DD); today in the person's timezone when left out.
+ *         schema: { type: 'string', format: 'date' }
+ *       - in: query
+ *         name: userId
+ *         schema: { type: 'string', format: 'uuid' }
+ *     responses:
+ *       200:
+ *         description: Recovery (readiness with its factors), Strain (zone minutes, lifting and all-day heart rate) and Sleep (Sparky's sleep score with its parts), each with a status that says whether it is still learning.
+ *       400:
+ *         description: The date is not a valid YYYY-MM-DD day.
+ */
+// codeql[js/missing-rate-limiting] dailyScoresRateLimiter (createUserRateLimiter)
+// is this repo's in-house rate limiter; CodeQL's query only recognizes a fixed
+// set of third-party libraries such as express-rate-limit.
+router.get('/daily-scores', authenticate, (req, res, next) => {
+  const actorId = req.authenticatedUserId ?? req.userId;
+  if (actorId) {
+    const retryAfter = dailyScoresRateLimiter.hit(actorId);
+    if (retryAfter > 0) {
+      res.set('Retry-After', String(retryAfter));
+      return res
+        .status(429)
+        .json({ error: 'Too many requests. Please try again later.' });
+    }
+  }
+  const date = req.query.date;
+  if (date !== undefined && (typeof date !== 'string' || !isDayString(date))) {
+    return res
+      .status(400)
+      .json({ error: 'date must be a valid day (YYYY-MM-DD).' });
+  }
+  return ownReportHandler((_authenticatedUserId, targetUserId) =>
+    dailyScoresService.getDailyScores(targetUserId, date)
+  )(req, res, next);
+});
+/**
+ * @swagger
  * /reports/training-calendar:
  *   get:
  *     summary: Get planned against completed training for a range of days, with load per sport
@@ -469,10 +574,7 @@ router.get('/training-calendar', authenticate, async (req, res, next) => {
     const hasPermission = await canAccessUserData(
       String(targetUserId),
       'reports',
-      authenticatedUserId,
-      // Planned and completed workouts are read on a family grant only, never
-      // on a matching email address.
-      { allowSameEmail: false }
+      authenticatedUserId
     );
     if (!hasPermission) {
       return res.status(403).json({

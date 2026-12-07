@@ -105,12 +105,8 @@ export default function FollowAlongWorkoutPlayer({
             ref={frameRef}
             title={title}
             srcDoc={videoDocument}
-            sandbox={
-              source.kind === 'file'
-                ? 'allow-scripts allow-presentation'
-                : undefined
-            }
-            allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+            sandbox="allow-scripts allow-presentation"
+            allow="autoplay; fullscreen; picture-in-picture"
             allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin"
             className="aspect-video max-h-[52dvh] min-h-[200px] w-full rounded-md bg-black"

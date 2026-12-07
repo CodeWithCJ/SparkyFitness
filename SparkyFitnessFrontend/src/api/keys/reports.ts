@@ -10,6 +10,24 @@ export const reportKeys = {
     ['reports', 'core', startDate, endDate, { userId }] as const,
   calorieBalance: (startDate: string, endDate: string, userId?: string) =>
     ['reports', 'calorieBalance', startDate, endDate, { userId }] as const,
+  adaptiveTdeeRange: (startDate: string, endDate: string, userId?: string) =>
+    ['reports', 'adaptiveTdeeRange', startDate, endDate, { userId }] as const,
+  customReports: (userId?: string) =>
+    ['reports', 'customReports', { userId }] as const,
+  customReportData: (
+    metrics: readonly string[],
+    startDate: string,
+    endDate: string,
+    userId?: string
+  ) =>
+    [
+      'reports',
+      'customReportData',
+      [...metrics].sort().join(','),
+      startDate,
+      endDate,
+      { userId },
+    ] as const,
   exerciseDashboard: (
     startDate: string,
     endDate: string,
@@ -27,6 +45,14 @@ export const reportKeys = {
     ] as const,
   trainingConsistency: (userId?: string) =>
     ['reports', 'trainingConsistency', { userId }] as const,
+  strengthVolume: (userId?: string, weekStart?: string) =>
+    ['reports', 'strengthVolume', { userId, weekStart }] as const,
+  /** Prefix of every daily-scores query, to invalidate them all after a change. */
+  dailyScoresAll: ['reports', 'dailyScores'] as const,
+  /** Prefix of every readiness query. */
+  fitnessFatigueAll: ['reports', 'fitnessFatigue'] as const,
+  dailyScores: (date: string, userId?: string) =>
+    ['reports', 'dailyScores', date, { userId }] as const,
   fitnessFatigue: (userId?: string) =>
     ['reports', 'fitnessFatigue', { userId }] as const,
   runEstimates: (userId?: string) =>

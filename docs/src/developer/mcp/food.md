@@ -16,115 +16,154 @@ The `sparky_manage_food` tool is the primary interface for all nutrition trackin
 The `sparky_manage_food` tool supports the following actions:
 
 ### `search_food`
-- **Description:** Search for existing food items in the database.
+
+- **Description:** Search for existing food items in the database. Each result says how often and when the user last logged it in the last 90 days, ending on the same today the logging actions use. Only the active profile's own entries count.
 - **Parameters:**
-    - `food_name` (string): The name of the food item to search for.
-    - `search_type` (enum: "exact", "broad"): The type of search to perform.
+  - `food_name` (string): The name of the food item to search for.
+  - `search_type` (enum: "exact", "broad"): The type of search to perform.
+  - `sort` (enum, optional): `auto` (default) lists close name matches (exact, prefix, whole word) the user logged in the window first, most logged first, then the other matches. `relevance` orders by name match only, `most_used` and `recent` by how often and how lately the user logged the food, `name` A to Z.
+  - `used_only` (boolean, optional): `true` returns only foods logged in the window.
+- With `sort: "auto"`, when only some matches were logged, the reply starts with a line such as "3 of 12 matches were logged in the last 90 days; prefer those unless the user names another."
+- `sparky_search_foods` takes the same `sort` and `used_only` and returns `times_used` and `last_used` on every food (0 and null when not logged), plus `usage_window_days` and `used_count` (matches logged in the window) next to `total_count`.
+- An exact search with `used_only` that finds nothing says no food of that name was logged lately, instead of listing close matches.
+
+### `list_frequent_foods`
+
+- **Description:** The saved foods the user logged most, with counts and the last date (Quick Add foods are not listed).
+- **Parameters:**
+  - `days` (number, optional): How many days back to count, ending today (1-365, default 90).
+  - `limit`, `offset` (number, optional): Paging.
+
+### `find_duplicate_foods`
+
+- **Description:** Read-only. Groups the user's own foods that share a name and brand once case, spaces and punctuation are ignored, with the default serving's nutrition and how often each was logged (all time). Lists up to 200 foods, in whole groups, and says so when there are more.
+- **Parameters:**
+  - `food_name` (string, optional): Only list groups where a food's name, or brand and name, contain this text (case, spaces and punctuation ignored).
+
+### `merge_foods`
+
+- **Description:** Folds duplicate foods into one, in one transaction. The removed foods' serving variants move to the kept food (not as its default). Diary entries, meal template items, meal plans, meal plan templates, favorites, recipe import mappings, water containers and food action tags that point at a removed food point at the kept one. The removed foods are then deleted. If the kept food has no barcode it takes one from a removed food; if it has no default serving, a removed food's default serving becomes its default.
+- **Parameters:**
+  - `keep_food_id` (string): UUID of the food to keep.
+  - `remove_food_ids` (string[]): UUIDs of the duplicates, 1 to 20. A comma-separated or JSON array string is accepted.
+- **Limits:** Only the user's own foods that are not shared publicly; the kept food cannot be a Quick Add food. Not available in a family member's account, and refused with `FORBIDDEN` when another account (a family member) uses a removed food in their own account (logged, planned, saved or on an action tag); nothing is merged then. Runs under the user's row-level security. Logged diary entries keep their stored name and nutrition. Notes, photos and provider links of the removed foods are not carried over, and their servings move as they are, so identical servings can end up side by side. If another request is changing the same foods, it fails with `BUSY` and changes nothing. There is no undo; the in-app chat asks for approval before running it.
 
 ### `list_meal_types`
+
 - **Description:** Lists the built-in and custom meal types available to the user, including each type's `id`, `name`, and `sort_order`.
 
 ### `log_food`
+
 - **Description:** Logs a food item to your daily diary. Handles both existing and new food items.
 - **Parameters:**
-    - `food_name` (string): The name of the food item.
-    - `food_id` (string, optional): UUID of the food item (if known).
-    - `variant_id` (string, optional): UUID of the food variant (if known).
-    - `quantity` (number): The amount consumed.
-    - `unit` (string): The unit of measurement (e.g., 'g', 'piece', 'serving').
-    - `meal_type_id` (string, optional): UUID of a built-in or custom meal type.
-    - `meal_type` (string, optional): Backwards-compatible built-in fallback (e.g., 'breakfast', 'lunch', 'dinner', 'snacks').
-    - `entry_date` (string, YYYY-MM-DD): The date of the record.
+  - `food_name` (string): The name of the food item.
+  - `food_id` (string, optional): UUID of the food item (if known).
+  - `variant_id` (string, optional): UUID of the food variant (if known).
+  - `quantity` (number): The amount consumed.
+  - `unit` (string): The unit of measurement (e.g., 'g', 'piece', 'serving').
+  - `meal_type_id` (string, optional): UUID of a built-in or custom meal type.
+  - `meal_type` (string, optional): Backwards-compatible built-in fallback (e.g., 'breakfast', 'lunch', 'dinner', 'snacks').
+  - `entry_date` (string, YYYY-MM-DD): The date of the record.
 - **Meal Type Precedence:** Provide at least one of `meal_type_id` or `meal_type`. When both are supplied, `meal_type_id` takes precedence.
 - **Special Handling for Unknown Foods:** If `food_name` is not found, the AI will be instructed to infer nutritional details and create the food via `create_food` before re-attempting to log.
 
 ### `log_external_food`
+
 - **Description:** The preferred way to log a match that `lookup_food_nutrition` returned from an external provider (USDA, OpenFoodFacts, Yazio, ...). The server re-fetches the provider result, saves the food with the provider's full nutrition, and logs it in one call. Prefer this over re-typing provider values into `create_food`; use `create_food` only when no provider has the food.
 - **Parameters:**
-    - `food_name` (string): The food name exactly as it appeared in the `lookup_food_nutrition` result.
-    - `external_id` (string, optional): The result's External ID, pinning the exact provider item. Never pass this as `food_id`.
-    - `provider_type` (string, optional): The provider the match came from.
-    - `quantity` (number, optional): Servings consumed; defaults to 1.
-    - `unit` (string, optional): Unit of measurement; defaults to `serving`.
-    - `meal_type_id` (string, optional): UUID of a built-in or custom meal type.
-    - `meal_type` (string, optional): Backwards-compatible built-in fallback.
-    - `entry_date` (string, optional): `YYYY-MM-DD`; defaults to today.
-    - `entry_time` (string, optional): Time for the entry.
-    - `is_quick_food` (boolean, optional, default `false`): **Quick Add**, with the same meaning as on `create_food` below. Because this action is the one most provider matches take, Quick Add is usually applied here rather than on `create_food` — set the flag on whichever action you were already going to use rather than switching to `create_food`, which would trade verified provider nutrition for an estimate. If the food is already in the user's food list, the existing food is left visible and the confirmation says Quick Add was not applied; an existing food is never retroactively hidden.
+  - `food_name` (string): The food name exactly as it appeared in the `lookup_food_nutrition` result.
+  - `external_id` (string, optional): The result's External ID, pinning the exact provider item. Never pass this as `food_id`.
+  - `provider_type` (string, optional): The provider the match came from.
+  - `quantity` (number, optional): Servings consumed; defaults to 1.
+  - `unit` (string, optional): Unit of measurement; defaults to `serving`.
+  - `meal_type_id` (string, optional): UUID of a built-in or custom meal type.
+  - `meal_type` (string, optional): Backwards-compatible built-in fallback.
+  - `entry_date` (string, optional): `YYYY-MM-DD`; defaults to today.
+  - `entry_time` (string, optional): Time for the entry.
+  - `is_quick_food` (boolean, optional, default `false`): **Quick Add**, with the same meaning as on `create_food` below. Because this action is the one most provider matches take, Quick Add is usually applied here rather than on `create_food` — set the flag on whichever action you were already going to use rather than switching to `create_food`, which would trade verified provider nutrition for an estimate. If the food is already in the user's food list, the existing food is left visible and the confirmation says Quick Add was not applied; an existing food is never retroactively hidden.
 - **Meal Type Requirement:** Provide at least one of `meal_type_id` or `meal_type`.
 - **No provider match:** The tool returns a validation error containing a ready-to-copy `create_food` example. That example preserves both the meal selector and `is_quick_food` when they were supplied.
 
 ### `create_food`
+
 - **Description:** Creates a new custom food item in the database with its nutritional information.
 - **Parameters:** (all nutrition fields are flat, not nested under a `macros` object)
-    - `food_name` (string): The name of the new food item.
-    - `brand` (string, optional): The brand name of the food.
-    - `calories` (number), `protein` (number), `carbs` (number), `fat` (number): required core macros.
-    - `saturated_fat`, `polyunsaturated_fat`, `monounsaturated_fat`, `trans_fat`, `cholesterol`, `sodium`, `potassium`, `fiber`, `sugar`, `vitamin_a`, `vitamin_c`, `calcium`, `iron` (number, optional): micronutrients.
-    - `gi` (string, optional, enum: "None", "Very Low", "Low", "Medium", "High", "Very High")
-    - `quantity` (number, optional): The default serving size value.
-    - `unit` (string, optional): The default serving size unit.
-    - `meal_type_id` (string, optional): UUID of a built-in or custom meal type for automatic logging.
-    - `meal_type` (string, optional): Backwards-compatible built-in fallback for automatic logging.
-    - `entry_date` (string, optional): `YYYY-MM-DD` date for the automatic log; defaults to today.
-    - `entry_time` (string, optional): Time for the automatic log.
-    - `is_quick_food` (boolean, optional, default `false`): **Quick Add** — mirrors the web and mobile "Quick Add (don't save to my food list for future use)" checkbox. The food is logged to the diary but excluded from food search, favorites, recents, and the food list (`foods.is_quick_food = true`). Set it only when the user explicitly asks; because a quick food is hidden from every discovery query, the call must also supply `meal_type_id` (or `meal_type`), otherwise it is rejected with a validation error. The same flag exists on `log_external_food`, which is where most provider-backed foods are logged.
+  - `food_name` (string): The name of the new food item.
+  - `brand` (string, optional): The brand name of the food.
+  - `calories` (number), `protein` (number), `carbs` (number), `fat` (number): required core macros.
+  - `saturated_fat`, `polyunsaturated_fat`, `monounsaturated_fat`, `trans_fat`, `cholesterol`, `sodium`, `potassium`, `fiber`, `sugar`, `vitamin_a`, `vitamin_c`, `calcium`, `iron` (number, optional): micronutrients.
+  - `gi` (string, optional, enum: "None", "Very Low", "Low", "Medium", "High", "Very High")
+  - `quantity` (number, optional): The default serving size value.
+  - `unit` (string, optional): The default serving size unit.
+  - `meal_type_id` (string, optional): UUID of a built-in or custom meal type for automatic logging.
+  - `meal_type` (string, optional): Backwards-compatible built-in fallback for automatic logging.
+  - `entry_date` (string, optional): `YYYY-MM-DD` date for the automatic log; defaults to today.
+  - `entry_time` (string, optional): Time for the automatic log.
+  - `is_quick_food` (boolean, optional, default `false`): **Quick Add** — mirrors the web and mobile "Quick Add (don't save to my food list for future use)" checkbox. The food is logged to the diary but excluded from food search, favorites, recents, and the food list (`foods.is_quick_food = true`). Set it only when the user explicitly asks; because a quick food is hidden from every discovery query, the call must also supply `meal_type_id` (or `meal_type`), otherwise it is rejected with a validation error. The same flag exists on `log_external_food`, which is where most provider-backed foods are logged.
+- **Returns:** a confirmation ending in `food_id`, `variant_id` (when the food has one) and `entry_id` (when the food was also logged). If the user already has a food with the same barcode, that food is reused and its IDs are returned.
 
 ### `search_meal`
+
 - **Description:** Search for existing meal templates.
 - **Parameters:**
-    - `meal_name` (string): The name of the meal template to search for.
+  - `meal_name` (string): The name of the meal template to search for.
 
 ### `log_meal`
+
 - **Description:** Logs a predefined meal template to your daily diary.
 - **Parameters:**
-    - `meal_id` (string, optional): UUID of the meal template (if known).
-    - `meal_name` (string, optional): Name of the meal template (alternative to ID).
-    - `meal_type_id` (string, optional): UUID of a built-in or custom meal type.
-    - `meal_type` (string, optional): Backwards-compatible built-in fallback (e.g., 'breakfast', 'lunch', 'dinner', 'snacks').
-    - `entry_date` (string, YYYY-MM-DD): The date of the record.
-    - `quantity` (number, optional): Multiplier for the meal template.
-    - `unit` (string, optional): Unit for the meal template multiplier.
+  - `meal_id` (string, optional): UUID of the meal template (if known).
+  - `meal_name` (string, optional): Name of the meal template (alternative to ID).
+  - `meal_type_id` (string, optional): UUID of a built-in or custom meal type.
+  - `meal_type` (string, optional): Backwards-compatible built-in fallback (e.g., 'breakfast', 'lunch', 'dinner', 'snacks').
+  - `entry_date` (string, YYYY-MM-DD): The date of the record.
+  - `quantity` (number, optional): Multiplier for the meal template.
+  - `unit` (string, optional): Unit for the meal template multiplier.
 - **Meal Type Requirement:** Provide at least one of `meal_type_id` or `meal_type`. When both are supplied, `meal_type_id` takes precedence.
 
 ### `list_diary`
+
 - **Description:** Retrieves all logged food and meal entries for a specific date.
 - **Parameters:**
-    - `entry_date` (string, YYYY-MM-DD, optional): The date to retrieve the diary for. Defaults to today.
+  - `entry_date` (string, YYYY-MM-DD, optional): The date to retrieve the diary for. Defaults to today.
 
 ### `delete_entry`
+
 - **Description:** Deletes a specific food or meal entry from the diary.
 - **Parameters:**
-    - `entry_id` (string): UUID of the entry to delete.
-    - `entry_type` (enum: "food_entry", "food_entry_meal"): The type of entry.
+  - `entry_id` (string): UUID of the entry to delete.
+  - `entry_type` (enum: "food_entry", "food_entry_meal"): The type of entry.
 
 ### `update_entry`
+
 - **Description:** Updates the quantity, unit, or meal type of an existing food or meal entry.
 - **Parameters:**
-    - `entry_id` (string): UUID of the entry to update.
-    - `entry_type` (enum: "food_entry", "food_entry_meal"): The type of entry.
-    - `quantity` (number, optional): The new amount.
-    - `unit` (string, optional): The new unit of measurement.
-    - `meal_type_id` (string, optional): UUID of the new built-in or custom meal type.
-    - `meal_type` (string, optional): Backwards-compatible built-in fallback (e.g., 'breakfast', 'lunch', 'dinner', 'snacks').
+  - `entry_id` (string): UUID of the entry to update.
+  - `entry_type` (enum: "food_entry", "food_entry_meal"): The type of entry.
+  - `quantity` (number, optional): The new amount.
+  - `unit` (string, optional): The new unit of measurement.
+  - `meal_type_id` (string, optional): UUID of the new built-in or custom meal type.
+  - `meal_type` (string, optional): Backwards-compatible built-in fallback (e.g., 'breakfast', 'lunch', 'dinner', 'snacks').
 - **Requirement:** Provide at least one mutable field (`quantity`, `unit`, `meal_type_id`, or `meal_type`). When both meal type selectors are supplied, `meal_type_id` takes precedence.
 
 ### `copy_from_yesterday`
+
 - **Description:** Copies all food entries from a source date (defaults to yesterday) to a target date (defaults to today) for a specific meal type.
 - **Parameters:**
-    - `target_date` (string, YYYY-MM-DD, optional): The date to copy entries to.
-    - `source_date` (string, YYYY-MM-DD, optional): The date to copy entries from.
-    - `meal_type_id` (string, optional): UUID of a built-in or custom meal type.
-    - `meal_type` (string, optional): Backwards-compatible built-in fallback (e.g., 'breakfast', 'lunch', 'dinner', 'snacks').
+  - `target_date` (string, YYYY-MM-DD, optional): The date to copy entries to.
+  - `source_date` (string, YYYY-MM-DD, optional): The date to copy entries from.
+  - `meal_type_id` (string, optional): UUID of a built-in or custom meal type.
+  - `meal_type` (string, optional): Backwards-compatible built-in fallback (e.g., 'breakfast', 'lunch', 'dinner', 'snacks').
 - **Meal Type Precedence:** When both are supplied, `meal_type_id` takes precedence.
 
 ### `save_as_meal_template`
+
 - **Action Requirement:** This action cannot be inferred unambiguously. Always provide `action: "save_as_meal_template".`
 - **Description:** Saves a set of food entries from a specific date and meal type as a new reusable meal template.
 - **Parameters:**
-    - `entry_date` (string, YYYY-MM-DD): The date from which to save entries.
-    - `meal_type_id` (string, optional): UUID of a built-in or custom meal type.
-    - `meal_type` (string, optional): Backwards-compatible built-in fallback (e.g., 'breakfast', 'lunch', 'dinner', 'snacks').
-    - `meal_name` (string): The name for the new meal template.
-    - `description` (string, optional): A description for the meal template.
+  - `entry_date` (string, YYYY-MM-DD): The date from which to save entries.
+  - `meal_type_id` (string, optional): UUID of a built-in or custom meal type.
+  - `meal_type` (string, optional): Backwards-compatible built-in fallback (e.g., 'breakfast', 'lunch', 'dinner', 'snacks').
+  - `meal_name` (string): The name for the new meal template.
+  - `description` (string, optional): A description for the meal template.
 - **Meal Type Requirement:** Provide at least one of `meal_type_id` or `meal_type`. When both are supplied, `meal_type_id` takes precedence.

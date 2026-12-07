@@ -80,6 +80,7 @@ Uses height, weight, and age to estimate body fat:
 This setting determines **how physical activity changes your calorie budget** throughout the day. On the web each option is a card; the full explanation of the one you pick, and any settings that belong to it (the earn-back percentage, activity level, Device Projection options), appear under the cards.
 
 - **Adaptive TDEE:** Estimates expenditure from matching food and weight observations, then introduces changes gradually. Only completed weight days enter the fit. Today's weigh-in can first enter tomorrow's fit; food after that measurement needs a later weigh-in to close its interval. The formula baseline and plausibility band still use the latest profile weight/height snapshot: logging today's weight can therefore change the displayed result when the estimate refreshes, including for historical dates. Historical dates use the settings saved for each day.
+  - **Expenditure over time:** Reports → Measurements has an Expenditure chart that replays this estimate for each past day from your logs and the settings saved for that day. Nothing is stored for it. Days that used the formula fallback are drawn as a separate dashed line, never as a measurement. Because the formula baseline uses the latest profile weight and height, older fallback days reflect today's body, as described above.
   - **Expenditure (Adaptive TDEE):** On the Diary page, "Expenditure" represents your calculated Total Daily Energy Expenditure (TDEE). This is the baseline number from which your deficit/surplus is subtracted.
   - **Evidence needed:** A complete calculation needs at least 2 measured weight dates spanning 14 days, plus 14 qualifying food dates with ≥200 kcal between those measurements, inside a 28-day lookback. The first weight day is included; the final weight day is excluded. Two weights 14 days apart therefore need all 14 intervening daily food intervals. Weight change is fitted to the actual observation dates; missing weight days are not filled or counted. Three regular weekly readings can qualify with MEDIUM confidence; minimal two-reading evidence remains LOW. Before usable evidence exists, the baseline is `BMR × Activity Multiplier`.
   - **Matching food and weight:** `Raw TDEE = Regression-weighted daily intake - (Observed daily weight change in kg × 6,000 kcal/kg)`. Food and activity receive the same positive daily interval weights used by the weight-rate regression, from the first fitted weight date (included) to the last (excluded). Food outside that measured period has no effect on the calculation. With day-only records, this assumes weigh-ins represent a consistent time at day boundaries; a final weigh-in cannot be explained by food eaten afterwards. A new complete calculation is learned only on another completed weight day with enough matching food history.
@@ -135,6 +136,14 @@ this option apply from today in your timezone, alongside the other recorded
 calorie settings. Earlier days keep their own on/off choice: enabling it does not
 raise past macro targets, and disabling it does not remove past exercise credit.
 Turning it off restores the existing macro calculation from today onward.
+
+### Body-weight (`g/kg`) macro goals and weigh-ins
+
+In Daily Goals, Edit Goals for Today, Goal Presets (web), and Goals (mobile), you can set Protein, Carbs, and Fat independently in grams (`g`), percentage of calories (`%`), or grams per kilogram of body weight (`g/kg`). When using `g/kg`, you also set a reference weight (prefilled from your latest weigh-in or entered manually in your preferred weight unit), and the saved `g/kg` multiplier and reference weight are preserved alongside the calculated gram target.
+
+**Auto-update g/kg macro goals after weigh-ins** is available in web Calculation Settings and mobile Calorie Settings. It is off by default.
+
+When enabled, any macro configured in `g/kg` automatically recalculates for each diary day using the latest recorded or synced weigh-in on or before that day (manual Check-Ins, Apple Health, Health Connect, Garmin, Withings, Fitbit, Polar, Zepp, or Home Assistant). Gram and percentage targets stay unchanged. Changes apply from today in your timezone; earlier days keep their setting.
 
 ## 4. Goal Mode & Caloric Deficits
 
@@ -304,8 +313,22 @@ Under the Adaptive method the floor applies whenever the calculated target falls
 These pickers choose a formula for suggesting gram targets for certain nutrient goals, based on your calorie goal, age, and sex:
 
 - **Fat Breakdown Algorithm** (AHA Guidelines / Keto-Adapted / Mediterranean): suggests how to split total fat into saturated, polyunsaturated, monounsaturated, and trans fat.
-- **Mineral Calculation Algorithm** (RDA Standard / Athletic Performance / Heart Health): suggests sodium, potassium, calcium, and iron targets.
-- **Vitamin Calculation Algorithm** (RDA Standard / Immune Support / Antioxidant Focus): suggests Vitamin A and C targets.
+- **Mineral Calculation Algorithm** (RDA Standard / Athletic Performance / Heart Health / D-A-CH Reference Values / EFSA Dietary Reference Values): suggests sodium, potassium, calcium, and iron targets.
+- **Vitamin Calculation Algorithm** (RDA Standard / Immune Support / Antioxidant Focus / D-A-CH Reference Values / EFSA Dietary Reference Values (vitamin A as RE)): suggests Vitamin A and C targets.
 - **Sugar Calculation Algorithm** (WHO Guidelines 10% max / Low-Carb-Keto 5% max / Balanced 15% max): suggests a target for the built-in **Total Sugar** goal, as a percentage of your daily calories.
+
+### D-A-CH and EFSA reference values
+
+These two options take the published reference intakes for sodium, potassium, calcium, iron, vitamin A and vitamin C by age group and sex, instead of the US values behind RDA Standard. Cholesterol stays at 300 mg, as with RDA Standard.
+
+| Option | Source | Age groups |
+| :--- | :--- | :--- |
+| D-A-CH Reference Values (DGE/ÖGE) | "DGE/ÖGE-Referenzwerte für die Nährstoffzufuhr", 3rd edition (September 2025), [dge.de/wissenschaft/referenzwerte](https://www.dge.de/wissenschaft/referenzwerte/) | 10–12, 13–14, 15–18, 19–24, 25–50, 51–64, 65+ |
+| EFSA Dietary Reference Values | EFSA, "Dietary Reference Values for nutrients – Summary report" (2017, [doi 10.2903/sp.efsa.2017.e15121](https://doi.org/10.2903/sp.efsa.2017.e15121)); sodium from EFSA Journal 2019;17(9):5778 ([doi 10.2903/j.efsa.2019.5778](https://doi.org/10.2903/j.efsa.2019.5778)) | 11–14, 15–17, 18–24, 25+ (iron: 12–17, 18+) |
+
+- **Iron for women** depends on whether you menstruate. Set it under **Settings → Profile → Menstruation status** (shown when the gender is Female). Not set, the options use the value for your age: the premenopausal value up to 50 and the postmenopausal value from 51, like RDA Standard. Men and the other options ignore this setting.
+- **Younger than the first age group**, or no date of birth: the options fall back to RDA Standard.
+- **Vitamin A units differ.** EFSA states vitamin A in retinol equivalents (RE), D-A-CH in retinol activity equivalents (RAE). Both values are used as published.
+- Only the six nutrients above are covered. Other vitamins and minerals you track as custom nutrients are not set by these options.
 
 This is different from the **Added Sugars** auto-calculate control described in [Goals → Tracking Added Sugars](/features/goals) — that one computes a limit for a separate, user-created "Added Sugars" custom nutrient using WHO/AHA guidelines, not this Total Sugar percentage.

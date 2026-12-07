@@ -18,6 +18,11 @@ import {
   BAC_ELIMINATION_RATE_RANGE,
 } from '../../nutrients/alcoholKinetics.ts';
 import { featureChoicesSchema } from '../../features/optionalFeatures.ts';
+import {
+  MAX_WEIGHT_TREND_EMA_ALPHA,
+  MIN_WEIGHT_TREND_EMA_ALPHA,
+  WEIGHT_TREND_METHODS,
+} from '../../utils/smoothing.ts';
 
 export const SUPPORTED_TIME_FORMATS = ['HH:mm', 'h:mm A', 'h:mm a'] as const;
 export const SUPPORTED_DATE_FORMATS = [
@@ -52,6 +57,7 @@ const weeklyWeightChangeSchema = z
 export const userPreferencesSchema = z.object({
   adaptive_activity_separate: z.boolean().optional(),
   adjust_macros_with_exercise: z.boolean().optional(),
+  auto_update_macros_with_weigh_in: z.boolean().optional(),
   chat_mcp_server_ids: z.array(z.uuid()).default([]),
   voice_input_enabled: z.boolean().optional(),
   active_voice_ai_service_id: z.string().uuid().nullable().optional(),
@@ -141,6 +147,13 @@ export const userPreferencesSchema = z.object({
     .min(BAC_ELIMINATION_RATE_RANGE.min)
     .max(BAC_ELIMINATION_RATE_RANGE.max),
   bac_display_unit: z.enum(BAC_DISPLAY_UNITS),
+  // How the weight trend on charts is smoothed. Display only: it never reaches the
+  // calorie maths, which keep their own trend.
+  weight_trend_smoothing: z.enum(WEIGHT_TREND_METHODS),
+  weight_trend_ema_alpha: z
+    .number()
+    .min(MIN_WEIGHT_TREND_EMA_ALPHA)
+    .max(MAX_WEIGHT_TREND_EMA_ALPHA),
   // Heart rate zones (owner-written, delegate-readable like the rest of the row).
   max_heart_rate: z.number().int().min(100).max(250).nullable(),
   resting_heart_rate: z.number().int().min(25).max(150).nullable(),
@@ -160,6 +173,7 @@ export const userPreferencesSchema = z.object({
 export const userPreferencesInitializerSchema = z.object({
   adaptive_activity_separate: z.boolean().optional(),
   adjust_macros_with_exercise: z.boolean().optional(),
+  auto_update_macros_with_weigh_in: z.boolean().optional(),
   voice_input_enabled: z.boolean().optional(),
   active_voice_ai_service_id: z.string().uuid().nullable().optional(),
   id: z.string().optional(),
@@ -254,6 +268,12 @@ export const userPreferencesInitializerSchema = z.object({
     .max(BAC_ELIMINATION_RATE_RANGE.max)
     .optional(),
   bac_display_unit: z.enum(BAC_DISPLAY_UNITS).optional(),
+  weight_trend_smoothing: z.enum(WEIGHT_TREND_METHODS).optional(),
+  weight_trend_ema_alpha: z
+    .number()
+    .min(MIN_WEIGHT_TREND_EMA_ALPHA)
+    .max(MAX_WEIGHT_TREND_EMA_ALPHA)
+    .optional(),
   // Heart rate zones (owner-written, delegate-readable like the rest of the row).
   max_heart_rate: z.number().int().min(100).max(250).nullable().optional(),
   resting_heart_rate: z.number().int().min(25).max(150).nullable().optional(),
@@ -271,6 +291,7 @@ export const userPreferencesInitializerSchema = z.object({
 export const userPreferencesMutatorSchema = z.object({
   adaptive_activity_separate: z.boolean().optional(),
   adjust_macros_with_exercise: z.boolean().optional(),
+  auto_update_macros_with_weigh_in: z.boolean().optional(),
   voice_input_enabled: z.boolean().optional(),
   active_voice_ai_service_id: z.string().uuid().nullable().optional(),
   id: z.string().optional(),
@@ -365,6 +386,12 @@ export const userPreferencesMutatorSchema = z.object({
     .max(BAC_ELIMINATION_RATE_RANGE.max)
     .optional(),
   bac_display_unit: z.enum(BAC_DISPLAY_UNITS).optional(),
+  weight_trend_smoothing: z.enum(WEIGHT_TREND_METHODS).optional(),
+  weight_trend_ema_alpha: z
+    .number()
+    .min(MIN_WEIGHT_TREND_EMA_ALPHA)
+    .max(MAX_WEIGHT_TREND_EMA_ALPHA)
+    .optional(),
   // Heart rate zones (owner-written, delegate-readable like the rest of the row).
   max_heart_rate: z.number().int().min(100).max(250).nullable().optional(),
   resting_heart_rate: z.number().int().min(25).max(150).nullable().optional(),

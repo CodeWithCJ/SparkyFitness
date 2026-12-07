@@ -6,6 +6,7 @@ import {
 } from '@gorhom/bottom-sheet';
 import { FullWindowOverlay } from 'react-native-screens';
 import { useUniwind } from 'uniwind';
+import { useSideInsets } from '../../hooks/useVerticalBar';
 
 // Render the sheet inside an iOS UIWindow so it sits above any native modal
 // presentation. No-op on Android.
@@ -62,4 +63,21 @@ export function useSheetHardwareBack(isOpen: boolean, onBack: () => void) {
     );
     return () => subscription.remove();
   }, [isOpen, onBack]);
+}
+
+/**
+ * Edge insets for a bottom sheet. Beside the iPhone Duo's vertical bar the side
+ * inset is the status strip: the whole sheet (background, grabber and content)
+ * has to dodge it, not just its content, or the grabber stays centred on the
+ * full window while the rows are not. Pass `sheetStyle` to the
+ * modal as `style` (the sheet container; the backdrop stays full width). Read live, never
+ * cached: the strip swaps edge between poses. Call it in the component that
+ * owns the modal, not in sheet content, which renders outside the safe-area
+ * provider.
+ */
+export function useSheetEdgeInsets() {
+  const side = useSideInsets();
+  return {
+    sheetStyle: { marginLeft: side.left, marginRight: side.right },
+  };
 }

@@ -36,9 +36,11 @@ import MarkdownNotesField from '../components/MarkdownNotesField';
 import { NoteMarkdown } from '../components/NoteMarkdown';
 import {
   clockInZone,
+  computeFoodNutritionDelta,
   isCookedWeightUnit,
   toHourMinute,
 } from '@workspace/shared';
+import LiveDailyTotalsStrip from '../components/LiveDailyTotalsStrip';
 import CookedWeightSection, {
   type CookedWeightResult,
 } from '../components/CookedWeightSection';
@@ -85,6 +87,8 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import {
   buildLocalUnitVariants,
   convertEquivalentVariantQuantity,
+  equivalentQuantityOnSwitch,
+  formatConvertedQuantity,
   formatServingSizeDisplay,
   buildLocalVariantOptions,
   formatServingUnit,
@@ -677,14 +681,25 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
         (candidate: FoodVariantDetail) => candidate.id === variantId
       );
       setCreatedVariantOverride(null);
+      const sameFoodAmount = equivalentQuantityOnSwitch(
+        variants,
+        selectedVariantId,
+        variantId,
+        parseDecimalInput(quantityText) || 0,
+        displayValues
+      );
       updateEdit({
         selectedVariantId: variantId,
         adjustedValues: null,
         adjustedCustomNutrients: undefined,
-        ...(variant ? { quantityText: String(variant.serving_size) } : {}),
+        ...(sameFoodAmount !== undefined
+          ? { quantityText: formatConvertedQuantity(sameFoodAmount) }
+          : variant
+            ? { quantityText: String(variant.serving_size) }
+            : {}),
       });
     },
-    [updateEdit, variants]
+    [updateEdit, variants, selectedVariantId, quantityText, displayValues]
   );
 
   const updateQuantityText = (text: string) => {
@@ -1111,9 +1126,39 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
       : null,
   });
 
+  const liveDailyDelta = useMemo(
+    () =>
+      computeFoodNutritionDelta(
+        {
+          calories: displayValues.calories * editServings,
+          protein: displayValues.protein * editServings,
+          carbs: displayValues.carbs * editServings,
+          fat: displayValues.fat * editServings,
+          fiber: (displayValues.fiber ?? 0) * editServings,
+        },
+        selectedDate === initialDate
+          ? {
+              calories: scaledValue(entry.calories, entry),
+              protein: scaledValue(entry.protein, entry),
+              carbs: scaledValue(entry.carbs, entry),
+              fat: scaledValue(entry.fat, entry),
+              fiber: scaledValue(entry.dietary_fiber, entry),
+            }
+          : null
+      ),
+    [displayValues, editServings, selectedDate, initialDate, entry]
+  );
+
   return (
     <View className="flex-1 bg-background">
       {header}
+      {isEditing && (
+        <LiveDailyTotalsStrip
+          date={selectedDate}
+          delta={liveDailyDelta}
+          showNetCarbs={showNetCarbs}
+        />
+      )}
 
       <ScrollView
         className="flex-1"

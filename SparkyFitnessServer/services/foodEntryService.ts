@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import foodRepository from '../models/foodRepository.js';
+import { moveDiaryEntries } from '../models/foodEntryMove.js';
 import foodEntryMealRepository, {
   type MealEntryMoveResult,
 } from '../models/foodEntryMealRepository.js';
@@ -34,6 +35,7 @@ import {
   type LastCookedFoodEntry,
   foodVolumeToMl,
   resolveExerciseCalories,
+  SPREADSHEET_FORMULA,
 } from '@workspace/shared';
 import customNutrientService from './customNutrientService.js';
 import { removeOrphanedImages } from '../middleware/imageUpload.js';
@@ -4035,10 +4037,14 @@ async function exportAllDiaryEntriesToCSVStream(
       }
 
       // Parse to CSV chunk
+      // Food, brand and meal names are free text, and a food can come from
+      // someone else: a cell a spreadsheet would run as a formula is written
+      // as text (CWE-1236).
       const csvChunk = Papa.unparse(rowsToExport, {
         header: isFirstBatch,
         delimiter: delimiter, // configurable
         quotes: true, // Forces double quotes around all fields
+        escapeFormulae: SPREADSHEET_FORMULA,
       });
 
       // Write chunk to stream
@@ -4280,6 +4286,7 @@ async function exportAllDiaryEntriesToCSVStream(
           header: false,
           delimiter: delimiter,
           quotes: true,
+          escapeFormulae: SPREADSHEET_FORMULA,
         });
 
         res.write(finalChunk + '\n');
@@ -4331,6 +4338,7 @@ export { copySelectedFoodEntriesFromUser };
 export { copySelectedFoodEntriesToUser };
 export { importFoodDiaryEntriesInBulk };
 export default {
+  moveDiaryEntries,
   getLastCookedFoodEntry,
   createFoodEntry,
   deleteFoodEntry,

@@ -95,6 +95,11 @@ describe('reportRepository — custom nutrient parameterization and SQL escaping
     expect(sql).toContain(
       'SUM("Vitamin ""Special"" B") AS "Vitamin ""Special"" B"'
     );
+    // Check supplement arm is unioned for both fixed and custom nutrients
+    expect(sql).toContain('FROM medication_entries me');
+    expect(sql).toContain("me.nutrients_snapshot->>'calories'");
+    expect(sql).toContain("me.nutrients_snapshot->'custom_nutrients'->>$4");
+    expect(sql).toContain("me.nutrients_snapshot->'custom_nutrients'->>$5");
   });
 
   it('getMiniNutritionTrends binds custom nutrient JSON keys as query parameters and escapes identifiers', async () => {
@@ -132,5 +137,10 @@ describe('reportRepository — custom nutrient parameterization and SQL escaping
     expect(sql).toContain(
       'SUM("Vitamin ""Special"" B") AS "Vitamin ""Special"" B"'
     );
+    // Check supplement arm is unioned for both fixed and custom nutrients
+    expect(sql).toContain('FROM medication_entries me');
+    expect(sql).toContain("me.nutrients_snapshot->>'calories'");
+    expect(sql).toContain("me.nutrients_snapshot->'custom_nutrients'->>$4");
+    expect(sql).toContain("me.nutrients_snapshot->'custom_nutrients'->>$5");
   });
 });

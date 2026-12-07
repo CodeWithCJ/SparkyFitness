@@ -32,13 +32,19 @@ SparkyFitness는 다음으로 구성된 셀프 호스팅 피트니스 트래킹 
 - 백엔드 서버(API + 데이터 저장소)
 - 웹 기반 프론트엔드
 - iOS 및 Android용 네이티브 모바일 앱
+- Apple Watch 및 Wear OS용 컴패니언 앱
 
 타사 서비스에 의존하지 않고, 직접 관리하는 인프라에서 건강 데이터를 저장하고 관리합니다.
+
+## Home Assistant
+
+오늘의 칼로리, 매크로, 운동 등을 [Home Assistant](https://www.home-assistant.io/)에 표시하고, 자동화에서 물 섭취, 복약, 양치, 체중을 기록할 수 있습니다. 실행 중인 SparkyFitness 서버와 API 키가 필요합니다. [설정 가이드](https://codewithcj.github.io/SparkyFitness/features/home-assistant)를 참고하세요.
 
 ## 핵심 기능
 
 - 영양, 운동, 수분 섭취, 수면, 단식, 기분, 신체 치수 기록
 - 목표 설정 및 일일 체크인
+- [Apple Watch 및 Wear OS 앱](https://codewithcj.github.io/SparkyFitness/mobile-app/watch-apps): 목표, 수분, 체중, 단식, 약물, 운동, 워치 페이스 컴플리케이션
 - 인터랙티브 차트와 장기 리포트
 - 여러 사용자 프로필 및 가족 접근
 - 라이트 및 다크 테마
@@ -71,34 +77,65 @@ SparkyFitness는 다음으로 구성된 셀프 호스팅 피트니스 트래킹 
 
 **[전체 비교 보기 →](https://codewithcj.github.io/SparkyFitness/features/comparison)** — 셀프 호스팅, 영양, 전문 분야, 기기 생태계 카테고리에 걸친 17개 앱과, 각 앱이 우리보다 나은 점까지 정리했습니다.
 
-## 건강 및 기기 연동
+## 건강, 기기 및 데이터 연동
 
-SparkyFitness는 여러 건강 및 피트니스 플랫폼에서 데이터를 동기화할 수 있습니다.
+SparkyFitness는 건강, 영양, 피트니스 분야의 외부 플랫폼, 웨어러블, 참조 데이터베이스와 연동됩니다:
+
+### 웨어러블 및 건강 플랫폼
 
 - **Apple Health** (iOS)
 - **Google Health Connect** (Android)
-- **Google Health API** 
-- **Fitbit**
+- **Google Health API**
 - **Garmin Connect**
-- **Withings**
-- **Polar Flow** 
+- **Fitbit**
+- **Polar Flow**
 - **Oura**
-- **Hevy**
-- **OpenFoodFacts**
-- **USDA**
-- **Fatsecret**
-- **Nutritionix**
-- **Mealie**
-- **Tandoor**
-- **Strava** (일부만 테스트됨)
+- **Withings**
 - **COROS**
-- **Norish**
-- **Yazio** (비공식 API 사용)
+- **Amazfit / Zepp** (실험적, ZeppBridge 사용)
+
+### 운동 및 활동 추적
+
+- **Strava** (일부만 테스트됨)
+- **Hevy**
+- **Liftosaur**
+- **Intervals.icu**
+
+### 식품 및 영양 데이터베이스
+
+앱에서 사용할 수 있는 제공자는 13개입니다. 아래 데이터베이스(Nutritionix 제외)와 레시피 관리자의 Mealie, Tandoor입니다.
+
+- **Open Food Facts**
+- **USDA FoodData Central**
+- **CookTool** (USDA 기준 식재료)
+- **NutrientGraph** (USDA 및 프랑스 CIQUAL 데이터셋을 담은 다국어 그래프 데이터베이스)
+- **food-info.org** (식품 성분 패널)
+- **FatSecret**
+- **Nutritionix** (레거시, 활성 Nutritionix 제공자가 이미 설정된 경우 계속 검색 가능, 13개에는 포함되지 않음)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
-- **Free Exercise DB** (Github)
+- **Norish**
+- **Yazio** (비공식 API 사용)
+
+### 레시피 관리자
+
+- **Mealie**
+- **Tandoor**
+
+### 운동 라이브러리
+
+- **Free Exercise DB** (GitHub)
 - **Wger**
+
+### 보충제 및 미량 영양소
+
+- **NIH Dietary Supplement Label Database**
+
+### 경로 및 날씨
+
+- **Valhalla** (고도 및 경로 분석)
+- **Open-Meteo** (과거 날씨 및 예보)
 
 연동 기능은 걸음 수, 운동, 수면 같은 활동 데이터와 체중, 신체 치수 같은 건강 지표를 SparkyFitness 서버로 자동 동기화합니다.
 
@@ -110,7 +147,12 @@ SparkyAI는 데이터를 기록하고 진행 상황을 확인할 수 있는 대�
 - 음식 사진을 업로드하면 식사 자동 기록
 - 후속 질문을 위해 대화 기록 유지
 
-참고: AI 기능은 현재 베타 단계입니다.
+### 지원되는 AI 제공자 (BYOK 및 로컬)
+
+- **로컬 및 셀프 호스팅**: Ollama, OpenAI 호환 (LocalAI, vLLM, LM Studio)
+- **클라우드 제공자**: OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Mistral, xAI (Grok), Perplexity
+
+참고: AI 기능은 완전히 선택 사항입니다.
 
 ## 설치
 

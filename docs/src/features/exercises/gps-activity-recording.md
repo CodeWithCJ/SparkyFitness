@@ -63,6 +63,8 @@ While recording, tap **Lap** to mark a lap, for example at the end of a hard int
 
 When you finish, the summary lists your laps and your splits per kilometer or mile. Each row has a bar, longer for a faster one, and the fastest is labelled, so a fading last kilometer or a strong negative split is easy to see. A short final stretch is shown but never counted as your fastest.
 
+**While you record**, the screen shows a **Calories (est.)** tile next to distance and pace. It uses the same figure the saved activity will get: the calories per hour of your Walking, Running or Cycling exercise in the library, over your active time. Change that exercise's calories per hour and both change. The tile is hidden if that exercise is not a cardio exercise, because the server then works the calories out from your weight, age and sex. A run recorded on an Apple Watch uses the watch's own measured calories instead.
+
 **After you save**, a summary screen shows what the activity came to: distance, time, average pace, elevation gain and average heart rate (when you have them), the route on a map, and each split (or your laps) with its bar. For a training-program workout it also shows how far through the program you are and when the next workout falls, with a link to the program. Tap **Done** to close it.
 
 After saving, opening the activity from Exercise Statistics shows a **Pace** chart next to the route and heart rate: pace against distance, with faster stretches higher, and your best pace above it. It works for any activity with a GPS route, including imported ones, and leaves out the time you stood still.
@@ -280,6 +282,8 @@ Once you have a provider, the server looks the weather up after the route is sav
 ## VO2 max trend
 
 If your Apple Watch or Health Connect source records **VO2 max**, turn on VO2 max sync and a **VO2 max** graph joins the Dashboard's Health Trends (7, 30 or 90 days, one reading per day). Garmin and other providers that store VO2 max with your daily metrics show up too. It is a good way to see whether your training is working. The graph only appears once a reading has synced; hide it or move it in Dashboard Settings → Health Trends.
+
+If you have no readings, SparkyFitness can estimate VO2 max from your runs instead (pace, heart rate and climb, from at least two runs in the last six weeks). It is a model, not a measurement. To keep one run out of it, such as a race, a trail run or a run with a bad heart rate reading, open the run and turn off **Use in VO₂ max estimate**. The run still counts as a run everywhere else.
 
 ---
 

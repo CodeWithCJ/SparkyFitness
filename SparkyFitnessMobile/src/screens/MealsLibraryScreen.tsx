@@ -256,7 +256,7 @@ const MealsLibraryScreen: React.FC<MealsLibraryScreenProps> = ({
           onPress={() => navigation.navigate('RecipeImport')}
         >
           {t('recipeImport.title', {
-            defaultValue: 'Import Mealie ingredients',
+            defaultValue: 'Import recipe ingredients',
           })}
         </Button>
       ) : null}

@@ -16,6 +16,7 @@ import {
   deleteWorkout as deleteWorkoutApi,
   createExerciseEntry,
   updateExerciseEntry,
+  updateExerciseEntryNotes,
   deleteExerciseEntry as deleteExerciseEntryApi,
   createExercise,
   updateExercise,
@@ -50,6 +51,8 @@ function invalidateExerciseLibraryCaches(qc: QueryClient) {
   // ExerciseDetail's hydration cache would otherwise outrank the fresh item
   // passed by upstream screens after an edit (staleTime is Infinity).
   void qc.invalidateQueries({ queryKey: ['exerciseDetail'] });
+  // The recording screen's calorie rate comes from an exercise's calories_per_hour.
+  void qc.invalidateQueries({ queryKey: ['recordingCaloriesPerHour'] });
   void qc.invalidateQueries({ queryKey: workoutPresetsQueryKey });
   void qc.invalidateQueries({ queryKey: ['workoutPresetsLibrary'] });
   void qc.invalidateQueries({ queryKey: ['workoutPresetSearch'] });
@@ -75,6 +78,10 @@ function translateExerciseError(key: string, fallback: string): string {
     case 'exerciseMutations.errors.updateActivity':
       return i18n.t('exerciseMutations.errors.updateActivity', {
         defaultValue: 'Failed to update activity',
+      });
+    case 'exerciseMutations.errors.updateNotes':
+      return i18n.t('exerciseMutations.errors.updateNotes', {
+        defaultValue: 'Could not save the note',
       });
     default:
       return fallback;
@@ -300,6 +307,21 @@ export function useUpdateExerciseEntry() {
     errorDefaultTitle: 'Failed to update activity',
   });
   return { updateEntry: mutate, ...rest };
+}
+
+/**
+ * Saves only the notes of an entry, synced workouts included (#3467). On a
+ * synced entry the server then keeps the person's note when the workout is
+ * synced again.
+ */
+export function useUpdateExerciseEntryNotes() {
+  const { mutate, ...rest } = useCrudMutation({
+    mutationFn: ({ id, notes }: { id: string; notes: string }) =>
+      updateExerciseEntryNotes(id, notes),
+    errorKey: 'exerciseMutations.errors.updateNotes',
+    errorDefaultTitle: 'Could not save the note',
+  });
+  return { updateNotes: mutate, ...rest };
 }
 
 // Bypasses useCrudMutation because that helper invalidates exercise *entry*

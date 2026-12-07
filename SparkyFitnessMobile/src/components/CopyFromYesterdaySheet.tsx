@@ -16,6 +16,7 @@ import {
   sheetContainer,
   useSheetBackdrop,
   useSheetHardwareBack,
+  useSheetEdgeInsets,
 } from './ui/sheetChrome';
 import Icon from './Icon';
 import { useMealTypes } from '../hooks/useMealTypes';
@@ -44,6 +45,7 @@ const CopyFromYesterdaySheet = forwardRef<
 >(({ isPending = false, onCopy }, ref) => {
   const { t } = useTranslation();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const { sheetStyle } = useSheetEdgeInsets();
 
   const [surfaceBg, textMuted, accentPrimary, textPrimary] = useCSSVariable([
     '--color-surface',
@@ -177,6 +179,7 @@ const CopyFromYesterdaySheet = forwardRef<
   return (
     <BottomSheetModal
       ref={bottomSheetRef}
+      style={sheetStyle}
       enableDynamicSizing
       enableContentPanningGesture={Platform.OS !== 'android'}
       backdropComponent={renderBackdrop}

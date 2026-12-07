@@ -78,3 +78,44 @@ describe('parseGarminHealthMeasurements', () => {
     ]);
   });
 });
+
+describe('Garmin blood pressure (#3844)', () => {
+  it('stores each reading as numeric systolic and diastolic values', () => {
+    expect(
+      parseGarminHealthMeasurements({
+        blood_pressure: [
+          {
+            date: '2026-08-01',
+            value: '120/80, 62 bpm',
+            timestamp: '2026-08-01 14:30:00.0',
+          },
+        ],
+      })
+    ).toEqual([
+      {
+        type: 'blood_pressure_systolic',
+        value: 120,
+        date: '2026-08-01',
+        source: 'garmin',
+        dataType: 'numeric',
+        measurementType: 'mmHg',
+      },
+      {
+        type: 'blood_pressure_diastolic',
+        value: 80,
+        date: '2026-08-01',
+        source: 'garmin',
+        dataType: 'numeric',
+        measurementType: 'mmHg',
+      },
+    ]);
+  });
+
+  it('skips a reading it cannot read', () => {
+    expect(
+      parseGarminHealthMeasurements({
+        blood_pressure: [{ date: '2026-08-01', value: 'n/a' }],
+      })
+    ).toEqual([]);
+  });
+});

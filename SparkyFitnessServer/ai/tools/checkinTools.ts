@@ -11,9 +11,16 @@ import {
   instantHourMinute,
   instantHourMinuteInZone,
   instantToDay,
+  immunizationDueStatus,
+  immunizationsWithOpenDueDates,
+  normalizeVaccineName,
   instantToDayWithOffset,
   resolveRecordZone,
+  isRawSeriesValue,
+  type RawSeriesCategoryLike,
   type RecordZone,
+  isBloodPressureInFuture,
+  sleepScoreOf,
 } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import measurementService from '../../services/measurementService.js';
@@ -27,6 +34,11 @@ import fastingRepository from '../../models/fastingRepository.js';
 import fastingAutoCalculationService from '../../services/fastingAutoCalculationService.js';
 import sleepRepository from '../../models/sleepRepository.js';
 import * as oralCareService from '../../services/oralCareService.js';
+import * as bloodPressureService from '../../services/bloodPressureService.js';
+import {
+  latestImmunizationDays,
+  listImmunizations,
+} from '../../models/immunizationRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
 import { normalizeActionArgs } from './dates.js';
 import {
@@ -70,6 +82,7 @@ interface SleepEntryRow {
   wake_time?: string | null;
   source?: string;
   sleep_score?: number | null;
+  sparky_sleep_score?: number | null;
   record_timezone?: string | null;
   record_utc_offset_minutes?: number | null;
   [key: string]: unknown;
@@ -111,7 +124,13 @@ const VALID_ACTIONS = [
   'get_biometrics_history',
   'get_custom_metrics_history',
   'get_oral_care_summary',
+  'log_blood_pressure',
+  'get_blood_pressure_summary',
+  'list_immunizations',
 ];
+
+/** How many vaccines `list_immunizations` returns before it says it was cut off. */
+const LIST_IMMUNIZATIONS_LIMIT = 200;
 
 // Optional inputs and nullable DB columns are treated alike: absent.
 function isSet<T>(value: T | null | undefined): value is T {
@@ -146,23 +165,19 @@ function formatLocalDateTime(ts: Date | string, zone: RecordZone): string {
 }
 
 // Integrations store whole-day series as one text metric (Garmin's "Raw Stress
-// Data" is ~20 KB a day, measurement type "JSON"). Only charts use them; in a
-// tool result they crowd out everything else, so they are left out.
+// Data" is ~20 KB a day, measurement type "JSON"; the shared isRawSeriesValue
+// recognises them). Only charts use them; in a tool result they crowd out
+// everything else, so they are left out.
 const RAW_SERIES_PLACEHOLDER = '(raw data series, not shown)';
-const RAW_SERIES_MIN_LENGTH = 200;
-
-function isRawSeries(value: unknown, measurementType?: string): boolean {
-  if (measurementType?.toUpperCase() === 'JSON') return true;
-  if (typeof value !== 'string') return false;
-  const text = value.trim();
-  return text.length > RAW_SERIES_MIN_LENGTH && /^[[{]/.test(text);
-}
 
 // A custom metric value as the model should see it: raw series left out, long
 // decimals rounded, long text cut short.
-function formatCustomValue(value: unknown, measurementType?: string): string {
+function formatCustomValue(
+  value: unknown,
+  category?: RawSeriesCategoryLike | null
+): string {
   if (!isSet(value)) return '';
-  if (isRawSeries(value, measurementType)) return RAW_SERIES_PLACEHOLDER;
+  if (isRawSeriesValue(value, category)) return RAW_SERIES_PLACEHOLDER;
   const text = String(value).trim();
   if (/^-?\d+\.\d{3,}$/.test(text)) {
     const rounded = Math.round(Number(text) * 100) / 100;
@@ -279,7 +294,10 @@ Actions:
 - get_fasting_status() — returns the currently active fasting session if any
 - get_biometrics_history(start_date?, end_date?) — returns standard measurement history
 - get_custom_metrics_history(start_date?, end_date?, category_name?) — custom metric values by day, newest first; category_name keeps one metric (if several share that display name, the reply lists their stored names)
-- get_oral_care_summary(start_date?, end_date?) — brushing per day against the daily goal, other oral care (flossing, mouthwash, ...) and the streak; defaults to the last 7 days. A brush logged in Sparky that a synced toothbrush also recorded counts once`,
+- get_oral_care_summary(start_date?, end_date?) — brushing per day against the daily goal, other oral care (flossing, mouthwash, ...) and the streak; defaults to the last 7 days. A brush logged in Sparky that a synced toothbrush also recorded counts once
+- log_blood_pressure(systolic_mmhg, diastolic_mmhg, pulse_bpm?, arm?:"left"|"right", body_position?:"sitting"|"standing"|"lying"|"reclining", notes?, taken_at?:ISO8601, entry_date?) — one reading in mmHg, taken now unless taken_at (or entry_date, which uses noon) says otherwise
+- get_blood_pressure_summary(start_date?, end_date?) — readings with their category, the average, morning and evening averages, the highest and lowest and a home average (first day left out, needs 5 days); defaults to the last 30 days. Information only, not a diagnosis: never diagnose, and suggest talking to a clinician about concerning readings
+- list_immunizations(start_date?, end_date?) — the vaccines the person has had, newest first: name, date given, dose, lot, who gave it, next-due date and whether it is overdue or due soon; start_date/end_date limit by the day it was given`,
       inputSchema: manageCheckinInput,
       execute: async (rawArgs) => {
         const normalized = normalizeActionArgs(
@@ -287,6 +305,15 @@ Actions:
           tz,
           VALID_ACTIONS,
           (args) => {
+            // Blood pressure first: a reading with a note (`notes`) would
+            // otherwise read as a mood check-in, whose schema then rejects the
+            // pressure fields.
+            if (
+              args.systolic_mmhg !== undefined ||
+              args.diastolic_mmhg !== undefined
+            ) {
+              return 'log_blood_pressure';
+            }
             if (
               args.mood_value !== undefined ||
               args.energy_value !== undefined ||
@@ -642,9 +669,9 @@ Actions:
                 const mins = Math.floor((args.duration_seconds % 3600) / 60);
                 parts.push(`${hours}h ${mins}m`);
               }
-              // args.sleep_score is accepted for schema parity but never
-              // stored — processSleepEntry always computes its own score —
-              // so it must not be echoed in the confirmation either.
+              // args.sleep_score is accepted for schema parity but this
+              // tool never passes it on (a typed score is not a device's), so
+              // it must not be echoed in the confirmation either.
               if (args.source) parts.push(`source: ${args.source}`);
               const summary = parts.length > 0 ? parts.join(', ') : 'recorded';
               return formatConfirmation(
@@ -748,6 +775,9 @@ Actions:
                   ) ?? { kind: 'tz', tz };
                   return {
                     ...row,
+                    // The device's own score when it reported one, else
+                    // Sparky's (the same method for every source).
+                    sleep_score: sleepScoreOf(row),
                     // Named only when it differs from the profile zone, so
                     // the usual line stays short.
                     zone_label:
@@ -874,7 +904,7 @@ Actions:
               if (customs.length > 0) {
                 text += '## Custom Metrics\n';
                 for (const c of customs) {
-                  let line = `- **${c.category_name}**: ${formatCustomValue(c.value, c.measurement_type)}`;
+                  let line = `- **${c.category_name}**: ${formatCustomValue(c.value, { name: c.category_name, measurement_type: c.measurement_type })}`;
                   if (c.notes) line += ` — ${c.notes}`;
                   text += line + '\n';
                 }
@@ -982,9 +1012,9 @@ Actions:
                 custom_measurements: customMeasurements.map(
                   (measurement: CustomMeasurementEntryRow) => ({
                     ...measurement,
-                    ...(isRawSeries(
+                    ...(isRawSeriesValue(
                       measurement.value,
-                      measurement.custom_categories?.measurement_type
+                      measurement.custom_categories
                     )
                       ? { value: RAW_SERIES_PLACEHOLDER }
                       : {}),
@@ -1021,6 +1051,164 @@ Actions:
                 current_streak_days: history.streak,
                 best_streak_days: history.best_streak,
                 days: history.days,
+              });
+            }
+
+            case 'log_blood_pressure': {
+              const at = args.taken_at
+                ? new Date(args.taken_at)
+                : args.entry_date
+                  ? instantForDay(args.entry_date, tz)
+                  : new Date();
+              if (Number.isNaN(at.getTime()) || isBloodPressureInFuture(at)) {
+                return ERRORS.VALIDATION(
+                  'The reading time must be a valid time that is not in the future.'
+                );
+              }
+              if (args.diastolic_mmhg >= args.systolic_mmhg) {
+                return ERRORS.VALIDATION(
+                  'Systolic must be higher than diastolic.'
+                );
+              }
+              const logged = await bloodPressureService.logBloodPressure(
+                userId,
+                actorUserIdFor(userId),
+                tz,
+                at,
+                {
+                  systolic_mmhg: args.systolic_mmhg,
+                  diastolic_mmhg: args.diastolic_mmhg,
+                  pulse_bpm: args.pulse_bpm,
+                  arm: args.arm,
+                  body_position: args.body_position,
+                  note: args.notes || undefined,
+                }
+              );
+              if (logged.status === 'duplicate') {
+                return ERRORS.VALIDATION(
+                  'A blood pressure reading already exists at this exact time.'
+                );
+              }
+              const { reading } = logged;
+              return formatConfirmation(
+                `Blood pressure ${reading.systolic}/${reading.diastolic} mmHg logged for ${reading.date} at ${formatClock(reading.timestamp, tz)} (${reading.category}).`
+              );
+            }
+
+            case 'get_blood_pressure_summary': {
+              const endDate = args.end_date || todayInZone(tz);
+              const startDate = args.start_date || addDays(endDate, -29);
+              if (startDate > endDate) {
+                return ERRORS.VALIDATION(
+                  'start_date must not be after end_date.'
+                );
+              }
+              const range = await bloodPressureService.getBloodPressureRange(
+                userId,
+                actorUserIdFor(userId),
+                startDate,
+                endDate,
+                tz
+              );
+              return formatJsonResult({
+                start_date: startDate,
+                end_date: endDate,
+                disclaimer:
+                  'Information only, not a diagnosis. Categories follow the AHA/ACC adult thresholds.',
+                reading_count: range.readings.length,
+                average: range.summary.overall,
+                morning_average: range.summary.morning,
+                evening_average: range.summary.evening,
+                highest: range.summary.highest,
+                lowest: range.summary.lowest,
+                home_average: range.home
+                  ? {
+                      ...range.home.average,
+                      days_used: range.home.daysUsed,
+                      at_or_above_135_85: range.home.atOrAboveHomeThreshold,
+                    }
+                  : null,
+                readings: range.readings.map((r) => ({
+                  date: r.date,
+                  time: formatClock(r.timestamp, tz),
+                  systolic: r.systolic,
+                  diastolic: r.diastolic,
+                  pulse: r.pulse,
+                  category: r.category,
+                  arm: r.arm,
+                  body_position: r.bodyPosition,
+                  note: r.note,
+                  source: r.source,
+                })),
+              });
+            }
+
+            case 'list_immunizations': {
+              if (
+                args.start_date &&
+                args.end_date &&
+                args.start_date > args.end_date
+              ) {
+                return ERRORS.VALIDATION(
+                  'start_date must not be after end_date.'
+                );
+              }
+              const today = todayInZone(tz);
+              const all = await listImmunizations(
+                userId,
+                {
+                  startDate: args.start_date,
+                  endDate: args.end_date,
+                  // One more than is shown, to know the list was cut off.
+                  limit: LIST_IMMUNIZATIONS_LIMIT + 1,
+                },
+                actorUserIdFor(userId)
+              );
+              const truncated = all.length > LIST_IMMUNIZATIONS_LIMIT;
+              const records = all.slice(0, LIST_IMMUNIZATIONS_LIMIT);
+              // A due date stops counting once a later dose of the vaccine is
+              // on record, wherever that dose falls: it is judged from the
+              // person's whole history, not just the filtered window. The row
+              // and its next_due_on stay, with no status.
+              const filtered = Boolean(args.start_date || args.end_date);
+              // The latest day of each vaccine over the whole history (no row
+              // cap); unfiltered, the newest-first list already holds it.
+              const latestByName = filtered
+                ? await latestImmunizationDays(userId, actorUserIdFor(userId))
+                : new Map(
+                    immunizationsWithOpenDueDates(all).map((r) => [
+                      normalizeVaccineName(r.vaccine_name),
+                      r.administered_on,
+                    ])
+                  );
+              const isOpen = (r: {
+                vaccine_name: string;
+                administered_on: string;
+              }) =>
+                latestByName.get(normalizeVaccineName(r.vaccine_name)) ===
+                r.administered_on;
+              return formatJsonResult({
+                count: records.length,
+                ...(truncated
+                  ? {
+                      truncated: true,
+                      note: `Only the newest ${LIST_IMMUNIZATIONS_LIMIT} are shown; narrow start_date and end_date to see older ones.`,
+                    }
+                  : {}),
+                immunizations: records.map((record) => ({
+                  vaccine: record.vaccine_name,
+                  vaccine_code: record.vaccine_code,
+                  given_on: record.administered_on,
+                  dose_number: record.dose_number,
+                  lot_number: record.lot_number,
+                  administered_by: record.administered_by,
+                  site: record.site,
+                  next_due_on: record.next_due_on,
+                  due_status: isOpen(record)
+                    ? immunizationDueStatus(record.next_due_on, today)
+                    : 'none',
+                  notes: record.notes,
+                })),
               });
             }
 
@@ -1084,10 +1272,7 @@ Actions:
                   category?.display_name?.trim() ||
                   category?.name?.trim() ||
                   'Unknown';
-                const value = formatCustomValue(
-                  row.value,
-                  category?.measurement_type
-                );
+                const value = formatCustomValue(row.value, category);
                 const unit =
                   value === RAW_SERIES_PLACEHOLDER
                     ? ''
