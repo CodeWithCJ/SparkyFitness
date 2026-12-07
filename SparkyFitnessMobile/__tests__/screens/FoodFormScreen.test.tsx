@@ -7,6 +7,7 @@ import Toast from 'react-native-toast-message';
 import FoodFormScreen from '../../src/screens/FoodFormScreen';
 import type { FoodFormProps } from '../../src/components/FoodForm';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import { useMealTypes, usePreferences } from '../../src/hooks';
 import { useSaveFood } from '../../src/hooks/useSaveFood';
 import { useAddFoodEntry } from '../../src/hooks/useAddFoodEntry';
@@ -336,9 +337,8 @@ function answerSyncPrompt(choice: 'keep' | 'update' = 'keep') {
         press(choice === 'update' ? 'Yes' : 'No');
         return;
       }
-      if (title === 'Save nutrition' || title === 'Zapisz wartości odżywcze') {
-        press('Zaktualizuj istniejący');
-        press('Update saved serving');
+      if (title === i18n.t('foodFormPersistence.saveNutritionTitle')) {
+        press(i18n.t('foodFormPersistence.updateExisting'));
         return;
       }
       // Anything else: take the first non-cancel action so the flow proceeds.
@@ -3849,18 +3849,25 @@ describe('FoodFormScreen', () => {
     'uses the real EditFood save path for %s with %i changed equivalent rows',
     async (language, count) => {
       const normalizedLanguage = language as 'en' | 'pl';
-      const expected =
+      // Polish has three count forms; name the one each count must pick.
+      const pluralForm =
         normalizedLanguage === 'en'
-          ? count === 0
-            ? 'Saved'
-            : `Saved · ${count} equivalent ${count === 1 ? 'unit' : 'units'} updated`
-          : count === 0
-            ? 'Zapisano'
-            : count === 1
-              ? 'Zapisano · zaktualizowano 1 równoważną jednostkę'
-              : [2, 22].includes(count)
-                ? `Zapisano · zaktualizowano ${count} równoważne jednostki`
-                : `Zapisano · zaktualizowano ${count} równoważnych jednostek`;
+          ? count === 1
+            ? 'one'
+            : 'other'
+          : count === 1
+            ? 'one'
+            : [2, 22].includes(count)
+              ? 'few'
+              : 'many';
+      const expected =
+        count === 0
+          ? catalogText(normalizedLanguage, 'foodForm.saved')
+          : catalogText(
+              normalizedLanguage,
+              `foodForm.equivalentUnitsUpdated_${pluralForm}`,
+              { formattedCount: count }
+            );
       await act(async () => {
         await i18n.changeLanguage(normalizedLanguage);
       });

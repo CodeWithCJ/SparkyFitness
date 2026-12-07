@@ -156,6 +156,34 @@ async function advance(ms: number) {
   });
 }
 
+const SET_START_MS = Date.UTC(2026, 2, 20, 9, 0, 0);
+
+/**
+ * The reply of a server that stores set starts (#2840): every set carries
+ * started_at, holding what the save sent and null where it sent none.
+ */
+function storingEcho(
+  body: Parameters<typeof updateWorkout>[1]
+): PresetSessionResponse {
+  const local = getStore().session!;
+  return {
+    ...local,
+    exercises: local.exercises.map((exercise, e) => ({
+      ...exercise,
+      sets: exercise.sets.map((set, s) => ({
+        ...set,
+        started_at: body.exercises?.[e]?.sets?.[s]?.started_at ?? null,
+      })),
+    })),
+  };
+}
+
+/** started_at of the first set in the body of the given save. */
+function sentStart(call: number): string | null | undefined {
+  return mockUpdateWorkout.mock.calls[call]![1].exercises![0]!.sets![0]!
+    .started_at;
+}
+
 describe('useActiveWorkoutAutosave', () => {
   let queryClient: QueryClient;
 
@@ -608,6 +636,53 @@ describe('useActiveWorkoutAutosave', () => {
       expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
     });
 
+    it('saves again on flush when a held reply leaves a set start unsent (#2840)', async () => {
+      const { result } = renderEditable(true);
+      act(() => {
+        getStore().startWorkout(makeSession());
+        getStore().startSet('101', SET_START_MS);
+      });
+      mockUpdateWorkout.mockImplementation(async (_id, body) =>
+        storingEcho(body)
+      );
+
+      let ok = false;
+      await act(async () => {
+        ok = await result.current.flush();
+      });
+
+      expect(ok).toBe(true);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(sentStart(1)).toBe(new Date(SET_START_MS).toISOString());
+      expect(getStore().hasUnsavedChanges).toBe(false);
+    });
+
+    it('sends a start a held reply left unsent once editing ends (#2840)', async () => {
+      const { rerender } = renderEditable(false);
+      act(() => {
+        getStore().startWorkout(makeSession());
+        getStore().startSet('101', SET_START_MS);
+      });
+      mockUpdateWorkout.mockImplementation(async (_id, body) =>
+        storingEcho(body)
+      );
+      const resolveSave = deferNextSave();
+      await advance(AUTOSAVE_DEBOUNCE_MS);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+
+      rerender({ editing: true });
+      await resolveSave(storingEcho(mockUpdateWorkout.mock.calls[0]![1]));
+      expect(getStore().hasUnsavedChanges).toBe(true);
+
+      rerender({ editing: false });
+      await advance(0);
+      await advance(0);
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(sentStart(1)).toBe(new Date(SET_START_MS).toISOString());
+      expect(getStore().hasUnsavedChanges).toBe(false);
+    });
+
     it('waits for the keyboard to finish closing before adopting', async () => {
       const { rerender } = renderEditable(false);
       startAndEdit(80);
@@ -964,6 +1039,28 @@ describe('useActiveWorkoutAutosave', () => {
           ],
         })
       );
+    });
+
+    it('sends a start the first reply left unsent before reporting success (#2840)', async () => {
+      const { result } = renderAutosave();
+      act(() => {
+        getStore().startWorkout(makeSession());
+        getStore().startSet('101', SET_START_MS);
+      });
+      mockUpdateWorkout.mockImplementation(async (_id, body) =>
+        storingEcho(body)
+      );
+
+      let ok = false;
+      await act(async () => {
+        ok = await result.current.flush();
+      });
+
+      expect(ok).toBe(true);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(sentStart(0)).toBeUndefined();
+      expect(sentStart(1)).toBe(new Date(SET_START_MS).toISOString());
+      expect(getStore().hasUnsavedChanges).toBe(false);
     });
   });
 

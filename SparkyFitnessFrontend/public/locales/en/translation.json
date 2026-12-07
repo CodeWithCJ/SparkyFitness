@@ -3188,7 +3188,16 @@
       "title": "Passkeys",
       "unnamed": "Unnamed Passkey",
       "yourPasskeys": "Your Registered Passkeys",
-      "addedOn2": "Added on {{format}}"
+      "addedOn2": "Added on {{format}}",
+      "reauth": {
+        "title": "Sign in again to add a passkey",
+        "description": "For security, adding a passkey needs a sign-in from the last 24 hours.",
+        "password": "Password",
+        "continue": "Continue",
+        "ssoHint": "No password because you sign in with SSO?",
+        "signOut": "Sign out and sign in again",
+        "needsFullSignIn": "Your account uses two-factor sign-in. Sign out and sign in again, then add the passkey."
+      }
     },
     "tabs": {
       "developerIntegrations": "Developer & Integrations",
@@ -6623,6 +6632,7 @@
   },
   "equipment": {
     "title": "Equipment",
+    "subtitle": "Your running shoes, plates and bars, and gym machines.",
     "barbell": "Barbell",
     "dumbbell": "Dumbbell",
     "kettlebells": "Kettlebells",
@@ -10788,6 +10798,33 @@
     "failedToSave": "Failed to save shoe.",
     "failedToDelete": "Failed to delete shoe.",
     "failedToAssign": "Failed to update the shoe for this run."
+  },
+  "machines": {
+    "title": "Machines",
+    "machine": "Machine",
+    "noMachine": "No machine",
+    "addMachine": "Add machine",
+    "editMachine": "Edit machine",
+    "formDescription": "Save a machine from your gym with its number and your settings, then pick it for an exercise in a workout preset.",
+    "name": "Name",
+    "namePlaceholder": "e.g. Chest press",
+    "label": "Number",
+    "labelPlaceholder": "e.g. R04",
+    "brand": "Brand",
+    "notes": "Settings & notes",
+    "notesPlaceholder": "e.g. Seat 4, back pad 2, low grip",
+    "empty": "No machines yet. Add the machines from your gym with their number and your settings, then pick one for an exercise in a workout preset.",
+    "deleteTitle": "Delete this machine?",
+    "deleteDescription": "Workout presets that use this machine stay as they are; their exercises are just no longer linked to a machine.",
+    "added": "Machine added.",
+    "updated": "Machine updated.",
+    "deleted": "Machine deleted.",
+    "failedToLoad": "Failed to load machines.",
+    "failedToSave": "Failed to save machine.",
+    "failedToDelete": "Failed to delete machine.",
+    "search": "Search machines...",
+    "presets": "Presets",
+    "openMenu": "Open menu"
   },
   "trainingPrograms": {
     "banner": {

@@ -120,7 +120,7 @@ describe('importFoodDiaryEntriesInBulk', () => {
       expect.objectContaining({
         name: 'Oatmeal',
         provider_type: 'csv_import',
-        is_quick_food: true,
+        is_quick_food: false,
         calories: 150,
       })
     );

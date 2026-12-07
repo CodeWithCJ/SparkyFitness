@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -52,8 +52,11 @@ import {
   DELOAD_PERCENT_MAX,
   DELOAD_PERCENT_MIN,
   FAILURES_ALLOWED_MAX,
+  gymMachineTitle,
   PresetSessionResponse,
   resolveExerciseModality,
+  type GymMachineResponse,
+  type PresetExerciseMachine,
 } from '@workspace/shared';
 import { SetColumnHeaders } from './SetHeader';
 import { toSetTableModality } from '@/constants/exercises';
@@ -130,6 +133,8 @@ interface SortableExerciseItemProps {
     amrap_bonus_reps?: number | null;
     amrap_bonus_multiplier?: number | null;
     superset_group?: number | null;
+    machine_id?: string | null;
+    machine?: PresetExerciseMachine | null;
   };
   exerciseIndex: number;
   onRemoveExercise: (index: number) => void;
@@ -160,6 +165,16 @@ interface SortableExerciseItemProps {
   weightUnit: string;
   workoutPresets?: PresetMetadata[];
   simplified?: boolean;
+  /**
+   * The person's gym machines (#3990). Given only where a machine can be
+   * saved (the preset form); without it no machine picker is shown.
+   */
+  machines?: readonly GymMachineResponse[];
+  /**
+   * `machines` comes from a server read made after the form opened, so a
+   * linked machine missing from it really was deleted.
+   */
+  machinesConfirmed?: boolean;
 }
 
 /** A stored kg increment in the lifter's unit, trimmed for an input. */
@@ -223,6 +238,8 @@ export const SortableExerciseItem = ({
   weightUnit,
   workoutPresets,
   simplified = false,
+  machines,
+  machinesConfirmed = false,
 }: SortableExerciseItemProps) => {
   const { t } = useTranslation();
   const [isExpanded, setIsExpanded] = useState(true);
@@ -429,6 +446,61 @@ export const SortableExerciseItem = ({
     );
   };
 
+  // Controlled by the form state, so a replaced exercise shows its cleared link.
+  const machineId = ex.machine_id ?? null;
+  const handleMachineChange = (val: string) => {
+    onExerciseFieldChange?.(
+      exerciseIndex,
+      'machine_id',
+      val === 'none' ? null : val
+    );
+  };
+
+  // A linked machine missing from a confirmed (fresh) list was deleted
+  // meanwhile; clear the link so the save is not rejected.
+  const linkedMachineMissing =
+    machines != null &&
+    machineId != null &&
+    !machines.some((machine) => machine.id === machineId);
+  const linkedMachineDeleted = machinesConfirmed && linkedMachineMissing;
+  // Until then a cached list may just not know the machine yet: keep it listed.
+  const machineOptions: { id: string; name: string; label?: string | null }[] =
+    linkedMachineMissing && !linkedMachineDeleted && ex.machine
+      ? [ex.machine, ...(machines ?? [])]
+      : [...(machines ?? [])];
+  useEffect(() => {
+    if (linkedMachineDeleted) {
+      onExerciseFieldChange?.(exerciseIndex, 'machine_id', null);
+    }
+  }, [linkedMachineDeleted, exerciseIndex, onExerciseFieldChange]);
+
+  // Picking a machine is saved with the preset, so it shows only where
+  // the edits can be saved (the preset form, which passes `machines`).
+  const machinePicker =
+    onExerciseFieldChange && !isWorkoutPreset && machines ? (
+      <div>
+        <Label
+          htmlFor={`machine-${sortableId}`}
+          className="text-[11px] font-semibold text-muted-foreground uppercase mb-1 block"
+        >
+          {t('machines.machine', 'Machine')}
+        </Label>
+        <select
+          id={`machine-${sortableId}`}
+          className="h-8 w-full text-xs rounded-md border border-input bg-background px-2 py-1 text-foreground"
+          value={linkedMachineDeleted ? 'none' : (machineId ?? 'none')}
+          onChange={(e) => handleMachineChange(e.target.value)}
+        >
+          <option value="none">{t('machines.noMachine', 'No machine')}</option>
+          {machineOptions.map((machine) => (
+            <option key={machine.id} value={machine.id}>
+              {gymMachineTitle(machine)}
+            </option>
+          ))}
+        </select>
+      </div>
+    ) : null;
+
   const handleSupersetChange = (val: string) => {
     const groupNum = val === 'none' ? null : parseInt(val, 10);
     setSupersetGroup(groupNum);
@@ -592,6 +664,16 @@ export const SortableExerciseItem = ({
       {/* Per-Exercise Progression, Superset & Notes Settings Bar. Only where
           the edits can be saved (the preset form); plan assignments have no
           columns for any of these. */}
+      {/* Cardio and timed exercises have no progression settings, but can
+          still be done on a machine (#3990). */}
+      {machinePicker && isExpanded && (isCardio || modality === 'duration') && (
+        <div className="bg-muted/40 p-3 rounded-lg border border-border/50">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-2.5 items-end">
+            {machinePicker}
+          </div>
+        </div>
+      )}
+
       {onExerciseFieldChange &&
         !isWorkoutPreset &&
         !isCardio &&
@@ -923,6 +1005,9 @@ export const SortableExerciseItem = ({
                   onChange={(e) => handleEquipmentChange(e.target.value)}
                 />
               </div>
+
+              {/* Gym machine (#3990) */}
+              {machinePicker}
 
               {/* Per-set ramp within one workout (not between sessions) */}
               {modality !== 'reps_only' && (

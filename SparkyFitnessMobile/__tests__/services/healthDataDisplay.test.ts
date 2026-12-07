@@ -17,6 +17,7 @@ import i18n, {
   formatLocalizedNumber,
   initializeI18n,
 } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import type { TimeRange } from '../../src/services/storage';
 
 // A single, controllable metric list — the real HEALTH_METRICS is platform
@@ -443,8 +444,18 @@ describe('fetchHealthDisplayData', () => {
       mockSteps.mockResolvedValue([{ value: 1234.5 }]);
       expect(await displayFor('Steps')).toBe('1234,5');
       mockReadHealthRecords.mockResolvedValue([{}, {}, {}, {}, {}]);
-      expect(await displayFor('Workout')).toBe('5 treningów');
-      expect(await displayFor('Stress')).toBe('5 rekordów');
+      expect(await displayFor('Workout')).toBe(
+        catalogText('pl', 'healthDataDisplay.workouts_many', {
+          count: 5,
+          formattedCount: 5,
+        })
+      );
+      expect(await displayFor('Stress')).toBe(
+        catalogText('pl', 'healthDataDisplay.records_many', {
+          count: 5,
+          formattedCount: 5,
+        })
+      );
     });
 
     it('shows the latest overnight body temperature, not a record count', async () => {

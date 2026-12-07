@@ -4,6 +4,7 @@ import {
   localizeFoodUnitGroup,
   formatLocalizedUnitQuantity,
 } from '../../src/utils/foodUnitLocalization';
+import { catalogText } from '../helpers/catalogText';
 
 describe('food unit presentation localization', () => {
   beforeAll(async () => {
@@ -22,11 +23,17 @@ describe('food unit presentation localization', () => {
       expect(localizeFoodUnitGroup('Quantity', i18n.t)).toBe('Quantity');
     });
 
-    test('PL -> Masa / Objętość / Ilość', async () => {
+    test('PL reads the group labels from its catalog', async () => {
       await i18n.changeLanguage('pl');
-      expect(localizeFoodUnitGroup('Weight', i18n.t)).toBe('Masa');
-      expect(localizeFoodUnitGroup('Volume', i18n.t)).toBe('Objętość');
-      expect(localizeFoodUnitGroup('Quantity', i18n.t)).toBe('Ilość');
+      expect(localizeFoodUnitGroup('Weight', i18n.t)).toBe(
+        catalogText('pl', 'foodUnit.groups.weight')
+      );
+      expect(localizeFoodUnitGroup('Volume', i18n.t)).toBe(
+        catalogText('pl', 'foodUnit.groups.volume')
+      );
+      expect(localizeFoodUnitGroup('Quantity', i18n.t)).toBe(
+        catalogText('pl', 'foodUnit.groups.quantity')
+      );
     });
   });
 
@@ -54,7 +61,7 @@ describe('food unit presentation localization', () => {
       expect(localizeFoodUnit('lbs', i18n.t)).toBe('lb');
     });
 
-    test('volume containers localize in PL (cup -> szklanka)', async () => {
+    test('volume containers localize in PL', async () => {
       await i18n.changeLanguage('en');
       expect(localizeFoodUnit('cup', i18n.t)).toBe('cup');
       expect(localizeFoodUnit('cups', i18n.t)).toBe('cups');
@@ -62,36 +69,39 @@ describe('food unit presentation localization', () => {
       expect(localizeFoodUnit('tsp', i18n.t)).toBe('tsp');
 
       await i18n.changeLanguage('pl');
-      expect(localizeFoodUnit('cup', i18n.t)).toBe('szklanka');
-      expect(localizeFoodUnit('cups', i18n.t)).toBe('szklanka');
-      expect(localizeFoodUnit('tbsp', i18n.t)).toBe('łyżka');
-      expect(localizeFoodUnit('tsp', i18n.t)).toBe('łyżeczka');
+      for (const unit of ['cup', 'cups', 'tbsp', 'tsp']) {
+        expect(localizeFoodUnit(unit, i18n.t)).toBe(
+          catalogText('pl', `foodUnit.units.${unit}`)
+        );
+      }
     });
 
     test('quantity-style units localize in PL', async () => {
-      const plCases: [string, string][] = [
-        ['piece', 'sztuka'],
-        ['slice', 'plaster'],
-        ['serving', 'porcja'],
-        ['portion', 'porcja'],
-        ['can', 'puszka'],
-        ['bottle', 'butelka'],
-        ['packet', 'opakowanie'],
-        ['bag', 'woreczek'],
-        ['bowl', 'miska'],
-        ['plate', 'talerz'],
-        ['handful', 'garść'],
-        ['scoop', 'miarka'],
-        ['bar', 'baton'],
-        ['stick', 'paluszek'],
-        ['whole', 'całość'],
+      const units = [
+        'piece',
+        'slice',
+        'serving',
+        'portion',
+        'can',
+        'bottle',
+        'packet',
+        'bag',
+        'bowl',
+        'plate',
+        'handful',
+        'scoop',
+        'bar',
+        'stick',
+        'whole',
       ];
       await i18n.changeLanguage('pl');
-      for (const [raw, pl] of plCases) {
-        expect(localizeFoodUnit(raw, i18n.t)).toBe(pl);
+      for (const raw of units) {
+        expect(localizeFoodUnit(raw, i18n.t)).toBe(
+          catalogText('pl', `foodUnit.units.${raw}`)
+        );
       }
       await i18n.changeLanguage('en');
-      for (const [raw] of plCases) {
+      for (const raw of units) {
         expect(localizeFoodUnit(raw, i18n.t)).toBe(raw);
       }
     });
@@ -148,12 +158,21 @@ describe('food unit presentation localization', () => {
       expect(formatLocalizedUnitQuantity(5, 'cup', i18n.t)).toBe('5 cups');
 
       await i18n.changeLanguage('pl');
+      // A fraction takes the few form in Polish (see i18n.ts).
+      const cup = (form: string) =>
+        catalogText('pl', `foodUnit.unitPlurals.cup_${form}`);
       expect(formatLocalizedUnitQuantity(1.5, 'cup', i18n.t)).toBe(
-        '1,5 szklanki'
+        `1,5 ${cup('few')}`
       );
-      expect(formatLocalizedUnitQuantity(1, 'cup', i18n.t)).toBe('1 szklanka');
-      expect(formatLocalizedUnitQuantity(2, 'cup', i18n.t)).toBe('2 szklanki');
-      expect(formatLocalizedUnitQuantity(5, 'cup', i18n.t)).toBe('5 szklanek');
+      expect(formatLocalizedUnitQuantity(1, 'cup', i18n.t)).toBe(
+        `1 ${cup('one')}`
+      );
+      expect(formatLocalizedUnitQuantity(2, 'cup', i18n.t)).toBe(
+        `2 ${cup('few')}`
+      );
+      expect(formatLocalizedUnitQuantity(5, 'cup', i18n.t)).toBe(
+        `5 ${cup('many')}`
+      );
     });
 
     test('another countable unit (bottle) declines in PL', async () => {
@@ -164,14 +183,16 @@ describe('food unit presentation localization', () => {
       expect(formatLocalizedUnitQuantity(1, 'bottle', i18n.t)).toBe('1 bottle');
 
       await i18n.changeLanguage('pl');
+      const bottle = (form: string) =>
+        catalogText('pl', `foodUnit.unitPlurals.bottle_${form}`);
       expect(formatLocalizedUnitQuantity(1, 'bottle', i18n.t)).toBe(
-        '1 butelka'
+        `1 ${bottle('one')}`
       );
       expect(formatLocalizedUnitQuantity(2, 'bottle', i18n.t)).toBe(
-        '2 butelki'
+        `2 ${bottle('few')}`
       );
       expect(formatLocalizedUnitQuantity(5, 'bottle', i18n.t)).toBe(
-        '5 butelek'
+        `5 ${bottle('many')}`
       );
     });
 

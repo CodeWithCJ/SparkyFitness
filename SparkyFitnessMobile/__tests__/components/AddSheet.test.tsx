@@ -6,6 +6,7 @@ import {
   __resetAppPreferencesStoreForTests,
   useAppPreferencesStore,
 } from '../../src/stores/appPreferencesStore';
+import { catalogText } from '../helpers/catalogText';
 
 const mockBottomSheetControls = {
   openCount: 0,
@@ -469,9 +470,9 @@ describe('AddSheet', () => {
     const { ref, getByText } = renderAddSheet();
     await i18n.changeLanguage('pl');
     act(() => ref.current?.present({ initialMenu: 'exercise' }));
-    expect(getByText('Trening')).toBeTruthy();
-    expect(getByText('Serie i powtórzenia na żywo')).toBeTruthy();
-    expect(getByText('Wstecz')).toBeTruthy();
+    expect(getByText(catalogText('pl', 'addSheet.workout'))).toBeTruthy();
+    expect(getByText(catalogText('pl', 'addSheet.liveSets'))).toBeTruthy();
+    expect(getByText(catalogText('pl', 'common.back'))).toBeTruthy();
     await i18n.changeLanguage('en');
   });
 

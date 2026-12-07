@@ -58,6 +58,7 @@ BEGIN
     'run_goals',
     'shoes',
     'plate_inventories',
+    'gym_machines',
     'custom_reports',
     'action_tags',
     'custom_run_programs',
@@ -799,6 +800,9 @@ SELECT create_diary_policy('exercise_entries');
 SELECT create_diary_policy('shoes');
 -- Plate inventories are the person's own gear: owner-only, no delegates.
 SELECT create_owner_policy('plate_inventories');
+-- Gym machines (#3990) are exercise gear like shoes: diary delegates manage
+-- them, report viewers read them.
+SELECT create_diary_policy('gym_machines');
 -- Saved report definitions are the person's own: owner-only, no delegates.
 SELECT create_owner_policy('custom_reports');
 -- NFC tag actions can span diary, check-in and medication data, so they are
@@ -1096,6 +1100,15 @@ WITH CHECK (EXISTS (
   SELECT 1 FROM public.workout_presets wp
   WHERE wp.id = workout_preset_exercises.workout_preset_id
     AND authenticated_user_id() = wp.user_id
+    -- A linked machine must belong to the preset's owner.
+    AND (
+      workout_preset_exercises.machine_id IS NULL
+      OR EXISTS (
+        SELECT 1 FROM public.gym_machines gm
+        WHERE gm.id = workout_preset_exercises.machine_id
+          AND gm.user_id = wp.user_id
+      )
+    )
 ));
 
 -- Strictly Private (Tier 1)
