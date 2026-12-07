@@ -5,6 +5,10 @@ import {
   type CompareMetricDef,
   type CompareMetricKey,
 } from '../compare/metrics.ts';
+import {
+  isShownByFeature,
+  type FeatureKey,
+} from '../features/optionalFeatures.ts';
 import { energyFromKcal, type EnergyUnit } from './energyUnit.ts';
 import { KG_PER_LB } from './exerciseLoad.ts';
 import { evaluateFormula, parseFormula, type FormulaNode } from './formula.ts';
@@ -99,6 +103,27 @@ export interface CustomReportExtraMetricDef {
   unit: string;
   /** Which picker group it sits under (Compare's metric groups). */
   group: CompareMetricDef['group'];
+  /** How days in a week/month bucket combine (defaults to `'mean'`). */
+  rule?: CustomReportWeeklyRule;
+}
+
+/** Optional-feature ownership for extra metrics so disabled features leave the picker. */
+export const CUSTOM_REPORT_EXTRA_METRIC_FEATURES: Partial<
+  Record<CustomReportExtraMetricKey, FeatureKey>
+> = {
+  fastingHours: 'fasting',
+  medicationDoses: 'medications',
+  medicationAdherence: 'medications',
+  glp1DoseMg: 'medications',
+  oralCareSessions: 'oralCare',
+  brushingMinutes: 'oralCare',
+};
+
+export function isCustomReportMetricShown(
+  key: CustomReportExtraMetricKey,
+  isShown: (feature: FeatureKey) => boolean
+): boolean {
+  return isShownByFeature(CUSTOM_REPORT_EXTRA_METRIC_FEATURES[key], isShown);
 }
 
 export const CUSTOM_REPORT_EXTRA_METRICS: Record<
@@ -133,41 +158,41 @@ export const CUSTOM_REPORT_EXTRA_METRICS: Record<
   diastolic: { unit: 'mmHg', group: 'body' },
   bloodGlucose: { unit: 'mg/dL', group: 'body' },
   bodyTemperature: { unit: '°C', group: 'body' },
-  fastingHours: { unit: 'h', group: 'food' },
+  fastingHours: { unit: 'h', group: 'food', rule: 'sum' },
   stressLevel: { unit: 'score', group: 'feelings' },
   maxStressLevel: { unit: 'score', group: 'feelings' },
   bodyBatteryMax: { unit: 'score', group: 'body' },
   bodyBatteryMin: { unit: 'score', group: 'body' },
-  bodyBatteryCharged: { unit: 'score', group: 'body' },
-  bodyBatteryDrained: { unit: 'score', group: 'body' },
-  floorsAscended: { unit: 'floors', group: 'body' },
+  bodyBatteryCharged: { unit: 'score', group: 'body', rule: 'sum' },
+  bodyBatteryDrained: { unit: 'score', group: 'body', rule: 'sum' },
+  floorsAscended: { unit: 'floors', group: 'body', rule: 'sum' },
   readinessScore: { unit: 'score', group: 'training' },
   chronicTrainingLoad: { unit: 'points', group: 'training' },
   acuteTrainingLoad: { unit: 'points', group: 'training' },
   acwrRatio: { unit: 'ratio', group: 'training' },
-  exerciseCalories: { unit: 'kcal', group: 'training' },
-  exerciseDistance: { unit: 'km', group: 'training' },
-  workoutCount: { unit: 'workouts', group: 'training' },
-  elevationGain: { unit: 'm', group: 'training' },
+  exerciseCalories: { unit: 'kcal', group: 'training', rule: 'sum' },
+  exerciseDistance: { unit: 'km', group: 'training', rule: 'sum' },
+  workoutCount: { unit: 'workouts', group: 'training', rule: 'sum' },
+  elevationGain: { unit: 'm', group: 'training', rule: 'sum' },
   respirationRate: { unit: 'brpm', group: 'sleep' },
-  deepSleepMinutes: { unit: 'min', group: 'sleep' },
-  remSleepMinutes: { unit: 'min', group: 'sleep' },
-  lightSleepMinutes: { unit: 'min', group: 'sleep' },
-  awakeSleepMinutes: { unit: 'min', group: 'sleep' },
+  deepSleepMinutes: { unit: 'min', group: 'sleep', rule: 'sum' },
+  remSleepMinutes: { unit: 'min', group: 'sleep', rule: 'sum' },
+  lightSleepMinutes: { unit: 'min', group: 'sleep', rule: 'sum' },
+  awakeSleepMinutes: { unit: 'min', group: 'sleep', rule: 'sum' },
   sleepEfficiency: { unit: '%', group: 'sleep' },
   sleepStress: { unit: 'score', group: 'sleep' },
   awakeCount: { unit: 'count', group: 'sleep' },
   restlessMoments: { unit: 'count', group: 'sleep' },
   spo2: { unit: '%', group: 'sleep' },
   lowestSpo2: { unit: '%', group: 'sleep' },
-  medicationDoses: { unit: 'doses', group: 'body' },
+  medicationDoses: { unit: 'doses', group: 'body', rule: 'sum' },
   medicationAdherence: { unit: '%', group: 'body' },
-  glp1DoseMg: { unit: 'mg', group: 'body' },
+  glp1DoseMg: { unit: 'mg', group: 'body', rule: 'sum' },
   symptomSeverity: { unit: 'severity', group: 'feelings' },
   peakSymptomSeverity: { unit: 'severity', group: 'feelings' },
-  symptomCount: { unit: 'episodes', group: 'feelings' },
-  oralCareSessions: { unit: 'sessions', group: 'body' },
-  brushingMinutes: { unit: 'min', group: 'body' },
+  symptomCount: { unit: 'episodes', group: 'feelings', rule: 'sum' },
+  oralCareSessions: { unit: 'sessions', group: 'body', rule: 'sum' },
+  brushingMinutes: { unit: 'min', group: 'body', rule: 'sum' },
 };
 
 export function isCustomReportExtraMetric(
@@ -340,7 +365,8 @@ export function customReportMetricMeta(
   key: CustomReportMetricKey
 ): CustomReportMetricMeta {
   if (isCustomReportExtraMetric(key)) {
-    return { key, unit: CUSTOM_REPORT_EXTRA_METRICS[key].unit, rule: 'mean' };
+    const def = CUSTOM_REPORT_EXTRA_METRICS[key];
+    return { key, unit: def.unit, rule: def.rule ?? 'mean' };
   }
   const def = COMPARE_METRICS[key as CompareMetricKey];
   // A metric Compare has no weekly form for (a 7-day count) is averaged.

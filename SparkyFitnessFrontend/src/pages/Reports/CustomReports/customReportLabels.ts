@@ -4,6 +4,7 @@ import {
   CUSTOM_REPORT_METRIC_KEYS,
   customReportFormulaName,
   isCustomReportExtraMetric,
+  isCustomReportMetricShown,
   isCompareMetricShown,
   type CompareMetricDef,
   type CompareMetricKey,
@@ -271,9 +272,12 @@ export function metricOptionGroups(
   const groups = new Map<MetricGroup, MetricOptionGroup>();
   for (const key of CUSTOM_REPORT_METRIC_KEYS) {
     const shown =
-      !isCompareKey(key) ||
-      isCompareMetricShown(key, isShown) ||
-      alwaysInclude.includes(key);
+      alwaysInclude.includes(key) ||
+      (isCompareKey(key)
+        ? isCompareMetricShown(key, isShown)
+        : isCustomReportExtraMetric(key)
+          ? isCustomReportMetricShown(key, isShown)
+          : true);
     if (!shown) continue;
     const group = customMetricGroup(key);
     const entry = groups.get(group) ?? {

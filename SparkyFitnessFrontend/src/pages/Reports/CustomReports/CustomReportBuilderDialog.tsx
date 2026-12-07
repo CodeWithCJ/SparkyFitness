@@ -132,9 +132,11 @@ function SmaWindowInput({
       onChange={(e) => {
         const raw = e.target.value;
         setDraft(raw);
-        const parsed = Number.parseInt(raw, 10);
+        const trimmed = raw.trim();
+        if (trimmed === '') return;
+        const parsed = Number(trimmed);
         if (
-          Number.isFinite(parsed) &&
+          Number.isInteger(parsed) &&
           parsed >= CUSTOM_REPORT_MIN_SMA_WINDOW &&
           parsed <= CUSTOM_REPORT_MAX_SMA_WINDOW
         ) {
@@ -143,8 +145,9 @@ function SmaWindowInput({
       }}
       onBlur={() => {
         if (draft === null) return;
-        const parsed = Number.parseInt(draft, 10);
-        const next = Number.isFinite(parsed) ? clamp(parsed) : value;
+        const trimmed = draft.trim();
+        const parsed = trimmed === '' ? Number.NaN : Number(trimmed);
+        const next = Number.isInteger(parsed) ? clamp(parsed) : value;
         setDraft(null);
         if (next !== value) onCommit(next);
       }}
@@ -156,6 +159,7 @@ function MetricPicker({
   id,
   value,
   groups,
+  selectedLabelOverride,
   placeholder,
   searchPlaceholder,
   emptyText,
@@ -167,6 +171,7 @@ function MetricPicker({
   id?: string;
   value: CustomReportMetricKey | '';
   groups: readonly MetricOptionGroup[];
+  selectedLabelOverride?: string;
   placeholder: string;
   searchPlaceholder: string;
   emptyText: string;
@@ -221,7 +226,9 @@ function MetricPicker({
           aria-label={ariaLabel}
           className={triggerClassName ?? 'w-full justify-between font-normal'}
         >
-          <span className="truncate">{selectedLabel ?? placeholder}</span>
+          <span className="truncate">
+            {selectedLabel ?? selectedLabelOverride ?? placeholder}
+          </span>
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
@@ -413,11 +420,21 @@ export function CustomReportBuilderDialog({
       };
     });
 
-  const removeSeries = (index: number) =>
+  const removeSeries = (index: number) => {
     setConfig((current) => ({
       ...current,
       series: current.series.filter((_, i) => i !== index),
     }));
+    setCategoryFilterByIndex((prev) => {
+      const next: Record<number, string> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        const idx = Number(k);
+        if (idx < index) next[idx] = v;
+        else if (idx > index) next[idx - 1] = v;
+      }
+      return next;
+    });
+  };
 
   const chooseMetric = (index: number, metric: CustomReportMetricKey) => {
     const series = config.series[index];
@@ -525,6 +542,9 @@ export function CustomReportBuilderDialog({
     if (!template) return;
     setName(template.name(t));
     setConfig(template.config(t));
+    setNameError(null);
+    setFormError(null);
+    setCategoryFilterByIndex({});
     setNameError(null);
     setFormError(null);
   };
@@ -802,6 +822,10 @@ export function CustomReportBuilderDialog({
                       <MetricPicker
                         id={`series-metric-${index}`}
                         value={series.source.metric}
+                        selectedLabelOverride={customMetricLabel(
+                          series.source.metric,
+                          t
+                        )}
                         groups={
                           (categoryFilterByIndex[index] ?? 'all') === 'all'
                             ? groups
@@ -1092,18 +1116,52 @@ export function CustomReportBuilderDialog({
                   </div>
                   {series.chart !== 'bar' && series.chart !== 'scatter' && (
                     <div className="flex items-center gap-2">
-                      <Checkbox
-                        id={`series-markers-${index}`}
-                        checked={series.showMarkers === true}
-                        onCheckedChange={(checked) =>
+                      <Label
+                        htmlFor={`series-markers-${index}`}
+                        className="text-sm"
+                      >
+                        {t('reports.custom.markersLabel', 'Data points')}
+                      </Label>
+                      <Select
+                        value={
+                          series.showMarkers === true
+                            ? 'always'
+                            : series.showMarkers === false
+                              ? 'hide'
+                              : 'auto'
+                        }
+                        onValueChange={(value) =>
                           updateSeries(index, {
-                            showMarkers: checked === true,
+                            showMarkers:
+                              value === 'always'
+                                ? true
+                                : value === 'hide'
+                                  ? false
+                                  : undefined,
                           })
                         }
-                      />
-                      <Label htmlFor={`series-markers-${index}`}>
-                        {t('reports.custom.showMarkers', 'Mark data points')}
-                      </Label>
+                      >
+                        <SelectTrigger
+                          id={`series-markers-${index}`}
+                          className="h-8 w-40 text-xs"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="auto">
+                            {t(
+                              'reports.custom.markersAuto',
+                              'Auto (≤ 40 points)'
+                            )}
+                          </SelectItem>
+                          <SelectItem value="always">
+                            {t('reports.custom.markersAlways', 'Always show')}
+                          </SelectItem>
+                          <SelectItem value="hide">
+                            {t('reports.custom.markersHide', 'Hide')}
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
                     </div>
                   )}
                 </div>

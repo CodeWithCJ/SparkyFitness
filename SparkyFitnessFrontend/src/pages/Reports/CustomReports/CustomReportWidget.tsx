@@ -127,6 +127,11 @@ export function CustomReportWidget({
                   />
                   {series.label}
                   {unitById[series.id] ? ` (${unitById[series.id]})` : ''}
+                  {series.axis === 'right' && (
+                    <span className="opacity-70">
+                      {t('reports.custom.rightAxisTag', '· right scale')}
+                    </span>
+                  )}
                 </span>
               ))}
             </div>

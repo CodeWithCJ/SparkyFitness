@@ -1,5 +1,16 @@
 import { getClient } from '../db/poolManager.js';
-import type { DaySeries } from '@workspace/shared';
+import {
+  isPlannedEntryRow,
+  oralCareSessionsCoveredBySync,
+  type DaySeries,
+  type PlannedEntryRowInput,
+} from '@workspace/shared';
+import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
+import { workoutEntryPredicateSql } from '../utils/exerciseLoadSql.js';
+import {
+  plannedEntryEditedSql,
+  plannedSessionJsonSql,
+} from '../utils/plannedEntrySql.js';
 
 // Daily values for the custom report metrics Compare does not have: water, body
 // measurements and blood pressure. Every read is scoped to the user, as the other
@@ -258,7 +269,7 @@ export async function getDailyHealthMetricDays(
   return out;
 }
 
-/** Average overnight respiration rate (breaths/min) by day from sleep_entries. */
+/** Average overnight respiration rate (breaths/min) by day from the main sleep entry. */
 export async function getRespirationRateDays(
   userId: string,
   from: string,
@@ -266,12 +277,13 @@ export async function getRespirationRateDays(
 ): Promise<DaySeries> {
   const rows = await query<{ day: string; value: Numeric | null }>(
     userId,
-    `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day, AVG(average_respiration_value) AS value
+    `SELECT DISTINCT ON (entry_date)
+            TO_CHAR(entry_date, 'YYYY-MM-DD') AS day,
+            average_respiration_value AS value
        FROM sleep_entries
       WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
         AND average_respiration_value IS NOT NULL AND average_respiration_value > 0
-      GROUP BY entry_date
-      ORDER BY entry_date ASC`,
+      ORDER BY ${MAIN_SLEEP_ORDER_SQL}`,
     [userId, from, to]
   );
   const out: DaySeries = {};
@@ -282,7 +294,7 @@ export async function getRespirationRateDays(
   return out;
 }
 
-/** Count of taken medication/supplement doses per day. */
+/** Count of taken medication/supplement doses per day (scheduled and as-needed). */
 export async function getMedicationDoseDays(
   userId: string,
   from: string,
@@ -293,7 +305,7 @@ export async function getMedicationDoseDays(
     `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day, COUNT(*) AS count
        FROM medication_entries
       WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
-        AND status = 'taken'
+        AND status IN ('taken', 'prn_taken')
       GROUP BY entry_date
       ORDER BY entry_date ASC`,
     [userId, from, to]
@@ -330,50 +342,94 @@ export async function getSymptomSeverityDays(
   return out;
 }
 
-/** Count of oral care sessions per day. */
+interface OralCareMetricRow {
+  id: string;
+  day: string;
+  care_type: string;
+  provider: string;
+  start_time: Date | string | null;
+  end_time: Date | string | null;
+  duration_seconds: number | null;
+}
+
+async function loadUncoveredOralCareRows(
+  userId: string,
+  from: string,
+  to: string
+): Promise<OralCareMetricRow[]> {
+  const rows = await query<OralCareMetricRow>(
+    userId,
+    `SELECT id,
+            TO_CHAR(entry_date, 'YYYY-MM-DD') AS day,
+            care_type,
+            provider,
+            start_time,
+            end_time,
+            duration_seconds
+       FROM oral_care_sessions
+      WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+      ORDER BY entry_date ASC, COALESCE(start_time, created_at) ASC`,
+    [userId, from, to]
+  );
+  const byDay = new Map<string, OralCareMetricRow[]>();
+  for (const row of rows) {
+    const list = byDay.get(row.day) ?? [];
+    list.push(row);
+    byDay.set(row.day, list);
+  }
+  const out: OralCareMetricRow[] = [];
+  for (const dayRows of byDay.values()) {
+    const covered = oralCareSessionsCoveredBySync(
+      dayRows.map((r) => ({
+        id: r.id,
+        care_type: r.care_type,
+        provider: r.provider,
+        start_time:
+          r.start_time instanceof Date
+            ? r.start_time.toISOString()
+            : r.start_time,
+        end_time:
+          r.end_time instanceof Date ? r.end_time.toISOString() : r.end_time,
+        duration_seconds: r.duration_seconds,
+      }))
+    );
+    for (const r of dayRows) {
+      if (!covered.has(r.id)) out.push(r);
+    }
+  }
+  return out;
+}
+
+/** Count of oral care sessions per day (excluding manual rows covered by synced brushings). */
 export async function getOralCareSessionDays(
   userId: string,
   from: string,
   to: string
 ): Promise<DaySeries> {
-  const rows = await query<{ day: string; count: Numeric | null }>(
-    userId,
-    `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day, COUNT(*) AS count
-       FROM oral_care_sessions
-      WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
-      GROUP BY entry_date
-      ORDER BY entry_date ASC`,
-    [userId, from, to]
-  );
+  const rows = await loadUncoveredOralCareRows(userId, from, to);
   const out: DaySeries = {};
   for (const row of rows) {
-    const value = finite(row.count);
-    if (value !== null && value > 0) out[row.day] = value;
+    out[row.day] = (out[row.day] ?? 0) + 1;
   }
   return out;
 }
 
-/** Total brushing duration (minutes) per day from oral_care_sessions. */
+/** Total brushing duration (minutes) per day from oral_care_sessions (excluding covered manual rows). */
 export async function getBrushingMinutesDays(
   userId: string,
   from: string,
   to: string
 ): Promise<DaySeries> {
-  const rows = await query<{ day: string; minutes: Numeric | null }>(
-    userId,
-    `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day,
-            SUM(duration_seconds) / 60.0 AS minutes
-       FROM oral_care_sessions
-      WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
-        AND care_type = 'brushing' AND duration_seconds > 0
-      GROUP BY entry_date
-      ORDER BY entry_date ASC`,
-    [userId, from, to]
-  );
+  const rows = await loadUncoveredOralCareRows(userId, from, to);
   const out: DaySeries = {};
   for (const row of rows) {
-    const value = finite(row.minutes);
-    if (value !== null && value > 0) out[row.day] = value;
+    if (
+      row.care_type === 'brushing' &&
+      row.duration_seconds !== null &&
+      row.duration_seconds > 0
+    ) {
+      out[row.day] = (out[row.day] ?? 0) + row.duration_seconds / 60.0;
+    }
   }
   return out;
 }
@@ -412,14 +468,26 @@ export async function getSleepMetricDays(
   to: string
 ): Promise<DaySeries> {
   const expr = SLEEP_EXPR_SQL[metric];
+  // lowestSpo2 takes the minimum across all sleep entries on that day; all other
+  // sleep metrics read the day's main sleep entry via MAIN_SLEEP_ORDER_SQL.
+  const sql =
+    metric === 'lowestSpo2'
+      ? `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day, MIN(${expr}) AS value
+           FROM sleep_entries
+          WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+            AND (${expr}) IS NOT NULL
+          GROUP BY entry_date
+          ORDER BY entry_date ASC`
+      : `SELECT DISTINCT ON (entry_date)
+                TO_CHAR(entry_date, 'YYYY-MM-DD') AS day,
+                (${expr}) AS value
+           FROM sleep_entries
+          WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+            AND (${expr}) IS NOT NULL
+          ORDER BY ${MAIN_SLEEP_ORDER_SQL}`;
   const rows = await query<{ day: string; value: Numeric | null }>(
     userId,
-    `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day, AVG(${expr}) AS value
-       FROM sleep_entries
-      WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
-        AND (${expr}) IS NOT NULL
-      GROUP BY entry_date
-      ORDER BY entry_date ASC`,
+    sql,
     [userId, from, to]
   );
   const out: DaySeries = {};
@@ -434,33 +502,65 @@ export async function getSleepMetricDays(
 export type ExerciseMetricKind =
   'exerciseCalories' | 'exerciseDistance' | 'workoutCount' | 'elevationGain';
 
-const EXERCISE_EXPR_SQL: Record<ExerciseMetricKind, string> = {
-  exerciseCalories: 'SUM(calories_burned)',
-  exerciseDistance: 'SUM(distance)',
-  workoutCount: 'COUNT(*)',
-  elevationGain: 'SUM(elevation_gain_meters)',
-};
-
 export async function getExerciseMetricDays(
   userId: string,
   metric: ExerciseMetricKind,
   from: string,
   to: string
 ): Promise<DaySeries> {
-  const expr = EXERCISE_EXPR_SQL[metric];
-  const rows = await query<{ day: string; value: Numeric | null }>(
+  const workoutFilter =
+    metric === 'workoutCount' ? `AND ${workoutEntryPredicateSql('e')}` : '';
+  const rows = await query<{
+    day: string;
+    value: Numeric | null;
+    workout_plan_assignment_id: string | null;
+    source: string | null;
+    created_at: Date | string | null;
+    updated_at: Date | string | null;
+    edited: boolean;
+    sets: PlannedEntryRowInput['sets'];
+    session: PlannedEntryRowInput['session'];
+  }>(
     userId,
-    `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day, ${expr} AS value
-       FROM exercise_entries
-      WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
-      GROUP BY entry_date
-      ORDER BY entry_date ASC`,
+    `SELECT TO_CHAR(e.entry_date, 'YYYY-MM-DD') AS day,
+            ${
+              metric === 'exerciseCalories'
+                ? 'COALESCE(e.calories_applied, e.calories_burned)'
+                : metric === 'exerciseDistance'
+                  ? 'e.distance'
+                  : metric === 'elevationGain'
+                    ? 'e.elevation_gain_meters'
+                    : '1'
+            } AS value,
+            e.workout_plan_assignment_id,
+            e.source,
+            e.created_at,
+            e.updated_at,
+            ${plannedEntryEditedSql('e')} AS edited,
+            COALESCE((
+              SELECT json_agg(json_build_object(
+                       'completed_at', s.completed_at,
+                       'started_at', s.started_at))
+                FROM exercise_entry_sets s
+               WHERE s.exercise_entry_id = e.id), '[]'::json) AS sets,
+            CASE WHEN epe.id IS NULL THEN NULL
+                 ELSE ${plannedSessionJsonSql('epe', 'e')}
+            END AS session
+       FROM exercise_entries e
+       LEFT JOIN exercise_preset_entries epe
+         ON epe.id = e.exercise_preset_entry_id AND epe.user_id = e.user_id
+      WHERE e.user_id = $1 AND e.entry_date BETWEEN $2 AND $3
+        ${workoutFilter}
+      ORDER BY e.entry_date ASC`,
     [userId, from, to]
   );
   const out: DaySeries = {};
   for (const row of rows) {
+    if (isPlannedEntryRow(row)) continue;
     const value = finite(row.value);
-    if (value !== null && value > 0) out[row.day] = value;
+    if (value !== null && value > 0) {
+      out[row.day] = (out[row.day] ?? 0) + value;
+    }
   }
   return out;
 }
