@@ -51,10 +51,11 @@ const WeightWidgetCard = () => {
   } = usePreferences();
   const endDate = todayInZone(timezone);
   const startDate = addDays(endDate, -HISTORY_DAYS);
-  const { data: rows, isLoading } = useRecentStandardMeasurements(
-    startDate,
-    endDate
-  );
+  const {
+    data: rows,
+    isLoading,
+    isError,
+  } = useRecentStandardMeasurements(startDate, endDate);
   const { data: profile } = useProfileQuery(user?.id);
   // The newest weigh-in whatever its age; the range above only feeds the line
   // and the changes.
@@ -128,6 +129,8 @@ const WeightWidgetCard = () => {
                       { date: formatDateInUserTimezone(data.latest.date) }
                     )
                   : rows &&
+                    // A refresh that failed keeps the old, empty list.
+                    !isError &&
                     // Only a history that loaded and holds nothing says the
                     // weigh-in is older; a failed read claims nothing.
                     t(

@@ -5,6 +5,7 @@ import WeightWidgetCard from '@/pages/Diary/WeightWidgetCard';
 
 let mockUnit = 'kg';
 let mockSmoothing: 'sma' | 'ema' = 'sma';
+let mockRowsError = false;
 let mockRows: { entry_date: string; weight: number | null }[] | undefined = [];
 
 jest.mock('react-i18next', () => ({
@@ -36,7 +37,11 @@ jest.mock('@/contexts/PreferencesContext', () => ({
   }),
 }));
 jest.mock('@/hooks/CheckIn/useCheckIn', () => ({
-  useRecentStandardMeasurements: () => ({ data: mockRows, isLoading: false }),
+  useRecentStandardMeasurements: () => ({
+    data: mockRows,
+    isLoading: false,
+    isError: mockRowsError,
+  }),
 }));
 let mockMostRecent: { weight: number } | null = null;
 jest.mock('@/hooks/Diary/useDailyProgress', () => ({
@@ -60,6 +65,7 @@ beforeEach(() => {
   mockRows = [];
   mockMostRecent = null;
   mockSmoothing = 'sma';
+  mockRowsError = false;
 });
 
 it('shows an empty state with no weigh-ins', () => {
@@ -144,5 +150,13 @@ it('claims nothing about the age when the history could not be read', () => {
   mockMostRecent = { weight: 82 };
   render(<WeightWidgetCard />);
   expect(screen.getByTestId('weight-now')).toHaveTextContent('82.0 kg');
+  expect(screen.queryByText(/Logged more than/)).not.toBeInTheDocument();
+});
+
+it('claims nothing about the age after a failed refresh of an empty history', () => {
+  mockRows = [];
+  mockRowsError = true;
+  mockMostRecent = { weight: 82 };
+  render(<WeightWidgetCard />);
   expect(screen.queryByText(/Logged more than/)).not.toBeInTheDocument();
 });

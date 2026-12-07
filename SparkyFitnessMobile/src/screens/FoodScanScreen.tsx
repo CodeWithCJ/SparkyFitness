@@ -1325,7 +1325,11 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           />
           <Text
             className="text-white text-sm mt-3"
-            style={{ position: 'absolute', bottom: shortWindow ? 100 : 220 }}
+            style={{
+              position: 'absolute',
+              // Above the capture row (80 tall over the bottom padding).
+              bottom: shortWindow ? Math.max(insets.bottom, 24) + 88 : 220,
+            }}
           >
             {t('foodScan.photo.frameMeal', {
               defaultValue: 'Frame the whole meal',
