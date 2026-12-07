@@ -220,4 +220,33 @@ describe('WorkoutPlaybackPage adaptive suggestions', () => {
       )
     ).not.toBeInTheDocument();
   });
+
+  // A draft reopened with a prompt stored while the setting was on.
+  it.each([
+    ['on', { variation_suggestions: true }, true],
+    ['still loading or unreadable', undefined, false],
+    ['off', { variation_suggestions: false }, false],
+  ])(
+    'a resumed draft with a stored prompt, setting %s',
+    async (_name, settings, shown) => {
+      mockSettingsData = settings;
+      mockFetchSignals.mockResolvedValue({
+        adaptive_suggestions: true,
+        signals: [],
+      });
+      const draft = createWorkoutPlaybackDraftFromPreset(preset, '2026-09-25');
+      draft.exercises[0]!.suggest_variation = true;
+      draft.exercises[0]!.sets[0]!.completed = true;
+      mockLocationState = { draft };
+
+      render(<WorkoutPlaybackPage />);
+      await screen.findAllByText(/Dumbbell Curl/);
+
+      const prompt = screen.queryByText(
+        "You've done this in most recent workouts. Try a variation?"
+      );
+      if (shown) expect(prompt).toBeInTheDocument();
+      else expect(prompt).not.toBeInTheDocument();
+    }
+  );
 });
