@@ -1023,16 +1023,18 @@ async function getDayWorkoutClocks(
   const client = await getClient(userId);
   try {
     const result = await client.query(
+      // Include the previous day so workouts that cross midnight into `day`
+      // still exclude their post-midnight heart-rate samples from all-day load.
       `SELECT TO_CHAR(ee.entry_date, 'YYYY-MM-DD') AS entry_date,
               ee.entry_time,
               ee.record_timezone,
               ${ENTRY_DURATION_SQL} AS duration_minutes
        FROM exercise_entries ee
        WHERE ee.user_id = $1
-         AND ee.entry_date = $2
+         AND ee.entry_date BETWEEN $2 AND $3
          AND ee.exercise_name != 'Active Calories'
          AND ee.entry_time IS NOT NULL`,
-      [userId, day]
+      [userId, addDays(day, -1), day]
     );
     return result.rows.map(
       (row: {
