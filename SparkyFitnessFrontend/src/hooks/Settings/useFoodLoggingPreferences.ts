@@ -68,10 +68,11 @@ function useSaveFoodLoggingPreference() {
         ...context.before,
       }));
     },
-    // Once the queue has drained, read the stored values again: two failed
-    // saves roll back to each other's optimistic value, not the server's.
-    onSettled: (_data, error) => {
-      if (error && queryClient.isMutating({ mutationKey }) <= 1) {
+    // Once the queue has drained, read the stored values again: failed saves
+    // roll back to each other's optimistic values, not the server's, and a
+    // later success does not repair a key it did not send.
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey }) <= 1) {
         void queryClient.invalidateQueries({ queryKey: key });
       }
     },

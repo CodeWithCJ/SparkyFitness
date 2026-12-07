@@ -299,6 +299,40 @@ describe('FoodUnitSelector', () => {
       );
     });
 
+    it('keeps the unit of a typed amount when the serving preference arrives', async () => {
+      mockFetchQuery.mockResolvedValue([
+        createVariant({
+          id: 'slice',
+          serving_size: 1,
+          serving_unit: 'slice',
+          serving_description: 'One slice',
+        }),
+      ]);
+      const sameFood = food();
+      const onSelect = jest.fn();
+      const { rerender } = await renderSelector(sameFood, { onSelect });
+      fireEvent.change(screen.getByLabelText(/^Quantity$/i), {
+        target: { value: '25' },
+      });
+      mockQuantityMode = 'serving';
+      rerender(
+        <FoodUnitSelector
+          food={sameFood}
+          open={true}
+          onOpenChange={jest.fn()}
+          onSelect={onSelect}
+        />
+      );
+      await waitFor(() =>
+        expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('25')
+      );
+      fireEvent.click(screen.getByRole('button', { name: /Add to Meal/i }));
+      await waitFor(() => expect(onSelect).toHaveBeenCalled());
+      // The 25 was typed in grams and is still grams.
+      expect(onSelect.mock.calls[0]![2]).toBe('g');
+      expect(onSelect.mock.calls[0]![1]).toBe(25);
+    });
+
     it('starts from the amount logged last time', async () => {
       mockQuantityMode = 'last_used';
       mockLastPortion = {

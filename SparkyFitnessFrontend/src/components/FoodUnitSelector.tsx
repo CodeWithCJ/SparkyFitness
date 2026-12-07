@@ -337,6 +337,19 @@ const FoodUnitSelector = ({
     [preserveInitialAmountUnit]
   );
 
+  // Starting choice of unit. Once an amount has been typed the unit it was
+  // typed in stays too, or the same number would mean another amount.
+  const startWithVariant = useCallback(
+    (next: FoodVariant | null, all: FoodVariant[]) => {
+      setSelectedVariant((current) =>
+        quantityEdited.current && current
+          ? (all.find((v) => v.id === current.id) ?? current)
+          : next
+      );
+    },
+    []
+  );
+
   const loadVariantsData = useCallback(() => {
     debug(loggingLevel, 'Loading food variants for food ID:', food?.id);
     return queryClient
@@ -447,7 +460,7 @@ const FoodUnitSelector = ({
             ? labelledServingOf(combinedVariants)
             : undefined;
         if (labelledSaved) {
-          setSelectedVariant(labelledSaved);
+          startWithVariant(labelledSaved, combinedVariants);
           const size = labelledSaved.serving_size;
           if (size)
             setQuantity((typed) => (quantityEdited.current ? typed : size));
@@ -455,9 +468,12 @@ const FoodUnitSelector = ({
           const variantToSelect = combinedVariants.find(
             (v) => v.id === initialVariantId
           );
-          setSelectedVariant(variantToSelect || firstCombinedVariant);
+          startWithVariant(
+            variantToSelect || firstCombinedVariant,
+            combinedVariants
+          );
         } else if (firstCombinedVariant) {
-          setSelectedVariant(firstCombinedVariant);
+          startWithVariant(firstCombinedVariant, combinedVariants);
         }
       })
       .catch((err: unknown) => {
@@ -515,6 +531,7 @@ const FoodUnitSelector = ({
     queryClient,
     initialQuantity,
     quantityMode,
+    startWithVariant,
     loggingLevel,
     initialVariantId,
     preserveInitialAmountUnit,
@@ -603,7 +620,7 @@ const FoodUnitSelector = ({
             labelledServing ||
             allVariants[0] ||
             null;
-          setSelectedVariant(selected);
+          startWithVariant(selected, allVariants);
           if (
             labelledServing &&
             initialQuantity === undefined &&
