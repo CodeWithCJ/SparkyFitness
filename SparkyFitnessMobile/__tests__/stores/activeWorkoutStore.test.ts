@@ -19,7 +19,12 @@ import {
   fireSuccessHaptic,
 } from '../../src/services/haptics';
 import { newUuid } from '../../src/utils/ids';
-import { buildSessionExercisesPayload } from '../../src/utils/workoutSession';
+import {
+  buildSessionExercisesPayload,
+  sessionStoresSetStart,
+  storesSetStart,
+} from '../../src/utils/workoutSession';
+import { buildActiveWorkoutUpdateBody } from '../../src/utils/activeWorkoutPayload';
 import {
   useAppPreferencesStore,
   __resetAppPreferencesStoreForTests,
@@ -4893,16 +4898,20 @@ describe('activeWorkoutStore', () => {
       return session;
     }
 
+    /** The sets of the body the autosave and the upload queue send. */
     function payloadSets() {
       const state = useActiveWorkoutStore.getState();
-      return buildSessionExercisesPayload(
-        state.session!,
-        state.completedSetIds,
-        state.prSetIds,
-        state.startedAt,
-        state.resumedDurationMinutes,
-        state.setStartedAt
-      ).flatMap((e) => e.sets);
+      return (
+        buildActiveWorkoutUpdateBody({ ...state, session: state.session! })
+          .exercises ?? []
+      ).flatMap((e) => e.sets ?? []);
+    }
+
+    function applyReply(response: PresetSessionResponse) {
+      const sentRevision = useActiveWorkoutStore.getState().sessionRevision;
+      useActiveWorkoutStore
+        .getState()
+        .applyServerSession(response, sentRevision, ['ex-uuid-1', 'ex-uuid-2']);
     }
 
     beforeEach(() => {
@@ -5050,6 +5059,77 @@ describe('activeWorkoutStore', () => {
         .getState()
         .applyServerSession(response, sentRevision, ['ex-uuid-1', 'ex-uuid-2']);
       expect(useActiveWorkoutStore.getState().setStartedAt).toEqual({});
+    });
+
+    it('stays unsaved when the reply lacks a start that was never sent', () => {
+      // A workout created offline carries no started_at keys until its
+      // first save, so that save leaves the start out.
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+      useActiveWorkoutStore.getState().startSet('101');
+      expect(payloadSets()[0]).not.toHaveProperty('started_at');
+
+      applyReply(makeStoringSession());
+
+      expect(useActiveWorkoutStore.getState().hasUnsavedChanges).toBe(true);
+      expect(payloadSets()[0].started_at).toBe(
+        new Date(FIXED_NOW).toISOString()
+      );
+    });
+
+    it('is saved once the reply carries the start', () => {
+      useActiveWorkoutStore.getState().startSet('101');
+      const response = makeStoringSession();
+      response.exercises[0].sets[0].started_at = new Date(
+        FIXED_NOW
+      ).toISOString();
+
+      applyReply(response);
+
+      expect(useActiveWorkoutStore.getState().hasUnsavedChanges).toBe(false);
+    });
+
+    it('is saved after a reply from a server that does not store starts', () => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+      useActiveWorkoutStore.getState().startSet('101');
+
+      applyReply(makeSession());
+
+      expect(useActiveWorkoutStore.getState().hasUnsavedChanges).toBe(false);
+    });
+
+    it('keeps sending starts after swaps replace every set the server returned', () => {
+      const rowing = {
+        id: 'ex-9',
+        name: 'Rowing',
+        category: 'Cardio',
+        equipment: [],
+        primary_muscles: [],
+        secondary_muscles: [],
+        calories_per_hour: 600,
+        source: 'system',
+        images: [],
+        tags: [],
+      } as unknown as Exercise;
+      for (const entryId of ['ex-uuid-1', 'ex-uuid-2']) {
+        useActiveWorkoutStore.getState().replaceExercise(entryId, rowing);
+      }
+      const setId = String(
+        useActiveWorkoutStore.getState().session!.exercises[0].sets[0].id
+      );
+      useActiveWorkoutStore.getState().startSet(setId);
+      expect(payloadSets()[0].started_at).toBe(
+        new Date(FIXED_NOW).toISOString()
+      );
+
+      // Only default sets made on the phone are left; the support is kept.
+      const state = useActiveWorkoutStore.getState();
+      expect(sessionStoresSetStart(state.session)).toBe(false);
+      expect(storesSetStart(state)).toBe(true);
+    });
+
+    it('forgets the support when the next workout starts', () => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+      expect(storesSetStart(useActiveWorkoutStore.getState())).toBe(false);
     });
   });
 

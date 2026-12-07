@@ -4,7 +4,7 @@ import type {
   UpdatePresetSessionRequest,
 } from '@workspace/shared';
 import type { ActiveWorkoutState } from '../stores/activeWorkoutStore';
-import { buildSessionExercisesPayload } from './workoutSession';
+import { buildSessionExercisesPayload, storesSetStart } from './workoutSession';
 
 /** The parts of the live workout a save is built from. */
 export type ActiveWorkoutSnapshot = Pick<
@@ -22,6 +22,7 @@ export type ActiveWorkoutSnapshot = Pick<
   | 'intervalScalingNotes'
   | 'pendingCreate'
   | 'setStartedAt'
+  | 'setStartSupported'
 > & { session: PresetSessionResponse };
 
 /**
@@ -68,7 +69,7 @@ export function buildActiveWorkoutUpdateBody(
       state.prSetIds,
       state.startedAt,
       state.resumedDurationMinutes,
-      state.setStartedAt
+      storesSetStart(state) ? state.setStartedAt : undefined
     ),
     activity_details: activityDetails,
   };

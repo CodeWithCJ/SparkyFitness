@@ -62,7 +62,7 @@ import {
   quantizeSetWeightKg,
   rendersCardioEffortForm,
   resolveSnapshotModality,
-  sessionStoresSetStart,
+  storesSetStart,
   setDistanceUnitLabel,
   setTypeLetter,
   type AssumedSetValues,
@@ -360,9 +360,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
   const setStarted = useActiveWorkoutStore(
     (s) => s.setStartedAt[setId] != null
   );
-  const serverStoresStart = useActiveWorkoutStore((s) =>
-    sessionStoresSetStart(s.session)
-  );
+  const serverStoresStart = useActiveWorkoutStore(storesSetStart);
   const handleStartSet = useCallback(() => {
     useActiveWorkoutStore.getState().startSet(setId);
   }, [setId]);

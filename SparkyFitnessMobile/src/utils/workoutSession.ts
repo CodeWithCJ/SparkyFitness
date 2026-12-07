@@ -1834,6 +1834,22 @@ export function sessionStoresSetStart(
 }
 
 /**
+ * Whether saves of the live workout may carry set starts: a server reply for
+ * this workout showed support (`setStartSupported`), or the session at hand
+ * does. Kept apart from the sets because a local edit can replace every set
+ * the server returned (an exercise swap to another modality makes a new
+ * default set) while the server stays the same.
+ */
+export function storesSetStart(state: {
+  setStartSupported?: boolean;
+  session: PresetSessionResponse | null;
+}): boolean {
+  return (
+    state.setStartSupported === true || sessionStoresSetStart(state.session)
+  );
+}
+
+/**
  * Build the `exercises` payload for a preset-session PUT from a live session
  * snapshot (the active-workout autosave path). Session values are already
  * metric (kg), so unlike the draft builder there is no unit conversion or
@@ -1853,9 +1869,10 @@ export function buildSessionExercisesPayload(
     startedAtMs,
     resumedDurationMinutes
   );
-  // Only sent to a server that stores it; omitted, the server keeps its value.
-  const starts =
-    setStartedAt != null && sessionStoresSetStart(session) ? setStartedAt : {};
+  // The caller passes starts only for a server that stores them (see
+  // `storesSetStart`); a set without one is omitted, so the server keeps its
+  // value.
+  const starts = setStartedAt ?? {};
 
   return session.exercises.map((exercise, index) => ({
     id: exercise.id,
