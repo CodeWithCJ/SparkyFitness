@@ -33,6 +33,20 @@ describe('mapActivityToModality', () => {
     }
   );
 
+  // Flexibility, stretching and mobility are duration-only but not cardio
+  // (#3998): they get their own category so the Cardio view excludes them,
+  // while Yoga — same duration bucket — stays Cardio on purpose.
+  it.each([
+    ['Flexibility', 'Flexibility'],
+    ['Stretching', 'Stretching'],
+    ['Mobility', 'Mobility'],
+  ])("maps '%s' to category '%s', not Cardio", (label, category) => {
+    expect(mapActivityToModality(label)).toEqual({
+      modality: 'duration',
+      category,
+    });
+  });
+
   it.each([
     'Traditional Strength Training',
     'Functional Strength Training',
@@ -150,8 +164,15 @@ describe('resolveActivityMapping', () => {
     );
   });
 
+  it('keeps the mapped category for flexibility', () => {
+    expect(resolveActivityMapping('Flexibility', null)).toEqual({
+      modality: 'duration',
+      category: 'Flexibility',
+    });
+  });
+
   it('does not let category derivation undo the stationary mapping', () => {
-    // Every mapping uses category 'Cardio', which derives to
+    // Most mappings use category 'Cardio', which derives to
     // duration_distance. Routing the fallback through the category-based
     // resolver would give a stationary bike a distance modality.
     expect(resolveActivityMapping('Indoor Cycle', null).modality).toBe(

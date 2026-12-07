@@ -42,7 +42,9 @@ export function setLoadSql(entryAlias: string, setAlias: string): string {
  * as cardio. Strength is out even when an old row was stored with category
  * Cardio, or when a gym session has a little distance from walking between
  * sets. Mobility, stretching and flexibility are out too: a timed stretch is
- * not cardio just because its modality is duration (#3998). Categories are
+ * not cardio just because its modality is duration (#3998). The name check
+ * covers rows synced before the mapping gave them their own category, the
+ * same way strength is covered for old rows stored as Cardio. Categories are
  * compared trimmed, so a stored ' Mobility ' still counts as mobility (the
  * shared category normalization trims too). Past those exclusions, any
  * positive distance counts: a synced paddle can reuse a "General" reps-only
@@ -54,7 +56,7 @@ export function cardioPredicateSql(entryAlias?: string): string {
   return `(
         COALESCE(${c('modality')}, '') NOT IN ('weight_reps', 'weight_duration', 'weight_distance')
         AND LOWER(TRIM(COALESCE(${c('category')}, ''))) NOT IN ('strength', 'powerlifting', 'olympic weightlifting', 'strongman', 'mobility', 'stretching', 'flexibility')
-        AND LOWER(${c('exercise_name')}) !~* '\\m(strength|crunch|sit-?up|plank)\\M'
+        AND LOWER(${c('exercise_name')}) !~* '\\m(strength|crunch|sit-?up|plank|flexibility|mobility|stretch(ing|es|ed)?)\\M'
         AND (
           COALESCE(${c('modality')}, '') IN ('duration', 'duration_distance')
           OR LOWER(TRIM(COALESCE(${c('category')}, ''))) IN ('cardio', 'running', 'cycling', 'walking', 'swimming', 'endurance', 'garmin')

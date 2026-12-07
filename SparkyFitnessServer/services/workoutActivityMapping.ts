@@ -82,6 +82,19 @@ const STRENGTH_ACTIVITIES = [
   'functional training',
 ];
 
+/**
+ * Duration-only activities that are not cardio (#3998): a timed stretch is
+ * not cardio just because its modality is duration. They get their own
+ * category so the Cardio view's category exclusion catches them, instead
+ * of falling into the duration bucket's Cardio. Yoga is deliberately not
+ * here — it stays Cardio.
+ */
+const NON_CARDIO_DURATION = [
+  { needles: ['flexibility'], category: 'Flexibility' },
+  { needles: ['stretch'], category: 'Stretching' },
+  { needles: ['mobility'], category: 'Mobility' },
+] as const;
+
 const includesAny = (value: string, needles: readonly string[]): boolean =>
   needles.some((needle) => value.includes(needle));
 
@@ -108,6 +121,12 @@ export function mapActivityToModality(
     return { modality: 'weight_reps', category: 'Strength' };
   }
 
+  for (const { needles, category } of NON_CARDIO_DURATION) {
+    if (includesAny(label, needles)) {
+      return { modality: 'duration', category };
+    }
+  }
+
   if (includesAny(label, DURATION_ACTIVITIES)) {
     return { modality: 'duration', category: 'Cardio' };
   }
@@ -129,7 +148,7 @@ export function mapActivityToModality(
  * it is one the schema accepts.
  *
  * Deliberately does NOT fall back through resolveExerciseModality: that derives
- * from category, and every mapping here uses category 'Cardio', which derives to
+ * from category, and most mappings here use category 'Cardio', which derives to
  * 'duration_distance'. Routing through it would undo the stationary-qualifier
  * work above and give "Indoor Cycle" a distance modality.
  */

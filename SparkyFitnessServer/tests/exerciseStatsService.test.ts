@@ -463,6 +463,11 @@ describe('exerciseStatsService', () => {
       expect(sql).toContain(
         "LOWER(TRIM(COALESCE(category, ''))) IN ('cardio', 'running', 'cycling', 'walking', 'swimming', 'endurance', 'garmin')"
       );
+      // Rows synced before the mapping gave flexibility its own category
+      // still carry category Cardio, so the name check has to catch them.
+      expect(sql).toContain(
+        "'\\m(strength|crunch|sit-?up|plank|flexibility|mobility|stretch(ing|es|ed)?)\\M'"
+      );
     });
   });
 
