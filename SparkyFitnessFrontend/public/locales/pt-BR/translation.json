@@ -15,7 +15,8 @@
     "symptoms": "Sintomas",
     "sparkyFitnessV": "SparkyFitness v{{version}}",
     "labs": "Exames",
-    "challenges": "Desafios"
+    "challenges": "Desafios",
+    "immunizations": "Vacinas"
   },
   "settings": {
     "profileInformation": {
@@ -125,7 +126,16 @@
       "bacEliminationRateHint": "Entre {{min}} e {{max}}, sempre em ‰ por hora. {{default}} é uma média comum.",
       "bacDisplayUnit": "Unidade de álcool no sangue",
       "bacPermille": "Por mil (‰)",
-      "bacPercent": "Percentual (%)"
+      "bacPercent": "Percentual (%)",
+      "weightTrendSmoothing": "Suavização da tendência de peso",
+      "weightTrendSma": "Média de 7 dias (padrão)",
+      "weightTrendEma": "Média móvel exponencial",
+      "weightTrendSmoothingHint": "Como a linha de tendência do peso e a projeção da meta nos gráficos são suavizadas. Isso muda só a aparência dos gráficos; suas metas de calorias usam um cálculo próprio.",
+      "weightTrendEmaAlpha": "Peso de cada novo dia na tendência",
+      "weightTrendEmaAlphaValue": "{{percent}}% de cada novo dia",
+      "weightTrendEmaSmoother": "Mais suave",
+      "weightTrendEmaQuicker": "Mais rápida",
+      "weightTrendEmaHint": "Cada nova pesagem leva a tendência essa proporção do caminho até ela. Valores mais altos reagem antes; mais baixos escondem mais a oscilação do dia a dia."
     },
     "waterTracking": {
       "title": "Rastreamento de água",
@@ -854,16 +864,24 @@
         "importCountButton": "Importar {{count}} registros",
         "noVitals": "Nenhum sinal vital encontrado no documento",
         "noLabs": "Nenhum resultado de exame encontrado no documento",
-        "noRowsSelected": "Nenhum sinal vital ou exame selecionado para importação",
-        "importSuccess": "Importados: {{vitals}} sinal(is) vital(is) e {{labs}} resultado(s) de exame",
-        "importSuccessWithReasons": "Importados: {{vitals}} sinal(is) vital(is) e {{labs}} resultado(s) de exame (ignorados: {{reasons}})",
+        "noRowsSelected": "Nada selecionado para importação",
+        "importSuccess": "Importados: {{vitals}} sinal(is) vital(is), {{labs}} resultado(s) de exame e {{immunizations}} vacina(s)",
+        "importSuccessWithReasons": "Importados: {{vitals}} sinal(is) vital(is), {{labs}} resultado(s) de exame e {{immunizations}} vacina(s) (ignorados: {{reasons}})",
         "launcherDescriptionVitalsOnly": "Importe sinais vitais de arquivos XML C-CDA do MyChart ou pacotes .zip do Lucy.",
         "duplicatesSkipped": "{{count}} duplicado(s)",
         "nonNumericSkipped": "{{count}} não numérico(s)",
         "rangeInvalidSkipped": "{{count}} com faixa inválida",
         "partialImportWithErrors": "{{success}}. Erros: {{errors}}",
         "importFailed": "Falha ao importar os prontuários clínicos",
-        "readFailed": "Falha ao ler o documento clínico de saúde"
+        "readFailed": "Falha ao ler o documento clínico de saúde",
+        "countsSummaryAll": "{{vitals}} sinais vitais · {{labs}} resultados de exame · {{immunizations}} vacinas",
+        "countsSummaryImmunizations": "{{vitals}} sinais vitais · {{immunizations}} vacinas",
+        "toggleImmunizations": "Ativar ou desativar a importação de vacinas",
+        "immunizationsTab": "Vacinas",
+        "noImmunizations": "Nenhuma vacina encontrada no documento",
+        "vaccine": "Vacina",
+        "dose": "Dose",
+        "futureSkipped": "{{count}} com data no futuro"
       }
     },
     "developerResources": {
@@ -1657,6 +1675,12 @@
       },
       "bloodPressure": {
         "description": "Registre medições de pressão arterial e acompanhe a tendência no Check-in."
+      },
+      "immunizations": {
+        "description": "Mantenha um registro das vacinas que você tomou, com dose, lote e data da próxima dose."
+      },
+      "fasting": {
+        "description": "Cronometre seus jejuns, com meta, histórico e relatório. Os registros de humor continuam no Check-in, e um jejum já em andamento continua."
       }
     },
     "foodProviders": {
@@ -2336,7 +2360,8 @@
     "muscleMass2": "Massa muscular ({{weightUnit}})",
     "boneMass2": "Massa óssea ({{weightUnit}})",
     "bmr2": "TMB ({{energyUnitString}})",
-    "value": "Valor ({{value}})"
+    "value": "Valor ({{value}})",
+    "rawSeriesValue": "Valor"
   },
   "exerciseCard": {
     "repsLabel": "Repetições",
@@ -2893,7 +2918,184 @@
       "later": "Depois"
     },
     "nutritionPeriodSummary": "Resumo da nutrição",
-    "oralCareTab": "Saúde bucal"
+    "oralCareTab": "Saúde bucal",
+    "customTab": "Personalizado",
+    "custom": {
+      "loadListFailed": "Não foi possível carregar seus relatórios salvos.",
+      "loadDataFailed": "Não foi possível carregar os dados deste relatório.",
+      "deleted": "Relatório excluído.",
+      "deleteFailed": "Não foi possível excluir este relatório.",
+      "metrics": {
+        "expenditure": "Gasto estimado",
+        "weight": "Peso",
+        "fiber": "Fibras",
+        "sugars": "Açúcares",
+        "sodium": "Sódio",
+        "saturatedFat": "Gordura saturada",
+        "cholesterol": "Colesterol",
+        "potassium": "Potássio",
+        "calcium": "Cálcio",
+        "iron": "Ferro",
+        "water": "Água ingerida",
+        "bodyFat": "Gordura corporal",
+        "waist": "Cintura",
+        "systolic": "Pressão arterial (máxima)",
+        "diastolic": "Pressão arterial (mínima)"
+      },
+      "showTrend": "Traçar uma linha de tendência reta para esta série",
+      "daysUnit": "dias",
+      "summary": {
+        "title": "Resumo",
+        "series": "Série",
+        "average": "Média",
+        "lowest": "Mínimo",
+        "highest": "Máximo",
+        "change": "Variação",
+        "trend": "Tendência",
+        "perDay": "{{value}} por dia",
+        "perWeek": "{{value}} por semana",
+        "perMonth": "{{value}} por mês",
+        "needsMore": "Precisa de pelo menos 3 pontos"
+      },
+      "bucket": {
+        "day": "Dia",
+        "week": "Início da semana",
+        "month": "Mês"
+      },
+      "exportTable": "Exportar tabela (CSV)",
+      "exportDaily": "Exportar valores diários (CSV)",
+      "deleteReport": "Excluir relatório",
+      "groupedBy": "Agrupado por {{bucket}}. Mostrando as datas escolhidas acima.",
+      "byDay": "dia",
+      "byWeek": "semana",
+      "byMonth": "mês",
+      "rangeTooLong": "Este período tem mais de {{days}} dias. Escolha um menor para ver o relatório.",
+      "noData": "Nada para mostrar destas métricas neste período.",
+      "rightAxisTag": "· eixo direito",
+      "ownerOnly": "Os relatórios personalizados são pessoais, por isso só ficam disponíveis na sua própria conta.",
+      "deleteTitle": "Excluir este relatório?",
+      "deleteBody": "\"{{name}}\" será removido. Seus dados não são afetados.",
+      "emptyTitle": "Monte seu próprio relatório",
+      "emptyBody": "Coloque quaisquer métricas juntas no gráfico, agrupe por dia, semana ou mês e adicione uma fórmula, como proteína por quilo de peso corporal. Os relatórios salvos ficam aqui e usam o período escolhido acima.",
+      "createFirst": "Criar um relatório",
+      "pickReport": "Escolha um relatório",
+      "newReport": "Novo relatório",
+      "editTitle": "Editar relatório",
+      "newTitle": "Novo relatório",
+      "builderIntro": "Escolha o que mostrar no gráfico, como agrupar os dias e, se quiser, adicione uma fórmula montada a partir das suas outras séries. O período é o escolhido no topo de Relatórios.",
+      "startFromExample": "Começar a partir de um exemplo",
+      "name": "Nome do relatório",
+      "groupBy": "Agrupar por",
+      "groupDay": "Dia",
+      "groupWeek": "Semana",
+      "groupMonth": "Mês",
+      "groupHint": "Uma semana ou mês junta os seus dias: minutos e volume são somados; níveis como peso ou humor viram média.",
+      "seriesName": "Nome",
+      "seriesSource": "Exibe",
+      "sourceMetric": "Uma métrica",
+      "sourceFormula": "Uma fórmula",
+      "removeSeries": "Remover esta série",
+      "metric": "Métrica",
+      "formula": "Fórmula",
+      "suggestions": "Campos correspondentes",
+      "inThisReport": "Neste relatório",
+      "formulaHint": "Comece a digitar o nome de uma métrica para ver as correspondências, por exemplo protein / weight. Use números, + - * / ^ e ( ). Funções: {{functions}}. O cálculo é feito para cada dia, semana ou mês com os valores daquele próprio período.",
+      "insertMetric": "Inserir uma métrica",
+      "axis": "Eixo",
+      "axisLeft": "Eixo esquerdo",
+      "axisRight": "Eixo direito",
+      "chartType": "Exibir como",
+      "chartLine": "Linha",
+      "chartBar": "Barras",
+      "chartArea": "Área",
+      "smoothing": "Suavização",
+      "smoothingNone": "Sem suavização",
+      "smoothingSma": "Média de 7 pontos",
+      "smoothingEma": "Média exponencial",
+      "idInFormulas": "Nome nas fórmulas",
+      "idInvalid": "Use letras minúsculas, números e sublinhados, começando com uma letra (até 24).",
+      "idIsFunction": "\"{{id}}\" é o nome de uma função de fórmula.",
+      "idDuplicate": "Duas séries se chamam \"{{id}}\".",
+      "formulaNeedsMetricName": "Uma fórmula precisa usar pelo menos uma métrica.",
+      "formulaDefaultLabel": "Fórmula",
+      "labelRequired": "Dê um nome a esta série.",
+      "colour": "Cor",
+      "colourN": "Cor {{n}}",
+      "addSeries": "Adicionar uma série",
+      "nameTaken": "Você já tem um relatório com este nome.",
+      "limitReached": "Você pode salvar até 50 relatórios. Exclua um para liberar espaço.",
+      "saveFailed": "Não foi possível salvar este relatório.",
+      "formulaErrors": {
+        "empty": "Digite uma fórmula",
+        "tooLong": "Uma fórmula pode ter no máximo {{limit}} caracteres",
+        "badNumber": "\"{{token}}\" não é um número",
+        "badChar": "\"{{token}}\" não é permitido aqui",
+        "tooManyNodes": "Esta fórmula é longa demais",
+        "tooDeep": "Esta fórmula tem aninhamento profundo demais",
+        "unknownFunction": "\"{{name}}\" não é uma função. Você pode usar: {{allowed}}",
+        "unknownMetric": "\"{{name}}\" não é uma métrica nem uma das suas séries. Escolha uma em Inserir uma métrica.",
+        "wrongArity": "{{name}} aceita de {{min}} a {{max}} valores",
+        "missingCloseParen": "Falta um \")\" de fechamento",
+        "unexpectedEnd": "A fórmula termina cedo demais",
+        "unexpectedToken": "\"{{token}}\" inesperado"
+      },
+      "templates": {
+        "proteinPerWeight": {
+          "title": "Proteína por peso corporal",
+          "description": "Proteína semanal dividida pelo peso semanal, para ver se a ingestão acompanha enquanto você perde ou ganha peso."
+        },
+        "intakeVsExpenditure": {
+          "name": "Ingestão versus gasto estimado",
+          "description": "O que você comeu comparado ao que o app estima que você gasta, e a diferença entre os dois a cada semana."
+        },
+        "weightAndCalories": {
+          "name": "Peso e calorias",
+          "description": "Seu peso na balança ao lado da sua ingestão média, para ver como um acompanha o outro."
+        },
+        "bloodPressure": {
+          "name": "Pressão arterial ao longo do tempo",
+          "description": "Os dois valores da pressão arterial por semana, cada um com uma linha de tendência reta."
+        },
+        "labels": {
+          "protein": "Proteína",
+          "proteinPerWeight": "Proteína por peso corporal",
+          "weight": "Peso",
+          "calories": "Calorias ingeridas",
+          "expenditure": "Gasto estimado",
+          "gap": "Ingerido menos gasto"
+        }
+      }
+    },
+    "expenditure": {
+      "title": "Gasto",
+      "subtitle": "Seu gasto diário de energia estimado, calculado a partir dos seus registros de peso e alimentação. É uma estimativa, não uma medição.",
+      "loadFailed": "Não foi possível carregar sua estimativa de gasto.",
+      "estimate": "Gasto estimado",
+      "formulaEstimate": "Estimativa pela fórmula",
+      "avgIntake": "Ingestão média",
+      "target": "Meta de calorias",
+      "weightTrend": "Tendência de peso",
+      "capped": "Mantido a no máximo {{value}} {{unit}} da estimativa pela fórmula",
+      "cappedLegend": "Mantido a até {{value}} {{unit}} da fórmula",
+      "rangeTooLong": "Escolha um período de até {{days}} dias para ver a estimativa de gasto.",
+      "limitAbove": "Mantido no limite: seus registros apontam para um valor mais alto, mas a estimativa pode ficar no máximo a {{value}} {{unit}} da fórmula do seu perfil. Confira se o seu nível de atividade não está baixo demais.",
+      "limitBelow": "Mantido no limite: seus registros apontam para um valor mais baixo, mas a estimativa pode ficar no máximo a {{value}} {{unit}} da fórmula do seu perfil. Confira se o seu nível de atividade não está alto demais.",
+      "limitUnknown": "Mantido no limite: a estimativa pode ficar no máximo a {{value}} {{unit}} da fórmula do seu perfil. Confira seu nível de atividade.",
+      "now": "Agora: {{value}} {{unit}} por dia",
+      "lastWeighIn": "Última pesagem há {{days}} dias",
+      "emptyTitle": "Ainda não há dados suficientes neste período",
+      "emptyBody": "Uma estimativa pessoal precisa de pelo menos {{weighIns}} pesagens distribuídas em {{span}} dias e {{calorieDays}} dias de alimentação registrada. Até lá, o app usa uma fórmula baseada no seu perfil.",
+      "emptyProgress": "Contabilizado até agora: {{weighIns}} pesagens e {{calorieDays}} dias de alimentação.",
+      "weeklyNote": "Um ponto por semana para um período tão longo. A estimativa não consegue mudar muito mais rápido que isso. Ela é recalculada toda vez a partir dos seus registros e das configurações de calorias que você tinha na época, então corrigir um registro antigo redesenha o passado.",
+      "dailyNote": "Cada dia é recalculado a partir dos seus registros e das configurações de calorias que você tinha na época, então corrigir um registro antigo redesenha o passado.",
+      "state": {
+        "measured": "Estimativa adaptativa",
+        "learning": "Ainda aprendendo",
+        "held": "Mantido do valor anterior (sem pesagem recente)",
+        "fading": "Voltando aos poucos para a fórmula",
+        "fallback": "Estimativa pela fórmula (não medida)"
+      }
+    }
   },
   "logExerciseEntryDialog": {
     "typeLabel": "Tipo",
@@ -3147,10 +3349,11 @@
       "mindfulness": "Atenção plena",
       "symptoms": "Sintomas",
       "oralCare": "Saúde bucal",
-      "bloodPressure": "Pressão arterial"
+      "bloodPressure": "Pressão arterial",
+      "mood": "Humor"
     },
     "useLast": "Usar último",
-    "recentMeasurementsDescription": "Seus registros mais recentes, incluindo medições, jejuns concluídos e dados de saúde sincronizados.",
+    "recentMeasurementsDescription": "Seus registros mais recentes de peso, medidas corporais e categorias personalizadas.",
     "noRecentActivity": "Nenhuma atividade recente encontrada.",
     "bmr": "TMB (kcal)",
     "couldNotLoadUserProfileOrPrefs": "Não foi possível carregar o perfil ou as preferências do usuário para o cálculo.",
@@ -7474,7 +7677,8 @@
       "error": "Falha ao salvar as preferências de jejum.",
       "errorLoading": "Falha ao carregar as preferências.",
       "retry": "Tentar de novo",
-      "calorieThresholdWithUnit": "Limite de calorias ({{unit}})"
+      "calorieThresholdWithUnit": "Limite de calorias ({{unit}})",
+      "off": "O jejum está desativado neste site. Suas configurações foram mantidas: ative-o para alterá-las aqui."
     },
     "endFastDialog": {
       "fastCompleted": "Jejum concluído! 🎉",
@@ -8192,7 +8396,11 @@
     "errorLoadingBmr": "Falha ao carregar a TMB mais recente.",
     "errorLoadingBodyFat": "Falha ao carregar a gordura corporal mais recente.",
     "errorLoadingHeight": "Falha ao carregar a altura mais recente.",
-    "errorLoadingWeight": "Falha ao carregar o peso mais recente."
+    "errorLoadingWeight": "Falha ao carregar o peso mais recente.",
+    "rawSeries": "Série de dados",
+    "rawSeriesReadings_one": "Série de dados, {{count}} leitura",
+    "rawSeriesReadings_many": "Série de dados, {{count}} leituras",
+    "rawSeriesReadings_other": "Série de dados, {{count}} leituras"
   },
   "mfaChallenge": {
     "challengeTitle": "Verificação em duas etapas",
@@ -12213,5 +12421,90 @@
       "excellent": "Excelente",
       "superior": "Superior"
     }
+  },
+  "strengthVolume": {
+    "title": "Volume semanal por músculo",
+    "subtitle": "Séries efetivas por músculo, comparadas à faixa de {{min}} a {{max}} por semana. Uma série conta 1 para os músculos principais e 0,5 para os auxiliares; aquecimentos e séries registradas como leves ficam de fora.",
+    "muscle": "Músculo",
+    "thisWeek": "Esta semana",
+    "lastWeek": "Semana passada",
+    "noSets": "Nenhuma série efetiva registrada nas últimas semanas.",
+    "status": {
+      "under": "Abaixo",
+      "inRange": "Dentro da faixa",
+      "over": "Acima",
+      "building": "Coletando dados"
+    },
+    "deload": {
+      "title": "Considere uma semana mais leve",
+      "intro": "Na próxima semana ({{weekStart}}), tente fazer cerca de {{setsMin}} a {{setsMax}}% das suas séries habituais com {{loadMin}} a {{loadMax}}% das suas cargas habituais.",
+      "targets": "Séries efetivas por músculo",
+      "adviceOnly": "Isto é só uma sugestão. Nada foi alterado nos seus planos ou programas.",
+      "ok": "Nenhum deload necessário agora.",
+      "notEnoughData": "Registre algumas semanas de treino de força para receber uma sugestão de deload.",
+      "recentlyDeloaded": "Você treinou mais leve na semana passada, então nenhum deload é sugerido."
+    },
+    "reason": {
+      "e1rm_dropping": "O 1RM estimado caiu {{value}}% desde o pico: {{items}}.",
+      "e1rm_stalled": "Nenhum novo 1RM estimado há duas semanas ou mais: {{items}}.",
+      "rpe_rising": "As mesmas cargas parecem mais pesadas ({{items}}).",
+      "high_volume": "Duas semanas seguidas acima de {{max}} séries para {{items}}.",
+      "readiness_low": "A prontidão para treinar está {{value}}% abaixo da sua linha de base recente.",
+      "hrv_low": "A VFC noturna está {{value}}% abaixo da sua linha de base recente."
+    },
+    "loadFailed": "Falha ao carregar o volume semanal por músculo."
+  },
+  "immunizations": {
+    "add": "Adicionar vacina",
+    "administeredBy": "Aplicada por",
+    "code": "Código da vacina (opcional)",
+    "date": "Data de aplicação",
+    "dateFuture": "A data de aplicação não pode estar no futuro.",
+    "dateRequired": "Informe a data em que foi aplicada.",
+    "deleteFailed": "Não foi possível excluir a vacina",
+    "deleteMessage": "Excluir este registro de vacina? Isso não pode ser desfeito.",
+    "deleteTitle": "Excluir vacina",
+    "dose": "Número da dose",
+    "doseInvalid": "O número da dose deve ser de 1 a 20.",
+    "doseShort": "Dose {{n}}",
+    "dueBeforeGiven": "A data da próxima dose não pode ser anterior à data de aplicação.",
+    "dueInvalid": "Informe uma data válida para a próxima dose.",
+    "edit": "Editar vacina",
+    "empty": "Nenhuma vacina ainda. Adicione as vacinas que você tomou para mantê-las em um só lugar.",
+    "import": {
+      "alreadyRecorded": "Já registrada",
+      "chooseFile": "Escolher um PDF ou foto",
+      "cta": "Importar de um documento",
+      "clinicalCta": "De um C-CDA (XML / zip)",
+      "intro": "Escolha o PDF de um comprovante de vacinação, ou uma foto ou captura de tela dele. Seu provedor de IA faz a leitura e você revisa as vacinas antes de qualquer coisa ser salva. O arquivo em si não é armazenado.",
+      "photoTooLarge": "Essa foto é grande demais para ser lida (limite de 6 MB). Tente uma foto menor ou uma captura de tela.",
+      "readFailed": "Não foi possível abrir esse arquivo.",
+      "reading": "Lendo seu documento...",
+      "reviewHint": "Confira as vacinas com o seu documento. As que você já tem nesse dia começam desmarcadas.",
+      "save_one": "Salvar {{count}} vacina",
+      "save_many": "Salvar {{count}} vacinas",
+      "save_other": "Salvar {{count}} vacinas",
+      "saveFailed": "Não foi possível salvar os registros. Nada foi salvo.",
+      "saved_one": "{{count}} vacina salva",
+      "saved_many": "{{count}} vacinas salvas",
+      "saved_other": "{{count}} vacinas salvas",
+      "scanFailed": "Não foi possível ler esse documento.",
+      "tooLarge": "Esse arquivo é grande demais para ser lido (limite de 14 MB)."
+    },
+    "loadFailed": "Não foi possível carregar suas vacinas.",
+    "lot": "Número do lote",
+    "lotShort": "Lote {{lot}}",
+    "nameRequired": "Informe o nome da vacina.",
+    "nextDue": "Próxima dose (opcional)",
+    "nextDueOn": "Próxima dose em {{date}}",
+    "notes": "Notas",
+    "notesPlaceholder": "Adicione uma nota (opcional)",
+    "saveFailed": "Não foi possível salvar a vacina",
+    "site": "Local de aplicação",
+    "status": {
+      "dueSoon": "Vence em breve",
+      "overdue": "Atrasada"
+    },
+    "vaccine": "Vacina"
   }
 }
