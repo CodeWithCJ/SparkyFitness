@@ -391,6 +391,7 @@ function getDefaultPreferences() {
     calorie_cycling_offsets: [...CALORIE_CYCLING_DEFAULT_OFFSETS],
     weight_trend_smoothing: DEFAULT_WEIGHT_TREND_METHOD,
     weight_trend_ema_alpha: DEFAULT_WEIGHT_TREND_EMA_ALPHA,
+    variation_suggestions_enabled: true,
   };
 }
 /**

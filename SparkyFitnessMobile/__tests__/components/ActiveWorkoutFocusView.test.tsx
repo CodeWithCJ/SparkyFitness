@@ -6,6 +6,15 @@ import React from 'react';
 const capturedPan: {
   onEnd?: (event: { translationX: number; velocityX: number }) => void;
 } = {};
+const mockSetVariationsEnabled = jest.fn();
+jest.mock('../../src/hooks/useVariationSuggestions', () => ({
+  useVariationSuggestions: () => ({
+    enabled: true,
+    isLoading: false,
+    isUpdating: false,
+    setEnabled: mockSetVariationsEnabled,
+  }),
+}));
 jest.mock('react-native-gesture-handler', () => {
   const { View } = require('react-native');
   const makePan = () => {

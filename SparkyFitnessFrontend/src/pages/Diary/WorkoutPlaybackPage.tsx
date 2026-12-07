@@ -70,7 +70,10 @@ import {
   localDateTimeToUtc,
   shouldSuggestVariation,
 } from '@workspace/shared';
-import { fetchWorkoutCoachingSignals } from '@/hooks/Exercises/useWorkoutCoaching';
+import {
+  fetchWorkoutCoachingSettings,
+  fetchWorkoutCoachingSignals,
+} from '@/hooks/Exercises/useWorkoutCoaching';
 import WorkoutPlaybackDialogs from './WorkoutPlaybackDialogs';
 import WorkoutPlaybackExercisesList from './WorkoutPlaybackExercisesList';
 import WorkoutPlaybackIntervalHud from './WorkoutPlaybackIntervalHud';
@@ -264,6 +267,13 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
           signal,
         ])
       );
+      // The "try a variation?" suggestion can be turned off (#3167); a failed
+      // read leaves it on, as a server without the setting does.
+      const variationsOn = isStandard
+        ? await fetchWorkoutCoachingSettings()
+            .then((settings) => settings.variation_suggestions !== false)
+            .catch(() => true)
+        : true;
 
       const evaluateEngine = async (
         exercise: WorkoutPlaybackExerciseDraft
@@ -512,10 +522,8 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
           original.exercise_id != null
             ? signalById.get(original.exercise_id)
             : undefined;
-        const suggestVariation = shouldSuggestVariation(
-          signal,
-          original.mechanic
-        );
+        const suggestVariation =
+          variationsOn && shouldSuggestVariation(signal, original.mechanic);
         const withVariation = suggestVariation
           ? { ...usual, suggest_variation: true }
           : usual;

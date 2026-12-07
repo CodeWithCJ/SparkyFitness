@@ -1741,6 +1741,9 @@
     "immunizationRemindersSubtitle": "A reminder a week before a vaccine is due, and on the day"
   },
   "workoutSettings": {
+    "variationSuggestions": "Variation suggestions",
+    "variationSuggestionsSubtitle": "Suggests swapping an exercise you have done in most recent workouts.",
+    "variationSuggestionsAccessibility": "Variation suggestions",
     "title": "Workout Settings",
     "defaultRest": "Default rest period",
     "defaultRestSubtitle": "Rest between sets for newly added exercises.",
@@ -8120,6 +8123,7 @@
     "loadFailed": "Couldn't load your feedback. Tap to try again."
   },
   "adaptiveCoaching": {
+    "dontShowAgain": "Don't show again",
     "reasons": {
       "painReported": "Lighter today: you reported pain here last time.",
       "painRepeated": "Lighter today: pain here two sessions running. Consider an alternative.",

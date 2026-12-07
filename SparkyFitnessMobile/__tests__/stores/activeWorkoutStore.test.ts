@@ -3752,23 +3752,55 @@ describe('activeWorkoutStore', () => {
       expect(state.hasUnsavedChanges).toBe(true);
     });
 
-    it('ends a running rest and comes back to the skipped exercise after', async () => {
+    it('keeps a running rest going and comes back to the skipped exercise after (#3989)', async () => {
       useActiveWorkoutStore.getState().completeActiveSet(); // 101 done, cursor → 102, resting
       await flushPromises();
-      expect(useActiveWorkoutStore.getState().rest.state).toBe('resting');
+      const before = useActiveWorkoutStore.getState().rest;
+      expect(before.state).toBe('resting');
       mockCancel.mockClear();
+      mockSchedule.mockClear();
 
       useActiveWorkoutStore.getState().doExerciseNow('ex-uuid-2');
 
       let state = useActiveWorkoutStore.getState();
       expect(state.activeSetId).toBe('201');
-      expect(state.rest.state).toBe('ready');
+      // The countdown from the last set carries on to the same deadline.
+      expect(state.rest.state).toBe('resting');
+      expect(state.rest.endsAt).toBe(before.endsAt);
+      expect(state.rest.instanceToken).not.toBe(before.instanceToken);
+      // Its alert is replaced, so it names the exercise now up next.
       expect(mockCancel).toHaveBeenCalled();
+      expect(mockSchedule).toHaveBeenCalledTimes(1);
       expect(state.completedSetIds).toEqual({ '101': FIXED_NOW });
 
       useActiveWorkoutStore.getState().completeActiveSet();
       state = useActiveWorkoutStore.getState();
       expect(state.activeSetId).toBe('102');
+    });
+
+    it('keeps a paused rest paused when another exercise is pulled forward', async () => {
+      useActiveWorkoutStore.getState().completeActiveSet();
+      await flushPromises();
+      useActiveWorkoutStore.getState().pauseRest();
+      const paused = useActiveWorkoutStore.getState().rest;
+      expect(paused.state).toBe('paused');
+      mockSchedule.mockClear();
+
+      useActiveWorkoutStore.getState().doExerciseNow('ex-uuid-2');
+
+      const state = useActiveWorkoutStore.getState();
+      expect(state.activeSetId).toBe('201');
+      expect(state.rest.state).toBe('paused');
+      expect(state.rest.pausedRemainingMs).toBe(paused.pausedRemainingMs);
+      expect(mockSchedule).not.toHaveBeenCalled();
+    });
+
+    it('starts the picked exercise fresh when there is no rest running', () => {
+      useActiveWorkoutStore.getState().doExerciseNow('ex-uuid-2');
+
+      const state = useActiveWorkoutStore.getState();
+      expect(state.activeSetId).toBe('201');
+      expect(state.rest.state).toBe('ready');
     });
 
     it('moves in front of the anchor the watch sends, not the phone cursor', () => {

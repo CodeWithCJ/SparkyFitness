@@ -5,6 +5,8 @@ import type {
 } from '@workspace/shared';
 import {
   getAdaptiveSuggestionsSetting,
+  getVariationSuggestionsSetting,
+  setVariationSuggestionsSetting,
   getExerciseEntrySessionId,
   getSessionFeedbackRows,
   getSessionOwnership,
@@ -161,6 +163,10 @@ export async function getWorkoutCoachingSettings(
       userId,
       authenticatedUserId
     ),
+    variation_suggestions: await getVariationSuggestionsSetting(
+      userId,
+      authenticatedUserId
+    ),
   };
 }
 
@@ -168,12 +174,19 @@ export async function updateWorkoutCoachingSettings(
   userId: string,
   settings: WorkoutCoachingSettings
 ): Promise<WorkoutCoachingSettings> {
-  return {
-    adaptive_suggestions: await setAdaptiveSuggestionsSetting(
-      userId,
-      settings.adaptive_suggestions
-    ),
-  };
+  const adaptive = await setAdaptiveSuggestionsSetting(
+    userId,
+    settings.adaptive_suggestions
+  );
+  // Only a client that sends the switch changes it; older apps leave it alone.
+  const variation =
+    settings.variation_suggestions === undefined
+      ? await getVariationSuggestionsSetting(userId, userId)
+      : await setVariationSuggestionsSetting(
+          userId,
+          settings.variation_suggestions
+        );
+  return { adaptive_suggestions: adaptive, variation_suggestions: variation };
 }
 
 export class WorkoutEntryNotInSessionError extends Error {

@@ -150,6 +150,7 @@ export const userPreferencesSchema = z.object({
   // How the weight trend on charts is smoothed. Display only: it never reaches the
   // calorie maths, which keep their own trend.
   weight_trend_smoothing: z.enum(WEIGHT_TREND_METHODS),
+  variation_suggestions_enabled: z.boolean(),
   weight_trend_ema_alpha: z
     .number()
     .min(MIN_WEIGHT_TREND_EMA_ALPHA)
@@ -269,6 +270,7 @@ export const userPreferencesInitializerSchema = z.object({
     .optional(),
   bac_display_unit: z.enum(BAC_DISPLAY_UNITS).optional(),
   weight_trend_smoothing: z.enum(WEIGHT_TREND_METHODS).optional(),
+  variation_suggestions_enabled: z.boolean().optional(),
   weight_trend_ema_alpha: z
     .number()
     .min(MIN_WEIGHT_TREND_EMA_ALPHA)
@@ -387,6 +389,7 @@ export const userPreferencesMutatorSchema = z.object({
     .optional(),
   bac_display_unit: z.enum(BAC_DISPLAY_UNITS).optional(),
   weight_trend_smoothing: z.enum(WEIGHT_TREND_METHODS).optional(),
+  variation_suggestions_enabled: z.boolean().optional(),
   weight_trend_ema_alpha: z
     .number()
     .min(MIN_WEIGHT_TREND_EMA_ALPHA)

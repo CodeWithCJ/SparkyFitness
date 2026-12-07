@@ -17,6 +17,7 @@ let mockLocationState: {
   ownerId?: string;
 } | null = null;
 const mockFetchSignals = jest.fn();
+const mockFetchSettings = jest.fn();
 
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
@@ -55,6 +56,8 @@ jest.mock('@/hooks/Exercises/useExerciseEntries', () => ({
   fetchExerciseProgressionStats: jest.fn(async () => null),
 }));
 jest.mock('@/hooks/Exercises/useWorkoutCoaching', () => ({
+  fetchWorkoutCoachingSettings: (...args: unknown[]) =>
+    mockFetchSettings(...args),
   fetchWorkoutCoachingSignals: (...args: unknown[]) =>
     mockFetchSignals(...args),
 }));
@@ -106,6 +109,11 @@ describe('WorkoutPlaybackPage adaptive suggestions', () => {
   beforeEach(() => {
     window.localStorage.clear();
     mockFetchSignals.mockReset();
+    mockFetchSettings.mockReset();
+    mockFetchSettings.mockResolvedValue({
+      adaptive_suggestions: true,
+      variation_suggestions: true,
+    });
     mockLocationState = {
       draft: createWorkoutPlaybackDraftFromPreset(preset, '2026-09-25'),
     };
@@ -170,5 +178,39 @@ describe('WorkoutPlaybackPage adaptive suggestions', () => {
       )
     ).toBeInTheDocument();
     expect(weights()).toEqual(['20', '20']);
+  });
+
+  it('leaves the variation suggestion out when it is turned off (#3167)', async () => {
+    mockFetchSettings.mockResolvedValue({
+      adaptive_suggestions: true,
+      variation_suggestions: false,
+    });
+    mockFetchSignals.mockResolvedValue({
+      adaptive_suggestions: true,
+      signals: [signal({ sessions_in_variation_window: 7 })],
+    });
+    render(<WorkoutPlaybackPage />);
+
+    await waitFor(() => expect(mockFetchSettings).toHaveBeenCalled());
+    expect(
+      screen.queryByText(
+        "You've done this in most recent workouts. Try a variation?"
+      )
+    ).not.toBeInTheDocument();
+  });
+
+  it('still suggests a variation when the setting cannot be read', async () => {
+    mockFetchSettings.mockRejectedValue(new Error('offline'));
+    mockFetchSignals.mockResolvedValue({
+      adaptive_suggestions: true,
+      signals: [signal({ sessions_in_variation_window: 7 })],
+    });
+    render(<WorkoutPlaybackPage />);
+
+    expect(
+      await screen.findByText(
+        "You've done this in most recent workouts. Try a variation?"
+      )
+    ).toBeInTheDocument();
   });
 });
