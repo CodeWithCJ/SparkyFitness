@@ -8,6 +8,7 @@ import injectionRepository from '../../models/injectionRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
 import { dayString, formatConfirmation, formatList } from './formatting.js';
 import { normalizeActionArgs } from './dates.js';
+import type { MedicationNutrients } from '../../schemas/medicationSchemas.js';
 import {
   manageMedicationsSchema,
   manageMedicationsInput,
@@ -38,6 +39,8 @@ interface MedicationDetailRow extends MedicationRow {
   dose_amount: number | null;
   dose_unit: string | null;
   is_glp1: boolean;
+  is_supplement?: boolean | null;
+  nutrients?: Record<string, unknown> | null;
   reason_text: string | null;
   notes: string | null;
   schedules: {
@@ -120,6 +123,7 @@ interface PreProcessedArgs {
   reason_text?: string | null;
   is_glp1?: boolean;
   is_supplement?: boolean;
+  nutrients?: MedicationNutrients;
   is_active?: boolean;
   schedule_id?: string;
   schedule_type_id?: string;
@@ -148,6 +152,23 @@ const VALID_ACTIONS = [
   'delete_schedule',
 ];
 
+function describeNutrients(
+  nutrients: Record<string, unknown> | null | undefined
+): string {
+  if (!nutrients) return '';
+  const parts: string[] = [];
+  for (const [key, value] of Object.entries(nutrients)) {
+    if (key === 'custom_nutrients' && value && typeof value === 'object') {
+      for (const [name, amount] of Object.entries(value)) {
+        parts.push(`${name} ${String(amount)}`);
+      }
+    } else if (typeof value === 'number') {
+      parts.push(`${key} ${value}`);
+    }
+  }
+  return parts.join(', ');
+}
+
 async function resolveMedicationId(
   userId: string,
   nameOrId: string | undefined
@@ -175,8 +196,8 @@ export function buildMedicationTools(userId: string, tz: string) {
 Actions:
 - list_medications(glp1_only?, active_only?)
 - get_medication(medication_id)
-- create_medication(name, strength_value?, strength_unit?, dose_amount?, dose_unit?, type_id?, reason_text?, is_glp1?, is_supplement?, is_active?, notes?)
-- update_medication(medication_id, name?, strength_value?, strength_unit?, dose_amount?, dose_unit?, type_id?, reason_text?, is_glp1?, is_supplement?, is_active?, notes?)
+- create_medication(name, strength_value?, strength_unit?, dose_amount?, dose_unit?, type_id?, reason_text?, is_glp1?, is_supplement?, nutrients?, is_active?, notes?)
+- update_medication(medication_id, name?, strength_value?, strength_unit?, dose_amount?, dose_unit?, type_id?, reason_text?, is_glp1?, is_supplement?, nutrients?, is_active?, notes?)
 - delete_medication(medication_id)
 - list_schedules(medication_id)
 - add_schedule(medication_id, schedule_type_id?, time_of_day?, dose_amount?, days_of_week?, interval_days?, with_meal?, prn_reason?, start_date?)
@@ -216,6 +237,7 @@ Actions:
               args.reason_text !== undefined ||
               args.is_glp1 !== undefined ||
               args.is_supplement !== undefined ||
+              args.nutrients !== undefined ||
               args.is_active !== undefined;
             if (args.entry_id) {
               if (
@@ -330,6 +352,11 @@ Actions:
               }
               text += `\nActive: ${med.is_active ? 'Yes' : 'No'}`;
               if (med.is_glp1) text += '\nType: GLP-1';
+              if (med.is_supplement) {
+                text += '\nType: Supplement';
+                const facts = describeNutrients(med.nutrients);
+                if (facts) text += `\nNutrients per serving: ${facts}`;
+              }
               if (med.reason_text) text += `\nReason: ${med.reason_text}`;
               if (med.notes) text += `\nNotes: ${med.notes}`;
               text += `\nID: ${med.id}`;
@@ -339,7 +366,8 @@ Actions:
                 for (const s of schedules) {
                   text += `\n- ${s.time_of_day || 'Any time'}`;
                   if (!s.active) text += ' (inactive)';
-                  if (s.dose_amount) text += ` | ${s.dose_amount} mg`;
+                  if (s.dose_amount)
+                    text += ` | ${s.dose_amount} ${med.dose_unit || med.strength_unit || 'mg'}`;
                   if (s.prn_reason) text += ` | PRN: ${s.prn_reason}`;
                 }
               }
@@ -470,6 +498,7 @@ Actions:
                   reason_text: args.reason_text ?? undefined,
                   is_glp1: args.is_glp1,
                   is_supplement: args.is_supplement,
+                  nutrients: args.nutrients,
                   is_active: args.is_active,
                   notes: args.notes ?? undefined,
                 });
@@ -496,6 +525,7 @@ Actions:
                     reason_text: args.reason_text,
                     is_glp1: args.is_glp1,
                     is_supplement: args.is_supplement,
+                    nutrients: args.nutrients,
                     is_active: args.is_active,
                     notes: args.notes,
                   }

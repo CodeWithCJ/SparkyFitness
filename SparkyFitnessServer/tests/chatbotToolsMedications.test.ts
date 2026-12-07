@@ -47,6 +47,107 @@ beforeEach(() => {
   tools = buildMedicationTools('user-1', 'UTC');
 });
 
+describe('sparky_manage_medications supplement nutrients', () => {
+  it('create_medication passes the nutrients of one serving through', async () => {
+    vi.mocked(medicationRepository.createMedication).mockResolvedValue({
+      id: MED_ID,
+      display_name: null,
+      name: 'Multivitamin',
+      strength_value: null,
+      strength_unit: null,
+      is_active: true,
+    });
+
+    await tools.sparky_manage_medications.execute!(
+      {
+        action: 'create_medication',
+        name: 'Multivitamin',
+        is_supplement: true,
+        nutrients: { vitamin_c: 90, custom_nutrients: { 'Vitamin D': 25 } },
+      },
+      opts
+    );
+
+    expect(medicationRepository.createMedication).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        is_supplement: true,
+        nutrients: { vitamin_c: 90, custom_nutrients: { 'Vitamin D': 25 } },
+      })
+    );
+  });
+
+  it('create_medication refuses a nutrient the app does not know', async () => {
+    const result = await tools.sparky_manage_medications.execute!(
+      {
+        action: 'create_medication',
+        name: 'Multivitamin',
+        nutrients: { unobtainium: 1 } as never,
+      },
+      opts
+    );
+    expect(String(result)).toMatch(/error/i);
+    expect(medicationRepository.createMedication).not.toHaveBeenCalled();
+  });
+
+  it('get_medication lists the nutrients of a supplement', async () => {
+    vi.mocked(medicationRepository.getMedicationById).mockResolvedValue({
+      id: MED_ID,
+      display_name: null,
+      name: 'Multivitamin',
+      strength_value: null,
+      strength_unit: null,
+      dose_amount: null,
+      dose_unit: null,
+      is_active: true,
+      is_glp1: false,
+      is_supplement: true,
+      nutrients: { vitamin_c: 90, custom_nutrients: { 'Vitamin D': 25 } },
+      reason_text: null,
+      notes: null,
+      schedules: [],
+    });
+
+    const result = await tools.sparky_manage_medications.execute!(
+      { action: 'get_medication', medication_id: MED_ID },
+      opts
+    );
+    expect(String(result)).toContain('Type: Supplement');
+    expect(String(result)).toContain('vitamin_c 90');
+    expect(String(result)).toContain('Vitamin D 25');
+  });
+
+  it('shows schedule doses in the medication unit, not always mg', async () => {
+    vi.mocked(medicationRepository.getMedicationById).mockResolvedValue({
+      id: MED_ID,
+      display_name: null,
+      name: 'Fish oil',
+      strength_value: null,
+      strength_unit: null,
+      dose_amount: null,
+      dose_unit: 'capsule',
+      is_active: true,
+      is_glp1: false,
+      reason_text: null,
+      notes: null,
+      schedules: [
+        {
+          time_of_day: '08:00',
+          active: true,
+          dose_amount: 2,
+          prn_reason: null,
+        },
+      ],
+    });
+    const result = await tools.sparky_manage_medications.execute!(
+      { action: 'get_medication', medication_id: MED_ID },
+      opts
+    );
+    expect(String(result)).toContain('2 capsule');
+    expect(String(result)).not.toContain('2 mg');
+  });
+});
+
 describe('sparky_manage_medications create/update/delete + schedules', () => {
   it('create_medication confirms with label and id', async () => {
     vi.mocked(medicationRepository.createMedication).mockResolvedValue({

@@ -11,7 +11,17 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { useAuiState } from '@assistant-ui/react';
 import type { ToolCallMessagePartComponent } from '@assistant-ui/react';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  useSetFoodEntryImagesMutation,
+  useSetFoodEntryMealImagesMutation,
+} from '@/hooks/Diary/useFoodEntries';
+import {
+  imageSourceToFile,
+  lastUserImageSources,
+} from '@/utils/chatPhotoAttachment';
 import {
   toPer100g,
   toFoodNutritionFields,
@@ -137,6 +147,15 @@ export const FoodPhotoEstimateToolUI: ToolCallMessagePartComponent<
   const [isExpanded, setIsExpanded] = useState(true);
   const [showMealBuilderModal, setShowMealBuilderModal] = useState(false);
   const [saveMode, setSaveMode] = useState<SaveMode>('ingredients_and_meal');
+  // The photo that was sent in the chat, offered for the diary entry too.
+  const messages = useAuiState((s) => s.thread.messages);
+  const photoSources = useMemo(
+    () => lastUserImageSources(messages),
+    [messages]
+  );
+  const [attachPhoto, setAttachPhoto] = useState(true);
+  const { mutateAsync: setEntryImages } = useSetFoodEntryImagesMutation();
+  const { mutateAsync: setMealImages } = useSetFoodEntryMealImagesMutation();
 
   const detectedMealType = useMemo(() => {
     if (args?.meal_type) return args.meal_type;
@@ -363,8 +382,41 @@ export const FoodPhotoEstimateToolUI: ToolCallMessagePartComponent<
         : {}),
     };
 
-    await logEstimate(payload);
+    const logResult = await logEstimate(payload);
+
+    // The estimate is already logged; a photo that cannot be saved is reported
+    // by the mutation and never undoes it.
+    if (attachPhoto && photoSources.length > 0) {
+      const files = (
+        await Promise.all(
+          photoSources.map((src, i) => imageSourceToFile(src, i))
+        )
+      ).filter((file): file is File => file !== null);
+      if (files.length > 0) {
+        try {
+          if (logResult.food_entry_meal_id) {
+            await setMealImages({
+              entryId: logResult.food_entry_meal_id,
+              images: files.map((_, i) => `__new__${i}`),
+              newFiles: files,
+            });
+          } else if (logResult.food_entry_ids[0]) {
+            await setEntryImages({
+              entryId: logResult.food_entry_ids[0],
+              images: files.map((_, i) => `__new__${i}`),
+              newFiles: files,
+            });
+          }
+        } catch {
+          // Reported through the mutation's error toast.
+        }
+      }
+    }
   }, [
+    attachPhoto,
+    photoSources,
+    setEntryImages,
+    setMealImages,
     estimate,
     logged,
     isLogging,
@@ -663,6 +715,25 @@ export const FoodPhotoEstimateToolUI: ToolCallMessagePartComponent<
               )}
             </div>
           </div>
+
+          {photoSources.length > 0 && (
+            <div className="flex items-center gap-2 pt-1">
+              <Checkbox
+                id="photo-estimate-attach"
+                checked={attachPhoto}
+                onCheckedChange={(v) => setAttachPhoto(v === true)}
+                disabled={logged}
+              />
+              <Label
+                htmlFor="photo-estimate-attach"
+                className="text-xs text-foreground"
+              >
+                {t('foodPhoto.attachPhoto', {
+                  defaultValue: 'Attach this photo to the diary entry',
+                })}
+              </Label>
+            </div>
+          )}
 
           {/* Save Mode Selector */}
           <div className="space-y-1.5 pt-1">

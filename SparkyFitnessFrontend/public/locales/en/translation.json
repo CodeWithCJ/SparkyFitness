@@ -3805,7 +3805,7 @@
       "devTools": "Developer Diagnostic Tools",
       "devToolsDescription": "Enable MCP and diagnostic database inspection tools for admins.",
       "versionCheck": "Check for New Releases",
-      "versionCheckDescription": "Ask GitHub (api.github.com) for the latest release and tell users when a newer version is available. Turn this off if updates are managed outside the app or the server should not contact GitHub.",
+      "versionCheckDescription": "Ask GitHub for the latest release and the project announcement, and tell users when a newer version is available. Turn this off if updates are managed outside the app or the server should not contact GitHub.",
       "versionCheckUpdated": "Release check setting updated successfully.",
       "failedToSaveVersionCheck": "Failed to save the release check setting.",
       "loginManagement": {
@@ -8710,7 +8710,8 @@
     "editInMealBuilder": "Edit in Meal Builder",
     "loggedSuccess": "Meal successfully logged to your diary.",
     "openInMealBuilder": "Open in Meal Builder",
-    "energyPGCG": "{{calories_kcal}} {{unit}} · P: {{protein_g}}g · C: {{carbs_g}}g · F: {{fat_g}}g"
+    "energyPGCG": "{{calories_kcal}} {{unit}} · P: {{protein_g}}g · C: {{carbs_g}}g · F: {{fat_g}}g",
+    "attachPhoto": "Attach this photo to the diary entry"
   },
   "waterContainerManager": {
     "title": "Manage Water Containers",

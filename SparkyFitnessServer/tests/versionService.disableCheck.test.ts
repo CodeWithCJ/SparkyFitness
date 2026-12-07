@@ -80,4 +80,29 @@ describe('versionService - enable_version_check admin setting', () => {
     expect(result.version).toBe(`v${getAppVersion()}`);
     expect(result.isNewVersionAvailable).toBe(false);
   });
+
+  it('remembers a failed lookup and does not ask GitHub again right away', async () => {
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      // A fresh module, so the release cached by earlier tests is gone.
+      vi.resetModules();
+      const fresh = await import('../services/versionService.js');
+      const settings = await import('../models/globalSettingsRepository.js');
+      vi.mocked(settings.isVersionCheckEnabled).mockResolvedValue(true);
+      vi.mocked(axios.get).mockRejectedValue(new Error('offline'));
+      vi.mocked(https.get).mockImplementation((() => {
+        throw new Error('offline');
+      }) as never);
+
+      await expect(fresh.getLatestGitHubRelease()).rejects.toThrow();
+      const calls = vi.mocked(axios.get).mock.calls.length;
+
+      const second = await fresh.getLatestGitHubRelease();
+      expect(vi.mocked(axios.get).mock.calls.length).toBe(calls);
+      expect(second.isNewVersionAvailable).toBe(false);
+    } finally {
+      process.env.NODE_ENV = previous;
+    }
+  });
 });

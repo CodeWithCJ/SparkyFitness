@@ -26,6 +26,9 @@ interface GitHubRawRelease {
 
 let cachedRelease: GitHubReleaseResponse | null = null;
 let cacheExpiry = 0;
+// A failed lookup is remembered for the same window, so a server that cannot
+// reach GitHub does not wait out the timeouts on every request.
+let failureExpiry = 0;
 const CACHE_DURATION_MS = 15 * 60 * 1000; // 15 minutes
 
 // Helper function to check if the latest version is newer than the current version
@@ -130,6 +133,10 @@ async function getLatestGitHubRelease(
     return cachedRelease;
   }
 
+  if (!bypassCache && !isDev && now < failureExpiry) {
+    return localVersionFallback(currentVersion);
+  }
+
   const repoUrl =
     'https://api.github.com/repos/CodeWithCJ/SparkyFitness/releases/latest';
 
@@ -172,6 +179,7 @@ async function getLatestGitHubRelease(
         'Failed direct fallback fetch for GitHub release:',
         actualError
       );
+      failureExpiry = now + CACHE_DURATION_MS;
       // Throw the original Axios error to be handled by the outer catch
       throw fetchError || actualError;
     }
@@ -195,6 +203,7 @@ async function getLatestGitHubRelease(
     // Cache the result
     cachedRelease = result;
     cacheExpiry = now + CACHE_DURATION_MS;
+    failureExpiry = 0;
 
     return result;
   } catch (error) {
