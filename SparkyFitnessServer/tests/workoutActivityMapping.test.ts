@@ -34,12 +34,13 @@ describe('mapActivityToModality', () => {
   );
 
   // Flexibility, stretching and mobility are duration-only but not cardio
-  // (#3998): they get their own category so the Cardio view excludes them,
-  // while Yoga — same duration bucket — stays Cardio on purpose.
+  // (#3998): they map to the supported 'stretching' category, so the
+  // Cardio view excludes them, while Yoga — same duration bucket —
+  // stays Cardio on purpose.
   it.each([
-    ['Flexibility', 'Flexibility'],
-    ['Stretching', 'Stretching'],
-    ['Mobility', 'Mobility'],
+    ['Flexibility', 'stretching'],
+    ['Stretching', 'stretching'],
+    ['Mobility', 'stretching'],
   ])("maps '%s' to category '%s', not Cardio", (label, category) => {
     expect(mapActivityToModality(label)).toEqual({
       modality: 'duration',
@@ -167,7 +168,7 @@ describe('resolveActivityMapping', () => {
   it('keeps the mapped category for flexibility', () => {
     expect(resolveActivityMapping('Flexibility', null)).toEqual({
       modality: 'duration',
-      category: 'Flexibility',
+      category: 'stretching',
     });
   });
 

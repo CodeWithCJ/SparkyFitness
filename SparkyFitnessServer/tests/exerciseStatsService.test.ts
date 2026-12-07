@@ -463,10 +463,45 @@ describe('exerciseStatsService', () => {
       expect(sql).toContain(
         "LOWER(TRIM(COALESCE(category, ''))) IN ('cardio', 'running', 'cycling', 'walking', 'swimming', 'endurance', 'garmin')"
       );
-      // Rows synced before the mapping gave flexibility its own category
-      // still carry category Cardio, so the name check has to catch them.
+      // Rows synced before the mapping gave these activities the
+      // 'stretching' category still carry category Cardio, so the name
+      // check has to catch them — gated so a titled run with distance
+      // ('Home stretch') is not caught with them; see the test below.
       expect(sql).toContain(
-        "'\\m(strength|crunch|sit-?up|plank|flexibility|mobility|stretch(ing|es|ed)?)\\M'"
+        "'\\m(strength|crunch|sit-?up|plank)\\M'"
+      );
+      expect(sql).toContain(
+        "'\\m(flexibility|mobility|stretch(ing|es|ed)?)\\M'"
+      );
+      expect(sql).toContain(
+        "NOT IN ('flexibility', 'mobility', 'stretch', 'stretching', 'stretches', 'stretched')"
+      );
+    });
+
+    it("keeps a run titled 'Home stretch' in cardio", async () => {
+      mockClient.query.mockResolvedValueOnce({ rows: [{ count: '0' }] });
+      mockClient.query.mockResolvedValueOnce({ rows: [] });
+
+      await exerciseStatsService.queryExerciseActivities('user-123', {
+        page: 1,
+        pageSize: 10,
+        sortBy: 'entry_date',
+        sortOrder: 'desc',
+        unitSystem: 'metric',
+      });
+
+      const sql = String(mockClient.query.mock.calls[0]?.[0]);
+      // A Strava run keeps its user-given title as the exercise name, so
+      // a run called 'Home stretch' was thrown out by the stretch-words
+      // name check even though it has positive distance. The check now
+      // only bites for a bare activity label, or when the row has no
+      // distance at all.
+      expect(sql).toContain(
+        "NOT IN ('flexibility', 'mobility', 'stretch', 'stretching', 'stretches', 'stretched')"
+      );
+      expect(sql).toContain('AND COALESCE(distance, 0) > 0');
+      expect(sql).toContain(
+        'exercise_name IS NOT NULL\n            AND LOWER(TRIM(exercise_name)) NOT IN ('
       );
     });
   });

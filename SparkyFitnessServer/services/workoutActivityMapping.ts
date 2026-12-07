@@ -84,15 +84,18 @@ const STRENGTH_ACTIVITIES = [
 
 /**
  * Duration-only activities that are not cardio (#3998): a timed stretch is
- * not cardio just because its modality is duration. They get their own
- * category so the Cardio view's category exclusion catches them, instead
- * of falling into the duration bucket's Cardio. Yoga is deliberately not
- * here — it stays Cardio.
+ * not cardio just because its modality is duration. They all map to the
+ * one supported category 'stretching' — lowercase, so the exercise
+ * database filter's case-sensitive `category = 'stretching'` matches and
+ * the edit dialog can select it. The Garmin mapper and the
+ * health-activity-type canonicalization do the same for flexibility, so
+ * no new taxonomy entries are needed. Yoga is deliberately not here —
+ * it stays Cardio.
  */
 const NON_CARDIO_DURATION = [
-  { needles: ['flexibility'], category: 'Flexibility' },
-  { needles: ['stretch'], category: 'Stretching' },
-  { needles: ['mobility'], category: 'Mobility' },
+  { needles: ['flexibility'], category: 'stretching' },
+  { needles: ['stretch'], category: 'stretching' },
+  { needles: ['mobility'], category: 'stretching' },
 ] as const;
 
 const includesAny = (value: string, needles: readonly string[]): boolean =>
