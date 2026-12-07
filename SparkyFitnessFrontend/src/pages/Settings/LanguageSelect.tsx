@@ -77,7 +77,11 @@ export const LanguageSelect = ({
       const prev = Math.max(activeIndex - 1, 0);
       setActiveIndex(prev);
       optionRefs.current[prev]?.scrollIntoView({ block: 'nearest' });
-    } else if (e.key === 'Enter') {
+    } else if (
+      e.key === 'Enter' &&
+      !e.nativeEvent.isComposing &&
+      e.keyCode !== 229
+    ) {
       const selected = filtered[activeIndex];
       if (selected) {
         e.preventDefault();
@@ -85,6 +89,10 @@ export const LanguageSelect = ({
       }
     }
   };
+
+  const listboxId = `${id}-listbox`;
+  const activeCode = filtered[activeIndex];
+  const activeOptionId = activeCode ? `${id}-option-${activeCode}` : undefined;
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
@@ -94,6 +102,7 @@ export const LanguageSelect = ({
           variant="outline"
           role="combobox"
           aria-expanded={open}
+          aria-controls={listboxId}
           className="w-full justify-between font-normal"
         >
           <span className="truncate">
@@ -121,10 +130,17 @@ export const LanguageSelect = ({
               setActiveIndex(0);
             }}
             onKeyDown={handleSearchKeyDown}
+            aria-autocomplete="list"
+            aria-controls={listboxId}
+            aria-activedescendant={activeOptionId}
             className="h-8"
           />
         </div>
-        <div className="max-h-60 overflow-y-auto px-1 pb-1">
+        <div
+          id={listboxId}
+          role="listbox"
+          className="max-h-60 overflow-y-auto px-1 pb-1"
+        >
           {filtered.length === 0 ? (
             <div className="py-6 text-center text-sm text-muted-foreground">
               {t('settings.preferences.noLanguageFound', 'No language found.')}
@@ -133,6 +149,9 @@ export const LanguageSelect = ({
             filtered.map((langCode, index) => (
               <button
                 key={langCode}
+                id={`${id}-option-${langCode}`}
+                role="option"
+                aria-selected={value === langCode}
                 ref={(el) => {
                   optionRefs.current[index] = el;
                 }}
