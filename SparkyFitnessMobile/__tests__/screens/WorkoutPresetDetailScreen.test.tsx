@@ -20,6 +20,7 @@ import type {
   WorkoutPresetSet,
 } from '../../src/types/workoutPresets';
 import type { RootStackScreenProps } from '../../src/types/navigation';
+import { catalogText } from '../helpers/catalogText';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 
 type ScreenProps = RootStackScreenProps<'WorkoutPresetDetail'>;
@@ -183,10 +184,22 @@ describe('WorkoutPresetDetailScreen', () => {
       ],
     });
     const screen = renderScreen(preset);
-    expect(screen.getByText('Rozpocznij trening')).toBeTruthy();
-    expect(screen.getByText('Zapisz wcześniejszy trening')).toBeTruthy();
-    expect(screen.getByText('Powiel szablon')).toBeTruthy();
-    expect(screen.getByText('1 ćwiczenie')).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'workoutPresetDetail.actions.start'))
+    ).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'workoutPresetDetail.actions.logPast'))
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        catalogText('pl', 'workoutPresetDetail.actions.duplicate')
+      )
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        catalogText('pl', 'workoutPresetDetail.exerciseCount_one', { count: 1 })
+      )
+    ).toBeTruthy();
     expect(screen.getByText('Push Day')).toBeTruthy();
     expect(screen.getByText('Bench Press')).toBeTruthy();
   });
@@ -210,26 +223,43 @@ describe('WorkoutPresetDetailScreen', () => {
     await act(async () => {
       await i18n.changeLanguage('pl');
     });
-    expect(screen.getByText('Rozpocznij trening')).toBeTruthy();
-    expect(screen.getByText('Powiel szablon')).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'workoutPresetDetail.actions.start'))
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        catalogText('pl', 'workoutPresetDetail.actions.duplicate')
+      )
+    ).toBeTruthy();
     expect(screen.getByText('Push Day')).toBeTruthy();
     expect(screen.getByText('Bench Press')).toBeTruthy();
   });
 
   it('uses the localized Polish copy-name contract and success presentation when duplicating', async () => {
+    const polishCopyName = catalogText(
+      'pl',
+      'workoutPresetDetail.duplicateName',
+      {
+        name: 'Push Day',
+      }
+    );
     const createPresetAsync = jest
       .fn()
-      .mockResolvedValue(buildPreset({ id: 8, name: 'Push Day (kopia)' }));
+      .mockResolvedValue(buildPreset({ id: 8, name: polishCopyName }));
     mockUseCreateWorkoutPreset.mockReturnValue({
       createPresetAsync,
       isPending: false,
     });
     await i18n.changeLanguage('pl');
     const screen = renderScreen(buildPreset());
-    fireEvent.press(screen.getByLabelText('Powiel szablon treningu'));
+    fireEvent.press(
+      screen.getByLabelText(
+        catalogText('pl', 'workoutPresetDetail.accessibility.duplicate')
+      )
+    );
     await waitFor(() =>
       expect(createPresetAsync).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'Push Day (kopia)' })
+        expect.objectContaining({ name: polishCopyName })
       )
     );
     expect(createPresetAsync.mock.calls[0][0].name).toContain('Push Day');
@@ -424,11 +454,13 @@ describe('WorkoutPresetDetailScreen', () => {
     });
     const screen = renderScreen(buildPreset());
 
-    fireEvent.press(screen.getByText('Zapisz wcześniejszy trening'));
+    fireEvent.press(
+      screen.getByText(catalogText('pl', 'workoutPresetDetail.actions.logPast'))
+    );
 
     await waitFor(() => {
       expect(alertSpy).toHaveBeenCalledWith(
-        'Niezapisany szkic',
+        catalogText('pl', 'workoutPresetDetail.draft.title'),
         expect.any(String),
         expect.any(Array)
       );
@@ -439,21 +471,34 @@ describe('WorkoutPresetDetailScreen', () => {
       onPress?: () => void;
     }[];
     expect(buttons.map((button) => button.text)).toEqual(
-      expect.arrayContaining(['Wznów szkic', 'Odrzuć i kontynuuj'])
+      expect.arrayContaining([
+        catalogText('pl', 'workoutPresetDetail.draft.resume'),
+        catalogText('pl', 'workoutPresetDetail.draft.discard'),
+      ])
     );
-    buttons.find((button) => button.text === 'Wznów szkic')?.onPress?.();
+    buttons
+      .find(
+        (button) =>
+          button.text === catalogText('pl', 'workoutPresetDetail.draft.resume')
+      )
+      ?.onPress?.();
     expect(navigation.navigate).toHaveBeenCalledWith('WorkoutAdd');
   });
 
   it.each([
-    [1, '1 ćwiczenie'],
-    [2, '2 ćwiczenia'],
-    [5, '5 ćwiczeń'],
-    [22, '22 ćwiczenia'],
-    [25, '25 ćwiczeń'],
+    [1, 'one'],
+    [2, 'few'],
+    [5, 'many'],
+    [22, 'few'],
+    [25, 'many'],
   ])(
     'renders the Polish exercise count for %i exercises',
-    async (count, expected) => {
+    async (count, form) => {
+      const expected = catalogText(
+        'pl',
+        `workoutPresetDetail.exerciseCount_${form}`,
+        { count }
+      );
       await i18n.changeLanguage('pl');
       const preset = buildPreset({
         exercises: Array.from({ length: count as number }, (_, index) => ({
@@ -465,7 +510,7 @@ describe('WorkoutPresetDetailScreen', () => {
         })),
       });
       const screen = renderScreen(preset);
-      expect(screen.getByText(expected as string)).toBeTruthy();
+      expect(screen.getByText(expected)).toBeTruthy();
     }
   );
 
