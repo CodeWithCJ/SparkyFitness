@@ -12,6 +12,7 @@ import type {
 } from '@workspace/shared';
 import { apiFetch } from './apiClient';
 import { ApiError } from './errors';
+import { getActiveServerConfig } from '../storage';
 import { AI_TIMEOUT_MS } from '../../utils/concurrency';
 
 const SERVICE = 'Lab Reports API';
@@ -42,12 +43,16 @@ export const scanLabReport = async (
   document: string,
   mimeType: string
 ): Promise<LabReportScanResponse> => {
+  // The server and account the report was picked for: every request below goes
+  // to it, even if the active server is switched while the scan runs.
+  const serverConfig = (await getActiveServerConfig()) ?? undefined;
   let started: LabReportScanJobStart;
   try {
     started = labReportScanJobStartSchema.parse(
       await apiFetch<unknown>({
         endpoint: '/api/v2/lab-reports/scan-jobs',
         serviceName: SERVICE,
+        serverConfig,
         operation: 'start lab report scan',
         method: 'POST',
         body: scanRequest(document, mimeType),
@@ -61,6 +66,7 @@ export const scanLabReport = async (
       return apiFetch<LabReportScanResponse>({
         endpoint: '/api/v2/lab-reports/scan',
         serviceName: SERVICE,
+        serverConfig,
         operation: 'scan lab report',
         method: 'POST',
         body: scanRequest(document, mimeType),
@@ -80,6 +86,7 @@ export const scanLabReport = async (
       await apiFetch<unknown>({
         endpoint: `/api/v2/lab-reports/scan-jobs/${encodeURIComponent(started.job_id)}`,
         serviceName: SERVICE,
+        serverConfig,
         operation: 'read lab report scan',
         logResponseBody: false,
       })

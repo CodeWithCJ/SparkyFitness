@@ -5,8 +5,7 @@ import { describeError } from '../../utils/errors.js';
 import { trackBackgroundWork } from '../../utils/shutdownHooks.js';
 import {
   MAX_RUNNING_SCAN_JOBS,
-  countRunningJobs,
-  createJob,
+  createJobIfRoom,
   finishJob,
   readJob,
 } from '../../models/labReportScanJobRepository.js';
@@ -171,14 +170,17 @@ const startScanJob: RequestHandler = async (req, res, next) => {
         .status(429)
         .json({ error: 'Too many lab report scans. Try again shortly.' });
     }
-    if ((await countRunningJobs(req.userId)) >= MAX_RUNNING_SCAN_JOBS) {
+    const isAdmin = await resolveIsAdmin(req.user, req.authenticatedUserId);
+    // The job is held under the signed-in account (the table is owner-only);
+    // the scan itself still reads for the profile being acted on.
+    const owner = req.authenticatedUserId ?? req.userId;
+    const jobId = await createJobIfRoom(owner, MAX_RUNNING_SCAN_JOBS);
+    if (!jobId) {
       return res
         .status(429)
         .json({ error: 'Too many lab report scans are already running.' });
     }
-    const isAdmin = await resolveIsAdmin(req.user, req.authenticatedUserId);
     const userId = req.userId;
-    const jobId = await createJob(userId);
 
     trackBackgroundWork(
       (async () => {
@@ -190,14 +192,14 @@ const startScanJob: RequestHandler = async (req, res, next) => {
             isAdmin
           );
           if (!result.success) {
-            await finishJob(userId, jobId, {
+            await finishJob(owner, jobId, {
               status: 'failed',
               httpStatus: LAB_REPORT_ERROR_HTTP_STATUS[result.category] ?? 500,
               error: result.error,
             });
             return;
           }
-          await finishJob(userId, jobId, {
+          await finishJob(owner, jobId, {
             status: 'done',
             report: {
               lab_name: result.report.lab_name,
@@ -211,7 +213,7 @@ const startScanJob: RequestHandler = async (req, res, next) => {
             '[LAB SCAN] Background scan failed:',
             describeError(error)
           );
-          await finishJob(userId, jobId, {
+          await finishJob(owner, jobId, {
             status: 'failed',
             httpStatus: 500,
             error: 'The scan failed.',
@@ -232,7 +234,7 @@ const readScanJob: RequestHandler = async (req, res, next) => {
     if (!z.string().uuid().safeParse(jobId).success) {
       return res.status(404).json({ error: 'Scan not found.' });
     }
-    const job = await readJob(req.userId, jobId);
+    const job = await readJob(req.authenticatedUserId ?? req.userId, jobId);
     if (!job) return res.status(404).json({ error: 'Scan not found.' });
     res.json(job);
   } catch (error) {

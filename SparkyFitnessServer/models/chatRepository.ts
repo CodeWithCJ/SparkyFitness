@@ -944,8 +944,9 @@ async function upsertGlobalAiServiceSetting(
           chat_tool_profile = COALESCE($10, chat_tool_profile),
           reasoning_effort = COALESCE($11, reasoning_effort),
           supports_audio_input = COALESCE($12, supports_audio_input),
+          request_timeout_seconds = CASE WHEN $13::boolean THEN $14 ELSE request_timeout_seconds END,
           updated_at = now()
-        WHERE id = $13 AND is_public = TRUE RETURNING *`,
+        WHERE id = $15 AND is_public = TRUE RETURNING *`,
         [
           settingData.service_name,
           settingData.service_type,
@@ -971,8 +972,8 @@ async function upsertGlobalAiServiceSetting(
         `INSERT INTO ai_service_settings (
           user_id, is_public, service_name, service_type, custom_url, system_prompt,
           is_active, model_name, encrypted_api_key, api_key_iv, api_key_tag,
-          chat_tool_profile, reasoning_effort, supports_audio_input, created_at, updated_at
-        ) VALUES (NULL, TRUE, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now(), now()) RETURNING *`,
+          chat_tool_profile, reasoning_effort, supports_audio_input, request_timeout_seconds, created_at, updated_at
+        ) VALUES (NULL, TRUE, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now(), now()) RETURNING *`,
         [
           settingData.service_name,
           settingData.service_type,

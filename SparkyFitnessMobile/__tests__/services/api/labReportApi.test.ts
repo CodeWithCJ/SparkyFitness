@@ -2,6 +2,9 @@ import { scanLabReport } from '../../../src/services/api/labReportApi';
 import { apiFetch } from '../../../src/services/api/apiClient';
 import { ApiError } from '../../../src/services/api/errors';
 
+jest.mock('../../../src/services/storage', () => ({
+  getActiveServerConfig: jest.fn(async () => ({ id: 'server-a' })),
+}));
 jest.mock('../../../src/services/api/apiClient', () => ({
   apiFetch: jest.fn(),
 }));
@@ -61,4 +64,29 @@ it('uses the single long request on a server without job routes', async () => {
   expect(mockApiFetch.mock.calls[1]![0].endpoint).toBe(
     '/api/v2/lab-reports/scan'
   );
+});
+
+it('sends every request to the server the scan started on', async () => {
+  mockApiFetch
+    .mockResolvedValueOnce({ job_id: JOB })
+    .mockResolvedValueOnce({ status: 'done', report });
+
+  const promise = scanLabReport('doc', 'application/pdf');
+  await jest.advanceTimersByTimeAsync(20_000);
+  await promise;
+
+  for (const call of mockApiFetch.mock.calls) {
+    expect(call[0].serverConfig).toEqual({ id: 'server-a' });
+  }
+});
+
+it('keeps the fallback on the original server too', async () => {
+  mockApiFetch
+    .mockRejectedValueOnce(new ApiError('not found', 404))
+    .mockResolvedValueOnce({ report });
+
+  await scanLabReport('doc', 'application/pdf');
+  expect(mockApiFetch.mock.calls[1]![0].serverConfig).toEqual({
+    id: 'server-a',
+  });
 });

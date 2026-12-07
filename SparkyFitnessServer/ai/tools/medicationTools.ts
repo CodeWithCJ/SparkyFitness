@@ -5,6 +5,8 @@ import medicationRepository from '../../models/medicationRepository.js';
 import medicationEntryRepository from '../../models/medicationEntryRepository.js';
 import { MedicationEntryReferenceError } from '../../utils/medicationEntryErrors.js';
 import injectionRepository from '../../models/injectionRepository.js';
+import { actorUserIdFor } from '../../db/poolManager.js';
+import { stripNutritionWritesWithoutDiaryAccess } from '../../utils/supplementNutritionAccess.js';
 import { ERRORS, formatZodError } from './errors.js';
 import { dayString, formatConfirmation, formatList } from './formatting.js';
 import { normalizeActionArgs } from './dates.js';
@@ -487,18 +489,34 @@ Actions:
               );
             }
             case 'create_medication': {
+              // Nutrition fields need diary access, as on the REST route.
+              const nutritionFields = {
+                nutrients: args.nutrients,
+                is_supplement: args.is_supplement,
+                dose_amount: args.dose_amount,
+              };
+              await stripNutritionWritesWithoutDiaryAccess(nutritionFields, {
+                accountId: userId,
+                actorId: actorUserIdFor(userId),
+                keepSupplementFlag: true,
+                targetIsSupplement: async () => false,
+              });
               const med: MedicationMutationRow =
                 await medicationRepository.createMedication(userId, {
                   name: args.name!,
                   strength_value: args.strength_value ?? undefined,
                   strength_unit: args.strength_unit ?? undefined,
-                  dose_amount: args.dose_amount ?? undefined,
+                  dose_amount:
+                    (nutritionFields.dose_amount as
+                      number | null | undefined) ?? undefined,
                   dose_unit: args.dose_unit ?? undefined,
                   type_id: args.type_id ?? undefined,
                   reason_text: args.reason_text ?? undefined,
                   is_glp1: args.is_glp1,
-                  is_supplement: args.is_supplement,
-                  nutrients: args.nutrients,
+                  is_supplement: nutritionFields.is_supplement as
+                    boolean | undefined,
+                  nutrients: nutritionFields.nutrients as
+                    MedicationNutrients | undefined,
                   is_active: args.is_active,
                   notes: args.notes ?? undefined,
                 });
@@ -511,6 +529,25 @@ Actions:
               );
             }
             case 'update_medication': {
+              const nutritionFields = {
+                nutrients: args.nutrients,
+                is_supplement: args.is_supplement,
+                dose_amount: args.dose_amount,
+              };
+              await stripNutritionWritesWithoutDiaryAccess(nutritionFields, {
+                accountId: userId,
+                actorId: actorUserIdFor(userId),
+                keepSupplementFlag: false,
+                targetIsSupplement: async () =>
+                  Boolean(
+                    (
+                      (await medicationRepository.getMedicationById(
+                        userId,
+                        args.medication_id
+                      )) as { is_supplement?: boolean } | null
+                    )?.is_supplement
+                  ),
+              });
               const med: MedicationMutationRow | null =
                 await medicationRepository.updateMedication(
                   userId,
@@ -519,13 +556,16 @@ Actions:
                     name: args.name ?? undefined,
                     strength_value: args.strength_value,
                     strength_unit: args.strength_unit,
-                    dose_amount: args.dose_amount,
+                    dose_amount: nutritionFields.dose_amount as
+                      number | null | undefined,
                     dose_unit: args.dose_unit,
                     type_id: args.type_id,
                     reason_text: args.reason_text,
                     is_glp1: args.is_glp1,
-                    is_supplement: args.is_supplement,
-                    nutrients: args.nutrients,
+                    is_supplement: nutritionFields.is_supplement as
+                      boolean | undefined,
+                    nutrients: nutritionFields.nutrients as
+                      MedicationNutrients | undefined,
                     is_active: args.is_active,
                     notes: args.notes,
                   }

@@ -4,28 +4,43 @@ import type { LabReportScanJobStatus } from '@workspace/shared';
 /** The most scans one person may have running at once. */
 export const MAX_RUNNING_SCAN_JOBS = 3;
 
-export async function countRunningJobs(userId: string): Promise<number> {
-  const client = await getClient(userId);
+/**
+ * Starts a job for `ownerId` unless they already have `max` running; null then.
+ * The count and the insert are one transaction under a per-person lock, so a
+ * burst of requests cannot all pass the check, and every row still marked
+ * running counts, whatever its expiry, until it finishes or is swept.
+ * `ownerId` is the signed-in account: the owner-only policy checks it, and a
+ * family member's scan is held under whoever asked for it.
+ */
+export async function createJobIfRoom(
+  ownerId: string,
+  max: number
+): Promise<string | null> {
+  const client = await getClient(ownerId);
   try {
-    const result = await client.query(
+    await client.query('BEGIN');
+    await client.query(
+      'SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))',
+      [`lab_scan_jobs:${ownerId}`]
+    );
+    const running = await client.query(
       `SELECT COUNT(*)::int AS n FROM lab_report_scan_jobs
-        WHERE user_id = $1 AND status = 'running' AND expires_at > now()`,
-      [userId]
+        WHERE user_id = $1 AND status = 'running'`,
+      [ownerId]
     );
-    return result.rows[0].n as number;
-  } finally {
-    client.release();
-  }
-}
-
-export async function createJob(userId: string): Promise<string> {
-  const client = await getClient(userId);
-  try {
-    const result = await client.query(
+    if ((running.rows[0].n as number) >= max) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+    const inserted = await client.query(
       'INSERT INTO lab_report_scan_jobs (user_id) VALUES ($1) RETURNING id',
-      [userId]
+      [ownerId]
     );
-    return result.rows[0].id as string;
+    await client.query('COMMIT');
+    return inserted.rows[0].id as string;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
   } finally {
     client.release();
   }

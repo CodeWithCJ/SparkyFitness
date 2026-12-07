@@ -4,6 +4,7 @@ import medicationRepository from '../models/medicationRepository.js';
 import medicationEntryRepository from '../models/medicationEntryRepository.js';
 import { MedicationEntryReferenceError } from '../utils/medicationEntryErrors.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
+import { canAccessUserData } from '../utils/permissionUtils.js';
 
 vi.mock('../models/medicationRepository', () => ({
   default: {
@@ -33,6 +34,12 @@ vi.mock('../models/injectionRepository', () => ({
 vi.mock('../config/logging', () => ({
   log: vi.fn(),
 }));
+vi.mock('../utils/permissionUtils.js', () => ({
+  canAccessUserData: vi.fn(async () => true),
+}));
+vi.mock('../db/poolManager.js', () => ({
+  actorUserIdFor: (userId: string) => userId,
+}));
 
 const opts = toolOpts;
 const MED_ID = '123e4567-e89b-12d3-a456-426614174000';
@@ -44,7 +51,101 @@ let tools: ReturnType<typeof buildMedicationTools>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(canAccessUserData).mockResolvedValue(true);
   tools = buildMedicationTools('user-1', 'UTC');
+});
+
+describe('sparky_manage_medications nutrition writes need diary access', () => {
+  beforeEach(() => {
+    vi.mocked(canAccessUserData).mockResolvedValue(false);
+  });
+
+  it('create_medication drops the nutrients and dose of a supplement but keeps the rest', async () => {
+    vi.mocked(medicationRepository.createMedication).mockResolvedValue({
+      id: MED_ID,
+      display_name: null,
+      name: 'Multivitamin',
+      strength_value: null,
+      strength_unit: null,
+      is_active: true,
+    });
+
+    await tools.sparky_manage_medications.execute!(
+      {
+        action: 'create_medication',
+        name: 'Multivitamin',
+        is_supplement: true,
+        dose_amount: 2,
+        nutrients: { vitamin_c: 90 },
+        notes: 'with food',
+      },
+      opts
+    );
+
+    const sent = vi.mocked(medicationRepository.createMedication).mock
+      .calls[0]![1] as Record<string, unknown>;
+    expect(sent['nutrients']).toBeUndefined();
+    expect(sent['dose_amount']).toBeUndefined();
+    expect(sent['is_supplement']).toBe(true);
+    expect(sent['notes']).toBe('with food');
+  });
+
+  it('update_medication drops the nutrients, flag and dose of a supplement', async () => {
+    vi.mocked(medicationRepository.getMedicationById).mockResolvedValue({
+      id: MED_ID,
+      is_supplement: true,
+    } as never);
+    vi.mocked(medicationRepository.updateMedication).mockResolvedValue({
+      id: MED_ID,
+      display_name: null,
+      name: 'Multivitamin',
+      strength_value: null,
+      strength_unit: null,
+      is_active: true,
+    });
+
+    await tools.sparky_manage_medications.execute!(
+      {
+        action: 'update_medication',
+        medication_id: MED_ID,
+        nutrients: { vitamin_c: 90 },
+        dose_amount: 3,
+        notes: 'new note',
+      },
+      opts
+    );
+
+    const sent = vi.mocked(medicationRepository.updateMedication).mock
+      .calls[0]![2] as Record<string, unknown>;
+    expect(sent['nutrients']).toBeUndefined();
+    expect(sent['dose_amount']).toBeUndefined();
+    expect(sent['notes']).toBe('new note');
+  });
+
+  it('lets someone with diary access (the owner) write them', async () => {
+    vi.mocked(canAccessUserData).mockResolvedValue(true);
+    vi.mocked(medicationRepository.createMedication).mockResolvedValue({
+      id: MED_ID,
+      display_name: null,
+      name: 'Multivitamin',
+      strength_value: null,
+      strength_unit: null,
+      is_active: true,
+    });
+    await tools.sparky_manage_medications.execute!(
+      {
+        action: 'create_medication',
+        name: 'Multivitamin',
+        is_supplement: true,
+        nutrients: { vitamin_c: 90 },
+      },
+      opts
+    );
+    expect(medicationRepository.createMedication).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({ nutrients: { vitamin_c: 90 } })
+    );
+  });
 });
 
 describe('sparky_manage_medications supplement nutrients', () => {

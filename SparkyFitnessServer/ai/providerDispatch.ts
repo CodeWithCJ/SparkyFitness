@@ -14,6 +14,7 @@ import {
 import {
   createGuardedDispatcher,
   createGuardedFetch,
+  createGuardedFetchWithWait,
   forNativeFetch,
   assertOutboundUrlShapeAndLiteralAllowed,
   getOutboundUrlBlockedError,
@@ -115,6 +116,8 @@ export type DispatchResult =
     };
 
 const DEFAULT_TIMEOUT_MS = 90_000;
+/** What undici waits for response headers and body chunks unless told otherwise. */
+const UNDICI_DEFAULT_WAIT_MS = 300_000;
 // Ollama and models using a custom URL are nearly always local, where the first
 // request often triggers a cold start: loading a multi-billion-parameter model
 // can take minutes on modest hardware, before inference begins. 120s was short
@@ -1217,9 +1220,43 @@ async function performFetch(
   timeoutMs: number,
   networkPolicy?: AiNetworkPolicy
 ): Promise<HttpOutcome> {
-  let response: Response | undefined;
-  const fetchImpl = networkPolicy ? createGuardedFetch(networkPolicy) : fetch;
+  // undici waits at most 300 s for response headers and between body chunks,
+  // whatever the abort signal says, so a longer allowance needs a dispatcher
+  // with its own waits (one request's worth of connections, closed after).
+  const longWait = timeoutMs > UNDICI_DEFAULT_WAIT_MS;
+  const ownGuarded =
+    networkPolicy && longWait
+      ? createGuardedFetchWithWait(networkPolicy, timeoutMs)
+      : null;
+  const ownAgent =
+    !networkPolicy && longWait
+      ? new Agent({ headersTimeout: timeoutMs, bodyTimeout: timeoutMs })
+      : null;
+  const fetchImpl: typeof fetch = ownGuarded
+    ? ownGuarded.fetch
+    : ownAgent
+      ? (((input: RequestInfo | URL, init?: RequestInit) =>
+          fetch(input, {
+            ...init,
+            dispatcher: forNativeFetch(ownAgent),
+          } as RequestInit & { dispatcher: unknown })) as typeof fetch)
+      : networkPolicy
+        ? createGuardedFetch(networkPolicy)
+        : fetch;
+  try {
+    return await performFetchWith(fetchImpl, built, timeoutMs);
+  } finally {
+    ownGuarded?.close();
+    void ownAgent?.destroy();
+  }
+}
 
+async function performFetchWith(
+  fetchImpl: typeof fetch,
+  built: BuiltRequest,
+  timeoutMs: number
+): Promise<HttpOutcome> {
+  let response: Response | undefined;
   for (let attempt = 0; attempt <= MAX_FETCH_RETRIES; attempt++) {
     try {
       response = await fetchImpl(built.url, {

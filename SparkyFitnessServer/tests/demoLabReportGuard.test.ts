@@ -40,6 +40,19 @@ describe('demo account and the AI document routes', () => {
     return { status, json, next };
   };
 
+  it.each(['/scan-jobs', '/scan-jobs/'])(
+    'refuses starting a scan job at %s too',
+    (path) => {
+      const { next, status } = run(
+        'demo@example.test',
+        path,
+        '/api/v2/lab-reports'
+      );
+      expect(next).not.toHaveBeenCalled();
+      expect(status).toHaveBeenCalledWith(403);
+    }
+  );
+
   it('refuses the scan, which sends the document to the operator’s AI provider', () => {
     const { status, json, next } = run(
       'demo@example.test',
