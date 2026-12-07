@@ -458,7 +458,7 @@ describe('Fasting Routes', () => {
     });
 
     it.each([
-      ['a different fast that starts nearby', 'COMPLETED', 200],
+      ['a different fast that starts nearby', 'COMPLETED', 409],
       ['a cancelled fast', 'CANCELLED', 409],
     ])('does not write the answers on %s', async (_name, status, code) => {
       // @ts-expect-error TS(2339)
@@ -480,6 +480,28 @@ describe('Fasting Routes', () => {
         .expect(code);
 
       expect(fastingRepository.updateFast).not.toHaveBeenCalled();
+    });
+
+    it('logs no mood for a cancelled fast it refuses to end', async () => {
+      // @ts-expect-error TS(2339)
+      fastingAutoCalculationService.getCurrentAutoFast.mockResolvedValue({
+        start_time: '2026-07-18T00:00:00.000Z',
+      });
+      // @ts-expect-error TS(2339)
+      fastingRepository.createCompletedFast.mockResolvedValueOnce(null);
+      // @ts-expect-error TS(2339)
+      fastingRepository.findFastNearStartTime.mockResolvedValueOnce({
+        id: 'cancelled-fast',
+        status: 'CANCELLED',
+        start_time: '2026-07-18T00:00:00.000Z',
+      });
+
+      await request(app)
+        .post('/fasting/end')
+        .send({ id: 'auto-current', end_time: endTime, mood: { value: 50 } })
+        .expect(409);
+
+      expect(moodRepository.createCheckin).not.toHaveBeenCalled();
     });
 
     it('logs no second mood when the auto-calculated fast and its check-in are already recorded', async () => {

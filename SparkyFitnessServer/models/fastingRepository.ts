@@ -191,6 +191,33 @@ async function createManualFast(
   }
 }
 
+/**
+ * Whether a fast that was not cancelled shares any time with [start, end). An
+ * active one counts as running on without end. Periods that only touch do not.
+ */
+async function hasOverlappingFast(
+  userId: string,
+  startTime: string | Date,
+  endTime: string | Date,
+  dbClient?: PoolClient
+): Promise<boolean> {
+  const client = dbClient ?? (await getClient(userId));
+  try {
+    const result = await client.query(
+      `SELECT 1 FROM fasting_logs
+       WHERE user_id = $1
+         AND status <> 'CANCELLED'
+         AND start_time < $3::timestamptz
+         AND COALESCE(end_time, 'infinity'::timestamptz) > $2::timestamptz
+       LIMIT 1`,
+      [userId, startTime, endTime]
+    );
+    return result.rows.length > 0;
+  } finally {
+    if (!dbClient) client.release();
+  }
+}
+
 async function findFastNearStartTime(
   userId: string,
   startTime: string | Date,
@@ -485,7 +512,7 @@ export { FASTING_LOG_CLIENT_ID_INDEX };
 export { findFastingLogByClientId };
 export { createCompletedFast };
 export { createManualFast };
-export { findFastNearStartTime };
+export { findFastNearStartTime, hasOverlappingFast };
 export { endFast };
 export { getFastingById };
 export { getCurrentFast };
@@ -502,6 +529,7 @@ export default {
   createCompletedFast,
   createManualFast,
   findFastNearStartTime,
+  hasOverlappingFast,
   endFast,
   getFastingById,
   getCurrentFast,

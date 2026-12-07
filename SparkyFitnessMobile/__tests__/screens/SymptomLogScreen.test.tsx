@@ -555,6 +555,28 @@ describe('SymptomLogScreen Bristol type and quick-log time', () => {
     expect(body.entry_date).toEqual(expect.any(String));
   });
 
+  it('saves an untouched quick log for another day at the midday it shows', async () => {
+    const screen = render(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <SymptomLogScreen
+          navigation={mockNavigation}
+          route={{
+            key: 'SymptomLog',
+            name: 'SymptomLog',
+            params: { date: '2020-03-05' },
+          }}
+        />
+      </SafeAreaProvider>
+    );
+    fireEvent.press(screen.getByText('Headache'));
+    fireEvent(screen.getByRole('switch'), 'valueChange', false);
+    await save(screen);
+
+    const body = logMutateAsync.mock.calls[0][0];
+    expect(body.entry_date).toBe('2020-03-05');
+    expect(body.logged_at).toBe(new Date('2020-03-05T12:00:00').toISOString());
+  });
+
   it('logs a quick symptom at a picked date and time and lets the server pick the day', async () => {
     const screen = renderScreen();
     fireEvent.press(screen.getByText('Headache'));

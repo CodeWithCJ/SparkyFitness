@@ -427,8 +427,35 @@ router.post('/end', async (req, res) => {
             durationMinutes,
             fastingType
           );
-      // A retried end finds the fast already recorded (null); the mood write
-      // is keyed on the end time, so it is still made once and only once.
+      // Nothing was inserted: find the fast that stood in the way, and refuse
+      // before anything is written if the request cannot be honoured.
+      const existing = completed
+        ? null
+        : await fastingRepository.findFastNearStartTime(
+            userId,
+            new Date(startUsed),
+            60
+          );
+      if (existing?.status === 'CANCELLED') {
+        return res
+          .status(409)
+          .json({ error: 'This fast was cancelled and cannot be ended.' });
+      }
+      // Answers belong to this fast only: another one that merely starts nearby
+      // is not overwritten, and the person is told they were not saved.
+      const sameFast =
+        existing !== null &&
+        existing !== undefined &&
+        Math.abs(new Date(existing.start_time).getTime() - startTimeMs) <=
+          60_000;
+      if (existing?.status === 'COMPLETED' && outcomeFields && !sameFast) {
+        return res.status(409).json({
+          error:
+            'Another fast already covers this time, so these answers were not saved.',
+        });
+      }
+      // A retried end finds the fast already recorded; the mood write is keyed
+      // on the end time, so it is still made once and only once.
       await saveFastingMoodCheckin(
         userId,
         storedMoodValue,
@@ -436,47 +463,31 @@ router.post('/end', async (req, res) => {
         end_time
       );
       let resultFast = completed;
-      if (!resultFast) {
-        const existing = await fastingRepository.findFastNearStartTime(
-          userId,
-          new Date(startUsed),
-          60
-        );
-        if (existing) {
-          if (existing.status === 'ACTIVE') {
-            resultFast = await fastingRepository.endFast(
+      if (!resultFast && existing) {
+        if (existing.status === 'ACTIVE') {
+          resultFast = await fastingRepository.endFast(
+            existing.id,
+            userId,
+            end_time,
+            durationMinutes,
+            undefined,
+            undefined,
+            outcomeFields
+          );
+        } else {
+          // Already completed (auto-calculation may have ended it first): keep
+          // its synced times, but do not lose the answers just given.
+          if (outcomeFields) {
+            await fastingRepository.updateFast(
               existing.id,
               userId,
-              end_time,
-              durationMinutes,
-              undefined,
-              undefined,
               outcomeFields
             );
-          } else if (existing.status === 'CANCELLED') {
-            return res
-              .status(409)
-              .json({ error: 'This fast was cancelled and cannot be ended.' });
-          } else {
-            // Already completed (auto-calculation may have ended it first): keep
-            // its synced times, but do not lose the answers just given. Only for
-            // the same fast: another one that merely starts nearby is not
-            // overwritten.
-            const sameFast =
-              Math.abs(new Date(existing.start_time).getTime() - startTimeMs) <=
-              60_000;
-            if (outcomeFields && sameFast) {
-              await fastingRepository.updateFast(
-                existing.id,
-                userId,
-                outcomeFields
-              );
-            }
-            resultFast = await fastingRepository.getFastingById(
-              existing.id,
-              userId
-            );
           }
+          resultFast = await fastingRepository.getFastingById(
+            existing.id,
+            userId
+          );
         }
       }
       return res.json(resultFast);

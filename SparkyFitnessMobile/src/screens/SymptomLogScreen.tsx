@@ -207,8 +207,12 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
   // The Bristol scale belongs to bowel symptoms (the same sections rule as the
   // web). An entry that already holds a type keeps showing it.
   const showBristol =
-    (selectedChoice ?? choices.find(matchesChoice))?.sections.bristol ===
-      true || bristolType !== null;
+    (
+      selectedChoice ??
+      // By id first: a renamed definition no longer matches the stored name.
+      choices.find((c) => symptomId != null && c.definitionId === symptomId) ??
+      choices.find(matchesChoice)
+    )?.sections.bristol === true || bristolType !== null;
 
   const getImpactLabel = (imp: SymptomImpact) => {
     switch (imp) {
@@ -248,10 +252,18 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
     applyWhen(new Date(Date.now() - minutesBack * 60 * 1000));
   };
 
+  // The sheets report Done even when nothing moved; keeping the same minute
+  // keeps the stored seconds, so saving does not shift the moment.
+  const sameMinute = (a: Date, b: Date) =>
+    Math.floor(a.getTime() / 60000) === Math.floor(b.getTime() / 60000);
+  const shownMoment = () =>
+    new Date(whenIso ?? (isEpisodic ? openedAt : quickLogFallback));
+
   const handlePickStartDate = (day: string) => {
     const [year, month, dayOfMonth] = day.split('-').map(Number);
     const d = new Date(whenIso ?? (isEpisodic ? openedAt : quickLogFallback));
     d.setFullYear(year, month - 1, dayOfMonth);
+    if (sameMinute(d, shownMoment())) return;
     applyWhen(d);
   };
 
@@ -259,6 +271,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
     const [hours, minutes] = time.split(':').map(Number);
     const d = new Date(whenIso ?? (isEpisodic ? openedAt : quickLogFallback));
     d.setHours(hours, minutes, 0, 0);
+    if (sameMinute(d, shownMoment())) return;
     applyWhen(d);
   };
 
@@ -373,7 +386,13 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
           : !isEpisodic && loggedAt && loggedAt !== existingEntry?.logged_at
             ? undefined
             : effectiveDate,
-      ...(!isEpisodic && loggedAt ? { logged_at: loggedAt } : {}),
+      // A new quick log left alone on another diary day is saved at the midday
+      // the form shows. On today the server stamps the save time.
+      ...(!isEpisodic && loggedAt
+        ? { logged_at: loggedAt }
+        : !isEpisodic && !existingEntry && targetDate !== openedOn
+          ? { logged_at: new Date(quickLogFallback).toISOString() }
+          : {}),
       bristol_type: showBristol ? bristolType : null,
       started_at: isEpisodic
         ? startedAt || new Date(openedAt).toISOString()
