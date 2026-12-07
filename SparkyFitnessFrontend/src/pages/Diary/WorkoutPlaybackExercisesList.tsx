@@ -5,6 +5,7 @@ import {
   DEFAULT_DROP_SET_COUNT,
   DEFAULT_DROP_SET_PERCENT,
   findDropSetBaseIndex,
+  gymMachineTitle,
   usesBarbell,
 } from '@workspace/shared';
 import type { WeightUnit } from '@/contexts/PreferencesContext';
@@ -138,6 +139,18 @@ const WorkoutPlaybackExercisesList = ({
                   <h3 className="truncate text-sm font-medium">
                     {exercise.exercise_name}
                   </h3>
+                  {exercise.machine && (
+                    <p
+                      className="truncate text-xs text-muted-foreground"
+                      data-testid="playback-exercise-machine"
+                      title={exercise.machine.notes ?? undefined}
+                    >
+                      {gymMachineTitle(exercise.machine)}
+                      {exercise.machine.notes
+                        ? ` · ${exercise.machine.notes}`
+                        : ''}
+                    </p>
+                  )}
                   <p className="text-[11px] text-muted-foreground">
                     {t(
                       'exercise.workoutPlaybackPage.sets',

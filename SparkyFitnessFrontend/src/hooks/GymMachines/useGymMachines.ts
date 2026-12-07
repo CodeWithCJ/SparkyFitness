@@ -1,0 +1,87 @@
+import { useCallback } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import i18n from 'i18next';
+import type {
+  CreateGymMachineBody,
+  UpdateGymMachineBody,
+} from '@workspace/shared';
+import {
+  createGymMachine,
+  deleteGymMachine,
+  fetchGymMachines,
+  updateGymMachine,
+} from '@/api/GymMachines/gymMachineService';
+import { gymMachineKeys } from '@/api/keys/gymMachines';
+import { presetKeys } from '@/api/keys/exercises';
+
+export const useGymMachines = (options?: { enabled?: boolean }) =>
+  useQuery({
+    queryKey: gymMachineKeys.lists(),
+    queryFn: fetchGymMachines,
+    enabled: options?.enabled ?? true,
+    meta: {
+      errorMessage: i18n.t('machines.failedToLoad', 'Failed to load machines.'),
+    },
+  });
+
+/**
+ * Cancels machine list reads still in flight, so the next read starts fresh.
+ * `refetch` alone joins a running read while nothing is cached yet.
+ */
+export const useCancelGymMachineListReads = () => {
+  const queryClient = useQueryClient();
+  return useCallback(
+    () => queryClient.cancelQueries({ queryKey: gymMachineKeys.lists() }),
+    [queryClient]
+  );
+};
+
+export const useCreateGymMachineMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: CreateGymMachineBody) => createGymMachine(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: gymMachineKeys.all });
+    },
+    meta: {
+      successMessage: i18n.t('machines.added', 'Machine added.'),
+      errorMessage: i18n.t('machines.failedToSave', 'Failed to save machine.'),
+    },
+  });
+};
+
+export const useUpdateGymMachineMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: UpdateGymMachineBody }) =>
+      updateGymMachine(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: gymMachineKeys.all });
+      // Presets carry the machine's name and settings.
+      queryClient.invalidateQueries({ queryKey: presetKeys.all });
+    },
+    meta: {
+      successMessage: i18n.t('machines.updated', 'Machine updated.'),
+      errorMessage: i18n.t('machines.failedToSave', 'Failed to save machine.'),
+    },
+  });
+};
+
+export const useDeleteGymMachineMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteGymMachine(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: gymMachineKeys.all });
+      // Linked preset exercises lose the link.
+      queryClient.invalidateQueries({ queryKey: presetKeys.all });
+    },
+    meta: {
+      successMessage: i18n.t('machines.deleted', 'Machine deleted.'),
+      errorMessage: i18n.t(
+        'machines.failedToDelete',
+        'Failed to delete machine.'
+      ),
+    },
+  });
+};

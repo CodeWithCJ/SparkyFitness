@@ -9,6 +9,7 @@ import {
   DEFAULT_AMRAP_BONUS_MULTIPLIER,
   DEFAULT_DELOAD_PERCENT,
   decideAdaptiveAdjustment,
+  gymMachineTitle,
   shouldSuggestVariation,
   todayInZone,
   type AdaptiveReason,
@@ -136,6 +137,11 @@ type WorkoutPresetExerciseRow = {
   deload_percent?: number | null;
   amrap_bonus_reps?: number | null;
   amrap_bonus_multiplier?: number | null;
+  machine?: {
+    name: string;
+    label: string | null;
+    notes: string | null;
+  } | null;
   sets?: WorkoutPresetSetRow[] | null;
 };
 
@@ -1947,6 +1953,12 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                   if (progression) text += `   progression: ${progression}\n`;
                   if (ex.equipment_brand) {
                     text += `   equipment_brand: ${ex.equipment_brand}\n`;
+                  }
+                  if (ex.machine) {
+                    text += `   machine: ${gymMachineTitle(ex.machine)}\n`;
+                    if (ex.machine.notes) {
+                      text += `   machine settings: ${ex.machine.notes}\n`;
+                    }
                   }
                   if (ex.ramp_increment) {
                     text += `   ramp_increment: ${ex.ramp_increment > 0 ? '+' : ''}${ex.ramp_increment}kg per working set\n`;

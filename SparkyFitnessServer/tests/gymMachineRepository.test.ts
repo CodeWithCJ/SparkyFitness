@@ -1,0 +1,111 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PoolClient } from 'pg';
+import { getClient } from '../db/poolManager.js';
+import {
+  createGymMachine,
+  deleteGymMachine,
+  getGymMachines,
+  updateGymMachine,
+} from '../models/gymMachineRepository.js';
+
+vi.mock('../db/poolManager.js', () => ({ getClient: vi.fn() }));
+
+const row = {
+  id: 'machine-1',
+  user_id: 'user-1',
+  name: 'Chest press',
+  label: 'R04',
+  brand: null,
+  notes: 'Seat 4',
+  preset_count: '2',
+  created_at: '2026-12-01T00:00:00Z',
+  updated_at: '2026-12-02T00:00:00Z',
+};
+const query = vi.fn(async (_sql: string, _params?: unknown[]) => ({
+  rows: [row],
+  rowCount: 1,
+}));
+const release = vi.fn();
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  query.mockResolvedValue({ rows: [row], rowCount: 1 });
+  vi.mocked(getClient).mockResolvedValue({
+    query,
+    release,
+  } as unknown as PoolClient);
+});
+
+describe('gymMachineRepository', () => {
+  it('maps rows and runs under the acting user', async () => {
+    const machines = await getGymMachines('user-1', 'delegate-1');
+    expect(getClient).toHaveBeenCalledWith('user-1', 'delegate-1');
+    expect(machines).toEqual([
+      {
+        id: 'machine-1',
+        user_id: 'user-1',
+        name: 'Chest press',
+        label: 'R04',
+        brand: null,
+        notes: 'Seat 4',
+        preset_count: 2,
+        created_at: '2026-12-01T00:00:00.000Z',
+        updated_at: '2026-12-02T00:00:00.000Z',
+      },
+    ]);
+    expect(query.mock.calls[0][1]).toEqual(['user-1']);
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it('records who created the machine', async () => {
+    await createGymMachine(
+      'user-1',
+      { name: 'Chest press', label: 'R04' },
+      'delegate-1'
+    );
+    expect(query.mock.calls[0][0]).toContain('INSERT INTO gym_machines');
+    expect(query.mock.calls[0][1]).toEqual([
+      'user-1',
+      'Chest press',
+      'R04',
+      null,
+      null,
+      'delegate-1',
+    ]);
+    // One statement: the INSERT returns the machine, no second lookup.
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][0]).toContain('RETURNING');
+  });
+
+  it('changes only the fields given and lets null clear one', async () => {
+    await updateGymMachine('user-1', 'machine-1', { label: null });
+    const params = query.mock.calls[0][1];
+    expect(params).toEqual([
+      'machine-1',
+      'user-1',
+      false,
+      null,
+      true,
+      null,
+      false,
+      null,
+      false,
+      null,
+      'user-1',
+    ]);
+  });
+
+  it('returns null when the machine to update is not found', async () => {
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    await expect(
+      updateGymMachine('user-1', 'machine-1', { name: 'X' })
+    ).resolves.toBeNull();
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports whether a machine was deleted', async () => {
+    await expect(deleteGymMachine('user-1', 'machine-1')).resolves.toBe(true);
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    await expect(deleteGymMachine('user-1', 'machine-1')).resolves.toBe(false);
+  });
+});
