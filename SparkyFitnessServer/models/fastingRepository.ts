@@ -325,8 +325,17 @@ async function getFastingHistory(userId: any, limit = 50, offset = 0) {
     client.release();
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function updateFast(id: any, userId: any, updates: any) {
+/** The columns a fast update may change; only the keys present are written. */
+export interface FastUpdate extends FastingOutcomeFields {
+  start_time?: Date | string;
+  target_end_time?: Date | string | null;
+  end_time?: Date | string | null;
+  duration_minutes?: number | null;
+  status?: string;
+  fasting_type?: string | null;
+}
+
+async function updateFast(id: string, userId: string, updates: FastUpdate) {
   const client = await getClient(userId);
   try {
     const {
