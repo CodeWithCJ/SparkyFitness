@@ -6,11 +6,14 @@ import {
   cs,
   da,
   de,
+  el,
   enUS,
   es,
+  faIR,
   fi,
   fr,
   he,
+  hr,
   hu,
   id,
   it,
@@ -27,6 +30,7 @@ import {
   ru,
   sk,
   sl,
+  sr,
   sv,
   ta,
   te,
@@ -45,11 +49,14 @@ const dateLocales: Record<string, Locale> = {
   cs,
   da,
   de,
+  el,
   en: enUS,
   es,
+  fa: faIR,
   fi,
   fr,
   he,
+  hr,
   hu,
   id,
   it,
@@ -66,6 +73,7 @@ const dateLocales: Record<string, Locale> = {
   ru,
   sk,
   sl,
+  sr,
   sv,
   ta,
   te,
@@ -93,11 +101,15 @@ const languageDisplayNames: Record<string, string> = {
   cs: 'Čeština',
   da: 'Dansk',
   de: 'Deutsch',
+  el: 'Ελληνικά',
   en: 'English',
   es: 'Español',
+  fa: 'فارسی',
   fi: 'Suomi',
   fr: 'Français',
+  guz: 'Ekegusii',
   he: 'עברית',
+  hr: 'Hrvatski',
   hu: 'Magyar',
   id: 'Bahasa Indonesia',
   it: 'Italiano',
@@ -114,6 +126,7 @@ const languageDisplayNames: Record<string, string> = {
   ru: 'Русский',
   sk: 'Slovenčina',
   sl: 'Slovenščina',
+  sr: 'Српски',
   sv: 'Svenska',
   ta: 'தமிழ்',
   te: 'తెలుగు',
@@ -125,11 +138,94 @@ const languageDisplayNames: Record<string, string> = {
   'zh-Hant': '正體中文',
 };
 
-// Mirrors the non-empty locale directories under `public/locales`. A Weblate
-// directory only belongs here once it actually contains translated strings;
-// listing an empty one just offers the user an all-English UI.
+const languageEnglishNames: Record<string, string> = {
+  ar: 'Arabic',
+  bg: 'Bulgarian',
+  ca: 'Catalan',
+  cs: 'Czech',
+  da: 'Danish',
+  de: 'German',
+  el: 'Greek',
+  en: 'English',
+  es: 'Spanish',
+  fa: 'Persian',
+  fi: 'Finnish',
+  fr: 'French',
+  guz: 'Gusii',
+  he: 'Hebrew',
+  hr: 'Croatian',
+  hu: 'Hungarian',
+  id: 'Indonesian',
+  it: 'Italian',
+  ja: 'Japanese',
+  kk: 'Kazakh',
+  ko: 'Korean',
+  lv: 'Latvian',
+  'nb-NO': 'Norwegian Bokmal',
+  nl: 'Dutch',
+  pl: 'Polish',
+  pt: 'Portuguese',
+  'pt-BR': 'Portuguese (Brazil)',
+  ro: 'Romanian',
+  ru: 'Russian',
+  sk: 'Slovak',
+  sl: 'Slovenian',
+  sr: 'Serbian',
+  sv: 'Swedish',
+  ta: 'Tamil',
+  te: 'Telugu',
+  tr: 'Turkish',
+  uk: 'Ukrainian',
+  vi: 'Vietnamese',
+  'yue-Hant': 'Cantonese (Traditional)',
+  'zh-Hans': 'Chinese (Simplified)',
+  'zh-Hant': 'Chinese (Traditional)',
+};
+
+function resolveIntlLanguageName(
+  langCode: string,
+  displayLocale: string
+): string | undefined {
+  try {
+    return (
+      new Intl.DisplayNames([displayLocale], { type: 'language' }).of(
+        langCode
+      ) ?? undefined
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+// Auto-populated by Vite from `public/locales/*/translation.json` so new
+// Weblate locales appear automatically without manual edits; falls back to
+// `languageDisplayNames` in non-Vite environments (e.g. Jest).
 export const getSupportedLanguages = (): string[] =>
-  Object.keys(languageDisplayNames);
+  typeof __AVAILABLE_LOCALES__ !== 'undefined' &&
+  __AVAILABLE_LOCALES__.length > 0
+    ? __AVAILABLE_LOCALES__
+    : Object.keys(languageDisplayNames);
 
 export const getLanguageDisplayName = (langCode: string): string =>
-  languageDisplayNames[langCode] ?? langCode;
+  languageDisplayNames[langCode] ??
+  resolveIntlLanguageName(langCode, langCode) ??
+  langCode;
+
+export const matchesLanguageQuery = (
+  langCode: string,
+  query: string
+): boolean => {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return true;
+  const nativeName = getLanguageDisplayName(langCode).toLowerCase();
+  const englishName = (
+    languageEnglishNames[langCode] ??
+    resolveIntlLanguageName(langCode, 'en') ??
+    ''
+  ).toLowerCase();
+  return (
+    nativeName.includes(normalized) ||
+    englishName.includes(normalized) ||
+    langCode.toLowerCase().includes(normalized)
+  );
+};

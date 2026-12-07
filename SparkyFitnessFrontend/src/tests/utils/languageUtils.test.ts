@@ -4,6 +4,7 @@ import {
   getDateLocale,
   getLanguageDisplayName,
   getSupportedLanguages,
+  matchesLanguageQuery,
 } from '@/utils/languageUtils';
 
 describe('getDateLocale', () => {
@@ -56,5 +57,26 @@ describe('language menu', () => {
     expect(getSupportedLanguages()).toEqual(
       expect.arrayContaining(wellTranslated)
     );
+  });
+
+  it('matches native names, English names, and language codes when searching', () => {
+    expect(matchesLanguageQuery('bg', 'bulg')).toBe(true);
+    expect(matchesLanguageQuery('bg', 'Българ')).toBe(true);
+    expect(matchesLanguageQuery('bg', 'bg')).toBe(true);
+    expect(matchesLanguageQuery('vi', 'vietnamese')).toBe(true);
+    expect(matchesLanguageQuery('vi', 'tiếng')).toBe(true);
+    expect(matchesLanguageQuery('zh-Hans', 'chinese')).toBe(true);
+    expect(matchesLanguageQuery('vi', 'french')).toBe(false);
+  });
+
+  it('includes all public/locales directories including stub locales', () => {
+    expect(getSupportedLanguages()).toEqual(
+      expect.arrayContaining(['el', 'fa', 'guz', 'hr', 'sr'])
+    );
+    expect(matchesLanguageQuery('el', 'greek')).toBe(true);
+    expect(matchesLanguageQuery('fa', 'persian')).toBe(true);
+    expect(matchesLanguageQuery('guz', 'gusii')).toBe(true);
+    expect(matchesLanguageQuery('hr', 'croatian')).toBe(true);
+    expect(matchesLanguageQuery('sr', 'serbian')).toBe(true);
   });
 });
