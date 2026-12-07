@@ -324,6 +324,34 @@ describe('FoodUnitSelector', () => {
       ).toBeInTheDocument();
     });
 
+    it('keeps a conversion being typed when the serving preference arrives', async () => {
+      mockFetchQuery.mockResolvedValue([]);
+      const sameFood = food();
+      const { rerender } = await renderSelector(sameFood);
+      fireEvent.click(screen.getByRole('button', { name: /^tsp$/i }));
+      fireEvent.change(screen.getByLabelText(/^Quantity$/i), {
+        target: { value: '3' },
+      });
+      fireEvent.change(screen.getByLabelText(/1 tsp = \? g/i), {
+        target: { value: '4' },
+      });
+
+      mockQuantityMode = 'serving';
+      rerender(
+        <FoodUnitSelector
+          food={sameFood}
+          open={true}
+          onOpenChange={jest.fn()}
+          onSelect={jest.fn()}
+        />
+      );
+      await waitFor(() => expect(mockFetchQuery).toHaveBeenCalledTimes(2));
+      await act(async () => {});
+
+      expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('3');
+      expect(screen.getByLabelText(/1 tsp = \? g/i)).toHaveValue(4);
+    });
+
     it('keeps the unit of a typed amount when the serving preference arrives', async () => {
       mockFetchQuery.mockResolvedValue([
         createVariant({
