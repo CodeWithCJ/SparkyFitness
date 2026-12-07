@@ -17,6 +17,14 @@ const OFF_RESPONSE = {
   provider_type: 'openfoodfacts',
   provider_nutriscore_grade: 'c',
   nutri_score_category: 'beverage',
+  default_variant: {
+    serving_size: 100,
+    serving_unit: 'g',
+    calories: 200,
+    protein: 10,
+    carbs: 25,
+    fat: 8,
+  },
 };
 const makeFoodData = (overrides = {}) => ({
   name: 'Test Food',
@@ -797,6 +805,27 @@ describe('foodCoreService provenance trust boundary', () => {
       provider_type: 'openfoodfacts',
       provider_nutriscore_grade: 'c',
       nutri_score_category: 'beverage',
+    });
+  });
+
+  it('keeps the grade for a smaller serving of the same composition', async () => {
+    await foodCoreService.createFood(
+      TEST_USER_ID,
+      makeFoodData({ serving_size: 30, calories: 60, protein: 3 })
+    );
+
+    expect(createdFood().provider_nutriscore_grade).toBe('c');
+  });
+
+  it('drops the Open Food Facts grade when the saved nutrients differ from its product', async () => {
+    await foodCoreService.createFood(
+      TEST_USER_ID,
+      makeFoodData({ calories: 90, provider_nutriscore_grade: FORGED_GRADE })
+    );
+
+    expect(createdFood()).toMatchObject({
+      provider_type: 'openfoodfacts',
+      provider_nutriscore_grade: null,
     });
   });
 

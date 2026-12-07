@@ -239,9 +239,75 @@ const FOOD_CLIENT_ID_INDEX = 'idx_foods_user_client_id';
 
 const OFF_VERIFY_TIMEOUT_MS = 10_000;
 
+type OffServing = Record<string, unknown> & {
+  serving_size?: unknown;
+  serving_unit?: unknown;
+};
+
 interface VerifiedOffFood {
   provider_nutriscore_grade?: string | null;
   nutri_score_category?: string | null;
+  default_variant?: OffServing | null;
+  variants?: OffServing[] | null;
+}
+
+// The nutrients a Nutri-Score grade is computed from.
+const OFF_GRADE_NUTRIENTS = [
+  'calories',
+  'sugars',
+  'saturated_fat',
+  'sodium',
+  'protein',
+  'dietary_fiber',
+] as const;
+const OFF_MATCH_RELATIVE_TOLERANCE = 0.02;
+// Covers a client rounding a serving's values to one decimal.
+const OFF_MATCH_ABSOLUTE_TOLERANCE = 0.1;
+
+const finiteNumber = (value: unknown): number | null => {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+};
+const positiveNumber = (value: unknown): number | null => {
+  const n = finiteNumber(value);
+  return n !== null && n > 0 ? n : null;
+};
+const amountOrZero = (value: unknown): number => finiteNumber(value) ?? 0;
+
+/**
+ * Whether the saved serving carries Open Food Facts' own composition. A grade
+ * describes OFF's nutrients, so a food whose values were changed before saving
+ * scores from its own values instead.
+ */
+function matchesOffComposition(
+  food: FoodInput,
+  verified: VerifiedOffFood
+): boolean {
+  const size = positiveNumber(food.serving_size);
+  const unit = String(food.serving_unit ?? '').toLowerCase();
+  if (size === null || !unit) return false;
+  const servings = [verified.default_variant, ...(verified.variants ?? [])];
+  const offServing = servings.find(
+    (s) =>
+      positiveNumber(s?.serving_size) !== null &&
+      String(s?.serving_unit ?? '').toLowerCase() === unit
+  );
+  if (!offServing) return false;
+  const scale = size / Number(offServing.serving_size);
+  return OFF_GRADE_NUTRIENTS.every((key) => {
+    const expected = amountOrZero(offServing[key]) * scale;
+    const actual = amountOrZero(
+      (food as unknown as Record<string, unknown>)[key]
+    );
+    return (
+      Math.abs(actual - expected) <=
+      Math.max(
+        Math.abs(expected) * OFF_MATCH_RELATIVE_TOLERANCE,
+        OFF_MATCH_ABSOLUTE_TOLERANCE
+      )
+    );
+  });
 }
 
 type OffVerification =
@@ -278,7 +344,7 @@ async function fetchVerifiedOffFood(
 /**
  * Client payloads never set the provider Nutri-Score grade. A claim to be an
  * Open Food Facts food is re-fetched from OFF and the grade is taken from that
- * response. When OFF is down or times out, the identity and the client's
+ * response, only when the saved serving matches OFF's composition. When OFF is down or times out, the identity and the client's
  * category are kept and only the grade is dropped; the identity is cleared only
  * when OFF reports the product does not exist. Other provider types carry no
  * scoring trust and keep the client-supplied identity that dedup and
@@ -302,7 +368,9 @@ async function withTrustedProvenance(
     return food;
   }
   const verified = verification.food;
-  food.provider_nutriscore_grade = verified.provider_nutriscore_grade ?? null;
+  food.provider_nutriscore_grade = matchesOffComposition(food, verified)
+    ? (verified.provider_nutriscore_grade ?? null)
+    : null;
   food.nutri_score_category ||= verified.nutri_score_category ?? null;
   return food;
 }

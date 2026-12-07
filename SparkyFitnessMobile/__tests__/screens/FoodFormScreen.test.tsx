@@ -2791,7 +2791,9 @@ describe('FoodFormScreen', () => {
           added_sugars: 4.5,
           nutri_score_category: 'beverage',
         }),
-        undefined
+        undefined,
+        undefined,
+        true
       );
     });
 
@@ -2809,7 +2811,9 @@ describe('FoodFormScreen', () => {
           added_sugars: null,
           nutri_score_category: null,
         }),
-        undefined
+        undefined,
+        undefined,
+        true
       );
     });
   });

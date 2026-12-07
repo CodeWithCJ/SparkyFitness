@@ -56,4 +56,23 @@ describe('USDA alcohol mapping (#1925)', () => {
     expect(withAdded?.added_sugars).toBeCloseTo(21.2, 1);
     expect(without?.added_sugars).toBeNull();
   });
+
+  it('leaves Nutri-Score inputs USDA omits null, never 0', () => {
+    const variant = mapUsdaBarcodeProduct({
+      fdcId: 2,
+      description: 'Crackers',
+      servingSize: 100,
+      servingSizeUnit: 'g',
+      foodNutrients: [
+        { nutrientId: 1008, nutrientName: 'Energy', value: 450 },
+        { nutrientId: 1093, nutrientName: 'Sodium, Na', value: 0 },
+      ],
+    } as never).default_variant;
+
+    expect(variant).toMatchObject({
+      saturated_fat: null,
+      sugars: null,
+      sodium: 0,
+    });
+  });
 });

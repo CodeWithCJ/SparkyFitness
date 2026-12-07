@@ -27,7 +27,7 @@ import {
   type CopyReviewedFoodEntriesToUserBody,
   type CopySelectedFoodEntriesFromUserBody,
   type CopySelectedFoodEntriesToUserBody,
-  copyFingerprintFor,
+  acceptedCopyFingerprints,
   type FoodEntryCopyFingerprintVersion,
   hasExactReviewedFoodEntrySnapshot,
   isDayString,
@@ -1780,7 +1780,7 @@ async function copySelectedFoodEntries(
     throw copyStatusError('Invalid target meal type.', 400);
   }
 
-  const fingerprint = copyFingerprintFor(fingerprintVersion);
+  const fingerprints = acceptedCopyFingerprints(fingerprintVersion);
   // Re-fetch every source row using the server-derived owner. The repository
   // repeats this check under the same transaction as the destination writes.
   const selectedEntries = await Promise.all(
@@ -1798,7 +1798,7 @@ async function copySelectedFoodEntries(
       entry.id !== selection.entryId ||
       entry.user_id !== sourceUserId ||
       entry.entry_date !== sourceDate ||
-      fingerprint(entry) !== selection.sourceFingerprint ||
+      !fingerprints(entry).includes(selection.sourceFingerprint) ||
       !Number.isFinite(Number(entry.serving_size)) ||
       Number(entry.serving_size) <= 0
     ) {
@@ -1895,7 +1895,7 @@ async function copyReviewedFoodEntries(
     !hasExactReviewedFoodEntrySnapshot(
       currentSourceEntries,
       reviewedEntries,
-      copyFingerprintFor(fingerprintVersion)
+      acceptedCopyFingerprints(fingerprintVersion)
     )
   ) {
     throw copyStatusError(

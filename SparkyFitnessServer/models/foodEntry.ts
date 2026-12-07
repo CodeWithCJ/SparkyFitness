@@ -8,7 +8,7 @@ import { toImageArray } from '../utils/imageLocalizer.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import type { FoodEntryInput, FoodEntrySnapshot } from '../types/nutrition.js';
 import {
-  copyFingerprintFor,
+  acceptedCopyFingerprints,
   hasExactReviewedFoodEntrySnapshot,
   sanitizeNotes,
   type CopySelectedFoodEntriesFromUserBody,
@@ -1058,7 +1058,7 @@ async function copyFoodEntriesWithReview({
       !hasExactReviewedFoodEntrySnapshot(
         sourceEntries,
         reviewedEntries,
-        copyFingerprintFor(fingerprintVersion)
+        acceptedCopyFingerprints(fingerprintVersion)
       ) ||
       (selections &&
         sourceEntries.some(

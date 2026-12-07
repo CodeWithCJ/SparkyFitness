@@ -430,6 +430,12 @@ export const hasMealFoodField = (
   field: MealFoodNumericField
 ): boolean => foods.some((food) => food[field] != null);
 
+/** A Nutri-Score input: one unknown ingredient leaves the meal's total unknown. */
+const hasMealFoodFieldForAll = (
+  foods: MealFood[],
+  field: MealFoodNumericField
+): boolean => foods.length > 0 && foods.every((food) => food[field] != null);
+
 const divide = (
   value: number | undefined,
   divisor: number
@@ -473,7 +479,9 @@ export function buildMealDisplayValuesFromFoods(
     caffeineMg: optionalField('caffeine_mg'),
     waterMl: optionalField('water_ml'),
     alcoholG: optionalField('alcohol_g'),
-    addedSugars: optionalField('added_sugars'),
+    addedSugars: hasMealFoodFieldForAll(foods, 'added_sugars')
+      ? divide(sumMealFoodField(foods, 'added_sugars'), safeDivisor)
+      : undefined,
     cholesterol: optionalField('cholesterol'),
     vitaminA: optionalField('vitamin_a'),
     vitaminC: optionalField('vitamin_c'),

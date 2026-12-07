@@ -59,8 +59,10 @@ Nutri-Score is a European label, so the badge is off by default. Turn on
 **Nutri-Score** in **Settings → Features** (separately on the website and in
 the mobile app) to see a grade from A to E on
 foods, calculated per 100 g or 100 ml with the 2023 algorithm. Foods imported
-from Open Food Facts use the grade Open Food Facts publishes when it has one.
-A food gets no grade when it lacks calories, sugars, saturated fat or sodium
+from Open Food Facts use the grade Open Food Facts publishes when it has one
+and the saved nutrients match its product; a food whose values were changed
+before saving is scored from its own values. A food scored by SparkyFitness
+gets no grade when it lacks calories, sugars, saturated fat or sodium
 (and total fat for oils and nuts), when its serving unit has no per-100 basis
 ("piece", "serving"), or when it is a solid whose serving is measured only in a
 volume unit and has no gram weight.

@@ -588,6 +588,8 @@ export function _transformNormalizedFood(
     image_url: food.image_url ?? null,
     image_source_url: food.image_source_url ?? null,
     images: food.images,
+    health_score: food.health_score,
+    nutri_score_category: food.nutri_score_category,
   };
 }
 

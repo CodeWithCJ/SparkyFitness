@@ -299,6 +299,15 @@ function parsePackageWeight(packageWeight: string | null | undefined) {
   return null;
 }
 
+const scaledOrNull = (
+  value: number | undefined,
+  scale: number,
+  precision: number
+): number | null =>
+  value === undefined
+    ? null
+    : Math.round(value * scale * precision) / precision;
+
 function mapUsdaBarcodeProduct(food: UsdaFood) {
   const nutrients: Record<string | number, number> = {};
   // Every provider nutrient field keyed by USDA's EXACT label (per-100g base),
@@ -353,13 +362,15 @@ function mapUsdaBarcodeProduct(food: UsdaFood) {
         protein: Math.round((nutrients[1003] || 0) * scale * 10) / 10,
         carbs: Math.round((nutrients[1005] || 0) * scale * 10) / 10,
         fat: Math.round((nutrients[1004] || 0) * scale * 10) / 10,
-        saturated_fat: Math.round((nutrients[1258] || 0) * scale * 10) / 10,
+        // Nutri-Score inputs: a nutrient USDA omits stays null, so no grade is
+        // computed from an invented 0.
+        saturated_fat: scaledOrNull(nutrients[1258], scale, 10),
         trans_fat: Math.round((nutrients[1257] || 0) * scale * 10) / 10,
         cholesterol: Math.round((nutrients[1253] || 0) * scale),
-        sodium: Math.round((nutrients[1093] || 0) * scale),
+        sodium: scaledOrNull(nutrients[1093], scale, 1),
         potassium: Math.round((nutrients[1092] || 0) * scale),
         dietary_fiber: Math.round((nutrients[1079] || 0) * scale * 10) / 10,
-        sugars: Math.round((nutrients[2000] || 0) * scale * 10) / 10,
+        sugars: scaledOrNull(nutrients[2000], scale, 10),
         calcium: Math.round((nutrients[1087] || 0) * scale),
         iron: Math.round((nutrients[1089] || 0) * scale * 10) / 10,
         polyunsaturated_fat:

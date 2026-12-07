@@ -305,6 +305,8 @@ export const externalFoodItemToFoodInfo = (
   waterMl: item.water_ml,
   alcoholG: item.alcohol_g,
   addedSugars: item.added_sugars,
+  healthScore: item.health_score ?? null,
+  nutriScoreCategory: item.nutri_score_category ?? null,
   allergens: item.allergens ?? null,
   traces: item.traces ?? null,
   externalVariants: item.variants,
@@ -408,9 +410,11 @@ export const mealToFoodInfo = (meal: Meal): FoodInfoItem => {
     alcoholG: hasField('alcohol_g')
       ? Math.round(mealNutrientPerServing(meal, 'alcohol_g'))
       : undefined,
-    addedSugars: hasField('added_sugars')
-      ? Math.round(mealNutrientPerServing(meal, 'added_sugars'))
-      : undefined,
+    // One unknown ingredient leaves the meal's added sugars unknown.
+    addedSugars:
+      meal.foods.length > 0 && meal.foods.every((f) => f.added_sugars != null)
+        ? Math.round(mealNutrientPerServing(meal, 'added_sugars'))
+        : undefined,
     mealTotalServings: totalServings,
     images: meal.images ?? null,
     source: 'meal',
