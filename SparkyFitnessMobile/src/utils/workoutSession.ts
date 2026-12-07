@@ -50,6 +50,7 @@ import type {
   ActiveSetPatch,
   CompletedSetMap,
   PrSetMap,
+  SetStartedMap,
 } from '../stores/activeWorkoutStore';
 import type { WorkoutDraftExercise, WorkoutDraftSet } from '../types/drafts';
 import type { Exercise } from '../types/exercise';
@@ -1828,6 +1829,38 @@ export function isTempSetId(id: number): boolean {
 }
 
 /**
+ * Whether the server that returned `session` stores a set's start (#2840).
+ * Feature detection, not a version check: a server that stores it returns
+ * `started_at` on every set, `null` included, and an older one leaves the key
+ * out and rejects it in a request (its set schema is strict). Sets added
+ * locally carry no key, so one set the server returned is enough.
+ */
+export function sessionStoresSetStart(
+  session: PresetSessionResponse | null
+): boolean {
+  if (session == null) return false;
+  return session.exercises.some((exercise) =>
+    exercise.sets.some((set) => Object.hasOwn(set, 'started_at'))
+  );
+}
+
+/**
+ * Whether saves of the live workout may carry set starts: a server reply for
+ * this workout showed support (`setStartSupported`), or the session at hand
+ * does. Kept apart from the sets because a local edit can replace every set
+ * the server returned (an exercise swap to another modality makes a new
+ * default set) while the server stays the same.
+ */
+export function storesSetStart(state: {
+  setStartSupported?: boolean;
+  session: PresetSessionResponse | null;
+}): boolean {
+  return (
+    state.setStartSupported === true || sessionStoresSetStart(state.session)
+  );
+}
+
+/**
  * Build the `exercises` payload for a preset-session PUT from a live session
  * snapshot (the active-workout autosave path). Session values are already
  * metric (kg), so unlike the draft builder there is no unit conversion or
@@ -1838,7 +1871,8 @@ export function buildSessionExercisesPayload(
   completedSetIds: CompletedSetMap,
   prSetIds: PrSetMap,
   startedAtMs?: number | null,
-  resumedDurationMinutes?: Record<string, number>
+  resumedDurationMinutes?: Record<string, number>,
+  setStartedAt?: SetStartedMap
 ): PresetSessionExerciseRequest[] {
   const timing = buildSessionExerciseTiming(
     session,
@@ -1846,6 +1880,10 @@ export function buildSessionExercisesPayload(
     startedAtMs,
     resumedDurationMinutes
   );
+  // The caller passes starts only for a server that stores them (see
+  // `storesSetStart`); a set without one is omitted, so the server keeps its
+  // value.
+  const starts = setStartedAt ?? {};
 
   return session.exercises.map((exercise, index) => ({
     id: exercise.id,
@@ -1864,6 +1902,7 @@ export function buildSessionExercisesPayload(
     superset_group: exercise.superset_group ?? null,
     sets: exercise.sets.map((set, setIndex) => {
       const completedMs = completedSetIds[String(set.id)];
+      const startedMs = starts[String(set.id)];
       return {
         ...(!isTempSetId(set.id) ? { id: set.id } : {}),
         set_number: setIndex + 1,
@@ -1878,6 +1917,12 @@ export function buildSessionExercisesPayload(
         rir: set.rir ?? null,
         completed_at:
           completedMs != null ? new Date(completedMs).toISOString() : null,
+        ...(startedMs !== undefined
+          ? {
+              started_at:
+                startedMs != null ? new Date(startedMs).toISOString() : null,
+            }
+          : {}),
         is_pr: prSetIds[String(set.id)] === true,
       };
     }),

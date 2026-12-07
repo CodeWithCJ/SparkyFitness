@@ -69,19 +69,20 @@ let heldResponse: {
  * session (discarded and started again) is dropped here: that store is still
  * dirty, so the next save resends everything it holds.
  */
-function adoptHeldServerSession(): void {
+function adoptHeldServerSession(): boolean {
   const held = heldResponse;
-  if (held == null) return;
+  if (held == null) return false;
   heldResponse = null;
   const state = useActiveWorkoutStore.getState();
   if (state.sessionId !== held.sessionId || state.startedAt !== held.startedAt)
-    return;
+    return false;
   state.applyServerSession(
     held.result,
     held.sentRevision,
     held.sentEntryIds,
     held.sentSetIds
   );
+  return true;
 }
 
 /**
@@ -122,7 +123,8 @@ export function saveActiveWorkoutSession(
 
 async function saveNow(
   queryClient: QueryClient,
-  holdAdoption?: () => boolean
+  holdAdoption?: () => boolean,
+  followUp = false
 ): Promise<ActiveWorkoutSaveOutcome> {
   // A held response carries the ids the server assigned to new sets; a payload
   // built without them would make the server insert those sets again.
@@ -230,6 +232,7 @@ async function saveNow(
       useActiveWorkoutStore.setState({ offlineBaseRevision: null });
     }
     lastSentExercises = updateBody.exercises ?? null;
+    let adopted = false;
     if (holdAdoption?.() === true) {
       heldResponse = {
         result,
@@ -243,9 +246,24 @@ async function saveNow(
       useActiveWorkoutStore
         .getState()
         .applyServerSession(result, sentRevision, sentEntryIds, sentSetIds);
+      adopted = true;
     }
     syncExerciseSessionInCache(queryClient, result);
     lastFailureWasServerAway = false;
+    const after = useActiveWorkoutStore.getState();
+    if (
+      adopted &&
+      !followUp &&
+      after.hasUnsavedChanges &&
+      after.sessionId === sessionId &&
+      after.sessionRevision === sentRevision
+    ) {
+      // Nothing changed meanwhile, yet the reply left the store dirty: it
+      // showed the server stores set starts, and this save was built before
+      // that was known (#2840). No edit will come to trigger the autosave,
+      // so send them now, once.
+      return saveNow(queryClient, holdAdoption, true);
+    }
     return 'saved';
   } catch (error) {
     // Losing the server while changing a session it already has: remember
@@ -341,13 +359,26 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
   const failureToastShownRef = useRef(false);
   /** `editing` for responses that land after the render that set it. */
   const editingRef = useRef(editing);
+  /** The latest `runSave`, for the adoption that runs once editing ends. */
+  const runSaveRef = useRef<() => Promise<boolean>>(async () => true);
 
   useEffect(() => {
     editingRef.current = editing;
     if (editing) return;
     // Editing ended: take in a response held meanwhile, after the keyboard
     // has finished closing so the re-render does not land mid-animation.
-    return runAfterKeyboardSettles(adoptHeldServerSession, 0);
+    return runAfterKeyboardSettles(() => {
+      // A reply that leaves work unsent (a set start the save was built
+      // without, #2840) changes neither the revision nor the dirty flag, so
+      // the debounce would not run again: save it now. Edits made while
+      // the reply was held moved the revision and have their own debounce.
+      const sentRevision = heldResponse?.sentRevision;
+      if (!adoptHeldServerSession()) return;
+      const after = useActiveWorkoutStore.getState();
+      if (after.hasUnsavedChanges && after.sessionRevision === sentRevision) {
+        void runSaveRef.current();
+      }
+    }, 0);
   }, [editing]);
 
   // Leaving the screen mid-edit releases the hold too.
@@ -401,6 +432,10 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
     return promise;
   }, [performSave]);
 
+  useEffect(() => {
+    runSaveRef.current = runSave;
+  }, [runSave]);
+
   // Debounced background save: every revision bump restarts the timer.
   useEffect(() => {
     if (!hasUnsavedChanges) return;
@@ -425,10 +460,19 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
     const before = useActiveWorkoutStore.getState();
     const entryDate = before.session?.entry_date ?? null;
     const needsSave = before.hasUnsavedChanges || inFlightRef.current != null;
-    const ok = needsSave ? await runSave() : true;
+    let ok = needsSave ? await runSave() : true;
     // A flush is a sync point (leaving the screen, finishing): whatever the
     // server sent back is taken in now, even mid-edit.
-    adoptHeldServerSession();
+    if (
+      adoptHeldServerSession() &&
+      ok &&
+      useActiveWorkoutStore.getState().hasUnsavedChanges
+    ) {
+      // The held reply left something unsent (a set start the save was
+      // built without, #2840): report success only once that is saved.
+      ok = await runSave();
+      adoptHeldServerSession();
+    }
 
     if (ok) {
       if (savedSinceInvalidateRef.current && entryDate) {

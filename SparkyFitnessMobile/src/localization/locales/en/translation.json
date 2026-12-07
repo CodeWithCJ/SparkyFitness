@@ -683,7 +683,11 @@
         "fillLabel": "Fill set {{setNumber}} with {{value}}",
         "planReps_one": "Plan {{count}} rep",
         "planReps_other": "Plan {{count}} reps",
-        "logSet": "Log set"
+        "logSet": "Log set",
+        "start": "Start",
+        "started": "Started",
+        "startSet": "Start set {{setNumber}}",
+        "setStarted": "Set {{setNumber}} started"
       },
       "plates": {
         "perSide": "Per side:",

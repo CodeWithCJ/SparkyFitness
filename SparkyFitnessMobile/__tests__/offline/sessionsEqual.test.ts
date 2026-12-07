@@ -101,3 +101,56 @@ describe('serverSessionMatchesSent', () => {
     ).toBe(false);
   });
 });
+
+describe('serverSessionMatchesSent with set starts (#2840)', () => {
+  const T1 = '2026-11-16T10:00:00.000Z';
+  const T2 = '2026-11-16T10:05:00.000Z';
+
+  function serverWithStart(startedAt: string | null) {
+    const copy = server();
+    (copy.exercises[0].sets[0] as { started_at?: string | null }).started_at =
+      startedAt;
+    return copy;
+  }
+
+  function sentWithStart(startedAt: string | null | undefined) {
+    return [
+      {
+        ...sent[0],
+        sets: [
+          {
+            ...sent[0].sets![0],
+            ...(startedAt !== undefined ? { started_at: startedAt } : {}),
+          },
+        ],
+      },
+    ] as PresetSessionExerciseRequest[];
+  }
+
+  it('refuses a copy whose start another device changed', () => {
+    expect(
+      serverSessionMatchesSent(serverWithStart(T2), sentWithStart(T1))
+    ).toBe(false);
+  });
+
+  it('refuses a stored start when a clear was sent', () => {
+    expect(
+      serverSessionMatchesSent(serverWithStart(T2), sentWithStart(null))
+    ).toBe(false);
+  });
+
+  it('matches the same start written with another offset', () => {
+    expect(
+      serverSessionMatchesSent(
+        serverWithStart('2026-11-16T11:00:00.000+01:00'),
+        sentWithStart(T1)
+      )
+    ).toBe(true);
+  });
+
+  it('ignores the start when none was sent', () => {
+    expect(
+      serverSessionMatchesSent(serverWithStart(T2), sentWithStart(undefined))
+    ).toBe(true);
+  });
+});
