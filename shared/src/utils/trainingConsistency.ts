@@ -31,20 +31,24 @@ export function filterEntriesByModality<T extends TrainingConsistencyEntry>(
 ): T[] {
   if (modality === 'all') return [...entries];
   return entries.filter((entry) => {
-    // A duration-only activity (an elliptical session) has a `duration`
-    // modality, which on its own is also a strength hold (a plank), so the
-    // Cardio category decides it.
-    const cardio =
-      String(entry.exercise_category ?? '').toLowerCase() === 'cardio' ||
-      isCardioModality(
-        resolveExerciseModality(
-          entry.exercise_modality,
-          entry.exercise_category,
-          entry.exercise_equipment
-        )
-      );
+    const modalityOfEntry = resolveExerciseModality(
+      entry.exercise_modality,
+      entry.exercise_category,
+      entry.exercise_equipment
+    );
+    const category = String(entry.exercise_category ?? '')
+      .trim()
+      .toLowerCase();
+    // Cardio and flexibility work never marks a lifting day. A duration-only
+    // set is a strength hold (a plank, category strength or isometric) only for
+    // those categories; a synced elliptical or other timed workout is not.
+    const notLifting =
+      isCardioModality(modalityOfEntry) ||
+      ['cardio', 'stretching', 'flexibility'].includes(category) ||
+      (modalityOfEntry === 'duration' &&
+        !['strength', 'isometric', 'isometrics'].includes(category));
     const hasSets = (entry.sets?.length ?? 0) > 0;
-    const strength = hasSets && !cardio;
+    const strength = hasSets && !notLifting;
     return modality === 'strength' ? strength : !strength;
   });
 }

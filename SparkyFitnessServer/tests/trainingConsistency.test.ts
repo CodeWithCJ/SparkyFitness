@@ -304,11 +304,26 @@ describe('filterEntriesByModality (#3516)', () => {
       exercise_modality: 'duration',
       sets: [{ set_type: 'normal', duration: 60 }],
     };
-    expect(filterEntriesByModality([elliptical, plank], 'strength')).toEqual([
-      plank,
-    ]);
-    expect(filterEntriesByModality([elliptical, plank], 'cardio')).toEqual([
+    const timedOther = {
+      entry_date: '2026-10-07',
+      exercise_name: 'Workout',
+      exercise_category: 'Other',
+      exercise_modality: 'duration',
+      sets: [{ set_type: 'normal', duration: 2400 }],
+    };
+    const stretching = {
+      entry_date: '2026-10-08',
+      exercise_name: 'Hamstring stretch',
+      exercise_category: 'Stretching',
+      exercise_modality: 'weight_reps',
+      sets: [{ set_type: 'normal', reps: 1 }],
+    };
+    const all = [elliptical, plank, timedOther, stretching];
+    expect(filterEntriesByModality(all, 'strength')).toEqual([plank]);
+    expect(filterEntriesByModality(all, 'cardio')).toEqual([
       elliptical,
+      timedOther,
+      stretching,
     ]);
   });
 

@@ -3884,6 +3884,20 @@ describe('activeWorkoutStore', () => {
       expect(state.completedSetIds).toEqual({ '101': FIXED_NOW }); // completion intact
     });
 
+    it('leaves a paused rest paused when the exercises are reordered', async () => {
+      useActiveWorkoutStore.getState().completeActiveSet();
+      await flushPromises();
+      useActiveWorkoutStore.getState().pauseRest();
+      const paused = useActiveWorkoutStore.getState().rest;
+      expect(paused.state).toBe('paused');
+
+      useActiveWorkoutStore.getState().reorderExercises(0, 1);
+
+      const state = useActiveWorkoutStore.getState();
+      expect(state.activeSetId).toBe('102');
+      expect(state.rest).toBe(paused);
+    });
+
     it('preserves PR stamps for surviving sets across a reorder', () => {
       useActiveWorkoutStore.setState({ prSetIds: { '201': true } });
       useActiveWorkoutStore.getState().reorderExercises(0, 1);
