@@ -3188,7 +3188,16 @@
       "title": "Passkeys",
       "unnamed": "Unnamed Passkey",
       "yourPasskeys": "Your Registered Passkeys",
-      "addedOn2": "Added on {{format}}"
+      "addedOn2": "Added on {{format}}",
+      "reauth": {
+        "title": "Sign in again to add a passkey",
+        "description": "For security, adding a passkey needs a sign-in from the last 24 hours.",
+        "password": "Password",
+        "continue": "Continue",
+        "ssoHint": "No password because you sign in with SSO?",
+        "signOut": "Sign out and sign in again",
+        "needsFullSignIn": "Your account uses two-factor sign-in. Sign out and sign in again, then add the passkey."
+      }
     },
     "tabs": {
       "developerIntegrations": "Developer & Integrations",

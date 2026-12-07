@@ -119,3 +119,11 @@ describe('Garmin blood pressure (#3844)', () => {
     ).toEqual([]);
   });
 });
+
+describe('Garmin recovery time unit', () => {
+  it('labels Recovery Time in minutes, the unit Garmin reports', () => {
+    expect(garminMeasurementMapping.recovery_time?.measurementType).toBe(
+      'minutes'
+    );
+  });
+});
