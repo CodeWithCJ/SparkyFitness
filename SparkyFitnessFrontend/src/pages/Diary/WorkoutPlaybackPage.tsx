@@ -198,8 +198,11 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
   // A resumed draft may carry a variation prompt from when it was on; the
   // current setting decides whether it shows (the draft itself is not touched).
   const { data: coachingSettings } = useWorkoutCoachingSettings();
+  // Only after a successful read, so a stored prompt never flashes for someone
+  // who turned it off; an older server that omits the field still counts as on.
   const variationSuggestionsOn =
-    coachingSettings?.variation_suggestions !== false;
+    coachingSettings !== undefined &&
+    coachingSettings.variation_suggestions !== false;
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();

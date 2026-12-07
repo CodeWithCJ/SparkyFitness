@@ -55,8 +55,10 @@ jest.mock('@/hooks/Exercises/useExerciseEntries', () => ({
   useWorkoutLocations: () => ({ data: [] }),
   fetchExerciseProgressionStats: jest.fn(async () => null),
 }));
+// What the settings query holds; undefined is a pending or failed read.
+let mockSettingsData: { variation_suggestions?: boolean } | undefined;
 jest.mock('@/hooks/Exercises/useWorkoutCoaching', () => ({
-  useWorkoutCoachingSettings: () => ({ data: undefined }),
+  useWorkoutCoachingSettings: () => ({ data: mockSettingsData }),
   fetchWorkoutCoachingSettings: (...args: unknown[]) =>
     mockFetchSettings(...args),
   fetchWorkoutCoachingSignals: (...args: unknown[]) =>
@@ -115,6 +117,7 @@ describe('WorkoutPlaybackPage adaptive suggestions', () => {
       adaptive_suggestions: true,
       variation_suggestions: true,
     });
+    mockSettingsData = { variation_suggestions: true };
     mockLocationState = {
       draft: createWorkoutPlaybackDraftFromPreset(preset, '2026-09-25'),
     };
@@ -182,6 +185,7 @@ describe('WorkoutPlaybackPage adaptive suggestions', () => {
   });
 
   it('leaves the variation suggestion out when it is turned off (#3167)', async () => {
+    mockSettingsData = { variation_suggestions: false };
     mockFetchSettings.mockResolvedValue({
       adaptive_suggestions: true,
       variation_suggestions: false,
@@ -200,7 +204,8 @@ describe('WorkoutPlaybackPage adaptive suggestions', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('still suggests a variation when the setting cannot be read', async () => {
+  it('hides a stored prompt while the setting is loading or could not be read', async () => {
+    mockSettingsData = undefined;
     mockFetchSettings.mockRejectedValue(new Error('offline'));
     mockFetchSignals.mockResolvedValue({
       adaptive_suggestions: true,
@@ -208,10 +213,11 @@ describe('WorkoutPlaybackPage adaptive suggestions', () => {
     });
     render(<WorkoutPlaybackPage />);
 
+    await waitFor(() => expect(mockFetchSignals).toHaveBeenCalled());
     expect(
-      await screen.findByText(
+      screen.queryByText(
         "You've done this in most recent workouts. Try a variation?"
       )
-    ).toBeInTheDocument();
+    ).not.toBeInTheDocument();
   });
 });

@@ -318,12 +318,22 @@ describe('filterEntriesByModality (#3516)', () => {
       exercise_modality: 'weight_reps',
       sets: [{ set_type: 'normal', reps: 1 }],
     };
-    const all = [elliptical, plank, timedOther, stretching];
+    // A first Google Health or Fitbit run: category Other, so the derived
+    // modality is weight_reps, with one set holding only a time and distance.
+    const syncedRun = {
+      entry_date: '2026-10-09',
+      exercise_name: 'Running',
+      exercise_category: 'Other',
+      exercise_modality: 'weight_reps',
+      sets: [{ set_type: 'normal', duration: 1500, distance: 4 }],
+    };
+    const all = [elliptical, plank, timedOther, stretching, syncedRun];
     expect(filterEntriesByModality(all, 'strength')).toEqual([plank]);
     expect(filterEntriesByModality(all, 'cardio')).toEqual([
       elliptical,
       timedOther,
       stretching,
+      syncedRun,
     ]);
   });
 
