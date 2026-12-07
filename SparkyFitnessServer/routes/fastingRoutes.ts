@@ -408,6 +408,26 @@ router.post('/end', async (req, res) => {
       const targetEnd = target_end_time || activeAuto?.target_end_time || null;
       const fastingType = fasting_type || activeAuto?.fasting_type || '16:8';
 
+      // A fast starting nearby is this one (handled below). With none, one that
+      // covers part of the period, added by hand say, must not be doubled.
+      const nearby = await fastingRepository.findFastNearStartTime(
+        userId,
+        new Date(startUsed),
+        60
+      );
+      if (
+        !nearby &&
+        (await fastingRepository.hasOverlappingFast(
+          userId,
+          startUsed,
+          end_time
+        ))
+      ) {
+        return res
+          .status(409)
+          .json({ error: 'Another fast already covers part of this time.' });
+      }
+
       const completed = outcomeFields
         ? await fastingRepository.createCompletedFast(
             userId,
@@ -429,13 +449,16 @@ router.post('/end', async (req, res) => {
           );
       // Nothing was inserted: find the fast that stood in the way, and refuse
       // before anything is written if the request cannot be honoured.
+      // Read again when the first look found nothing: the insert can lose to a
+      // copy of this request that got there first.
       const existing = completed
         ? null
-        : await fastingRepository.findFastNearStartTime(
+        : (nearby ??
+          (await fastingRepository.findFastNearStartTime(
             userId,
             new Date(startUsed),
             60
-          );
+          )));
       if (existing?.status === 'CANCELLED') {
         return res
           .status(409)

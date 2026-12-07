@@ -73,15 +73,17 @@ const EndFastDialog: React.FC<EndFastDialogProps> = ({
   // Which attempt a pending submit belongs to, so an older one finishing late
   // cannot clear or close a newer one.
   const attemptRef = React.useRef(0);
+  const submittingRef = React.useRef(false);
   const startNewAttempt = () => {
     attemptRef.current += 1;
     if (isOpen) setOutcomeForm(emptyFastOutcomeForm);
   };
   useOnChange([isOpen], startNewAttempt);
-  // Only another fast is a new attempt: the ended one leaving the current-fast
-  // query (no start) must not stop its own submit from closing the dialog.
+  // Another fast is a new attempt too, but not while a submit is pending: then
+  // the change is the ended fast leaving the current-fast query (for nothing, or
+  // for the eating window that follows it) and must not stop it closing.
   useOnChange([initialStartISO], () => {
-    if (initialStartISO) startNewAttempt();
+    if (initialStartISO && !submittingRef.current) startNewAttempt();
   });
 
   // Sync local inputs when props change (dialog may mount before activeFast is available)
@@ -102,6 +104,7 @@ const EndFastDialog: React.FC<EndFastDialogProps> = ({
     const end = endLocal ? new Date(endLocal) : new Date();
     // Nothing answered sends nothing, so a plain end behaves exactly as before.
     const attempt = attemptRef.current;
+    submittingRef.current = true;
     try {
       await onEnd(
         start,
@@ -115,6 +118,8 @@ const EndFastDialog: React.FC<EndFastDialogProps> = ({
     } catch {
       // The failure is reported by the mutation; keep the answers for a retry.
       return;
+    } finally {
+      submittingRef.current = false;
     }
     if (attempt !== attemptRef.current) return;
     setOutcomeForm(emptyFastOutcomeForm);

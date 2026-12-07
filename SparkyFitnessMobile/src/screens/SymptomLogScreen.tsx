@@ -137,8 +137,9 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
   const [openedAt] = useState(() => Date.now());
   // What an untouched quick log is saved as: now on today, midday of the
   // target diary day otherwise (the same fallback the payload uses).
+  // A day ahead has no past midday, so it keeps the current time.
   const quickLogFallback =
-    targetDate === openedOn
+    targetDate >= openedOn
       ? openedAt
       : new Date(`${targetDate}T12:00:00`).getTime();
   const calendarSheetRef = useRef<CalendarSheetRef>(null);
@@ -390,7 +391,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       // the form shows. On today the server stamps the save time.
       ...(!isEpisodic && loggedAt
         ? { logged_at: loggedAt }
-        : !isEpisodic && !existingEntry && targetDate !== openedOn
+        : !isEpisodic && !existingEntry && targetDate < openedOn
           ? { logged_at: new Date(quickLogFallback).toISOString() }
           : {}),
       bristol_type: showBristol ? bristolType : null,

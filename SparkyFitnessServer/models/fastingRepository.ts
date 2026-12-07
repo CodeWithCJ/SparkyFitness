@@ -158,6 +158,12 @@ async function createManualFast(
 ): Promise<FastingLogRow | null> {
   const client = await getClient(userId);
   try {
+    // The overlap check and the insert are one step under the same per-person
+    // lock auto-calculation takes, so two writers cannot both pass the check.
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `sync_auto_fasts:${userId}`,
+    ]);
     const result = await client.query(
       `INSERT INTO fasting_logs (user_id, start_time, end_time, target_end_time, duration_minutes, fasting_type, status,
                                  outcome, end_reason, secondary_reasons, difficulty, notes)
@@ -185,7 +191,11 @@ async function createManualFast(
         outcome?.notes ?? null,
       ]
     );
+    await client.query('COMMIT');
     return (result.rows[0] as FastingLogRow | undefined) ?? null;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
   } finally {
     client.release();
   }

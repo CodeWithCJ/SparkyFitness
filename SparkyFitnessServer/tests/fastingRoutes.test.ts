@@ -36,6 +36,9 @@ app.use('/fasting', fastingRoutes);
 
 describe('Fasting Routes', () => {
   beforeEach(() => {
+    // Each case sets what these find; none may leak into the next.
+    vi.mocked(fastingRepository.findFastNearStartTime).mockReset();
+    vi.mocked(fastingRepository.hasOverlappingFast).mockReset();
     vi.clearAllMocks();
   });
 
@@ -367,6 +370,25 @@ describe('Fasting Routes', () => {
       expect(moodRepository.createCheckin).not.toHaveBeenCalled();
     });
 
+    it('refuses to end a generated fast over one that already covers the time', async () => {
+      // @ts-expect-error TS(2339)
+      fastingAutoCalculationService.getCurrentAutoFast.mockResolvedValue({
+        start_time: '2026-07-18T00:00:00.000Z',
+      });
+      // @ts-expect-error TS(2339)
+      fastingRepository.findFastNearStartTime.mockResolvedValue(null);
+      // @ts-expect-error TS(2339)
+      fastingRepository.hasOverlappingFast.mockResolvedValueOnce(true);
+
+      await request(app)
+        .post('/fasting/end')
+        .send({ id: 'auto-current', end_time: endTime, mood: { value: 50 } })
+        .expect(409);
+
+      expect(fastingRepository.createCompletedFast).not.toHaveBeenCalled();
+      expect(moodRepository.createCheckin).not.toHaveBeenCalled();
+    });
+
     it('logs no second mood when a retried end finds the first check-in', async () => {
       // @ts-expect-error TS(2339)
       fastingRepository.getFastingById.mockResolvedValueOnce({
@@ -431,7 +453,7 @@ describe('Fasting Routes', () => {
       // @ts-expect-error TS(2339)
       fastingRepository.createCompletedFast.mockResolvedValueOnce(null);
       // @ts-expect-error TS(2339)
-      fastingRepository.findFastNearStartTime.mockResolvedValueOnce({
+      fastingRepository.findFastNearStartTime.mockResolvedValue({
         id: 'synced-fast',
         status: 'COMPLETED',
         start_time: '2026-07-18T00:00:00.000Z',
@@ -468,7 +490,7 @@ describe('Fasting Routes', () => {
       // @ts-expect-error TS(2339)
       fastingRepository.createCompletedFast.mockResolvedValueOnce(null);
       // @ts-expect-error TS(2339)
-      fastingRepository.findFastNearStartTime.mockResolvedValueOnce({
+      fastingRepository.findFastNearStartTime.mockResolvedValue({
         id: 'other-fast',
         status,
         start_time: '2026-07-17T23:15:00.000Z',
@@ -490,7 +512,7 @@ describe('Fasting Routes', () => {
       // @ts-expect-error TS(2339)
       fastingRepository.createCompletedFast.mockResolvedValueOnce(null);
       // @ts-expect-error TS(2339)
-      fastingRepository.findFastNearStartTime.mockResolvedValueOnce({
+      fastingRepository.findFastNearStartTime.mockResolvedValue({
         id: 'cancelled-fast',
         status: 'CANCELLED',
         start_time: '2026-07-18T00:00:00.000Z',
