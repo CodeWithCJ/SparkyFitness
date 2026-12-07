@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { ServiceListItem } from '@/components/ai/ServiceListItem';
 import type { AiServiceSettingsResponse } from '@workspace/shared';
@@ -47,11 +47,15 @@ const renderItem = (editData: Record<string, unknown> = {}) =>
 describe('ServiceListItem edit form', () => {
   it('starts from the saved audio-input flag', () => {
     renderItem();
-    expect(document.getElementById('supports_audio_input')).toBeChecked();
+    expect(
+      screen.getByRole('switch', { name: /supportsAudioInput$/ })
+    ).toBeChecked();
   });
 
   it('lets an edited value win over the saved one', () => {
     renderItem({ supports_audio_input: false });
-    expect(document.getElementById('supports_audio_input')).not.toBeChecked();
+    expect(
+      screen.getByRole('switch', { name: /supportsAudioInput$/ })
+    ).not.toBeChecked();
   });
 });
