@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { FoodLoggingPreferences } from './FoodLoggingPreferences';
 import { Save, Settings as SettingsIcon } from 'lucide-react';
 import { AccordionTrigger, AccordionContent } from '@/components/ui/accordion'; // Import Accordion components
 import { useTranslation } from 'react-i18next';
@@ -955,6 +956,7 @@ export const PreferenceSettings = () => {
             />
           </div>
         </div>
+        <FoodLoggingPreferences />
         <Button onClick={handlePreferencesUpdate} disabled={loading}>
           <Save className="h-4 w-4 mr-2" />
           {loading

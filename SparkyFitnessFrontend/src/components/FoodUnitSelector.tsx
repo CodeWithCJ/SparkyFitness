@@ -1,5 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useOnChange } from '@/hooks/useOnChange';
+import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
+import { useLastLoggedPortion } from '@/hooks/Foods/useLastLoggedPortion';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Check, Sparkles, Clock, CalendarDays, X } from 'lucide-react';
 import {
@@ -164,6 +166,15 @@ const FoodUnitSelector = ({
     userAiConfigAllowed &&
     !!activeAiServiceQuery.data;
 
+  // Where the quantity starts (#3929). Editing an entry keeps its own amount.
+  const { quantityMode } = useFoodLoggingPreferences();
+  const lastPortionQuery = useLastLoggedPortion(
+    food?.id,
+    open &&
+      quantityMode === 'last_used' &&
+      initialQuantity === undefined &&
+      !preserveInitialAmountUnit
+  );
   const [variants, setVariants] = useState<FoodVariant[]>([]);
   const [selectedVariant, setSelectedVariant] = useState<FoodVariant | null>(
     null
@@ -274,8 +285,23 @@ const FoodUnitSelector = ({
         cookedResult !== null &&
         variant.serving_unit === selectedVariant?.serving_unit;
       if (!preserveInitialAmountUnit && !keepsCookedQuantity)
-        setQuantity(variant.serving_size);
+        setQuantity(
+          quantityMode === 'blank' && initialQuantity === undefined
+            ? undefined
+            : variant.serving_size
+        );
     },
+  });
+  // "Last used" (#3929): once the last logged amount arrives, start from it.
+  useOnChange([lastPortionQuery.data, variants], () => {
+    const last = lastPortionQuery.data;
+    if (!last || variants.length === 0) return;
+    const match =
+      variants.find((v) => v.id === last.variant_id) ??
+      variants.find((v) => v.serving_unit === last.unit);
+    if (!match) return;
+    setSelectedVariant(match);
+    setQuantity(last.quantity);
   });
   const selectedAiConfidence = getValidAiConfidence(
     selectedVariant?.ai_confidence
@@ -528,17 +554,42 @@ const FoodUnitSelector = ({
               ? food.variants
               : [primaryUnit];
           setVariants(allVariants);
+          // "Labelled serving": a provider food keeps its 100 g reference
+          // first; start from the serving the label names instead, if any.
+          const labelledServing =
+            quantityMode === 'serving' && !initialVariantId
+              ? allVariants.find(
+                  (v) =>
+                    Boolean(v.serving_description) &&
+                    !(
+                      v.serving_size === 100 &&
+                      ['g', 'ml'].includes(String(v.serving_unit))
+                    )
+                )
+              : undefined;
           const selected =
             (initialVariantId &&
               allVariants.find((v) => v.id === initialVariantId)) ||
+            labelledServing ||
             allVariants[0] ||
             null;
           setSelectedVariant(selected);
+          if (
+            labelledServing &&
+            initialQuantity === undefined &&
+            labelledServing.serving_size
+          ) {
+            setQuantity(labelledServing.serving_size);
+            resetConversionState();
+            return;
+          }
         }
         setQuantity(
           initialQuantity !== undefined
             ? initialQuantity
-            : food.default_variant?.serving_size || 1
+            : quantityMode === 'blank'
+              ? undefined
+              : food.default_variant?.serving_size || 1
         );
         resetConversionState();
       }

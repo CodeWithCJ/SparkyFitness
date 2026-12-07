@@ -2764,6 +2764,11 @@ async function moveFoodEntryMealToMealType(
     throw error;
   }
 }
+// The amount and unit last logged for a food, for the "last used" starting
+// quantity; null when it was never logged on its own.
+async function getLastLoggedPortion(userId: string, foodId: string) {
+  return foodRepository.getLastLoggedPortion(userId, foodId);
+}
 async function updateFoodEntryMeal(
   authenticatedUserId: string,
   actingUserId: string,
@@ -4337,6 +4342,7 @@ export { copyFoodEntriesToUser };
 export { copySelectedFoodEntriesFromUser };
 export { copySelectedFoodEntriesToUser };
 export { importFoodDiaryEntriesInBulk };
+export { getLastLoggedPortion };
 export default {
   moveDiaryEntries,
   getLastCookedFoodEntry,
@@ -4352,6 +4358,7 @@ export default {
   getDailyNutritionSummary,
   createFoodEntryMeal,
   moveFoodEntryMealToMealType,
+  getLastLoggedPortion,
   getFoodEntryMealMeta,
   updateFoodEntryMeal,
   getFoodEntryMealWithComponents,

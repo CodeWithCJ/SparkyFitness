@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
 import { useOnChange } from '@/hooks/useOnChange';
 import { useAuth } from '@/hooks/useAuth';
 import { usePreferences } from '@/contexts/PreferencesContext';
@@ -516,10 +517,13 @@ export function useCustomFoodForm({
   // new photo ahead of an existing one before saving.
   const [imageItems, setImageItems] = useState<PickerImage[]>([]);
   const [barcodeConflictFoodName, setBarcodeConflictFoodName] = useState('');
+  // New foods start shared or private by the person's default (#2435).
+  const { shareFoodsPublic } = useFoodLoggingPreferences();
   const [formData, setFormData] = useState({
     name: '',
     brand: '',
     is_quick_food: false,
+    shared_with_public: false,
     barcode: '',
     notes: '',
   });
@@ -638,6 +642,7 @@ export function useCustomFoodForm({
       name: '',
       brand: '',
       is_quick_food: false,
+      shared_with_public: shareFoodsPublic,
       barcode: '',
       notes: '',
     });
@@ -648,7 +653,7 @@ export function useCustomFoodForm({
       autoScaleIntent: false,
       hasTrustedBase: false,
     });
-  }, [customNutrients, applyVariantState]);
+  }, [customNutrients, applyVariantState, shareFoodsPublic]);
 
   const resetForm = useCallback(() => {
     partiallySavedFoodRef.current = null;
@@ -763,6 +768,7 @@ export function useCustomFoodForm({
             name: food.name || '',
             brand: food.brand || '',
             is_quick_food: food.is_quick_food || false,
+            shared_with_public: food.shared_with_public ?? false,
             barcode: food.barcode || '',
             notes: food.notes || '',
           });
@@ -805,6 +811,7 @@ export function useCustomFoodForm({
             name: '',
             brand: '',
             is_quick_food: false,
+            shared_with_public: shareFoodsPublic,
             barcode: '',
             notes: '',
           });
@@ -1593,6 +1600,10 @@ export function useCustomFoodForm({
         name: formData.name,
         brand: formData.brand,
         is_quick_food: formData.is_quick_food,
+        // A quick-added food is not kept, so it is never shared.
+        shared_with_public: formData.is_quick_food
+          ? false
+          : formData.shared_with_public,
         is_custom: true,
         barcode: formData.barcode.trim() || null,
         // Always send the key, even when empty: the server treats an omitted

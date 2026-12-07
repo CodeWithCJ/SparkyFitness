@@ -12,7 +12,20 @@ const mockQueryClient = {
 };
 
 let mockAutoScaleOnlineImports = false;
+let mockShareFoodsPublic = false;
 
+jest.mock('@/hooks/Settings/useFoodLoggingPreferences', () => ({
+  useFoodLoggingPreferences: () => ({
+    quantityMode: 'current',
+    nutrientDisplayMode: 'consumed',
+    shareFoodsPublic: mockShareFoodsPublic,
+    shareExercisesPublic: false,
+    setQuantityMode: jest.fn(),
+    setNutrientDisplayMode: jest.fn(),
+    setShareFoodsPublic: jest.fn(),
+    setShareExercisesPublic: jest.fn(),
+  }),
+}));
 jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({
     user: { id: 'user-1', activeUserId: 'profile-1' },
@@ -124,6 +137,7 @@ describe('useCustomFoodForm', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockAutoScaleOnlineImports = false;
+    mockShareFoodsPublic = false;
     mockSaveFood.mockResolvedValue({
       id: 'saved-food',
       name: 'Saved Food',
@@ -171,6 +185,28 @@ describe('useCustomFoodForm', () => {
       })
     );
     mockFetchQuery.mockReset();
+  });
+
+  it('starts a new food shared publicly when that is the default (#2435)', async () => {
+    mockShareFoodsPublic = true;
+    const { result } = renderHook(() =>
+      useCustomFoodForm({ onSave: jest.fn() })
+    );
+
+    await waitFor(() =>
+      expect(result.current.formData.shared_with_public).toBe(true)
+    );
+  });
+
+  it('starts a new food private when sharing is not the default', async () => {
+    const { result } = renderHook(() =>
+      useCustomFoodForm({ onSave: jest.fn() })
+    );
+
+    await waitFor(() =>
+      expect(result.current.variants.length).toBeGreaterThan(0)
+    );
+    expect(result.current.formData.shared_with_public).toBe(false);
   });
 
   it('keeps what was typed when the custom nutrient list refetches', async () => {

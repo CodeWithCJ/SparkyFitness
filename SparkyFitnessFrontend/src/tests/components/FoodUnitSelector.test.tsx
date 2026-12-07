@@ -10,6 +10,24 @@ import '@testing-library/jest-dom';
 import FoodUnitSelector from '@/components/FoodUnitSelector';
 import type { Food, FoodVariant } from '@/types/food';
 
+let mockQuantityMode: 'current' | 'serving' | 'last_used' | 'blank' = 'current';
+let mockLastPortion:
+  { quantity: number; unit: string; variant_id: string | null } | undefined;
+jest.mock('@/hooks/Settings/useFoodLoggingPreferences', () => ({
+  useFoodLoggingPreferences: () => ({
+    quantityMode: mockQuantityMode,
+    nutrientDisplayMode: 'consumed',
+    shareFoodsPublic: false,
+    shareExercisesPublic: false,
+    setQuantityMode: jest.fn(),
+    setNutrientDisplayMode: jest.fn(),
+    setShareFoodsPublic: jest.fn(),
+    setShareExercisesPublic: jest.fn(),
+  }),
+}));
+jest.mock('@/hooks/Foods/useLastLoggedPortion', () => ({
+  useLastLoggedPortion: () => ({ data: mockLastPortion }),
+}));
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
@@ -193,6 +211,57 @@ describe('FoodUnitSelector', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockQuantityMode = 'current';
+    mockLastPortion = undefined;
+  });
+
+  describe('starting quantity (#3929)', () => {
+    const food = () =>
+      createFood(
+        createVariant({
+          id: 'default-variant',
+          serving_size: 100,
+          serving_unit: 'g',
+        })
+      );
+
+    it('starts from the serving size by default', async () => {
+      mockFetchQuery.mockResolvedValue([]);
+      await renderSelector(food());
+
+      expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('100');
+    });
+
+    it('starts empty when the person asked to type the amount', async () => {
+      mockQuantityMode = 'blank';
+      mockFetchQuery.mockResolvedValue([]);
+      await renderSelector(food());
+
+      expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('');
+    });
+
+    it('starts from the amount logged last time', async () => {
+      mockQuantityMode = 'last_used';
+      mockLastPortion = {
+        quantity: 42,
+        unit: 'g',
+        variant_id: 'default-variant',
+      };
+      mockFetchQuery.mockResolvedValue([]);
+      await renderSelector(food());
+
+      await waitFor(() =>
+        expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('42')
+      );
+    });
+
+    it('keeps an entry being edited at its own amount, whatever the default', async () => {
+      mockQuantityMode = 'blank';
+      mockFetchQuery.mockResolvedValue([]);
+      await renderSelector(food(), { initialQuantity: 250 });
+
+      expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('250');
+    });
   });
 
   it('preserves an edited recipe amount across gram variants and converts that amount to kg', async () => {

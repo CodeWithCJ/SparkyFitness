@@ -1184,6 +1184,53 @@ router.delete(
  *       403:
  *         description: User does not have permission to access this resource.
  */
+/**
+ * @swagger
+ * /food-entries/last-portion/{foodId}:
+ *   get:
+ *     summary: The amount and unit last logged for a food
+ *     tags: [Food Diary]
+ *     description: Used for the "last used" starting quantity. Returns null when the food was never logged on its own.
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: foodId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: The last portion, or null.
+ *       400:
+ *         description: Invalid food id.
+ */
+router.get(
+  '/last-portion/:foodId',
+  authenticate,
+  checkPermissionMiddleware('diary'),
+  async (req, res, next) => {
+    const foodId = String(req.params.foodId);
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        foodId
+      )
+    ) {
+      return res.status(400).json({ error: 'A valid food id is required.' });
+    }
+    try {
+      const portion = await foodEntryService.getLastLoggedPortion(
+        req.userId,
+        foodId
+      );
+      res.status(200).json(portion);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 router.get(
   '/',
   authenticate,
