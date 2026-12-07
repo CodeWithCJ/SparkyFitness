@@ -1,8 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { addDays, computeDailyWeightTrend } from '@workspace/shared';
 import WeightWidgetCard from '@/pages/Diary/WeightWidgetCard';
 
 let mockUnit = 'kg';
+let mockSmoothing: 'sma' | 'ema' = 'sma';
 let mockRows: { entry_date: string; weight: number | null }[] = [];
 
 jest.mock('react-i18next', () => ({
@@ -27,7 +29,7 @@ jest.mock('@/contexts/PreferencesContext', () => ({
     weightUnit: mockUnit,
     timezone: 'UTC',
     formatDateInUserTimezone: (d: string) => d,
-    weightTrendSmoothing: 'sma',
+    weightTrendSmoothing: mockSmoothing,
     weightTrendEmaAlpha: 0.1,
     convertWeight: (v: number, _f: string, to: string) =>
       to === 'lbs' ? v * 2.20462 : v,
@@ -57,6 +59,7 @@ beforeEach(() => {
   mockUnit = 'kg';
   mockRows = [];
   mockMostRecent = null;
+  mockSmoothing = 'sma';
 });
 
 it('shows an empty state with no weigh-ins', () => {
@@ -102,3 +105,33 @@ it('changes cover exactly the days asked, from the latest weigh-in', () => {
   // History does not reach back 30 days.
   expect(screen.getByTestId('weight-change-30')).toHaveTextContent('—');
 });
+
+it.each(['sma', 'ema'] as const)(
+  'shows the 7 and 30 day changes of the %s trend',
+  (smoothing) => {
+    mockSmoothing = smoothing;
+    mockRows = [
+      { entry_date: day(31), weight: 84 },
+      { entry_date: day(20), weight: 83 },
+      { entry_date: day(7), weight: 81 },
+      { entry_date: day(0), weight: 79 },
+    ];
+    const daily = computeDailyWeightTrend(
+      mockRows.map((r) => ({ date: r.entry_date, weight: r.weight as number })),
+      { method: smoothing, alpha: 0.1 }
+    );
+    const last = daily[daily.length - 1]!;
+    const at = (n: number) =>
+      daily.find((p) => p.date === addDays(last.date, -n))!.trend;
+    const text = (change: number) =>
+      `${change > 0 ? '+' : ''}${change.toFixed(1)} kg`;
+
+    render(<WeightWidgetCard />);
+    expect(screen.getByTestId('weight-change-7')).toHaveTextContent(
+      text(last.trend - at(7))
+    );
+    expect(screen.getByTestId('weight-change-30')).toHaveTextContent(
+      text(last.trend - at(30))
+    );
+  }
+);
