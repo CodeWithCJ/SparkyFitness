@@ -278,6 +278,27 @@ describe('FoodUnitSelector', () => {
       expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('25');
     });
 
+    it('keeps a typed amount when the preference arrives afterwards', async () => {
+      mockFetchQuery.mockResolvedValue([]);
+      const sameFood = food();
+      const { rerender } = await renderSelector(sameFood);
+      fireEvent.change(screen.getByLabelText(/^Quantity$/i), {
+        target: { value: '25' },
+      });
+      mockQuantityMode = 'blank';
+      rerender(
+        <FoodUnitSelector
+          food={sameFood}
+          open={true}
+          onOpenChange={jest.fn()}
+          onSelect={jest.fn()}
+        />
+      );
+      await waitFor(() =>
+        expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('25')
+      );
+    });
+
     it('starts from the amount logged last time', async () => {
       mockQuantityMode = 'last_used';
       mockLastPortion = {

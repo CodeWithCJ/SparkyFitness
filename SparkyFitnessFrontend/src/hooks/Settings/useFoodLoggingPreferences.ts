@@ -46,7 +46,9 @@ function useSaveFoodLoggingPreference() {
     Object.fromEntries(
       keys.map((k) => [k, (source as Record<string, unknown> | null)?.[k]])
     );
+  const mutationKey = ['food-logging-preferences'];
   return useMutation({
+    mutationKey,
     scope: { id: 'food-logging-preferences' },
     mutationFn: (patch: FoodLoggingPatch) => patchUserPreferences(patch),
     onMutate: async (patch) => {
@@ -65,6 +67,13 @@ function useSaveFoodLoggingPreference() {
         ...((cur as object | null) ?? {}),
         ...context.before,
       }));
+    },
+    // Once the queue has drained, read the stored values again: two failed
+    // saves roll back to each other's optimistic value, not the server's.
+    onSettled: (_data, error) => {
+      if (error && queryClient.isMutating({ mutationKey }) <= 1) {
+        void queryClient.invalidateQueries({ queryKey: key });
+      }
     },
     onSuccess: (data, _patch, context) => {
       queryClient.setQueryData(key, (cur: unknown) => ({

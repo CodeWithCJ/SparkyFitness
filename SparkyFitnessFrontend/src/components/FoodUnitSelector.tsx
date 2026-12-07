@@ -39,6 +39,7 @@ import {
 import { useActiveAIService } from '@/hooks/AI/useAIServiceSettings';
 import { useUserAiConfigAllowed } from '@/hooks/AI/useUserAiConfigAllowed';
 import {
+  parseNamedFoodPortion,
   CONFIDENCE_TONES,
   aiConfidenceSchema,
   shouldOfferAiConversion,
@@ -133,7 +134,10 @@ interface FoodUnitSelectorProps {
 function labelledServingOf(variants: FoodVariant[]): FoodVariant | undefined {
   return variants.find(
     (v) =>
-      Boolean(v.serving_description) &&
+      // A described serving, or a named portion such as "slice (30 g)".
+      Boolean(
+        v.serving_description || parseNamedFoodPortion(String(v.serving_unit))
+      ) &&
       !(v.serving_size === 100 && ['g', 'ml'].includes(String(v.serving_unit)))
   );
 }
@@ -306,6 +310,11 @@ const FoodUnitSelector = ({
         );
     },
   });
+  // A new dialog or another food starts untouched. A change of preference does
+  // not count, so it cannot throw away a typed amount.
+  useEffect(() => {
+    quantityEdited.current = false;
+  }, [open, food?.id]);
   // "Last used" (#3929): once the last logged amount arrives, start from it.
   useOnChange([lastPortionQuery.data, variants], () => {
     const last = lastPortionQuery.data;
@@ -439,8 +448,9 @@ const FoodUnitSelector = ({
             : undefined;
         if (labelledSaved) {
           setSelectedVariant(labelledSaved);
-          if (labelledSaved.serving_size)
-            setQuantity(labelledSaved.serving_size);
+          const size = labelledSaved.serving_size;
+          if (size)
+            setQuantity((typed) => (quantityEdited.current ? typed : size));
         } else if (initialVariantId && firstCombinedVariant) {
           const variantToSelect = combinedVariants.find(
             (v) => v.id === initialVariantId
@@ -599,18 +609,20 @@ const FoodUnitSelector = ({
             initialQuantity === undefined &&
             labelledServing.serving_size
           ) {
-            setQuantity(labelledServing.serving_size);
+            const size = labelledServing.serving_size;
+            setQuantity((typed) => (quantityEdited.current ? typed : size));
             resetConversionState();
             return;
           }
         }
-        setQuantity(
+        const start =
           initialQuantity !== undefined
             ? initialQuantity
             : quantityMode === 'blank'
               ? undefined
-              : food.default_variant?.serving_size || 1
-        );
+              : food.default_variant?.serving_size || 1;
+        // A preference arriving late re-runs this; an amount already typed stays.
+        setQuantity((typed) => (quantityEdited.current ? typed : start));
         resetConversionState();
       }
     }
@@ -626,7 +638,6 @@ const FoodUnitSelector = ({
     });
     if (open && food) {
       recipeAmount.current = null;
-      quantityEdited.current = false;
       if (food.id && !food.id.startsWith('temp-')) {
         void loadVariantsData();
       }
