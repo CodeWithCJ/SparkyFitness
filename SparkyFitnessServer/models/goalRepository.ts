@@ -8,7 +8,7 @@ async function getGoalByDate(userId: any, selectedDate: any) {
                saturated_fat, polyunsaturated_fat, monounsaturated_fat, trans_fat,
                cholesterol, sodium, potassium, dietary_fiber, sugars,
                vitamin_a, vitamin_c, calcium, iron,
-               caffeine_mg, alcohol_g,
+               caffeine_mg, alcohol_g, added_sugars,
                target_exercise_calories_burned, target_exercise_duration_minutes, target_steps,
                protein_percentage, carbs_percentage, fat_percentage,
                protein_g_per_kg, carbs_g_per_kg, fat_g_per_kg, macro_reference_weight_kg,
@@ -36,7 +36,7 @@ async function getAllHistoricalGoals(userId: string) {
               saturated_fat, polyunsaturated_fat, monounsaturated_fat, trans_fat,
               cholesterol, sodium, potassium, dietary_fiber, sugars,
               vitamin_a, vitamin_c, calcium, iron,
-              caffeine_mg, alcohol_g,
+              caffeine_mg, alcohol_g, added_sugars,
               target_exercise_calories_burned, target_exercise_duration_minutes, target_steps,
               protein_percentage, carbs_percentage, fat_percentage,
               protein_g_per_kg, carbs_g_per_kg, fat_g_per_kg, macro_reference_weight_kg,
@@ -67,7 +67,7 @@ async function getGoalsInRange(
               saturated_fat, polyunsaturated_fat, monounsaturated_fat, trans_fat,
               cholesterol, sodium, potassium, dietary_fiber, sugars,
               vitamin_a, vitamin_c, calcium, iron,
-              caffeine_mg, alcohol_g,
+              caffeine_mg, alcohol_g, added_sugars,
               target_exercise_calories_burned, target_exercise_duration_minutes, target_steps,
               protein_percentage, carbs_percentage, fat_percentage,
               protein_g_per_kg, carbs_g_per_kg, fat_g_per_kg, macro_reference_weight_kg,
@@ -94,7 +94,7 @@ async function getMostRecentGoalBeforeDate(userId: any, selectedDate: any) {
                saturated_fat, polyunsaturated_fat, monounsaturated_fat, trans_fat,
                cholesterol, sodium, potassium, dietary_fiber, sugars,
                vitamin_a, vitamin_c, calcium, iron,
-               caffeine_mg, alcohol_g,
+               caffeine_mg, alcohol_g, added_sugars,
                target_exercise_calories_burned, target_exercise_duration_minutes, target_steps,
                protein_percentage, carbs_percentage, fat_percentage,
                protein_g_per_kg, carbs_g_per_kg, fat_g_per_kg, macro_reference_weight_kg,
@@ -126,9 +126,10 @@ async function upsertGoal(goalData: any) {
         breakfast_percentage, lunch_percentage, dinner_percentage, snacks_percentage,
         custom_meal_percentages, custom_nutrients, created_at, updated_at,
         caffeine_mg, alcohol_g, target_steps,
-        protein_g_per_kg, carbs_g_per_kg, fat_g_per_kg, macro_reference_weight_kg
+        protein_g_per_kg, carbs_g_per_kg, fat_g_per_kg, macro_reference_weight_kg,
+        added_sugars
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $38, $39, $40, $41)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $38, $39, $40, $41, $42)
       ON CONFLICT (user_id, COALESCE(goal_date, '1900-01-01'::date))
       DO UPDATE SET
         calories = EXCLUDED.calories,
@@ -166,6 +167,7 @@ async function upsertGoal(goalData: any) {
         custom_nutrients = EXCLUDED.custom_nutrients,
         caffeine_mg = EXCLUDED.caffeine_mg,
         alcohol_g = EXCLUDED.alcohol_g,
+        added_sugars = EXCLUDED.added_sugars,
         -- A client that predates the steps goal omits it; keep the stored value.
         target_steps = CASE WHEN $37::boolean THEN EXCLUDED.target_steps ELSE user_goals.target_steps END,
         updated_at = now()
@@ -212,6 +214,7 @@ async function upsertGoal(goalData: any) {
         goalData.carbs_g_per_kg ?? null,
         goalData.fat_g_per_kg ?? null,
         goalData.macro_reference_weight_kg ?? null,
+        goalData.added_sugars ?? null,
       ]
     );
     return result.rows[0];

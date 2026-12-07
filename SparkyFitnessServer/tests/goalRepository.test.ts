@@ -72,8 +72,8 @@ describe('goalRepository', () => {
       expect(mockClient.query).toHaveBeenCalledTimes(1);
       const [sql, params] = mockClient.query.mock.calls[0];
 
-      // Check positional params count ($1 through $41)
-      expect(params).toHaveLength(41);
+      // Check positional params count ($1 through $42)
+      expect(params).toHaveLength(42);
       expect(params[0]).toBe('user-1'); // $1 user_id
       expect(params[1]).toBe('2026-09-05'); // $2 goal_date
       expect(params[2]).toBe(2000); // $3 calories
@@ -85,6 +85,7 @@ describe('goalRepository', () => {
       expect(params[38]).toBeNull(); // $39 carbs_g_per_kg
       expect(params[39]).toBeNull(); // $40 fat_g_per_kg
       expect(params[40]).toBeNull(); // $41 macro_reference_weight_kg
+      expect(params[41]).toBeNull(); // $42 added_sugars, omitted by this caller
       // target_steps is named once in the INSERT column list
       expect(sql.split('VALUES')[0].match(/target_steps/g)?.length).toBe(1);
       // Every INSERT column has exactly one value placeholder.

@@ -36,6 +36,7 @@ export interface FoodEntryCopyFingerprintInput {
   caffeine_mg?: unknown;
   water_ml?: unknown;
   alcohol_g?: unknown;
+  added_sugars?: unknown;
 }
 
 export interface ReviewedFoodEntryFingerprint {
@@ -118,9 +119,25 @@ export function copyFingerprintFor(version: FoodEntryCopyFingerprintVersion) {
     : foodEntryCopyFingerprint;
 }
 
+/**
+ * Every fingerprint the server accepts for a version. Clients built before
+ * added sugars send the to-user form without that key.
+ */
+export function acceptedCopyFingerprints(
+  version: FoodEntryCopyFingerprintVersion
+): (entry: FoodEntryCopyFingerprintInput) => string[] {
+  return version === 'to-user'
+    ? (entry) => [
+        foodEntryCopyToUserFingerprint(entry),
+        buildFoodEntryCopyFingerprint(entry, true, false),
+      ]
+    : (entry) => [foodEntryCopyFingerprint(entry)];
+}
+
 function buildFoodEntryCopyFingerprint(
   entry: FoodEntryCopyFingerprintInput,
-  includeSnapshotFields: boolean
+  includeSnapshotFields: boolean,
+  includeAddedSugars = true
 ): string {
   const snapshot: Record<string, unknown> = {};
   for (const field of stringFields) snapshot[field] = entry[field] ?? null;
@@ -133,7 +150,10 @@ function buildFoodEntryCopyFingerprint(
   if (includeSnapshotFields) {
     snapshot['meal_id'] = entry.meal_id ?? null;
     snapshot['notes'] = entry.notes ?? null;
-    for (const field of ['caffeine_mg', 'water_ml', 'alcohol_g'] as const) {
+    const fields = includeAddedSugars
+      ? (['caffeine_mg', 'water_ml', 'alcohol_g', 'added_sugars'] as const)
+      : (['caffeine_mg', 'water_ml', 'alcohol_g'] as const);
+    for (const field of fields) {
       const value = entry[field];
       snapshot[field] = value == null ? null : Number(value);
     }
@@ -147,7 +167,9 @@ export function hasExactReviewedFoodEntrySnapshot(
     FoodEntryCopyFingerprintInput & { id?: unknown }
   >,
   reviewedEntries: readonly ReviewedFoodEntryFingerprint[],
-  fingerprint = foodEntryCopyFingerprint
+  fingerprint: (
+    entry: FoodEntryCopyFingerprintInput
+  ) => string | readonly string[] = foodEntryCopyFingerprint
 ): boolean {
   if (sourceEntries.length !== reviewedEntries.length) return false;
 
@@ -169,6 +191,7 @@ export function hasExactReviewedFoodEntrySnapshot(
       return false;
     }
     sourceIds.add(entry.id);
-    return reviewedFingerprintById.get(entry.id) === fingerprint(entry);
+    const reviewed = reviewedFingerprintById.get(entry.id);
+    return [fingerprint(entry)].flat().some((value) => value === reviewed);
   });
 }

@@ -22,6 +22,8 @@ import Button from '../components/ui/Button';
 import Icon from '../components/Icon';
 import BottomSheetPicker from '../components/BottomSheetPicker';
 import FoodNutritionSummary from '../components/FoodNutritionSummary';
+import FrontOfPackWarnings from '../components/FrontOfPackWarnings';
+import NutriScoreBadge from '../components/NutriScoreBadge';
 import { NoteMarkdown } from '../components/NoteMarkdown';
 import { usableFoodImages } from '../utils/foodImages';
 import ServerGate from '../components/ServerGate';
@@ -54,10 +56,12 @@ import {
   applyDisplayValuesToFoodInfo,
 } from '../utils/foodDetails';
 import type { RootStackScreenProps } from '../types/navigation';
+import { scoreFoodForServing } from '../types/foodInfo';
 import AddNfcTagRow from '../components/AddNfcTagRow';
 import { formatLocalizedNumber } from '../localization';
 import { useActionTagsQuery } from '../hooks/useActionTags';
 import { useNfcSupport } from '../hooks/useNfcSupport';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 
 type FoodDetailScreenProps = RootStackScreenProps<'FoodDetail'>;
 
@@ -85,6 +89,8 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
   const canRead = isConnected || status === 'unreachable';
   const { profile } = useProfile();
   const { preferences } = usePreferences({ enabled: isConnected });
+  const frontOfPackRegion = preferences?.front_of_pack_region ?? 'none';
+  const { isEnabled: isFeatureEnabled } = useMobileFeatures();
   const showNetCarbs = preferences?.show_net_carbs === true;
   const [food, setFood] = useState(item);
 
@@ -269,6 +275,11 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
         foodId: food.id,
         variantId: selectedVariant.id,
       });
+      // The score is computed from the default serving.
+      setFood((prev) => ({
+        ...prev,
+        healthScore: scoreFoodForServing(prev, selectedVariant),
+      }));
       Toast.show({
         type: 'success',
         text1: t('foodDetail.defaultServingUpdated', {
@@ -503,6 +514,7 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
         name: food.name,
         brand: food.brand ?? '',
         notes: food.notes ?? '',
+        nutriScoreCategory: food.nutriScoreCategory ?? '',
         servingSize: String(displayValues.servingSize),
         servingUnit: displayValues.servingUnit,
         calories: String(displayValues.calories),
@@ -535,6 +547,10 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
           displayValues.waterMl != null ? String(displayValues.waterMl) : '',
         alcoholG:
           displayValues.alcoholG != null ? String(displayValues.alcoholG) : '',
+        addedSugars:
+          displayValues.addedSugars != null
+            ? String(displayValues.addedSugars)
+            : '',
         cholesterol:
           displayValues.cholesterol != null
             ? String(displayValues.cholesterol)
@@ -629,6 +645,17 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
           provider_verified={food.provider_verified}
           customNutrients={selectedCustomNutrients}
         />
+
+        {isFeatureEnabled('nutriScore') && food.healthScore?.nutri_score ? (
+          <NutriScoreBadge nutriScore={food.healthScore.nutri_score} />
+        ) : null}
+
+        {frontOfPackRegion !== 'none' && food.healthScore ? (
+          <FrontOfPackWarnings
+            region={frontOfPackRegion}
+            warnings={food.healthScore.warnings[frontOfPackRegion]}
+          />
+        ) : null}
 
         {food.notes ? (
           <View className="bg-surface rounded-xl p-4">

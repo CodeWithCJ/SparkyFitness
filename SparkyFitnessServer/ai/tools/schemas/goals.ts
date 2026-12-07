@@ -70,6 +70,9 @@ const setGoalsSchema = z
     alcohol_g: goalNumber().describe(
       'Daily alcohol / pure ethanol ceiling (g). Default 28 g (~2 US standard drinks) when never set.'
     ),
+    added_sugars: goalNumber().describe(
+      'Daily added sugars ceiling (g). No default: unset means no ceiling is tracked.'
+    ),
     custom_nutrients: customNutrients().describe('Custom nutrient values'),
   })
   .strict();
@@ -137,6 +140,9 @@ export const manageGoalsInput = z.object({
   caffeine_mg: goalNumber().describe('set_goals: daily caffeine ceiling (mg)'),
   alcohol_g: goalNumber().describe(
     'set_goals: daily alcohol / pure ethanol ceiling (g)'
+  ),
+  added_sugars: goalNumber().describe(
+    'set_goals: daily added sugars ceiling (g)'
   ),
   // Custom nutrients as a map of name -> amount (numeric)
   custom_nutrients: customNutrients().describe(

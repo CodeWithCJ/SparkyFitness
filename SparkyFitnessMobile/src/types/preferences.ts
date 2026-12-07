@@ -5,6 +5,7 @@ import type {
   GoalModeCalculationMethod,
   TemperatureUnit,
   GlucoseUnit,
+  FrontOfPackRegion,
   WeightTrendMethod,
 } from '@workspace/shared';
 
@@ -27,6 +28,9 @@ export interface UserPreferences {
   /** Unit temperatures are shown in; stored temperatures stay in °C. Absent
    *  from servers older than the setting. */
   default_glucose_unit?: GlucoseUnit;
+  /** Regional front-of-pack warning style shown on foods; 'none' hides them. */
+  front_of_pack_region?: FrontOfPackRegion;
+  /** Regional label, off unless the user turns it on. */
   default_temperature_unit?: TemperatureUnit;
   /** How the weight trend on charts is smoothed. Display only; absent from servers older
    *  than the setting, which read as the long-standing 7-day average. */

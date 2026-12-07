@@ -283,6 +283,7 @@ const RESOLVED_NUTRIENT_KEYS = [
   'caffeine_mg',
   'water_ml',
   'alcohol_g',
+  'added_sugars',
 ] as const;
 
 interface ResolvedChildSnapshot {
@@ -290,7 +291,7 @@ interface ResolvedChildSnapshot {
   serving_unit: string;
   name: string;
   custom_nutrients: Record<string, number>;
-  [key: string]: number | string | Record<string, number>;
+  [key: string]: number | string | null | Record<string, number>;
 }
 
 // Computes a child meal's FULL-recipe nutrition (recursively resolving nested
@@ -313,6 +314,8 @@ async function resolveChildMealSnapshot(
   if (!child) return null;
   const totals: Record<string, number> = {};
   for (const key of RESOLVED_NUTRIENT_KEYS) totals[key] = 0;
+  // A Nutri-Score input: one unknown ingredient leaves the total unknown.
+  let addedSugarsKnown = (child.foods || []).length > 0;
   const custom: Record<string, number> = {};
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const addCustom = (source: any, factor: number) => {
@@ -342,6 +345,8 @@ async function resolveChildMealSnapshot(
         for (const key of RESOLVED_NUTRIENT_KEYS) {
           totals[key] += (Number(sub[key]) || 0) * factor;
         }
+        if (sub.added_sugars === null || sub.added_sugars === undefined)
+          addedSugarsKnown = false;
         addCustom(sub.custom_nutrients, factor);
         continue;
       }
@@ -360,12 +365,15 @@ async function resolveChildMealSnapshot(
     for (const key of RESOLVED_NUTRIENT_KEYS) {
       totals[key] += (Number(row[key]) || 0) * per;
     }
+    if (row.added_sugars === null || row.added_sugars === undefined)
+      addedSugarsKnown = false;
     addCustom(row.custom_nutrients, per);
   }
   const servingSize =
     (Number(child.serving_size) || 1) * (Number(child.total_servings) || 1);
   const snapshot: ResolvedChildSnapshot = {
     ...totals,
+    added_sugars: addedSugarsKnown ? totals.added_sugars : null,
     custom_nutrients: custom,
     serving_size: servingSize,
     serving_unit: child.serving_unit || 'serving',
@@ -1060,6 +1068,7 @@ async function createMealFromDiaryEntries(
         caffeine_mg: entry.caffeine_mg,
         water_ml: entry.water_ml,
         alcohol_g: entry.alcohol_g,
+        added_sugars: entry.added_sugars,
         glycemic_index: entry.glycemic_index,
         custom_nutrients: entry.custom_nutrients || {},
       });

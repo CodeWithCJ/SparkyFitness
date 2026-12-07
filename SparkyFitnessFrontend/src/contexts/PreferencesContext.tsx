@@ -63,6 +63,7 @@ import {
   type CalorieCyclingMode,
   type GlucoseUnit,
   type ChartScaleMode,
+  type FrontOfPackRegion,
   type TemperatureUnit,
   type UserPreferences as SharedUserPreferences,
 } from '@workspace/shared';
@@ -154,6 +155,8 @@ interface PreferencesContextType {
   measurementDecimalPlaces: number;
   chartScaleMode: ChartScaleMode;
   setChartScaleMode: (mode: ChartScaleMode) => void;
+  frontOfPackRegion: FrontOfPackRegion;
+  setFrontOfPackRegion: (region: FrontOfPackRegion) => void;
   /** How the weight trend on charts is smoothed (display only; never reaches a calorie target). */
   weightTrendSmoothing: WeightTrendMethod;
   setWeightTrendSmoothing: (method: WeightTrendMethod) => void;
@@ -311,6 +314,7 @@ export interface DefaultPreferences {
   first_day_of_week: number;
   measurement_decimal_places: number;
   chart_scale_mode: ChartScaleMode;
+  front_of_pack_region: FrontOfPackRegion;
   weight_trend_smoothing?: WeightTrendMethod;
   weight_trend_ema_alpha?: number;
   default_glucose_unit?: GlucoseUnit;
@@ -439,6 +443,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   const [firstDayOfWeek, setFirstDayOfWeekState] = useState<DayOfWeek>(0);
   const [measurementDecimalPlaces, setMeasurementDecimalPlacesState] =
     useState<number>(0);
+  const [frontOfPackRegion, setFrontOfPackRegionState] =
+    useState<FrontOfPackRegion>('none');
   const [chartScaleMode, setChartScaleModeState] = useState<ChartScaleMode>(
     DEFAULT_CHART_SCALE_MODE
   );
@@ -925,6 +931,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
             setChartScaleModeState(
               data.chart_scale_mode || DEFAULT_CHART_SCALE_MODE
             );
+            setFrontOfPackRegionState(data.front_of_pack_region || 'none');
             // A server older than this setting sends neither field: the long-standing 7-day average.
             loadedWeightTrendSmoothing.current = isWeightTrendMethod(
               data.weight_trend_smoothing
@@ -1227,6 +1234,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         measurement_decimal_places:
           edits.measurementDecimalPlaces ?? measurementDecimalPlaces,
         chart_scale_mode: edits.chartScaleMode ?? chartScaleMode,
+        front_of_pack_region: edits.frontOfPackRegion ?? frontOfPackRegion,
         default_temperature_unit: edits.temperatureUnit ?? temperatureUnit,
         ...((edits.glucoseUnit ?? glucoseUnit) !== loadedGlucoseUnit.current
           ? { default_glucose_unit: edits.glucoseUnit ?? glucoseUnit }
@@ -1362,6 +1370,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       firstDayOfWeek,
       measurementDecimalPlaces,
       chartScaleMode,
+      frontOfPackRegion,
       weightTrendSmoothing,
       weightTrendEmaAlpha,
       temperatureUnit,
@@ -1704,6 +1713,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       firstDayOfWeek,
       measurementDecimalPlaces,
       chartScaleMode,
+      frontOfPackRegion,
       weightTrendSmoothing,
       weightTrendEmaAlpha,
       temperatureUnit,
@@ -1735,6 +1745,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       setStandardDrinkGrams,
       setMeasurementDecimalPlaces: setMeasurementDecimalPlacesState,
       setChartScaleMode: setChartScaleModeState,
+      setFrontOfPackRegion: setFrontOfPackRegionState,
       setWeightTrendSmoothing: setWeightTrendSmoothingState,
       setWeightTrendEmaAlpha: setWeightTrendEmaAlphaState,
       setTemperatureUnit: setTemperatureUnitState,
@@ -1834,6 +1845,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       firstDayOfWeek,
       measurementDecimalPlaces,
       chartScaleMode,
+      frontOfPackRegion,
       weightTrendSmoothing,
       weightTrendEmaAlpha,
       temperatureUnit,
