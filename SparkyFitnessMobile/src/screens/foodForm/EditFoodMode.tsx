@@ -4,11 +4,7 @@ import { View } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { CommonActions } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  computeFoodHealthScore,
-  getFoodPortionUnit,
-  parseNamedFoodPortion,
-} from '@workspace/shared';
+import { getFoodPortionUnit, parseNamedFoodPortion } from '@workspace/shared';
 import {
   saveNamedFoodPortions,
   isCalculatedFoodPortion,
@@ -32,7 +28,7 @@ import {
   useCreateFoodVariant,
   useFoodVariants,
 } from '../../hooks/useFoodVariants';
-import { parseOptional } from '../../types/foodInfo';
+import { parseOptional, scoreFoodForServing } from '../../types/foodInfo';
 import {
   createFoodVariant,
   fetchFoodVariants,
@@ -98,20 +94,12 @@ function buildUpdatedFoodInfo(
   const nutriScoreCategory = data.nutriScoreCategory || null;
   const servingSize = parseDecimalInput(data.servingSize) || item.servingSize;
   const servingUnit = data.servingUnit || item.servingUnit;
-  // The provider's published grade survives an edit, as on the server.
-  const providerGrade =
-    item.healthScore?.nutri_score?.source === 'provider'
-      ? item.healthScore.nutri_score.grade
-      : null;
   return {
     ...item,
     nutriScoreCategory,
-    healthScore: computeFoodHealthScore({
-      provider_type: providerGrade ? 'openfoodfacts' : null,
-      provider_nutriscore_grade: providerGrade,
-      nutri_score_category: nutriScoreCategory,
-      fruit_veg_legume_percent: item.fruitVegLegumePercent,
-      default_variant: {
+    healthScore: scoreFoodForServing(
+      item,
+      {
         serving_size: servingSize,
         serving_unit: servingUnit,
         calories: parseDecimalInput(data.calories) || 0,
@@ -124,7 +112,8 @@ function buildUpdatedFoodInfo(
         sugars: parseOptional(data.sugars),
         added_sugars: parseOptional(data.addedSugars),
       },
-    }),
+      nutriScoreCategory
+    ),
     name: data.name,
     brand: data.brand || null,
     servingSize,

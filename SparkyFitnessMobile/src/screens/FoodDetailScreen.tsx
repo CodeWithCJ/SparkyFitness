@@ -56,6 +56,7 @@ import {
   applyDisplayValuesToFoodInfo,
 } from '../utils/foodDetails';
 import type { RootStackScreenProps } from '../types/navigation';
+import { scoreFoodForServing } from '../types/foodInfo';
 import AddNfcTagRow from '../components/AddNfcTagRow';
 import { formatLocalizedNumber } from '../localization';
 import { useActionTagsQuery } from '../hooks/useActionTags';
@@ -274,6 +275,11 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
         foodId: food.id,
         variantId: selectedVariant.id,
       });
+      // The score is computed from the default serving.
+      setFood((prev) => ({
+        ...prev,
+        healthScore: scoreFoodForServing(prev, selectedVariant),
+      }));
       Toast.show({
         type: 'success',
         text1: t('foodDetail.defaultServingUpdated', {

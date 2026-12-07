@@ -3,7 +3,12 @@ import type { ExternalFoodItem, ExternalFoodVariant } from './externalFoods';
 import type { Meal, MealIngredientDraft } from './meals';
 import type { BarcodeFood } from '../services/api/externalFoodSearchApi';
 import type { TFunction } from 'i18next';
-import type { FoodHealthScore, NutriScoreCategory } from '@workspace/shared';
+import {
+  computeFoodHealthScore,
+  type FoodHealthScore,
+  type HealthScoreVariantInput,
+  type NutriScoreCategory,
+} from '@workspace/shared';
 import { localizeNutrientKey } from '../utils/nutrientLocalization';
 import { parseDecimalInput, toFiniteNumber } from '../utils/numericInput';
 
@@ -223,6 +228,29 @@ export interface FoodInfoItem {
     | MealIngredientDraft
     | BarcodeFood;
 }
+
+/**
+ * Re-scores a food against a default serving, as the server does on read: the
+ * provider's published grade survives, the rest is computed from the serving.
+ */
+export const scoreFoodForServing = (
+  item: FoodInfoItem,
+  defaultVariant: HealthScoreVariantInput,
+  nutriScoreCategory: NutriScoreCategory | null = item.nutriScoreCategory ??
+    null
+): FoodHealthScore => {
+  const providerGrade =
+    item.healthScore?.nutri_score?.source === 'provider'
+      ? item.healthScore.nutri_score.grade
+      : null;
+  return computeFoodHealthScore({
+    provider_type: providerGrade ? 'openfoodfacts' : null,
+    provider_nutriscore_grade: providerGrade,
+    nutri_score_category: nutriScoreCategory,
+    fruit_veg_legume_percent: item.fruitVegLegumePercent,
+    default_variant: defaultVariant,
+  });
+};
 
 export const foodItemToFoodInfo = (
   item: FoodItem | TopFoodItem

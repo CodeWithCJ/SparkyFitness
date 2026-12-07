@@ -1,6 +1,8 @@
 import {
   buildNutrientDisplayList,
   foodItemToFoodInfo,
+  scoreFoodForServing,
+  type FoodInfoItem,
 } from '../../src/types/foodInfo';
 import type { FoodItem } from '../../src/types/foods';
 
@@ -134,5 +136,40 @@ describe('foodItemToFoodInfo', () => {
         provider_verified: true,
       })
     );
+  });
+});
+
+describe('scoreFoodForServing', () => {
+  const food = { id: 'food-1', name: 'Cereal' } as FoodInfoItem;
+  const serving = (sugars: number) => ({
+    serving_size: 100,
+    serving_unit: 'g',
+    calories: 380,
+    sugars,
+    saturated_fat: 1,
+    sodium: 100,
+  });
+
+  it('scores the serving it is given', () => {
+    const low = scoreFoodForServing(food, serving(0));
+    const high = scoreFoodForServing(food, serving(40));
+
+    expect(high.nutri_score?.grade).not.toBe(low.nutri_score?.grade);
+  });
+
+  it('keeps the provider grade the item already carries', () => {
+    const provider = {
+      ...food,
+      healthScore: {
+        nutri_score: { grade: 'b', score: null, source: 'provider' },
+        warnings: { brazil: [], chile: [], mexico: [] },
+      },
+    } as unknown as FoodInfoItem;
+
+    expect(scoreFoodForServing(provider, serving(40)).nutri_score).toEqual({
+      grade: 'b',
+      score: null,
+      source: 'provider',
+    });
   });
 });

@@ -86,6 +86,7 @@ import {
   weightToKg,
 } from '../utils/unitConversions';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
+import { draftToNullableGoal, nullableGoalToDraft } from '../utils/goalDrafts';
 import EnergyFormInput from '../components/EnergyFormInput';
 
 type GoalsScreenProps = RootStackScreenProps<'Goals'>;
@@ -213,6 +214,7 @@ const toDrafts = (
     volumeFromMl(goals.water_goal_ml ?? 0, waterUnit),
     2
   );
+  drafts.added_sugars = nullableGoalToDraft(goals.added_sugars);
   return drafts;
 };
 
@@ -618,6 +620,20 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
       // Leave untouched fields exactly as the server returned them, so an
       // unset goal (null/absent) is not saved back as 0.
       if (drafts[field] === initialDrafts[field]) continue;
+      if (field === 'added_sugars') {
+        const ceiling = draftToNullableGoal(drafts[field]);
+        if (ceiling !== null && (!Number.isFinite(ceiling) || ceiling < 0)) {
+          Toast.show({
+            type: 'error',
+            text1: t('goals.invalidValue', {
+              defaultValue: 'Enter a valid number for every goal.',
+            }),
+          });
+          return null;
+        }
+        next.added_sugars = ceiling;
+        continue;
+      }
       const value = parseDraft(drafts[field]);
       if (!Number.isFinite(value) || value < 0) {
         Toast.show({
