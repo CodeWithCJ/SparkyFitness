@@ -24,6 +24,9 @@ interface DiaryWidgetGridProps {
 
 const PAGE_KEY = 'diary';
 
+// Off until someone turns it on, including for layouts saved before it existed.
+const HIDDEN_BY_DEFAULT = ['weight'];
+
 const diaryDefaultLayouts = (widgetKeys: string[]): DashboardLayouts =>
   generateDefaultLayouts(widgetKeys.filter(isMealWidgetKey));
 
@@ -35,6 +38,8 @@ const DiaryWidgetGrid = ({
     pageKey={PAGE_KEY}
     widgets={widgets}
     generateDefaultLayouts={diaryDefaultLayouts}
+    defaultHidden={HIDDEN_BY_DEFAULT}
+    hiddenByDefault={HIDDEN_BY_DEFAULT}
     toolbarContainer={toolbarContainer}
   />
 );

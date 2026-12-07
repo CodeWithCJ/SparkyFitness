@@ -4722,6 +4722,14 @@
       "stepFloor": "Held at your safety floor; the other days give up the difference.",
       "pausedWeeklyPlan": "Calorie cycling is paused today: a weekly goal plan sets this day.",
       "pausedEarnBack": "Calorie cycling is paused: exercise calories are added back to your goal."
+    },
+    "weight": {
+      "title": "Weight",
+      "empty": "No weight logged yet. Add one in Check-in.",
+      "logged": "Logged {{date}}",
+      "change7": "7 days",
+      "change30": "30 days",
+      "goal": "Goal"
     }
   },
   "nutrientGoalDirection": {

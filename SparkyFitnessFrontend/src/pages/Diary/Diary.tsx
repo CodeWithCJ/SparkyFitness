@@ -11,6 +11,7 @@ import WaterIntake from './WaterIntake';
 import CaffeineCard from './CaffeineCard';
 import BloodAlcoholCard from './BloodAlcoholCard';
 import DailyScoresCard from './DailyScoresCard';
+import WeightWidgetCard from './WeightWidgetCard';
 import { hasVisibleScores } from './dailyScoresVisibility';
 import { useDailyScores } from '@/hooks/Reports/useReports';
 import ChallengeStandingsCard from './ChallengeStandingsCard';
@@ -25,6 +26,7 @@ import {
   Droplet,
   Coffee,
   Wine,
+  Scale,
   UtensilsCrossed,
   Dumbbell,
   HeartPulse,
@@ -569,6 +571,16 @@ const Diary = () => {
         />
       ),
     });
+
+    // Off until turned on in Customize layout; the body data is the owner's own.
+    if (!isActingOnBehalf) {
+      list.push({
+        key: 'weight',
+        title: t('diary.weight.title', 'Weight'),
+        icon: Scale,
+        render: () => <WeightWidgetCard />,
+      });
+    }
 
     // Only for someone in a challenge, on their own account, while the admin
     // switch is on; everyone else never sees an empty tile for it.
