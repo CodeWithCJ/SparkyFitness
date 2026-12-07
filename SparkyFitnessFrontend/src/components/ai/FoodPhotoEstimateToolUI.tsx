@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Camera,
@@ -148,11 +148,15 @@ export const FoodPhotoEstimateToolUI: ToolCallMessagePartComponent<
   const [showMealBuilderModal, setShowMealBuilderModal] = useState(false);
   const [saveMode, setSaveMode] = useState<SaveMode>('ingredients_and_meal');
   // The photo that was sent in the chat, offered for the diary entry too.
+  // Taken from the messages before this estimate's own message, never from a
+  // later one in the thread.
   const messages = useAuiState((s) => s.thread.messages);
-  const photoSources = useMemo(
-    () => lastUserImageSources(messages),
-    [messages]
-  );
+  const ownMessageId = useAuiState((s) => s.message.id);
+  const photoSources = useMemo(() => {
+    const own = messages.findIndex((m) => m.id === ownMessageId);
+    return own < 0 ? [] : lastUserImageSources(messages.slice(0, own));
+  }, [messages, ownMessageId]);
+  const attachId = useId();
   const [attachPhoto, setAttachPhoto] = useState(true);
   const { mutateAsync: setEntryImages } = useSetFoodEntryImagesMutation();
   const { mutateAsync: setMealImages } = useSetFoodEntryMealImagesMutation();
@@ -719,15 +723,12 @@ export const FoodPhotoEstimateToolUI: ToolCallMessagePartComponent<
           {photoSources.length > 0 && (
             <div className="flex items-center gap-2 pt-1">
               <Checkbox
-                id="photo-estimate-attach"
+                id={attachId}
                 checked={attachPhoto}
                 onCheckedChange={(v) => setAttachPhoto(v === true)}
                 disabled={logged}
               />
-              <Label
-                htmlFor="photo-estimate-attach"
-                className="text-xs text-foreground"
-              >
+              <Label htmlFor={attachId} className="text-xs text-foreground">
                 {t('foodPhoto.attachPhoto', {
                   defaultValue: 'Attach this photo to the diary entry',
                 })}

@@ -182,6 +182,7 @@ const AIServiceSettings = () => {
         chat_tool_profile: globalSetting.chat_tool_profile ?? 'full',
         reasoning_effort: globalSetting.reasoning_effort ?? 'medium',
         supports_audio_input: globalSetting.supports_audio_input,
+        request_timeout_seconds: globalSetting.request_timeout_seconds ?? null,
       };
       await addService(overrideData);
       // Success toast is handled by the mutation meta

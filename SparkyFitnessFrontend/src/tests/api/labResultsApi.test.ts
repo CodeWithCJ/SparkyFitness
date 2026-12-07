@@ -57,3 +57,43 @@ it('falls back to the single request on a server without job routes', async () =
   });
   expect(mockApiCall.mock.calls[1]![0]).toBe('/v2/lab-reports/scan');
 });
+
+it('asks again after a proxy error while the job runs, without starting a second scan', async () => {
+  mockApiCall
+    .mockResolvedValueOnce({ job_id: JOB })
+    .mockRejectedValueOnce(new HttpApiError('bad gateway', 502))
+    .mockResolvedValueOnce({ status: 'done', report });
+  const promise = scanLabReport('doc', 'application/pdf');
+  await jest.advanceTimersByTimeAsync(30_000);
+  await expect(promise).resolves.toEqual({ report });
+  const starts = mockApiCall.mock.calls.filter(
+    (c) => c[0] === '/v2/lab-reports/scan-jobs'
+  );
+  expect(starts).toHaveLength(1);
+});
+
+it('stops on an error that will not pass', async () => {
+  mockApiCall
+    .mockResolvedValueOnce({ job_id: JOB })
+    .mockRejectedValueOnce(new HttpApiError('gone', 404));
+  const promise = scanLabReport('doc', 'application/pdf');
+  const assertion = expect(promise).rejects.toMatchObject({ status: 404 });
+  await jest.advanceTimersByTimeAsync(20_000);
+  await assertion;
+});
+
+it('gives up at the deadline and aborts the request still waiting', async () => {
+  mockApiCall.mockResolvedValueOnce({ job_id: JOB });
+  mockApiCall.mockImplementation(
+    (_url: string, options?: { signal?: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () =>
+          reject(new Error('aborted'))
+        );
+      })
+  );
+  const promise = scanLabReport('doc', 'application/pdf');
+  const assertion = expect(promise).rejects.toMatchObject({ status: 504 });
+  await jest.advanceTimersByTimeAsync(36 * 60_000);
+  await assertion;
+});
