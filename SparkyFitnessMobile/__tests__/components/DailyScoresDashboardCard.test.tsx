@@ -1,0 +1,165 @@
+import React from 'react';
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import type { DailyScoresResponse } from '@workspace/shared';
+import DailyScoresDashboardCard, {
+  DailyScoresView,
+} from '../../src/components/DailyScoresDashboardCard';
+import { useDailyScores } from '../../src/hooks/useDailyScores';
+import { initializeI18n } from '../../src/localization/i18n';
+
+jest.mock('../../src/components/ProgressRing', () => {
+  const { View } = require('react-native');
+  return { __esModule: true, default: () => <View testID="progress-ring" /> };
+});
+
+jest.mock('../../src/hooks/useDailyScores', () => ({
+  useDailyScores: jest.fn(),
+}));
+
+const scores = (
+  overrides: Partial<DailyScoresResponse> = {}
+): DailyScoresResponse => ({
+  date: '2026-11-02',
+  recovery: {
+    score: 72,
+    status: 'ok',
+    readiness: {
+      score: 72,
+      level: 'high',
+      factors: { hrv: 90, restingHeartRate: 80, sleep: 75 },
+      weakest: null,
+    },
+  },
+  strain: {
+    score: 55,
+    status: 'ok',
+    level: 'moderate',
+    raw: 140,
+    anchor: 250,
+    components: { cardio: 40, muscular: 80, allDay: 20 },
+    effortAssumed: true,
+  },
+  sleep: {
+    score: 84,
+    status: 'ok',
+    parts: [
+      { key: 'duration', weight: 45, score: 90, points: 40.5 },
+      { key: 'regularity', weight: 25, score: null, points: 0 },
+    ],
+    needHours: 8,
+    scoreSource: 'device',
+    sparkyScore: 79,
+    deviceScore: 84,
+    source: 'Oura',
+  },
+  ...overrides,
+});
+
+beforeAll(async () => {
+  await initializeI18n('en');
+});
+
+describe('DailyScoresView', () => {
+  it('shows the three scores with their words, Details link and the caveat', () => {
+    render(<DailyScoresView scores={scores()} />);
+    expect(screen.getByText('72')).toBeTruthy();
+    expect(screen.getByText('55')).toBeTruthy();
+    expect(screen.getByText('84')).toBeTruthy();
+    expect(screen.getByText('Recovery')).toBeTruthy();
+    expect(screen.getByText('Strain')).toBeTruthy();
+    expect(screen.getByText('Sleep')).toBeTruthy();
+    expect(screen.getByText('Oura')).toBeTruthy();
+    expect(screen.getByText('Details')).toBeTruthy();
+    expect(screen.getByText(/not a medical measurement/)).toBeTruthy();
+  });
+
+  it('opens the detail screen when tapped', () => {
+    const onPressDetails = jest.fn();
+    render(
+      <DailyScoresView scores={scores()} onPressDetails={onPressDetails} />
+    );
+    fireEvent.press(screen.getByTestId('daily-scores-dashboard-card'));
+    expect(onPressDetails).toHaveBeenCalledTimes(1);
+  });
+
+  it('says what is missing instead of drawing zeros', () => {
+    render(
+      <DailyScoresView
+        scores={scores({
+          recovery: {
+            score: null,
+            status: 'noData',
+            readiness: {
+              score: null,
+              level: 'noData',
+              factors: {},
+              weakest: null,
+            },
+          },
+          strain: {
+            score: null,
+            status: 'noData',
+            level: 'noData',
+            raw: 0,
+            anchor: 0,
+            components: { cardio: 0, muscular: 0, allDay: 0 },
+            effortAssumed: false,
+          },
+          sleep: {
+            score: null,
+            status: 'noData',
+            parts: [],
+            needHours: null,
+            deviceScore: null,
+            source: null,
+          },
+        })}
+      />
+    );
+    expect(screen.getByText('Needs a watch or ring')).toBeTruthy();
+    expect(screen.getAllByText('No data')).toHaveLength(2);
+    expect(screen.getAllByText('–')).toHaveLength(3);
+  });
+
+  it("labels Sparky's own score when the source gave none", () => {
+    render(
+      <DailyScoresView
+        scores={scores({
+          sleep: {
+            score: 78,
+            status: 'ok',
+            parts: [],
+            needHours: 8,
+            scoreSource: 'sparky',
+            sparkyScore: 78,
+            deviceScore: null,
+            source: 'Health Connect',
+          },
+        })}
+      />
+    );
+    expect(screen.getByText('Sparky score')).toBeTruthy();
+  });
+});
+
+describe('DailyScoresDashboardCard', () => {
+  it('draws nothing while there is no answer and no error', () => {
+    jest.mocked(useDailyScores).mockReturnValue({
+      scores: undefined,
+      isLoading: true,
+      isError: false,
+    });
+    render(<DailyScoresDashboardCard />);
+    expect(screen.queryByTestId('daily-scores-dashboard-card')).toBeNull();
+  });
+
+  it('reports a failed first load', () => {
+    jest.mocked(useDailyScores).mockReturnValue({
+      scores: undefined,
+      isLoading: false,
+      isError: true,
+    });
+    render(<DailyScoresDashboardCard />);
+    expect(screen.getByText('Could not load your daily scores.')).toBeTruthy();
+  });
+});

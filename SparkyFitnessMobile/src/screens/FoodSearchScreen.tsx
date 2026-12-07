@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { isRecipeImportProviderType } from '@workspace/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   observeRecipeImportOwner,
@@ -771,7 +772,8 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
           ? providers.find((p) => p.provider_type === item.source)?.id
           : selectedProvider);
       const toFoodInfo = (value: ExternalFoodItem) =>
-        value.source === 'mealie' || value.provider_type === 'mealie'
+        isRecipeImportProviderType(value.source) ||
+        isRecipeImportProviderType(value.provider_type)
           ? {
               ...externalFoodItemToFoodInfo({
                 ...value,

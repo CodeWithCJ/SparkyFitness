@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useOnChange } from '@/hooks/useOnChange';
 import { useTranslation } from 'react-i18next';
-import type {
-  RecipeImportPreview,
-  RecipeImportPreviewRequest,
+import {
+  isRecipeImportProviderType,
+  type RecipeImportPreview,
+  type RecipeImportPreviewRequest,
 } from '@workspace/shared';
 import { useRecipeImportBrowserQueries } from '@/hooks/Foods/useRecipeImportQueries';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
@@ -36,21 +37,31 @@ export default function RecipeImportDialog({
 }: Props) {
   const { t } = useTranslation();
   const { isActingOnBehalf, activeUserId } = useActiveUser();
+  const backToSearchRef = useRef<(() => void) | null>(null);
   if (!open || isActingOnBehalf || !activeUserId) return null;
   return (
-    <Dialog open onOpenChange={onOpenChange}>
+    <Dialog
+      open
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && backToSearchRef.current) {
+          backToSearchRef.current();
+          return;
+        }
+        onOpenChange(nextOpen);
+      }}
+    >
       <DialogContent
         requireConfirmation
-        className="max-w-4xl max-h-[90vh] overflow-y-auto"
+        className="max-w-5xl max-h-[90vh] overflow-y-auto"
       >
         <DialogHeader>
           <DialogTitle>
-            {t('recipeImport.title', 'Import Mealie ingredients')}
+            {t('recipeImport.title', 'Import recipe ingredients')}
           </DialogTitle>
           <DialogDescription>
             {t(
               'recipeImport.description',
-              'Create a reusable meal from a Mealie recipe using nutrient-backed foods. Nutrition sync is a separate action after saving.'
+              'Create a reusable meal from a recipe using nutrient-backed foods. Mealie nutrition sync is a separate action after saving.'
             )}
           </DialogDescription>
         </DialogHeader>
@@ -59,6 +70,7 @@ export default function RecipeImportDialog({
           ownerId={activeUserId}
           onOpenMeal={onOpenMeal}
           initialRecipe={initialRecipe}
+          backToSearchRef={backToSearchRef}
         />
       </DialogContent>
     </Dialog>
@@ -69,10 +81,12 @@ function RecipeImportBrowser({
   ownerId,
   onOpenMeal,
   initialRecipe,
+  backToSearchRef,
 }: {
   ownerId: string;
   onOpenMeal: (mealId: string) => void;
   initialRecipe?: RecipeImportPreviewRequest;
+  backToSearchRef: React.MutableRefObject<(() => void) | null>;
 }) {
   const { t } = useTranslation();
   const [providerId, setProviderId] = useState(initialRecipe?.providerId ?? '');
@@ -98,13 +112,13 @@ function RecipeImportBrowser({
       page,
       initialDismissed ? undefined : initialRecipe
     );
-  const mealieProviders = (providers.data ?? []).filter(
+  const recipeProviders = (providers.data ?? []).filter(
     (provider) =>
-      provider.provider_type === 'mealie' &&
+      isRecipeImportProviderType(provider.provider_type) &&
       'user_id' in provider &&
       provider.user_id === ownerId
   );
-  const selectedProvider = mealieProviders.find(
+  const selectedProvider = recipeProviders.find(
     (provider) => provider.id === providerId
   );
   const providerAvailable = !!selectedProvider?.is_active;
@@ -131,6 +145,18 @@ function RecipeImportBrowser({
     providerAvailable && retainedPreview?.providerId === providerId
       ? retainedPreview
       : null;
+
+  useEffect(() => {
+    backToSearchRef.current = activePreview
+      ? () => {
+          setInitialDismissed(true);
+          setPreview(null);
+        }
+      : null;
+    return () => {
+      backToSearchRef.current = null;
+    };
+  }, [activePreview, backToSearchRef]);
 
   async function choose(recipeSlug: string) {
     setInitialDismissed(true);
@@ -190,9 +216,9 @@ function RecipeImportBrowser({
           }}
         >
           <option value="">
-            {t('recipeImport.selectProvider', 'Choose a Mealie provider')}
+            {t('recipeImport.selectProvider', 'Choose a recipe provider')}
           </option>
-          {mealieProviders.map((provider) => (
+          {recipeProviders.map((provider) => (
             <option key={provider.id} value={provider.id}>
               {provider.provider_name}
               {!provider.is_active &&
@@ -207,11 +233,11 @@ function RecipeImportBrowser({
         </p>
       )}
       {providers.error && <p role="alert">{providers.error.message}</p>}
-      {providers.isSuccess && mealieProviders.length === 0 && (
+      {providers.isSuccess && recipeProviders.length === 0 && (
         <p>
           {t(
             'recipeImport.configureProvider',
-            'Add an active personal Mealie provider in Settings → External Providers first.'
+            'Add an active personal Mealie or Tandoor provider in Settings → External Providers first.'
           )}
         </p>
       )}

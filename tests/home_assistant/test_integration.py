@@ -217,6 +217,18 @@ def values(data):
     return {s.key: s.value_fn(data) for s in sensors.SENSORS}
 
 
+def test_sleep_score_prefers_the_device_and_falls_back_to_sparkys():
+    from dataclasses import replace
+
+    def score(sleep):
+        return values(replace(FULL, sleep=sleep))["sleep_score"]
+
+    assert score({"sleep_score": 85, "sparky_sleep_score": 78}) == 85
+    assert score({"sleep_score": None, "sparky_sleep_score": 78}) == 78
+    assert score({"sleep_score": 0, "sparky_sleep_score": 78}) == 78
+    assert score({"sleep_score": None, "sparky_sleep_score": None}) is None
+
+
 def test_sensor_values(monkeypatch):
     monkeypatch.setattr(dt_util, "now", lambda *a, **k: datetime(2026, 12, 4, 12, tzinfo=UTC))
     v = values(FULL)

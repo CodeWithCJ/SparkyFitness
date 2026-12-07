@@ -189,6 +189,37 @@ describe('AddSheet', () => {
     __resetAppPreferencesStoreForTests();
   });
 
+  it('keeps action button labels single-line and auto-fitted after menu rows change (#3873)', () => {
+    __resetAppPreferencesStoreForTests();
+    const { getByText } = renderAddSheet({ onAddMood: jest.fn() });
+
+    expect(getByText('Mood').props.className).toBe(
+      'text-text-primary text-base font-medium'
+    );
+    const askSparkyBefore = getByText('Ask Sparky');
+    expect(askSparkyBefore.props.numberOfLines).toBe(1);
+    expect(askSparkyBefore.props.adjustsFontSizeToFit).toBe(true);
+    expect(askSparkyBefore.props.minimumFontScale).toBe(0.8);
+
+    // Change the menu's rows while the sheet stays mounted.
+    act(() => {
+      useAppPreferencesStore.getState().setAddMenuRowStyle('mood', 'list');
+    });
+
+    expect(getByText('Mood').props.className).toBe(
+      'flex-1 text-text-primary text-base font-medium ml-3'
+    );
+    const askSparkyAfter = getByText('Ask Sparky');
+    expect(askSparkyAfter.props.numberOfLines).toBe(1);
+    expect(askSparkyAfter.props.adjustsFontSizeToFit).toBe(true);
+    expect(askSparkyAfter.props.minimumFontScale).toBe(0.8);
+
+    const syncHealthAfter = getByText('Sync Health');
+    expect(syncHealthAfter.props.numberOfLines).toBe(1);
+    expect(syncHealthAfter.props.adjustsFontSizeToFit).toBe(true);
+    __resetAppPreferencesStoreForTests();
+  });
+
   it('opens the exercise sub-menu from a row', () => {
     __resetAppPreferencesStoreForTests();
     useAppPreferencesStore.setState({

@@ -306,6 +306,7 @@ export interface UpdateFoodVariantPayload {
   abv_percent?: number;
   glycemic_index?: string;
   custom_nutrients?: Record<string, string | number>;
+  is_default?: boolean;
   source?: 'manual' | 'ai_estimate' | 'imported';
   ai_confidence?: 'high' | 'medium' | 'low' | null;
 }
@@ -323,6 +324,25 @@ export const updateFoodVariant = async (
     operation: 'update food variant',
     method: 'PUT',
     body: payload,
+  });
+};
+
+/**
+ * Marks a food variant as the default serving size for its food.
+ */
+export const setDefaultFoodVariant = async (
+  foodId: string,
+  variantId: string
+): Promise<FoodVariantDetail> => {
+  return apiFetch<FoodVariantDetail>({
+    endpoint: `/api/foods/food-variants/${variantId}`,
+    serviceName: 'Foods API',
+    operation: 'set default food variant',
+    method: 'PUT',
+    body: {
+      food_id: foodId,
+      is_default: true,
+    },
   });
 };
 

@@ -207,7 +207,7 @@ async function get30DaySleepAggregates(userId: string, endDate: string) {
         COALESCE(AVG(duration_in_seconds), 0)::numeric AS avg_duration_seconds,
         COALESCE(AVG(sleep_score), 0)::numeric AS avg_sleep_score
        FROM (
-         SELECT DISTINCT ON (entry_date) duration_in_seconds, sleep_score
+         SELECT DISTINCT ON (entry_date) duration_in_seconds, COALESCE(NULLIF(sleep_score, 0), sparky_sleep_score) AS sleep_score
          FROM sleep_entries
          WHERE user_id = $1 AND entry_date > ($2::date - INTERVAL '30 days') AND entry_date <= $2::date
          ORDER BY ${MAIN_SLEEP_ORDER_SQL}
@@ -269,7 +269,7 @@ async function getDailyCorrelationRows(
         GROUP BY entry_date
       ),
       daily_sleep AS (
-        SELECT DISTINCT ON (entry_date) entry_date, duration_in_seconds, sleep_score
+        SELECT DISTINCT ON (entry_date) entry_date, duration_in_seconds, COALESCE(NULLIF(sleep_score, 0), sparky_sleep_score) AS sleep_score
         FROM sleep_entries
         WHERE user_id = $1 AND entry_date >= $3::date - $2::int
         ORDER BY ${MAIN_SLEEP_ORDER_SQL}

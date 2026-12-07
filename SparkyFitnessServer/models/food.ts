@@ -1189,6 +1189,9 @@ async function getFoodDeletionImpact(
       otherUserMealPlansResult,
       otherUserTemplatesResult,
       otherUserActionTagsResult,
+      otherUserFavoritesResult,
+      otherUserRecipeMappingsResult,
+      otherUserWaterContainersResult,
     ] = await Promise.all([
       client.query(
         'SELECT COUNT(*) FROM meal_foods mf JOIN meals m ON mf.meal_id = m.id WHERE mf.food_id = $1 AND m.user_id = $2',
@@ -1222,6 +1225,25 @@ async function getFoodDeletionImpact(
            AND user_id != $2`,
         [foodId, authenticatedUserId]
       ),
+      // These three also point at the library row from other accounts: favorites
+      // and recipe mappings cascade away with it, water containers lose their
+      // linked food. Not shown as separate counts, but they must make the food
+      // "used by others" so deleteFood hides it instead.
+      systemClient.query(
+        'SELECT COUNT(*) FROM food_favorites WHERE food_id = $1 AND user_id != $2',
+        [foodId, authenticatedUserId]
+      ),
+      systemClient.query(
+        'SELECT COUNT(*) FROM recipe_food_mappings WHERE food_id = $1 AND user_id != $2',
+        [foodId, authenticatedUserId]
+      ),
+      systemClient.query(
+        `SELECT COUNT(*) FROM user_water_containers
+         WHERE (linked_food_id = $1
+                OR linked_variant_id IN (SELECT id FROM food_variants WHERE food_id = $1))
+           AND user_id != $2`,
+        [foodId, authenticatedUserId]
+      ),
     ]);
 
     const mealFoodsCount =
@@ -1246,7 +1268,10 @@ async function getFoodDeletionImpact(
       parseInt(otherUserMealFoodsResult.rows[0].count, 10) +
       parseInt(otherUserMealPlansResult.rows[0].count, 10) +
       parseInt(otherUserTemplatesResult.rows[0].count, 10) +
-      parseInt(otherUserActionTagsResult.rows[0].count, 10);
+      parseInt(otherUserActionTagsResult.rows[0].count, 10) +
+      parseInt(otherUserFavoritesResult.rows[0].count, 10) +
+      parseInt(otherUserRecipeMappingsResult.rows[0].count, 10) +
+      parseInt(otherUserWaterContainersResult.rows[0].count, 10);
 
     let familySharedUsers: string[] = [];
     if (foodOwnerId === authenticatedUserId) {

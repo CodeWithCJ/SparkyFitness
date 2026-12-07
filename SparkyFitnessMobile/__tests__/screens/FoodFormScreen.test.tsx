@@ -126,6 +126,39 @@ jest.mock('../../src/components/Icon', () => {
   };
 });
 
+jest.mock('../../src/components/ActionSheet', () => {
+  const React = require('react');
+  const { View, Text, Pressable } = require('react-native');
+  return {
+    __esModule: true,
+    default: React.forwardRef(({ title, items }: any, ref: any) => {
+      const [open, setOpen] = React.useState(false);
+      React.useImperativeHandle(ref, () => ({
+        present: () => setOpen(true),
+        dismiss: () => setOpen(false),
+      }));
+      if (!open) return null;
+      return (
+        <View>
+          <Text>{title}</Text>
+          {items.map((item: any) => (
+            <Pressable
+              key={item.key}
+              testID={`action-sheet-${item.key}`}
+              onPress={() => {
+                setOpen(false);
+                item.onPress();
+              }}
+            >
+              <Text>{item.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      );
+    }),
+  };
+});
+
 jest.mock('../../src/components/StepperInput', () => {
   const React = require('react');
   const { TextInput } = require('react-native');
@@ -300,12 +333,12 @@ function answerSyncPrompt(choice: 'keep' | 'update' = 'keep') {
         list.find((b) => b.text === text)?.onPress?.();
 
       if (title === 'Update past entries?') {
-        press(choice === 'update' ? 'Update' : "Don't Update");
+        press(choice === 'update' ? 'Yes' : 'No');
         return;
       }
       if (title === 'Save nutrition' || title === 'Zapisz wartości odżywcze') {
         press('Zaktualizuj istniejący');
-        press('Update existing');
+        press('Update saved serving');
         return;
       }
       // Anything else: take the first non-cancel action so the flow proceeds.
@@ -1542,7 +1575,7 @@ describe('FoodFormScreen', () => {
           onPress?: () => void;
         }[];
         const label =
-          title === 'Save nutrition' ? 'Update existing' : "Don't Update";
+          title === 'Save nutrition' ? 'Update saved serving' : 'No';
         list.find((b) => b.text === label)?.onPress?.();
       });
     const screen = renderScreen({
@@ -1615,9 +1648,9 @@ describe('FoodFormScreen', () => {
         }[];
         const label =
           title === 'Save nutrition'
-            ? 'Save as new'
+            ? 'Add as new serving'
             : title === 'Update past entries?'
-              ? "Don't Update"
+              ? 'No'
               : undefined;
         (label
           ? list.find((b) => b.text === label)
@@ -1652,6 +1685,7 @@ describe('FoodFormScreen', () => {
     });
     fireEvent.press(screen.getByText('Apply Equivalent Fixture'));
     fireEvent.press(screen.getByText('Save'));
+    fireEvent.press(await screen.findByText('Add as new serving'));
     await waitFor(() =>
       expect(mockToast.show).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -4031,6 +4065,9 @@ describe('FoodFormScreen', () => {
       await act(async () => {
         fireEvent.press(screen.getByText('Save'));
       });
+      if (count > 0) {
+        fireEvent.press(await screen.findByTestId('action-sheet-all'));
+      }
       await waitFor(() =>
         expect(mockToast.show).toHaveBeenCalledWith({
           type: 'success',

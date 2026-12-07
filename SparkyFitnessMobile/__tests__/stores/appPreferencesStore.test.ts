@@ -294,6 +294,7 @@ describe('appPreferencesStore', () => {
       const state = useAppPreferencesStore.getState();
       expect(state.dashboardCardOrder).toEqual([
         'calorieRing',
+        'dailyScores',
         'askSparky',
         'macros',
         'exercise',

@@ -37,6 +37,7 @@ import {
   VO2_WINDOW_DAYS,
   type RunningEstimates,
   computeReadiness,
+  RECENT_NIGHTS,
   CURVE_DAYS,
   WARMUP_DAYS,
   type FitnessFatigue,
@@ -1038,23 +1039,30 @@ async function getTrainingLoad(
   }
 }
 
-/** How far back the resting heart rate and HRV baseline reaches. */
-const READINESS_BASELINE_DAYS = 14;
+/**
+ * How far back the readiness baseline (resting heart rate, HRV, respiration,
+ * skin temperature) reaches: about two months, the window HRV-guided training
+ * builds its usual range over.
+ */
+const READINESS_BASELINE_DAYS = 60;
+/** The running estimates keep their recent resting heart rate (two weeks). */
+const RUNNING_RESTING_HR_BASELINE_DAYS = 14;
 
 /**
  * The fitness / fatigue / form curve over the 90 days up to `day` and that
- * morning's readiness score, which blends that form with the night before's
- * sleep and, when a watch recorded them, resting heart rate and HRV against the
- * person's recent average. Intensity uses the person's resolved heart rate
- * zones, the same as the training load. `sleepNeedHours` stands in for the
- * stored daily sleep need, for a caller that has just worked it out.
+ * morning's readiness score: the last seven nights of HRV and resting heart
+ * rate against the person's usual from the 60 nights before them, recent sleep
+ * against their need, and last night's respiration and skin temperature as
+ * warnings. Form is context only. Intensity uses the person's resolved heart
+ * rate zones, the same as the training load. `sleepNeedHours` stands in for
+ * the stored daily sleep need, for a caller that has just worked it out.
  */
 async function buildFitnessFatigue(
   userId: string,
   day: string,
   sleepNeedHours?: number | null
 ): Promise<{ fitnessFatigue: FitnessFatigue; readiness: Readiness }> {
-  const yesterday = addDays(day, -1);
+  const recentStart = addDays(day, -(RECENT_NIGHTS - 1));
   const [sessions, zones, vitals, storedNeed] = await Promise.all([
     reportRepository.getTrainingLoadSessions(
       userId,
@@ -1065,8 +1073,8 @@ async function buildFitnessFatigue(
     reportRepository.getReadinessVitals(
       userId,
       day,
-      yesterday,
-      addDays(yesterday, -READINESS_BASELINE_DAYS)
+      recentStart,
+      addDays(recentStart, -READINESS_BASELINE_DAYS)
     ),
     sleepNeedHours === undefined
       ? sleepScienceRepository.getDailyNeed(userId, day)
@@ -1143,7 +1151,7 @@ async function getRunningEstimates(
         targetUserId,
         today,
         yesterday,
-        addDays(yesterday, -READINESS_BASELINE_DAYS)
+        addDays(yesterday, -RUNNING_RESTING_HR_BASELINE_DAYS)
       ),
       reportRepository.getBodyWeightReadings(
         targetUserId,
@@ -1163,7 +1171,7 @@ async function getRunningEstimates(
         }).sport === 'running'
     );
     return computeRunningEstimates(runs, today, {
-      restingHeartRate: vitals.restingHeartRateBaseline ?? zones.restingHr,
+      restingHeartRate: vitals.restingHeartRate?.baseline ?? zones.restingHr,
       maxHeartRate: zones.maxHr,
       // bodyWeightOnDay falls back to a later reading; power only wants one on or before today.
       bodyWeightKg: bodyWeightOnDay(
@@ -1259,9 +1267,11 @@ export { getStrengthVolume };
 export { getTrainingConsistency };
 export { getTrainingLoad };
 export { getFitnessFatigue };
+export { buildFitnessFatigue };
 export { getRecoveryScore };
 export { getRunningEstimates };
 export default {
+  buildFitnessFatigue,
   getReportsData,
   getMiniNutritionTrends,
   getNutritionTrendsWithGoals,

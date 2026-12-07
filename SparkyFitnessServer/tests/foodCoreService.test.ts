@@ -540,11 +540,20 @@ describe('foodCoreService.deleteFoodVariant', () => {
   });
 
   it('should successfully delete a food variant if authenticated user owns the parent food', async () => {
-    const variant = { id: 'variant-789', food_id: 'food-456' };
+    const variant = {
+      id: 'variant-789',
+      food_id: 'food-456',
+      is_default: false,
+    };
     // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
     foodRepository.getFoodVariantById.mockResolvedValue(variant);
     // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
     foodRepository.getFoodOwnerId.mockResolvedValue(TEST_USER_ID);
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodVariantsByFoodId.mockResolvedValue([
+      { id: 'variant-default', food_id: 'food-456', is_default: true },
+      variant,
+    ]);
     // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
     foodRepository.deleteFoodVariant.mockResolvedValue(true);
 
@@ -561,11 +570,58 @@ describe('foodCoreService.deleteFoodVariant', () => {
       'food-456',
       TEST_USER_ID
     );
+    expect(foodRepository.getFoodVariantsByFoodId).toHaveBeenCalledWith(
+      'food-456',
+      TEST_USER_ID
+    );
     expect(foodRepository.deleteFoodVariant).toHaveBeenCalledWith(
       'variant-789',
       TEST_USER_ID
     );
     expect(result).toBe(true);
+  });
+
+  it('should throw an error when trying to delete the last remaining variant', async () => {
+    const variant = {
+      id: 'variant-789',
+      food_id: 'food-456',
+      is_default: true,
+    };
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodVariantById.mockResolvedValue(variant);
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodOwnerId.mockResolvedValue(TEST_USER_ID);
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodVariantsByFoodId.mockResolvedValue([variant]);
+
+    await expect(
+      foodCoreService.deleteFoodVariant(TEST_USER_ID, 'variant-789')
+    ).rejects.toThrow('Cannot delete the last remaining serving size.');
+    expect(foodRepository.deleteFoodVariant).not.toHaveBeenCalled();
+  });
+
+  it('should throw an error when trying to delete the default variant', async () => {
+    const variant = {
+      id: 'variant-789',
+      food_id: 'food-456',
+      is_default: true,
+    };
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodVariantById.mockResolvedValue(variant);
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodOwnerId.mockResolvedValue(TEST_USER_ID);
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodVariantsByFoodId.mockResolvedValue([
+      variant,
+      { id: 'variant-other', food_id: 'food-456', is_default: false },
+    ]);
+
+    await expect(
+      foodCoreService.deleteFoodVariant(TEST_USER_ID, 'variant-789')
+    ).rejects.toThrow(
+      'Cannot delete the default serving size. Set another serving as default first.'
+    );
+    expect(foodRepository.deleteFoodVariant).not.toHaveBeenCalled();
   });
 
   it('should throw an error if variant is not found', async () => {

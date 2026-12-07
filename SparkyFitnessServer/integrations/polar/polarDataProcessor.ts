@@ -1032,11 +1032,23 @@ async function processPolarCardioLoad(
     const entryDate = getVal(entry, 'date');
     if (!entryDate) continue;
 
+    const status =
+      getVal(entry, 'cardio-load-status') ??
+      getVal(entry, 'cardio_load_status');
+    if (status === 'LOAD_STATUS_NOT_AVAILABLE') continue;
+
     const strain = toFiniteNumber(getVal(entry, 'strain'));
-    const tolerance = toFiniteNumber(getVal(entry, 'tolerance'));
-    const cardioLoadRatio = toFiniteNumber(
+    const rawTolerance = toFiniteNumber(getVal(entry, 'tolerance'));
+    const rawCardioLoadRatio = toFiniteNumber(
       getVal(entry, 'cardio-load-ratio') ?? getVal(entry, 'cardio_load_ratio')
     );
+    // Polar uses -1 as a sentinel for unavailable tolerance or ratio.
+    const tolerance =
+      rawTolerance !== null && rawTolerance >= 0 ? rawTolerance : null;
+    const cardioLoadRatio =
+      rawCardioLoadRatio !== null && rawCardioLoadRatio >= 0
+        ? rawCardioLoadRatio
+        : null;
 
     if (strain !== null || tolerance !== null || cardioLoadRatio !== null) {
       await genericHealthRepository.upsertDailyHealthMetrics(

@@ -1230,13 +1230,13 @@ async function populateDemoDataForUser(
     const sleepRes = await client.query(
       `INSERT INTO sleep_entries (
          id, user_id, entry_date, bedtime, wake_time, duration_in_seconds,
-         time_asleep_in_seconds, sleep_score, source, deep_sleep_seconds,
+         time_asleep_in_seconds, sleep_score, sparky_sleep_score, source, deep_sleep_seconds,
          light_sleep_seconds, rem_sleep_seconds, awake_sleep_seconds,
          average_spo2_value, lowest_spo2_value, highest_spo2_value,
          resting_heart_rate, record_timezone, created_at, updated_at
        )
        VALUES (
-         gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, 'Garmin', $8, $9, $10, $11, 96, 91, 99, 52, 'UTC', NOW(), NOW()
+         gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $7, 'Garmin', $8, $9, $10, $11, 96, 91, 99, 52, 'UTC', NOW(), NOW()
        )
        RETURNING id`,
       [

@@ -7,6 +7,7 @@ import {
   getExerciseDashboardData,
   getTrainingConsistency,
   getStrengthVolume,
+  getDailyScores,
   getFitnessFatigue,
   getRunEstimates,
   getAlcoholWeekReport,
@@ -182,6 +183,18 @@ export const useTrainingConsistency = (userId?: string | null) => {
         'trainingConsistency.loadFailed',
         'Failed to load training consistency.'
       ),
+    },
+  });
+};
+
+export const useDailyScores = (date: string, userId?: string | null) => {
+  const { t } = useTranslation();
+  return useQuery({
+    queryKey: reportKeys.dailyScores(date, userId ?? undefined),
+    queryFn: () => getDailyScores(date, userId ?? undefined),
+    enabled: !!userId && !!date,
+    meta: {
+      errorMessage: t('dailyScores.loadFailed', 'Failed to load daily scores.'),
     },
   });
 };

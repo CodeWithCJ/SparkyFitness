@@ -434,6 +434,11 @@ export const strengthVolumeQueryKey = (today: string) =>
 
 export const trainingLoadRootQueryKey = ['trainingLoad'] as const;
 
+export const dailyScoresRootQueryKey = ['dailyScores'] as const;
+
+export const dailyScoresQueryKey = (date: string) =>
+  [...dailyScoresRootQueryKey, date] as const;
+
 export const trainingLoadQueryKey = (today: string) =>
   [...trainingLoadRootQueryKey, today] as const;
 
@@ -551,6 +556,9 @@ export const workoutLocationsQueryKey = ['workoutLocations'] as const;
 
 export const runningTrendsQueryKey = (startDate: string, endDate: string) =>
   ['cardioSessions', 'runningTrends', startDate, endDate] as const;
+
+export const paceByZoneQueryKey = (startDate: string, endDate: string) =>
+  ['cardioSessions', 'paceByZone', startDate, endDate] as const;
 
 export const runningRecordsQueryKey = () =>
   ['cardioSessions', 'runningRecords'] as const;

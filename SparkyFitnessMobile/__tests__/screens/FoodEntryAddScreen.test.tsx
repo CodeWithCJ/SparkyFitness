@@ -128,6 +128,7 @@ jest.mock('../../src/hooks', () => ({
     refetch: jest.fn(),
   })),
   useServerConnection: jest.fn(() => ({ isConnected: true, isLoading: false })),
+  useProfile: jest.fn(() => ({ profile: { id: 'owner' } })),
   useFavorites: jest.fn(() => ({
     favoriteFoods: [],
     favoriteMeals: [],
@@ -173,6 +174,24 @@ jest.mock('../../src/services/mealPlanSelection', () => ({
   ...jest.requireActual('../../src/services/mealPlanSelection'),
   setPendingMealPlanSelection: jest.fn(),
 }));
+
+jest.mock('../../src/components/FoodImagePicker', () => {
+  const { Pressable, Text } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({ onItemsChange }: any) => (
+      <Pressable
+        onPress={() =>
+          onItemsChange([
+            { kind: 'new', uri: 'file:///plate.jpg', id: 'new-1' },
+          ])
+        }
+      >
+        <Text>Pick test photo</Text>
+      </Pressable>
+    ),
+  };
+});
 
 jest.mock('../../src/components/Icon', () => {
   const { View } = require('react-native');
@@ -4555,6 +4574,222 @@ describe('FoodEntryAddScreen', () => {
         </SafeAreaProvider>
       );
       expect(screen.getByDisplayValue('1/2')).toBeTruthy();
+    });
+  });
+
+  describe('photo at log time', () => {
+    const SWITCH_LABEL = "Also use as this food's photo";
+    const pickedPhoto = {
+      order: ['__new__0'],
+      newUris: ['file:///plate.jpg'],
+    };
+
+    const renderWithPhoto = (params: any) => {
+      const screen = renderScreen({ date: '2026-04-23', ...params });
+      fireEvent.press(screen.getByText('Pick test photo'));
+      return screen;
+    };
+
+    it.each([
+      ['on for an external food with no picture', baseExternalItem, true],
+      [
+        'off for an external food with a provider picture',
+        { ...baseExternalItem, image_url: 'https://provider.example/pack.jpg' },
+        false,
+      ],
+      ['on for a local food with no picture', baseLocalItem, true],
+      [
+        'off for a local food with a picture',
+        { ...baseLocalItem, images: ['/uploads/foods/food-1/a.jpg'] },
+        false,
+      ],
+    ])('starts the food-photo switch %s', (_name, item, expected) => {
+      const screen = renderWithPhoto({ item });
+      expect(screen.getByLabelText(SWITCH_LABEL).props.value).toBe(expected);
+    });
+
+    it('hides the switch until a photo is picked', () => {
+      const screen = renderScreen({ item: baseExternalItem });
+      expect(screen.queryByLabelText(SWITCH_LABEL)).toBeNull();
+    });
+
+    it("hides the switch for someone else's food and shows it when the owner is unknown", () => {
+      const theirs = renderWithPhoto({
+        item: { ...baseLocalItem, userId: 'someone-else' },
+      });
+      expect(theirs.queryByLabelText(SWITCH_LABEL)).toBeNull();
+      theirs.unmount();
+
+      const mine = renderWithPhoto({
+        item: { ...baseLocalItem, userId: 'owner' },
+      });
+      expect(mine.getByLabelText(SWITCH_LABEL)).toBeTruthy();
+      mine.unmount();
+
+      const unknown = renderWithPhoto({ item: baseLocalItem });
+      expect(unknown.getByLabelText(SWITCH_LABEL)).toBeTruthy();
+    });
+
+    it('offers no photo control in a picker mode or for a meal', () => {
+      const picker = renderScreen({
+        item: baseLocalItem,
+        pickerMode: 'meal-builder',
+      });
+      expect(picker.queryByText('Pick test photo')).toBeNull();
+      picker.unmount();
+
+      const meal = renderScreen({ item: baseMealItem });
+      expect(meal.queryByText('Pick test photo')).toBeNull();
+    });
+
+    it('logs without photo fields when none was picked', () => {
+      const screen = renderScreen({ item: baseLocalItem, date: '2026-04-23' });
+      fireEvent.press(screen.getByText('Add Food'));
+      const input = mockAddEntry.mock.calls[0][0];
+      expect(input).not.toHaveProperty('entryImages');
+      expect(input).not.toHaveProperty('alsoSetFoodImages');
+    });
+
+    it('sends the photo and the switch value, including one the user flipped', () => {
+      const screen = renderWithPhoto({ item: baseLocalItem });
+      fireEvent(screen.getByLabelText(SWITCH_LABEL), 'valueChange', false);
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockAddEntry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          entryImages: pickedPhoto,
+          alsoSetFoodImages: false,
+        })
+      );
+    });
+
+    it("sends the photo for someone else's food without touching the food", () => {
+      const screen = renderWithPhoto({
+        item: { ...baseLocalItem, userId: 'someone-else' },
+      });
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockAddEntry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          entryImages: pickedPhoto,
+          alsoSetFoodImages: false,
+        })
+      );
+    });
+
+    it('carries the photo and a flipped switch across a barcode source switch', () => {
+      const barcodeLookup: BarcodeLookupContext = {
+        barcode: '1234567890123',
+        providerId: 'local',
+      };
+      const screen = renderWithPhoto({ item: baseLocalItem, barcodeLookup });
+      fireEvent(screen.getByLabelText(SWITCH_LABEL), 'valueChange', false);
+
+      const props = mockBarcodeSources.mock.lastCall?.[0] as {
+        onSelect: (item: FoodInfoItem, context: BarcodeLookupContext) => void;
+      };
+      props.onSelect(baseExternalItem as FoodInfoItem, barcodeLookup);
+
+      const carried = mockNavigation.replace.mock.lastCall?.[1];
+      expect(carried).toEqual(
+        expect.objectContaining({
+          entryPhotos: [{ kind: 'new', uri: 'file:///plate.jpg', id: 'new-1' }],
+          foodPhotoChoice: false,
+        })
+      );
+
+      screen.unmount();
+      const next = renderScreen({ date: '2026-04-23', ...carried });
+      expect(next.getByLabelText(SWITCH_LABEL).props.value).toBe(false);
+      fireEvent.press(next.getByText('Add Food'));
+      expect(mockAddEntry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          entryImages: pickedPhoto,
+          alsoSetFoodImages: false,
+        })
+      );
+    });
+
+    it('sends the photo when a local food is logged with a unit it is converted to', async () => {
+      mockUseFoodVariants.mockReturnValue({
+        variants: [
+          {
+            id: 'variant-1',
+            food_id: 'food-1',
+            serving_size: 100,
+            serving_unit: 'g',
+            calories: 200,
+            protein: 20,
+            carbs: 10,
+            fat: 5,
+          },
+        ] as any,
+        isLoading: false,
+        isError: false,
+      });
+      mockCreateVariant.mockResolvedValue({
+        id: 'variant-oz',
+        food_id: 'food-1',
+        serving_size: 1,
+        serving_unit: 'oz',
+      });
+      const screen = renderWithPhoto({
+        item: { ...baseLocalItem, servingSize: 100, servingUnit: 'g' },
+        mealTypeId: 'meal-1',
+      });
+      fireEvent.press(screen.getByText('oz'));
+
+      fireEvent.press(screen.getByText('Add Food'));
+
+      await waitFor(() =>
+        expect(mockAddEntry).toHaveBeenCalledWith(
+          expect.objectContaining({
+            createEntryPayload: expect.objectContaining({
+              variant_id: 'variant-oz',
+            }),
+            entryImages: pickedPhoto,
+            alsoSetFoodImages: true,
+          })
+        )
+      );
+    });
+
+    it('sends the photo when an external food is saved with a converted unit', async () => {
+      const screen = renderWithPhoto({
+        item: baseExternalItem,
+        adjustedValues: {
+          name: 'Protein Bar',
+          brand: 'Remote Brand',
+          servingSize: '1',
+          servingUnit: 'oz',
+          calories: '120',
+          protein: '10',
+          carbs: '8',
+          fat: '4',
+        },
+        adjustedUnitSelection: {
+          kind: 'draft',
+          variant: {
+            serving_size: 1,
+            serving_unit: 'oz',
+            calories: 120,
+            protein: 10,
+            carbs: 8,
+            fat: 4,
+          },
+        },
+      });
+      await waitFor(() => expect(navigation.setParams).toHaveBeenCalled());
+
+      fireEvent.press(screen.getByText('Add Food'));
+
+      await waitFor(() =>
+        expect(mockAddEntryAsync).toHaveBeenCalledWith(
+          expect.objectContaining({
+            saveThenCreateVariantPayload: expect.anything(),
+            entryImages: pickedPhoto,
+            alsoSetFoodImages: true,
+          })
+        )
+      );
     });
   });
 });

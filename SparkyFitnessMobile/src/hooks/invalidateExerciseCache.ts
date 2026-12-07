@@ -12,6 +12,7 @@ import {
   trainingCalendarRootQueryKey,
   trainingLoadRootQueryKey,
   fitnessFatigueRootQueryKey,
+  dailyScoresRootQueryKey,
 } from './queryKeys';
 
 export function invalidateExerciseCache(
@@ -66,6 +67,7 @@ export function invalidateExerciseCache(
   for (const queryKey of [
     trainingLoadRootQueryKey,
     fitnessFatigueRootQueryKey,
+    dailyScoresRootQueryKey,
     trainingCalendarRootQueryKey,
   ]) {
     void queryClient.invalidateQueries({ queryKey: [...queryKey] });

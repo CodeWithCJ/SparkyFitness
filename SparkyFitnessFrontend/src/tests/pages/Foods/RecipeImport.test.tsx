@@ -563,7 +563,9 @@ it('previews whole-recipe nutrients when a confirmed mapping uses kg with a gram
   await confirmSavedChoice();
   expect(
     await screen.findByText(
-      `${(2400).toLocaleString()} kcal · P 60 g · C 360 g · F 60 g`
+      (_content, element) =>
+        element?.tagName === 'P' &&
+        element.textContent === '2400 kcal · P 60.0 g · C 360.0 g · F 60.0 g'
     )
   ).toBeInTheDocument();
 });
@@ -1269,7 +1271,9 @@ it.each([null, Number.NaN, Number.POSITIVE_INFINITY])(
     result.rerender(view('complete'));
     expect(
       await screen.findByText(
-        `${(2400).toLocaleString()} kcal · P 60 g · C 360 g · F 60 g`
+        (_content, element) =>
+          element?.tagName === 'P' &&
+          element.textContent === '2400 kcal · P 60.0 g · C 360.0 g · F 60.0 g'
       )
     ).toBeInTheDocument();
     expect(
@@ -1306,7 +1310,9 @@ it('loads a saved non-default mapping from the variant endpoint and shares it be
   await confirmSavedChoice();
   expect(
     await screen.findByText(
-      `${(1200).toLocaleString()} kcal · P 30 g · C 180 g · F 30 g`
+      (_content, element) =>
+        element?.tagName === 'P' &&
+        element.textContent === '1200 kcal · P 30.0 g · C 180.0 g · F 30.0 g'
     )
   ).toBeInTheDocument();
   expect(getFoodById).toHaveBeenCalledTimes(2);
@@ -1346,7 +1352,9 @@ it('describes known optional gaps without claiming the selected core nutrition i
   ).not.toBeInTheDocument();
   expect(
     await screen.findByText(
-      `${(2400).toLocaleString()} kcal · P 60 g · C 360 g · F 60 g`
+      (_content, element) =>
+        element?.tagName === 'P' &&
+        element.textContent === '2400 kcal · P 60.0 g · C 360.0 g · F 60.0 g'
     )
   ).toBeInTheDocument();
 });
@@ -1506,7 +1514,7 @@ it('waits for selected variant nutrition to load before enabling save and accept
   expect(screen.getByRole('button', { name: 'Save meal' })).toBeDisabled();
   mockVariants = [{ ...mockFoodVariant(), protein: 0 }];
   await act(async () => finish(mockFood));
-  expect(await screen.findAllByText(/P 0 g/)).toHaveLength(2);
+  expect(await screen.findAllByText(/P 0\.0 g/)).toHaveLength(2);
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Save meal' })).toBeEnabled()
   );
@@ -1540,7 +1548,9 @@ it('retains a confirmed newly created variant and existing variants when a refet
   expect(screen.getByRole('button', { name: 'Save meal' })).toBeEnabled();
   expect(
     await screen.findByText(
-      `${(1200).toLocaleString()} kcal · P 30 g · C 180 g · F 30 g`
+      (_content, element) =>
+        element?.tagName === 'P' &&
+        element.textContent === '1200 kcal · P 30.0 g · C 180.0 g · F 30.0 g'
     )
   ).toBeInTheDocument();
 });
@@ -1577,19 +1587,27 @@ it('renders candidate, mapped, total and saved nutrition in kJ while saving cano
   fireEvent.click(screen.getByRole('button', { name: 'Find food candidates' }));
   expect(
     await screen.findByText(
-      `${(1673.6).toLocaleString()} kJ · P 10 g · C 60 g · F 10 g per serving`
+      (_content, element) =>
+        element?.tagName === 'P' &&
+        element.textContent ===
+          '1674 kJ · P 10.0 g · C 60.0 g · F 10.0 g per serving'
     )
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Review Dry rice' }));
   fireEvent.click(await screen.findByText('Confirm 600 g'));
   expect(
     await screen.findByText(
-      `100 g: ${(1673.6).toLocaleString()} kJ · P 10 g · C 60 g · F 10 g`
+      (_content, element) =>
+        element?.tagName === 'P' &&
+        element.textContent ===
+          '100 g: 1674 kJ · P 10.0 g · C 60.0 g · F 10.0 g'
     )
   ).toBeInTheDocument();
   expect(
     await screen.findByText(
-      `${(10041.6).toLocaleString()} kJ · P 60 g · C 360 g · F 60 g`
+      (_content, element) =>
+        element?.tagName === 'P' &&
+        element.textContent === '10042 kJ · P 60.0 g · C 360.0 g · F 60.0 g'
     )
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Save meal' }));
@@ -1807,3 +1825,72 @@ it.each(['unmount', 'owner', 'replaced'] as const)(
     }
   }
 );
+
+it('color-codes macros and allows removing unwanted recipe ingredients', async () => {
+  api.previewRecipe.mockResolvedValue({
+    ...preview,
+    ingredients: [
+      {
+        ...preview.ingredients[0]!,
+        mapping: {
+          ingredientId: 'rice',
+          foodId: 'food',
+          variantId: 'variant',
+          quantity: 600,
+          unit: 'g',
+          confirmed: true,
+        },
+        mappingOrigin: 'saved',
+      },
+      {
+        ...preview.ingredients[0]!,
+        ingredientId: 'water',
+        name: 'Water',
+        originalText: '500 ml water',
+        originalQuantity: 500,
+        originalUnit: 'ml',
+        quantity: 500,
+        unit: 'ml',
+        note: '',
+        issues: [],
+        mapping: null,
+        mappingOrigin: null,
+        savedMappingId: null,
+      },
+    ],
+  });
+  setup();
+  await selectRecipe();
+  expect(screen.getByText('2 ingredients')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Water' }));
+  expect(screen.getByText('1 ingredients')).toBeInTheDocument();
+  expect(screen.queryByText('Water')).not.toBeInTheDocument();
+  // Last remaining ingredient cannot be removed.
+  expect(
+    screen.queryByRole('button', { name: 'Remove Rice' })
+  ).not.toBeInTheDocument();
+
+  await confirmSavedChoice();
+  const proteinSpan = await screen.findByText('P 60.0 g');
+  const carbsSpan = screen.getByText('C 360.0 g');
+  const fatSpan = screen.getByText('F 60.0 g');
+  expect(proteinSpan).toHaveClass('text-blue-600');
+  expect(carbsSpan).toHaveClass('text-orange-600');
+  expect(fatSpan).toHaveClass('text-yellow-600');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Save meal' }));
+  await waitFor(() =>
+    expect(api.saveRecipe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mappings: [
+          expect.objectContaining({
+            ingredientId: 'rice',
+            foodId: 'food',
+            variantId: 'variant',
+          }),
+        ],
+      })
+    )
+  );
+});

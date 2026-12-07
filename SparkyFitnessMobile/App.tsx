@@ -168,6 +168,7 @@ import {
   SafeDailyNutritionDetails,
   SafeNutrientTrends,
   SafeExerciseStatistics,
+  SafeDailyScoresDetail,
   SafeReports,
   SafeNutritionReport,
   SafeSleepAnalytics,
@@ -707,7 +708,7 @@ function AppContent() {
           <Stack.Screen
             name="RecipeImport"
             component={SafeRecipeImport}
-            options={createStackScreenOptions(t('recipeImport.title', { defaultValue: 'Import Mealie ingredients' }), { headerBackButtonDisplayMode: 'minimal' })}
+            options={createStackScreenOptions(t('recipeImport.title', { defaultValue: 'Import recipe ingredients' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="MealPlans"
@@ -1093,6 +1094,11 @@ function AppContent() {
             name="ExerciseStatistics"
             component={SafeExerciseStatistics}
             options={createStackScreenOptions(t('screens.exerciseStatistics', { defaultValue: 'Exercise Statistics' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="DailyScoresDetail"
+            component={SafeDailyScoresDetail}
+            options={createStackScreenOptions(t('screens.dailyScores', { defaultValue: 'Daily Scores' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="Reports"
