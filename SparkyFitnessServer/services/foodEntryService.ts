@@ -502,7 +502,9 @@ async function resolveFoodDiaryImportFood(
     brand: (row.brand as string) || null,
     user_id: userId,
     is_custom: true,
-    is_quick_food: true,
+    // A food made from a diary row is a library food: later imports reuse it by
+    // name, so it must stay searchable (is_quick_food hides it from search).
+    is_quick_food: false,
     shared_with_public: false,
     provider_type: 'csv_import',
     provider_external_id: foodName,
@@ -2714,6 +2716,7 @@ export interface FoodEntryMealMeta {
   quantity: number | null;
   unit: string | null;
   meal_type_id: string | null;
+  entry_time?: string | null;
 }
 
 async function getFoodEntryMealMeta(
@@ -2733,6 +2736,7 @@ async function getFoodEntryMealMeta(
         : null,
     unit: row.unit ?? null,
     meal_type_id: row.meal_type_id ?? null,
+    entry_time: row.entry_time ?? null,
   };
 }
 
@@ -2763,6 +2767,21 @@ async function moveFoodEntryMealToMealType(
     );
     throw error;
   }
+}
+// Metadata-only change of a logged meal's time of day (parent and components),
+// without the delete-and-rebuild of updateFoodEntryMeal.
+async function setFoodEntryMealTime(
+  authenticatedUserId: string,
+  actingUserId: string,
+  foodEntryMealId: string,
+  entryTime: string
+): Promise<MealEntryMoveResult> {
+  return foodEntryMealRepository.setFoodEntryMealTime(
+    foodEntryMealId,
+    entryTime,
+    authenticatedUserId,
+    actingUserId
+  );
 }
 async function updateFoodEntryMeal(
   authenticatedUserId: string,
@@ -4324,6 +4343,7 @@ export { copyAllFoodEntriesFromYesterday };
 export { getDailyNutritionSummary };
 export { createFoodEntryMeal };
 export { moveFoodEntryMealToMealType };
+export { setFoodEntryMealTime };
 export { getFoodEntryMealMeta };
 export { updateFoodEntryMeal };
 export { getFoodEntryMealWithComponents };
@@ -4352,6 +4372,7 @@ export default {
   getDailyNutritionSummary,
   createFoodEntryMeal,
   moveFoodEntryMealToMealType,
+  setFoodEntryMealTime,
   getFoodEntryMealMeta,
   updateFoodEntryMeal,
   getFoodEntryMealWithComponents,

@@ -195,6 +195,57 @@ describe('ServiceForm — Ollama tool profile default', () => {
   });
 });
 
+describe('ServiceForm — audio input flag on service type change', () => {
+  async function switchTypeFrom(
+    formData: AiServiceSettingsFormInput,
+    typeKey: string
+  ) {
+    const onFormDataChange = jest.fn();
+    renderWithClient(
+      <ServiceForm
+        formData={formData}
+        onFormDataChange={onFormDataChange}
+        onSubmit={jest.fn()}
+        onCancel={jest.fn()}
+        translationPrefix="settings.aiService.userSettings"
+      />
+    );
+    fireEvent.click(document.getElementById('service_type')!);
+    fireEvent.click(
+      await screen.findByRole('option', {
+        name: `settings.aiService.serviceTypes.${typeKey}`,
+      })
+    );
+    return onFormDataChange;
+  }
+
+  it('keeps a ticked audio switch when the new type supports voice', async () => {
+    const onChange = await switchTypeFrom(
+      makeFormData({ service_type: 'openai', supports_audio_input: true }),
+      'openaiCompatible'
+    );
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        service_type: 'openai_compatible',
+        supports_audio_input: true,
+      })
+    );
+  });
+
+  it('clears the audio switch when the new type cannot route voice', async () => {
+    const onChange = await switchTypeFrom(
+      makeFormData({ service_type: 'openai', supports_audio_input: true }),
+      'anthropic'
+    );
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        service_type: 'anthropic',
+        supports_audio_input: false,
+      })
+    );
+  });
+});
+
 describe('ServiceForm — test connection button', () => {
   function renderWithTest(
     formData: AiServiceSettingsFormInput,
