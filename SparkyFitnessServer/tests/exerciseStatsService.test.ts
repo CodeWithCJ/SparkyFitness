@@ -467,9 +467,7 @@ describe('exerciseStatsService', () => {
       // 'stretching' category still carry category Cardio, so the name
       // check has to catch them — gated so a titled run with distance
       // ('Home stretch') is not caught with them; see the test below.
-      expect(sql).toContain(
-        "'\\m(strength|crunch|sit-?up|plank)\\M'"
-      );
+      expect(sql).toContain("'\\m(strength|crunch|sit-?up|plank)\\M'");
       expect(sql).toContain(
         "'\\m(flexibility|mobility|stretch(ing|es|ed)?)\\M'"
       );
