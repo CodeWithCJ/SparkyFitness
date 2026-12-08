@@ -36,6 +36,7 @@ export type ProviderSyncOutcome =
   | 'still_running'
   | 'already_running'
   | 'recently_tried'
+  | 'disconnected'
   | 'checked';
 
 export interface ProviderSyncStatus {
@@ -124,8 +125,10 @@ async function runOne(
     MIN_INTERVAL_MINUTES,
     async () => {
       // Read again under the claim, so a sync that finished before it is not
-      // credited to this one.
-      const before = (await readConnection(userId, connection)) ?? connection;
+      // credited to this one, and a connection removed or switched off since
+      // the list was read is left alone.
+      const before = await readConnection(userId, connection);
+      if (!before) return 'disconnected';
       target.connection = before;
       attempts.set(connection.id, attempt);
       await (config.syncNow ?? config.sync)(before);

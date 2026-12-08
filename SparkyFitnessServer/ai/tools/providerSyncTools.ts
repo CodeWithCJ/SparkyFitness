@@ -39,6 +39,7 @@ const OUTCOME_TEXT: Record<ProviderSyncOutcome, string> = {
   already_running: 'a sync is already running.',
   recently_tried:
     'synced or tried in the last 5 minutes, so no new sync was started.',
+  disconnected: 'no longer connected, so no sync was started.',
   checked: 'no sync requested.',
 };
 

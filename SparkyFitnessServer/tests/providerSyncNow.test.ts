@@ -335,6 +335,24 @@ describe('sparky_sync_providers', () => {
     expect(sync.garmin).toHaveBeenCalledTimes(1);
   });
 
+  it('starts nothing for a connection switched off after it was listed', async () => {
+    const hevy = connect('hevy');
+    vi.mocked(
+      externalProviderRepository.claimProviderSyncRows
+    ).mockImplementation(async (...args) => {
+      rows = rows.filter((row) => row.id !== hevy.id);
+      return claimRow(...args);
+    });
+
+    const text = await run();
+
+    expect(text).toContain(
+      '- Hevy: no longer connected, so no sync was started.'
+    );
+    expect(sync.hevyNow).not.toHaveBeenCalled();
+    expectNothingPrivate(text);
+  });
+
   it('leaves an account another sync has claimed alone', async () => {
     connect('garmin');
     vi.mocked(
