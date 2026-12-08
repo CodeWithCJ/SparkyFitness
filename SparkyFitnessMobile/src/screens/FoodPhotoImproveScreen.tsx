@@ -426,6 +426,7 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
           navigation.navigate('EstimateReview', {
             date,
             estimate,
+            photoUris: images.map((img) => img.uri),
             request: {
               description: payloadDescription,
               totalWeight: payloadWeight,

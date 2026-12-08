@@ -1,5 +1,6 @@
 import { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
+import type { MenstruationStatus } from '@workspace/shared';
 
 async function createUser(
   userId: string,
@@ -162,7 +163,7 @@ async function getUserProfile(userId: string) {
   const client = await getClient(userId); // User-specific operation
   try {
     const result = await client.query(
-      `SELECT p.id, p.full_name, p.phone_number, TO_CHAR(p.date_of_birth, 'YYYY-MM-DD') AS date_of_birth, p.bio, p.avatar_url, p.gender, o.target_weight
+      `SELECT p.id, p.full_name, p.phone_number, TO_CHAR(p.date_of_birth, 'YYYY-MM-DD') AS date_of_birth, p.bio, p.avatar_url, p.gender, p.menstruation_status, o.target_weight
        FROM profiles p
        LEFT JOIN onboarding_data o ON p.id = o.user_id
        WHERE p.id = $1`,
@@ -180,10 +181,13 @@ async function updateUserProfile(
   date_of_birth: string | Date | null | undefined,
   bio: string | null | undefined,
   avatar_url: string | null | undefined,
-  gender: string | null | undefined
+  gender: string | null | undefined,
+  menstruation_status?: MenstruationStatus | null
 ) {
   const client = await getClient(userId); // User-specific operation
   try {
+    // menstruation_status: undefined keeps the stored value (callers such as
+    // the avatar upload send no status), null clears it.
     const result = await client.query(
       `UPDATE profiles
        SET full_name = COALESCE($2, full_name),
@@ -192,10 +196,21 @@ async function updateUserProfile(
            bio = COALESCE($5, bio),
            avatar_url = COALESCE($6, avatar_url),
            gender = COALESCE($7, gender),
+           menstruation_status = CASE WHEN $9::boolean THEN $8 ELSE menstruation_status END,
            updated_at = now()
         WHERE id = $1
         RETURNING *`,
-      [userId, full_name, phone_number, date_of_birth, bio, avatar_url, gender]
+      [
+        userId,
+        full_name,
+        phone_number,
+        date_of_birth,
+        bio,
+        avatar_url,
+        gender,
+        menstruation_status ?? null,
+        menstruation_status !== undefined,
+      ]
     );
     return result.rows[0];
   } finally {

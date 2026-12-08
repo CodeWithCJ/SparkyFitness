@@ -21,6 +21,8 @@ import {
   BAC_DISPLAY_UNITS,
   BAC_DISTRIBUTION_FORMULAS,
   BAC_ELIMINATION_RATE_RANGE,
+  DEFAULT_FOOD_QUANTITY_MODE,
+  DEFAULT_NUTRIENT_DISPLAY_MODE,
   DEFAULT_WEIGHT_TREND_EMA_ALPHA,
   DEFAULT_WEIGHT_TREND_METHOD,
   MAX_WEIGHT_TREND_EMA_ALPHA,
@@ -62,6 +64,16 @@ function validateActivityPreferences(
   ) {
     throw Object.assign(
       new Error('adjust_macros_with_exercise must be a boolean.'),
+      { status: 400 }
+    );
+  }
+  if (
+    !userPreferencesMutatorSchema.shape.auto_update_macros_with_weigh_in.safeParse(
+      preferences.auto_update_macros_with_weigh_in
+    ).success
+  ) {
+    throw Object.assign(
+      new Error('auto_update_macros_with_weigh_in must be a boolean.'),
       { status: 400 }
     );
   }
@@ -150,6 +162,31 @@ function validateBloodAlcoholPreferences(
       ),
       { status: 400 }
     );
+  }
+}
+/** Food logging and display choices (#3929, #2792, #2435): known values only. */
+function validateFoodLoggingPreferences(
+  preferences: Pick<
+    UserPreferencesMutator,
+    | 'default_food_quantity_mode'
+    | 'nutrient_display_mode'
+    | 'default_food_share_public'
+    | 'default_exercise_share_public'
+  >
+): void {
+  const { shape } = userPreferencesMutatorSchema;
+  for (const key of [
+    'default_food_quantity_mode',
+    'nutrient_display_mode',
+    'default_food_share_public',
+    'default_exercise_share_public',
+  ] as const) {
+    const value = preferences[key];
+    if (value !== undefined && !shape[key].safeParse(value).success) {
+      throw Object.assign(new Error(`Invalid ${key}: '${String(value)}'.`), {
+        status: 400,
+      });
+    }
   }
 }
 /** Weight trend smoothing: a known method and an alpha inside the supported range. */
@@ -366,6 +403,7 @@ function getDefaultPreferences() {
     calorie_goal_adjustment_mode: 'dynamic',
     adaptive_activity_separate: false,
     adjust_macros_with_exercise: false,
+    auto_update_macros_with_weigh_in: false,
     show_net_carbs: false,
     use_move_ring_active_calories: false,
     timezone: null,
@@ -380,6 +418,11 @@ function getDefaultPreferences() {
     calorie_cycling_offsets: [...CALORIE_CYCLING_DEFAULT_OFFSETS],
     weight_trend_smoothing: DEFAULT_WEIGHT_TREND_METHOD,
     weight_trend_ema_alpha: DEFAULT_WEIGHT_TREND_EMA_ALPHA,
+    default_food_quantity_mode: DEFAULT_FOOD_QUANTITY_MODE,
+    nutrient_display_mode: DEFAULT_NUTRIENT_DISPLAY_MODE,
+    default_food_share_public: false,
+    default_exercise_share_public: false,
+    variation_suggestions_enabled: true,
   };
 }
 /**
@@ -407,6 +450,7 @@ async function updateUserPreferences(
     validateCalorieCycling(preferenceData);
     validateBloodAlcoholPreferences(preferenceData);
     validateWeightTrendPreferences(preferenceData);
+    validateFoodLoggingPreferences(preferenceData);
     await validateChartScaleMode(preferenceData);
     assertValidTemperatureUnit(preferenceData);
     assertValidGlucoseUnit(preferenceData);
@@ -533,6 +577,7 @@ async function upsertUserPreferences(
     validateCalorieCycling(preferenceData);
     validateBloodAlcoholPreferences(preferenceData);
     validateWeightTrendPreferences(preferenceData);
+    validateFoodLoggingPreferences(preferenceData);
     await validateChartScaleMode(preferenceData);
     assertValidTemperatureUnit(preferenceData);
     assertValidGlucoseUnit(preferenceData);

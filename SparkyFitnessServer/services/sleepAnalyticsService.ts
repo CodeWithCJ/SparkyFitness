@@ -1,17 +1,16 @@
 import sleepRepository from '../models/sleepRepository.js';
-import userRepository from '../models/userRepository.js';
 import { log } from '../config/logging.js';
-import { calculateSleepScore } from './measurementService.js';
-import { loadUserTimezone } from '../utils/timezoneLoader.js';
-import { userAge } from '../utils/dateHelpers.js';
 import {
   keepMostDetailedSleepEntries,
+  sleepScoreOf,
   type SameNightSleepEntry,
 } from '@workspace/shared';
 
 /** The fields of a stored sleep record this report reads. */
 type SleepAnalyticsRow = SameNightSleepEntry & {
   time_asleep_in_seconds: number | null;
+  sleep_score?: number | string | null;
+  sparky_sleep_score?: number | string | null;
   stage_events: { stage_type: string; duration_in_seconds: number }[] | null;
 };
 
@@ -33,13 +32,8 @@ async function getSleepAnalytics(
       );
     // A night two sources recorded counts once, from the more detailed record.
     const sleepEntries = keepMostDetailedSleepEntries(rows);
-    const userProfile = await userRepository.getUserProfile(userId);
-    const tz = await loadUserTimezone(userId);
-    const age = userProfile?.date_of_birth
-      ? userAge(userProfile.date_of_birth, tz)
-      : null;
-    const gender = userProfile?.gender || null;
     const dailyAnalytics = {};
+    const scoreDuration = new Map<string, number>();
     for (const entry of sleepEntries) {
       const entryDate = entry.entry_date;
       // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message
@@ -99,22 +93,22 @@ async function getSleepAnalytics(
           }
         }
       }
-      // Recalculate sleep score for each entry to ensure consistency with current logic
-      const calculatedScore = await calculateSleepScore(
-        {
-          duration_in_seconds: entry.duration_in_seconds,
-          time_asleep_in_seconds: entry.time_asleep_in_seconds,
-        },
-        entry.stage_events,
-        age,
-        // @ts-expect-error TS(2554): Expected 2-3 arguments, but got 4.
-        gender
-      );
-      // For simplicity, if multiple entries for a day, take the average or latest score.
-      // Here, we'll just overwrite, assuming the last entry for the day is the most comprehensive.
-      // A more robust solution might average or sum scores.
-      // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message
-      dailyAnalytics[entryDate].sleepScore = calculatedScore;
+      // The day's score is its main sleep's (the longest record), so a nap
+      // never replaces the night's: the device's own score when the source
+      // reported one, else Sparky's (same rule as every other screen), with
+      // Sparky's own beside it.
+      const entryDuration = Number(entry.duration_in_seconds) || 0;
+      if (entryDuration >= (scoreDuration.get(entryDate) ?? -1)) {
+        scoreDuration.set(entryDate, entryDuration);
+        // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message
+        dailyAnalytics[entryDate].sleepScore = sleepScoreOf(entry);
+        // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message
+        dailyAnalytics[entryDate].sparkySleepScore =
+          entry.sparky_sleep_score === null ||
+          entry.sparky_sleep_score === undefined
+            ? null
+            : Number(entry.sparky_sleep_score);
+      }
     }
     const analyticsResult = Object.values(dailyAnalytics).map((day) => {
       // Calculate sleep consistency (bedtime/wake time variability)
@@ -176,6 +170,9 @@ async function getSleepAnalytics(
         timeAsleep: day.timeAsleep,
         // @ts-expect-error TS(2571): Object is of type 'unknown'.
         sleepScore: day.sleepScore,
+        // Sparky's own score for the night, beside the headline `sleepScore`.
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        sparkySleepScore: day.sparkySleepScore,
         earliestBedtime: earliestBedtime ? earliestBedtime.toISOString() : null,
         latestWakeTime: latestWakeTime ? latestWakeTime.toISOString() : null,
         // @ts-expect-error TS(2571): Object is of type 'unknown'.

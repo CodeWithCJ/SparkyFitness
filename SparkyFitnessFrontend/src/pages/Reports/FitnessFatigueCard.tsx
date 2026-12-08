@@ -5,6 +5,7 @@ import type {
   FormStatus,
   ReadinessFactor,
   ReadinessLevel,
+  ReadinessVital,
 } from '@workspace/shared';
 
 /** Days of form drawn as bars. */
@@ -29,11 +30,14 @@ const Stat = ({ label, value }: { label: string; value: string }) => (
   </div>
 );
 
+type VitalFactor = 'hrv' | 'restingHeartRate';
+const VITAL_FACTORS: VitalFactor[] = ['hrv', 'restingHeartRate'];
+
 /**
- * Today's readiness to train hard and the fitness / fatigue / form numbers
- * behind it, with the last four weeks of form. A guide built from your own
- * workouts, sleep and (when recorded) resting heart rate and HRV, not a
- * measurement.
+ * Today's readiness (recovery) and the fitness / fatigue / form numbers, with
+ * the last four weeks of form. Readiness comes from the last seven nights of
+ * HRV and resting heart rate against the person's usual, and recent sleep;
+ * form is shown for context and not scored. A guide, not a measurement.
  */
 const FitnessFatigueCard = ({ data }: FitnessFatigueCardProps) => {
   const { t } = useTranslation();
@@ -44,10 +48,15 @@ const FitnessFatigueCard = ({ data }: FitnessFatigueCardProps) => {
   const recent = fitnessFatigue.points.slice(-FORM_DAYS);
   const peak = Math.max(1, ...recent.map((point) => Math.abs(point.form)));
   const half = BAR_AREA_HEIGHT / 2;
-  const factors = Object.entries(readiness.factors) as [
-    ReadinessFactor,
-    number,
-  ][];
+  // Scored factors (a newer server never sends form), then any watch
+  // measure still learning its usual range.
+  const factors: [ReadinessFactor, number | null][] = [
+    ...(Object.entries(readiness.factors) as [ReadinessFactor, number][]),
+    ...(readiness.learning ?? []).map(
+      (factor) => [factor, null] as [ReadinessFactor, null]
+    ),
+  ];
+  const learning = (readiness.learning ?? []).length > 0;
   const number = (value: number, digits = 0) =>
     new Intl.NumberFormat(undefined, { maximumFractionDigits: digits }).format(
       value
@@ -67,8 +76,8 @@ const FitnessFatigueCard = ({ data }: FitnessFatigueCardProps) => {
         <CardTitle>{t('fitnessFatigue.title', 'Readiness and Form')}</CardTitle>
         <p className="text-xs text-muted-foreground">
           {t(
-            'fitnessFatigue.subtitle',
-            'How ready you are today, from training form, sleep and resting heart rate.'
+            'fitnessFatigue.subtitleRecovery',
+            'How recovered you look today: overnight HRV and resting heart rate over the last 7 nights against your usual, and recent sleep. Training form is shown below but not scored.'
           )}
         </p>
       </CardHeader>
@@ -83,26 +92,54 @@ const FitnessFatigueCard = ({ data }: FitnessFatigueCardProps) => {
             </span>
           </div>
           <p className={`text-sm ${LEVEL_COLOR[readiness.level]}`}>
-            {t(`fitnessFatigue.level.${readiness.level}`, {
-              defaultValue: {
-                high: 'Ready for a hard session.',
-                moderate: 'Fine for a normal session, but not your hardest.',
-                low: 'Not recovered. An easy day or rest is the better call.',
-                noData:
-                  'Not enough to go on yet. Log workouts and sleep to see your readiness.',
-              }[readiness.level],
-            })}
+            {readiness.level === 'noData'
+              ? learning
+                ? t(
+                    'fitnessFatigue.level.learningUsual',
+                    'Learning your usual range. Keep wearing your watch or ring at night: a score appears after 14 nights, with at least 3 of the last 7.'
+                  )
+                : t(
+                    'fitnessFatigue.level.noVitals',
+                    'Recovery needs overnight HRV or resting heart rate from a watch or ring. Sync one to see your score.'
+                  )
+              : t(`fitnessFatigue.level.${readiness.level}`, {
+                  defaultValue: {
+                    high: 'Ready for a hard session.',
+                    moderate:
+                      'Fine for a normal session, but not your hardest.',
+                    low: 'Not recovered. An easy day or rest is the better call.',
+                  }[readiness.level],
+                })}
           </p>
+          {(readiness.warnings ?? []).map((warning) => (
+            <p key={warning} className="text-sm text-orange-600">
+              {warning === 'respiration'
+                ? t(
+                    'fitnessFatigue.warning.respiration',
+                    "Your breathing rate last night was well above your usual. This caps today's score; it is not a diagnosis."
+                  )
+                : t(
+                    'fitnessFatigue.warning.skinTemperature',
+                    "Your skin temperature has been well above your usual two nights running. This caps today's score; it is not a diagnosis."
+                  )}
+            </p>
+          ))}
+          {readiness.overreachingPattern ? (
+            <p className="text-sm text-orange-600">
+              {t(
+                'fitnessFatigue.overreaching',
+                'HRV is above and resting heart rate below your usual while training is heavy. That can also be a sign of overreaching, so a high score is not an all-clear.'
+              )}
+            </p>
+          ) : null}
         </div>
 
         {factors.length > 0 ? (
           <ul className="space-y-1 text-sm">
             {factors.map(([factor, score]) => {
-              const vital =
-                factor === 'hrv' || factor === 'restingHeartRate'
-                  ? readiness.vitals?.[factor]
-                  : undefined;
-              const unit = factor === 'hrv' ? 'hrv' : 'restingHeartRate';
+              const vital = VITAL_FACTORS.includes(factor as VitalFactor)
+                ? readiness.vitals?.[factor as VitalFactor]
+                : undefined;
               return (
                 <li key={factor}>
                   <div className="flex justify-between">
@@ -123,29 +160,30 @@ const FitnessFatigueCard = ({ data }: FitnessFatigueCardProps) => {
                       })}
                     </span>
                     <span className="text-muted-foreground">
-                      {number(score)}
+                      {score === null
+                        ? t('fitnessFatigue.learningShort', 'Learning')
+                        : number(score)}
                     </span>
                   </div>
                   {vital ? (
-                    <p className="text-xs text-muted-foreground">
-                      {t(
-                        vital.nights === undefined
-                          ? `fitnessFatigue.vital.${unit}`
-                          : `fitnessFatigue.vital.${unit}Nights`,
-                        {
-                          current: number(vital.current, 1),
-                          baseline: number(vital.baseline, 1),
-                          count: vital.nights,
-                          defaultValue: `{{current}} ${unit === 'hrv' ? 'ms' : 'bpm'} against your usual {{baseline}} ${unit === 'hrv' ? 'ms' : 'bpm'}${vital.nights === undefined ? '' : ' (median of {{count}} nights)'}`,
-                        }
-                      )}
-                    </p>
+                    <VitalLine
+                      factor={factor as VitalFactor}
+                      vital={vital}
+                      number={number}
+                    />
                   ) : null}
                 </li>
               );
             })}
           </ul>
         ) : null}
+
+        <p className="text-xs text-muted-foreground">
+          {t(
+            'fitnessFatigue.disclaimer',
+            'A guide from your own data, not a medical measurement. If how you feel disagrees, go by how you feel.'
+          )}
+        </p>
 
         {today ? (
           <>
@@ -216,6 +254,51 @@ const FitnessFatigueCard = ({ data }: FitnessFatigueCardProps) => {
         ) : null}
       </CardContent>
     </Card>
+  );
+};
+
+/** The numbers behind an HRV or resting heart rate factor. */
+const VitalLine = ({
+  factor,
+  vital,
+  number,
+}: {
+  factor: VitalFactor;
+  vital: ReadinessVital;
+  number: (value: number, digits?: number) => string;
+}) => {
+  const { t } = useTranslation();
+  const unit = factor === 'hrv' ? 'ms' : 'bpm';
+  const values = {
+    current: number(vital.current, 1),
+    baseline: number(vital.baseline, 1),
+    low: vital.usualLow === undefined ? '' : number(vital.usualLow, 1),
+    high: vital.usualHigh === undefined ? '' : number(vital.usualHigh, 1),
+    recent: vital.recentNights ?? 0,
+    count: vital.nights ?? 0,
+    unit,
+  };
+  return (
+    <p className="text-xs text-muted-foreground">
+      {vital.usualLow !== undefined && vital.usualHigh !== undefined
+        ? t('fitnessFatigue.vital.weekRange', {
+            ...values,
+            defaultValue:
+              '{{current}} {{unit}} over the last {{recent}} nights; your usual is {{low}} to {{high}} {{unit}} (from {{count}} nights)',
+          })
+        : t('fitnessFatigue.vital.weekLearning', {
+            ...values,
+            defaultValue:
+              '{{current}} {{unit}} over the last {{recent}} nights; your usual so far is {{baseline}} {{unit}} (from {{count}} nights)',
+          })}
+      {vital.lastNight !== undefined
+        ? ` · ${t('fitnessFatigue.vital.lastNight', {
+            value: number(vital.lastNight, 1),
+            unit,
+            defaultValue: 'last night {{value}} {{unit}}',
+          })}`
+        : ''}
+    </p>
   );
 };
 

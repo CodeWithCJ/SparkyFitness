@@ -2365,7 +2365,38 @@
         "title": "训练活动（FIT）"
       },
       "importButton": "导入",
-      "title": "数据导入"
+      "title": "数据导入",
+      "clinical": {
+        "launcherTitle": "C-CDA 病历记录",
+        "launcherDescription": "从 MyChart C-CDA XML 或 Lucy .zip 包导入生命体征和检验组合。",
+        "title": "导入 C-CDA 临床记录",
+        "description": "上传 C-CDA XML 导出文件（例如 Epic MyChart 的 DOC*.XML）或 Lucy .zip 压缩包，即可导入生命体征和历史检验组合。",
+        "selectFilePrompt": "拖放或选择未压缩的 C-CDA .xml 文件，或 MyChart Lucy .zip 压缩包",
+        "dropPrompt": "将你的 C-CDA 文件拖放到此处",
+        "chooseFile": "选择文件",
+        "documentsDetected": "检测到 {{count}} 份文件",
+        "countsSummary": "{{vitals}} 项生命体征 · {{labs}} 项检验结果",
+        "recordsDetected": "检测到 {{count}} 条记录",
+        "toggleVitals": "切换生命体征导入",
+        "toggleLabs": "切换检验导入",
+        "vitalsTab": "生命体征",
+        "labsTab": "检验结果",
+        "samplePreviewTitle": "数据样本预览",
+        "samplePreviewHint": "显示前 {{count}} 条记录",
+        "importCountButton": "导入 {{count}} 条记录",
+        "noVitals": "文件中找不到生命体征",
+        "noLabs": "文件中找不到检验结果",
+        "noRowsSelected": "未选择任何生命体征或检验项目导入",
+        "importSuccess": "已导入 {{vitals}} 项生命体征和 {{labs}} 项检验结果",
+        "importSuccessWithReasons": "已导入 {{vitals}} 项生命体征和 {{labs}} 项检验结果（跳过 {{reasons}} 项）",
+        "launcherDescriptionVitalsOnly": "从 MyChart C-CDA XML 或 Lucy .zip 包导入生命体征。",
+        "duplicatesSkipped": "{{count}} 条重复",
+        "nonNumericSkipped": "{{count}} 条非数字",
+        "rangeInvalidSkipped": "{{count}} 条范围无效",
+        "partialImportWithErrors": "{{success}}。错误：{{errors}}",
+        "importFailed": "无法导入临床记录",
+        "readFailed": "无法读取临床健康文件"
+      }
     },
     "developerResources": {
       "description": "访问 API 文档和资源",
@@ -3710,7 +3741,13 @@
     "nextDay": "后一天",
     "average": "平均",
     "range": "范围",
-    "retry": "重试"
+    "retry": "重试",
+    "changeFile": "更换文件",
+    "importing": "导入中…",
+    "notice": "提示",
+    "type": "类型",
+    "unit": "单位",
+    "value": "数值"
   },
   "diary": {
     "nutritionSummary": "营养摄入汇总",
@@ -9472,6 +9509,9 @@
       "updatedOfFoodS": "已更新 {{updated}}／{{total}} 种食物。",
       "syncFailed": "同步失败",
       "couldNotSyncAllergensPlease": "无法同步过敏原。请重试。"
+    },
+    "useVo2MaxReadings": {
+      "failedToLoad": "无法加载 VO2 max 读数。"
     }
   },
   "allergenBadges": {
@@ -10318,7 +10358,8 @@
       "strengthVolume": "力量训练量",
       "trainingLoad": "训练负荷",
       "weightTrend": "体重趋势",
-      "steps": "步数"
+      "steps": "步数",
+      "vo2Max": "VO2 max"
     },
     "metricNouns": {
       "meditated": "冥想中"
@@ -10872,7 +10913,10 @@
       "nothingFound": "该报告中找不到结果。",
       "readFailed": "无法打开该文件。",
       "photoTooLarge": "该照片过大无法读取（上限 6 MB）。请试较小的照片或截图。",
-      "unconfirmedNoKey": "保存未完成，且该浏览器无法标记报告以确保再次保存只存一次。报告可能仍在保存中。请关闭该窗口，等几分钟检查你的检验结果，再进行导入，以免重复保存。"
+      "unconfirmedNoKey": "保存未完成，且该浏览器无法标记报告以确保再次保存只存一次。报告可能仍在保存中。请关闭该窗口，等几分钟检查你的检验结果，再进行导入，以免重复保存。",
+      "dataCta": "导入数据",
+      "fromReport": "从报告（PDF／图片）",
+      "clinicalRecord": "从 C-CDA（XML／zip）"
     },
     "moreActions": "更多操作",
     "deleteMarker": "删除指标与所有结果",
@@ -10883,7 +10927,9 @@
     "notes": "备注",
     "valueInvalid": "请输入指标与数字结果。",
     "historyCutOff": "历史最多显示最新 {{count}} 个结果。",
-    "dateInvalid": "请输入检验日期。"
+    "dateInvalid": "请输入检验日期。",
+    "refRange": "参考范围",
+    "testName": "检验名称"
   },
   "recipeImport": {
     "inactive": "未启用",
@@ -12017,6 +12063,24 @@
     "errors": {
       "save": "无法保存读数。",
       "delete": "无法删除读数。"
+    }
+  },
+  "vo2MaxTrend": {
+    "title": "VO₂ max",
+    "subtitle": "读数来自你的手表或健康数据源。评级和体能年龄会与一般人群比较，不是医疗建议。",
+    "unit": "ml/kg/min",
+    "ratingFor": "按你的年龄和性别",
+    "noRating": "在个人资料填写出生日期和性别（男／女）即可获得评级。评级涵盖 20 至 79 岁。",
+    "fitnessAge": "体能年龄（估算）",
+    "fitnessAgeYounger": "{{age}} 岁或更年轻",
+    "fitnessAgeOlder": "{{age}} 岁或以上",
+    "change": "所显示日期之间的变化",
+    "rating": {
+      "poor": "差",
+      "fair": "尚可",
+      "good": "良好",
+      "excellent": "优秀",
+      "superior": "优异"
     }
   }
 }

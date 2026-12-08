@@ -6,6 +6,15 @@ import {
 } from '@workspace/shared';
 import AdaptiveSuggestionBanner from '../../src/components/AdaptiveSuggestionBanner';
 
+const mockSetVariationsEnabled = jest.fn();
+jest.mock('../../src/hooks/useVariationSuggestions', () => ({
+  useVariationSuggestions: () => ({
+    enabled: true,
+    isLoading: false,
+    isUpdating: false,
+    setEnabled: mockSetVariationsEnabled,
+  }),
+}));
 jest.mock('uniwind', () => ({
   useCSSVariable: (keys: string | string[]) =>
     Array.isArray(keys) ? keys.map(() => '#111827') : '#111827',
@@ -96,5 +105,36 @@ describe('AdaptiveSuggestionBanner', () => {
       />
     );
     expect(none.queryByTestId('adaptive-suggestion-banner')).toBeNull();
+  });
+
+  it('offers to stop showing the variation suggestion and turns it off (#3167)', () => {
+    mockSetVariationsEnabled.mockClear();
+    const screen = render(
+      <AdaptiveSuggestionBanner
+        adjustment={NO_ADAPTIVE_ADJUSTMENT}
+        declined={false}
+        suggestVariation
+        onDecline={jest.fn()}
+        onRestore={jest.fn()}
+      />
+    );
+
+    fireEvent.press(screen.getByText("Don't show again"));
+
+    expect(mockSetVariationsEnabled).toHaveBeenCalledWith(false);
+  });
+
+  it('does not offer it on a banner that explains a weight change', () => {
+    const screen = render(
+      <AdaptiveSuggestionBanner
+        adjustment={pain}
+        declined={false}
+        suggestVariation={false}
+        onDecline={jest.fn()}
+        onRestore={jest.fn()}
+      />
+    );
+
+    expect(screen.queryByText("Don't show again")).toBeNull();
   });
 });

@@ -62,6 +62,8 @@ function normalizePreferences(prefs: UserPreferences | undefined) {
     goalModeCalculationMethod: prefs?.goal_mode_calculation_method ?? 'manual',
     adaptiveActivitySeparate: prefs?.adaptive_activity_separate ?? false,
     adjustMacrosWithExercise: prefs?.adjust_macros_with_exercise ?? false,
+    autoUpdateMacrosWithWeighIn:
+      prefs?.auto_update_macros_with_weigh_in ?? false,
     goalModeCustomPercentage: prefs?.goal_mode_custom_percentage ?? 0,
     goalModeWeeklyChangeKg: prefs?.goal_mode_weekly_change_kg ?? 0,
     calorieSafetyFloorMode: prefs?.calorie_safety_floor_mode ?? 'standard',
@@ -784,6 +786,34 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
               {t('calorieSettings.adjustMacrosWithExerciseHint', {
                 defaultValue:
                   'Increase protein, carbohydrate and fat targets using your saved percentages when exercise adds calories to your daily budget. Respects exercise earn-back settings. Goals entered in grams stay unchanged. Changes apply from today; earlier days keep their setting.',
+              })}
+            </Text>
+          </View>
+          <View className="mb-4">
+            <View className="flex-row items-center justify-between gap-3">
+              <Text className="flex-1 text-base font-semibold text-text-primary">
+                {t('calorieSettings.autoUpdateMacrosWithWeighIn', {
+                  defaultValue: 'Auto-update g/kg macro goals after weigh-ins',
+                })}
+              </Text>
+              <Switch
+                value={normalized.autoUpdateMacrosWithWeighIn}
+                onValueChange={(value) =>
+                  mutation.mutate({ auto_update_macros_with_weigh_in: value })
+                }
+                accessibilityLabel={t(
+                  'calorieSettings.autoUpdateMacrosWithWeighIn',
+                  {
+                    defaultValue:
+                      'Auto-update g/kg macro goals after weigh-ins',
+                  }
+                )}
+              />
+            </View>
+            <Text className="text-sm text-text-secondary mt-1">
+              {t('calorieSettings.autoUpdateMacrosWithWeighInHint', {
+                defaultValue:
+                  'Automatically recalculate body-weight (g/kg) macro targets when a new weigh-in is logged or synced. Gram and percentage goals stay unchanged. Changes apply from today; earlier days keep their setting.',
               })}
             </Text>
           </View>

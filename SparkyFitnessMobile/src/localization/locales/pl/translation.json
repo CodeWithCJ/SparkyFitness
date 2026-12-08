@@ -168,6 +168,17 @@
       "subtitle": "Dla wykresów glukozy.",
       "saveFailed": "Nie udało się zapisać jednostki glukozy.",
       "loadFailed": "Nie udało się wczytać ustawienia. Dotknij, aby spróbować ponownie."
+    },
+    "weightTrendSmoothing": {
+      "title": "Wygładzanie trendu wagi",
+      "subtitle": "Jak wygładzane są linia trendu wagi i data celu na wykresach. Nie wpływa to na cele kaloryczne.",
+      "sma": "Średnia 7-dniowa",
+      "ema": "Wykładnicze",
+      "strengthTitle": "Siła wygładzania",
+      "strengthSubtitle": "Wyższy udział szybciej reaguje na nowe ważenie; niższy lepiej ukrywa codzienne wahania.",
+      "strengthValue": "{{percent}}% z każdego nowego dnia",
+      "saveFailed": "Nie udało się zapisać wygładzania trendu wagi.",
+      "loadFailed": "Nie udało się wczytać preferencji. Dotknij, aby ponowić."
     }
   },
   "languageSettings": {
@@ -272,7 +283,8 @@
       "oralCare": "Przypomnienia o szczotkowaniu",
       "mindfulness": "Timer medytacji",
       "challenges": "Wyzwania",
-      "coaches": "Trenerzy"
+      "coaches": "Trenerzy",
+      "immunizations": "Przypomnienia o szczepieniach"
     },
     "actions": {
       "completeSet": "Wykonaj serię",
@@ -338,6 +350,13 @@
       "bodyWithOwn": "{{leader}} prowadzi z wynikiem {{total}}. Jesteś #{{rank}} z wynikiem {{ownTotal}}. Tydzień kończy się dziś wieczorem.",
       "bodyYouLead": "Prowadzisz z wynikiem {{total}}. Tydzień kończy się dziś wieczorem.",
       "title": "{{name}}: kto prowadzi w tym tygodniu"
+    },
+    "immunization": {
+      "title": "Zbliża się szczepienie",
+      "dueToday": "{{name}} — szczepienie jest dziś.",
+      "dueSoon_one": "{{name}}: szczepienie za {{count}} dzień.",
+      "dueSoon_few": "{{name}}: szczepienie za {{count}} dni.",
+      "dueSoon_many": "{{name}}: szczepienie za {{count}} dni."
     }
   },
   "activeWorkout": {
@@ -895,7 +914,9 @@
       "challenges": "Wyzwania",
       "challengesSubtitle": "Rankingi grupowe ze znajomymi i rodziną",
       "bloodPressure": "Ciśnienie krwi",
-      "bloodPressureSubtitle": "Pomiary, średnie i trend"
+      "bloodPressureSubtitle": "Pomiary, średnie i trend",
+      "immunizations": "Szczepienia",
+      "immunizationsSubtitle": "Szczepienia, które przyjąłeś, i termin następnego"
     },
     "duplicateExercise": "Zduplikuj ćwiczenie",
     "symptomLog": "Zapis objawu",
@@ -959,7 +980,11 @@
     "offlineSettings": "Offline",
     "bloodPressure": "Ciśnienie krwi",
     "bloodPressureAdd": "Dodaj pomiar",
-    "bloodPressureEdit": "Edytuj pomiar"
+    "bloodPressureEdit": "Edytuj pomiar",
+    "immunizations": "Szczepienia",
+    "immunizationAdd": "Dodaj szczepienie",
+    "immunizationEdit": "Edytuj szczepienie",
+    "immunizationImport": "Importuj zapis"
   },
   "healthMetrics": {
     "steps": "Kroki",
@@ -1563,7 +1588,9 @@
     "customNutrientDisplay": "Wyświetlanie własnych składników odżywczych",
     "limitDescription_one": "Możesz wyświetlić tutaj maksymalnie {{count}} własny składnik odżywczy.",
     "limitDescription_few": "Możesz wyświetlić tutaj maksymalnie {{count}} własne składniki odżywcze.",
-    "limitDescription_many": "Możesz wyświetlić tutaj maksymalnie {{count}} własnych składników odżywczych."
+    "limitDescription_many": "Możesz wyświetlić tutaj maksymalnie {{count}} własnych składników odżywczych.",
+    "liveDailyTotals": "Bieżące sumy dzienne",
+    "liveDailyTotalsSubtitle": "Pokazuj bieżące sumy kalorii i makroskładników w ciągu dnia podczas dodawania lub edycji produktu"
   },
   "about": {
     "title": "Informacje",
@@ -1633,7 +1660,10 @@
     "oralCareAddReminder": "Dodaj przypomnienie",
     "challengeWeek": "Lider tygodnia",
     "challengeWeekSubtitle": "Ostatni wieczór każdego tygodnia wyzwania: kto prowadzi w każdym cotygodniowym wyzwaniu, w którym bierzesz udział",
-    "challenges": "Wyzwania"
+    "challenges": "Wyzwania",
+    "immunizations": "Szczepienia",
+    "immunizationReminders": "Przypomnienia o szczepieniach",
+    "immunizationRemindersSubtitle": "Przypomnienie tydzień przed terminem szczepienia oraz w dniu terminu"
   },
   "workoutSettings": {
     "title": "Ustawienia treningu",
@@ -3625,7 +3655,12 @@
     "saltShort": "sól",
     "sodiumOption": "Sód (mg)",
     "saltOption": "Sól (g)",
-    "caloriesRequiredWithUnit": "Kalorie ({{unit}}) *"
+    "caloriesRequiredWithUnit": "Kalorie ({{unit}}) *",
+    "saveOnlyThisServing": "Tylko \"{{unitLabel}}\"",
+    "saveOnlyThisServingDesc": "Aktualizuje tylko tę porcję i odłącza ją od porcji powiązanych.",
+    "saveAllPairedServings": "Wszystkie powiązane porcje",
+    "saveAllPairedServingsDesc": "Aktualizuje \"{{unitLabel}}\" i powiązane z nią porcje razem.",
+    "saveAsNewServingDesc": "Pozostawia istniejące porcje bez zmian i dodaje nową."
   },
   "exerciseHistory": {
     "noSetData": "Brak danych o seriach",
@@ -3655,8 +3690,8 @@
     "updateNutritionPhotos": "Aktualizuj wartości odżywcze i zdjęcia",
     "saveNutritionTitle": "Zapisz wartości odżywcze",
     "overwriteMessage": "Wariant „{{unitLabel}}” jest już zapisany. Czy chcesz zaktualizować go tymi wartościami, czy zapisać nowy wariant?",
-    "saveAsNew": "Zapisz jako nowy",
-    "updateExisting": "Zaktualizuj istniejący",
+    "saveAsNew": "Dodaj jako nową porcję",
+    "updateExisting": "Zaktualizuj zapisaną porcję",
     "missingName": "Brak nazwy",
     "nameRequired": "Wpisz nazwę produktu.",
     "invalidServingSize": "Nieprawidłowa wielkość porcji",
@@ -3673,7 +3708,12 @@
     "saveNutritionFailed": "Nie udało się zapisać wartości odżywczych do przyszłego użycia",
     "editFoodTitle": "Edytuj produkt",
     "adjustNutritionTitle": "Dostosuj wartości odżywcze",
-    "saveNutritionFuture": "Zapisz wartości odżywcze do przyszłego użycia"
+    "saveNutritionFuture": "Zapisz wartości odżywcze do przyszłego użycia",
+    "saveOnlyThisServing": "Tylko \"{{unitLabel}}\"",
+    "saveOnlyThisServingDesc": "Aktualizuje tylko tę porcję i odłącza ją od porcji powiązanych.",
+    "saveAllPairedServings": "Wszystkie powiązane porcje",
+    "saveAllPairedServingsDesc": "Aktualizuje \"{{unitLabel}}\" i powiązane z nią porcje razem.",
+    "saveAsNewServingDesc": "Pozostawia istniejące porcje bez zmian i dodaje nową."
   },
   "foodPhotoImprove": {
     "grams": "gramy",
@@ -4333,7 +4373,9 @@
       "savedFoodUnitFailedDetails": "Możesz nadal dodać produkt, a następnie ponownie spróbować zapisać tę jednostkę.",
       "chooseDifferentServing": "Wybierz inną porcję.",
       "tagNeedsSavedServing": "Wybierz jedną z porcji tego produktu",
-      "tagNeedsSavedServingDetails": "Tag zapisuje za każdym razem zapisaną porcję, więc porcja zmieniona tutaj nie może być użyta."
+      "tagNeedsSavedServingDetails": "Tag zapisuje za każdym razem zapisaną porcję, więc porcja zmieniona tutaj nie może być użyta.",
+      "unitNotSaved": "Nie udało się zapisać nowej jednostki",
+      "unitNotSavedDetails": "Sprawdź połączenie i spróbuj ponownie."
     },
     "actions": {
       "adjustNutrition": "Dostosuj wartości odżywcze",
@@ -4364,7 +4406,8 @@
     },
     "pickers": {
       "selectServing": "Wybierz porcję",
-      "selectMeal": "Wybierz posiłek"
+      "selectMeal": "Wybierz posiłek",
+      "convertTo": "Przelicz na"
     },
     "cooked": {
       "switch": "Zważone po ugotowaniu",
@@ -4861,7 +4904,18 @@
     "logFood": "Zapisz produkt",
     "deleteFood": "Usuń produkt",
     "notes": "Notatki",
-    "deleteSheetTitle": "Usuń produkt"
+    "deleteSheetTitle": "Usuń produkt",
+    "defaultBadge": "Domyślna",
+    "defaultServingHint": "Przełącz na inną porcję, aby zmienić porcję domyślną lub ją usunąć.",
+    "setAsDefault": "Ustaw jako domyślną",
+    "deleteServing": "Usuń porcję",
+    "defaultServingUpdated": "Zaktualizowano porcję domyślną",
+    "defaultServingUpdateFailed": "Nie udało się zaktualizować porcji domyślnej",
+    "cannotDeleteDefaultServing": "Najpierw ustaw inną porcję jako domyślną",
+    "deleteServingTitle": "Usunąć porcję?",
+    "deleteServingMessage": "Usunąć \"{{serving}}\" z tego produktu? Istniejące wpisy w dzienniku pozostaną bez zmian.",
+    "servingDeleted": "Usunięto porcję",
+    "servingDeleteFailed": "Nie udało się usunąć porcji"
   },
   "foodEntryView": {
     "saveChanges": "Zapisz zmiany wpisu",
@@ -5204,7 +5258,8 @@
       "updateExercise": "Nie udało się zaktualizować ćwiczenia",
       "deleteExercise": "Nie udało się usunąć ćwiczenia",
       "editPermission": "Nie masz uprawnień do edycji tego ćwiczenia.",
-      "deletePermission": "Nie masz uprawnień do usunięcia tego ćwiczenia."
+      "deletePermission": "Nie masz uprawnień do usunięcia tego ćwiczenia.",
+      "updateNotes": "Nie udało się zapisać notatki"
     },
     "confirm": {
       "deleteWorkoutTitle": "Usunąć trening?",
@@ -5754,6 +5809,42 @@
       "title": "Nastrój",
       "loadFailed": "Nie udało się wczytać danych o nastroju",
       "empty": "Brak zapisanego nastroju w tym okresie"
+    },
+    "bloodPressure": {
+      "title": "Ciśnienie krwi",
+      "loadFailed": "Nie udało się wczytać danych ciśnienia krwi",
+      "empty": "Brak pomiarów ciśnienia krwi w tym okresie"
+    },
+    "expenditure": {
+      "title": "Wydatek energetyczny",
+      "subtitle": "Szacowane dzienne spalanie energii, obliczone na podstawie masy ciała i zapisów żywienia. To szacunek, a nie pomiar.",
+      "loadFailed": "Nie udało się wczytać szacunku wydatku energetycznego",
+      "emptyTitle": "Za mało danych w tym okresie",
+      "emptyBody": "Osobisty szacunek wymaga co najmniej {{weighIns}} ważeń rozłożonych na {{span}} dni oraz {{calorieDays}} dni zapisanego jedzenia. Do tego czasu aplikacja używa wzoru opartego na Twoim profilu.",
+      "emptyProgress": "Dotychczas policzono: {{weighIns}} ważeń i {{calorieDays}} dni jedzenia.",
+      "now": "Teraz",
+      "avgIntake": "Średnie spożycie",
+      "status": "Status",
+      "weeklyNote": "Jeden punkt na tydzień przy tak długim zakresie. Każdy punkt jest obliczany na podstawie Twoich zapisów i ustawień kalorycznych z tamtego dnia.",
+      "dailyNote": "Każdy dzień jest obliczany na podstawie Twoich zapisów i ustawień kalorycznych z tamtego dnia, więc poprawienie starego wpisu przelicza przeszłość.",
+      "legend": {
+        "held": "Brak ostatniego ważenia",
+        "fading": "Zanikanie",
+        "fallback": "Tylko wzór"
+      },
+      "limit": {
+        "above": "Twoje zapisy wskazują wyższą wartość. Ograniczono do {{value}} {{unit}} od wzoru; sprawdź, czy poziom aktywności nie jest zbyt niski.",
+        "below": "Twoje zapisy wskazują niższą wartość. Ograniczono do {{value}} {{unit}} od wzoru; sprawdź, czy poziom aktywności nie jest zbyt wysoki.",
+        "unknown": "Ograniczono do {{value}} {{unit}} od wzoru. Sprawdź poziom aktywności."
+      },
+      "state": {
+        "atLimit": "Na limicie",
+        "measured": "Szacunek adaptacyjny",
+        "learning": "Nadal się uczy",
+        "held": "Przeniesiony (brak ostatniego ważenia)",
+        "fading": "Wraca stopniowo do wzoru",
+        "fallback": "Szacunek ze wzoru (niezmierzony)"
+      }
     }
   },
   "exerciseLibrary": {
@@ -7712,7 +7803,8 @@
       "degreesF": "{{value}}°F",
       "splits": "Podziały",
       "effort": "Wysiłek",
-      "caloriesWithUnit": "{{value}} {{unit}}"
+      "caloriesWithUnit": "{{value}} {{unit}}",
+      "paceByZoneFailed": "Nie udało się wczytać tempa według strefy tętna"
     },
     "consistency": {
       "title": "Systematyczność treningów",
@@ -7828,6 +7920,64 @@
       "formLabel": "Forma",
       "title": "Gotowość i forma",
       "subtitle": "Twoja dzisiejsza gotowość, na podstawie formy treningowej, snu i spoczynkowego tętna."
+    },
+    "volume": {
+      "title": "Tygodniowa objętość mięśniowa",
+      "subtitle": "Serie robocze na mięsień w zestawieniu z {{min}}–{{max}} tygodniowo. Seria liczy się jako 1 dla mięśni głównych i 0,5 dla mięśni pomocniczych; rozgrzewki i serie zapisane jako łatwe są pomijane.",
+      "thisWeek": "Bieżący tydzień",
+      "lastWeek": "Zeszły tydzień",
+      "noSets": "Brak serii roboczych w ostatnich tygodniach.",
+      "loadFailed": "Nie udało się wczytać tygodniowej objętości mięśniowej.",
+      "status": {
+        "under": "Poniżej",
+        "inRange": "W zakresie",
+        "over": "Powyżej",
+        "building": "Budowanie"
+      },
+      "deload": {
+        "title": "Rozważ lżejszy tydzień",
+        "intro": "W przyszłym tygodniu ({{weekStart}}) spróbuj około {{setsMin}}–{{setsMax}}% zwykłej liczby serii przy {{loadMin}}–{{loadMax}}% zwykłych obciążeń.",
+        "targets": "Serie robocze na mięsień",
+        "adviceOnly": "To tylko sugestia. Nic w Twoich planach ani programach nie zostało zmienione.",
+        "ok": "Teraz deload nie jest potrzebny.",
+        "notEnoughData": "Zapisz kilka tygodni treningu siłowego, aby otrzymać sugestię deloadu.",
+        "recentlyDeloaded": "W zeszłym tygodniu trening był lżejszy, więc deload nie jest sugerowany."
+      },
+      "reason": {
+        "e1rm_dropping": "Szacowany maks. spadł o {{value}}% od szczytu: {{items}}.",
+        "e1rm_stalled": "Brak nowego szacowanego maks. od dwóch lub więcej tygodni: {{items}}.",
+        "rpe_rising": "Te same obciążenia wydają się trudniejsze ({{items}}).",
+        "high_volume": "Dwa tygodnie z rzędu powyżej {{max}} serii dla: {{items}}.",
+        "readiness_low": "Gotowość treningowa jest o {{value}}% poniżej Twojej ostatniej wartości bazowej.",
+        "hrv_low": "HRV w nocy jest o {{value}}% poniżej Twojej ostatniej wartości bazowej."
+      }
+    },
+    "paceByZone": {
+      "title": "Tempo według strefy tętna",
+      "subtitle": "Trendy tempa dopasowane do stref tętna, na podstawie średnich miesięcznych z Twoich biegów.",
+      "secondsShort": "s",
+      "zone2": "Strefa 2 (łatwe tlenowe)",
+      "zone2Hint": "Średnie miesięczne tempo dla wysiłków o niskiej intensywności.",
+      "zone2Faster_one": "Sprawność tlenowa rośnie ({{change}} w ciągu {{count}} miesiąca)",
+      "zone2Faster_few": "Sprawność tlenowa rośnie ({{change}} w ciągu {{count}} miesięcy)",
+      "zone2Faster_many": "Sprawność tlenowa rośnie ({{change}} w ciągu {{count}} miesięcy)",
+      "zone2Slower_one": "Spokojne tempo spada ({{change}} w ciągu {{count}} miesiąca)",
+      "zone2Slower_few": "Spokojne tempo spada ({{change}} w ciągu {{count}} miesięcy)",
+      "zone2Slower_many": "Spokojne tempo spada ({{change}} w ciągu {{count}} miesięcy)",
+      "zone2Steady_one": "Spokojne tempo stabilne w ciągu {{count}} miesiąca",
+      "zone2Steady_few": "Spokojne tempo stabilne w ciągu {{count}} miesięcy",
+      "zone2Steady_many": "Spokojne tempo stabilne w ciągu {{count}} miesięcy",
+      "zone3": "Strefa 3 (tempo)",
+      "zone3Hint": "Średnie miesięczne tempo dla wysiłków o umiarkowanej intensywności.",
+      "zone3Faster_one": "Sprawność tempowa rośnie ({{change}} w ciągu {{count}} miesiąca)",
+      "zone3Faster_few": "Sprawność tempowa rośnie ({{change}} w ciągu {{count}} miesięcy)",
+      "zone3Faster_many": "Sprawność tempowa rośnie ({{change}} w ciągu {{count}} miesięcy)",
+      "zone3Slower_one": "Tempo spada ({{change}} w ciągu {{count}} miesiąca)",
+      "zone3Slower_few": "Tempo spada ({{change}} w ciągu {{count}} miesięcy)",
+      "zone3Slower_many": "Tempo spada ({{change}} w ciągu {{count}} miesięcy)",
+      "zone3Steady_one": "Tempo stabilne w ciągu {{count}} miesiąca",
+      "zone3Steady_few": "Tempo stabilne w ciągu {{count}} miesięcy",
+      "zone3Steady_many": "Tempo stabilne w ciągu {{count}} miesięcy"
     }
   },
   "aiSettings": {
@@ -8657,7 +8807,8 @@
       "noRange": "Dodaj datę urodzenia w profilu, aby widzieć zakres tętna dla Strefy 2. Do tego czasu kieruj się testem mowy.",
       "zoneCheck": "Kontrola strefy: przebiegnij tę sama płaską, znaną trasę z tym samym wysiłkiem co poprzednio i zanotuj tempo i odczucie łatwości. Jeśli to samo tętno daje teraz szybsze tempo, Twoja wydolność tlenowa rośnie.",
       "driftNote": "Tętno dryfuje w górę o kilka uderzeń podczas długiego biegu, dlatego górna granica zakresu lekko się poluzowuje po 20 minutach."
-    }
+    },
+    "calories": "Kalorie (szac.)"
   },
   "goals": {
     "title": "Cele",
@@ -9105,7 +9256,9 @@
       "oralCareBrushesChart": "Wykres szczotkowań dziennie",
       "oralCareMinutesChart": "Wykres minut szczotkowania",
       "oralCareSummary": "Serie i inne zabiegi",
-      "sleepNeed": "Zapotrzebowanie na sen dziś w nocy"
+      "sleepNeed": "Zapotrzebowanie na sen dziś w nocy",
+      "expenditureChart": "Wykres wydatku energetycznego",
+      "strengthVolume": "Tygodniowa objętość mięśniowa"
     },
     "hydrationSections": "Raport nawodnienia",
     "measurementsSections": "Raport pomiarów",
@@ -9933,7 +10086,8 @@
       "strengthVolume": "Objętość treningu siłowego",
       "trainingLoad": "Obciążenie treningowe",
       "weightTrend": "Trend masy ciała",
-      "steps": "Kroki"
+      "steps": "Kroki",
+      "vo2Max": "VO2 max"
     },
     "metricNouns": {
       "meditated": "medytowaniu"
@@ -10424,7 +10578,12 @@
       "indoor": "Bieżnia",
       "indoorNote": "Na bieżni nic nie jest śledzone przez GPS. Test jest mierzony czasowo, a po zakończeniu wpisujesz dystans z bieżni i jej nachylenie. Zapisuje się jako bieg w pomieszczeniu oznaczony jako test wydolnościowy.",
       "outdoorNote": "Na zewnątrz test jest nagrywany GPS-em telefonu, jako bieg, i oznaczany jako test wydolnościowy na aktywności.",
-      "sameAsLast": "Sugerowane, bo Twój ostatni test był taki sam."
+      "sameAsLast": "Sugerowane, bo Twój ostatni test był taki sam.",
+      "watchNote": "Zegarek rejestruje test własnym GPS i czujnikiem tętna, a telefon ocenia go, gdy bieg dotrze do niego. Zegarek zawibruje po osiągnięciu punktu i poinformuje o tym, gdy wskazówki głosowe są włączone.",
+      "inclineTitle": "Nachylenie bieżni (%)",
+      "inclineInvalid": "Podaj nachylenie od 0 do 15.",
+      "inclineHint": "Bieg na zegarku jest oceniany z tym nachyleniem. 1% liczy się tak samo jak płaski grunt na zewnątrz. Pozostaw puste, jeśli go nie znasz.",
+      "indoorWatchNote": "Zegarek rejestruje test na bieżni, a telefon ocenia go, gdy bieg dotrze do niego. Uruchom bieżnię i zegarek jednocześnie. W przypadku 5K zakończ bieg, gdy bieżnia pokaże 5 km. Po zakończeniu biegu wpisz na zegarku dystans pokazany przez bieżnię, aby wynik został z niego odczytany."
     },
     "delete": {
       "title": "Usunąć ten test?",
@@ -10436,7 +10595,6 @@
     "result": {
       "missing": "Ten test nie jest już zapisany.",
       "when": "{{date}} · {{test}}",
-      "derived": "Tempo progowe {{pace}}. Jako 5 km to około {{time}}.",
       "changeTitle": "Od Twojego testu {{date}}",
       "changeThreshold": "Tempo progowe: {{change}}.",
       "pacesTitle": "Twoje tempa treningowe",
@@ -10445,7 +10603,8 @@
       "5k": "5 km w {{time}}",
       "cooperMiles": "{{distance}} mi w 12 minut",
       "cooperMeters": "{{distance}} m w 12 minut",
-      "30min": "{{pace}} w ostatnich 20 minutach"
+      "30min": "{{pace}} w ostatnich 20 minutach",
+      "derivedWithRace": "Tempo 5K {{race}} ({{time}}). Tempo progowe {{pace}} to wolniejsze tempo utrzymywane przez około godzinę."
     },
     "describe": {
       "5k": "Przebiegnij 5 km tak szybko, jak potrafisz równomiernie. Twój czas ustala Twoje tempa.",
@@ -10832,15 +10991,16 @@
       "mealTypeHint": "Opcja „Według pory dnia” używa zwykłej pory każdego typu posiłku, tak jak szybkie zapisywanie.",
       "foodOrMeal": "Produkt lub posiłek",
       "foodOrMealPlaceholder": "Wybierz produkt lub posiłek",
-      "allowAmountAdjustment": "Pozwól na zmianę ilości/mnożnika przy potwierdzeniu",
-      "allowAmountAdjustmentHint": "Pozwala wybrać szybki szablon lub własną ilość w oknie potwierdzenia, zachowując domyślny wybór.",
-      "advancedMode": "Zaawansowane szablony i tryb ml",
+      "allowAmountAdjustment": "Pozwól na zmianę ilości przy skanowaniu",
+      "allowAmountAdjustmentHint": "Otwiera okno potwierdzenia przy skanowaniu, aby zmienić ilość lub wybrać szablon.",
+      "advancedMode": "Własne szablony i zapis jednym dotknięciem",
       "allowCustomTimestamp": "Pozwól na własną godzinę przy skanowaniu",
-      "allowCustomTimestampHint": "Gdy wyłączone, zapisuje od razu o bieżącej godzinie. Gdy włączone, pokazuje pole godziny podczas skanowania.",
+      "allowCustomTimestampHint": "Otwiera okno potwierdzenia przy skanowaniu z polem godziny, zamiast zapisywać o bieżącej godzinie.",
       "presetAmountsLabel": "Domyślne ilości (ml dla napojów lub sztuki produktu)",
       "tapToLog": "Dotknij ilości, aby zapisać od razu",
       "tooManyPresets": "Podaj maksymalnie 8 domyślnych ilości",
-      "invalidPresetAmount": "Każda domyślna ilość musi być poprawną liczbą większą od 0 i nie większą niż 10000"
+      "invalidPresetAmount": "Każda domyślna ilość musi być poprawną liczbą większą od 0 i nie większą niż 10000",
+      "advancedModeHint": "Zmień domyślne ilości szybkiego wyboru lub zapisuj od razu po dotknięciu szablonu."
     },
     "unsupportedTitle": "Ten telefon nie obsługuje tagów NFC",
     "unsupportedSubtitle": "Tagi NFC wymagają telefonu z modułem NFC.",
@@ -11129,7 +11289,7 @@
     "confirmSync": "Potwierdź synchronizację wartości odżywczych",
     "syncReviewHelp": "Sprawdź i potwierdź bieżące wartości odżywcze zapisanego posiłku przed aktualizacją Mealie. Zmiany w Dzienniku są niezależne.",
     "syncNeedsCompleteMeal": "Sprawdź składniki zapisanego posiłku i uzupełnij ich wartości odżywcze przed synchronizacją.",
-    "sourceIngredient": "Składnik Mealie",
+    "sourceIngredient": "Składnik przepisu",
     "savedChoice": "Zapisany wybór",
     "savedSuggestion": "Sugerowane z poprzedniego importu",
     "confirmSavedChoice": "Potwierdź zapisany wybór",
@@ -11156,7 +11316,7 @@
     "incompleteCoreNutrition": "Podstawowe wartości odżywcze są niekompletne. Wybierz kompletny wariant produktu.",
     "sourceAmount": "Oryginalna ilość dla całego przepisu: {{quantity}} {{unit}}",
     "notProvided": "nie podano",
-    "title": "Import składników Mealie",
+    "title": "Import składników przepisu",
     "loadingRecipes": "Wczytywanie przepisów…",
     "noRecipes": "Nie znaleziono przepisów.",
     "mealName": "Nazwa posiłku",
@@ -11189,7 +11349,7 @@
     "recipeYield_few": "Przepis daje {{servings}} porcje",
     "recipeYield_many": "Przepis daje {{servings}} porcji",
     "noDeclaredNutrition": "Brak zadeklarowanych wartości odżywczych",
-    "missingNutritionHint": "Ten przepis Mealie nie ma zadeklarowanych wartości odżywczych. Oblicz je z dopasowanych składników.",
+    "missingNutritionHint": "Ten przepis nie ma zadeklarowanych wartości odżywczych. Oblicz je z dopasowanych składników.",
     "importAsMeal": "Importuj składniki jako posiłek",
     "searchMacros": "Białko {{protein}} g · Węglowodany {{carbs}} g · Tłuszcz {{fat}} g",
     "sourceWarning": "Sprawdź przepis źródłowy przed synchronizacją wartości odżywczych.",
@@ -11217,14 +11377,35 @@
     "syncUnavailable": "Ten posiłek służy tylko do śledzenia. Zaimportuj ponownie oryginalny przepis z kompletnymi, niezmienionymi ilościami, aby włączyć synchronizację wartości odżywczych.",
     "lastSynced": "Ostatnia synchronizacja: {{date}}",
     "previewFailed": "Nie udało się wyświetlić podglądu przepisu.",
-    "selectProvider": "Wybierz skonfigurowane źródło Mealie.",
-    "noProvider": "Najpierw skonfiguruj aktywnego dostawcę produktów Mealie w Ustawieniach.",
-    "search": "Szukaj przepisów Mealie",
+    "selectProvider": "Wybierz skonfigurowane źródło przepisów.",
+    "noProvider": "Najpierw skonfiguruj aktywnego dostawcę produktów Mealie lub Tandoor w Ustawieniach.",
+    "search": "Szukaj przepisów",
     "previous": "Poprzednia strona",
     "next": "Następna strona",
     "finishReview": "Potwierdź każdy składnik przed zapisaniem.",
     "amountRequired": "Wpisz ilość dla całego przepisu w wybranej jednostce. Objętość nigdy nie jest automatycznie traktowana jako masa.",
-    "missingServings": "Źródło nie ma porcji przepisu. Wpisz porcje, aby zapisać posiłek do śledzenia; synchronizacja wartości odżywczych pozostanie niedostępna."
+    "missingServings": "Źródło nie ma porcji przepisu. Wpisz porcje, aby zapisać posiłek do śledzenia; synchronizacja wartości odżywczych pozostanie niedostępna.",
+    "removeIngredient": "Usuń {{name}}",
+    "confirmAllSuggested": "Potwierdź wszystkie sugestie",
+    "matchingProgress": "Dopasowywanie {{done}}/{{total}}…",
+    "perServingPreview": "Na porcję",
+    "suggestingProgress": "Sugerowanie {{done}}/{{total}}…",
+    "macroProteinShort": "B {{value}} g",
+    "macroCarbsShort": "W {{value}} g",
+    "macroFatShort": "T {{value}} g",
+    "macroProteinVerbose": "{{value}} g białka",
+    "macroCarbsVerbose": "{{value}} g węglowodanów",
+    "macroFatVerbose": "{{value}} g tłuszczu",
+    "perServingSuffix": "na porcję",
+    "nutritionSummary": "Podgląd wartości odżywczych całego przepisu",
+    "nutritionPending": "Potwierdź wszystkie składniki z kompletnymi wartościami odżywczymi i zgodnymi jednostkami, aby zobaczyć sumy dla przepisu. Nieznane wartości nie są liczone jako zero.",
+    "confirmedCount_one": "Potwierdzono {{formattedCount}} / {{total}} składnik",
+    "confirmedCount_few": "Potwierdzono {{formattedCount}} / {{total}} składniki",
+    "confirmedCount_many": "Potwierdzono {{formattedCount}} / {{total}} składników",
+    "hideOtherMatches": "Ukryj inne dopasowania",
+    "showOtherMatches_one": "{{count}} inne dopasowanie",
+    "showOtherMatches_few": "{{count}} inne dopasowania",
+    "showOtherMatches_many": "{{count}} innych dopasowań"
   },
   "toolfallback": {
     "used": "Użyte narzędzie",
@@ -11552,6 +11733,14 @@
     "bloodPressure": {
       "title": "Ciśnienie krwi",
       "description": "Rejestruj pomiary ciśnienia krwi i śledź trend."
+    },
+    "fasting": {
+      "title": "Post",
+      "description": "Odmierzaj posty z celem, historią i raportem. Gdy funkcja jest wyłączona, alerty celów są wstrzymane i wracają po jej włączeniu; rozpoczęty post trwa nadal."
+    },
+    "immunizations": {
+      "title": "Szczepienia",
+      "description": "Prowadź rejestr przyjętych szczepionek z dawką, numerem partii i datą następnego szczepienia."
     }
   },
   "offline": {
@@ -12398,5 +12587,86 @@
     "include": "Uwzględnij w szacowaniu VO2 max",
     "hint": "Wyłącz dla zawodów, biegu terenowego lub biegu z błędnym odczytem tętna. Nadal będzie liczony jako bieg wszędzie indziej.",
     "saveFailed": "Nie udało się zaktualizować szacowania VO2 max"
+  },
+  "writebackVo2Max": {
+    "label": "Szacowane VO2 max"
+  },
+  "immunizations": {
+    "add": "Dodaj szczepienie",
+    "administeredBy": "Podane przez",
+    "code": "Kod szczepionki (opcjonalnie)",
+    "date": "Data podania",
+    "dateFuture": "Data podania nie może być w przyszłości.",
+    "deleteFailed": "Nie udało się usunąć szczepienia",
+    "deleteMessage": "Usunąć ten wpis szczepienia? Tej operacji nie można cofnąć.",
+    "deleteTitle": "Usuń szczepienie",
+    "dose": "Numer dawki",
+    "doseInvalid": "Numer dawki musi mieścić się w zakresie od 1 do 20.",
+    "doseShort": "Dawka {{n}}",
+    "dueBeforeGiven": "Termin następnej dawki nie może być wcześniejszy niż data podania.",
+    "empty": "Nie ma jeszcze żadnych szczepień. Dodaj szczepienia, które zostały wykonane, aby mieć je w jednym miejscu.",
+    "import": {
+      "alreadyRecorded": "Już zapisano",
+      "cta": "Importuj z zapisu",
+      "intro": "Wybierz PDF z zapisem szczepień albo jego zdjęcie lub zrzut ekranu. Twój dostawca AI odczyta go, a Ty sprawdzisz szczepienia, zanim cokolwiek zostanie zapisane. Sam plik nie jest przechowywany.",
+      "reading": "Odczytywanie zapisu...",
+      "saved_one": "Zapisano {{count}} szczepienie",
+      "saved_few": "Zapisano {{count}} szczepienia",
+      "saved_many": "Zapisano {{count}} szczepień",
+      "scanFailed": "Nie udało się odczytać tego zapisu.",
+      "accountChanged": "Konto zmieniło się po odczytaniu tego dokumentu. Nic nie zostało zapisane. Zaimportuj dokument ponownie.",
+      "cameraDenied": "Dostęp do aparatu jest potrzebny, aby zrobić zdjęcie.",
+      "chooseAnother": "Wybierz inny dokument",
+      "choosePdf": "Wybierz PDF",
+      "choosePhoto": "Wybierz zdjęcie lub zrzut ekranu",
+      "include": "Uwzględnij {{name}}",
+      "nothingNew": "Nie zapisano nic nowego. Te szczepienia były już zapisane.",
+      "pickFailed": "Nie udało się otworzyć tego pliku.",
+      "reviewHint": "Sprawdź szczepienia z dokumentem. Te, które masz już zapisane na ten dzień, są domyślnie odznaczone.",
+      "saveCount_one": "Zapisz {{count}} szczepienie",
+      "saveCount_few": "Zapisz {{count}} szczepienia",
+      "saveCount_many": "Zapisz {{count}} szczepień",
+      "saveFailed": "Nie udało się potwierdzić zapisania wpisów. Sprawdź listę szczepień przed ponowną próbą.",
+      "takePhoto": "Zrób zdjęcie",
+      "tooLarge": "Ten PDF jest zbyt duży, aby go odczytać (limit 14 MB)."
+    },
+    "loadFailed": "Nie udało się wczytać szczepień.",
+    "lot": "Numer serii",
+    "notesPlaceholder": "Dodaj notatkę (opcjonalnie)",
+    "saveFailed": "Nie udało się zapisać szczepienia",
+    "site": "Miejsce podania",
+    "status": {
+      "dueSoon": "Wkrótce",
+      "overdue": "Po terminie"
+    },
+    "vaccine": "Szczepionka",
+    "form": {
+      "accountChanged": "Konto zmieniło się, gdy ten formularz był otwarty. Nic nie zostało zapisane."
+    },
+    "moreActions": "Więcej działań",
+    "nextDue": "Następne szczepienie",
+    "nextDueOptional": "Następne szczepienie (opcjonalnie)",
+    "notSet": "Nie ustawiono"
+  },
+  "workoutNotes": {
+    "title": "Notatki",
+    "empty": "Brak notatek.",
+    "add": "Dodaj notatkę",
+    "edit": "Edytuj notatkę",
+    "placeholder": "Jakie były odczucia? Co warto zapamiętać?",
+    "syncedHint": "Twoja notatka zostanie zachowana przy kolejnej synchronizacji treningu.",
+    "saved": "Notatka zapisana"
+  },
+  "liveDailyTotals": {
+    "loading": "Wczytywanie sum dziennych…",
+    "dayTotal": "Suma dnia",
+    "dayRemaining": "Pozostało",
+    "leftShort": "pozostało",
+    "macroConsumedWithGoal": "{{consumed}}/{{goal}} g",
+    "macroConsumed": "{{value}} g",
+    "macroLeft": "{{value}} g pozostało",
+    "macroOver": "-{{value}} g",
+    "accessibilityLabel": "Bieżące sumy dzienne",
+    "toggleHint": "Dotknij, aby przełączać między sumami spożytymi a pozostałymi"
   }
 }

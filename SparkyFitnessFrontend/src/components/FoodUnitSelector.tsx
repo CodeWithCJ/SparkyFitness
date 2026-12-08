@@ -1,5 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useOnChange } from '@/hooks/useOnChange';
+import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
+import { useLastLoggedPortion } from '@/hooks/Foods/useLastLoggedPortion';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Check, Sparkles, Clock, CalendarDays, X } from 'lucide-react';
 import {
@@ -37,6 +39,7 @@ import {
 import { useActiveAIService } from '@/hooks/AI/useAIServiceSettings';
 import { useUserAiConfigAllowed } from '@/hooks/AI/useUserAiConfigAllowed';
 import {
+  parseNamedFoodPortion,
   CONFIDENCE_TONES,
   aiConfidenceSchema,
   shouldOfferAiConversion,
@@ -127,6 +130,18 @@ interface FoodUnitSelectorProps {
   showCookedWeight?: boolean;
 }
 
+/** The serving a label names (not the 100 g / 100 ml reference), if any. */
+function labelledServingOf(variants: FoodVariant[]): FoodVariant | undefined {
+  return variants.find(
+    (v) =>
+      // A described serving, or a named portion such as "slice (30 g)".
+      Boolean(
+        v.serving_description || parseNamedFoodPortion(String(v.serving_unit))
+      ) &&
+      !(v.serving_size === 100 && ['g', 'ml'].includes(String(v.serving_unit)))
+  );
+}
+
 const FoodUnitSelector = ({
   food,
   open,
@@ -164,6 +179,20 @@ const FoodUnitSelector = ({
     userAiConfigAllowed &&
     !!activeAiServiceQuery.data;
 
+  // Where the quantity starts (#3929). Editing an entry keeps its own amount.
+  const { quantityMode } = useFoodLoggingPreferences();
+  // A temporary (not yet saved) food has no history to read.
+  const lastPortionEnabled =
+    open &&
+    quantityMode === 'last_used' &&
+    initialQuantity === undefined &&
+    !preserveInitialAmountUnit &&
+    Boolean(food?.id) &&
+    !food?.id?.startsWith('temp-');
+  const lastPortionQuery = useLastLoggedPortion(food?.id, lastPortionEnabled);
+  // Set once the person types an amount, so a late last-portion answer or a
+  // variants load never replaces it.
+  const quantityEdited = useRef(false);
   const [variants, setVariants] = useState<FoodVariant[]>([]);
   const [selectedVariant, setSelectedVariant] = useState<FoodVariant | null>(
     null
@@ -242,6 +271,15 @@ const FoodUnitSelector = ({
   const queryClient = useQueryClient();
   const createFoodVariantMutation = useCreateFoodVariantMutation();
   const quantityInputRef = useRef<HTMLInputElement>(null);
+  // A failed reload lists the primary unit only; the unit still selected has to
+  // stay in the list, or the selector shows no label for what Add submits.
+  const unitOptions = useMemo(
+    () =>
+      selectedVariant && !variants.some((v) => v.id === selectedVariant.id)
+        ? [...variants, selectedVariant]
+        : variants,
+    [variants, selectedVariant]
+  );
   const {
     pendingUnit,
     setPendingUnit,
@@ -263,7 +301,7 @@ const FoodUnitSelector = ({
     resetConversionState,
   } = useUnitConversion({
     preserveUnknownNutrition: preserveInitialAmountUnit,
-    variants,
+    variants: unitOptions,
     selectedVariant,
     onVariantSelect: (_variantId, variant) => {
       setSelectedVariant(variant);
@@ -274,8 +312,29 @@ const FoodUnitSelector = ({
         cookedResult !== null &&
         variant.serving_unit === selectedVariant?.serving_unit;
       if (!preserveInitialAmountUnit && !keepsCookedQuantity)
-        setQuantity(variant.serving_size);
+        setQuantity(
+          quantityMode === 'blank' && initialQuantity === undefined
+            ? undefined
+            : variant.serving_size
+        );
     },
+  });
+  // A new dialog or another food starts untouched. A change of preference does
+  // not count, so it cannot throw away a typed amount.
+  useEffect(() => {
+    quantityEdited.current = false;
+  }, [open, food?.id]);
+  // "Last used" (#3929): once the last logged amount arrives, start from it.
+  useOnChange([lastPortionQuery.data, variants], () => {
+    const last = lastPortionQuery.data;
+    if (!lastPortionEnabled || quantityEdited.current) return;
+    if (!last || variants.length === 0) return;
+    const match =
+      variants.find((v) => v.id === last.variant_id) ??
+      variants.find((v) => v.serving_unit === last.unit);
+    if (!match) return;
+    setSelectedVariant(match);
+    setQuantity(last.quantity);
   });
   const selectedAiConfidence = getValidAiConfidence(
     selectedVariant?.ai_confidence
@@ -286,6 +345,25 @@ const FoodUnitSelector = ({
       preserveInitialAmountUnit ? (value ?? undefined) : value || 0,
     [preserveInitialAmountUnit]
   );
+
+  // Starting choice of unit. Once an amount has been typed the unit it was
+  // typed in stays too, or the same number would mean another amount.
+  const startWithVariant = useCallback(
+    (next: FoodVariant | null, all: FoodVariant[]) => {
+      setSelectedVariant((current) =>
+        quantityEdited.current && current
+          ? (all.find((v) => v.id === current.id) ?? current)
+          : next
+      );
+    },
+    []
+  );
+
+  // A late preference re-runs the initialization; a conversion the person is
+  // typing an amount in stays.
+  const resetUntouchedConversion = useCallback(() => {
+    if (!quantityEdited.current) resetConversionState();
+  }, [resetConversionState]);
 
   const loadVariantsData = useCallback(() => {
     debug(loggingLevel, 'Loading food variants for food ID:', food?.id);
@@ -390,13 +468,27 @@ const FoodUnitSelector = ({
 
         setVariants(combinedVariants);
         const firstCombinedVariant = combinedVariants[0];
-        if (initialVariantId && firstCombinedVariant) {
+        const labelledSaved =
+          quantityMode === 'serving' &&
+          !initialVariantId &&
+          initialQuantity === undefined
+            ? labelledServingOf(combinedVariants)
+            : undefined;
+        if (labelledSaved) {
+          startWithVariant(labelledSaved, combinedVariants);
+          const size = labelledSaved.serving_size;
+          if (size)
+            setQuantity((typed) => (quantityEdited.current ? typed : size));
+        } else if (initialVariantId && firstCombinedVariant) {
           const variantToSelect = combinedVariants.find(
             (v) => v.id === initialVariantId
           );
-          setSelectedVariant(variantToSelect || firstCombinedVariant);
+          startWithVariant(
+            variantToSelect || firstCombinedVariant,
+            combinedVariants
+          );
         } else if (firstCombinedVariant) {
-          setSelectedVariant(firstCombinedVariant);
+          startWithVariant(firstCombinedVariant, combinedVariants);
         }
       })
       .catch((err: unknown) => {
@@ -444,7 +536,7 @@ const FoodUnitSelector = ({
           ai_confidence: food.default_variant?.ai_confidence,
         };
         setVariants([primaryUnit]);
-        setSelectedVariant(primaryUnit);
+        startWithVariant(primaryUnit, [primaryUnit]);
       })
       .finally(() => {
         setLoading(false);
@@ -452,6 +544,9 @@ const FoodUnitSelector = ({
   }, [
     food,
     queryClient,
+    initialQuantity,
+    quantityMode,
+    startWithVariant,
     loggingLevel,
     initialVariantId,
     preserveInitialAmountUnit,
@@ -528,19 +623,39 @@ const FoodUnitSelector = ({
               ? food.variants
               : [primaryUnit];
           setVariants(allVariants);
+          // "Labelled serving": a provider food keeps its 100 g reference
+          // first; start from the serving the label names instead, if any.
+          const labelledServing =
+            quantityMode === 'serving' && !initialVariantId
+              ? labelledServingOf(allVariants)
+              : undefined;
           const selected =
             (initialVariantId &&
               allVariants.find((v) => v.id === initialVariantId)) ||
+            labelledServing ||
             allVariants[0] ||
             null;
-          setSelectedVariant(selected);
+          startWithVariant(selected, allVariants);
+          if (
+            labelledServing &&
+            initialQuantity === undefined &&
+            labelledServing.serving_size
+          ) {
+            const size = labelledServing.serving_size;
+            setQuantity((typed) => (quantityEdited.current ? typed : size));
+            resetUntouchedConversion();
+            return;
+          }
         }
-        setQuantity(
+        const start =
           initialQuantity !== undefined
             ? initialQuantity
-            : food.default_variant?.serving_size || 1
-        );
-        resetConversionState();
+            : quantityMode === 'blank'
+              ? undefined
+              : food.default_variant?.serving_size || 1;
+        // A preference arriving late re-runs this; an amount already typed stays.
+        setQuantity((typed) => (quantityEdited.current ? typed : start));
+        resetUntouchedConversion();
       }
     }
   );
@@ -847,6 +962,7 @@ const FoodUnitSelector = ({
                           quantity: newQuantity,
                           unit: displayUnit,
                         };
+                      quantityEdited.current = true;
                       setQuantity(newQuantity);
                     }}
                   />
@@ -878,7 +994,7 @@ const FoodUnitSelector = ({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {variants.map((variant) => {
+                        {unitOptions.map((variant) => {
                           const aiConfidence = getValidAiConfidence(
                             variant.ai_confidence
                           );
@@ -1333,7 +1449,7 @@ const FoodUnitSelector = ({
                     createFoodVariantMutation.isPending ||
                     recipeMissingCore ||
                     (cookedSectionShown && cookedEnabled && !cookedResult) ||
-                    (preserveInitialAmountUnit &&
+                    ((preserveInitialAmountUnit || quantityMode === 'blank') &&
                       (quantity === undefined ||
                         !Number.isFinite(quantity) ||
                         quantity <= 0)) ||

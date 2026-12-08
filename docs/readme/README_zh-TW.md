@@ -36,6 +36,10 @@ SparkyFitness 是一個自行架設的健身追蹤平台，由以下部分組成
 
 它在你掌控的基礎設施上儲存並管理健康資料，無需仰賴第三方服務。
 
+## Home Assistant
+
+在 [Home Assistant](https://www.home-assistant.io/) 中顯示今日的熱量、巨量營養素、運動等資料，並透過自動化記錄飲水、用藥、刷牙和體重。需要一台執行中的 SparkyFitness 伺服器和一組 API 金鑰。請參閱[設定指南](https://codewithcj.github.io/SparkyFitness/features/home-assistant)。
+
 ## 核心功能
 
 - 營養、運動、飲水、睡眠、斷食、心情與身體圍度追蹤

@@ -294,15 +294,26 @@ async function deleteExercisePresetEntriesByEntrySourceAndDateWithClient(
   userId: string,
   startDate: string,
   endDate: string,
-  entrySource: string
+  entrySource: string,
+  // Session ids to keep (#3467): a sync that cleans up after writing passes
+  // the sessions it just wrote or updated, so they and their entries (which
+  // a session delete cascades to) survive. Unset deletes every session.
+  keepIds?: string[]
 ) {
   // Get IDs of exercise preset entries to be deleted
   const presetEntryIdsResult = await client.query(
     `SELECT id FROM exercise_preset_entries
      WHERE user_id = $1
        AND entry_date BETWEEN $2 AND $3
-       AND source = $4`,
-    [userId, startDate, endDate, entrySource]
+       AND source = $4${
+         keepIds === undefined
+           ? ''
+           : `
+       AND NOT (id = ANY($5::uuid[]))`
+       }`,
+    keepIds === undefined
+      ? [userId, startDate, endDate, entrySource]
+      : [userId, startDate, endDate, entrySource, keepIds]
   );
   const presetEntryIds = presetEntryIdsResult.rows.map(
     (row: { id: string }) => row.id

@@ -20,6 +20,7 @@ import {
   type RawSeriesCategoryLike,
   type RecordZone,
   isBloodPressureInFuture,
+  sleepScoreOf,
 } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import measurementService from '../../services/measurementService.js';
@@ -81,6 +82,7 @@ interface SleepEntryRow {
   wake_time?: string | null;
   source?: string;
   sleep_score?: number | null;
+  sparky_sleep_score?: number | null;
   record_timezone?: string | null;
   record_utc_offset_minutes?: number | null;
   [key: string]: unknown;
@@ -667,9 +669,9 @@ Actions:
                 const mins = Math.floor((args.duration_seconds % 3600) / 60);
                 parts.push(`${hours}h ${mins}m`);
               }
-              // args.sleep_score is accepted for schema parity but never
-              // stored — processSleepEntry always computes its own score —
-              // so it must not be echoed in the confirmation either.
+              // args.sleep_score is accepted for schema parity but this
+              // tool never passes it on (a typed score is not a device's), so
+              // it must not be echoed in the confirmation either.
               if (args.source) parts.push(`source: ${args.source}`);
               const summary = parts.length > 0 ? parts.join(', ') : 'recorded';
               return formatConfirmation(
@@ -773,6 +775,9 @@ Actions:
                   ) ?? { kind: 'tz', tz };
                   return {
                     ...row,
+                    // The device's own score when it reported one, else
+                    // Sparky's (the same method for every source).
+                    sleep_score: sleepScoreOf(row),
                     // Named only when it differs from the profile zone, so
                     // the usual line stays short.
                     zone_label:

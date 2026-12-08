@@ -446,7 +446,10 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
             color={isAccent ? accentPrimary : textSecondary}
           />
           <Text
-            className="text-text-primary text-base font-medium ml-2"
+            className="text-text-primary text-base font-medium ml-2 shrink"
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
             style={isAccent ? { color: accentPrimary } : undefined}
           >
             {def.label}

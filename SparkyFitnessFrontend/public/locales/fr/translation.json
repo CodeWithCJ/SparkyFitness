@@ -1024,7 +1024,38 @@
         "title": "Activités sportives (FIT)"
       },
       "importButton": "Importer",
-      "title": "Import de données"
+      "title": "Import de données",
+      "clinical": {
+        "launcherTitle": "Dossiers médicaux C-CDA",
+        "launcherDescription": "Importez les constantes et les bilans biologiques depuis un fichier XML C-CDA de MyChart ou une archive .zip Lucy.",
+        "title": "Importer des dossiers médicaux C-CDA",
+        "description": "Téléversez un export XML C-CDA (par ex. DOC*.XML d'Epic MyChart) ou une archive .zip Lucy pour importer les constantes et l'historique des bilans biologiques.",
+        "selectFilePrompt": "Glissez-déposez ou choisissez un fichier .xml C-CDA non compressé ou une archive .zip Lucy de MyChart",
+        "dropPrompt": "Déposez votre fichier C-CDA ici",
+        "chooseFile": "Choisir un fichier",
+        "documentsDetected": "{{count}} document(s) détecté(s)",
+        "countsSummary": "{{vitals}} constante(s) · {{labs}} résultat(s) d'analyse",
+        "recordsDetected": "{{count}} enregistrement(s) détecté(s)",
+        "toggleVitals": "Activer ou désactiver l'import des constantes",
+        "toggleLabs": "Activer ou désactiver l'import des analyses",
+        "vitalsTab": "Constantes",
+        "labsTab": "Résultats d'analyses",
+        "samplePreviewTitle": "Aperçu d'un échantillon des données",
+        "samplePreviewHint": "Affichage des {{count}} premiers enregistrements",
+        "importCountButton": "Importer {{count}} enregistrement(s)",
+        "noVitals": "Aucune constante trouvée dans le document",
+        "noLabs": "Aucun résultat d'analyse trouvé dans le document",
+        "noRowsSelected": "Aucune constante ni analyse sélectionnée pour l'import",
+        "importSuccess": "{{vitals}} constante(s) et {{labs}} résultat(s) d'analyse importé(s)",
+        "importSuccessWithReasons": "{{vitals}} constante(s) et {{labs}} résultat(s) d'analyse importé(s) (ignorés : {{reasons}})",
+        "launcherDescriptionVitalsOnly": "Importez les constantes depuis un fichier XML C-CDA de MyChart ou une archive .zip Lucy.",
+        "duplicatesSkipped": "{{count}} doublon(s)",
+        "nonNumericSkipped": "{{count}} non numérique(s)",
+        "rangeInvalidSkipped": "{{count}} hors plage valide",
+        "partialImportWithErrors": "{{success}}. Erreurs : {{errors}}",
+        "importFailed": "Échec de l'import des dossiers médicaux",
+        "readFailed": "Échec de la lecture du document médical"
+      }
     },
     "developerResources": {
       "description": "Accédez à la documentation de l'API et aux ressources",
@@ -2965,7 +2996,13 @@
     "nextDay": "Jour suivant",
     "average": "Moy",
     "range": "Plage",
-    "retry": "Réessayer"
+    "retry": "Réessayer",
+    "changeFile": "Changer de fichier",
+    "importing": "Import…",
+    "notice": "Avertissement",
+    "type": "Type",
+    "unit": "Unité",
+    "value": "Valeur"
   },
   "diary": {
     "nutritionSummary": "Résumé nutritionnel",
@@ -10148,6 +10185,9 @@
       "updatedOfFoodS": "{{updated}} aliment(s) sur {{total}} mis à jour.",
       "syncFailed": "Échec de la synchronisation",
       "couldNotSyncAllergensPlease": "Impossible de synchroniser les allergènes. Veuillez réessayer."
+    },
+    "useVo2MaxReadings": {
+      "failedToLoad": "Échec du chargement des mesures de VO2 max."
     }
   },
   "draggableChatbotButton": {
@@ -10546,7 +10586,8 @@
       "strengthVolume": "Volume de musculation",
       "trainingLoad": "Charge d'entraînement",
       "weightTrend": "Tendance du poids",
-      "steps": "Nombre de pas"
+      "steps": "Nombre de pas",
+      "vo2Max": "VO2 max"
     },
     "metricNouns": {
       "meditated": "méditation"
@@ -11097,7 +11138,10 @@
       "readFailed": "Impossible d'ouvrir ce fichier.",
       "photoTooLarge": "Cette photo est trop volumineuse pour être lue (limite : 6 Mo). Essayez une photo plus petite ou une capture d'écran.",
       "lockedAfterFailedSave": "L'enregistrement n'a pas abouti, cette vérification est donc verrouillée : « Enregistrer » renvoie exactement le même compte rendu, qui n'est stocké qu'une seule fois. Pour modifier des valeurs, choisissez à nouveau le compte rendu.",
-      "unconfirmedNoKey": "L'enregistrement n'a pas abouti, et ce navigateur ne peut pas marquer le compte rendu pour qu'un nouvel enregistrement ne le stocke qu'une seule fois. Il est peut-être encore en cours d'enregistrement. Fermez cette fenêtre et vérifiez vos résultats d'analyses dans quelques minutes avant de réimporter quoi que ce soit, afin qu'il ne soit pas enregistré deux fois."
+      "unconfirmedNoKey": "L'enregistrement n'a pas abouti, et ce navigateur ne peut pas marquer le compte rendu pour qu'un nouvel enregistrement ne le stocke qu'une seule fois. Il est peut-être encore en cours d'enregistrement. Fermez cette fenêtre et vérifiez vos résultats d'analyses dans quelques minutes avant de réimporter quoi que ce soit, afin qu'il ne soit pas enregistré deux fois.",
+      "dataCta": "Importer des données",
+      "fromReport": "Depuis un compte rendu (PDF / image)",
+      "clinicalRecord": "Depuis un fichier C-CDA (XML / zip)"
     },
     "moreActions": "Plus d'actions",
     "deleteMarker": "Supprimer le marqueur et ses résultats",
@@ -11108,7 +11152,9 @@
     "notes": "Notes",
     "valueInvalid": "Saisissez un marqueur et un résultat numérique.",
     "historyCutOff": "L'historique affiche au plus les {{count}} résultats les plus récents.",
-    "dateInvalid": "Saisissez la date de l'analyse."
+    "dateInvalid": "Saisissez la date de l'analyse.",
+    "refRange": "Valeurs de référence",
+    "testName": "Analyse"
   },
   "recipeImport": {
     "inactive": "Inactif",
@@ -12148,6 +12194,24 @@
     "errors": {
       "save": "Impossible d'enregistrer la mesure.",
       "delete": "Impossible de supprimer la mesure."
+    }
+  },
+  "vo2MaxTrend": {
+    "title": "VO₂ max",
+    "subtitle": "Mesures issues de votre montre ou de votre source de santé. Le niveau et l'âge de forme vous comparent à la population générale et ne constituent pas un avis médical.",
+    "unit": "ml/kg/min",
+    "ratingFor": "Pour votre âge et votre sexe",
+    "noRating": "Ajoutez votre date de naissance et votre sexe (homme ou femme) dans votre profil pour obtenir un niveau. Les niveaux couvrent les 20 à 79 ans.",
+    "fitnessAge": "Âge de forme (estimation)",
+    "fitnessAgeYounger": "{{age}} ou moins",
+    "fitnessAgeOlder": "{{age}} ou plus",
+    "change": "Évolution sur la période affichée",
+    "rating": {
+      "poor": "Faible",
+      "fair": "Passable",
+      "good": "Bon",
+      "excellent": "Excellent",
+      "superior": "Supérieur"
     }
   }
 }

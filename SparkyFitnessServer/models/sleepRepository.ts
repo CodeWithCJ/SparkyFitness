@@ -1,5 +1,6 @@
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
+import { rescoreSleepEntry } from './sleepScoreRepository.js';
 import {
   SLEEP_STAGE_CLUSTER_GAP_MS,
   sleepStageMergeWindow,
@@ -73,6 +74,22 @@ export interface SleepEntryUpsertOptions {
   // instead of overwriting it. Only syncs that fetch these separately from the
   // sleep record (and can fail to) should opt in.
   keepExistingBiometrics?: boolean;
+  // Sparky's own sleep score is worked out after the write; a caller that
+  // rescores once itself afterwards (processSleepEntry, through its aggregate
+  // update) turns this off to avoid scoring the same night twice.
+  rescore?: boolean;
+}
+
+/** The totals `updateSleepEntryAggregates` stores, worked out from a night's stages. */
+export interface SleepAggregatesInput {
+  bedtime: Date | string | null;
+  wake_time: Date | string | null;
+  duration_in_seconds: number;
+  time_asleep_in_seconds: number;
+  deep_sleep_seconds: number;
+  light_sleep_seconds: number;
+  rem_sleep_seconds: number;
+  awake_sleep_seconds: number;
 }
 
 /**
@@ -128,7 +145,7 @@ async function findSameSessionEntryId(
   return result.rows[0]?.id;
 }
 
-async function upsertSleepEntry(
+async function upsertSleepEntryUnscored(
   userId: string,
   _actingUserId: string,
   sleepEntryData: SleepEntryUpsertInput,
@@ -202,7 +219,7 @@ async function upsertSleepEntry(
                     wake_time = $5,
                     duration_in_seconds = $6,
                     time_asleep_in_seconds = $7,
-                    sleep_score = $8,
+                    sleep_score = COALESCE($8, sleep_entries.sleep_score),
                     source = $9,
                     deep_sleep_seconds = $10,
                     light_sleep_seconds = $11,
@@ -702,15 +719,11 @@ async function getSleepStageEventsByEntryId(userId: any, entryId: any) {
   }
 }
 
-async function updateSleepEntryAggregates(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entryId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  aggregates: any
+async function updateSleepEntryAggregatesUnscored(
+  userId: string,
+  entryId: string,
+  actingUserId: string,
+  aggregates: SleepAggregatesInput
 ) {
   const client = await getClient(userId);
   try {
@@ -720,12 +733,11 @@ async function updateSleepEntryAggregates(
            wake_time = $4,
            duration_in_seconds = $5,
            time_asleep_in_seconds = $6,
-           sleep_score = $7,
-           deep_sleep_seconds = $8,
-           light_sleep_seconds = $9,
-           rem_sleep_seconds = $10,
-           awake_sleep_seconds = $11,
-           updated_by_user_id = $12,
+           deep_sleep_seconds = $7,
+           light_sleep_seconds = $8,
+           rem_sleep_seconds = $9,
+           awake_sleep_seconds = $10,
+           updated_by_user_id = $11,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = $1 AND user_id = $2
        RETURNING id`,
@@ -736,7 +748,6 @@ async function updateSleepEntryAggregates(
         aggregates.wake_time,
         aggregates.duration_in_seconds,
         aggregates.time_asleep_in_seconds,
-        aggregates.sleep_score,
         aggregates.deep_sleep_seconds,
         aggregates.light_sleep_seconds,
         aggregates.rem_sleep_seconds,
@@ -782,6 +793,7 @@ async function getSleepEntriesByUserIdAndDateRange(
             se.duration_in_seconds,
             se.time_asleep_in_seconds,
             se.sleep_score,
+            se.sparky_sleep_score,
             se.source,
             se.deep_sleep_seconds,
             se.light_sleep_seconds,
@@ -827,15 +839,18 @@ async function getSleepEntriesByUserIdAndDateRange(
   }
 }
 
-async function updateSleepEntry(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entryId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData: any
+async function updateSleepEntryUnscored(
+  userId: string,
+  entryId: string,
+  actingUserId: string,
+  updateData: Record<string, unknown> & {
+    stage_events?: Array<{
+      stage_type: unknown;
+      start_time: unknown;
+      end_time: unknown;
+      duration_in_seconds?: unknown;
+    }>;
+  }
 ) {
   const client = await getClient(userId);
   try {
@@ -1148,6 +1163,7 @@ async function getSleepEntriesWithAllDetailsByUserIdAndDateRange(
             se.duration_in_seconds,
             se.time_asleep_in_seconds,
             se.sleep_score,
+            se.sparky_sleep_score,
             se.source,
             se.deep_sleep_seconds,
             se.light_sleep_seconds,
@@ -1290,6 +1306,65 @@ async function deleteSleepEntryIfEmpty(
   } finally {
     client.release();
   }
+}
+
+// Sparky's own sleep score is derived data: every write that can change a
+// night's score columns rescores it afterwards (never throws, see
+// sleepScoreRepository). Stage events are not an input, so merging them does
+// not rescore.
+async function upsertSleepEntry(
+  userId: string,
+  actingUserId: string,
+  sleepEntryData: SleepEntryUpsertInput,
+  options: SleepEntryUpsertOptions = {}
+) {
+  const result = await upsertSleepEntryUnscored(
+    userId,
+    actingUserId,
+    sleepEntryData,
+    options
+  );
+  if (options.rescore !== false) await rescoreSleepEntry(userId, result.id);
+  return result;
+}
+
+async function updateSleepEntryAggregates(
+  userId: string,
+  entryId: string,
+  actingUserId: string,
+  aggregates: SleepAggregatesInput
+) {
+  const result = await updateSleepEntryAggregatesUnscored(
+    userId,
+    entryId,
+    actingUserId,
+    aggregates
+  );
+  await rescoreSleepEntry(userId, entryId);
+  return result;
+}
+
+async function updateSleepEntry(
+  userId: string,
+  entryId: string,
+  actingUserId: string,
+  updateData: Record<string, unknown> & {
+    stage_events?: Array<{
+      stage_type: unknown;
+      start_time: unknown;
+      end_time: unknown;
+      duration_in_seconds?: unknown;
+    }>;
+  }
+) {
+  const result = await updateSleepEntryUnscored(
+    userId,
+    entryId,
+    actingUserId,
+    updateData
+  );
+  await rescoreSleepEntry(userId, entryId);
+  return result;
 }
 
 export { upsertSleepEntry };

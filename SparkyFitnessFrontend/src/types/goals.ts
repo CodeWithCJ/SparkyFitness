@@ -25,6 +25,10 @@ export interface ExpandedGoals {
   protein_percentage: number | null;
   carbs_percentage: number | null;
   fat_percentage: number | null;
+  protein_g_per_kg?: number | null;
+  carbs_g_per_kg?: number | null;
+  fat_g_per_kg?: number | null;
+  macro_reference_weight_kg?: number | null;
   breakfast_percentage: number;
   lunch_percentage: number;
   dinner_percentage: number;
@@ -63,6 +67,10 @@ export interface GoalPreset {
   protein_percentage: number | null;
   carbs_percentage: number | null;
   fat_percentage: number | null;
+  protein_g_per_kg?: number | null;
+  carbs_g_per_kg?: number | null;
+  fat_g_per_kg?: number | null;
+  macro_reference_weight_kg?: number | null;
   breakfast_percentage: number;
   lunch_percentage: number;
   dinner_percentage: number;

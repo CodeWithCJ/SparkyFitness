@@ -11,8 +11,8 @@ import type { RootStackScreenProps } from '../types/navigation';
 type Props = RootStackScreenProps<'Equipment'>;
 
 /**
- * Hub for the gear a person tracks. Shoes and plates & bars so far; a new kind
- * is another `SettingsRow` here plus its own screen.
+ * Hub for the gear a person tracks: shoes, plates & bars and gym machines; a
+ * new kind is another `SettingsRow` here plus its own screen.
  */
 const EquipmentScreen: React.FC<Props> = ({ navigation }) => {
   const { t } = useTranslation();
@@ -42,6 +42,15 @@ const EquipmentScreen: React.FC<Props> = ({ navigation }) => {
             })}
             onPress={() => navigation.navigate('Shoes')}
             testID="equipment-shoes"
+          />
+          <SettingsRow
+            icon="wrench"
+            title={t('machines.title', { defaultValue: 'Machines' })}
+            subtitle={t('equipmentHub.machinesSubtitle', {
+              defaultValue: 'Gym machines and your settings',
+            })}
+            onPress={() => navigation.navigate('Machines')}
+            testID="equipment-machines"
           />
           <SettingsRow
             icon="exercise-weights"

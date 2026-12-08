@@ -130,7 +130,7 @@ import {
 import { presetName } from '../components/recording/IntervalSetup';
 import { programWorkoutLabel } from '../components/recording/RunProgramCard';
 import { getAppLocale } from '../localization';
-import { normalizeEnergyUnit } from '@workspace/shared';
+import { normalizeEnergyUnit, sleepScoreOf } from '@workspace/shared';
 
 /** Saved workouts the watch may start. Presets with no exercises are omitted:
  * the server rejects a session that has none. */
@@ -1040,8 +1040,8 @@ export function useWatchCheckInBridge(enabled: boolean): void {
       totalSeconds: Math.round(mainAsleepSeconds + napSeconds),
       timeInBedSeconds: Math.round(mainInBedSeconds),
       sleepScore:
-        mainSleep?.sleep_score != null
-          ? Math.round(mainSleep.sleep_score)
+        mainSleep && sleepScoreOf(mainSleep) != null
+          ? Math.round(sleepScoreOf(mainSleep) ?? 0)
           : null,
       bedtime: bedtime === '—' ? '' : bedtime,
       wakeTime: wakeTime === '—' ? '' : wakeTime,

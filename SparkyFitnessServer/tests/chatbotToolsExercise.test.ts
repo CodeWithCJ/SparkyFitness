@@ -10,6 +10,7 @@ import { getResolvedExerciseCaloriesRange } from '../services/exerciseCalorieRan
 import { getExerciseAlternatives } from '../services/exerciseAlternativesService.js';
 import { setWorkoutFeedbackForEntry } from '../services/workoutCoachingService.js';
 import { getWorkoutCoachingSignals } from '../services/adaptiveWorkoutService.js';
+import { getWorkoutCoachingSettings } from '../services/workoutCoachingService.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 import { manageExerciseInput } from '../ai/tools/schemas/exercise.js';
 import { withFixedActor } from '../db/poolManager.js';
@@ -76,6 +77,7 @@ vi.mock('../services/workoutCoachingService', () => {
   class WorkoutSessionNotFoundError extends Error {}
   return {
     setWorkoutFeedbackForEntry: vi.fn(),
+    getWorkoutCoachingSettings: vi.fn(),
     WorkoutEntryNotInSessionError,
     WorkoutSessionNotFoundError,
   };
@@ -5263,6 +5265,13 @@ describe('rate_workout (manage action)', () => {
 });
 
 describe('get_workout_coaching (manage action)', () => {
+  beforeEach(() => {
+    vi.mocked(getWorkoutCoachingSettings).mockResolvedValue({
+      adaptive_suggestions: true,
+      variation_suggestions: true,
+    });
+  });
+
   const baseSignal = {
     exercise_id: EXERCISE_ID,
     last_performed_date: '2026-09-24',
@@ -5316,6 +5325,27 @@ describe('get_workout_coaching (manage action)', () => {
         '- **Cable Fly** (last done 2026-09-24): done in most recent workouts; consider a variation (suggest_alternatives)\n\n' +
         'The user can decline any change in the app ("Use my usual").'
     );
+  });
+
+  it('leaves the variation hint out when it is turned off', async () => {
+    vi.mocked(exerciseService.getExerciseById).mockResolvedValue({
+      id: EXERCISE_ID,
+      name: 'Cable Fly',
+    });
+    vi.mocked(getWorkoutCoachingSettings).mockResolvedValue({
+      adaptive_suggestions: true,
+      variation_suggestions: false,
+    });
+    vi.mocked(getWorkoutCoachingSignals).mockResolvedValue({
+      adaptive_suggestions: true,
+      signals: [{ ...baseSignal, sessions_in_variation_window: 7 }],
+    });
+    const result = await tools.sparky_manage_exercise.execute!(
+      { action: 'get_workout_coaching', exercise_id: EXERCISE_ID },
+      opts
+    );
+    expect(result).not.toContain('consider a variation');
+    expect(result).toContain('no change: normal progression');
   });
 
   it('says when adaptive suggestions are off', async () => {

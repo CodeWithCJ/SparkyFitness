@@ -1072,7 +1072,7 @@ struct SwapExerciseSheet: View {
                     Haptics.tap()
                     if let anchor = store.currentStep?.exerciseEntryId {
                         session.sendWorkoutEdit(.doExerciseNow(exerciseEntryId: step.exerciseEntryId, anchorEntryId: anchor))
-                        store.jumpToExercise(step.exerciseEntryId)
+                        store.doExerciseNow(step.exerciseEntryId)
                     }
                     dismiss()
                 } label: {

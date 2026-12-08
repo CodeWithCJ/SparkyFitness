@@ -309,6 +309,7 @@
     <string name="workout_preset_fallback">Preset</string>
     <string name="workout_keypad_reps">Reps</string>
     <string name="workout_set_counter">Set %1$d/%2$d</string>
+    <string name="workout_heart_rate_cd">Heart rate, %1$d beats per minute</string>
     <string name="workout_step_set_short">S%1$d</string>
     <string name="workout_superset_badge">• SS#%1$d</string>
     <string name="workout_reps_label">reps</string>

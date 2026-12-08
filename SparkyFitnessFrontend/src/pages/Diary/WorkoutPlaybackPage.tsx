@@ -74,7 +74,11 @@ import {
   localDateTimeToUtc,
   shouldSuggestVariation,
 } from '@workspace/shared';
-import { fetchWorkoutCoachingSignals } from '@/hooks/Exercises/useWorkoutCoaching';
+import {
+  fetchWorkoutCoachingSettings,
+  fetchWorkoutCoachingSignals,
+  useWorkoutCoachingSettings,
+} from '@/hooks/Exercises/useWorkoutCoaching';
 import WorkoutPlaybackDialogs from './WorkoutPlaybackDialogs';
 import WorkoutPlaybackExercisesList from './WorkoutPlaybackExercisesList';
 import WorkoutPlaybackIntervalHud from './WorkoutPlaybackIntervalHud';
@@ -195,6 +199,14 @@ function startRestTimer(
 const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
   const { t } = useTranslation();
   const { weightUnit, timezone } = usePreferences();
+  // A resumed draft may carry a variation prompt from when it was on; the
+  // current setting decides whether it shows (the draft itself is not touched).
+  const { data: coachingSettings } = useWorkoutCoachingSettings();
+  // Only after a successful read, so a stored prompt never flashes for someone
+  // who turned it off; an older server that omits the field still counts as on.
+  const variationSuggestionsOn =
+    coachingSettings !== undefined &&
+    coachingSettings.variation_suggestions !== false;
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -272,6 +284,13 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
           signal,
         ])
       );
+      // The "try a variation?" suggestion can be turned off (#3167); a failed
+      // read leaves it on, as a server without the setting does.
+      const variationsOn = isStandard
+        ? await fetchWorkoutCoachingSettings()
+            .then((settings) => settings.variation_suggestions !== false)
+            .catch(() => true)
+        : true;
 
       const evaluateEngine = async (
         exercise: WorkoutPlaybackExerciseDraft
@@ -536,10 +555,8 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
           original.exercise_id != null
             ? signalById.get(original.exercise_id)
             : undefined;
-        const suggestVariation = shouldSuggestVariation(
-          signal,
-          original.mechanic
-        );
+        const suggestVariation =
+          variationsOn && shouldSuggestVariation(signal, original.mechanic);
         const withVariation = suggestVariation
           ? { ...usual, suggest_variation: true }
           : usual;
@@ -1332,6 +1349,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         )}
 
       <WorkoutPlaybackExercisesList
+        variationSuggestionsOn={variationSuggestionsOn}
         exercises={draft.exercises}
         setNotesVisibility={setNotesVisibility}
         onToggleSetNotesVisibility={toggleSetNotesVisibility}

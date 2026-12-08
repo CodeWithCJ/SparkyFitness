@@ -7,6 +7,12 @@ export interface FastingLog {
   duration_minutes: number | null;
   fasting_type: string;
   status: 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
+  /** Optional context about how the fast ended (#2521). */
+  outcome?: string | null;
+  end_reason?: string | null;
+  secondary_reasons?: string[] | null;
+  difficulty?: number | null;
+  notes?: string | null;
   // mood and weight are stored in dedicated tables; fasting_logs no longer contains these fields
   mood_value?: number;
   mood_notes?: string;

@@ -80,17 +80,22 @@ export function generateReportsNutrientsDefaultLayouts(
   const hasAlcohol = widgetKeys.includes(WIDGET_KEY_ALCOHOL);
   const hasHydration = widgetKeys.includes(WIDGET_KEY_HYDRATION);
   const hasSummary = widgetKeys.includes(WIDGET_KEY_SUMMARY);
+  const customReportKeys = widgetKeys.filter((k) =>
+    k.startsWith('custom-report:')
+  );
   const nutrientKeys = widgetKeys.filter(
     (k) =>
       k !== WIDGET_KEY_ALCOHOL &&
       k !== WIDGET_KEY_HYDRATION &&
-      k !== WIDGET_KEY_SUMMARY
+      k !== WIDGET_KEY_SUMMARY &&
+      !k.startsWith('custom-report:')
   );
 
   const ALCOHOL_H = 6;
   const HYDRATION_H = 9;
   const SUMMARY_H = 14;
   const NUTRIENT_H = 8;
+  const CUSTOM_REPORT_H = 12;
 
   const buildBreakpoint = (
     cols: number,
@@ -152,6 +157,21 @@ export function generateReportsNutrientsDefaultLayouts(
         minH: 6,
       });
     });
+
+    const nutrientRows = Math.ceil(nutrientKeys.length / nutrientPerRow);
+    let curY = y + nutrientRows * NUTRIENT_H;
+    for (const key of customReportKeys) {
+      items.push({
+        i: key,
+        x: 0,
+        y: curY,
+        w: cols,
+        h: CUSTOM_REPORT_H,
+        minW: 2,
+        minH: 6,
+      });
+      curY += CUSTOM_REPORT_H;
+    }
 
     return items;
   };

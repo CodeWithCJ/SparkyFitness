@@ -486,6 +486,31 @@ router.post('/food-variants/bulk', authenticate, async (req, res, next) => {
     next(error);
   }
 });
+function handleFoodVariantRouteError(
+  error: unknown,
+  res: express.Response,
+  next: express.NextFunction
+) {
+  const message = error instanceof Error ? error.message : '';
+  if (message.startsWith('Forbidden')) {
+    return res.status(403).json({ error: message });
+  }
+  if (
+    message === 'Food variant not found.' ||
+    message === 'Associated food not found.'
+  ) {
+    return res.status(404).json({ error: message });
+  }
+  if (
+    message === 'Cannot delete the last remaining serving size.' ||
+    message ===
+      'Cannot delete the default serving size. Set another serving as default first.'
+  ) {
+    return res.status(400).json({ error: message });
+  }
+  return next(error);
+}
+
 /**
  * @swagger
  * /foods/food-variants/{id}:
@@ -524,23 +549,10 @@ router.get('/food-variants/:id', authenticate, async (req, res, next) => {
     const variant = await foodService.getFoodVariantById(req.userId, id);
     res.status(200).json(variant);
   } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message.startsWith('Forbidden')) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(403).json({ error: error.message });
-    }
-    if (
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      error.message === 'Food variant not found.' ||
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      error.message === 'Associated food not found.'
-    ) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(404).json({ error: error.message });
-    }
-    next(error);
+    handleFoodVariantRouteError(error, res, next);
   }
 });
+
 /**
  * @swagger
  * /foods/food-variants/{id}:
@@ -592,23 +604,10 @@ router.put('/food-variants/:id', authenticate, async (req, res, next) => {
     );
     res.status(200).json(updatedVariant);
   } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message.startsWith('Forbidden')) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(403).json({ error: error.message });
-    }
-    if (
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      error.message === 'Food variant not found.' ||
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      error.message === 'Associated food not found.'
-    ) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(404).json({ error: error.message });
-    }
-    next(error);
+    handleFoodVariantRouteError(error, res, next);
   }
 });
+
 /**
  * @swagger
  * /foods/food-variants/{id}:
@@ -646,21 +645,7 @@ router.delete('/food-variants/:id', authenticate, async (req, res, next) => {
     );
     res.status(200).json({ message: 'Food variant deleted successfully.' });
   } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message.startsWith('Forbidden')) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(403).json({ error: error.message });
-    }
-    if (
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      error.message === 'Food variant not found.' ||
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      error.message === 'Associated food not found.'
-    ) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(404).json({ error: error.message });
-    }
-    next(error);
+    handleFoodVariantRouteError(error, res, next);
   }
 });
 /**

@@ -20,6 +20,13 @@ let mockLocationState: {
   ownerId?: string;
 } | null = null;
 
+jest.mock('@/hooks/Exercises/useWorkoutCoaching', () => ({
+  useWorkoutCoachingSettings: () => ({ data: undefined }),
+  fetchWorkoutCoachingSettings: () =>
+    Promise.resolve({ adaptive_suggestions: true }),
+  fetchWorkoutCoachingSignals: () =>
+    Promise.resolve({ adaptive_suggestions: true, signals: [] }),
+}));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (

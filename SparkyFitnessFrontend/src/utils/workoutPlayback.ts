@@ -22,6 +22,7 @@ import {
   type CreatePresetSessionRequest,
   type ExerciseModality,
   type PlateInventoryConfig,
+  type PresetExerciseMachine,
   type PresetSessionResponse,
   type UpdatePresetSessionRequest,
   type WorkoutFormat,
@@ -58,6 +59,8 @@ export interface WorkoutPlaybackExerciseDraft {
    */
   entry_id?: string;
   modality?: ExerciseModality;
+  /** Gym machine from the preset (#3990), shown under the exercise name. */
+  machine?: PresetExerciseMachine | null;
   image_url?: string;
   /** All of the exercise's library images, for the full-screen viewer. */
   images?: string[];
@@ -472,6 +475,7 @@ export function createWorkoutPlaybackDraftFromPreset(
           exercise.exercise_name ||
           exercise.exercise?.name ||
           `Exercise ${exerciseIndex + 1}`,
+        machine: exercise.machine ?? null,
         image_url:
           firstExerciseImage(exercise.image_url) ??
           firstExerciseImage(exercise.exercise?.images),

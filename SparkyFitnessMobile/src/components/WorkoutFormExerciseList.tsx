@@ -45,7 +45,11 @@ import {
 } from '../utils/workoutSession';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { buildWarmupDrafts, hasLoggedWarmup } from '../utils/warmupDrafts';
-import { WARMUP_REST_SEC, usesBarbell } from '@workspace/shared';
+import {
+  WARMUP_REST_SEC,
+  usesBarbell,
+  type GymMachineResponse,
+} from '@workspace/shared';
 import type { SetInputField, SetRowAccessoryHandle } from './SetRowChrome';
 import type {
   ActiveSetPatch,
@@ -111,6 +115,10 @@ interface WorkoutFormExerciseListProps {
     exerciseClientId: string,
     patch: ExerciseProgressionPatch
   ) => void;
+  /** Preset form only: the person's gym machines for the machine picker (#3990). */
+  machines?: readonly GymMachineResponse[];
+  /** `machines` was read after the form opened (see the card). */
+  machinesConfirmed?: boolean;
   /**
    * Enables the per-exercise inline calories field (workout edit). Absent for
    * the create and preset forms, which have no stored calories to override.
@@ -216,6 +224,8 @@ const WorkoutFormExerciseList = forwardRef<
     onRemoveExercise,
     setExerciseRest,
     setExerciseProgression,
+    machines,
+    machinesConfirmed,
     setExerciseCalories,
     setExerciseNotes,
     onReplaceExercise,
@@ -848,6 +858,8 @@ const WorkoutFormExerciseList = forwardRef<
             onEditFieldChange={handleEditFieldChange}
             onRegisterAccessoryHandle={onRegisterAccessoryHandle}
             onUpdateProgression={setExerciseProgression}
+            machines={machines}
+            machinesConfirmed={machinesConfirmed}
           />
         );
 

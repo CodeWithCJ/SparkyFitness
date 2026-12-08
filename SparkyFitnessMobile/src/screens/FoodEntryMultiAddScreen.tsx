@@ -24,6 +24,8 @@ import BottomSheetPicker from '../components/BottomSheetPicker';
 import { FooterSaveBar } from '../components/FormScreenChrome';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useMealTypes } from '../hooks/useMealTypes';
+import { usePreferences } from '../hooks/usePreferences';
+import LiveDailyTotalsStrip from '../components/LiveDailyTotalsStrip';
 import { useAddFoodEntriesBatch } from '../hooks/useAddFoodEntriesBatch';
 import { useFoodVariants } from '../hooks/useFoodVariants';
 import type { TFunction } from 'i18next';
@@ -34,9 +36,10 @@ import { formatDateLabel } from '../utils/dateUtils';
 import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
 import { formatServingUnit } from '../utils/foodDetails';
 import { getMealTypeDisplayLabel } from '../utils/mealNutrition';
-import type {
-  DraftVariantServing,
-  MultiAddDraft,
+import {
+  computeMultiAddLiveDelta,
+  type DraftVariantServing,
+  type MultiAddDraft,
 } from '../utils/multiAddFoodEntries';
 import type { FoodDefaultVariant, FoodVariantDetail } from '../types/foods';
 import { useFoodSearchSelectionStore } from '../stores/foodSearchSelectionStore';
@@ -354,9 +357,24 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
     count: retryableRows.length,
   });
 
+  const { preferences } = usePreferences();
+  const showNetCarbs = preferences?.show_net_carbs === true;
+
+  const liveDailyDelta = useMemo(
+    () => computeMultiAddLiveDelta(selection.basketRows),
+    [selection.basketRows]
+  );
+
   return (
     <View className="flex-1 bg-background">
       {header}
+      {selection.basketRows.length > 0 && (
+        <LiveDailyTotalsStrip
+          date={date}
+          delta={liveDailyDelta}
+          showNetCarbs={showNetCarbs}
+        />
+      )}
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}

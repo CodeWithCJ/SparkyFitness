@@ -7,23 +7,21 @@
  * exercise_entries.exercise_preset_entry_id cascades on delete, so dropping a
  * session would take its entries (and anything the user added to them) with
  * it, and the in-place entry update in _createExerciseEntryWithClient would
- * never get a chance to run. Follows the pattern of
- * integrations/hevy/hevyWorkoutRepository.ts.
+ * never get a chance to run. The upsert and the entry move are shared with
+ * Garmin in models/syncedWorkoutSessionRepository.ts.
  */
 import type { PoolClient } from 'pg';
 import { log } from '../../config/logging.js';
+import {
+  moveEntryToSessionWithClient,
+  upsertSyncedSessionWithClient,
+  type SyncedSessionInput,
+} from '../../models/syncedWorkoutSessionRepository.js';
 
 export const LIFTOSAUR_SESSION_SOURCE = 'Liftosaur';
 
-export interface LiftosaurSessionInput {
-  /** Liftosaur history record id. */
-  source_id: string;
-  workout_preset_id: number;
-  name: string;
-  description: string;
-  entry_date: string;
-  notes: string;
-}
+/** `source_id` is the Liftosaur history record id. */
+export type LiftosaurSessionInput = SyncedSessionInput;
 
 /**
  * Return the id of the session for this Liftosaur record, creating it when it
@@ -31,50 +29,19 @@ export interface LiftosaurSessionInput {
  * fields (date and preset); its name, description and notes stay as they are,
  * so edits made in SparkyFitness survive.
  */
-export async function upsertLiftosaurSessionWithClient(
+export function upsertLiftosaurSessionWithClient(
   client: PoolClient,
   userId: string,
   actingUserId: string,
   session: LiftosaurSessionInput
 ): Promise<string> {
-  const existing = await client.query<{ id: string }>(
-    `SELECT id FROM exercise_preset_entries
-     WHERE user_id = $1 AND source = $2 AND source_id = $3
-     ORDER BY created_at, id
-     LIMIT 1 FOR UPDATE`,
-    [userId, LIFTOSAUR_SESSION_SOURCE, session.source_id]
+  return upsertSyncedSessionWithClient(
+    client,
+    userId,
+    actingUserId,
+    LIFTOSAUR_SESSION_SOURCE,
+    session
   );
-  const existingId = existing.rows[0]?.id;
-  if (existingId) {
-    await client.query(
-      `UPDATE exercise_preset_entries
-       SET workout_preset_id = $3, entry_date = $4, updated_at = NOW()
-       WHERE id = $1 AND user_id = $2`,
-      [existingId, userId, session.workout_preset_id, session.entry_date]
-    );
-    return existingId;
-  }
-
-  const inserted = await client.query<{ id: string }>(
-    `INSERT INTO exercise_preset_entries
-     (user_id, workout_preset_id, name, description, entry_date,
-      created_by_user_id, notes, source, source_id, workout_format)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-             COALESCE((SELECT workout_format FROM workout_presets WHERE id = $2), 'standard'))
-     RETURNING id`,
-    [
-      userId,
-      session.workout_preset_id,
-      session.name,
-      session.description,
-      session.entry_date,
-      actingUserId,
-      session.notes,
-      LIFTOSAUR_SESSION_SOURCE,
-      session.source_id,
-    ]
-  );
-  return inserted.rows[0]!.id;
 }
 
 /**
@@ -109,26 +76,7 @@ export async function deleteLiftosaurSessionsNotInWithClient(
   return deleted;
 }
 
-/**
- * Move an entry that was updated in place under the session it was just
- * synced into. An entry can still hang under an older Liftosaur session
- * (one from before source ids, which the cleanup deletes); a session delete
- * cascades to its entries, so the entry has to be moved first.
- */
-export async function moveEntryToSessionWithClient(
-  client: PoolClient,
-  userId: string,
-  entryId: string,
-  sessionId: string
-): Promise<void> {
-  await client.query(
-    `UPDATE exercise_entries
-     SET exercise_preset_entry_id = $3, updated_at = NOW()
-     WHERE id = $1 AND user_id = $2
-       AND exercise_preset_entry_id IS DISTINCT FROM $3`,
-    [entryId, userId, sessionId]
-  );
-}
+export { moveEntryToSessionWithClient };
 
 /** What a stored Liftosaur entry says about its duration. */
 export interface StoredEntryDuration {

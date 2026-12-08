@@ -36,6 +36,10 @@ SparkyFitness は、次の要素で構成されるセルフホスト型のフィ
 
 サードパーティのサービスに頼ることなく、あなたが管理するインフラ上で健康データを保存・管理します。
 
+## Home Assistant
+
+今日のカロリー、マクロ栄養素、ワークアウトなどを [Home Assistant](https://www.home-assistant.io/) に表示し、オートメーションから水分、服薬、歯みがき、体重を記録できます。稼働中の SparkyFitness サーバーと API キーが必要です。[セットアップガイド](https://codewithcj.github.io/SparkyFitness/features/home-assistant)をご覧ください。
+
 ## 主な機能
 
 - 栄養、運動、水分補給、睡眠、断食、気分、身体測定の記録

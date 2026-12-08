@@ -45,6 +45,8 @@ export interface Widget {
    * widgets can read as one piece (the diary's meal timeline).
    */
   seamless?: boolean;
+  /** With `seamless`, whether to draw the timeline rail (default true). */
+  rail?: boolean;
 }
 
 interface WidgetGridProps {
@@ -347,6 +349,7 @@ const WidgetGridInner = ({
                     title={w.title}
                     editMode={effectiveEditMode}
                     seamless={w.seamless}
+                    rail={w.rail}
                     isMax={maximized === w.key}
                     onToggleMax={() =>
                       setMaximized((cur) => (cur === w.key ? null : w.key))
