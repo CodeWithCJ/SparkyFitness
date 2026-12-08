@@ -40,6 +40,7 @@ const machine = {
   label: 'R04',
   brand: 'gym80',
   notes: 'Seat 4',
+  image_url: null,
   preset_count: 1,
 } as GymMachineResponse;
 

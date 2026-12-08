@@ -1,4 +1,5 @@
 import { apiFetch } from './apiClient';
+import { postImageMultipart } from './imageUploadClient';
 import type {
   CreateGymMachineBody,
   GymMachineListResponse,
@@ -44,4 +45,27 @@ export const deleteGymMachine = (id: string): Promise<{ success: boolean }> =>
     method: 'DELETE',
     serviceName: SERVICE,
     operation: 'delete gym machine',
+  });
+
+/** Sets (or replaces) a machine's photo from a local image file. */
+export const setGymMachineImage = (
+  id: string,
+  uri: string
+): Promise<GymMachineResponse> =>
+  postImageMultipart<GymMachineResponse>({
+    endpoint: `/api/v2/gym-machines/${encodeURIComponent(id)}/image`,
+    serviceName: SERVICE,
+    operation: 'set gym machine photo',
+    fileField: 'image',
+    newUris: [uri],
+  });
+
+export const deleteGymMachineImage = (
+  id: string
+): Promise<GymMachineResponse> =>
+  apiFetch<GymMachineResponse>({
+    endpoint: `/api/v2/gym-machines/${encodeURIComponent(id)}/image`,
+    method: 'DELETE',
+    serviceName: SERVICE,
+    operation: 'remove gym machine photo',
   });

@@ -1,6 +1,11 @@
 import React from 'react';
 import { Alert } from 'react-native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react-native';
 import type { GymMachineResponse } from '@workspace/shared';
 import MachineFormScreen from '../../src/screens/MachineFormScreen';
 import { useGymMachines } from '../../src/hooks/useGymMachines';
@@ -10,15 +15,47 @@ import type { RootStackScreenProps } from '../../src/types/navigation';
 const mockCreate = jest.fn();
 const mockUpdate = jest.fn();
 const mockDelete = jest.fn();
+const mockSetImage = jest.fn();
+const mockRemoveImage = jest.fn();
 
 jest.mock('../../src/hooks/useGymMachines', () => ({
   useGymMachines: jest.fn(),
   useGymMachineMutations: () => ({
-    createMutation: { mutate: mockCreate, isPending: false },
-    updateMutation: { mutate: mockUpdate, isPending: false },
+    createMutation: { mutateAsync: mockCreate, isPending: false },
+    updateMutation: { mutateAsync: mockUpdate, isPending: false },
     deleteMutation: { mutate: mockDelete, isPending: false },
+    setImageMutation: { mutateAsync: mockSetImage, isPending: false },
+    removeImageMutation: { mutateAsync: mockRemoveImage, isPending: false },
   }),
 }));
+// The photo picker opens system pickers; a stub stands in for it.
+jest.mock('../../src/components/FoodImagePicker', () => {
+  const { Pressable, Text, View } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({
+      items,
+      onItemsChange,
+    }: {
+      items: { kind: string }[];
+      onItemsChange: (items: unknown[]) => void;
+    }) => (
+      <View>
+        <Text testID="photo-count">{items.length}</Text>
+        <Pressable
+          onPress={() =>
+            onItemsChange([{ kind: 'new', uri: 'file:///photo.jpg', id: 'n1' }])
+          }
+        >
+          <Text>pick-photo</Text>
+        </Pressable>
+        <Pressable onPress={() => onItemsChange([])}>
+          <Text>clear-photo</Text>
+        </Pressable>
+      </View>
+    ),
+  };
+});
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
 }));
@@ -38,6 +75,7 @@ const machine = {
   label: 'R04',
   brand: null,
   notes: 'Seat 4',
+  image_url: null,
   preset_count: 0,
 } as GymMachineResponse;
 
@@ -56,6 +94,10 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCreate.mockResolvedValue({ id: 'machine-new' });
+  mockUpdate.mockResolvedValue({ id: 'machine-1' });
+  mockSetImage.mockResolvedValue({});
+  mockRemoveImage.mockResolvedValue({});
   jest.mocked(useGymMachines).mockReturnValue({
     machines: [machine],
     isLoading: false,
@@ -65,15 +107,21 @@ beforeEach(() => {
 });
 
 describe('MachineFormScreen (#3990)', () => {
-  it('creates a machine and stores blank fields as null', () => {
+  it('creates a machine and stores blank fields as null', async () => {
     renderScreen();
     fireEvent.changeText(screen.getByLabelText('Name'), '  Leg press ');
     fireEvent.changeText(screen.getByLabelText('Number'), 'B02');
     fireEvent.press(screen.getByText('Save'));
-    expect(mockCreate).toHaveBeenCalledWith(
-      { name: 'Leg press', label: 'B02', brand: null, notes: null },
-      expect.anything()
+    await waitFor(() =>
+      expect(mockCreate).toHaveBeenCalledWith({
+        name: 'Leg press',
+        label: 'B02',
+        brand: null,
+        notes: null,
+      })
     );
+    expect(mockSetImage).not.toHaveBeenCalled();
+    expect(mockRemoveImage).not.toHaveBeenCalled();
   });
 
   it('does not save without a name', () => {
@@ -83,13 +131,13 @@ describe('MachineFormScreen (#3990)', () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  it('edits a saved machine', () => {
+  it('edits a saved machine', async () => {
     renderScreen('machine-1');
     expect(screen.getByDisplayValue('Chest press')).toBeTruthy();
     fireEvent.changeText(screen.getByLabelText('Settings & notes'), 'Seat 5');
     fireEvent.press(screen.getByText('Save'));
-    expect(mockUpdate).toHaveBeenCalledWith(
-      {
+    await waitFor(() =>
+      expect(mockUpdate).toHaveBeenCalledWith({
         id: 'machine-1',
         data: {
           name: 'Chest press',
@@ -97,9 +145,52 @@ describe('MachineFormScreen (#3990)', () => {
           brand: null,
           notes: 'Seat 5',
         },
-      },
-      expect.anything()
+      })
     );
+  });
+
+  it('uploads a picked photo once the new machine is saved', async () => {
+    renderScreen();
+    fireEvent.changeText(screen.getByLabelText('Name'), 'Leg press');
+    fireEvent.press(screen.getByText('pick-photo'));
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() =>
+      expect(mockSetImage).toHaveBeenCalledWith({
+        id: 'machine-new',
+        uri: 'file:///photo.jpg',
+      })
+    );
+  });
+
+  it('removes the photo of a saved machine when it was cleared', async () => {
+    jest.mocked(useGymMachines).mockReturnValue({
+      machines: [{ ...machine, image_url: '/uploads/gym_machines/m/a.jpg' }],
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    } as unknown as ReturnType<typeof useGymMachines>);
+    renderScreen('machine-1');
+    expect(screen.getByTestId('photo-count').props.children).toBe(1);
+    fireEvent.press(screen.getByText('clear-photo'));
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() =>
+      expect(mockRemoveImage).toHaveBeenCalledWith('machine-1')
+    );
+    expect(mockSetImage).not.toHaveBeenCalled();
+  });
+
+  it('leaves an unchanged photo alone', async () => {
+    jest.mocked(useGymMachines).mockReturnValue({
+      machines: [{ ...machine, image_url: '/uploads/gym_machines/m/a.jpg' }],
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    } as unknown as ReturnType<typeof useGymMachines>);
+    renderScreen('machine-1');
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalled());
+    expect(mockSetImage).not.toHaveBeenCalled();
+    expect(mockRemoveImage).not.toHaveBeenCalled();
   });
 
   it('asks before deleting', () => {

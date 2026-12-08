@@ -5249,4 +5249,50 @@ describe('activeWorkoutStore', () => {
       expect(useActiveWorkoutStore.getState().declinedAdaptive).toEqual({});
     });
   });
+
+  describe('updateMachineInConfigs (#3990)', () => {
+    const machine = (id: string, notes: string | null) => ({
+      id,
+      name: 'Chest press',
+      label: 'R04',
+      brand: null,
+      notes,
+    });
+
+    it('updates the machine on every exercise that uses it', () => {
+      useActiveWorkoutStore.setState({
+        exerciseConfigs: {
+          a: { machine: machine('m1', 'Seat 4') },
+          b: { machine: machine('m1', 'Seat 4') },
+          c: { machine: machine('m2', 'Pad 2') },
+          d: { machine: null },
+        },
+      });
+      useActiveWorkoutStore
+        .getState()
+        .updateMachineInConfigs('m1', { notes: 'Seat 5' });
+      const configs = useActiveWorkoutStore.getState().exerciseConfigs;
+      expect(configs.a.machine?.notes).toBe('Seat 5');
+      expect(configs.b.machine?.notes).toBe('Seat 5');
+      expect(configs.c.machine?.notes).toBe('Pad 2');
+      expect(configs.d.machine).toBeNull();
+    });
+
+    it('can clear the settings and changes nothing for an unknown machine', () => {
+      useActiveWorkoutStore.setState({
+        exerciseConfigs: { a: { machine: machine('m1', 'Seat 4') } },
+      });
+      const before = useActiveWorkoutStore.getState().exerciseConfigs;
+      useActiveWorkoutStore
+        .getState()
+        .updateMachineInConfigs('other', { notes: 'x' });
+      expect(useActiveWorkoutStore.getState().exerciseConfigs).toBe(before);
+      useActiveWorkoutStore
+        .getState()
+        .updateMachineInConfigs('m1', { notes: null });
+      expect(
+        useActiveWorkoutStore.getState().exerciseConfigs.a.machine?.notes
+      ).toBeNull();
+    });
+  });
 });

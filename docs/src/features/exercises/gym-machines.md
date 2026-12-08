@@ -12,6 +12,7 @@ Keep a list of the machines at your gym, with the number printed on each machine
    - **Number** is the code printed on the machine, for example _R04_. Machines are listed by number, then by name.
    - **Brand** is optional.
    - **Settings & notes** is free text for your settings, for example _Seat 4, back pad 2, low grip_.
+   - **Photo** is optional: one picture of the machine, taken with the camera or picked from your photos in the app, or uploaded on the web. To replace it, remove the old one first. Photos show in the machine list and in the workout.
 
 ## Linking a machine to an exercise
 
@@ -26,13 +27,17 @@ A preset exercise can have one machine. The same machine can be used by any numb
 
 When you start a workout from the preset, the exercise shows the machine ("R04 · Chest press") and your settings under its name, including in the mobile focus view. A linked machine takes the place of the older free-text **Equipment / Machine Brand** field; that text is still shown for exercises without a machine.
 
-The machine and its settings are copied into the workout when it starts, so they also show when you train offline.
+The machine and its settings are copied into the workout when it starts, so they also show when you train offline. If the machine has a photo, it shows next to the name; tap it to see it larger.
+
+### Changing the settings during a workout
+
+You moved the seat? In the mobile app, tap **Edit settings** under the machine in the workout, change the text and save. The settings are saved on the machine itself, so every preset that uses it shows the new text, and every exercise on that machine in the running workout updates at once. This needs a connection; if saving fails, nothing is changed.
 
 ## Editing and deleting
 
 Changing a machine's settings updates every preset that uses it. On the web the table shows how many presets use each machine.
 
-**Delete** removes the machine. The presets that use it stay as they are; their exercises are just no longer linked to a machine. Your workout history is not affected.
+**Delete** removes the machine and its photo. The presets that use it stay as they are; their exercises are just no longer linked to a machine. Your workout history is not affected.
 
 Duplicating one of your presets keeps its machines. Duplicating someone else's preset leaves the machines out, because they belong to the other person.
 

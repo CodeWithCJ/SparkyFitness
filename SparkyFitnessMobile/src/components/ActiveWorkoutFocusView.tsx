@@ -52,6 +52,7 @@ import FocusSupersetPage, {
 import FocusPlateStrip from './FocusPlateStrip';
 import WorkoutNotesField from './WorkoutNotesField';
 import ExerciseMachineLine from './ExerciseMachineLine';
+import { useMachineSettingsEditor } from '../hooks/useMachineSettingsEditor';
 import type { AnchorRect } from './AnchoredMenu';
 import Icon from './Icon';
 import ProgressionHintBanner from './ProgressionHintBanner';
@@ -280,6 +281,7 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
   const liveConfig = useActiveWorkoutStore(
     (s) => s.exerciseConfigs[String(exercise.id)]
   );
+  const machineSettingsEditor = useMachineSettingsEditor();
 
   const snapshot = exercise.exercise_snapshot;
   const name =
@@ -523,6 +525,7 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
         <ExerciseMachineLine
           machine={liveConfig?.machine}
           equipmentBrand={liveConfig?.equipment_brand}
+          onEditSettings={machineSettingsEditor.openEditor}
           testID="focus-exercise-machine"
         />
         {bestChip}
@@ -742,6 +745,7 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
             }
           />
         )}
+        {machineSettingsEditor.modal}
       </View>
     </FocusScrollTargetContext.Provider>
   );

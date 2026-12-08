@@ -21,13 +21,22 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { FoodImagePicker } from '@/components/FoodSearch/FoodImagePicker';
+import { toSavedImages, type PickerImage } from '@/utils/imagePickerItems';
+
+/** What the person did with the machine's photo in the form. */
+export type MachinePhotoChange =
+  { kind: 'unchanged' } | { kind: 'set'; file: File } | { kind: 'remove' };
 
 interface MachineFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The machine being edited; omit to add a new one. */
   machine?: GymMachineResponse | null;
-  onSubmit: (data: CreateGymMachineBody) => Promise<unknown>;
+  onSubmit: (
+    data: CreateGymMachineBody,
+    photo: MachinePhotoChange
+  ) => Promise<unknown>;
   isSaving: boolean;
 }
 
@@ -48,6 +57,8 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
   const [label, setLabel] = useState('');
   const [brand, setBrand] = useState('');
   const [notes, setNotes] = useState('');
+  // One photo per machine; a picked file is uploaded when the form is saved.
+  const [photos, setPhotos] = useState<PickerImage[]>([]);
 
   // Each opening is its own editing session; a slow save from an earlier
   // session must not close the dialog while another machine is being edited.
@@ -60,6 +71,7 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
     setLabel(machine?.label ?? '');
     setBrand(machine?.brand ?? '');
     setNotes(machine?.notes ?? '');
+    setPhotos(toSavedImages(machine?.image_url ? [machine.image_url] : []));
   });
 
   const isValid = name.trim() !== '';
@@ -68,13 +80,23 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
     event.preventDefault();
     if (!isValid) return;
     const session = sessionRef.current;
+    const photo = photos[0];
+    const photoChange: MachinePhotoChange =
+      photo?.kind === 'new'
+        ? { kind: 'set', file: photo.file }
+        : !photo && machine?.image_url
+          ? { kind: 'remove' }
+          : { kind: 'unchanged' };
     try {
-      await onSubmit({
-        name: name.trim(),
-        label: optionalText(label),
-        brand: optionalText(brand),
-        notes: optionalText(notes),
-      });
+      await onSubmit(
+        {
+          name: name.trim(),
+          label: optionalText(label),
+          brand: optionalText(brand),
+          notes: optionalText(notes),
+        },
+        photoChange
+      );
       if (sessionRef.current === session) onOpenChange(false);
     } catch {
       // The mutation already shows the error toast; keep the dialog open.
@@ -150,6 +172,17 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
               onChange={(e) => setNotes(e.target.value)}
             />
           </div>
+          <FoodImagePicker
+            items={photos}
+            onItemsChange={setPhotos}
+            idPrefix="machine"
+            labelText={t('machines.photo', 'Photo')}
+            maxImages={1}
+            helpText={t(
+              'machines.photoHint',
+              'One photo per machine. Remove it to choose another.'
+            )}
+          />
 
           <DialogFooter>
             <Button

@@ -13,6 +13,7 @@ import {
 } from '@workspace/shared';
 
 import FormInput from '../components/FormInput';
+import FoodImagePicker from '../components/FoodImagePicker';
 import StatusView from '../components/StatusView';
 import Button from '../components/ui/Button';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
@@ -22,6 +23,7 @@ import {
   useGymMachines,
 } from '../hooks/useGymMachines';
 import { addLog } from '../services/LogService';
+import { toSavedImages, type PickerImage } from '../utils/pickerImages';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'MachineForm'>;
@@ -41,16 +43,29 @@ const MachineForm: React.FC<{
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
-  const { createMutation, updateMutation, deleteMutation } =
-    useGymMachineMutations();
+  const {
+    createMutation,
+    updateMutation,
+    deleteMutation,
+    setImageMutation,
+    removeImageMutation,
+  } = useGymMachineMutations();
 
   const [name, setName] = useState(machine?.name ?? '');
   const [label, setLabel] = useState(machine?.label ?? '');
   const [brand, setBrand] = useState(machine?.brand ?? '');
   const [notes, setNotes] = useState(machine?.notes ?? '');
+  // One photo per machine; a picked photo is uploaded when the form is saved.
+  const [photos, setPhotos] = useState<PickerImage[]>(() =>
+    toSavedImages(machine?.image_url ? [machine.image_url] : [])
+  );
 
   const nameMissing = name.trim() === '';
-  const isSaving = createMutation.isPending || updateMutation.isPending;
+  const isSaving =
+    createMutation.isPending ||
+    updateMutation.isPending ||
+    setImageMutation.isPending ||
+    removeImageMutation.isPending;
   const isBusy = isSaving || deleteMutation.isPending;
 
   const handleError = (error: unknown) => {
@@ -64,7 +79,18 @@ const MachineForm: React.FC<{
     });
   };
 
-  const handleSave = () => {
+  // Applies the photo change after the machine itself is saved: a new photo
+  // is uploaded, a removed one is deleted, an unchanged one is left alone.
+  const applyPhoto = async (id: string) => {
+    const photo = photos[0];
+    if (photo?.kind === 'new') {
+      await setImageMutation.mutateAsync({ id, uri: photo.uri });
+    } else if (!photo && machine?.image_url) {
+      await removeImageMutation.mutateAsync(id);
+    }
+  };
+
+  const handleSave = async () => {
     if (nameMissing || isBusy) return;
     const data: CreateGymMachineBody = {
       name: name.trim(),
@@ -72,14 +98,31 @@ const MachineForm: React.FC<{
       brand: optionalText(brand),
       notes: optionalText(notes),
     };
-    if (machine) {
-      updateMutation.mutate(
-        { id: machine.id, data },
-        { onSuccess: onDone, onError: handleError }
-      );
-    } else {
-      createMutation.mutate(data, { onSuccess: onDone, onError: handleError });
+    let savedId: string;
+    try {
+      const saved = machine
+        ? await updateMutation.mutateAsync({ id: machine.id, data })
+        : await createMutation.mutateAsync(data);
+      savedId = saved.id;
+    } catch (error) {
+      handleError(error);
+      return;
     }
+    try {
+      await applyPhoto(savedId);
+    } catch (error) {
+      // The machine is saved; only its photo failed. Leave the form rather
+      // than keep it open, where saving again would add the machine twice.
+      addLog('Failed to save gym machine photo', 'ERROR', [String(error)]);
+      Toast.show({
+        type: 'error',
+        text1: t('machines.photoSaveFailed', {
+          defaultValue: 'Could not save the photo',
+        }),
+        text2: t('common.tryAgain', { defaultValue: 'Please try again.' }),
+      });
+    }
+    onDone();
   };
 
   const handleDelete = () => {
@@ -174,11 +217,20 @@ const MachineForm: React.FC<{
             })}
           />
         </View>
+        <View className="mt-4">
+          <FoodImagePicker
+            items={photos}
+            onItemsChange={setPhotos}
+            label={t('machines.photo', { defaultValue: 'Photo' })}
+            maxImages={1}
+            disabled={isBusy}
+          />
+        </View>
       </View>
 
       <Button
         variant="primary"
-        onPress={handleSave}
+        onPress={() => void handleSave()}
         loading={isSaving}
         disabled={nameMissing || isBusy}
       >

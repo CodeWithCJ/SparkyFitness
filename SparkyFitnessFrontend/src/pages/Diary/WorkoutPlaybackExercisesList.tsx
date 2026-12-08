@@ -19,6 +19,7 @@ import {
 import WorkoutPlaybackSetRow from './WorkoutPlaybackSetRow';
 import AdaptiveSuggestionNotice from './AdaptiveSuggestionNotice';
 import ImageLightbox from '@/components/ImageLightbox';
+import { resolveFoodImageSrc } from '@/utils/foodImages';
 import { PlateCalculatorDialog } from '@/components/PlateCalculator/PlateCalculatorDialog';
 import {
   filterValidExerciseImages,
@@ -103,6 +104,8 @@ const WorkoutPlaybackExercisesList = ({
         const exerciseImages = filterValidExerciseImages(
           exercise.images ?? (exercise.image_url ? [exercise.image_url] : [])
         ).map((image) => resolveExerciseImageSrc(image));
+        const machine = exercise.machine ?? null;
+        const machinePhoto = resolveFoodImageSrc(machine?.image_url);
         const toggleLabel = isExpanded
           ? t('common.collapse', 'Collapse')
           : t('common.expand', 'Expand');
@@ -142,17 +145,42 @@ const WorkoutPlaybackExercisesList = ({
                   <h3 className="truncate text-sm font-medium">
                     {exercise.exercise_name}
                   </h3>
-                  {exercise.machine && (
-                    <p
-                      className="truncate text-xs text-muted-foreground"
-                      data-testid="playback-exercise-machine"
-                      title={exercise.machine.notes ?? undefined}
-                    >
-                      {gymMachineTitle(exercise.machine)}
-                      {exercise.machine.notes
-                        ? ` · ${exercise.machine.notes}`
-                        : ''}
-                    </p>
+                  {machine && (
+                    <div className="flex items-center gap-2">
+                      {machinePhoto && (
+                        <button
+                          type="button"
+                          className="shrink-0 overflow-hidden rounded"
+                          data-testid="playback-exercise-machine-photo"
+                          aria-label={t(
+                            'machines.photoOf',
+                            'Photo of {{name}}',
+                            { name: machine.name }
+                          )}
+                          onClick={() =>
+                            setImageViewer({
+                              images: [machinePhoto],
+                              title: gymMachineTitle(machine),
+                            })
+                          }
+                        >
+                          <img
+                            src={machinePhoto}
+                            alt=""
+                            className="h-8 w-8 object-cover"
+                            loading="lazy"
+                          />
+                        </button>
+                      )}
+                      <p
+                        className="truncate text-xs text-muted-foreground"
+                        data-testid="playback-exercise-machine"
+                        title={machine.notes ?? undefined}
+                      >
+                        {gymMachineTitle(machine)}
+                        {machine.notes ? ` · ${machine.notes}` : ''}
+                      </p>
+                    </div>
                   )}
                   <p className="text-[11px] text-muted-foreground">
                     {t(
