@@ -575,6 +575,7 @@ const updateEntrySchema = z
     meal_type_id: uuidSchema
       .optional()
       .describe('New meal type UUID, including custom meal types'),
+    entry_time: optionalEntryTimeSchema,
   })
   .strict()
   .refine((v) => v.entry_id || v.food_name, {

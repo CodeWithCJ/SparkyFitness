@@ -125,6 +125,13 @@ function EpisodeDetail({
               {t(`symptoms.impact.${entry.impact}`, entry.impact)}
             </Badge>
           )}
+          {entry.bristol_type != null && (
+            <Badge variant="outline">
+              {t('symptoms.bristol.label', 'Bristol T{{n}}', {
+                n: entry.bristol_type,
+              })}
+            </Badge>
+          )}
         </div>
 
         {isEpisode && <SeverityChart entry={entry} max={scaleMax(scale)} />}

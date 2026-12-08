@@ -2225,6 +2225,7 @@
       "feetInches": "Feet & Inches (ft/in)",
       "firstDayOfWeek": "Start Day of the Week",
       "joules": "Joules (kJ)",
+      "noLanguageFound": "No language found.",
       "noTimezoneFound": "No timezone found.",
       "chartScaleMode": "Chart Scale Mode",
       "chartScalePoint": "Evenly spaced (every entry gets the same width)",
@@ -2238,6 +2239,8 @@
       "weightTrendEmaSmoother": "Smoother",
       "weightTrendEmaQuicker": "Quicker",
       "weightTrendEmaHint": "Each new weigh-in moves the trend by this share of the way to it. Higher reacts sooner; lower hides more day-to-day noise.",
+      "searchLanguages": "Search languages...",
+      "selectLanguage": "Select language...",
       "searchTimezones": "Search timezones...",
       "selectTimezone": "Select timezone...",
       "standardDrinkUnit": "Standard Drink Unit",
@@ -3188,7 +3191,16 @@
       "title": "Passkeys",
       "unnamed": "Unnamed Passkey",
       "yourPasskeys": "Your Registered Passkeys",
-      "addedOn2": "Added on {{format}}"
+      "addedOn2": "Added on {{format}}",
+      "reauth": {
+        "title": "Sign in again to add a passkey",
+        "description": "For security, adding a passkey needs a sign-in from the last 24 hours.",
+        "password": "Password",
+        "continue": "Continue",
+        "ssoHint": "No password because you sign in with SSO?",
+        "signOut": "Sign out and sign in again",
+        "needsFullSignIn": "Your account uses two-factor sign-in. Sign out and sign in again, then add the passkey."
+      }
     },
     "tabs": {
       "developerIntegrations": "Developer & Integrations",
@@ -3785,6 +3797,27 @@
       "bloodPressure": {
         "description": "Log blood pressure readings and follow the trend in Check-In."
       }
+    },
+    "foodLogging": {
+      "title": "Food logging",
+      "hint": "These save as soon as you change them.",
+      "quantityLabel": "Starting quantity when logging a food",
+      "quantity": {
+        "current": "The serving's size (usually 100 g)",
+        "serving": "The food's labelled serving, when it has one",
+        "lastUsed": "The amount I logged last time",
+        "blank": "Empty, I type the amount"
+      },
+      "displayLabel": "Nutrient totals on the Diary",
+      "display": {
+        "consumed": "Eaten so far",
+        "remaining": "Left for today",
+        "both": "Eaten and left"
+      },
+      "shareFoods": "Share new foods publicly by default",
+      "shareFoodsHint": "The switch on a new food starts on. You can still change it for each food.",
+      "shareExercises": "Share new exercises publicly by default",
+      "shareExercisesHint": "The switch on a new exercise starts on. You can still change it for each exercise."
     }
   },
   "admin": {
@@ -4723,6 +4756,9 @@
       "pausedWeeklyPlan": "Calorie cycling is paused today: a weekly goal plan sets this day.",
       "pausedEarnBack": "Calorie cycling is paused: exercise calories are added back to your goal."
     },
+    "left": "left",
+    "tapToChangeView": "Tap to switch between eaten, left and both",
+    "overTheGoal": "over the goal of {{goal}}{{unit}}",
     "weight": {
       "title": "Weight",
       "empty": "No weight logged yet. Add one in Check-in.",
@@ -6609,6 +6645,7 @@
   },
   "equipment": {
     "title": "Equipment",
+    "subtitle": "Your running shoes, plates and bars, and gym machines.",
     "barbell": "Barbell",
     "dumbbell": "Dumbbell",
     "kettlebells": "Kettlebells",
@@ -6970,7 +7007,8 @@
     "barcodeConflictDescription": "This barcode is already attached to “{{existing}}”. Attach it to “{{current}}” anyway?",
     "notesLabel": "Notes",
     "notesHelp": "Details you want to remember every time you log this — how you order it, or a recipe. Supports markdown.",
-    "notesPlaceholder": "e.g. White rice, double chicken, mild salsa, no beans"
+    "notesPlaceholder": "e.g. White rice, double chicken, mild salsa, no beans",
+    "sharePublicLabel": "Share this food publicly"
   },
   "customMeasurements": {
     "title": "Custom Measurements - {{date}}",
@@ -8218,6 +8256,48 @@
     "fastingZoneBar": {
       "metabolicState": "Metabolic State",
       "hours": "{{start}}-{{end}} hours"
+    },
+    "addPastFast": "Add past fast",
+    "addPastFastTitle": "Add a past fast",
+    "addPastFastDesc": "Log a fast that already happened. It shows up in your history like any other fast.",
+    "addedPastFast": "Past fast added.",
+    "failedToAdd": "Failed to add fast.",
+    "errorEndInFuture": "A past fast cannot end in the future.",
+    "outcomeSection": {
+      "title": "How did it go?",
+      "optional": "(optional)",
+      "outcome": "How it ended",
+      "reason": "Main reason for ending",
+      "secondary": "Also contributed",
+      "difficulty": "How hard was it?",
+      "notRated": "Not rated",
+      "easy": "Easy",
+      "veryHard": "Very hard",
+      "clearRating": "Clear rating",
+      "notes": "Note"
+    },
+    "outcomes": {
+      "completed": "Completed as planned",
+      "ended_early": "Ended early",
+      "extended": "Extended beyond target",
+      "interrupted": "Interrupted accidentally",
+      "manual": "Ended manually, no target"
+    },
+    "reasons": {
+      "target_reached": "Planned meal / target reached",
+      "hunger": "Hunger",
+      "cravings": "Cravings",
+      "social": "Social / family event",
+      "work": "Work / schedule",
+      "travel": "Travel",
+      "exercise": "Exercise / recovery",
+      "felt_unwell": "Felt unwell",
+      "medication": "Medication / medical reason",
+      "consumed_calories": "Accidentally consumed calories",
+      "forgot": "Forgot I was fasting",
+      "chose_to_end": "Chose to end early",
+      "sleep_schedule": "Sleep / shift schedule",
+      "other": "Other"
     }
   },
   "i18n": {
@@ -9322,7 +9402,9 @@
     "settingsSubtitle": "Adapts upcoming sets and exercise suggestions based on your logged session feedback (difficulty, pain flags).",
     "settingsLoadFailed": "Could not load workout coaching settings",
     "settingsSaved": "Settings saved",
-    "settingsSaveFailed": "Could not save workout coaching settings"
+    "settingsSaveFailed": "Could not save workout coaching settings",
+    "variationTitle": "Variation suggestions",
+    "variationSubtitle": "Suggests swapping an exercise you have done in most recent workouts."
   },
   "adaptiveCoaching": {
     "reasons": {
@@ -9446,7 +9528,8 @@
       "update": "Update",
       "saveEpisode": "Save episode",
       "save": "Save",
-      "title": "Log a symptom"
+      "title": "Log a symptom",
+      "when": "When"
     },
     "sections": {
       "where": "Where",
@@ -9757,6 +9840,9 @@
       "eczemaFlare": "Eczema flare",
       "itching": "Itching",
       "fever": "Fever"
+    },
+    "bristol": {
+      "label": "Bristol T{{n}}"
     }
   },
   "trainingConsistency": {
@@ -10330,7 +10416,8 @@
       "sodiumShort": "sodium",
       "saltShort": "salt",
       "sodiumOption": "Sodium (mg)",
-      "saltOption": "Salt (g)"
+      "saltOption": "Salt (g)",
+      "calculateFromMacros": "Calculate from macros"
     },
     "nutrientGrid": {
       "protein": "protein",
@@ -10772,6 +10859,33 @@
     "failedToSave": "Failed to save shoe.",
     "failedToDelete": "Failed to delete shoe.",
     "failedToAssign": "Failed to update the shoe for this run."
+  },
+  "machines": {
+    "title": "Machines",
+    "machine": "Machine",
+    "noMachine": "No machine",
+    "addMachine": "Add machine",
+    "editMachine": "Edit machine",
+    "formDescription": "Save a machine from your gym with its number and your settings, then pick it for an exercise in a workout preset.",
+    "name": "Name",
+    "namePlaceholder": "e.g. Chest press",
+    "label": "Number",
+    "labelPlaceholder": "e.g. R04",
+    "brand": "Brand",
+    "notes": "Settings & notes",
+    "notesPlaceholder": "e.g. Seat 4, back pad 2, low grip",
+    "empty": "No machines yet. Add the machines from your gym with their number and your settings, then pick one for an exercise in a workout preset.",
+    "deleteTitle": "Delete this machine?",
+    "deleteDescription": "Workout presets that use this machine stay as they are; their exercises are just no longer linked to a machine.",
+    "added": "Machine added.",
+    "updated": "Machine updated.",
+    "deleted": "Machine deleted.",
+    "failedToLoad": "Failed to load machines.",
+    "failedToSave": "Failed to save machine.",
+    "failedToDelete": "Failed to delete machine.",
+    "search": "Search machines...",
+    "presets": "Presets",
+    "openMenu": "Open menu"
   },
   "trainingPrograms": {
     "banner": {

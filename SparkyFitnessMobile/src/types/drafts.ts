@@ -70,6 +70,10 @@ export interface WorkoutDraftExercise {
   deloadPercent?: number | null;
   amrapBonusReps?: number | null;
   amrapBonusMultiplier?: number | null;
+  /** Gym machine (#3990), preset forms only. Null = none. */
+  machineId?: string | null;
+  /** The linked machine for display; follows machineId. */
+  machine?: import('@workspace/shared').PresetExerciseMachine | null;
 }
 
 export interface WorkoutDraft {

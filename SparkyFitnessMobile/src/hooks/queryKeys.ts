@@ -126,6 +126,7 @@ export const mealTypesQueryKey = ['mealTypes'] as const;
 
 export const shoesQueryKey = ['shoes'] as const;
 export const plateInventoryQueryKey = ['plateInventory'] as const;
+export const gymMachinesQueryKey = ['gymMachines'] as const;
 export const allergenPreferencesQueryKey = ['allergenPreferences'] as const;
 
 export const goalsQueryKey = (date: string) => ['goals', date] as const;
@@ -424,8 +425,8 @@ export const lastCookedFoodEntryQueryKey = (foodId: string) =>
 export const exerciseDashboardQueryKey = (startDate: string, endDate: string) =>
   ['exerciseDashboard', startDate, endDate] as const;
 
-export const trainingConsistencyQueryKey = () =>
-  ['trainingConsistency'] as const;
+export const trainingConsistencyQueryKey = (modality = 'all') =>
+  ['trainingConsistency', modality] as const;
 
 export const strengthVolumeRootQueryKey = ['strengthVolume'] as const;
 // Keyed on the local day so the card refetches when the week turns over.

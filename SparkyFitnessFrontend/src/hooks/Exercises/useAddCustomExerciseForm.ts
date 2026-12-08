@@ -1,4 +1,5 @@
 import { AUTOMATIC_HEALTH_ACTIVITY_TYPE } from '@/utils/healthActivityType';
+import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/hooks/use-toast';
@@ -81,6 +82,9 @@ export function useAddCustomExerciseForm(
     setNewExerciseImageUrls([]);
   };
 
+  // A new exercise starts shared or private by the person's default (#2435).
+  const { shareExercisesPublic } = useFoodLoggingPreferences();
+
   const handleAddCustomExercise = async () => {
     if (!user) return;
     try {
@@ -98,6 +102,7 @@ export function useAddCustomExerciseForm(
         description: newExerciseDescription,
         user_id: user.id,
         is_custom: true,
+        shared_with_public: shareExercisesPublic,
         source: newExerciseSource,
         force: newExerciseForce,
         level: newExerciseLevel,

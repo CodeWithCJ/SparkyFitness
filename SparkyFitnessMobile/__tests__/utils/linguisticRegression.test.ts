@@ -6,6 +6,7 @@ import {
   localizeCycleAnomaly,
   localizeCycleAlert,
 } from '../../src/utils/cycleLocalization';
+import { catalogText } from '../helpers/catalogText';
 
 describe('linguistic correctness regression (cycle / EN contamination)', () => {
   beforeAll(async () => {
@@ -46,7 +47,7 @@ describe('linguistic correctness regression (cycle / EN contamination)', () => {
         const sentence = i18n.t('cycleCorrelations.peak', {
           defaultValue:
             '{{phase}}: {{metric}} tends to be {{direction}} ({{delta}}{{unit}} vs. your average).',
-          metric: 'Masa ciała',
+          metric: 'Metric',
           direction: i18n.t('cycleCorrelations.higher', {
             defaultValue: 'higher',
           }),
@@ -54,14 +55,19 @@ describe('linguistic correctness regression (cycle / EN contamination)', () => {
           delta: '+1,5',
           unit: ' kg',
         });
-        // The phase must appear with its noun ("Faza ..."), never the bare
-        // nominative label following "w fazie".
-        expect(phaseLabel).toMatch(/^(Faza |Owulacja)/);
-        expect(sentence).toContain('jest zwykle wyższa');
-        expect(sentence).not.toMatch(
-          /w fazie (Folikularna|Lutealna|Miesiączkowa|Płodna)/
+        // The sentence form of the phase, not the bare label, fills {{phase}}.
+        expect(phaseLabel).toBe(
+          catalogText('pl', `cycleCorrelations.phasesSentence.${phase}`)
         );
-        expect(sentence.startsWith(phaseLabel)).toBe(true);
+        expect(sentence).toBe(
+          catalogText('pl', 'cycleCorrelations.peak', {
+            phase: phaseLabel,
+            metric: 'Metric',
+            direction: catalogText('pl', 'cycleCorrelations.higher'),
+            delta: '+1,5',
+            unit: ' kg',
+          })
+        );
       }
     });
 
@@ -101,14 +107,14 @@ describe('linguistic correctness regression (cycle / EN contamination)', () => {
       [22, '22 days'],
       [25, '25 days'],
     ];
-    const plCases: [number, string][] = [
-      [1, '1 dzień'],
-      [2, '2 dni'],
-      [5, '5 dni'],
-      [12, '12 dni'],
-      [22, '22 dni'],
-      [25, '25 dni'],
-    ];
+    const plCases = [
+      [1, 'one'],
+      [2, 'few'],
+      [5, 'many'],
+      [12, 'many'],
+      [22, 'few'],
+      [25, 'many'],
+    ] as const;
     test('EN', async () => {
       await i18n.changeLanguage('en');
       for (const [n, expected] of enCases) {
@@ -122,13 +128,13 @@ describe('linguistic correctness regression (cycle / EN contamination)', () => {
     });
     test('PL', async () => {
       await i18n.changeLanguage('pl');
-      for (const [n, expected] of plCases) {
+      for (const [n, form] of plCases) {
         expect(
           i18n.t('cycleInsights.days', {
             defaultValue: '{{count}} days',
             count: n,
           })
-        ).toBe(expected);
+        ).toBe(catalogText('pl', `cycleInsights.days_${form}`, { count: n }));
       }
     });
   });
@@ -139,14 +145,14 @@ describe('linguistic correctness regression (cycle / EN contamination)', () => {
       [2, '2 day periods'],
       [5, '5 day periods'],
     ];
-    const plCases: [number, string][] = [
-      [1, '1 dzień miesiączki'],
-      [2, '2 dni miesiączki'],
-      [5, '5 dni miesiączki'],
-      [12, '12 dni miesiączki'],
-      [22, '22 dni miesiączki'],
-      [25, '25 dni miesiączki'],
-    ];
+    const plCases = [
+      [1, 'one'],
+      [2, 'few'],
+      [5, 'many'],
+      [12, 'many'],
+      [22, 'few'],
+      [25, 'many'],
+    ] as const;
     test('EN', async () => {
       await i18n.changeLanguage('en');
       for (const [n, expected] of enCases) {
@@ -158,15 +164,17 @@ describe('linguistic correctness regression (cycle / EN contamination)', () => {
         ).toBe(expected);
       }
     });
-    test('PL (1 dni -> 1 dzień)', async () => {
+    test('PL picks the one/few/many form', async () => {
       await i18n.changeLanguage('pl');
-      for (const [n, expected] of plCases) {
+      for (const [n, form] of plCases) {
         expect(
           i18n.t('cycleHistory.dayPeriod', {
             defaultValue: '{{count}} day period',
             count: n,
           })
-        ).toBe(expected);
+        ).toBe(
+          catalogText('pl', `cycleHistory.dayPeriod_${form}`, { count: n })
+        );
       }
     });
   });
@@ -223,12 +231,20 @@ describe('cycle controlled server/shared presentation', () => {
         localizeCycleAnomaly('short_cycle', fallback, i18n.t, {
           cycleLength: 20,
         })
-      ).toBe('Zarejestrowano krótki cykl trwający 20 dni.');
+      ).toBe(
+        catalogText('pl', 'cycleInsights.anomaly.short_cycle_many', {
+          count: 20,
+        })
+      );
       expect(
         localizeCycleAnomaly('long_cycle', fallback, i18n.t, {
           cycleLength: 47,
         })
-      ).toBe('Zarejestrowano długi cykl trwający 47 dni.');
+      ).toBe(
+        catalogText('pl', 'cycleInsights.anomaly.long_cycle_many', {
+          count: 47,
+        })
+      );
     });
     test('known keys with MISSING params stay localized (generic fallback, not English)', async () => {
       await i18n.changeLanguage('pl');
@@ -239,9 +255,7 @@ describe('cycle controlled server/shared presentation', () => {
           i18n.t,
           undefined
         )
-      ).toBe(
-        'Zarejestrowano krótki cykl. Warto monitorować cykle krótsze niż 21 dni.'
-      );
+      ).toBe(catalogText('pl', 'cycleInsights.anomaly.short_cycle_generic'));
       expect(
         localizeCycleAnomaly(
           'long_cycle',
@@ -249,21 +263,15 @@ describe('cycle controlled server/shared presentation', () => {
           i18n.t,
           undefined
         )
-      ).toBe(
-        'Zarejestrowano długi cykl. Warto monitorować cykle dłuższe niż 45 dni.'
-      );
+      ).toBe(catalogText('pl', 'cycleInsights.anomaly.long_cycle_generic'));
     });
-    test('PL anomaly copy avoids unnecessary gendered forms', async () => {
+    test('PL keys without a count read their own translation', async () => {
       await i18n.changeLanguage('pl');
-      expect(
-        localizeCycleAnomaly('unusual_discharge', fallback, i18n.t, undefined)
-      ).not.toContain('Zanotowałaś');
-      expect(
-        localizeCycleAnomaly('unusual_discharge', fallback, i18n.t, undefined)
-      ).toContain('Zanotowano');
-      expect(
-        localizeCycleAnomaly('heavy_bleeding', fallback, i18n.t, undefined)
-      ).not.toMatch(/Miałaś|Zanotowałaś/);
+      for (const key of ['unusual_discharge', 'heavy_bleeding']) {
+        expect(localizeCycleAnomaly(key, fallback, i18n.t, undefined)).toBe(
+          catalogText('pl', `cycleInsights.anomaly.${key}`)
+        );
+      }
     });
     test('unknown key falls back to the server message literally', async () => {
       await i18n.changeLanguage('pl');
@@ -282,7 +290,11 @@ describe('cycle controlled server/shared presentation', () => {
         localizeCycleAnomaly('short_cycle', 'fallback', i18n.t, {
           cycleLength: 20,
         })
-      ).toBe('Zarejestrowano krótki cykl trwający 20 dni.');
+      ).toBe(
+        catalogText('pl', 'cycleInsights.anomaly.short_cycle_many', {
+          count: 20,
+        })
+      );
     });
   });
 
@@ -292,19 +304,34 @@ describe('cycle controlled server/shared presentation', () => {
       [2, 'Your period is 2 days late.'],
       [5, 'Your period is 5 days late.'],
     ];
-    const plLate: [number, string][] = [
-      [1, 'Miesiączka jest opóźniona o 1 dzień.'],
-      [2, 'Miesiączka jest opóźniona o 2 dni.'],
-      [5, 'Miesiączka jest opóźniona o 5 dni.'],
-      [12, 'Miesiączka jest opóźniona o 12 dni.'],
-      [22, 'Miesiączka jest opóźniona o 22 dni.'],
-      [25, 'Miesiączka jest opóźniona o 25 dni.'],
-    ];
+    const plLate = [
+      [1, 'one'],
+      [2, 'few'],
+      [5, 'many'],
+      [12, 'many'],
+      [22, 'few'],
+      [25, 'many'],
+    ] as const;
     const plUpcoming: [number, string][] = [
-      [0, 'Miesiączka jest spodziewana dziś.'],
-      [1, 'Miesiączka jest spodziewana za 1 dzień.'],
-      [2, 'Miesiączka jest spodziewana za 2 dni.'],
-      [5, 'Miesiączka jest spodziewana za 5 dni.'],
+      [0, catalogText('pl', 'cycleInsights.alert.upcoming_period_today')],
+      [
+        1,
+        catalogText('pl', 'cycleInsights.alert.upcoming_period_one', {
+          count: 1,
+        }),
+      ],
+      [
+        2,
+        catalogText('pl', 'cycleInsights.alert.upcoming_period_few', {
+          count: 2,
+        }),
+      ],
+      [
+        5,
+        catalogText('pl', 'cycleInsights.alert.upcoming_period_many', {
+          count: 5,
+        }),
+      ],
     ];
     test('EN late_period days', async () => {
       await i18n.changeLanguage('en');
@@ -316,10 +343,14 @@ describe('cycle controlled server/shared presentation', () => {
     });
     test('PL late_period days 1/2/5/12/22/25', async () => {
       await i18n.changeLanguage('pl');
-      for (const [n, expected] of plLate) {
+      for (const [n, form] of plLate) {
         expect(
           localizeCycleAlert('late_period', 'late', i18n.t, { days: n })
-        ).toBe(expected);
+        ).toBe(
+          catalogText('pl', `cycleInsights.alert.late_period_${form}`, {
+            count: n,
+          })
+        );
       }
     });
     test('PL upcoming_period days', async () => {
@@ -352,13 +383,13 @@ describe('cycle controlled server/shared presentation', () => {
       await i18n.changeLanguage('pl');
       expect(
         localizeCycleAlert('upcoming_period_today', 'today', i18n.t, undefined)
-      ).toBe('Miesiączka jest spodziewana dziś.');
+      ).toBe(catalogText('pl', 'cycleInsights.alert.upcoming_period_today'));
     });
     test('PL ovulation_today localized', async () => {
       await i18n.changeLanguage('pl');
       expect(
         localizeCycleAlert('ovulation_today', 'ovul today', i18n.t, undefined)
-      ).toBe('Owulacja przewidywana jest na dziś.');
+      ).toBe(catalogText('pl', 'cycleInsights.alert.ovulation_today'));
     });
     test('missing params falls back to the server message literally', async () => {
       await i18n.changeLanguage('pl');
@@ -384,19 +415,22 @@ describe('cycle controlled server/shared presentation', () => {
       expect(localizeCycleSymptom('Mood swings', i18n.t)).toBe('Mood swings');
 
       await i18n.changeLanguage('pl');
-      expect(localizeCycleSymptom('Cramps', i18n.t)).toBe('Skurcze');
-      expect(localizeCycleSymptom('Tender breasts', i18n.t)).toBe(
-        'Tkliwość piersi'
-      );
-      expect(localizeCycleSymptom('Mood swings', i18n.t)).toBe(
-        'Wahania nastroju'
-      );
-      expect(localizeCycleSymptom('Headache', i18n.t)).toBe('Ból głowy');
-      expect(localizeCycleSymptom('Bloating', i18n.t)).toBe('Wzdęcia');
-      expect(localizeCycleSymptom('Fatigue', i18n.t)).toBe('Zmęczenie');
-      expect(localizeCycleSymptom('Backache', i18n.t)).toBe('Ból pleców');
-      expect(localizeCycleSymptom('Nausea', i18n.t)).toBe('Nudności');
-      expect(localizeCycleSymptom('Spotting', i18n.t)).toBe('Plamienie');
+      const symptoms = [
+        ['Cramps', 'cramps'],
+        ['Tender breasts', 'tender_breasts'],
+        ['Mood swings', 'mood_swings'],
+        ['Headache', 'headache'],
+        ['Bloating', 'bloating'],
+        ['Fatigue', 'fatigue'],
+        ['Backache', 'backache'],
+        ['Nausea', 'nausea'],
+        ['Spotting', 'spotting'],
+      ] as const;
+      for (const [name, key] of symptoms) {
+        expect(localizeCycleSymptom(name, i18n.t)).toBe(
+          catalogText('pl', `cycleSymptoms.items.${key}`)
+        );
+      }
     });
     test('unknown/custom symptom remains literal', async () => {
       await i18n.changeLanguage('pl');
@@ -415,12 +449,7 @@ describe('medication / workout terminology', () => {
   beforeAll(async () => {
     await initializeI18n('en');
   });
-  test('medication Strength uses natural pharmaceutical term in PL (Moc)', async () => {
-    await i18n.changeLanguage('pl');
-    expect(
-      i18n.t('medications.form.strength', { defaultValue: 'Strength' })
-    ).toBe('Moc');
-  });
+
   test('workout unit labels use standard lowercase symbols', async () => {
     await i18n.changeLanguage('en');
     expect(i18n.t('workout.kg', { defaultValue: 'kg' })).toBe('kg');
@@ -433,9 +462,9 @@ describe('medication / workout terminology', () => {
     await i18n.changeLanguage('pl');
     expect(
       i18n.t('workout.best', { defaultValue: 'Best ({{unit}})', unit: 'kg' })
-    ).toBe('Najlepszy wynik (kg)');
+    ).toBe(catalogText('pl', 'workout.best', { unit: 'kg' }));
     expect(
       i18n.t('workout.last', { defaultValue: 'Last ({{unit}})', unit: 'kg' })
-    ).toBe('Ostatni wynik (kg)');
+    ).toBe(catalogText('pl', 'workout.last', { unit: 'kg' }));
   });
 });

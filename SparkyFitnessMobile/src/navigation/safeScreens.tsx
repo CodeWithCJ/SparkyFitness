@@ -82,6 +82,8 @@ import EquipmentScreen from '../screens/EquipmentScreen';
 import ShoesScreen from '../screens/ShoesScreen';
 import ShoeFormScreen from '../screens/ShoeFormScreen';
 import PlateInventoryScreen from '../screens/PlateInventoryScreen';
+import MachinesScreen from '../screens/MachinesScreen';
+import MachineFormScreen from '../screens/MachineFormScreen';
 import AiSettingsScreen from '../screens/AiSettingsScreen';
 import FoodSettingsScreen from '../screens/FoodSettingsScreen';
 import CustomNutrientsScreen from '../screens/CustomNutrientsScreen';
@@ -268,6 +270,8 @@ export const SafeEquipment = withErrorBoundary(EquipmentScreen, 'Equipment', { c
 export const SafeShoes = withErrorBoundary(ShoesScreen, 'Shoes', { canGoBack: true });
 export const SafeShoeForm = withErrorBoundary(ShoeFormScreen, 'ShoeForm', { canGoBack: true });
 export const SafePlateInventory = withErrorBoundary(PlateInventoryScreen, 'PlateInventory', { canGoBack: true });
+export const SafeMachines = withErrorBoundary(MachinesScreen, 'Machines', { canGoBack: true });
+export const SafeMachineForm = withErrorBoundary(MachineFormScreen, 'MachineForm', { canGoBack: true });
 export const SafeAiSettings = withErrorBoundary(AiSettingsScreen, 'AiSettings', { canGoBack: true });
 export const SafeFoodSettings = withErrorBoundary(FoodSettingsScreen, 'FoodSettings', { canGoBack: true });
 export const SafeCustomNutrients = withErrorBoundary(CustomNutrientsScreen, 'CustomNutrients', { canGoBack: true });

@@ -119,6 +119,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `exercise_entry_activity_details` | Heart rate, distance, activity data |
 | `shoes` | Running-shoe inventory with retirement mileage; linked from `exercise_entries.shoe_id` |
 | `plate_inventories` | Bars and plates a person owns, for the plate calculator (one row per user) |
+| `gym_machines` | Gym machines with number and settings; linked from `workout_preset_exercises.machine_id` |
 | `action_tags` | NFC tags: a random tag code plus the saved action a tap runs (owner-only) |
 | `exercise_entry_laps` | Lap split intervals for workouts |
 | `exercise_entry_hr_zones` | Heart-rate time-in-zone splits per workout |
@@ -153,7 +154,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 ### Fasting, Mood, Medications, & Symptoms (Tier 1/3: Owner-Only or Delegate-Write)
 | Table | Purpose |
 |-------|---------|
-| `fasting_logs` | Fasting timeline logs (start/end fast) |
+| `fasting_logs` | Fasting timeline logs (start/end fast, plus optional outcome, reasons, difficulty and note) |
 | `user_fasting_preferences` | Intermittent fasting targets, auto-calculation config, and alert timing |
 | `mood_entries` | Logged mood check-ins, several per day: optional mood, energy and focus ratings, tags and journal notes, with a timestamp and a `source` (`manual`, `garmin` or `import`) |
 | `mindfulness_sessions` | Logged mindfulness, meditation, and breathwork sessions |

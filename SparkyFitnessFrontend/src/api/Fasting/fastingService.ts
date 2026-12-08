@@ -1,4 +1,5 @@
 import { api } from '@/api/api';
+import type { FastingOutcomeFields } from '@workspace/shared';
 import { FastingLog } from '@/types/fasting';
 
 interface FastingStats {
@@ -27,7 +28,8 @@ export const endFast = async (
   startTime: Date,
   endTime: Date,
   weight?: number,
-  mood?: { value: number; notes: string }
+  mood?: { value: number; notes: string },
+  outcome?: FastingOutcomeFields
 ): Promise<FastingLog> => {
   const response = await api.post('/fasting/end', {
     body: {
@@ -36,6 +38,25 @@ export const endFast = async (
       end_time: endTime.toISOString(),
       weight,
       mood,
+      ...outcome,
+    },
+  });
+  return response;
+};
+
+/** Adds a fast that already happened (#2502). */
+export const addManualFast = async (
+  startTime: Date,
+  endTime: Date,
+  fastingType: string,
+  outcome?: FastingOutcomeFields
+): Promise<FastingLog> => {
+  const response = await api.post('/fasting/manual', {
+    body: {
+      start_time: startTime.toISOString(),
+      end_time: endTime.toISOString(),
+      fasting_type: fastingType,
+      ...outcome,
     },
   });
   return response;

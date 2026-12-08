@@ -5,6 +5,7 @@ import {
   DEFAULT_DROP_SET_COUNT,
   DEFAULT_DROP_SET_PERCENT,
   findDropSetBaseIndex,
+  gymMachineTitle,
   usesBarbell,
 } from '@workspace/shared';
 import type { WeightUnit } from '@/contexts/PreferencesContext';
@@ -44,6 +45,8 @@ interface WorkoutPlaybackExercisesListProps {
   onReplaceExercise?: (exerciseIndex: number) => void;
   /** "Use my usual" / "Use the adjusted suggestion" (#1560). */
   onAdaptiveDeclined?: (exerciseIndex: number, declined: boolean) => void;
+  /** False hides a stored "try a variation?" prompt (the setting was turned off). */
+  variationSuggestionsOn?: boolean;
   weightUnit: WeightUnit;
 }
 
@@ -61,6 +64,7 @@ const WorkoutPlaybackExercisesList = ({
   onAddDropSets,
   onReplaceExercise,
   onAdaptiveDeclined,
+  variationSuggestionsOn = true,
   weightUnit,
 }: WorkoutPlaybackExercisesListProps) => {
   const { t } = useTranslation();
@@ -138,6 +142,18 @@ const WorkoutPlaybackExercisesList = ({
                   <h3 className="truncate text-sm font-medium">
                     {exercise.exercise_name}
                   </h3>
+                  {exercise.machine && (
+                    <p
+                      className="truncate text-xs text-muted-foreground"
+                      data-testid="playback-exercise-machine"
+                      title={exercise.machine.notes ?? undefined}
+                    >
+                      {gymMachineTitle(exercise.machine)}
+                      {exercise.machine.notes
+                        ? ` · ${exercise.machine.notes}`
+                        : ''}
+                    </p>
+                  )}
                   <p className="text-[11px] text-muted-foreground">
                     {t(
                       'exercise.workoutPlaybackPage.sets',
@@ -192,11 +208,15 @@ const WorkoutPlaybackExercisesList = ({
                 </button>
               </div>
             </CardHeader>
-            {(exercise.adaptive || exercise.suggest_variation) && (
+            {(exercise.adaptive ||
+              (exercise.suggest_variation && variationSuggestionsOn)) && (
               <div className="px-3 pb-2">
                 <AdaptiveSuggestionNotice
                   adaptive={exercise.adaptive ?? null}
-                  suggestVariation={exercise.suggest_variation === true}
+                  suggestVariation={
+                    exercise.suggest_variation === true &&
+                    variationSuggestionsOn
+                  }
                   onDeclinedChange={
                     onAdaptiveDeclined
                       ? (declined) =>

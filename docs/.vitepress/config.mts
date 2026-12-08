@@ -190,6 +190,7 @@ export default defineConfig({
             { text: 'Zone 2 Research Notes', link: '/features/exercises/zone-2-research' },
             { text: 'Heart Rate Zones', link: '/features/exercises/heart-rate-zones' },
             { text: 'Shoe Inventory', link: '/features/exercises/shoe-inventory' },
+            { text: 'Gym Machines', link: '/features/exercises/gym-machines' },
             { text: 'Plate Calculator', link: '/features/exercises/plate-calculator' },
             { text: 'Route Generation', link: '/features/exercises/route-generation' },
             { text: 'Following a Route on Apple Watch', link: '/features/exercises/route-following-on-watch' },

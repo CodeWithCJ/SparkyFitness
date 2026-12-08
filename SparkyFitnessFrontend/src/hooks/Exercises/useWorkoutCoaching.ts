@@ -5,7 +5,7 @@ import {
   EMPTY_WORKOUT_FEEDBACK_DRAFT,
   workoutFeedbackDraftFromResponse,
   workoutFeedbackRequestFromDraft,
-  type WorkoutCoachingSettings,
+  type WorkoutCoachingSettingsUpdate,
   type WorkoutFeedbackDraft,
 } from '@workspace/shared';
 import {
@@ -139,7 +139,7 @@ export const useUpdateWorkoutCoachingSettings = () => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (settings: WorkoutCoachingSettings) =>
+    mutationFn: (settings: WorkoutCoachingSettingsUpdate) =>
       saveWorkoutCoachingSettings(settings),
     onSuccess: (saved) => {
       queryClient.setQueryData(workoutCoachingKeys.settings(), saved);
@@ -163,3 +163,6 @@ export const useUpdateWorkoutCoachingSettings = () => {
  * stats fetch it sits beside).
  */
 export const fetchWorkoutCoachingSignals = getWorkoutCoachingSignals;
+
+/** The coaching settings for the load pass, which runs outside React Query. */
+export const fetchWorkoutCoachingSettings = getWorkoutCoachingSettings;

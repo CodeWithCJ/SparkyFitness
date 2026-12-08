@@ -10,6 +10,24 @@ import '@testing-library/jest-dom';
 import FoodUnitSelector from '@/components/FoodUnitSelector';
 import type { Food, FoodVariant } from '@/types/food';
 
+let mockQuantityMode: 'current' | 'serving' | 'last_used' | 'blank' = 'current';
+let mockLastPortion:
+  { quantity: number; unit: string; variant_id: string | null } | undefined;
+jest.mock('@/hooks/Settings/useFoodLoggingPreferences', () => ({
+  useFoodLoggingPreferences: () => ({
+    quantityMode: mockQuantityMode,
+    nutrientDisplayMode: 'consumed',
+    shareFoodsPublic: false,
+    shareExercisesPublic: false,
+    setQuantityMode: jest.fn(),
+    setNutrientDisplayMode: jest.fn(),
+    setShareFoodsPublic: jest.fn(),
+    setShareExercisesPublic: jest.fn(),
+  }),
+}));
+jest.mock('@/hooks/Foods/useLastLoggedPortion', () => ({
+  useLastLoggedPortion: () => ({ data: mockLastPortion }),
+}));
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
@@ -173,7 +191,7 @@ describe('FoodUnitSelector', () => {
     food: Food,
     props?: Partial<React.ComponentProps<typeof FoodUnitSelector>>
   ) => {
-    render(
+    const utils = render(
       <FoodUnitSelector
         food={food}
         open={true}
@@ -189,10 +207,216 @@ describe('FoodUnitSelector', () => {
         screen.getByRole('button', { name: /^tsp$/i })
       ).toBeInTheDocument();
     });
+    return utils;
   };
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockQuantityMode = 'current';
+    mockLastPortion = undefined;
+  });
+
+  describe('starting quantity (#3929)', () => {
+    const food = () =>
+      createFood(
+        createVariant({
+          id: 'default-variant',
+          serving_size: 100,
+          serving_unit: 'g',
+        })
+      );
+
+    it('starts from the serving size by default', async () => {
+      mockFetchQuery.mockResolvedValue([]);
+      await renderSelector(food());
+
+      expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('100');
+    });
+
+    it('starts empty when the person asked to type the amount', async () => {
+      mockQuantityMode = 'blank';
+      mockFetchQuery.mockResolvedValue([]);
+      await renderSelector(food());
+
+      expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('');
+    });
+
+    it('keeps Add disabled until an amount is typed in the empty mode', async () => {
+      mockQuantityMode = 'blank';
+      mockFetchQuery.mockResolvedValue([]);
+      await renderSelector(food());
+
+      const add = screen.getByRole('button', { name: /Add to Meal/i });
+      expect(add).toBeDisabled();
+      fireEvent.change(screen.getByLabelText(/^Quantity$/i), {
+        target: { value: '25' },
+      });
+      expect(add).toBeEnabled();
+    });
+
+    it('does not replace an amount typed before the last amount arrives', async () => {
+      mockQuantityMode = 'last_used';
+      mockFetchQuery.mockResolvedValue([]);
+      const sameFood = food();
+      const { rerender } = await renderSelector(sameFood);
+      fireEvent.change(screen.getByLabelText(/^Quantity$/i), {
+        target: { value: '25' },
+      });
+      mockLastPortion = {
+        quantity: 42,
+        unit: 'g',
+        variant_id: 'default-variant',
+      };
+      rerender(
+        <FoodUnitSelector
+          food={sameFood}
+          open={true}
+          onOpenChange={jest.fn()}
+          onSelect={jest.fn()}
+        />
+      );
+      expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('25');
+    });
+
+    it('keeps a typed amount when the preference arrives afterwards', async () => {
+      mockFetchQuery.mockResolvedValue([]);
+      const sameFood = food();
+      const { rerender } = await renderSelector(sameFood);
+      fireEvent.change(screen.getByLabelText(/^Quantity$/i), {
+        target: { value: '25' },
+      });
+      mockQuantityMode = 'blank';
+      rerender(
+        <FoodUnitSelector
+          food={sameFood}
+          open={true}
+          onOpenChange={jest.fn()}
+          onSelect={jest.fn()}
+        />
+      );
+      await waitFor(() =>
+        expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('25')
+      );
+    });
+
+    it('keeps the selected unit listed when a variant reload fails', async () => {
+      mockFetchQuery.mockResolvedValue([
+        createVariant({ id: 'slice', serving_size: 1, serving_unit: 'slice' }),
+      ]);
+      const props = {
+        open: true,
+        onOpenChange: jest.fn(),
+        onSelect: jest.fn(),
+        initialVariantId: 'slice',
+      };
+      const { rerender } = await renderSelector(food(), props);
+      fireEvent.change(screen.getByLabelText(/^Quantity$/i), {
+        target: { value: '2' },
+      });
+
+      mockFetchQuery.mockRejectedValue(new Error('offline'));
+      rerender(<FoodUnitSelector food={food()} {...props} />);
+      await waitFor(() => expect(mockFetchQuery).toHaveBeenCalledTimes(2));
+
+      expect(
+        await screen.findByRole('button', { name: /^1 slice/i })
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /^tsp$/i }));
+      expect(screen.getByLabelText(/1 tsp = \? slice/i)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /^1 slice/i }));
+      expect(
+        screen.queryByLabelText(/1 tsp = \? slice/i)
+      ).not.toBeInTheDocument();
+      expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('1');
+    });
+
+    it('keeps a conversion being typed when the serving preference arrives', async () => {
+      mockFetchQuery.mockResolvedValue([]);
+      const sameFood = food();
+      const { rerender } = await renderSelector(sameFood);
+      fireEvent.click(screen.getByRole('button', { name: /^tsp$/i }));
+      fireEvent.change(screen.getByLabelText(/^Quantity$/i), {
+        target: { value: '3' },
+      });
+      fireEvent.change(screen.getByLabelText(/1 tsp = \? g/i), {
+        target: { value: '4' },
+      });
+
+      mockQuantityMode = 'serving';
+      rerender(
+        <FoodUnitSelector
+          food={sameFood}
+          open={true}
+          onOpenChange={jest.fn()}
+          onSelect={jest.fn()}
+        />
+      );
+      await waitFor(() => expect(mockFetchQuery).toHaveBeenCalledTimes(2));
+
+      await waitFor(() => {
+        expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('3');
+        expect(screen.getByLabelText(/1 tsp = \? g/i)).toHaveValue(4);
+      });
+    });
+
+    it('keeps the unit of a typed amount when the serving preference arrives', async () => {
+      mockFetchQuery.mockResolvedValue([
+        createVariant({
+          id: 'slice',
+          serving_size: 1,
+          serving_unit: 'slice',
+          serving_description: 'One slice',
+        }),
+      ]);
+      const sameFood = food();
+      const onSelect = jest.fn();
+      const { rerender } = await renderSelector(sameFood, { onSelect });
+      fireEvent.change(screen.getByLabelText(/^Quantity$/i), {
+        target: { value: '25' },
+      });
+      mockQuantityMode = 'serving';
+      rerender(
+        <FoodUnitSelector
+          food={sameFood}
+          open={true}
+          onOpenChange={jest.fn()}
+          onSelect={onSelect}
+        />
+      );
+      await waitFor(() =>
+        expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('25')
+      );
+      fireEvent.click(screen.getByRole('button', { name: /Add to Meal/i }));
+      await waitFor(() => expect(onSelect).toHaveBeenCalled());
+      // The 25 was typed in grams and is still grams.
+      expect(onSelect.mock.calls[0]![2]).toBe('g');
+      expect(onSelect.mock.calls[0]![1]).toBe(25);
+    });
+
+    it('starts from the amount logged last time', async () => {
+      mockQuantityMode = 'last_used';
+      mockLastPortion = {
+        quantity: 42,
+        unit: 'g',
+        variant_id: 'default-variant',
+      };
+      mockFetchQuery.mockResolvedValue([]);
+      await renderSelector(food());
+
+      await waitFor(() =>
+        expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('42')
+      );
+    });
+
+    it('keeps an entry being edited at its own amount, whatever the default', async () => {
+      mockQuantityMode = 'blank';
+      mockFetchQuery.mockResolvedValue([]);
+      await renderSelector(food(), { initialQuantity: 250 });
+
+      expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('250');
+    });
   });
 
   it('preserves an edited recipe amount across gram variants and converts that amount to kg', async () => {

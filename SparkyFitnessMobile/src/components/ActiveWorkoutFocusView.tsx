@@ -51,6 +51,7 @@ import FocusSupersetPage, {
 } from './FocusSupersetPage';
 import FocusPlateStrip from './FocusPlateStrip';
 import WorkoutNotesField from './WorkoutNotesField';
+import ExerciseMachineLine from './ExerciseMachineLine';
 import type { AnchorRect } from './AnchoredMenu';
 import Icon from './Icon';
 import ProgressionHintBanner from './ProgressionHintBanner';
@@ -275,6 +276,10 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
     '--color-heart-rate',
   ]) as [string, string, string, string];
   const plannedSetValues = useActiveWorkoutStore((s) => s.plannedSetValues);
+  // The preset's machine and settings (#3990), captured when the workout started.
+  const liveConfig = useActiveWorkoutStore(
+    (s) => s.exerciseConfigs[String(exercise.id)]
+  );
 
   const snapshot = exercise.exercise_snapshot;
   const name =
@@ -515,6 +520,11 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
     <View className="min-w-0 flex-row items-center gap-2">
       <View className="min-w-0 flex-1 gap-0.5">
         {nameText}
+        <ExerciseMachineLine
+          machine={liveConfig?.machine}
+          equipmentBrand={liveConfig?.equipment_brand}
+          testID="focus-exercise-machine"
+        />
         {bestChip}
       </View>
       <View className="shrink-0 flex-row items-center gap-2">

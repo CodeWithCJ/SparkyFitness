@@ -172,6 +172,12 @@ export default function SymptomLogForm({
     editing?.started_at ?? defaultStart
   );
   const [showPicker, setShowPicker] = useState(Boolean(editing?.started_at));
+  // The exact moment of a quick log (#3705). Null keeps the default: now on
+  // today, midday on another day. An edit starts from the stored moment so
+  // saving a note never moves the entry.
+  const [loggedAt, setLoggedAt] = useState<string | null>(
+    editing && !editing.started_at ? (editing.logged_at ?? null) : null
+  );
   const [ongoing, setOngoing] = useState(editing ? !editing.ended_at : true);
   const [endedAt, setEndedAt] = useState<string>(
     editing?.ended_at ?? new Date().toISOString()
@@ -304,6 +310,11 @@ export default function SymptomLogForm({
       selectedDate,
       today,
       isEdit,
+      loggedAt,
+      keepEntryDate:
+        editing && loggedAt && loggedAt === editing.logged_at
+          ? editing.entry_date
+          : null,
     });
 
   const handleSave = async () => {
@@ -336,6 +347,7 @@ export default function SymptomLogForm({
       }
       setSavedId(null);
       if (!isEdit) {
+        setLoggedAt(null);
         setNotes('');
         setTriggers([]);
         setLocations([]);
@@ -439,6 +451,35 @@ export default function SymptomLogForm({
     </div>
   );
 
+  const quickWhen = (
+    <div className="flex flex-col gap-2">
+      <Label id="symptom-when-label">{t('symptoms.form.when', 'When')}</Label>
+      <div className="flex flex-wrap items-center gap-2">
+        <DateTimeInput
+          id="symptom-when"
+          aria-labelledby="symptom-when-label"
+          value={toDatetimeLocal(loggedAt ?? defaultStart)}
+          onChange={(value) => {
+            const iso = fromDatetimeLocal(value);
+            if (iso) setLoggedAt(iso);
+          }}
+          className="w-full max-w-xs"
+        />
+        {loggedAt && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-8 rounded-full px-3 text-xs"
+            onClick={() => setLoggedAt(new Date().toISOString())}
+          >
+            {t('symptoms.form.now', 'Now')}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+
   const form = (
     <div className="flex flex-col gap-4">
       <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
@@ -538,6 +579,7 @@ export default function SymptomLogForm({
       )}
 
       {choice.sections.timing && mode === 'episode' && startChips}
+      {mode === 'quick' && quickWhen}
 
       {choice.sections.severity && (
         <SeverityControl
