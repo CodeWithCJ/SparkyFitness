@@ -191,30 +191,42 @@ export async function setGymMachineImage(
 } | null> {
   const client = await getClient(userId, authenticatedUserId);
   try {
-    // One statement reads the old photo (locking the row) and writes the new
-    // one, so two saves at the same moment can't both see the same old photo
-    // and leave a file behind that nothing deletes.
-    const updated = await client.query(
+    // One statement reads the old photo (locking the row), writes the new one
+    // and returns the machine. So two saves at the same moment can't both see
+    // the same old photo and leave a file nothing deletes, and nothing can
+    // fail between the write and the answer, which would leave the caller not
+    // knowing whether the new photo was saved.
+    const result = await client.query(
       `WITH previous AS (
          SELECT image_url FROM gym_machines
           WHERE id = $1 AND user_id = $2
             FOR UPDATE
+       ),
+       updated AS (
+         UPDATE gym_machines gm SET
+           image_url = $3,
+           updated_by_user_id = $4,
+           updated_at = NOW()
+         FROM previous
+         WHERE gm.id = $1 AND gm.user_id = $2
+         RETURNING gm.id, gm.user_id, gm.name, gm.label, gm.brand, gm.notes,
+           gm.image_url, gm.created_at, gm.updated_at,
+           previous.image_url AS previous_image_url
        )
-       UPDATE gym_machines gm SET
-         image_url = $3,
-         updated_by_user_id = $4,
-         updated_at = NOW()
-       FROM previous
-       WHERE gm.id = $1 AND gm.user_id = $2
-       RETURNING previous.image_url AS previous_image_url`,
+       SELECT updated.*,
+         (
+           SELECT COUNT(DISTINCT wpe.workout_preset_id)
+           FROM workout_preset_exercises wpe
+           WHERE wpe.machine_id = updated.id
+         ) AS preset_count
+       FROM updated`,
       [machineId, userId, imageUrl, authenticatedUserId ?? userId]
     );
-    if (updated.rowCount === 0) return null;
-    const machine = await fetchMachineWithClient(client, userId, machineId);
-    if (!machine) return null;
+    const row = result.rows[0];
+    if (!row) return null;
     return {
-      machine,
-      previousImageUrl: textOrNull(updated.rows[0].previous_image_url),
+      machine: mapRow(row),
+      previousImageUrl: textOrNull(row.previous_image_url),
     };
   } finally {
     client.release();

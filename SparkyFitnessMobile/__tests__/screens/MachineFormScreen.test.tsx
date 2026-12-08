@@ -1,6 +1,7 @@
 import React from 'react';
 import { Alert } from 'react-native';
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -79,11 +80,13 @@ const machine = {
   preset_count: 0,
 } as GymMachineResponse;
 
+const mockGoBack = jest.fn();
+
 const renderScreen = (machineId?: string) =>
   render(
     <MachineFormScreen
       {...({
-        navigation: { goBack: jest.fn() },
+        navigation: { goBack: mockGoBack },
         route: { params: { machineId } },
       } as unknown as RootStackScreenProps<'MachineForm'>)}
     />
@@ -147,6 +150,32 @@ describe('MachineFormScreen (#3990)', () => {
         },
       })
     );
+  });
+
+  it('leaves the screen once the machine is saved', async () => {
+    renderScreen();
+    fireEvent.changeText(screen.getByLabelText('Name'), 'Leg press');
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() => expect(mockGoBack).toHaveBeenCalledTimes(1));
+  });
+
+  it('does not leave the screen a second time when Back was pressed while saving', async () => {
+    let finishSave: (value: { id: string }) => void = () => {};
+    mockCreate.mockReturnValue(
+      new Promise((resolve) => {
+        finishSave = resolve;
+      })
+    );
+    const { unmount } = renderScreen();
+    fireEvent.changeText(screen.getByLabelText('Name'), 'Leg press');
+    fireEvent.press(screen.getByText('Save'));
+    // The person pressed Back: the form is gone before the save finished.
+    unmount();
+    await act(async () => {
+      finishSave({ id: 'machine-new' });
+    });
+    expect(mockCreate).toHaveBeenCalled();
+    expect(mockGoBack).not.toHaveBeenCalled();
   });
 
   it('uploads a picked photo once the new machine is saved', async () => {

@@ -117,20 +117,17 @@ describe('gymMachineRepository', () => {
     await expect(deleteGymMachine('user-1', 'machine-1')).resolves.toBe(false);
   });
 
-  it('sets a photo and hands back the one it replaced', async () => {
-    query
-      .mockResolvedValueOnce({
-        rows: [
-          { previous_image_url: '/uploads/gym_machines/machine-1/old.png' },
-        ],
-        rowCount: 1,
-      })
-      .mockResolvedValueOnce({
-        rows: [
-          { ...row, image_url: '/uploads/gym_machines/machine-1/new.png' },
-        ],
-        rowCount: 1,
-      });
+  it('sets a photo and hands back the machine and the photo it replaced', async () => {
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          ...row,
+          image_url: '/uploads/gym_machines/machine-1/new.png',
+          previous_image_url: '/uploads/gym_machines/machine-1/old.png',
+        },
+      ],
+      rowCount: 1,
+    });
     const result = await setGymMachineImage(
       'user-1',
       'machine-1',
@@ -143,7 +140,10 @@ describe('gymMachineRepository', () => {
     expect(result?.machine.image_url).toBe(
       '/uploads/gym_machines/machine-1/new.png'
     );
-    // The old photo is read and the new one written in one statement.
+    expect(result?.machine.preset_count).toBe(2);
+    // Read of the old photo, write and answer are one statement: nothing can
+    // fail between the write and the answer.
+    expect(query).toHaveBeenCalledTimes(1);
     expect(query.mock.calls[0][0]).toContain('FOR UPDATE');
     expect(query.mock.calls[0][1]).toEqual([
       'machine-1',
@@ -155,12 +155,10 @@ describe('gymMachineRepository', () => {
   });
 
   it('has no previous photo to hand back for a machine without one', async () => {
-    query
-      .mockResolvedValueOnce({
-        rows: [{ previous_image_url: null }],
-        rowCount: 1,
-      })
-      .mockResolvedValueOnce({ rows: [row], rowCount: 1 });
+    query.mockResolvedValueOnce({
+      rows: [{ ...row, previous_image_url: null }],
+      rowCount: 1,
+    });
     const result = await setGymMachineImage('user-1', 'machine-1', null);
     expect(result?.previousImageUrl).toBeNull();
   });

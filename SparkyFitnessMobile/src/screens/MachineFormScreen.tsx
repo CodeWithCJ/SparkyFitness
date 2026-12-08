@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -50,6 +50,16 @@ const MachineForm: React.FC<{
     setImageMutation,
     removeImageMutation,
   } = useGymMachineMutations();
+
+  // handleSave goes on after Back is pressed; it must not leave the screen a
+  // second time (that would pop the Machines list too).
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const [name, setName] = useState(machine?.name ?? '');
   const [label, setLabel] = useState(machine?.label ?? '');
@@ -122,7 +132,7 @@ const MachineForm: React.FC<{
         text2: t('common.tryAgain', { defaultValue: 'Please try again.' }),
       });
     }
-    onDone();
+    if (mountedRef.current) onDone();
   };
 
   const handleDelete = () => {

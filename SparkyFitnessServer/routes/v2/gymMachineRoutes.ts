@@ -4,6 +4,8 @@ import {
   createGymMachineBodySchema,
   updateGymMachineBodySchema,
 } from '@workspace/shared';
+import { log } from '../../config/logging.js';
+import { describeError } from '../../utils/errors.js';
 import { authenticate } from '../../middleware/authMiddleware.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
@@ -32,6 +34,30 @@ router.use(onBehalfOfMiddleware);
 router.use(checkPermissionMiddleware('diary'));
 
 const machineIdSchema = z.string().uuid();
+
+/**
+ * Removes photo files that are no longer used. Best effort: by the time this
+ * runs the database already says what the machine's photo is, so a failure
+ * here must neither turn a saved change into an error nor go on to delete a
+ * photo that is in use.
+ */
+async function removeUnusedPhotos(
+  previous: (string | null)[],
+  kept: (string | null)[],
+  machineId: string
+): Promise<void> {
+  try {
+    await removeOrphanedImages(previous, kept, {
+      domain: 'gym_machines',
+      entityId: machineId,
+    });
+  } catch (error) {
+    log(
+      'warn',
+      `Could not remove unused gym machine photo files: ${describeError(error)}`
+    );
+  }
+}
 
 /** An id that is not a UUID can't name a machine: answer 404, not a database error. */
 function parseMachineId(value: unknown): string | null {
@@ -318,6 +344,9 @@ router.delete('/:id', async (req, res, next) => {
 router.post('/:id/image', uploadSingleImage, async (req, res, next) => {
   const machineId = parseMachineId(req.params.id);
   let uploadedPaths: string[] = [];
+  // Set once the new photo is saved on the machine. From then on its file
+  // must stay, whatever else goes wrong.
+  let photoSaved = false;
   try {
     const authenticatedUserId = req.authenticatedUserId || req.userId;
     if (!machineId) {
@@ -351,19 +380,15 @@ router.post('/:id/image', uploadSingleImage, async (req, res, next) => {
       await removeEntityImageDir('gym_machines', machineId);
       return res.status(404).json({ error: 'Machine not found' });
     }
+    photoSaved = true;
     // Replacing the photo must not leave the old file on disk.
-    await removeOrphanedImages([result.previousImageUrl], [newImage], {
-      domain: 'gym_machines',
-      entityId: machineId,
-    });
+    await removeUnusedPhotos([result.previousImageUrl], [newImage], machineId);
     res.json(result.machine);
   } catch (error) {
-    // The files are already out of staging, so only this handler can remove them.
-    if (machineId && uploadedPaths.length > 0) {
-      await removeOrphanedImages(uploadedPaths, [], {
-        domain: 'gym_machines',
-        entityId: machineId,
-      });
+    // The files are already out of staging, so only this handler can remove
+    // them, and only while the machine does not point at them.
+    if (!photoSaved && machineId && uploadedPaths.length > 0) {
+      await removeUnusedPhotos(uploadedPaths, [], machineId);
     }
     next(error);
   } finally {
@@ -413,10 +438,7 @@ router.delete('/:id/image', async (req, res, next) => {
     if (!machineId || !result) {
       return res.status(404).json({ error: 'Machine not found' });
     }
-    await removeOrphanedImages([result.previousImageUrl], [], {
-      domain: 'gym_machines',
-      entityId: machineId,
-    });
+    await removeUnusedPhotos([result.previousImageUrl], [], machineId);
     res.json(result.machine);
   } catch (error) {
     next(error);

@@ -76,6 +76,8 @@ const WorkoutPlaybackExercisesList = ({
   const [imageViewer, setImageViewer] = useState<{
     images: string[];
     title: string;
+    /** What the photo shows, when "Food image 1" would be wrong (a machine). */
+    alt?: string;
   } | null>(null);
   // The set the plate calculator is open for.
   const [plateTarget, setPlateTarget] = useState<WorkoutSetPointer | null>(
@@ -161,6 +163,9 @@ const WorkoutPlaybackExercisesList = ({
                             setImageViewer({
                               images: [machinePhoto],
                               title: gymMachineTitle(machine),
+                              alt: t('machines.photoOf', 'Photo of {{name}}', {
+                                name: machine.name,
+                              }),
                             })
                           }
                         >
@@ -397,6 +402,7 @@ const WorkoutPlaybackExercisesList = ({
           if (!open) setImageViewer(null);
         }}
         title={imageViewer?.title}
+        alt={imageViewer?.alt}
       />
     </div>
   );
