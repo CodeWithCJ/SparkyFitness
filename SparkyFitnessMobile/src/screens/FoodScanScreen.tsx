@@ -942,9 +942,11 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       !manualEntryVisible ? (
         <View
           className="items-center px-6"
-          style={
-            Platform.OS === 'android' ? { paddingTop: insets.top } : undefined
-          }
+          // In a short window the mode switcher would cover the button.
+          style={{
+            paddingTop: Platform.OS === 'android' ? insets.top : 0,
+            marginBottom: shortWindow ? footerHeight : 0,
+          }}
         >
           <Text className="text-text-primary text-base text-center mb-4">
             {t('foodScan.permission.camera', {
@@ -1355,9 +1357,19 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       {photoGateVisible ? (
         <View
           className="absolute left-0 right-0 items-center px-6"
-          style={{ bottom: Math.max(insets.bottom + 8, 24) + 76 }}
+          // In a short window the card sits just above the footer and is
+          // tighter, so it stays under the Back button.
+          style={{
+            bottom: shortWindow
+              ? footerHeight + 4
+              : Math.max(insets.bottom + 8, 24) + 76,
+          }}
         >
-          <View className="self-stretch bg-surface rounded-xl p-5 gap-3">
+          <View
+            className={`self-stretch bg-surface rounded-xl ${
+              shortWindow ? 'px-5 py-3 gap-1' : 'p-5 gap-3'
+            }`}
+          >
             <Text className="text-text-primary text-base font-semibold">
               {t('foodScan.photo.notSetUp', {
                 defaultValue: "AI photo estimates aren't set up",
@@ -1369,7 +1381,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
                   'Open SparkyFitness in a browser and visit Settings → AI to add an AI provider, then return here.',
               })}
             </Text>
-            <View className="gap-2 mt-2">
+            <View className={shortWindow ? 'gap-1' : 'gap-2 mt-2'}>
               <UIButton
                 variant="primary"
                 onPress={handlePhotoGateLogManually}
