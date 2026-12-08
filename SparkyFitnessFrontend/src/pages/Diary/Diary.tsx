@@ -572,7 +572,7 @@ const Diary = () => {
       ),
     });
 
-    // Off until turned on in Customize layout; the body data is the owner's own.
+    // Owner only: the body data is the owner's own.
     if (!isActingOnBehalf) {
       list.push({
         key: 'weight',

@@ -1,6 +1,13 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Line, LineChart, ResponsiveContainer, Tooltip, YAxis } from 'recharts';
+import {
+  Line,
+  LineChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  YAxis,
+} from 'recharts';
 import {
   addDays,
   computeDailyWeightTrend,
@@ -132,6 +139,7 @@ const WeightWidgetCard = () => {
   });
   const marks = markedPoints(spark);
   const target = profile?.target_weight ? Number(profile.target_weight) : null;
+  const goalLine = target ? show(target) : null;
 
   const latestKg =
     data.latest?.weight ??
@@ -192,14 +200,34 @@ const WeightWidgetCard = () => {
               </div>
             </div>
             {spark.length > 1 && (
-              <div className="h-24">
+              <div className="h-32">
                 <ResponsiveContainer width="100%" height="100%" debounce={100}>
                   <LineChart
                     data={spark}
                     // Room for the value labels around the line.
                     margin={{ top: 16, right: 6, bottom: 16, left: 6 }}
                   >
-                    <YAxis hide domain={['dataMin', 'dataMax']} />
+                    <YAxis
+                      hide
+                      // The scale stretches to the goal, so its line is on the
+                      // chart however far off it is.
+                      domain={[
+                        (min: number) => Math.min(min, goalLine ?? min),
+                        (max: number) => Math.max(max, goalLine ?? max),
+                      ]}
+                    />
+                    {goalLine != null && (
+                      <ReferenceLine
+                        y={goalLine}
+                        stroke="hsl(var(--muted-foreground))"
+                        strokeDasharray="4 4"
+                        label={{
+                          value: t('diary.weight.goal', 'Goal'),
+                          position: 'insideBottom',
+                          className: 'fill-muted-foreground text-[10px]',
+                        }}
+                      />
+                    )}
                     <Tooltip
                       // The chart is short, so the tooltip may leave it.
                       allowEscapeViewBox={{ x: false, y: true }}

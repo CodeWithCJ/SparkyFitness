@@ -24,7 +24,8 @@ interface DiaryWidgetGridProps {
 
 const PAGE_KEY = 'diary';
 
-// Off until someone turns it on, including for layouts saved before it existed.
+// Shown in the default and reset layout, but not added to a layout a person
+// saved before the widget existed.
 const HIDDEN_BY_DEFAULT = ['weight'];
 
 const diaryDefaultLayouts = (widgetKeys: string[]): DashboardLayouts =>
@@ -38,7 +39,6 @@ const DiaryWidgetGrid = ({
     pageKey={PAGE_KEY}
     widgets={widgets}
     generateDefaultLayouts={diaryDefaultLayouts}
-    defaultHidden={HIDDEN_BY_DEFAULT}
     hiddenByDefault={HIDDEN_BY_DEFAULT}
     toolbarContainer={toolbarContainer}
   />

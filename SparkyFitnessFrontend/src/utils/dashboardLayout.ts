@@ -317,10 +317,10 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     { i: 'healthMetrics', x: 0, y: 10, w: 12, h: 6, minW: 3, minH: 4 },
     // Right under the wearable summary it is read with.
     { i: 'dailyScores', x: 0, y: 16, w: 12, h: 8, minW: 4, minH: 5 },
-    // Hidden until the person restores it (see `hiddenByDefault`).
-    { i: 'weight', x: 0, y: 24, w: 6, h: 9, minW: 3, minH: 6 },
+    // Left off a layout saved before it existed (see `hiddenByDefault`).
+    { i: 'weight', x: 0, y: 24, w: 12, h: 10, minW: 3, minH: 6 },
   ];
-  let lgY = 33;
+  let lgY = 34;
   for (const key of mealKeys) {
     lg.push({ i: key, x: 0, y: lgY, w: 12, h: 4, minW: 3, minH: 3 });
     lgY += 4;
@@ -348,9 +348,9 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     { i: 'water', x: 0, y: 10, w: 10, h: 6, minW: 2, minH: 4 },
     { i: 'healthMetrics', x: 0, y: 16, w: 10, h: 6, minW: 3, minH: 4 },
     { i: 'dailyScores', x: 0, y: 22, w: 10, h: 8, minW: 4, minH: 5 },
-    { i: 'weight', x: 0, y: 30, w: 6, h: 9, minW: 3, minH: 6 },
+    { i: 'weight', x: 0, y: 30, w: 10, h: 10, minW: 3, minH: 6 },
   ];
-  let mdY = 39;
+  let mdY = 40;
   for (const key of mealKeys) {
     md.push({ i: key, x: 0, y: mdY, w: 10, h: 4, minW: 3, minH: 3 });
     mdY += 4;
@@ -382,7 +382,7 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     push('water', 8, 5);
     push('healthMetrics', 6, 4);
     push('dailyScores', 22, 7);
-    push('weight', 9, 6);
+    push('weight', 10, 6);
     for (const key of mealKeys) push(key, 4, 3);
     push('exercise', 4, 3);
     push('challenges', 7, 4);
