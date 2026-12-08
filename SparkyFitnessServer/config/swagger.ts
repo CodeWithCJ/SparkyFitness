@@ -15,6 +15,9 @@ import {
   NUTRI_SCORE_CATEGORIES,
   recipeImportSaveRequestSchema,
   recipeImportSuggestionRequestSchema,
+  mergeLabMarkersBodySchema,
+  mergeLabMarkersResponseSchema,
+  labMarkerAliasResponseSchema,
   recipeImportSyncPreviewSchema,
   recipeImportSyncRequestSchema,
   recipeImportSavedMappingsResponseSchema,
@@ -344,6 +347,12 @@ const options = {
             ref_range_high: { type: 'number', nullable: true },
             lab_name: { type: 'string', nullable: true },
             notes: { type: 'string', nullable: true },
+            fasting: {
+              type: 'boolean',
+              nullable: true,
+              description:
+                'Whether the sample was taken fasting. Null when not recorded.',
+            },
             source: { type: 'string', enum: ['manual', 'report', 'fhir'] },
             created_at: { type: 'string', format: 'date-time' },
             updated_at: { type: 'string', format: 'date-time' },
@@ -416,6 +425,12 @@ const options = {
             ref_range_high: { type: 'number', nullable: true },
             lab_name: { type: 'string', nullable: true },
             notes: { type: 'string', nullable: true },
+            fasting: {
+              type: 'boolean',
+              nullable: true,
+              description:
+                'Whether the sample was taken fasting. Null when not recorded.',
+            },
             source: { type: 'string', enum: ['manual', 'report', 'fhir'] },
           },
         },
@@ -433,6 +448,12 @@ const options = {
             },
             lab_name: { type: 'string', nullable: true },
             entry_date: { type: 'string', format: 'date' },
+            fasting: {
+              type: 'boolean',
+              nullable: true,
+              description:
+                "Whether the report's samples were taken fasting. A result's own fasting overrides it.",
+            },
             results: {
               type: 'array',
               minItems: 1,
@@ -462,11 +483,22 @@ const options = {
                   unit: { type: 'string' },
                   ref_range_low: { type: 'number', nullable: true },
                   ref_range_high: { type: 'number', nullable: true },
+                  fasting: { type: 'boolean', nullable: true },
                 },
               },
             },
           },
         },
+        MergeLabMarkersInput: z.toJSONSchema(mergeLabMarkersBodySchema, {
+          target: 'openapi-3.0',
+          io: 'input',
+        }),
+        MergeLabMarkersResponse: z.toJSONSchema(mergeLabMarkersResponseSchema, {
+          target: 'openapi-3.0',
+        }),
+        LabMarkerAlias: z.toJSONSchema(labMarkerAliasResponseSchema, {
+          target: 'openapi-3.0',
+        }),
         ImportLabReportResponse: {
           type: 'object',
           additionalProperties: false,

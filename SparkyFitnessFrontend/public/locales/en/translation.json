@@ -13783,7 +13783,56 @@
     "historyCutOff": "History shows at most the newest {{count}} results.",
     "dateInvalid": "Enter the date of the test.",
     "refRange": "Ref Range",
-    "testName": "Test Name"
+    "testName": "Test Name",
+    "fasting": {
+      "unknown": "Not recorded",
+      "yes": "Fasting",
+      "no": "Not fasting",
+      "label": "Taken fasting?",
+      "reportLabel": "Were these samples taken fasting?",
+      "filter": "Show results",
+      "all": "All"
+    },
+    "merge": {
+      "done_one": "Moved {{count}} result to {{name}}",
+      "done_other": "Moved {{count}} results to {{name}}",
+      "title": "Merge markers",
+      "description": "Move every result of the ticked markers to the marker you keep. Your own markers that are merged away are deleted, and their names are remembered so later imports use the kept marker.",
+      "keep": "Keep this marker",
+      "pickTarget": "Choose a marker",
+      "sources": "Merge into it",
+      "previewMoved_one": "{{count}} result will move to {{name}}.",
+      "previewMoved_other": "{{count}} results will move to {{name}}.",
+      "previewDeleted_one": "{{count}} marker of your own will be deleted.",
+      "previewDeleted_other": "{{count}} markers of your own will be deleted.",
+      "unitConflict_one": "{{count}} result is in {{unit}}, another unit. It is not converted and is not plotted with the rest.",
+      "unitConflict_other": "{{count}} results are in {{unit}}, another unit. They are not converted and are not plotted with the rest.",
+      "sameDay": "These days will have more than one result: {{days}}. You can delete the extra ones afterwards.",
+      "cannotUndo": "This cannot be undone.",
+      "confirm": "Merge",
+      "preview": "Preview",
+      "menu": "Merge markers…",
+      "withThis": "Merge this marker into another",
+      "failed": "Could not merge the markers. Nothing was changed."
+    },
+    "rename": {
+      "title": "Rename marker",
+      "name": "Name",
+      "taken": "You already have a marker with that name.",
+      "mergeInstead": "Merge them instead",
+      "failed": "Could not rename the marker."
+    },
+    "byDate": {
+      "pick": "Date of test",
+      "days": "Days with results",
+      "none": "No results on this day.",
+      "resultsOn": "Results on {{date}}",
+      "unknownMarker": "Unknown marker"
+    },
+    "view": {
+      "byMarker": "By marker",
+      "byDate": "By date"
+    }
   },
   "oralCare": {
     "title": "Oral care",

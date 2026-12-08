@@ -1,4 +1,10 @@
-import type { LabMarkerResponse, LabResultResponse } from '@workspace/shared';
+import type {
+  LabMarkerAliasResponse,
+  LabMarkerResponse,
+  LabResultResponse,
+  MergeLabMarkersBody,
+  MergeLabMarkersResponse,
+} from '@workspace/shared';
 import { apiFetch } from './apiClient';
 
 /** Which marker a result belongs to: a built-in key or a custom marker id. */
@@ -22,6 +28,8 @@ export interface NewLabResultPayload {
   ref_range_low: number | null;
   ref_range_high: number | null;
   notes?: string;
+  /** Whether the sample was taken fasting; null when not recorded. */
+  fasting?: boolean | null;
 }
 
 const SERVICE = 'Lab Results API';
@@ -96,4 +104,52 @@ export const deleteLabMarker = (id: string): Promise<void> =>
     serviceName: SERVICE,
     operation: 'delete lab marker',
     method: 'DELETE',
+  });
+
+/** Every result, newest first, for the by-date view. */
+export const fetchAllLabResults = (): Promise<LabResultResponse[]> =>
+  apiFetch<LabResultResponse[]>({
+    endpoint: '/api/v2/lab-results/entries?limit=5000',
+    serviceName: SERVICE,
+    operation: 'fetch all lab results',
+  });
+
+/**
+ * Renames one of the user's own markers. A name the user already has is a 409.
+ * PUT /api/v2/lab-results/markers/:id
+ */
+export const renameLabMarker = (
+  id: string,
+  name: string
+): Promise<LabMarkerResponse> =>
+  apiFetch<LabMarkerResponse>({
+    endpoint: `/api/v2/lab-results/markers/${encodeURIComponent(id)}`,
+    serviceName: SERVICE,
+    operation: 'rename lab marker',
+    method: 'PUT',
+    body: { name },
+  });
+
+/**
+ * Moves every result of the sources onto the target, or with `dry_run` only
+ * reports what that would do.
+ * POST /api/v2/lab-results/markers/merge
+ */
+export const mergeLabMarkers = (
+  body: MergeLabMarkersBody
+): Promise<MergeLabMarkersResponse> =>
+  apiFetch<MergeLabMarkersResponse>({
+    endpoint: '/api/v2/lab-results/markers/merge',
+    serviceName: SERVICE,
+    operation: 'merge lab markers',
+    method: 'POST',
+    body,
+  });
+
+/** The other names saved by merges; the import uses them to pick a marker. */
+export const fetchLabMarkerAliases = (): Promise<LabMarkerAliasResponse[]> =>
+  apiFetch<LabMarkerAliasResponse[]>({
+    endpoint: '/api/v2/lab-results/markers/aliases',
+    serviceName: SERVICE,
+    operation: 'fetch lab marker aliases',
   });

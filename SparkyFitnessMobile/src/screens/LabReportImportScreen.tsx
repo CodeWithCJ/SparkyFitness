@@ -24,9 +24,10 @@ import Button from '../components/ui/Button';
 import Icon from '../components/Icon';
 import LabMarkerSourceTag from '../components/labs/LabMarkerSourceTag';
 import LabStatusBadge from '../components/labs/LabStatusBadge';
+import LabFastingPicker from '../components/labs/LabFastingPicker';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { useLabMarkers } from '../hooks/useLabResults';
+import { useLabMarkerAliases, useLabMarkers } from '../hooks/useLabResults';
 import { useProfile } from '../hooks/useProfile';
 import {
   useImportLabReport,
@@ -72,6 +73,8 @@ interface ScannedReport {
    * retry after a lost answer gets the saved report back, not a second copy.
    */
   requestId: string;
+  /** Whether the report's samples were taken fasting; null when not recorded. */
+  fasting: boolean | null;
   /**
    * Set after a save that may have been stored (no answer, or a server
    * error): the review is locked so a retry sends exactly the same report
@@ -104,6 +107,7 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
   ];
 
   const { markers } = useLabMarkers();
+  const aliases = useLabMarkerAliases();
   const labels = useLabMarkerLabels();
   const { profile } = useProfile();
   const sex = labSexFromGender(profile?.gender);
@@ -122,8 +126,17 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const plannedRows = useMemo(
     () =>
-      report ? planLabImport(report.results, markers, labels, sex, edits) : [],
-    [report, markers, labels, sex, edits]
+      report
+        ? planLabImport(
+            report.results,
+            markers,
+            labels,
+            sex,
+            edits,
+            aliases.data
+          )
+        : [],
+    [report, markers, labels, sex, edits, aliases.data]
   );
   const rows = (report?.locked && report.sentRows) || plannedRows;
 
@@ -222,6 +235,7 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
         results: response.report.results,
         date: todayOrEarlier(response.report.collected_on),
         requestId: newUuid(),
+        fasting: null,
         locked: false,
       });
     } catch {
@@ -262,6 +276,8 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
         labName: report.labName,
         date: report.date,
         values,
+        // Left out when not recorded, so an older server sees the same body.
+        ...(report.fasting !== null ? { fasting: report.fasting } : {}),
         clientRequestId: report.requestId,
       });
     try {
@@ -404,6 +420,17 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
             {report.labName && (
               <Text className="text-text-muted text-xs">{report.labName}</Text>
             )}
+
+            <LabFastingPicker
+              label={t('labs.fasting.reportLabel', {
+                defaultValue: 'Were these samples taken fasting?',
+              })}
+              value={report.fasting}
+              disabled={report.locked}
+              onChange={(fasting) =>
+                setReport((prev) => (prev ? { ...prev, fasting } : prev))
+              }
+            />
 
             <View className="gap-1.5">
               <Text className="text-text-secondary text-sm font-medium">

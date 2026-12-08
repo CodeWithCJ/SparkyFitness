@@ -482,3 +482,55 @@ describe('labImportSearchStart', () => {
     expect(labImportSearchStart('Fasting Glucose (飯前血糖)', [])).toBe('');
   });
 });
+
+describe('planLabImport with merged-marker aliases (#4045)', () => {
+  const alias = (overrides: Record<string, unknown>) => ({
+    id: 'a1',
+    alias_name: null,
+    alias_marker_key: null,
+    marker_key: null,
+    custom_marker_id: null,
+    created_at: '2026-03-01T10:00:00.000Z',
+    ...overrides,
+  });
+
+  it('saves a merged name to the built-in marker it was merged into', () => {
+    const [row] = planLabImport(
+      [scanned({ name: 'F CHOLESTEROL, TOTAL', marker_key: null })],
+      buildLabMarkers([], []),
+      {},
+      null,
+      {},
+      [
+        alias({
+          alias_name: 'f cholesterol, total',
+          marker_key: 'total_cholesterol',
+        }),
+      ]
+    );
+    expect(row?.target).toMatchObject({
+      kind: 'builtin',
+      preset: { key: 'total_cholesterol' },
+    });
+  });
+
+  it('saves a built-in marker merged into one of the user’s own to that marker', () => {
+    const markers = buildLabMarkers([custom('My LDL', 'm9')], []);
+    const [row] = planLabImport([scanned({})], markers, {}, null, {}, [
+      alias({ alias_marker_key: 'ldl', custom_marker_id: 'm9' }),
+    ]);
+    expect(row?.target).toEqual({
+      kind: 'custom',
+      name: 'My LDL',
+      existing: true,
+    });
+    const body = labImportBody(row ? [row] : [], {
+      labName: null,
+      date: '2026-03-01',
+      values: {},
+      fasting: true,
+    });
+    expect(body.fasting).toBe(true);
+    expect(body.results[0]).toMatchObject({ marker_name: 'My LDL' });
+  });
+});

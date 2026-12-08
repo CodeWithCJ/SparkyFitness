@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -16,6 +16,9 @@ import Icon from '../components/Icon';
 import LabHistoryChart from '../components/labs/LabHistoryChart';
 import LabRangeBar from '../components/labs/LabRangeBar';
 import LabStatusBadge from '../components/labs/LabStatusBadge';
+import LabMarkerMergePanel from '../components/labs/LabMarkerMergePanel';
+import LabMarkerRenamePanel from '../components/labs/LabMarkerRenamePanel';
+import SegmentedControl from '../components/SegmentedControl';
 import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import {
@@ -34,6 +37,8 @@ import {
   labMarkerQueryFromId,
   labResultStatus,
   labResultText,
+  matchesLabFastingFilter,
+  type LabFastingFilter,
 } from '../utils/labResults';
 import type { RootStackScreenProps } from '../types/navigation';
 
@@ -54,6 +59,8 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const deleteMarker = useDeleteLabMarker();
   useRefetchOnFocus(() => void history.refetch(), true);
   const markerQuery = labMarkerQueryFromId(markerId);
+  const [tool, setTool] = useState<'rename' | 'merge' | null>(null);
+  const [fastingFilter, setFastingFilter] = useState<LabFastingFilter>('all');
 
   const title =
     marker?.name ??
@@ -112,6 +119,30 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           defaultValue: 'More actions',
         }),
         items: [
+          ...(marker?.markerId
+            ? [
+                {
+                  label: t('labs.rename.title', {
+                    defaultValue: 'Rename marker',
+                  }),
+                  sfSymbol: 'pencil',
+                  icon: 'pencil' as const,
+                  onPress: () => setTool('rename'),
+                },
+              ]
+            : []),
+          ...(marker && markers.length > 1
+            ? [
+                {
+                  label: t('labs.merge.withThis', {
+                    defaultValue: 'Merge this marker into another',
+                  }),
+                  sfSymbol: 'arrow.triangle.merge',
+                  icon: 'swap-horizontal' as const,
+                  onPress: () => setTool('merge'),
+                },
+              ]
+            : []),
           {
             label: t('labs.deleteMarker', {
               defaultValue: 'Delete marker and all results',
@@ -126,7 +157,16 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     ],
   });
 
-  const results = useMemo(() => history.data ?? [], [history.data]);
+  const allResults = useMemo(() => history.data ?? [], [history.data]);
+  // The filter shows once any result of the marker has the flag set.
+  const hasFasting = allResults.some((r) => r.fasting != null);
+  const results = useMemo(
+    () =>
+      hasFasting
+        ? allResults.filter((r) => matchesLabFastingFilter(r, fastingFilter))
+        : allResults,
+    [allResults, hasFasting, fastingFilter]
+  );
   const latest = results[0] ?? null;
   const fallback = marker ?? NO_RANGE;
 
@@ -202,6 +242,49 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           </View>
         ) : (
           <>
+            {tool === 'rename' && marker?.markerId && (
+              <LabMarkerRenamePanel
+                markerId={marker.markerId}
+                name={marker.name}
+                onDone={() => setTool(null)}
+                onMergeInstead={() => setTool('merge')}
+              />
+            )}
+            {tool === 'merge' && marker && (
+              <LabMarkerMergePanel
+                source={marker}
+                markers={markers}
+                onCancel={() => setTool(null)}
+                onMerged={(target) =>
+                  navigation.replace('LabResultDetail', {
+                    marker: target.id,
+                    name: target.name,
+                  })
+                }
+              />
+            )}
+            {hasFasting && (
+              <SegmentedControl<LabFastingFilter>
+                segments={[
+                  {
+                    key: 'all',
+                    label: t('labs.fasting.all', { defaultValue: 'All' }),
+                  },
+                  {
+                    key: 'fasting',
+                    label: t('labs.fasting.yes', { defaultValue: 'Fasting' }),
+                  },
+                  {
+                    key: 'not_fasting',
+                    label: t('labs.fasting.no', {
+                      defaultValue: 'Not fasting',
+                    }),
+                  },
+                ]}
+                activeKey={fastingFilter}
+                onSelect={setFastingFilter}
+              />
+            )}
             <View className="bg-surface rounded-xl p-4 gap-3">
               <View className="flex-row items-end justify-between">
                 <View>
@@ -287,6 +370,11 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                         <Text className="text-text-muted text-xs mt-0.5">
                           {formatDateLabel(result.entry_date, t, dateLocale)}
                           {resultRange ? ` · ${resultRange}` : ''}
+                          {result.fasting === true
+                            ? ` · ${t('labs.fasting.yes', { defaultValue: 'Fasting' })}`
+                            : result.fasting === false
+                              ? ` · ${t('labs.fasting.no', { defaultValue: 'Not fasting' })}`
+                              : ''}
                           {result.notes ? ` · ${result.notes}` : ''}
                         </Text>
                       </View>

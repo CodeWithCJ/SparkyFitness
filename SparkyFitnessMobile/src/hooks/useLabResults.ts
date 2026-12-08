@@ -5,19 +5,26 @@ import {
   deleteBuiltinMarkerResults,
   deleteLabImports,
 } from '../services/api/labReportApi';
+import type { MergeLabMarkersBody } from '@workspace/shared';
 import {
   createLabMarker,
   createLabResult,
   deleteLabMarker,
   deleteLabResult,
+  fetchAllLabResults,
+  fetchLabMarkerAliases,
   fetchLabMarkers,
   fetchLabResults,
   fetchLatestLabResults,
+  mergeLabMarkers,
+  renameLabMarker,
   type LabMarkerQuery,
   type NewLabMarkerPayload,
   type NewLabResultPayload,
 } from '../services/api/labResultsApi';
 import {
+  labAliasesQueryKey,
+  labAllResultsQueryKey,
   labHistoryQueryKey,
   labHistoryRootQueryKey,
   labLatestQueryKey,
@@ -94,6 +101,8 @@ export interface SaveLabResultInput {
   /** Test date, `YYYY-MM-DD`. */
   date: string;
   notes?: string;
+  /** Whether the sample was taken fasting; null when not recorded. */
+  fasting?: boolean | null;
 }
 
 /**
@@ -158,6 +167,60 @@ function invalidateLabCaches(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: labMarkersQueryKey });
   queryClient.invalidateQueries({ queryKey: labLatestQueryKey });
   queryClient.invalidateQueries({ queryKey: labHistoryRootQueryKey });
+  queryClient.invalidateQueries({ queryKey: labAllResultsQueryKey });
+  queryClient.invalidateQueries({ queryKey: labAliasesQueryKey });
+}
+
+/** Every result, newest first, for the by-date view. */
+export function useAllLabResults(enabled = true) {
+  return useQuery({
+    queryKey: labAllResultsQueryKey,
+    queryFn: fetchAllLabResults,
+    enabled,
+  });
+}
+
+/**
+ * The other names saved by merges. A server older than aliases answers 404;
+ * the import then works as before, without them.
+ */
+export function useLabMarkerAliases() {
+  return useQuery({
+    queryKey: labAliasesQueryKey,
+    queryFn: fetchLabMarkerAliases,
+    retry: false,
+  });
+}
+
+/** Whether a rename failed because the user has a marker with that name. */
+export const labMarkerNameTaken = (error: unknown): boolean =>
+  error instanceof ApiError && error.statusCode === 409;
+
+/** Renames one of the user's own markers. */
+export function useRenameLabMarker() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) =>
+      renameLabMarker(id, name),
+    onSuccess: () => invalidateLabCaches(queryClient),
+    onError: (err: Error) => {
+      addLog(`Failed to rename lab marker: ${err.message}`, 'ERROR');
+    },
+  });
+}
+
+/** Previews (`dry_run`) or runs a merge of markers. */
+export function useMergeLabMarkers() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MergeLabMarkersBody) => mergeLabMarkers(body),
+    onSuccess: (_data, body) => {
+      if (!body.dry_run) invalidateLabCaches(queryClient);
+    },
+    onError: (err: Error) => {
+      addLog(`Failed to merge lab markers: ${err.message}`, 'ERROR');
+    },
+  });
 }
 
 export function useSaveLabResult() {
@@ -173,6 +236,8 @@ export function useSaveLabResult() {
         ref_range_low: input.ref_range_low,
         ref_range_high: input.ref_range_high,
         notes: input.notes?.trim() || undefined,
+        // Left out when not recorded, so an older server sees the same body.
+        ...(input.fasting != null ? { fasting: input.fasting } : {}),
       };
       if ('markerKey' in target) {
         return createLabResult({ ...base, marker_key: target.markerKey });

@@ -29,6 +29,7 @@ BEGIN
     'custom_categories',
     'custom_measurements',
     'lab_markers',
+    'lab_marker_aliases',
     'lab_results',
     'lab_reports',
     'immunizations',
@@ -1126,6 +1127,7 @@ SELECT create_checkin_policy('oral_care_sessions');
 -- Lab results are check-in data. Built-in markers live in @workspace/shared; only a
 -- user's own markers and their results are stored, both under the check-in policy.
 SELECT create_checkin_policy('lab_markers');
+SELECT create_checkin_policy('lab_marker_aliases');
 SELECT create_checkin_policy('lab_results');
 SELECT create_checkin_policy('lab_reports');
 -- Immunization records (#2765) are check-in data like lab results.

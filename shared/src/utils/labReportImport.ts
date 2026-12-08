@@ -8,12 +8,14 @@ import {
   LAB_MARKER_NAME_MAX_LENGTH,
   LAB_UNIT_MAX_LENGTH,
   type ImportLabReportBody,
+  type LabMarkerAliasResponse,
 } from '../schemas/api/LabResults.api.zod.ts';
 import type { LabReportScanResult } from '../schemas/api/LabReportScan.api.zod.ts';
 import {
   buildLabPickerOptions,
   labPresetName,
   parseRangeBound,
+  resolveLabMarkerAlias,
   sameLabUnit,
   type LabMarker,
   type LabMarkerLabels,
@@ -79,7 +81,8 @@ const planRow = (
   markers: LabMarker[],
   labels: LabMarkerLabels,
   sex: LabSex | null,
-  edit: LabImportEdit
+  edit: LabImportEdit,
+  aliases: readonly LabMarkerAliasResponse[] = []
 ): LabImportRow & { identity: string } => {
   const reportRange: RangeBounds | null =
     result.ref_low !== null || result.ref_high !== null
@@ -88,18 +91,28 @@ const planRow = (
   const printedUnit = result.unit?.trim() ?? '';
 
   const choice = edit.marker;
+  // A marker picked in the review wins over a name the user merged elsewhere.
+  const alias = choice
+    ? undefined
+    : resolveLabMarkerAlias(aliases, result.name.trim(), result.marker_key);
+  const aliasCustom = alias?.custom_marker_id
+    ? markers.find((m) => m.markerId === alias.custom_marker_id)
+    : undefined;
   const preset = choice
     ? choice.kind === 'builtin'
       ? presetByKey(choice.key)
       : undefined
-    : presetByKey(result.marker_key);
+    : alias
+      ? presetByKey(alias.marker_key ?? null)
+      : presetByKey(result.marker_key);
   const name = (choice?.kind === 'custom' ? choice.name : result.name).trim();
   const custom = preset
     ? undefined
-    : markers.find(
+    : (aliasCustom ??
+      markers.find(
         (m) =>
           m.markerId !== null && m.name.toLowerCase() === name.toLowerCase()
-      );
+      ));
 
   let title: string;
   let target: LabImportRow['target'];
@@ -178,14 +191,16 @@ const planRow = (
  * printed, unless they were corrected; with no printed range it takes the
  * marker's own. A second result for a marker already in the report is
  * blocked, and a unit that differs from the marker's earlier results is
- * flagged, not converted.
+ * flagged, not converted. A name or built-in marker the user merged into
+ * another marker (`aliases`) goes to that marker instead.
  */
 export function planLabImport(
   results: LabReportScanResult[],
   markers: LabMarker[],
   labels: LabMarkerLabels,
   sex: LabSex | null,
-  edits: Readonly<Record<string, LabImportEdit>> = {}
+  edits: Readonly<Record<string, LabImportEdit>> = {},
+  aliases: readonly LabMarkerAliasResponse[] = []
 ): LabImportRow[] {
   const seen = new Set<string>();
 
@@ -197,7 +212,8 @@ export function planLabImport(
       markers,
       labels,
       sex,
-      edits[key] ?? {}
+      edits[key] ?? {},
+      aliases
     );
     const duplicate = seen.has(identity);
     seen.add(identity);
@@ -217,7 +233,8 @@ export function previewLabImportRow(
   markers: LabMarker[],
   labels: LabMarkerLabels,
   sex: LabSex | null,
-  edit: LabImportEdit
+  edit: LabImportEdit,
+  aliases: readonly LabMarkerAliasResponse[] = []
 ): LabImportRow {
   const { identity: _identity, ...preview } = planRow(
     row.key,
@@ -225,7 +242,8 @@ export function previewLabImportRow(
     markers,
     labels,
     sex,
-    edit
+    edit,
+    aliases
   );
   return preview;
 }
@@ -300,6 +318,8 @@ export function labImportBody(
     labName: string | null;
     date: string;
     values: Record<string, number>;
+    /** Whether the report's samples were taken fasting; null when not recorded. */
+    fasting?: boolean | null;
     /**
      * Made once per reviewed report and sent with every try to save it, so a
      * retry after a lost answer gets the saved report back, not a second copy.
@@ -313,6 +333,7 @@ export function labImportBody(
       : {}),
     lab_name: options.labName,
     entry_date: options.date,
+    ...(options.fasting !== undefined ? { fasting: options.fasting } : {}),
     results: rows.map((row) => ({
       ...(row.target.kind === 'builtin'
         ? { marker_key: row.target.preset.key }

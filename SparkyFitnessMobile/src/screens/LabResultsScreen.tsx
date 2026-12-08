@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -13,6 +13,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Button from '../components/ui/Button';
 import Icon from '../components/Icon';
 import LabStatusBadge from '../components/labs/LabStatusBadge';
+import LabResultsByDate from '../components/labs/LabResultsByDate';
+import SegmentedControl from '../components/SegmentedControl';
 import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useDeleteLabImports, useLabMarkers } from '../hooks/useLabResults';
@@ -34,6 +36,7 @@ const LabResultsScreen: React.FC<Props> = ({ navigation }) => {
   const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
   const { markers, isLoading, isError, refetch } = useLabMarkers();
   const deleteImports = useDeleteLabImports();
+  const [view, setView] = useState<'marker' | 'date'>('marker');
   useRefetchOnFocus(() => void refetch(), true);
 
   const confirmDeleteImports = () => {
@@ -160,58 +163,85 @@ const LabResultsScreen: React.FC<Props> = ({ navigation }) => {
             >
               {t('labs.import.cta', { defaultValue: 'Import from a report' })}
             </Button>
-            <View className="bg-surface rounded-xl overflow-hidden">
-              {markers.map((marker, index) => {
-                const row = marker.latest;
-                const unit = row?.unit || marker.unit;
-                const status = row ? labResultStatus(row, marker) : 'unknown';
-                const { low, high } = effectiveLabRange(row, marker);
-                const range = formatLabRange(low, high, unit);
-                return (
-                  <Pressable
-                    key={marker.id}
-                    onPress={() =>
-                      navigation.navigate('LabResultDetail', {
-                        marker: marker.id,
-                        name: marker.name,
-                      })
-                    }
-                    className={`px-4 py-3.5 flex-row items-center justify-between ${
-                      index > 0 ? 'border-t border-border-subtle' : ''
-                    }`}
-                    style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-                    accessibilityRole="button"
-                  >
-                    <View className="flex-1 mr-3">
-                      <Text className="text-base font-semibold text-text-primary">
-                        {marker.name}
-                      </Text>
-                      <Text className="text-xs text-text-muted mt-0.5">
-                        {row
-                          ? formatDateLabel(row.entry_date, t, dateLocale)
-                          : t('labs.noResults', { defaultValue: 'No results' })}
-                        {range ? ` · ${range}` : ''}
-                      </Text>
-                    </View>
-                    <View className="items-end mr-2">
-                      <Text
-                        className={`text-base font-bold ${
-                          status === 'low'
-                            ? 'text-text-warning'
-                            : status === 'high'
-                              ? 'text-text-danger-subtle'
-                              : 'text-text-primary'
-                        }`}
-                      >
-                        {row ? labResultText(row) : '-'}
-                      </Text>
-                      {row && <LabStatusBadge status={status} />}
-                    </View>
-                    <Icon name="chevron-forward" size={20} color="#999" />
-                  </Pressable>
-                );
-              })}
-            </View>
+            <SegmentedControl<'marker' | 'date'>
+              segments={[
+                {
+                  key: 'marker',
+                  label: t('labs.view.byMarker', { defaultValue: 'By marker' }),
+                },
+                {
+                  key: 'date',
+                  label: t('labs.view.byDate', { defaultValue: 'By date' }),
+                },
+              ]}
+              activeKey={view}
+              onSelect={setView}
+            />
+            {view === 'date' ? (
+              <LabResultsByDate
+                markers={markers}
+                onOpenMarker={(marker, name) =>
+                  navigation.navigate('LabResultDetail', { marker, name })
+                }
+              />
+            ) : (
+              <View className="bg-surface rounded-xl overflow-hidden">
+                {markers.map((marker, index) => {
+                  const row = marker.latest;
+                  const unit = row?.unit || marker.unit;
+                  const status = row ? labResultStatus(row, marker) : 'unknown';
+                  const { low, high } = effectiveLabRange(row, marker);
+                  const range = formatLabRange(low, high, unit);
+                  return (
+                    <Pressable
+                      key={marker.id}
+                      onPress={() =>
+                        navigation.navigate('LabResultDetail', {
+                          marker: marker.id,
+                          name: marker.name,
+                        })
+                      }
+                      className={`px-4 py-3.5 flex-row items-center justify-between ${
+                        index > 0 ? 'border-t border-border-subtle' : ''
+                      }`}
+                      style={({ pressed }) =>
+                        pressed ? { opacity: 0.7 } : null
+                      }
+                      accessibilityRole="button"
+                    >
+                      <View className="flex-1 mr-3">
+                        <Text className="text-base font-semibold text-text-primary">
+                          {marker.name}
+                        </Text>
+                        <Text className="text-xs text-text-muted mt-0.5">
+                          {row
+                            ? formatDateLabel(row.entry_date, t, dateLocale)
+                            : t('labs.noResults', {
+                                defaultValue: 'No results',
+                              })}
+                          {range ? ` · ${range}` : ''}
+                        </Text>
+                      </View>
+                      <View className="items-end mr-2">
+                        <Text
+                          className={`text-base font-bold ${
+                            status === 'low'
+                              ? 'text-text-warning'
+                              : status === 'high'
+                                ? 'text-text-danger-subtle'
+                                : 'text-text-primary'
+                          }`}
+                        >
+                          {row ? labResultText(row) : '-'}
+                        </Text>
+                        {row && <LabStatusBadge status={status} />}
+                      </View>
+                      <Icon name="chevron-forward" size={20} color="#999" />
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
           </View>
         )}
       </ScrollView>

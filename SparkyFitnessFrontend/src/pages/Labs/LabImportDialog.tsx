@@ -32,10 +32,12 @@ import { toast } from '@/hooks/use-toast';
 import {
   saveMayHaveLanded,
   useImportLabReport,
+  useLabMarkerAliases,
   useScanLabReport,
 } from '@/hooks/Labs/useLabResults';
 import { exactLabValue, formatLabRange, labNumber } from './labFormat';
 import LabImportRowEditor, { LabMarkerSourceBadge } from './LabImportRowEditor';
+import { LabFastingControl } from './LabFastingControl';
 import {
   DOCUMENT_ACCEPT,
   DOCUMENT_MAX_FILE_BYTES,
@@ -76,16 +78,20 @@ const LabImportDialog = ({
   const [edits, setEdits] = useState<Record<string, LabImportEdit>>({});
   // The row whose form is open.
   const [editing, setEditing] = useState<string | null>(null);
+  const aliases = useLabMarkerAliases();
   const plannedRows = useMemo(
     () =>
-      results ? planLabImport(results, markers, labels, sex, edits) : null,
-    [results, markers, labels, sex, edits]
+      results
+        ? planLabImport(results, markers, labels, sex, edits, aliases.data)
+        : null,
+    [results, markers, labels, sex, edits, aliases.data]
   );
   // Rows the person unticked. A blocked row is left out until a correction
   // unblocks it, its own or another row's, and then counts again.
   const [leftOut, setLeftOut] = useState<Record<string, boolean>>({});
   const [values, setValues] = useState<Record<string, string>>({});
   const [labName, setLabName] = useState('');
+  const [fasting, setFasting] = useState<boolean | null>(null);
   const [date, setDate] = useState(todayInZone(timezone));
   const [fileError, setFileError] = useState<string | null>(null);
 
@@ -115,6 +121,7 @@ const LabImportDialog = ({
     setLeftOut({});
     setValues({});
     setLabName('');
+    setFasting(null);
     setFileError(null);
     setLocked(false);
     setSentBody(null);
@@ -171,7 +178,9 @@ const LabImportDialog = ({
         response.report.results,
         markers,
         labels,
-        sex
+        sex,
+        {},
+        aliases.data
       );
       setResults(response.report.results);
       setEdits({});
@@ -226,6 +235,7 @@ const LabImportDialog = ({
         labName: labName.trim() || null,
         date,
         values: parsed as Record<string, number>,
+        fasting,
         clientRequestId: requestId ?? undefined,
       });
     const id = selection.current;
@@ -335,6 +345,16 @@ const LabImportDialog = ({
                 )}
               </div>
             </div>
+            <LabFastingControl
+              id="import-fasting"
+              label={t(
+                'labs.fasting.reportLabel',
+                'Were these samples taken fasting?'
+              )}
+              value={fasting}
+              onChange={setFasting}
+              disabled={locked}
+            />
 
             {locked && requestId && (
               <p role="status" className="text-sm text-muted-foreground">

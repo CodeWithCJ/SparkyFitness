@@ -10,10 +10,14 @@ import type {
   DeleteMarkerResultsResponse,
   ImportLabReportBody,
   ImportLabReportResponse,
+  LabMarkerAliasResponse,
   LabMarkerResponse,
   LabReportScanJobStart,
   LabReportScanResponse,
   LabResultResponse,
+  MergeLabMarkersBody,
+  MergeLabMarkersResponse,
+  UpdateLabMarkerBody,
   UpdateLabResultBody,
 } from '@workspace/shared';
 
@@ -54,6 +58,36 @@ export const deleteLabResult = (id: string): Promise<void> =>
 
 export const deleteLabMarker = (id: string): Promise<void> =>
   apiCall(`/v2/lab-results/markers/${id}`, { method: 'DELETE' });
+
+export const updateLabMarker = (
+  id: string,
+  body: UpdateLabMarkerBody
+): Promise<LabMarkerResponse> =>
+  apiCall(`/v2/lab-results/markers/${id}`, {
+    method: 'PUT',
+    body,
+    // The rename dialog shows a taken name inline.
+    suppressErrorToast: true,
+  });
+
+/** Every result, newest first (up to `LAB_HISTORY_LIMIT`), for the by-date view. */
+export const listAllLabResults = (): Promise<LabResultResponse[]> =>
+  apiCall('/v2/lab-results/entries', {
+    method: 'GET',
+    params: { limit: LAB_HISTORY_LIMIT },
+  });
+
+export const mergeLabMarkers = (
+  body: MergeLabMarkersBody
+): Promise<MergeLabMarkersResponse> =>
+  apiCall('/v2/lab-results/markers/merge', { method: 'POST', body });
+
+export const listLabMarkerAliases = (): Promise<LabMarkerAliasResponse[]> =>
+  apiCall('/v2/lab-results/markers/aliases', {
+    method: 'GET',
+    // Only the import uses them, and works without them.
+    suppressErrorToast: true,
+  });
 
 const SCAN_POLL_FIRST_MS = 1500;
 const SCAN_POLL_MAX_MS = 8000;

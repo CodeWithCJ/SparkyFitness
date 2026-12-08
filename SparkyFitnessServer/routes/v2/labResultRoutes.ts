@@ -7,6 +7,7 @@ import {
   createLabResultBodySchema,
   importLabReportBodySchema,
   labResultListQuerySchema,
+  mergeLabMarkersBodySchema,
   updateLabMarkerBodySchema,
   updateLabResultBodySchema,
 } from '@workspace/shared';
@@ -17,14 +18,17 @@ import {
   createLabMarker,
   createLabResult,
   deleteLabMarker,
+  deleteLabMarkerAlias,
   deleteLabReports,
   deleteLabResult,
   deleteResultsForMarkerKey,
   getLabResultById,
   importLabReport,
+  listLabMarkerAliases,
   listLabMarkers,
   listLabResults,
   listLatestLabResults,
+  mergeLabMarkers,
   updateLabMarker,
   updateLabResult,
 } from '../../models/labResultRepository.js';
@@ -121,6 +125,133 @@ router.post('/markers', async (req, res, next) => {
       authenticatedUserId
     );
     res.status(201).json(created);
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * @swagger
+ * /v2/lab-results/markers/aliases:
+ *   get:
+ *     summary: List the other names of the user's lab markers, saved by merges
+ *     tags: [Wellness & Metrics]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: Aliases, A to Z
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: array
+ *               items:
+ *                 $ref: '#/components/schemas/LabMarkerAlias'
+ *       403:
+ *         description: Missing check-in permission
+ *       500:
+ *         description: Internal server error
+ */
+// GET /api/v2/lab-results/markers/aliases
+router.get('/markers/aliases', async (req, res, next) => {
+  try {
+    const { targetUserId, authenticatedUserId } = actingUsers(req);
+    res.json(await listLabMarkerAliases(targetUserId, authenticatedUserId));
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * @swagger
+ * /v2/lab-results/markers/aliases/{id}:
+ *   delete:
+ *     summary: Forget one alias (results already merged stay where they are)
+ *     tags: [Wellness & Metrics]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: Alias id
+ *     responses:
+ *       200:
+ *         description: Deleted
+ *       404:
+ *         description: Alias not found
+ *       403:
+ *         description: Missing check-in permission
+ *       500:
+ *         description: Internal server error
+ */
+// DELETE /api/v2/lab-results/markers/aliases/:id
+router.delete('/markers/aliases/:id', async (req, res, next) => {
+  try {
+    const { targetUserId, authenticatedUserId } = actingUsers(req);
+    if (!uuidSchema.safeParse(req.params.id).success) {
+      return res.status(404).json({ error: 'Lab marker alias not found' });
+    }
+    const deleted = await deleteLabMarkerAlias(
+      targetUserId,
+      req.params.id,
+      authenticatedUserId
+    );
+    if (!deleted)
+      return res.status(404).json({ error: 'Lab marker alias not found' });
+    res.json({ success: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * @swagger
+ * /v2/lab-results/markers/merge:
+ *   post:
+ *     summary: Merge lab markers into one
+ *     description: Moves every result of the sources onto the target, deletes the sources that are the user's own markers, and saves each source as an alias of the target so later imports land there. Units are not converted. With dry_run nothing changes.
+ *     tags: [Wellness & Metrics]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/MergeLabMarkersInput'
+ *     responses:
+ *       200:
+ *         description: What the merge did, or would do
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/MergeLabMarkersResponse'
+ *       400:
+ *         description: Invalid body, or a marker merged into itself
+ *       404:
+ *         description: A custom marker was not found
+ *       403:
+ *         description: Missing check-in permission
+ *       500:
+ *         description: Internal server error
+ */
+// POST /api/v2/lab-results/markers/merge
+router.post('/markers/merge', async (req, res, next) => {
+  try {
+    const { targetUserId, authenticatedUserId } = actingUsers(req);
+    const parsed = mergeLabMarkersBodySchema.safeParse(req.body);
+    if (!parsed.success) return invalidBody(res, parsed.error);
+    const merged = await mergeLabMarkers(
+      targetUserId,
+      parsed.data,
+      authenticatedUserId
+    );
+    if (!merged) return res.status(404).json({ error: 'Lab marker not found' });
+    res.json(merged);
   } catch (error) {
     next(error);
   }

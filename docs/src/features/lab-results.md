@@ -20,6 +20,21 @@ The unit and range start from your last result for that marker, or from the buil
 
 Each result keeps its own unit and range, and is judged against the range it came with. Units are never converted, so a result in another unit is listed but not drawn on the chart.
 
+### Fasting
+
+Each result can be marked **Fasting**, **Not fasting**, or left as **Not recorded** (the default). Fasting matters for markers such as glucose and triglycerides. On a marker's page you can show only fasting or only non-fasting results, and the chart draws fasting results as filled dots and non-fasting ones as hollow dots. When importing a report you can set fasting for the whole report.
+
+## Viewing by date
+
+The Lab results page has two views: **By marker** (one row per marker, with its latest result) and **By date** (one group per day, listing every result taken that day). Use **By date** to see a whole panel from one blood draw together.
+
+## Cleaning up markers
+
+- **Rename** one of your own markers from its page. Built-in markers cannot be renamed.
+- **Merge** markers that are really the same test (for example "Glucose" and "Glucose, fasting"). Pick the marker to keep and the ones to fold into it, then **Preview**: it shows how many results will move, any results whose unit differs from the kept marker, and days that would end up with two results. **Merge** then moves every result to the kept marker and deletes your own markers that were merged in. A built-in marker can be merged in too; it is not deleted, it simply has no results left.
+- After a merge, the merged names are remembered: a later report import or a new result with one of those names goes straight to the kept marker, so the duplicates do not come back. Renaming a marker, or creating one, with a remembered name makes that name stand on its own again.
+
+
 ## Import a report
 
 **Import data** opens a menu: **From a report (PDF / image)** takes a PDF, a photo or a screenshot, and **From C-CDA (XML / zip)** takes a clinical document. A file may be up to 14 MB and a photo up to 6 MB. Your active AI provider reads it and returns the rows for review.

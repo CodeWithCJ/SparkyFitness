@@ -288,6 +288,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     health_metric_samples: 'checkin',
     immunizations: 'checkin',
     lab_markers: 'checkin',
+    lab_marker_aliases: 'checkin',
     lab_reports: 'checkin',
     lab_results: 'checkin',
     mindfulness_sessions: 'checkin',

@@ -11,6 +11,7 @@ import { labKeys } from '@/api/keys/labs';
 import type {
   CreateLabResultBody,
   ImportLabReportBody,
+  MergeLabMarkersBody,
   UpdateLabResultBody,
 } from '@workspace/shared';
 
@@ -63,6 +64,62 @@ export const useLabHistory = (
       ),
     },
   });
+
+/** Every result (up to `LAB_HISTORY_LIMIT`), for the by-date view. */
+export const useAllLabResults = (enabled = true) =>
+  useQuery({
+    queryKey: labKeys.allResults(),
+    queryFn: labApi.listAllLabResults,
+    enabled,
+    meta: {
+      errorMessage: i18n.t(
+        'labs.loadFailed',
+        'Could not load your lab results.'
+      ),
+    },
+  });
+
+/** The other names saved by merges; imports use them to pick a marker. */
+export const useLabMarkerAliases = () =>
+  useQuery({
+    queryKey: labKeys.aliases(),
+    queryFn: labApi.listLabMarkerAliases,
+    // A server older than aliases answers 404; import then works as before.
+    // No error message, so a failed read shows nothing.
+    retry: false,
+  });
+
+/** Whether a rename failed because the user has a marker with that name. */
+export const labMarkerNameTaken = (error: unknown): boolean =>
+  error instanceof HttpApiError && error.status === 409;
+
+/** Renames one of the user's own markers. A taken name is a 409. */
+export const useRenameLabMarker = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) =>
+      labApi.updateLabMarker(id, { name }),
+    onSuccess: () => invalidateLabs(queryClient),
+    meta: { silentError: true },
+  });
+};
+
+/** Previews (`dry_run`) or runs a merge of markers. */
+export const useMergeLabMarkers = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MergeLabMarkersBody) => labApi.mergeLabMarkers(body),
+    onSuccess: (_data, body) => {
+      if (!body.dry_run) return invalidateLabs(queryClient);
+    },
+    meta: {
+      errorMessage: i18n.t(
+        'labs.merge.failed',
+        'Could not merge the markers. Nothing was changed.'
+      ),
+    },
+  });
+};
 
 export const useSaveLabResult = () => {
   const queryClient = useQueryClient();

@@ -272,6 +272,10 @@ export const labMarkersQueryKey = ['labMarkers'] as const;
 export const labLatestQueryKey = ['labLatest'] as const;
 /** Every lab result for one marker, newest first (`builtin:<key>` or `custom:<id>`). */
 export const labHistoryRootQueryKey = ['labHistory'] as const;
+/** Every lab result, newest first, for the by-date view. */
+export const labAllResultsQueryKey = ['labAllResults'] as const;
+/** The other names of the user's lab markers, saved by merges. */
+export const labAliasesQueryKey = ['labAliases'] as const;
 export const labHistoryQueryKey = (markerId: string) =>
   [...labHistoryRootQueryKey, markerId] as const;
 export const customMeasurementsByDateQueryKey = (date: string) =>

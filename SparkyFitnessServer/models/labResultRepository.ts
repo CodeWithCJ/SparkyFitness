@@ -1,14 +1,23 @@
 import { getClient } from '../db/poolManager.js';
+import {
+  LAB_MARKER_PRESETS,
+  resolveLabMarkerAlias,
+  sameLabUnit,
+} from '@workspace/shared';
 import type {
   CreateLabMarkerBody,
   DeleteLabImportsResponse,
   ImportLabReportBody,
   ImportLabReportResponse,
   CreateLabResultBody,
+  LabMarkerAliasResponse,
+  LabMarkerRef,
   LabMarkerResponse,
   LabResultListQuery,
   LabResultResponse,
   LabResultSource,
+  MergeLabMarkersBody,
+  MergeLabMarkersResponse,
   UpdateLabMarkerBody,
   UpdateLabResultBody,
 } from '@workspace/shared';
@@ -50,6 +59,10 @@ function mapRowToResult(row: Record<string, unknown>): LabResultResponse {
     ref_range_high: toNumberOrNull(row.ref_range_high),
     lab_name: toStringOrNull(row.lab_name),
     notes: toStringOrNull(row.notes),
+    fasting:
+      row.fasting === null || row.fasting === undefined
+        ? null
+        : Boolean(row.fasting),
     source: String(row.source) as LabResultSource,
     created_at: toIso(row.created_at),
     updated_at: toIso(row.updated_at),
@@ -98,6 +111,7 @@ export async function createLabMarker(
 ): Promise<LabMarkerResponse> {
   const client = await getClient(userId, authenticatedUserId);
   try {
+    await client.query('BEGIN');
     const result = await client.query(
       `INSERT INTO lab_markers (
         user_id, name, unit, ref_range_low, ref_range_high,
@@ -113,7 +127,12 @@ export async function createLabMarker(
         authenticatedUserId ?? userId,
       ]
     );
+    await dropNameAlias(client, userId, data.name);
+    await client.query('COMMIT');
     return mapRowToMarker(result.rows[0]);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }
@@ -136,6 +155,7 @@ export async function updateLabMarker(
       },
       4
     );
+    await client.query('BEGIN');
     const result = await client.query(
       `UPDATE lab_markers
        SET ${assignments ? `${assignments}, ` : ''}updated_by_user_id = $3, updated_at = NOW()
@@ -143,7 +163,14 @@ export async function updateLabMarker(
        RETURNING *`,
       [markerId, userId, authenticatedUserId ?? userId, ...values]
     );
+    if (result.rows[0] && data.name !== undefined) {
+      await dropNameAlias(client, userId, data.name);
+    }
+    await client.query('COMMIT');
     return result.rows[0] ? mapRowToMarker(result.rows[0]) : null;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }
@@ -296,7 +323,22 @@ export async function createLabResult(
   const actor = authenticatedUserId ?? userId;
   try {
     await client.query('BEGIN');
+    let markerKey = data.marker_key ?? null;
+    let markerName = data.custom_marker_name ?? null;
     let customMarkerId = data.custom_marker_id ?? null;
+    if (!customMarkerId) {
+      // A name or built-in marker merged into another marker saves there.
+      const alias = resolveLabMarkerAlias(
+        await loadAliases(client, userId),
+        markerName,
+        markerKey
+      );
+      if (alias) {
+        markerKey = alias.marker_key ?? null;
+        customMarkerId = alias.custom_marker_id ?? null;
+        markerName = null;
+      }
+    }
     if (customMarkerId) {
       const owned = await client.query(
         'SELECT 1 FROM lab_markers WHERE id = $1 AND user_id = $2',
@@ -306,13 +348,13 @@ export async function createLabResult(
         await client.query('ROLLBACK');
         return null;
       }
-    } else if (data.custom_marker_name) {
+    } else if (markerName) {
       // Created with the result, so a failed save leaves no empty marker.
       customMarkerId = await findOrCreateMarker(
         client,
         userId,
         {
-          name: data.custom_marker_name,
+          name: markerName,
           unit: data.unit,
           ref_range_low: data.ref_range_low ?? null,
           ref_range_high: data.ref_range_high ?? null,
@@ -324,16 +366,16 @@ export async function createLabResult(
       `INSERT INTO lab_results (
         user_id, marker_key, custom_marker_id, entry_date, value_numeric,
         value_text, unit, ref_range_low, ref_range_high, lab_name, notes,
-        source, created_by_user_id, updated_by_user_id
+        source, fasting, created_by_user_id, updated_by_user_id
       ) VALUES (
         $1, $2, $3, $4, $5,
         $6, $7, $8, $9, $10, $11,
-        $12, $13, $13
+        $12, $14, $13, $13
       )
       RETURNING *`,
       [
         userId,
-        data.marker_key ?? null,
+        markerKey,
         customMarkerId,
         data.entry_date,
         data.value_numeric ?? null,
@@ -345,6 +387,7 @@ export async function createLabResult(
         data.notes ?? null,
         data.source,
         actor,
+        data.fasting ?? null,
       ]
     );
     await client.query('COMMIT');
@@ -375,6 +418,7 @@ export async function updateLabResult(
         ref_range_high: data.ref_range_high,
         lab_name: data.lab_name,
         notes: data.notes,
+        fasting: data.fasting,
       },
       4
     );
@@ -443,7 +487,7 @@ async function loadImportedReport(
 
 const RESULT_COLUMNS = `user_id, marker_key, custom_marker_id, entry_date,
   value_numeric, unit, ref_range_low, ref_range_high, lab_name, source,
-  report_id, created_by_user_id, updated_by_user_id`;
+  report_id, fasting, created_by_user_id, updated_by_user_id`;
 
 /**
  * Saves one reviewed lab report: a `lab_reports` row and all of its results in
@@ -490,17 +534,27 @@ export async function importLabReport(
 
     const markerIds = new Map<string, string>();
     const results: LabResultResponse[] = [];
+    const aliases = await loadAliases(client, userId);
     for (const item of data.results) {
+      let markerKey = item.marker_key ?? null;
+      let markerName = item.marker_name ?? null;
       let customMarkerId: string | null = null;
-      if (item.marker_name) {
-        const nameKey = item.marker_name.toLowerCase();
+      // A name or built-in marker merged into another marker saves there.
+      const alias = resolveLabMarkerAlias(aliases, markerName, markerKey);
+      if (alias) {
+        markerKey = alias.marker_key ?? null;
+        customMarkerId = alias.custom_marker_id ?? null;
+        markerName = null;
+      }
+      if (markerName) {
+        const nameKey = markerName.toLowerCase();
         customMarkerId = markerIds.get(nameKey) ?? null;
         if (!customMarkerId) {
           customMarkerId = await findOrCreateMarker(
             client,
             userId,
             {
-              name: item.marker_name,
+              name: markerName,
               unit: item.unit,
               ref_range_low: item.ref_range_low ?? null,
               ref_range_high: item.ref_range_high ?? null,
@@ -512,11 +566,11 @@ export async function importLabReport(
       }
       const saved = await client.query(
         `INSERT INTO lab_results (${RESULT_COLUMNS})
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'report', $10, $11, $11)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'report', $10, $12, $11, $11)
          RETURNING *`,
         [
           userId,
-          item.marker_key ?? null,
+          markerKey,
           customMarkerId,
           data.entry_date,
           item.value_numeric,
@@ -526,6 +580,7 @@ export async function importLabReport(
           data.lab_name ?? null,
           reportId,
           actor,
+          item.fasting !== undefined ? item.fasting : (data.fasting ?? null),
         ]
       );
       results.push(mapRowToResult(saved.rows[0]));
@@ -614,6 +669,309 @@ export async function deleteResultsForMarkerKey(
       [userId, markerKey]
     );
     return result.rowCount ?? 0;
+  } finally {
+    client.release();
+  }
+}
+
+function mapRowToAlias(row: Record<string, unknown>): LabMarkerAliasResponse {
+  return {
+    id: String(row.id),
+    alias_name: toStringOrNull(row.alias_name),
+    alias_marker_key: toStringOrNull(row.alias_marker_key),
+    marker_key: toStringOrNull(row.marker_key),
+    custom_marker_id: toStringOrNull(row.custom_marker_id),
+    created_at: toIso(row.created_at),
+  };
+}
+
+async function loadAliases(
+  client: QueryClient,
+  userId: string
+): Promise<LabMarkerAliasResponse[]> {
+  const result = await client.query(
+    'SELECT * FROM lab_marker_aliases WHERE user_id = $1',
+    [userId]
+  );
+  return result.rows.map(mapRowToAlias);
+}
+
+/**
+ * A marker now really has this name, so the name is no longer another
+ * marker's alias: what the person named on purpose wins.
+ */
+async function dropNameAlias(
+  client: QueryClient,
+  userId: string,
+  name: string
+): Promise<void> {
+  await client.query(
+    `DELETE FROM lab_marker_aliases
+     WHERE user_id = $1 AND alias_name IS NOT NULL
+       AND lower(alias_name) = lower($2)`,
+    [userId, name]
+  );
+}
+
+/** The other names the user's markers have, saved by merges. */
+export async function listLabMarkerAliases(
+  userId: string,
+  authenticatedUserId?: string
+): Promise<LabMarkerAliasResponse[]> {
+  const client = await getClient(userId, authenticatedUserId);
+  try {
+    const result = await client.query(
+      `SELECT * FROM lab_marker_aliases WHERE user_id = $1
+       ORDER BY lower(COALESCE(alias_name, alias_marker_key))`,
+      [userId]
+    );
+    return result.rows.map(mapRowToAlias);
+  } finally {
+    client.release();
+  }
+}
+
+/** Forgets one alias; the results already merged stay where they are. */
+export async function deleteLabMarkerAlias(
+  userId: string,
+  aliasId: string,
+  authenticatedUserId?: string
+): Promise<boolean> {
+  const client = await getClient(userId, authenticatedUserId);
+  try {
+    const result = await client.query(
+      'DELETE FROM lab_marker_aliases WHERE id = $1 AND user_id = $2',
+      [aliasId, userId]
+    );
+    return (result.rowCount ?? 0) > 0;
+  } finally {
+    client.release();
+  }
+}
+
+const refKey = (ref: LabMarkerRef): string =>
+  ref.marker_key ? `key:${ref.marker_key}` : `id:${ref.custom_marker_id}`;
+
+/**
+ * Moves every result of the source markers onto the target, in one
+ * transaction. The user's own source markers are deleted, and each source is
+ * remembered as an alias of the target (its name, or its built-in key), so a
+ * later import of the same name lands on the target. Aliases that pointed at
+ * a source now point at the target. Units are not converted: results in
+ * another unit are counted in `unit_conflicts`. With `dry_run` nothing
+ * changes. Null when a custom marker in the request is not the user's.
+ */
+export async function mergeLabMarkers(
+  userId: string,
+  body: MergeLabMarkersBody,
+  authenticatedUserId?: string
+): Promise<MergeLabMarkersResponse | null> {
+  const client = await getClient(userId, authenticatedUserId);
+  const actor = authenticatedUserId ?? userId;
+  const target = body.target;
+  const seen = new Set<string>([refKey(target)]);
+  const sources = body.sources.filter((source) => {
+    const key = refKey(source);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const sourceKeys = sources
+    .map((s) => s.marker_key)
+    .filter((key): key is string => typeof key === 'string');
+  const sourceIds = sources
+    .map((s) => s.custom_marker_id)
+    .filter((id): id is string => typeof id === 'string');
+
+  try {
+    await client.query('BEGIN');
+    const customIds = [
+      ...sourceIds,
+      ...(target.custom_marker_id ? [target.custom_marker_id] : []),
+    ];
+    const owned = customIds.length
+      ? await client.query(
+          `SELECT id, name, unit FROM lab_markers
+           WHERE user_id = $1 AND id = ANY($2::uuid[])
+           FOR UPDATE`,
+          [userId, customIds]
+        )
+      : { rows: [] };
+    if (owned.rows.length !== customIds.length) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+    const markerById = new Map(
+      (owned.rows as Record<string, unknown>[]).map((row) => [
+        String(row.id),
+        { name: String(row.name), unit: String(row.unit) },
+      ])
+    );
+
+    const sourcePredicate =
+      'user_id = $1 AND (marker_key = ANY($2::text[]) OR custom_marker_id = ANY($3::uuid[]))';
+    const targetPredicate =
+      'user_id = $1 AND marker_key IS NOT DISTINCT FROM $2 AND custom_marker_id IS NOT DISTINCT FROM $3::uuid';
+    const targetParams = [
+      userId,
+      target.marker_key ?? null,
+      target.custom_marker_id ?? null,
+    ];
+
+    const moving = await client.query(
+      `SELECT entry_date::text AS entry_date, unit FROM lab_results
+       WHERE ${sourcePredicate}`,
+      [userId, sourceKeys, sourceIds]
+    );
+    const staying = await client.query(
+      `SELECT entry_date::text AS entry_date, unit FROM lab_results
+       WHERE ${targetPredicate}
+       ORDER BY entry_date DESC, created_at DESC`,
+      targetParams
+    );
+
+    // The target's unit: that of its newest result with one, else its own.
+    const targetDefaultUnit = target.marker_key
+      ? (LAB_MARKER_PRESETS.find((p) => p.key === target.marker_key)?.unit ??
+        '')
+      : (markerById.get(target.custom_marker_id as string)?.unit ?? '');
+    const targetUnit =
+      (staying.rows as { unit: string }[]).find((r) => r.unit.trim() !== '')
+        ?.unit ?? targetDefaultUnit;
+
+    const conflicts = new Map<string, number>();
+    for (const row of moving.rows as { unit: string }[]) {
+      if (row.unit.trim() === '' || targetUnit.trim() === '') continue;
+      if (sameLabUnit(row.unit, targetUnit, target.marker_key)) continue;
+      conflicts.set(row.unit, (conflicts.get(row.unit) ?? 0) + 1);
+    }
+
+    const perDay = new Map<string, number>();
+    const movedDays = new Set<string>();
+    for (const row of moving.rows as { entry_date: string }[]) {
+      perDay.set(row.entry_date, (perDay.get(row.entry_date) ?? 0) + 1);
+      movedDays.add(row.entry_date);
+    }
+    for (const row of staying.rows as { entry_date: string }[]) {
+      perDay.set(row.entry_date, (perDay.get(row.entry_date) ?? 0) + 1);
+    }
+
+    const summary: MergeLabMarkersResponse = {
+      dry_run: body.dry_run,
+      moved: moving.rowCount ?? moving.rows.length,
+      deleted_markers: sourceIds.length,
+      unit_conflicts: [...conflicts.entries()]
+        .map(([unit, count]) => ({ unit, count }))
+        .sort((a, b) => b.count - a.count),
+      same_day: [...perDay.entries()]
+        .filter(([day, count]) => count > 1 && movedDays.has(day))
+        .map(([entry_date, count]) => ({ entry_date, count }))
+        .sort((a, b) => b.entry_date.localeCompare(a.entry_date)),
+    };
+
+    if (body.dry_run) {
+      await client.query('ROLLBACK');
+      return summary;
+    }
+
+    await client.query(
+      `UPDATE lab_results
+       SET marker_key = $4, custom_marker_id = $5::uuid,
+           updated_by_user_id = $6, updated_at = NOW()
+       WHERE ${sourcePredicate}`,
+      [
+        userId,
+        sourceKeys,
+        sourceIds,
+        target.marker_key ?? null,
+        target.custom_marker_id ?? null,
+        actor,
+      ]
+    );
+
+    // The target is no longer an alias of anything: it is the marker itself.
+    if (target.marker_key) {
+      await client.query(
+        'DELETE FROM lab_marker_aliases WHERE user_id = $1 AND alias_marker_key = $2',
+        [userId, target.marker_key]
+      );
+    } else {
+      const targetName = markerById.get(target.custom_marker_id as string)
+        ?.name as string;
+      await dropNameAlias(client, userId, targetName);
+    }
+
+    // Aliases of a source now lead to the target.
+    await client.query(
+      `UPDATE lab_marker_aliases
+       SET marker_key = $4, custom_marker_id = $5::uuid,
+           updated_by_user_id = $6, updated_at = NOW()
+       WHERE user_id = $1
+         AND (marker_key = ANY($2::text[]) OR custom_marker_id = ANY($3::uuid[]))`,
+      [
+        userId,
+        sourceKeys,
+        sourceIds,
+        target.marker_key ?? null,
+        target.custom_marker_id ?? null,
+        actor,
+      ]
+    );
+
+    for (const source of sources) {
+      const params = [
+        userId,
+        source.marker_key ?? null,
+        source.custom_marker_id
+          ? (markerById.get(source.custom_marker_id)?.name ?? null)
+          : null,
+        target.marker_key ?? null,
+        target.custom_marker_id ?? null,
+        actor,
+      ];
+      if (source.marker_key) {
+        await client.query(
+          `INSERT INTO lab_marker_aliases (
+             user_id, alias_marker_key, alias_name, marker_key,
+             custom_marker_id, created_by_user_id, updated_by_user_id
+           ) VALUES ($1, $2, $3, $4, $5::uuid, $6, $6)
+           ON CONFLICT (user_id, alias_marker_key)
+             WHERE alias_marker_key IS NOT NULL
+             DO UPDATE SET marker_key = EXCLUDED.marker_key,
+               custom_marker_id = EXCLUDED.custom_marker_id,
+               updated_by_user_id = EXCLUDED.updated_by_user_id,
+               updated_at = NOW()`,
+          params
+        );
+      } else {
+        await client.query(
+          `INSERT INTO lab_marker_aliases (
+             user_id, alias_marker_key, alias_name, marker_key,
+             custom_marker_id, created_by_user_id, updated_by_user_id
+           ) VALUES ($1, $2, $3, $4, $5::uuid, $6, $6)
+           ON CONFLICT (user_id, lower(alias_name))
+             WHERE alias_name IS NOT NULL
+             DO UPDATE SET marker_key = EXCLUDED.marker_key,
+               custom_marker_id = EXCLUDED.custom_marker_id,
+               updated_by_user_id = EXCLUDED.updated_by_user_id,
+               updated_at = NOW()`,
+          params
+        );
+      }
+    }
+
+    if (sourceIds.length) {
+      await client.query(
+        'DELETE FROM lab_markers WHERE user_id = $1 AND id = ANY($2::uuid[])',
+        [userId, sourceIds]
+      );
+    }
+
+    await client.query('COMMIT');
+    return summary;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }

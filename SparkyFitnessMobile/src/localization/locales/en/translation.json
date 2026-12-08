@@ -13636,7 +13636,45 @@
     "deleteMarker": "Delete marker and all results",
     "deleteMarkerTitle": "Delete marker",
     "deleteMarkerMessage": "Delete {{name}} and all of its results? This cannot be undone.",
-    "deleteMarkerFailed": "Could not delete the marker"
+    "deleteMarkerFailed": "Could not delete the marker",
+    "fasting": {
+      "reportLabel": "Were these samples taken fasting?",
+      "all": "All",
+      "yes": "Fasting",
+      "no": "Not fasting",
+      "label": "Taken fasting?",
+      "unknown": "Not recorded"
+    },
+    "rename": {
+      "title": "Rename marker",
+      "name": "Name",
+      "taken": "You already have a marker with that name.",
+      "mergeInstead": "Merge them instead",
+      "failed": "Could not rename the marker."
+    },
+    "merge": {
+      "withThis": "Merge this marker into another",
+      "done_one": "Moved {{count}} result to {{name}}",
+      "done_other": "Moved {{count}} results to {{name}}",
+      "failed": "Could not merge the markers. Nothing was changed.",
+      "into": "Merge {{name}} into…",
+      "previewMoved_one": "{{count}} result will move to {{name}}.",
+      "previewMoved_other": "{{count}} results will move to {{name}}.",
+      "unitConflict_one": "{{count}} result is in {{unit}}, another unit. It is not converted and is not plotted with the rest.",
+      "unitConflict_other": "{{count}} results are in {{unit}}, another unit. They are not converted and are not plotted with the rest.",
+      "sameDay": "These days will have more than one result: {{days}}. You can delete the extra ones afterwards.",
+      "cannotUndo": "This cannot be undone.",
+      "confirm": "Merge",
+      "preview": "Preview"
+    },
+    "view": {
+      "byMarker": "By marker",
+      "byDate": "By date"
+    },
+    "byDate": {
+      "days": "Days with results",
+      "unknownMarker": "Unknown marker"
+    }
   },
   "serverStatus": {
     "updateApp": "App update recommended",
