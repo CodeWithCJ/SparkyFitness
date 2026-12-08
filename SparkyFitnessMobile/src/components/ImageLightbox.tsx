@@ -145,13 +145,16 @@ const ImageLightbox: React.FC<ImageLightboxProps> = ({
     >
       <View className="flex-1 bg-black">
         <FlatList
+          // The offsets depend on the width, so a rotation starts a new list
+          // on the image being viewed.
+          key={width}
           ref={listRef}
           data={images}
           horizontal
           pagingEnabled
           scrollEnabled={!zoomed}
           showsHorizontalScrollIndicator={false}
-          initialScrollIndex={initialIndex}
+          initialScrollIndex={index}
           getItemLayout={getItemLayout}
           keyExtractor={(item, i) => `${i}:${item}`}
           onScrollBeginDrag={stopAutoplay}

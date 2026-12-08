@@ -80,77 +80,86 @@ export default function ActiveWorkoutLocationModal({
             })}
           >
             <Pressable
-              className="bg-surface rounded-2xl p-5"
+              className="bg-surface rounded-2xl p-5 max-h-full"
               onPress={() => {}}
               accessible={false}
             >
-              <Text className="text-lg font-semibold text-text-primary mb-1">
-                {t('workout.gymLocation', { defaultValue: 'Gym / Location' })}
-              </Text>
-              <Text className="text-xs text-text-muted mb-3">
-                {t('workout.gymLocationDesc', {
-                  defaultValue:
-                    'Tag this workout with your current gym or training facility',
-                })}
-              </Text>
+              {/* Scrolls when the keyboard leaves less room than the card. */}
+              <ScrollView
+                className="grow-0"
+                bounces={false}
+                keyboardShouldPersistTaps="handled"
+              >
+                <Text className="text-lg font-semibold text-text-primary mb-1">
+                  {t('workout.gymLocation', { defaultValue: 'Gym / Location' })}
+                </Text>
+                <Text className="text-xs text-text-muted mb-3">
+                  {t('workout.gymLocationDesc', {
+                    defaultValue:
+                      'Tag this workout with your current gym or training facility',
+                  })}
+                </Text>
 
-              <FormInput
-                ref={inputRef}
-                value={value}
-                onChangeText={setValue}
-                placeholder={t('workout.locationPlaceholder', {
-                  defaultValue: 'e.g. Planet Fitness - Downtown',
-                })}
-                maxLength={WORKOUT_LOCATION_MAX_LENGTH}
-                autoCapitalize="words"
-                autoCorrect={false}
-                returnKeyType="done"
-                onSubmitEditing={submit}
-              />
+                <FormInput
+                  ref={inputRef}
+                  value={value}
+                  onChangeText={setValue}
+                  placeholder={t('workout.locationPlaceholder', {
+                    defaultValue: 'e.g. Planet Fitness - Downtown',
+                  })}
+                  maxLength={WORKOUT_LOCATION_MAX_LENGTH}
+                  autoCapitalize="words"
+                  autoCorrect={false}
+                  returnKeyType="done"
+                  onSubmitEditing={submit}
+                />
 
-              {filteredSuggestions.length > 0 && (
-                <View className="mt-3">
-                  <Text className="text-xs font-medium text-text-muted mb-1.5">
-                    {t('workout.recentLocations', {
-                      defaultValue: 'Recent Locations',
-                    })}
-                  </Text>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerClassName="gap-2 py-1"
-                  >
-                    {filteredSuggestions.slice(0, 5).map((loc) => (
-                      <Pressable
-                        key={loc}
-                        onPress={() => setValue(loc)}
-                        className="bg-surface-elevated border border-border rounded-full px-3 py-1.5 active:opacity-70"
-                      >
-                        <Text className="text-xs text-text-primary">{loc}</Text>
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                </View>
-              )}
-
-              <View className="flex-row justify-between items-center mt-5">
-                {initialLocation ? (
-                  <Button variant="ghost" onPress={handleClear}>
-                    {t('common.clear', { defaultValue: 'Clear' })}
-                  </Button>
-                ) : (
-                  <View />
+                {filteredSuggestions.length > 0 && (
+                  <View className="mt-3">
+                    <Text className="text-xs font-medium text-text-muted mb-1.5">
+                      {t('workout.recentLocations', {
+                        defaultValue: 'Recent Locations',
+                      })}
+                    </Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerClassName="gap-2 py-1"
+                    >
+                      {filteredSuggestions.slice(0, 5).map((loc) => (
+                        <Pressable
+                          key={loc}
+                          onPress={() => setValue(loc)}
+                          className="bg-surface-elevated border border-border rounded-full px-3 py-1.5 active:opacity-70"
+                        >
+                          <Text className="text-xs text-text-primary">
+                            {loc}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  </View>
                 )}
 
-                <View className="flex-row gap-2">
-                  <Button variant="ghost" onPress={onCancel}>
-                    {t('common.cancel', { defaultValue: 'Cancel' })}
-                  </Button>
-                  <Button variant="primary" onPress={submit}>
-                    {t('common.save', { defaultValue: 'Save' })}
-                  </Button>
+                <View className="flex-row justify-between items-center mt-5">
+                  {initialLocation ? (
+                    <Button variant="ghost" onPress={handleClear}>
+                      {t('common.clear', { defaultValue: 'Clear' })}
+                    </Button>
+                  ) : (
+                    <View />
+                  )}
+
+                  <View className="flex-row gap-2">
+                    <Button variant="ghost" onPress={onCancel}>
+                      {t('common.cancel', { defaultValue: 'Cancel' })}
+                    </Button>
+                    <Button variant="primary" onPress={submit}>
+                      {t('common.save', { defaultValue: 'Save' })}
+                    </Button>
+                  </View>
                 </View>
-              </View>
+              </ScrollView>
             </Pressable>
           </SafeAreaModalBackdrop>
         </KeyboardAvoidingView>

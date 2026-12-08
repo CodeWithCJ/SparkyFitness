@@ -116,6 +116,8 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
   // In a short window the caption and guide sit above the whole footer, whose
   // height depends on the insets and the text size.
   const [footerHeight, setFooterHeight] = useState(0);
+  // Shorter than the window when a native header is above the screen.
+  const [guideAreaHeight, setGuideAreaHeight] = useState(0);
   const side = useSideInsets();
   const accentPrimary = String(useCSSVariable('--color-accent-primary'));
   const [permission, requestPermission] = useCameraPermissions();
@@ -1315,6 +1317,9 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           pointerEvents="none"
           style={StyleSheet.absoluteFill}
           className="justify-center items-center"
+          onLayout={(event) =>
+            setGuideAreaHeight(event.nativeEvent.layout.height)
+          }
         >
           <View
             style={{
@@ -1323,7 +1328,9 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
               marginBottom: shortWindow
                 ? Math.max(
                     0,
-                    2 * (footerHeight + 36) - windowHeight + photoGuideSize
+                    2 * (footerHeight + 36) -
+                      (guideAreaHeight || windowHeight) +
+                      photoGuideSize
                   )
                 : 120,
               borderWidth: 2,

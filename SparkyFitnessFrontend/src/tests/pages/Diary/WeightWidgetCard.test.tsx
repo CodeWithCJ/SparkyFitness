@@ -161,3 +161,13 @@ it('claims nothing about the age after a failed refresh of an empty history', ()
   render(<WeightWidgetCard />);
   expect(screen.queryByText(/Logged more than/)).not.toBeInTheDocument();
 });
+
+it('shows the newest weigh-in, not a cached one, after a failed refresh', () => {
+  mockRows = [{ entry_date: day(0), weight: 80 }];
+  mockRowsError = true;
+  mockMostRecent = { weight: 79 };
+  render(<WeightWidgetCard />);
+  expect(screen.getByTestId('weight-now')).toHaveTextContent('79.0 kg');
+  // The cached date belongs to the old weight, so none is shown.
+  expect(screen.queryByText(/Logged/)).not.toBeInTheDocument();
+});

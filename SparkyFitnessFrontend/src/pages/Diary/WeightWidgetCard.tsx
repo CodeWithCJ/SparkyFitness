@@ -87,8 +87,12 @@ const WeightWidgetCard = () => {
   // Weights are stored in kg; everything is converted only when drawn.
   const show = (kg: number) => convertWeight(kg, 'kg', unit);
 
+  // After a failed refresh the cached history can be older than the newest
+  // weigh-in, so it is not used while that one is known.
+  const staleHistory = isError && mostRecent?.weight != null;
+
   const data = useMemo(() => {
-    const samples = (rows ?? []).flatMap((r) =>
+    const samples = (staleHistory ? [] : (rows ?? [])).flatMap((r) =>
       r.weight ? [{ date: r.entry_date, weight: Number(r.weight) }] : []
     );
     const daily = computeDailyWeightTrend(samples, {
@@ -99,7 +103,7 @@ const WeightWidgetCard = () => {
       ? samples.reduce((a, b) => (a.date >= b.date ? a : b))
       : null;
     return { samples, daily, latest };
-  }, [rows, weightTrendSmoothing, weightTrendEmaAlpha]);
+  }, [rows, staleHistory, weightTrendSmoothing, weightTrendEmaAlpha]);
 
   const loggedByDate = new Map(data.samples.map((s) => [s.date, s.weight]));
   const spark: TrendPoint[] = data.daily.map((p) => {
