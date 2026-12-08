@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { addDays, computeDailyWeightTrend } from '@workspace/shared';
 import WeightWidgetCard from '@/pages/Diary/WeightWidgetCard';
+import { formatWeight } from '@/utils/numberFormatting';
 
 let mockUnit = 'kg';
 let mockSmoothing: 'sma' | 'ema' = 'sma';
@@ -170,4 +171,16 @@ it('shows the newest weigh-in, not a cached one, after a failed refresh', () => 
   expect(screen.getByTestId('weight-now')).toHaveTextContent('79.0 kg');
   // The cached date belongs to the old weight, so none is shown.
   expect(screen.queryByText(/Logged/)).not.toBeInTheDocument();
+});
+
+it('shows stones and pounds for the latest weight and goal', () => {
+  mockUnit = 'st_lbs';
+  mockRows = [{ entry_date: day(0), weight: 80 }];
+  render(<WeightWidgetCard />);
+  expect(screen.getByTestId('weight-now')).toHaveTextContent(
+    formatWeight(80, 'st_lbs')
+  );
+  expect(screen.getByTestId('weight-goal')).toHaveTextContent(
+    formatWeight(70, 'st_lbs')
+  );
 });

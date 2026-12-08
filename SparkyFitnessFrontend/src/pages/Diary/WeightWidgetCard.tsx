@@ -14,6 +14,7 @@ import { useRecentStandardMeasurements } from '@/hooks/CheckIn/useCheckIn';
 import { useMostRecentWeightQuery } from '@/hooks/Diary/useDailyProgress';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { useAuth } from '@/hooks/useAuth';
+import { formatWeight } from '@/utils/numberFormatting';
 
 const HISTORY_DAYS = 60;
 
@@ -86,6 +87,12 @@ const WeightWidgetCard = () => {
   const unit = weightUnit === 'st_lbs' ? 'lbs' : weightUnit;
   // Weights are stored in kg; everything is converted only when drawn.
   const show = (kg: number) => convertWeight(kg, 'kg', unit);
+  // A single weight reads in stones and pounds for those who chose it, as on
+  // Check-in; the chart and the changes stay in pounds.
+  const showWeight = (kg: number) =>
+    weightUnit === 'st_lbs'
+      ? formatWeight(kg, weightUnit)
+      : `${show(kg).toFixed(1)} ${unit}`;
 
   // After a failed refresh the cached history can be older than the newest
   // weigh-in, so it is not used while that one is known.
@@ -150,7 +157,7 @@ const WeightWidgetCard = () => {
           <div className="space-y-3">
             <div>
               <div className="text-3xl font-semibold" data-testid="weight-now">
-                {show(latestKg).toFixed(1)} {unit}
+                {showWeight(latestKg)}
               </div>
               <div className="text-xs text-muted-foreground">
                 {data.latest
@@ -272,7 +279,7 @@ const WeightWidgetCard = () => {
                   {t('diary.weight.goal', 'Goal')}
                 </dt>
                 <dd data-testid="weight-goal">
-                  {target ? `${show(target).toFixed(1)} ${unit}` : '—'}
+                  {target ? showWeight(target) : '—'}
                 </dd>
               </div>
             </dl>
