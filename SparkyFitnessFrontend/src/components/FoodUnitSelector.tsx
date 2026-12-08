@@ -271,6 +271,15 @@ const FoodUnitSelector = ({
   const queryClient = useQueryClient();
   const createFoodVariantMutation = useCreateFoodVariantMutation();
   const quantityInputRef = useRef<HTMLInputElement>(null);
+  // A failed reload lists the primary unit only; the unit still selected has to
+  // stay in the list, or the selector shows no label for what Add submits.
+  const unitOptions = useMemo(
+    () =>
+      selectedVariant && !variants.some((v) => v.id === selectedVariant.id)
+        ? [...variants, selectedVariant]
+        : variants,
+    [variants, selectedVariant]
+  );
   const {
     pendingUnit,
     setPendingUnit,
@@ -292,7 +301,7 @@ const FoodUnitSelector = ({
     resetConversionState,
   } = useUnitConversion({
     preserveUnknownNutrition: preserveInitialAmountUnit,
-    variants,
+    variants: unitOptions,
     selectedVariant,
     onVariantSelect: (_variantId, variant) => {
       setSelectedVariant(variant);
@@ -336,13 +345,6 @@ const FoodUnitSelector = ({
       preserveInitialAmountUnit ? (value ?? undefined) : value || 0,
     [preserveInitialAmountUnit]
   );
-
-  // A failed reload lists the primary unit only; the unit still selected has to
-  // stay in the list, or the selector shows no label for what Add submits.
-  const unitOptions =
-    selectedVariant && !variants.some((v) => v.id === selectedVariant.id)
-      ? [...variants, selectedVariant]
-      : variants;
 
   // Starting choice of unit. Once an amount has been typed the unit it was
   // typed in stays too, or the same number would mean another amount.

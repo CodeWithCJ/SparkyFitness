@@ -321,6 +321,15 @@ describe('FoodUnitSelector', () => {
       expect(
         await screen.findByRole('button', { name: /^1 slice/i })
       ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /^tsp$/i }));
+      expect(screen.getByLabelText(/1 tsp = \? slice/i)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /^1 slice/i }));
+      expect(
+        screen.queryByLabelText(/1 tsp = \? slice/i)
+      ).not.toBeInTheDocument();
+      expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('1');
     });
 
     it('keeps a conversion being typed when the serving preference arrives', async () => {
