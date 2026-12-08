@@ -3076,6 +3076,16 @@ CREATE TABLE public.fasting_logs (
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
     client_id uuid,
+    outcome text,
+    end_reason text,
+    secondary_reasons text[],
+    difficulty smallint,
+    notes text,
+    CONSTRAINT fasting_logs_difficulty_check CHECK (((difficulty >= 0) AND (difficulty <= 10))),
+    CONSTRAINT fasting_logs_end_reason_check CHECK ((end_reason = ANY (ARRAY['target_reached'::text, 'hunger'::text, 'cravings'::text, 'social'::text, 'work'::text, 'travel'::text, 'exercise'::text, 'felt_unwell'::text, 'medication'::text, 'consumed_calories'::text, 'forgot'::text, 'chose_to_end'::text, 'sleep_schedule'::text, 'other'::text]))),
+    CONSTRAINT fasting_logs_notes_check CHECK ((char_length(notes) <= 1000)),
+    CONSTRAINT fasting_logs_outcome_check CHECK ((outcome = ANY (ARRAY['completed'::text, 'ended_early'::text, 'extended'::text, 'interrupted'::text, 'manual'::text]))),
+    CONSTRAINT fasting_logs_secondary_reasons_check CHECK ((secondary_reasons <@ ARRAY['target_reached'::text, 'hunger'::text, 'cravings'::text, 'social'::text, 'work'::text, 'travel'::text, 'exercise'::text, 'felt_unwell'::text, 'medication'::text, 'consumed_calories'::text, 'forgot'::text, 'chose_to_end'::text, 'sleep_schedule'::text, 'other'::text])),
     CONSTRAINT fasting_logs_status_check CHECK (((status)::text = ANY ((ARRAY['ACTIVE'::character varying, 'COMPLETED'::character varying, 'CANCELLED'::character varying])::text[])))
 );
 
@@ -3085,6 +3095,41 @@ CREATE TABLE public.fasting_logs (
 --
 
 COMMENT ON COLUMN public.fasting_logs.client_id IS 'Client-minted idempotency key from replayable clients. NULL for fasts not created with a client key.';
+
+
+--
+-- Name: COLUMN fasting_logs.outcome; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.fasting_logs.outcome IS 'How the fast ended: completed, ended_early, extended, interrupted or manual. Optional.';
+
+
+--
+-- Name: COLUMN fasting_logs.end_reason; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.fasting_logs.end_reason IS 'Main reason the fast ended. Optional.';
+
+
+--
+-- Name: COLUMN fasting_logs.secondary_reasons; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.fasting_logs.secondary_reasons IS 'Other reasons that contributed. Optional.';
+
+
+--
+-- Name: COLUMN fasting_logs.difficulty; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.fasting_logs.difficulty IS 'How hard the fast was, 0 (easy) to 10 (very hard). Optional.';
+
+
+--
+-- Name: COLUMN fasting_logs.notes; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.fasting_logs.notes IS 'Free-text note about how the fast ended. Optional.';
 
 
 --
