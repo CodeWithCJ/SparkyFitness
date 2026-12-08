@@ -828,15 +828,6 @@ router.get('/calculated', async (req, res) => {
  *         description: Unauthorized.
  *       404:
  *         description: Fast not found.
- *       409:
- *         description: Conflict (overlapping fast, cancelled fast, or mismatched completed fast).
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 error:
- *                   type: string
  *       500:
  *         description: Internal server error.
  */
@@ -907,15 +898,6 @@ router.put('/:id', async (req, res) => {
  *         description: Unauthorized.
  *       404:
  *         description: Fast not found.
- *       409:
- *         description: Conflict (overlapping fast, cancelled fast, or mismatched completed fast).
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 error:
- *                   type: string
  *       500:
  *         description: Internal server error.
  */
