@@ -6193,7 +6193,7 @@ class WorkoutSessionStore(private val context: Context) {
     )
 
     if (action is WorkoutEditAction.DoExerciseNow) {
-      jumpToExercise(action.exerciseEntryId)
+      doExerciseNow(action.exerciseEntryId)
       return
     }
     if (action is WorkoutEditAction.SetValuesEdit) {
@@ -6677,11 +6677,30 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun jumpToExercise(exerciseEntryId: String) {
+    val idx = landingIndex(exerciseEntryId)
+    if (idx >= 0) jumpToStep(idx)
+  }
+
+  /**
+   * "Do now" moves to an exercise like [jumpToExercise], but a running or
+   * paused rest stays: it belongs to the set just done, not to the one that
+   * comes next, and the phone keeps it too (#3989).
+   */
+  private fun doExerciseNow(exerciseEntryId: String) {
+    val idx = landingIndex(exerciseEntryId)
+    if (idx < 0) return
+    cancelGetReady()
+    _stepIndex.value = idx
+    seedDraftsForCurrentStep()
+    if (_phase.value != Phase.REST) _phase.value = Phase.ACTIVE_SET
+    Haptics.click()
+  }
+
+  private fun landingIndex(exerciseEntryId: String): Int {
     val all = _steps.value
-    val idx = all.indexOfFirst { it.exerciseEntryId == exerciseEntryId && !isCompleted(it) }
+    return all.indexOfFirst { it.exerciseEntryId == exerciseEntryId && !isCompleted(it) }
       .takeIf { it >= 0 }
       ?: all.indexOfFirst { it.exerciseEntryId == exerciseEntryId }
-    if (idx >= 0) jumpToStep(idx)
   }
 
   fun handleRemoteWorkoutStop(sessionId: String, discarded: Boolean) {

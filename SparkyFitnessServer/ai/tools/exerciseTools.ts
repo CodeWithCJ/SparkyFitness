@@ -29,6 +29,7 @@ import {
   WorkoutEntryNotInSessionError,
   WorkoutSessionNotFoundError,
   setWorkoutFeedbackForEntry,
+  getWorkoutCoachingSettings,
 } from '../../services/workoutCoachingService.js';
 import { getWorkoutCoachingSignals } from '../../services/adaptiveWorkoutService.js';
 import exerciseDb from '../../models/exercise.js';
@@ -1063,7 +1064,8 @@ const ADAPTIVE_REASON_TEXT: Record<AdaptiveReason, string> = {
 
 function formatCoaching(
   result: WorkoutCoachingSignalsResponse,
-  targets: { id: string; name: string; mechanic: string | null }[]
+  targets: { id: string; name: string; mechanic: string | null }[],
+  variationsOn: boolean
 ): string {
   const heading = '### Adaptive coaching';
   if (!result.adaptive_suggestions) {
@@ -1075,7 +1077,7 @@ function formatCoaching(
     const adjustment = decideAdaptiveAdjustment(signal);
     const notes: string[] = [];
     if (adjustment.reason) notes.push(ADAPTIVE_REASON_TEXT[adjustment.reason]);
-    if (shouldSuggestVariation(signal, target.mechanic)) {
+    if (variationsOn && shouldSuggestVariation(signal, target.mechanic)) {
       notes.push(
         'done in most recent workouts; consider a variation (suggest_alternatives)'
       );
@@ -2581,7 +2583,17 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                 targets.map((target) => target.id),
                 null
               );
-              return formatCoaching(result, targets);
+              // The switch that hides the in-workout prompt (#3167) applies
+              // to the assistant too.
+              const settings = await getWorkoutCoachingSettings(
+                userId,
+                actorUserIdFor(userId)
+              );
+              return formatCoaching(
+                result,
+                targets,
+                settings.variation_suggestions !== false
+              );
             }
 
             default:

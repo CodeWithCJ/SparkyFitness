@@ -1256,11 +1256,24 @@ final class WorkoutSessionStore: ObservableObject {
     /// exercise should resume it, not restart it. Falls back to its first set
     /// when every one is already logged.
     func jumpToExercise(_ exerciseEntryId: String) {
-        let owned = steps.indices.filter { steps[$0].exerciseEntryId == exerciseEntryId }
-        guard let first = owned.first else { return }
+        guard let index = landingIndex(for: exerciseEntryId) else { return }
         stopRestTimer()
-        moveCursor(to: owned.first { !isCompleted(steps[$0]) } ?? first)
+        moveCursor(to: index)
         persistSnapshot(reportedEnergyKcal: nil)
+    }
+
+    /// "Do now" moves to an exercise like `jumpToExercise`, but a running or
+    /// paused rest stays: it belongs to the set just done, not to the one that
+    /// comes next, and the phone keeps it too (#3989).
+    func doExerciseNow(_ exerciseEntryId: String) {
+        guard let index = landingIndex(for: exerciseEntryId) else { return }
+        moveCursor(to: index)
+        persistSnapshot(reportedEnergyKcal: nil)
+    }
+
+    private func landingIndex(for exerciseEntryId: String) -> Int? {
+        let owned = steps.indices.filter { steps[$0].exerciseEntryId == exerciseEntryId }
+        return owned.first { !isCompleted(steps[$0]) } ?? owned.first
     }
 
     func goToNextStep() {
