@@ -317,10 +317,9 @@ describe('FoodUnitSelector', () => {
       mockFetchQuery.mockRejectedValue(new Error('offline'));
       rerender(<FoodUnitSelector food={food()} {...props} />);
       await waitFor(() => expect(mockFetchQuery).toHaveBeenCalledTimes(2));
-      await act(async () => {});
 
       expect(
-        screen.getByRole('button', { name: /^1 slice/i })
+        await screen.findByRole('button', { name: /^1 slice/i })
       ).toBeInTheDocument();
     });
 
@@ -346,10 +345,11 @@ describe('FoodUnitSelector', () => {
         />
       );
       await waitFor(() => expect(mockFetchQuery).toHaveBeenCalledTimes(2));
-      await act(async () => {});
 
-      expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('3');
-      expect(screen.getByLabelText(/1 tsp = \? g/i)).toHaveValue(4);
+      await waitFor(() => {
+        expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('3');
+        expect(screen.getByLabelText(/1 tsp = \? g/i)).toHaveValue(4);
+      });
     });
 
     it('keeps the unit of a typed amount when the serving preference arrives', async () => {
