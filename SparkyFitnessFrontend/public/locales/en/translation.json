@@ -2225,6 +2225,7 @@
       "feetInches": "Feet & Inches (ft/in)",
       "firstDayOfWeek": "Start Day of the Week",
       "joules": "Joules (kJ)",
+      "noLanguageFound": "No language found.",
       "noTimezoneFound": "No timezone found.",
       "chartScaleMode": "Chart Scale Mode",
       "chartScalePoint": "Evenly spaced (every entry gets the same width)",
@@ -2238,6 +2239,8 @@
       "weightTrendEmaSmoother": "Smoother",
       "weightTrendEmaQuicker": "Quicker",
       "weightTrendEmaHint": "Each new weigh-in moves the trend by this share of the way to it. Higher reacts sooner; lower hides more day-to-day noise.",
+      "searchLanguages": "Search languages...",
+      "selectLanguage": "Select language...",
       "searchTimezones": "Search timezones...",
       "selectTimezone": "Select timezone...",
       "standardDrinkUnit": "Standard Drink Unit",
@@ -8243,6 +8246,48 @@
     "fastingZoneBar": {
       "metabolicState": "Metabolic State",
       "hours": "{{start}}-{{end}} hours"
+    },
+    "addPastFast": "Add past fast",
+    "addPastFastTitle": "Add a past fast",
+    "addPastFastDesc": "Log a fast that already happened. It shows up in your history like any other fast.",
+    "addedPastFast": "Past fast added.",
+    "failedToAdd": "Failed to add fast.",
+    "errorEndInFuture": "A past fast cannot end in the future.",
+    "outcomeSection": {
+      "title": "How did it go?",
+      "optional": "(optional)",
+      "outcome": "How it ended",
+      "reason": "Main reason for ending",
+      "secondary": "Also contributed",
+      "difficulty": "How hard was it?",
+      "notRated": "Not rated",
+      "easy": "Easy",
+      "veryHard": "Very hard",
+      "clearRating": "Clear rating",
+      "notes": "Note"
+    },
+    "outcomes": {
+      "completed": "Completed as planned",
+      "ended_early": "Ended early",
+      "extended": "Extended beyond target",
+      "interrupted": "Interrupted accidentally",
+      "manual": "Ended manually, no target"
+    },
+    "reasons": {
+      "target_reached": "Planned meal / target reached",
+      "hunger": "Hunger",
+      "cravings": "Cravings",
+      "social": "Social / family event",
+      "work": "Work / schedule",
+      "travel": "Travel",
+      "exercise": "Exercise / recovery",
+      "felt_unwell": "Felt unwell",
+      "medication": "Medication / medical reason",
+      "consumed_calories": "Accidentally consumed calories",
+      "forgot": "Forgot I was fasting",
+      "chose_to_end": "Chose to end early",
+      "sleep_schedule": "Sleep / shift schedule",
+      "other": "Other"
     }
   },
   "i18n": {
@@ -9471,7 +9516,8 @@
       "update": "Update",
       "saveEpisode": "Save episode",
       "save": "Save",
-      "title": "Log a symptom"
+      "title": "Log a symptom",
+      "when": "When"
     },
     "sections": {
       "where": "Where",
@@ -9782,6 +9828,9 @@
       "eczemaFlare": "Eczema flare",
       "itching": "Itching",
       "fever": "Fever"
+    },
+    "bristol": {
+      "label": "Bristol T{{n}}"
     }
   },
   "trainingConsistency": {

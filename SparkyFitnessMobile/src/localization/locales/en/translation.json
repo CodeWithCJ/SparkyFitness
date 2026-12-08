@@ -2932,7 +2932,44 @@
     "failedDelete": "Failed to delete fast",
     "title": "Fasting history",
     "hint": "Tap to edit · swipe left to delete",
-    "empty": "No past fasts yet."
+    "empty": "No past fasts yet.",
+    "addPast": "Add past fast"
+  },
+  "fastingOutcome": {
+    "title": "How did it go?",
+    "optional": "(optional)",
+    "outcome": "How it ended",
+    "reason": "Main reason for ending",
+    "secondary": "Also contributed",
+    "difficulty": "How hard was it?",
+    "notRated": "Not rated",
+    "rated": "{{n}} / {{max}}",
+    "difficultyA11y": "Difficulty {{n}}",
+    "difficultyHelp": "0 is easy, 10 is very hard. Tap again to clear.",
+    "notes": "Note",
+    "outcomes": {
+      "completed": "Completed as planned",
+      "endedEarly": "Ended early",
+      "extended": "Extended beyond target",
+      "interrupted": "Interrupted accidentally",
+      "manual": "Ended manually, no target"
+    },
+    "reasons": {
+      "targetReached": "Planned meal / target reached",
+      "hunger": "Hunger",
+      "cravings": "Cravings",
+      "social": "Social / family event",
+      "work": "Work / schedule",
+      "travel": "Travel",
+      "exercise": "Exercise / recovery",
+      "feltUnwell": "Felt unwell",
+      "medication": "Medication / medical reason",
+      "consumedCalories": "Accidentally consumed calories",
+      "forgot": "Forgot I was fasting",
+      "choseToEnd": "Chose to end early",
+      "sleepSchedule": "Sleep / shift schedule",
+      "other": "Other"
+    }
   },
   "fastingEdit": {
     "fastEnded": "Fast ended",
@@ -2955,7 +2992,13 @@
     "saving": "Saving...",
     "saveChanges": "Save changes",
     "deleting": "Deleting...",
-    "deleteAction": "Delete fast"
+    "deleteAction": "Delete fast",
+    "addPastTitle": "Add a past fast",
+    "addPastAction": "Add fast",
+    "pastFastAdded": "Past fast added",
+    "pastFastOverlaps": "This overlaps another fast",
+    "pastFastOverlapsHint": "Change the times so the fasts do not overlap.",
+    "failedAdd": "Failed to add fast"
   },
   "privacyPolicy": {
     "title": "Privacy Policy",
@@ -6628,6 +6671,14 @@
     }
   },
   "symptoms": {
+    "loggedWhen": "When:",
+    "bristol": {
+      "title": "Bristol stool type",
+      "type": "T{{n}}",
+      "typeA11y": "Bristol type {{n}}",
+      "label": "Bristol T{{n}}",
+      "help": "T1 is hard lumps, T4 is smooth and soft, T7 is liquid. Tap again to clear."
+    },
     "builtIn": {
       "head": "Head",
       "neck": "Neck",

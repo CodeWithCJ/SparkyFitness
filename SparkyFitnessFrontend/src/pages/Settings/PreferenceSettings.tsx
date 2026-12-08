@@ -1,7 +1,4 @@
-import {
-  getSupportedLanguages,
-  getLanguageDisplayName,
-} from '@/utils/languageUtils'; // Import language utilities
+import { LanguageSelect } from './LanguageSelect';
 import { useOnChange } from '@/hooks/useOnChange';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -900,18 +897,11 @@ export const PreferenceSettings = () => {
             <Label htmlFor="language">
               {t('settings.preferences.language', 'Language')}
             </Label>
-            <Select value={language} onValueChange={setLanguage}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {getSupportedLanguages().map((langCode) => (
-                  <SelectItem key={langCode} value={langCode}>
-                    {getLanguageDisplayName(langCode)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <LanguageSelect
+              id="language"
+              value={language}
+              onValueChange={setLanguage}
+            />
           </div>
           <div className="flex items-center justify-between col-span-2 py-2">
             <div className="space-y-0.5">
