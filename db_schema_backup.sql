@@ -5934,6 +5934,7 @@ CREATE TABLE public.user_preferences (
     nutrient_display_mode text DEFAULT 'consumed'::text NOT NULL,
     default_food_share_public boolean DEFAULT false NOT NULL,
     default_exercise_share_public boolean DEFAULT false NOT NULL,
+    variation_suggestions_enabled boolean DEFAULT true NOT NULL,
     CONSTRAINT check_energy_unit CHECK (((energy_unit)::text = ANY ((ARRAY['kcal'::character varying, 'kJ'::character varying])::text[]))),
     CONSTRAINT chk_user_preferences_glucose_unit CHECK ((default_glucose_unit = ANY (ARRAY['mmol/L'::text, 'mg/dL'::text]))),
     CONSTRAINT chk_user_preferences_oral_care_daily_target CHECK (((oral_care_daily_target >= 1) AND (oral_care_daily_target <= 6))),
@@ -6212,6 +6213,13 @@ COMMENT ON COLUMN public.user_preferences.default_food_share_public IS 'New food
 --
 
 COMMENT ON COLUMN public.user_preferences.default_exercise_share_public IS 'New exercises the person creates are shared publicly unless they choose otherwise.';
+
+
+--
+-- Name: COLUMN user_preferences.variation_suggestions_enabled; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.user_preferences.variation_suggestions_enabled IS 'Show the "you have done this in most recent workouts, try a variation?" suggestion during workouts.';
 
 
 --
