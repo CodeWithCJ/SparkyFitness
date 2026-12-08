@@ -214,6 +214,75 @@ describe('sparky_sync_providers', () => {
     expect(sync.garmin).toHaveBeenCalledTimes(2);
   });
 
+  it('answers on time, with the times it has, when the last read hangs', async () => {
+    connect('garmin');
+    connect('hevy');
+    let hangListing = false;
+    const listConnections = vi
+      .mocked(externalProviderRepository.getSyncConnections)
+      .getMockImplementation()!;
+    vi.mocked(externalProviderRepository.getSyncConnections).mockImplementation(
+      (userId, types) =>
+        hangListing && types.length > 1
+          ? new Promise(() => {})
+          : listConnections(userId, types)
+    );
+    sync.garmin.mockImplementation(async (provider) => {
+      await succeed(provider);
+      hangListing = true;
+    });
+    let finishHevy!: () => void;
+    sync.hevyNow.mockImplementation(
+      (provider) =>
+        new Promise<void>((resolve) => {
+          finishHevy = () => void succeed(provider).then(resolve);
+        })
+    );
+
+    let result: string | undefined;
+    void run().then((text) => {
+      result = text;
+    });
+    await vi.advanceTimersByTimeAsync(SYNC_WAIT_MS);
+
+    expect(result).toContain(
+      '- Garmin: synced just now. Last successful sync: 2030-01-10 13:00'
+    );
+    expect(result).toContain('- Hevy: still syncing in the background.');
+    finishHevy();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it('starts nothing when a sync finished just before the claim', async () => {
+    const garmin = connect('garmin', '2030-01-10T17:00:00Z');
+    vi.mocked(
+      externalProviderRepository.claimProviderSyncRows
+    ).mockImplementation(async () => {
+      garmin.last_sync_at = new Date().toISOString();
+      return { matched: 1, claimedIds: [garmin.id] };
+    });
+
+    expect(await run()).toContain('synced or tried in the last 5 minutes');
+    expect(sync.garmin).not.toHaveBeenCalled();
+    expect(await run({ check_only: true })).toContain('no sync requested.');
+  });
+
+  it('does not credit an earlier sync to this one', async () => {
+    const garmin = connect('garmin');
+    vi.mocked(
+      externalProviderRepository.claimProviderSyncRows
+    ).mockImplementation(async () => {
+      garmin.last_sync_at = '2030-01-10T17:50:00Z';
+      return { matched: 1, claimedIds: [garmin.id] };
+    });
+    sync.garmin.mockResolvedValue(undefined);
+
+    expect(await run()).toContain(
+      '- Garmin: the sync finished without reading'
+    );
+    expect(sync.garmin).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves an account another sync has claimed alone', async () => {
     connect('garmin');
     vi.mocked(

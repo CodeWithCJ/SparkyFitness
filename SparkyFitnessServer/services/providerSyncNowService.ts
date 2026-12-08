@@ -85,48 +85,74 @@ async function findTargets(
   );
 }
 
-// Every sync service moves last_sync_at only when it read everything it set
-// out to, so an unchanged time after a run means part of it is missing.
-async function lastSyncMoved(
+/** The connection as it is now, or null when it is gone or inactive. */
+async function readConnection(
   userId: string,
   connection: SyncConnection
-): Promise<boolean> {
+): Promise<SyncConnection | null> {
   const current = await externalProviderRepository.getSyncConnections(userId, [
     connection.provider_type,
   ]);
-  const after = toDate(
-    current.find((row) => row.id === connection.id)?.last_sync_at
+  return current.find((row) => row.id === connection.id) ?? null;
+}
+
+// Most sync services move last_sync_at only when they read everything they set
+// out to, so an unchanged time after a run means part of it is missing. Some
+// (Withings, Fitbit, Polar) move it whenever the run reaches its end, even if
+// one of their fetches failed; for them "synced" means only that.
+function lastSyncMoved(
+  before: SyncConnection,
+  after: SyncConnection | null
+): boolean {
+  const afterAt = toDate(after?.last_sync_at);
+  const beforeAt = toDate(before.last_sync_at);
+  return !!afterAt && (!beforeAt || afterAt > beforeAt);
+}
+
+function lastTriedMs(
+  previous: Attempt | undefined,
+  connection: SyncConnection
+): number {
+  return Math.max(
+    previous?.startedAt ?? 0,
+    toDate(connection.last_sync_at)?.getTime() ?? 0
   );
-  const before = toDate(connection.last_sync_at);
-  return !!after && (!before || after > before);
 }
 
 async function runOne(
   userId: string,
-  { config, connection }: Target
+  target: Target
 ): Promise<ProviderSyncOutcome> {
+  const { config, connection } = target;
   const previous = attempts.get(connection.id);
   if (previous?.state === 'running') return 'already_running';
-  const lastMs = Math.max(
-    previous?.startedAt ?? 0,
-    toDate(connection.last_sync_at)?.getTime() ?? 0
-  );
-  if (Date.now() - lastMs < MIN_INTERVAL_MS) return 'recently_tried';
+  if (Date.now() - lastTriedMs(previous, connection) < MIN_INTERVAL_MS) {
+    return 'recently_tried';
+  }
 
   const attempt: Attempt = { startedAt: Date.now(), state: 'running' };
   const started = await startProviderSync(
     { userId, providerId: connection.id },
     async () => {
-      await (config.syncNow ?? config.sync)(connection);
-      const outcome = (await lastSyncMoved(userId, connection))
-        ? 'synced'
-        : 'incomplete';
+      // A sync that finished between the read above and the claim counts too,
+      // and its time must not be credited to this one.
+      const before = (await readConnection(userId, connection)) ?? connection;
+      target.connection = before;
+      if (Date.now() - lastTriedMs(previous, before) < MIN_INTERVAL_MS) {
+        return 'recently_tried';
+      }
+      attempt.startedAt = Date.now();
+      attempts.set(connection.id, attempt);
+      await (config.syncNow ?? config.sync)(before);
+      const after = await readConnection(userId, before);
+      // Kept so a reply sent before every sync has finished shows this time.
+      if (after) target.connection = after;
+      const outcome = lastSyncMoved(before, after) ? 'synced' : 'incomplete';
       attempt.state = outcome;
       return outcome;
     }
   );
   if (!started) return 'already_running';
-  attempts.set(connection.id, attempt);
   try {
     return await started.running;
   } catch (error) {
@@ -146,33 +172,26 @@ function reportedOutcome({ connection }: Target): ProviderSyncOutcome {
   return attempt.state === 'synced' ? 'checked' : attempt.state;
 }
 
-async function syncAll(
+function syncAll(
   userId: string,
-  targets: Target[]
+  targets: Target[],
+  waitedTooLong: Promise<'still_running'>
 ): Promise<ProviderSyncOutcome[]> {
-  let timer: NodeJS.Timeout | undefined;
-  const waitedTooLong = new Promise<'still_running'>((resolve) => {
-    timer = setTimeout(() => resolve('still_running'), SYNC_WAIT_MS);
-  });
-  try {
-    return await Promise.all(
-      targets.map((target) =>
-        Promise.race([
-          // Caught here so a sync failing after the wait is still handled.
-          runOne(userId, target).catch((error: unknown) => {
-            log(
-              'warn',
-              `[providerSyncNow] On-demand ${target.config.name} sync failed for user ${userId}: ${error instanceof Error ? error.message : String(error)}`
-            );
-            return 'failed' as const;
-          }),
-          waitedTooLong,
-        ])
-      )
-    );
-  } finally {
-    clearTimeout(timer);
-  }
+  return Promise.all(
+    targets.map((target) =>
+      Promise.race([
+        // Caught here so a sync failing after the wait is still handled.
+        runOne(userId, target).catch((error: unknown) => {
+          log(
+            'warn',
+            `[providerSyncNow] On-demand ${target.config.name} sync failed for user ${userId}: ${error instanceof Error ? error.message : String(error)}`
+          );
+          return 'failed' as const;
+        }),
+        waitedTooLong,
+      ])
+    )
+  );
 }
 
 /**
@@ -186,13 +205,28 @@ export async function syncProvidersNow(
   const targets = await findTargets(userId, options.providerType);
   if (targets.length === 0) return [];
 
-  const outcomes = options.checkOnly
-    ? targets.map(reportedOutcome)
-    : await syncAll(userId, targets);
-  // The syncs have already run, so a failed re-read only costs the new times.
-  const latest = options.checkOnly
-    ? targets
-    : await findTargets(userId, options.providerType).catch(() => targets);
+  let outcomes: ProviderSyncOutcome[];
+  let latest = targets;
+  if (options.checkOnly) {
+    outcomes = targets.map(reportedOutcome);
+  } else {
+    // One wait covers the syncs and the re-read after them.
+    let timer: NodeJS.Timeout | undefined;
+    const waitedTooLong = new Promise<'still_running'>((resolve) => {
+      timer = setTimeout(() => resolve('still_running'), SYNC_WAIT_MS);
+    });
+    try {
+      outcomes = await syncAll(userId, targets, waitedTooLong);
+      // The syncs have already run, so a failed or late re-read only costs the
+      // new times of syncs still running; finished ones carry their own.
+      latest = await Promise.race([
+        findTargets(userId, options.providerType).catch(() => targets),
+        waitedTooLong.then(() => targets),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   return targets.map((target, index) => ({
     label: target.label,
