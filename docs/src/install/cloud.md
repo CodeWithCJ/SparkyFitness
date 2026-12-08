@@ -24,7 +24,7 @@ provider's pricing, privacy policy, and backup options to find the best fit.
 ## Weeny Cloud
 
 <a href="https://weeny.cloud/deploy/sparkyfitness" target="_blank" rel="noopener">
-  <img src="https://weeny.cloud/deploy-on-weeny-cloud.svg" height="70" width="150" alt="Deploy SparkyFitness on Weeny Cloud">
+  <img src="/deploy-on-weeny-cloud.svg" height="70" width="150" alt="Deploy SparkyFitness on Weeny Cloud">
 </a>
 
 ## Prefer to host it yourself?
