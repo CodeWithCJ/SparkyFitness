@@ -4767,7 +4767,8 @@
       "change30": "30 days",
       "goal": "Goal",
       "loggedEarlier": "Logged more than {{days}} days ago",
-      "trend": "Trend"
+      "trend": "Trend",
+      "unavailable": "Weight could not be loaded."
     }
   },
   "nutrientGoalDirection": {

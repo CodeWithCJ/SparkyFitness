@@ -46,10 +46,12 @@ jest.mock('@/hooks/CheckIn/useCheckIn', () => ({
   }),
 }));
 let mockMostRecent: { weight: number } | null = null;
+let mockRecentError = false;
 jest.mock('@/hooks/Diary/useDailyProgress', () => ({
   useMostRecentWeightQuery: () => ({
     data: mockMostRecent,
     isLoading: false,
+    isError: mockRecentError,
   }),
 }));
 jest.mock('@/hooks/Settings/useProfile', () => ({
@@ -68,6 +70,7 @@ beforeEach(() => {
   mockMostRecent = null;
   mockSmoothing = 'sma';
   mockRowsError = false;
+  mockRecentError = false;
 });
 
 it('shows an empty state with no weigh-ins', () => {
@@ -183,4 +186,22 @@ it('shows stones and pounds for the latest weight and goal', () => {
   expect(screen.getByTestId('weight-goal')).toHaveTextContent(
     formatWeight(70, 'st_lbs')
   );
+});
+
+it('keeps the cached history when both refreshes fail', () => {
+  mockRows = [{ entry_date: day(0), weight: 79 }];
+  mockMostRecent = { weight: 80 };
+  mockRowsError = true;
+  mockRecentError = true;
+  render(<WeightWidgetCard />);
+  expect(screen.getByTestId('weight-now')).toHaveTextContent('79.0 kg');
+});
+
+it('does not claim there is no weight when the reads failed', () => {
+  mockRows = undefined;
+  mockRowsError = true;
+  mockRecentError = true;
+  render(<WeightWidgetCard />);
+  expect(screen.getByText(/could not be loaded/)).toBeInTheDocument();
+  expect(screen.queryByText(/No weight logged yet/)).not.toBeInTheDocument();
 });

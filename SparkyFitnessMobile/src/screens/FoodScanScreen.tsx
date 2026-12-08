@@ -118,6 +118,8 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
   const [footerHeight, setFooterHeight] = useState(0);
   // Shorter than the window when a native header is above the screen.
   const [guideAreaHeight, setGuideAreaHeight] = useState(0);
+  // Taller than one line with larger system text.
+  const [captionHeight, setCaptionHeight] = useState(20);
   const side = useSideInsets();
   const accentPrimary = String(useCSSVariable('--color-accent-primary'));
   const [permission, requestPermission] = useCameraPermissions();
@@ -1330,7 +1332,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
               marginBottom: shortWindow
                 ? Math.max(
                     0,
-                    2 * (footerHeight + 36) -
+                    2 * (footerHeight + captionHeight + 16) -
                       (guideAreaHeight || windowHeight) +
                       photoGuideSize
                   )
@@ -1346,6 +1348,9 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
               position: 'absolute',
               bottom: shortWindow ? footerHeight + 8 : 220,
             }}
+            onLayout={(event) =>
+              setCaptionHeight(event.nativeEvent.layout.height)
+            }
           >
             {t('foodScan.photo.frameMeal', {
               defaultValue: 'Frame the whole meal',

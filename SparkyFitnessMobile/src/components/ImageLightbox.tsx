@@ -87,6 +87,14 @@ const ImageLightbox: React.FC<ImageLightboxProps> = ({
     }
   }
 
+  // A rotation starts a new list (see its `key`), with every image back at 1x,
+  // so paging must not stay locked for a zoom that is gone.
+  const [listWidth, setListWidth] = useState(width);
+  if (width !== listWidth) {
+    setListWidth(width);
+    setZoomed(false);
+  }
+
   useEffect(() => {
     if (!visible || !autoplay || images.length < 2) return;
 

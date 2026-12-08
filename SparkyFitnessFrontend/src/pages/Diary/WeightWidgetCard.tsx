@@ -81,8 +81,11 @@ const WeightWidgetCard = () => {
   const { data: profile } = useProfileQuery(user?.id);
   // The newest weigh-in whatever its age; the range above only feeds the line
   // and the changes.
-  const { data: mostRecent, isLoading: isLoadingRecent } =
-    useMostRecentWeightQuery();
+  const {
+    data: mostRecent,
+    isLoading: isLoadingRecent,
+    isError: isRecentError,
+  } = useMostRecentWeightQuery();
 
   const unit = weightUnit === 'st_lbs' ? 'lbs' : weightUnit;
   // Weights are stored in kg; everything is converted only when drawn.
@@ -95,8 +98,8 @@ const WeightWidgetCard = () => {
       : `${show(kg).toFixed(1)} ${unit}`;
 
   // After a failed refresh the cached history can be older than the newest
-  // weigh-in, so it is not used while that one is known.
-  const staleHistory = isError && mostRecent?.weight != null;
+  // weigh-in, so it is not used while that one was read successfully.
+  const staleHistory = isError && !isRecentError && mostRecent?.weight != null;
 
   const data = useMemo(() => {
     const samples = (staleHistory ? [] : (rows ?? [])).flatMap((r) =>
@@ -146,6 +149,10 @@ const WeightWidgetCard = () => {
       <CardContent>
         {isLoading || isLoadingRecent ? (
           <Skeleton className="h-24 w-full" />
+        ) : latestKg === null && (isError || isRecentError) ? (
+          <p className="text-sm text-muted-foreground">
+            {t('diary.weight.unavailable', 'Weight could not be loaded.')}
+          </p>
         ) : latestKg === null ? (
           <p className="text-sm text-muted-foreground">
             {t(
