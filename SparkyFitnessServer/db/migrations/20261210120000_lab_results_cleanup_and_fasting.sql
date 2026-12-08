@@ -11,6 +11,10 @@
 -- (`alias_marker_key`). Imports look the aliases up before the built-in names,
 -- so the duplicate is not created again. The target is a built-in marker
 -- (`marker_key`) or one of the user's own (`custom_marker_id`).
+--
+-- `lab_marker_names` holds a person's own name for a built-in marker (whose
+-- catalog name lives in code, not in the database). The screens show it in
+-- place of the catalog name, and a report printing it lands on that marker.
 
 ALTER TABLE public.lab_results
     ADD COLUMN IF NOT EXISTS fasting BOOLEAN;
@@ -49,3 +53,24 @@ CREATE INDEX IF NOT EXISTS idx_lab_marker_aliases_custom_marker
 COMMENT ON TABLE public.lab_marker_aliases IS 'Other names of a lab marker, saved when markers are merged. Imports use them before the built-in names.';
 COMMENT ON COLUMN public.lab_marker_aliases.alias_name IS 'A name a report may print (matched in any case). NULL when the alias is a built-in marker.';
 COMMENT ON COLUMN public.lab_marker_aliases.alias_marker_key IS 'A built-in marker merged into another marker. NULL when the alias is a name.';
+
+CREATE TABLE IF NOT EXISTS public.lab_marker_names (
+    id UUID DEFAULT gen_random_uuid() NOT NULL PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES public."user"(id) ON DELETE CASCADE,
+    marker_key TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by_user_id UUID REFERENCES public."user"(id) ON DELETE SET NULL,
+    updated_by_user_id UUID REFERENCES public."user"(id) ON DELETE SET NULL,
+    CONSTRAINT lab_marker_names_display_name_check
+        CHECK (length(btrim(display_name)) BETWEEN 1 AND 120)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_lab_marker_names_user_key
+    ON public.lab_marker_names(user_id, marker_key);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_lab_marker_names_user_name
+    ON public.lab_marker_names(user_id, lower(display_name));
+
+COMMENT ON TABLE public.lab_marker_names IS 'A user''s own name for a built-in lab marker, shown in place of the catalog name.';
+COMMENT ON COLUMN public.lab_marker_names.marker_key IS 'The built-in marker key (LAB_MARKER_PRESETS in @workspace/shared).';

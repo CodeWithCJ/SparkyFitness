@@ -165,6 +165,7 @@ describe('normalizeLabReport', () => {
     expect(report).toEqual({
       lab_name: 'Quest',
       collected_on: '2026-09-20',
+      fasting: null,
       results: [
         {
           name: 'Hemoglobin A1c',
@@ -172,6 +173,7 @@ describe('normalizeLabReport', () => {
           unit: '%',
           ref_low: 4,
           ref_high: 5.6,
+          fasting: null,
         },
         {
           name: 'LDL',
@@ -179,9 +181,23 @@ describe('normalizeLabReport', () => {
           unit: 'mg/dL',
           ref_low: null,
           ref_high: 100,
+          fasting: null,
         },
       ],
     });
+  });
+
+  it('reads the fasting flags of the report and of each result', () => {
+    const report = normalizeLabReport({
+      fasting: 'Yes',
+      results: [
+        { name: 'Glucose, Fasting', value: 92, unit: 'mg/dL', fasting: true },
+        { name: 'Glucose', value: 130, unit: 'mg/dL', fasting: 'random' },
+        { name: 'HDL', value: 55, unit: 'mg/dL', fasting: 'maybe' },
+      ],
+    });
+    expect(report?.fasting).toBe(true);
+    expect(report?.results.map((r) => r.fasting)).toEqual([true, false, null]);
   });
 
   it('discards a reversed range and an invalid date', () => {

@@ -11,6 +11,7 @@ import type {
 } from '../constants/labMarkers.ts';
 import type {
   LabMarkerAliasResponse,
+  LabMarkerNameResponse,
   LabMarkerRef,
   LabMarkerResponse,
   LabResultResponse,
@@ -497,10 +498,12 @@ export const labResultMarkerId = (
     ? builtinMarkerId(result.marker_key)
     : customMarkerId(result.custom_marker_id as string);
 
-type AliasLookup = Pick<
+/** What alias resolution needs from an alias (or a built-in marker's own name). */
+export type LabMarkerAliasLookup = Pick<
   LabMarkerAliasResponse,
   'alias_name' | 'alias_marker_key' | 'marker_key' | 'custom_marker_id'
 >;
+type AliasLookup = LabMarkerAliasLookup;
 
 /**
  * The marker a result goes to when the user merged its marker into another:
@@ -526,3 +529,46 @@ export const resolveLabMarkerAlias = (
     ? { marker_key: hit.marker_key }
     : { custom_marker_id: hit.custom_marker_id };
 };
+
+/**
+ * The marker labels with the user's own names for built-in markers in place
+ * of the catalog names.
+ */
+export const withLabMarkerNames = (
+  labels: LabMarkerLabels,
+  names: readonly Pick<LabMarkerNameResponse, 'marker_key' | 'display_name'>[]
+): LabMarkerLabels =>
+  names.length === 0
+    ? labels
+    : {
+        ...labels,
+        ...Object.fromEntries(names.map((n) => [n.marker_key, n.display_name])),
+      };
+
+/**
+ * The aliases to resolve imported names with: the merge aliases, and the
+ * user's own name for each renamed built-in marker, so a report printing that
+ * name lands on the built-in marker.
+ */
+export const labMarkerAliasLookups = (
+  aliases: readonly LabMarkerAliasLookup[],
+  names: readonly Pick<
+    LabMarkerNameResponse,
+    'marker_key' | 'display_name'
+  >[] = []
+): LabMarkerAliasLookup[] => [
+  ...aliases,
+  ...names
+    .filter(
+      (n) =>
+        !aliases.some(
+          (a) => a.alias_name?.toLowerCase() === n.display_name.toLowerCase()
+        )
+    )
+    .map((n) => ({
+      alias_name: n.display_name,
+      alias_marker_key: null,
+      marker_key: n.marker_key,
+      custom_marker_id: null,
+    })),
+];

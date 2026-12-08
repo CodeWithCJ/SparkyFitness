@@ -15,11 +15,13 @@ const LAB_REPORT_PROMPT =
   'Read this lab report and return a JSON object with these fields: ' +
   'lab_name (string, the lab or clinic that ran the tests), ' +
   'collected_on (string YYYY-MM-DD, the date the sample was COLLECTED, not the date it was reported or printed; null when not shown), ' +
+  'fasting (boolean, true when the report says the patient was fasting, e.g. "Fasting: Yes" or "Fasting: Y", false when it says not fasting, e.g. "Fasting: No" or "Non-fasting"; null when it does not say), ' +
   'results (array, one entry for every test line that has a NUMERIC result, in the order printed). ' +
   'Each result has name (string, the test name as printed, without the value), ' +
   'value (number, the result), unit (string, as printed, e.g. "mg/dL", "%", "ng/mL"), ' +
   'ref_low (number, the lower bound of the printed reference range), ' +
-  'ref_high (number, the upper bound of the printed reference range). ' +
+  'ref_high (number, the upper bound of the printed reference range), ' +
+  'fasting (boolean, true when the report marks this test as fasting, e.g. "Glucose, Fasting" or an "F" fasting flag beside it, false when it marks it non-fasting or random; null otherwise). ' +
   'For a range written "<200" use ref_low null and ref_high 200; for ">40" use ref_low 40 and ref_high null; ' +
   'for "4.0 - 5.6" use ref_low 4.0 and ref_high 5.6. ' +
   'Use the reference range printed on the report, never one from your own knowledge: use null when none is printed. ' +
@@ -78,6 +80,19 @@ function asNumber(value: unknown): number | null {
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+/** A yes/no the model may write as a boolean, a word or a letter; null when unsure. */
+function asFasting(value: unknown): boolean | null {
+  if (typeof value === 'boolean') return value;
+  const text = asText(value)?.toLowerCase();
+  if (!text) return null;
+  if (['true', 'yes', 'y', 'fasting'].includes(text)) return true;
+  if (
+    ['false', 'no', 'n', 'non-fasting', 'nonfasting', 'random'].includes(text)
+  )
+    return false;
+  return null;
+}
+
 function asDate(value: unknown): string | null {
   const text = asText(value);
   if (!text || !/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
@@ -108,13 +123,21 @@ export function normalizeLabReport(raw: unknown): LabReportExtraction | null {
         high = null;
       }
       return [
-        { name, value, unit: asText(item.unit), ref_low: low, ref_high: high },
+        {
+          name,
+          value,
+          unit: asText(item.unit),
+          ref_low: low,
+          ref_high: high,
+          fasting: asFasting(item.fasting),
+        },
       ];
     }
   );
   const parsed = labReportExtractionSchema.safeParse({
     lab_name: asText(source.lab_name),
     collected_on: asDate(source.collected_on),
+    fasting: asFasting(source.fasting),
     results,
   });
   return parsed.success && parsed.data.results.length > 0 ? parsed.data : null;

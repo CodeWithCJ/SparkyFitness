@@ -15,11 +15,14 @@ import {
   createLabMarker,
   createLabResult,
   deleteLabMarkerAlias,
+  deleteLabMarkerName,
   importLabReport,
   listLabMarkerAliases,
+  listLabMarkerNames,
   listLabMarkers,
   listLabResults,
   mergeLabMarkers,
+  setLabMarkerName,
   updateLabMarker,
   updateLabResult,
 } from '../models/labResultRepository.js';
@@ -89,6 +92,9 @@ describe.runIf(RUN)('lab marker merge, aliases and fasting', () => {
       userId,
     ]);
     await db.query('DELETE FROM public.lab_marker_aliases WHERE user_id = $1', [
+      userId,
+    ]);
+    await db.query('DELETE FROM public.lab_marker_names WHERE user_id = $1', [
       userId,
     ]);
     await db.query('DELETE FROM public.lab_markers WHERE user_id = $1', [
@@ -314,5 +320,97 @@ describe.runIf(RUN)('lab marker merge, aliases and fasting', () => {
     expect(edited?.fasting).toBe(false);
     const untouched = await updateLabResult(userId, typed!.id, { notes: 'x' });
     expect(untouched?.fasting).toBe(false);
+  });
+
+  it('moves one result to another marker and refuses a marker not owned', async () => {
+    await reset();
+    const saved = await importCholesterol('builtin', '2026-06-01', 190);
+    const mine = await createLabMarker(userId, { name: 'Misc', unit: '' });
+    const id = saved.results[0].id;
+
+    const moved = await updateLabResult(userId, id, {
+      custom_marker_id: mine.id,
+    });
+    expect(moved).toMatchObject({
+      marker_key: null,
+      custom_marker_id: mine.id,
+    });
+    expect(moved?.value_numeric).toBe(190);
+
+    const back = await updateLabResult(userId, id, {
+      marker_key: 'ldl',
+    });
+    expect(back).toMatchObject({ marker_key: 'ldl', custom_marker_id: null });
+
+    const theirs = await createLabMarker(otherUserId, { name: 'X', unit: '' });
+    expect(
+      await updateLabResult(userId, id, { custom_marker_id: theirs.id })
+    ).toBeNull();
+    const [still] = await listLabResults(userId, {
+      markerKey: 'ldl',
+      limit: 10,
+    });
+    expect(still.id).toBe(id);
+    await db.query('DELETE FROM public.lab_markers WHERE user_id = $1', [
+      otherUserId,
+    ]);
+  });
+
+  it('names a built-in marker and matches that name on import', async () => {
+    await reset();
+    const named = await setLabMarkerName(userId, 'hba1c', 'A1C (Quest)');
+    expect(named).toMatchObject({
+      marker_key: 'hba1c',
+      display_name: 'A1C (Quest)',
+    });
+    expect(await listLabMarkerNames(userId)).toHaveLength(1);
+
+    const saved = await importLabReport(userId, {
+      lab_name: 'Quest',
+      entry_date: '2026-06-02',
+      results: [{ marker_name: 'a1c (quest)', value_numeric: 5.3, unit: '%' }],
+    });
+    expect(saved.results[0].marker_key).toBe('hba1c');
+    expect(await listLabMarkers(userId)).toEqual([]);
+
+    await expect(
+      createLabMarker(userId, { name: 'A1C (QUEST)', unit: '%' })
+    ).rejects.toMatchObject({ code: '23505' });
+
+    await createLabMarker(userId, { name: 'Taken', unit: '' });
+    await expect(
+      setLabMarkerName(userId, 'ldl', 'taken')
+    ).rejects.toMatchObject({ code: '23505' });
+
+    expect(await deleteLabMarkerName(userId, 'hba1c')).toBe(true);
+    expect(await listLabMarkerNames(userId)).toEqual([]);
+  });
+
+  it('turns a merged built-in marker’s own name into an alias of the target', async () => {
+    await reset();
+    await setLabMarkerName(userId, 'fasting_glucose', 'Morning sugar');
+    await createLabResult(userId, {
+      marker_key: 'fasting_glucose',
+      entry_date: '2026-06-03',
+      value_numeric: 91,
+      unit: 'mg/dL',
+      source: 'manual',
+    });
+
+    await mergeLabMarkers(userId, {
+      target: { marker_key: 'glucose' },
+      sources: [{ marker_key: 'fasting_glucose' }],
+      dry_run: false,
+    });
+
+    expect(await listLabMarkerNames(userId)).toEqual([]);
+    const later = await createLabResult(userId, {
+      custom_marker_name: 'morning sugar',
+      entry_date: '2026-06-04',
+      value_numeric: 95,
+      unit: 'mg/dL',
+      source: 'manual',
+    });
+    expect(later?.marker_key).toBe('glucose');
   });
 });

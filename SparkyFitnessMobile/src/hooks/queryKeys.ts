@@ -276,6 +276,8 @@ export const labHistoryRootQueryKey = ['labHistory'] as const;
 export const labAllResultsQueryKey = ['labAllResults'] as const;
 /** The other names of the user's lab markers, saved by merges. */
 export const labAliasesQueryKey = ['labAliases'] as const;
+/** The user's own names for built-in lab markers. */
+export const labNamesQueryKey = ['labNames'] as const;
 export const labHistoryQueryKey = (markerId: string) =>
   [...labHistoryRootQueryKey, markerId] as const;
 export const customMeasurementsByDateQueryKey = (date: string) =>

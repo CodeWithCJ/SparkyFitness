@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowRightLeft,
   ChevronDown,
   FileUp,
   FileSpreadsheet,
@@ -22,6 +23,7 @@ import {
   labResultStatus,
   labSexFromGender,
   matchesLabFastingFilter,
+  withLabMarkerNames,
   type LabFastingFilter,
   type LabMarker,
   type LabMarkerLabels,
@@ -48,6 +50,7 @@ import {
   useDeleteLabMarker,
   useDeleteLabResult,
   useLabHistory,
+  useLabMarkerNames,
   useLabMarkers,
   useLatestLabResults,
 } from '@/hooks/Labs/useLabResults';
@@ -58,6 +61,7 @@ import LabMarkerChart from './LabMarkerChart';
 import LabResultDialog from './LabResultDialog';
 import LabMarkerMergeDialog from './LabMarkerMergeDialog';
 import LabMarkerRenameDialog from './LabMarkerRenameDialog';
+import LabResultMoveDialog from './LabResultMoveDialog';
 import LabResultsByDate from './LabResultsByDate';
 import { LabFastingBadge } from './LabFastingControl';
 import { formatLabRange, labResultText } from './labFormat';
@@ -75,8 +79,9 @@ const Labs = () => {
   const customMarkers = useLabMarkers();
   const latest = useLatestLabResults();
 
-  // Built-in markers are named from the catalog, never from stored text.
-  const labels: LabMarkerLabels = useMemo(
+  // Built-in markers are named from the catalog, or by the user's own name
+  // for them.
+  const catalogLabels: LabMarkerLabels = useMemo(
     () =>
       Object.fromEntries(
         LAB_MARKER_PRESETS.map((p) => [
@@ -85,6 +90,11 @@ const Labs = () => {
         ])
       ),
     [t]
+  );
+  const markerNames = useLabMarkerNames();
+  const labels: LabMarkerLabels = useMemo(
+    () => withLabMarkerNames(catalogLabels, markerNames.data ?? []),
+    [catalogLabels, markerNames.data]
   );
 
   const markers = useMemo(
@@ -107,6 +117,7 @@ const Labs = () => {
   const [deleteImports, setDeleteImports] = useState(false);
   const [view, setView] = useState<'marker' | 'date'>('marker');
   const [renameOpen, setRenameOpen] = useState(false);
+  const [moving, setMoving] = useState<LabResultResponse | null>(null);
   const [merge, setMerge] = useState<{ source: LabMarker | null } | null>(null);
   const [fastingFilter, setFastingFilter] = useState<LabFastingFilter>('all');
 
@@ -335,16 +346,14 @@ const Labs = () => {
                         <Plus className="mr-1 h-4 w-4" />
                         {t('labs.add', 'Add lab result')}
                       </Button>
-                      {selected.markerId && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={t('labs.rename.title', 'Rename marker')}
-                          onClick={() => setRenameOpen(true)}
-                        >
-                          <Type className="h-4 w-4" />
-                        </Button>
-                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={t('labs.rename.title', 'Rename marker')}
+                        onClick={() => setRenameOpen(true)}
+                      >
+                        <Type className="h-4 w-4" />
+                      </Button>
                       <Button
                         size="sm"
                         variant="ghost"
@@ -482,6 +491,17 @@ const Labs = () => {
                                     size="icon"
                                     variant="ghost"
                                     aria-label={t(
+                                      'labs.move.title',
+                                      'Move result'
+                                    )}
+                                    onClick={() => setMoving(result)}
+                                  >
+                                    <ArrowRightLeft className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    aria-label={t(
                                       'labs.deleteTitle',
                                       'Delete result'
                                     )}
@@ -530,9 +550,24 @@ const Labs = () => {
         />
       )}
 
+      {moving && (
+        <LabResultMoveDialog
+          result={moving}
+          markers={markers}
+          labels={labels}
+          onOpenChange={(open) => !open && setMoving(null)}
+        />
+      )}
+
       {renameOpen && selected && (
         <LabMarkerRenameDialog
           marker={selected}
+          catalogName={
+            selected.markerKey &&
+            catalogLabels[selected.markerKey] !== selected.name
+              ? catalogLabels[selected.markerKey]
+              : undefined
+          }
           onOpenChange={setRenameOpen}
           onMergeInstead={() => {
             setRenameOpen(false);

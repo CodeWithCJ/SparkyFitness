@@ -1,6 +1,7 @@
 import { getClient } from '../db/poolManager.js';
 import {
   LAB_MARKER_PRESETS,
+  labMarkerAliasLookups,
   resolveLabMarkerAlias,
   sameLabUnit,
 } from '@workspace/shared';
@@ -10,7 +11,9 @@ import type {
   ImportLabReportBody,
   ImportLabReportResponse,
   CreateLabResultBody,
+  LabMarkerAliasLookup,
   LabMarkerAliasResponse,
+  LabMarkerNameResponse,
   LabMarkerRef,
   LabMarkerResponse,
   LabResultListQuery,
@@ -104,6 +107,28 @@ export async function listLabMarkers(
   }
 }
 
+/**
+ * A unique-violation error, which the error handler answers with 409: the
+ * name is taken by another kind of marker, so no single index catches it.
+ */
+const nameTakenError = (name: string) =>
+  Object.assign(new Error(`A lab marker named "${name}" already exists`), {
+    code: '23505',
+  });
+
+/** Refuses a custom marker name the user already gave a built-in marker. */
+async function assertNotBuiltInName(
+  client: QueryClient,
+  userId: string,
+  name: string
+): Promise<void> {
+  const taken = await client.query(
+    'SELECT 1 FROM lab_marker_names WHERE user_id = $1 AND lower(display_name) = lower($2)',
+    [userId, name]
+  );
+  if (taken.rowCount) throw nameTakenError(name);
+}
+
 export async function createLabMarker(
   userId: string,
   data: CreateLabMarkerBody,
@@ -112,6 +137,7 @@ export async function createLabMarker(
   const client = await getClient(userId, authenticatedUserId);
   try {
     await client.query('BEGIN');
+    await assertNotBuiltInName(client, userId, data.name);
     const result = await client.query(
       `INSERT INTO lab_markers (
         user_id, name, unit, ref_range_low, ref_range_high,
@@ -156,6 +182,9 @@ export async function updateLabMarker(
       4
     );
     await client.query('BEGIN');
+    if (data.name !== undefined) {
+      await assertNotBuiltInName(client, userId, data.name);
+    }
     const result = await client.query(
       `UPDATE lab_markers
        SET ${assignments ? `${assignments}, ` : ''}updated_by_user_id = $3, updated_at = NOW()
@@ -327,9 +356,10 @@ export async function createLabResult(
     let markerName = data.custom_marker_name ?? null;
     let customMarkerId = data.custom_marker_id ?? null;
     if (!customMarkerId) {
-      // A name or built-in marker merged into another marker saves there.
+      // A name or built-in marker merged into another marker saves there, and
+      // the name the user gave a built-in marker saves to that marker.
       const alias = resolveLabMarkerAlias(
-        await loadAliases(client, userId),
+        await loadAliasLookups(client, userId),
         markerName,
         markerKey
       );
@@ -400,6 +430,10 @@ export async function createLabResult(
   }
 }
 
+/**
+ * Null when the result is not found, or when `custom_marker_id` (moving the
+ * result to one of the user's own markers) is not one of this user's markers.
+ */
 export async function updateLabResult(
   userId: string,
   resultId: string,
@@ -408,8 +442,23 @@ export async function updateLabResult(
 ): Promise<LabResultResponse | null> {
   const client = await getClient(userId, authenticatedUserId);
   try {
+    if (data.custom_marker_id !== undefined) {
+      const owned = await client.query(
+        'SELECT 1 FROM lab_markers WHERE id = $1 AND user_id = $2',
+        [data.custom_marker_id, userId]
+      );
+      if (owned.rowCount === 0) return null;
+    }
+    // Moving a result sets one side of the marker and clears the other.
+    const marker =
+      data.marker_key !== undefined
+        ? { marker_key: data.marker_key, custom_marker_id: null }
+        : data.custom_marker_id !== undefined
+          ? { marker_key: null, custom_marker_id: data.custom_marker_id }
+          : {};
     const { assignments, values } = buildUpdate(
       {
+        ...marker,
         entry_date: data.entry_date,
         value_numeric: data.value_numeric,
         value_text: data.value_text,
@@ -534,12 +583,13 @@ export async function importLabReport(
 
     const markerIds = new Map<string, string>();
     const results: LabResultResponse[] = [];
-    const aliases = await loadAliases(client, userId);
+    const aliases = await loadAliasLookups(client, userId);
     for (const item of data.results) {
       let markerKey = item.marker_key ?? null;
       let markerName = item.marker_name ?? null;
       let customMarkerId: string | null = null;
-      // A name or built-in marker merged into another marker saves there.
+      // A name or built-in marker merged into another marker saves there, and
+      // the name the user gave a built-in marker saves to that marker.
       const alias = resolveLabMarkerAlias(aliases, markerName, markerKey);
       if (alias) {
         markerKey = alias.marker_key ?? null;
@@ -694,6 +744,114 @@ async function loadAliases(
     [userId]
   );
   return result.rows.map(mapRowToAlias);
+}
+
+function mapRowToName(row: Record<string, unknown>): LabMarkerNameResponse {
+  return {
+    marker_key: String(row.marker_key),
+    display_name: String(row.display_name),
+    updated_at: toIso(row.updated_at),
+  };
+}
+
+async function loadNames(
+  client: QueryClient,
+  userId: string
+): Promise<LabMarkerNameResponse[]> {
+  const result = await client.query(
+    'SELECT * FROM lab_marker_names WHERE user_id = $1',
+    [userId]
+  );
+  return result.rows.map(mapRowToName);
+}
+
+/** The merge aliases, and the names the user gave built-in markers. */
+async function loadAliasLookups(
+  client: QueryClient,
+  userId: string
+): Promise<LabMarkerAliasLookup[]> {
+  return labMarkerAliasLookups(
+    await loadAliases(client, userId),
+    await loadNames(client, userId)
+  );
+}
+
+/** The user's own names for built-in markers. */
+export async function listLabMarkerNames(
+  userId: string,
+  authenticatedUserId?: string
+): Promise<LabMarkerNameResponse[]> {
+  const client = await getClient(userId, authenticatedUserId);
+  try {
+    const result = await client.query(
+      `SELECT * FROM lab_marker_names WHERE user_id = $1
+       ORDER BY lower(display_name)`,
+      [userId]
+    );
+    return result.rows.map(mapRowToName);
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Names a built-in marker for this user. A name one of the user's own markers
+ * already has is refused (409), as is one another built-in marker has; the
+ * name stops being an alias of another marker, as when a marker is renamed.
+ */
+export async function setLabMarkerName(
+  userId: string,
+  markerKey: string,
+  displayName: string,
+  authenticatedUserId?: string
+): Promise<LabMarkerNameResponse> {
+  const client = await getClient(userId, authenticatedUserId);
+  const actor = authenticatedUserId ?? userId;
+  try {
+    await client.query('BEGIN');
+    const custom = await client.query(
+      'SELECT 1 FROM lab_markers WHERE user_id = $1 AND lower(name) = lower($2)',
+      [userId, displayName]
+    );
+    if (custom.rowCount) throw nameTakenError(displayName);
+    const result = await client.query(
+      `INSERT INTO lab_marker_names (
+         user_id, marker_key, display_name, created_by_user_id, updated_by_user_id
+       ) VALUES ($1, $2, $3, $4, $4)
+       ON CONFLICT (user_id, marker_key)
+         DO UPDATE SET display_name = EXCLUDED.display_name,
+           updated_by_user_id = EXCLUDED.updated_by_user_id,
+           updated_at = NOW()
+       RETURNING *`,
+      [userId, markerKey, displayName, actor]
+    );
+    await dropNameAlias(client, userId, displayName);
+    await client.query('COMMIT');
+    return mapRowToName(result.rows[0]);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** Goes back to the catalog name. False when the marker had no name of the user's. */
+export async function deleteLabMarkerName(
+  userId: string,
+  markerKey: string,
+  authenticatedUserId?: string
+): Promise<boolean> {
+  const client = await getClient(userId, authenticatedUserId);
+  try {
+    const result = await client.query(
+      'DELETE FROM lab_marker_names WHERE user_id = $1 AND marker_key = $2',
+      [userId, markerKey]
+    );
+    return (result.rowCount ?? 0) > 0;
+  } finally {
+    client.release();
+  }
 }
 
 /**
@@ -956,6 +1114,43 @@ export async function mergeLabMarkers(
                updated_by_user_id = EXCLUDED.updated_by_user_id,
                updated_at = NOW()`,
           params
+        );
+      }
+    }
+
+    // A built-in source the user had named: the name now leads to the target
+    // (unless the target is the marker that has it), and the source goes
+    // back to its catalog name.
+    if (sourceKeys.length) {
+      const named = await client.query(
+        `DELETE FROM lab_marker_names
+         WHERE user_id = $1 AND marker_key = ANY($2::text[])
+         RETURNING display_name`,
+        [userId, sourceKeys]
+      );
+      const targetName = target.custom_marker_id
+        ? markerById.get(target.custom_marker_id)?.name.toLowerCase()
+        : undefined;
+      for (const row of named.rows as { display_name: string }[]) {
+        if (row.display_name.toLowerCase() === targetName) continue;
+        await client.query(
+          `INSERT INTO lab_marker_aliases (
+             user_id, alias_name, marker_key, custom_marker_id,
+             created_by_user_id, updated_by_user_id
+           ) VALUES ($1, $2, $3, $4::uuid, $5, $5)
+           ON CONFLICT (user_id, lower(alias_name))
+             WHERE alias_name IS NOT NULL
+             DO UPDATE SET marker_key = EXCLUDED.marker_key,
+               custom_marker_id = EXCLUDED.custom_marker_id,
+               updated_by_user_id = EXCLUDED.updated_by_user_id,
+               updated_at = NOW()`,
+          [
+            userId,
+            row.display_name,
+            target.marker_key ?? null,
+            target.custom_marker_id ?? null,
+            actor,
+          ]
         );
       }
     }

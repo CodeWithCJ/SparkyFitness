@@ -34,7 +34,7 @@ const LabResultsScreen: React.FC<Props> = ({ navigation }) => {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
-  const { markers, isLoading, isError, refetch } = useLabMarkers();
+  const { markers, labels, isLoading, isError, refetch } = useLabMarkers();
   const deleteImports = useDeleteLabImports();
   const [view, setView] = useState<'marker' | 'date'>('marker');
   useRefetchOnFocus(() => void refetch(), true);
@@ -180,6 +180,7 @@ const LabResultsScreen: React.FC<Props> = ({ navigation }) => {
             {view === 'date' ? (
               <LabResultsByDate
                 markers={markers}
+                labels={labels}
                 onOpenMarker={(marker, name) =>
                   navigation.navigate('LabResultDetail', { marker, name })
                 }

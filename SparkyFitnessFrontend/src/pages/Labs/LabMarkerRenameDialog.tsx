@@ -13,12 +13,18 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   labMarkerNameTaken,
+  useRenameBuiltinLabMarker,
   useRenameLabMarker,
 } from '@/hooks/Labs/useLabResults';
 
 interface LabMarkerRenameDialogProps {
-  /** One of the user's own markers; built-in markers keep their names. */
+  /**
+   * The marker to rename. A built-in marker gets the user's own name, shown in
+   * place of the catalog name, and can go back to it.
+   */
   marker: LabMarker;
+  /** For a built-in marker that has a name of the user's: its catalog name. */
+  catalogName?: string;
   onOpenChange: (open: boolean) => void;
   /** Offered when the name is taken: merge the two markers instead. */
   onMergeInstead: () => void;
@@ -26,24 +32,37 @@ interface LabMarkerRenameDialogProps {
 
 const LabMarkerRenameDialog = ({
   marker,
+  catalogName,
   onOpenChange,
   onMergeInstead,
 }: LabMarkerRenameDialogProps) => {
   const { t } = useTranslation();
-  const rename = useRenameLabMarker();
+  const renameCustom = useRenameLabMarker();
+  const renameBuiltin = useRenameBuiltinLabMarker();
+  const pending = renameCustom.isPending || renameBuiltin.isPending;
   const [name, setName] = useState(marker.name);
   const [error, setError] = useState<'taken' | 'failed' | null>(null);
   const trimmed = name.trim();
 
-  const submit = async () => {
-    if (!trimmed || !marker.markerId) return;
+  const save = async (next: string | null) => {
     setError(null);
     try {
-      await rename.mutateAsync({ id: marker.markerId, name: trimmed });
+      if (marker.markerKey) {
+        await renameBuiltin.mutateAsync({ key: marker.markerKey, name: next });
+      } else if (marker.markerId && next) {
+        await renameCustom.mutateAsync({ id: marker.markerId, name: next });
+      } else {
+        return;
+      }
       onOpenChange(false);
     } catch (err) {
       setError(labMarkerNameTaken(err) ? 'taken' : 'failed');
     }
+  };
+
+  const submit = async () => {
+    if (!trimmed) return;
+    await save(trimmed);
   };
 
   return (
@@ -88,6 +107,14 @@ const LabMarkerRenameDialog = ({
               </Button>
             </div>
           )}
+          {marker.markerKey && (
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'labs.rename.builtinHint',
+                'Only you see this name. Reports that print it are matched to this marker.'
+              )}
+            </p>
+          )}
           {error === 'failed' && (
             <p role="alert" className="text-sm text-destructive">
               {t('labs.rename.failed', 'Could not rename the marker.')}
@@ -95,14 +122,24 @@ const LabMarkerRenameDialog = ({
           )}
         </form>
         <DialogFooter>
+          {catalogName && (
+            <Button
+              variant="ghost"
+              className="sm:mr-auto"
+              disabled={pending}
+              onClick={() => void save(null)}
+            >
+              {t('labs.rename.reset', 'Use "{{name}}"', { name: catalogName })}
+            </Button>
+          )}
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             {t('common.cancel', 'Cancel')}
           </Button>
           <Button
             onClick={() => void submit()}
-            disabled={!trimmed || trimmed === marker.name || rename.isPending}
+            disabled={!trimmed || trimmed === marker.name || pending}
           >
-            {rename.isPending
+            {pending
               ? t('common.saving', 'Saving...')
               : t('common.save', 'Save')}
           </Button>

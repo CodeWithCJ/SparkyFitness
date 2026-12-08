@@ -74,8 +74,10 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
     isLoading: markersLoading,
     isError: markersError,
     refetch: refetchMarkers,
+    labels: namedLabels,
   } = useLabMarkers();
-  const labels = useLabMarkerLabels();
+  const catalogLabels = useLabMarkerLabels();
+  const labels = namedLabels ?? catalogLabels;
   const save = useSaveLabResult();
   const { profile, isLoading: profileLoading } = useProfile();
   const sex = labSexFromGender(profile?.gender);

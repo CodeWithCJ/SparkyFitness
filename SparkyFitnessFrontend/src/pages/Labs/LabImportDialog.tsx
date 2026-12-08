@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   labImportBody,
+  labMarkerAliasLookups,
   planLabImport,
   isDayString,
   todayInZone,
@@ -33,11 +34,12 @@ import {
   saveMayHaveLanded,
   useImportLabReport,
   useLabMarkerAliases,
+  useLabMarkerNames,
   useScanLabReport,
 } from '@/hooks/Labs/useLabResults';
 import { exactLabValue, formatLabRange, labNumber } from './labFormat';
 import LabImportRowEditor, { LabMarkerSourceBadge } from './LabImportRowEditor';
-import { LabFastingControl } from './LabFastingControl';
+import { LabFastingBadge, LabFastingControl } from './LabFastingControl';
 import {
   DOCUMENT_ACCEPT,
   DOCUMENT_MAX_FILE_BYTES,
@@ -79,12 +81,17 @@ const LabImportDialog = ({
   // The row whose form is open.
   const [editing, setEditing] = useState<string | null>(null);
   const aliases = useLabMarkerAliases();
+  const markerNames = useLabMarkerNames();
+  const aliasLookups = useMemo(
+    () => labMarkerAliasLookups(aliases.data ?? [], markerNames.data ?? []),
+    [aliases.data, markerNames.data]
+  );
   const plannedRows = useMemo(
     () =>
       results
-        ? planLabImport(results, markers, labels, sex, edits, aliases.data)
+        ? planLabImport(results, markers, labels, sex, edits, aliasLookups)
         : null,
-    [results, markers, labels, sex, edits, aliases.data]
+    [results, markers, labels, sex, edits, aliasLookups]
   );
   // Rows the person unticked. A blocked row is left out until a correction
   // unblocks it, its own or another row's, and then counts again.
@@ -180,7 +187,7 @@ const LabImportDialog = ({
         labels,
         sex,
         {},
-        aliases.data
+        aliasLookups
       );
       setResults(response.report.results);
       setEdits({});
@@ -198,6 +205,7 @@ const LabImportDialog = ({
       );
       setLabName(response.report.lab_name ?? '');
       setDate(response.report.collected_on ?? todayInZone(timezone));
+      setFasting(response.report.fasting ?? null);
     } catch (err) {
       // Reported here, not by a toast, so a scan the person has moved on from
       // (a newer pick, or the dialog closed) says nothing.
@@ -355,6 +363,14 @@ const LabImportDialog = ({
               onChange={setFasting}
               disabled={locked}
             />
+            {fasting === null && rows?.some((row) => row.fasting !== null) && (
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  'labs.fasting.rowHint',
+                  'The report marks some results as fasting or not; they are saved that way. A choice above applies to every result.'
+                )}
+              </p>
+            )}
 
             {locked && requestId && (
               <p role="status" className="text-sm text-muted-foreground">
@@ -414,6 +430,9 @@ const LabImportDialog = ({
                     </button>
                     <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                       <LabMarkerSourceBadge target={row.target} />
+                      {fasting === null && (
+                        <LabFastingBadge fasting={row.fasting} />
+                      )}
                       <span>
                         {formatLabRange(row.range.low, row.range.high, '')}
                       </span>

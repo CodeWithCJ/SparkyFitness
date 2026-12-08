@@ -24,6 +24,9 @@ vi.mock('../models/labResultRepository.js', () => ({
   listLabMarkerAliases: vi.fn(),
   deleteLabMarkerAlias: vi.fn(),
   mergeLabMarkers: vi.fn(),
+  listLabMarkerNames: vi.fn(),
+  setLabMarkerName: vi.fn(),
+  deleteLabMarkerName: vi.fn(),
 }));
 
 vi.mock('../middleware/authMiddleware.js', () => ({
@@ -223,6 +226,84 @@ describe('Lab result routes (v2)', () => {
         (await request(app).delete(`/api/v2/lab-results/markers/aliases/${ID}`))
           .statusCode
       ).toBe(200);
+    });
+  });
+
+  describe('built-in marker names', () => {
+    it('lists, sets and clears a name', async () => {
+      vi.mocked(labRepo.listLabMarkerNames).mockResolvedValue([]);
+      expect(
+        (await request(app).get('/api/v2/lab-results/markers/names')).statusCode
+      ).toBe(200);
+
+      const named = {
+        marker_key: 'hba1c',
+        display_name: 'A1C',
+        updated_at: '2026-12-08T00:00:00.000Z',
+      };
+      vi.mocked(labRepo.setLabMarkerName).mockResolvedValue(named);
+      const set = await request(app)
+        .put('/api/v2/lab-results/markers/names/hba1c')
+        .send({ display_name: '  A1C ' });
+      expect(set.statusCode).toBe(200);
+      expect(labRepo.setLabMarkerName).toHaveBeenCalledWith(
+        'test-user-id',
+        'hba1c',
+        'A1C',
+        'test-user-id'
+      );
+
+      vi.mocked(labRepo.deleteLabMarkerName).mockResolvedValue(false);
+      expect(
+        (await request(app).delete('/api/v2/lab-results/markers/names/hba1c'))
+          .statusCode
+      ).toBe(404);
+    });
+
+    it('refuses an unknown marker key and an empty name', async () => {
+      vi.mocked(labRepo.setLabMarkerName).mockClear();
+      expect(
+        (
+          await request(app)
+            .put('/api/v2/lab-results/markers/names/not_a_marker')
+            .send({ display_name: 'X' })
+        ).statusCode
+      ).toBe(404);
+      expect(
+        (
+          await request(app)
+            .put('/api/v2/lab-results/markers/names/hba1c')
+            .send({ display_name: '  ' })
+        ).statusCode
+      ).toBe(400);
+      expect(labRepo.setLabMarkerName).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('moving a result', () => {
+    it('accepts one target marker and refuses two', async () => {
+      vi.mocked(labRepo.updateLabResult).mockResolvedValue(result);
+      expect(
+        (
+          await request(app)
+            .put(`/api/v2/lab-results/entries/${ID}`)
+            .send({ marker_key: 'ldl' })
+        ).statusCode
+      ).toBe(200);
+      expect(
+        (
+          await request(app)
+            .put(`/api/v2/lab-results/entries/${ID}`)
+            .send({ marker_key: 'ldl', custom_marker_id: ID })
+        ).statusCode
+      ).toBe(400);
+      expect(
+        (
+          await request(app)
+            .put(`/api/v2/lab-results/entries/${ID}`)
+            .send({ marker_key: 'nope' })
+        ).statusCode
+      ).toBe(400);
     });
   });
 

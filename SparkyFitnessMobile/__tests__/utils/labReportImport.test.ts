@@ -1,13 +1,20 @@
-import type { LabReportScanResult } from '@workspace/shared';
+import {
+  findLabMarkerPreset,
+  type LabReportScanResult,
+} from '@workspace/shared';
 import {
   labImportBody,
   labImportEditFromForm,
   labImportMarkerSource,
   labImportSearchStart,
+  labMarkerAliasLookups,
   planLabImport,
   previewLabImportRow,
 } from '../../src/utils/labReportImport';
-import { buildLabMarkers } from '../../src/utils/labResults';
+import {
+  buildLabMarkers,
+  withLabMarkerNames,
+} from '../../src/utils/labResults';
 
 const scanned = (
   overrides: Partial<LabReportScanResult>
@@ -532,5 +539,80 @@ describe('planLabImport with merged-marker aliases (#4045)', () => {
     });
     expect(body.fasting).toBe(true);
     expect(body.results[0]).toMatchObject({ marker_name: 'My LDL' });
+  });
+});
+
+describe('fasting, built-in names and glucose (#4045)', () => {
+  const noMarkers = buildLabMarkers([], []);
+
+  it('marks a row fasting from the scan, the printed name or a fasting marker', () => {
+    const rows = planLabImport(
+      [
+        scanned({ name: 'HDL', marker_key: 'hdl', fasting: true }),
+        scanned({ name: 'F CHOLESTEROL, TOTAL', marker_key: null }),
+        scanned({ name: 'Glucose, Fasting', marker_key: 'fasting_glucose' }),
+        scanned({ name: 'Glucose', marker_key: 'glucose', fasting: false }),
+        scanned({}),
+      ],
+      noMarkers,
+      {},
+      null
+    );
+    expect(rows.map((r) => r.fasting)).toEqual([true, true, true, false, null]);
+  });
+
+  it('sends each row’s fasting only when the report-wide choice is left open', () => {
+    const rows = planLabImport(
+      [
+        scanned({ name: 'Glucose, Fasting', marker_key: 'fasting_glucose' }),
+        scanned({}),
+      ],
+      noMarkers,
+      {},
+      null
+    );
+    const open = labImportBody(rows, {
+      labName: null,
+      date: '2026-03-01',
+      values: {},
+    });
+    expect(open.results[0]).toMatchObject({ fasting: true });
+    expect(open.results[1]).not.toHaveProperty('fasting');
+
+    const chosen = labImportBody(rows, {
+      labName: null,
+      date: '2026-03-01',
+      values: {},
+      fasting: false,
+    });
+    expect(chosen.fasting).toBe(false);
+    expect(chosen.results[0]).not.toHaveProperty('fasting');
+  });
+
+  it('matches the name the user gave a built-in marker', () => {
+    const [row] = planLabImport(
+      [scanned({ name: 'my a1c', marker_key: null })],
+      noMarkers,
+      withLabMarkerNames({}, [{ marker_key: 'hba1c', display_name: 'My A1C' }]),
+      null,
+      labMarkerAliasLookups(
+        [],
+        [{ marker_key: 'hba1c', display_name: 'My A1C' }]
+      )
+    );
+    expect(row?.target).toMatchObject({
+      kind: 'builtin',
+      preset: { key: 'hba1c' },
+    });
+    expect(row?.title).toBe('My A1C');
+  });
+
+  it('reads plain glucose as its own marker, not as fasting glucose', () => {
+    expect(findLabMarkerPreset('Glucose')?.key).toBe('glucose');
+    expect(findLabMarkerPreset('Glucose, Serum')?.key).toBe('glucose');
+    expect(findLabMarkerPreset('Glucose, Fasting')?.key).toBe(
+      'fasting_glucose'
+    );
+    expect(findLabMarkerPreset('Fasting Glucose')?.key).toBe('fasting_glucose');
   });
 });

@@ -23,6 +23,7 @@ export {
   labResultMarkerId,
   labResultsByDate,
   matchesLabFastingFilter,
+  withLabMarkerNames,
 } from '@workspace/shared';
 export type {
   LabMarkerLabels,

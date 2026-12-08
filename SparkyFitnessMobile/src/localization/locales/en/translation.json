@@ -13498,6 +13498,7 @@
     "markers": {
       "hba1c": "HbA1c",
       "fasting_glucose": "Fasting Glucose",
+      "glucose": "Glucose",
       "total_cholesterol": "Total Cholesterol",
       "hdl": "HDL Cholesterol",
       "ldl": "LDL Cholesterol",
@@ -13643,14 +13644,26 @@
       "yes": "Fasting",
       "no": "Not fasting",
       "label": "Taken fasting?",
-      "unknown": "Not recorded"
+      "unknown": "Not recorded",
+      "rowHint": "The report marks some results as fasting or not; they are saved that way. A choice above applies to every result."
     },
     "rename": {
       "title": "Rename marker",
       "name": "Name",
       "taken": "You already have a marker with that name.",
       "mergeInstead": "Merge them instead",
-      "failed": "Could not rename the marker."
+      "failed": "Could not rename the marker.",
+      "builtinHint": "Only you see this name. Reports that print it are matched to this marker.",
+      "reset": "Use \"{{name}}\""
+    },
+    "move": {
+      "title": "Move result",
+      "description": "Move {{value}} from {{date}} to another marker. Its unit and range stay as they are.",
+      "to": "Move to",
+      "pick": "Choose a marker",
+      "confirm": "Move",
+      "done": "Moved to {{name}}",
+      "failed": "Could not move the result."
     },
     "merge": {
       "withThis": "Merge this marker into another",

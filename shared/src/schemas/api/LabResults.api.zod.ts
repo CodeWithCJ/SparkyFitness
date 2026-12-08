@@ -116,9 +116,18 @@ export const createLabResultBodySchema = z
   .refine(refRangeOrdered, refRangeOrderedIssue);
 export type CreateLabResultBody = z.infer<typeof createLabResultBodySchema>;
 
-/** The marker of a saved result cannot change; only its values can. */
+/**
+ * A result's values, and optionally the marker it belongs to: send
+ * `marker_key` or `custom_marker_id` (not both) to move one misfiled result to
+ * another marker. The result keeps its own unit and range.
+ */
 export const updateLabResultBodySchema = z
   .object({
+    marker_key: z
+      .string()
+      .refine((key) => BUILT_IN_MARKER_KEYS.has(key), 'unknown marker_key')
+      .optional(),
+    custom_marker_id: z.string().uuid().optional(),
     entry_date: dateStringSchema.optional(),
     value_numeric: z.number().finite().nullable().optional(),
     value_text: z.string().trim().min(1).max(200).nullable().optional(),
@@ -129,6 +138,14 @@ export const updateLabResultBodySchema = z
     notes: z.string().trim().max(2000).nullable().optional(),
     fasting: labFastingSchema.optional(),
   })
+  .refine(
+    (body) =>
+      body.marker_key === undefined || body.custom_marker_id === undefined,
+    {
+      message: 'Provide at most one of marker_key or custom_marker_id',
+      path: ['marker_key'],
+    }
+  )
   .refine(refRangeOrdered, refRangeOrderedIssue);
 export type UpdateLabResultBody = z.infer<typeof updateLabResultBodySchema>;
 
@@ -332,3 +349,21 @@ export const labMarkerAliasResponseSchema = z.object({
 export type LabMarkerAliasResponse = z.infer<
   typeof labMarkerAliasResponseSchema
 >;
+
+/** PUT /api/v2/lab-results/markers/names/:markerKey */
+export const setLabMarkerNameBodySchema = z.object({
+  display_name: z.string().trim().min(1).max(120),
+});
+export type SetLabMarkerNameBody = z.infer<typeof setLabMarkerNameBodySchema>;
+
+/** The user's own name for a built-in marker, shown in place of the catalog name. */
+export const labMarkerNameResponseSchema = z.object({
+  marker_key: z.string(),
+  display_name: z.string(),
+  updated_at: z.string(),
+});
+export type LabMarkerNameResponse = z.infer<typeof labMarkerNameResponseSchema>;
+
+/** Whether `key` is a built-in marker. */
+export const isBuiltInLabMarkerKey = (key: string): boolean =>
+  BUILT_IN_MARKER_KEYS.has(key);

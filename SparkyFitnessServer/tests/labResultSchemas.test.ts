@@ -114,12 +114,21 @@ describe('updateLabResultBodySchema', () => {
     expect(parsed.ref_range_high).toBeNull();
   });
 
-  it('does not accept a change of marker', () => {
+  it('accepts one marker to move the result to, and only a built-in key', () => {
     const parsed = updateLabResultBodySchema.parse({
       marker_key: 'ldl',
       notes: 'x',
     });
-    expect('marker_key' in parsed).toBe(false);
+    expect(parsed.marker_key).toBe('ldl');
+    expect(
+      updateLabResultBodySchema.safeParse({ marker_key: 'nope' }).success
+    ).toBe(false);
+    expect(
+      updateLabResultBodySchema.safeParse({
+        marker_key: 'ldl',
+        custom_marker_id: '11111111-1111-4111-8111-111111111111',
+      }).success
+    ).toBe(false);
   });
 
   it('rejects a reversed range sent together', () => {

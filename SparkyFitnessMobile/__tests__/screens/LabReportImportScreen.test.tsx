@@ -45,6 +45,7 @@ let mockMarkers: unknown[] = [];
 jest.mock('../../src/hooks/useLabResults', () => ({
   useLabMarkers: () => ({ markers: mockMarkers }),
   useLabMarkerAliases: () => ({ data: [] }),
+  useLabMarkerNames: () => ({ data: [] }),
 }));
 jest.mock('../../src/hooks/useProfile', () => ({
   useProfile: () => ({ profile: { gender: 'male' } }),
@@ -588,5 +589,22 @@ describe('LabReportImportScreen', () => {
     expect(importAsync.mock.calls[0][0].results).toEqual([
       expect.objectContaining({ marker_key: 'tsh' }),
     ]);
+  });
+
+  it('starts from the fasting answer the report gives and saves it', async () => {
+    jest.mocked(useScanLabReport).mockReturnValue({
+      mutateAsync: jest
+        .fn()
+        .mockResolvedValue({ report: { ...scanned.report, fasting: true } }),
+      isPending: false,
+      isError: false,
+      reset: jest.fn(),
+    } as never);
+    const { getByText } = await openReview();
+
+    fireEvent.press(getByText('save-bar'));
+
+    await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(1));
+    expect(importAsync.mock.calls[0][0].fasting).toBe(true);
   });
 });

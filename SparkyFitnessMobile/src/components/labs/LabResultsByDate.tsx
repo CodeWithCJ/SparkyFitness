@@ -22,10 +22,13 @@ import {
   labResultText,
   labResultsByDate,
   type LabMarker,
+  type LabMarkerLabels,
 } from '../../utils/labResults';
 
 interface LabResultsByDateProps {
   markers: LabMarker[];
+  /** Built-in marker names, with the user's own; the catalog names otherwise. */
+  labels?: LabMarkerLabels;
   /** Opens one marker's trend. */
   onOpenMarker: (marker: string, name: string) => void;
 }
@@ -35,11 +38,13 @@ const NO_RANGE = { ref_range_low: null, ref_range_high: null };
 /** Every result of one test day, picked from the days that have results. */
 const LabResultsByDate: React.FC<LabResultsByDateProps> = ({
   markers,
+  labels: namedLabels,
   onOpenMarker,
 }) => {
   const { t, i18n } = useTranslation();
   const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
-  const labels = useLabMarkerLabels();
+  const catalogLabels = useLabMarkerLabels();
+  const labels = namedLabels ?? catalogLabels;
   const all = useAllLabResults();
   const days = useMemo(() => labResultsByDate(all.data ?? []), [all.data]);
   const [picked, setPicked] = useState<string | null>(null);

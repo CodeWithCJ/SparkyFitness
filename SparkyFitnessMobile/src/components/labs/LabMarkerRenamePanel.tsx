@@ -5,41 +5,62 @@ import { useCSSVariable } from 'uniwind';
 import Button from '../ui/Button';
 import {
   labMarkerNameTaken,
+  useRenameBuiltinLabMarker,
   useRenameLabMarker,
 } from '../../hooks/useLabResults';
 
 interface LabMarkerRenamePanelProps {
-  /** One of the user's own markers; built-in markers keep their names. */
-  markerId: string;
+  /** One of the user's own markers, or a built-in one by `markerKey`. */
+  markerId: string | null;
+  markerKey: string | null;
   name: string;
+  /** For a built-in marker the user has named: its catalog name. */
+  catalogName?: string;
   onDone: () => void;
   /** Offered when the name is taken: merge the two markers instead. */
   onMergeInstead: () => void;
 }
 
-/** Renames one of the user's own markers, in place on its screen. */
+/**
+ * Renames a marker in place on its screen. A built-in marker gets the user's
+ * own name, shown in place of the catalog name, and can go back to it.
+ */
 const LabMarkerRenamePanel: React.FC<LabMarkerRenamePanelProps> = ({
   markerId,
+  markerKey,
   name,
+  catalogName,
   onDone,
   onMergeInstead,
 }) => {
   const { t } = useTranslation();
   const [textMuted] = useCSSVariable(['--color-text-muted']) as [string];
-  const rename = useRenameLabMarker();
+  const renameCustom = useRenameLabMarker();
+  const renameBuiltin = useRenameBuiltinLabMarker();
+  const pending = renameCustom.isPending || renameBuiltin.isPending;
   const [text, setText] = useState(name);
   const [error, setError] = useState<'taken' | 'failed' | null>(null);
   const trimmed = text.trim();
 
-  const save = async () => {
-    if (!trimmed || trimmed === name) return;
+  const apply = async (next: string | null) => {
     setError(null);
     try {
-      await rename.mutateAsync({ id: markerId, name: trimmed });
+      if (markerKey) {
+        await renameBuiltin.mutateAsync({ key: markerKey, name: next });
+      } else if (markerId && next) {
+        await renameCustom.mutateAsync({ id: markerId, name: next });
+      } else {
+        return;
+      }
       onDone();
     } catch (err) {
       setError(labMarkerNameTaken(err) ? 'taken' : 'failed');
     }
+  };
+
+  const save = async () => {
+    if (!trimmed || trimmed === name) return;
+    await apply(trimmed);
   };
 
   return (
@@ -73,6 +94,14 @@ const LabMarkerRenamePanel: React.FC<LabMarkerRenamePanelProps> = ({
           </Button>
         </View>
       )}
+      {markerKey && (
+        <Text className="text-xs text-text-muted">
+          {t('labs.rename.builtinHint', {
+            defaultValue:
+              'Only you see this name. Reports that print it are matched to this marker.',
+          })}
+        </Text>
+      )}
       {error === 'failed' && (
         <Text className="text-sm text-danger">
           {t('labs.rename.failed', {
@@ -80,13 +109,25 @@ const LabMarkerRenamePanel: React.FC<LabMarkerRenamePanelProps> = ({
           })}
         </Text>
       )}
+      {catalogName && (
+        <Button
+          variant="link"
+          disabled={pending}
+          onPress={() => void apply(null)}
+        >
+          {t('labs.rename.reset', {
+            defaultValue: 'Use "{{name}}"',
+            name: catalogName,
+          })}
+        </Button>
+      )}
       <View className="flex-row gap-2 justify-end">
         <Button variant="secondary" onPress={onDone}>
           {t('common.cancel', { defaultValue: 'Cancel' })}
         </Button>
         <Button
           variant="primary"
-          disabled={!trimmed || trimmed === name || rename.isPending}
+          disabled={!trimmed || trimmed === name || pending}
           onPress={() => void save()}
         >
           {t('common.save', { defaultValue: 'Save' })}

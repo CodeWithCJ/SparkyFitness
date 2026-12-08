@@ -8,6 +8,9 @@ import {
   useLabHistory,
   useLabMarkers,
   useMergeLabMarkers,
+  useMoveLabResult,
+  useRenameBuiltinLabMarker,
+  useRenameLabMarker,
 } from '../../src/hooks/useLabResults';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -33,6 +36,8 @@ jest.mock('../../src/hooks/useLabResults', () => ({
   useLabMarkers: jest.fn(),
   useMergeLabMarkers: jest.fn(),
   useRenameLabMarker: jest.fn(),
+  useRenameBuiltinLabMarker: jest.fn(),
+  useMoveLabResult: jest.fn(),
   labMarkerNameTaken: jest.fn(),
 }));
 
@@ -308,5 +313,61 @@ describe('LabResultDetailScreen', () => {
       marker: 'custom:m1',
       name: 'My A1c',
     });
+  });
+
+  it('moves one result to another marker', async () => {
+    const mutateAsync = jest.fn().mockResolvedValue({});
+    jest
+      .mocked(useMoveLabResult)
+      .mockReturnValue({ mutateAsync, isPending: false } as never);
+    const screen = render(
+      <LabResultDetailScreen navigation={navigation} route={route} />
+    );
+
+    // Newest first, so the first Move is the 2026-09-12 result.
+    fireEvent.press(screen.getAllByLabelText('Move result')[0]);
+    expect(screen.queryByText('HbA1c')).toBeNull();
+    fireEvent.changeText(screen.getByLabelText('Move to'), 'ldl');
+    fireEvent.press(screen.getByText('LDL Cholesterol'));
+    await act(async () => fireEvent.press(screen.getByText('Move')));
+
+    expect(mutateAsync).toHaveBeenCalledWith({
+      id: 'e2',
+      to: { marker_key: 'ldl' },
+    });
+  });
+
+  it('renames a built-in marker and can go back to its catalog name', async () => {
+    const mutateAsync = jest.fn().mockResolvedValue(undefined);
+    jest
+      .mocked(useRenameBuiltinLabMarker)
+      .mockReturnValue({ mutateAsync, isPending: false } as never);
+    jest
+      .mocked(useRenameLabMarker)
+      .mockReturnValue({ mutateAsync: jest.fn(), isPending: false } as never);
+    jest.mocked(useLabMarkers).mockReturnValue({
+      markers: [{ ...marker, name: 'A1C (Quest)' }],
+      labels: { hba1c: 'A1C (Quest)' },
+      catalogLabels: { hba1c: 'HbA1c' },
+    } as never);
+    const screen = render(
+      <LabResultDetailScreen navigation={navigation} route={route} />
+    );
+    const menu = mockHeaders
+      .at(-1)
+      ?.right?.find((item) => item.kind === 'menu');
+    const renameItem = menu?.items?.find(
+      (item) => item.label === 'Rename marker'
+    );
+    expect(renameItem).toBeTruthy();
+    await act(async () => renameItem?.onPress());
+
+    fireEvent.changeText(screen.getByLabelText('Name'), 'A1C');
+    await act(async () => fireEvent.press(screen.getByText('Save')));
+    expect(mutateAsync).toHaveBeenLastCalledWith({ key: 'hba1c', name: 'A1C' });
+
+    await act(async () => renameItem?.onPress());
+    await act(async () => fireEvent.press(screen.getByText('Use "HbA1c"')));
+    expect(mutateAsync).toHaveBeenLastCalledWith({ key: 'hba1c', name: null });
   });
 });

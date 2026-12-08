@@ -18,6 +18,7 @@ import LabRangeBar from '../components/labs/LabRangeBar';
 import LabStatusBadge from '../components/labs/LabStatusBadge';
 import LabMarkerMergePanel from '../components/labs/LabMarkerMergePanel';
 import LabMarkerRenamePanel from '../components/labs/LabMarkerRenamePanel';
+import LabResultMovePanel from '../components/labs/LabResultMovePanel';
 import SegmentedControl from '../components/SegmentedControl';
 import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import { useScreenHeader } from '../hooks/useScreenHeader';
@@ -28,6 +29,7 @@ import {
   useLabMarkers,
 } from '../hooks/useLabResults';
 import { formatDateLabel } from '../utils/dateUtils';
+import { useLabMarkerLabels } from '../utils/labMarkerLabels';
 import {
   effectiveLabRange,
   formatLabRange,
@@ -40,6 +42,7 @@ import {
   matchesLabFastingFilter,
   type LabFastingFilter,
 } from '../utils/labResults';
+import type { LabResultResponse } from '@workspace/shared';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'LabResultDetail'>;
@@ -52,7 +55,9 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
-  const { markers } = useLabMarkers();
+  const { markers, labels: namedLabels } = useLabMarkers();
+  const catalogLabels = useLabMarkerLabels();
+  const labels = namedLabels ?? catalogLabels;
   const marker = markers.find((m) => m.id === markerId);
   const history = useLabHistory(labMarkerQueryFromId(markerId));
   const deleteResult = useDeleteLabResult();
@@ -60,6 +65,7 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   useRefetchOnFocus(() => void history.refetch(), true);
   const markerQuery = labMarkerQueryFromId(markerId);
   const [tool, setTool] = useState<'rename' | 'merge' | null>(null);
+  const [moving, setMoving] = useState<LabResultResponse | null>(null);
   const [fastingFilter, setFastingFilter] = useState<LabFastingFilter>('all');
 
   const title =
@@ -119,7 +125,7 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           defaultValue: 'More actions',
         }),
         items: [
-          ...(marker?.markerId
+          ...(marker
             ? [
                 {
                   label: t('labs.rename.title', {
@@ -242,10 +248,26 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           </View>
         ) : (
           <>
-            {tool === 'rename' && marker?.markerId && (
+            {moving && (
+              <LabResultMovePanel
+                result={moving}
+                markers={markers}
+                labels={labels}
+                onDone={() => setMoving(null)}
+              />
+            )}
+            {tool === 'rename' && marker && (
               <LabMarkerRenamePanel
                 markerId={marker.markerId}
+                markerKey={marker.markerKey}
                 name={marker.name}
+                catalogName={
+                  marker.markerKey &&
+                  catalogLabels[marker.markerKey] &&
+                  catalogLabels[marker.markerKey] !== marker.name
+                    ? catalogLabels[marker.markerKey]
+                    : undefined
+                }
                 onDone={() => setTool(null)}
                 onMergeInstead={() => setTool('merge')}
               />
@@ -383,6 +405,17 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                           status={labResultStatus(result, fallback)}
                         />
                       </View>
+                      <TouchableOpacity
+                        onPress={() => setMoving(result)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        style={{ marginLeft: 4, marginRight: 8 }}
+                        accessibilityRole="button"
+                        accessibilityLabel={t('labs.move.title', {
+                          defaultValue: 'Move result',
+                        })}
+                      >
+                        <Icon name="swap-horizontal" size={20} color="#999" />
+                      </TouchableOpacity>
                       <TouchableOpacity
                         onPress={() => confirmDelete(result.id)}
                         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}

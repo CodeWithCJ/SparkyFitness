@@ -1,5 +1,7 @@
 import type {
   LabMarkerAliasResponse,
+  LabMarkerNameResponse,
+  LabMarkerRef,
   LabMarkerResponse,
   LabResultResponse,
   MergeLabMarkersBody,
@@ -152,4 +154,58 @@ export const fetchLabMarkerAliases = (): Promise<LabMarkerAliasResponse[]> =>
     endpoint: '/api/v2/lab-results/markers/aliases',
     serviceName: SERVICE,
     operation: 'fetch lab marker aliases',
+  });
+
+/**
+ * The user's own names for built-in markers. A server older than them
+ * answers 404; the catalog names stay.
+ */
+export const fetchLabMarkerNames = (): Promise<LabMarkerNameResponse[]> =>
+  apiFetch<LabMarkerNameResponse[]>({
+    endpoint: '/api/v2/lab-results/markers/names',
+    serviceName: SERVICE,
+    operation: 'fetch lab marker names',
+  });
+
+/**
+ * Names a built-in marker for this user. A name another marker has is a 409.
+ * PUT /api/v2/lab-results/markers/names/:markerKey
+ */
+export const setLabMarkerName = (
+  markerKey: string,
+  displayName: string
+): Promise<LabMarkerNameResponse> =>
+  apiFetch<LabMarkerNameResponse>({
+    endpoint: `/api/v2/lab-results/markers/names/${encodeURIComponent(markerKey)}`,
+    serviceName: SERVICE,
+    operation: 'rename built-in lab marker',
+    method: 'PUT',
+    body: { display_name: displayName },
+  });
+
+/** Goes back to a built-in marker's catalog name. */
+export const deleteLabMarkerName = (markerKey: string): Promise<void> =>
+  apiFetch<void>({
+    endpoint: `/api/v2/lab-results/markers/names/${encodeURIComponent(markerKey)}`,
+    serviceName: SERVICE,
+    operation: 'reset built-in lab marker name',
+    method: 'DELETE',
+  });
+
+/**
+ * Moves one result to another marker; its values stay as they are.
+ * PUT /api/v2/lab-results/entries/:id
+ */
+export const moveLabResult = (
+  id: string,
+  to: LabMarkerRef
+): Promise<LabResultResponse> =>
+  apiFetch<LabResultResponse>({
+    endpoint: `/api/v2/lab-results/entries/${encodeURIComponent(id)}`,
+    serviceName: SERVICE,
+    operation: 'move lab result',
+    method: 'PUT',
+    body: to.marker_key
+      ? { marker_key: to.marker_key }
+      : { custom_marker_id: to.custom_marker_id },
   });

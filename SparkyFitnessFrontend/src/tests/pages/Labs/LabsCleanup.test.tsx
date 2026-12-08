@@ -115,6 +115,7 @@ beforeEach(() => {
     }),
   ]);
   api.listLabMarkerAliases.mockResolvedValue([]);
+  api.listLabMarkerNames.mockResolvedValue([]);
 });
 
 describe('Labs clean-up (#4045)', () => {
@@ -258,6 +259,81 @@ describe('Labs clean-up (#4045)', () => {
         'n',
         expect.objectContaining({ fasting: true })
       )
+    );
+  });
+
+  it('renames a built-in marker and can go back to its catalog name', async () => {
+    api.listLabResults.mockResolvedValue([]);
+    api.listLabMarkerNames.mockResolvedValue([
+      {
+        marker_key: 'total_cholesterol',
+        display_name: 'Cholesterol (Quest)',
+        updated_at: '2026-12-08T00:00:00.000Z',
+      },
+    ]);
+    api.setLabMarkerName.mockResolvedValue({
+      marker_key: 'total_cholesterol',
+      display_name: 'TC',
+      updated_at: '2026-12-08T00:00:00.000Z',
+    });
+    api.deleteLabMarkerName.mockResolvedValue(undefined);
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Cholesterol \(Quest\)/ })
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Rename marker' })
+    );
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'TC' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(api.setLabMarkerName).toHaveBeenCalledWith(
+        'total_cholesterol',
+        'TC'
+      )
+    );
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Rename marker' })
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Use "Total Cholesterol"' })
+    );
+    await waitFor(() =>
+      expect(api.deleteLabMarkerName).toHaveBeenCalledWith('total_cholesterol')
+    );
+  });
+
+  it('moves one result to another marker', async () => {
+    api.listLabResults.mockResolvedValue([
+      result({
+        id: 'misfiled',
+        marker_key: 'total_cholesterol',
+        value_numeric: 180,
+        unit: 'mg/dL',
+        entry_date: '2026-03-01',
+      }),
+    ]);
+    api.moveLabResult.mockResolvedValue(result());
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Total Cholesterol/ })
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Move result' }));
+    const options = screen.getByTestId('select-options');
+    expect(
+      within(options).queryByText('Total Cholesterol')
+    ).not.toBeInTheDocument();
+    fireEvent.click(within(options).getByText('LDL Cholesterol'));
+    fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+    await waitFor(() =>
+      expect(api.moveLabResult).toHaveBeenCalledWith('misfiled', {
+        marker_key: 'ldl',
+      })
     );
   });
 });

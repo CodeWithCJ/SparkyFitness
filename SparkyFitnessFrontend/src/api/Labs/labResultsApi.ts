@@ -11,6 +11,8 @@ import type {
   ImportLabReportBody,
   ImportLabReportResponse,
   LabMarkerAliasResponse,
+  LabMarkerNameResponse,
+  LabMarkerRef,
   LabMarkerResponse,
   LabReportScanJobStart,
   LabReportScanResponse,
@@ -87,6 +89,41 @@ export const listLabMarkerAliases = (): Promise<LabMarkerAliasResponse[]> =>
     method: 'GET',
     // Only the import uses them, and works without them.
     suppressErrorToast: true,
+  });
+
+export const listLabMarkerNames = (): Promise<LabMarkerNameResponse[]> =>
+  apiCall('/v2/lab-results/markers/names', {
+    method: 'GET',
+    // A server older than built-in names answers 404; the catalog names stay.
+    suppressErrorToast: true,
+  });
+
+export const setLabMarkerName = (
+  markerKey: string,
+  displayName: string
+): Promise<LabMarkerNameResponse> =>
+  apiCall(`/v2/lab-results/markers/names/${encodeURIComponent(markerKey)}`, {
+    method: 'PUT',
+    body: { display_name: displayName },
+    // The rename dialog shows a taken name inline.
+    suppressErrorToast: true,
+  });
+
+export const deleteLabMarkerName = (markerKey: string): Promise<void> =>
+  apiCall(`/v2/lab-results/markers/names/${encodeURIComponent(markerKey)}`, {
+    method: 'DELETE',
+  });
+
+/** Moves one result to another marker; its values stay as they are. */
+export const moveLabResult = (
+  id: string,
+  to: LabMarkerRef
+): Promise<LabResultResponse> =>
+  apiCall(`/v2/lab-results/entries/${id}`, {
+    method: 'PUT',
+    body: to.marker_key
+      ? { marker_key: to.marker_key }
+      : { custom_marker_id: to.custom_marker_id },
   });
 
 const SCAN_POLL_FIRST_MS = 1500;

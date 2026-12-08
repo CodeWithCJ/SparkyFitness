@@ -5,19 +5,23 @@ import {
   deleteBuiltinMarkerResults,
   deleteLabImports,
 } from '../services/api/labReportApi';
-import type { MergeLabMarkersBody } from '@workspace/shared';
+import type { LabMarkerRef, MergeLabMarkersBody } from '@workspace/shared';
 import {
   createLabMarker,
   createLabResult,
   deleteLabMarker,
+  deleteLabMarkerName,
   deleteLabResult,
   fetchAllLabResults,
   fetchLabMarkerAliases,
+  fetchLabMarkerNames,
   fetchLabMarkers,
   fetchLabResults,
   fetchLatestLabResults,
   mergeLabMarkers,
+  moveLabResult,
   renameLabMarker,
+  setLabMarkerName,
   type LabMarkerQuery,
   type NewLabMarkerPayload,
   type NewLabResultPayload,
@@ -29,6 +33,7 @@ import {
   labHistoryRootQueryKey,
   labLatestQueryKey,
   labMarkersQueryKey,
+  labNamesQueryKey,
 } from './queryKeys';
 import { useProfile } from './useProfile';
 import { addLog } from '../services/LogService';
@@ -38,10 +43,27 @@ import {
   buildLabMarkers,
   customMarkerId,
   labSexFromGender,
+  withLabMarkerNames,
   type LabMarker,
+  type LabMarkerLabels,
 } from '../utils/labResults';
 
-/** The markers to list: built-in ones that have results, and the user's own. */
+/**
+ * The user's own names for built-in markers. A server older than them answers
+ * 404; the catalog names then stay.
+ */
+export function useLabMarkerNames() {
+  return useQuery({
+    queryKey: labNamesQueryKey,
+    queryFn: fetchLabMarkerNames,
+    retry: false,
+  });
+}
+
+/**
+ * The markers to list: built-in ones that have results, and the user's own.
+ * `labels` names the built-in markers, with the user's own names for them.
+ */
 export function useLabMarkers() {
   const markersQuery = useQuery({
     queryKey: labMarkersQueryKey,
@@ -52,7 +74,12 @@ export function useLabMarkers() {
     queryFn: fetchLatestLabResults,
   });
   const { profile } = useProfile();
-  const labels = useLabMarkerLabels();
+  const catalogLabels = useLabMarkerLabels();
+  const names = useLabMarkerNames();
+  const labels = useMemo<LabMarkerLabels>(
+    () => withLabMarkerNames(catalogLabels, names.data ?? []),
+    [catalogLabels, names.data]
+  );
   const sex = labSexFromGender(profile?.gender);
 
   const markers = useMemo<LabMarker[]>(
@@ -68,6 +95,8 @@ export function useLabMarkers() {
 
   return {
     markers,
+    labels,
+    catalogLabels,
     isLoading: markersQuery.isLoading || latestQuery.isLoading,
     isError: markersQuery.isError || latestQuery.isError,
     refetch: async () => {
@@ -169,6 +198,7 @@ function invalidateLabCaches(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: labHistoryRootQueryKey });
   queryClient.invalidateQueries({ queryKey: labAllResultsQueryKey });
   queryClient.invalidateQueries({ queryKey: labAliasesQueryKey });
+  queryClient.invalidateQueries({ queryKey: labNamesQueryKey });
 }
 
 /** Every result, newest first, for the by-date view. */
@@ -205,6 +235,40 @@ export function useRenameLabMarker() {
     onSuccess: () => invalidateLabCaches(queryClient),
     onError: (err: Error) => {
       addLog(`Failed to rename lab marker: ${err.message}`, 'ERROR');
+    },
+  });
+}
+
+/** Names a built-in marker; `name` null goes back to its catalog name. */
+export function useRenameBuiltinLabMarker() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      key,
+      name,
+    }: {
+      key: string;
+      name: string | null;
+    }): Promise<void> => {
+      if (name === null) await deleteLabMarkerName(key);
+      else await setLabMarkerName(key, name);
+    },
+    onSuccess: () => invalidateLabCaches(queryClient),
+    onError: (err: Error) => {
+      addLog(`Failed to rename built-in lab marker: ${err.message}`, 'ERROR');
+    },
+  });
+}
+
+/** Moves one result to another marker. */
+export function useMoveLabResult() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, to }: { id: string; to: LabMarkerRef }) =>
+      moveLabResult(id, to),
+    onSuccess: () => invalidateLabCaches(queryClient),
+    onError: (err: Error) => {
+      addLog(`Failed to move lab result: ${err.message}`, 'ERROR');
     },
   });
 }

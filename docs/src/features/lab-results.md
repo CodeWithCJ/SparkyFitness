@@ -22,7 +22,11 @@ Each result keeps its own unit and range, and is judged against the range it cam
 
 ### Fasting
 
-Each result can be marked **Fasting**, **Not fasting**, or left as **Not recorded** (the default). Fasting matters for markers such as glucose and triglycerides. On a marker's page you can show only fasting or only non-fasting results, and the chart draws fasting results as filled dots and non-fasting ones as hollow dots. When importing a report you can set fasting for the whole report.
+Each result can be marked **Fasting**, **Not fasting**, or left as **Not recorded** (the default). Fasting matters for markers such as glucose and triglycerides. On a marker's page you can show only fasting or only non-fasting results, and the chart draws fasting results as filled dots and non-fasting ones as hollow dots.
+
+When importing a report, the AI reads "Fasting: Yes/No" from the report and fills in the choice for the whole report; you can change it. A choice there applies to every result. Left as **Not recorded**, results the report marks on their own (such as "Glucose, Fasting", a leading "F" as in "F CHOLESTEROL, TOTAL", or the Fasting Glucose and Fasting Insulin markers) are saved as fasting.
+
+**Glucose** is a marker of its own, separate from **Fasting Glucose**: a report printing just "Glucose" goes to Glucose, and its fasting flag says whether it was taken fasting. Results imported as Fasting Glucose before this change stay there; to keep all your glucose results together, merge Fasting Glucose into Glucose (see below).
 
 ## Viewing by date
 
@@ -30,7 +34,8 @@ The Lab results page has two views: **By marker** (one row per marker, with its 
 
 ## Cleaning up markers
 
-- **Rename** one of your own markers from its page. Built-in markers cannot be renamed.
+- **Rename** a marker from its page. Renaming a built-in marker gives it your own name, which only you see; a report that prints that name is matched to it. **Use "…"** in the rename box goes back to the built-in name.
+- **Move** one result to another marker (the arrows button beside it) when a single result was filed under the wrong marker. The result keeps its value, unit and range.
 - **Merge** markers that are really the same test (for example "Glucose" and "Glucose, fasting"). Pick the marker to keep and the ones to fold into it, then **Preview**: it shows how many results will move, any results whose unit differs from the kept marker, and days that would end up with two results. **Merge** then moves every result to the kept marker and deletes your own markers that were merged in. A built-in marker can be merged in too; it is not deleted, it simply has no results left.
 - After a merge, the merged names are remembered: a later report import or a new result with one of those names goes straight to the kept marker, so the duplicates do not come back. Renaming a marker, or creating one, with a remembered name makes that name stand on its own again.
 
