@@ -2779,6 +2779,11 @@ async function moveFoodEntryMealToMealType(
     throw error;
   }
 }
+// The amount and unit last logged for a food, for the "last used" starting
+// quantity; null when it was never logged on its own.
+async function getLastLoggedPortion(userId: string, foodId: string) {
+  return foodRepository.getLastLoggedPortion(userId, foodId);
+}
 // Metadata-only change of a logged meal's time of day (parent and components),
 // without the delete-and-rebuild of updateFoodEntryMeal.
 async function setFoodEntryMealTime(
@@ -4384,6 +4389,7 @@ export { copyFoodEntriesToUser };
 export { copySelectedFoodEntriesFromUser };
 export { copySelectedFoodEntriesToUser };
 export { importFoodDiaryEntriesInBulk };
+export { getLastLoggedPortion };
 export default {
   moveDiaryEntries,
   getLastCookedFoodEntry,
@@ -4399,6 +4405,7 @@ export default {
   getDailyNutritionSummary,
   createFoodEntryMeal,
   moveFoodEntryMealToMealType,
+  getLastLoggedPortion,
   setFoodEntryMealTime,
   updateFoodEntryMealMetadata,
   getFoodEntryMealMeta,

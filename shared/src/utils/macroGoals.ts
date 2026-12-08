@@ -10,6 +10,37 @@ export const MACRO_KCAL_PER_GRAM: Record<MacroKey, number> = {
   fat: 9,
 };
 
+/** Kilocalories per gram of alcohol, for foods that carry grams of it. */
+const ALCOHOL_KCAL_PER_GRAM = 7;
+
+/**
+ * Calories worked out from a food's macros (#2365): 4 per gram of protein and
+ * carbs, 9 per gram of fat, plus 7 per gram of alcohol. A blank or missing
+ * value counts as 0. Returns null when none of the macros has a value, so a
+ * blank form is never "calculated" to 0.
+ */
+export function caloriesFromMacros(macros: {
+  protein?: number | null;
+  carbs?: number | null;
+  fat?: number | null;
+  alcohol?: number | null;
+}): number | null {
+  const parts = [macros.protein, macros.carbs, macros.fat, macros.alcohol];
+  if (parts.every((value) => value === null || value === undefined)) {
+    return null;
+  }
+  const grams = (value: number | null | undefined) =>
+    typeof value === 'number' && Number.isFinite(value) && value > 0
+      ? value
+      : 0;
+  return (
+    grams(macros.protein) * MACRO_KCAL_PER_GRAM.protein +
+    grams(macros.carbs) * MACRO_KCAL_PER_GRAM.carbs +
+    grams(macros.fat) * MACRO_KCAL_PER_GRAM.fat +
+    grams(macros.alcohol) * ALCOHOL_KCAL_PER_GRAM
+  );
+}
+
 export interface MacroGoalFields {
   protein?: number | null;
   carbs?: number | null;

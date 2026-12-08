@@ -3797,6 +3797,27 @@
       "bloodPressure": {
         "description": "Log blood pressure readings and follow the trend in Check-In."
       }
+    },
+    "foodLogging": {
+      "title": "Food logging",
+      "hint": "These save as soon as you change them.",
+      "quantityLabel": "Starting quantity when logging a food",
+      "quantity": {
+        "current": "The serving's size (usually 100 g)",
+        "serving": "The food's labelled serving, when it has one",
+        "lastUsed": "The amount I logged last time",
+        "blank": "Empty, I type the amount"
+      },
+      "displayLabel": "Nutrient totals on the Diary",
+      "display": {
+        "consumed": "Eaten so far",
+        "remaining": "Left for today",
+        "both": "Eaten and left"
+      },
+      "shareFoods": "Share new foods publicly by default",
+      "shareFoodsHint": "The switch on a new food starts on. You can still change it for each food.",
+      "shareExercises": "Share new exercises publicly by default",
+      "shareExercisesHint": "The switch on a new exercise starts on. You can still change it for each exercise."
     }
   },
   "admin": {
@@ -4734,7 +4755,10 @@
       "stepFloor": "Held at your safety floor; the other days give up the difference.",
       "pausedWeeklyPlan": "Calorie cycling is paused today: a weekly goal plan sets this day.",
       "pausedEarnBack": "Calorie cycling is paused: exercise calories are added back to your goal."
-    }
+    },
+    "left": "left",
+    "tapToChangeView": "Tap to switch between eaten, left and both",
+    "overTheGoal": "over the goal of {{goal}}{{unit}}"
   },
   "nutrientGoalDirection": {
     "min": "Min",
@@ -6973,7 +6997,8 @@
     "barcodeConflictDescription": "This barcode is already attached to “{{existing}}”. Attach it to “{{current}}” anyway?",
     "notesLabel": "Notes",
     "notesHelp": "Details you want to remember every time you log this — how you order it, or a recipe. Supports markdown.",
-    "notesPlaceholder": "e.g. White rice, double chicken, mild salsa, no beans"
+    "notesPlaceholder": "e.g. White rice, double chicken, mild salsa, no beans",
+    "sharePublicLabel": "Share this food publicly"
   },
   "customMeasurements": {
     "title": "Custom Measurements - {{date}}",
@@ -10379,7 +10404,8 @@
       "sodiumShort": "sodium",
       "saltShort": "salt",
       "sodiumOption": "Sodium (mg)",
-      "saltOption": "Salt (g)"
+      "saltOption": "Salt (g)",
+      "calculateFromMacros": "Calculate from macros"
     },
     "nutrientGrid": {
       "protein": "protein",

@@ -502,6 +502,39 @@ async function createFoodEntry(
     client.release();
   }
 }
+/**
+ * The amount and unit the person last logged for a food (#3929). Meal
+ * components are left out: their quantities are scaled by the meal portion.
+ */
+async function getLastLoggedPortion(
+  userId: string,
+  foodId: string
+): Promise<{
+  quantity: number;
+  unit: string;
+  variant_id: string | null;
+} | null> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT quantity, unit, variant_id
+       FROM food_entries
+       WHERE user_id = $1 AND food_id = $2 AND food_entry_meal_id IS NULL
+       ORDER BY entry_date DESC, created_at DESC
+       LIMIT 1`,
+      [userId, foodId]
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      quantity: Number(row.quantity),
+      unit: String(row.unit),
+      variant_id: row.variant_id ?? null,
+    };
+  } finally {
+    client.release();
+  }
+}
 async function getFoodEntryById(entryId: string, userId: string) {
   const client = await getClient(userId); // User-specific operation (RLS will handle access)
   try {
@@ -1750,6 +1783,7 @@ export default {
   getRecentFoodEntries,
   getFoodUsage,
   getLastCookedFoodEntry,
+  getLastLoggedPortion,
 };
 
 export { bulkCreateFoodEntriesWithClient };
