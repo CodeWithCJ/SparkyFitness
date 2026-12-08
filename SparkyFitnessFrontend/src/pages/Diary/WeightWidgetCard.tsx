@@ -77,6 +77,7 @@ const WeightWidgetCard = () => {
     data: rows,
     isLoading,
     isError,
+    dataUpdatedAt: historyReadAt,
   } = useRecentStandardMeasurements(startDate, endDate);
   const { data: profile } = useProfileQuery(user?.id);
   // The newest weigh-in whatever its age; the range above only feeds the line
@@ -85,6 +86,7 @@ const WeightWidgetCard = () => {
     data: mostRecent,
     isLoading: isLoadingRecent,
     isError: isRecentError,
+    dataUpdatedAt: recentReadAt,
   } = useMostRecentWeightQuery();
 
   const unit = weightUnit === 'st_lbs' ? 'lbs' : weightUnit;
@@ -98,8 +100,12 @@ const WeightWidgetCard = () => {
       : `${show(kg).toFixed(1)} ${unit}`;
 
   // After a failed refresh the cached history can be older than the newest
-  // weigh-in, so it is not used while that one was read successfully.
-  const staleHistory = isError && !isRecentError && mostRecent?.weight != null;
+  // weigh-in. It gives way only to one that was read successfully and later.
+  const staleHistory =
+    isError &&
+    !isRecentError &&
+    mostRecent?.weight != null &&
+    recentReadAt > historyReadAt;
 
   const data = useMemo(() => {
     const samples = (staleHistory ? [] : (rows ?? [])).flatMap((r) =>
