@@ -33,6 +33,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import { formatTimeWithPreference } from '@/utils/timeFormatters';
 import { FASTING_PRESETS } from '@/constants/fastingPresets';
 import { parseISO, addHours, differenceInMinutes } from 'date-fns';
+import type { FastingOutcomeFields } from '@workspace/shared';
 import EndFastDialog from '../Fasting/EndFastDialog';
 import FastingZoneBar from '../Fasting/FastingZoneBar';
 import EatingWindowBar from '../Fasting/EatingWindowBar';
@@ -65,7 +66,7 @@ const HomeDashboardFasting = () => {
     refetch: refetchCurrentFast,
   } = useCurrentFast();
   const { mutateAsync: startFast } = useStartFastMutation();
-  const { mutate: endFast } = useEndFastMutation();
+  const { mutateAsync: endFast } = useEndFastMutation();
 
   useEffect(() => {
     if (!activeFast?.is_eating_window) return;
@@ -116,19 +117,21 @@ const HomeDashboardFasting = () => {
     setShowStartDialog(false);
   };
 
-  const handleEndFast = (
+  const handleEndFast = async (
     start: Date,
     end: Date,
     weight?: number,
-    mood?: { value: number; notes: string }
+    mood?: { value: number; notes: string },
+    outcome?: FastingOutcomeFields
   ) => {
     if (!activeFast) return;
-    endFast({
+    await endFast({
       id: activeFast.id,
       startTime: start,
       endTime: end,
       weight: weight,
       mood: mood,
+      outcome,
     });
   };
   const formatDuration = () => {
@@ -401,11 +404,13 @@ const HomeDashboardFasting = () => {
         isOpen={showEndDialog}
         onClose={() => setShowEndDialog(false)}
         durationFormatted={formatDuration()}
-        initialStartISO={activeFast?.start_time ?? null}
+        initialStartISO={
+          activeFast?.is_eating_window ? null : (activeFast?.start_time ?? null)
+        }
         initialEndISO={new Date().toISOString()}
-        onEnd={(start, end, weight, mood) => {
-          handleEndFast(start, end, weight, mood);
-        }}
+        onEnd={(start, end, weight, mood, outcome) =>
+          handleEndFast(start, end, weight, mood, outcome)
+        }
       />
     </Card>
   );

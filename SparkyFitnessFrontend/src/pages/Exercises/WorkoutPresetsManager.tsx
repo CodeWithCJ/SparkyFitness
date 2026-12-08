@@ -191,6 +191,9 @@ const WorkoutPresetsManager = () => {
         is_public: false,
         exercises: preset.exercises.map((exercise, index) => ({
           ...exercise,
+          // Machines (#3990) belong to the preset's owner; a copy of someone
+          // else's preset can't link them.
+          ...(preset.user_id === userId ? {} : { machine_id: null }),
           sort_order: index,
         })),
       });

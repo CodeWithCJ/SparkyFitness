@@ -1,4 +1,7 @@
-import { clientRequestIdSchema } from '@workspace/shared';
+import {
+  clientRequestIdSchema,
+  type FastingOutcomeFields,
+} from '@workspace/shared';
 import type { ServerConfig } from '../storage';
 import { apiFetch } from './apiClient';
 import type {
@@ -76,6 +79,8 @@ interface EndFastParams {
   startTime: string;
   /** ISO-8601 end time. */
   endTime: string;
+  /** Optional "how did it go?" answers (#2521). */
+  outcome?: FastingOutcomeFields;
   /** Send to this server, not whichever is active when the request goes out. */
   serverConfig?: ServerConfig;
 }
@@ -84,6 +89,7 @@ export const endFast = ({
   id,
   startTime,
   endTime,
+  outcome,
   serverConfig,
 }: EndFastParams): Promise<FastingLog> =>
   apiFetch<FastingLog>({
@@ -96,6 +102,36 @@ export const endFast = ({
       id,
       start_time: startTime,
       end_time: endTime,
+      ...outcome,
+    },
+  });
+
+interface AddManualFastParams {
+  /** ISO-8601 start time. */
+  startTime: string;
+  /** ISO-8601 end time, in the past. */
+  endTime: string;
+  fastingType?: string;
+  outcome?: FastingOutcomeFields;
+}
+
+/** Adds a fast that already happened (#2502); the server refuses an overlap with 409. */
+export const addManualFast = ({
+  startTime,
+  endTime,
+  fastingType,
+  outcome,
+}: AddManualFastParams): Promise<FastingLog> =>
+  apiFetch<FastingLog>({
+    endpoint: '/api/fasting/manual',
+    serviceName: SERVICE_NAME,
+    operation: 'add past fast',
+    method: 'POST',
+    body: {
+      start_time: startTime,
+      end_time: endTime,
+      ...(fastingType ? { fasting_type: fastingType } : {}),
+      ...outcome,
     },
   });
 

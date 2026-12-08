@@ -83,6 +83,11 @@ jest.mock('@/utils/workoutSounds', () => ({
 
 let mockSignals: unknown[] = [];
 jest.mock('@/hooks/Exercises/useWorkoutCoaching', () => ({
+  useWorkoutCoachingSettings: () => ({ data: undefined }),
+  fetchWorkoutCoachingSettings: async () => ({
+    adaptive_suggestions: true,
+    variation_suggestions: true,
+  }),
   fetchWorkoutCoachingSignals: jest.fn(async () => ({
     signals: mockSignals,
   })),

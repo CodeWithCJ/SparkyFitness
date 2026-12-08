@@ -44,6 +44,7 @@ import {
   resolveLiveAssumedSetValues,
   resolveSnapshotModality,
   seedPrFromSession,
+  sessionStoresSetStart,
   supersetSessionExercises,
   ungroupSessionExercise,
 } from '../utils/workoutSession';
@@ -151,6 +152,12 @@ export type CompletedSetMap = Record<string, number>;
  * `false`, so unchecking a PR set clears it server-side).
  */
 export type PrSetMap = Record<string, true>;
+
+/**
+ * Set ids → epoch ms the set was started, or `null` to clear a stored start
+ * on the next save. See `setStartedAt`.
+ */
+export type SetStartedMap = Record<string, number | null>;
 
 /**
  * Rest-timer state for the currently-active workout. The rest always
@@ -291,6 +298,23 @@ export interface ActiveWorkoutState {
    * temp ids for server ids.
    */
   setTimerStartedAt: Record<string, number>;
+  /**
+   * When each set was started, by set id (#2840): epoch ms from the optional
+   * start tap or a stopwatch start, seeded from the server's `started_at` on
+   * start. Unlike `setTimerStartedAt` it is never shifted or dropped when a
+   * stopwatch stops. `null` means "clear the stored start" on the next save; a
+   * missing key leaves the server's value alone. Persisted and remapped like
+   * `completedSetIds`.
+   */
+  setStartedAt: SetStartedMap;
+  /**
+   * True once a server reply for this workout carried `started_at` on its
+   * sets, i.e. the server stores a set's start (#2840). Latched for the
+   * workout: a local edit that replaces every returned set (an exercise swap
+   * to another modality) does not change what the server can store. Read it
+   * through `storesSetStart`.
+   */
+  setStartSupported: boolean;
   /**
    * Planned weight/reps per set id, captured at live start from the preset
    * before the create payload is stripped (see `stripPlannedSetValues`). A
@@ -497,6 +521,12 @@ export interface ActiveWorkoutState {
    * the watch already started; omitted, it starts now.
    */
   startSetTimer: (setId: string, startedAt?: number) => void;
+  /**
+   * Record when a set was started (#2840), once per set: later calls for a set
+   * that already has a start are ignored. Starting the active set also ends a
+   * rest still counting down before it. `startedAt` (epoch ms) defaults to now.
+   */
+  startSet: (setId: string, startedAt?: number) => void;
   /** Drop a set's stopwatch without writing a duration. */
   clearSetTimer: (setId: string) => void;
   /**
@@ -674,6 +704,8 @@ const initialData: Pick<
   | 'resumedDurationMinutes'
   | 'setRenderKeys'
   | 'setTimerStartedAt'
+  | 'setStartedAt'
+  | 'setStartSupported'
   | 'plannedSetValues'
   | 'previousSessionSets'
   | 'earlierSessionSets'
@@ -716,6 +748,8 @@ const initialData: Pick<
   resumedDurationMinutes: {},
   setRenderKeys: {},
   setTimerStartedAt: {},
+  setStartedAt: {},
+  setStartSupported: false,
   plannedSetValues: {},
   previousSessionSets: {},
   earlierSessionSets: {},
@@ -1203,6 +1237,24 @@ export function seedCompletionFromSession(
 }
 
 /**
+ * Seed the set-start map from server-persisted `started_at` timestamps, the
+ * same way {@link seedCompletionFromSession} seeds completions.
+ */
+export function seedSetStartsFromSession(
+  session: PresetSessionResponse
+): SetStartedMap {
+  const seeded: SetStartedMap = {};
+  for (const exercise of session.exercises) {
+    for (const s of exercise.sets) {
+      if (s.started_at == null) continue;
+      const ms = Date.parse(s.started_at);
+      if (!Number.isNaN(ms)) seeded[String(s.id)] = ms;
+    }
+  }
+  return seeded;
+}
+
+/**
  * Session-level wrapper over `normalizeSessionSupersetGroups` — the one choke
  * point that dissolves 1-member remainders after ungroup/member deletion and
  * scrubs stale values from external edits. Returns the input object unchanged
@@ -1249,7 +1301,12 @@ function keepIfUnchanged<T extends Record<string, unknown>>(
 function buildSessionEditState(
   state: Pick<
     ActiveWorkoutState,
-    'completedSetIds' | 'prSetIds' | 'activeSetId' | 'rest' | 'sessionRevision'
+    | 'completedSetIds'
+    | 'prSetIds'
+    | 'setStartedAt'
+    | 'activeSetId'
+    | 'rest'
+    | 'sessionRevision'
   >,
   editedSession: PresetSessionResponse
 ): Partial<ActiveWorkoutState> {
@@ -1268,6 +1325,11 @@ function buildSessionEditState(
   const nextPr: PrSetMap = {};
   for (const id of Object.keys(state.prSetIds)) {
     if (newSetIds.has(id)) nextPr[id] = true;
+  }
+  // Same for set starts: a deleted set's start goes with its row.
+  const nextStarted: SetStartedMap = {};
+  for (const id of Object.keys(state.setStartedAt)) {
+    if (newSetIds.has(id)) nextStarted[id] = state.setStartedAt[id];
   }
 
   // If the cursor's set was deleted (or the workout was finished and a new
@@ -1289,6 +1351,7 @@ function buildSessionEditState(
     steps: newSteps,
     completedSetIds: keepIfUnchanged(state.completedSetIds, nextCompleted),
     prSetIds: keepIfUnchanged(state.prSetIds, nextPr),
+    setStartedAt: keepIfUnchanged(state.setStartedAt, nextStarted),
     activeSetId: nextActiveSetId,
     rest: nextRest,
     sessionRevision: state.sessionRevision + 1,
@@ -1611,6 +1674,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           // A fresh start has no id churn yet — every set keys by its own id.
           setRenderKeys: {},
           setTimerStartedAt: {},
+          setStartedAt: seedSetStartsFromSession(session),
+          setStartSupported: sessionStoresSetStart(session),
           plannedSetValues,
           // Previous-session sets are captured lazily per exercise by the
           // live card, like the PR baseline.
@@ -1688,6 +1753,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           // A fresh start has no id churn yet — every set keys by its own id.
           setRenderKeys: {},
           setTimerStartedAt: {},
+          setStartedAt: seedSetStartsFromSession(session),
+          setStartSupported: sessionStoresSetStart(session),
           // A resumed diary workout has no live-start plan; its set values
           // are real. Previous-session sets re-capture lazily.
           plannedSetValues: {},
@@ -2296,6 +2363,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         for (const id of Object.keys(state.setRenderKeys)) {
           if (newSetIds.has(id)) nextRenderKeys[id] = state.setRenderKeys[id];
         }
+        const nextStarted: SetStartedMap = {};
+        for (const id of Object.keys(state.setStartedAt)) {
+          if (newSetIds.has(id)) nextStarted[id] = state.setStartedAt[id];
+        }
 
         // If the cursor points at a set that no longer exists, fall back to
         // the first uncompleted step. If every remaining step is already
@@ -2323,6 +2394,9 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           ),
           prSetIds: keepIfUnchanged(state.prSetIds, nextPr),
           setRenderKeys: keepIfUnchanged(state.setRenderKeys, nextRenderKeys),
+          setStartedAt: keepIfUnchanged(state.setStartedAt, nextStarted),
+          setStartSupported:
+            state.setStartSupported || sessionStoresSetStart(session),
           activeSetId: nextActiveSetId,
           rest: nextRest,
           // Reconcile is the second session writer (WorkoutDetail edit-save).
@@ -2336,11 +2410,35 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
       startSetTimer: (setId, startedAt) => {
         const { setTimerStartedAt } = get();
         if (setTimerStartedAt[setId] != null) return;
+        const at = startedAt ?? Date.now();
         set({
           setTimerStartedAt: {
             ...setTimerStartedAt,
-            [setId]: startedAt ?? Date.now(),
+            [setId]: at,
           },
+        });
+        // Starting the stopwatch is the set's start (#2840).
+        get().startSet(setId, at);
+      },
+
+      startSet: (setId, startedAt) => {
+        const state = get();
+        if (state.setStartedAt[setId] != null) return;
+        if (!state.steps.some((s) => s.setId === setId)) return;
+        const at =
+          startedAt != null && Number.isFinite(startedAt)
+            ? startedAt
+            : Date.now();
+        // The rest is the break before the active set, so starting that set
+        // ends it; a rest before another set is left alone.
+        const endsRest =
+          setId === state.activeSetId && state.rest.state !== 'ready';
+        if (endsRest) cancelCurrentRestNotification(state.rest);
+        set({
+          setStartedAt: { ...state.setStartedAt, [setId]: at },
+          ...(endsRest ? { rest: READY_REST } : {}),
+          sessionRevision: state.sessionRevision + 1,
+          hasUnsavedChanges: true,
         });
       },
 
@@ -2813,6 +2911,9 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         // A running set timer was started on the old exercise; keeping it
         // would write that time as the new exercise's duration on stop.
         const setTimerStartedAt = { ...state.setTimerStartedAt };
+        // A start recorded for the old exercise is cleared on the server too,
+        // since the preserved set keeps its id (an omitted start is kept).
+        const setStartedAt = { ...state.setStartedAt };
         let clearedCompletion = false;
         for (const id of replaced?.sets.map((s) => String(s.id)) ?? []) {
           delete setTimerStartedAt[id];
@@ -2821,6 +2922,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           if (completedSetIds[id] != null) clearedCompletion = true;
           delete completedSetIds[id];
           delete prSetIds[id];
+          if (setStartedAt[id] != null) setStartedAt[id] = null;
         }
         // The entry keeps its id, so drop the replaced exercise's preset
         // progression/ramp settings rather than applying them to the new one.
@@ -2836,6 +2938,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
               ...state,
               completedSetIds,
               prSetIds,
+              setStartedAt,
               // Un-logged sets are due again, so send the cursor back to the
               // first one still to do.
               activeSetId: clearedCompletion ? null : state.activeSetId,
@@ -2924,14 +3027,43 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const firstToDo = picked?.sets
           .map((s) => String(s.id))
           .find((id) => edit.completedSetIds?.[id] == null);
+        let restartSeconds: number | null = null;
+        let restartToken = 0;
         if (firstToDo != null && firstToDo !== edit.activeSetId) {
-          // The rest was the break before the set that was due; the picked
-          // exercise starts fresh.
-          cancelCurrentRestNotification(state.rest);
           edit.activeSetId = firstToDo;
-          edit.rest = READY_REST;
+          // The rest belongs to the set just done, not to the one that comes
+          // next (#3989): when a machine is taken and another exercise is
+          // pulled forward, the countdown keeps running. Only its alert is
+          // scheduled again, so it names the exercise now up next.
+          const { rest } = state;
+          if (
+            rest.state === 'resting' &&
+            rest.endsAt != null &&
+            rest.endsAt > Date.now()
+          ) {
+            cancelCurrentRestNotification(rest);
+            restartToken = ++restInstanceCounter;
+            edit.rest = {
+              ...rest,
+              scheduledNotificationId: null,
+              instanceToken: restartToken,
+            };
+            restartSeconds = Math.max(
+              1,
+              Math.ceil((rest.endsAt - Date.now()) / 1000)
+            );
+          } else if (rest.state === 'paused') {
+            edit.rest = rest;
+          } else {
+            cancelCurrentRestNotification(rest);
+            edit.rest = READY_REST;
+          }
         }
         set(edit);
+        if (restartSeconds != null) {
+          const next = get();
+          scheduleActiveSetRestNotification(next, restartSeconds, restartToken);
+        }
       },
 
       setSessionLocation: (location) => {
@@ -3025,6 +3157,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           for (const id of Object.keys(state.setTimerStartedAt)) {
             nextTimers[setIdMap.get(id) ?? id] = state.setTimerStartedAt[id];
           }
+          const nextStarted: SetStartedMap = {};
+          for (const id of Object.keys(state.setStartedAt)) {
+            nextStarted[setIdMap.get(id) ?? id] = state.setStartedAt[id];
+          }
 
           // Carry render keys across the graft: re-key each entry to its
           // server id, and give a churned set with no prior entry its birth
@@ -3058,6 +3194,9 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             prSetIds: keepIfUnchanged(state.prSetIds, nextPr),
             setRenderKeys: keepIfUnchanged(state.setRenderKeys, nextRenderKeys),
             setTimerStartedAt: nextTimers,
+            setStartedAt: keepIfUnchanged(state.setStartedAt, nextStarted),
+            setStartSupported:
+              state.setStartSupported || sessionStoresSetStart(serverSession),
             activeSetId: nextActiveSetId,
             // hasUnsavedChanges stays true — the newer edits still need a save.
           });
@@ -3085,6 +3224,36 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           const mapped = setIdMap.get(id) ?? id;
           if (newSetIds.has(mapped))
             nextTimers[mapped] = state.setTimerStartedAt[id];
+        }
+        // The server now holds what was sent, so a sent clear (`null`) has
+        // done its job and drops out; a start stays for the next payload.
+        const nextStarted: SetStartedMap = {};
+        for (const id of Object.keys(state.setStartedAt)) {
+          const mapped = setIdMap.get(id) ?? id;
+          const value = state.setStartedAt[id];
+          if (newSetIds.has(mapped) && value != null)
+            nextStarted[mapped] = value;
+        }
+        // A start this phone holds that the reply does not carry was never
+        // sent: the save was built before support was known (the first save
+        // of a workout created offline). Stay dirty so the next save sends it.
+        const replyStoresStart = sessionStoresSetStart(serverSession);
+        let startUnsent = false;
+        if (replyStoresStart) {
+          const stored = new Map<string, string | null | undefined>();
+          for (const exercise of serverSession.exercises) {
+            for (const s of exercise.sets)
+              stored.set(String(s.id), s.started_at);
+          }
+          startUnsent = Object.entries(nextStarted).some(([id, ms]) => {
+            const value = stored.get(id);
+            // Compared at the precision the payload sends: toISOString()
+            // drops fractions of a millisecond (watch starts carry them).
+            return (
+              value == null ||
+              Date.parse(value) !== (ms == null ? null : new Date(ms).getTime())
+            );
+          });
         }
 
         // Carry render keys, pruned to the adopted session's set ids so the
@@ -3132,9 +3301,11 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           prSetIds: keepIfUnchanged(state.prSetIds, nextPr),
           setRenderKeys: keepIfUnchanged(state.setRenderKeys, nextRenderKeys),
           setTimerStartedAt: nextTimers,
+          setStartedAt: keepIfUnchanged(state.setStartedAt, nextStarted),
+          setStartSupported: state.setStartSupported || replyStoresStart,
           activeSetId: nextActiveSetId,
           rest: nextRest,
-          hasUnsavedChanges: false,
+          hasUnsavedChanges: startUnsent,
         });
       },
     }),
@@ -3152,6 +3323,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         rest: state.rest,
         // A running set stopwatch survives a cold start.
         setTimerStartedAt: state.setTimerStartedAt,
+        setStartedAt: state.setStartedAt,
+        setStartSupported: state.setStartSupported,
         // Persisted so edits made just before a cold exit are flushed on the
         // next launch. sessionRevision is deliberately transient.
         hasUnsavedChanges: state.hasUnsavedChanges,

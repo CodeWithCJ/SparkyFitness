@@ -683,7 +683,11 @@
         "fillLabel": "Fill set {{setNumber}} with {{value}}",
         "planReps_one": "Plan {{count}} rep",
         "planReps_other": "Plan {{count}} reps",
-        "logSet": "Log set"
+        "logSet": "Log set",
+        "start": "Start",
+        "started": "Started",
+        "startSet": "Start set {{setNumber}}",
+        "setStarted": "Set {{setNumber}} started"
       },
       "plates": {
         "perSide": "Per side:",
@@ -1741,6 +1745,9 @@
     "immunizationRemindersSubtitle": "A reminder a week before a vaccine is due, and on the day"
   },
   "workoutSettings": {
+    "variationSuggestions": "Variation suggestions",
+    "variationSuggestionsSubtitle": "Suggests swapping an exercise you have done in most recent workouts.",
+    "variationSuggestionsAccessibility": "Variation suggestions",
     "title": "Workout Settings",
     "defaultRest": "Default rest period",
     "defaultRestSubtitle": "Rest between sets for newly added exercises.",
@@ -2928,7 +2935,44 @@
     "failedDelete": "Failed to delete fast",
     "title": "Fasting history",
     "hint": "Tap to edit · swipe left to delete",
-    "empty": "No past fasts yet."
+    "empty": "No past fasts yet.",
+    "addPast": "Add past fast"
+  },
+  "fastingOutcome": {
+    "title": "How did it go?",
+    "optional": "(optional)",
+    "outcome": "How it ended",
+    "reason": "Main reason for ending",
+    "secondary": "Also contributed",
+    "difficulty": "How hard was it?",
+    "notRated": "Not rated",
+    "rated": "{{n}} / {{max}}",
+    "difficultyA11y": "Difficulty {{n}}",
+    "difficultyHelp": "0 is easy, 10 is very hard. Tap again to clear.",
+    "notes": "Note",
+    "outcomes": {
+      "completed": "Completed as planned",
+      "endedEarly": "Ended early",
+      "extended": "Extended beyond target",
+      "interrupted": "Interrupted accidentally",
+      "manual": "Ended manually, no target"
+    },
+    "reasons": {
+      "targetReached": "Planned meal / target reached",
+      "hunger": "Hunger",
+      "cravings": "Cravings",
+      "social": "Social / family event",
+      "work": "Work / schedule",
+      "travel": "Travel",
+      "exercise": "Exercise / recovery",
+      "feltUnwell": "Felt unwell",
+      "medication": "Medication / medical reason",
+      "consumedCalories": "Accidentally consumed calories",
+      "forgot": "Forgot I was fasting",
+      "choseToEnd": "Chose to end early",
+      "sleepSchedule": "Sleep / shift schedule",
+      "other": "Other"
+    }
   },
   "fastingEdit": {
     "fastEnded": "Fast ended",
@@ -2951,7 +2995,13 @@
     "saving": "Saving...",
     "saveChanges": "Save changes",
     "deleting": "Deleting...",
-    "deleteAction": "Delete fast"
+    "deleteAction": "Delete fast",
+    "addPastTitle": "Add a past fast",
+    "addPastAction": "Add fast",
+    "pastFastAdded": "Past fast added",
+    "pastFastOverlaps": "This overlaps another fast",
+    "pastFastOverlapsHint": "Change the times so the fasts do not overlap.",
+    "failedAdd": "Failed to add fast"
   },
   "privacyPolicy": {
     "title": "Privacy Policy",
@@ -6624,6 +6674,14 @@
     }
   },
   "symptoms": {
+    "loggedWhen": "When:",
+    "bristol": {
+      "title": "Bristol stool type",
+      "type": "T{{n}}",
+      "typeA11y": "Bristol type {{n}}",
+      "label": "Bristol T{{n}}",
+      "help": "T1 is hard lumps, T4 is smooth and soft, T7 is liquid. Tap again to clear."
+    },
     "builtIn": {
       "head": "Head",
       "neck": "Neck",
@@ -8120,6 +8178,7 @@
     "loadFailed": "Couldn't load your feedback. Tap to try again."
   },
   "adaptiveCoaching": {
+    "dontShowAgain": "Don't show again",
     "reasons": {
       "painReported": "Lighter today: you reported pain here last time.",
       "painRepeated": "Lighter today: pain here two sessions running. Consider an alternative.",
@@ -8134,7 +8193,8 @@
     "variation": "You've done this in most recent workouts. Try a variation?",
     "useUsual": "Use my usual",
     "useAdjusted": "Use the adjusted suggestion",
-    "seeAlternatives": "See alternatives"
+    "seeAlternatives": "See alternatives",
+    "dontShowFailed": "Could not save that. Try again."
   },
   "exerciseStatistics": {
     "title": "Exercise Statistics",
@@ -8546,7 +8606,33 @@
   "equipmentHub": {
     "title": "Equipment",
     "shoesSubtitle": "Running shoes and their mileage",
-    "platesSubtitle": "The bars and plates you own, for the plate calculator"
+    "platesSubtitle": "The bars and plates you own, for the plate calculator",
+    "machinesSubtitle": "Gym machines and your settings"
+  },
+  "machines": {
+    "title": "Machines",
+    "machine": "Machine",
+    "noMachine": "No machine",
+    "add": "Add",
+    "addMachine": "Add machine",
+    "editMachine": "Edit machine",
+    "name": "Name",
+    "namePlaceholder": "e.g. Chest press",
+    "nameRequired": "Enter a name.",
+    "label": "Number",
+    "labelPlaceholder": "e.g. R04",
+    "brand": "Brand",
+    "notes": "Settings & notes",
+    "notesPlaceholder": "e.g. Seat 4, back pad 2, low grip",
+    "empty": "No machines yet",
+    "emptyHint": "Add the machines from your gym with their number and your settings, then pick one for an exercise in a workout preset.",
+    "deleteTitle": "Delete this machine?",
+    "deleteDescription": "Workout presets that use this machine stay as they are; their exercises are just no longer linked to a machine.",
+    "loadFailed": "Could not load your machines.",
+    "notFound": "Machine not found.",
+    "saveFailed": "Failed to save machine",
+    "search": "Search machines...",
+    "noMatches": "No machines match your search"
   },
   "workoutNotes": {
     "title": "Notes",

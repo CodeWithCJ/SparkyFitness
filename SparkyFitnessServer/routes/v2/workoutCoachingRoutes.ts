@@ -2,7 +2,7 @@ import express, { RequestHandler, Response } from 'express';
 import { z } from 'zod';
 import {
   updateWorkoutSessionFeedbackRequestSchema,
-  workoutCoachingSettingsSchema,
+  workoutCoachingSettingsUpdateSchema,
   workoutCoachingSignalsQuerySchema,
   workoutCoachingSignalsResponseSchema,
   workoutSessionFeedbackResponseSchema,
@@ -49,13 +49,13 @@ function sendKnownError(res: Response, error: unknown): boolean {
  *       - cookieAuth: []
  *     responses:
  *       200:
- *         description: '{ adaptive_suggestions: boolean }'
+ *         description: '{ adaptive_suggestions: boolean, variation_suggestions: boolean }'
  *       401:
  *         description: Unauthenticated.
  *   put:
- *     summary: Turn adaptive workout suggestions on or off
+ *     summary: Turn adaptive or variation workout suggestions on or off
  *     tags: [Exercise & Workouts]
- *     description: Owner only; a delegate acting for someone else gets 403.
+ *     description: Owner only; a delegate acting for someone else gets 403. Only the switches sent change; the other keeps its stored value.
  *     security:
  *       - cookieAuth: []
  *     requestBody:
@@ -64,13 +64,14 @@ function sendKnownError(res: Response, error: unknown): boolean {
  *         application/json:
  *           schema:
  *             type: object
- *             required: [adaptive_suggestions]
  *             properties:
  *               adaptive_suggestions:
  *                 type: boolean
+ *               variation_suggestions:
+ *                 type: boolean
  *     responses:
  *       200:
- *         description: The saved settings.
+ *         description: The saved settings, { adaptive_suggestions, variation_suggestions }.
  *       400:
  *         description: Invalid body.
  *       403:
@@ -89,7 +90,7 @@ const getSettingsHandler: RequestHandler = async (req, res, next) => {
 };
 
 const putSettingsHandler: RequestHandler = async (req, res, next) => {
-  const parsed = workoutCoachingSettingsSchema.safeParse(req.body);
+  const parsed = workoutCoachingSettingsUpdateSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
       error: 'Invalid request body',

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { exerciseModalitySchema } from './Exercises.api.zod.ts';
+import { presetExerciseMachineSchema } from './GymMachines.api.zod.ts';
 import {
   AMRAP_BONUS_MULTIPLIER_MAX,
   AMRAP_BONUS_REPS_MAX,
@@ -70,6 +71,14 @@ export const workoutPresetExerciseResponseSchema = z.object({
    * dumbbell step instead of the plate step. Optional: older servers omit it.
    */
   equipment: z.array(z.string()).optional(),
+  /**
+   * Gym machine this exercise is done on (#3990), and that machine's details
+   * so a workout started offline can show them. Null when none is linked or
+   * the reader can't see the machine (someone else's public preset).
+   * Optional: older servers omit them.
+   */
+  machine_id: z.string().nullable().optional(),
+  machine: presetExerciseMachineSchema.nullable().optional(),
   sets: z.array(workoutPresetSetResponseSchema),
 });
 
@@ -175,6 +184,11 @@ export const workoutPresetExerciseRequestSchema = z
       .max(AMRAP_BONUS_MULTIPLIER_MAX)
       .nullable()
       .optional(),
+    /**
+     * Gym machine (#3990). Left out keeps the link the same exercise had
+     * before the save (older apps don't send it); null clears it.
+     */
+    machine_id: z.string().uuid().nullable().optional(),
     sets: z.array(workoutPresetSetRequestSchema).optional(),
   })
   .superRefine((val, ctx) => {

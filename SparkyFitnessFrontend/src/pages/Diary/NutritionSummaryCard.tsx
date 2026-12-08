@@ -9,6 +9,8 @@ import {
   getNetCarbsValue,
 } from '@/utils/nutrientUtils';
 import { useNutrientGoalPreferences } from '@/hooks/Settings/useNutrientGoalPreferences';
+import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
+import { NUTRIENT_DISPLAY_MODES } from '@workspace/shared';
 import type { UserCustomNutrient } from '@/types/customNutrient';
 import EditGoalsForToday from '@/pages/Goals/EditGoalsForToday';
 import { useMemo, useState } from 'react';
@@ -69,6 +71,17 @@ const NutritionSummaryCard = ({
   customNutrients = [],
 }: NutritionSummaryCardProps) => {
   const { nutrientDisplayPreferences, showNetCarbs } = usePreferences();
+  const { nutrientDisplayMode, setNutrientDisplayMode } =
+    useFoodLoggingPreferences();
+  // Eaten -> left -> both -> eaten (#2792), saved on the account.
+  const cycleDisplayMode = () => {
+    const next =
+      NUTRIENT_DISPLAY_MODES[
+        (NUTRIENT_DISPLAY_MODES.indexOf(nutrientDisplayMode) + 1) %
+          NUTRIENT_DISPLAY_MODES.length
+      ];
+    if (next) setNutrientDisplayMode(next);
+  };
   const { data: goalTypePreferences = {} } = useNutrientGoalPreferences();
   const isMobile = useIsMobile();
   const platform = isMobile ? 'mobile' : 'desktop';
@@ -242,19 +255,76 @@ const NutritionSummaryCard = ({
               (goalType === 'maximum' && goal > 0 && !isOverLimit) ||
               (isTargetType && inTargetRange);
 
+            // Eaten, left, or both (#2792). Range goals and nutrients with no
+            // goal have nothing to subtract from, so they stay as eaten.
+            const formatAmount = (amount: number) =>
+              nutrient === 'calories'
+                ? Math.round(
+                    convertEnergy(amount, 'kcal', energyUnit)
+                  ).toString()
+                : formatNutrientValue(nutrient, amount, customNutrients);
+            const canShowRemaining = goal > 0 && !isTargetType;
+            const remaining = goal - comparisonTotal;
+            const showLeft =
+              canShowRemaining && nutrientDisplayMode === 'remaining';
+            const headline = showLeft
+              ? formatAmount(Math.abs(remaining))
+              : displayTotal;
+            const tileSubLine =
+              canShowRemaining && nutrientDisplayMode === 'remaining'
+                ? remaining >= 0
+                  ? `${t('diary.left', 'left')} ${t('diary.of', 'of')} ${displayGoal}${unit}`
+                  : t(
+                      'diary.overTheGoal',
+                      'over the goal of {{goal}}{{unit}}',
+                      {
+                        goal: displayGoal,
+                        unit,
+                      }
+                    )
+                : canShowRemaining && nutrientDisplayMode === 'both'
+                  ? remaining >= 0
+                    ? `${formatAmount(remaining)}${unit} ${t('diary.left', 'left')} ${t('diary.of', 'of')} ${displayGoal}${unit}`
+                    : `${formatAmount(-remaining)}${unit} ${t('diary.over', 'over')}`
+                  : subLine;
+
             return (
-              <div key={nutrient} className="text-center">
+              <div
+                key={nutrient}
+                className={`text-center ${canShowRemaining ? 'cursor-pointer' : ''}`}
+                role={canShowRemaining ? 'button' : undefined}
+                tabIndex={canShowRemaining ? 0 : undefined}
+                title={
+                  canShowRemaining
+                    ? t(
+                        'diary.tapToChangeView',
+                        'Tap to switch between eaten, left and both'
+                      )
+                    : undefined
+                }
+                onClick={canShowRemaining ? cycleDisplayMode : undefined}
+                onKeyDown={
+                  canShowRemaining
+                    ? (event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          cycleDisplayMode();
+                        }
+                      }
+                    : undefined
+                }
+              >
                 <div
                   className={`text-lg sm:text-xl font-bold ${colorClass} flex items-center justify-center gap-1`}
                 >
-                  {displayTotal}
+                  {headline}
                   {unit}
                   {showCheck && (
                     <CheckCircle2 className="h-4 w-4 text-green-600" />
                   )}
                 </div>
                 <div className="text-xs text-gray-500 leading-tight">
-                  {subLine}
+                  {tileSubLine}
                 </div>
                 <div
                   className="text-xs text-gray-500 truncate w-full"

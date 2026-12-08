@@ -15,16 +15,26 @@ import { format } from 'date-fns';
 import { getDateLocale } from '@/utils/languageUtils';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import {
+  PasskeyFreshSessionError,
   useAddPasskeyMutation,
   useDeletePasskeyMutation,
   usePasskeys,
 } from '@/hooks/Settings/usePasskeys';
 import { useAuthSettings } from '@/hooks/Auth/useAuth';
+import { useAuth } from '@/hooks/useAuth';
+import { authClient } from '@/lib/auth-client';
+import { toast } from '@/hooks/use-toast';
+import { PasskeyReauthDialog } from './PasskeyReauthDialog';
 
 const PasskeySettings = () => {
   const { t } = useTranslation();
   const { language } = usePreferences();
   const [newPasskeyName, setNewPasskeyName] = useState('');
+  const [reauthOpen, setReauthOpen] = useState(false);
+  const { signOut } = useAuth();
+  // The signed-in account's own email: while acting for a family member,
+  // useAuth's user is that member, and their email would not take this password.
+  const { data: session } = authClient.useSession();
 
   const { data: passkeys = [], isLoading: loading } = usePasskeys();
   const { data: loginSettings } = useAuthSettings();
@@ -33,10 +43,25 @@ const PasskeySettings = () => {
     useAddPasskeyMutation();
   const { mutate: deletePasskey } = useDeletePasskeyMutation();
 
-  const handleAddPasskey = async () => {
+  const handleAddPasskey = () => {
     addPasskey(newPasskeyName, {
       onSuccess: () => {
         setNewPasskeyName('');
+      },
+      onError: (err) => {
+        if (err instanceof PasskeyFreshSessionError) {
+          // The session is older than 24 hours: sign in again, then retry.
+          setReauthOpen(true);
+          return;
+        }
+        toast({
+          title: t('common.error', 'Error'),
+          description: t(
+            'hooks.usePasskeys.couldNotRegisterPasskeyEnsure',
+            'Could not register passkey. Ensure you are using HTTPS or localhost.'
+          ),
+          variant: 'destructive',
+        });
       },
     });
   };
@@ -142,6 +167,16 @@ const PasskeySettings = () => {
           </div>
         </CardContent>
       </Card>
+      <PasskeyReauthDialog
+        open={reauthOpen}
+        email={session?.user?.email ?? ''}
+        onOpenChange={setReauthOpen}
+        onReauthenticated={() => {
+          setReauthOpen(false);
+          handleAddPasskey();
+        }}
+        onSignOut={() => void signOut()}
+      />
     </div>
   );
 };

@@ -467,4 +467,5 @@
     <string name="notification_workout_paused">%1$s · Pausado</string>
     <string name="ongoing_activity_workout_cd">%1$s em andamento, toque para voltar</string>
     <string name="ongoing_activity_workout_paused_cd">%1$s pausado, toque para voltar</string>
+    <string name="workout_heart_rate_cd">Frequência cardíaca, %1$d batimentos por minuto</string>
 </resources>

@@ -7,6 +7,7 @@ import {
   type FitnessFatigueResponse,
   type TrainingCalendarResponse,
   type TrainingConsistency,
+  type TrainingConsistencyModality,
   type StrengthVolume,
   type TrainingLoad,
 } from '@workspace/shared';
@@ -61,9 +62,12 @@ export const fetchExerciseDashboard = (
     operation: 'fetch exercise dashboard',
   });
 
-export const fetchTrainingConsistency = (): Promise<TrainingConsistency> =>
+/** `modality` narrows the days and streak to strength or cardio workouts (#3516). */
+export const fetchTrainingConsistency = (
+  modality: TrainingConsistencyModality = 'all'
+): Promise<TrainingConsistency> =>
   apiFetch<TrainingConsistency>({
-    endpoint: '/api/reports/training-consistency',
+    endpoint: `/api/reports/training-consistency?modality=${modality}`,
     serviceName: 'Reports API',
     operation: 'fetch training consistency',
   });

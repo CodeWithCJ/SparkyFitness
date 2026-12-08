@@ -37,6 +37,9 @@ export const workoutPresetExercisesSchema = z.object({
   deload_percent: z.number().nullable().optional(),
   amrap_bonus_reps: z.number().int().nullable().optional(),
   amrap_bonus_multiplier: z.number().nullable().optional(),
+  // Manually added like ramp_increment. Gym machine this exercise is done on
+  // (#3990); null = none. ON DELETE SET NULL.
+  machine_id: z.string().nullable().optional(),
 });
 
 export const workoutPresetExercisesInitializerSchema = z.object({
@@ -66,6 +69,7 @@ export const workoutPresetExercisesInitializerSchema = z.object({
   deload_percent: z.number().optional().nullable(),
   amrap_bonus_reps: z.number().int().optional().nullable(),
   amrap_bonus_multiplier: z.number().optional().nullable(),
+  machine_id: z.string().optional().nullable(),
 });
 
 export const workoutPresetExercisesMutatorSchema = z.object({
@@ -95,6 +99,7 @@ export const workoutPresetExercisesMutatorSchema = z.object({
   deload_percent: z.number().optional().nullable(),
   amrap_bonus_reps: z.number().int().optional().nullable(),
   amrap_bonus_multiplier: z.number().optional().nullable(),
+  machine_id: z.string().optional().nullable(),
 });
 
 export type WorkoutPresetExercises = z.infer<

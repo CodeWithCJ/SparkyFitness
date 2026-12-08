@@ -1789,7 +1789,13 @@
       "uploading": "Przesyłanie…",
       "pleaseSelectAnImageFile": "Wybierz plik obrazu",
       "imageMustBeLessThan": "Obraz musi mieć mniej niż 5 MB",
-      "user": "Użytkownik"
+      "user": "Użytkownik",
+      "menstruationStatus": "Status miesiączkowania",
+      "menstruationNotSet": "Nie ustawiono",
+      "menstruating": "Miesiączkuje",
+      "notMenstruating": "Brak miesiączek (np. ciągła antykoncepcja)",
+      "postmenopausal": "Po menopauzie",
+      "menstruationStatusHint": "Opcjonalne. Odczytują je tylko opcje składników odżywczych D-A-CH i EFSA, aby wybrać odpowiednią wartość referencyjną."
     },
     "preferences": {
       "title": "Preferencje",
@@ -2911,7 +2917,12 @@
         "BALANCED": "Zrównoważona (maks. 15%)",
         "WHO_IDEAL": "WHO ideał (5% kalorii)",
         "WHO_MAXIMUM": "WHO maksimum (10% kalorii)",
-        "AHA_FIXED": "AHA stała (36 g mężczyźni / 25 g kobiety)"
+        "AHA_FIXED": "AHA stała (36 g mężczyźni / 25 g kobiety)",
+        "DACH_REFERENCE": "Wartości referencyjne D-A-CH (DGE/ÖGE)",
+        "EFSA_DRV": "Wartości referencyjne spożycia EFSA"
+      },
+      "vitaminLabels": {
+        "EFSA_DRV": "Wartości referencyjne spożycia EFSA (witamina A jako RE)"
       }
     },
     "livsmedelsverket": {
@@ -6846,12 +6857,16 @@
       "mineralAlgorithms": {
         "RDA_STANDARD": "Standard RDA (wg wieku/płci)",
         "ATHLETIC_PERFORMANCE": "Wydolność sportowa",
-        "HEART_HEALTH": "Zdrowie serca (niski sód)"
+        "HEART_HEALTH": "Zdrowie serca (niski sód)",
+        "DACH_REFERENCE": "Wartości referencyjne D-A-CH (DGE/ÖGE)",
+        "EFSA_DRV": "Wartości referencyjne spożycia EFSA"
       },
       "vitaminAlgorithms": {
         "RDA_STANDARD": "Standard RDA",
         "IMMUNE_SUPPORT": "Wsparcie odporności",
-        "ANTIOXIDANT_FOCUS": "Antyoksydanty"
+        "ANTIOXIDANT_FOCUS": "Antyoksydanty",
+        "DACH_REFERENCE": "Wartości referencyjne D-A-CH (DGE/ÖGE)",
+        "EFSA_DRV": "Wartości referencyjne spożycia EFSA (witamina A jako RE)"
       },
       "sugarAlgorithms": {
         "WHO_GUIDELINES": "Wytyczne WHO (maks. 10%)",
@@ -11407,7 +11422,7 @@
     "confirmSync": "Potwierdź synchronizację wartości odżywczych",
     "syncReviewHelp": "Sprawdź i potwierdź bieżące wartości odżywcze zapisanego posiłku przed aktualizacją Mealie. Zmiany w Dzienniku są niezależne.",
     "syncNeedsCompleteMeal": "Sprawdź składniki zapisanego posiłku i uzupełnij ich wartości odżywcze przed synchronizacją.",
-    "sourceIngredient": "Składnik Mealie",
+    "sourceIngredient": "Składnik źródłowy",
     "savedChoice": "Zapisany wybór",
     "savedSuggestion": "Sugerowane z poprzedniego importu",
     "confirmSavedChoice": "Potwierdź zapisany wybór",
@@ -11437,13 +11452,13 @@
     "nutritionSummary": "Podgląd wartości odżywczych całego przepisu",
     "totalEnergyNutrition": "{{calories}} {{energyUnit}} · B {{protein}} g · W {{carbs}} g · T {{fat}} g",
     "nutritionPending": "Potwierdź wszystkie składniki z kompletnymi wartościami odżywczymi i zgodnymi jednostkami, aby zobaczyć sumy dla przepisu. Nieznane wartości nie są liczone jako zero.",
-    "title": "Import składników Mealie",
-    "description": "Utwórz posiłek wielokrotnego użytku z przepisu Mealie, korzystając z produktów z wartościami odżywczymi. Synchronizacja wartości odżywczych to osobna akcja po zapisaniu.",
-    "provider": "Dostawca Mealie",
-    "selectProvider": "Wybierz dostawcę Mealie",
+    "title": "Import składników przepisu",
+    "description": "Utwórz posiłek wielokrotnego użytku z przepisu, korzystając z produktów z wartościami odżywczymi. Synchronizacja wartości odżywczych to osobna akcja po zapisaniu.",
+    "provider": "Dostawca przepisów",
+    "selectProvider": "Wybierz dostawcę przepisów",
     "loadingProviders": "Wczytywanie dostawców…",
-    "configureProvider": "Najpierw dodaj aktywny osobisty dostawcę Mealie w Ustawieniach → Dostawcy zewnętrzni.",
-    "searchRecipes": "Szukaj przepisów Mealie",
+    "configureProvider": "Najpierw dodaj aktywnego osobistego dostawcę Mealie, Tandoor lub Norish w Ustawieniach → Dostawcy zewnętrzni.",
+    "searchRecipes": "Szukaj przepisów",
     "search": "Szukaj",
     "explicitUnitAmount": "Wpisz ilość dla całego przepisu w {{unit}} albo podaj jawną konwersję jednostki. Ilość źródłowa nie jest przeliczana między jednostkami niekompatybilnymi.",
     "loadingRecipes": "Wczytywanie przepisów…",
@@ -11506,10 +11521,34 @@
     "recipeYield_few": "Przepis daje {{servings}} porcje",
     "recipeYield_many": "Przepis daje {{servings}} porcji",
     "noDeclaredNutrition": "Brak zadeklarowanych wartości odżywczych",
-    "missingNutritionHint": "Ten przepis Mealie nie ma zadeklarowanych wartości odżywczych. Oblicz je z dopasowanych składników.",
+    "missingNutritionHint": "Ten przepis nie ma zadeklarowanych wartości odżywczych. Oblicz je z dopasowanych składników.",
     "importAsMeal": "Importuj składniki jako posiłek",
     "searchMacros": "Białko {{protein}} g · Węglowodany {{carbs}} g · Tłuszcz {{fat}} g",
-    "unsavedIngredients": "Zapisz lub odrzuć zmiany składników przed synchronizacją wartości odżywczych do Mealie."
+    "unsavedIngredients": "Zapisz lub odrzuć zmiany składników przed synchronizacją wartości odżywczych do Mealie.",
+    "weightHelpLabel": "O masie gotowego dania po ugotowaniu",
+    "removeIngredient": "Usuń {{name}}",
+    "columnActions": "Akcje",
+    "columnIngredient": "Składnik przepisu",
+    "columnMatched": "Dopasowany produkt i ilość",
+    "confirmAllSuggested": "Potwierdź wszystkie sugestie",
+    "hideAlternatives": "Ukryj inne dopasowania",
+    "ingredientCount_one": "{{count}} składnik",
+    "ingredientCount_few": "{{count}} składniki",
+    "ingredientCount_many": "{{count}} składników",
+    "matchingProgress": "Dopasowywanie {{done}}/{{total}}…",
+    "noFoodMatchedYet": "Nie dopasowano jeszcze żadnego produktu — wyszukaj lub uruchom sugestie.",
+    "otherMatches_one": "{{count}} inne dopasowanie",
+    "otherMatches_few": "{{count}} inne dopasowania",
+    "otherMatches_many": "{{count}} innych dopasowań",
+    "perServingPreview": "Na porcję",
+    "suggestingProgress": "Sugerowanie {{done}}/{{total}}…",
+    "macroProteinShort": "B {{value}} g",
+    "macroCarbsShort": "W {{value}} g",
+    "macroFatShort": "T {{value}} g",
+    "macroProteinVerbose": "{{value}} g białka",
+    "macroCarbsVerbose": "{{value}} g węglowodanów",
+    "macroFatVerbose": "{{value}} g tłuszczu",
+    "perServingSuffix": "na porcję"
   },
   "healthActivityTypes": {
     "american_football": "Futbol amerykański",
