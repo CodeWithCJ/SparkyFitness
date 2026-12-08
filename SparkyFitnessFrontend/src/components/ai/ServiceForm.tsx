@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AI_REQUEST_TIMEOUT_MAX_SECONDS,
@@ -62,6 +62,7 @@ export const ServiceForm = ({
 }: ServiceFormProps) => {
   const { t } = useTranslation();
   const { toast } = useToast();
+  const timeoutFieldId = useId();
   const serviceTypes = getServiceTypes(t);
   const modelOptions = getModelOptions(formData.service_type ?? '');
   const isOpenCodeGo = formData.service_type === 'opencode_go';
@@ -477,14 +478,14 @@ export const ServiceForm = ({
       )}
 
       <div>
-        <Label htmlFor="request_timeout_seconds">
+        <Label htmlFor={timeoutFieldId}>
           {t(
             'settings.aiService.requestTimeout.label',
             'Request timeout (seconds)'
           )}
         </Label>
         <Input
-          id="request_timeout_seconds"
+          id={timeoutFieldId}
           type="number"
           inputMode="numeric"
           min={AI_REQUEST_TIMEOUT_MIN_SECONDS}

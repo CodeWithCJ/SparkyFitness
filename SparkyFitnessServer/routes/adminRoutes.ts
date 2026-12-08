@@ -620,6 +620,11 @@ router.get('/ai-service-settings/global', async (req, res, next) => {
  *               chat_tool_profile:
  *                 type: string
  *                 enum: [full, core]
+ *               request_timeout_seconds:
+ *                 type: integer
+ *                 nullable: true
+ *                 minimum: 30
+ *                 maximum: 1800
  *     responses:
  *       201:
  *         description: Global AI service setting created
@@ -740,6 +745,11 @@ router.post('/ai-service-settings/global', async (req, res, next) => {
  *               chat_tool_profile:
  *                 type: string
  *                 enum: [full, core]
+ *               request_timeout_seconds:
+ *                 type: integer
+ *                 nullable: true
+ *                 minimum: 30
+ *                 maximum: 1800
  *     responses:
  *       200:
  *         description: Global AI service setting updated

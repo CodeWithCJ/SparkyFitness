@@ -166,6 +166,8 @@ const BUILTIN_NUTRIENT_UNITS: Record<string, string> = {
   vitamin_c: 'mg',
   calcium: 'mg',
   iron: 'mg',
+  caffeine_mg: 'mg',
+  water_ml: 'mL',
 };
 
 /** The unit each of the person's custom nutrients was defined with. */
@@ -186,12 +188,7 @@ function describeNutrients(
   for (const [key, value] of Object.entries(nutrients)) {
     if (key === 'custom_nutrients' && value && typeof value === 'object') {
       for (const [name, amount] of Object.entries(value)) {
-        // A name from the label catalog that was never defined as a custom
-        // nutrient is still stored in the catalog's unit.
-        const unit =
-          customUnits.get(name) ??
-          MICRONUTRIENT_CATALOG.find((entry) => entry.displayName === name)
-            ?.unit;
+        const unit = customUnits.get(name);
         parts.push(`${name} ${String(amount)}${unit ? ` ${unit}` : ''}`);
       }
     } else if (typeof value === 'number') {
