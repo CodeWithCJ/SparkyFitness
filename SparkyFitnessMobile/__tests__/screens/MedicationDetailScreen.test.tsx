@@ -7,6 +7,7 @@ import i18n, {
   initializeI18n,
 } from '../../src/localization/i18n';
 import MedicationDetailScreen from '../../src/screens/MedicationDetailScreen';
+import { catalogText } from '../helpers/catalogText';
 import {
   useMedicationDetail,
   useMedicationEntries,
@@ -451,7 +452,9 @@ describe('MedicationDetailScreen', () => {
     await act(async () => {
       await i18n.changeLanguage('pl');
     });
-    expect(logged.getByText('Zapisano')).toBeTruthy();
+    expect(
+      logged.getByText(catalogText('pl', 'medications.detail.logged'))
+    ).toBeTruthy();
     expect(logged.queryByText('Logged')).toBeNull();
     logged.unmount();
     const timestamp = setupScreen(med, [
@@ -468,7 +471,9 @@ describe('MedicationDetailScreen', () => {
       minute: '2-digit',
     });
     expect(timestamp.getByText(expectedTimestamp)).toBeTruthy();
-    expect(timestamp.queryByText('Zapisano')).toBeNull();
+    expect(
+      timestamp.queryByText(catalogText('pl', 'medications.detail.logged'))
+    ).toBeNull();
     expect(timestamp.queryByText('Logged')).toBeNull();
   });
 });

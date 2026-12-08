@@ -165,7 +165,13 @@ export const ServiceForm = ({
                 // Users can manually select 'core' if they wish to optimize
                 // their local system performance, and are guided by warnings.
                 chat_tool_profile: 'full',
-                supports_audio_input: false,
+                // Keep a ticked audio switch when the new type can still route
+                // voice transcription; other types cannot, so clear it.
+                supports_audio_input: supportsVoiceTranscriptionServiceType(
+                  value
+                )
+                  ? (formData.supports_audio_input ?? false)
+                  : false,
               })
             }
           >

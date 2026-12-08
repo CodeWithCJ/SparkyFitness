@@ -26,6 +26,13 @@ import {
   useSheetEdgeInsets,
 } from './ui/sheetChrome';
 import { useEndFast } from '../hooks/useFasting';
+import {
+  emptyFastOutcomeForm,
+  fastOutcomePayload,
+  isFastOutcomeFormEmpty,
+  type FastOutcomeForm,
+} from '@workspace/shared';
+import FastOutcomeSection from './FastOutcomeSection';
 import { usePreferences } from '../hooks/usePreferences';
 import { formatHoursMinutes, formatDateTime } from '../utils/fasting';
 import { is12HourTimeFormat } from '../utils/entryTimeDisplay';
@@ -65,6 +72,8 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
     const [startDate, setStartDate] = useState<Date>(() => new Date());
     const [endDate, setEndDate] = useState<Date>(() => new Date());
     const [openPicker, setOpenPicker] = useState<'start' | 'end' | null>(null);
+    const [outcomeForm, setOutcomeForm] =
+      useState<FastOutcomeForm>(emptyFastOutcomeForm);
 
     const { mutate: endFast, isPending } = useEndFast();
 
@@ -75,6 +84,7 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
         setStartDate(Number.isNaN(start.getTime()) ? new Date() : start);
         setEndDate(new Date());
         setOpenPicker(null);
+        setOutcomeForm(emptyFastOutcomeForm);
         bottomSheetRef.current?.present();
       },
       dismiss: () => bottomSheetRef.current?.dismiss(),
@@ -145,6 +155,10 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
           id: fastId,
           startTime: startDate.toISOString(),
           endTime: endDate.toISOString(),
+          // Nothing answered sends nothing, so a plain end is unchanged.
+          outcome: isFastOutcomeFormEmpty(outcomeForm)
+            ? undefined
+            : fastOutcomePayload(outcomeForm),
         },
         {
           onSuccess: () => {
@@ -279,6 +293,8 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
             'end'
           )}
           {openPicker === 'end' && renderInlinePicker(endDate, handleEndChange)}
+
+          <FastOutcomeSection value={outcomeForm} onChange={setOutcomeForm} />
 
           {!isValid && (
             <Text className="text-text-danger-subtle text-sm mt-3 text-center">

@@ -2482,6 +2482,13 @@ CREATE TABLE public.daily_health_metrics (
 
 
 --
+-- Name: COLUMN daily_health_metrics.recovery_time_hours; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.daily_health_metrics.recovery_time_hours IS 'Recovery time in whole hours. Garmin rows were converted from minutes by migration 20261207120000 [garmin-minutes-converted].';
+
+
+--
 -- Name: daily_sleep_need; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3069,6 +3076,16 @@ CREATE TABLE public.fasting_logs (
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
     client_id uuid,
+    outcome text,
+    end_reason text,
+    secondary_reasons text[],
+    difficulty smallint,
+    notes text,
+    CONSTRAINT fasting_logs_difficulty_check CHECK (((difficulty >= 0) AND (difficulty <= 10))),
+    CONSTRAINT fasting_logs_end_reason_check CHECK ((end_reason = ANY (ARRAY['target_reached'::text, 'hunger'::text, 'cravings'::text, 'social'::text, 'work'::text, 'travel'::text, 'exercise'::text, 'felt_unwell'::text, 'medication'::text, 'consumed_calories'::text, 'forgot'::text, 'chose_to_end'::text, 'sleep_schedule'::text, 'other'::text]))),
+    CONSTRAINT fasting_logs_notes_check CHECK ((char_length(notes) <= 1000)),
+    CONSTRAINT fasting_logs_outcome_check CHECK ((outcome = ANY (ARRAY['completed'::text, 'ended_early'::text, 'extended'::text, 'interrupted'::text, 'manual'::text]))),
+    CONSTRAINT fasting_logs_secondary_reasons_check CHECK ((secondary_reasons <@ ARRAY['target_reached'::text, 'hunger'::text, 'cravings'::text, 'social'::text, 'work'::text, 'travel'::text, 'exercise'::text, 'felt_unwell'::text, 'medication'::text, 'consumed_calories'::text, 'forgot'::text, 'chose_to_end'::text, 'sleep_schedule'::text, 'other'::text])),
     CONSTRAINT fasting_logs_status_check CHECK (((status)::text = ANY ((ARRAY['ACTIVE'::character varying, 'COMPLETED'::character varying, 'CANCELLED'::character varying])::text[])))
 );
 
@@ -3078,6 +3095,41 @@ CREATE TABLE public.fasting_logs (
 --
 
 COMMENT ON COLUMN public.fasting_logs.client_id IS 'Client-minted idempotency key from replayable clients. NULL for fasts not created with a client key.';
+
+
+--
+-- Name: COLUMN fasting_logs.outcome; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.fasting_logs.outcome IS 'How the fast ended: completed, ended_early, extended, interrupted or manual. Optional.';
+
+
+--
+-- Name: COLUMN fasting_logs.end_reason; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.fasting_logs.end_reason IS 'Main reason the fast ended. Optional.';
+
+
+--
+-- Name: COLUMN fasting_logs.secondary_reasons; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.fasting_logs.secondary_reasons IS 'Other reasons that contributed. Optional.';
+
+
+--
+-- Name: COLUMN fasting_logs.difficulty; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.fasting_logs.difficulty IS 'How hard the fast was, 0 (easy) to 10 (very hard). Optional.';
+
+
+--
+-- Name: COLUMN fasting_logs.notes; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.fasting_logs.notes IS 'Free-text note about how the fast ended. Optional.';
 
 
 --
@@ -3581,6 +3633,25 @@ CREATE TABLE public.goal_presets (
     carbs_g_per_kg numeric(6,3),
     fat_g_per_kg numeric(6,3),
     macro_reference_weight_kg numeric(6,3)
+);
+
+
+--
+-- Name: gym_machines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.gym_machines (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    name character varying(120) NOT NULL,
+    label character varying(30),
+    brand character varying(120),
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by_user_id uuid,
+    updated_by_user_id uuid,
+    CONSTRAINT gym_machines_notes_length_check CHECK (((notes IS NULL) OR (char_length(notes) <= 1000)))
 );
 
 
@@ -6672,6 +6743,7 @@ CREATE TABLE public.workout_preset_exercises (
     deload_percent numeric,
     amrap_bonus_reps smallint,
     amrap_bonus_multiplier numeric,
+    machine_id uuid,
     CONSTRAINT workout_preset_exercises_amrap_bonus_multiplier_range CHECK (((amrap_bonus_multiplier IS NULL) OR ((amrap_bonus_multiplier > (1)::numeric) AND (amrap_bonus_multiplier <= (5)::numeric)))),
     CONSTRAINT workout_preset_exercises_amrap_bonus_reps_range CHECK (((amrap_bonus_reps IS NULL) OR ((amrap_bonus_reps >= 1) AND (amrap_bonus_reps <= 100)))),
     CONSTRAINT workout_preset_exercises_deload_percent_range CHECK (((deload_percent IS NULL) OR ((deload_percent >= (1)::numeric) AND (deload_percent <= (50)::numeric)))),
@@ -7471,6 +7543,14 @@ ALTER TABLE ONLY public.goal_presets
 
 ALTER TABLE ONLY public.goal_presets
     ADD CONSTRAINT goal_presets_unique_name_per_user UNIQUE (user_id, preset_name);
+
+
+--
+-- Name: gym_machines gym_machines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gym_machines
+    ADD CONSTRAINT gym_machines_pkey PRIMARY KEY (id);
 
 
 --
@@ -9219,6 +9299,13 @@ CREATE UNIQUE INDEX idx_foods_user_client_id ON public.foods USING btree (user_i
 
 
 --
+-- Name: idx_gym_machines_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_gym_machines_user_id ON public.gym_machines USING btree (user_id);
+
+
+--
 -- Name: idx_health_appointments_scheduled; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9993,6 +10080,13 @@ CREATE INDEX idx_workout_plan_assignments_template_session ON public.workout_pla
 --
 
 CREATE INDEX idx_workout_preset_exercise_sets_preset_exercise_id ON public.workout_preset_exercise_sets USING btree (workout_preset_exercise_id);
+
+
+--
+-- Name: idx_workout_preset_exercises_machine_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_workout_preset_exercises_machine_id ON public.workout_preset_exercises USING btree (machine_id) WHERE (machine_id IS NOT NULL);
 
 
 --
@@ -11394,6 +11488,30 @@ ALTER TABLE ONLY public.global_settings
 
 ALTER TABLE ONLY public.goal_presets
     ADD CONSTRAINT goal_presets_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: gym_machines gym_machines_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gym_machines
+    ADD CONSTRAINT gym_machines_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: gym_machines gym_machines_updated_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gym_machines
+    ADD CONSTRAINT gym_machines_updated_by_user_id_fkey FOREIGN KEY (updated_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: gym_machines gym_machines_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gym_machines
+    ADD CONSTRAINT gym_machines_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -12893,6 +13011,14 @@ ALTER TABLE ONLY public.workout_preset_exercises
 
 
 --
+-- Name: workout_preset_exercises workout_preset_exercises_machine_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workout_preset_exercises
+    ADD CONSTRAINT workout_preset_exercises_machine_id_fkey FOREIGN KEY (machine_id) REFERENCES public.gym_machines(id) ON DELETE SET NULL;
+
+
+--
 -- Name: workout_preset_exercises workout_preset_exercises_workout_preset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13352,6 +13478,12 @@ ALTER TABLE public.foods ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.goal_presets ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: gym_machines; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.gym_machines ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: health_appointments; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -13677,6 +13809,13 @@ CREATE POLICY modify_policy ON public.foods USING ((public.authenticated_user_id
 --
 
 CREATE POLICY modify_policy ON public.goal_presets USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
+
+
+--
+-- Name: gym_machines modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.gym_machines USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
 
 
 --
@@ -14062,7 +14201,9 @@ CREATE POLICY modify_policy ON public.workout_preset_exercises USING ((EXISTS ( 
    FROM public.workout_presets wp
   WHERE ((wp.id = workout_preset_exercises.workout_preset_id) AND (public.authenticated_user_id() = wp.user_id))))) WITH CHECK ((EXISTS ( SELECT 1
    FROM public.workout_presets wp
-  WHERE ((wp.id = workout_preset_exercises.workout_preset_id) AND (public.authenticated_user_id() = wp.user_id)))));
+  WHERE ((wp.id = workout_preset_exercises.workout_preset_id) AND (public.authenticated_user_id() = wp.user_id) AND ((workout_preset_exercises.machine_id IS NULL) OR (EXISTS ( SELECT 1
+           FROM public.gym_machines gm
+          WHERE ((gm.id = workout_preset_exercises.machine_id) AND (gm.user_id = wp.user_id)))))))));
 
 
 --
@@ -14767,6 +14908,13 @@ CREATE POLICY select_policy ON public.foods FOR SELECT USING (public.has_library
 --
 
 CREATE POLICY select_policy ON public.goal_presets FOR SELECT USING (public.has_diary_read_access(user_id));
+
+
+--
+-- Name: gym_machines select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.gym_machines FOR SELECT USING (public.has_diary_read_access(user_id));
 
 
 --
@@ -16287,6 +16435,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.global_settings TO sparky_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.goal_presets TO sparky_app;
+
+
+--
+-- Name: TABLE gym_machines; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.gym_machines TO sparky_app;
 
 
 --

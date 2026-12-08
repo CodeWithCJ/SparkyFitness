@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { Dispatch, MutableRefObject } from 'react';
-import { isWarmupSetType, resolveExerciseModality } from '@workspace/shared';
+import {
+  isWarmupSetType,
+  resolveExerciseModality,
+  type PresetExerciseMachine,
+} from '@workspace/shared';
 import {
   getDefaultRestSec,
   moveDraftExerciseItem,
@@ -39,6 +43,9 @@ export type ExerciseProgressionPatch = {
   deloadPercent?: number | null;
   amrapBonusReps?: number | null;
   amrapBonusMultiplier?: number | null;
+  /** Gym machine (#3990) and its details for display; set together. */
+  machineId?: string | null;
+  machine?: PresetExerciseMachine | null;
 };
 
 export type DraftExercisesAction =
@@ -199,6 +206,9 @@ export function draftExercisesReducer(
           exerciseModality: action.exercise.modality ?? null,
           exerciseEquipment: action.exercise.equipment ?? null,
           images: action.exercise.images ?? [],
+          // The machine belonged to the replaced exercise (#3990).
+          machineId: null,
+          machine: null,
           sets,
         };
       });

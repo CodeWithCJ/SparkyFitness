@@ -1146,6 +1146,44 @@ const options = {
               enum: ['ACTIVE', 'COMPLETED'],
               description: 'The status of the fasting log.',
             },
+            outcome: {
+              type: 'string',
+              nullable: true,
+              enum: [
+                'completed',
+                'ended_early',
+                'extended',
+                'interrupted',
+                'manual',
+                null,
+              ],
+              description: 'How the fast ended (optional).',
+            },
+            end_reason: {
+              type: 'string',
+              nullable: true,
+              description:
+                'Main reason the fast ended (optional), for example hunger or social.',
+            },
+            secondary_reasons: {
+              type: 'array',
+              nullable: true,
+              items: { type: 'string' },
+              description: 'Other reasons that contributed (optional).',
+            },
+            difficulty: {
+              type: 'integer',
+              nullable: true,
+              minimum: 0,
+              maximum: 10,
+              description: 'How hard the fast was, 0 to 10 (optional).',
+            },
+            notes: {
+              type: 'string',
+              nullable: true,
+              description:
+                'Free-text note about how the fast ended (optional).',
+            },
             created_at: {
               type: 'string',
               format: 'date-time',

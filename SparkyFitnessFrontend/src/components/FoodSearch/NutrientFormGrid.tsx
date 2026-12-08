@@ -12,7 +12,12 @@ import { CENTRAL_NUTRIENT_CONFIG } from '@/constants/nutrients';
 import { UserCustomNutrient } from '@/types/customNutrient';
 import type { GlycemicIndex, NumericFoodVariantKeys } from '@/types/food';
 import type { FormFoodVariant } from '@/utils/foodForm';
-import { saltGramsToSodiumMg, sodiumMgToSaltGrams } from '@workspace/shared';
+import {
+  caloriesFromMacros,
+  saltGramsToSodiumMg,
+  sodiumMgToSaltGrams,
+} from '@workspace/shared';
+import { Button } from '@/components/ui/button';
 import { useTranslation } from 'react-i18next';
 import { NumericInput } from '../NumericInput';
 
@@ -190,25 +195,55 @@ export function NutrientGrid({
 
     // --- Calories ---
     if (key === 'calories') {
+      // 4 kcal per gram of protein and carbs, 9 per gram of fat (#2365). Only
+      // offered once a macro has a value, and never changes anything unasked.
+      const macroKcal = caloriesFromMacros({
+        protein: variant.protein,
+        carbs: variant.carbs,
+        fat: variant.fat,
+        alcohol: variant.alcohol_g,
+      });
       return (
-        <NutrientInput
-          id={gridId(variantIndex, 'calories')}
-          label={t(
-            'foodSearch.nutrientFormGrid.calories',
-            'Calories ({{energyUnit}})',
-            { energyUnit }
-          )}
-          value={
-            variant.calories !== undefined
-              ? Math.round(
-                  convertEnergy(variant.calories || 0, 'kcal', energyUnit)
+        <div className="flex flex-col">
+          <NutrientInput
+            id={gridId(variantIndex, 'calories')}
+            label={t(
+              'foodSearch.nutrientFormGrid.calories',
+              'Calories ({{energyUnit}})',
+              { energyUnit }
+            )}
+            value={
+              variant.calories !== undefined
+                ? Math.round(
+                    convertEnergy(variant.calories || 0, 'kcal', energyUnit)
+                  )
+                : undefined
+            }
+            step="1"
+            decimals={0}
+            onChange={update('calories')}
+          />
+          {macroKcal !== null && (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto justify-start p-0 pt-1 text-xs"
+              onClick={() =>
+                onUpdate(
+                  variantIndex,
+                  'calories',
+                  Math.round(convertEnergy(macroKcal, 'kcal', energyUnit))
                 )
-              : undefined
-          }
-          step="1"
-          decimals={0}
-          onChange={update('calories')}
-        />
+              }
+            >
+              {t(
+                'foodSearch.nutrientFormGrid.calculateFromMacros',
+                'Calculate from macros'
+              )}
+            </Button>
+          )}
+        </div>
       );
     }
 

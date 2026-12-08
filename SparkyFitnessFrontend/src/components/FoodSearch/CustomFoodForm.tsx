@@ -446,6 +446,27 @@ const CustomFoodForm = ({
               </Label>
             </div>
 
+            {!formData.is_quick_food && (
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="shared_with_public"
+                  checked={formData.shared_with_public}
+                  onCheckedChange={(checked) =>
+                    updateField('shared_with_public', !!checked)
+                  }
+                />
+                <Label
+                  htmlFor="shared_with_public"
+                  className="text-sm font-medium"
+                >
+                  {t(
+                    'customFoodForm.sharePublicLabel',
+                    'Share this food publicly'
+                  )}
+                </Label>
+              </div>
+            )}
+
             <ProviderNutrientViewer
               food={food}
               onApplyMatch={applyProviderNutrientMatch}

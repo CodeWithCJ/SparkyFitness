@@ -740,7 +740,7 @@ describe('target 20% coverage does NOT fail validation', () => {
     for (let i = 0; i < 5; i++) enKeys[`key${i}`] = `Value ${i}`;
     fs.writeFileSync(enPath, JSON.stringify(enKeys));
     // Only 1 of 5 keys translated (20%)
-    fs.writeFileSync(dePath, JSON.stringify({ key0: 'Wert 0' }));
+    fs.writeFileSync(dePath, JSON.stringify({ key0: 'Wert 0' })); // i18n-literal-ok
     const result = new validatorModule.LocaleValidator(enPath, null, {
       localePaths: [{ locale: 'de', path: dePath, intlLocale: 'de-DE' }],
     }).validate();
