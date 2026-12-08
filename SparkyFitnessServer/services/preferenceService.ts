@@ -422,6 +422,7 @@ function getDefaultPreferences() {
     nutrient_display_mode: DEFAULT_NUTRIENT_DISPLAY_MODE,
     default_food_share_public: false,
     default_exercise_share_public: false,
+    variation_suggestions_enabled: true,
   };
 }
 /**

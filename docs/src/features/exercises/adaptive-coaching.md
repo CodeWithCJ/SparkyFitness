@@ -105,6 +105,15 @@ It's one account setting, so turning it off on one device turns it off everywher
 
 If an accessory exercise (anything that isn't a compound lift) appears in **6 or more** workouts within **28 days**, you'll see "You've done this in most recent workouts. Try a variation?" with a shortcut to its alternatives. Compound lifts such as squats and bench press are left alone on purpose: they are what progression is built around.
 
+Variation hints are **on by default**. If you run the same plan for months and don't want them, turn them off:
+
+| Platform | Where |
+| :--- | :--- |
+| **Web** | Settings → Guided workouts → **Variation suggestions** |
+| **Mobile** | Settings → Workout Settings → **Variation suggestions**, or **Don't show again** on the hint itself |
+
+It's one account setting with its own switch, and the AI assistant follows it too.
+
 ---
 
 ## Lower music during cues (mobile)

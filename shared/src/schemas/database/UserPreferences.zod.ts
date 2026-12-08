@@ -161,6 +161,7 @@ export const userPreferencesSchema = z.object({
   default_food_share_public: z.boolean(),
   default_exercise_share_public: z.boolean(),
   weight_trend_smoothing: z.enum(WEIGHT_TREND_METHODS),
+  variation_suggestions_enabled: z.boolean(),
   weight_trend_ema_alpha: z
     .number()
     .min(MIN_WEIGHT_TREND_EMA_ALPHA)
@@ -284,6 +285,7 @@ export const userPreferencesInitializerSchema = z.object({
   default_food_share_public: z.boolean().optional(),
   default_exercise_share_public: z.boolean().optional(),
   weight_trend_smoothing: z.enum(WEIGHT_TREND_METHODS).optional(),
+  variation_suggestions_enabled: z.boolean().optional(),
   weight_trend_ema_alpha: z
     .number()
     .min(MIN_WEIGHT_TREND_EMA_ALPHA)
@@ -406,6 +408,7 @@ export const userPreferencesMutatorSchema = z.object({
   default_food_share_public: z.boolean().optional(),
   default_exercise_share_public: z.boolean().optional(),
   weight_trend_smoothing: z.enum(WEIGHT_TREND_METHODS).optional(),
+  variation_suggestions_enabled: z.boolean().optional(),
   weight_trend_ema_alpha: z
     .number()
     .min(MIN_WEIGHT_TREND_EMA_ALPHA)

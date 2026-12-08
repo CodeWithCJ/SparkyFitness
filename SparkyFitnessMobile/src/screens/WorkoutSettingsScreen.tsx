@@ -1,4 +1,5 @@
 import React, { useRef } from 'react';
+import { useVariationSuggestions } from '../hooks/useVariationSuggestions';
 import { useTranslation } from 'react-i18next';
 import { View, ScrollView, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -44,6 +45,7 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
     queryFn: fetchWorkoutCoachingSettings,
   });
 
+  const variationSuggestions = useVariationSuggestions();
   const { mutate: updateCoachingSettings, isPending: isUpdatingCoaching } =
     useMutation({
       mutationFn: saveWorkoutCoachingSettings,
@@ -356,6 +358,31 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
                 {
                   defaultValue: 'Adaptive suggestions',
                 }
+              )}
+            />
+          }
+        />
+
+        <SettingsRow
+          title={t('workoutSettings.variationSuggestions', {
+            defaultValue: 'Variation suggestions',
+          })}
+          subtitle={t('workoutSettings.variationSuggestionsSubtitle', {
+            defaultValue:
+              'Suggests swapping an exercise you have done in most recent workouts.',
+          })}
+          subtitleNumberOfLines={0}
+          rightAccessory={
+            <Switch
+              value={variationSuggestions.enabled}
+              disabled={
+                variationSuggestions.isLoading ||
+                variationSuggestions.isUpdating
+              }
+              onValueChange={variationSuggestions.setEnabled}
+              accessibilityLabel={t(
+                'workoutSettings.variationSuggestionsAccessibility',
+                { defaultValue: 'Variation suggestions' }
               )}
             />
           }

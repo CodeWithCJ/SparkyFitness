@@ -147,7 +147,8 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
   });
 
   const { data, isLoading } = useExerciseDashboard(range, customRange);
-  const consistency = useTrainingConsistency();
+  // Under Strength only lifting days count; a walk or stretching does not (#3516).
+  const consistency = useTrainingConsistency('strength');
   const strengthVolume = useStrengthVolume();
   const trainingLoad = useTrainingLoad();
   const runEstimates = useRunEstimates();

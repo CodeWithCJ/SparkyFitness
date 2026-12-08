@@ -3027,14 +3027,43 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const firstToDo = picked?.sets
           .map((s) => String(s.id))
           .find((id) => edit.completedSetIds?.[id] == null);
+        let restartSeconds: number | null = null;
+        let restartToken = 0;
         if (firstToDo != null && firstToDo !== edit.activeSetId) {
-          // The rest was the break before the set that was due; the picked
-          // exercise starts fresh.
-          cancelCurrentRestNotification(state.rest);
           edit.activeSetId = firstToDo;
-          edit.rest = READY_REST;
+          // The rest belongs to the set just done, not to the one that comes
+          // next (#3989): when a machine is taken and another exercise is
+          // pulled forward, the countdown keeps running. Only its alert is
+          // scheduled again, so it names the exercise now up next.
+          const { rest } = state;
+          if (
+            rest.state === 'resting' &&
+            rest.endsAt != null &&
+            rest.endsAt > Date.now()
+          ) {
+            cancelCurrentRestNotification(rest);
+            restartToken = ++restInstanceCounter;
+            edit.rest = {
+              ...rest,
+              scheduledNotificationId: null,
+              instanceToken: restartToken,
+            };
+            restartSeconds = Math.max(
+              1,
+              Math.ceil((rest.endsAt - Date.now()) / 1000)
+            );
+          } else if (rest.state === 'paused') {
+            edit.rest = rest;
+          } else {
+            cancelCurrentRestNotification(rest);
+            edit.rest = READY_REST;
+          }
         }
         set(edit);
+        if (restartSeconds != null) {
+          const next = get();
+          scheduleActiveSetRestNotification(next, restartSeconds, restartToken);
+        }
       },
 
       setSessionLocation: (location) => {

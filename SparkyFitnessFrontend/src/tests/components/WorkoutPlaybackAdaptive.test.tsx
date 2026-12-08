@@ -17,6 +17,7 @@ let mockLocationState: {
   ownerId?: string;
 } | null = null;
 const mockFetchSignals = jest.fn();
+const mockFetchSettings = jest.fn();
 
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
@@ -54,7 +55,12 @@ jest.mock('@/hooks/Exercises/useExerciseEntries', () => ({
   useWorkoutLocations: () => ({ data: [] }),
   fetchExerciseProgressionStats: jest.fn(async () => null),
 }));
+// What the settings query holds; undefined is a pending or failed read.
+let mockSettingsData: { variation_suggestions?: boolean } | undefined;
 jest.mock('@/hooks/Exercises/useWorkoutCoaching', () => ({
+  useWorkoutCoachingSettings: () => ({ data: mockSettingsData }),
+  fetchWorkoutCoachingSettings: (...args: unknown[]) =>
+    mockFetchSettings(...args),
   fetchWorkoutCoachingSignals: (...args: unknown[]) =>
     mockFetchSignals(...args),
 }));
@@ -106,6 +112,12 @@ describe('WorkoutPlaybackPage adaptive suggestions', () => {
   beforeEach(() => {
     window.localStorage.clear();
     mockFetchSignals.mockReset();
+    mockFetchSettings.mockReset();
+    mockFetchSettings.mockResolvedValue({
+      adaptive_suggestions: true,
+      variation_suggestions: true,
+    });
+    mockSettingsData = { variation_suggestions: true };
     mockLocationState = {
       draft: createWorkoutPlaybackDraftFromPreset(preset, '2026-09-25'),
     };
@@ -171,4 +183,70 @@ describe('WorkoutPlaybackPage adaptive suggestions', () => {
     ).toBeInTheDocument();
     expect(weights()).toEqual(['20', '20']);
   });
+
+  it('leaves the variation suggestion out when it is turned off (#3167)', async () => {
+    mockSettingsData = { variation_suggestions: false };
+    mockFetchSettings.mockResolvedValue({
+      adaptive_suggestions: true,
+      variation_suggestions: false,
+    });
+    mockFetchSignals.mockResolvedValue({
+      adaptive_suggestions: true,
+      signals: [signal({ sessions_in_variation_window: 7 })],
+    });
+    render(<WorkoutPlaybackPage />);
+
+    await waitFor(() => expect(mockFetchSettings).toHaveBeenCalled());
+    expect(
+      screen.queryByText(
+        "You've done this in most recent workouts. Try a variation?"
+      )
+    ).not.toBeInTheDocument();
+  });
+
+  it('hides a stored prompt while the setting is loading or could not be read', async () => {
+    mockSettingsData = undefined;
+    mockFetchSettings.mockRejectedValue(new Error('offline'));
+    mockFetchSignals.mockResolvedValue({
+      adaptive_suggestions: true,
+      signals: [signal({ sessions_in_variation_window: 7 })],
+    });
+    render(<WorkoutPlaybackPage />);
+
+    await waitFor(() => expect(mockFetchSignals).toHaveBeenCalled());
+    expect(
+      screen.queryByText(
+        "You've done this in most recent workouts. Try a variation?"
+      )
+    ).not.toBeInTheDocument();
+  });
+
+  // A draft reopened with a prompt stored while the setting was on.
+  it.each([
+    ['on', { variation_suggestions: true }, true],
+    ['still loading or unreadable', undefined, false],
+    ['off', { variation_suggestions: false }, false],
+  ])(
+    'a resumed draft with a stored prompt, setting %s',
+    async (_name, settings, shown) => {
+      mockSettingsData = settings;
+      mockFetchSignals.mockResolvedValue({
+        adaptive_suggestions: true,
+        signals: [],
+      });
+      const draft = createWorkoutPlaybackDraftFromPreset(preset, '2026-09-25');
+      draft.exercises[0]!.suggest_variation = true;
+      draft.exercises[0]!.sets[0]!.completed = true;
+      mockLocationState = { draft };
+
+      render(<WorkoutPlaybackPage />);
+      await screen.findAllByText(/Dumbbell Curl/);
+
+      const prompt = screen.queryByText(
+        "You've done this in most recent workouts. Try a variation?"
+      );
+      if (shown) expect(prompt).toBeInTheDocument();
+      else expect(prompt).not.toBeInTheDocument();
+    }
+  );
 });

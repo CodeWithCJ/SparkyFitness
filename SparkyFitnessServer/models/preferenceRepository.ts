@@ -162,6 +162,7 @@ async function updateUserPreferences(
         nutrient_display_mode = COALESCE($72, nutrient_display_mode),
         default_food_share_public = COALESCE($73, default_food_share_public),
         default_exercise_share_public = COALESCE($74, default_exercise_share_public),
+        variation_suggestions_enabled = COALESCE($75, variation_suggestions_enabled),
         updated_at = now()
       WHERE user_id = $28
       RETURNING *`,
@@ -240,6 +241,7 @@ async function updateUserPreferences(
         preferenceData.nutrient_display_mode,
         preferenceData.default_food_share_public,
         preferenceData.default_exercise_share_public,
+        preferenceData.variation_suggestions_enabled,
       ]
     );
     return result.rows[0];
@@ -357,6 +359,7 @@ async function upsertUserPreferences(
        nutrient_display_mode,
        default_food_share_public,
        default_exercise_share_public,
+       variation_suggestions_enabled,
        created_at, updated_at
      ) VALUES (
        $1, COALESCE($2, 'yyyy-MM-dd'), COALESCE($44, 'HH:mm'), COALESCE($3, 'lbs'), COALESCE($4, 'in'), COALESCE($5, 'km'),
@@ -415,6 +418,7 @@ async function upsertUserPreferences(
        COALESCE($72, 'consumed'),
        COALESCE($73, FALSE),
        COALESCE($74, FALSE),
+       COALESCE($75, TRUE),
        now(), now()
      )
      ON CONFLICT (user_id) DO UPDATE SET
@@ -494,6 +498,8 @@ async function upsertUserPreferences(
        nutrient_display_mode = COALESCE($72, user_preferences.nutrient_display_mode),
        default_food_share_public = COALESCE($73, user_preferences.default_food_share_public),
        default_exercise_share_public = COALESCE($74, user_preferences.default_exercise_share_public),
+       -- Read $75 directly rather than EXCLUDED, for the same reason as $53.
+       variation_suggestions_enabled = COALESCE($75, user_preferences.variation_suggestions_enabled),
        updated_at = now()
      RETURNING *`,
       [
@@ -571,6 +577,7 @@ async function upsertUserPreferences(
         preferenceData.nutrient_display_mode,
         preferenceData.default_food_share_public,
         preferenceData.default_exercise_share_public,
+        preferenceData.variation_suggestions_enabled,
       ]
     );
     return result.rows[0];

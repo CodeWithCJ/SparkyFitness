@@ -9392,7 +9392,9 @@
     "settingsSubtitle": "Adapts upcoming sets and exercise suggestions based on your logged session feedback (difficulty, pain flags).",
     "settingsLoadFailed": "Could not load workout coaching settings",
     "settingsSaved": "Settings saved",
-    "settingsSaveFailed": "Could not save workout coaching settings"
+    "settingsSaveFailed": "Could not save workout coaching settings",
+    "variationTitle": "Variation suggestions",
+    "variationSubtitle": "Suggests swapping an exercise you have done in most recent workouts."
   },
   "adaptiveCoaching": {
     "reasons": {
