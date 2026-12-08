@@ -23,7 +23,7 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import { canUseLiquidGlass } from '../utils/liquidGlass';
 import type { RootStackScreenProps } from '../types/navigation';
 import {
-  canLockScreenOrientation,
+  useCanLockScreenOrientation,
   type ScreenOrientationPreference,
 } from '../utils/screenOrientation';
 import {
@@ -59,6 +59,7 @@ const AppSettingsScreen: React.FC<AppSettingsScreenProps> = ({
   const languagePreference = useAppPreferencesStore(
     (s) => s.languagePreference
   );
+  const canLockOrientation = useCanLockScreenOrientation();
   const isIOS = Platform.OS === 'ios';
   const iosLanguage = isIOS ? getNativeIOSLanguage() : null;
   const supportsLiquidGlassTabBar = canUseLiquidGlass();
@@ -194,7 +195,7 @@ const AppSettingsScreen: React.FC<AppSettingsScreenProps> = ({
           }
         />
 
-        {canLockScreenOrientation() && (
+        {canLockOrientation && (
           <SettingsRow
             title={orientationTitle}
             subtitle={t('settings.screenOrientation.subtitle', {

@@ -3,18 +3,19 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 
 import { addLog } from '../services/LogService';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
-import { canLockScreenOrientation } from '../utils/screenOrientation';
+import { useCanLockScreenOrientation } from '../utils/screenOrientation';
 
 /** Applies the saved screen orientation, at launch and whenever it changes. */
 export function useScreenOrientationPreference(): void {
   const preference = useAppPreferencesStore((s) => s.screenOrientation);
+  const canLock = useCanLockScreenOrientation();
   const locked = useRef(false);
 
   useEffect(() => {
     // Auto leaves the app's own orientations alone: unlocking is only needed
     // after a lock, and would otherwise drop upside down where it is allowed.
     if (preference === 'auto' && !locked.current) return;
-    if (preference !== 'auto' && !canLockScreenOrientation()) return;
+    if (preference !== 'auto' && !canLock) return;
 
     locked.current = preference !== 'auto';
     const change =
@@ -32,5 +33,5 @@ export function useScreenOrientationPreference(): void {
         'WARNING'
       );
     });
-  }, [preference]);
+  }, [preference, canLock]);
 }

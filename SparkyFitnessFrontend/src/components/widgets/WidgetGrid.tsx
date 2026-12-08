@@ -302,6 +302,7 @@ const WidgetGridInner = ({
       <Button
         variant={effectiveEditMode ? 'default' : 'outline'}
         size="sm"
+        disabled={isLoading}
         onClick={() => setEditMode((v) => !v)}
       >
         <Pencil className="mr-2 h-4 w-4" />
