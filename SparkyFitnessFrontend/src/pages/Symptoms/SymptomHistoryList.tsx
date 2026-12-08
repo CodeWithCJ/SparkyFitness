@@ -82,6 +82,13 @@ export default function SymptomHistoryList({
                       {entry.severity}
                     </Badge>
                   )}
+                  {entry.bristol_type != null && (
+                    <Badge variant="outline" className="text-[10px]">
+                      {t('symptoms.bristol.label', 'Bristol T{{n}}', {
+                        n: entry.bristol_type,
+                      })}
+                    </Badge>
+                  )}
                   {isEpisode && (
                     <Badge variant="outline" className="text-[10px]">
                       {entry.ended_at

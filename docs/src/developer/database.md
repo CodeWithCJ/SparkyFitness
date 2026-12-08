@@ -154,7 +154,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 ### Fasting, Mood, Medications, & Symptoms (Tier 1/3: Owner-Only or Delegate-Write)
 | Table | Purpose |
 |-------|---------|
-| `fasting_logs` | Fasting timeline logs (start/end fast) |
+| `fasting_logs` | Fasting timeline logs (start/end fast, plus optional outcome, reasons, difficulty and note) |
 | `user_fasting_preferences` | Intermittent fasting targets, auto-calculation config, and alert timing |
 | `mood_entries` | Logged mood check-ins, several per day: optional mood, energy and focus ratings, tags and journal notes, with a timestamp and a `source` (`manual`, `garmin` or `import`) |
 | `mindfulness_sessions` | Logged mindfulness, meditation, and breathwork sessions |

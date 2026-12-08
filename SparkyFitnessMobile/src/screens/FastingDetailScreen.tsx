@@ -379,11 +379,26 @@ const FastingDetailScreen: React.FC<Props> = ({ navigation }) => {
           <FastingReport />
         ) : activeTab === 'history' ? (
           <View className="pt-2">
-            <Text className="text-center text-text-muted text-xs mb-4">
+            <Text className="text-center text-text-muted text-xs mb-3">
               {t('fastingHistory.hint', {
                 defaultValue: 'Tap to edit · swipe left to delete',
               })}
             </Text>
+            <TouchableOpacity
+              onPress={() => editSheetRef.current?.presentCreate()}
+              accessibilityRole="button"
+              className="flex-row items-center justify-center self-center mb-4 px-4 py-2 rounded-xl border border-border"
+            >
+              <Icon name="add" size={16} color={accentPrimary} />
+              <Text
+                className="text-sm font-semibold ml-1.5"
+                style={{ color: accentPrimary }}
+              >
+                {t('fastingHistory.addPast', {
+                  defaultValue: 'Add past fast',
+                })}
+              </Text>
+            </TouchableOpacity>
 
             {isHistoryLoading && pastFasts.length === 0 ? (
               <View className="items-center py-12">

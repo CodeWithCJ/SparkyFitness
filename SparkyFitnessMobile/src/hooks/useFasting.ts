@@ -3,6 +3,7 @@ import { useAppLocale } from '../localization';
 import { AppState } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { FastingOutcomeFields } from '@workspace/shared';
 
 import {
   fetchCurrentFast,
@@ -13,6 +14,7 @@ import {
   updateFastingPreferences,
   startFast,
   endFast,
+  addManualFast,
   updateFast,
   deleteFast,
 } from '../services/api/fastingApi';
@@ -138,8 +140,12 @@ export function useStartFast() {
 export function useEndFast() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (params: { id: string; startTime: string; endTime: string }) =>
-      endFast(params),
+    mutationFn: (params: {
+      id: string;
+      startTime: string;
+      endTime: string;
+      outcome?: FastingOutcomeFields;
+    }) => endFast(params),
     onSuccess: () => {
       // Eagerly cancel the goal notification — the reconciler will also catch
       // this once `/current` refetches to null, but eager cancel is snappier.
@@ -163,6 +169,23 @@ export function useUpdateFast() {
       id: string;
       updates: Partial<FastingLog>;
     }) => updateFast(id, updates),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: fastingRootQueryKey });
+      queryClient.invalidateQueries({ queryKey: dailySummaryRootKey });
+    },
+  });
+}
+
+/** Adds a fast that already happened (#2502). */
+export function useAddManualFast() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (params: {
+      startTime: string;
+      endTime: string;
+      fastingType?: string;
+      outcome?: FastingOutcomeFields;
+    }) => addManualFast(params),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: fastingRootQueryKey });
       queryClient.invalidateQueries({ queryKey: dailySummaryRootKey });
