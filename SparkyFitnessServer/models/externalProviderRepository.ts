@@ -739,14 +739,21 @@ async function getProvidersByType(providerType: any) {
  * no sync holds it or the holder's claim is older than the expiry, which frees
  * rows a crashed server left claimed. Concurrent claims serialize on the row
  * lock, so only one of them can set sync_started_at.
+ *
+ * With a cooldown, a row is also refused while its last sync or last claimed
+ * attempt (sync_attempted_at, which this claim then sets) is that recent, so
+ * the limit holds across restarts and server instances. Without one, as for
+ * scheduled syncs, sync_attempted_at is neither checked nor changed.
+ * `running` counts matched rows another sync holds.
  */
 async function claimProviderSyncRows(
   target:
     | { userId: string; providerId: string }
     | { userId: string; providerType: string },
   claimedAt: Date,
-  expiryMinutes: number
-): Promise<{ matched: number; claimedIds: string[] }> {
+  expiryMinutes: number,
+  cooldownMinutes?: number
+): Promise<{ matched: number; claimedIds: string[]; running: number }> {
   // Always scoped to the user: provider ids can come from a request body, and
   // this runs as the system client, so an id alone could claim another user's row.
   const [where, params] =
@@ -761,23 +768,32 @@ async function claimProviderSyncRows(
   try {
     const result = await client.query(
       `WITH target AS (
-         SELECT id FROM external_data_providers WHERE ${where}
+         SELECT id, sync_started_at FROM external_data_providers WHERE ${where}
        ),
        claimed AS (
          UPDATE external_data_providers
-         SET sync_started_at = $${n + 1}
+         SET sync_started_at = $${n + 1},
+             sync_attempted_at = CASE WHEN $${n + 3}::int IS NULL
+               THEN sync_attempted_at ELSE $${n + 1}::timestamptz END
          WHERE id IN (SELECT id FROM target)
            AND (sync_started_at IS NULL
              OR sync_started_at < $${n + 1}::timestamptz - make_interval(mins => $${n + 2}))
+           AND ($${n + 3}::int IS NULL
+             OR GREATEST(sync_attempted_at, last_sync_at) IS NULL
+             OR GREATEST(sync_attempted_at, last_sync_at)
+               < $${n + 1}::timestamptz - make_interval(mins => $${n + 3}::int))
          RETURNING id
        )
        SELECT (SELECT count(*)::int FROM target) AS matched,
-              COALESCE((SELECT array_agg(id::text) FROM claimed), '{}') AS claimed_ids`,
-      [...params, claimedAt, expiryMinutes]
+              COALESCE((SELECT array_agg(id::text) FROM claimed), '{}') AS claimed_ids,
+              (SELECT count(*)::int FROM target
+                WHERE sync_started_at >= $${n + 1}::timestamptz - make_interval(mins => $${n + 2})) AS running`,
+      [...params, claimedAt, expiryMinutes, cooldownMinutes ?? null]
     );
     return {
       matched: result.rows[0].matched,
       claimedIds: result.rows[0].claimed_ids,
+      running: result.rows[0].running,
     };
   } finally {
     client.release();

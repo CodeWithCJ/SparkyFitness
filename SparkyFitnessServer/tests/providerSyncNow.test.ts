@@ -6,7 +6,7 @@ import externalProviderRepository, {
   type SyncConnection,
 } from '../models/externalProviderRepository.js';
 import {
-  MIN_INTERVAL_MS,
+  MIN_INTERVAL_MINUTES,
   SYNC_WAIT_MS,
 } from '../services/providerSyncNowService.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
@@ -44,6 +44,38 @@ const run = (args: Record<string, unknown> = {}) =>
 
 let rows: SyncConnection[] = [];
 let nextId = 0;
+// What the claim statement keeps per row: who holds it, and sync_attempted_at.
+let held: Set<string>;
+let attemptedAt: Map<string, number>;
+
+// Stands in for the claim statement: refused while another sync holds the row,
+// or, with a cooldown, while the last attempt or last_sync_at is that recent.
+async function claimRow(
+  target: { userId: string } & (
+    { providerId: string } | { providerType: string }
+  ),
+  claimedAt: Date,
+  _expiryMinutes: number,
+  cooldownMinutes?: number
+) {
+  const row = rows.find(
+    (candidate) => 'providerId' in target && candidate.id === target.providerId
+  );
+  if (!row) return { matched: 0, claimedIds: [], running: 0 };
+  if (held.has(row.id)) return { matched: 1, claimedIds: [], running: 1 };
+  if (cooldownMinutes !== undefined) {
+    const lastMs = Math.max(
+      attemptedAt.get(row.id) ?? 0,
+      row.last_sync_at ? new Date(row.last_sync_at).getTime() : 0
+    );
+    if (claimedAt.getTime() - lastMs < cooldownMinutes * 60_000) {
+      return { matched: 1, claimedIds: [], running: 0 };
+    }
+    attemptedAt.set(row.id, claimedAt.getTime());
+  }
+  held.add(row.id);
+  return { matched: 1, claimedIds: [row.id], running: 0 };
+}
 
 // Columns and error text a result must never carry, each marked SECRET.
 function connect(providerType: string, lastSyncAt: string | null = null) {
@@ -83,6 +115,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2030-01-10T18:00:00Z'));
   rows = [];
+  held = new Set();
+  attemptedAt = new Map();
   vi.mocked(externalProviderRepository.getSyncConnections).mockImplementation(
     async (_userId, types) =>
       rows
@@ -91,10 +125,12 @@ beforeEach(() => {
   );
   vi.mocked(
     externalProviderRepository.claimProviderSyncRows
-  ).mockImplementation(async (target) => ({
-    matched: 1,
-    claimedIds: 'providerId' in target ? [target.providerId] : [],
-  }));
+  ).mockImplementation(claimRow);
+  vi.mocked(
+    externalProviderRepository.releaseProviderSyncRows
+  ).mockImplementation(async (ids) => {
+    for (const id of ids) held.delete(id);
+  });
   sync.garmin.mockImplementation(succeed);
   sync.hevyNow.mockImplementation(succeed);
 });
@@ -127,7 +163,8 @@ describe('sparky_sync_providers', () => {
       ).toHaveBeenCalledWith(
         { userId: 'user-1', providerId: row.id },
         expect.any(Date),
-        expect.any(Number)
+        expect.any(Number),
+        MIN_INTERVAL_MINUTES
       );
     }
     expectNothingPrivate(result);
@@ -209,7 +246,7 @@ describe('sparky_sync_providers', () => {
     expect(await run()).toContain('synced or tried in the last 5 minutes');
     expect(sync.garmin).toHaveBeenCalledTimes(1);
 
-    await vi.advanceTimersByTimeAsync(MIN_INTERVAL_MS);
+    await vi.advanceTimersByTimeAsync(MIN_INTERVAL_MINUTES * 60_000);
     await run();
     expect(sync.garmin).toHaveBeenCalledTimes(2);
   });
@@ -253,13 +290,28 @@ describe('sparky_sync_providers', () => {
     await vi.advanceTimersByTimeAsync(0);
   });
 
+  it('starts nothing within 5 minutes of a successful sync', async () => {
+    connect('garmin', '2030-01-10T17:57:00Z');
+
+    expect(await run()).toContain('synced or tried in the last 5 minutes');
+    expect(sync.garmin).not.toHaveBeenCalled();
+  });
+
+  it('keeps the cooldown when this process has no record of the attempt', async () => {
+    const garmin = connect('garmin');
+    attemptedAt.set(garmin.id, Date.now() - 60_000);
+
+    expect(await run()).toContain('synced or tried in the last 5 minutes');
+    expect(sync.garmin).not.toHaveBeenCalled();
+  });
+
   it('starts nothing when a sync finished just before the claim', async () => {
     const garmin = connect('garmin', '2030-01-10T17:00:00Z');
     vi.mocked(
       externalProviderRepository.claimProviderSyncRows
-    ).mockImplementation(async () => {
+    ).mockImplementation(async (...args) => {
       garmin.last_sync_at = new Date().toISOString();
-      return { matched: 1, claimedIds: [garmin.id] };
+      return claimRow(...args);
     });
 
     expect(await run()).toContain('synced or tried in the last 5 minutes');
@@ -273,7 +325,7 @@ describe('sparky_sync_providers', () => {
       externalProviderRepository.claimProviderSyncRows
     ).mockImplementation(async () => {
       garmin.last_sync_at = '2030-01-10T17:50:00Z';
-      return { matched: 1, claimedIds: [garmin.id] };
+      return { matched: 1, claimedIds: [garmin.id], running: 0 };
     });
     sync.garmin.mockResolvedValue(undefined);
 
@@ -287,9 +339,19 @@ describe('sparky_sync_providers', () => {
     connect('garmin');
     vi.mocked(
       externalProviderRepository.claimProviderSyncRows
-    ).mockResolvedValue({ matched: 1, claimedIds: [] });
+    ).mockResolvedValue({ matched: 1, claimedIds: [], running: 1 });
 
     expect(await run()).toContain('a sync is already running.');
+    expect(sync.garmin).not.toHaveBeenCalled();
+  });
+
+  it('reports a claim refused only for the cooldown as recently tried', async () => {
+    connect('garmin');
+    vi.mocked(
+      externalProviderRepository.claimProviderSyncRows
+    ).mockResolvedValue({ matched: 1, claimedIds: [], running: 0 });
+
+    expect(await run()).toContain('synced or tried in the last 5 minutes');
     expect(sync.garmin).not.toHaveBeenCalled();
   });
 

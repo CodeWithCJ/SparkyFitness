@@ -2,7 +2,7 @@ import { log } from '../config/logging.js';
 import externalProviderRepository, {
   type SyncConnection,
 } from '../models/externalProviderRepository.js';
-import { startProviderSync } from './providerSyncClaim.js';
+import { startProviderSyncAfterCooldown } from './providerSyncClaim.js';
 import {
   PROVIDER_SYNC_CONFIGS,
   type ProviderSyncConfig,
@@ -19,8 +19,11 @@ import {
 
 /** How long a call waits before answering "still running". */
 export const SYNC_WAIT_MS = 50_000;
-/** No new sync this soon after a successful one or an earlier call. */
-export const MIN_INTERVAL_MS = 5 * 60_000;
+/**
+ * No new sync this soon after a successful one or an earlier call. Checked in
+ * the claim statement, so it holds across restarts and server instances.
+ */
+export const MIN_INTERVAL_MINUTES = 5;
 
 /** Every provider type the server can pull from. */
 export const SYNCABLE_PROVIDER_TYPES: readonly string[] =
@@ -47,8 +50,9 @@ interface Attempt {
   state: 'running' | 'synced' | 'incomplete' | 'failed';
 }
 
-// The last sync this process started per connection. Covers one that failed or
-// is still running, neither of which moves last_sync_at.
+// The last sync this process started per connection, only so a check_only
+// call can report one that failed or is still running, neither of which moves
+// last_sync_at. The cooldown and the running check are the claim's.
 const attempts = new Map<string, Attempt>();
 
 interface Target {
@@ -109,39 +113,20 @@ function lastSyncMoved(
   return !!afterAt && (!beforeAt || afterAt > beforeAt);
 }
 
-function lastTriedMs(
-  previous: Attempt | undefined,
-  connection: SyncConnection
-): number {
-  return Math.max(
-    previous?.startedAt ?? 0,
-    toDate(connection.last_sync_at)?.getTime() ?? 0
-  );
-}
-
 async function runOne(
   userId: string,
   target: Target
 ): Promise<ProviderSyncOutcome> {
   const { config, connection } = target;
-  const previous = attempts.get(connection.id);
-  if (previous?.state === 'running') return 'already_running';
-  if (Date.now() - lastTriedMs(previous, connection) < MIN_INTERVAL_MS) {
-    return 'recently_tried';
-  }
-
   const attempt: Attempt = { startedAt: Date.now(), state: 'running' };
-  const started = await startProviderSync(
+  const started = await startProviderSyncAfterCooldown(
     { userId, providerId: connection.id },
+    MIN_INTERVAL_MINUTES,
     async () => {
-      // A sync that finished between the read above and the claim counts too,
-      // and its time must not be credited to this one.
+      // Read again under the claim, so a sync that finished before it is not
+      // credited to this one.
       const before = (await readConnection(userId, connection)) ?? connection;
       target.connection = before;
-      if (Date.now() - lastTriedMs(previous, before) < MIN_INTERVAL_MS) {
-        return 'recently_tried';
-      }
-      attempt.startedAt = Date.now();
       attempts.set(connection.id, attempt);
       await (config.syncNow ?? config.sync)(before);
       const after = await readConnection(userId, before);
@@ -152,7 +137,7 @@ async function runOne(
       return outcome;
     }
   );
-  if (!started) return 'already_running';
+  if (typeof started === 'string') return started;
   try {
     return await started.running;
   } catch (error) {
