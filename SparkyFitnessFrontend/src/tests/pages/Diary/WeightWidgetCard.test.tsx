@@ -19,6 +19,7 @@ jest.mock('react-i18next', () => ({
 jest.mock('recharts', () => ({
   Line: () => null,
   LineChart: () => null,
+  Tooltip: () => null,
   YAxis: () => null,
   ResponsiveContainer: () => null,
 }));

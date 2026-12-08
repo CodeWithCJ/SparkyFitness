@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Line, LineChart, ResponsiveContainer, YAxis } from 'recharts';
+import { Line, LineChart, ResponsiveContainer, Tooltip, YAxis } from 'recharts';
 import {
   addDays,
   computeDailyWeightTrend,
@@ -19,7 +19,9 @@ const HISTORY_DAYS = 60;
 
 interface TrendPoint {
   date: string;
-  weight: number;
+  trend: number;
+  /** The weigh-in itself; null on a day the trend only fills in. */
+  logged: number | null;
 }
 
 /**
@@ -36,6 +38,25 @@ function changeOver(
   const cutoff = addDays(last.date, -days);
   const earlier = daily.find((p) => p.date === cutoff);
   return earlier ? last.trend - earlier.trend : null;
+}
+
+/**
+ * The points of the line that carry a value: first, last, lowest and highest.
+ * One point is often two of them, so each index appears once. The label goes
+ * under the line at the low and over it everywhere else.
+ */
+function markedPoints(
+  points: readonly TrendPoint[]
+): Map<number, 'above' | 'below'> {
+  const values = points.map((p) => p.trend);
+  const low = values.indexOf(Math.min(...values));
+  const high = values.indexOf(Math.max(...values));
+  return new Map(
+    [0, points.length - 1, low, high].map((i) => [
+      i,
+      i === low && low !== high ? 'below' : 'above',
+    ])
+  );
 }
 
 const WeightWidgetCard = () => {
@@ -80,10 +101,16 @@ const WeightWidgetCard = () => {
     return { samples, daily, latest };
   }, [rows, weightTrendSmoothing, weightTrendEmaAlpha]);
 
-  const spark: TrendPoint[] = data.daily.map((p) => ({
-    date: p.date,
-    weight: show(p.trend),
-  }));
+  const loggedByDate = new Map(data.samples.map((s) => [s.date, s.weight]));
+  const spark: TrendPoint[] = data.daily.map((p) => {
+    const logged = loggedByDate.get(p.date);
+    return {
+      date: p.date,
+      trend: show(p.trend),
+      logged: logged == null ? null : show(logged),
+    };
+  });
+  const marks = markedPoints(spark);
   const target = profile?.target_weight ? Number(profile.target_weight) : null;
 
   const latestKg =
@@ -141,16 +168,82 @@ const WeightWidgetCard = () => {
               </div>
             </div>
             {spark.length > 1 && (
-              <div className="h-14">
+              <div className="h-24">
                 <ResponsiveContainer width="100%" height="100%" debounce={100}>
-                  <LineChart data={spark}>
-                    <YAxis hide domain={['dataMin - 0.5', 'dataMax + 0.5']} />
+                  <LineChart
+                    data={spark}
+                    // Room for the value labels around the line.
+                    margin={{ top: 16, right: 6, bottom: 16, left: 6 }}
+                  >
+                    <YAxis hide domain={['dataMin', 'dataMax']} />
+                    <Tooltip
+                      // The chart is short, so the tooltip may leave it.
+                      allowEscapeViewBox={{ x: false, y: true }}
+                      wrapperStyle={{ zIndex: 10 }}
+                      content={({ active, payload }) => {
+                        const point = payload?.[0]?.payload as
+                          TrendPoint | undefined;
+                        if (!active || !point) return null;
+                        return (
+                          <div className="rounded-md border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md">
+                            <div className="font-medium">
+                              {formatDateInUserTimezone(point.date)}
+                            </div>
+                            {point.logged != null && (
+                              <div>
+                                {t('diary.weight.title', 'Weight')}:{' '}
+                                {point.logged.toFixed(1)} {unit}
+                              </div>
+                            )}
+                            <div className="text-muted-foreground">
+                              {t('diary.weight.trend', 'Trend')}:{' '}
+                              {point.trend.toFixed(1)} {unit}
+                            </div>
+                          </div>
+                        );
+                      }}
+                    />
                     <Line
                       type="monotone"
-                      dataKey="weight"
+                      dataKey="trend"
                       stroke="hsl(var(--primary))"
                       strokeWidth={2}
-                      dot={false}
+                      dot={({ key, cx, cy, index }) =>
+                        marks.has(index ?? -1) ? (
+                          <circle
+                            key={key}
+                            cx={cx}
+                            cy={cy}
+                            r={3}
+                            fill="hsl(var(--primary))"
+                          />
+                        ) : (
+                          <g key={key} />
+                        )
+                      }
+                      label={({ x, y, index }) => {
+                        const i = Number(index);
+                        const side = marks.get(i);
+                        const point = spark[i];
+                        if (!side || !point) return <g key={i} />;
+                        return (
+                          <text
+                            key={i}
+                            x={Number(x)}
+                            y={Number(y) + (side === 'below' ? 14 : -7)}
+                            textAnchor={
+                              i === 0
+                                ? 'start'
+                                : i === spark.length - 1
+                                  ? 'end'
+                                  : 'middle'
+                            }
+                            className="fill-muted-foreground text-[10px]"
+                          >
+                            {point.trend.toFixed(1)}
+                          </text>
+                        );
+                      }}
                       isAnimationActive={false}
                     />
                   </LineChart>

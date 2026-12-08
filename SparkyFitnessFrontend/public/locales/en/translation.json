@@ -4730,7 +4730,8 @@
       "change7": "7 days",
       "change30": "30 days",
       "goal": "Goal",
-      "loggedEarlier": "Logged more than {{days}} days ago"
+      "loggedEarlier": "Logged more than {{days}} days ago",
+      "trend": "Trend"
     }
   },
   "nutrientGoalDirection": {
