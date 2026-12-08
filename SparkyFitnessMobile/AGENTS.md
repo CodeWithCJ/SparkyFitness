@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-07_
+_Last updated: 2026-12-08_
 
 SparkyFitness Mobile is a React Native 0.88 + Expo SDK 58 app for syncing Apple Health / Health Connect data with the SparkyFitness backend, tracking nutrition, hydration, fasting, measurements, exercise, saved foods, meal templates, custom exercises, workout presets, iOS / Android widgets, the active workout HUD, and the Sparky AI chat.
 
@@ -373,6 +373,7 @@ npx expo prebuild --clean
 - A sheet sized to its content puts it in `SheetScrollBody` (`components/ui/sheetChrome.tsx`), never a bare `BottomSheetView`: a phone in landscape is shorter than most sheets and the rest would be out of reach.
 - `BottomSheetModal` does not handle Android's hardware Back, so the press falls through to navigation with the sheet still up: it pops the screen under the sheet, switches another tab to the Dashboard, or exits the app from the Dashboard. Only `ActionSheet` and `AddSheet` take it today, through `useSheetHardwareBack(isOpen, onBack)` from `components/ui/sheetChrome.tsx`, with `isOpen` set when the sheet opens and cleared in `onDismiss`; the other sheets (`BottomSheetPicker`, `CalendarSheet`, `DateRangeSheet`, `TimeSheet`, `CopyMealSheet`, the fasting sheets and the rest) still let Back fall through. Set `isOpen` from both `onAnimate` and `onChange`: when the open finishes before `onAnimate` reaches JS (Android's "Remove animations", or a busy JS thread), the library drops `onAnimate`, and `onChange` is the only signal that arrives.
 - iPad is supported (`supportsTablet`, all four iPad orientations). Phones and tablets follow the device's rotation (`orientation: "default"` in `app.json`, so no `screenOrientation` lock on Android and the system rotation lock is honoured); there is no per-device orientation plugin any more (#3912). Every navigator wraps its screens in `ReadableWidthLayout` (`src/components/ReadableWidthLayout.tsx`), which centres them in a 720 dp column on wide windows (1100 dp for the Dashboard, which also goes two columns from 900 dp of window width). Cameras, maps, photo players and the active workout (its rail is offset against the iPhone Duo bar) are in its `FULL_BLEED_ROUTES`; add a new edge-to-edge screen there. Size things from `onLayout`, not `useWindowDimensions().width`, since the column can be narrower than the window.
+- Settings → App Settings → Screen orientation (Auto, the default, / Portrait / Landscape) is a per-device preference (`screenOrientation` in `appPreferencesStore`, never sent to the server), applied once for the whole app by `hooks/useScreenOrientationPreference.ts` through `expo-screen-orientation`; screens and Modals need nothing of their own. `utils/screenOrientation.ts` `canLockScreenOrientation` hides it on iPad and on Android 16+ large screens, which ignore a lock.
 - Keep button text and compact cards within their stable dimensions across mobile sizes. Avoid layout shifts from dynamic labels, loading states, or icon swaps.
 
 ## Widgets And Native Config
