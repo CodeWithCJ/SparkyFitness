@@ -91,8 +91,15 @@ export const PROVIDER_SYNC_CONFIGS: readonly ProviderSyncConfig[] = [
     name: 'Withings',
     types: ['withings'],
     sync: async (p) => {
-      await withingsServiceCentral.syncWithingsData(p.user_id, 'scheduled');
-      await externalProviderRepository.updateProviderLastSync(p.id, new Date());
+      const result = await withingsServiceCentral.syncWithingsData(
+        p.user_id,
+        'scheduled'
+      );
+      await updateLastSyncIfComplete(
+        'Withings',
+        p,
+        result.failedRequiredFetches
+      );
     },
   },
   {

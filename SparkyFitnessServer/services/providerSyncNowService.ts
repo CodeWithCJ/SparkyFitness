@@ -96,10 +96,10 @@ async function readConnection(
   return current.find((row) => row.id === connection.id) ?? null;
 }
 
-// Most sync services move last_sync_at only when they read everything they set
-// out to, so an unchanged time after a run means part of it is missing. Some
-// (Withings, Fitbit, Polar) move it whenever the run reaches its end, even if
-// one of their fetches failed; for them "synced" means only that.
+// A sync service leaves last_sync_at alone when a fetch it treats as required
+// failed, so an unchanged time after a run means part of it is missing. A moved
+// time does not prove every fetch succeeded: an optional one may have failed,
+// and Fitbit and Polar treat none as required.
 function lastSyncMoved(
   before: SyncConnection,
   after: SyncConnection | null
