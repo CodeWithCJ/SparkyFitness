@@ -204,6 +204,7 @@ const handlers = {
   onCommitField: jest.fn(),
   onAddSet: jest.fn(),
   onActivateRpe: jest.fn(),
+  onActivateSet: jest.fn(),
   onDeleteSet: jest.fn(),
   onDismissKeyboard: jest.fn(),
   onPressMetricHeader: jest.fn(),
@@ -654,6 +655,91 @@ describe('ActiveWorkoutFocusView', () => {
       fireEvent.changeText(repsInput, '12');
       fireEvent(repsInput, 'blur');
       expect(handlers.onCommitField).toHaveBeenCalledWith('a-0', { reps: 12 });
+    });
+
+    it('saves typed values before Log set completes the set', () => {
+      const order: string[] = [];
+      handlers.onCommitField.mockImplementation((id: string) =>
+        order.push(`commit:${id}`)
+      );
+      handlers.onCompleteSet.mockImplementation((id: string) =>
+        order.push(`complete:${id}`)
+      );
+      render(
+        viewElement(
+          'a',
+          { supersetBorders: borders, activeSetId: 'a-0' },
+          superset
+        )
+      );
+      const card = screen.getByTestId('focus-superset-round-card');
+      fireEvent.changeText(within(card).getByLabelText('kg'), '50');
+      fireEvent.changeText(within(card).getByLabelText('Reps'), '4');
+      fireEvent.press(screen.getByTestId('focus-superset-log'));
+      expect(handlers.onCommitField).toHaveBeenCalledWith('a-0', {
+        weight: 50,
+      });
+      expect(handlers.onCommitField).toHaveBeenCalledWith('a-0', { reps: 4 });
+      expect(order).toEqual(['commit:a-0', 'commit:a-0', 'complete:a-0']);
+    });
+
+    it('clamps typed reps to zero', () => {
+      render(
+        viewElement(
+          'a',
+          { supersetBorders: borders, activeSetId: 'a-0' },
+          superset
+        )
+      );
+      const reps = within(
+        screen.getByTestId('focus-superset-round-card')
+      ).getByLabelText('Reps');
+      fireEvent.changeText(reps, '-3');
+      fireEvent(reps, 'blur');
+      expect(handlers.onCommitField).toHaveBeenCalledWith('a-0', { reps: 0 });
+    });
+
+    it('reports focus by render key and keeps a draft across an id swap', () => {
+      const props = {
+        supersetBorders: borders,
+        activeSetId: 'a-0',
+        setRenderKeys: { 'a-0': 'key-a0' },
+      };
+      const { rerender } = render(viewElement('a', props, superset));
+      const reps = () =>
+        within(screen.getByTestId('focus-superset-round-card')).getByLabelText(
+          'Reps'
+        );
+      fireEvent(reps(), 'focus');
+      expect(handlers.onActivateSet).toHaveBeenCalledWith('key-a0', 'reps');
+      fireEvent.changeText(reps(), '9');
+      // Autosave swaps the temporary id for the server's; the key stays.
+      const swapped = {
+        exercises: superset.exercises.map((e: any) =>
+          e.id !== 'a'
+            ? e
+            : {
+                ...e,
+                sets: e.sets.map((set: any) =>
+                  set.id === 'a-0' ? { ...set, id: 'srv-1' } : set
+                ),
+              }
+        ),
+      };
+      rerender(
+        viewElement(
+          'a',
+          {
+            ...props,
+            activeSetId: 'srv-1',
+            setRenderKeys: { 'srv-1': 'key-a0' },
+          },
+          swapped
+        )
+      );
+      expect(reps().props.value).toBe('9');
+      fireEvent(reps(), 'blur');
+      expect(handlers.onCommitField).toHaveBeenCalledWith('srv-1', { reps: 9 });
     });
 
     it('shows the page from either member, with no open-alone buttons', () => {

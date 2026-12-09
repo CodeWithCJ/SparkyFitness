@@ -236,7 +236,7 @@ interface StepperFieldOptions {
  * Typing-friendly state for one stepper cell: keystrokes stay in a local draft
  * and commit on blur, unmount (a blur on an unmounting input is never
  * delivered), or flush; +/- commit immediately from the visible value
- * (typed, committed, or assumed).
+ * (typed, committed, or assumed). Both clamp to `min` / `max`.
  */
 export function useStepperField({
   value,
@@ -255,13 +255,16 @@ export function useStepperField({
     if (draft === null) return;
     setDraft(null);
     const parsed = parse(draft);
-    const next = Number.isNaN(parsed) ? null : parsed;
+    // A typed value obeys the same bounds as -/+; an empty field stays null.
+    const next = Number.isNaN(parsed)
+      ? null
+      : Math.min(max, Math.max(min, parsed));
     const unchanged =
       next === null || value === null
         ? next === value
         : format(next) === format(value);
     if (!unchanged) onCommit(next);
-  }, [draft, parse, value, format, onCommit]);
+  }, [draft, parse, value, format, onCommit, min, max]);
 
   // Navigating away unmounts the row with the keyboard still up; commit what
   // was typed. Synced in an effect so no ref is written during render.

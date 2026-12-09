@@ -1118,6 +1118,8 @@ function ActiveWorkoutFocusView({
                     }
                     completedSetIds={completedSetIds}
                     activeSetId={setEditorProps.activeSetId}
+                    setRenderKeys={setEditorProps.setRenderKeys}
+                    onActivateSet={setEditorProps.onActivateSet}
                     sessionId={sessionId}
                     verifiedSourcePresetId={verifiedSourcePresetId}
                     weightUnit={weightUnit}
