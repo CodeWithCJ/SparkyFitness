@@ -57,7 +57,11 @@ import type { AnchorRect } from './AnchoredMenu';
 import Icon from './Icon';
 import ProgressionHintBanner from './ProgressionHintBanner';
 import type { SupersetBorder } from './ActiveWorkoutRail';
-import type { SetInputField, SetRowAccessoryHandle } from './SetRowChrome';
+import type {
+  ActivateSetOptions,
+  SetInputField,
+  SetRowAccessoryHandle,
+} from './SetRowChrome';
 import { useExerciseStats } from '../hooks/useExerciseStats';
 import { useHeartRateZoneColor } from '../hooks/useHeartRateZoneColor';
 import type { GetImageSource } from '../hooks/useExerciseImageSource';
@@ -120,7 +124,11 @@ interface SetEditorProps {
   /** The screen's keyboard focus, shared with its sticky accessory bar. */
   focusedSetKey: string | null;
   focusedField: SetInputField;
-  onActivateSet: (setKey: string, field: Exclude<SetInputField, 'rpe'>) => void;
+  onActivateSet: (
+    setKey: string,
+    field: Exclude<SetInputField, 'rpe'>,
+    options?: ActivateSetOptions
+  ) => void;
   onRegisterAccessoryHandle: (
     key: string,
     handle: SetRowAccessoryHandle | null
@@ -1122,6 +1130,13 @@ function ActiveWorkoutFocusView({
                     }
                     completedSetIds={completedSetIds}
                     activeSetId={setEditorProps.activeSetId}
+                    setRenderKeys={setEditorProps.setRenderKeys}
+                    onActivateSet={setEditorProps.onActivateSet}
+                    focusedSetKey={setEditorProps.focusedSetKey}
+                    focusedField={setEditorProps.focusedField}
+                    onRegisterAccessoryHandle={
+                      setEditorProps.onRegisterAccessoryHandle
+                    }
                     sessionId={sessionId}
                     verifiedSourcePresetId={verifiedSourcePresetId}
                     weightUnit={weightUnit}

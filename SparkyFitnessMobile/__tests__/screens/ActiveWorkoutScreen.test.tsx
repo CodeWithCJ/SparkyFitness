@@ -232,6 +232,28 @@ jest.mock('../../src/components/ActiveWorkoutFocusView', () => {
                       />
                     )
                   )}
+                  {/* A superset page editor: reports its inputs (no RPE). */}
+                  <Pressable
+                    testID={`focus-superset-reps-${key}`}
+                    onPress={() => {
+                      registerHandle();
+                      onActivateSet?.(key, 'reps', {
+                        fields: ['weight', 'reps'],
+                      });
+                    }}
+                  />
+                  {(['weight', 'duration'] as const).map((field) => (
+                    <Pressable
+                      key={field}
+                      testID={`focus-hold-${field}-${key}`}
+                      onPress={() => {
+                        registerHandle();
+                        onActivateSet?.(key, field, {
+                          fields: ['weight', 'duration'],
+                        });
+                      }}
+                    />
+                  ))}
                   <Pressable
                     testID={`focus-rpe-${key}`}
                     onPress={() => {
@@ -825,6 +847,35 @@ describe('ActiveWorkoutScreen keyboard accessory bar', () => {
     expect(queryByText('Log')).toBeNull();
     fireEvent.press(getByText('Next Set'));
     expect(mockAccessoryHandles['101'].advance).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips RPE for an editor without it: Next Set on a finished superset row', () => {
+    const { getByTestId, getByText, queryByText } = renderScreen();
+    fireEvent.press(getByTestId('focus-superset-reps-101'));
+    expect(queryByText('Next')).toBeNull();
+    fireEvent.press(getByText('Next Set'));
+    expect(mockAccessoryHandles['101'].advance).toHaveBeenCalledTimes(1);
+  });
+
+  it("walks a reporting editor's own fields: weight to seconds, then Next Set", () => {
+    const { getByTestId, getByText, queryByText } = renderScreen();
+    fireEvent.press(getByTestId('focus-hold-weight-101'));
+    expect(queryByText('Next Set')).toBeNull();
+    fireEvent.press(getByText('Next'));
+    expect(mockAccessoryHandles['101'].focusField).toHaveBeenCalledWith(
+      'duration'
+    );
+    fireEvent.press(getByTestId('focus-hold-duration-101'));
+    expect(queryByText('Next')).toBeNull();
+    expect(getByText('Next Set')).toBeTruthy();
+  });
+
+  it('offers Log, not Next to RPE, on an unlogged superset set', () => {
+    const { getByTestId, getByText, queryByText } = renderScreen();
+    fireEvent.press(getByTestId('focus-superset-reps-102'));
+    expect(queryByText('Next')).toBeNull();
+    fireEvent.press(getByText('Log'));
+    expect(mockAccessoryHandles['102'].log).toHaveBeenCalledTimes(1);
   });
 
   it("keeps Log (and no Next Set) on an uncompleted set's last field", () => {

@@ -36,6 +36,7 @@ import {
   StickySetInputAccessoryBar,
   useDeactivateOnKeyboardDismiss,
   type SetAccessoryAction,
+  type ActivateSetOptions,
   type SetInputField,
 } from '../components/SetRowChrome';
 import { MetricColumnMenu } from '../components/WorkoutMenus';
@@ -244,6 +245,12 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     setFocusedSetKeyState(key);
   }, []);
   const [focusedField, setFocusedField] = useState<SetInputField>('weight');
+  // The inputs the focused editor shows, in order, when it reports them (a
+  // superset page's has no RPE): Next walks them and never offers a field
+  // the editor cannot focus.
+  const [focusedFields, setFocusedFields] = useState<
+    readonly SetInputField[] | null
+  >(null);
 
   // While a set is being edited the autosave holds the server's replies back
   // from the keyboard (see useActiveWorkoutAutosave).
@@ -551,8 +558,13 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   );
 
   const handleActivateSet = useCallback(
-    (setKey: string, field: Exclude<SetInputField, 'rpe'>) => {
+    (
+      setKey: string,
+      field: Exclude<SetInputField, 'rpe'>,
+      options?: ActivateSetOptions
+    ) => {
       setFocusedField(field);
+      setFocusedFields(options?.fields ?? null);
       setFocusedSetKey(setKey);
     },
     [setFocusedSetKey]
@@ -560,6 +572,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   const handleActivateRpe = useCallback(
     (setKey: string) => {
       setFocusedField('rpe');
+      setFocusedFields(null);
       setFocusedSetKey(setKey);
     },
     [setFocusedSetKey]
@@ -697,7 +710,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     const focusedIsDurationDistance =
       resolveSnapshotModality(focusedExercise?.exercise_snapshot) ===
       'duration_distance';
-    const nextField = focusedEntryIsCardioForm
+    const computedNextField = focusedEntryIsCardioForm
       ? focusedField === 'duration'
         ? ('distance' as const)
         : null
@@ -711,6 +724,15 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
               metricColumn === 'rpe'
             ? ('rpe' as const)
             : null;
+    // An editor that reports its inputs walks them in its own order (a
+    // weighted hold: weight -> seconds); otherwise the modality's walk.
+    const reportedIndex = focusedFields?.indexOf(focusedField) ?? -1;
+    const nextField =
+      focusedFields == null
+        ? computedNextField
+        : reportedIndex >= 0
+          ? (focusedFields[reportedIndex + 1] ?? null)
+          : null;
     const focusedSetCompleted = completedSetIds[focusedSetId] != null;
     const showCalculator =
       focusedField === 'weight' &&
@@ -774,6 +796,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   }, [
     focusedSetKey,
     focusedField,
+    focusedFields,
     session,
     setRenderKeys,
     completedSetIds,
