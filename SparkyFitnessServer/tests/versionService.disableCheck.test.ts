@@ -95,8 +95,11 @@ describe('versionService - enable_version_check admin setting', () => {
         throw new Error('offline');
       }) as never);
 
-      await expect(fresh.getLatestGitHubRelease()).rejects.toThrow();
+      // The first failure already answers with the local version, not an error.
+      const first = await fresh.getLatestGitHubRelease();
+      expect(first.isNewVersionAvailable).toBe(false);
       const calls = vi.mocked(axios.get).mock.calls.length;
+      expect(calls).toBe(1);
 
       const second = await fresh.getLatestGitHubRelease();
       expect(vi.mocked(axios.get).mock.calls.length).toBe(calls);

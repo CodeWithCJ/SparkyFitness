@@ -177,11 +177,12 @@ async function getLatestGitHubRelease(
       log(
         'error',
         'Failed direct fallback fetch for GitHub release:',
-        actualError
+        fetchError ?? actualError
       );
       failureExpiry = now + CACHE_DURATION_MS;
-      // Throw the original Axios error to be handled by the outer catch
-      throw fetchError || actualError;
+      // Same answer as a remembered failure, so the first request after
+      // GitHub becomes unreachable is not an error either.
+      return localVersionFallback(currentVersion);
     }
   }
 
