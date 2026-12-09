@@ -32,7 +32,9 @@ import {
   useLiveWorkoutEnergyStore,
 } from '../stores/liveHeartRateStore';
 import {
+  buildVerifiedServerSetIdMapFromSent,
   clearWatchSaveConflictState,
+  collectSwappedEntryIds,
   recordWatchSaveConflict,
   runSerializedActiveWorkoutSave,
   saveActiveWorkoutSession,
@@ -7260,30 +7262,73 @@ export function useWatchWorkoutBridge(
                 syncExerciseSessionInCache(queryClient, savedSession);
                 const postApply = useActiveWorkoutStore.getState();
                 if (isSameLiveRun(postApply)) {
+                  const runKey = activeWorkoutRunKey(postApply);
                   if (postApply.hasUnsavedChanges) {
                     // The wearer logged another edit while the guarded save was
-                    // in flight: advance the local base revision and pin
-                    // `offlineBaseRevision` to the confirmed revision before
-                    // releasing `saveQueue` so the next autosave stays
-                    // revision-guarded (preserving conflict review if another
-                    // client writes in between), carry it into the retry, and
-                    // return `'retryable'` instead of stamping with edits left.
-                    if (validSavedRev != null) {
+                    // in flight: adopt any verified returned server set IDs
+                    // (even when a set-count change made `applyServerSession`
+                    // skip grafting) together with advancing `offlineBaseRevision`
+                    // and `acknowledgedServerRevision` before releasing
+                    // `saveQueue`, keeping newly added sets temporary and
+                    // preserving conflict review if another client writes next.
+                    const returnedSetIdMap =
+                      buildVerifiedServerSetIdMapFromSent(
+                        savedSession,
+                        sentEntryIds,
+                        sentSetIds
+                      );
+                    const swappedEntryIds =
+                      returnedSetIdMap.size > 0
+                        ? collectSwappedEntryIds(
+                            postApply.session,
+                            savedSession,
+                            postApply.exerciseSwapGenerations,
+                            sentEntrySwapGenerations
+                          )
+                        : undefined;
+                    if (
+                      typeof postApply.adoptVerifiedServerSetIds === 'function'
+                    ) {
+                      postApply.adoptVerifiedServerSetIds(
+                        payload.sessionId,
+                        runKey,
+                        returnedSetIdMap,
+                        {
+                          ...(validSavedRev != null
+                            ? {
+                                nextOfflineBaseRevision: validSavedRev,
+                                nextAcknowledgedServerRevision: validSavedRev,
+                              }
+                            : {}),
+                          nextWatchSaveConflictBaseRevision: null,
+                          clearPendingAutosaveAttempts: true,
+                          ...(swappedEntryIds && swappedEntryIds.size > 0
+                            ? { swappedEntryIds }
+                            : {}),
+                        }
+                      );
+                    } else if (validSavedRev != null) {
                       useActiveWorkoutStore.setState({
-                        ...(postApply.session != null
-                          ? {
-                              session: {
-                                ...postApply.session,
-                                revision: validSavedRev,
-                              },
-                            }
-                          : {}),
                         offlineBaseRevision: validSavedRev,
                         acknowledgedServerRevision:
                           postApply.acknowledgedServerRevision != null &&
                           postApply.acknowledgedServerRevision > validSavedRev
                             ? postApply.acknowledgedServerRevision
                             : validSavedRev,
+                      });
+                    }
+                    const latestPostAdopt = useActiveWorkoutStore.getState();
+                    if (
+                      validSavedRev != null &&
+                      isSameLiveRun(latestPostAdopt) &&
+                      latestPostAdopt.session != null &&
+                      Number(latestPostAdopt.session.revision) !== validSavedRev
+                    ) {
+                      useActiveWorkoutStore.setState({
+                        session: {
+                          ...latestPostAdopt.session,
+                          revision: validSavedRev,
+                        },
                       });
                     }
                     if (

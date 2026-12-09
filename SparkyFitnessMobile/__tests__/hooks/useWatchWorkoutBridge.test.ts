@@ -11,6 +11,7 @@ import type { Exercise } from '../../src/types/exercise';
 import { useWatchWorkoutBridge } from '../../src/hooks/useWatchWorkoutBridge';
 import { invalidateExerciseCache } from '../../src/hooks/invalidateExerciseCache';
 import { queryClient } from '../../src/hooks/queryClient';
+import * as activeWorkoutAutosave from '../../src/hooks/useActiveWorkoutAutosave';
 import {
   runSerializedActiveWorkoutSave,
   saveActiveWorkoutSession,
@@ -13988,14 +13989,20 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     };
 
     let releaseGuardedPut!: (value: PresetSessionResponse) => void;
+    let guardedPutReleased = false;
+    const guardedPutDeferred = new Promise<PresetSessionResponse>((resolve) => {
+      releaseGuardedPut = (value) => {
+        if (!guardedPutReleased) {
+          guardedPutReleased = true;
+          resolve(value);
+        }
+      };
+    });
     let guardedPutStarted = false;
-    mockUpdateWorkout.mockImplementationOnce(
-      () =>
-        new Promise<PresetSessionResponse>((resolve) => {
-          guardedPutStarted = true;
-          releaseGuardedPut = resolve;
-        })
-    );
+    mockUpdateWorkout.mockImplementationOnce(() => {
+      guardedPutStarted = true;
+      return guardedPutDeferred;
+    });
 
     const alertSpy = jest
       .spyOn(Alert, 'alert')
@@ -14053,6 +14060,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       expect(resolveLiveSetId(getStore(), '-1')).toBeNull();
       expect(getStore().setRenderKeys['301']).toBe('-1');
     } finally {
+      releaseGuardedPut(savedRev13WithSet301);
       view.unmount();
       alertSpy.mockRestore();
     }
@@ -14074,17 +14082,33 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     });
 
     let releaseQueueGate!: () => void;
+    let queueGateReleased = false;
+    const queueGateDeferred = new Promise<void>((resolve) => {
+      releaseQueueGate = () => {
+        if (!queueGateReleased) {
+          queueGateReleased = true;
+          resolve();
+        }
+      };
+    });
     let queueGateStarted = false;
-    const queueBlocker = runSerializedActiveWorkoutSave(
-      () =>
-        new Promise<void>((resolve) => {
-          queueGateStarted = true;
-          releaseQueueGate = resolve;
-        })
-    );
+    const queueBlocker = runSerializedActiveWorkoutSave(() => {
+      queueGateStarted = true;
+      return queueGateDeferred;
+    });
     await waitFor(() => {
       expect(queueGateStarted).toBe(true);
     });
+
+    let stopEnteredQueue = false;
+    const realRunSerializedSave =
+      activeWorkoutAutosave.runSerializedActiveWorkoutSave;
+    const queueSpy = jest
+      .spyOn(activeWorkoutAutosave, 'runSerializedActiveWorkoutSave')
+      .mockImplementation((work) => {
+        stopEnteredQueue = true;
+        return realRunSerializedSave(work);
+      });
 
     const alertSpy = jest
       .spyOn(Alert, 'alert')
@@ -14102,12 +14126,14 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
           ownerId: OWNER,
           allowDetachedSync: true,
         });
-        for (let i = 0; i < 12; i += 1) await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(stopEnteredQueue).toBe(true);
       });
       expect(mockUpdateWorkout).not.toHaveBeenCalled();
       expect(alertSpy).not.toHaveBeenCalled();
 
-      // User edits a set while the confirmed stop is waiting in saveQueue.
+      // User edits a set ONLY AFTER the stop has passed the initial clean check and entered saveQueue.
       act(() => {
         getStore().updateSetField('101', { weight: 95 });
       });
@@ -14117,7 +14143,6 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       await act(async () => {
         releaseQueueGate();
         await queueBlocker;
-        for (let i = 0; i < 12; i += 1) await Promise.resolve();
       });
 
       await waitFor(() => {
@@ -14127,6 +14152,9 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       expect(getStore().sessionId).toBe(sessionId);
       expect(getStore().hasUnsavedChanges).toBe(true);
     } finally {
+      releaseQueueGate();
+      await queueBlocker;
+      queueSpy.mockRestore();
       view.unmount();
       alertSpy.mockRestore();
     }
@@ -14156,15 +14184,21 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     };
 
     let releaseGuardedPut!: (value: PresetSessionResponse) => void;
+    let guardedPutReleased = false;
+    const guardedPutDeferred = new Promise<PresetSessionResponse>((resolve) => {
+      releaseGuardedPut = (value) => {
+        if (!guardedPutReleased) {
+          guardedPutReleased = true;
+          resolve(value);
+        }
+      };
+    });
     let guardedPutStarted = false;
     mockUpdateWorkout
-      .mockImplementationOnce(
-        () =>
-          new Promise<PresetSessionResponse>((resolve) => {
-            guardedPutStarted = true;
-            releaseGuardedPut = resolve;
-          })
-      )
+      .mockImplementationOnce(() => {
+        guardedPutStarted = true;
+        return guardedPutDeferred;
+      })
       .mockRejectedValueOnce(
         new ApiError('Conflict', 409, 'revision mismatch')
       );
@@ -14227,6 +14261,127 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       expect(getStore().hasUnsavedChanges).toBe(true);
       expect(getStore().session!.exercises[0]!.sets[0]!.weight).toBe(105);
     } finally {
+      releaseGuardedPut(savedRev13);
+      view.unmount();
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('adopts verified returned set IDs alongside advancing offlineBaseRevision when a mid-PUT added set causes applyServerSession to skip grafting', async () => {
+    const sessionId = 'live-guarded-save-adopts-ids-on-count-change';
+    const rev12Local = makeSession({
+      id: sessionId,
+      revision: 12,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(rev12Local);
+      getStore().addSetToExercise('ex-uuid-1');
+      getStore().updateSetField('-1', { reps: 10, weight: 80 });
+      useActiveWorkoutStore.setState({ offlineBaseRevision: null });
+    });
+
+    const savedRev13WithSet301: PresetSessionResponse = {
+      ...getStore().session!,
+      revision: 13,
+      exercises: getStore().session!.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+      })),
+    };
+    const savedRev14WithSet302: PresetSessionResponse = {
+      ...savedRev13WithSet301,
+      revision: 14,
+      exercises: savedRev13WithSet301.exercises.map((ex) => ({
+        ...ex,
+        sets: [
+          ...ex.sets,
+          {
+            ...ex.sets[0]!,
+            id: 302,
+            set_number: 3,
+            reps: 12,
+            weight: 85,
+          },
+        ],
+      })),
+    };
+
+    let releaseGuardedPut!: (value: PresetSessionResponse) => void;
+    let guardedPutReleased = false;
+    const guardedPutDeferred = new Promise<PresetSessionResponse>((resolve) => {
+      releaseGuardedPut = (value) => {
+        if (!guardedPutReleased) {
+          guardedPutReleased = true;
+          resolve(value);
+        }
+      };
+    });
+    let guardedPutStarted = false;
+    mockUpdateWorkout
+      .mockImplementationOnce(() => {
+        guardedPutStarted = true;
+        return guardedPutDeferred;
+      })
+      .mockResolvedValueOnce(savedRev14WithSet302);
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-adopts-ids-on-count-change',
+          sessionId,
+          finishedAt: '2026-12-09T09:00:00.000Z',
+          expectedRevision: 12,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      const finishBtn = alertSpy.mock.calls[0][2]?.find(
+        (b) => b.text === 'Finish Workout'
+      );
+      expect(finishBtn?.onPress).toBeDefined();
+
+      act(() => {
+        finishBtn?.onPress?.();
+      });
+      await waitFor(() => {
+        expect(guardedPutStarted).toBe(true);
+      });
+
+      // Add another set mid-PUT so set count changes (2 -> 3) and applyServerSession skips grafting.
+      act(() => {
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-2', { reps: 12, weight: 85 });
+      });
+
+      const queuedAutosave = saveActiveWorkoutSession(queryClient);
+
+      await act(async () => {
+        releaseGuardedPut(savedRev13WithSet301);
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      await expect(queuedAutosave).resolves.toBe('saved');
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      const secondPutBody = mockUpdateWorkout.mock.calls[1]![1];
+      expect(secondPutBody).toMatchObject({ revision: 13 });
+      // Surviving set -1 must carry adopted server id 301 while newly added set -2 omits id.
+      expect(secondPutBody.exercises![0]!.sets![0]!.id).toBe(101);
+      expect(secondPutBody.exercises![0]!.sets![1]!.id).toBe(301);
+      expect(secondPutBody.exercises![0]!.sets![2]!.id).toBeUndefined();
+      expect(getStore().adoptedTempSetIds['-1']).toBe('301');
+      expect(getStore().setRenderKeys['301']).toBe('-1');
+    } finally {
+      releaseGuardedPut(savedRev13WithSet301);
       view.unmount();
       alertSpy.mockRestore();
     }

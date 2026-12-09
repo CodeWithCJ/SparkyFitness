@@ -2082,16 +2082,30 @@ function stampAutosaveMutationReceiptDetailData(
 ): unknown {
   if (
     providerName !== AUTOSAVE_MUTATION_RECEIPT_PROVIDER ||
-    detailType !== AUTOSAVE_MUTATION_RECEIPT_DETAIL_TYPE ||
-    detailData === null ||
-    detailData === undefined ||
-    typeof detailData !== 'object' ||
-    Array.isArray(detailData)
+    detailType !== AUTOSAVE_MUTATION_RECEIPT_DETAIL_TYPE
   ) {
     return detailData;
   }
+  let normalizedDetailData = detailData;
+  if (typeof normalizedDetailData === 'string') {
+    try {
+      normalizedDetailData = JSON.parse(normalizedDetailData);
+    } catch {
+      return detailData;
+    }
+  }
+  if (
+    normalizedDetailData === null ||
+    normalizedDetailData === undefined ||
+    typeof normalizedDetailData !== 'object' ||
+    Array.isArray(normalizedDetailData)
+  ) {
+    // Return the original input unchanged (never a partially unwrapped string)
+    // so double-encoded JSON strings cannot be parsed a second time downstream.
+    return detailData;
+  }
   const sanitized: Record<string, unknown> = {
-    ...(detailData as Record<string, unknown>),
+    ...(normalizedDetailData as Record<string, unknown>),
   };
   delete sanitized.committed_revision;
   const parsedRevision =

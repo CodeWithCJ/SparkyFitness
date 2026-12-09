@@ -2293,7 +2293,7 @@ describe('useActiveWorkoutAutosave', () => {
       expect(getStore().offlineBaseRevision).toBe(8);
     });
 
-    it('atomically persists returned server set IDs for ordinary guarded saves while editor adoption is held', async () => {
+    it('atomically persists returned server set IDs and advances offlineBaseRevision for ordinary guarded saves while editor adoption is held', async () => {
       act(() => {
         getStore().startWorkout({ ...makeSession(), revision: 8 });
         getStore().addSetToExercise('ex-uuid-1');
@@ -2330,16 +2330,23 @@ describe('useActiveWorkoutAutosave', () => {
         ).resolves.toBe('saved');
         await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
 
-        // Guard cleared atomically WITH set ID 301 persisted (never clearing guard while -1 remains).
-        const firstClearedGuardSnapshot = writtenSnapshots.find((snap) =>
-          snap.includes('"offlineBaseRevision":null')
+        // Guard advances to rev 9 atomically WITH set ID 301 persisted (never advancing guard while -1 remains).
+        const firstAdvancedGuardSnapshot = writtenSnapshots.find((snap) =>
+          snap.includes('"offlineBaseRevision":9')
         );
-        expect(firstClearedGuardSnapshot).toBeDefined();
-        expect(firstClearedGuardSnapshot).toContain('"id":301');
-        expect(firstClearedGuardSnapshot).not.toContain('"id":-1');
+        expect(firstAdvancedGuardSnapshot).toBeDefined();
+        expect(firstAdvancedGuardSnapshot).toContain('"id":301');
+        expect(firstAdvancedGuardSnapshot).not.toContain('"id":-1');
         expect(getStore().session!.exercises[0]!.sets[2]!.id).toBe(301);
         expect(getStore().session!.exercises[0]!.sets[2]!.weight).toBe(75);
+        expect(getStore().offlineBaseRevision).toBe(9);
         expect(getStore().pendingAutosaveAttempts).toEqual([]);
+
+        // Once the editor releases and adoption runs cleanly, offlineBaseRevision clears to null.
+        await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+          'clean'
+        );
+        expect(getStore().offlineBaseRevision).toBeNull();
       } finally {
         if (previousSetItem) {
           setItemMock.mockImplementation(previousSetItem);
@@ -2347,7 +2354,7 @@ describe('useActiveWorkoutAutosave', () => {
       }
     });
 
-    it('adopts verified server IDs onto surviving temp sets before clearing guarded recovery when set-list shape changes mid-PUT', async () => {
+    it('adopts verified server IDs onto surviving temp sets atomically with advancing offlineBaseRevision when set-list shape changes mid-PUT', async () => {
       act(() => {
         getStore().startWorkout({ ...makeSession(), revision: 8 });
         getStore().addSetToExercise('ex-uuid-1');
@@ -2366,12 +2373,16 @@ describe('useActiveWorkoutAutosave', () => {
       };
 
       let releasePut!: (s: PresetSessionResponse) => void;
-      mockUpdateWorkout.mockImplementationOnce(
-        () =>
-          new Promise<PresetSessionResponse>((resolve) => {
-            releasePut = resolve;
-          })
-      );
+      let putReleased = false;
+      const putDeferred = new Promise<PresetSessionResponse>((resolve) => {
+        releasePut = (s) => {
+          if (!putReleased) {
+            putReleased = true;
+            resolve(s);
+          }
+        };
+      });
+      mockUpdateWorkout.mockImplementationOnce(() => putDeferred);
 
       const setItemMock = AsyncStorage.setItem as jest.Mock;
       const previousSetItem = setItemMock.getMockImplementation();
@@ -2389,7 +2400,7 @@ describe('useActiveWorkoutAutosave', () => {
         expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
 
         // Delete set 101 mid-PUT so applyServerSession skips grafting due to set-list shape change,
-        // while temp set -1 survives and must still receive server ID 301 atomically with guard clear.
+        // while temp set -1 survives and must receive server ID 301 atomically with guard advance to rev 9.
         act(() => {
           getStore().deleteSet('101');
         });
@@ -2401,18 +2412,19 @@ describe('useActiveWorkoutAutosave', () => {
         await expect(savePromise).resolves.toBe('saved');
         await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
 
-        const firstClearedGuardSnapshot = writtenSnapshots.find((snap) =>
-          snap.includes('"offlineBaseRevision":null')
+        const firstAdvancedGuardSnapshot = writtenSnapshots.find((snap) =>
+          snap.includes('"offlineBaseRevision":9')
         );
-        expect(firstClearedGuardSnapshot).toBeDefined();
-        expect(firstClearedGuardSnapshot).toContain('"id":301');
-        expect(firstClearedGuardSnapshot).not.toContain('"id":-1');
+        expect(firstAdvancedGuardSnapshot).toBeDefined();
+        expect(firstAdvancedGuardSnapshot).toContain('"id":301');
+        expect(firstAdvancedGuardSnapshot).not.toContain('"id":-1');
         expect(getStore().session!.exercises[0]!.sets.map((s) => s.id)).toEqual(
           [102, 301]
         );
-        expect(getStore().offlineBaseRevision).toBeNull();
+        expect(getStore().offlineBaseRevision).toBe(9);
         expect(getStore().pendingAutosaveAttempts).toEqual([]);
       } finally {
+        releasePut(serverRev9WithSet301);
         if (previousSetItem) {
           setItemMock.mockImplementation(previousSetItem);
         }
@@ -3169,6 +3181,102 @@ describe('useActiveWorkoutAutosave', () => {
       // Only the timed-out guarded PUT + the 409 guarded PUT — no retry PUT at rev 10.
       expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
       expect(getStore().offlineBaseRevision).toBe(8);
+    });
+
+    it('keeps offlineBaseRevision advancing on dirty guarded autosaves without a post-stamp marker and clears only when clean', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 13 });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { reps: 8, weight: 70 });
+        useActiveWorkoutStore.setState({
+          offlineBaseRevision: 13,
+          pendingWatchPostStampFinish: null,
+        });
+      });
+
+      const savedRev14WithSet301: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 14,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+        })),
+      };
+
+      let resolveFirstPutStarted!: () => void;
+      const firstPutStartedDeferred = new Promise<void>((resolve) => {
+        resolveFirstPutStarted = resolve;
+      });
+      let releaseFirstPut!: (value: PresetSessionResponse) => void;
+      let firstPutReleased = false;
+      const firstPutDeferred = new Promise<PresetSessionResponse>((resolve) => {
+        releaseFirstPut = (value) => {
+          if (!firstPutReleased) {
+            firstPutReleased = true;
+            resolve(value);
+          }
+        };
+      });
+      mockUpdateWorkout.mockImplementationOnce(() => {
+        resolveFirstPutStarted();
+        return firstPutDeferred;
+      });
+
+      try {
+        const firstSavePromise = saveActiveWorkoutSession(queryClient);
+        await firstPutStartedDeferred;
+        expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
+          revision: 13,
+        });
+
+        // User adds another set mid-PUT (forcing set-count change & leaving store dirty).
+        act(() => {
+          getStore().addSetToExercise('ex-uuid-1');
+          getStore().updateSetField('-2', { reps: 10, weight: 75 });
+        });
+
+        releaseFirstPut(savedRev14WithSet301);
+        await expect(firstSavePromise).resolves.toBe('saved');
+
+        // Confirmed rev 14 stays pinned while dirty, and set -1 adopted 301 while -2 stayed temporary.
+        expect(getStore().hasUnsavedChanges).toBe(true);
+        expect(getStore().offlineBaseRevision).toBe(14);
+        expect(getStore().acknowledgedServerRevision).toBe(14);
+        expect(getStore().session!.exercises[0]!.sets[2]!.id).toBe(301);
+        expect(getStore().session!.exercises[0]!.sets[3]!.id).toBe(-2);
+
+        // If another client renamed the workout at rev 15, the next autosave stays guarded at rev 14.
+        mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+        await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+          'failed'
+        );
+        expect(mockUpdateWorkout.mock.calls[1]![1]).toMatchObject({
+          revision: 14,
+        });
+        expect(getStore().offlineBaseRevision).toBe(14);
+
+        // Once a guarded save completes cleanly, offlineBaseRevision clears to null.
+        const savedRev15Clean: PresetSessionResponse = {
+          ...getStore().session!,
+          revision: 15,
+          exercises: getStore().session!.exercises.map((ex) => ({
+            ...ex,
+            sets: ex.sets.map((s) => (s.id === -2 ? { ...s, id: 302 } : s)),
+          })),
+        };
+        mockUpdateWorkout.mockResolvedValueOnce(savedRev15Clean);
+        await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+          'saved'
+        );
+        expect(mockUpdateWorkout.mock.calls[2]![1]).toMatchObject({
+          revision: 14,
+        });
+        expect(getStore().hasUnsavedChanges).toBe(false);
+        expect(getStore().offlineBaseRevision).toBeNull();
+        expect(getStore().acknowledgedServerRevision).toBe(15);
+      } finally {
+        releaseFirstPut(savedRev14WithSet301);
+      }
     });
   });
 });

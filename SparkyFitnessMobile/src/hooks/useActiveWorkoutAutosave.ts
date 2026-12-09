@@ -545,7 +545,7 @@ function serverSessionStrictlyMatchesAttempt(
   });
 }
 
-function buildVerifiedServerSetIdMapFromSent(
+export function buildVerifiedServerSetIdMapFromSent(
   serverCopy: PresetSessionResponse,
   sentEntryIds: readonly string[],
   sentSetIds: readonly (readonly string[])[]
@@ -592,7 +592,7 @@ function buildVerifiedServerSetIdMap(
   );
 }
 
-function collectSwappedEntryIds(
+export function collectSwappedEntryIds(
   localSession: PresetSessionResponse | null | undefined,
   serverSession: PresetSessionResponse,
   localSwapGenerations?: Readonly<Record<string, number>>,
@@ -1267,7 +1267,9 @@ async function saveNow(
       const hasPendingPostStampFinish =
         hasMatchingPendingPostStampFinish(postApplyState);
       const keepGuardPinned =
-        hasPendingPostStampFinish &&
+        (hasPendingPostStampFinish ||
+          inFlightWasGuardedPut ||
+          postApplyState.offlineBaseRevision != null) &&
         (!adopted || postApplyState.hasUnsavedChanges);
       const hasGuardedRecoveryState =
         postApplyState.offlineBaseRevision != null ||

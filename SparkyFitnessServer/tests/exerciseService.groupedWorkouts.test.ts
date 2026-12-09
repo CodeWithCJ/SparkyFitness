@@ -2246,6 +2246,103 @@ describe('exerciseService grouped workouts', () => {
       );
     });
 
+    it('normalizes JSON-string autosave receipts before stamping committed_revision and preserves unrelated string payloads', async () => {
+      const rev10Session = {
+        ...existingSession,
+        revision: 10,
+      };
+      (getGroupedExerciseSessionByIdWithClient as unknown as Mock)
+        .mockReset()
+        .mockResolvedValueOnce({ ...existingSession, revision: 9 })
+        .mockResolvedValueOnce(rev10Session);
+      // @ts-expect-error TS(2339): mockResolvedValue on mocked fn
+      exercisePresetEntryRepository.updateExercisePresetEntryWithClient.mockResolvedValue(
+        { id: 'preset-entry-1', revision: 10 }
+      );
+      (
+        activityDetailsRepository._createActivityDetailWithClient as unknown as Mock
+      ).mockClear();
+
+      const doubleEncodedReceipt = JSON.stringify(
+        JSON.stringify({
+          mutation_id: 'put-dbl',
+          base_revision: 8,
+          committed_revision: 999,
+        })
+      );
+      const unrelatedStringPayload = JSON.stringify({ rounds_completed: 7 });
+
+      await exerciseService.updateGroupedWorkoutSession(
+        'user-1',
+        'actor-1',
+        'preset-entry-1',
+        {
+          activity_details: [
+            {
+              provider_name: 'SparkyFitnessMobile',
+              detail_type: 'autosave_mutation_receipt_raw_data',
+              detail_data: JSON.stringify({
+                mutation_id: 'put-str',
+                base_revision: 8,
+                committed_revision: 999,
+              }),
+            },
+            {
+              provider_name: 'SparkyFitnessMobile',
+              detail_type: 'autosave_mutation_receipt_raw_data',
+              detail_data: doubleEncodedReceipt,
+            },
+            {
+              provider_name: 'SparkyFitness',
+              detail_type: 'wod_score',
+              detail_data: unrelatedStringPayload,
+            },
+          ],
+        }
+      );
+
+      expect(
+        activityDetailsRepository._createActivityDetailWithClient
+      ).toHaveBeenCalledTimes(3);
+      expect(
+        activityDetailsRepository._createActivityDetailWithClient
+      ).toHaveBeenNthCalledWith(
+        1,
+        client,
+        expect.objectContaining({
+          provider_name: 'SparkyFitnessMobile',
+          detail_type: 'autosave_mutation_receipt_raw_data',
+          detail_data: {
+            mutation_id: 'put-str',
+            base_revision: 8,
+            committed_revision: 10,
+          },
+        })
+      );
+      expect(
+        activityDetailsRepository._createActivityDetailWithClient
+      ).toHaveBeenNthCalledWith(
+        2,
+        client,
+        expect.objectContaining({
+          provider_name: 'SparkyFitnessMobile',
+          detail_type: 'autosave_mutation_receipt_raw_data',
+          detail_data: doubleEncodedReceipt,
+        })
+      );
+      expect(
+        activityDetailsRepository._createActivityDetailWithClient
+      ).toHaveBeenNthCalledWith(
+        3,
+        client,
+        expect.objectContaining({
+          provider_name: 'SparkyFitness',
+          detail_type: 'wod_score',
+          detail_data: unrelatedStringPayload,
+        })
+      );
+    });
+
     it('strips client-supplied committed_revision when updated preset entry has no revision', async () => {
       (getGroupedExerciseSessionByIdWithClient as unknown as Mock)
         .mockReset()
