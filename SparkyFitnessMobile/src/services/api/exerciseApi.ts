@@ -721,18 +721,23 @@ export const setExerciseEntryForm = async (
 };
 
 export const getWorkout = async (
-  id: string
+  id: string,
+  /** Pins a background read to the server config validated by the caller. */
+  serverConfig?: ServerConfig
 ): Promise<PresetSessionResponse> => {
   return apiFetch<PresetSessionResponse>({
     endpoint: `/api/exercise-preset-entries/${id}`,
     serviceName: 'Exercise API',
     operation: 'get workout',
+    serverConfig,
   });
 };
 
 export const updateWorkout = async (
   id: string,
-  payload: UpdatePresetSessionRequest
+  payload: UpdatePresetSessionRequest,
+  /** Pins a background write to the server config validated by the caller. */
+  serverConfig?: ServerConfig
 ): Promise<PresetSessionResponse> => {
   return apiFetch<PresetSessionResponse>({
     endpoint: `/api/exercise-preset-entries/${id}`,
@@ -740,15 +745,33 @@ export const updateWorkout = async (
     operation: 'update workout',
     method: 'PUT',
     body: payload,
+    serverConfig,
   });
 };
 
-export const deleteWorkout = async (id: string): Promise<void> => {
+export const deleteWorkout = async (
+  id: string,
+  options?: {
+    expectedRevision?: number;
+    onlyIfUnfinished?: boolean;
+    /** Pins a background delete to the server config validated by the caller. */
+    serverConfig?: ServerConfig;
+  }
+): Promise<void> => {
+  const params = new URLSearchParams();
+  if (options?.expectedRevision != null) {
+    params.set('expected_revision', String(options.expectedRevision));
+  }
+  if (options?.onlyIfUnfinished === true) {
+    params.set('only_if_unfinished', 'true');
+  }
+  const query = params.toString();
   return apiFetch<void>({
-    endpoint: `/api/exercise-preset-entries/${id}`,
+    endpoint: `/api/exercise-preset-entries/${id}${query ? `?${query}` : ''}`,
     serviceName: 'Exercise API',
     operation: 'delete workout',
     method: 'DELETE',
+    serverConfig: options?.serverConfig,
   });
 };
 

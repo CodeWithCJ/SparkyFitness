@@ -474,6 +474,24 @@ describe('exercisePresetEntryRoutes', () => {
       '99999999-9999-4999-8999-999999999999'
     );
   });
+
+  it('forwards conditional delete preconditions and returns 409 on conflict', async () => {
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    exercisePresetEntryRepository.deleteExercisePresetEntry.mockResolvedValue(
+      'conflict'
+    );
+    const response = await request(app).delete(
+      `/exercise-preset-entries/${groupedSessionFixture.id}?expected_revision=2&only_if_unfinished=true`
+    );
+    expect(response.statusCode).toBe(409);
+    expect(
+      exercisePresetEntryRepository.deleteExercisePresetEntry
+    ).toHaveBeenCalledWith(
+      groupedSessionFixture.id,
+      '99999999-9999-4999-8999-999999999999',
+      { expectedRevision: 2, onlyIfUnfinished: true }
+    );
+  });
 });
 
 const app = express();

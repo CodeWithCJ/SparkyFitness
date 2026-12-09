@@ -1958,8 +1958,13 @@ internal object WatchConnectivityHub {
     return File(dir, "pending.json")
   }
 
-  private fun purgeInboundQueueLocked(context: Context, retainOwnerId: String) {
-    val file = inboundQueueFile(context)
+  private fun directSyncNoticeFile(context: Context): File {
+    val dir = File(context.applicationContext.filesDir, "WatchInboundQueue")
+    if (!dir.exists()) dir.mkdirs()
+    return File(dir, "direct_sync_notices.json")
+  }
+
+  private fun purgeInboundQueueFileLocked(file: File, retainOwnerId: String) {
     if (!file.exists()) return
     val cleanRetain = retainOwnerId.trim()
     if (cleanRetain.isEmpty()) {
@@ -1989,15 +1994,12 @@ internal object WatchConnectivityHub {
       file.delete()
       return
     }
-    if (retained.length() == 0) {
-      file.delete()
-    } else {
-      try {
-        file.writeText(retained.toString(), Charsets.UTF_8)
-      } catch (_: Throwable) {
-        file.delete()
-      }
-    }
+    writeInboundQueueAtomicallyLocked(file, retained)
+  }
+
+  private fun purgeInboundQueueLocked(context: Context, retainOwnerId: String) {
+    purgeInboundQueueFileLocked(inboundQueueFile(context), retainOwnerId)
+    purgeInboundQueueFileLocked(directSyncNoticeFile(context), retainOwnerId)
   }
 
   private fun pruneExpiredForegroundFastStartsLocked(nowMs: Long = System.currentTimeMillis()) {
@@ -2323,22 +2325,71 @@ internal object WatchConnectivityHub {
     }
   }
 
+  private fun enqueueDirectSyncNoticeJson(context: Context, rawJson: String) {
+    synchronized(inboundLock) {
+      val file = directSyncNoticeFile(context)
+      val arr = if (file.exists()) {
+        try {
+          JSONArray(file.readText(Charsets.UTF_8))
+        } catch (_: Throwable) {
+          JSONArray()
+        }
+      } else {
+        JSONArray()
+      }
+      val incomingKey = try {
+        val obj = JSONObject(rawJson)
+        val domain = obj.optString("domain", "").trim()
+        val owner = obj.optString("ownerId", "").trim()
+        val entryDate = obj.optString("entryDate", "").trim()
+        val sessionId = obj.optString("sessionId", "").trim()
+        "$domain|$owner|$entryDate|$sessionId"
+      } catch (_: Throwable) {
+        null
+      }
+      val next = JSONArray()
+      for (i in 0 until arr.length()) {
+        val existingRaw = arr.optString(i, "")
+        if (existingRaw.isEmpty()) continue
+        if (incomingKey != null) {
+          val existingKey = try {
+            val obj = JSONObject(existingRaw)
+            "${obj.optString("domain", "").trim()}|${obj.optString("ownerId", "").trim()}|${obj.optString("entryDate", "").trim()}|${obj.optString("sessionId", "").trim()}"
+          } catch (_: Throwable) {
+            null
+          }
+          if (existingKey == incomingKey) continue
+        }
+        next.put(existingRaw)
+      }
+      next.put(rawJson)
+      val trimmed = JSONArray()
+      val start = (next.length() - 32).coerceAtLeast(0)
+      for (i in start until next.length()) {
+        trimmed.put(next.getString(i))
+      }
+      writeInboundQueueAtomicallyLocked(file, trimmed)
+    }
+  }
+
   fun flushQueuedInboundEvents(context: Context) {
     val appCtx = context.applicationContext
     scope.launch {
       delay(800L)
       if (activeModule == null) return@launch
       val items = synchronized(inboundLock) {
-        val file = inboundQueueFile(appCtx)
-        if (!file.exists()) return@synchronized emptyList<String>()
-        val list = try {
-          val arr = JSONArray(file.readText(Charsets.UTF_8))
-          (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotEmpty() } }
-        } catch (_: Throwable) {
-          emptyList()
+        val combined = mutableListOf<String>()
+        for (file in listOf(inboundQueueFile(appCtx), directSyncNoticeFile(appCtx))) {
+          if (!file.exists()) continue
+          try {
+            val arr = JSONArray(file.readText(Charsets.UTF_8))
+            for (i in 0 until arr.length()) {
+              arr.optString(i).takeIf { s -> s.isNotEmpty() }?.let { combined.add(it) }
+            }
+          } catch (_: Throwable) {}
+          file.delete()
         }
-        file.delete()
-        list
+        combined
       }
       for (raw in items) {
         handleIncomingJson(appCtx, raw)
@@ -5409,7 +5460,11 @@ internal object WatchConnectivityHub {
         if (fastId != null) event["fastId"] = fastId
         val sessionId = (payload["sessionId"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
         if (sessionId != null) event["sessionId"] = sessionId
-        mod?.emitEvent("onWatchServerSynced", event)
+        if (mod != null) {
+          mod.emitEvent("onWatchServerSynced", event)
+        } else if (domain == "workout" && rawJson != null) {
+          enqueueDirectSyncNoticeJson(context, rawJson)
+        }
       }
       "checkIn" -> {
         val payloadOwner = payload["ownerId"] as? String ?: ""
@@ -6071,6 +6126,25 @@ internal object WatchConnectivityHub {
         asDouble(payload["armedAt"])?.let { event["armedAt"] = it }
         (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }?.let { event["ownerId"] = it }
         if (payload["allowDetachedSync"] == true) event["allowDetachedSync"] = true
+        if (payload.containsKey("expectedRevision") && payload["expectedRevision"] != null) {
+          val rawRev = payload["expectedRevision"]
+          val exactRev: Int? = when (rawRev) {
+            is Int -> rawRev.takeIf { it > 0 }
+            is Long -> rawRev.takeIf { it in 1L..Int.MAX_VALUE.toLong() }?.toInt()
+            is Double -> rawRev.takeIf {
+              it.isFinite() && it >= 1.0 && it <= Int.MAX_VALUE.toDouble() && kotlin.math.floor(it) == it
+            }?.toInt()
+            is Float -> rawRev.toDouble().takeIf {
+              it.isFinite() && it >= 1.0 && it <= Int.MAX_VALUE.toDouble() && kotlin.math.floor(it) == it
+            }?.toInt()
+            else -> null
+          }
+          if (exactRev == null) {
+            Log.w(TAG, "Rejecting workoutDiscard with invalid expectedRevision: $rawRev")
+            return
+          }
+          event["expectedRevision"] = exactRev
+        }
         if (mod != null) {
           mod.emitEvent("onWorkoutDiscard", event)
         } else if (rawJson != null) {

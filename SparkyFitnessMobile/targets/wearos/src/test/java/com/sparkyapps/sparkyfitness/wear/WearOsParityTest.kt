@@ -7470,10 +7470,18 @@ class WearOsParityTest {
 
         WearDirectApiClient.clearDirectWorkoutRevisions()
         assertFalse(WearDirectApiClient.canDirectDeleteWorkoutSession("sess-del-1", 1, null))
+        assertTrue(WearDirectApiClient.canDirectDeleteWorkoutSession("sess-del-1", 2, null, payloadExpectedRevision = 2))
+        assertFalse(WearDirectApiClient.canDirectDeleteWorkoutSession("sess-del-1", 3, null, payloadExpectedRevision = 2))
         WearDirectApiClient.recordDirectWorkoutRevision("sess-del-1", 2)
+        val exportedRevs = WearDirectApiClient.exportDirectWorkoutRevisions()
+        assertEquals(2, exportedRevs["sess-del-1"])
         assertTrue(WearDirectApiClient.canDirectDeleteWorkoutSession("sess-del-1", 2, null))
         assertFalse(WearDirectApiClient.canDirectDeleteWorkoutSession("sess-del-1", 3, null))
         assertFalse(WearDirectApiClient.canDirectDeleteWorkoutSession("sess-del-1", 2, "2026-12-08T15:00:00.000Z"))
+        WearDirectApiClient.clearDirectWorkoutRevisions()
+        assertFalse(WearDirectApiClient.canDirectDeleteWorkoutSession("sess-del-1", 2, null))
+        WearDirectApiClient.restoreDirectWorkoutRevisions(exportedRevs)
+        assertTrue(WearDirectApiClient.canDirectDeleteWorkoutSession("sess-del-1", 2, null))
         WearDirectApiClient.clearDirectWorkoutRevisions()
 
         // 13. Duration backfill drops server-derived 0 kcal so server recalculates real calories

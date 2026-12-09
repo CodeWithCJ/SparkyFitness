@@ -985,6 +985,7 @@ sealed interface DirectWriteOutcome {
 
   data class Rejected(val statusCode: Int) : DirectWriteOutcome
   data object FallbackToPhone : DirectWriteOutcome
+  data object FallbackToPhoneUncertainWrite : DirectWriteOutcome
 }
 
 sealed interface PresetWorkoutDirectResult {
@@ -2852,6 +2853,21 @@ object WearDirectApiClient {
   // for each watch-started session so direct DELETE verifies no other device
   // has resumed or modified the session in between.
   private val lastKnownDirectRevisions = java.util.concurrent.ConcurrentHashMap<String, Int>()
+  internal var onDirectWorkoutRevisionsChanged: (() -> Unit)? = null
+
+  internal fun getDirectWorkoutRevision(sessionId: String): Int? =
+    if (sessionId.isBlank()) null else lastKnownDirectRevisions[sessionId]
+
+  internal fun exportDirectWorkoutRevisions(): Map<String, Int> =
+    HashMap(lastKnownDirectRevisions)
+
+  internal fun restoreDirectWorkoutRevisions(revisions: Map<String, Int>) {
+    for ((sessionId, rev) in revisions) {
+      if (sessionId.isNotBlank() && rev > 0) {
+        lastKnownDirectRevisions[sessionId] = rev
+      }
+    }
+  }
 
   internal fun recordDirectWorkoutRevision(sessionId: String, revision: Int) {
     if (sessionId.isBlank() || revision <= 0) return
@@ -2859,19 +2875,31 @@ object WearDirectApiClient {
       lastKnownDirectRevisions.clear()
     }
     lastKnownDirectRevisions[sessionId] = revision
+    onDirectWorkoutRevisionsChanged?.invoke()
+  }
+
+  internal fun removeDirectWorkoutRevision(sessionId: String) {
+    if (sessionId.isBlank()) return
+    if (lastKnownDirectRevisions.remove(sessionId) != null) {
+      onDirectWorkoutRevisionsChanged?.invoke()
+    }
   }
 
   internal fun clearDirectWorkoutRevisions() {
     lastKnownDirectRevisions.clear()
+    onDirectWorkoutRevisionsChanged?.invoke()
   }
 
   internal fun canDirectDeleteWorkoutSession(
     sessionId: String,
     serverRevision: Int?,
-    serverFinishedAt: String?
+    serverFinishedAt: String?,
+    payloadExpectedRevision: Int? = null
   ): Boolean {
     if (!serverFinishedAt.isNullOrBlank()) return false
-    val expected = lastKnownDirectRevisions[sessionId] ?: return false
+    val expected = lastKnownDirectRevisions[sessionId]
+      ?: payloadExpectedRevision?.takeIf { it > 0 }
+      ?: return false
     return serverRevision != null && serverRevision == expected
   }
 
@@ -3207,14 +3235,25 @@ object WearDirectApiClient {
       if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
         return DirectWriteOutcome.FallbackToPhone
       }
+      val prevKnownRev = lastKnownDirectRevisions[sessionId]
+      val fetchedRev = sessionObj.optIntOrNull("revision")?.takeIf { it > 0 }
       val putRes = request(creds, "PUT", "/api/exercise-preset-entries/$encodedId", updateBody)
       if (putRes.isSuccess) {
         val responseRev = runCatching {
           putRes.body?.takeIf { it.isNotBlank() }?.let { JSONObject(it).optIntOrNull("revision") }
         }.getOrNull()?.takeIf { it > 0 }
-        val nextRev = responseRev ?: sessionObj.optIntOrNull("revision")?.takeIf { it > 0 }?.plus(1)
-        if (nextRev != null) {
-          recordDirectWorkoutRevision(sessionId, nextRev)
+        val nextRev = responseRev ?: fetchedRev?.plus(1)
+        // Advance the direct-delete revision guard ONLY when this watch write
+        // started directly from the watch's previously known revision. If
+        // another device edited the session before our write (fetchedRev !=
+        // prevKnownRev), invalidate the watch-only chain so a queued discard
+        // cannot delete another device's edit.
+        if (prevKnownRev != null && fetchedRev != null && fetchedRev == prevKnownRev) {
+          if (nextRev != null) {
+            recordDirectWorkoutRevision(sessionId, nextRev)
+          }
+        } else if (prevKnownRev != null && fetchedRev != null && fetchedRev != prevKnownRev) {
+          removeDirectWorkoutRevision(sessionId)
         }
         return DirectWriteOutcome.Applied(
           syncedDomain = "workout",
@@ -3227,7 +3266,15 @@ object WearDirectApiClient {
       if (putRes.status == 409 && attempt == 0) {
         continue
       }
-      return DirectWriteOutcome.FallbackToPhone
+      // If the PUT was dispatched and failed with a lost response or transient
+      // server status, the server may already have committed the write. Signal
+      // uncertain write so callers retry completions safely with replay=true.
+      val uncertainWrite = putRes.status == 0 || putRes.status >= 500 || putRes.status == 408 || putRes.status == 429
+      return if (uncertainWrite) {
+        DirectWriteOutcome.FallbackToPhoneUncertainWrite
+      } else {
+        DirectWriteOutcome.FallbackToPhone
+      }
     }
     return DirectWriteOutcome.FallbackToPhone
   }
@@ -3241,7 +3288,8 @@ object WearDirectApiClient {
     val sessionId = payload.optString("sessionId", "").trim()
     val clientId = payload.optString("clientId", "").trim().takeIf { it.isNotEmpty() }
     val nowIso = ContextPayloadMapper.formatIso(System.currentTimeMillis())
-    val mutation = parseSetCompletedMutation(payload, replay = false, fallbackNowIso = nowIso)
+    val isReplay = payload.optBoolean("replay", false)
+    val mutation = parseSetCompletedMutation(payload, replay = isReplay, fallbackNowIso = nowIso)
       ?: return DirectWriteOutcome.FallbackToPhone
     return mutateWorkoutSessionDirect(
       context = context,
@@ -3335,10 +3383,21 @@ object WearDirectApiClient {
     if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
       return DirectWriteOutcome.FallbackToPhone
     }
+    val payloadExpectedRevision = payload.optIntOrNull("expectedRevision")?.takeIf { it > 0 }
+    val cachedRevision = lastKnownDirectRevisions[sessionId]
+    // Use cachedRevision when the watch-only revision chain is intact (each
+    // preceding watch write started from the previous watch-known revision). If
+    // an intervening edit from another device broke that chain, cachedRevision
+    // was cleared and we preserve payloadExpectedRevision so the foreign edit
+    // triggers a 409 rejection instead of being deleted.
+    val expectedRevision = cachedRevision ?: payloadExpectedRevision
+    if (expectedRevision != null && !payload.has("expectedRevision")) {
+      payload.put("expectedRevision", expectedRevision)
+    }
     val encodedId = Uri.encode(sessionId)
     val getRes = request(creds, "GET", "/api/exercise-preset-entries/$encodedId")
     if (getRes.status == 404) {
-      lastKnownDirectRevisions.remove(sessionId)
+      removeDirectWorkoutRevision(sessionId)
       return DirectWriteOutcome.Applied(
         syncedDomain = "workout",
         workoutSessionId = sessionId
@@ -3355,23 +3414,55 @@ object WearDirectApiClient {
     val entryDate = sessionObj.optStringOrNull("entry_date")?.trim()?.take(10)?.takeIf { it.isNotEmpty() }
     val serverRevision = sessionObj.optIntOrNull("revision")?.takeIf { it > 0 }
     val serverFinishedAt = sessionObj.optStringOrNull("finished_at")?.trim()?.takeIf { it.isNotEmpty() }
-    // Only delete directly when no other device has resumed, finished, or
-    // edited this session on the server; otherwise defer to the phone handler,
-    // which checks live store ownership and watchArmedAt.
-    if (!canDirectDeleteWorkoutSession(sessionId, serverRevision, serverFinishedAt)) {
+    // If another device already finished the session or saved a newer revision,
+    // reconcile the conflict here instead of forwarding an unguarded delete to
+    // the phone that could wipe the intervening edit.
+    if (
+      !serverFinishedAt.isNullOrBlank() ||
+      (expectedRevision != null && serverRevision != null && serverRevision != expectedRevision)
+    ) {
+      removeDirectWorkoutRevision(sessionId)
+      return DirectWriteOutcome.Rejected(statusCode = 409)
+    }
+    if (!canDirectDeleteWorkoutSession(sessionId, serverRevision, serverFinishedAt, expectedRevision)) {
       return DirectWriteOutcome.FallbackToPhone
     }
     if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
       return DirectWriteOutcome.FallbackToPhone
     }
-    val res = request(creds, "DELETE", "/api/exercise-preset-entries/$encodedId")
+    val guardedRevision = expectedRevision ?: serverRevision
+    val deletePath = if (guardedRevision != null) {
+      "/api/exercise-preset-entries/$encodedId?expected_revision=$guardedRevision&only_if_unfinished=true"
+    } else {
+      "/api/exercise-preset-entries/$encodedId?only_if_unfinished=true"
+    }
+    val res = request(creds, "DELETE", deletePath)
     if (res.isSuccess || res.status == 404) {
-      lastKnownDirectRevisions.remove(sessionId)
+      removeDirectWorkoutRevision(sessionId)
       return DirectWriteOutcome.Applied(
         syncedDomain = "workout",
         entryDate = entryDate,
         workoutSessionId = sessionId
       )
+    }
+    if (res.status == 409) {
+      // Server rejected our guarded DELETE because another device modified or
+      // finished the session under lock. Recheck credential admission before
+      // sending a conflict-reconciliation GET so signed-out/rotated credentials
+      // are never reused; only confirm Applied if the session is now 404.
+      removeDirectWorkoutRevision(sessionId)
+      if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+        return DirectWriteOutcome.Rejected(statusCode = 409)
+      }
+      val latestRes = request(creds, "GET", "/api/exercise-preset-entries/$encodedId")
+      if (latestRes.status == 404) {
+        return DirectWriteOutcome.Applied(
+          syncedDomain = "workout",
+          entryDate = entryDate,
+          workoutSessionId = sessionId
+        )
+      }
+      return DirectWriteOutcome.Rejected(statusCode = 409)
     }
     return DirectWriteOutcome.FallbackToPhone
   }

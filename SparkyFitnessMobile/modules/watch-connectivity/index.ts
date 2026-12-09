@@ -846,6 +846,8 @@ export interface WatchWorkoutDiscardPayload {
   armedAt?: number;
   ownerId?: string;
   allowDetachedSync?: boolean;
+  /** Last server revision known to the watch before discarding. */
+  expectedRevision?: number;
 }
 
 /**

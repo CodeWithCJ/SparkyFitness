@@ -12,6 +12,13 @@ const router = express.Router();
 const presetEntryIdParamSchema = z.object({
   id: z.string().uuid(),
 });
+const deletePresetEntryQuerySchema = z.object({
+  expected_revision: z.coerce.number().int().positive().optional(),
+  only_if_unfinished: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+});
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const isAuthenticated = (req: any, res: any, next: any) => {
   if (!req.userId) {
@@ -244,18 +251,46 @@ router.put('/:id', isAuthenticated, async (req, res, next) => {
  *   delete:
  *     summary: Delete a grouped workout session
  *     tags: [Fitness & Workouts]
- *     description: Deletes a grouped workout session and cascades to its child exercise entries.
+ *     description: >
+ *       Deletes a grouped workout session and cascades to its child exercise entries.
+ *       When neither optional guard parameter is supplied, deletion is unconditional.
+ *       Supply `expected_revision` and/or `only_if_unfinished=true` to perform an atomic
+ *       guarded delete that returns 409 Conflict if another device modified or finished
+ *       the session.
  *     security:
  *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: Grouped workout session ID.
+ *       - in: query
+ *         name: expected_revision
+ *         required: false
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *         description: Optional expected session revision; returns 409 if the current server revision differs.
+ *       - in: query
+ *         name: only_if_unfinished
+ *         required: false
+ *         schema:
+ *           type: boolean
+ *         description: When true, refuses deletion with 409 if the session already has a `finished_at` timestamp.
  *     responses:
  *       204:
  *         description: Grouped workout session deleted successfully.
  *       400:
- *         description: Invalid grouped workout ID.
+ *         description: Invalid grouped workout ID or invalid guarded-delete query parameters (`expected_revision` / `only_if_unfinished`).
  *       401:
  *         description: Unauthorized.
  *       404:
  *         description: Grouped workout session not found.
+ *       409:
+ *         description: Guarded delete refused because the workout session was modified or finished by another device.
  */
 router.delete('/:id', isAuthenticated, async (req, res, next) => {
   try {
@@ -267,12 +302,40 @@ router.delete('/:id', isAuthenticated, async (req, res, next) => {
         parsedParams.error
       );
     }
-    const deleted =
-      await exercisePresetEntryRepository.deleteExercisePresetEntry(
-        parsedParams.data.id,
-
-        req.userId
+    const parsedQuery = deletePresetEntryQuerySchema.safeParse(req.query ?? {});
+    if (!parsedQuery.success) {
+      return sendValidationError(
+        res,
+        'Invalid grouped workout delete query.',
+        parsedQuery.error
       );
+    }
+    const hasCondition =
+      parsedQuery.data.expected_revision !== undefined ||
+      parsedQuery.data.only_if_unfinished === true;
+    const deleted = hasCondition
+      ? await exercisePresetEntryRepository.deleteExercisePresetEntry(
+          parsedParams.data.id,
+          req.userId,
+          {
+            ...(parsedQuery.data.expected_revision !== undefined
+              ? { expectedRevision: parsedQuery.data.expected_revision }
+              : {}),
+            ...(parsedQuery.data.only_if_unfinished === true
+              ? { onlyIfUnfinished: true }
+              : {}),
+          }
+        )
+      : await exercisePresetEntryRepository.deleteExercisePresetEntry(
+          parsedParams.data.id,
+          req.userId
+        );
+    if (deleted === 'conflict') {
+      return res.status(409).json({
+        message:
+          'This workout session was modified or finished by another device.',
+      });
+    }
     if (!deleted) {
       return res.status(404).json({
         message: 'Exercise preset entry not found or not authorized.',
