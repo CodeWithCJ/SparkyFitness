@@ -26,7 +26,12 @@ import {
   useLiveHeartRateStore,
   useLiveWorkoutEnergyStore,
 } from '../stores/liveHeartRateStore';
-import { saveActiveWorkoutSession } from './useActiveWorkoutAutosave';
+import {
+  runSerializedActiveWorkoutSave,
+  saveActiveWorkoutSession,
+} from './useActiveWorkoutAutosave';
+import { syncExerciseSessionInCache } from './syncExerciseSessionInCache';
+import { buildActiveWorkoutUpdateBody } from '../utils/activeWorkoutPayload';
 import {
   attachExerciseEntryWatchTelemetry,
   deleteWorkout,
@@ -56,6 +61,7 @@ import {
   type WorkoutCelebration,
 } from '../utils/workoutCelebration';
 import {
+  getWatchStopConflictGeneration,
   mergeWatchTelemetry,
   readWatchTelemetry,
   setWatchTelemetryAccountSwitchHandler,
@@ -63,6 +69,7 @@ import {
   watchDetachedRevChainKey,
   watchDetachedStopConflictsKey,
   watchDetachedWorkoutOpsKey,
+  writeWatchDetachedStopConflicts,
   writeWatchTelemetry,
   type WatchTelemetrySessionState,
 } from '../utils/watchTelemetryPersistence';
@@ -600,6 +607,11 @@ type LiveFinishOutcome =
 type PendingLiveDetachedOp = {
   op: DetachedQueuedOp;
   saveConfirmed: boolean;
+  /** Present when a live replay undo is awaiting server verification/guarded PUT retry. */
+  needsReplayVerification?: {
+    liveStartedAt: number | null;
+    completedAt: number;
+  };
 };
 
 type PendingLiveStopOp = {
@@ -1197,6 +1209,10 @@ export function useWatchWorkoutBridge(
     promise: Promise<boolean>;
   } | null>(null);
   const stopConflictsDirtyRef = useRef(false);
+  const stopConflictGenerationRef = useRef<{
+    ownerId: string;
+    generation: number;
+  } | null>(null);
   const stopConflictsPersistQueueRef = useRef<Promise<void>>(Promise.resolve());
   const activeStopConflictAlertTokenRef = useRef<number | null>(null);
   const stopConflictAlertSeqRef = useRef(0);
@@ -1251,6 +1267,15 @@ export function useWatchWorkoutBridge(
       }
     ) => Promise<LiveFinishOutcome>
   >(() => Promise.resolve('not_live'));
+  const handleSetUncompletedRef = useRef<
+    (
+      payload: WatchSetUncompletedPayload,
+      expectedCompletion?: {
+        liveStartedAt: number | null;
+        completedAt: number;
+      }
+    ) => Promise<void>
+  >(() => Promise.resolve());
 
   const clearDetachedRetryTimer = useCallback((): void => {
     if (detachedRetryTimerRef.current != null) {
@@ -1746,22 +1771,24 @@ export function useWatchWorkoutBridge(
           return false;
         }
         if (detachedEpochRef.current !== expectedEpoch) return false;
+        const genEntry = stopConflictGenerationRef.current;
+        if (
+          !genEntry ||
+          genEntry.ownerId !== ownerId ||
+          getWatchStopConflictGeneration(ownerId) !== genEntry.generation
+        ) {
+          return false;
+        }
         const flat: DetachedStopConflict[] = [];
         for (const conflict of detachedStopConflictsRef.current.values()) {
           if (conflict.ownerId === ownerId) flat.push(conflict);
         }
-        try {
-          if (detachedEpochRef.current !== expectedEpoch) return false;
-          const key = watchDetachedStopConflictsKey(ownerId);
-          if (flat.length === 0) {
-            await AsyncStorage.removeItem(key);
-          } else {
-            await AsyncStorage.setItem(key, JSON.stringify(flat));
-          }
-          return true;
-        } catch {
-          return false;
-        }
+        if (detachedEpochRef.current !== expectedEpoch) return false;
+        return writeWatchDetachedStopConflicts(
+          ownerId,
+          genEntry.generation,
+          flat.length === 0 ? null : JSON.stringify(flat)
+        );
       };
       const next = stopConflictsPersistQueueRef.current
         .catch(() => undefined)
@@ -1787,13 +1814,28 @@ export function useWatchWorkoutBridge(
       ) {
         return inFlight.promise;
       }
+      if (
+        !stopConflictGenerationRef.current ||
+        stopConflictGenerationRef.current.ownerId !== ownerId
+      ) {
+        stopConflictGenerationRef.current = {
+          ownerId,
+          generation: getWatchStopConflictGeneration(ownerId),
+        };
+      }
+      const expectedConflictGen = stopConflictGenerationRef.current.generation;
       let restorePromise: Promise<boolean> | undefined;
       restorePromise = (async (): Promise<boolean> => {
         try {
           const rawStopConflicts = await AsyncStorage.getItem(
             watchDetachedStopConflictsKey(ownerId)
           );
-          if (detachedEpochRef.current !== expectedEpoch) return false;
+          if (
+            detachedEpochRef.current !== expectedEpoch ||
+            getWatchStopConflictGeneration(ownerId) !== expectedConflictGen
+          ) {
+            return false;
+          }
           const pendingConsumedIds = new Set<string>();
           for (const ops of pendingDetachedOpsRef.current.values()) {
             for (const op of ops) {
@@ -2213,202 +2255,205 @@ export function useWatchWorkoutBridge(
     [recordProvenRevSteps, resolvePinnedServerConfig]
   );
 
-  const applyDetachedMutationsToExercises = (
-    serverSession: PresetSessionResponse,
-    mutations: DetachedSetMutationOp[],
-    elapsedSeconds?: number,
-    allowDurationBackfill = false
-  ): {
-    exercises: PresetSessionExerciseRequest[];
-    unmatchedSetOpIds: Set<string>;
-    appliedOpIds: Set<string>;
-    anySetChanged: boolean;
-  } => {
-    const bySetId = new Map<string, DetachedSetMutationOp[]>();
-    for (const m of mutations) {
-      const id = m.payload.setId;
-      const list = bySetId.get(id) ?? [];
-      list.push(m);
-      bySetId.set(id, list);
-    }
+  const applyDetachedMutationsToExercises = useCallback(
+    (
+      serverSession: PresetSessionResponse,
+      mutations: DetachedSetMutationOp[],
+      elapsedSeconds?: number,
+      allowDurationBackfill = false
+    ): {
+      exercises: PresetSessionExerciseRequest[];
+      unmatchedSetOpIds: Set<string>;
+      appliedOpIds: Set<string>;
+      anySetChanged: boolean;
+    } => {
+      const bySetId = new Map<string, DetachedSetMutationOp[]>();
+      for (const m of mutations) {
+        const id = m.payload.setId;
+        const list = bySetId.get(id) ?? [];
+        list.push(m);
+        bySetId.set(id, list);
+      }
 
-    const matchedSetIds = new Set<string>();
-    const appliedOpIds = new Set<string>();
-    let anyDuration = false;
-    let anySetChanged = false;
-    const completedExerciseIndices: number[] = [];
-    const affectsCalorieEstimateFlags: boolean[] = [];
-    const derivedZeroCaloriesFlags: boolean[] = [];
+      const matchedSetIds = new Set<string>();
+      const appliedOpIds = new Set<string>();
+      let anyDuration = false;
+      let anySetChanged = false;
+      const completedExerciseIndices: number[] = [];
+      const affectsCalorieEstimateFlags: boolean[] = [];
+      const derivedZeroCaloriesFlags: boolean[] = [];
 
-    const exercises: PresetSessionExerciseRequest[] =
-      serverSession.exercises.map((exercise, index) => {
-        const dur = exercise.duration_minutes ?? 0;
-        if (dur > 0) anyDuration = true;
-        let hasCompleted = false;
-        let exerciseAffectsCalories = false;
+      const exercises: PresetSessionExerciseRequest[] =
+        serverSession.exercises.map((exercise, index) => {
+          const dur = exercise.duration_minutes ?? 0;
+          if (dur > 0) anyDuration = true;
+          let hasCompleted = false;
+          let exerciseAffectsCalories = false;
 
-        const sets = exercise.sets.map((set, setIndex) => {
-          const setIdStr = String(set.id);
-          const pendingForSet = bySetId.get(setIdStr);
+          const sets = exercise.sets.map((set, setIndex) => {
+            const setIdStr = String(set.id);
+            const pendingForSet = bySetId.get(setIdStr);
 
-          let reps: number | null = set.reps ?? null;
-          let weight: number | null = set.weight ?? null;
-          let duration: number | null = set.duration ?? null;
-          let distance: number | null = set.distance ?? null;
-          let rpe: number | null = set.rpe ?? null;
-          let completedAt: string | null = set.completed_at ?? null;
-          let isPr = set.is_pr ?? false;
+            let reps: number | null = set.reps ?? null;
+            let weight: number | null = set.weight ?? null;
+            let duration: number | null = set.duration ?? null;
+            let distance: number | null = set.distance ?? null;
+            let rpe: number | null = set.rpe ?? null;
+            let completedAt: string | null = set.completed_at ?? null;
+            let isPr = set.is_pr ?? false;
 
-          if (pendingForSet && pendingForSet.length > 0) {
-            matchedSetIds.add(setIdStr);
-            for (const item of pendingForSet) {
-              if (item.kind === 'uncomplete') {
-                if (completedAt != null || isPr) {
-                  anySetChanged = true;
-                  exerciseAffectsCalories = true;
-                  appliedOpIds.add(item.opId);
-                }
-                completedAt = null;
-                isPr = false;
-              } else {
-                const p = item.payload;
-                const alreadyCompleted = completedAt != null;
-                if (
-                  alreadyCompleted &&
-                  p.replay === true &&
-                  p.rpeOnly !== true
-                ) {
-                  continue;
-                }
-                if (
-                  p.rpeOnly === true &&
-                  p.requireAlreadyCompleted === true &&
-                  !alreadyCompleted
-                ) {
-                  continue;
-                }
-                const applyRpeOnly = p.rpeOnly === true && alreadyCompleted;
-                const validRpe =
-                  p.rpe != null &&
-                  Number.isFinite(p.rpe) &&
-                  p.rpe >= 1 &&
-                  p.rpe <= 10
-                    ? p.rpe
-                    : undefined;
-                if (!applyRpeOnly) {
-                  if (p.reps != null) reps = p.reps;
-                  if (p.weightKg != null) weight = p.weightKg;
-                  if (p.duration != null) duration = Math.round(p.duration);
-                  if (p.distanceKm != null) distance = p.distanceKm;
-                  completedAt = p.completedAt ?? new Date().toISOString();
-                  exerciseAffectsCalories = true;
-                  anySetChanged = true;
-                  appliedOpIds.add(item.opId);
-                }
-                if (validRpe !== undefined && validRpe !== rpe) {
-                  rpe = validRpe;
-                  anySetChanged = true;
-                  appliedOpIds.add(item.opId);
+            if (pendingForSet && pendingForSet.length > 0) {
+              matchedSetIds.add(setIdStr);
+              for (const item of pendingForSet) {
+                if (item.kind === 'uncomplete') {
+                  if (completedAt != null || isPr) {
+                    anySetChanged = true;
+                    exerciseAffectsCalories = true;
+                    appliedOpIds.add(item.opId);
+                  }
+                  completedAt = null;
+                  isPr = false;
+                } else {
+                  const p = item.payload;
+                  const alreadyCompleted = completedAt != null;
+                  if (
+                    alreadyCompleted &&
+                    p.replay === true &&
+                    p.rpeOnly !== true
+                  ) {
+                    continue;
+                  }
+                  if (
+                    p.rpeOnly === true &&
+                    p.requireAlreadyCompleted === true &&
+                    !alreadyCompleted
+                  ) {
+                    continue;
+                  }
+                  const applyRpeOnly = p.rpeOnly === true && alreadyCompleted;
+                  const validRpe =
+                    p.rpe != null &&
+                    Number.isFinite(p.rpe) &&
+                    p.rpe >= 1 &&
+                    p.rpe <= 10
+                      ? p.rpe
+                      : undefined;
+                  if (!applyRpeOnly) {
+                    if (p.reps != null) reps = p.reps;
+                    if (p.weightKg != null) weight = p.weightKg;
+                    if (p.duration != null) duration = Math.round(p.duration);
+                    if (p.distanceKm != null) distance = p.distanceKm;
+                    completedAt = p.completedAt ?? new Date().toISOString();
+                    exerciseAffectsCalories = true;
+                    anySetChanged = true;
+                    appliedOpIds.add(item.opId);
+                  }
+                  if (validRpe !== undefined && validRpe !== rpe) {
+                    rpe = validRpe;
+                    anySetChanged = true;
+                    appliedOpIds.add(item.opId);
+                  }
                 }
               }
             }
-          }
 
-          if (completedAt != null) hasCompleted = true;
+            if (completedAt != null) hasCompleted = true;
+            return {
+              ...(set.id != null ? { id: set.id } : {}),
+              set_number: set.set_number ?? setIndex + 1,
+              set_type: set.set_type ?? null,
+              reps,
+              weight,
+              duration,
+              distance,
+              rest_time: set.rest_time ?? null,
+              notes: set.notes ?? null,
+              rpe,
+              rir: set.rir ?? null,
+              completed_at: completedAt,
+              ...(set.started_at ? { started_at: set.started_at } : {}),
+              is_pr: isPr,
+            };
+          });
+
+          if (hasCompleted) completedExerciseIndices.push(index);
+          affectsCalorieEstimateFlags.push(exerciseAffectsCalories);
+          const hasActiveCalories =
+            exercise.active_calories != null && exercise.active_calories > 0;
+          const finiteCalories =
+            exercise.calories_burned != null &&
+            Number.isFinite(exercise.calories_burned) &&
+            exercise.calories_burned >= 0;
+          derivedZeroCaloriesFlags.push(
+            !hasActiveCalories &&
+              dur <= 0 &&
+              finiteCalories &&
+              exercise.calories_burned === 0
+          );
+          const preserveManualCalories =
+            !exerciseAffectsCalories && !hasActiveCalories && finiteCalories;
+
           return {
-            ...(set.id != null ? { id: set.id } : {}),
-            set_number: set.set_number ?? setIndex + 1,
-            set_type: set.set_type ?? null,
-            reps,
-            weight,
-            duration,
-            distance,
-            rest_time: set.rest_time ?? null,
-            notes: set.notes ?? null,
-            rpe,
-            rir: set.rir ?? null,
-            completed_at: completedAt,
-            ...(set.started_at ? { started_at: set.started_at } : {}),
-            is_pr: isPr,
+            id: exercise.id,
+            exercise_id: exercise.exercise_id,
+            sort_order: index,
+            duration_minutes: dur,
+            ...(preserveManualCalories
+              ? { calories_burned: exercise.calories_burned }
+              : {}),
+            notes: exercise.notes ?? null,
+            superset_group: exercise.superset_group ?? null,
+            ...(exercise.entry_time ? { entry_time: exercise.entry_time } : {}),
+            sets,
           };
         });
 
-        if (hasCompleted) completedExerciseIndices.push(index);
-        affectsCalorieEstimateFlags.push(exerciseAffectsCalories);
-        const hasActiveCalories =
-          exercise.active_calories != null && exercise.active_calories > 0;
-        const finiteCalories =
-          exercise.calories_burned != null &&
-          Number.isFinite(exercise.calories_burned) &&
-          exercise.calories_burned >= 0;
-        derivedZeroCaloriesFlags.push(
-          !hasActiveCalories &&
-            dur <= 0 &&
-            finiteCalories &&
-            exercise.calories_burned === 0
-        );
-        const preserveManualCalories =
-          !exerciseAffectsCalories && !hasActiveCalories && finiteCalories;
-
-        return {
-          id: exercise.id,
-          exercise_id: exercise.exercise_id,
-          sort_order: index,
-          duration_minutes: dur,
-          ...(preserveManualCalories
-            ? { calories_burned: exercise.calories_burned }
-            : {}),
-          notes: exercise.notes ?? null,
-          superset_group: exercise.superset_group ?? null,
-          ...(exercise.entry_time ? { entry_time: exercise.entry_time } : {}),
-          sets,
-        };
-      });
-
-    if (
-      allowDurationBackfill &&
-      !anyDuration &&
-      elapsedSeconds != null &&
-      elapsedSeconds > 0 &&
-      exercises.length > 0
-    ) {
-      const totalTenths = Math.round((elapsedSeconds / 60) * 10);
-      if (totalTenths > 0) {
-        const targetIndices =
-          completedExerciseIndices.length > 0
-            ? completedExerciseIndices
-            : exercises.map((_, i) => i);
-        const baseTenths = Math.floor(totalTenths / targetIndices.length);
-        const remainderTenths = totalTenths % targetIndices.length;
-        for (let pos = 0; pos < targetIndices.length; pos += 1) {
-          const idx = targetIndices[pos];
-          const tenths = baseTenths + (pos < remainderTenths ? 1 : 0);
-          if (tenths > 0) {
-            exercises[idx].duration_minutes = tenths / 10;
-            if (
-              affectsCalorieEstimateFlags[idx] ||
-              derivedZeroCaloriesFlags[idx]
-            ) {
-              delete exercises[idx].calories_burned;
+      if (
+        allowDurationBackfill &&
+        !anyDuration &&
+        elapsedSeconds != null &&
+        elapsedSeconds > 0 &&
+        exercises.length > 0
+      ) {
+        const totalTenths = Math.round((elapsedSeconds / 60) * 10);
+        if (totalTenths > 0) {
+          const targetIndices =
+            completedExerciseIndices.length > 0
+              ? completedExerciseIndices
+              : exercises.map((_, i) => i);
+          const baseTenths = Math.floor(totalTenths / targetIndices.length);
+          const remainderTenths = totalTenths % targetIndices.length;
+          for (let pos = 0; pos < targetIndices.length; pos += 1) {
+            const idx = targetIndices[pos];
+            const tenths = baseTenths + (pos < remainderTenths ? 1 : 0);
+            if (tenths > 0) {
+              exercises[idx].duration_minutes = tenths / 10;
+              if (
+                affectsCalorieEstimateFlags[idx] ||
+                derivedZeroCaloriesFlags[idx]
+              ) {
+                delete exercises[idx].calories_burned;
+              }
             }
           }
         }
       }
-    }
 
-    const unmatchedSetOpIds = new Set<string>();
-    for (const m of mutations) {
-      if (!matchedSetIds.has(m.payload.setId)) {
-        unmatchedSetOpIds.add(m.opId);
+      const unmatchedSetOpIds = new Set<string>();
+      for (const m of mutations) {
+        if (!matchedSetIds.has(m.payload.setId)) {
+          unmatchedSetOpIds.add(m.opId);
+        }
       }
-    }
-    return {
-      exercises,
-      unmatchedSetOpIds,
-      appliedOpIds,
-      anySetChanged,
-    };
-  };
+      return {
+        exercises,
+        unmatchedSetOpIds,
+        appliedOpIds,
+        anySetChanged,
+      };
+    },
+    []
+  );
 
   const removeDetachedOps = useCallback(
     async (
@@ -3779,6 +3824,7 @@ export function useWatchWorkoutBridge(
         }
       }),
     [
+      applyDetachedMutationsToExercises,
       enqueueDetachedSessionWork,
       isSessionProofPersisted,
       markOpsConfirmedProofOnly,
@@ -4052,6 +4098,14 @@ export function useWatchWorkoutBridge(
     if (activeStopConflictAlertTokenRef.current != null) return;
     const activeOwner = ownerRef.current;
     if (!activeOwner) return;
+    const genEntry = stopConflictGenerationRef.current;
+    if (
+      !genEntry ||
+      genEntry.ownerId !== activeOwner ||
+      getWatchStopConflictGeneration(activeOwner) !== genEntry.generation
+    ) {
+      return;
+    }
     let nextConflict: DetachedStopConflict | null = null;
     for (const conflict of detachedStopConflictsRef.current.values()) {
       if (conflict.ownerId === activeOwner) {
@@ -4062,6 +4116,11 @@ export function useWatchWorkoutBridge(
     if (!nextConflict) return;
     const conflict = nextConflict;
     const alertEpoch = detachedEpochRef.current;
+    const alertConflictGen = genEntry.generation;
+    const isConflictGenerationCurrent = (): boolean =>
+      stopConflictGenerationRef.current?.ownerId === conflict.ownerId &&
+      stopConflictGenerationRef.current.generation === alertConflictGen &&
+      getWatchStopConflictGeneration(conflict.ownerId) === alertConflictGen;
     const alertToken = ++stopConflictAlertSeqRef.current;
     activeStopConflictAlertTokenRef.current = alertToken;
     const clearActiveAlert = (): void => {
@@ -4100,7 +4159,7 @@ export function useWatchWorkoutBridge(
         : conflict.latestServerRevision != null
           ? i18n.t('workout.watchFinishConflictMessage', {
               defaultValue:
-                '{{name}} was updated on another device ({{status}}, {{completed}}/{{total}} sets, revision {{revision}}). Finish this workout anyway?',
+                '{{name}} changed since the watch tried to finish it ({{status}}, {{completed}}/{{total}} sets, revision {{revision}}). Finish this workout anyway?',
               name: workoutName,
               status: statusLabel,
               completed: completedText,
@@ -4109,7 +4168,7 @@ export function useWatchWorkoutBridge(
             })
           : i18n.t('workout.watchFinishConflictMessageNoRevision', {
               defaultValue:
-                '{{name}} was updated on another device ({{status}}, {{completed}}/{{total}} sets). Finish this workout anyway?',
+                '{{name}} changed since the watch tried to finish it ({{status}}, {{completed}}/{{total}} sets). Finish this workout anyway?',
               name: workoutName,
               status: statusLabel,
               completed: completedText,
@@ -4117,7 +4176,12 @@ export function useWatchWorkoutBridge(
             });
     const dismissConflict = async (): Promise<void> => {
       clearActiveAlert();
-      if (detachedEpochRef.current !== alertEpoch) return;
+      if (
+        detachedEpochRef.current !== alertEpoch ||
+        !isConflictGenerationCurrent()
+      ) {
+        return;
+      }
       if (
         detachedStopConflictsRef.current.get(conflict.sessionId) !== conflict
       ) {
@@ -4135,20 +4199,29 @@ export function useWatchWorkoutBridge(
         conflict.ownerId,
         alertEpoch
       );
-      if (detachedEpochRef.current !== alertEpoch) return;
+      if (
+        detachedEpochRef.current !== alertEpoch ||
+        !isConflictGenerationCurrent()
+      ) {
+        return;
+      }
       if (!persisted) {
         if (!detachedStopConflictsRef.current.has(conflict.sessionId)) {
           detachedStopConflictsRef.current.set(conflict.sessionId, conflict);
-        } else {
-          presentNextStopConflictRef.current();
         }
+        presentNextStopConflictRef.current();
         return;
       }
       presentNextStopConflictRef.current();
     };
     const finishConflict = async (): Promise<void> => {
       clearActiveAlert();
-      if (detachedEpochRef.current !== alertEpoch) return;
+      if (
+        detachedEpochRef.current !== alertEpoch ||
+        !isConflictGenerationCurrent()
+      ) {
+        return;
+      }
       if (
         detachedStopConflictsRef.current.get(conflict.sessionId) !== conflict
       ) {
@@ -4179,7 +4252,12 @@ export function useWatchWorkoutBridge(
             };
           },
         });
-        if (detachedEpochRef.current !== alertEpoch) return;
+        if (
+          detachedEpochRef.current !== alertEpoch ||
+          !isConflictGenerationCurrent()
+        ) {
+          return;
+        }
         if (outcome === 'settled') {
           if (
             pendingLiveStopsRef.current.get(conflict.sessionId)
@@ -4251,7 +4329,12 @@ export function useWatchWorkoutBridge(
       };
       let shouldFlushRequeued = false;
       await enqueueDetachedSessionWork(conflict.sessionId, async () => {
-        if (detachedEpochRef.current !== alertEpoch) return;
+        if (
+          detachedEpochRef.current !== alertEpoch ||
+          !isConflictGenerationCurrent()
+        ) {
+          return;
+        }
         if (
           detachedStopConflictsRef.current.get(conflict.sessionId) !== conflict
         ) {
@@ -4262,7 +4345,12 @@ export function useWatchWorkoutBridge(
           conflict.ownerId,
           alertEpoch
         );
-        if (detachedEpochRef.current !== alertEpoch) return;
+        if (
+          detachedEpochRef.current !== alertEpoch ||
+          !isConflictGenerationCurrent()
+        ) {
+          return;
+        }
         if (!persistedOp) {
           const existing =
             pendingDetachedOpsRef.current.get(conflict.sessionId) ?? [];
@@ -4526,6 +4614,28 @@ export function useWatchWorkoutBridge(
       ]) {
         if (detachedEpochRef.current !== expectedEpoch) return;
         if (entry.op.ownerId !== ownerId) continue;
+        if (entry.needsReplayVerification && entry.op.kind === 'uncomplete') {
+          const cur = useActiveWorkoutStore.getState();
+          const sameCompletion =
+            cur.sessionId === entry.op.sessionId &&
+            cur.startedAt === entry.needsReplayVerification.liveStartedAt &&
+            cur.completedSetIds[entry.op.payload.setId] ===
+              entry.needsReplayVerification.completedAt;
+          if (pendingLiveDetachedOpsRef.current.get(key) === entry) {
+            pendingLiveDetachedOpsRef.current.delete(key);
+          }
+          if (!sameCompletion) {
+            if (discardedSessionsRef.current.has(entry.op.sessionId)) {
+              await settleLiveDetachedOp(entry.op, expectedEpoch);
+            }
+            continue;
+          }
+          await handleSetUncompletedRef.current(
+            entry.op.payload,
+            entry.needsReplayVerification
+          );
+          continue;
+        }
         if (entry.saveConfirmed) {
           await settleLiveDetachedOp(entry.op, expectedEpoch);
           continue;
@@ -4769,7 +4879,11 @@ export function useWatchWorkoutBridge(
   const resolveOwnedDetachedSetEvent = useCallback(
     async (
       kind: 'complete' | 'uncomplete',
-      payload: WatchSetCompletedPayload | WatchSetUncompletedPayload
+      payload: WatchSetCompletedPayload | WatchSetUncompletedPayload,
+      expectedCompletion?: {
+        liveStartedAt: number | null;
+        completedAt: number;
+      }
     ): Promise<
       | { status: 'handled' }
       | { status: 'continue_live'; op: DetachedQueuedOp; epoch: number }
@@ -4784,6 +4898,18 @@ export function useWatchWorkoutBridge(
           `Watch detached set-${kind === 'complete' ? 'completed' : 'uncompleted'} ignored: owner mismatch for session ${payload.sessionId}`,
           'WARNING'
         );
+        return { status: 'handled' };
+      }
+      const matchesExpectedCompletion = (): boolean => {
+        if (expectedCompletion == null) return true;
+        const live = useActiveWorkoutStore.getState();
+        return (
+          live.sessionId === payload.sessionId &&
+          live.startedAt === expectedCompletion.liveStartedAt &&
+          live.completedSetIds[payload.setId] === expectedCompletion.completedAt
+        );
+      };
+      if (!matchesExpectedCompletion()) {
         return { status: 'handled' };
       }
       const op: DetachedQueuedOp =
@@ -4835,6 +4961,9 @@ export function useWatchWorkoutBridge(
             scheduleDetachedRetry(epoch);
           }
         }
+        return { status: 'handled' };
+      }
+      if (!matchesExpectedCompletion()) {
         return { status: 'handled' };
       }
       if (useActiveWorkoutStore.getState().sessionId !== payload.sessionId) {
@@ -5055,7 +5184,13 @@ export function useWatchWorkoutBridge(
   // The wearer un-logged a set on the watch. Mirrors `handleSetCompleted`:
   // deduped by client id, matched to the live session, saved at once.
   const handleSetUncompleted = useCallback(
-    async (payload: WatchSetUncompletedPayload): Promise<void> => {
+    async (
+      payload: WatchSetUncompletedPayload,
+      expectedCompletion?: {
+        liveStartedAt: number | null;
+        completedAt: number;
+      }
+    ): Promise<void> => {
       if (handledSetClientIdsRef.current.has(payload.clientId)) {
         if (payload.allowDetachedSync === true) {
           const epoch = detachedEpochRef.current;
@@ -5090,7 +5225,8 @@ export function useWatchWorkoutBridge(
       if (payload.allowDetachedSync === true && payload.ownerId?.trim()) {
         const decision = await resolveOwnedDetachedSetEvent(
           'uncomplete',
-          payload
+          payload,
+          expectedCompletion
         );
         if (decision.status === 'handled') {
           return;
@@ -5102,6 +5238,15 @@ export function useWatchWorkoutBridge(
       }
 
       const state = useActiveWorkoutStore.getState();
+      if (
+        expectedCompletion != null &&
+        (state.sessionId !== payload.sessionId ||
+          state.startedAt !== expectedCompletion.liveStartedAt ||
+          state.completedSetIds[payload.setId] !==
+            expectedCompletion.completedAt)
+      ) {
+        return;
+      }
       if (state.sessionId !== payload.sessionId) {
         if (
           payload.allowDetachedSync === true &&
@@ -5187,6 +5332,30 @@ export function useWatchWorkoutBridge(
         if (payload.replay === true && state.pendingCreate == null) {
           const capturedStartedAt = state.startedAt;
           const capturedCompletedAt = state.completedSetIds[payload.setId];
+          const retainReplayUndoForRetry = (): void => {
+            if (
+              !liveDetachedOp ||
+              detachedEpochRef.current !== liveDetachedOp.epoch
+            ) {
+              return;
+            }
+            pendingLiveDetachedOpsRef.current.set(
+              liveDetachedOpKey(
+                liveDetachedOp.op.sessionId,
+                liveDetachedOp.op.opId
+              ),
+              {
+                op: liveDetachedOp.op,
+                saveConfirmed: false,
+                needsReplayVerification: {
+                  liveStartedAt: capturedStartedAt,
+                  completedAt: capturedCompletedAt,
+                },
+              }
+            );
+            scheduleDetachedRetry(liveDetachedOp.epoch);
+          };
+          let pinnedConfig: ServerConfig | undefined;
           let serverSession: PresetSessionResponse | undefined;
           try {
             if (liveDetachedOp) {
@@ -5195,10 +5364,15 @@ export function useWatchWorkoutBridge(
               );
               if (
                 detachedEpochRef.current !== liveDetachedOp.epoch ||
-                pinned.status !== 'ok'
+                pinned.status === 'mismatch'
               ) {
                 return;
               }
+              if (pinned.status === 'unavailable') {
+                retainReplayUndoForRetry();
+                return;
+              }
+              pinnedConfig = pinned.config;
               serverSession = await getWorkout(
                 payload.sessionId,
                 pinned.config
@@ -5211,7 +5385,9 @@ export function useWatchWorkoutBridge(
             }
           } catch {
             // Cannot verify whether an uncertain replay already committed on
-            // the server; keep the live set intact and native unacked.
+            // the server; keep the live set intact, leave native unacked, and
+            // schedule a run-bound retry on backoff/reconnect.
+            retainReplayUndoForRetry();
             return;
           }
           if (serverSession != null) {
@@ -5237,6 +5413,159 @@ export function useWatchWorkoutBridge(
           ) {
             return;
           }
+          const rawVerifiedRev =
+            serverSession?.revision != null
+              ? Number(serverSession.revision)
+              : undefined;
+          const verifiedUndoRev =
+            rawVerifiedRev != null &&
+            Number.isInteger(rawVerifiedRev) &&
+            rawVerifiedRev > 0
+              ? rawVerifiedRev
+              : undefined;
+          if (
+            verifiedUndoRev != null &&
+            serverSession != null &&
+            serverSession.exercises.length > 0
+          ) {
+            const { exercises, unmatchedSetOpIds } =
+              applyDetachedMutationsToExercises(serverSession, [liveCheckOp]);
+            if (unmatchedSetOpIds.has(liveCheckOp.opId)) {
+              retainReplayUndoForRetry();
+              return;
+            }
+            const cleanClient = payload.clientId.trim();
+            const cleanSet = payload.setId.trim();
+            const guardedBody: UpdatePresetSessionRequest = {
+              exercises,
+              revision: verifiedUndoRev,
+              ...(cleanClient && cleanSet
+                ? {
+                    activity_details: buildMergedWatchReceiptActivityDetails(
+                      serverSession,
+                      [
+                        {
+                          client_id: cleanClient,
+                          set_id: cleanSet,
+                          action: 'uncomplete',
+                          base_revision: verifiedUndoRev,
+                        },
+                      ]
+                    ),
+                  }
+                : {}),
+            };
+            const sentRevision = refreshed.sessionRevision;
+            const hadUnsavedLocalEdits = refreshed.hasUnsavedChanges;
+            const sentEntryIds =
+              refreshed.session?.exercises.map((e) => e.id) ?? [];
+            const sentSetIds =
+              refreshed.session?.exercises.map((e) =>
+                e.sets.map((s) => String(s.id))
+              ) ?? [];
+            try {
+              const updated = pinnedConfig
+                ? await updateWorkout(
+                    payload.sessionId,
+                    guardedBody,
+                    pinnedConfig
+                  )
+                : await updateWorkout(payload.sessionId, guardedBody);
+              const after = useActiveWorkoutStore.getState();
+              if (
+                after.sessionId === payload.sessionId &&
+                after.startedAt === capturedStartedAt
+              ) {
+                const noUnsavedLocalEdits =
+                  !hadUnsavedLocalEdits &&
+                  after.sessionRevision === sentRevision;
+                if (
+                  after.completedSetIds[payload.setId] === capturedCompletedAt
+                ) {
+                  after.uncompleteSet(payload.setId);
+                }
+                const postUndo = useActiveWorkoutStore.getState();
+                if (noUnsavedLocalEdits) {
+                  postUndo.applyServerSession(
+                    updated,
+                    postUndo.sessionRevision,
+                    sentEntryIds,
+                    sentSetIds
+                  );
+                  if (postUndo.offlineBaseRevision != null) {
+                    useActiveWorkoutStore.setState({
+                      offlineBaseRevision: null,
+                    });
+                  }
+                }
+              }
+              syncExerciseSessionInCache(queryClient, updated);
+              const rawUpdatedRev =
+                updated?.revision != null
+                  ? Number(updated.revision)
+                  : undefined;
+              const provenUndoSteps: number[] = [];
+              if (
+                rawUpdatedRev != null &&
+                Number.isInteger(rawUpdatedRev) &&
+                rawUpdatedRev > verifiedUndoRev
+              ) {
+                for (let r = verifiedUndoRev; r < rawUpdatedRev; r += 1) {
+                  provenUndoSteps.push(r);
+                }
+              }
+              if (provenUndoSteps.length > 0) {
+                recordProvenRevSteps(payload.sessionId, provenUndoSteps);
+              }
+              handledSetClientIdsRef.current.add(payload.clientId);
+              if (liveDetachedOp) {
+                const opToSettle: DetachedQueuedOp =
+                  provenUndoSteps.length > 0 &&
+                  liveDetachedOp.op.kind === 'uncomplete'
+                    ? {
+                        ...liveDetachedOp.op,
+                        provenRevisionSteps: provenUndoSteps,
+                      }
+                    : liveDetachedOp.op;
+                await settleLiveDetachedOp(opToSettle, liveDetachedOp.epoch);
+              }
+              return;
+            } catch (error) {
+              if (error instanceof ApiError && error.statusCode === 409) {
+                try {
+                  const latestServer = liveDetachedOp
+                    ? await getWorkout(payload.sessionId, pinnedConfig)
+                    : await getWorkout(payload.sessionId);
+                  if (
+                    liveDetachedOp &&
+                    detachedEpochRef.current !== liveDetachedOp.epoch
+                  ) {
+                    return;
+                  }
+                  const latestAnalysis = analyzeWatchReplayOps(
+                    latestServer,
+                    [liveCheckOp],
+                    (rawRev) =>
+                      resolveWatchRevisionChain(payload.sessionId, rawRev),
+                    confirmedProofOpIdsRef.current,
+                    new Set<string>()
+                  );
+                  if (latestAnalysis.settledReplayOpIds.has(liveCheckOp.opId)) {
+                    await settleSuppressedUndo(latestAnalysis.matchedRawRevs);
+                    return;
+                  }
+                } catch {
+                  // Transient error reconciling after 409; retry without mutating live state.
+                }
+              }
+              retainReplayUndoForRetry();
+              return;
+            }
+          }
+          // Verification returned no revision (and no matching receipt): fail
+          // closed instead of falling through to the unguarded ordinary undo.
+          retainReplayUndoForRetry();
+          return;
         }
       }
       const liveState = useActiveWorkoutStore.getState();
@@ -5265,6 +5594,7 @@ export function useWatchWorkoutBridge(
       }
     },
     [
+      applyDetachedMutationsToExercises,
       attemptNativeAck,
       enqueueAndFlushDetachedOp,
       flushPendingLiveDetachedOps,
@@ -5924,7 +6254,178 @@ export function useWatchWorkoutBridge(
       // Finishing on the watch ends the phone's live session too, the same
       // way the phone's own Finish does: flush any dirty sets, snapshot the
       // completion screen's params before the store empties, then clear.
-      const outcome = await saveActiveWorkoutSession(queryClient);
+      // Confirmed stop retries with dirty edits on an already-created session
+      // must guard that save PUT with the reviewed revision (even when
+      // offlineBaseRevision is null) so a newer server edit returns 409 into
+      // conflict review rather than being silently overwritten.
+      const preSaveCheck = useActiveWorkoutStore.getState();
+      let outcome: 'clean' | 'saved' | 'failed';
+      if (isConfirmedRetry && preSaveCheck.pendingCreate == null) {
+        type SerializedGuardedSaveOutcome =
+          | { status: 'clean' }
+          | { status: 'saved'; savedRev?: number }
+          | { status: 'failed' }
+          | { status: 'retryable' }
+          | { status: 'not_live' }
+          | { status: 'conflict'; latestSession: PresetSessionResponse };
+        const serializedResult =
+          await runSerializedActiveWorkoutSave<SerializedGuardedSaveOutcome>(
+            async () => {
+              const preSaveLive = useActiveWorkoutStore.getState();
+              if (!isSameLiveRun(preSaveLive)) {
+                return { status: 'not_live' };
+              }
+              if (
+                !preSaveLive.hasUnsavedChanges ||
+                (preSaveLive.session != null &&
+                  preSaveLive.session.exercises.length === 0)
+              ) {
+                return { status: 'clean' };
+              }
+              const rawLocalBaseRev =
+                preSaveLive.offlineBaseRevision ??
+                preSaveLive.session?.revision;
+              const parsedLocalBaseRev =
+                rawLocalBaseRev != null ? Number(rawLocalBaseRev) : undefined;
+              const localBaseRev =
+                parsedLocalBaseRev != null &&
+                Number.isInteger(parsedLocalBaseRev) &&
+                parsedLocalBaseRev > 0
+                  ? parsedLocalBaseRev
+                  : undefined;
+              const guardedSaveRev = authoritativeStampRev ?? reviewedRev;
+              if (
+                guardedSaveRev != null &&
+                (localBaseRev == null || localBaseRev !== guardedSaveRev)
+              ) {
+                // Local unsaved edits are based on an older (or unknown) revision
+                // than the reviewed server revision: never overwrite the newer
+                // server copy with a stale local body. Pin offlineBaseRevision so
+                // phone autosave stays guarded too, and leave the workout open for
+                // the wearer to resolve on the phone.
+                if (
+                  localBaseRev != null &&
+                  preSaveLive.offlineBaseRevision == null
+                ) {
+                  useActiveWorkoutStore.setState({
+                    offlineBaseRevision: localBaseRev,
+                  });
+                }
+                Toast.show({
+                  type: 'info',
+                  text1: i18n.t('workout.saveError', {
+                    defaultValue: 'Could not save your workout',
+                  }),
+                  text2: i18n.t('workout.failedChangesMessage', {
+                    defaultValue:
+                      'Some changes have not reached the server yet.',
+                  }),
+                });
+                addLog(
+                  `Watch finish kept the phone workout open: unsaved local edits are based on revision ${localBaseRev ?? 'unknown'}, not reviewed revision ${guardedSaveRev}`,
+                  'WARNING'
+                );
+                return { status: 'not_live' };
+              }
+              if (guardedSaveRev == null || preSaveLive.session == null) {
+                return { status: 'failed' };
+              }
+              const sentRevision = preSaveLive.sessionRevision;
+              const sentEntryIds = preSaveLive.session.exercises.map(
+                (e) => e.id
+              );
+              const sentSetIds = preSaveLive.session.exercises.map((e) =>
+                e.sets.map((s) => String(s.id))
+              );
+              const updateBody = buildActiveWorkoutUpdateBody({
+                ...preSaveLive,
+                session: preSaveLive.session,
+              });
+              try {
+                const savedSession = await updateWorkout(payload.sessionId, {
+                  ...updateBody,
+                  revision: guardedSaveRev,
+                });
+                const afterGuardedSave = useActiveWorkoutStore.getState();
+                if (isSameLiveRun(afterGuardedSave)) {
+                  afterGuardedSave.applyServerSession(
+                    savedSession,
+                    sentRevision,
+                    sentEntryIds,
+                    sentSetIds
+                  );
+                  if (afterGuardedSave.offlineBaseRevision != null) {
+                    useActiveWorkoutStore.setState({
+                      offlineBaseRevision: null,
+                    });
+                  }
+                }
+                syncExerciseSessionInCache(queryClient, savedSession);
+                const rawSavedRev =
+                  savedSession.revision != null
+                    ? Number(savedSession.revision)
+                    : undefined;
+                const validSavedRev =
+                  rawSavedRev != null &&
+                  Number.isInteger(rawSavedRev) &&
+                  rawSavedRev > 0
+                    ? rawSavedRev
+                    : undefined;
+                if (validSavedRev != null) {
+                  authoritativeStampRev = validSavedRev;
+                }
+                const postApply = useActiveWorkoutStore.getState();
+                if (isSameLiveRun(postApply) && postApply.hasUnsavedChanges) {
+                  // The wearer logged another edit while the guarded save was in
+                  // flight: advance the local base revision to the save we just
+                  // committed, carry it into the retry, and return `'retryable'`
+                  // instead of stamping and clearing with unsaved edits pending.
+                  if (validSavedRev != null && postApply.session != null) {
+                    useActiveWorkoutStore.setState({
+                      session: {
+                        ...postApply.session,
+                        revision: validSavedRev,
+                      },
+                    });
+                  }
+                  if (
+                    options?.allowDirtyLiveSave === true &&
+                    validSavedRev != null
+                  ) {
+                    options.onSavedRevision?.(validSavedRev);
+                  }
+                  return { status: 'retryable' };
+                }
+                return { status: 'saved', savedRev: validSavedRev };
+              } catch (error) {
+                if (error instanceof ApiError && error.statusCode === 409) {
+                  try {
+                    const latest = await getWorkout(payload.sessionId);
+                    if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
+                      return { status: 'not_live' };
+                    }
+                    return { status: 'conflict', latestSession: latest };
+                  } catch {
+                    return { status: 'retryable' };
+                  }
+                }
+                return { status: 'failed' };
+              }
+            }
+          );
+        if (serializedResult.status === 'not_live') {
+          return 'not_live';
+        }
+        if (serializedResult.status === 'retryable') {
+          return 'retryable';
+        }
+        if (serializedResult.status === 'conflict') {
+          return serializedResult;
+        }
+        outcome = serializedResult.status;
+      } else {
+        outcome = await saveActiveWorkoutSession(queryClient);
+      }
       if (outcome === 'failed') {
         if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
           return 'not_live';
@@ -5954,13 +6455,13 @@ export function useWatchWorkoutBridge(
           ? 'not_live'
           : 'settled';
       }
-      if (
-        outcome === 'saved' &&
-        options?.allowDirtyLiveSave === true &&
-        afterSave.session?.revision != null
-      ) {
-        const savedRev = Number(afterSave.session.revision);
-        if (Number.isInteger(savedRev) && savedRev > 0) {
+      if (outcome === 'saved' && options?.allowDirtyLiveSave === true) {
+        const savedRev =
+          authoritativeStampRev ??
+          (afterSave.session?.revision != null
+            ? Number(afterSave.session.revision)
+            : undefined);
+        if (savedRev != null && Number.isInteger(savedRev) && savedRev > 0) {
           options.onSavedRevision?.(savedRev);
         }
       }
@@ -5974,6 +6475,10 @@ export function useWatchWorkoutBridge(
       // refreshed once, and a stamp that still fails keeps the session
       // live so the wearer can finish on the phone, whose Finish flow
       // retries both the save and the stamp.
+      const stampBox: {
+        session: PresetSessionResponse | null;
+        finishedAt: string | null;
+      } = { session: null, finishedAt: null };
       const stampFromWrist = async (): Promise<
         | 'stamped'
         | 'failed'
@@ -5981,7 +6486,7 @@ export function useWatchWorkoutBridge(
         | { status: 'conflict'; latestSession: PresetSessionResponse }
       > => {
         let revision =
-          outcome === 'clean' && authoritativeStampRev != null
+          authoritativeStampRev != null
             ? authoritativeStampRev
             : useActiveWorkoutStore.getState().session?.revision;
         // A session restored from storage can lack the revision, and a
@@ -6019,14 +6524,21 @@ export function useWatchWorkoutBridge(
             : 'failed';
         }
         for (let stampAttempt = 0; stampAttempt < 2; stampAttempt += 1) {
-          if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
+          const beforeStamp = useActiveWorkoutStore.getState();
+          if (!isSameLiveRun(beforeStamp)) {
             return 'not_live';
           }
+          if (isConfirmedRetry && beforeStamp.hasUnsavedChanges) {
+            return 'failed';
+          }
           try {
-            await updateWorkout(payload.sessionId, {
-              finished_at: new Date().toISOString(),
+            const finishedAtIso = new Date().toISOString();
+            const stamped = await updateWorkout(payload.sessionId, {
+              finished_at: finishedAtIso,
               revision,
             });
+            stampBox.session = stamped;
+            stampBox.finishedAt = stamped?.finished_at ?? finishedAtIso;
             return 'stamped';
           } catch (error) {
             if (error instanceof ApiError && error.statusCode === 409) {
@@ -6101,9 +6613,11 @@ export function useWatchWorkoutBridge(
         invalidateExerciseCache(queryClient, entryDate);
       }
       // The stamp was one more async gap in which the phone could have
-      // ended this workout and started a new one: recheck before clearing,
-      // so a stale stop never clears the newer live session or replacement run.
-      if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
+      // ended this workout and started a new one, or the wearer could have
+      // logged another edit: recheck before clearing so we never clear a
+      // newer run or drop unsaved edits made while the stamp was in flight.
+      const afterStamp = useActiveWorkoutStore.getState();
+      if (!isSameLiveRun(afterStamp)) {
         addLog(
           `Watch workout-stop stamped session ${payload.sessionId} but left the newer live session untouched`,
           'DEBUG'
@@ -6111,9 +6625,34 @@ export function useWatchWorkoutBridge(
         await settleEfforts();
         return 'settled';
       }
-      const celebration = buildWorkoutCelebration(
-        useActiveWorkoutStore.getState()
-      );
+      if (afterStamp.hasUnsavedChanges) {
+        if (afterStamp.session != null) {
+          const stampedRev =
+            stampBox.session?.revision != null
+              ? Number(stampBox.session.revision)
+              : undefined;
+          useActiveWorkoutStore.setState({
+            session: {
+              ...afterStamp.session,
+              ...(stampBox.finishedAt != null
+                ? { finished_at: stampBox.finishedAt }
+                : {}),
+              ...(stampedRev != null &&
+              Number.isInteger(stampedRev) &&
+              stampedRev > 0
+                ? { revision: stampedRev }
+                : {}),
+            },
+          });
+        }
+        addLog(
+          `Watch workout-stop stamped session ${payload.sessionId} but kept it live to preserve edits made during the stamp`,
+          'WARNING'
+        );
+        await settleEfforts();
+        return 'settled';
+      }
+      const celebration = buildWorkoutCelebration(afterStamp);
       watchStoppedSessionsRef.current.add(payload.sessionId);
       useActiveWorkoutStore.getState().clearWorkout();
       onWatchFinishedRef.current?.(celebration, payload.sessionId);
@@ -6410,6 +6949,7 @@ export function useWatchWorkoutBridge(
     flushHeartRateRef.current = flushHeartRate;
     retryDetachedOpsRef.current = retryDetachedOps;
     finishLiveWorkoutRef.current = finishLiveWorkoutFromWatch;
+    handleSetUncompletedRef.current = handleSetUncompleted;
     presentNextStopConflictRef.current = presentNextStopConflict;
     onPendingChangeRef.current = onTelemetryPendingChange;
     onWatchFinishedRef.current = onWatchFinishedWorkout;
@@ -6646,6 +7186,9 @@ export function useWatchWorkoutBridge(
       }
       if (cancelled) return;
       ownerRef.current = ownerId;
+      stopConflictGenerationRef.current = ownerId
+        ? { ownerId, generation: getWatchStopConflictGeneration(ownerId) }
+        : null;
       if (typeof native.setTelemetryOwner === 'function') {
         try {
           await native.setTelemetryOwner(ownerId ?? '');
@@ -6750,6 +7293,7 @@ export function useWatchWorkoutBridge(
       stopConflictsRestoredRef.current = false;
       stopConflictsRestorePromiseRef.current = null;
       stopConflictsDirtyRef.current = false;
+      stopConflictGenerationRef.current = null;
       bufferedDetachedOpsRef.current = [];
       revSteps.clear();
       settledOpIds.clear();
@@ -6775,6 +7319,7 @@ export function useWatchWorkoutBridge(
       stopConflictsRestoredRef.current = false;
       stopConflictsRestorePromiseRef.current = null;
       stopConflictsDirtyRef.current = false;
+      stopConflictGenerationRef.current = null;
       bufferedDetachedOpsRef.current = [];
       detachedRevStepsRef.current.clear();
       detachedSettledOpIdsRef.current.clear();
@@ -6858,7 +7403,11 @@ export function useWatchWorkoutBridge(
       ) {
         let markedAny = false;
         for (const entry of pendingLiveDetachedOpsRef.current.values()) {
-          if (entry.op.sessionId === state.sessionId && !entry.saveConfirmed) {
+          if (
+            entry.op.sessionId === state.sessionId &&
+            !entry.saveConfirmed &&
+            !entry.needsReplayVerification
+          ) {
             entry.saveConfirmed = true;
             markedAny = true;
           }

@@ -31,6 +31,60 @@ export function watchDetachedRevChainKey(ownerId: string): string {
 export function watchDetachedStopConflictsKey(ownerId: string): string {
   return `${WATCH_DETACHED_STOP_CONFLICTS_KEY_PREFIX}${ownerId}`;
 }
+
+// Per-config stop-conflict write fence: deleting a server config bumps its
+// generation and drains its pending conflict writes before removing the key,
+// without delaying or invalidating writes for other configs.
+const stopConflictGenerationByConfig = new Map<string, number>();
+const stopConflictWriteChainByConfig = new Map<string, Promise<void>>();
+
+export function getWatchStopConflictGeneration(ownerId: string): number {
+  return stopConflictGenerationByConfig.get(ownerId) ?? 0;
+}
+
+export function writeWatchDetachedStopConflicts(
+  ownerId: string,
+  expectedGeneration: number,
+  serialized: string | null
+): Promise<boolean> {
+  if (!ownerId) return Promise.resolve(false);
+  const prev = stopConflictWriteChainByConfig.get(ownerId) ?? Promise.resolve();
+  const run = prev
+    .catch(() => undefined)
+    .then(async (): Promise<boolean> => {
+      if (
+        (stopConflictGenerationByConfig.get(ownerId) ?? 0) !==
+        expectedGeneration
+      ) {
+        return false;
+      }
+      const key = watchDetachedStopConflictsKey(ownerId);
+      try {
+        if (serialized == null) {
+          await AsyncStorage.removeItem(key);
+        } else {
+          await AsyncStorage.setItem(key, serialized);
+        }
+        return (
+          (stopConflictGenerationByConfig.get(ownerId) ?? 0) ===
+          expectedGeneration
+        );
+      } catch {
+        return false;
+      }
+    });
+  const settled = run.then(
+    () => undefined,
+    () => undefined
+  );
+  stopConflictWriteChainByConfig.set(ownerId, settled);
+  void settled.finally(() => {
+    if (stopConflictWriteChainByConfig.get(ownerId) === settled) {
+      stopConflictWriteChainByConfig.delete(ownerId);
+    }
+  });
+  return run;
+}
 const KEY_STORE = 'sparky.watchTelemetryKey';
 const keyStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
@@ -492,6 +546,13 @@ export async function readWatchTelemetry(
 export async function deleteWatchTelemetryForConfig(
   ownerId: string
 ): Promise<void> {
+  // Invalidate in-flight stop-conflict producers for this config and drain
+  // their pending writes before removing the key, leaving other configs alone.
+  stopConflictGenerationByConfig.set(
+    ownerId,
+    (stopConflictGenerationByConfig.get(ownerId) ?? 0) + 1
+  );
+  await (stopConflictWriteChainByConfig.get(ownerId) ?? Promise.resolve());
   // A write already queued for this config would recreate the buffer.
   await writeChain;
   await AsyncStorage.removeItem(bufferKey(ownerId));

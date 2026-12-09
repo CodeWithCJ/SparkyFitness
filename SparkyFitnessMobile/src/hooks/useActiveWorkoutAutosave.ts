@@ -121,6 +121,22 @@ export function saveActiveWorkoutSession(
   return run;
 }
 
+/**
+ * Runs a caller-supplied live workout save behind `saveQueue` after adopting
+ * any held autosave response, so guarded watch saves cannot race with an
+ * in-flight autosave and revert newer edits.
+ */
+export function runSerializedActiveWorkoutSave<T>(
+  work: () => Promise<T>
+): Promise<T> {
+  const run = saveQueue.then(async () => {
+    adoptHeldServerSession();
+    return work();
+  });
+  saveQueue = run.catch(() => undefined);
+  return run;
+}
+
 async function saveNow(
   queryClient: QueryClient,
   holdAdoption?: () => boolean,
