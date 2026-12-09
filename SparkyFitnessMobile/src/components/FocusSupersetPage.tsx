@@ -7,7 +7,14 @@ import React, {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, Pressable, Text, View } from 'react-native';
+import {
+  Keyboard,
+  Platform,
+  Pressable,
+  Text,
+  View,
+  type TextInputInstance,
+} from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import type { PresetSessionResponse } from '@workspace/shared';
 import FocusHoldPanel from './FocusHoldPanel';
@@ -23,7 +30,8 @@ import type {
   ActiveSetPatch,
   CompletedSetMap,
 } from '../stores/activeWorkoutStore';
-import type { SetInputField } from './SetRowChrome';
+import type { SetInputField, SetRowAccessoryHandle } from './SetRowChrome';
+import { focusWithAndroidImeRetry } from '../utils/keyboardFocus';
 import {
   DEFAULT_WARMUP_PLATE_ROUNDING,
   isBodyweightModality,
@@ -159,11 +167,31 @@ function stepKey(step: SupersetStep, setRenderKeys: Record<string, string>) {
   return setRenderKeys[setId] ?? setId;
 }
 
+type RegisterAccessoryHandle = (
+  key: string,
+  handle: SetRowAccessoryHandle | null
+) => void;
+
+/** The input the round card for this step opens on, or null when it has none. */
+function firstFieldOf(
+  step: SupersetStep
+): Exclude<SetInputField, 'rpe'> | null {
+  if (carriesWeight(step.exercise)) return 'weight';
+  return isTimedHoldMember(step.exercise) ? null : 'reps';
+}
+
 interface MemberProps {
   step: SupersetStep;
   /** The set's stable render key (see `stepKey`). */
   renderKey: string;
   onActivateSet: ActivateSet;
+  /** The screen's focused set (render key) and field, for Next and Next Set. */
+  focusedSetKey: string | null;
+  focusedField: SetInputField;
+  /** Lets the screen's keyboard bar (Next, Log, Next Set) act on the editor. */
+  onRegisterAccessoryHandle: RegisterAccessoryHandle;
+  /** Next Set: move the keyboard on to the set to do now. */
+  onAdvance: () => void;
   badge: string;
   sessionId: string | null;
   verifiedSourcePresetId: number | undefined;
@@ -189,6 +217,10 @@ const SupersetStepRow = React.memo(function SupersetStepRow({
   step,
   renderKey,
   onActivateSet,
+  focusedSetKey,
+  focusedField,
+  onRegisterAccessoryHandle,
+  onAdvance,
   badge,
   badgeColor,
   done,
@@ -202,7 +234,8 @@ const SupersetStepRow = React.memo(function SupersetStepRow({
   badgeColor: string;
   done: boolean;
   expanded: boolean;
-  onToggle: (setId: string) => void;
+  /** Called with the row's render key. */
+  onToggle: (renderKey: string) => void;
   onCommitField: (setId: string, patch: ActiveSetPatch) => void;
 }) {
   const { t } = useTranslation();
@@ -222,7 +255,6 @@ const SupersetStepRow = React.memo(function SupersetStepRow({
   const name =
     step.exercise.exercise_snapshot?.name ??
     t('workout.exercise', { defaultValue: 'Exercise' });
-  const setId = String(step.set.id);
   const content = (
     <View
       className="flex-row items-center gap-3 py-1.5"
@@ -271,7 +303,7 @@ const SupersetStepRow = React.memo(function SupersetStepRow({
     <View testID={`focus-superset-step-${step.set.id}`}>
       {done ? (
         <Pressable
-          onPress={() => onToggle(setId)}
+          onPress={() => onToggle(renderKey)}
           accessibilityRole="button"
           accessibilityState={{ expanded }}
           className="active:opacity-70"
@@ -287,6 +319,10 @@ const SupersetStepRow = React.memo(function SupersetStepRow({
             step={step}
             renderKey={renderKey}
             onActivateSet={onActivateSet}
+            focusedSetKey={focusedSetKey}
+            focusedField={focusedField}
+            onRegisterAccessoryHandle={onRegisterAccessoryHandle}
+            onAdvance={onAdvance}
             sessionId={sessionId}
             verifiedSourcePresetId={verifiedSourcePresetId}
             weightUnit={weightUnit}
@@ -306,18 +342,25 @@ function StepEditor({
   step,
   renderKey,
   onActivateSet,
+  focusedSetKey,
+  focusedField,
+  onRegisterAccessoryHandle,
+  onAdvance,
   sessionId,
   verifiedSourcePresetId,
   weightUnit,
   onCommitField,
   omitDuration = false,
   flushRef,
+  onLog,
 }: Omit<MemberProps, 'badge'> & {
   onCommitField: (setId: string, patch: ActiveSetPatch) => void;
   /** Leave the seconds stepper out (the hold card edits the length). */
   omitDuration?: boolean;
   /** Receives a function that commits any typed drafts now (before Log set). */
   flushRef?: React.RefObject<(() => void) | null>;
+  /** The keyboard bar's Log, after the drafts are committed; none on a logged set. */
+  onLog?: () => void;
 }) {
   const { t } = useTranslation();
   const { exercise, set } = step;
@@ -389,17 +432,72 @@ function StepEditor({
         duration: next === null ? null : Math.max(HOLD_STEP_SEC, next),
       }),
   });
-  // Log set commits what was typed first: a tap on it keeps the keyboard up,
-  // so the fields have not blurred yet. Synced in an effect so no ref is
-  // written during render.
-  useEffect(() => {
-    if (flushRef == null) return;
-    flushRef.current = () => {
-      if (showWeight) weight.flush();
-      if (timed) seconds.flush();
-      else reps.flush();
-    };
+  // Log set and Start commit what was typed first: a tap on them keeps the
+  // keyboard up, so the fields have not blurred yet.
+  const flushDrafts = () => {
+    if (showWeight) weight.flush();
+    if (timed) seconds.flush();
+    else reps.flush();
+  };
+  // The screen's keyboard bar acts on this editor through a handle that reads
+  // the latest closures through a ref, so it registers once per render key.
+  // Synced in an effect so no ref is written during render.
+  const latestRef = useRef({
+    flushDrafts,
+    flushWeight: weight.flush,
+    onLog,
+    onAdvance,
   });
+  useEffect(() => {
+    latestRef.current = {
+      flushDrafts,
+      flushWeight: weight.flush,
+      onLog,
+      onAdvance,
+    };
+    if (flushRef != null) flushRef.current = flushDrafts;
+  });
+  const weightInputRef = useRef<TextInputInstance>(null);
+  const repsInputRef = useRef<TextInputInstance>(null);
+  const secondsInputRef = useRef<TextInputInstance>(null);
+  const inputRefFor = useCallback(
+    (field: SetInputField) =>
+      field === 'weight'
+        ? weightInputRef
+        : field === 'reps'
+          ? repsInputRef
+          : field === 'duration'
+            ? secondsInputRef
+            : null,
+    []
+  );
+  useEffect(() => {
+    onRegisterAccessoryHandle(renderKey, {
+      log: () => {
+        latestRef.current.flushDrafts();
+        latestRef.current.onLog?.();
+      },
+      // A field this editor does not show (RPE, or reps on a hold) ends editing.
+      focusField: (field) => {
+        const ref = inputRefFor(field);
+        if (ref?.current != null) ref.current.focus();
+        else Keyboard.dismiss();
+      },
+      advance: () => latestRef.current.onAdvance(),
+      flushWeight: () => latestRef.current.flushWeight(),
+      flushDrafts: () => latestRef.current.flushDrafts(),
+    });
+    return () => onRegisterAccessoryHandle(renderKey, null);
+  }, [renderKey, onRegisterAccessoryHandle, inputRefFor]);
+  // Move the keyboard here when the screen focuses this set on its own (Next
+  // Set, or a rest running out); a tap has already focused the input.
+  const isFocused = focusedSetKey === renderKey;
+  useEffect(() => {
+    if (!isFocused) return;
+    const ref = inputRefFor(focusedField);
+    if (ref?.current == null || ref.current.isFocused()) return;
+    return focusWithAndroidImeRetry(ref);
+  }, [isFocused, focusedField, inputRefFor]);
   const weightLabel =
     weightUnit === 'kg'
       ? t('workout.kg', { defaultValue: 'kg' })
@@ -417,6 +515,7 @@ function StepEditor({
           <HeroLabel>{weightLabel}</HeroLabel>
           <HeroStepper
             {...weight.inputProps}
+            inputRef={weightInputRef}
             onFocus={() => onActivateSet(renderKey, 'weight')}
             keyboardType={
               !bodyweight
@@ -437,6 +536,7 @@ function StepEditor({
             <HeroLabel>{secondsLabel}</HeroLabel>
             <HeroStepper
               {...seconds.inputProps}
+              inputRef={secondsInputRef}
               onFocus={() => onActivateSet(renderKey, 'duration')}
               keyboardType="number-pad"
               accessibilityLabel={secondsLabel}
@@ -450,6 +550,7 @@ function StepEditor({
           <HeroLabel>{repsLabel}</HeroLabel>
           <HeroStepper
             {...reps.inputProps}
+            inputRef={repsInputRef}
             onFocus={() => onActivateSet(renderKey, 'reps')}
             keyboardType="number-pad"
             accessibilityLabel={repsLabel}
@@ -472,6 +573,9 @@ interface Props {
   /** Stable per-set keys, so an autosave id swap does not remount an editor. */
   setRenderKeys: Record<string, string>;
   onActivateSet: ActivateSet;
+  focusedSetKey: string | null;
+  focusedField: SetInputField;
+  onRegisterAccessoryHandle: RegisterAccessoryHandle;
   sessionId: string | null;
   verifiedSourcePresetId: number | undefined;
   weightUnit: 'kg' | 'lbs';
@@ -499,6 +603,9 @@ function FocusSupersetPage({
   activeSetId,
   setRenderKeys,
   onActivateSet,
+  focusedSetKey,
+  focusedField,
+  onRegisterAccessoryHandle,
   sessionId,
   verifiedSourcePresetId,
   weightUnit,
@@ -529,7 +636,25 @@ function FocusSupersetPage({
 
   const currentExercise = current?.exercise ?? members[0];
   const flushCurrentRef = useRef<(() => void) | null>(null);
-  // One finished row is open for editing at a time.
+  // Next Set from a finished row moves the keyboard to the set to do now.
+  const currentKey = current != null ? stepKey(current, setRenderKeys) : null;
+  const currentField = current != null ? firstFieldOf(current) : null;
+  const handleAdvance = () => {
+    if (currentKey != null && currentField != null) {
+      onActivateSet(currentKey, currentField);
+    } else {
+      Keyboard.dismiss();
+    }
+  };
+  const editorWiring = {
+    onActivateSet,
+    focusedSetKey,
+    focusedField,
+    onRegisterAccessoryHandle,
+    onAdvance: handleAdvance,
+  };
+  // One finished row is open for editing at a time, by render key so an
+  // autosave id swap does not collapse it mid-edit.
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const toggleExpanded = useCallback(
     (setId: string) => setExpandedId((prev) => (prev === setId ? null : setId)),
@@ -583,6 +708,14 @@ function FocusSupersetPage({
     }
   };
 
+  // Start commits a typed weight first, so the logged set and its PR check
+  // see it; the keyboard can still be up.
+  const startHold = (s: SupersetStep) => {
+    const setId = String(s.set.id);
+    flushCurrentRef.current?.();
+    hold.start(hold.setId === setId ? undefined : setId);
+  };
+
   // A timed member's round: the hold timer in place of steppers and Log set.
   const renderHold = (s: SupersetStep) => {
     const setId = String(s.set.id);
@@ -606,7 +739,7 @@ function FocusSupersetPage({
         onChangeSeconds={(seconds) =>
           onCommitField(setId, { duration: seconds })
         }
-        onStart={() => hold.start(hold.setId === setId ? undefined : setId)}
+        onStart={() => startHold(s)}
       />
     );
   };
@@ -715,12 +848,16 @@ function FocusSupersetPage({
                     <StepEditor
                       step={s}
                       renderKey={stepKey(s, setRenderKeys)}
-                      onActivateSet={onActivateSet}
+                      {...editorWiring}
                       sessionId={sessionId}
                       verifiedSourcePresetId={verifiedSourcePresetId}
                       weightUnit={weightUnit}
                       onCommitField={onCommitField}
                       omitDuration
+                      flushRef={flushCurrentRef}
+                      onLog={
+                        hold.phase === 'idle' ? () => startHold(s) : undefined
+                      }
                     />
                   )}
                   {renderHold(s)}
@@ -730,12 +867,13 @@ function FocusSupersetPage({
                   <StepEditor
                     step={s}
                     renderKey={stepKey(s, setRenderKeys)}
-                    onActivateSet={onActivateSet}
+                    {...editorWiring}
                     sessionId={sessionId}
                     verifiedSourcePresetId={verifiedSourcePresetId}
                     weightUnit={weightUnit}
                     onCommitField={onCommitField}
                     flushRef={flushCurrentRef}
+                    onLog={() => onCompleteSet(String(s.set.id))}
                   />
                   <Pressable
                     testID="focus-superset-log"
@@ -767,11 +905,11 @@ function FocusSupersetPage({
               key={stepKey(s, setRenderKeys)}
               step={s}
               renderKey={stepKey(s, setRenderKeys)}
-              onActivateSet={onActivateSet}
+              {...editorWiring}
               badge={badgeOf(s.memberIndex)}
               badgeColor={color}
               done={completedSetIds[String(s.set.id)] != null}
-              expanded={expandedId === String(s.set.id)}
+              expanded={expandedId === stepKey(s, setRenderKeys)}
               onToggle={toggleExpanded}
               onCommitField={onCommitField}
               sessionId={sessionId}

@@ -205,6 +205,7 @@ const handlers = {
   onAddSet: jest.fn(),
   onActivateRpe: jest.fn(),
   onActivateSet: jest.fn(),
+  onRegisterAccessoryHandle: jest.fn(),
   onDeleteSet: jest.fn(),
   onDismissKeyboard: jest.fn(),
   onPressMetricHeader: jest.fn(),
@@ -740,6 +741,127 @@ describe('ActiveWorkoutFocusView', () => {
       expect(reps().props.value).toBe('9');
       fireEvent(reps(), 'blur');
       expect(handlers.onCommitField).toHaveBeenCalledWith('srv-1', { reps: 9 });
+    });
+
+    const handleFor = (key: string) =>
+      handlers.onRegisterAccessoryHandle.mock.calls
+        .filter(([k, h]: [string, unknown]) => k === key && h != null)
+        .at(-1)?.[1];
+
+    it("lets the keyboard bar's Log save typed values and log the set", () => {
+      render(
+        viewElement(
+          'a',
+          { supersetBorders: borders, activeSetId: 'a-0' },
+          superset
+        )
+      );
+      const card = screen.getByTestId('focus-superset-round-card');
+      fireEvent.changeText(within(card).getByLabelText('Reps'), '7');
+      act(() => handleFor('a-0').log());
+      expect(handlers.onCommitField).toHaveBeenCalledWith('a-0', { reps: 7 });
+      expect(handlers.onCompleteSet).toHaveBeenCalledWith('a-0');
+    });
+
+    it("moves the keyboard bar's Next Set from a finished row to the set to do now", () => {
+      render(
+        viewElement(
+          'a',
+          {
+            supersetBorders: borders,
+            activeSetId: 'b-0',
+            completedSetIds: { 'a-0': {} },
+          },
+          superset
+        )
+      );
+      const row = screen.getByTestId('focus-superset-step-a-0');
+      fireEvent.press(within(row).getByRole('button'));
+      act(() => handleFor('a-0').advance());
+      expect(handlers.onActivateSet).toHaveBeenCalledWith('b-0', 'weight');
+    });
+
+    it('keeps a finished row open with its draft across an id swap', () => {
+      const props = {
+        supersetBorders: borders,
+        activeSetId: 'b-0',
+        completedSetIds: { 'a-0': {} },
+        setRenderKeys: { 'a-0': 'key-a0' },
+      };
+      const { rerender } = render(viewElement('a', props, superset));
+      const row = () => screen.getByTestId('focus-superset-step-a-0');
+      fireEvent.press(within(row()).getByRole('button'));
+      fireEvent.changeText(within(row()).getByLabelText('Reps'), '11');
+      const swapped = {
+        exercises: superset.exercises.map((e: any) =>
+          e.id !== 'a'
+            ? e
+            : {
+                ...e,
+                sets: e.sets.map((set: any) =>
+                  set.id === 'a-0' ? { ...set, id: 'srv-1' } : set
+                ),
+              }
+        ),
+      };
+      rerender(
+        viewElement(
+          'a',
+          {
+            ...props,
+            completedSetIds: { 'srv-1': {} },
+            setRenderKeys: { 'srv-1': 'key-a0' },
+          },
+          swapped
+        )
+      );
+      const reps = within(
+        screen.getByTestId('focus-superset-step-srv-1')
+      ).getByLabelText('Reps');
+      expect(reps.props.value).toBe('11');
+      fireEvent(reps, 'blur');
+      expect(handlers.onCommitField).toHaveBeenCalledWith('srv-1', {
+        reps: 11,
+      });
+    });
+
+    it('saves a typed weight before Start on a weighted hold', () => {
+      const order: string[] = [];
+      handlers.onCommitField.mockImplementation((id: string) =>
+        order.push(`commit:${id}`)
+      );
+      const start = jest.fn((id?: string) => order.push(`start:${id}`));
+      const hold = makeExercise('h', 'Weighted Plank', { superset_group: 1 });
+      hold.exercise_snapshot = {
+        ...hold.exercise_snapshot,
+        modality: 'weight_duration',
+      };
+      render(
+        viewElement(
+          'h',
+          {
+            supersetBorders: new Map([
+              ['h', { color: '#c8a2ff', isLast: false }],
+              ['b', { color: '#c8a2ff', isLast: true }],
+            ]),
+            activeSetId: 'h-0',
+            hold: { ...IDLE_HOLD, start },
+          },
+          {
+            exercises: [
+              hold,
+              makeExercise('b', 'Lateral Raise', { superset_group: 1 }),
+            ],
+          }
+        )
+      );
+      const card = screen.getByTestId('focus-superset-round-card');
+      fireEvent.changeText(within(card).getByLabelText('kg'), '20');
+      fireEvent.press(within(card).getByLabelText('Start hold'));
+      expect(handlers.onCommitField).toHaveBeenCalledWith('h-0', {
+        weight: 20,
+      });
+      expect(order).toEqual(['commit:h-0', 'start:h-0']);
     });
 
     it('shows the page from either member, with no open-alone buttons', () => {
