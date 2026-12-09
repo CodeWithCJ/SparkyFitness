@@ -60,6 +60,7 @@ BEGIN
     'plate_inventories',
     'gym_machines',
     'custom_reports',
+    'lab_report_scan_jobs',
     'action_tags',
     'custom_run_programs',
     'fitness_tests',
@@ -805,6 +806,7 @@ SELECT create_owner_policy('plate_inventories');
 SELECT create_diary_policy('gym_machines');
 -- Saved report definitions are the person's own: owner-only, no delegates.
 SELECT create_owner_policy('custom_reports');
+SELECT create_owner_policy('lab_report_scan_jobs');
 -- NFC tag actions can span diary, check-in and medication data, so they are
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');

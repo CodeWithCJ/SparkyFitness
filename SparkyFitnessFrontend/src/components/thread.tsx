@@ -518,6 +518,16 @@ const FoodResearchSource: FC<SourceMessagePartProps> = ({ url, title }) => {
 const ApprovalToolFallback: ToolCallMessagePartComponent = (props) =>
   props.approval ? <ApprovalCard {...props} /> : <ToolFallback {...props} />;
 
+// Declared here, not inline in the parts map: an inline one is a new component
+// on every render of the message, which remounts the card and drops what the
+// person chose on it.
+const FoodPhotoToolPart: ToolCallMessagePartComponent = (props) =>
+  props.approval ? (
+    <ApprovalCard {...props} />
+  ) : (
+    <FoodPhotoEstimateToolUI {...props} />
+  );
+
 const AssistantMessage: FC<{ onClearChat?: () => void }> = ({
   onClearChat,
 }) => {
@@ -544,12 +554,7 @@ const AssistantMessage: FC<{ onClearChat?: () => void }> = ({
               tools: {
                 by_name: {
                   [ASK_USER_TOOL_NAME]: AskUserToolUI,
-                  sparky_analyze_food_image: (props) =>
-                    props.approval ? (
-                      <ApprovalCard {...props} />
-                    ) : (
-                      <FoodPhotoEstimateToolUI {...props} />
-                    ),
+                  sparky_analyze_food_image: FoodPhotoToolPart,
                 },
                 Fallback: ApprovalToolFallback,
               },

@@ -213,6 +213,13 @@
       "title": "Haptic Feedback",
       "subtitle": "Light vibrations for timers and confirmations."
     },
+    "screenOrientation": {
+      "title": "Screen orientation",
+      "subtitle": "Auto follows how you hold your phone.",
+      "auto": "Auto",
+      "portrait": "Portrait",
+      "landscape": "Landscape"
+    },
     "cameraShutter": {
       "title": "Camera shutter",
       "subtitle": "Play a sound when capturing photos."

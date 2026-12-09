@@ -31,6 +31,7 @@ import {
 } from './src/hooks/useStartLiveWorkout';
 import WatchConnectivity from './modules/watch-connectivity';
 import { useAppStartup } from './src/hooks/useAppStartup';
+import { useScreenOrientationPreference } from './src/hooks/useScreenOrientationPreference';
 import { useOfflineUploads } from './src/hooks/useOfflineUploads';
 import { useAppBootstrap } from './src/hooks/useAppBootstrap';
 import { useAppLanguageForegroundSync } from './src/hooks/useAppLanguageForegroundSync';
@@ -393,6 +394,7 @@ function WatchWorkoutGate() {
 }
 
 function AppContent() {
+  useScreenOrientationPreference();
   const { t } = useTranslation();
   const { theme } = useUniwind();
   const {

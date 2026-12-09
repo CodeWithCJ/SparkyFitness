@@ -165,3 +165,14 @@ it('does not register the blood alcohol widget when acting on behalf', () => {
   expect(mockWidgetKeys).not.toContain('bloodAlcohol');
   expect(mockWidgetKeys).toContain('caffeine');
 });
+
+it('registers the weight widget for the owner only', () => {
+  renderDiary();
+  expect(mockWidgetKeys).toContain('weight');
+});
+
+it('does not register the weight widget when acting on behalf', () => {
+  mockIsActingOnBehalf = true;
+  renderDiary();
+  expect(mockWidgetKeys).not.toContain('weight');
+});

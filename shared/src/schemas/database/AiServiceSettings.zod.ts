@@ -3,6 +3,20 @@ import { z } from 'zod';
 
 // Database
 
+import {
+  AI_REQUEST_TIMEOUT_MAX_SECONDS,
+  AI_REQUEST_TIMEOUT_MIN_SECONDS,
+} from '../../constants/aiRequestTimeout.ts';
+
+/** Seconds a service may take to answer one request; null uses the defaults. */
+const AI_REQUEST_TIMEOUT_SCHEMA = z
+  .number()
+  .int()
+  .min(AI_REQUEST_TIMEOUT_MIN_SECONDS)
+  .max(AI_REQUEST_TIMEOUT_MAX_SECONDS)
+  .nullable()
+  .optional();
+
 export const aiServiceSettingsSchema = z.object({
   supports_audio_input: z.boolean().optional(),
   id: z.string(),
@@ -23,6 +37,7 @@ export const aiServiceSettingsSchema = z.object({
   reasoning_effort: z
     .enum(['low', 'medium', 'high', 'xhigh', 'max'])
     .optional(),
+  request_timeout_seconds: AI_REQUEST_TIMEOUT_SCHEMA,
 });
 
 export const aiServiceSettingsInitializerSchema = z.object({
@@ -45,6 +60,7 @@ export const aiServiceSettingsInitializerSchema = z.object({
   reasoning_effort: z
     .enum(['low', 'medium', 'high', 'xhigh', 'max'])
     .optional(),
+  request_timeout_seconds: AI_REQUEST_TIMEOUT_SCHEMA,
 });
 
 export const aiServiceSettingsMutatorSchema = z.object({
@@ -67,6 +83,7 @@ export const aiServiceSettingsMutatorSchema = z.object({
   reasoning_effort: z
     .enum(['low', 'medium', 'high', 'xhigh', 'max'])
     .optional(),
+  request_timeout_seconds: AI_REQUEST_TIMEOUT_SCHEMA,
 });
 
 export type AiServiceSettings = z.infer<typeof aiServiceSettingsSchema>;
