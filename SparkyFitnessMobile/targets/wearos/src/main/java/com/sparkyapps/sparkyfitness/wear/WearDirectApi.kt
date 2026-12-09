@@ -3183,6 +3183,34 @@ object WearDirectApiClient {
     return true
   }
 
+  private fun hasExactWatchCompletedAtMatch(
+    sessionObj: JSONObject,
+    mutations: List<WorkoutSetMutation>
+  ): Boolean {
+    val replayCompletions = mutations.filter { !it.isUncomplete && it.replay && !it.completedAtIso.isNullOrBlank() }
+    if (replayCompletions.isEmpty()) return false
+    val serverCompletedMs = HashMap<String, Long>()
+    val exercisesArr = sessionObj.optJSONArray("exercises") ?: return false
+    for (i in 0 until exercisesArr.length()) {
+      val setsArr = exercisesArr.optJSONObject(i)?.optJSONArray("sets") ?: continue
+      for (s in 0 until setsArr.length()) {
+        val setObj = setsArr.optJSONObject(s) ?: continue
+        val setId = setObj.opt("id")?.takeIf { it != JSONObject.NULL }?.toString()?.trim().orEmpty()
+        val completedStr = setObj.optStringOrNull("completed_at")?.takeIf { it.isNotBlank() } ?: continue
+        if (setId.isNotEmpty()) {
+          runCatching { java.time.Instant.parse(completedStr).toEpochMilli() }.getOrNull()?.let {
+            serverCompletedMs[setId] = it
+          }
+        }
+      }
+    }
+    return replayCompletions.any { mut ->
+      val expectedMs = runCatching { java.time.Instant.parse(mut.completedAtIso!!).toEpochMilli() }.getOrNull()
+      val srvMs = serverCompletedMs[mut.setId]
+      expectedMs != null && srvMs != null && expectedMs == srvMs
+    }
+  }
+
   private fun mutateWorkoutSessionDirect(
     context: Context,
     creds: WearServerCredentials,
@@ -3193,11 +3221,14 @@ object WearDirectApiClient {
     requireMutationMatch: Boolean,
     confirmedSetId: String? = null,
     confirmedSetClientId: String? = null,
+    expectedRevisionForFinish: Int? = null,
+    replayPreWriteRevision: Int? = null,
     isAccountActive: () -> Boolean
   ): DirectWriteOutcome {
     if (sessionId.isBlank()) return DirectWriteOutcome.FallbackToPhone
     val encodedId = Uri.encode(sessionId)
     val nowIso = ContextPayloadMapper.formatIso(System.currentTimeMillis())
+    var firstFetchedRev: Int? = null
 
     for (attempt in 0..1) {
       if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
@@ -3214,11 +3245,27 @@ object WearDirectApiClient {
         return DirectWriteOutcome.FallbackToPhone
       }
       val entryDate = sessionObj.optStringOrNull("entry_date")?.trim()?.take(10)?.takeIf { it.isNotEmpty() }
+      val prevKnownRev = lastKnownDirectRevisions[sessionId]
+      val fetchedRev = sessionObj.optIntOrNull("revision")?.takeIf { it > 0 }
+      if (attempt == 0) {
+        firstFetchedRev = fetchedRev
+      }
+      // Enforce the captured watch-only revision before stamping finished_at so
+      // a queued watch stop cannot finish a session that another device resumed.
+      val finishBlockedByRevision = finishedAtIso != null && (
+        (expectedRevisionForFinish != null && fetchedRev != null && fetchedRev != expectedRevisionForFinish) ||
+          (attempt > 0 && firstFetchedRev != null && fetchedRev != null && fetchedRev != firstFetchedRev)
+        )
+      if (finishBlockedByRevision && mutations.isEmpty()) {
+        removeDirectWorkoutRevision(sessionId)
+        return DirectWriteOutcome.Rejected(statusCode = 409)
+      }
+      val effectiveFinishedAtIso = if (finishBlockedByRevision) null else finishedAtIso
       val updateBody = when (
         val plan = buildWorkoutSessionUpdatePlan(
           sessionObj = sessionObj,
           mutations = mutations,
-          finishedAtIso = finishedAtIso,
+          finishedAtIso = effectiveFinishedAtIso,
           elapsedSeconds = elapsedSeconds,
           requireMutationMatch = requireMutationMatch,
           fallbackNowIso = nowIso
@@ -3226,6 +3273,18 @@ object WearDirectApiClient {
       ) {
         is WorkoutUpdatePlan.Put -> plan.body
         WorkoutUpdatePlan.AlreadyUpToDate -> {
+          // If an uncertain watch set PUT committed on the server before its
+          // response was lost, verify the exact watch-generated completed_at at
+          // revision+1 and advance the watch-only revision cache so a following
+          // watch stop/discard recognizes this commit as its own.
+          if (
+            replayPreWriteRevision != null &&
+            fetchedRev != null &&
+            fetchedRev == replayPreWriteRevision + 1 &&
+            hasExactWatchCompletedAtMatch(sessionObj, mutations)
+          ) {
+            recordDirectWorkoutRevision(sessionId, fetchedRev)
+          }
           return DirectWriteOutcome.Applied(
             syncedDomain = "workout",
             entryDate = entryDate,
@@ -3240,8 +3299,6 @@ object WearDirectApiClient {
       if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
         return DirectWriteOutcome.FallbackToPhone
       }
-      val prevKnownRev = lastKnownDirectRevisions[sessionId]
-      val fetchedRev = sessionObj.optIntOrNull("revision")?.takeIf { it > 0 }
       val putRes = request(creds, "PUT", "/api/exercise-preset-entries/$encodedId", updateBody)
       if (putRes.isSuccess) {
         val responseRev = runCatching {
@@ -3269,6 +3326,10 @@ object WearDirectApiClient {
         )
       }
       if (putRes.status == 409 && attempt == 0) {
+        if (effectiveFinishedAtIso != null && mutations.isEmpty()) {
+          removeDirectWorkoutRevision(sessionId)
+          return DirectWriteOutcome.Rejected(statusCode = 409)
+        }
         continue
       }
       // If the PUT body was written to the connection before a transport
@@ -3298,6 +3359,11 @@ object WearDirectApiClient {
     val clientId = payload.optString("clientId", "").trim().takeIf { it.isNotEmpty() }
     val nowIso = ContextPayloadMapper.formatIso(System.currentTimeMillis())
     val isReplay = payload.optBoolean("replay", false)
+    val replayPreWriteRev = if (isReplay) {
+      payload.optIntOrNull("expectedRevision")?.takeIf { it > 0 } ?: lastKnownDirectRevisions[sessionId]
+    } else {
+      null
+    }
     val mutation = parseSetCompletedMutation(payload, replay = isReplay, fallbackNowIso = nowIso)
       ?: return DirectWriteOutcome.FallbackToPhone
     return mutateWorkoutSessionDirect(
@@ -3310,6 +3376,7 @@ object WearDirectApiClient {
       requireMutationMatch = true,
       confirmedSetId = mutation.setId,
       confirmedSetClientId = clientId,
+      replayPreWriteRevision = replayPreWriteRev,
       isAccountActive = isAccountActive
     )
   }
@@ -3343,7 +3410,9 @@ object WearDirectApiClient {
   ): DirectWriteOutcome {
     val sessionId = payload.optString("sessionId", "").trim()
     if (sessionId.isEmpty()) return DirectWriteOutcome.FallbackToPhone
+    val payloadExpectedRev = payload.optIntOrNull("expectedRevision")?.takeIf { it > 0 }
     val cachedRevision = lastKnownDirectRevisions[sessionId]
+    val expectedFinishRev = cachedRevision ?: payloadExpectedRev
     if (cachedRevision != null) {
       payload.put("expectedRevision", cachedRevision)
     }
@@ -3368,6 +3437,7 @@ object WearDirectApiClient {
       finishedAtIso = finishedAtIso,
       elapsedSeconds = elapsedSeconds,
       requireMutationMatch = mutations.isNotEmpty(),
+      expectedRevisionForFinish = expectedFinishRev,
       isAccountActive = isAccountActive
     )
   }

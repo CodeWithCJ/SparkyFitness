@@ -661,6 +661,8 @@ export interface WatchSetUncompletedPayload {
   ownerId?: string;
   /** Wear OS direct-started workout fallback: patch server session even when not open in phone store. */
   allowDetachedSync?: boolean;
+  /** Last server revision known to the watch before an uncertain direct set PUT. */
+  expectedRevision?: number;
 }
 
 /** One set logged on the watch during an active workout. */
@@ -711,6 +713,8 @@ export interface WatchSetCompletedPayload {
   ownerId?: string;
   /** Wear OS direct-started workout fallback: patch server session even when not open in phone store. */
   allowDetachedSync?: boolean;
+  /** Last server revision known to the watch before an uncertain direct set PUT. */
+  expectedRevision?: number;
 }
 
 /** One heart-rate reading captured on the watch. */

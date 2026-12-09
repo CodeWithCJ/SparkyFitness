@@ -2234,6 +2234,11 @@ class WearSessionManager private constructor(private val appContext: Context) :
               !payload.optBoolean("replay", false)
             ) {
               payload.put("replay", true)
+              if (next.sessionId.isNotEmpty() && !payload.has("expectedRevision")) {
+                WearDirectApiClient.getDirectWorkoutRevision(next.sessionId)?.let { rev ->
+                  payload.put("expectedRevision", rev)
+                }
+              }
             }
             // Persist any payload updates made by executeOutbound (such as an
             // advanced watch-only expectedRevision or replay=true) so retries

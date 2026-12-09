@@ -349,6 +349,15 @@ router.delete('/:id', isAuthenticated, async (req, res, next) => {
  *               only_if_unfinished:
  *                 type: boolean
  *                 description: When true, checks that the workout session does not have a `finished_at` timestamp.
+ *             anyOf:
+ *               - required:
+ *                   - expected_revision
+ *               - required:
+ *                   - only_if_unfinished
+ *                 properties:
+ *                   only_if_unfinished:
+ *                     enum:
+ *                       - true
  *     responses:
  *       204:
  *         description: Grouped workout session deleted successfully.
@@ -357,9 +366,9 @@ router.delete('/:id', isAuthenticated, async (req, res, next) => {
  *       401:
  *         description: Unauthorized.
  *       404:
- *         description: Grouped workout session not found (`code: "SESSION_NOT_FOUND"`).
+ *         description: "Grouped workout session not found (code: SESSION_NOT_FOUND)."
  *       409:
- *         description: Guarded delete refused because a supplied precondition failed (`expected_revision` mismatch or `only_if_unfinished` violated).
+ *         description: "Guarded delete refused because a supplied precondition failed (expected_revision mismatch or only_if_unfinished violated)."
  */
 router.post('/:id/guarded-delete', isAuthenticated, async (req, res, next) => {
   try {

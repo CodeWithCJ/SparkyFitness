@@ -3489,6 +3489,12 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       await Promise.resolve();
     });
 
+    await waitFor(async () => {
+      expect(
+        await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+      ).toBeNull();
+    });
+    expect(mockGuardedDeleteWorkout).not.toHaveBeenCalled();
     expect(mockDeleteWorkout).not.toHaveBeenCalled();
   });
 
@@ -3904,6 +3910,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     await waitFor(() => {
       expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
     });
+    expect(mockGuardedDeleteWorkout).not.toHaveBeenCalled();
     expect(mockDeleteWorkout).not.toHaveBeenCalled();
     expect(mockUpdateWorkout.mock.calls[0][1].finished_at).toBeUndefined();
     expect(
@@ -4065,6 +4072,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     await waitFor(() => {
       expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
     });
+    expect(mockGuardedDeleteWorkout).not.toHaveBeenCalled();
     expect(mockDeleteWorkout).not.toHaveBeenCalled();
     expect(
       mockUpdateWorkout.mock.calls[0][1].exercises?.[0].sets[0].completed_at
@@ -4233,5 +4241,61 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       ).toBeNull();
     });
     expect(mockDeleteWorkout).not.toHaveBeenCalled();
+  });
+
+  it('stamps finished_at when a replayed uncertain set completion proves the revision step 1 -> 2', async () => {
+    const completedAt = '2026-12-08T14:20:12.345Z';
+    const rev2Session = makeSession({
+      id: 'detached-uncertain-put',
+      revision: 2,
+      finished_at: null,
+    });
+    rev2Session.exercises[0].sets[0].completed_at = completedAt;
+    mockGetWorkout.mockResolvedValue(rev2Session);
+    mockUpdateWorkout.mockResolvedValueOnce({
+      ...rev2Session,
+      revision: 3,
+      finished_at: '2026-12-08T14:35:00.000Z',
+    });
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'uncertain-set-1',
+        sessionId: 'detached-uncertain-put',
+        setId: '101',
+        weightKg: 60,
+        reps: 10,
+        completedAt,
+        replay: true,
+        expectedRevision: 1,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fire('onWorkoutStop', {
+        sessionId: 'detached-uncertain-put',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+        finishedAt: '2026-12-08T14:35:00.000Z',
+        expectedRevision: 1,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1].finished_at).toBe(
+      '2026-12-08T14:35:00.000Z'
+    );
+    expect(mockUpdateWorkout.mock.calls[0][1].revision).toBe(2);
   });
 });

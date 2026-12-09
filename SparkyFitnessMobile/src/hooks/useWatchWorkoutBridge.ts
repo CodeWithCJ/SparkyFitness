@@ -510,9 +510,11 @@ export function useWatchWorkoutBridge(
   const retryDetachedOpsRef = useRef<() => Promise<void>>(() =>
     Promise.resolve()
   );
-  const handleWorkoutStopRef = useRef<
-    (payload: WatchWorkoutStopPayload) => Promise<void>
-  >(() => Promise.resolve());
+  const finishLiveWorkoutRef = useRef<
+    (
+      payload: WatchWorkoutStopPayload
+    ) => Promise<'settled' | 'retryable' | 'not_live'>
+  >(() => Promise.resolve('not_live'));
 
   const clearDetachedRetryTimer = useCallback((): void => {
     if (detachedRetryTimerRef.current != null) {
@@ -1385,18 +1387,37 @@ export function useWatchWorkoutBridge(
                 (liveAfterHydration.startedAt != null &&
                   Number.isFinite(stopFinishedAtMs) &&
                   liveAfterHydration.startedAt > stopFinishedAtMs + 2_000);
-              await removeDetachedOps(
-                sessionId,
-                ownerId,
-                expectedEpoch,
-                new Set([stopOp.opId])
-              );
-              if (!resumedAfterStop) {
-                // Stop arrived before hydration and matches the restored live
-                // workout rather than a post-stop phone resume: finish it via
-                // the live-store handler so the workout does not stay open.
-                await handleWorkoutStopRef.current(stopOp.payload);
+              if (resumedAfterStop) {
+                await removeDetachedOps(
+                  sessionId,
+                  ownerId,
+                  expectedEpoch,
+                  new Set([stopOp.opId])
+                );
+                continue;
               }
+              // Stop arrived before hydration and matches the restored live
+              // workout rather than a post-stop phone resume: run the live-only
+              // finish helper while keeping the stop durable until settled.
+              const liveOutcome = await finishLiveWorkoutRef.current(
+                stopOp.payload
+              );
+              if (detachedEpochRef.current !== expectedEpoch) return;
+              if (liveOutcome === 'settled') {
+                await removeDetachedOps(
+                  sessionId,
+                  ownerId,
+                  expectedEpoch,
+                  new Set([stopOp.opId])
+                );
+                continue;
+              }
+              if (liveOutcome === 'retryable') {
+                scheduleDetachedRetry(expectedEpoch);
+                return;
+              }
+              // Live session changed before/during finish: loop to re-evaluate
+              // this stop inside the current session worker without re-enqueueing.
               continue;
             }
             await flushHeartRateRef.current();
@@ -1417,17 +1438,15 @@ export function useWatchWorkoutBridge(
           const finishedAt =
             stopOp?.payload.finishedAt ?? new Date().toISOString();
           const elapsedSeconds = stopOp?.payload.elapsedSeconds;
-          const stopExpectedRev =
+          const rawStopExpectedRev =
             stopOp?.payload.expectedRevision != null &&
             Number.isInteger(stopOp.payload.expectedRevision) &&
             stopOp.payload.expectedRevision > 0
-              ? resolveWatchRevisionChain(
-                  sessionId,
-                  stopOp.payload.expectedRevision
-                )
+              ? stopOp.payload.expectedRevision
               : undefined;
           let unmatchedToReport = new Set<string>();
           let abortedByResume = false;
+          let revChainReconciled = false;
           const result = await patchDetachedServerSession(
             sessionId,
             ownerId,
@@ -1436,6 +1455,86 @@ export function useWatchWorkoutBridge(
               const serverRev =
                 serverSession.revision != null
                   ? Number(serverSession.revision)
+                  : undefined;
+              // If an uncertain watch set PUT committed on the server before
+              // its response was lost, the watch hands it off with `replay: true`
+              // and its pre-write `expectedRevision`. When the server already
+              // holds that exact watch-generated `completedAt` timestamp at the
+              // matching revision step, advance the local watch revision chain
+              // ONCE (first attempt only, never on a 409 retry) so a subsequent
+              // stop or discard does not misclassify it as a foreign edit.
+              if (
+                !revChainReconciled &&
+                serverRev != null &&
+                setBatch.length > 0
+              ) {
+                revChainReconciled = true;
+                const replayWithRev = setBatch.filter(
+                  (
+                    op
+                  ): op is Extract<
+                    DetachedSetMutationOp,
+                    { kind: 'complete' }
+                  > =>
+                    op.kind === 'complete' &&
+                    op.payload.replay === true &&
+                    typeof op.payload.completedAt === 'string' &&
+                    op.payload.completedAt.length > 0 &&
+                    op.payload.expectedRevision != null &&
+                    Number.isInteger(op.payload.expectedRevision) &&
+                    op.payload.expectedRevision > 0
+                );
+                if (replayWithRev.length > 0) {
+                  const serverSetCompletedMs = new Map<string, number>();
+                  for (const ex of serverSession.exercises) {
+                    for (const s of ex.sets) {
+                      if (s.id != null && s.completed_at) {
+                        const ms = Date.parse(s.completed_at);
+                        if (Number.isFinite(ms)) {
+                          serverSetCompletedMs.set(String(s.id), ms);
+                        }
+                      }
+                    }
+                  }
+                  const matchedReplays = replayWithRev.filter((op) => {
+                    const opMs = Date.parse(op.payload.completedAt!);
+                    const srvMs = serverSetCompletedMs.get(op.payload.setId);
+                    return (
+                      Number.isFinite(opMs) && srvMs != null && srvMs === opMs
+                    );
+                  });
+                  if (matchedReplays.length > 0) {
+                    const minBase = Math.min(
+                      ...matchedReplays.map((op) =>
+                        Number(op.payload.expectedRevision)
+                      )
+                    );
+                    const resolvedBase = resolveWatchRevisionChain(
+                      sessionId,
+                      minBase
+                    );
+                    if (
+                      serverRev > resolvedBase &&
+                      serverRev <= resolvedBase + matchedReplays.length
+                    ) {
+                      const prevChain =
+                        detachedRevChainRef.current.get(sessionId);
+                      detachedRevChainRef.current.set(sessionId, {
+                        baseRevision:
+                          prevChain &&
+                          prevChain.currentRevision === resolvedBase
+                            ? prevChain.baseRevision
+                            : minBase,
+                        currentRevision: serverRev,
+                      });
+                      void persistDetachedRevChain(ownerId, expectedEpoch);
+                    }
+                  }
+                }
+              }
+              const stopExpectedRev =
+                rawStopExpectedRev != null
+                  ? resolveWatchRevisionChain(sessionId, rawStopExpectedRev)
                   : undefined;
               const alreadyFinished = serverSession.finished_at != null;
               const resumedOrEditedElsewhere =
@@ -1612,7 +1711,7 @@ export function useWatchWorkoutBridge(
           if (detachedEpochRef.current !== expectedEpoch) return false;
           const rawRevChain = await AsyncStorage.getItem(
             watchDetachedRevChainKey(ownerId)
-          ).catch(() => null);
+          );
           if (detachedEpochRef.current !== expectedEpoch) return false;
           if (rawRevChain) {
             try {
@@ -2398,36 +2497,10 @@ export function useWatchWorkoutBridge(
     }
   }, [pruneSessions, settleEfforts]);
 
-  const handleWorkoutStop = useCallback(
-    async (payload: WatchWorkoutStopPayload): Promise<void> => {
-      // Reserve queue position before awaiting telemetry so a subsequent
-      // detached effort rating cannot overtake the stop.
-      const initialState = useActiveWorkoutStore.getState();
-      if (
-        initialState.sessionId !== payload.sessionId &&
-        payload.allowDetachedSync === true &&
-        !discardedSessionsRef.current.has(payload.sessionId)
-      ) {
-        const ownerId = await resolveActiveOwnerForDetached(payload.ownerId);
-        if (ownerId) {
-          const preHydration = !useActiveWorkoutStore.persist.hasHydrated();
-          await enqueueAndFlushDetachedOp({
-            kind: 'stop',
-            opId: `stop:${payload.sessionId}:${payload.finishedAt ?? ''}`,
-            ownerId,
-            sessionId: payload.sessionId,
-            payload,
-            ...(preHydration ? { preHydration: true } : {}),
-          });
-        } else {
-          addLog(
-            `Watch detached workout-stop ignored: owner mismatch for session ${payload.sessionId}`,
-            'WARNING'
-          );
-        }
-        return;
-      }
-
+  const finishLiveWorkoutFromWatch = useCallback(
+    async (
+      payload: WatchWorkoutStopPayload
+    ): Promise<'settled' | 'retryable' | 'not_live'> => {
       await flushHeartRate();
       const state = useActiveWorkoutStore.getState();
       if (state.sessionId !== payload.sessionId) {
@@ -2437,7 +2510,7 @@ export function useWatchWorkoutBridge(
           `Watch workout-stop ignored: session ${payload.sessionId} is not the live one`,
           'DEBUG'
         );
-        return;
+        return 'not_live';
       }
       // Finishing from the wrist with no server (#1983): the workout, with
       // its finish time, goes to the upload queue and the phone's live
@@ -2470,7 +2543,7 @@ export function useWatchWorkoutBridge(
       // completion screen's params before the store empties, then clear.
       const outcome = await saveActiveWorkoutSession(queryClient);
       if (outcome === 'failed') {
-        if (await finishOffline()) return;
+        if (await finishOffline()) return 'settled';
         // Clearing now would throw away sets the server never received. Keep
         // the session live so the wearer can finish it on the phone, whose
         // Finish flow retries the save.
@@ -2478,7 +2551,7 @@ export function useWatchWorkoutBridge(
           `Watch finish kept the phone workout open: saving session ${payload.sessionId} failed`,
           'WARNING'
         );
-        return;
+        return 'retryable';
       }
       // The save was asynchronous: the phone may have ended this workout
       // and started another while it was in flight. A stop that no longer
@@ -2490,7 +2563,7 @@ export function useWatchWorkoutBridge(
           `Watch workout-stop ignored: session ${payload.sessionId} stopped being the live one during the save`,
           'DEBUG'
         );
-        return;
+        return 'settled';
       }
       // #1995 phase 1: same lifecycle stamp as the phone's Finish flow,
       // so a session ended from the wrist derives partial/completed from
@@ -2553,12 +2626,12 @@ export function useWatchWorkoutBridge(
       const entryDate = entryDateOf(useActiveWorkoutStore.getState().session);
       const stamped = await stampFromWrist();
       if (!stamped) {
-        if (await finishOffline()) return;
+        if (await finishOffline()) return 'settled';
         addLog(
           `Watch finish kept the phone workout open: stamping finished_at for session ${payload.sessionId} failed`,
           'WARNING'
         );
-        return;
+        return 'retryable';
       }
       if (entryDate != null) {
         invalidateExerciseCache(queryClient, entryDate);
@@ -2572,7 +2645,7 @@ export function useWatchWorkoutBridge(
           'DEBUG'
         );
         await settleEfforts();
-        return;
+        return 'settled';
       }
       const celebration = buildWorkoutCelebration(
         useActiveWorkoutStore.getState()
@@ -2582,12 +2655,47 @@ export function useWatchWorkoutBridge(
       onWatchFinishedRef.current?.(celebration, payload.sessionId);
       // The wearer may already have rated it while the save was running.
       await settleEfforts();
+      return 'settled';
+    },
+    [flushHeartRate, settleEfforts]
+  );
+
+  const handleWorkoutStop = useCallback(
+    async (payload: WatchWorkoutStopPayload): Promise<void> => {
+      // Reserve queue position before awaiting telemetry so a subsequent
+      // detached effort rating cannot overtake the stop.
+      const initialState = useActiveWorkoutStore.getState();
+      if (
+        initialState.sessionId !== payload.sessionId &&
+        payload.allowDetachedSync === true &&
+        !discardedSessionsRef.current.has(payload.sessionId)
+      ) {
+        const ownerId = await resolveActiveOwnerForDetached(payload.ownerId);
+        if (ownerId) {
+          const preHydration = !useActiveWorkoutStore.persist.hasHydrated();
+          await enqueueAndFlushDetachedOp({
+            kind: 'stop',
+            opId: `stop:${payload.sessionId}:${payload.finishedAt ?? ''}`,
+            ownerId,
+            sessionId: payload.sessionId,
+            payload,
+            ...(preHydration ? { preHydration: true } : {}),
+          });
+        } else {
+          addLog(
+            `Watch detached workout-stop ignored: owner mismatch for session ${payload.sessionId}`,
+            'WARNING'
+          );
+        }
+        return;
+      }
+
+      await finishLiveWorkoutFromWatch(payload);
     },
     [
       enqueueAndFlushDetachedOp,
-      flushHeartRate,
+      finishLiveWorkoutFromWatch,
       resolveActiveOwnerForDetached,
-      settleEfforts,
     ]
   );
 
@@ -2720,7 +2828,7 @@ export function useWatchWorkoutBridge(
     };
     flushHeartRateRef.current = flushHeartRate;
     retryDetachedOpsRef.current = retryDetachedOps;
-    handleWorkoutStopRef.current = handleWorkoutStop;
+    finishLiveWorkoutRef.current = finishLiveWorkoutFromWatch;
     onPendingChangeRef.current = onTelemetryPendingChange;
     onWatchFinishedRef.current = onWatchFinishedWorkout;
   });

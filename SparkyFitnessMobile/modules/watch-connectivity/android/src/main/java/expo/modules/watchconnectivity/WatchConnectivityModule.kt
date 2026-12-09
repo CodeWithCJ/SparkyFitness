@@ -270,6 +270,7 @@ internal object WatchConnectivityHub {
     scope.launch {
       syncCredentialsTransport(appCtx, forcePublish = false)
     }
+    drainRetainedWatchDataItems(appCtx)
   }
 
   private fun credentialsKey(): SecretKey {
@@ -2384,13 +2385,89 @@ internal object WatchConnectivityHub {
           }
         }
       }
-      arr.put(rawJson)
-      val trimmed = JSONArray()
-      val start = (arr.length() - INBOUND_QUEUE_LIMIT).coerceAtLeast(0)
-      for (i in start until arr.length()) {
-        trimmed.put(arr.getString(i))
+      if (arr.length() >= INBOUND_QUEUE_LIMIT) {
+        val mutable = mutableListOf<String>()
+        for (i in 0 until arr.length()) {
+          val s = arr.optString(i, "")
+          if (s.isNotEmpty()) mutable.add(s)
+        }
+        // Protect unacknowledged detached workout mutations from eviction:
+        // drop only the oldest non-detached entry when making room. If every
+        // slot is occupied by an unacknowledged detached mutation, reject so
+        // the DataItem stays in Play Services until capacity opens up.
+        while (mutable.size >= INBOUND_QUEUE_LIMIT) {
+          val evictIdx = mutable.indexOfFirst { !isDetachedWorkoutJson(it) }
+          if (evictIdx < 0) {
+            return false
+          }
+          mutable.removeAt(evictIdx)
+        }
+        mutable.add(rawJson)
+        val trimmed = JSONArray()
+        for (item in mutable) {
+          trimmed.put(item)
+        }
+        return writeInboundQueueAtomicallyLocked(file, trimmed)
       }
-      return writeInboundQueueAtomicallyLocked(file, trimmed)
+      arr.put(rawJson)
+      return writeInboundQueueAtomicallyLocked(file, arr)
+    }
+  }
+
+  private val watchDataItemDrainMutex = Mutex()
+
+  private data class RetainedWatchItem(
+    val uri: Uri,
+    val json: String,
+    val ts: Long,
+    val seq: Long,
+    val isTerminal: Int
+  )
+
+  /**
+   * Recovers any watch-to-phone DataItems left in Play Services after a
+   * transient local persistence failure or full detached queue.
+   */
+  fun drainRetainedWatchDataItems(context: Context) {
+    if (!isSupportedFlag.get()) return
+    val appCtx = context.applicationContext
+    scope.launch(Dispatchers.IO) {
+      watchDataItemDrainMutex.withLock {
+        try {
+          val dataClient = Wearable.getDataClient(appCtx)
+          val buffer = dataClient.getDataItems(
+            Uri.parse("wear://*/sparky/transfer/watch/"),
+            DataClient.FILTER_PREFIX
+          ).await()
+          val retained = mutableListOf<RetainedWatchItem>()
+          try {
+            for (item in buffer) {
+              val path = item.uri.path ?: continue
+              if (!path.startsWith("/sparky/transfer/watch/")) continue
+              val dataMap = DataMapItem.fromDataItem(item).dataMap
+              val json = dataMap.getString("json") ?: continue
+              val ts = dataMap.getLong("ts", 0L)
+              val seq = dataMap.getLong("seq", 0L)
+              val isTerminal = if (
+                path.startsWith("/sparky/transfer/watch/workoutStop/") ||
+                path.startsWith("/sparky/transfer/watch/workoutDiscard/")
+              ) 1 else 0
+              retained.add(RetainedWatchItem(item.uri, json, ts, seq, isTerminal))
+            }
+          } finally {
+            buffer.release()
+          }
+          if (retained.isEmpty()) return@withLock
+          retained.sortWith(compareBy<RetainedWatchItem>({ it.ts }, { it.seq }, { it.isTerminal }))
+          for (item in retained) {
+            if (handleIncomingJson(appCtx, item.json)) {
+              try {
+                dataClient.deleteDataItems(item.uri).await()
+              } catch (_: Throwable) {}
+            }
+          }
+        } catch (_: Throwable) {}
+      }
     }
   }
 
@@ -2436,6 +2513,7 @@ internal object WatchConnectivityHub {
         writeInboundQueueAtomicallyLocked(file, retained)
       }
     }
+    drainRetainedWatchDataItems(context)
   }
 
   private fun directSyncNoticeKey(
@@ -2570,6 +2648,7 @@ internal object WatchConnectivityHub {
         writeInboundQueueAtomicallyLocked(file, retained)
       }
     }
+    drainRetainedWatchDataItems(context)
   }
 
   fun flushQueuedInboundEvents(context: Context) {
@@ -2601,6 +2680,7 @@ internal object WatchConnectivityHub {
       for (raw in items) {
         handleIncomingJson(appCtx, raw)
       }
+      drainRetainedWatchDataItems(appCtx)
     }
   }
 
@@ -5621,6 +5701,9 @@ internal object WatchConnectivityHub {
     (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }?.let { event["ownerId"] = it }
     if (payload["allowDetachedSync"] == true) event["allowDetachedSync"] = true
     if (payload["replay"] == true) event["replay"] = true
+    parseStrictPositiveRevision(payload["expectedRevision"])?.let {
+      event["expectedRevision"] = it
+    }
     return event
   }
 
