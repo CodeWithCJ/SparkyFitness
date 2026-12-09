@@ -283,6 +283,7 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
           }),
       adaptiveIcon: {
         foregroundImage: './assets/icons/adaptiveicon.png',
+        monochromeImage: './assets/icons/monochromeicon.png',
         backgroundColor: '#FFFFFF',
       },
     },
