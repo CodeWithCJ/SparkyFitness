@@ -138,6 +138,38 @@ describe('resolveAssumedSetValues with saved warm-ups', () => {
     expect(weights).toEqual([45, 90, 185, 185]);
   });
 
+  it('caps a warm-up saved at the working weight under it after a deload', () => {
+    // Saved: bar, then 100 at the 100 kg working weight; 90 kg typed today.
+    const plan = {
+      '1': { weight: 20, reps: 5 },
+      '2': { weight: 100, reps: 3 },
+      '3': { weight: 100, reps: 5 },
+      '4': { weight: 100, reps: 5 },
+    };
+    const typed = savedSets.map((s) =>
+      s.id === 3 || s.id === 4 ? { ...s, weight: 90 } : s
+    );
+    const weights = resolveAssumedSetValues(typed, undefined, plan, {
+      weightUnit: 'kg',
+      warmupOptions: barbell,
+    }).map((s) => s.weight);
+    // The largest 2.5 kg step under 90, not the saved 100 (the typed working
+    // sets have no placeholder of their own to check here).
+    expect(weights.slice(0, 2)).toEqual([20, 87.5]);
+  });
+
+  it('leaves a warm-up with no loadable step under the working weight empty', () => {
+    // No bar: 0.5 kg before 60 is 0.67 kg of 80, 0 on the 2.5 kg step. The
+    // step is dropped (no weight), not shown as 0.67 or the saved 0.5.
+    const plan = { ...savedPlan, '2': { weight: 0.5, reps: 5 } };
+    const typed = savedSets.map((s) => (s.id === 3 ? { ...s, weight: 80 } : s));
+    const weights = resolveAssumedSetValues(typed, undefined, plan, {
+      weightUnit: 'kg',
+      warmupOptions: { increment: 2.5 },
+    }).map((s) => s.weight);
+    expect(weights[1]).toBeNull();
+  });
+
   it('leaves warm-ups without a plan to last time', () => {
     const weights = resolveAssumedSetValues(savedSets, lastTime, undefined, {
       progressionIncrementKg: 2.5,

@@ -1208,7 +1208,9 @@ export interface AssumedSetOverrides {
  * A planned warm-up's weight, scaled from the preset to today's first working
  * set (`workingKg`, typed or assumed). The preset's warm-up is read as a share
  * of its own first working set, as {@link scaleSavedWarmupKg} describes. Null
- * when the set is not a planned warm-up.
+ * when no loadable warm-up fits under the working weight (the step is
+ * dropped: no weight to suggest); undefined when the set is not a planned
+ * warm-up.
  */
 function scaledPlannedWarmupKg(
   sets: readonly AssumableSet[],
@@ -1216,11 +1218,11 @@ function scaledPlannedWarmupKg(
   plannedBySetId: Record<string, PlannedSetValues> | undefined,
   workingKg: number | null | undefined,
   overrides: AssumedSetOverrides | undefined
-): number | null {
+): number | null | undefined {
   const set = sets[setIndex];
-  if (set == null || !isWarmupSetType(set.set_type)) return null;
+  if (set == null || !isWarmupSetType(set.set_type)) return undefined;
   const plannedKg = plannedBySetId?.[String(set.id)]?.weight;
-  if (plannedKg == null) return null;
+  if (plannedKg == null) return undefined;
   const workingIndex = sets.findIndex(
     (s) => !isWarmupOrDropSetType(s.set_type)
   );
@@ -1484,7 +1486,7 @@ export function resolveAssumedSetValues(
       workingKg,
       overrides
     );
-    return scaled == null ? assumed : { ...assumed, weight: scaled };
+    return scaled === undefined ? assumed : { ...assumed, weight: scaled };
   });
 }
 
@@ -3137,6 +3139,8 @@ function withSavedWarmupShares(
             unit,
             options
           );
+    // A step dropped against the saved working weight keeps what is saved.
+    if (weight == null) return canonical;
     return { ...canonical, weight: canonicalDecimal(weight) };
   });
 }

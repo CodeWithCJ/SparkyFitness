@@ -204,16 +204,22 @@ function sameKg(a: number, b: number): boolean {
  * when progression or the lifter moves the working weight the warm-up moves
  * with it instead of staying where it was saved. The result is rounded in the
  * lifter's display unit to `options.increment` (the plate step by default),
- * as `calculateWarmupSets` rounds, and kept under the working weight: when
- * no loadable step fits under it, the result is the bar (if lighter than the
- * working set), else the share itself, rounded down to 0.01 kg.
+ * as `calculateWarmupSets` rounds, and kept under today's working weight: a
+ * warm-up saved at or above the preset's working set (after a deload, say)
+ * comes out at the largest loadable step under it.
  *
  * With `options.barWeightKg` (a barbell exercise), a warm-up saved at or under
  * the empty bar is the bar whatever the working weight (as long as that is
- * heavier than the bar), and no scaled warm-up goes under the bar. Otherwise the saved weight is returned unchanged when
- * there is nothing to scale by: no saved weight, no weight on the preset's
- * first working set, no working weight today, the same working weight as the
- * preset, or a warm-up saved at or above the working set.
+ * heavier than the bar), and no scaled warm-up goes under the bar: when no
+ * loadable step fits between the bar and the working weight, the result is
+ * the bar. Without a bar, when no loadable step fits under the working weight
+ * (the share rounds to nothing), the step is dropped as `calculateWarmupSets`
+ * drops it: the result is null, a warm-up with no weight to suggest.
+ *
+ * The saved weight is returned unchanged when there is nothing to scale by:
+ * no saved weight, no weight on the preset's first working set, no working
+ * weight today, or the same working weight as the preset (the warm-up is
+ * then exactly as the lifter saved it).
  */
 export function scaleSavedWarmupKg(
   savedWarmupKg: number | null | undefined,
@@ -234,8 +240,9 @@ export function scaleSavedWarmupKg(
   if (barKg != null && savedWarmupKg <= barKg + 0.005) return barKg;
   if (!usableKg(savedWorkingKg) || !usableKg(workingKg)) return savedWarmupKg;
   if (sameKg(savedWorkingKg, workingKg)) return savedWarmupKg;
+  // A share of 1 or more (a warm-up saved at or above the working set) is
+  // capped below today's working weight by the step-down below.
   const share = savedWarmupKg / savedWorkingKg;
-  if (share >= 1) return savedWarmupKg;
 
   const step =
     options.increment != null && options.increment > 0
@@ -248,19 +255,15 @@ export function scaleSavedWarmupKg(
     Math.round((working * share) / step + 1e-9) * step,
     bar
   );
-  // A warm-up is lighter than the working set: step down when rounding up
-  // reached it.
+  // A warm-up is lighter than the working set: step down to the largest
+  // loadable step under it when rounding (or the share) reached it.
   if (weight >= working) weight = Math.floor(working / step - 1e-9) * step;
   if (weight > 0 && weight >= bar) return fromDisplayUnit(weight, unit);
   // No loadable step fits under the working weight: the empty bar when it is
-  // still lighter, else the share itself, never the saved weight, which can
-  // be heavier than today's working set.
+  // still lighter, else the step is dropped (never the saved weight, which
+  // can be heavier than today's working set, nor an unloadable share).
   if (barKg != null && bar < working) return barKg;
-  // Rounded down, so it stays under the working weight (59.9/60 of 2 kg is
-  // 1.99, not 2).
-  const scaledKg = share * workingKg;
-  const flooredKg = Math.floor(scaledKg * 100) / 100;
-  return flooredKg > 0 ? flooredKg : scaledKg;
+  return null;
 }
 
 export interface WarmupBaseCandidate {

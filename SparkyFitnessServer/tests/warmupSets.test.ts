@@ -203,8 +203,36 @@ describe('scaleSavedWarmupKg', () => {
     expect(scaleSavedWarmupKg(40, null, 100, 'kg')).toBe(40);
     expect(scaleSavedWarmupKg(40, 0, 100, 'kg')).toBe(40);
     expect(scaleSavedWarmupKg(40, 60, null, 'kg')).toBe(40);
-    expect(scaleSavedWarmupKg(70, 60, 100, 'kg')).toBe(70);
     expect(scaleSavedWarmupKg(null, 60, 100, 'kg')).toBeNull();
+    // The same working weight as the preset: exactly as the lifter saved it,
+    // even a warm-up saved at the working weight.
+    expect(scaleSavedWarmupKg(60, 60, 60, 'kg')).toBe(60);
+  });
+
+  it('caps a warm-up saved at or above the working set below the working weight', () => {
+    // After a deload (100 -> 90 kg), a warm-up saved at the old working
+    // weight is the largest loadable step under 90, never 100.
+    expect(scaleSavedWarmupKg(100, 100, 90, 'kg')).toBe(87.5);
+    // One saved heavier than the working set (70 before 60) is capped too,
+    // when the working weight moves up (100: 97.5) or down (50: 47.5).
+    expect(scaleSavedWarmupKg(70, 60, 100, 'kg')).toBe(97.5);
+    expect(scaleSavedWarmupKg(70, 60, 50, 'kg')).toBe(47.5);
+    // ...on the lifter's step, in pounds (225 -> 185 lb: 180 lb).
+    expect(
+      scaleSavedWarmupKg(
+        225 * KG_PER_LB,
+        225 * KG_PER_LB,
+        185 * KG_PER_LB,
+        'lbs'
+      )
+    ).toBeCloseTo(180 * KG_PER_LB, 4);
+    // Never under the bar: 60 before 60, deloaded to 21 kg on a 20 kg bar,
+    // has no 2.5 kg step between the bar and 21, so it is the bar.
+    expect(scaleSavedWarmupKg(60, 60, 21, 'kg', { barWeightKg: 20 })).toBe(20);
+    // ...and a step above the bar when one fits (25 kg: 22.5).
+    expect(scaleSavedWarmupKg(60, 60, 25, 'kg', { barWeightKg: 20 })).toBe(
+      22.5
+    );
   });
 
   it('never returns a bar heavier than a working weight under the bar', () => {
@@ -227,10 +255,17 @@ describe('scaleSavedWarmupKg', () => {
     expect(
       scaleSavedWarmupKg(59.5, 60, 22, 'kg', { barWeightKg: bar })
     ).toBeCloseTo(bar, 6);
-    // No bar and no step under 2 kg: the share itself.
-    expect(scaleSavedWarmupKg(59.5, 60, 2, 'kg')).toBe(1.98);
-    // Rounded down, so it never reaches the working weight.
-    expect(scaleSavedWarmupKg(59.9, 60, 2, 'kg')).toBe(1.99);
+  });
+
+  it('drops a step that rounds to nothing when there is no bar', () => {
+    // As calculateWarmupSets drops it: no weight, not an unloadable share.
+    // 0.5 before 60 is 0.0083; of 80 that is 0.67 kg, 0 on a 2.5 kg step.
+    expect(scaleSavedWarmupKg(0.5, 60, 80, 'kg')).toBeNull();
+    // No 2.5 kg step under a 2 kg working weight (was 1.98 and 1.99 kg).
+    expect(scaleSavedWarmupKg(59.5, 60, 2, 'kg')).toBeNull();
+    expect(scaleSavedWarmupKg(59.9, 60, 2, 'kg')).toBeNull();
+    // The bar, when there is one lighter than the working set.
+    expect(scaleSavedWarmupKg(0.5, 60, 80, 'kg', { barWeightKg: 20 })).toBe(20);
   });
 
   it('stays under the working weight', () => {

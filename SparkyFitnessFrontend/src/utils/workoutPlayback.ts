@@ -976,9 +976,10 @@ export function mergeLoadAdjustments(
  * working set and put against that set's weight in `exercise` (after
  * progression, the ramp or an adaptive change), rounded to the default plate
  * or dumbbell step. For a barbell exercise, `inventory` gives the empty bar: a
- * warm-up saved at or under it stays the bar, and none goes under it. Applied
- * once when the draft loads, never once a set is logged. Returns the same
- * object when nothing changes.
+ * warm-up saved at or under it stays the bar, and none goes under it. A
+ * warm-up with no loadable step under the working weight (and no bar) is left
+ * without a weight. Applied once when the draft loads, never once a set is
+ * logged. Returns the same object when nothing changes.
  */
 export function scaleDraftWarmups(
   exercise: WorkoutPlaybackExerciseDraft,
@@ -992,6 +993,10 @@ export function scaleDraftWarmups(
   );
   if (workingIndex < 0) return exercise;
   const unit = weightUnit === 'kg' ? 'kg' : 'lbs';
+  // The web has no warm-up rounding setting, so it always rounds to the
+  // default plate or dumbbell step. The mobile app uses the lifter's own
+  // warm-up rounding (Workout Settings), so the same preset can show slightly
+  // different warm-ups there when that setting is not the default.
   const options = {
     increment: usesDumbbells(exercise.equipment)
       ? DEFAULT_WARMUP_DUMBBELL_ROUNDING[unit]
@@ -1011,7 +1016,11 @@ export function scaleDraftWarmups(
       unit,
       options
     );
-    if (weight == null || weight === set.weight) return set;
+    // Null with a saved weight: no loadable step fits, so the step has no
+    // weight (as the calculator drops it); null without one: nothing to scale.
+    if (weight == null ? savedWarmupKg == null : weight === set.weight) {
+      return set;
+    }
     changed = true;
     return { ...set, weight };
   });

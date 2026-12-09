@@ -1015,6 +1015,34 @@ describe('saved warm-ups in the load pass (#3835)', () => {
     ).toEqual([35, 67.5, 102.5]);
   });
 
+  it('caps a warm-up saved at the working weight under it after a deload', () => {
+    // Saved: bar, 100 kg, then 100 kg working; deloaded to 90 kg today.
+    const saved = exercise([20, 100, 100]);
+    const deloaded = exercise([20, 100, 90]);
+    expect(
+      scaleDraftWarmups(deloaded, saved, 'kg', presetInventory('kg')).sets.map(
+        (s) => s.weight
+      )
+    ).toEqual([20, 87.5, 90]);
+  });
+
+  it('leaves a warm-up with no loadable step under the working weight empty', () => {
+    // No bar: 0.5 kg before 60 is 0.67 kg of 80, 0 on the 2.5 kg step.
+    const saved = exercise([20, 0.5, 60]);
+    const moved = exercise([20, 0.5, 80]);
+    expect(
+      scaleDraftWarmups(moved, saved, 'kg', null).sets.map((s) => s.weight)
+    ).toEqual([27.5, null, 80]);
+    // A warm-up saved without a weight stays as it is.
+    const blank = exercise([20, 40, 60]);
+    blank.sets[1]!.weight = null;
+    const blankMoved = exercise([20, 40, 80]);
+    blankMoved.sets[1]!.weight = null;
+    expect(
+      scaleDraftWarmups(blankMoved, blank, 'kg', null).sets[1]?.weight
+    ).toBeNull();
+  });
+
   it('leaves the draft alone when nothing moved or a set is logged', () => {
     const saved = exercise([20, 40, 60]);
     expect(scaleDraftWarmups(saved, saved, 'kg', null)).toBe(saved);
