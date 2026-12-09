@@ -30,7 +30,11 @@ import type {
   ActiveSetPatch,
   CompletedSetMap,
 } from '../stores/activeWorkoutStore';
-import type { SetInputField, SetRowAccessoryHandle } from './SetRowChrome';
+import type {
+  ActivateSetOptions,
+  SetInputField,
+  SetRowAccessoryHandle,
+} from './SetRowChrome';
 import { focusWithAndroidImeRetry } from '../utils/keyboardFocus';
 import {
   DEFAULT_WARMUP_PLATE_ROUNDING,
@@ -158,7 +162,8 @@ const HOLD_STEP_SEC = 5;
 /** Reports a field taking the keyboard, keyed by the set's stable render key. */
 type ActivateSet = (
   setKey: string,
-  field: Exclude<SetInputField, 'rpe'>
+  field: Exclude<SetInputField, 'rpe'>,
+  options?: ActivateSetOptions
 ) => void;
 
 /** The set's stable identity: its render key, which survives a temp-to-server id swap. */
@@ -173,6 +178,21 @@ type RegisterAccessoryHandle = (
 ) => void;
 
 /** The input the round card for this step opens on, or null when it has none. */
+/**
+ * The inputs a step's editor shows (never RPE). The round card of a hold
+ * leaves out the seconds, which its hold card edits.
+ */
+function editorFields(
+  exercise: FocusExercise,
+  omitDuration: boolean
+): SetInputField[] {
+  const fields: SetInputField[] = [];
+  if (carriesWeight(exercise)) fields.push('weight');
+  if (!isTimedHoldMember(exercise)) fields.push('reps');
+  else if (!omitDuration) fields.push('duration');
+  return fields;
+}
+
 function firstFieldOf(
   step: SupersetStep
 ): Exclude<SetInputField, 'rpe'> | null {
@@ -455,8 +475,20 @@ function StepEditor({
       onLog,
       onAdvance,
     };
-    if (flushRef != null) flushRef.current = flushDrafts;
   });
+  // Hands the page this editor's flush for Log set and Start, and takes it
+  // back on unmount so a later Start never replays a gone editor's draft.
+  useEffect(() => {
+    if (flushRef == null) return;
+    const flush = () => latestRef.current.flushDrafts();
+    flushRef.current = flush;
+    return () => {
+      if (flushRef.current === flush) flushRef.current = null;
+    };
+  }, [flushRef]);
+  const fields = editorFields(exercise, omitDuration);
+  const activate = (field: Exclude<SetInputField, 'rpe'>) =>
+    onActivateSet(renderKey, field, { fields });
   const weightInputRef = useRef<TextInputInstance>(null);
   const repsInputRef = useRef<TextInputInstance>(null);
   const secondsInputRef = useRef<TextInputInstance>(null);
@@ -516,7 +548,7 @@ function StepEditor({
           <HeroStepper
             {...weight.inputProps}
             inputRef={weightInputRef}
-            onFocus={() => onActivateSet(renderKey, 'weight')}
+            onFocus={() => activate('weight')}
             keyboardType={
               !bodyweight
                 ? 'decimal-pad'
@@ -537,7 +569,7 @@ function StepEditor({
             <HeroStepper
               {...seconds.inputProps}
               inputRef={secondsInputRef}
-              onFocus={() => onActivateSet(renderKey, 'duration')}
+              onFocus={() => activate('duration')}
               keyboardType="number-pad"
               accessibilityLabel={secondsLabel}
               decrementLabel={`${secondsLabel} −`}
@@ -551,7 +583,7 @@ function StepEditor({
           <HeroStepper
             {...reps.inputProps}
             inputRef={repsInputRef}
-            onFocus={() => onActivateSet(renderKey, 'reps')}
+            onFocus={() => activate('reps')}
             keyboardType="number-pad"
             accessibilityLabel={repsLabel}
             decrementLabel={`${repsLabel} −`}
@@ -637,14 +669,18 @@ function FocusSupersetPage({
   const currentExercise = current?.exercise ?? members[0];
   const flushCurrentRef = useRef<(() => void) | null>(null);
   // Next Set from a finished row moves the keyboard to the set to do now.
-  const currentKey = current != null ? stepKey(current, setRenderKeys) : null;
-  const currentField = current != null ? firstFieldOf(current) : null;
   const handleAdvance = () => {
-    if (currentKey != null && currentField != null) {
-      onActivateSet(currentKey, currentField);
-    } else {
+    const field = current != null ? firstFieldOf(current) : null;
+    if (current == null || field == null) {
       Keyboard.dismiss();
+      return;
     }
+    onActivateSet(stepKey(current, setRenderKeys), field, {
+      fields: editorFields(
+        current.exercise,
+        isTimedHoldMember(current.exercise)
+      ),
+    });
   };
   const editorWiring = {
     onActivateSet,
