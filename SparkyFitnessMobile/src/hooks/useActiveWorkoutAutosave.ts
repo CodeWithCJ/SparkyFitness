@@ -4,8 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
 import type {
-  PresetSessionExerciseRequest,
   PresetSessionResponse,
+  UpdatePresetSessionRequest,
 } from '@workspace/shared';
 import {
   createWorkout,
@@ -46,12 +46,165 @@ let saveQueue: Promise<unknown> = Promise.resolve();
  * and saves are serialized through `saveQueue`, so a second response can
  * never land while one is still held.
  */
+interface UnacknowledgedAutosaveAttempt {
+  sessionId: string;
+  startedAt: number | null;
+  baseRevision: number | null;
+  body: UpdatePresetSessionRequest;
+  priorMeta: {
+    notes: string | null;
+    description: string | null;
+    entry_date: string | undefined;
+    finished_at: string | null;
+    activity_details: PresetSessionResponse['activity_details'];
+  };
+}
+
+interface WatchSaveConflictState {
+  sessionId: string;
+  startedAt: number | null;
+  baseRevision: number;
+}
+
+const MAX_UNACKNOWLEDGED_ATTEMPTS = 5;
+
 /**
- * The exercises of the last save sent for the live session, whatever came of
- * it. Compared with the server's copy when a save is refused as "changed
- * elsewhere", to recognise this phone's own save whose answer was lost.
+ * Ordinary autosave attempts for the live session whose response was lost
+ * (`serverMayBeDown`). Kept separate from watch-save conflict state so a watch
+ * 409 does not erase proof of a prior timed-out autosave that committed on the
+ * server, while acknowledged saves never leave stale echo data behind.
  */
-let lastSentExercises: PresetSessionExerciseRequest[] | null = null;
+let unacknowledgedAutosaves: UnacknowledgedAutosaveAttempt[] = [];
+
+/**
+ * Records that a guarded watch save/stamp hit a 409 conflict on this live run,
+ * tightening autosave echo recovery to exact single-step proof (`baseRev + 1`)
+ * without wiping prior unacknowledged autosave evidence.
+ */
+let watchSaveConflict: WatchSaveConflictState | null = null;
+
+useActiveWorkoutStore.subscribe((state, prevState) => {
+  if (
+    state.sessionId === null ||
+    state.sessionId !== prevState.sessionId ||
+    state.startedAt !== prevState.startedAt ||
+    (prevState.offlineBaseRevision !== null &&
+      state.offlineBaseRevision === null)
+  ) {
+    unacknowledgedAutosaves = [];
+    watchSaveConflict = null;
+  }
+});
+
+function sameOptionalNumber(
+  a: number | string | null | undefined,
+  b: number | string | null | undefined
+): boolean {
+  const left = a == null || a === '' ? null : Number(a);
+  const right = b == null || b === '' ? null : Number(b);
+  if (left === null || right === null) return left === right;
+  return Math.abs(left - right) < 0.005;
+}
+
+function asNumberish(value: unknown): number | string | null {
+  return typeof value === 'number' || typeof value === 'string' ? value : null;
+}
+
+function extractWodScoreData(
+  details:
+    readonly { detail_type?: string; detail_data?: unknown }[] | undefined
+): Record<string, unknown> | null {
+  if (!details) return null;
+  const found = details.find((d) => d.detail_type === 'wod_score');
+  if (
+    !found ||
+    typeof found.detail_data !== 'object' ||
+    found.detail_data == null
+  ) {
+    return null;
+  }
+  return found.detail_data as Record<string, unknown>;
+}
+
+function sameWodScore(
+  serverDetails: PresetSessionResponse['activity_details'],
+  expectedDetails:
+    readonly { detail_type?: string; detail_data?: unknown }[] | undefined
+): boolean {
+  const stored = extractWodScoreData(serverDetails);
+  const expected = extractWodScoreData(expectedDetails);
+  if (stored == null || expected == null) return stored === expected;
+  return (
+    (stored.workout_format ?? null) === (expected.workout_format ?? null) &&
+    sameOptionalNumber(
+      asNumberish(stored.rounds_completed),
+      asNumberish(expected.rounds_completed)
+    ) &&
+    sameOptionalNumber(
+      asNumberish(stored.reps_completed),
+      asNumberish(expected.reps_completed)
+    ) &&
+    sameOptionalNumber(
+      asNumberish(stored.time_cap_seconds),
+      asNumberish(expected.time_cap_seconds)
+    ) &&
+    sameOptionalNumber(
+      asNumberish(stored.elapsed_seconds),
+      asNumberish(expected.elapsed_seconds)
+    ) &&
+    (stored.status ?? null) === (expected.status ?? null) &&
+    (stored.scaling_notes ?? null) === (expected.scaling_notes ?? null)
+  );
+}
+
+function serverSessionStrictlyMatchesAttempt(
+  serverCopy: PresetSessionResponse,
+  attempt: UnacknowledgedAutosaveAttempt
+): boolean {
+  const sentExercises = attempt.body.exercises ?? [];
+  if (
+    !serverSessionMatchesSent(serverCopy, sentExercises, {
+      name: attempt.body.name,
+      location: attempt.body.location,
+      notes: attempt.priorMeta.notes,
+      description: attempt.priorMeta.description,
+      entry_date: attempt.priorMeta.entry_date,
+      finished_at: attempt.priorMeta.finished_at,
+    })
+  ) {
+    return false;
+  }
+  const expectedDetails =
+    attempt.body.activity_details ?? attempt.priorMeta.activity_details;
+  if (!sameWodScore(serverCopy.activity_details, expectedDetails)) {
+    return false;
+  }
+  return sentExercises.every((sentExercise, exerciseIndex) => {
+    const storedExercise = serverCopy.exercises[exerciseIndex]!;
+    if (
+      (storedExercise.notes ?? null) !== (sentExercise.notes ?? null) ||
+      (storedExercise.superset_group ?? null) !==
+        (sentExercise.superset_group ?? null) ||
+      !sameOptionalNumber(
+        storedExercise.duration_minutes,
+        sentExercise.duration_minutes
+      )
+    ) {
+      return false;
+    }
+    const sentSets = sentExercise.sets ?? [];
+    return sentSets.every((sentSet, setIndex) => {
+      const storedSet = storedExercise.sets[setIndex]!;
+      return (
+        sameOptionalNumber(storedSet.rpe, sentSet.rpe) &&
+        sameOptionalNumber(storedSet.rir, sentSet.rir) &&
+        sameOptionalNumber(storedSet.rest_time, sentSet.rest_time) &&
+        (storedSet.notes ?? null) === (sentSet.notes ?? null) &&
+        Boolean(storedSet.is_pr) === Boolean(sentSet.is_pr)
+      );
+    });
+  });
+}
 
 let heldResponse: {
   result: PresetSessionResponse;
@@ -82,6 +235,15 @@ function adoptHeldServerSession(): boolean {
     held.sentEntryIds,
     held.sentSetIds
   );
+  const afterAdopt = useActiveWorkoutStore.getState();
+  if (
+    afterAdopt.sessionId === held.sessionId &&
+    afterAdopt.startedAt === held.startedAt &&
+    !afterAdopt.hasUnsavedChanges &&
+    afterAdopt.offlineBaseRevision != null
+  ) {
+    useActiveWorkoutStore.setState({ offlineBaseRevision: null });
+  }
   return true;
 }
 
@@ -122,6 +284,31 @@ export function saveActiveWorkoutSession(
 }
 
 /**
+ * Marks that a guarded watch save/stamp received a 409 conflict for this live
+ * run without erasing any prior timed-out ordinary autosave attempt.
+ */
+export function recordWatchSaveConflict(
+  sessionId: string,
+  startedAt: number | null,
+  baseRevision: number
+): void {
+  watchSaveConflict = { sessionId, startedAt, baseRevision };
+}
+
+/**
+ * Clears watch-conflict and stale unacknowledged autosave state once a
+ * serialized watch write confirms a new server revision for `sessionId`.
+ */
+export function clearWatchSaveConflictState(sessionId: string): void {
+  if (watchSaveConflict?.sessionId === sessionId) {
+    watchSaveConflict = null;
+  }
+  unacknowledgedAutosaves = unacknowledgedAutosaves.filter(
+    (attempt) => attempt.sessionId !== sessionId
+  );
+}
+
+/**
  * Runs a caller-supplied live workout save behind `saveQueue` after adopting
  * any held autosave response, so guarded watch saves cannot race with an
  * in-flight autosave and revert newer edits.
@@ -131,10 +318,6 @@ export function runSerializedActiveWorkoutSave<T>(
 ): Promise<T> {
   const run = saveQueue.then(async () => {
     adoptHeldServerSession();
-    // Clear any prior autosave's lost-answer echo snapshot so a queued
-    // autosave running after a guarded 409 cannot auto-rebase over a remote
-    // edit that changed fields outside `serverSessionMatchesSent`.
-    lastSentExercises = null;
     return work();
   });
   saveQueue = run.catch(() => undefined);
@@ -182,6 +365,21 @@ async function saveNow(
   // being saved, not whatever the store holds at catch time.
   const sessionId = state.sessionId;
   const sessionSource = state.session.source ?? 'unknown';
+  const priorMeta: UnacknowledgedAutosaveAttempt['priorMeta'] = {
+    notes: state.session.notes ?? null,
+    description: state.session.description ?? null,
+    entry_date: state.session.entry_date ?? undefined,
+    finished_at: state.session.finished_at ?? null,
+    activity_details: state.session.activity_details,
+  };
+  let sentBaseRevision =
+    state.offlineBaseRevision != null
+      ? Number(state.offlineBaseRevision)
+      : state.session.revision != null
+        ? Number(state.session.revision)
+        : null;
+  let attemptedUpdateBody: UpdatePresetSessionRequest | null = null;
+  let putMayHaveCommitted = false;
   try {
     if (state.pendingCreate != null) {
       // The server does not have this session yet: create it, carrying the
@@ -214,44 +412,112 @@ async function saveNow(
       ...state,
       session: state.session,
     });
+    attemptedUpdateBody = updateBody;
     let result: PresetSessionResponse;
     if (state.offlineBaseRevision == null) {
+      putMayHaveCommitted = true;
       result = await updateWorkout(sessionId, updateBody);
+      putMayHaveCommitted = false;
     } else {
       // First save after a stretch without the server: present the revision
       // last seen, so a change made elsewhere meanwhile is noticed.
       try {
+        putMayHaveCommitted = true;
         result = await updateWorkout(sessionId, {
           ...updateBody,
           revision: state.offlineBaseRevision,
         });
+        putMayHaveCommitted = false;
       } catch (error) {
         if (!(error instanceof ApiError) || error.statusCode !== 409) {
           throw error;
         }
+        // The guarded PUT was definitively rejected with 409 and did not commit;
+        // never record it as an unacknowledged commit if `getWorkout` fails.
+        putMayHaveCommitted = false;
+        const baseRev = Number(state.offlineBaseRevision);
+        const matchingAttempts = unacknowledgedAutosaves.filter(
+          (attempt) =>
+            attempt.sessionId === sessionId &&
+            attempt.startedAt === state.startedAt &&
+            attempt.baseRevision === baseRev
+        );
+        if (matchingAttempts.length === 0) {
+          // No lost-response autosave evidence for this base revision: changed
+          // elsewhere. Keep everything on the phone for conflict resolution.
+          throw error;
+        }
         const serverCopy = await getWorkout(sessionId);
+        const hasWatchConflict =
+          watchSaveConflict != null &&
+          watchSaveConflict.sessionId === sessionId &&
+          watchSaveConflict.startedAt === state.startedAt &&
+          watchSaveConflict.baseRevision === baseRev;
+        const serverRev =
+          serverCopy.revision != null ? Number(serverCopy.revision) : null;
         if (
-          lastSentExercises == null ||
-          !serverSessionMatchesSent(serverCopy, lastSentExercises, updateBody)
+          hasWatchConflict &&
+          (serverRev == null || serverRev !== baseRev + 1)
+        ) {
+          // After a watch-save conflict, only recover a single-step commit
+          // (`baseRev + 1`) proven to be this phone's own timed-out write.
+          throw error;
+        }
+        if (
+          !matchingAttempts.some((attempt) =>
+            serverSessionStrictlyMatchesAttempt(serverCopy, attempt)
+          )
         ) {
           // Changed somewhere else. Keep everything on the phone; the person
           // chooses which copy to keep when the workout is finished.
           throw error;
         }
         // The "change" is this phone's own earlier save whose answer was
-        // lost. Nothing to ask about. The retry still presents the revision
-        // just read, so a save from another device that lands before it is
-        // refused again and kept for the person to decide.
+        // lost. Advance our baseline to the proven committed revision before
+        // sending the retry so a second lost response on the retry PUT is
+        // recorded at `serverRev` instead of the stale `baseRev`.
+        if (serverRev != null) {
+          sentBaseRevision = serverRev;
+          priorMeta.notes = serverCopy.notes ?? null;
+          priorMeta.description = serverCopy.description ?? null;
+          priorMeta.entry_date = serverCopy.entry_date ?? undefined;
+          priorMeta.finished_at = serverCopy.finished_at ?? null;
+          priorMeta.activity_details = serverCopy.activity_details;
+          unacknowledgedAutosaves = unacknowledgedAutosaves.filter(
+            (attempt) =>
+              !(
+                attempt.sessionId === sessionId &&
+                attempt.startedAt === state.startedAt &&
+                attempt.baseRevision === baseRev
+              )
+          );
+          if (hasWatchConflict && watchSaveConflict != null) {
+            watchSaveConflict = {
+              ...watchSaveConflict,
+              baseRevision: serverRev,
+            };
+          }
+          const preRetryState = useActiveWorkoutStore.getState();
+          if (
+            preRetryState.sessionId === sessionId &&
+            preRetryState.startedAt === state.startedAt
+          ) {
+            useActiveWorkoutStore.setState({ offlineBaseRevision: serverRev });
+          }
+        }
+        // The retry still presents the revision just read, so a save from
+        // another device that lands before it is refused again and kept for
+        // the person to decide.
+        putMayHaveCommitted = true;
         result = await updateWorkout(sessionId, {
           ...updateBody,
-          ...(serverCopy.revision != null
-            ? { revision: Number(serverCopy.revision) }
-            : {}),
+          ...(serverRev != null ? { revision: serverRev } : {}),
         });
+        putMayHaveCommitted = false;
       }
-      useActiveWorkoutStore.setState({ offlineBaseRevision: null });
     }
-    lastSentExercises = updateBody.exercises ?? null;
+    unacknowledgedAutosaves = [];
+    watchSaveConflict = null;
     let adopted = false;
     if (holdAdoption?.() === true) {
       heldResponse = {
@@ -267,6 +533,43 @@ async function saveNow(
         .getState()
         .applyServerSession(result, sentRevision, sentEntryIds, sentSetIds);
       adopted = true;
+    }
+    const postApplyState = useActiveWorkoutStore.getState();
+    if (
+      postApplyState.sessionId === sessionId &&
+      postApplyState.startedAt === state.startedAt
+    ) {
+      const hasPendingPostStampFinish =
+        postApplyState.pendingWatchPostStampFinish != null &&
+        postApplyState.pendingWatchPostStampFinish.sessionId === sessionId &&
+        postApplyState.pendingWatchPostStampFinish.startedAt ===
+          state.startedAt;
+      if (
+        hasPendingPostStampFinish &&
+        (!adopted || postApplyState.hasUnsavedChanges)
+      ) {
+        // Keep the revision guard pinned at the server's committed revision
+        // while deferred post-stamp edits remain dirty or held, so a follow-up
+        // autosave cannot overwrite a remote change and clear the workout.
+        const rawResultRev =
+          result.revision != null ? Number(result.revision) : undefined;
+        const validResultRev =
+          rawResultRev != null &&
+          Number.isInteger(rawResultRev) &&
+          rawResultRev > 0
+            ? rawResultRev
+            : undefined;
+        if (
+          validResultRev != null &&
+          postApplyState.offlineBaseRevision !== validResultRev
+        ) {
+          useActiveWorkoutStore.setState({
+            offlineBaseRevision: validResultRev,
+          });
+        }
+      } else if (postApplyState.offlineBaseRevision != null) {
+        useActiveWorkoutStore.setState({ offlineBaseRevision: null });
+      }
     }
     syncExerciseSessionInCache(queryClient, result);
     lastFailureWasServerAway = false;
@@ -289,22 +592,52 @@ async function saveNow(
     // Losing the server while changing a session it already has: remember
     // the revision last seen, to be presented once it is back.
     lastFailureWasServerAway = serverMayBeDown(error);
-    if (serverMayBeDown(error)) {
-      lastSentExercises =
-        buildActiveWorkoutUpdateBody({
-          ...state,
-          session: state.session,
-        }).exercises ?? null;
+    if (
+      serverMayBeDown(error) &&
+      putMayHaveCommitted &&
+      attemptedUpdateBody != null
+    ) {
       const current = useActiveWorkoutStore.getState();
+      let effectiveBaseRev = sentBaseRevision;
       if (
         current.sessionId === sessionId &&
+        current.startedAt === state.startedAt &&
         current.pendingCreate == null &&
         current.offlineBaseRevision == null &&
         current.session?.revision != null
       ) {
+        effectiveBaseRev = Number(current.session.revision);
         useActiveWorkoutStore.setState({
           offlineBaseRevision: current.session.revision,
         });
+      } else if (
+        current.sessionId === sessionId &&
+        current.startedAt === state.startedAt &&
+        current.offlineBaseRevision != null
+      ) {
+        effectiveBaseRev = Number(current.offlineBaseRevision);
+      }
+      const nextAttempt: UnacknowledgedAutosaveAttempt = {
+        sessionId,
+        startedAt: state.startedAt,
+        baseRevision: effectiveBaseRev,
+        body: attemptedUpdateBody,
+        priorMeta,
+      };
+      const sameRun = unacknowledgedAutosaves.filter(
+        (attempt) =>
+          attempt.sessionId === sessionId &&
+          attempt.startedAt === state.startedAt &&
+          attempt.baseRevision === effectiveBaseRev
+      );
+      if (sameRun.length >= MAX_UNACKNOWLEDGED_ATTEMPTS) {
+        unacknowledgedAutosaves = [
+          sameRun[0]!,
+          ...sameRun.slice(-(MAX_UNACKNOWLEDGED_ATTEMPTS - 2)),
+          nextAttempt,
+        ];
+      } else {
+        unacknowledgedAutosaves = [...sameRun, nextAttempt];
       }
     }
     const errorMessage = error instanceof Error ? error.message : String(error);

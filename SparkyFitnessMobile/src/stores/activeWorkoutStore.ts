@@ -189,6 +189,16 @@ const READY_REST: Rest = {
   instanceToken: 0,
 };
 
+/**
+ * Deferred completion marker persisted when a watch stamps `finished_at` on
+ * the server while mid-stamp phone edits keep the live workout open.
+ */
+interface PendingWatchPostStampFinish {
+  sessionId: string;
+  startedAt: number | null;
+  finishedAt: string | null;
+}
+
 export interface ActiveWorkoutState {
   sessionId: string | null;
   /**
@@ -256,6 +266,13 @@ export interface ActiveWorkoutState {
    * noticed instead of overwritten. Null when there is nothing to guard.
    */
   offlineBaseRevision: number | null;
+  /**
+   * Deferred watch-finish completion marker set when the watch stamped
+   * `finished_at` on the server while mid-stamp phone edits kept the workout
+   * live. Persisted so an app restart before those edits save still clears
+   * the finished workout once the edits reach the server (unless reopened).
+   */
+  pendingWatchPostStampFinish: PendingWatchPostStampFinish | null;
   /**
    * Per-exercise historical best captured once at the start of the session
    * (keyed by `exercise_id`). Key absent = not yet captured; `null` = captured
@@ -699,6 +716,7 @@ const initialData: Pick<
   | 'pendingCreate'
   | 'createAttempted'
   | 'offlineBaseRevision'
+  | 'pendingWatchPostStampFinish'
   | 'prBaseline'
   | 'prSetIds'
   | 'resumedDurationMinutes'
@@ -743,6 +761,7 @@ const initialData: Pick<
   pendingCreate: null,
   createAttempted: false,
   offlineBaseRevision: null,
+  pendingWatchPostStampFinish: null,
   prBaseline: {},
   prSetIds: {},
   resumedDurationMinutes: {},
@@ -1665,6 +1684,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           pendingCreate: opts?.pendingCreate ?? null,
           createAttempted: false,
           offlineBaseRevision: null,
+          pendingWatchPostStampFinish: null,
           // A session the server does not have yet is unsaved by definition.
           ...(opts?.pendingCreate ? { hasUnsavedChanges: true } : {}),
           // Baseline is captured lazily per exercise by the live card; stamps
@@ -1746,6 +1766,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           pendingCreate: null,
           createAttempted: false,
           offlineBaseRevision: null,
+          pendingWatchPostStampFinish: null,
           // Backfilled priors are never PRs (detection lives only in
           // completeActiveSet); stamps resume from the server.
           prBaseline: {},
@@ -2734,9 +2755,20 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           if (ms > lastCompletedMs) lastCompletedMs = ms;
         }
         if (lastCompletedMs <= state.startedAt) return;
+        const nextStartedAt =
+          lastCompletedMs - Math.max(1, Math.round(minutes)) * 60_000;
         set({
-          startedAt:
-            lastCompletedMs - Math.max(1, Math.round(minutes)) * 60_000,
+          startedAt: nextStartedAt,
+          ...(state.pendingWatchPostStampFinish != null &&
+          state.pendingWatchPostStampFinish.sessionId === state.sessionId &&
+          state.pendingWatchPostStampFinish.startedAt === state.startedAt
+            ? {
+                pendingWatchPostStampFinish: {
+                  ...state.pendingWatchPostStampFinish,
+                  startedAt: nextStartedAt,
+                },
+              }
+            : {}),
           sessionRevision: state.sessionRevision + 1,
           hasUnsavedChanges: true,
         });
@@ -3332,6 +3364,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         pendingCreate: state.pendingCreate,
         createAttempted: state.createAttempted,
         offlineBaseRevision: state.offlineBaseRevision,
+        pendingWatchPostStampFinish: state.pendingWatchPostStampFinish,
         // Baseline and stamps survive a cold-start resume.
         prBaseline: state.prBaseline,
         prSetIds: state.prSetIds,
@@ -3394,6 +3427,16 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           r.endsAt < Date.now()
         ) {
           merged.rest = { ...READY_REST };
+        }
+        const pendingFinish = merged.pendingWatchPostStampFinish;
+        if (
+          pendingFinish != null &&
+          (typeof pendingFinish !== 'object' ||
+            typeof pendingFinish.sessionId !== 'string' ||
+            pendingFinish.sessionId !== merged.sessionId ||
+            (pendingFinish.startedAt ?? null) !== (merged.startedAt ?? null))
+        ) {
+          merged.pendingWatchPostStampFinish = null;
         }
         return merged;
       },

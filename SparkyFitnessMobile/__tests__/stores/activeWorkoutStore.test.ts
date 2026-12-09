@@ -4758,6 +4758,107 @@ describe('activeWorkoutStore', () => {
       const st = useActiveWorkoutStore.getState();
       expect(st.prSetIds).toEqual({});
       expect(st.prBaseline).toEqual({});
+      expect(st.pendingWatchPostStampFinish).toBeNull();
+    });
+
+    it('persists and rehydrates pendingWatchPostStampFinish for matching runs and clears it on clear/start or mismatched hydration', async () => {
+      jest.useRealTimers();
+      const session = makeSession();
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const startedAt = useActiveWorkoutStore.getState().startedAt;
+      const marker = {
+        sessionId: session.id,
+        startedAt,
+        finishedAt: '2026-12-09T09:25:00.000Z',
+      };
+      useActiveWorkoutStore.setState({
+        pendingWatchPostStampFinish: marker,
+        offlineBaseRevision: 9,
+        hasUnsavedChanges: true,
+      });
+
+      const persistedSlice = useActiveWorkoutStore.persist.getOptions()
+        .partialize!(useActiveWorkoutStore.getState());
+      expect(persistedSlice.pendingWatchPostStampFinish).toEqual(marker);
+
+      // Rehydrate matching run preserves marker.
+      useActiveWorkoutStore.setState({
+        sessionId: null,
+        session: null,
+        startedAt: null,
+        pendingWatchPostStampFinish: null,
+        offlineBaseRevision: null,
+        hasUnsavedChanges: false,
+      });
+      await AsyncStorage.setItem(
+        '@SparkyFitness/active-workout',
+        JSON.stringify({ state: persistedSlice, version: 5 })
+      );
+      await useActiveWorkoutStore.persist.rehydrate();
+      expect(
+        useActiveWorkoutStore.getState().pendingWatchPostStampFinish
+      ).toEqual(marker);
+
+      // Mismatched sessionId or startedAt drops marker on hydration.
+      await AsyncStorage.setItem(
+        '@SparkyFitness/active-workout',
+        JSON.stringify({
+          state: {
+            ...persistedSlice,
+            pendingWatchPostStampFinish: {
+              ...marker,
+              startedAt: (startedAt ?? 0) + 5_000,
+            },
+          },
+          version: 5,
+        })
+      );
+      await useActiveWorkoutStore.persist.rehydrate();
+      expect(
+        useActiveWorkoutStore.getState().pendingWatchPostStampFinish
+      ).toBeNull();
+
+      // Cleared on clearWorkout, startWorkout, and startWorkoutAtSet.
+      useActiveWorkoutStore.setState({ pendingWatchPostStampFinish: marker });
+      useActiveWorkoutStore.getState().clearWorkout();
+      expect(
+        useActiveWorkoutStore.getState().pendingWatchPostStampFinish
+      ).toBeNull();
+
+      useActiveWorkoutStore.getState().startWorkout(session);
+      useActiveWorkoutStore.setState({ pendingWatchPostStampFinish: marker });
+      useActiveWorkoutStore.getState().startWorkout(session);
+      expect(
+        useActiveWorkoutStore.getState().pendingWatchPostStampFinish
+      ).toBeNull();
+
+      useActiveWorkoutStore.setState({ pendingWatchPostStampFinish: marker });
+      useActiveWorkoutStore.getState().startWorkoutAtSet(session, '101');
+      expect(
+        useActiveWorkoutStore.getState().pendingWatchPostStampFinish
+      ).toBeNull();
+
+      // Re-basing startedAt via setWorkoutDurationMinutes keeps matching marker in sync.
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const runStartedAt = useActiveWorkoutStore.getState().startedAt!;
+      useActiveWorkoutStore.setState({
+        completedSetIds: { '101': runStartedAt + 45 * 60_000 },
+        pendingWatchPostStampFinish: {
+          sessionId: session.id,
+          startedAt: runStartedAt,
+          finishedAt: '2026-12-09T09:25:00.000Z',
+        },
+      });
+      useActiveWorkoutStore.getState().setWorkoutDurationMinutes(30);
+      const rebasedStartedAt = useActiveWorkoutStore.getState().startedAt;
+      expect(rebasedStartedAt).toBe(runStartedAt + 15 * 60_000);
+      expect(
+        useActiveWorkoutStore.getState().pendingWatchPostStampFinish
+      ).toEqual({
+        sessionId: session.id,
+        startedAt: rebasedStartedAt,
+        finishedAt: '2026-12-09T09:25:00.000Z',
+      });
     });
   });
 

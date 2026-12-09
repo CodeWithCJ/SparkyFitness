@@ -27,6 +27,8 @@ import {
   useLiveWorkoutEnergyStore,
 } from '../stores/liveHeartRateStore';
 import {
+  clearWatchSaveConflictState,
+  recordWatchSaveConflict,
   runSerializedActiveWorkoutSave,
   saveActiveWorkoutSession,
 } from './useActiveWorkoutAutosave';
@@ -80,6 +82,24 @@ import {
 } from '../services/storage';
 
 type SessionTelemetry = WatchTelemetrySessionState;
+
+function parsePositiveRev(
+  value: number | string | null | undefined
+): number | undefined {
+  if (value == null) return undefined;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function parseFinishedAtMs(
+  finishedAt: string | null | undefined
+): number | undefined {
+  if (typeof finishedAt !== 'string') return undefined;
+  const trimmed = finishedAt.trim();
+  if (!trimmed) return undefined;
+  const parsed = Date.parse(trimmed);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
 
 const WATCH_SYNC_RECEIPT_PROVIDER = 'SparkyWearOS';
 const WATCH_SYNC_RECEIPT_DETAIL_TYPE = 'watch_sync_receipt_raw_data';
@@ -1197,13 +1217,6 @@ export function useWatchWorkoutBridge(
   // Tracks owned `allowDetachedSync` live stops that returned `'retryable'`
   // on transient server failure so backoff/reconnect retries the same run.
   const pendingLiveStopsRef = useRef<Map<string, PendingLiveStopOp>>(new Map());
-  // Tracks a live run whose server `finished_at` was stamped by the watch
-  // while mid-stamp phone edits kept the workout open, so the phone finishes
-  // and clears the run once those edits save without re-stamping `finished_at`.
-  const pendingPostStampFinishRef = useRef<{
-    sessionId: string;
-    startedAt: number | null;
-  } | null>(null);
   // Durably persisted recoverable conflicts for confirmed watch finish retries
   // whose reviewed revision no longer matched the latest session state.
   const detachedStopConflictsRef = useRef<Map<string, DetachedStopConflict>>(
@@ -6196,6 +6209,7 @@ export function useWatchWorkoutBridge(
       };
       let authoritativeStampRev: number | undefined;
       let alreadyFinishedOnServer = false;
+      let alreadyFinishedAt: string | null = null;
       if (isConfirmedRetry) {
         const rawLocalRev =
           state.session?.revision != null
@@ -6235,6 +6249,7 @@ export function useWatchWorkoutBridge(
         if (fetchedForCheck?.finished_at != null) {
           if (!currentLive.hasUnsavedChanges) {
             alreadyFinishedOnServer = true;
+            alreadyFinishedAt = fetchedForCheck.finished_at;
           } else {
             return { status: 'conflict', latestSession: fetchedForCheck };
           }
@@ -6291,21 +6306,18 @@ export function useWatchWorkoutBridge(
         if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
           return false;
         }
+        const finishedAtIso = new Date().toISOString();
         const queued = await queueActiveWorkoutForUpload({
-          finishedAt: new Date().toISOString(),
+          finishedAt: finishedAtIso,
         });
         if (queued == null) return false;
         if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
           return false;
         }
         const celebration = buildWorkoutCelebration(
-          useActiveWorkoutStore.getState()
+          useActiveWorkoutStore.getState(),
+          parseFinishedAtMs(finishedAtIso)
         );
-        if (
-          pendingPostStampFinishRef.current?.sessionId === payload.sessionId
-        ) {
-          pendingPostStampFinishRef.current = null;
-        }
         useActiveWorkoutStore.getState().clearWorkout();
         onWatchFinishedRef.current?.(celebration, payload.sessionId);
         await settleEfforts();
@@ -6316,17 +6328,15 @@ export function useWatchWorkoutBridge(
         if (entryDate != null) {
           invalidateExerciseCache(queryClient, entryDate);
         }
-        if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
+        const liveForCelebration = useActiveWorkoutStore.getState();
+        if (!isSameLiveRun(liveForCelebration)) {
           return 'not_live';
         }
         const celebration = buildWorkoutCelebration(
-          useActiveWorkoutStore.getState()
+          liveForCelebration,
+          parseFinishedAtMs(alreadyFinishedAt) ??
+            parseFinishedAtMs(liveForCelebration.session?.finished_at)
         );
-        if (
-          pendingPostStampFinishRef.current?.sessionId === payload.sessionId
-        ) {
-          pendingPostStampFinishRef.current = null;
-        }
         watchStoppedSessionsRef.current.add(payload.sessionId);
         useActiveWorkoutStore.getState().clearWorkout();
         onWatchFinishedRef.current?.(celebration, payload.sessionId);
@@ -6441,6 +6451,7 @@ export function useWatchWorkoutBridge(
                       offlineBaseRevision: null,
                     });
                   }
+                  clearWatchSaveConflictState(payload.sessionId);
                 }
                 syncExerciseSessionInCache(queryClient, savedSession);
                 const rawSavedRev =
@@ -6485,13 +6496,33 @@ export function useWatchWorkoutBridge(
                   // ordinary autosave already queued behind us stays revision-
                   // guarded and cannot overwrite the newer server state.
                   const conflictState = useActiveWorkoutStore.getState();
-                  if (
-                    isSameLiveRun(conflictState) &&
-                    conflictState.offlineBaseRevision == null
-                  ) {
-                    useActiveWorkoutStore.setState({
-                      offlineBaseRevision: guardedSaveRev,
-                    });
+                  if (isSameLiveRun(conflictState)) {
+                    const currentLiveRev = parsePositiveRev(
+                      conflictState.session?.revision
+                    );
+                    const phoneAlreadyAdvanced =
+                      currentLiveRev != null && currentLiveRev > guardedSaveRev;
+                    if (
+                      conflictState.offlineBaseRevision == null &&
+                      !phoneAlreadyAdvanced
+                    ) {
+                      useActiveWorkoutStore.setState({
+                        offlineBaseRevision: guardedSaveRev,
+                      });
+                    }
+                    const conflictPinRev =
+                      conflictState.offlineBaseRevision != null
+                        ? Number(conflictState.offlineBaseRevision)
+                        : !phoneAlreadyAdvanced
+                          ? guardedSaveRev
+                          : undefined;
+                    if (conflictPinRev != null) {
+                      recordWatchSaveConflict(
+                        payload.sessionId,
+                        conflictState.startedAt,
+                        conflictPinRev
+                      );
+                    }
                   }
                   try {
                     const latest = await getWorkout(payload.sessionId);
@@ -6561,159 +6592,286 @@ export function useWatchWorkoutBridge(
       }
       // #1995 phase 1: same lifecycle stamp as the phone's Finish flow,
       // so a session ended from the wrist derives partial/completed from
-      // its sets instead of lingering in progress. The stamp presents the
-      // revision the save just adopted from the server (or the one the
-      // session was seeded with, when the flush was clean), so it can
-      // never finish a newer session that another device resumed or
-      // edited in between: the server refuses with 409, the revision is
-      // refreshed once, and a stamp that still fails keeps the session
-      // live so the wearer can finish on the phone, whose Finish flow
-      // retries both the save and the stamp.
-      const stampBox: {
-        session: PresetSessionResponse | null;
-        finishedAt: string | null;
-        fromRevision: number | null;
-      } = { session: null, finishedAt: null, fromRevision: null };
-      const stampFromWrist = async (): Promise<
-        | 'stamped'
-        | 'failed'
-        | 'not_live'
-        | { status: 'conflict'; latestSession: PresetSessionResponse }
-      > => {
-        let revision =
-          authoritativeStampRev != null
-            ? authoritativeStampRev
-            : useActiveWorkoutStore.getState().session?.revision;
-        // A session restored from storage can lack the revision, and a
-        // clean save never fetches it: fetch the server's current one
-        // first so the very first stamp is guarded too. Refuse rather
-        // than stamp unguarded.
-        if (revision == null) {
-          try {
-            const fetched = await getWorkout(payload.sessionId);
-            if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
-              return 'not_live';
+      // its sets instead of lingering in progress. Serialized through
+      // `saveQueue` together with the post-stamp handoff so a concurrent phone
+      // autosave cannot advance the revision mid-stamp or flush an unguarded
+      // mid-stamp edit before the confirmed stamp revision guard is installed.
+      const entryDate = entryDateOf(useActiveWorkoutStore.getState().session);
+      type SerializedStampOutcome =
+        | { status: 'completed'; celebration: WorkoutCelebration | null }
+        | { status: 'deferred_with_edits' }
+        | { status: 'stamped_not_live' }
+        | { status: 'failed' }
+        | { status: 'not_live' }
+        | { status: 'conflict'; latestSession: PresetSessionResponse };
+      const stampFromWrist = async (): Promise<SerializedStampOutcome> =>
+        runSerializedActiveWorkoutSave<SerializedStampOutcome>(async () => {
+          const preStampState = useActiveWorkoutStore.getState();
+          if (!isSameLiveRun(preStampState)) {
+            return { status: 'not_live' };
+          }
+          const preStampLiveRev = parsePositiveRev(
+            preStampState.session?.revision
+          );
+          if (
+            isConfirmedRetry &&
+            authoritativeStampRev != null &&
+            preStampLiveRev != null &&
+            preStampLiveRev > authoritativeStampRev
+          ) {
+            // This phone's own autosave already advanced past the revision we
+            // planned to stamp: surface conflict review for the newer phone-
+            // saved state without sending a stale stamp PUT or pinning
+            // `offlineBaseRevision` backwards.
+            const snapshot = buildLiveConflictSnapshot(preStampState);
+            return snapshot
+              ? { status: 'conflict', latestSession: snapshot }
+              : { status: 'failed' };
+          }
+          let revision =
+            authoritativeStampRev != null
+              ? authoritativeStampRev
+              : preStampState.session?.revision;
+          // A session restored from storage can lack the revision, and a
+          // clean save never fetches it: fetch the server's current one
+          // first so the very first stamp is guarded too. Refuse rather
+          // than stamp unguarded.
+          if (revision == null) {
+            try {
+              const fetched = await getWorkout(payload.sessionId);
+              if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
+                return { status: 'not_live' };
+              }
+              revision = fetched.revision;
+              if (
+                isConfirmedRetry &&
+                revision != null &&
+                (reviewedRev == null || Number(revision) !== reviewedRev)
+              ) {
+                return { status: 'conflict', latestSession: fetched };
+              }
+            } catch {
+              return { status: 'failed' };
             }
-            revision = fetched.revision;
+            if (revision == null) return { status: 'failed' };
+          } else if (
+            isConfirmedRetry &&
+            !(outcome === 'saved' && options?.allowDirtyLiveSave === true) &&
+            (reviewedRev == null || Number(revision) !== reviewedRev)
+          ) {
+            const snapshot = buildLiveConflictSnapshot(
+              useActiveWorkoutStore.getState()
+            );
+            return snapshot
+              ? { status: 'conflict', latestSession: snapshot }
+              : { status: 'failed' };
+          }
+
+          const stampBox: {
+            session: PresetSessionResponse | null;
+            finishedAt: string | null;
+            fromRevision: number | null;
+          } = { session: null, finishedAt: null, fromRevision: null };
+
+          let stampedOk = false;
+          for (let stampAttempt = 0; stampAttempt < 2; stampAttempt += 1) {
+            const beforeStamp = useActiveWorkoutStore.getState();
+            if (!isSameLiveRun(beforeStamp)) {
+              return { status: 'not_live' };
+            }
+            if (isConfirmedRetry && beforeStamp.hasUnsavedChanges) {
+              return { status: 'failed' };
+            }
+            const beforeStampLiveRev = parsePositiveRev(
+              beforeStamp.session?.revision
+            );
+            const targetStampRev = parsePositiveRev(revision);
             if (
               isConfirmedRetry &&
-              revision != null &&
-              (reviewedRev == null || Number(revision) !== reviewedRev)
+              beforeStampLiveRev != null &&
+              targetStampRev != null &&
+              beforeStampLiveRev > targetStampRev
             ) {
-              return { status: 'conflict', latestSession: fetched };
+              const snapshot = buildLiveConflictSnapshot(beforeStamp);
+              return snapshot
+                ? { status: 'conflict', latestSession: snapshot }
+                : { status: 'failed' };
             }
-          } catch {
-            return 'failed';
+            try {
+              const finishedAtIso = new Date().toISOString();
+              const stamped = await updateWorkout(payload.sessionId, {
+                finished_at: finishedAtIso,
+                revision,
+              });
+              stampBox.session = stamped;
+              stampBox.finishedAt = stamped?.finished_at ?? finishedAtIso;
+              stampBox.fromRevision = targetStampRev ?? null;
+              stampedOk = true;
+              break;
+            } catch (error) {
+              if (error instanceof ApiError && error.statusCode === 409) {
+                if (isConfirmedRetry) {
+                  const conflictState = useActiveWorkoutStore.getState();
+                  const parsedStampRev = parsePositiveRev(revision);
+                  const currentLiveRev = parsePositiveRev(
+                    conflictState.session?.revision
+                  );
+                  const phoneAlreadyAdvanced =
+                    currentLiveRev != null &&
+                    parsedStampRev != null &&
+                    currentLiveRev > parsedStampRev;
+                  if (isSameLiveRun(conflictState)) {
+                    if (
+                      conflictState.offlineBaseRevision == null &&
+                      !phoneAlreadyAdvanced &&
+                      parsedStampRev != null
+                    ) {
+                      useActiveWorkoutStore.setState({
+                        offlineBaseRevision: parsedStampRev,
+                      });
+                    }
+                    const conflictPinRev =
+                      conflictState.offlineBaseRevision != null
+                        ? Number(conflictState.offlineBaseRevision)
+                        : !phoneAlreadyAdvanced
+                          ? parsedStampRev
+                          : undefined;
+                    if (conflictPinRev != null) {
+                      recordWatchSaveConflict(
+                        payload.sessionId,
+                        conflictState.startedAt,
+                        conflictPinRev
+                      );
+                    }
+                  }
+                  // Never adopt a newer revision after 409 on a confirmed retry;
+                  // fetch latest server state so the wearer can review again.
+                  try {
+                    const latest = await getWorkout(payload.sessionId);
+                    if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
+                      return { status: 'not_live' };
+                    }
+                    if (
+                      latest.finished_at != null &&
+                      !useActiveWorkoutStore.getState().hasUnsavedChanges
+                    ) {
+                      stampBox.session = latest;
+                      stampBox.finishedAt = latest.finished_at;
+                      stampedOk = true;
+                      break;
+                    }
+                    return { status: 'conflict', latestSession: latest };
+                  } catch {
+                    return { status: 'failed' };
+                  }
+                }
+                if (stampAttempt === 0) {
+                  // Another device changed the session after this phone's save:
+                  // adopt the server's current revision and retry once instead
+                  // of presenting the stale revision again.
+                  try {
+                    revision = (await getWorkout(payload.sessionId)).revision;
+                    if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
+                      return { status: 'not_live' };
+                    }
+                    // A session without a revision cannot be guarded:
+                    // refuse instead of stamping unguarded.
+                    if (revision == null) return { status: 'failed' };
+                  } catch {
+                    return { status: 'failed' };
+                  }
+                  continue;
+                }
+              }
+              return { status: 'failed' };
+            }
           }
-          if (revision == null) return 'failed';
-        } else if (
-          isConfirmedRetry &&
-          !(outcome === 'saved' && options?.allowDirtyLiveSave === true) &&
-          (reviewedRev == null || Number(revision) !== reviewedRev)
-        ) {
-          const snapshot = buildLiveConflictSnapshot(
-            useActiveWorkoutStore.getState()
-          );
-          return snapshot
-            ? { status: 'conflict', latestSession: snapshot }
-            : 'failed';
-        }
-        for (let stampAttempt = 0; stampAttempt < 2; stampAttempt += 1) {
-          const beforeStamp = useActiveWorkoutStore.getState();
-          if (!isSameLiveRun(beforeStamp)) {
-            return 'not_live';
+          if (!stampedOk) {
+            return { status: 'failed' };
           }
-          if (isConfirmedRetry && beforeStamp.hasUnsavedChanges) {
-            return 'failed';
+          if (entryDate != null) {
+            invalidateExerciseCache(queryClient, entryDate);
           }
-          try {
-            const finishedAtIso = new Date().toISOString();
-            const stamped = await updateWorkout(payload.sessionId, {
-              finished_at: finishedAtIso,
-              revision,
-            });
-            stampBox.session = stamped;
-            stampBox.finishedAt = stamped?.finished_at ?? finishedAtIso;
-            stampBox.fromRevision =
-              revision != null && Number.isInteger(Number(revision))
-                ? Number(revision)
-                : null;
-            return 'stamped';
-          } catch (error) {
-            if (error instanceof ApiError && error.statusCode === 409) {
-              if (isConfirmedRetry) {
-                const conflictState = useActiveWorkoutStore.getState();
-                const parsedStampRev =
-                  revision != null ? Number(revision) : undefined;
+          // The stamp was one more async gap in which the phone could have
+          // ended this workout and started a new one, or the wearer could have
+          // logged another edit: recheck BEFORE releasing `saveQueue` so a
+          // queued autosave cannot fire ahead of the revision guard or clear.
+          const afterStamp = useActiveWorkoutStore.getState();
+          if (!isSameLiveRun(afterStamp)) {
+            return { status: 'stamped_not_live' };
+          }
+          if (afterStamp.hasUnsavedChanges) {
+            if (afterStamp.session != null) {
+              const validStampedRev = parsePositiveRev(
+                stampBox.session?.revision
+              );
+              const localPreStampRev = parsePositiveRev(
+                afterStamp.offlineBaseRevision ?? afterStamp.session.revision
+              );
+              const stampedDirectlyFromLocalBase =
+                stampBox.fromRevision != null &&
+                localPreStampRev != null &&
+                localPreStampRev === stampBox.fromRevision;
+              const nextOfflineBaseRevision = (() => {
+                if (validStampedRev != null && stampedDirectlyFromLocalBase) {
+                  return validStampedRev;
+                }
                 if (
-                  isSameLiveRun(conflictState) &&
-                  conflictState.offlineBaseRevision == null &&
-                  parsedStampRev != null &&
-                  Number.isInteger(parsedStampRev) &&
-                  parsedStampRev > 0
+                  !stampedDirectlyFromLocalBase &&
+                  afterStamp.offlineBaseRevision == null
                 ) {
-                  useActiveWorkoutStore.setState({
-                    offlineBaseRevision: parsedStampRev,
-                  });
+                  // Pin behind the newly stamped revision when local baseline
+                  // was unknown or differed from the server revision stamped,
+                  // forcing conflict review instead of overwriting remote edits.
+                  return localPreStampRev ?? stampBox.fromRevision;
                 }
-                // Never adopt a newer revision after 409 on a confirmed retry;
-                // fetch latest server state so the wearer can review again.
-                try {
-                  const latest = await getWorkout(payload.sessionId);
-                  if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
-                    return 'not_live';
-                  }
-                  if (
-                    latest.finished_at != null &&
-                    !useActiveWorkoutStore.getState().hasUnsavedChanges
-                  ) {
-                    stampBox.session = latest;
-                    stampBox.finishedAt = latest.finished_at;
-                    return 'stamped';
-                  }
-                  return { status: 'conflict', latestSession: latest };
-                } catch {
-                  return 'failed';
-                }
-              }
-              if (stampAttempt === 0) {
-                // Another device changed the session after this phone's save:
-                // adopt the server's current revision and retry once instead
-                // of presenting the stale revision again.
-                try {
-                  revision = (await getWorkout(payload.sessionId)).revision;
-                  if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
-                    return 'not_live';
-                  }
-                  // A session without a revision cannot be guarded:
-                  // refuse instead of stamping unguarded.
-                  if (revision == null) return 'failed';
-                } catch {
-                  return 'failed';
-                }
-                continue;
+                return afterStamp.offlineBaseRevision;
+              })();
+              const nextSessionRevision =
+                validStampedRev != null && stampedDirectlyFromLocalBase
+                  ? validStampedRev
+                  : afterStamp.session.revision;
+              useActiveWorkoutStore.setState({
+                session: {
+                  ...afterStamp.session,
+                  ...(stampBox.finishedAt != null
+                    ? { finished_at: stampBox.finishedAt }
+                    : {}),
+                  ...(nextSessionRevision != null
+                    ? { revision: nextSessionRevision }
+                    : {}),
+                },
+                offlineBaseRevision: nextOfflineBaseRevision,
+                pendingWatchPostStampFinish: {
+                  sessionId: payload.sessionId,
+                  startedAt: afterStamp.startedAt,
+                  finishedAt: stampBox.finishedAt,
+                },
+              });
+              if (validStampedRev != null && stampedDirectlyFromLocalBase) {
+                clearWatchSaveConflictState(payload.sessionId);
               }
             }
-            return 'failed';
+            return { status: 'deferred_with_edits' };
           }
-        }
-        return 'failed';
-      };
-      // Capture the entry date before the async stamp: the store must not
-      // be re-read afterwards, when the session may have been swapped
-      // mid-stamp.
-      const entryDate = entryDateOf(useActiveWorkoutStore.getState().session);
+          const finishedAtMs =
+            parseFinishedAtMs(stampBox.finishedAt) ??
+            parseFinishedAtMs(afterStamp.session?.finished_at);
+          const celebration = buildWorkoutCelebration(afterStamp, finishedAtMs);
+          watchStoppedSessionsRef.current.add(payload.sessionId);
+          useActiveWorkoutStore.getState().clearWorkout();
+          clearWatchSaveConflictState(payload.sessionId);
+          return { status: 'completed', celebration };
+        });
+
       const stampResult = await stampFromWrist();
-      if (stampResult === 'not_live') {
+      if (stampResult.status === 'not_live') {
         return 'not_live';
       }
-      if (
-        typeof stampResult === 'object' &&
-        stampResult.status === 'conflict'
-      ) {
+      if (stampResult.status === 'conflict') {
         return stampResult;
       }
-      if (stampResult !== 'stamped') {
+      if (stampResult.status === 'failed') {
         if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
           return 'not_live';
         }
@@ -6724,15 +6882,7 @@ export function useWatchWorkoutBridge(
         );
         return 'retryable';
       }
-      if (entryDate != null) {
-        invalidateExerciseCache(queryClient, entryDate);
-      }
-      // The stamp was one more async gap in which the phone could have
-      // ended this workout and started a new one, or the wearer could have
-      // logged another edit: recheck before clearing so we never clear a
-      // newer run or drop unsaved edits made while the stamp was in flight.
-      const afterStamp = useActiveWorkoutStore.getState();
-      if (!isSameLiveRun(afterStamp)) {
+      if (stampResult.status === 'stamped_not_live') {
         addLog(
           `Watch workout-stop stamped session ${payload.sessionId} but left the newer live session untouched`,
           'DEBUG'
@@ -6740,36 +6890,7 @@ export function useWatchWorkoutBridge(
         await settleEfforts();
         return 'settled';
       }
-      if (afterStamp.hasUnsavedChanges) {
-        if (afterStamp.session != null) {
-          const stampedRev =
-            stampBox.session?.revision != null
-              ? Number(stampBox.session.revision)
-              : undefined;
-          const validStampedRev =
-            stampedRev != null && Number.isInteger(stampedRev) && stampedRev > 0
-              ? stampedRev
-              : undefined;
-          useActiveWorkoutStore.setState({
-            session: {
-              ...afterStamp.session,
-              ...(stampBox.finishedAt != null
-                ? { finished_at: stampBox.finishedAt }
-                : {}),
-              ...(validStampedRev != null ? { revision: validStampedRev } : {}),
-            },
-            ...(afterStamp.offlineBaseRevision != null &&
-            stampBox.fromRevision != null &&
-            Number(afterStamp.offlineBaseRevision) === stampBox.fromRevision &&
-            validStampedRev != null
-              ? { offlineBaseRevision: validStampedRev }
-              : {}),
-          });
-        }
-        pendingPostStampFinishRef.current = {
-          sessionId: payload.sessionId,
-          startedAt: afterStamp.startedAt,
-        };
+      if (stampResult.status === 'deferred_with_edits') {
         addLog(
           `Watch workout-stop stamped session ${payload.sessionId} but kept it live to preserve edits made during the stamp`,
           'WARNING'
@@ -6777,13 +6898,7 @@ export function useWatchWorkoutBridge(
         await settleEfforts();
         return 'settled';
       }
-      if (pendingPostStampFinishRef.current?.sessionId === payload.sessionId) {
-        pendingPostStampFinishRef.current = null;
-      }
-      const celebration = buildWorkoutCelebration(afterStamp);
-      watchStoppedSessionsRef.current.add(payload.sessionId);
-      useActiveWorkoutStore.getState().clearWorkout();
-      onWatchFinishedRef.current?.(celebration, payload.sessionId);
+      onWatchFinishedRef.current?.(stampResult.celebration, payload.sessionId);
       // The wearer may already have rated it while the save was running.
       await settleEfforts();
       return 'settled';
@@ -7448,7 +7563,6 @@ export function useWatchWorkoutBridge(
       stopConflictsRestorePromiseRef.current = null;
       stopConflictsDirtyRef.current = false;
       detachedStorageGenerationRef.current = null;
-      pendingPostStampFinishRef.current = null;
       bufferedDetachedOpsRef.current = [];
       detachedRevStepsRef.current.clear();
       detachedSettledOpIdsRef.current.clear();
@@ -7523,13 +7637,13 @@ export function useWatchWorkoutBridge(
     const completePendingPostStampFinish = (
       state: ReturnType<typeof useActiveWorkoutStore.getState>
     ): boolean => {
-      const pending = pendingPostStampFinishRef.current;
+      const pending = state.pendingWatchPostStampFinish;
       if (!pending) return false;
       if (
         state.sessionId !== pending.sessionId ||
         state.startedAt !== pending.startedAt
       ) {
-        pendingPostStampFinishRef.current = null;
+        useActiveWorkoutStore.setState({ pendingWatchPostStampFinish: null });
         return false;
       }
       if (
@@ -7539,15 +7653,18 @@ export function useWatchWorkoutBridge(
       ) {
         return false;
       }
-      pendingPostStampFinishRef.current = null;
       if (state.session?.finished_at == null) {
+        useActiveWorkoutStore.setState({ pendingWatchPostStampFinish: null });
         return false;
       }
       const entryDate = entryDateOf(state.session);
       if (entryDate != null) {
         invalidateExerciseCache(queryClient, entryDate);
       }
-      const celebration = buildWorkoutCelebration(state);
+      const finishedAtMs =
+        parseFinishedAtMs(state.session.finished_at) ??
+        parseFinishedAtMs(pending.finishedAt);
+      const celebration = buildWorkoutCelebration(state, finishedAtMs);
       watchStoppedSessionsRef.current.add(pending.sessionId);
       useActiveWorkoutStore.getState().clearWorkout();
       onWatchFinishedRef.current?.(celebration, pending.sessionId);
@@ -7580,7 +7697,7 @@ export function useWatchWorkoutBridge(
         }
       }
       if (
-        pendingPostStampFinishRef.current &&
+        state.pendingWatchPostStampFinish != null &&
         completePendingPostStampFinish(state)
       ) {
         return;

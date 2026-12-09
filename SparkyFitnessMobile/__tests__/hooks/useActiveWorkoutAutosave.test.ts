@@ -9,6 +9,8 @@ import type { PresetSessionResponse } from '@workspace/shared';
 import {
   AUTOSAVE_DEBOUNCE_MS,
   flushActiveWorkoutBeforeClear,
+  recordWatchSaveConflict,
+  runSerializedActiveWorkoutSave,
   saveActiveWorkoutSession,
   useActiveWorkoutAutosave,
 } from '../../src/hooks/useActiveWorkoutAutosave';
@@ -1282,6 +1284,308 @@ describe('useActiveWorkoutAutosave', () => {
 
       expect(getStore().hasUnsavedChanges).toBe(true);
       expect(getStore().offlineBaseRevision).toBe(4);
+    });
+
+    it('preserves prior timed-out autosave recovery across runSerializedActiveWorkoutSave and a watch 409 when no other client edited', async () => {
+      startAndEdit(85);
+      useActiveWorkoutStore.setState({
+        session: { ...getStore().session!, revision: 8 },
+      });
+      // First ordinary autosave commits revision 9 on the server but times out.
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(getStore().offlineBaseRevision).toBe(8);
+
+      // A serialized watch save runs and records a 409 conflict at base revision 8.
+      await runSerializedActiveWorkoutSave(async () => {
+        const live = getStore();
+        recordWatchSaveConflict(live.sessionId!, live.startedAt, 8);
+      });
+
+      // Next ordinary autosave gets 409 at rev 8, reads back its own exact rev 9 write,
+      // and retries at revision 9 without losing recovery proof.
+      const committedRev9 = {
+        ...getStore().session!,
+        revision: 9,
+      };
+      const savedRev10 = {
+        ...getStore().session!,
+        revision: 10,
+      };
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('conflict', 409))
+        .mockResolvedValueOnce(savedRev10);
+      mockGetWorkout.mockResolvedValueOnce(committedRev9);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(3);
+      expect(mockUpdateWorkout.mock.calls[1]![1]).toMatchObject({
+        revision: 8,
+      });
+      expect(mockUpdateWorkout.mock.calls[2]![1]).toMatchObject({
+        revision: 9,
+      });
+      expect(getStore().offlineBaseRevision).toBeNull();
+      expect(getStore().hasUnsavedChanges).toBe(false);
+    });
+
+    it('rejects auto-rebase after a watch 409 when a remote RPE edit or extra revision landed', async () => {
+      startAndEdit(85);
+      useActiveWorkoutStore.setState({
+        session: { ...getStore().session!, revision: 8 },
+      });
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await saveActiveWorkoutSession(queryClient);
+      expect(getStore().offlineBaseRevision).toBe(8);
+
+      await runSerializedActiveWorkoutSave(async () => {
+        const live = getStore();
+        recordWatchSaveConflict(live.sessionId!, live.startedAt, 8);
+      });
+
+      // Case 1: remote RPE change at revision 9 (not compared by serverSessionMatchesSent).
+      const remoteRpeRev9 = {
+        ...getStore().session!,
+        revision: 9,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === 101 ? { ...s, rpe: 9 } : s)),
+        })),
+      };
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockResolvedValueOnce(remoteRpeRev9);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(getStore().offlineBaseRevision).toBe(8);
+
+      // Case 2: extra revision bump (rev 10 instead of single-step rev 9).
+      const extraBumpRev10 = {
+        ...getStore().session!,
+        revision: 10,
+      };
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockResolvedValueOnce(extraBumpRev10);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(3);
+      expect(getStore().offlineBaseRevision).toBe(8);
+
+      // Case 3: remote duration_minutes-only change at revision 9.
+      const remoteDurationRev9 = {
+        ...getStore().session!,
+        revision: 9,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          duration_minutes: 35,
+        })),
+      };
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockResolvedValueOnce(remoteDurationRev9);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(4);
+      expect(getStore().offlineBaseRevision).toBe(8);
+    });
+
+    it('does not record a 409-rejected PUT when recovery getWorkout fails with a network error', async () => {
+      startAndEdit(85);
+      useActiveWorkoutStore.setState({
+        session: { ...getStore().session!, revision: 8 },
+      });
+      // First timed-out save sends weight=85 from rev 8.
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+
+      // User makes a second edit (weight=95); guarded PUT gets 409 (definitively rejected)
+      // and recovery getWorkout fails with a network error.
+      act(() => {
+        getStore().updateSetField('101', { weight: 95 });
+      });
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+
+      // If another client wrote weight=95 at rev 9, the 409-rejected PUT must NOT have been
+      // recorded as an unacknowledged commit of weight=95.
+      const remoteWeight95Rev9 = {
+        ...getStore().session!,
+        revision: 9,
+      };
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockResolvedValueOnce(remoteWeight95Rev9);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(3);
+      expect(getStore().offlineBaseRevision).toBe(8);
+    });
+
+    it('recovers cleanly when the watch-conflict retry PUT commits rev 10 and also times out', async () => {
+      startAndEdit(85);
+      useActiveWorkoutStore.setState({
+        session: { ...getStore().session!, revision: 8 },
+      });
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await saveActiveWorkoutSession(queryClient);
+
+      await runSerializedActiveWorkoutSave(async () => {
+        const live = getStore();
+        recordWatchSaveConflict(live.sessionId!, live.startedAt, 8);
+      });
+
+      const committedRev9 = { ...getStore().session!, revision: 9 };
+      // User adds a new edit (weight=90); recovery verifies rev 9, advances baseline to 9,
+      // and retries at rev 9 -> commits rev 10 on server, then times out!
+      act(() => {
+        getStore().updateSetField('101', { weight: 90 });
+      });
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('conflict', 409))
+        .mockRejectedValueOnce(new TypeError('Network request failed'));
+      mockGetWorkout.mockResolvedValueOnce(committedRev9);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(getStore().offlineBaseRevision).toBe(9);
+
+      // Next autosave presents rev 9 -> 409 -> verifies rev 10 (9 + 1) matches retry body -> retries at rev 10!
+      const committedRev10 = { ...getStore().session!, revision: 10 };
+      const savedRev11 = { ...getStore().session!, revision: 11 };
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('conflict', 409))
+        .mockResolvedValueOnce(savedRev11);
+      mockGetWorkout.mockResolvedValueOnce(committedRev10);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout.mock.calls.at(-2)![1]).toMatchObject({
+        revision: 9,
+      });
+      expect(mockUpdateWorkout.mock.calls.at(-1)![1]).toMatchObject({
+        revision: 10,
+      });
+      expect(getStore().offlineBaseRevision).toBeNull();
+      expect(getStore().hasUnsavedChanges).toBe(false);
+    });
+
+    it('keeps offlineBaseRevision pinned at result.revision while deferred post-stamp edits remain dirty or held', async () => {
+      startAndEdit(80);
+      const startedAt = getStore().startedAt;
+      useActiveWorkoutStore.setState({
+        session: {
+          ...getStore().session!,
+          revision: 9,
+          finished_at: '2026-12-09T09:25:00.000Z',
+        },
+        offlineBaseRevision: 9,
+        pendingWatchPostStampFinish: {
+          sessionId: 'session-1',
+          startedAt,
+          finishedAt: '2026-12-09T09:25:00.000Z',
+        },
+      });
+
+      let resolveFirst!: (session: PresetSessionResponse) => void;
+      mockUpdateWorkout.mockImplementationOnce(
+        () =>
+          new Promise<PresetSessionResponse>((resolve) => {
+            resolveFirst = resolve;
+          })
+      );
+      const firstSave = saveActiveWorkoutSession(queryClient);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+
+      // Second phone edit lands while the first post-stamp autosave (rev 9 -> 10) is in flight.
+      act(() => {
+        getStore().updateSetField('102', { reps: 12 });
+      });
+      const rev10Reply = {
+        ...getStore().session!,
+        revision: 10,
+        finished_at: '2026-12-09T09:25:00.000Z',
+      };
+      await act(async () => {
+        resolveFirst(rev10Reply);
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      await expect(firstSave).resolves.toBe('saved');
+
+      // Store is still dirty -> offlineBaseRevision stays pinned at 10, not cleared to null.
+      expect(getStore().hasUnsavedChanges).toBe(true);
+      expect(getStore().offlineBaseRevision).toBe(10);
+
+      // Remote rename at rev 11 causes the follow-up autosave to get 409 instead of overwriting.
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(mockUpdateWorkout.mock.calls[1]![1]).toMatchObject({
+        revision: 10,
+      });
+      expect(getStore().hasUnsavedChanges).toBe(true);
+      expect(getStore().offlineBaseRevision).toBe(10);
+    });
+
+    it('does not treat a prior acknowledged autosave as lost-response echo proof', async () => {
+      startAndEdit(80);
+      const rev12Echo = { ...getStore().session!, revision: 12 };
+      mockUpdateWorkout.mockResolvedValueOnce(rev12Echo);
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+
+      // Make another edit and pin offlineBaseRevision=12 (as a watch conflict does).
+      act(() => {
+        getStore().updateSetField('101', { rpe: 7 });
+        useActiveWorkoutStore.setState({ offlineBaseRevision: 12 });
+      });
+      const remoteRpeRev13 = {
+        ...rev12Echo,
+        revision: 13,
+        exercises: rev12Echo.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === 101 ? { ...s, rpe: 9 } : s)),
+        })),
+      };
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockResolvedValueOnce(remoteRpeRev13);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      // Only the initial acknowledged save + the guarded 409 save — no retry PUT at rev 13.
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(getStore().offlineBaseRevision).toBe(12);
     });
   });
 });
