@@ -73,12 +73,6 @@ interface WatchSaveConflictState {
   baseRevision: number;
 }
 
-interface VerifiedServerSetIdsState {
-  sessionId: string;
-  runKey: ActiveWorkoutRunKey;
-  byEntryAndTempSetId: Map<string, number>;
-}
-
 const MAX_UNACKNOWLEDGED_ATTEMPTS = 5;
 
 /**
@@ -97,12 +91,10 @@ let unacknowledgedAutosaves: UnacknowledgedAutosaveAttempt[] = [];
 let watchSaveConflict: WatchSaveConflictState | null = null;
 
 /**
- * Server-assigned set IDs proved by lost-response autosave recovery for the
- * current live run. Retained across failed retries until the run changes or
- * the surviving temp set is adopted/deleted, while never mapping deleted temp
- * set keys onto replacements.
+ * Temporary set keys (`${entryId}:${tempSetId}`) removed from the live session
+ * during the current run so lost-response recovery never maps a deleted temp
+ * set's server ID onto a replacement.
  */
-let verifiedServerSetIds: VerifiedServerSetIdsState | null = null;
 let deletedTempSetKeys = new Set<string>();
 
 if (typeof useActiveWorkoutStore?.subscribe === 'function') {
@@ -114,7 +106,6 @@ if (typeof useActiveWorkoutStore?.subscribe === 'function') {
     if (runChanged) {
       unacknowledgedAutosaves = [];
       watchSaveConflict = null;
-      verifiedServerSetIds = null;
       deletedTempSetKeys = new Set<string>();
       return;
     }
@@ -144,13 +135,9 @@ if (typeof useActiveWorkoutStore?.subscribe === 'function') {
             const key = `${exercise.id}:${String(set.id)}`;
             if (!currentTempKeys.has(key)) {
               deletedTempSetKeys.add(key);
-              verifiedServerSetIds?.byEntryAndTempSetId.delete(key);
             }
           }
         }
-      }
-      if (verifiedServerSetIds?.byEntryAndTempSetId.size === 0) {
-        verifiedServerSetIds = null;
       }
     }
   });
@@ -267,6 +254,12 @@ function serverSessionStrictlyMatchesAttempt(
     const sentSets = sentExercise.sets ?? [];
     return sentSets.every((sentSet, setIndex) => {
       const storedSet = storedExercise.sets[setIndex]!;
+      // When the timed-out request explicitly sent a server set ID, require
+      // the server copy to still hold that exact row ID; a different ID means
+      // another client replaced the set and retrying with the old ID would 400.
+      if (sentSet.id != null && storedSet.id !== sentSet.id) {
+        return false;
+      }
       return (
         sameOptionalNumber(storedSet.rpe, sentSet.rpe) &&
         sameOptionalNumber(storedSet.rir, sentSet.rir) &&
@@ -278,18 +271,11 @@ function serverSessionStrictlyMatchesAttempt(
   });
 }
 
-function recordVerifiedServerSetIds(
-  sessionId: string,
-  runKey: ActiveWorkoutRunKey,
+function buildVerifiedServerSetIdMap(
   serverCopy: PresetSessionResponse,
   matchedAttempt: UnacknowledgedAutosaveAttempt
-): void {
-  const map =
-    verifiedServerSetIds != null &&
-    verifiedServerSetIds.sessionId === sessionId &&
-    verifiedServerSetIds.runKey === runKey
-      ? verifiedServerSetIds.byEntryAndTempSetId
-      : new Map<string, number>();
+): Map<string, number> {
+  const map = new Map<string, number>();
   for (let i = 0; i < matchedAttempt.sentEntryIds.length; i += 1) {
     const entryId = matchedAttempt.sentEntryIds[i]!;
     const sentSetIdsForEntry = matchedAttempt.sentSetIds[i];
@@ -316,32 +302,15 @@ function recordVerifiedServerSetIds(
       }
     }
   }
-  verifiedServerSetIds =
-    map.size > 0 ? { sessionId, runKey, byEntryAndTempSetId: map } : null;
-}
-
-function getVerifiedServerSetIds(
-  sessionId: string,
-  runKey: ActiveWorkoutRunKey
-): ReadonlyMap<string, number> | null {
-  if (
-    verifiedServerSetIds == null ||
-    verifiedServerSetIds.sessionId !== sessionId ||
-    verifiedServerSetIds.runKey !== runKey ||
-    verifiedServerSetIds.byEntryAndTempSetId.size === 0
-  ) {
-    return null;
-  }
-  return verifiedServerSetIds.byEntryAndTempSetId;
+  return map;
 }
 
 function applyVerifiedServerSetIds(
   body: UpdatePresetSessionRequest,
   localSession: PresetSessionResponse,
-  verifiedSetIdMap: ReadonlyMap<string, number> | null
+  verifiedSetIdMap: ReadonlyMap<string, number>
 ): UpdatePresetSessionRequest {
   if (
-    !verifiedSetIdMap ||
     verifiedSetIdMap.size === 0 ||
     !body.exercises ||
     body.exercises.length === 0
@@ -524,7 +493,7 @@ async function saveNow(
   const sentEntryIds = state.session.exercises.map((e) => e.id);
   // Set-id order at send time. A warm-up insert changes both the count and
   // the order, which a positional id graft would assign to the wrong sets.
-  const sentSetIds = state.session.exercises.map((e) =>
+  let sentSetIds = state.session.exercises.map((e) =>
     e.sets.map((s) => String(s.id))
   );
   // Captured before the request: the user may end or swap the session while
@@ -577,14 +546,10 @@ async function saveNow(
       return saveNow(queryClient, holdAdoption);
     }
 
-    const updateBody = applyVerifiedServerSetIds(
-      buildActiveWorkoutUpdateBody({
-        ...state,
-        session: state.session,
-      }),
-      state.session,
-      getVerifiedServerSetIds(sessionId, runKey)
-    );
+    const updateBody = buildActiveWorkoutUpdateBody({
+      ...state,
+      session: state.session,
+    });
     attemptedUpdateBody = updateBody;
     let result: PresetSessionResponse;
     if (state.offlineBaseRevision == null) {
@@ -644,13 +609,11 @@ async function saveNow(
           // chooses which copy to keep when the workout is finished.
           throw error;
         }
-        // Retain server-assigned IDs proved by the recovered write before
-        // advancing the revision guard so later autosaves keep reusing them
-        // for surviving sets even if the immediate retry fails without
-        // committing.
-        recordVerifiedServerSetIds(
-          sessionId,
-          runKey,
+        // Extract server-assigned IDs proved by the recovered write and adopt
+        // them into the live store atomically with the advanced revision guard
+        // so both persist together in one AsyncStorage snapshot (surviving both
+        // retry failures and app restarts) while leaving newer sets unmapped.
+        const verifiedSetIdMap = buildVerifiedServerSetIdMap(
           serverCopy,
           matchedAttempt
         );
@@ -679,13 +642,31 @@ async function saveNow(
               baseRevision: serverRev,
             };
           }
-          const preRetryState = useActiveWorkoutStore.getState();
-          if (
-            preRetryState.sessionId === sessionId &&
-            activeWorkoutRunKey(preRetryState) === runKey
-          ) {
+        }
+        const preRetryState = useActiveWorkoutStore.getState();
+        if (
+          preRetryState.sessionId === sessionId &&
+          activeWorkoutRunKey(preRetryState) === runKey
+        ) {
+          if (typeof preRetryState.adoptVerifiedServerSetIds === 'function') {
+            preRetryState.adoptVerifiedServerSetIds(
+              sessionId,
+              runKey,
+              verifiedSetIdMap,
+              serverRev ?? undefined
+            );
+          } else if (serverRev != null) {
             useActiveWorkoutStore.setState({ offlineBaseRevision: serverRev });
           }
+        }
+        if (verifiedSetIdMap.size > 0) {
+          sentSetIds = sentSetIds.map((ids, exIndex) => {
+            const entryId = sentEntryIds[exIndex]!;
+            return ids.map((id) => {
+              const mapped = verifiedSetIdMap.get(`${entryId}:${id}`);
+              return mapped != null ? String(mapped) : id;
+            });
+          });
         }
         // Reuse server-assigned IDs for sets proved by the recovered write so
         // the server updates them in place rather than deleting and recreating
@@ -693,7 +674,7 @@ async function saveNow(
         const retryBody = applyVerifiedServerSetIds(
           updateBody,
           state.session,
-          getVerifiedServerSetIds(sessionId, runKey)
+          verifiedSetIdMap
         );
         attemptedUpdateBody = retryBody;
         // The retry still presents the revision just read, so a save from

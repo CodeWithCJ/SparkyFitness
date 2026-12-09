@@ -797,6 +797,18 @@ export interface ActiveWorkoutState {
     sentEntryIds: string[],
     sentSetIds?: string[][]
   ) => void;
+  /**
+   * Atomically adopt verified server set IDs (and optional recovered
+   * `offlineBaseRevision`) into the live workout store for matching surviving
+   * temporary sets, preserving local values/dirty state and leaving newly
+   * added sets unmapped.
+   */
+  adoptVerifiedServerSetIds: (
+    sessionId: string,
+    runKey: ActiveWorkoutRunKey,
+    verifiedByEntryAndTempSetId: ReadonlyMap<string, number>,
+    nextOfflineBaseRevision?: number
+  ) => void;
 }
 
 /** Fields the active-workout screen can edit on a set. */
@@ -1125,20 +1137,26 @@ export function graftServerSessionIds(
  * `-1` lives on as a rendered row's birth key. Minting `-1` again would give
  * two rows the same React key, so the next id sits below every render key too.
  */
+function minTempSetIdInSession(
+  session: PresetSessionResponse | null | undefined,
+  floor = 0
+): number {
+  let min = Number.isInteger(floor) && floor < 0 ? floor : 0;
+  if (!session) return min;
+  for (const exercise of session.exercises) {
+    for (const set of exercise.sets) {
+      if (Number.isInteger(set.id) && set.id < min) min = set.id;
+    }
+  }
+  return min;
+}
+
 function nextTempSetId(
   session: PresetSessionResponse,
   setRenderKeys: Record<string, string>,
   lastIssuedTempSetId = 0
 ): number {
-  let min =
-    Number.isInteger(lastIssuedTempSetId) && lastIssuedTempSetId < 0
-      ? lastIssuedTempSetId
-      : 0;
-  for (const exercise of session.exercises) {
-    for (const set of exercise.sets) {
-      if (set.id < min) min = set.id;
-    }
-  }
+  let min = minTempSetIdInSession(session, lastIssuedTempSetId);
   for (const key of Object.values(setRenderKeys)) {
     const n = Number(key);
     if (Number.isInteger(n) && n < min) min = n;
@@ -1817,7 +1835,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           prSetIds: seedPrFromSession(session),
           // A fresh start has no id churn yet — every set keys by its own id.
           setRenderKeys: {},
-          lastIssuedTempSetId: 0,
+          lastIssuedTempSetId: minTempSetIdInSession(session),
           setTimerStartedAt: {},
           setStartedAt: seedSetStartsFromSession(session),
           setStartSupported: sessionStoresSetStart(session),
@@ -1899,7 +1917,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           prSetIds: seedPrFromSession(session),
           // A fresh start has no id churn yet — every set keys by its own id.
           setRenderKeys: {},
-          lastIssuedTempSetId: 0,
+          lastIssuedTempSetId: minTempSetIdInSession(session),
           setTimerStartedAt: {},
           setStartedAt: seedSetStartsFromSession(session),
           setStartSupported: sessionStoresSetStart(session),
@@ -2552,6 +2570,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           setStartedAt: keepIfUnchanged(state.setStartedAt, nextStarted),
           setStartSupported:
             state.setStartSupported || sessionStoresSetStart(session),
+          lastIssuedTempSetId: minTempSetIdInSession(
+            session,
+            state.lastIssuedTempSetId
+          ),
           activeSetId: nextActiveSetId,
           rest: nextRest,
           // Reconcile is the second session writer (WorkoutDetail edit-save).
@@ -3505,6 +3527,129 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           hasUnsavedChanges: startUnsent,
         });
       },
+
+      adoptVerifiedServerSetIds: (
+        sessionId,
+        runKey,
+        verifiedByEntryAndTempSetId,
+        nextOfflineBaseRevision
+      ) => {
+        const state = get();
+        const local = state.session;
+        if (
+          !local ||
+          state.sessionId !== sessionId ||
+          activeWorkoutRunKey(state) !== runKey
+        ) {
+          return;
+        }
+        const existingPositiveIds = new Set<number>();
+        for (const exercise of local.exercises) {
+          for (const set of exercise.sets) {
+            if (set.id > 0) existingPositiveIds.add(set.id);
+          }
+        }
+        const setIdMap = new Map<string, string>();
+        const claimedIds = new Set<number>(existingPositiveIds);
+        let changedAnySet = false;
+        const nextExercises = local.exercises.map((exercise) => {
+          let exerciseChanged = false;
+          const nextSets = exercise.sets.map((set) => {
+            if (set.id >= 0) return set;
+            const mapped = verifiedByEntryAndTempSetId.get(
+              `${exercise.id}:${String(set.id)}`
+            );
+            if (
+              mapped == null ||
+              !Number.isInteger(mapped) ||
+              mapped <= 0 ||
+              claimedIds.has(mapped)
+            ) {
+              return set;
+            }
+            claimedIds.add(mapped);
+            setIdMap.set(String(set.id), String(mapped));
+            exerciseChanged = true;
+            changedAnySet = true;
+            return { ...set, id: mapped };
+          });
+          return exerciseChanged ? { ...exercise, sets: nextSets } : exercise;
+        });
+
+        const revisionUpdate =
+          nextOfflineBaseRevision !== undefined &&
+          state.offlineBaseRevision !== nextOfflineBaseRevision
+            ? { offlineBaseRevision: nextOfflineBaseRevision }
+            : {};
+
+        if (!changedAnySet) {
+          if (Object.keys(revisionUpdate).length > 0) {
+            set(revisionUpdate);
+          }
+          return;
+        }
+
+        const remappedSession: PresetSessionResponse = {
+          ...local,
+          exercises: nextExercises,
+        };
+        const newSteps = buildStepsFromSession(remappedSession);
+        const remapKey = (id: string): string => setIdMap.get(id) ?? id;
+
+        const nextCompleted: CompletedSetMap = {};
+        for (const id of Object.keys(state.completedSetIds)) {
+          nextCompleted[remapKey(id)] = state.completedSetIds[id];
+        }
+        const nextPr: PrSetMap = {};
+        for (const id of Object.keys(state.prSetIds)) {
+          nextPr[remapKey(id)] = true;
+        }
+        const nextTimers: Record<string, number> = {};
+        for (const id of Object.keys(state.setTimerStartedAt)) {
+          nextTimers[remapKey(id)] = state.setTimerStartedAt[id];
+        }
+        const nextStarted: SetStartedMap = {};
+        for (const id of Object.keys(state.setStartedAt)) {
+          nextStarted[remapKey(id)] = state.setStartedAt[id];
+        }
+        const nextPlanned: Record<string, PlannedSetValues> = {};
+        for (const id of Object.keys(state.plannedSetValues)) {
+          nextPlanned[remapKey(id)] = state.plannedSetValues[id];
+        }
+        const nextRenderKeys: Record<string, string> = {};
+        for (const id of Object.keys(state.setRenderKeys)) {
+          nextRenderKeys[remapKey(id)] = state.setRenderKeys[id];
+        }
+        for (const [oldId, newId] of setIdMap) {
+          if (oldId !== newId && !(newId in nextRenderKeys)) {
+            nextRenderKeys[newId] = oldId;
+          }
+        }
+        const nextActiveSetId =
+          state.activeSetId == null ? null : remapKey(state.activeSetId);
+
+        set({
+          session: remappedSession,
+          steps: newSteps,
+          completedSetIds: keepIfUnchanged(
+            state.completedSetIds,
+            nextCompleted
+          ),
+          prSetIds: keepIfUnchanged(state.prSetIds, nextPr),
+          setRenderKeys: keepIfUnchanged(state.setRenderKeys, nextRenderKeys),
+          setTimerStartedAt: keepIfUnchanged(
+            state.setTimerStartedAt,
+            nextTimers
+          ),
+          setStartedAt: keepIfUnchanged(state.setStartedAt, nextStarted),
+          plannedSetValues: keepIfUnchanged(
+            state.plannedSetValues,
+            nextPlanned
+          ),
+          activeSetId: nextActiveSetId,
+          ...revisionUpdate,
+        });
+      },
     }),
     {
       name: STORAGE_KEY,
@@ -3615,17 +3760,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           }
         }
         if (merged.session != null) {
-          let minTemp =
-            Number.isInteger(merged.lastIssuedTempSetId) &&
-            merged.lastIssuedTempSetId < 0
-              ? merged.lastIssuedTempSetId
-              : 0;
-          for (const ex of merged.session.exercises) {
-            for (const s of ex.sets) {
-              if (s.id < minTemp) minTemp = s.id;
-            }
-          }
-          merged.lastIssuedTempSetId = minTemp;
+          merged.lastIssuedTempSetId = minTempSetIdInSession(
+            merged.session,
+            merged.lastIssuedTempSetId
+          );
         }
         return merged;
       },

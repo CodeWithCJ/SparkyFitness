@@ -12470,9 +12470,21 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     const setItemMock = AsyncStorage.setItem as jest.Mock;
     const previousSetItem = setItemMock.getMockImplementation();
     let failWorkoutPersist = true;
+    let holdRecoveryWrite = false;
+    let recoveryWriteStarted = false;
+    let resolveRecoveryWrite: (() => void) | undefined;
     setItemMock.mockImplementation(async (key: string, value: string) => {
-      if (key === '@SparkyFitness/active-workout' && failWorkoutPersist) {
-        throw new Error('storage write failed');
+      if (key === '@SparkyFitness/active-workout') {
+        if (failWorkoutPersist) {
+          throw new Error('storage write failed');
+        }
+        if (holdRecoveryWrite) {
+          holdRecoveryWrite = false;
+          recoveryWriteStarted = true;
+          await new Promise<void>((resolve) => {
+            resolveRecoveryWrite = resolve;
+          });
+        }
       }
       return previousSetItem?.(key, value);
     });
@@ -12497,10 +12509,25 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       expect(onWatchFinished).toHaveBeenCalledTimes(1);
       expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
 
-      // Once storage recovers, reconnect persists the cleared state and acks without re-stamping.
+      // Reconnect starts the recovery write; hold it open and verify the stop stays unacknowledged.
       failWorkoutPersist = false;
+      holdRecoveryWrite = true;
       view.rerender({ connected: false });
       view.rerender({ connected: true });
+      await waitFor(() => {
+        expect(recoveryWriteStarted).toBe(true);
+      });
+      await act(async () => {
+        for (let i = 0; i < 6; i += 1) await Promise.resolve();
+      });
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+
+      // Resolve the recovery write -> stop is now acknowledged without another PUT.
+      await act(async () => {
+        resolveRecoveryWrite?.();
+        resolveRecoveryWrite = undefined;
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+      });
       await waitFor(() => {
         expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
           'workoutStop',
@@ -12515,6 +12542,124 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       );
       expect(persisted).toContain('"sessionId":null');
     } finally {
+      resolveRecoveryWrite?.();
+      if (previousSetItem) {
+        setItemMock.mockImplementation(previousSetItem);
+      } else {
+        setItemMock.mockReset();
+      }
+      view.unmount();
+    }
+  });
+
+  it('keeps the clear persistence barrier active when the same unacknowledged stop is redelivered', async () => {
+    const sessionId = 'clean-finish-clear-redelivery-barrier';
+    const stampIso = '2026-12-09T09:31:00.000Z';
+    const rev8Session = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(rev8Session);
+      useActiveWorkoutStore.setState({ hasUnsavedChanges: false });
+    });
+
+    const stampedRev9 = {
+      ...rev8Session,
+      revision: 9,
+      finished_at: stampIso,
+    };
+    mockUpdateWorkout.mockResolvedValueOnce(stampedRev9);
+    mockGetWorkout.mockResolvedValue(stampedRev9);
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const previousSetItem = setItemMock.getMockImplementation();
+    let failWorkoutPersist = true;
+    let holdRecoveryWrite = false;
+    let recoveryWriteStarted = false;
+    let resolveRecoveryWrite: (() => void) | undefined;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (key === '@SparkyFitness/active-workout') {
+        if (failWorkoutPersist) {
+          throw new Error('storage write failed');
+        }
+        if (holdRecoveryWrite) {
+          holdRecoveryWrite = false;
+          recoveryWriteStarted = true;
+          await new Promise<void>((resolve) => {
+            resolveRecoveryWrite = resolve;
+          });
+        }
+      }
+      return previousSetItem?.(key, value);
+    });
+
+    const stopPayload = {
+      clientId: 'stop-clean-redeliver-1',
+      sessionId,
+      finishedAt: stampIso,
+      expectedRevision: 8,
+      conflictRetryConfirmed: true,
+      ownerId: OWNER,
+      allowDetachedSync: true,
+    };
+
+    try {
+      await act(async () => {
+        fire('onWorkoutStop', stopPayload);
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(getStore().sessionId).toBeNull();
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+
+      // Foreground redelivery of the same stop sees empty live store while storage still fails:
+      // must join the clear barrier instead of settling via detached work and acking early.
+      await act(async () => {
+        fire('onWorkoutStop', stopPayload);
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+      });
+      expect(mockGetWorkout).not.toHaveBeenCalled();
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+
+      // Storage recovers with a controllable promise; redelivery retries persistence and waits for settlement before acking.
+      failWorkoutPersist = false;
+      holdRecoveryWrite = true;
+      await act(async () => {
+        fire('onWorkoutStop', stopPayload);
+      });
+      await waitFor(() => {
+        expect(recoveryWriteStarted).toBe(true);
+      });
+      await act(async () => {
+        for (let i = 0; i < 6; i += 1) await Promise.resolve();
+      });
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+
+      await act(async () => {
+        resolveRecoveryWrite?.();
+        resolveRecoveryWrite = undefined;
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'workoutStop',
+          OWNER,
+          'stop-clean-redeliver-1'
+        );
+      });
+      expect(mockGetWorkout).not.toHaveBeenCalled();
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      const persisted = await AsyncStorage.getItem(
+        '@SparkyFitness/active-workout'
+      );
+      expect(persisted).toContain('"sessionId":null');
+    } finally {
+      resolveRecoveryWrite?.();
       if (previousSetItem) {
         setItemMock.mockImplementation(previousSetItem);
       } else {

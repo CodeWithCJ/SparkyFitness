@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, renderHook } from '@testing-library/react-native';
 import { AppState, type NativeEventSubscription } from 'react-native';
 import Toast from 'react-native-toast-message';
@@ -16,6 +17,7 @@ import {
 } from '../../src/hooks/useActiveWorkoutAutosave';
 import {
   __resetActiveWorkoutStoreForTests,
+  persistActiveWorkoutStoreNow,
   useActiveWorkoutStore,
 } from '../../src/stores/activeWorkoutStore';
 import {
@@ -1817,7 +1819,8 @@ describe('useActiveWorkoutAutosave', () => {
         getStore().updateSetField('-2', { reps: 8, weight: 70 });
       });
 
-      // Recovery verifies rev 9 and advances guard to 9, but the immediate retry fails without committing.
+      // Recovery verifies rev 9, adopts verified set ID 301 atomically with
+      // offlineBaseRevision=9, and the immediate retry fails without committing.
       mockUpdateWorkout
         .mockRejectedValueOnce(new ApiError('conflict', 409))
         .mockRejectedValueOnce(new TypeError('Network request failed'));
@@ -1827,20 +1830,44 @@ describe('useActiveWorkoutAutosave', () => {
         'failed'
       );
       expect(getStore().offlineBaseRevision).toBe(9);
+      expect(getStore().session!.exercises[0]!.sets.map((s) => s.id)).toEqual([
+        101, 102, 301, -2,
+      ]);
 
-      // Next autosave goes straight to PUT at rev 9 (no 409 recovery) and must still reuse set ID 301 for -1.
+      // Simulate an app restart from persisted AsyncStorage before the next autosave.
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      const savedSnapshot = await AsyncStorage.getItem(
+        '@SparkyFitness/active-workout'
+      );
+      expect(savedSnapshot).toContain('"offlineBaseRevision":9');
+      expect(savedSnapshot).toContain('"id":301');
+      expect(savedSnapshot).toContain('"id":-2');
+      await act(async () => {
+        useActiveWorkoutStore.setState({
+          sessionId: null,
+          runId: null,
+          session: null,
+          offlineBaseRevision: null,
+          hasUnsavedChanges: false,
+        });
+        await AsyncStorage.setItem(
+          '@SparkyFitness/active-workout',
+          savedSnapshot!
+        );
+        await useActiveWorkoutStore.persist.rehydrate();
+      });
+      expect(getStore().offlineBaseRevision).toBe(9);
+      expect(getStore().session!.exercises[0]!.sets.map((s) => s.id)).toEqual([
+        101, 102, 301, -2,
+      ]);
+
+      // Next autosave goes straight to PUT at rev 9 (no 409 recovery) and still reuses set ID 301 while keeping -2 unmapped.
       const serverRev10Saved: PresetSessionResponse = {
         ...getStore().session!,
         revision: 10,
         exercises: getStore().session!.exercises.map((ex) => ({
           ...ex,
-          sets: ex.sets.map((s) =>
-            s.id === -1
-              ? { ...s, id: 301 }
-              : s.id === -2
-                ? { ...s, id: 302 }
-                : s
-          ),
+          sets: ex.sets.map((s) => (s.id === -2 ? { ...s, id: 302 } : s)),
         })),
       };
       mockUpdateWorkout.mockResolvedValueOnce(serverRev10Saved);
@@ -1859,6 +1886,61 @@ describe('useActiveWorkoutAutosave', () => {
       expect(getStore().session!.exercises[0]!.sets.map((s) => s.id)).toEqual([
         101, 102, 301, 302,
       ]);
+    });
+
+    it('rejects recovery as a conflict when an explicitly sent set ID was replaced on the server', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { reps: 12, weight: 80 });
+      });
+
+      // Timed-out autosave creates set 301 on the server at revision 9.
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+
+      const serverRev9WithSet301: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 9,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+        })),
+      };
+
+      // Recovery adopts set 301 and sends a retry PUT explicitly carrying id: 301 at rev 9, which times out.
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('conflict', 409))
+        .mockRejectedValueOnce(new TypeError('Network request failed'));
+      mockGetWorkout.mockResolvedValueOnce(serverRev9WithSet301);
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(getStore().offlineBaseRevision).toBe(9);
+
+      // Another client deleted row 301 and inserted an identical set with ID 399 at rev 10.
+      const remoteReplacedSetRev10: PresetSessionResponse = {
+        ...serverRev9WithSet301,
+        revision: 10,
+        exercises: serverRev9WithSet301.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === 301 ? { ...s, id: 399 } : s)),
+        })),
+      };
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockResolvedValueOnce(remoteReplacedSetRev10);
+
+      // Must reject recovery instead of sending stale set ID 301 against rev 10.
+      const callsBefore = mockUpdateWorkout.mock.calls.length;
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(callsBefore + 1);
+      expect(getStore().offlineBaseRevision).toBe(9);
     });
 
     it('compares normalized entry_time on conflicted autosave recovery', async () => {

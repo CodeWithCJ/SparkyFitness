@@ -4712,7 +4712,7 @@ describe('activeWorkoutStore', () => {
       expect(store().prSetIds['102']).toBeUndefined();
     });
 
-    it('does not resurrect a stale stamp when a temp set id is re-minted', () => {
+    it('does not resurrect a stale stamp when a temp set id is deleted and replaced', () => {
       store().startWorkout(benchSession(set(101, 60, 10), set(-1, 80, 8)));
       // The temp set earned a PR earlier this session.
       useActiveWorkoutStore.setState({ prSetIds: { '-1': true } });
@@ -4720,11 +4720,12 @@ describe('activeWorkoutStore', () => {
       store().deleteSet('-1'); // pruned by buildSessionEditState
       expect(store().prSetIds).toEqual({});
 
-      store().addSetToExercise('ex-uuid-1'); // clones set 101, re-mints id -1
+      store().addSetToExercise('ex-uuid-1'); // clones set 101, mints monotonic id -2
       const sets = store().session!.exercises[0].sets;
       const newSet = sets[sets.length - 1];
-      expect(newSet.id).toBe(-1);
+      expect(newSet.id).toBe(-2);
       expect(store().prSetIds['-1']).toBeUndefined();
+      expect(store().prSetIds['-2']).toBeUndefined();
     });
 
     it('hydrates safely from v4 state lacking prBaseline/prSetIds', async () => {
@@ -4982,6 +4983,37 @@ describe('activeWorkoutStore', () => {
         .session!.exercises[0]!.sets.map((s) => s.id);
       expect(replacementIds).toEqual([101, 102, -2]);
       expect(useActiveWorkoutStore.getState().lastIssuedTempSetId).toBe(-2);
+    });
+
+    it('seeds lastIssuedTempSetId from incoming offline preset temp sets so deleting a temp set never reuses its ID or planned values', () => {
+      // Server-only session keeps floor at 0.
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+      expect(useActiveWorkoutStore.getState().lastIssuedTempSetId).toBe(0);
+
+      // Offline preset arriving with temp sets -1 and -2 seeds floor to -2.
+      const offlinePreset = benchSession(set(-1, 60, 10), set(-2, 70, 8));
+      useActiveWorkoutStore.getState().startWorkout(offlinePreset, {
+        plannedSetValues: [
+          [
+            { weight: 60, reps: 10 },
+            { weight: 70, reps: 8 },
+          ],
+        ],
+      });
+      expect(useActiveWorkoutStore.getState().lastIssuedTempSetId).toBe(-2);
+      expect(useActiveWorkoutStore.getState().plannedSetValues['-2']).toEqual({
+        weight: 70,
+        reps: 8,
+      });
+
+      useActiveWorkoutStore.getState().deleteSet('-2');
+      useActiveWorkoutStore.getState().addSetToExercise('ex-uuid-1');
+      const sets = useActiveWorkoutStore.getState().session!.exercises[0]!.sets;
+      expect(sets.map((s) => s.id)).toEqual([-1, -3]);
+      expect(useActiveWorkoutStore.getState().lastIssuedTempSetId).toBe(-3);
+      expect(
+        useActiveWorkoutStore.getState().plannedSetValues['-3']
+      ).toBeUndefined();
     });
   });
 
