@@ -35,11 +35,15 @@ import {
 } from '../services/api/exerciseApi';
 import { ApiError } from '../services/api/errors';
 import { addLog } from '../services/LogService';
-import { appleWorkoutZonesFromWire } from '@workspace/shared';
+import {
+  appleWorkoutZonesFromWire,
+  type PresetSessionExerciseRequest,
+  type PresetSessionResponse,
+} from '@workspace/shared';
 import i18n from '../localization/i18n';
 import { queryClient } from './queryClient';
 import { invalidateExerciseCache } from './invalidateExerciseCache';
-import { normalizeDate } from '../utils/dateUtils';
+import { getTodayDate, normalizeDate } from '../utils/dateUtils';
 import {
   attributeWatchBatch,
   boundedWatchCompletedAt,
@@ -59,6 +63,10 @@ import {
 import { getActiveServerConfigId } from '../services/storage';
 
 type SessionTelemetry = WatchTelemetrySessionState;
+
+type DetachedPendingMutation =
+  | { kind: 'complete'; payload: WatchSetCompletedPayload }
+  | { kind: 'uncomplete'; payload: WatchSetUncompletedPayload };
 
 // Long enough for the watch's queued final drain to land after the phone has
 // moved on (it rides `transferUserInfo`, which can take minutes when the
@@ -347,6 +355,243 @@ export function useWatchWorkoutBridge(
   // Guards a queued setCompleted transfer being delivered (and thus
   // completeSet'd) twice — WatchConnectivity makes no once-only promise.
   const handledSetClientIdsRef = useRef<Set<string>>(new Set());
+  // Serializes detached Wear OS fallback mutations per sessionId so replayed
+  // setCompleted events and workoutStop apply in order without 409 races.
+  const detachedSyncQueuesRef = useRef<Map<string, Promise<void>>>(new Map());
+  // Retains detached set mutations whose server sync failed so a subsequent
+  // workoutStop retries them before stamping finished_at.
+  const pendingDetachedMutationsRef = useRef<
+    Map<string, DetachedPendingMutation[]>
+  >(new Map());
+
+  const enqueueDetachedSessionWork = useCallback(
+    (sessionId: string, work: () => Promise<void>): Promise<void> => {
+      const prev =
+        detachedSyncQueuesRef.current.get(sessionId) ?? Promise.resolve();
+      const next = prev.catch(() => undefined).then(work);
+      detachedSyncQueuesRef.current.set(sessionId, next);
+      void next.finally(() => {
+        if (detachedSyncQueuesRef.current.get(sessionId) === next) {
+          detachedSyncQueuesRef.current.delete(sessionId);
+        }
+      });
+      return next;
+    },
+    []
+  );
+
+  const patchDetachedServerSession = useCallback(
+    async (
+      sessionId: string,
+      buildPatch: (serverSession: PresetSessionResponse) => {
+        exercises?: PresetSessionExerciseRequest[];
+        finished_at?: string;
+      } | null
+    ): Promise<boolean> => {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        let serverSession: PresetSessionResponse;
+        try {
+          serverSession = await getWorkout(sessionId);
+        } catch (error) {
+          const status =
+            error instanceof ApiError ? error.statusCode : undefined;
+          addLog(
+            `Watch detached workout sync failed to fetch session ${sessionId} (${status ?? 'network'}): ${String(error)}`,
+            'WARNING'
+          );
+          return false;
+        }
+        if (serverSession.finished_at != null) {
+          return true;
+        }
+        const patch = buildPatch(serverSession);
+        if (patch == null) {
+          return false;
+        }
+        try {
+          await updateWorkout(sessionId, {
+            ...patch,
+            ...(serverSession.revision != null
+              ? { revision: Number(serverSession.revision) }
+              : {}),
+          });
+          const entryDate = entryDateOf(serverSession);
+          if (entryDate != null) {
+            invalidateExerciseCache(queryClient, entryDate);
+          }
+          return true;
+        } catch (error) {
+          if (
+            attempt === 0 &&
+            error instanceof ApiError &&
+            error.statusCode === 409
+          ) {
+            continue;
+          }
+          addLog(
+            `Watch detached workout sync failed to update session ${sessionId}: ${String(error)}`,
+            'WARNING'
+          );
+          return false;
+        }
+      }
+      return false;
+    },
+    []
+  );
+
+  const applyDetachedMutationsToExercises = (
+    serverSession: PresetSessionResponse,
+    mutations: DetachedPendingMutation[],
+    elapsedSeconds?: number
+  ): { exercises: PresetSessionExerciseRequest[]; allMatched: boolean } => {
+    const bySetId = new Map<string, DetachedPendingMutation[]>();
+    for (const m of mutations) {
+      const id = m.payload.setId;
+      const list = bySetId.get(id) ?? [];
+      list.push(m);
+      bySetId.set(id, list);
+    }
+
+    const matchedSetIds = new Set<string>();
+    let anyDuration = false;
+    const completedExerciseIndices: number[] = [];
+    const affectsCalorieEstimateFlags: boolean[] = [];
+
+    const exercises: PresetSessionExerciseRequest[] =
+      serverSession.exercises.map((exercise, index) => {
+        const dur = exercise.duration_minutes ?? 0;
+        if (dur > 0) anyDuration = true;
+        let hasCompleted = false;
+        let exerciseAffectsCalories = false;
+
+        const sets = exercise.sets.map((set, setIndex) => {
+          const setIdStr = String(set.id);
+          const pendingForSet = bySetId.get(setIdStr);
+
+          let reps: number | null = set.reps ?? null;
+          let weight: number | null = set.weight ?? null;
+          let duration: number | null = set.duration ?? null;
+          let distance: number | null = set.distance ?? null;
+          let rpe: number | null = set.rpe ?? null;
+          let completedAt: string | null = set.completed_at ?? null;
+          let isPr = set.is_pr ?? false;
+
+          if (pendingForSet && pendingForSet.length > 0) {
+            matchedSetIds.add(setIdStr);
+            for (const item of pendingForSet) {
+              if (item.kind === 'uncomplete') {
+                completedAt = null;
+                isPr = false;
+                exerciseAffectsCalories = true;
+              } else {
+                const p = item.payload;
+                const alreadyCompleted = completedAt != null;
+                if (
+                  alreadyCompleted &&
+                  p.replay === true &&
+                  p.rpeOnly !== true
+                ) {
+                  continue;
+                }
+                const applyRpeOnly = p.rpeOnly === true && alreadyCompleted;
+                const validRpe =
+                  p.rpe != null &&
+                  Number.isFinite(p.rpe) &&
+                  p.rpe >= 1 &&
+                  p.rpe <= 10
+                    ? p.rpe
+                    : undefined;
+                if (!applyRpeOnly) {
+                  if (p.reps != null) reps = p.reps;
+                  if (p.weightKg != null) weight = p.weightKg;
+                  if (p.duration != null) duration = Math.round(p.duration);
+                  if (p.distanceKm != null) distance = p.distanceKm;
+                  completedAt = p.completedAt ?? new Date().toISOString();
+                  exerciseAffectsCalories = true;
+                }
+                if (validRpe !== undefined) rpe = validRpe;
+              }
+            }
+          }
+
+          if (completedAt != null) hasCompleted = true;
+          return {
+            ...(set.id != null ? { id: set.id } : {}),
+            set_number: set.set_number ?? setIndex + 1,
+            set_type: set.set_type ?? null,
+            reps,
+            weight,
+            duration,
+            distance,
+            rest_time: set.rest_time ?? null,
+            notes: set.notes ?? null,
+            rpe,
+            rir: set.rir ?? null,
+            completed_at: completedAt,
+            ...(set.started_at ? { started_at: set.started_at } : {}),
+            is_pr: isPr,
+          };
+        });
+
+        if (hasCompleted) completedExerciseIndices.push(index);
+        affectsCalorieEstimateFlags.push(exerciseAffectsCalories);
+        const hasActiveCalories =
+          exercise.active_calories != null && exercise.active_calories > 0;
+        const preserveManualCalories =
+          !exerciseAffectsCalories &&
+          !hasActiveCalories &&
+          exercise.calories_burned != null &&
+          Number.isFinite(exercise.calories_burned) &&
+          exercise.calories_burned >= 0;
+
+        return {
+          id: exercise.id,
+          exercise_id: exercise.exercise_id,
+          sort_order: index,
+          duration_minutes: dur,
+          ...(preserveManualCalories
+            ? { calories_burned: exercise.calories_burned }
+            : {}),
+          notes: exercise.notes ?? null,
+          superset_group: exercise.superset_group ?? null,
+          ...(exercise.entry_time ? { entry_time: exercise.entry_time } : {}),
+          sets,
+        };
+      });
+
+    if (
+      !anyDuration &&
+      elapsedSeconds != null &&
+      elapsedSeconds > 0 &&
+      exercises.length > 0
+    ) {
+      const totalTenths = Math.round((elapsedSeconds / 60) * 10);
+      if (totalTenths > 0) {
+        const targetIndices =
+          completedExerciseIndices.length > 0
+            ? completedExerciseIndices
+            : exercises.map((_, i) => i);
+        const baseTenths = Math.floor(totalTenths / targetIndices.length);
+        const remainderTenths = totalTenths % targetIndices.length;
+        for (let pos = 0; pos < targetIndices.length; pos += 1) {
+          const idx = targetIndices[pos];
+          const tenths = baseTenths + (pos < remainderTenths ? 1 : 0);
+          if (tenths > 0) {
+            exercises[idx].duration_minutes = tenths / 10;
+            if (affectsCalorieEstimateFlags[idx]) {
+              delete exercises[idx].calories_burned;
+            }
+          }
+        }
+      }
+    }
+
+    const allMatched = mutations.every((m) =>
+      matchedSetIds.has(m.payload.setId)
+    );
+    return { exercises, allMatched };
+  };
   // Points at `flushHeartRate` below, which the batch handler needs for a
   // late arrival but which is declared after it. Populated by the same effect
   // that syncs `handlersRef`, which runs before the listeners are attached.
@@ -410,6 +655,49 @@ export function useWatchWorkoutBridge(
 
       const state = useActiveWorkoutStore.getState();
       if (state.sessionId !== payload.sessionId) {
+        if (payload.alreadySyncedDirect === true) {
+          return;
+        }
+        if (
+          payload.allowDetachedSync === true &&
+          !discardedSessionsRef.current.has(payload.sessionId)
+        ) {
+          await enqueueDetachedSessionWork(payload.sessionId, async () => {
+            const mutation: DetachedPendingMutation = {
+              kind: 'complete',
+              payload,
+            };
+            const prior =
+              pendingDetachedMutationsRef.current.get(payload.sessionId) ?? [];
+            const alreadyQueued = prior.some(
+              (item) => item.payload.clientId === payload.clientId
+            );
+            const batch = alreadyQueued ? prior : [...prior, mutation];
+            const ok = await patchDetachedServerSession(
+              payload.sessionId,
+              (serverSession) => {
+                const { exercises, allMatched } =
+                  applyDetachedMutationsToExercises(serverSession, batch);
+                return allMatched ? { exercises } : null;
+              }
+            );
+            if (ok) {
+              pendingDetachedMutationsRef.current.delete(payload.sessionId);
+              for (const item of batch) {
+                handledSetClientIdsRef.current.add(item.payload.clientId);
+              }
+            } else {
+              handledSetClientIdsRef.current.delete(payload.clientId);
+              if (!discardedSessionsRef.current.has(payload.sessionId)) {
+                pendingDetachedMutationsRef.current.set(
+                  payload.sessionId,
+                  batch
+                );
+              }
+            }
+          });
+          return;
+        }
         // The watch is reporting a set for a session this phone no longer
         // considers live (finished, discarded, or superseded by a new live
         // start) — nothing to complete it against.
@@ -475,12 +763,19 @@ export function useWatchWorkoutBridge(
         );
       }
       if (applyRpeOnly && Object.keys(patch).length === 0) return;
+      if (payload.alreadySyncedDirect === true) {
+        const entryDate = entryDateOf(useActiveWorkoutStore.getState().session);
+        if (entryDate != null) {
+          invalidateExerciseCache(queryClient, entryDate);
+        }
+        return;
+      }
       // Flushed immediately rather than left to the debounced autosave: the
       // phone screen that normally drives that debounce may not even be
       // open while the wearer is logging entirely from the watch.
       await saveActiveWorkoutSession(queryClient);
     },
-    []
+    [enqueueDetachedSessionWork, patchDetachedServerSession]
   );
 
   // The wearer un-logged a set on the watch. Mirrors `handleSetCompleted`:
@@ -492,6 +787,49 @@ export function useWatchWorkoutBridge(
       const state = useActiveWorkoutStore.getState();
       if (state.sessionId !== payload.sessionId) {
         handledSetClientIdsRef.current.add(payload.clientId);
+        if (payload.alreadySyncedDirect === true) {
+          return;
+        }
+        if (
+          payload.allowDetachedSync === true &&
+          !discardedSessionsRef.current.has(payload.sessionId)
+        ) {
+          await enqueueDetachedSessionWork(payload.sessionId, async () => {
+            const mutation: DetachedPendingMutation = {
+              kind: 'uncomplete',
+              payload,
+            };
+            const prior =
+              pendingDetachedMutationsRef.current.get(payload.sessionId) ?? [];
+            const alreadyQueued = prior.some(
+              (item) => item.payload.clientId === payload.clientId
+            );
+            const batch = alreadyQueued ? prior : [...prior, mutation];
+            const ok = await patchDetachedServerSession(
+              payload.sessionId,
+              (serverSession) => {
+                const { exercises, allMatched } =
+                  applyDetachedMutationsToExercises(serverSession, batch);
+                return allMatched ? { exercises } : null;
+              }
+            );
+            if (ok) {
+              pendingDetachedMutationsRef.current.delete(payload.sessionId);
+              for (const item of batch) {
+                handledSetClientIdsRef.current.add(item.payload.clientId);
+              }
+            } else {
+              handledSetClientIdsRef.current.delete(payload.clientId);
+              if (!discardedSessionsRef.current.has(payload.sessionId)) {
+                pendingDetachedMutationsRef.current.set(
+                  payload.sessionId,
+                  batch
+                );
+              }
+            }
+          });
+          return;
+        }
         addLog(
           `Watch set-uncompleted ignored: no matching active session (${payload.sessionId})`,
           'WARNING'
@@ -504,9 +842,16 @@ export function useWatchWorkoutBridge(
       if (state.completedSetIds[payload.setId] == null) return;
       handledSetClientIdsRef.current.add(payload.clientId);
       state.uncompleteSet(payload.setId);
+      if (payload.alreadySyncedDirect === true) {
+        const entryDate = entryDateOf(useActiveWorkoutStore.getState().session);
+        if (entryDate != null) {
+          invalidateExerciseCache(queryClient, entryDate);
+        }
+        return;
+      }
       await saveActiveWorkoutSession(queryClient);
     },
-    []
+    [enqueueDetachedSessionWork, patchDetachedServerSession]
   );
 
   const handleHeartRateBatch = useCallback(
@@ -805,13 +1150,48 @@ export function useWatchWorkoutBridge(
       ) {
         return;
       }
+      if (payload.alreadySyncedDirect === true) {
+        return;
+      }
+      if (
+        payload.allowDetachedSync === true &&
+        useActiveWorkoutStore.getState().sessionId !== payload.sessionId &&
+        !sessionsRef.current.has(payload.sessionId)
+      ) {
+        await enqueueDetachedSessionWork(payload.sessionId, async () => {
+          let entryId = payload.exerciseEntryId?.trim() || undefined;
+          let entryDate: string | null = null;
+          try {
+            if (!entryId) {
+              const serverSession = await getWorkout(payload.sessionId);
+              entryDate = entryDateOf(serverSession);
+              entryId = serverSession.exercises[0]?.id;
+            }
+            if (!entryId) return;
+            await setExerciseEntryEffort(entryId, payload.rating);
+            if (entryDate == null) {
+              const serverSession = await getWorkout(payload.sessionId).catch(
+                () => null
+              );
+              entryDate = entryDateOf(serverSession) ?? getTodayDate();
+            }
+            invalidateExerciseCache(queryClient, entryDate);
+          } catch (error) {
+            addLog(
+              `Failed to save detached watch workout effort for session ${payload.sessionId}: ${String(error)}`,
+              'WARNING'
+            );
+          }
+        });
+        return;
+      }
       pendingEffortsRef.current.set(payload.sessionId, {
         rating: payload.rating,
         at: Date.now(),
       });
       await settleEfforts();
     },
-    [settleEfforts]
+    [enqueueDetachedSessionWork, settleEfforts]
   );
 
   // Attaches everything buffered for every session that has something new,
@@ -944,15 +1324,88 @@ export function useWatchWorkoutBridge(
 
   const handleWorkoutStop = useCallback(
     async (payload: WatchWorkoutStopPayload): Promise<void> => {
+      // Reserve queue position before awaiting telemetry so a subsequent
+      // detached effort rating cannot overtake the stop.
+      const initialState = useActiveWorkoutStore.getState();
+      if (
+        initialState.sessionId !== payload.sessionId &&
+        payload.alreadySyncedDirect !== true &&
+        payload.allowDetachedSync === true &&
+        !discardedSessionsRef.current.has(payload.sessionId)
+      ) {
+        await enqueueDetachedSessionWork(payload.sessionId, async () => {
+          await flushHeartRate();
+          if (
+            useActiveWorkoutStore.getState().sessionId === payload.sessionId ||
+            discardedSessionsRef.current.has(payload.sessionId)
+          ) {
+            return;
+          }
+          const finishedAt = payload.finishedAt ?? new Date().toISOString();
+          const pending =
+            pendingDetachedMutationsRef.current.get(payload.sessionId) ?? [];
+          const ok = await patchDetachedServerSession(
+            payload.sessionId,
+            (serverSession) => {
+              const totalTenths =
+                payload.elapsedSeconds != null && payload.elapsedSeconds > 0
+                  ? Math.round((payload.elapsedSeconds / 60) * 10)
+                  : 0;
+              const needsDuration =
+                totalTenths > 0 &&
+                serverSession.exercises.length > 0 &&
+                serverSession.exercises.every(
+                  (e) => (e.duration_minutes ?? 0) <= 0
+                );
+              if (pending.length === 0 && !needsDuration) {
+                return { finished_at: finishedAt };
+              }
+              const { exercises, allMatched } =
+                applyDetachedMutationsToExercises(
+                  serverSession,
+                  pending,
+                  payload.elapsedSeconds
+                );
+              if (pending.length > 0 && !allMatched) {
+                return null;
+              }
+              return { exercises, finished_at: finishedAt };
+            }
+          );
+          if (ok && pending.length > 0) {
+            pendingDetachedMutationsRef.current.delete(payload.sessionId);
+            for (const item of pending) {
+              handledSetClientIdsRef.current.add(item.payload.clientId);
+            }
+          }
+        });
+        return;
+      }
+
       await flushHeartRate();
       const state = useActiveWorkoutStore.getState();
       if (state.sessionId !== payload.sessionId) {
+        if (payload.alreadySyncedDirect === true) {
+          return;
+        }
         // Already ended on the phone (the usual race), or a stop queued for a
         // workout that has since been replaced.
         addLog(
           `Watch workout-stop ignored: session ${payload.sessionId} is not the live one`,
           'DEBUG'
         );
+        return;
+      }
+      if (payload.alreadySyncedDirect === true) {
+        const entryDate = entryDateOf(state.session);
+        if (entryDate != null) {
+          invalidateExerciseCache(queryClient, entryDate);
+        }
+        const celebration = buildWorkoutCelebration(state);
+        watchStoppedSessionsRef.current.add(payload.sessionId);
+        useActiveWorkoutStore.getState().clearWorkout();
+        onWatchFinishedRef.current?.(celebration, payload.sessionId);
+        await settleEfforts();
         return;
       }
       // Finishing from the wrist with no server (#1983): the workout, with
@@ -1099,7 +1552,12 @@ export function useWatchWorkoutBridge(
       // The wearer may already have rated it while the save was running.
       await settleEfforts();
     },
-    [flushHeartRate, settleEfforts]
+    [
+      enqueueDetachedSessionWork,
+      flushHeartRate,
+      patchDetachedServerSession,
+      settleEfforts,
+    ]
   );
 
   // The wearer discarded the workout on the watch. Same outcome as the
@@ -1112,6 +1570,36 @@ export function useWatchWorkoutBridge(
     async (payload: WatchWorkoutDiscardPayload): Promise<void> => {
       const state = useActiveWorkoutStore.getState();
       if (state.sessionId !== payload.sessionId) {
+        if (payload.alreadySyncedDirect === true) {
+          return;
+        }
+        if (payload.allowDetachedSync === true) {
+          discardedSessionsRef.current.add(payload.sessionId);
+          sessionsRef.current.delete(payload.sessionId);
+          syncPendingRef.current();
+          await enqueueDetachedSessionWork(payload.sessionId, async () => {
+            pendingDetachedMutationsRef.current.delete(payload.sessionId);
+            try {
+              const serverSession = await getWorkout(payload.sessionId).catch(
+                () => null
+              );
+              const entryDate = entryDateOf(serverSession);
+              await deleteWorkout(payload.sessionId);
+              if (entryDate != null) {
+                invalidateExerciseCache(queryClient, entryDate);
+              }
+            } catch (error) {
+              if (error instanceof ApiError && error.statusCode === 404) {
+                return;
+              }
+              addLog(
+                `Failed to delete detached workout discarded on the watch: ${String(error)}`,
+                'ERROR'
+              );
+            }
+          });
+          return;
+        }
         addLog(
           `Watch workout-discard ignored: session ${payload.sessionId} is not the live one`,
           'DEBUG'
@@ -1144,6 +1632,12 @@ export function useWatchWorkoutBridge(
         );
       }
       state.clearWorkout({ discarded: true });
+      if (payload.alreadySyncedDirect === true) {
+        if (entryDate != null) {
+          invalidateExerciseCache(queryClient, entryDate);
+        }
+        return;
+      }
       if (!createdByLiveStart) return;
       try {
         await deleteWorkout(sessionId);
@@ -1166,7 +1660,7 @@ export function useWatchWorkoutBridge(
       }
       if (entryDate != null) invalidateExerciseCache(queryClient, entryDate);
     },
-    []
+    [enqueueDetachedSessionWork]
   );
 
   const handlersRef = useRef({

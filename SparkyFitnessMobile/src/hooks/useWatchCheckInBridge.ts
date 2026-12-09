@@ -69,6 +69,7 @@ import {
   fastingRootQueryKey,
 } from './queryKeys';
 import { invalidateIntakeKinetics } from './invalidateIntakeKinetics';
+import { invalidateExerciseCache } from './invalidateExerciseCache';
 import { refreshHealthSyncCache } from './refreshHealthSyncCache';
 import { getTodayDate, addDays, getDeviceTimezone } from '../utils/dateUtils';
 import {
@@ -3276,6 +3277,17 @@ export function useWatchCheckInBridge(enabled: boolean): void {
             });
             if (recorded) return;
           }
+          break;
+        }
+        case 'workout': {
+          const workoutDate = payload.entryDate ?? today;
+          invalidateExerciseCache(queryClient, workoutDate);
+          if (workoutDate !== today) {
+            invalidateExerciseCache(queryClient, today);
+          }
+          await queryClient.invalidateQueries({
+            queryKey: dailySummaryQueryKey(today),
+          });
           break;
         }
         default:

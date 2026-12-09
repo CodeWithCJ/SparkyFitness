@@ -5393,6 +5393,7 @@ class WorkoutSessionStore(private val context: Context) {
   private val phoneConfirmedSetIds = mutableSetOf<String>()
   private val pendingUnlogs = mutableSetOf<String>()
   private val unconfirmedCompletions = LinkedHashMap<String, CompletedSet>()
+  private val latestArmedAtBySession = java.util.concurrent.ConcurrentHashMap<String, Long>()
   private var targetRevision: Double = Double.NEGATIVE_INFINITY
   private var targetOverrides: Map<String, SetValues> = emptyMap()
   private val celebratedPrSetIds = mutableSetOf<String>()
@@ -5626,6 +5627,23 @@ class WorkoutSessionStore(private val context: Context) {
     _startErrorMessage.value = null
   }
 
+  private fun recordSessionArmedAt(sessionId: String, armedAtMs: Long) {
+    if (sessionId.isBlank()) return
+    if (latestArmedAtBySession.size >= 32 && !latestArmedAtBySession.containsKey(sessionId)) {
+      latestArmedAtBySession.clear()
+    }
+    latestArmedAtBySession[sessionId] = armedAtMs
+  }
+
+  internal fun currentArmedAtMs(sessionId: String): Long? {
+    if (sessionId.isBlank()) return null
+    val active = _plan.value
+    if (active != null && active.sessionId == sessionId && active.armedAtMs != null) {
+      return active.armedAtMs
+    }
+    return latestArmedAtBySession[sessionId]
+  }
+
   fun startOrUpdatePlan(incoming: ActiveWorkoutPlan) {
     presetStartRequestSeq.incrementAndGet()
     startTimeoutJob?.cancel()
@@ -5638,6 +5656,9 @@ class WorkoutSessionStore(private val context: Context) {
     val normalizedIncoming = incoming.copy(
       exercises = ActiveWorkoutPlan.normalizedSupersetExercises(incoming.exercises)
     )
+    normalizedIncoming.armedAtMs?.let { armed ->
+      recordSessionArmedAt(normalizedIncoming.sessionId, armed)
+    }
     _plan.value = normalizedIncoming
 
     if (!isSameSession) {
@@ -5756,6 +5777,9 @@ class WorkoutSessionStore(private val context: Context) {
       pausedAtMs = timing.pausedAtMs,
       excludedPauseSeconds = timing.excludedPauseSeconds
     )
+    updated.armedAtMs?.let { armed ->
+      recordSessionArmedAt(updated.sessionId, armed)
+    }
     _plan.value = updated
     if (isWorkoutActive && (cur.pausedAtMs != updated.pausedAtMs || cur.excludedPauseSeconds != updated.excludedPauseSeconds)) {
       sensors?.updateWorkoutOngoingStatus(
@@ -6484,7 +6508,14 @@ class WorkoutSessionStore(private val context: Context) {
         completedAtMs = pending.completedAtMs
       )
       unconfirmedCompletions[pending.step.setId] = rpeUpdate
-      session?.sendMessageOrQueue(OutboundPayloads.setCompleted(rpeUpdate), "setCompleted")
+      session?.sendMessageOrQueue(
+        OutboundPayloads.setCompleted(
+          completed = rpeUpdate,
+          ownerId = checkInStore?.activeOwnerId(),
+          allowDetachedSync = curPlan.startedDirectOnWatch
+        ),
+        "setCompleted"
+      )
     } else {
       val latestValues = _setValues.value[pending.step.setId] ?: pending.values
       sendCompletedSetPayload(
@@ -6521,7 +6552,23 @@ class WorkoutSessionStore(private val context: Context) {
       completedAtMs = completedAtMs
     )
     unconfirmedCompletions[step.setId] = completed
-    session?.sendMessageOrQueue(OutboundPayloads.setCompleted(completed), "setCompleted")
+    session?.sendMessageOrQueue(
+      OutboundPayloads.setCompleted(
+        completed = completed,
+        ownerId = checkInStore?.activeOwnerId(),
+        allowDetachedSync = _plan.value?.startedDirectOnWatch == true
+      ),
+      "setCompleted"
+    )
+  }
+
+  fun confirmDirectSetSynced(sessionId: String, setId: String, clientId: String) {
+    if (_plan.value?.sessionId != sessionId) return
+    val current = unconfirmedCompletions[setId] ?: return
+    if (current.clientId != clientId) return
+    unconfirmedCompletions.remove(setId)
+    phoneConfirmedSetIds.add(setId)
+    wristLoggedSetIds.remove(setId)
   }
 
   fun uncompleteStep(step: WorkoutStep): Boolean {
@@ -6548,7 +6595,13 @@ class WorkoutSessionStore(private val context: Context) {
       seedDraftsForCurrentStep()
     }
     session?.sendMessageOrQueue(
-      OutboundPayloads.setUncompleted(UUID.randomUUID().toString(), curPlan.sessionId, step.setId),
+      OutboundPayloads.setUncompleted(
+        clientId = UUID.randomUUID().toString(),
+        sessionId = curPlan.sessionId,
+        setId = step.setId,
+        ownerId = checkInStore?.activeOwnerId(),
+        allowDetachedSync = curPlan.startedDirectOnWatch
+      ),
       "setUncompleted"
     )
     Haptics.click()
@@ -6734,7 +6787,14 @@ class WorkoutSessionStore(private val context: Context) {
     sensors?.stopWorkoutSensors(WorkoutSensorOwner.WORKOUT_SESSION)
     checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WORKOUT_SESSION, false)
 
-    val duration = _elapsedSeconds.value
+    val finishedAtMs = System.currentTimeMillis()
+    val effectiveEndMs = plan.pausedAtMs?.let { min(finishedAtMs, it) } ?: finishedAtMs
+    val duration = if (startedAtMs > 0L) {
+      max(0, ((effectiveEndMs - startedAtMs) / 1000L).toInt() - plan.excludedPauseSeconds)
+    } else {
+      _elapsedSeconds.value
+    }
+    _elapsedSeconds.value = duration
     val avgHr = _averageHeartRate.value
     val maxHr = hrReadings.maxOrNull()
     val kcal = _activeCalories.value.takeIf { it > 0 }
@@ -6750,11 +6810,18 @@ class WorkoutSessionStore(private val context: Context) {
           "presetUpdateAnswer"
         )
       }
-      // Bundle any unconfirmed completions in workoutStop so the phone applies
-      // them before closing the session even if an earlier setCompleted fell
-      // back to a DataItem and arrives after a live workoutStop.
+      // Bundle any unconfirmed completions in workoutStop so direct HTTP or the
+      // phone bridge applies them before closing the session even if an earlier
+      // setCompleted fell back to a DataItem and arrives after a live workoutStop.
       session?.sendMessageOrQueue(
-        OutboundPayloads.workoutStop(plan.sessionId, pendingCompletions),
+        OutboundPayloads.workoutStop(
+          sessionId = plan.sessionId,
+          completedSets = pendingCompletions,
+          ownerId = checkInStore?.activeOwnerId(),
+          allowDetachedSync = plan.startedDirectOnWatch,
+          finishedAtMs = finishedAtMs,
+          elapsedSeconds = duration
+        ),
         "workoutStop"
       )
     }
@@ -6795,8 +6862,17 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun rateWorkoutEffort(sessionId: String, rating: Int) {
+    val curPlan = _plan.value?.takeIf { it.sessionId == sessionId }
+    val firstEntryId = _steps.value.firstOrNull()?.exerciseEntryId
+      ?: curPlan?.exercises?.firstOrNull()?.exerciseEntryId
     session?.sendMessageOrQueue(
-      OutboundPayloads.workoutEffort(sessionId, rating.coerceIn(1, 10)),
+      OutboundPayloads.workoutEffort(
+        sessionId = sessionId,
+        rating = rating.coerceIn(1, 10),
+        ownerId = checkInStore?.activeOwnerId(),
+        allowDetachedSync = curPlan?.startedDirectOnWatch == true,
+        exerciseEntryId = firstEntryId
+      ),
       "workoutEffort"
     )
     Haptics.success()
@@ -6819,7 +6895,12 @@ class WorkoutSessionStore(private val context: Context) {
     checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WORKOUT_SESSION, false)
     if (notifyPhone && plan != null) {
       session?.sendMessageOrQueue(
-        OutboundPayloads.workoutDiscard(plan.sessionId, plan.armedAtMs),
+        OutboundPayloads.workoutDiscard(
+          sessionId = plan.sessionId,
+          armedAtMs = plan.armedAtMs,
+          ownerId = checkInStore?.activeOwnerId(),
+          allowDetachedSync = plan.startedDirectOnWatch
+        ),
         "workoutDiscard"
       )
     }
@@ -6875,6 +6956,7 @@ class WorkoutSessionStore(private val context: Context) {
     _startingPresetId.value = null
     _startErrorMessage.value = null
     _plan.value = null
+    latestArmedAtBySession.clear()
     _steps.value = emptyList()
     _stepIndex.value = 0
     _completedSummary.value = null

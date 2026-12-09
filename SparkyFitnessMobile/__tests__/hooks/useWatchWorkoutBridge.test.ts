@@ -3176,3 +3176,411 @@ describe('useWatchWorkoutBridge workout effort from the watch', () => {
     expect(mockSetEffort).not.toHaveBeenCalled();
   });
 });
+
+describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and direct mirror', () => {
+  const mockGetWorkout = getWorkout as jest.MockedFunction<typeof getWorkout>;
+  const mockUpdateWorkout = updateWorkout as jest.MockedFunction<
+    typeof updateWorkout
+  >;
+  const mockDeleteWorkout = deleteWorkout as jest.MockedFunction<
+    typeof deleteWorkout
+  >;
+  const mockSetEffortLocal = setExerciseEntryEffort as jest.MockedFunction<
+    typeof setExerciseEntryEffort
+  >;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetWorkout.mockReset();
+    mockUpdateWorkout.mockReset();
+    mockDeleteWorkout.mockReset();
+    mockSetEffortLocal.mockReset();
+    act(() => {
+      getStore().clearWorkout();
+    });
+  });
+
+  it('patches a detached watch-started session when allowDetachedSync is true and phone store is idle', async () => {
+    const serverSession = makeSession({
+      id: 'detached-session-1',
+      revision: 2,
+      finished_at: null,
+    });
+    mockGetWorkout.mockResolvedValue(serverSession);
+    mockUpdateWorkout.mockResolvedValue({ ...serverSession, revision: 3 });
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'wear-det-1',
+        sessionId: 'detached-session-1',
+        setId: '101',
+        weightKg: 65,
+        reps: 10,
+        rpe: 7.5,
+        completedAt: '2026-12-08T14:25:00.000Z',
+        allowDetachedSync: true,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockGetWorkout).toHaveBeenCalledWith('detached-session-1');
+    const [calledId, body] = mockUpdateWorkout.mock.calls[0];
+    expect(calledId).toBe('detached-session-1');
+    expect(body.revision).toBe(2);
+    expect(body.exercises?.[0].sets[0]).toMatchObject({
+      weight: 65,
+      reps: 10,
+      rpe: 7.5,
+      completed_at: '2026-12-08T14:25:00.000Z',
+    });
+  });
+
+  it('retries once on 409 conflict when patching a detached watch-started session', async () => {
+    const staleSession = makeSession({
+      id: 'detached-409',
+      revision: 2,
+      finished_at: null,
+    });
+    const freshSession = makeSession({
+      id: 'detached-409',
+      revision: 3,
+      finished_at: null,
+    });
+    mockGetWorkout
+      .mockResolvedValueOnce(staleSession)
+      .mockResolvedValueOnce(freshSession);
+    mockUpdateWorkout
+      .mockRejectedValueOnce(new ApiError('conflict', 409))
+      .mockResolvedValueOnce({ ...freshSession, revision: 4 });
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'wear-409-1',
+        sessionId: 'detached-409',
+        setId: '101',
+        weightKg: 70,
+        reps: 8,
+        completedAt: '2026-12-08T14:30:00.000Z',
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1].revision).toBe(2);
+    expect(mockUpdateWorkout.mock.calls[1][1].revision).toBe(3);
+  });
+
+  it('skips detached updates when the server session is already finished', async () => {
+    const finishedSession = makeSession({
+      id: 'detached-done',
+      revision: 4,
+      finished_at: '2026-12-08T15:00:00.000Z',
+    });
+    mockGetWorkout.mockResolvedValue(finishedSession);
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'wear-done-1',
+        sessionId: 'detached-done',
+        setId: '101',
+        weightKg: 60,
+        reps: 10,
+        allowDetachedSync: true,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockGetWorkout).toHaveBeenCalledWith('detached-done');
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+  });
+
+  it('stamps finished_at and duration on detached workoutStop and files detached effort', async () => {
+    const serverSession = makeSession({
+      id: 'detached-stop-1',
+      revision: 2,
+      finished_at: null,
+    });
+    serverSession.exercises[0].duration_minutes = 0;
+    serverSession.exercises[0].sets[0].completed_at =
+      '2026-12-08T14:25:00.000Z';
+    mockGetWorkout.mockResolvedValue(serverSession);
+    mockUpdateWorkout.mockResolvedValue({
+      ...serverSession,
+      revision: 3,
+      finished_at: '2026-12-08T15:00:00.000Z',
+    });
+    mockSetEffortLocal.mockResolvedValue(undefined);
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onWorkoutStop', {
+        sessionId: 'detached-stop-1',
+        allowDetachedSync: true,
+        finishedAt: '2026-12-08T15:00:00.000Z',
+        elapsedSeconds: 2400,
+      });
+      fire('onWorkoutEffort', {
+        sessionId: 'detached-stop-1',
+        rating: 8,
+        allowDetachedSync: true,
+        exerciseEntryId: serverSession.exercises[0].id,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockSetEffortLocal).toHaveBeenCalledWith(
+        serverSession.exercises[0].id,
+        8
+      );
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1].finished_at).toBe(
+      '2026-12-08T15:00:00.000Z'
+    );
+    expect(
+      mockUpdateWorkout.mock.calls[0][1].exercises?.[0].duration_minutes
+    ).toBe(40);
+  });
+
+  it('deletes a detached watch-started session on workoutDiscard when allowDetachedSync is true', async () => {
+    const serverSession = makeSession({
+      id: 'detached-discard-1',
+      revision: 1,
+    });
+    mockGetWorkout.mockResolvedValue(serverSession);
+    mockDeleteWorkout.mockResolvedValue(undefined);
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onWorkoutDiscard', {
+        sessionId: 'detached-discard-1',
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockDeleteWorkout).toHaveBeenCalledWith('detached-discard-1');
+    });
+  });
+
+  it('updates live phone store without double-saving when alreadySyncedDirect is true', async () => {
+    renderHook(() => useWatchWorkoutBridge(true));
+    act(() => {
+      getStore().startWorkout(makeSession({ id: 'live-direct-1' }));
+    });
+
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'wear-mirror-1',
+        sessionId: 'live-direct-1',
+        setId: '101',
+        weightKg: 80,
+        reps: 12,
+        completedAt: '2026-12-08T14:25:00.000Z',
+        alreadySyncedDirect: true,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(getStore().completedSetIds['101']).toBeDefined();
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+  });
+
+  it('preserves Apple Watch behavior by ignoring mismatched sessionId when allowDetachedSync is absent', async () => {
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'apple-ignore-1',
+        sessionId: 'other-session',
+        setId: '101',
+        weightKg: 50,
+        reps: 10,
+      });
+      fire('onWorkoutStop', {
+        sessionId: 'other-session',
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockGetWorkout).not.toHaveBeenCalled();
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+  });
+
+  it('retains a failed detached set completion and applies it together with a subsequent detached workoutStop', async () => {
+    const serverSession = makeSession({
+      id: 'detached-retry-1',
+      revision: 2,
+      finished_at: null,
+    });
+    serverSession.exercises[0].duration_minutes = 0;
+    mockGetWorkout
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(serverSession);
+    mockUpdateWorkout.mockResolvedValue({
+      ...serverSession,
+      revision: 3,
+      finished_at: '2026-12-08T15:05:00.000Z',
+    });
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'wear-retry-set-1',
+        sessionId: 'detached-retry-1',
+        setId: '101',
+        weightKg: 75,
+        reps: 10,
+        completedAt: '2026-12-08T14:40:00.000Z',
+        allowDetachedSync: true,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fire('onWorkoutStop', {
+        sessionId: 'detached-retry-1',
+        allowDetachedSync: true,
+        finishedAt: '2026-12-08T15:05:00.000Z',
+        elapsedSeconds: 1800,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    const [, body] = mockUpdateWorkout.mock.calls[0];
+    expect(body.finished_at).toBe('2026-12-08T15:05:00.000Z');
+    expect(body.exercises?.[0].sets[0]).toMatchObject({
+      weight: 75,
+      reps: 10,
+      completed_at: '2026-12-08T14:40:00.000Z',
+    });
+  });
+
+  it('retries duplicate detached clientId without moving it after a newer uncomplete', async () => {
+    const serverSession = makeSession({
+      id: 'detached-order-1',
+      revision: 1,
+      finished_at: null,
+    });
+    mockGetWorkout
+      .mockRejectedValueOnce(new Error('offline-1'))
+      .mockRejectedValueOnce(new Error('offline-2'))
+      .mockResolvedValueOnce(serverSession);
+    mockUpdateWorkout.mockResolvedValue({ ...serverSession, revision: 2 });
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'dup-c1',
+        sessionId: 'detached-order-1',
+        setId: '101',
+        weightKg: 80,
+        reps: 10,
+        completedAt: '2026-12-08T14:20:00.000Z',
+        allowDetachedSync: true,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      fire('onSetUncompleted', {
+        clientId: 'dup-u1',
+        sessionId: 'detached-order-1',
+        setId: '101',
+        allowDetachedSync: true,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Redeliver the earlier completion: must retry [dup-c1, dup-u1] in place,
+    // leaving set 101 uncompleted rather than appending dup-c1 after dup-u1.
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'dup-c1',
+        sessionId: 'detached-order-1',
+        setId: '101',
+        weightKg: 80,
+        reps: 10,
+        completedAt: '2026-12-08T14:20:00.000Z',
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      mockUpdateWorkout.mock.calls[0][1].exercises?.[0].sets[0]
+    ).toMatchObject({
+      completed_at: null,
+    });
+  });
+
+  it('orders detached workoutStop ahead of an immediately following workoutEffort', async () => {
+    const serverSession = makeSession({
+      id: 'detached-seq-1',
+      revision: 1,
+      finished_at: null,
+    });
+    const callOrder: string[] = [];
+    mockGetWorkout.mockResolvedValue(serverSession);
+    mockUpdateWorkout.mockImplementation(async () => {
+      callOrder.push('stop');
+      return {
+        ...serverSession,
+        revision: 2,
+        finished_at: '2026-12-08T15:10:00.000Z',
+      };
+    });
+    mockSetEffortLocal.mockImplementation(async () => {
+      callOrder.push('effort');
+      return undefined;
+    });
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onWorkoutStop', {
+        sessionId: 'detached-seq-1',
+        allowDetachedSync: true,
+        finishedAt: '2026-12-08T15:10:00.000Z',
+        elapsedSeconds: 600,
+      });
+      fire('onWorkoutEffort', {
+        sessionId: 'detached-seq-1',
+        rating: 9,
+        allowDetachedSync: true,
+        exerciseEntryId: serverSession.exercises[0].id,
+      });
+    });
+
+    await waitFor(() => {
+      expect(callOrder).toEqual(['stop', 'effort']);
+    });
+  });
+});

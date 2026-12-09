@@ -7139,4 +7139,331 @@ class WearOsParityTest {
         )
         assertEquals(DirectWriteOutcome.FallbackToPhone, outcomeInvalid)
     }
+
+    @Test
+    fun `wear direct workout mutations are routed via direct HTTP and build strict server payloads`() {
+        assertTrue(WearSessionManager.WORKOUT_DIRECT_HTTP_TYPES.contains("setCompleted"))
+        assertTrue(WearSessionManager.WORKOUT_DIRECT_HTTP_TYPES.contains("setUncompleted"))
+        assertTrue(WearSessionManager.WORKOUT_DIRECT_HTTP_TYPES.contains("workoutStop"))
+        assertTrue(WearSessionManager.WORKOUT_DIRECT_HTTP_TYPES.contains("workoutDiscard"))
+        assertTrue(WearSessionManager.WORKOUT_DIRECT_HTTP_TYPES.contains("workoutEffort"))
+        assertFalse(WearSessionManager.DIRECT_HTTP_TYPES.contains("setCompleted"))
+
+        val sessionBody = """
+            {
+              "id": "22844209-c95e-4307-a9f8-bb918344a643",
+              "name": "Gym A — Machine Full Body",
+              "entry_date": "2026-12-08",
+              "revision": 3,
+              "finished_at": null,
+              "exercises": [
+                {
+                  "id": "ff3bafbe-4716-47f4-9036-e65dd0fc6876",
+                  "exercise_id": "f32801d1-e916-4736-ac96-9568a344b3b4",
+                  "sort_order": 0,
+                  "duration_minutes": 0,
+                  "notes": null,
+                  "superset_group": null,
+                  "exercise_snapshot": { "id": "f32801d1-e916-4736-ac96-9568a344b3b4", "name": "Leg Press", "modality": "weight_reps" },
+                  "sets": [
+                    { "id": 8668, "set_number": 1, "set_type": "Warmup", "reps": null, "weight": null, "rest_time": 60, "completed_at": null, "is_pr": false },
+                    { "id": 8669, "set_number": 2, "set_type": "Working Set", "reps": null, "weight": null, "rest_time": 90, "completed_at": null, "is_pr": false }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val directPlan = WearDirectApiClient.buildWorkoutPlanFromSessionAndOptionalPreset(
+            sessionBody = sessionBody,
+            presetBody = null,
+            fallbackSessionId = "22844209-c95e-4307-a9f8-bb918344a643"
+        )
+        assertNotNull(directPlan)
+        assertTrue(directPlan!!.startedDirectOnWatch)
+
+        val sessionObj = JSONObject(sessionBody)
+
+        // 1. Completing a set patches reps, weight, rpe, completed_at and carries revision
+        val completedBody = WearDirectApiClient.buildWorkoutSessionUpdateBody(
+            sessionObj = sessionObj,
+            mutations = listOf(
+                WearDirectApiClient.WorkoutSetMutation(
+                    setId = "8669",
+                    weightKg = 68.0,
+                    reps = 10.0,
+                    rpe = 7.5,
+                    completedAtIso = "2026-12-08T14:25:00.000Z"
+                )
+            ),
+            requireMutationMatch = true
+        )
+        assertNotNull(completedBody)
+        assertEquals(3, completedBody!!.getInt("revision"))
+        val updatedSets = completedBody.getJSONArray("exercises").getJSONObject(0).getJSONArray("sets")
+        val set1 = updatedSets.getJSONObject(0)
+        val set2 = updatedSets.getJSONObject(1)
+        assertTrue(set1.isNull("completed_at"))
+        assertEquals(68.0, set2.getDouble("weight"), 0.001)
+        assertEquals(10.0, set2.getDouble("reps"), 0.001)
+        assertEquals(7.5, set2.getDouble("rpe"), 0.001)
+        assertEquals("2026-12-08T14:25:00.000Z", set2.getString("completed_at"))
+
+        // 2. rpeOnly on an already-completed set preserves server weight/reps/completed_at
+        val completedSessionObj = JSONObject(sessionBody).apply {
+            getJSONArray("exercises").getJSONObject(0).getJSONArray("sets").getJSONObject(1).apply {
+                put("weight", 70.0)
+                put("reps", 12.0)
+                put("completed_at", "2026-12-08T14:25:00.000Z")
+            }
+        }
+        val rpeOnlyBody = WearDirectApiClient.buildWorkoutSessionUpdateBody(
+            sessionObj = completedSessionObj,
+            mutations = listOf(
+                WearDirectApiClient.WorkoutSetMutation(
+                    setId = "8669",
+                    weightKg = 50.0,
+                    reps = 8.0,
+                    rpe = 8.0,
+                    rpeOnly = true,
+                    completedAtIso = "2026-12-08T14:26:00.000Z"
+                )
+            ),
+            requireMutationMatch = true
+        )
+        assertNotNull(rpeOnlyBody)
+        val rpeSet = rpeOnlyBody!!.getJSONArray("exercises").getJSONObject(0).getJSONArray("sets").getJSONObject(1)
+        assertEquals(70.0, rpeSet.getDouble("weight"), 0.001)
+        assertEquals(12.0, rpeSet.getDouble("reps"), 0.001)
+        assertEquals(8.0, rpeSet.getDouble("rpe"), 0.001)
+        assertEquals("2026-12-08T14:25:00.000Z", rpeSet.getString("completed_at"))
+
+        // 3. Uncompleting clears completed_at and is_pr while preserving values
+        val uncompleteBody = WearDirectApiClient.buildWorkoutSessionUpdateBody(
+            sessionObj = completedSessionObj,
+            mutations = listOf(WearDirectApiClient.WorkoutSetMutation(setId = "8669", isUncomplete = true)),
+            requireMutationMatch = true
+        )
+        assertNotNull(uncompleteBody)
+        val uncompletedSet = uncompleteBody!!.getJSONArray("exercises").getJSONObject(0).getJSONArray("sets").getJSONObject(1)
+        assertTrue(uncompletedSet.isNull("completed_at"))
+        assertFalse(uncompletedSet.getBoolean("is_pr"))
+        assertEquals(70.0, uncompletedSet.getDouble("weight"), 0.001)
+
+        // 4. Missing setId with requireMutationMatch=true returns null so caller falls back
+        val missingBody = WearDirectApiClient.buildWorkoutSessionUpdateBody(
+            sessionObj = sessionObj,
+            mutations = listOf(WearDirectApiClient.WorkoutSetMutation(setId = "999999", reps = 10.0)),
+            requireMutationMatch = true
+        )
+        assertNull(missingBody)
+
+        // 5. workoutStop stamps finished_at and backfills duration_minutes when exercises are at 0
+        val stopBody = WearDirectApiClient.buildWorkoutSessionUpdateBody(
+            sessionObj = completedSessionObj,
+            finishedAtIso = "2026-12-08T15:02:00.000Z",
+            elapsedSeconds = 2640,
+            requireMutationMatch = false
+        )
+        assertNotNull(stopBody)
+        assertEquals("2026-12-08T15:02:00.000Z", stopBody!!.getString("finished_at"))
+        assertEquals(44.0, stopBody.getJSONArray("exercises").getJSONObject(0).getDouble("duration_minutes"), 0.1)
+
+        // 6. OutboundPayloads carry ownerId and allowDetachedSync flags cleanly
+        val stopPayload = OutboundPayloads.workoutStop(
+            sessionId = "22844209-c95e-4307-a9f8-bb918344a643",
+            completedSets = listOf(
+                CompletedSet(
+                    clientId = "c-1",
+                    sessionId = "22844209-c95e-4307-a9f8-bb918344a643",
+                    setId = "8669",
+                    weightKg = 68.0,
+                    reps = 10.0,
+                    completedAtMs = 1_765_203_900_000L
+                )
+            ),
+            ownerId = "srv-1",
+            allowDetachedSync = true,
+            finishedAtMs = 1_765_206_120_000L,
+            elapsedSeconds = 2640
+        )
+        assertEquals("srv-1", stopPayload.getString("ownerId"))
+        assertTrue(stopPayload.getBoolean("allowDetachedSync"))
+        assertEquals(2640, stopPayload.getInt("elapsedSeconds"))
+        assertTrue(stopPayload.getString("finishedAt").endsWith("Z"))
+
+        val syncNotice = WearSessionManager.buildDirectSyncNotice(
+            domain = "workout",
+            ownerId = "srv-1",
+            entryDate = "2026-12-08",
+            clientId = "c-1",
+            sessionId = "22844209-c95e-4307-a9f8-bb918344a643"
+        )
+        assertEquals("workout", syncNotice.getString("domain"))
+        assertEquals("22844209-c95e-4307-a9f8-bb918344a643", syncNotice.getString("sessionId"))
+
+        // 7. Negative assisted-bodyweight load is preserved and manual calories on untouched exercises survive
+        val multiExSession = JSONObject(
+            """
+            {
+              "id": "22844209-c95e-4307-a9f8-bb918344a643",
+              "entry_date": "2026-12-08",
+              "revision": 5,
+              "exercises": [
+                {
+                  "id": "ff3bafbe-4716-47f4-9036-e65dd0fc6876",
+                  "exercise_id": "f32801d1-e916-4736-ac96-9568a344b3b4",
+                  "sort_order": 0,
+                  "duration_minutes": 10,
+                  "calories_burned": 150,
+                  "sets": [
+                    { "id": 8668, "set_number": 1, "reps": 10, "weight": 50, "completed_at": "2026-12-08T14:20:00.000Z" }
+                  ]
+                },
+                {
+                  "id": "c9bdc61b-4414-4c17-aa55-ef7bc388b1f5",
+                  "exercise_id": "7c26f0fc-ec57-4080-8e56-43247112560f",
+                  "sort_order": 1,
+                  "duration_minutes": 0,
+                  "calories_burned": 0,
+                  "sets": [
+                    { "id": 8672, "set_number": 1, "reps": null, "weight": null, "completed_at": null }
+                  ]
+                }
+              ]
+            }
+            """.trimIndent()
+        )
+        val assistedBody = WearDirectApiClient.buildWorkoutSessionUpdateBody(
+            sessionObj = multiExSession,
+            mutations = listOf(
+                WearDirectApiClient.WorkoutSetMutation(
+                    setId = "8672",
+                    weightKg = -20.0,
+                    reps = 8.0,
+                    completedAtIso = "2026-12-08T14:28:00.000Z"
+                )
+            ),
+            requireMutationMatch = true
+        )
+        assertNotNull(assistedBody)
+        val ex0Out = assistedBody!!.getJSONArray("exercises").getJSONObject(0)
+        val ex1Out = assistedBody.getJSONArray("exercises").getJSONObject(1)
+        assertEquals(150.0, ex0Out.getDouble("calories_burned"), 0.001)
+        assertFalse(ex1Out.has("calories_burned"))
+        assertEquals(-20.0, ex1Out.getJSONArray("sets").getJSONObject(0).getDouble("weight"), 0.001)
+
+        // 8. Stop with an unresolved temporary watch_set_* bundled completion returns null instead of closing session
+        val partialUnmatchedStop = WearDirectApiClient.buildWorkoutSessionUpdateBody(
+            sessionObj = multiExSession,
+            mutations = listOf(
+                WearDirectApiClient.WorkoutSetMutation(setId = "8672", reps = 8.0, replay = true),
+                WearDirectApiClient.WorkoutSetMutation(setId = "watch_set_temp_1", reps = 10.0, replay = true)
+            ),
+            finishedAtIso = "2026-12-08T15:00:00.000Z",
+            requireMutationMatch = true
+        )
+        assertNull(partialUnmatchedStop)
+
+        // 9. RPE-only update preserves manual calories (including explicit 0 kcal on untouched exercise)
+        val rpeOnlyCaloriesBody = WearDirectApiClient.buildWorkoutSessionUpdateBody(
+            sessionObj = multiExSession,
+            mutations = listOf(
+                WearDirectApiClient.WorkoutSetMutation(
+                    setId = "8668",
+                    rpe = 9.0,
+                    rpeOnly = true
+                )
+            ),
+            requireMutationMatch = true
+        )
+        assertNotNull(rpeOnlyCaloriesBody)
+        val rpeEx0 = rpeOnlyCaloriesBody!!.getJSONArray("exercises").getJSONObject(0)
+        val rpeEx1 = rpeOnlyCaloriesBody.getJSONArray("exercises").getJSONObject(1)
+        assertEquals(150.0, rpeEx0.getDouble("calories_burned"), 0.001)
+        assertEquals(0.0, rpeEx1.getDouble("calories_burned"), 0.001)
+        assertEquals(9.0, rpeEx0.getJSONArray("sets").getJSONObject(0).getDouble("rpe"), 0.001)
+
+        // 10. Duration backfill distributes tenths remainder so total equals the rounded workout duration
+        val threeExSession = JSONObject(
+            """
+            {
+              "id": "22844209-c95e-4307-a9f8-bb918344a643",
+              "entry_date": "2026-12-08",
+              "revision": 6,
+              "exercises": [
+                {
+                  "id": "ff3bafbe-4716-47f4-9036-e65dd0fc6876",
+                  "exercise_id": "f32801d1-e916-4736-ac96-9568a344b3b4",
+                  "duration_minutes": 0,
+                  "sets": [{ "id": 1, "set_number": 1, "reps": 10, "completed_at": "2026-12-08T14:20:00.000Z" }]
+                },
+                {
+                  "id": "c9bdc61b-4414-4c17-aa55-ef7bc388b1f5",
+                  "exercise_id": "7c26f0fc-ec57-4080-8e56-43247112560f",
+                  "duration_minutes": 0,
+                  "sets": [{ "id": 2, "set_number": 1, "reps": 10, "completed_at": "2026-12-08T14:23:00.000Z" }]
+                },
+                {
+                  "id": "a1b2c3d4-4414-4c17-aa55-ef7bc388b1f5",
+                  "exercise_id": "11111111-ec57-4080-8e56-43247112560f",
+                  "duration_minutes": 0,
+                  "sets": [{ "id": 3, "set_number": 1, "reps": 10, "completed_at": "2026-12-08T14:26:00.000Z" }]
+                }
+              ]
+            }
+            """.trimIndent()
+        )
+        val tenMinStop = WearDirectApiClient.buildWorkoutSessionUpdateBody(
+            sessionObj = threeExSession,
+            finishedAtIso = "2026-12-08T14:30:00.000Z",
+            elapsedSeconds = 600,
+            requireMutationMatch = false
+        )
+        assertNotNull(tenMinStop)
+        val exArr10 = tenMinStop!!.getJSONArray("exercises")
+        assertEquals(3.4, exArr10.getJSONObject(0).getDouble("duration_minutes"), 0.001)
+        assertEquals(3.3, exArr10.getJSONObject(1).getDouble("duration_minutes"), 0.001)
+        assertEquals(3.3, exArr10.getJSONObject(2).getDouble("duration_minutes"), 0.001)
+
+        // 11. Late workoutStop preserves existing finished_at (no-op if no missing sets; omits finished_at when backfilling a missing set)
+        val alreadyFinishedSession = JSONObject(multiExSession.toString())
+            .put("finished_at", "2026-12-08T14:30:00.000Z")
+        val lateNoOpPlan = WearDirectApiClient.buildWorkoutSessionUpdatePlan(
+            sessionObj = alreadyFinishedSession,
+            mutations = emptyList(),
+            finishedAtIso = "2026-12-08T14:29:00.000Z",
+            elapsedSeconds = 600,
+            requireMutationMatch = false
+        )
+        assertTrue(lateNoOpPlan is WearDirectApiClient.WorkoutUpdatePlan.AlreadyUpToDate)
+
+        val lateMissingSetPlan = WearDirectApiClient.buildWorkoutSessionUpdatePlan(
+            sessionObj = alreadyFinishedSession,
+            mutations = listOf(
+                WearDirectApiClient.WorkoutSetMutation(
+                    setId = "8672",
+                    reps = 10.0,
+                    completedAtIso = "2026-12-08T14:28:00.000Z",
+                    replay = true
+                )
+            ),
+            finishedAtIso = "2026-12-08T14:29:00.000Z",
+            elapsedSeconds = 600,
+            requireMutationMatch = true
+        )
+        assertTrue(lateMissingSetPlan is WearDirectApiClient.WorkoutUpdatePlan.Put)
+        val latePutBody = (lateMissingSetPlan as WearDirectApiClient.WorkoutUpdatePlan.Put).body
+        assertFalse(latePutBody.has("finished_at"))
+        assertEquals(
+            "2026-12-08T14:28:00.000Z",
+            latePutBody.getJSONArray("exercises").getJSONObject(1).getJSONArray("sets").getJSONObject(0).getString("completed_at")
+        )
+
+        // 12. Stale discard arm-stamp guard matches phone's 2000ms threshold
+        assertFalse(WearDirectApiClient.isStaleWorkoutDiscard(100_000L, 100_500L))
+        assertFalse(WearDirectApiClient.isStaleWorkoutDiscard(null, 100_500L))
+        assertFalse(WearDirectApiClient.isStaleWorkoutDiscard(100_000L, null))
+        assertTrue(WearDirectApiClient.isStaleWorkoutDiscard(100_000L, 110_000L))
+    }
 }

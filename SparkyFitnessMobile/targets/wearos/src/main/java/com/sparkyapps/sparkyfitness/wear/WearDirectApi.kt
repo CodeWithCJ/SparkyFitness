@@ -977,7 +977,10 @@ sealed interface DirectWriteOutcome {
     val medicationStatus: MedicationDoseStatus? = null,
     val fast: WatchFast? = null,
     val fastUpdated: Boolean = false,
-    val fastStartOutcome: String? = null
+    val fastStartOutcome: String? = null,
+    val workoutSessionId: String? = null,
+    val confirmedSetId: String? = null,
+    val confirmedSetClientId: String? = null
   ) : DirectWriteOutcome
 
   data class Rejected(val statusCode: Int) : DirectWriteOutcome
@@ -2210,7 +2213,8 @@ object WearDirectApiClient {
     context: Context,
     payload: JSONObject,
     timeFormat: String? = null,
-    isAccountActive: () -> Boolean = { true }
+    isAccountActive: () -> Boolean = { true },
+    currentSessionArmedAtMs: (String) -> Long? = { null }
   ): DirectWriteOutcome {
     val type = payload.optString("type", "")
     val ownerId = payload.optString("ownerId", "").takeIf { it.isNotEmpty() }
@@ -2227,6 +2231,17 @@ object WearDirectApiClient {
       "checkIn" -> executeCheckIn(context, creds, payload, isAccountActive)
       "fastStart" -> executeFastStart(context, creds, payload, isAccountActive)
       "fastEnd" -> executeFastEnd(context, creds, payload, isAccountActive)
+      "setCompleted" -> executeWorkoutSetCompleted(context, creds, payload, isAccountActive)
+      "setUncompleted" -> executeWorkoutSetUncompleted(context, creds, payload, isAccountActive)
+      "workoutStop" -> executeWorkoutStop(context, creds, payload, isAccountActive)
+      "workoutDiscard" -> executeWorkoutDiscard(
+        context = context,
+        creds = creds,
+        payload = payload,
+        isAccountActive = isAccountActive,
+        currentSessionArmedAtMs = currentSessionArmedAtMs
+      )
+      "workoutEffort" -> executeWorkoutEffort(context, creds, payload, isAccountActive)
       else -> DirectWriteOutcome.FallbackToPhone
     }
   }
@@ -2784,6 +2799,563 @@ object WearDirectApiClient {
     )
   }
 
+  internal data class WorkoutSetMutation(
+    val setId: String,
+    val isUncomplete: Boolean = false,
+    val weightKg: Double? = null,
+    val reps: Double? = null,
+    val durationSec: Int? = null,
+    val distanceKm: Double? = null,
+    val rpe: Double? = null,
+    val rpeOnly: Boolean = false,
+    val replay: Boolean = false,
+    val completedAtIso: String? = null
+  )
+
+  private val uuidPattern = Regex(
+    "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+  )
+  private val entryTimePattern = Regex("^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$")
+  private val validProgressionModes = setOf("rep_goal", "fixed", "step_load", "manual")
+  private val validIncrementTypes = setOf("weight", "reps")
+
+  private fun parseSetCompletedMutation(
+    obj: JSONObject,
+    replay: Boolean = false,
+    fallbackNowIso: String
+  ): WorkoutSetMutation? {
+    val setId = obj.optString("setId", "").trim()
+    if (setId.isEmpty()) return null
+    val rpe = obj.optDoubleOrNull("rpe")?.takeIf { it.isFinite() && it in 1.0..10.0 }
+    return WorkoutSetMutation(
+      setId = setId,
+      isUncomplete = false,
+      weightKg = obj.optDoubleOrNull("weightKg")?.takeIf { it.isFinite() },
+      reps = obj.optDoubleOrNull("reps")?.takeIf { it.isFinite() && it >= 0.0 },
+      durationSec = obj.optDoubleOrNull("duration")?.takeIf { it.isFinite() && it >= 0.0 }?.roundToInt(),
+      distanceKm = obj.optDoubleOrNull("distanceKm")?.takeIf { it.isFinite() && it >= 0.0 },
+      rpe = rpe,
+      rpeOnly = obj.optBoolean("rpeOnly", false),
+      replay = replay,
+      completedAtIso = obj.optStringOrNull("completedAt")?.takeIf { it.isNotBlank() } ?: fallbackNowIso
+    )
+  }
+
+  /**
+   * Builds a strict `PUT /api/exercise-preset-entries/:id` payload from a fetched
+   * server session by applying [mutations] and/or [finishedAtIso].
+   *
+   * Returns null when [requireMutationMatch] is true and none of [mutations] matched
+   * a set in the session, or when the session cannot be safely updated.
+   */
+  internal sealed class WorkoutUpdatePlan {
+    data class Put(val body: JSONObject) : WorkoutUpdatePlan()
+    object AlreadyUpToDate : WorkoutUpdatePlan()
+    object CannotApply : WorkoutUpdatePlan()
+  }
+
+  /**
+   * Same re-arm guard as the phone's `handleWorkoutDiscard`: a discard queued
+   * from an earlier arm of the same session id must not delete a re-armed
+   * session. Missing stamps on either side still match for compatibility.
+   */
+  internal fun isStaleWorkoutDiscard(
+    payloadArmedAtMs: Long?,
+    currentArmedAtMs: Long?
+  ): Boolean {
+    if (payloadArmedAtMs == null || currentArmedAtMs == null) return false
+    return kotlin.math.abs(payloadArmedAtMs - currentArmedAtMs) > 2_000L
+  }
+
+  internal fun buildWorkoutSessionUpdateBody(
+    sessionObj: JSONObject,
+    mutations: List<WorkoutSetMutation> = emptyList(),
+    finishedAtIso: String? = null,
+    elapsedSeconds: Int? = null,
+    requireMutationMatch: Boolean = false,
+    fallbackNowIso: String = ContextPayloadMapper.formatIso(System.currentTimeMillis())
+  ): JSONObject? = when (
+    val plan = buildWorkoutSessionUpdatePlan(
+      sessionObj = sessionObj,
+      mutations = mutations,
+      finishedAtIso = finishedAtIso,
+      elapsedSeconds = elapsedSeconds,
+      requireMutationMatch = requireMutationMatch,
+      fallbackNowIso = fallbackNowIso
+    )
+  ) {
+    is WorkoutUpdatePlan.Put -> plan.body
+    WorkoutUpdatePlan.AlreadyUpToDate, WorkoutUpdatePlan.CannotApply -> null
+  }
+
+  internal fun buildWorkoutSessionUpdatePlan(
+    sessionObj: JSONObject,
+    mutations: List<WorkoutSetMutation> = emptyList(),
+    finishedAtIso: String? = null,
+    elapsedSeconds: Int? = null,
+    requireMutationMatch: Boolean = false,
+    fallbackNowIso: String = ContextPayloadMapper.formatIso(System.currentTimeMillis())
+  ): WorkoutUpdatePlan {
+    val revision = sessionObj.optIntOrNull("revision")?.takeIf { it > 0 }
+    val existingFinishedAt = sessionObj.optStringOrNull("finished_at")?.trim()?.takeIf { it.isNotEmpty() }
+    // Never restamp a session that another device already finished; leave
+    // finished_at absent so the server keeps the existing timestamp intact.
+    val effectiveFinishedAt = if (existingFinishedAt != null) null else finishedAtIso
+    val exercisesArr = sessionObj.optJSONArray("exercises") ?: JSONArray()
+    val hasExercises = exercisesArr.length() > 0
+
+    if (mutations.isEmpty() && finishedAtIso != null) {
+      if (effectiveFinishedAt == null) {
+        return WorkoutUpdatePlan.AlreadyUpToDate
+      }
+      val totalTenths = if (elapsedSeconds != null && elapsedSeconds > 0) {
+        ((elapsedSeconds / 60.0) * 10.0).roundToInt()
+      } else {
+        0
+      }
+      val needsDurationBackfill = hasExercises &&
+        totalTenths > 0 &&
+        allExercisesZeroDuration(exercisesArr)
+      if (!needsDurationBackfill) {
+        return WorkoutUpdatePlan.Put(
+          JSONObject().apply {
+            put("finished_at", effectiveFinishedAt)
+            if (revision != null) put("revision", revision)
+          }
+        )
+      }
+    }
+
+    if (!hasExercises) return WorkoutUpdatePlan.CannotApply
+
+    val mutationsBySetId = LinkedHashMap<String, MutableList<WorkoutSetMutation>>()
+    for (m in mutations) {
+      mutationsBySetId.getOrPut(m.setId) { mutableListOf() }.add(m)
+    }
+
+    val matchedSetIds = HashSet<String>()
+    val outExercises = mutableListOf<JSONObject>()
+    val completedFlags = mutableListOf<Boolean>()
+    val affectsCalorieEstimateFlags = mutableListOf<Boolean>()
+    var anyExistingDuration = false
+    var anySetChanged = false
+
+    for (i in 0 until exercisesArr.length()) {
+      val ex = exercisesArr.optJSONObject(i) ?: continue
+      val exSets = ex.optJSONArray("sets") ?: JSONArray()
+      val outSets = JSONArray()
+      var exerciseHasCompletedSet = false
+      var exerciseAffectsCalories = false
+
+      for (sIdx in 0 until exSets.length()) {
+        val ss = exSets.optJSONObject(sIdx) ?: continue
+        val rawId = ss.opt("id")?.takeIf { it != JSONObject.NULL }
+        val setIdStr = rawId?.toString()?.trim().orEmpty()
+        val setNum = ss.optIntOrNull("set_number")?.takeIf { it > 0 } ?: (sIdx + 1)
+
+        var reps = ss.optDoubleOrNull("reps")
+        var weight = ss.optDoubleOrNull("weight")
+        var duration = ss.optDoubleOrNull("duration")?.roundToInt()
+        var distance = ss.optDoubleOrNull("distance")
+        val restTime = ss.optDoubleOrNull("rest_time")
+        val notes = ss.optStringOrNull("notes")
+        var rpe = ss.optDoubleOrNull("rpe")
+        val rir = ss.optDoubleOrNull("rir")?.takeIf { it in 0.0..10.0 }
+        var completedAt = ss.optStringOrNull("completed_at")?.takeIf { it.isNotBlank() }
+        val startedAt = ss.optStringOrNull("started_at")?.takeIf { it.isNotBlank() }
+        var isPr = ss.optBoolean("is_pr", false)
+        val setType = ss.optStringOrNull("set_type")
+
+        val pendingForSet = if (setIdStr.isNotEmpty()) mutationsBySetId[setIdStr] else null
+        if (!pendingForSet.isNullOrEmpty()) {
+          matchedSetIds.add(setIdStr)
+          for (mut in pendingForSet) {
+            if (mut.isUncomplete) {
+              if (completedAt != null || isPr) {
+                anySetChanged = true
+                exerciseAffectsCalories = true
+              }
+              completedAt = null
+              isPr = false
+            } else {
+              val alreadyCompleted = completedAt != null
+              if (alreadyCompleted && mut.replay && !mut.rpeOnly) {
+                continue
+              }
+              val applyRpeOnly = mut.rpeOnly && alreadyCompleted
+              if (!applyRpeOnly) {
+                mut.weightKg?.let { weight = it }
+                mut.reps?.let { reps = it }
+                mut.durationSec?.let { duration = it }
+                mut.distanceKm?.let { distance = it }
+                completedAt = mut.completedAtIso ?: fallbackNowIso
+                exerciseAffectsCalories = true
+                anySetChanged = true
+              }
+              if (mut.rpe != null && mut.rpe != rpe) {
+                rpe = mut.rpe
+                anySetChanged = true
+              }
+            }
+          }
+        }
+
+        if (completedAt != null) {
+          exerciseHasCompletedSet = true
+        }
+
+        val setJson = JSONObject().apply {
+          if (rawId != null) put("id", rawId)
+          put("set_number", setNum)
+          put("set_type", setType ?: JSONObject.NULL)
+          put("reps", reps ?: JSONObject.NULL)
+          put("weight", weight ?: JSONObject.NULL)
+          put("duration", duration ?: JSONObject.NULL)
+          put("rest_time", restTime ?: JSONObject.NULL)
+          put("notes", notes ?: JSONObject.NULL)
+          put("rpe", rpe ?: JSONObject.NULL)
+          put("rir", rir ?: JSONObject.NULL)
+          put("completed_at", completedAt ?: JSONObject.NULL)
+          if (startedAt != null) put("started_at", startedAt)
+          put("is_pr", isPr)
+          put("distance", distance ?: JSONObject.NULL)
+        }
+        outSets.put(setJson)
+      }
+
+      val rawDurationMin = ex.optDoubleOrNull("duration_minutes")?.takeIf { it >= 0.0 } ?: 0.0
+      if (rawDurationMin > 0.0) anyExistingDuration = true
+      val existingCalories = ex.optDoubleOrNull("calories_burned")?.takeIf { it.isFinite() && it >= 0.0 }
+      val hasActiveCalories = ex.optDoubleOrNull("active_calories")?.takeIf { it.isFinite() && it > 0.0 } != null
+
+      val exIdRaw = ex.optStringOrNull("id")?.trim()?.takeIf { uuidPattern.matches(it) }
+      val exerciseIdRaw = ex.optStringOrNull("exercise_id")?.trim()?.takeIf { uuidPattern.matches(it) }
+      val sortOrder = ex.optIntOrNull("sort_order")?.takeIf { it >= 0 } ?: i
+      val supersetGroup = ex.optIntOrNull("superset_group")
+      val progressionMode = ex.optStringOrNull("progression_mode")?.takeIf { it in validProgressionModes }
+      val repGoal = ex.optIntOrNull("rep_goal")?.takeIf { it > 0 }
+      val incrementType = ex.optStringOrNull("increment_type")?.takeIf { it in validIncrementTypes }
+      val incrementValue = ex.optDoubleOrNull("increment_value")?.takeIf { it > 0.0 }
+      val equipmentBrand = ex.optStringOrNull("equipment_brand")
+      val entryTime = ex.optStringOrNull("entry_time")?.trim()?.takeIf { entryTimePattern.matches(it) }
+      val planAssignmentId = ex.opt("workout_plan_assignment_id")?.takeIf {
+        it != JSONObject.NULL && it.toString().isNotBlank()
+      }
+
+      val exJson = JSONObject().apply {
+        if (exIdRaw != null) put("id", exIdRaw)
+        put("exercise_id", exerciseIdRaw ?: JSONObject.NULL)
+        put("sort_order", sortOrder)
+        put("duration_minutes", rawDurationMin)
+        // Preserve stored calories_burned (including explicit 0 overrides) for
+        // untouched exercises and RPE-only edits so server recalculation only
+        // runs when a change actually affects the calorie estimate.
+        if (!exerciseAffectsCalories && !hasActiveCalories && existingCalories != null) {
+          put("calories_burned", existingCalories)
+        }
+        put("notes", ex.optStringOrNull("notes") ?: JSONObject.NULL)
+        put("superset_group", supersetGroup ?: JSONObject.NULL)
+        if (progressionMode != null) put("progression_mode", progressionMode)
+        if (repGoal != null) put("rep_goal", repGoal)
+        if (incrementType != null) put("increment_type", incrementType)
+        if (incrementValue != null) put("increment_value", incrementValue)
+        if (equipmentBrand != null) put("equipment_brand", equipmentBrand)
+        if (entryTime != null) put("entry_time", entryTime)
+        if (planAssignmentId != null) put("workout_plan_assignment_id", planAssignmentId)
+        put("sets", outSets)
+      }
+      outExercises.add(exJson)
+      completedFlags.add(exerciseHasCompletedSet)
+      affectsCalorieEstimateFlags.add(exerciseAffectsCalories)
+    }
+
+    if (outExercises.isEmpty()) return WorkoutUpdatePlan.CannotApply
+    if (requireMutationMatch && mutations.isNotEmpty() && !mutations.all { it.setId in matchedSetIds }) {
+      return WorkoutUpdatePlan.CannotApply
+    }
+    if (effectiveFinishedAt == null && !anySetChanged) {
+      return WorkoutUpdatePlan.AlreadyUpToDate
+    }
+
+    if (effectiveFinishedAt != null && !anyExistingDuration && elapsedSeconds != null && elapsedSeconds > 0) {
+      val totalTenths = ((elapsedSeconds / 60.0) * 10.0).roundToInt()
+      if (totalTenths > 0) {
+        val targetIndices = completedFlags.indices.filter { completedFlags[it] }.ifEmpty {
+          outExercises.indices.toList()
+        }
+        val baseTenths = totalTenths / targetIndices.size
+        val remainderTenths = totalTenths % targetIndices.size
+        for ((pos, idx) in targetIndices.withIndex()) {
+          val tenths = baseTenths + if (pos < remainderTenths) 1 else 0
+          if (tenths > 0) {
+            outExercises[idx].put("duration_minutes", tenths / 10.0)
+            if (affectsCalorieEstimateFlags[idx]) {
+              outExercises[idx].remove("calories_burned")
+            }
+          }
+        }
+      }
+    }
+
+    return WorkoutUpdatePlan.Put(
+      JSONObject().apply {
+        put("exercises", JSONArray(outExercises))
+        if (effectiveFinishedAt != null) put("finished_at", effectiveFinishedAt)
+        if (revision != null) put("revision", revision)
+      }
+    )
+  }
+
+  private fun allExercisesZeroDuration(exercisesArr: JSONArray): Boolean {
+    for (i in 0 until exercisesArr.length()) {
+      val ex = exercisesArr.optJSONObject(i) ?: continue
+      val d = ex.optDoubleOrNull("duration_minutes") ?: 0.0
+      if (d > 0.0) return false
+    }
+    return true
+  }
+
+  private fun mutateWorkoutSessionDirect(
+    context: Context,
+    creds: WearServerCredentials,
+    sessionId: String,
+    mutations: List<WorkoutSetMutation>,
+    finishedAtIso: String?,
+    elapsedSeconds: Int?,
+    requireMutationMatch: Boolean,
+    confirmedSetId: String? = null,
+    confirmedSetClientId: String? = null,
+    isAccountActive: () -> Boolean
+  ): DirectWriteOutcome {
+    if (sessionId.isBlank()) return DirectWriteOutcome.FallbackToPhone
+    val encodedId = Uri.encode(sessionId)
+    val nowIso = ContextPayloadMapper.formatIso(System.currentTimeMillis())
+
+    for (attempt in 0..1) {
+      if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+        return DirectWriteOutcome.FallbackToPhone
+      }
+      val getRes = request(creds, "GET", "/api/exercise-preset-entries/$encodedId")
+      if (!getRes.isSuccess || getRes.body.isNullOrBlank()) {
+        // 404 may mean a phone-started offline workout hasn't uploaded yet; fall back to phone.
+        return DirectWriteOutcome.FallbackToPhone
+      }
+      val sessionObj = try {
+        JSONObject(getRes.body)
+      } catch (_: Throwable) {
+        return DirectWriteOutcome.FallbackToPhone
+      }
+      val entryDate = sessionObj.optStringOrNull("entry_date")?.trim()?.take(10)?.takeIf { it.isNotEmpty() }
+      val updateBody = when (
+        val plan = buildWorkoutSessionUpdatePlan(
+          sessionObj = sessionObj,
+          mutations = mutations,
+          finishedAtIso = finishedAtIso,
+          elapsedSeconds = elapsedSeconds,
+          requireMutationMatch = requireMutationMatch,
+          fallbackNowIso = nowIso
+        )
+      ) {
+        is WorkoutUpdatePlan.Put -> plan.body
+        WorkoutUpdatePlan.AlreadyUpToDate -> {
+          return DirectWriteOutcome.Applied(
+            syncedDomain = "workout",
+            entryDate = entryDate,
+            workoutSessionId = sessionId,
+            confirmedSetId = confirmedSetId,
+            confirmedSetClientId = confirmedSetClientId
+          )
+        }
+        WorkoutUpdatePlan.CannotApply -> return DirectWriteOutcome.FallbackToPhone
+      }
+
+      if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+        return DirectWriteOutcome.FallbackToPhone
+      }
+      val putRes = request(creds, "PUT", "/api/exercise-preset-entries/$encodedId", updateBody)
+      if (putRes.isSuccess) {
+        return DirectWriteOutcome.Applied(
+          syncedDomain = "workout",
+          entryDate = entryDate,
+          workoutSessionId = sessionId,
+          confirmedSetId = confirmedSetId,
+          confirmedSetClientId = confirmedSetClientId
+        )
+      }
+      if (putRes.status == 409 && attempt == 0) {
+        continue
+      }
+      return DirectWriteOutcome.FallbackToPhone
+    }
+    return DirectWriteOutcome.FallbackToPhone
+  }
+
+  private fun executeWorkoutSetCompleted(
+    context: Context,
+    creds: WearServerCredentials,
+    payload: JSONObject,
+    isAccountActive: () -> Boolean
+  ): DirectWriteOutcome {
+    val sessionId = payload.optString("sessionId", "").trim()
+    val clientId = payload.optString("clientId", "").trim().takeIf { it.isNotEmpty() }
+    val nowIso = ContextPayloadMapper.formatIso(System.currentTimeMillis())
+    val mutation = parseSetCompletedMutation(payload, replay = false, fallbackNowIso = nowIso)
+      ?: return DirectWriteOutcome.FallbackToPhone
+    return mutateWorkoutSessionDirect(
+      context = context,
+      creds = creds,
+      sessionId = sessionId,
+      mutations = listOf(mutation),
+      finishedAtIso = null,
+      elapsedSeconds = null,
+      requireMutationMatch = true,
+      confirmedSetId = mutation.setId,
+      confirmedSetClientId = clientId,
+      isAccountActive = isAccountActive
+    )
+  }
+
+  private fun executeWorkoutSetUncompleted(
+    context: Context,
+    creds: WearServerCredentials,
+    payload: JSONObject,
+    isAccountActive: () -> Boolean
+  ): DirectWriteOutcome {
+    val sessionId = payload.optString("sessionId", "").trim()
+    val setId = payload.optString("setId", "").trim()
+    if (sessionId.isEmpty() || setId.isEmpty()) return DirectWriteOutcome.FallbackToPhone
+    return mutateWorkoutSessionDirect(
+      context = context,
+      creds = creds,
+      sessionId = sessionId,
+      mutations = listOf(WorkoutSetMutation(setId = setId, isUncomplete = true)),
+      finishedAtIso = null,
+      elapsedSeconds = null,
+      requireMutationMatch = true,
+      isAccountActive = isAccountActive
+    )
+  }
+
+  private fun executeWorkoutStop(
+    context: Context,
+    creds: WearServerCredentials,
+    payload: JSONObject,
+    isAccountActive: () -> Boolean
+  ): DirectWriteOutcome {
+    val sessionId = payload.optString("sessionId", "").trim()
+    if (sessionId.isEmpty()) return DirectWriteOutcome.FallbackToPhone
+    val nowIso = ContextPayloadMapper.formatIso(System.currentTimeMillis())
+    val finishedAtIso = payload.optStringOrNull("finishedAt")?.takeIf { it.isNotBlank() } ?: nowIso
+    val elapsedSeconds = payload.optIntOrNull("elapsedSeconds")?.takeIf { it > 0 }
+    val bundled = payload.optJSONArray("completedSets")
+    val mutations = mutableListOf<WorkoutSetMutation>()
+    if (bundled != null) {
+      for (i in 0 until bundled.length()) {
+        val item = bundled.optJSONObject(i) ?: continue
+        parseSetCompletedMutation(item, replay = true, fallbackNowIso = nowIso)?.let {
+          mutations.add(it)
+        }
+      }
+    }
+    return mutateWorkoutSessionDirect(
+      context = context,
+      creds = creds,
+      sessionId = sessionId,
+      mutations = mutations,
+      finishedAtIso = finishedAtIso,
+      elapsedSeconds = elapsedSeconds,
+      requireMutationMatch = mutations.isNotEmpty(),
+      isAccountActive = isAccountActive
+    )
+  }
+
+  private fun executeWorkoutDiscard(
+    context: Context,
+    creds: WearServerCredentials,
+    payload: JSONObject,
+    isAccountActive: () -> Boolean,
+    currentSessionArmedAtMs: (String) -> Long?
+  ): DirectWriteOutcome {
+    val sessionId = payload.optString("sessionId", "").trim()
+    // Only delete directly when the watch itself created this session; phone-started
+    // sessions may be resumed diary entries that should only clear live state on the phone.
+    val allowDetachedSync = payload.optBoolean("allowDetachedSync", false)
+    if (sessionId.isEmpty() || !allowDetachedSync) {
+      return DirectWriteOutcome.FallbackToPhone
+    }
+    val payloadArmedAtMs = payload.optDoubleOrNull("armedAt")
+      ?.takeIf { it.isFinite() }
+      ?.let { kotlin.math.round(it).toLong() }
+    val currentArmedAtMs = currentSessionArmedAtMs(sessionId)
+    if (isStaleWorkoutDiscard(payloadArmedAtMs, currentArmedAtMs)) {
+      return DirectWriteOutcome.Rejected(statusCode = 409)
+    }
+    if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+      return DirectWriteOutcome.FallbackToPhone
+    }
+    val res = request(creds, "DELETE", "/api/exercise-preset-entries/${Uri.encode(sessionId)}")
+    if (res.isSuccess || res.status == 404) {
+      return DirectWriteOutcome.Applied(
+        syncedDomain = "workout",
+        workoutSessionId = sessionId
+      )
+    }
+    return DirectWriteOutcome.FallbackToPhone
+  }
+
+  private fun executeWorkoutEffort(
+    context: Context,
+    creds: WearServerCredentials,
+    payload: JSONObject,
+    isAccountActive: () -> Boolean
+  ): DirectWriteOutcome {
+    val sessionId = payload.optString("sessionId", "").trim()
+    val rating = payload.optIntOrNull("rating")?.takeIf { it in 1..10 }
+      ?: return DirectWriteOutcome.FallbackToPhone
+    var exerciseEntryId = payload.optStringOrNull("exerciseEntryId")?.trim()?.takeIf { uuidPattern.matches(it) }
+    var entryDate: String? = null
+    if (exerciseEntryId == null) {
+      if (sessionId.isEmpty()) return DirectWriteOutcome.FallbackToPhone
+      if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+        return DirectWriteOutcome.FallbackToPhone
+      }
+      val getRes = request(creds, "GET", "/api/exercise-preset-entries/${Uri.encode(sessionId)}")
+      if (!getRes.isSuccess || getRes.body.isNullOrBlank()) {
+        return DirectWriteOutcome.FallbackToPhone
+      }
+      try {
+        val sessionObj = JSONObject(getRes.body)
+        entryDate = sessionObj.optStringOrNull("entry_date")?.trim()?.take(10)?.takeIf { it.isNotEmpty() }
+        val exArr = sessionObj.optJSONArray("exercises")
+        if (exArr != null) {
+          for (i in 0 until exArr.length()) {
+            val id = exArr.optJSONObject(i)?.optStringOrNull("id")?.trim()
+            if (id != null && uuidPattern.matches(id)) {
+              exerciseEntryId = id
+              break
+            }
+          }
+        }
+      } catch (_: Throwable) {
+        return DirectWriteOutcome.FallbackToPhone
+      }
+    }
+    val targetEntryId = exerciseEntryId ?: return DirectWriteOutcome.FallbackToPhone
+    if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+      return DirectWriteOutcome.FallbackToPhone
+    }
+    val body = JSONObject().put("rating", rating)
+    val postRes = request(creds, "POST", "/api/exercise-entries/${Uri.encode(targetEntryId)}/effort", body)
+    if (postRes.isSuccess) {
+      return DirectWriteOutcome.Applied(
+        syncedDomain = "workout",
+        entryDate = entryDate,
+        workoutSessionId = sessionId.takeIf { it.isNotEmpty() }
+      )
+    }
+    return DirectWriteOutcome.FallbackToPhone
+  }
+
   internal fun buildWorkoutPlanFromSessionAndOptionalPreset(
     sessionBody: String,
     presetBody: String?,
@@ -2970,6 +3542,7 @@ object WearDirectApiClient {
         put("startedAt", nowIso)
         put("armedAt", nowIso)
         put("fromPreset", true)
+        put("startedDirectOnWatch", true)
         if (timeCapSec != null) put("timeCapSeconds", timeCapSec)
       }
       ContextPayloadMapper.parseWorkoutPlan(planJson, allowEmpty = false)
