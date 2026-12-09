@@ -11,7 +11,10 @@ import type { Exercise } from '../../src/types/exercise';
 import { useWatchWorkoutBridge } from '../../src/hooks/useWatchWorkoutBridge';
 import { invalidateExerciseCache } from '../../src/hooks/invalidateExerciseCache';
 import { queryClient } from '../../src/hooks/queryClient';
-import { saveActiveWorkoutSession } from '../../src/hooks/useActiveWorkoutAutosave';
+import {
+  runSerializedActiveWorkoutSave,
+  saveActiveWorkoutSession,
+} from '../../src/hooks/useActiveWorkoutAutosave';
 import {
   __resetActiveWorkoutStoreForTests,
   persistActiveWorkoutStoreNow,
@@ -14049,6 +14052,180 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       expect(getStore().adoptedTempSetIds['-1']).toBeUndefined();
       expect(resolveLiveSetId(getStore(), '-1')).toBeNull();
       expect(getStore().setRenderKeys['301']).toBe('-1');
+    } finally {
+      view.unmount();
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('rechecks allowDirtyLiveSave inside saveQueue and opens conflict review when a confirmed clean stop turns dirty while waiting in the queue', async () => {
+    const sessionId = 'live-clean-turns-dirty-in-queue';
+    const rev12Clean = makeSession({
+      id: sessionId,
+      revision: 12,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(rev12Clean);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    let releaseQueueGate!: () => void;
+    let queueGateStarted = false;
+    const queueBlocker = runSerializedActiveWorkoutSave(
+      () =>
+        new Promise<void>((resolve) => {
+          queueGateStarted = true;
+          releaseQueueGate = resolve;
+        })
+    );
+    await waitFor(() => {
+      expect(queueGateStarted).toBe(true);
+    });
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      // Confirmed stop arrives while the workout is clean at rev 12 and queues behind saveQueue.
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-clean-turns-dirty',
+          sessionId,
+          finishedAt: '2026-12-09T09:00:00.000Z',
+          expectedRevision: 12,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 12; i += 1) await Promise.resolve();
+      });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(alertSpy).not.toHaveBeenCalled();
+
+      // User edits a set while the confirmed stop is waiting in saveQueue.
+      act(() => {
+        getStore().updateSetField('101', { weight: 95 });
+      });
+      expect(getStore().hasUnsavedChanges).toBe(true);
+
+      // Release saveQueue: queued stop must NOT send unreviewed dirty edits and must open conflict review.
+      await act(async () => {
+        releaseQueueGate();
+        await queueBlocker;
+        for (let i = 0; i < 12; i += 1) await Promise.resolve();
+      });
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(getStore().sessionId).toBe(sessionId);
+      expect(getStore().hasUnsavedChanges).toBe(true);
+    } finally {
+      view.unmount();
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('pins offlineBaseRevision to the confirmed revision before releasing saveQueue when a guarded watch save leaves pending edits', async () => {
+    const sessionId = 'live-guarded-save-pins-dirty-rev';
+    const rev12Local = makeSession({
+      id: sessionId,
+      revision: 12,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(rev12Local);
+      getStore().completeSet('101');
+      useActiveWorkoutStore.setState({ offlineBaseRevision: null });
+    });
+
+    const savedRev13: PresetSessionResponse = {
+      ...getStore().session!,
+      revision: 13,
+    };
+    const rev14Renamed: PresetSessionResponse = {
+      ...savedRev13,
+      name: 'Renamed Remotely',
+      revision: 14,
+    };
+
+    let releaseGuardedPut!: (value: PresetSessionResponse) => void;
+    let guardedPutStarted = false;
+    mockUpdateWorkout
+      .mockImplementationOnce(
+        () =>
+          new Promise<PresetSessionResponse>((resolve) => {
+            guardedPutStarted = true;
+            releaseGuardedPut = resolve;
+          })
+      )
+      .mockRejectedValueOnce(
+        new ApiError('Conflict', 409, 'revision mismatch')
+      );
+    mockGetWorkout.mockResolvedValue(rev14Renamed);
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-pins-dirty-rev',
+          sessionId,
+          finishedAt: '2026-12-09T09:00:00.000Z',
+          expectedRevision: 12,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      const finishBtn = alertSpy.mock.calls[0][2]?.find(
+        (b) => b.text === 'Finish Workout'
+      );
+      expect(finishBtn?.onPress).toBeDefined();
+
+      act(() => {
+        finishBtn?.onPress?.();
+      });
+      await waitFor(() => {
+        expect(guardedPutStarted).toBe(true);
+      });
+
+      // User logs another edit mid-PUT and an ordinary autosave queues behind saveQueue.
+      act(() => {
+        getStore().updateSetField('101', { weight: 105 });
+      });
+      const queuedAutosave = saveActiveWorkoutSession(queryClient);
+
+      // Guarded PUT commits rev 13 while store remains dirty; queued autosave must
+      // present revision 13 and hit 409 instead of overwriting remote rev 14 unguarded.
+      await act(async () => {
+        releaseGuardedPut(savedRev13);
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      await expect(queuedAutosave).resolves.toBe('failed');
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(mockUpdateWorkout.mock.calls[0][1]).toMatchObject({
+        revision: 12,
+      });
+      expect(mockUpdateWorkout.mock.calls[1][1]).toMatchObject({
+        revision: 13,
+      });
+      expect(getStore().offlineBaseRevision).toBe(13);
+      expect(getStore().hasUnsavedChanges).toBe(true);
+      expect(getStore().session!.exercises[0]!.sets[0]!.weight).toBe(105);
     } finally {
       view.unmount();
       alertSpy.mockRestore();

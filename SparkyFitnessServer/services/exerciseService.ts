@@ -2070,6 +2070,44 @@ async function createOrReplayGroupedWorkoutSession(
   }
 }
 
+const AUTOSAVE_MUTATION_RECEIPT_PROVIDER = 'SparkyFitnessMobile';
+const AUTOSAVE_MUTATION_RECEIPT_DETAIL_TYPE =
+  'autosave_mutation_receipt_raw_data';
+
+function stampAutosaveMutationReceiptDetailData(
+  providerName: string,
+  detailType: string,
+  detailData: unknown,
+  committedRevisionRaw: unknown
+): unknown {
+  if (
+    providerName !== AUTOSAVE_MUTATION_RECEIPT_PROVIDER ||
+    detailType !== AUTOSAVE_MUTATION_RECEIPT_DETAIL_TYPE ||
+    detailData === null ||
+    detailData === undefined ||
+    typeof detailData !== 'object' ||
+    Array.isArray(detailData)
+  ) {
+    return detailData;
+  }
+  const sanitized: Record<string, unknown> = {
+    ...(detailData as Record<string, unknown>),
+  };
+  delete sanitized.committed_revision;
+  const parsedRevision =
+    committedRevisionRaw !== null && committedRevisionRaw !== undefined
+      ? Number(committedRevisionRaw)
+      : null;
+  if (
+    parsedRevision !== null &&
+    Number.isInteger(parsedRevision) &&
+    parsedRevision > 0
+  ) {
+    sanitized.committed_revision = parsedRevision;
+  }
+  return sanitized;
+}
+
 async function createGroupedWorkoutSession(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
@@ -2178,14 +2216,21 @@ async function createGroupedWorkoutSession(
       sessionData.activity_details.length > 0
     ) {
       for (const detail of sessionData.activity_details) {
+        const providerName = detail.provider_name || 'SparkyFitness';
+        const detailType = detail.detail_type || 'wod_score';
         await activityDetailsRepository._createActivityDetailWithClient(
           client,
           {
             exercise_entry_id: null,
             exercise_preset_entry_id: presetEntry.id,
-            provider_name: detail.provider_name || 'SparkyFitness',
-            detail_type: detail.detail_type || 'wod_score',
-            detail_data: detail.detail_data,
+            provider_name: providerName,
+            detail_type: detailType,
+            detail_data: stampAutosaveMutationReceiptDetailData(
+              providerName,
+              detailType,
+              detail.detail_data,
+              presetEntry?.revision
+            ),
             created_by_user_id: actingUserId || userId,
             updated_by_user_id: actingUserId || userId,
           }
@@ -2519,14 +2564,21 @@ async function updateGroupedWorkoutSession(
       }
       if (updateData.activity_details.length > 0) {
         for (const detail of updateData.activity_details) {
+          const providerName = detail.provider_name || 'SparkyFitness';
+          const detailType = detail.detail_type || 'wod_score';
           await activityDetailsRepository._createActivityDetailWithClient(
             client,
             {
               exercise_entry_id: null,
               exercise_preset_entry_id: presetEntryId,
-              provider_name: detail.provider_name || 'SparkyFitness',
-              detail_type: detail.detail_type || 'wod_score',
-              detail_data: detail.detail_data,
+              provider_name: providerName,
+              detail_type: detailType,
+              detail_data: stampAutosaveMutationReceiptDetailData(
+                providerName,
+                detailType,
+                detail.detail_data,
+                updatedPresetEntry?.revision
+              ),
               created_by_user_id: actingUserId || userId,
               updated_by_user_id: actingUserId || userId,
             }

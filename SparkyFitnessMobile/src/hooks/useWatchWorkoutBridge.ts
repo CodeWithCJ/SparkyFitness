@@ -7138,10 +7138,31 @@ export function useWatchWorkoutBridge(
               if (!isSameLiveRun(preSaveLive)) {
                 return { status: 'not_live' };
               }
+              if (!preSaveLive.hasUnsavedChanges) {
+                return { status: 'clean' };
+              }
+              if (options?.allowDirtyLiveSave !== true) {
+                const liveSnapshot = buildLiveConflictSnapshot(preSaveLive);
+                if (liveSnapshot) {
+                  const snapRev = parsePositiveRev(liveSnapshot.revision);
+                  const effectiveSnapRev =
+                    authoritativeStampRev != null &&
+                    (snapRev == null || snapRev < authoritativeStampRev)
+                      ? authoritativeStampRev
+                      : liveSnapshot.revision;
+                  return {
+                    status: 'conflict',
+                    latestSession: {
+                      ...liveSnapshot,
+                      revision: effectiveSnapRev,
+                    },
+                  };
+                }
+                return { status: 'retryable' };
+              }
               if (
-                !preSaveLive.hasUnsavedChanges ||
-                (preSaveLive.session != null &&
-                  preSaveLive.session.exercises.length === 0)
+                preSaveLive.session != null &&
+                preSaveLive.session.exercises.length === 0
               ) {
                 return { status: 'clean' };
               }
@@ -7212,23 +7233,6 @@ export function useWatchWorkoutBridge(
                   ...updateBody,
                   revision: guardedSaveRev,
                 });
-                const afterGuardedSave = useActiveWorkoutStore.getState();
-                if (isSameLiveRun(afterGuardedSave)) {
-                  afterGuardedSave.applyServerSession(
-                    savedSession,
-                    sentRevision,
-                    sentEntryIds,
-                    sentSetIds,
-                    sentEntrySwapGenerations
-                  );
-                  if (afterGuardedSave.offlineBaseRevision != null) {
-                    useActiveWorkoutStore.setState({
-                      offlineBaseRevision: null,
-                    });
-                  }
-                  clearWatchSaveConflictState(payload.sessionId);
-                }
-                syncExerciseSessionInCache(queryClient, savedSession);
                 const rawSavedRev =
                   savedSession.revision != null
                     ? Number(savedSession.revision)
@@ -7242,27 +7246,70 @@ export function useWatchWorkoutBridge(
                 if (validSavedRev != null) {
                   authoritativeStampRev = validSavedRev;
                 }
+                const afterGuardedSave = useActiveWorkoutStore.getState();
+                if (isSameLiveRun(afterGuardedSave)) {
+                  afterGuardedSave.applyServerSession(
+                    savedSession,
+                    sentRevision,
+                    sentEntryIds,
+                    sentSetIds,
+                    sentEntrySwapGenerations
+                  );
+                  clearWatchSaveConflictState(payload.sessionId);
+                }
+                syncExerciseSessionInCache(queryClient, savedSession);
                 const postApply = useActiveWorkoutStore.getState();
-                if (isSameLiveRun(postApply) && postApply.hasUnsavedChanges) {
-                  // The wearer logged another edit while the guarded save was in
-                  // flight: advance the local base revision to the save we just
-                  // committed, carry it into the retry, and return `'retryable'`
-                  // instead of stamping and clearing with unsaved edits pending.
-                  if (validSavedRev != null && postApply.session != null) {
+                if (isSameLiveRun(postApply)) {
+                  if (postApply.hasUnsavedChanges) {
+                    // The wearer logged another edit while the guarded save was
+                    // in flight: advance the local base revision and pin
+                    // `offlineBaseRevision` to the confirmed revision before
+                    // releasing `saveQueue` so the next autosave stays
+                    // revision-guarded (preserving conflict review if another
+                    // client writes in between), carry it into the retry, and
+                    // return `'retryable'` instead of stamping with edits left.
+                    if (validSavedRev != null) {
+                      useActiveWorkoutStore.setState({
+                        ...(postApply.session != null
+                          ? {
+                              session: {
+                                ...postApply.session,
+                                revision: validSavedRev,
+                              },
+                            }
+                          : {}),
+                        offlineBaseRevision: validSavedRev,
+                        acknowledgedServerRevision:
+                          postApply.acknowledgedServerRevision != null &&
+                          postApply.acknowledgedServerRevision > validSavedRev
+                            ? postApply.acknowledgedServerRevision
+                            : validSavedRev,
+                      });
+                    }
+                    if (
+                      options?.allowDirtyLiveSave === true &&
+                      validSavedRev != null
+                    ) {
+                      options.onSavedRevision?.(validSavedRev);
+                    }
+                    return { status: 'retryable' };
+                  }
+                  const shouldClearOfflineBase =
+                    postApply.offlineBaseRevision != null;
+                  const shouldAdvanceAckRev =
+                    validSavedRev != null &&
+                    (postApply.acknowledgedServerRevision == null ||
+                      postApply.acknowledgedServerRevision < validSavedRev);
+                  if (shouldClearOfflineBase || shouldAdvanceAckRev) {
                     useActiveWorkoutStore.setState({
-                      session: {
-                        ...postApply.session,
-                        revision: validSavedRev,
-                      },
+                      ...(shouldClearOfflineBase
+                        ? { offlineBaseRevision: null }
+                        : {}),
+                      ...(shouldAdvanceAckRev
+                        ? { acknowledgedServerRevision: validSavedRev }
+                        : {}),
                     });
                   }
-                  if (
-                    options?.allowDirtyLiveSave === true &&
-                    validSavedRev != null
-                  ) {
-                    options.onSavedRevision?.(validSavedRev);
-                  }
-                  return { status: 'retryable' };
                 }
                 return { status: 'saved', savedRev: validSavedRev };
               } catch (error) {

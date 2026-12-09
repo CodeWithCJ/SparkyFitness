@@ -2901,7 +2901,26 @@ describe('useActiveWorkoutAutosave', () => {
       expect(getStore().offlineBaseRevision).toBe(12);
     });
 
-    it('recovers a receipt-backed unguarded first PUT that committed at base + 2 both in memory and across cold restart', async () => {
+    it('recovers a receipt-backed unguarded first PUT that committed at base + 2 with matching committed_revision both in memory and across cold restart', async () => {
+      const stampCommittedRevision = (
+        details: PresetSessionResponse['activity_details'],
+        committedRevision: number
+      ): PresetSessionResponse['activity_details'] =>
+        (details ?? []).map((detail) =>
+          detail.provider_name === 'SparkyFitnessMobile' &&
+          detail.detail_type === 'autosave_mutation_receipt_raw_data' &&
+          detail.detail_data != null &&
+          typeof detail.detail_data === 'object'
+            ? {
+                ...detail,
+                detail_data: {
+                  ...(detail.detail_data as Record<string, unknown>),
+                  committed_revision: committedRevision,
+                },
+              }
+            : detail
+        );
+
       // Part 1: in-memory unguarded first PUT (base 8 -> remote bump 9 -> our unguarded PUT commits 10).
       act(() => {
         getStore().startWorkout({ ...makeSession(), revision: 8 });
@@ -2924,7 +2943,7 @@ describe('useActiveWorkoutAutosave', () => {
       const serverRev10WithSet301: PresetSessionResponse = {
         ...preTimeoutSession,
         revision: 10,
-        activity_details: firstPutDetails,
+        activity_details: stampCommittedRevision(firstPutDetails, 10),
         exercises: preTimeoutSession.exercises.map((ex) => ({
           ...ex,
           sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
@@ -2981,7 +3000,7 @@ describe('useActiveWorkoutAutosave', () => {
       const coldServerRev10: PresetSessionResponse = {
         ...coldPreTimeoutSession,
         revision: 10,
-        activity_details: coldFirstPutDetails,
+        activity_details: stampCommittedRevision(coldFirstPutDetails, 10),
         exercises: coldPreTimeoutSession.exercises.map((ex) => ({
           ...ex,
           sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 401 } : s)),
@@ -3006,7 +3025,99 @@ describe('useActiveWorkoutAutosave', () => {
       expect(getStore().adoptedTempSetIds['-1']).toBe('401');
     });
 
-    it('still rejects a guarded PUT whose server copy moved past baseRevision + 1 even with a matching receipt', async () => {
+    it('rejects recovery when an unguarded PUT committed at rev 9 and a second client replaced the set at rev 10 leaving the rev-9 receipt intact', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { reps: 8, weight: 70 });
+      });
+      const preTimeoutSession = getStore().session!;
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      const firstPutDetails = (
+        (mockUpdateWorkout.mock.calls[0]![1].activity_details ??
+          []) as NonNullable<PresetSessionResponse['activity_details']>
+      ).map((detail) =>
+        detail.provider_name === 'SparkyFitnessMobile' &&
+        detail.detail_type === 'autosave_mutation_receipt_raw_data' &&
+        detail.detail_data != null &&
+        typeof detail.detail_data === 'object'
+          ? {
+              ...detail,
+              detail_data: {
+                ...(detail.detail_data as Record<string, unknown>),
+                committed_revision: 9,
+              },
+            }
+          : detail
+      );
+
+      // User deletes temp set -1 locally; meanwhile another client replaced 301 with
+      // an identical set 302 at rev 10 without touching activity_details (rev-9 receipt remains).
+      act(() => {
+        getStore().deleteSet('-1');
+      });
+      const serverRev10WithStaleRev9Receipt: PresetSessionResponse = {
+        ...preTimeoutSession,
+        revision: 10,
+        activity_details: firstPutDetails,
+        exercises: preTimeoutSession.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 302 } : s)),
+        })),
+      };
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockResolvedValueOnce(serverRev10WithStaleRev9Receipt);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      // Must NOT issue a retry PUT at rev 10 that would delete the other client's set 302.
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(getStore().offlineBaseRevision).toBe(8);
+    });
+
+    it('fails closed at rev 10 when a legacy server omits committed_revision from the receipt', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { reps: 8, weight: 70 });
+      });
+      const preTimeoutSession = getStore().session!;
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      const legacyPutDetailsWithoutCommittedRev = mockUpdateWorkout.mock
+        .calls[0]![1]
+        .activity_details as PresetSessionResponse['activity_details'];
+
+      const serverRev10Legacy: PresetSessionResponse = {
+        ...preTimeoutSession,
+        revision: 10,
+        activity_details: legacyPutDetailsWithoutCommittedRev,
+        exercises: preTimeoutSession.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+        })),
+      };
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockResolvedValueOnce(serverRev10Legacy);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(getStore().offlineBaseRevision).toBe(8);
+    });
+
+    it('still rejects a guarded PUT whose server copy moved past baseRevision + 1 even with a matching committed_revision receipt', async () => {
       act(() => {
         getStore().startWorkout({ ...makeSession(), revision: 8 });
         getStore().addSetToExercise('ex-uuid-1');
@@ -3020,8 +3131,23 @@ describe('useActiveWorkoutAutosave', () => {
       await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
         'failed'
       );
-      const guardedPutDetails = mockUpdateWorkout.mock.calls[0]![1]
-        .activity_details as PresetSessionResponse['activity_details'];
+      const guardedPutDetails = (
+        (mockUpdateWorkout.mock.calls[0]![1].activity_details ??
+          []) as NonNullable<PresetSessionResponse['activity_details']>
+      ).map((detail) =>
+        detail.provider_name === 'SparkyFitnessMobile' &&
+        detail.detail_type === 'autosave_mutation_receipt_raw_data' &&
+        detail.detail_data != null &&
+        typeof detail.detail_data === 'object'
+          ? {
+              ...detail,
+              detail_data: {
+                ...(detail.detail_data as Record<string, unknown>),
+                committed_revision: 10,
+              },
+            }
+          : detail
+      );
       expect(getStore().pendingAutosaveAttempts).toHaveLength(1);
       expect(getStore().pendingAutosaveAttempts[0]!.guardedPut).toBe(true);
 

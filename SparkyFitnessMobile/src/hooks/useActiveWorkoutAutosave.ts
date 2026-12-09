@@ -139,28 +139,44 @@ function serverSessionHasAnyAutosaveMutationReceipt(
   );
 }
 
-function serverSessionHasAutosaveMutationReceipt(
+interface MatchedAutosaveMutationReceipt {
+  committedRevision: number | null;
+}
+
+function findAutosaveMutationReceipt(
   serverCopy: PresetSessionResponse,
   mutationId: string,
   baseRevision: number
-): boolean {
+): MatchedAutosaveMutationReceipt | null {
   const details = serverCopy.activity_details;
-  if (!Array.isArray(details) || details.length === 0) return false;
-  return details.some((detail) => {
+  if (!Array.isArray(details) || details.length === 0) return null;
+  for (const detail of details) {
     if (
       detail?.provider_name !== AUTOSAVE_MUTATION_RECEIPT_PROVIDER ||
       detail?.detail_type !== AUTOSAVE_MUTATION_RECEIPT_DETAIL_TYPE ||
       typeof detail.detail_data !== 'object' ||
       detail.detail_data == null
     ) {
-      return false;
+      continue;
     }
     const data = detail.detail_data as Record<string, unknown>;
-    return (
-      data.mutation_id === mutationId &&
-      Number(data.base_revision) === baseRevision
-    );
-  });
+    if (
+      data.mutation_id !== mutationId ||
+      Number(data.base_revision) !== baseRevision
+    ) {
+      continue;
+    }
+    if (data.committed_revision !== undefined) {
+      const rawCommitted =
+        data.committed_revision != null ? Number(data.committed_revision) : NaN;
+      if (!Number.isInteger(rawCommitted) || rawCommitted <= 0) {
+        continue;
+      }
+      return { committedRevision: rawCommitted };
+    }
+    return { committedRevision: null };
+  }
+  return null;
 }
 
 function appendBoundedAttempt<
@@ -420,12 +436,15 @@ function serverSessionStrictlyMatchesAttempt(
   attempt: UnacknowledgedAutosaveAttempt
 ): boolean {
   // Restored attempts from disk and guarded PUTs MUST prove commit via a
-  // server-recorded mutation receipt. Guarded PUTs (and legacy persisted
-  // attempts without `guardedPut`) require `serverRev === baseRevision + 1`;
-  // a receipt-backed unguarded PUT (`guardedPut === false`) may commit at any
-  // `serverRev > baseRevision` when another write landed before it ran. An
-  // in-memory unguarded PUT without a server receipt stays compatible with
-  // servers/fixtures that omit it.
+  // server-recorded mutation receipt. When the server stamps
+  // `committed_revision`, require `committed_revision === serverRev` so a later
+  // write that omitted `activity_details` cannot reuse an older receipt (while
+  // still recovering an unguarded PUT that legitimately committed at
+  // `serverRev > baseRevision`). Guarded PUTs (and legacy persisted records
+  // without `guardedPut`) still require `serverRev === baseRevision + 1`, and
+  // older servers that omit `committed_revision` fail closed to
+  // `serverRev === baseRevision + 1`. An in-memory unguarded PUT without any
+  // server receipt stays compatible with servers/fixtures that omit it.
   const requiresMutationReceipt =
     attempt.fromPersistedStorage === true ||
     attempt.guardedPut === true ||
@@ -434,24 +453,35 @@ function serverSessionStrictlyMatchesAttempt(
   if (requiresMutationReceipt) {
     const serverRev =
       serverCopy.revision != null ? Number(serverCopy.revision) : null;
-    const requiresExactSingleStep = attempt.guardedPut !== false;
-    const revisionMatches =
-      serverRev != null &&
-      Number.isInteger(serverRev) &&
-      attempt.baseRevision != null &&
-      (requiresExactSingleStep
-        ? serverRev === attempt.baseRevision + 1
-        : serverRev > attempt.baseRevision);
     if (
       attempt.mutationId == null ||
       attempt.baseRevision == null ||
-      !revisionMatches ||
-      !serverSessionHasAutosaveMutationReceipt(
-        serverCopy,
-        attempt.mutationId,
-        attempt.baseRevision
-      )
+      serverRev == null ||
+      !Number.isInteger(serverRev)
     ) {
+      return false;
+    }
+    const matchedReceipt = findAutosaveMutationReceipt(
+      serverCopy,
+      attempt.mutationId,
+      attempt.baseRevision
+    );
+    if (!matchedReceipt) {
+      return false;
+    }
+    const requiresExactSingleStep = attempt.guardedPut !== false;
+    if (matchedReceipt.committedRevision != null) {
+      if (matchedReceipt.committedRevision !== serverRev) {
+        return false;
+      }
+      if (
+        requiresExactSingleStep
+          ? serverRev !== attempt.baseRevision + 1
+          : serverRev <= attempt.baseRevision
+      ) {
+        return false;
+      }
+    } else if (serverRev !== attempt.baseRevision + 1) {
       return false;
     }
   }
