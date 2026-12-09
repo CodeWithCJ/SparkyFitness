@@ -8510,39 +8510,80 @@ class WearOsParityTest {
         val explicitStopRetryObj = JSONObject(
             WearSessionManager.buildRecoverableConflictPayloadJson(
                 rawPayloadJson = storedStopConflictJson,
-                freshClientId = "stop-retry-1"
+                freshClientId = "stop-retry-1",
+                reviewedRevision = 11
             )
         )
         assertTrue(explicitStopRetryObj.getBoolean("conflictRetryConfirmed"))
+        assertEquals(11, explicitStopRetryObj.getInt("expectedRevision"))
         assertEquals("stop-retry-1", explicitStopRetryObj.getString("clientId"))
         assertEquals(1, explicitStopRetryObj.getJSONArray("completedSets").length())
 
-        val confirmedStopAttempt0 = WearDirectApiClient.evaluateStopReplayDecision(
-            sessionObj = JSONObject(multiExSession.toString()).put("revision", 6),
+        // Confirmed stop retry pins to the reviewed revision (ignoring stale
+        // cached revisions) and allows finishing only when server stays at that
+        // reviewed revision; moving to rev 12 or omitting reviewed revision on
+        // a revisioned server fails closed so the wearer must re-confirm.
+        assertEquals(
+            11,
+            WearDirectApiClient.resolveStopExpectedRevision(
+                putBaseRevision = null,
+                cachedRevision = 9,
+                payloadExpectedRevision = 11,
+                conflictRetryConfirmed = true
+            )
+        )
+        assertNull(
+            WearDirectApiClient.resolveStopExpectedRevision(
+                putBaseRevision = null,
+                cachedRevision = 9,
+                payloadExpectedRevision = null,
+                conflictRetryConfirmed = true
+            )
+        )
+        val confirmedStopMatchingRev11 = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = JSONObject(multiExSession.toString()).put("revision", 11),
             finishedAtIso = "2026-12-08T18:20:00.000Z",
-            expectedRevisionForFinish = null,
-            fetchedRev = 6,
-            firstFetchedRev = 6,
+            expectedRevisionForFinish = 11,
+            fetchedRev = 11,
+            firstFetchedRev = 11,
             attempt = 0,
             mutationReceiptClientId = "2026-12-08T18:20:00.000Z",
-            mutationReceiptSetId = "__stop__",
-            allowUnpinnedConflictRetry = true
+            mutationReceiptSetId = "__stop__"
         )
-        assertFalse(confirmedStopAttempt0.blockedByRevision)
-        // Once attempt 0 moved or a replay is pinned to putBaseRevision=6,
-        // revision 7 without receipt still blocks.
-        val confirmedStopMovedAttempt1 = WearDirectApiClient.evaluateStopReplayDecision(
-            sessionObj = JSONObject(multiExSession.toString()).put("revision", 7),
+        assertFalse(confirmedStopMatchingRev11.blockedByRevision)
+        val confirmedStopMovedToRev12 = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = JSONObject(multiExSession.toString()).put("revision", 12),
+            finishedAtIso = "2026-12-08T18:20:00.000Z",
+            expectedRevisionForFinish = 11,
+            fetchedRev = 12,
+            firstFetchedRev = 12,
+            attempt = 0,
+            mutationReceiptClientId = "2026-12-08T18:20:00.000Z",
+            mutationReceiptSetId = "__stop__"
+        )
+        assertTrue(confirmedStopMovedToRev12.blockedByRevision)
+        val unpinnedStopOnRevisionedServer = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = JSONObject(multiExSession.toString()).put("revision", 12),
             finishedAtIso = "2026-12-08T18:20:00.000Z",
             expectedRevisionForFinish = null,
-            fetchedRev = 7,
-            firstFetchedRev = 6,
-            attempt = 1,
+            fetchedRev = 12,
+            firstFetchedRev = 12,
+            attempt = 0,
             mutationReceiptClientId = "2026-12-08T18:20:00.000Z",
-            mutationReceiptSetId = "__stop__",
-            allowUnpinnedConflictRetry = true
+            mutationReceiptSetId = "__stop__"
         )
-        assertTrue(confirmedStopMovedAttempt1.blockedByRevision)
+        assertTrue(unpinnedStopOnRevisionedServer.blockedByRevision)
+        val unpinnedStopOnLegacyUnrevisionedServer = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = JSONObject(multiExSession.toString()).apply { remove("revision") },
+            finishedAtIso = "2026-12-08T18:20:00.000Z",
+            expectedRevisionForFinish = null,
+            fetchedRev = null,
+            firstFetchedRev = null,
+            attempt = 0,
+            mutationReceiptClientId = "2026-12-08T18:20:00.000Z",
+            mutationReceiptSetId = "__stop__"
+        )
+        assertFalse(unpinnedStopOnLegacyUnrevisionedServer.blockedByRevision)
 
         val conflictedRpeJson =
             """{"type":"setCompleted","sessionId":"sess-q1","setId":"8672","rpe":9.0,"rpeOnly":true,"weightKg":50.0,"reps":10.0,"completedAt":"2026-12-08T14:20:00.000Z","inFlight":true,"putBaseRevision":5}"""
@@ -8789,5 +8830,10 @@ class WearOsParityTest {
             WearSessionManager.DirectWorkoutConflictKind.GENERIC,
             WearSessionManager.classifyDirectWorkoutConflict("unknownOp", "{}")
         )
+
+        // Locale-aware RPE formatting matches device decimal separator.
+        assertEquals("7,5", formatWorkoutLocaleDecimal(7.5, fractionDigits = 1, locale = Locale.GERMANY))
+        assertEquals("7", formatWorkoutLocaleDecimal(7.0, fractionDigits = 0, locale = Locale.GERMANY))
+        assertEquals("7.5", formatWorkoutLocaleDecimal(7.5, fractionDigits = 1, locale = Locale.US))
     }
 }

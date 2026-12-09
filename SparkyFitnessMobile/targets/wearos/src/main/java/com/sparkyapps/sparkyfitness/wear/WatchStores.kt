@@ -5244,8 +5244,8 @@ class WorkoutSessionStore(private val context: Context) {
     session?.inspectDirectWorkoutConflictServerState(conflict)
       ?: WearDirectApiClient.WorkoutConflictServerInspection.Unavailable
 
-  fun retryDirectWorkoutConflict(opId: String): Boolean =
-    session?.retryDirectWorkoutConflict(opId) ?: false
+  fun retryDirectWorkoutConflict(opId: String, reviewedRevision: Int? = null): Boolean =
+    session?.retryDirectWorkoutConflict(opId, reviewedRevision) ?: false
 
   fun dismissDirectWorkoutConflict(opId: String): Boolean =
     session?.dismissDirectWorkoutConflict(opId) ?: false
@@ -7871,6 +7871,6 @@ interface WearSessionTransport {
     conflict: WearSessionManager.DirectWorkoutConflict
   ): WearDirectApiClient.WorkoutConflictServerInspection =
     WearDirectApiClient.WorkoutConflictServerInspection.Unavailable
-  fun retryDirectWorkoutConflict(opId: String): Boolean = false
+  fun retryDirectWorkoutConflict(opId: String, reviewedRevision: Int? = null): Boolean = false
   fun dismissDirectWorkoutConflict(opId: String): Boolean = false
 }

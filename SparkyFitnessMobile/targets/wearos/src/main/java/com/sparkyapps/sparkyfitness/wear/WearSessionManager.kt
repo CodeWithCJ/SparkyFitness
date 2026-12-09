@@ -2238,7 +2238,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
   }
 
-  override fun retryDirectWorkoutConflict(opId: String): Boolean {
+  override fun retryDirectWorkoutConflict(opId: String, reviewedRevision: Int?): Boolean {
     val activeOwner = checkInStore.activeOwnerId().orEmpty()
     val currentGen = checkInStore.currentAccountGeneration()
     if (activeOwner.isEmpty()) return false
@@ -2258,7 +2258,8 @@ class WearSessionManager private constructor(private val appContext: Context) :
       val freshOpId = UUID.randomUUID().toString()
       val freshPayloadJson = buildRecoverableConflictPayloadJson(
         rawPayloadJson = conflict.retryPayloadJson,
-        freshClientId = freshOpId
+        freshClientId = freshOpId,
+        reviewedRevision = reviewedRevision
       )
       val retryOp = PendingDirectWorkoutOp(
         opId = freshOpId,
@@ -2448,7 +2449,11 @@ class WearSessionManager private constructor(private val appContext: Context) :
                 if (attemptedRev != null && attemptedRev > 0) {
                   payload.put("putBaseRevision", attemptedRev)
                 }
-                if (next.sessionId.isNotEmpty() && !payload.has("expectedRevision")) {
+                if (
+                  next.sessionId.isNotEmpty() &&
+                  !payload.has("expectedRevision") &&
+                  !payload.optBoolean("conflictRetryConfirmed", false)
+                ) {
                   WearDirectApiClient.getDirectWorkoutRevision(next.sessionId)?.let { rev ->
                     payload.put("expectedRevision", rev)
                   }
@@ -2862,7 +2867,8 @@ class WearSessionManager private constructor(private val appContext: Context) :
 
     internal fun buildRecoverableConflictPayloadJson(
       rawPayloadJson: String,
-      freshClientId: String? = null
+      freshClientId: String? = null,
+      reviewedRevision: Int? = null
     ): String {
       return try {
         val obj = JSONObject(rawPayloadJson)
@@ -2881,6 +2887,9 @@ class WearSessionManager private constructor(private val appContext: Context) :
             obj.put("requireAlreadyCompleted", true)
           } else if (opType == "workoutStop") {
             obj.put("conflictRetryConfirmed", true)
+            reviewedRevision?.takeIf { it > 0 }?.let { rev ->
+              obj.put("expectedRevision", rev)
+            }
           }
         }
         obj.toString()

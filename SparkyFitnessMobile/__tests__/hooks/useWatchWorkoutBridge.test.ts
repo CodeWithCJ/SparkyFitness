@@ -7754,4 +7754,369 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       setItemMock.mockImplementation(origSetItemImpl);
     }
   });
+
+  it('acks native allowDetachedSync live set events only after live save commits and suppresses post-restart replays', async () => {
+    const sessionId = 'live-detached-ack-session';
+    const baseSession = makeSession({
+      id: sessionId,
+      revision: 4,
+      finished_at: null,
+    });
+    const savedAfterUndo = {
+      ...baseSession,
+      revision: 5,
+      exercises: [
+        {
+          ...baseSession.exercises[0],
+          sets: [
+            {
+              ...baseSession.exercises[0].sets[0],
+              completed_at: null,
+            },
+          ],
+        },
+      ],
+    };
+
+    act(() => {
+      getStore().startWorkout(baseSession);
+      getStore().completeSet('101', '2026-12-08T19:45:00.000Z');
+    });
+
+    // First live save fails -> native row must stay unacked in pending.json
+    // and must NOT be recorded as durably settled yet.
+    mockUpdateWorkout
+      .mockRejectedValueOnce(new Error('offline during live undo'))
+      .mockResolvedValueOnce(savedAfterUndo);
+
+    const view = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected),
+      { initialProps: { connected: false } }
+    );
+
+    await act(async () => {
+      fire('onSetUncompleted', {
+        clientId: 'live-allow-detached-u1',
+        sessionId,
+        setId: '101',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(getStore().completedSetIds['101']).toBeUndefined();
+    expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+    expect(
+      await AsyncStorage.getItem(`sparky.watchDetachedRevChain.${OWNER}`)
+    ).toBeNull();
+
+    // Once connection returns, retry saves the live store, persists durable
+    // settlement, and releases the native row via ackDetachedWorkoutEvent.
+    view.rerender({ connected: true });
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'setUncompleted',
+        OWNER,
+        'live-allow-detached-u1'
+      );
+    });
+    expect(
+      await AsyncStorage.getItem(`sparky.watchDetachedRevChain.${OWNER}`)
+    ).toContain('live-allow-detached-u1');
+
+    // Simulate app restart where the user resumed the workout and completed
+    // set 101 again on the phone: a redelivered old undo must NOT uncomplete it.
+    view.unmount();
+    mockUpdateWorkout.mockClear();
+    mockAckDetachedWorkoutEvent.mockClear();
+    act(() => {
+      getStore().completeSet('101', '2026-12-08T19:50:00.000Z');
+    });
+    renderHook(() => useWatchWorkoutBridge(true, true));
+
+    await act(async () => {
+      fire('onSetUncompleted', {
+        clientId: 'live-allow-detached-u1',
+        sessionId,
+        setId: '101',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'setUncompleted',
+        OWNER,
+        'live-allow-detached-u1'
+      );
+    });
+    expect(getStore().completedSetIds['101']).toBeDefined();
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+  });
+
+  it('acks native allowDetachedSync live workoutStop only after the live finish settles', async () => {
+    const sessionId = 'live-detached-stop-ack';
+    const liveSession = makeSession({
+      id: sessionId,
+      revision: 3,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(liveSession);
+      getStore().completeSet('101', '2026-12-08T19:52:00.000Z');
+    });
+
+    mockCheckServerConnection.mockResolvedValue(true);
+    mockUpdateWorkout
+      .mockRejectedValueOnce(new Error('save failed online'))
+      .mockResolvedValueOnce({ ...liveSession, revision: 4 })
+      .mockResolvedValueOnce({
+        ...liveSession,
+        revision: 5,
+        finished_at: '2026-12-08T19:55:00.000Z',
+      });
+
+    renderHook(() => useWatchWorkoutBridge(true, true));
+
+    // Failed live finish keeps native row pending (unacked).
+    await act(async () => {
+      fire('onWorkoutStop', {
+        clientId: 'live-stop-cid-1',
+        sessionId,
+        finishedAt: '2026-12-08T19:55:00.000Z',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(getStore().sessionId).toBe(sessionId);
+    expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+
+    // Retry succeeds -> clears live store and acks native workoutStop row.
+    await act(async () => {
+      fire('onWorkoutStop', {
+        clientId: 'live-stop-cid-1',
+        sessionId,
+        finishedAt: '2026-12-08T19:55:00.000Z',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(getStore().sessionId).toBeNull();
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'workoutStop',
+        OWNER,
+        'live-stop-cid-1'
+      );
+    });
+  });
+
+  it('enforces reviewed expectedRevision on conflictRetryConfirmed stops instead of adopting a newer revision', async () => {
+    const sessionId = 'detached-reviewed-stop-rev';
+    const rev12Session = makeSession({
+      id: sessionId,
+      revision: 12,
+      finished_at: null,
+    });
+    const rev11Session = makeSession({
+      id: sessionId,
+      revision: 11,
+      finished_at: null,
+    });
+
+    mockGetWorkout.mockResolvedValueOnce(rev12Session);
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    // Wearer reviewed rev 11, but server moved to unproven rev 12 -> no PUT.
+    await act(async () => {
+      fire('onWorkoutStop', {
+        clientId: 'reviewed-stop-mismatch',
+        sessionId,
+        finishedAt: '2026-12-08T20:00:00.000Z',
+        expectedRevision: 11,
+        conflictRetryConfirmed: true,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(async () => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+      expect(
+        await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+      ).toBeNull();
+    });
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+    // When server is still at the reviewed revision 11 -> finishes normally.
+    mockGetWorkout.mockResolvedValueOnce(rev11Session);
+    mockUpdateWorkout.mockResolvedValueOnce({
+      ...rev11Session,
+      revision: 12,
+      finished_at: '2026-12-08T20:01:00.000Z',
+    });
+
+    await act(async () => {
+      fire('onWorkoutStop', {
+        clientId: 'reviewed-stop-match',
+        sessionId,
+        finishedAt: '2026-12-08T20:01:00.000Z',
+        expectedRevision: 11,
+        conflictRetryConfirmed: true,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1]).toEqual({
+      finished_at: '2026-12-08T20:01:00.000Z',
+      revision: 11,
+    });
+  });
+
+  it('persists a confirmedProofOnly fallback when live settlement proof save fails so restart still blocks replayed undos', async () => {
+    const sessionId = 'live-proof-fallback-restart';
+    const revChainKey = `sparky.watchDetachedRevChain.${OWNER}`;
+    const opsKey = `sparky.watchDetachedWorkoutOps.${OWNER}`;
+    const baseSession = makeSession({
+      id: sessionId,
+      revision: 4,
+      finished_at: null,
+    });
+    const savedAfterUndo = {
+      ...baseSession,
+      revision: 5,
+      exercises: [
+        {
+          ...baseSession.exercises[0],
+          sets: [
+            {
+              ...baseSession.exercises[0].sets[0],
+              completed_at: null,
+            },
+          ],
+        },
+      ],
+    };
+
+    act(() => {
+      getStore().startWorkout(baseSession);
+      getStore().completeSet('101', '2026-12-08T20:05:00.000Z');
+    });
+    mockUpdateWorkout.mockResolvedValueOnce(savedAfterUndo);
+
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const origSetItemImpl = setItemMock.getMockImplementation();
+    let failRevChainWrites = true;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (failRevChainWrites && key === revChainKey) {
+        throw new Error('rev chain write failed');
+      }
+      return origSetItemImpl?.(key, value);
+    });
+
+    try {
+      const firstMount = renderHook(() => useWatchWorkoutBridge(true, true));
+
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'live-proof-fallback-u1',
+          sessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(async () => {
+        const savedFallback = await AsyncStorage.getItem(opsKey);
+        expect(savedFallback).toContain('live-proof-fallback-u1');
+        expect(savedFallback).toContain('"confirmedProofOnly":true');
+      });
+      expect(await AsyncStorage.getItem(revChainKey)).toBeNull();
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+
+      // Simulate restart while rev-chain storage is still failing and user
+      // re-completes set 101 on the resumed live workout: restored
+      // confirmedProofOnly marker must suppress the replayed undo.
+      firstMount.unmount();
+      mockUpdateWorkout.mockClear();
+      mockGetWorkout.mockClear();
+      act(() => {
+        getStore().completeSet('101', '2026-12-08T20:06:00.000Z');
+      });
+
+      const secondMount = renderHook(
+        ({ connected }: { connected: boolean }) =>
+          useWatchWorkoutBridge(true, connected),
+        { initialProps: { connected: false } }
+      );
+
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'live-proof-fallback-u1',
+          sessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(getStore().completedSetIds['101']).toBeDefined();
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(mockGetWorkout).not.toHaveBeenCalled();
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+
+      // Once rev-chain storage recovers, reconnect persists the durable proof,
+      // clears the fallback ops entry, and acknowledges a redelivered undo.
+      failRevChainWrites = false;
+      secondMount.rerender({ connected: true });
+      await waitFor(async () => {
+        expect(await AsyncStorage.getItem(revChainKey)).toContain(
+          'live-proof-fallback-u1'
+        );
+        expect(await AsyncStorage.getItem(opsKey)).toBeNull();
+      });
+      expect(mockGetWorkout).not.toHaveBeenCalled();
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'live-proof-fallback-u1',
+          sessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'setUncompleted',
+          OWNER,
+          'live-proof-fallback-u1'
+        );
+      });
+      expect(getStore().completedSetIds['101']).toBeDefined();
+    } finally {
+      failRevChainWrites = false;
+      setItemMock.mockImplementation(origSetItemImpl);
+    }
+  });
 });

@@ -1203,7 +1203,7 @@ private fun roundTopRowExtraPadding(
   )
 }
 
-private fun formatWorkoutLocaleDecimal(
+internal fun formatWorkoutLocaleDecimal(
   value: Double,
   fractionDigits: Int,
   locale: Locale = Locale.getDefault()
@@ -2106,11 +2106,8 @@ internal fun WorkoutConflictReviewView(
                   color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 state.targetSetRpe?.let { rpe ->
-                  val rpeFormatted = if (rpe % 1.0 == 0.0) {
-                    "${rpe.toInt()}"
-                  } else {
-                    String.format(Locale.US, "%.1f", rpe)
-                  }
+                  val fractionDigits = if ((rpe * 10.0).roundToInt() % 10 == 0) 0 else 1
+                  val rpeFormatted = formatWorkoutLocaleDecimal(rpe, fractionDigits = fractionDigits)
                   Text(
                     text = stringResource(R.string.workout_conflict_set_rpe, rpeFormatted),
                     style = MaterialTheme.typography.bodySmall,
@@ -2177,13 +2174,24 @@ internal fun WorkoutConflictReviewView(
       }
 
       if (inspection !is WearDirectApiClient.WorkoutConflictServerInspection.NotFound) {
+        val reviewedRevision = (inspection as? WearDirectApiClient.WorkoutConflictServerInspection.Loaded)
+          ?.state
+          ?.revision
+        val canRetry = when (conflictKind) {
+          WearSessionManager.DirectWorkoutConflictKind.FINISH_WORKOUT ->
+            inspection is WearDirectApiClient.WorkoutConflictServerInspection.Loaded
+          else -> inspection != null
+        }
         item(key = "conflict_retry") {
           Button(
             onClick = {
-              val ok = workoutStore.retryDirectWorkoutConflict(conflict.opId)
+              val ok = workoutStore.retryDirectWorkoutConflict(
+                opId = conflict.opId,
+                reviewedRevision = reviewedRevision
+              )
               actionError = !ok
             },
-            enabled = inspection != null,
+            enabled = canRetry,
             modifier = Modifier
               .fillMaxWidth()
               .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)

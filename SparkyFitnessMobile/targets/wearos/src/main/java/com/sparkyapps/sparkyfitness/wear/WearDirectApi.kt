@@ -3596,7 +3596,6 @@ object WearDirectApiClient {
     attempt: Int,
     mutationReceiptClientId: String?,
     mutationReceiptSetId: String?,
-    allowUnpinnedConflictRetry: Boolean = false,
     prevKnownRev: Int? = null
   ): StopReplayDecision {
     if (finishedAtIso.isNullOrBlank()) {
@@ -3651,12 +3650,10 @@ object WearDirectApiClient {
         oneStepAfterExpected &&
         prevKnownRev != null &&
         prevKnownRev == expectedRevisionForFinish
-    val allowConfirmedBaseOnFirstAttempt =
-      allowUnpinnedConflictRetry && attempt == 0 && expectedRevisionForFinish == null
     val blockedByRevision =
       !alreadyCommittedByUs &&
         (
-          (fetchedRev != null && !allowConfirmedBaseOnFirstAttempt &&
+          (fetchedRev != null &&
             (expectedRevisionForFinish == null || fetchedRev != expectedRevisionForFinish)) ||
             (attempt > 0 && firstFetchedRev != null && fetchedRev != null && fetchedRev != firstFetchedRev)
           )
@@ -3678,7 +3675,6 @@ object WearDirectApiClient {
     confirmedSetId: String? = null,
     confirmedSetClientId: String? = null,
     expectedRevisionForFinish: Int? = null,
-    allowUnpinnedStopConflictRetry: Boolean = false,
     replayPreWriteRevision: Int? = null,
     putBaseRevision: Int? = null,
     isUncertainConflictGuardedReplay: Boolean = false,
@@ -3785,7 +3781,6 @@ object WearDirectApiClient {
         attempt = attempt,
         mutationReceiptClientId = mutationReceiptClientId,
         mutationReceiptSetId = mutationReceiptSetId,
-        allowUnpinnedConflictRetry = allowUnpinnedStopConflictRetry,
         prevKnownRev = prevKnownRev
       )
       if (stopDecision.alreadyCommittedByUs) {
@@ -4021,9 +4016,10 @@ object WearDirectApiClient {
   internal fun resolveStopExpectedRevision(
     putBaseRevision: Int?,
     cachedRevision: Int?,
-    payloadExpectedRevision: Int?
+    payloadExpectedRevision: Int?,
+    conflictRetryConfirmed: Boolean = false
   ): Int? = putBaseRevision?.takeIf { it > 0 }
-    ?: cachedRevision?.takeIf { it > 0 }
+    ?: (if (conflictRetryConfirmed) null else cachedRevision?.takeIf { it > 0 })
     ?: payloadExpectedRevision?.takeIf { it > 0 }
 
   private fun executeWorkoutStop(
@@ -4040,22 +4036,17 @@ object WearDirectApiClient {
     val conflictRetryConfirmed = payload.optBoolean("conflictRetryConfirmed", false)
     val cachedRevision = lastKnownDirectRevisions[sessionId]
     // Use the persisted stop PUT baseline when replaying an earlier stop so a
-    // post-commit cached revision cannot mask the original receipt baseline;
-    // keep cachedRevision for fresh stops. When the user explicitly confirmed
-    // retrying a conflicted stop (conflictRetryConfirmed && putBaseRev == null),
-    // bind to the current fetched revision on attempt 0 (then pin putBaseRevision
-    // via onBeforePut before sending).
-    val allowUnpinnedConflictRetry = conflictRetryConfirmed && putBaseRev == null
-    val expectedFinishRev = if (allowUnpinnedConflictRetry) {
-      null
-    } else {
-      resolveStopExpectedRevision(
-        putBaseRevision = putBaseRev,
-        cachedRevision = cachedRevision,
-        payloadExpectedRevision = payloadExpectedRev
-      )
-    }
-    if (!allowUnpinnedConflictRetry && putBaseRev == null && cachedRevision != null) {
+    // post-commit cached revision cannot mask the original receipt baseline.
+    // For explicit conflict retries (conflictRetryConfirmed), enforce the exact
+    // reviewed revision from the payload rather than adopting an unreviewed
+    // revision or stale local cache entry.
+    val expectedFinishRev = resolveStopExpectedRevision(
+      putBaseRevision = putBaseRev,
+      cachedRevision = cachedRevision,
+      payloadExpectedRevision = payloadExpectedRev,
+      conflictRetryConfirmed = conflictRetryConfirmed
+    )
+    if (!conflictRetryConfirmed && putBaseRev == null && cachedRevision != null) {
       payload.put("expectedRevision", cachedRevision)
     }
     val nowIso = ContextPayloadMapper.formatIso(System.currentTimeMillis())
@@ -4083,7 +4074,6 @@ object WearDirectApiClient {
       elapsedSeconds = elapsedSeconds,
       requireMutationMatch = mutations.isNotEmpty(),
       expectedRevisionForFinish = expectedFinishRev,
-      allowUnpinnedStopConflictRetry = allowUnpinnedConflictRetry,
       mutationReceiptClientId = finishedAtIso,
       mutationReceiptSetId = "__stop__",
       mutationReceiptAction = "stop",
