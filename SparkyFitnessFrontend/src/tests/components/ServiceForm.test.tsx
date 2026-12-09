@@ -397,8 +397,8 @@ describe('ServiceForm — request timeout', () => {
         translationPrefix="settings.aiService.userSettings"
       />
     );
-    const input = document.getElementById(
-      'request_timeout_seconds'
+    const input = screen.getByLabelText(
+      'settings.aiService.requestTimeout.label'
     ) as HTMLInputElement;
     expect(input.value).toBe('300');
     fireEvent.change(input, { target: { value: '600' } });
