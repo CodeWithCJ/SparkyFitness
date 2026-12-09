@@ -5,6 +5,7 @@ import {
   __resetActiveWorkoutStoreForTests,
   initWorkoutNotificationActions,
   persistActiveWorkoutStoreNow,
+  resolveLiveSetId,
   restSecAfterLoggingSet,
   useActiveWorkoutStore,
 } from '../../src/stores/activeWorkoutStore';
@@ -5014,6 +5015,146 @@ describe('activeWorkoutStore', () => {
       expect(
         useActiveWorkoutStore.getState().plannedSetValues['-3']
       ).toBeUndefined();
+    });
+
+    it('invalidates adoptedTempSetIds and setRenderKeys for replaced exercise sets while keeping untouched aliases', () => {
+      const session = makeSession();
+      useActiveWorkoutStore.getState().startWorkout(session);
+      useActiveWorkoutStore.getState().addSetToExercise('ex-uuid-1');
+      useActiveWorkoutStore.getState().addSetToExercise('ex-uuid-2');
+      const runKey = useActiveWorkoutStore.getState().runId!;
+      useActiveWorkoutStore.getState().adoptVerifiedServerSetIds(
+        session.id,
+        runKey,
+        new Map([
+          ['ex-uuid-1:-1', 301],
+          ['ex-uuid-2:-2', 402],
+        ])
+      );
+      expect(resolveLiveSetId(useActiveWorkoutStore.getState(), '-1')).toBe(
+        '301'
+      );
+      expect(resolveLiveSetId(useActiveWorkoutStore.getState(), '-2')).toBe(
+        '402'
+      );
+
+      // Same-modality swap on ex-uuid-1 keeps set 301's structure for the new movement,
+      // but must invalidate the old -1 -> 301 alias and render key while keeping -2 -> 402.
+      useActiveWorkoutStore.getState().replaceExercise('ex-uuid-1', {
+        id: 'ex-replacement',
+        name: 'Incline Press',
+        category: 'strength',
+      } as Exercise);
+
+      const afterSwap = useActiveWorkoutStore.getState();
+      expect(afterSwap.adoptedTempSetIds['-1']).toBeUndefined();
+      expect(afterSwap.setRenderKeys['301']).toBeUndefined();
+      expect(resolveLiveSetId(afterSwap, '-1')).toBeNull();
+      expect(afterSwap.adoptedTempSetIds['-2']).toBe('402');
+      expect(resolveLiveSetId(afterSwap, '-2')).toBe('402');
+    });
+
+    it('does not recreate adoptedTempSetIds or setRenderKeys aliases when applyServerSession grafts after a mid-PUT exercise swap', () => {
+      const session = makeSession();
+      useActiveWorkoutStore.getState().startWorkout(session);
+      useActiveWorkoutStore.getState().addSetToExercise('ex-uuid-1');
+      const preSwapState = useActiveWorkoutStore.getState();
+      const sentRevision = preSwapState.sessionRevision;
+      const sentEntryIds = preSwapState.session!.exercises.map((e) => e.id);
+      const sentSetIds = preSwapState.session!.exercises.map((e) =>
+        e.sets.map((s) => String(s.id))
+      );
+      const stalePreSwapServerReply: PresetSessionResponse = {
+        ...preSwapState.session!,
+        revision: 9,
+        exercises: preSwapState.session!.exercises.map((ex) =>
+          ex.id === 'ex-uuid-1'
+            ? {
+                ...ex,
+                sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+              }
+            : ex
+        ),
+      };
+
+      // Mid-PUT same-modality replaceExercise changes exercise_id while keeping entry UUID and set -1.
+      useActiveWorkoutStore.getState().replaceExercise('ex-uuid-1', {
+        id: 'ex-replacement',
+        name: 'Incline Press',
+        category: 'strength',
+      } as Exercise);
+
+      useActiveWorkoutStore
+        .getState()
+        .applyServerSession(
+          stalePreSwapServerReply,
+          sentRevision,
+          sentEntryIds,
+          sentSetIds
+        );
+
+      const afterApply = useActiveWorkoutStore.getState();
+      expect(afterApply.session!.exercises[0]!.exercise_id).toBe(
+        'ex-replacement'
+      );
+      expect(afterApply.session!.exercises[0]!.sets[2]!.id).toBe(301);
+      expect(afterApply.adoptedTempSetIds['-1']).toBeUndefined();
+      expect(afterApply.setRenderKeys['301']).toBeUndefined();
+      expect(resolveLiveSetId(afterApply, '-1')).toBeNull();
+    });
+
+    it('persists pendingSettledWatchStop across clearWorkout, rehydrate, and startWorkout until matching clearPendingSettledWatchStop', async () => {
+      const session = makeSession();
+      useActiveWorkoutStore.getState().startWorkout(session);
+      useActiveWorkoutStore.getState().clearWorkout({
+        settledWatchStop: {
+          ownerId: 'owner-a',
+          sessionId: session.id,
+          stopOpId: 'stop-crash-window-1',
+        },
+      });
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      const saved = await AsyncStorage.getItem('@SparkyFitness/active-workout');
+      expect(saved).toContain('"stopOpId":"stop-crash-window-1"');
+
+      // Rehydrate and resume the same session: pendingSettledWatchStop survives startWorkout.
+      useActiveWorkoutStore.setState({ pendingSettledWatchStop: null });
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      await AsyncStorage.setItem('@SparkyFitness/active-workout', saved!);
+      await useActiveWorkoutStore.persist.rehydrate();
+      expect(useActiveWorkoutStore.getState().pendingSettledWatchStop).toEqual({
+        ownerId: 'owner-a',
+        sessionId: session.id,
+        stopOpId: 'stop-crash-window-1',
+      });
+      useActiveWorkoutStore.getState().startWorkout(session);
+      expect(useActiveWorkoutStore.getState().pendingSettledWatchStop).toEqual({
+        ownerId: 'owner-a',
+        sessionId: session.id,
+        stopOpId: 'stop-crash-window-1',
+      });
+
+      // Mismatched owner does not clear it; exact match clears it.
+      useActiveWorkoutStore
+        .getState()
+        .clearPendingSettledWatchStop(
+          'owner-b',
+          session.id,
+          'stop-crash-window-1'
+        );
+      expect(
+        useActiveWorkoutStore.getState().pendingSettledWatchStop
+      ).not.toBeNull();
+      useActiveWorkoutStore
+        .getState()
+        .clearPendingSettledWatchStop(
+          'owner-a',
+          session.id,
+          'stop-crash-window-1'
+        );
+      expect(
+        useActiveWorkoutStore.getState().pendingSettledWatchStop
+      ).toBeNull();
     });
   });
 

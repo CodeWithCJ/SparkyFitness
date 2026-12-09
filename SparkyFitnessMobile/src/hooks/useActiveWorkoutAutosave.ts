@@ -24,8 +24,10 @@ import { serverSessionMatchesSent } from '../offline/sessionsEqual';
 import {
   activeWorkoutRunKey,
   hasMatchingPendingPostStampFinish,
+  persistActiveWorkoutStoreNow,
   useActiveWorkoutStore,
   type ActiveWorkoutRunKey,
+  type PersistedUnacknowledgedAutosave,
 } from '../stores/activeWorkoutStore';
 import { addLog } from '../services/LogService';
 import { normalizeDate } from '../utils/dateUtils';
@@ -52,6 +54,7 @@ let saveQueue: Promise<unknown> = Promise.resolve();
  * never land while one is still held.
  */
 interface UnacknowledgedAutosaveAttempt {
+  attemptId?: string;
   sessionId: string;
   runKey: ActiveWorkoutRunKey;
   baseRevision: number | null;
@@ -65,6 +68,119 @@ interface UnacknowledgedAutosaveAttempt {
     finished_at: string | null;
     activity_details: PresetSessionResponse['activity_details'];
   };
+}
+
+let autosaveAttemptCounter = 0;
+
+function nextAutosaveAttemptId(): string {
+  autosaveAttemptCounter += 1;
+  return `put-${Date.now()}-${autosaveAttemptCounter}`;
+}
+
+function appendBoundedAttempt<
+  T extends {
+    sessionId: string;
+    runKey: ActiveWorkoutRunKey;
+    baseRevision: number | null;
+  },
+>(
+  existing: readonly T[],
+  nextAttempt: T,
+  sessionId: string,
+  runKey: ActiveWorkoutRunKey,
+  baseRevision: number | null
+): T[] {
+  const sameRun = existing.filter(
+    (attempt) =>
+      attempt.sessionId === sessionId &&
+      attempt.runKey === runKey &&
+      attempt.baseRevision === baseRevision
+  );
+  if (sameRun.length >= MAX_UNACKNOWLEDGED_ATTEMPTS) {
+    return [
+      sameRun[0]!,
+      ...sameRun.slice(-(MAX_UNACKNOWLEDGED_ATTEMPTS - 2)),
+      nextAttempt,
+    ];
+  }
+  return [...sameRun, nextAttempt];
+}
+
+function persistPendingGuardedAttempt(
+  attempt: PersistedUnacknowledgedAutosave
+): void {
+  const live = useActiveWorkoutStore.getState();
+  if (
+    live.sessionId !== attempt.sessionId ||
+    activeWorkoutRunKey(live) !== attempt.runKey ||
+    !Array.isArray(live.pendingAutosaveAttempts)
+  ) {
+    return;
+  }
+  const next = appendBoundedAttempt(
+    live.pendingAutosaveAttempts,
+    attempt,
+    attempt.sessionId,
+    attempt.runKey,
+    attempt.baseRevision
+  );
+  useActiveWorkoutStore.setState({ pendingAutosaveAttempts: next });
+}
+
+function dropPersistedPendingAttempt(
+  sessionId: string,
+  runKey: ActiveWorkoutRunKey,
+  attemptId: string | null
+): void {
+  if (!attemptId) return;
+  const live = useActiveWorkoutStore.getState();
+  if (
+    live.sessionId !== sessionId ||
+    activeWorkoutRunKey(live) !== runKey ||
+    !Array.isArray(live.pendingAutosaveAttempts) ||
+    live.pendingAutosaveAttempts.length === 0
+  ) {
+    return;
+  }
+  const filtered = live.pendingAutosaveAttempts.filter(
+    (attempt) => attempt.attemptId !== attemptId
+  );
+  if (filtered.length !== live.pendingAutosaveAttempts.length) {
+    useActiveWorkoutStore.setState({ pendingAutosaveAttempts: filtered });
+  }
+}
+
+function getMatchingUnacknowledgedAttempts(
+  sessionId: string,
+  runKey: ActiveWorkoutRunKey,
+  baseRev: number
+): UnacknowledgedAutosaveAttempt[] {
+  const seenAttemptIds = new Set<string>();
+  const combined: UnacknowledgedAutosaveAttempt[] = [];
+  const pushIfMatch = (attempt: UnacknowledgedAutosaveAttempt): void => {
+    if (
+      attempt.sessionId !== sessionId ||
+      attempt.runKey !== runKey ||
+      attempt.baseRevision !== baseRev
+    ) {
+      return;
+    }
+    if (attempt.attemptId) {
+      if (seenAttemptIds.has(attempt.attemptId)) return;
+      seenAttemptIds.add(attempt.attemptId);
+    }
+    combined.push(attempt);
+  };
+  for (const attempt of unacknowledgedAutosaves) {
+    pushIfMatch(attempt);
+  }
+  const persisted = useActiveWorkoutStore.getState().pendingAutosaveAttempts;
+  if (Array.isArray(persisted)) {
+    for (const attempt of persisted) {
+      pushIfMatch(attempt);
+    }
+  }
+  return combined;
 }
 
 interface WatchSaveConflictState {
@@ -271,18 +387,20 @@ function serverSessionStrictlyMatchesAttempt(
   });
 }
 
-function buildVerifiedServerSetIdMap(
+function buildVerifiedServerSetIdMapFromSent(
   serverCopy: PresetSessionResponse,
-  matchedAttempt: UnacknowledgedAutosaveAttempt
+  sentEntryIds: readonly string[],
+  sentSetIds: readonly (readonly string[])[]
 ): Map<string, number> {
   const map = new Map<string, number>();
-  for (let i = 0; i < matchedAttempt.sentEntryIds.length; i += 1) {
-    const entryId = matchedAttempt.sentEntryIds[i]!;
-    const sentSetIdsForEntry = matchedAttempt.sentSetIds[i];
+  for (let i = 0; i < sentEntryIds.length; i += 1) {
+    const entryId = sentEntryIds[i]!;
+    const sentSetIdsForEntry = sentSetIds[i];
     const serverExercise = serverCopy.exercises[i];
     if (
       !sentSetIdsForEntry ||
       !serverExercise ||
+      String(serverExercise.id) !== String(entryId) ||
       serverExercise.sets.length !== sentSetIdsForEntry.length
     ) {
       continue;
@@ -303,6 +421,35 @@ function buildVerifiedServerSetIdMap(
     }
   }
   return map;
+}
+
+function buildVerifiedServerSetIdMap(
+  serverCopy: PresetSessionResponse,
+  matchedAttempt: UnacknowledgedAutosaveAttempt
+): Map<string, number> {
+  return buildVerifiedServerSetIdMapFromSent(
+    serverCopy,
+    matchedAttempt.sentEntryIds,
+    matchedAttempt.sentSetIds
+  );
+}
+
+function collectSwappedEntryIds(
+  localSession: PresetSessionResponse | null | undefined,
+  serverSession: PresetSessionResponse
+): Set<string> {
+  const swapped = new Set<string>();
+  if (!localSession) return swapped;
+  const serverExerciseById = new Map(
+    serverSession.exercises.map((ex) => [String(ex.id), ex.exercise_id])
+  );
+  for (const localEx of localSession.exercises) {
+    const serverExerciseId = serverExerciseById.get(String(localEx.id));
+    if (serverExerciseId != null && localEx.exercise_id !== serverExerciseId) {
+      swapped.add(String(localEx.id));
+    }
+  }
+  return swapped;
 }
 
 function applyVerifiedServerSetIds(
@@ -429,6 +576,16 @@ export function recordWatchSaveConflict(
   baseRevision: number
 ): void {
   watchSaveConflict = { sessionId, runKey, baseRevision };
+  const live = useActiveWorkoutStore.getState();
+  if (
+    live.sessionId === sessionId &&
+    activeWorkoutRunKey(live) === runKey &&
+    live.watchSaveConflictBaseRevision !== baseRevision
+  ) {
+    useActiveWorkoutStore.setState({
+      watchSaveConflictBaseRevision: baseRevision,
+    });
+  }
 }
 
 /**
@@ -442,6 +599,18 @@ export function clearWatchSaveConflictState(sessionId: string): void {
   unacknowledgedAutosaves = unacknowledgedAutosaves.filter(
     (attempt) => attempt.sessionId !== sessionId
   );
+  const live = useActiveWorkoutStore.getState();
+  if (
+    live.sessionId === sessionId &&
+    ((Array.isArray(live.pendingAutosaveAttempts) &&
+      live.pendingAutosaveAttempts.length > 0) ||
+      live.watchSaveConflictBaseRevision != null)
+  ) {
+    useActiveWorkoutStore.setState({
+      pendingAutosaveAttempts: [],
+      watchSaveConflictBaseRevision: null,
+    });
+  }
 }
 
 /**
@@ -517,6 +686,7 @@ async function saveNow(
         : null;
   let attemptedUpdateBody: UpdatePresetSessionRequest | null = null;
   let putMayHaveCommitted = false;
+  let inFlightPersistedAttemptId: string | null = null;
   try {
     if (state.pendingCreate != null) {
       // The server does not have this session yet: create it, carrying the
@@ -559,6 +729,37 @@ async function saveNow(
     } else {
       // First save after a stretch without the server: present the revision
       // last seen, so a change made elsewhere meanwhile is noticed.
+      const initialBaseRev = Number(state.offlineBaseRevision);
+      const initialAttemptId = nextAutosaveAttemptId();
+      persistPendingGuardedAttempt({
+        attemptId: initialAttemptId,
+        sessionId,
+        runKey,
+        baseRevision: initialBaseRev,
+        body: updateBody,
+        sentEntryIds,
+        sentSetIds,
+        priorMeta: { ...priorMeta },
+      });
+      if (typeof persistActiveWorkoutStoreNow === 'function') {
+        const persisted = await persistActiveWorkoutStoreNow();
+        if (!persisted) {
+          dropPersistedPendingAttempt(sessionId, runKey, initialAttemptId);
+          addLog(
+            'Active workout autosave aborted: failed to persist guarded PUT recovery evidence',
+            'WARNING'
+          );
+          return 'failed';
+        }
+      }
+      const postPersistState = useActiveWorkoutStore.getState();
+      if (
+        postPersistState.sessionId !== sessionId ||
+        activeWorkoutRunKey(postPersistState) !== runKey
+      ) {
+        return 'clean';
+      }
+      inFlightPersistedAttemptId = initialAttemptId;
       try {
         putMayHaveCommitted = true;
         result = await updateWorkout(sessionId, {
@@ -568,17 +769,23 @@ async function saveNow(
         putMayHaveCommitted = false;
       } catch (error) {
         if (!(error instanceof ApiError) || error.statusCode !== 409) {
+          if (!serverMayBeDown(error)) {
+            dropPersistedPendingAttempt(sessionId, runKey, initialAttemptId);
+            inFlightPersistedAttemptId = null;
+          }
           throw error;
         }
         // The guarded PUT was definitively rejected with 409 and did not commit;
-        // never record it as an unacknowledged commit if `getWorkout` fails.
+        // remove ONLY this just-rejected attempt before checking prior lost-
+        // response evidence, and never record it if `getWorkout` fails.
         putMayHaveCommitted = false;
+        dropPersistedPendingAttempt(sessionId, runKey, initialAttemptId);
+        inFlightPersistedAttemptId = null;
         const baseRev = Number(state.offlineBaseRevision);
-        const matchingAttempts = unacknowledgedAutosaves.filter(
-          (attempt) =>
-            attempt.sessionId === sessionId &&
-            attempt.runKey === runKey &&
-            attempt.baseRevision === baseRev
+        const matchingAttempts = getMatchingUnacknowledgedAttempts(
+          sessionId,
+          runKey,
+          baseRev
         );
         if (matchingAttempts.length === 0) {
           // No lost-response autosave evidence for this base revision: changed
@@ -586,11 +793,19 @@ async function saveNow(
           throw error;
         }
         const serverCopy = await getWorkout(sessionId);
+        const conflictCheckState = useActiveWorkoutStore.getState();
+        const persistedConflictBaseRev =
+          conflictCheckState.sessionId === sessionId &&
+          activeWorkoutRunKey(conflictCheckState) === runKey
+            ? conflictCheckState.watchSaveConflictBaseRevision
+            : null;
         const hasWatchConflict =
-          watchSaveConflict != null &&
-          watchSaveConflict.sessionId === sessionId &&
-          watchSaveConflict.runKey === runKey &&
-          watchSaveConflict.baseRevision === baseRev;
+          (watchSaveConflict != null &&
+            watchSaveConflict.sessionId === sessionId &&
+            watchSaveConflict.runKey === runKey &&
+            watchSaveConflict.baseRevision === baseRev) ||
+          (persistedConflictBaseRev != null &&
+            Number(persistedConflictBaseRev) === baseRev);
         const serverRev =
           serverCopy.revision != null ? Number(serverCopy.revision) : null;
         if (
@@ -636,9 +851,10 @@ async function saveNow(
                 attempt.baseRevision === baseRev
               )
           );
-          if (hasWatchConflict && watchSaveConflict != null) {
+          if (hasWatchConflict) {
             watchSaveConflict = {
-              ...watchSaveConflict,
+              sessionId,
+              runKey,
               baseRevision: serverRev,
             };
           }
@@ -649,14 +865,33 @@ async function saveNow(
           activeWorkoutRunKey(preRetryState) === runKey
         ) {
           if (typeof preRetryState.adoptVerifiedServerSetIds === 'function') {
+            const recoverySwappedEntryIds =
+              verifiedSetIdMap.size > 0
+                ? collectSwappedEntryIds(preRetryState.session, serverCopy)
+                : undefined;
             preRetryState.adoptVerifiedServerSetIds(
               sessionId,
               runKey,
               verifiedSetIdMap,
-              serverRev ?? undefined
+              {
+                nextOfflineBaseRevision: serverRev ?? undefined,
+                ...(hasWatchConflict && serverRev != null
+                  ? { nextWatchSaveConflictBaseRevision: serverRev }
+                  : {}),
+                clearPendingAutosaveAttempts: serverRev != null,
+                ...(recoverySwappedEntryIds && recoverySwappedEntryIds.size > 0
+                  ? { swappedEntryIds: recoverySwappedEntryIds }
+                  : {}),
+              }
             );
           } else if (serverRev != null) {
-            useActiveWorkoutStore.setState({ offlineBaseRevision: serverRev });
+            useActiveWorkoutStore.setState({
+              offlineBaseRevision: serverRev,
+              ...(hasWatchConflict
+                ? { watchSaveConflictBaseRevision: serverRev }
+                : {}),
+              pendingAutosaveAttempts: [],
+            });
           }
         }
         if (verifiedSetIdMap.size > 0) {
@@ -677,6 +912,38 @@ async function saveNow(
           verifiedSetIdMap
         );
         attemptedUpdateBody = retryBody;
+        if (serverRev != null) {
+          const retryAttemptId = nextAutosaveAttemptId();
+          persistPendingGuardedAttempt({
+            attemptId: retryAttemptId,
+            sessionId,
+            runKey,
+            baseRevision: serverRev,
+            body: retryBody,
+            sentEntryIds,
+            sentSetIds,
+            priorMeta: { ...priorMeta },
+          });
+          if (typeof persistActiveWorkoutStoreNow === 'function') {
+            const persisted = await persistActiveWorkoutStoreNow();
+            if (!persisted) {
+              dropPersistedPendingAttempt(sessionId, runKey, retryAttemptId);
+              addLog(
+                'Active workout autosave retry aborted: failed to persist guarded PUT recovery evidence',
+                'WARNING'
+              );
+              return 'failed';
+            }
+          }
+          const postRetryPersistState = useActiveWorkoutStore.getState();
+          if (
+            postRetryPersistState.sessionId !== sessionId ||
+            activeWorkoutRunKey(postRetryPersistState) !== runKey
+          ) {
+            return 'clean';
+          }
+          inFlightPersistedAttemptId = retryAttemptId;
+        }
         // The retry still presents the revision just read, so a save from
         // another device that lands before it is refused again and kept for
         // the person to decide.
@@ -690,6 +957,7 @@ async function saveNow(
     }
     unacknowledgedAutosaves = [];
     watchSaveConflict = null;
+    inFlightPersistedAttemptId = null;
     let adopted = false;
     if (holdAdoption?.() === true) {
       heldResponse = {
@@ -722,31 +990,80 @@ async function saveNow(
     ) {
       const hasPendingPostStampFinish =
         hasMatchingPendingPostStampFinish(postApplyState);
-      if (
+      const keepGuardPinned =
         hasPendingPostStampFinish &&
-        (!adopted || postApplyState.hasUnsavedChanges)
+        (!adopted || postApplyState.hasUnsavedChanges);
+      const hasGuardedRecoveryState =
+        postApplyState.offlineBaseRevision != null ||
+        (Array.isArray(postApplyState.pendingAutosaveAttempts) &&
+          postApplyState.pendingAutosaveAttempts.length > 0);
+      const mustAdoptReturnedSetIdsAtomically =
+        keepGuardPinned || hasGuardedRecoveryState;
+      const returnedSetIdMap = mustAdoptReturnedSetIdsAtomically
+        ? buildVerifiedServerSetIdMapFromSent(result, sentEntryIds, sentSetIds)
+        : new Map<string, number>();
+      const swappedEntryIds =
+        returnedSetIdMap.size > 0
+          ? collectSwappedEntryIds(postApplyState.session, result)
+          : undefined;
+      if (
+        !adopted &&
+        heldResponse != null &&
+        returnedSetIdMap.size > 0 &&
+        heldResponse.sessionId === sessionId &&
+        heldResponse.runKey === runKey
       ) {
-        // Keep the revision guard pinned at the server's committed revision
-        // while deferred post-stamp edits remain dirty or held, so a follow-up
-        // autosave cannot overwrite a remote change and clear the workout.
-        const rawResultRev =
-          result.revision != null ? Number(result.revision) : undefined;
-        const validResultRev =
-          rawResultRev != null &&
-          Number.isInteger(rawResultRev) &&
-          rawResultRev > 0
-            ? rawResultRev
-            : undefined;
-        if (
-          validResultRev != null &&
-          postApplyState.offlineBaseRevision !== validResultRev
-        ) {
-          useActiveWorkoutStore.setState({
-            offlineBaseRevision: validResultRev,
-          });
-        }
-      } else if (postApplyState.offlineBaseRevision != null) {
-        useActiveWorkoutStore.setState({ offlineBaseRevision: null });
+        heldResponse = {
+          ...heldResponse,
+          sentSetIds: heldResponse.sentSetIds.map((ids, exIndex) => {
+            const entryId = heldResponse!.sentEntryIds[exIndex]!;
+            return ids.map((id) => {
+              const mapped = returnedSetIdMap.get(`${entryId}:${id}`);
+              return mapped != null ? String(mapped) : id;
+            });
+          }),
+        };
+      }
+      const rawResultRev =
+        result.revision != null ? Number(result.revision) : undefined;
+      const validResultRev =
+        rawResultRev != null &&
+        Number.isInteger(rawResultRev) &&
+        rawResultRev > 0
+          ? rawResultRev
+          : undefined;
+      const nextOfflineBaseRevision = keepGuardPinned
+        ? validResultRev
+        : postApplyState.offlineBaseRevision != null
+          ? null
+          : undefined;
+      if (typeof postApplyState.adoptVerifiedServerSetIds === 'function') {
+        postApplyState.adoptVerifiedServerSetIds(
+          sessionId,
+          runKey,
+          returnedSetIdMap,
+          {
+            nextOfflineBaseRevision,
+            nextWatchSaveConflictBaseRevision: null,
+            clearPendingAutosaveAttempts: true,
+            ...(swappedEntryIds && swappedEntryIds.size > 0
+              ? { swappedEntryIds }
+              : {}),
+          }
+        );
+      } else if (
+        nextOfflineBaseRevision !== undefined ||
+        postApplyState.watchSaveConflictBaseRevision != null ||
+        (Array.isArray(postApplyState.pendingAutosaveAttempts) &&
+          postApplyState.pendingAutosaveAttempts.length > 0)
+      ) {
+        useActiveWorkoutStore.setState({
+          ...(nextOfflineBaseRevision !== undefined
+            ? { offlineBaseRevision: nextOfflineBaseRevision }
+            : {}),
+          watchSaveConflictBaseRevision: null,
+          pendingAutosaveAttempts: [],
+        });
       }
     }
     syncExerciseSessionInCache(queryClient, result);
@@ -770,6 +1087,13 @@ async function saveNow(
     // Losing the server while changing a session it already has: remember
     // the revision last seen, to be presented once it is back.
     lastFailureWasServerAway = serverMayBeDown(error);
+    if (!serverMayBeDown(error)) {
+      dropPersistedPendingAttempt(
+        sessionId,
+        runKey,
+        inFlightPersistedAttemptId
+      );
+    }
     if (
       serverMayBeDown(error) &&
       putMayHaveCommitted &&
@@ -777,6 +1101,7 @@ async function saveNow(
     ) {
       const current = useActiveWorkoutStore.getState();
       let effectiveBaseRev = sentBaseRevision;
+      let shouldPinOfflineBaseRev = false;
       if (
         current.sessionId === sessionId &&
         activeWorkoutRunKey(current) === runKey &&
@@ -785,9 +1110,7 @@ async function saveNow(
         current.session?.revision != null
       ) {
         effectiveBaseRev = Number(current.session.revision);
-        useActiveWorkoutStore.setState({
-          offlineBaseRevision: current.session.revision,
-        });
+        shouldPinOfflineBaseRev = true;
       } else if (
         current.sessionId === sessionId &&
         activeWorkoutRunKey(current) === runKey &&
@@ -795,29 +1118,51 @@ async function saveNow(
       ) {
         effectiveBaseRev = Number(current.offlineBaseRevision);
       }
+      const attemptId = inFlightPersistedAttemptId ?? nextAutosaveAttemptId();
       const nextAttempt: UnacknowledgedAutosaveAttempt = {
+        attemptId,
         sessionId,
         runKey,
         baseRevision: effectiveBaseRev,
         body: attemptedUpdateBody,
         sentEntryIds,
         sentSetIds,
-        priorMeta,
+        priorMeta: { ...priorMeta },
       };
-      const sameRun = unacknowledgedAutosaves.filter(
-        (attempt) =>
-          attempt.sessionId === sessionId &&
-          attempt.runKey === runKey &&
-          attempt.baseRevision === effectiveBaseRev
+      unacknowledgedAutosaves = appendBoundedAttempt(
+        unacknowledgedAutosaves,
+        nextAttempt,
+        sessionId,
+        runKey,
+        effectiveBaseRev
       );
-      if (sameRun.length >= MAX_UNACKNOWLEDGED_ATTEMPTS) {
-        unacknowledgedAutosaves = [
-          sameRun[0]!,
-          ...sameRun.slice(-(MAX_UNACKNOWLEDGED_ATTEMPTS - 2)),
-          nextAttempt,
-        ];
-      } else {
-        unacknowledgedAutosaves = [...sameRun, nextAttempt];
+      if (
+        current.sessionId === sessionId &&
+        activeWorkoutRunKey(current) === runKey
+      ) {
+        const persistedNext =
+          effectiveBaseRev != null &&
+          Array.isArray(current.pendingAutosaveAttempts)
+            ? appendBoundedAttempt(
+                current.pendingAutosaveAttempts.filter(
+                  (a) => a.attemptId !== attemptId
+                ),
+                { ...nextAttempt, baseRevision: effectiveBaseRev },
+                sessionId,
+                runKey,
+                effectiveBaseRev
+              )
+            : undefined;
+        if (shouldPinOfflineBaseRev || persistedNext != null) {
+          useActiveWorkoutStore.setState({
+            ...(shouldPinOfflineBaseRev && current.session?.revision != null
+              ? { offlineBaseRevision: current.session.revision }
+              : {}),
+            ...(persistedNext != null
+              ? { pendingAutosaveAttempts: persistedNext }
+              : {}),
+          });
+        }
       }
     }
     const errorMessage = error instanceof Error ? error.message : String(error);

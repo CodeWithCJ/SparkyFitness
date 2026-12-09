@@ -253,4 +253,123 @@ describe('useFocusHold', () => {
     });
     expect(onFinish).not.toHaveBeenCalled();
   });
+
+  it('preserves countdown cues and auto-log when recovery remaps an active hold set ID', () => {
+    useAppPreferencesStore.setState({
+      watchHoldCountdown: false,
+      focusHoldAtZero: 'log',
+    });
+    const session = makeSession(10);
+    session.exercises[0]!.sets[0]!.id = -1;
+    const onFinish = jest.fn();
+    let activeSetId = '-1';
+    const { result, rerender } = renderHook(() =>
+      useFocusHold({
+        session,
+        activeSetId,
+        enabled: true,
+        onFinish,
+      })
+    );
+
+    act(() => result.current.start());
+    expect(result.current.phase).toBe('running');
+    const startedAt = useActiveWorkoutStore.getState().setTimerStartedAt['-1'];
+    expect(startedAt).toBeDefined();
+
+    // Advance halfway through the hold, then remap temporary set -1 -> server ID 301.
+    act(() => {
+      jest.advanceTimersByTime(5_000);
+    });
+    const remappedSession = makeSession(10);
+    remappedSession.exercises[0]!.sets[0]!.id = 301;
+    session.exercises = remappedSession.exercises;
+    activeSetId = '301';
+    act(() => {
+      useActiveWorkoutStore.setState({
+        setRenderKeys: { '301': '-1' },
+        setTimerStartedAt: { '301': startedAt! },
+      });
+    });
+    rerender({});
+    expect(result.current.phase).toBe('running');
+    expect(result.current.setId).toBe('301');
+
+    // Remaining 5 seconds elapse -> cues and auto-logs under server ID 301.
+    act(() => {
+      jest.advanceTimersByTime(5_000);
+    });
+    expect(playIntervalCue).toHaveBeenCalledWith('finish');
+    expect(onFinish).toHaveBeenCalledWith('301');
+  });
+
+  it('plays the finish cue strictly once in keep-counting mode across unrelated session edits and post-zero ID adoption', () => {
+    useAppPreferencesStore.setState({
+      watchHoldCountdown: false,
+      focusHoldAtZero: 'keep',
+    });
+    let session = makeSession(10);
+    session.exercises[0]!.sets[0]!.id = -1;
+    const onFinish = jest.fn();
+    let activeSetId = '-1';
+    const { result, rerender } = renderHook(() =>
+      useFocusHold({
+        session,
+        activeSetId,
+        enabled: true,
+        onFinish,
+      })
+    );
+
+    act(() => result.current.start());
+    const startedAt = useActiveWorkoutStore.getState().setTimerStartedAt['-1']!;
+
+    // Reach zero -> finish cue plays once, hold keeps counting up.
+    act(() => {
+      jest.advanceTimersByTime(10_000);
+    });
+    const finishCallsAtZero = (playIntervalCue as jest.Mock).mock.calls.filter(
+      ([cue]) => cue === 'finish'
+    ).length;
+    expect(finishCallsAtZero).toBe(1);
+    expect(onFinish).not.toHaveBeenCalled();
+
+    // Unrelated session mutation at 12s must NOT re-play the finish cue.
+    act(() => {
+      jest.advanceTimersByTime(2_000);
+    });
+    session = { ...session, name: 'Updated Session Name' };
+    rerender({});
+    act(() => {
+      jest.advanceTimersByTime(1_000);
+    });
+    expect(
+      (playIntervalCue as jest.Mock).mock.calls.filter(
+        ([cue]) => cue === 'finish'
+      ).length
+    ).toBe(1);
+
+    // Post-zero recovery remapping -1 -> 301 at 13s must NOT re-play finish cue,
+    // and must still auto-cap at 2 * targetSec (20s) under ID 301.
+    const remapped = makeSession(10);
+    remapped.exercises[0]!.sets[0]!.id = 301;
+    session = remapped;
+    activeSetId = '301';
+    act(() => {
+      useActiveWorkoutStore.setState({
+        setRenderKeys: { '301': '-1' },
+        setTimerStartedAt: { '301': startedAt },
+      });
+    });
+    rerender({});
+    act(() => {
+      jest.advanceTimersByTime(7_000);
+    });
+    expect(
+      (playIntervalCue as jest.Mock).mock.calls.filter(
+        ([cue]) => cue === 'finish'
+      ).length
+    ).toBe(1);
+    expect(onFinish).toHaveBeenCalledWith('301');
+  });
 });

@@ -6,7 +6,7 @@ import {
   KeyboardController,
   KeyboardEvents,
 } from 'react-native-keyboard-controller';
-import type { PresetSessionResponse } from '@workspace/shared';
+import type { Exercise, PresetSessionResponse } from '@workspace/shared';
 import {
   AUTOSAVE_DEBOUNCE_MS,
   flushActiveWorkoutBeforeClear,
@@ -18,6 +18,7 @@ import {
 import {
   __resetActiveWorkoutStoreForTests,
   persistActiveWorkoutStoreNow,
+  resolveLiveSetId,
   useActiveWorkoutStore,
 } from '../../src/stores/activeWorkoutStore';
 import {
@@ -1819,6 +1820,18 @@ describe('useActiveWorkoutAutosave', () => {
         getStore().updateSetField('-2', { reps: 8, weight: 70 });
       });
 
+      // Capture every AsyncStorage snapshot written during recovery so we prove
+      // the very first snapshot carrying offlineBaseRevision: 9 already includes 301.
+      const setItemMock = AsyncStorage.setItem as jest.Mock;
+      const previousSetItem = setItemMock.getMockImplementation();
+      const writtenSnapshots: string[] = [];
+      setItemMock.mockImplementation(async (key: string, value: string) => {
+        if (key === '@SparkyFitness/active-workout') {
+          writtenSnapshots.push(value);
+        }
+        return previousSetItem?.(key, value);
+      });
+
       // Recovery verifies rev 9, adopts verified set ID 301 atomically with
       // offlineBaseRevision=9, and the immediate retry fails without committing.
       mockUpdateWorkout
@@ -1826,16 +1839,29 @@ describe('useActiveWorkoutAutosave', () => {
         .mockRejectedValueOnce(new TypeError('Network request failed'));
       mockGetWorkout.mockResolvedValueOnce(serverRev9WithSet301);
 
-      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
-        'failed'
-      );
-      expect(getStore().offlineBaseRevision).toBe(9);
-      expect(getStore().session!.exercises[0]!.sets.map((s) => s.id)).toEqual([
-        101, 102, 301, -2,
-      ]);
+      try {
+        await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+          'failed'
+        );
+        expect(getStore().offlineBaseRevision).toBe(9);
+        expect(getStore().session!.exercises[0]!.sets.map((s) => s.id)).toEqual(
+          [101, 102, 301, -2]
+        );
+
+        await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+        const firstRev9Snapshot = writtenSnapshots.find((snap) =>
+          snap.includes('"offlineBaseRevision":9')
+        );
+        expect(firstRev9Snapshot).toBeDefined();
+        expect(firstRev9Snapshot).toContain('"id":301');
+        expect(firstRev9Snapshot).toContain('"id":-2');
+      } finally {
+        if (previousSetItem) {
+          setItemMock.mockImplementation(previousSetItem);
+        }
+      }
 
       // Simulate an app restart from persisted AsyncStorage before the next autosave.
-      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
       const savedSnapshot = await AsyncStorage.getItem(
         '@SparkyFitness/active-workout'
       );
@@ -1941,6 +1967,498 @@ describe('useActiveWorkoutAutosave', () => {
       );
       expect(mockUpdateWorkout).toHaveBeenCalledTimes(callsBefore + 1);
       expect(getStore().offlineBaseRevision).toBe(9);
+    });
+
+    it('persists guarded PUT write evidence before sending so deferred post-stamp edits recover after an app restart', async () => {
+      const stampIso = '2026-12-09T09:25:00.000Z';
+      act(() => {
+        getStore().startWorkout({
+          ...makeSession(),
+          revision: 9,
+          finished_at: stampIso,
+        });
+        getStore().updateSetField('101', { weight: 85 });
+      });
+      const liveRunId = getStore().runId;
+      const liveStartedAt = getStore().startedAt;
+      useActiveWorkoutStore.setState({
+        offlineBaseRevision: 9,
+        pendingWatchPostStampFinish: {
+          sessionId: 'session-1',
+          runId: liveRunId,
+          startedAt: liveStartedAt,
+          finishedAt: stampIso,
+        },
+      });
+
+      // Guarded PUT commits rev 10 on the server, then loses its response.
+      // Check that write evidence was persisted to AsyncStorage BEFORE updateWorkout even rejected.
+      let persistedBeforePut: string | null = null;
+      mockUpdateWorkout.mockImplementationOnce(async () => {
+        persistedBeforePut = await AsyncStorage.getItem(
+          '@SparkyFitness/active-workout'
+        );
+        throw new TypeError('Network request failed');
+      });
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(persistedBeforePut).toContain('"pendingAutosaveAttempts"');
+      expect(persistedBeforePut).toContain('"baseRevision":9');
+
+      // Simulate a full app restart: wipe in-memory store & unacknowledgedAutosaves, then rehydrate from disk.
+      const snapshotBeforeRestart = persistedBeforePut!;
+      await act(async () => {
+        getStore().clearWorkout();
+        await AsyncStorage.setItem(
+          '@SparkyFitness/active-workout',
+          snapshotBeforeRestart
+        );
+        await useActiveWorkoutStore.persist.rehydrate();
+      });
+      expect(getStore().offlineBaseRevision).toBe(9);
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(1);
+
+      const committedRev10: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 10,
+        finished_at: stampIso,
+      };
+      const savedRev11: PresetSessionResponse = {
+        ...committedRev10,
+        revision: 11,
+      };
+
+      // After restart, next guarded PUT hits 409 on rev 9 -> recovers using persisted write evidence and retries at rev 10.
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('conflict', 409))
+        .mockResolvedValueOnce(savedRev11);
+      mockGetWorkout.mockResolvedValueOnce(committedRev10);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout.mock.calls.at(-1)![1]).toMatchObject({
+        revision: 10,
+      });
+      expect(getStore().pendingAutosaveAttempts).toEqual([]);
+    });
+
+    it('atomically persists returned server set IDs alongside advanced offlineBaseRevision while editor adoption is held', async () => {
+      const stampIso = '2026-12-09T09:25:00.000Z';
+      act(() => {
+        getStore().startWorkout({
+          ...makeSession(),
+          revision: 9,
+          finished_at: stampIso,
+        });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { reps: 10, weight: 75 });
+      });
+      const liveRunId = getStore().runId;
+      const liveStartedAt = getStore().startedAt;
+      useActiveWorkoutStore.setState({
+        offlineBaseRevision: 9,
+        pendingWatchPostStampFinish: {
+          sessionId: 'session-1',
+          runId: liveRunId,
+          startedAt: liveStartedAt,
+          finishedAt: stampIso,
+        },
+      });
+
+      const setItemMock = AsyncStorage.setItem as jest.Mock;
+      const previousSetItem = setItemMock.getMockImplementation();
+      const writtenSnapshots: string[] = [];
+      setItemMock.mockImplementation(async (key: string, value: string) => {
+        if (key === '@SparkyFitness/active-workout') {
+          writtenSnapshots.push(value);
+        }
+        return previousSetItem?.(key, value);
+      });
+
+      // Server returns rev 10 with new set ID 302 AND a different server weight (999)
+      // so we can confirm server value adoption stayed deferred while ID 302 was adopted atomically.
+      const serverRev10WithSet302: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 10,
+        finished_at: stampIso,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) =>
+            s.id === -1 ? { ...s, id: 302, weight: 999 } : s
+          ),
+        })),
+      };
+
+      const currentStateDescriptor = Object.getOwnPropertyDescriptor(
+        AppState,
+        'currentState'
+      );
+      Object.defineProperty(AppState, 'currentState', {
+        get: () => 'active',
+        configurable: true,
+      });
+      mockKeyboardVisible.mockReturnValue(false);
+
+      const { rerender, unmount } = renderHook(
+        ({ editing }: { editing: boolean }) =>
+          useActiveWorkoutAutosave({ editing }),
+        {
+          initialProps: { editing: false },
+          wrapper: createQueryWrapper(queryClient),
+        }
+      );
+      try {
+        // Trigger debounced save, then focus an editor field before the PUT resolves so adoption is held.
+        let resolvePut!: (session: PresetSessionResponse) => void;
+        mockUpdateWorkout.mockImplementationOnce(
+          () =>
+            new Promise<PresetSessionResponse>((resolve) => {
+              resolvePut = resolve;
+            })
+        );
+        act(() => {
+          getStore().updateSetField('-1', { reps: 11 });
+        });
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(AUTOSAVE_DEBOUNCE_MS);
+        });
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        rerender({ editing: true });
+        await act(async () => {
+          resolvePut(serverRev10WithSet302);
+          await jest.advanceTimersByTimeAsync(0);
+        });
+        await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+
+        // First snapshot carrying offlineBaseRevision: 10 already contains server ID 302.
+        const firstRev10Snapshot = writtenSnapshots.find((snap) =>
+          snap.includes('"offlineBaseRevision":10')
+        );
+        expect(firstRev10Snapshot).toBeDefined();
+        expect(firstRev10Snapshot).toContain('"id":302');
+        expect(firstRev10Snapshot).not.toContain('"id":-1');
+
+        // Focused editor values stay deferred (local weight 75 preserved, not overwritten with 999).
+        const currentSet = getStore().session!.exercises[0]!.sets[2]!;
+        expect(currentSet.id).toBe(302);
+        expect(currentSet.weight).toBe(75);
+        expect(getStore().adoptedTempSetIds['-1']).toBe('302');
+
+        // Leaving edit mode adopts the held response cleanly.
+        rerender({ editing: false });
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(0);
+        });
+        expect(getStore().session!.exercises[0]!.sets[2]!.weight).toBe(999);
+      } finally {
+        unmount();
+        mockKeyboardVisible.mockReturnValue(true);
+        if (currentStateDescriptor != null) {
+          Object.defineProperty(
+            AppState,
+            'currentState',
+            currentStateDescriptor
+          );
+        }
+        if (previousSetItem) {
+          setItemMock.mockImplementation(previousSetItem);
+        }
+      }
+    });
+
+    it('aborts a guarded PUT without sending if recovery evidence persistence fails or workout ownership changes while waiting', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().updateSetField('101', { weight: 88 });
+        useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+      });
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+
+      const setItemMock = AsyncStorage.setItem as jest.Mock;
+      const previousSetItem = setItemMock.getMockImplementation();
+
+      // Case 1: AsyncStorage write fails -> abort without calling updateWorkout, drop unpersisted attempt.
+      setItemMock.mockImplementation(async (key: string, value: string) => {
+        if (key === '@SparkyFitness/active-workout') {
+          throw new Error('disk full');
+        }
+        return previousSetItem?.(key, value);
+      });
+      try {
+        await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+          'failed'
+        );
+        expect(mockUpdateWorkout).not.toHaveBeenCalled();
+        expect(getStore().pendingAutosaveAttempts).toEqual([]);
+        expect(getStore().hasUnsavedChanges).toBe(true);
+      } finally {
+        if (previousSetItem) {
+          setItemMock.mockImplementation(previousSetItem);
+        }
+      }
+
+      // Case 2: Workout is cleared & reopened while persistence is in flight -> abort stale PUT.
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      let releasePersist: (() => void) | undefined;
+      setItemMock.mockImplementation(async (key: string, value: string) => {
+        if (
+          key === '@SparkyFitness/active-workout' &&
+          value.includes('"pendingAutosaveAttempts"') &&
+          value.includes('"baseRevision":8') &&
+          releasePersist == null
+        ) {
+          await new Promise<void>((resolve) => {
+            releasePersist = resolve;
+          });
+        }
+        return previousSetItem?.(key, value);
+      });
+      try {
+        const pendingSave = saveActiveWorkoutSession(queryClient);
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(0);
+        });
+        expect(releasePersist).toBeDefined();
+        act(() => {
+          getStore().clearWorkout();
+          getStore().startWorkout({ ...makeSession(), revision: 20 });
+        });
+        releasePersist?.();
+        await expect(pendingSave).resolves.toBe('clean');
+        expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      } finally {
+        releasePersist?.();
+        if (previousSetItem) {
+          setItemMock.mockImplementation(previousSetItem);
+        }
+      }
+    });
+
+    it('preserves the watch-conflict single-step recovery restriction across app restarts', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().updateSetField('101', { weight: 82 });
+      });
+      const runKey = getStore().runId!;
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      recordWatchSaveConflict('session-1', runKey, 8);
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      const snapshot = await AsyncStorage.getItem(
+        '@SparkyFitness/active-workout'
+      );
+      expect(snapshot).toContain('"watchSaveConflictBaseRevision":8');
+
+      // Simulate restart: wipe in-memory conflict state, then rehydrate from AsyncStorage.
+      await act(async () => {
+        getStore().clearWorkout();
+        await AsyncStorage.setItem('@SparkyFitness/active-workout', snapshot!);
+        await useActiveWorkoutStore.persist.rehydrate();
+      });
+      expect(getStore().watchSaveConflictBaseRevision).toBe(8);
+
+      // Server copy at rev 11 (not baseRev + 1) matches payload values, but must be rejected as conflict.
+      const multiStepRev11: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 11,
+      };
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockResolvedValueOnce(multiStepRev11);
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(getStore().offlineBaseRevision).toBe(8);
+    });
+
+    it('atomically persists returned server set IDs for ordinary guarded saves while editor adoption is held', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { reps: 10, weight: 75 });
+        useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+      });
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+
+      const serverRev9WithSet301: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 9,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) =>
+            s.id === -1 ? { ...s, id: 301, weight: 888 } : s
+          ),
+        })),
+      };
+
+      const setItemMock = AsyncStorage.setItem as jest.Mock;
+      const previousSetItem = setItemMock.getMockImplementation();
+      const writtenSnapshots: string[] = [];
+      setItemMock.mockImplementation(async (key: string, value: string) => {
+        if (key === '@SparkyFitness/active-workout') {
+          writtenSnapshots.push(value);
+        }
+        return previousSetItem?.(key, value);
+      });
+
+      try {
+        mockUpdateWorkout.mockResolvedValueOnce(serverRev9WithSet301);
+        await expect(
+          saveActiveWorkoutSession(queryClient, { holdAdoption: () => true })
+        ).resolves.toBe('saved');
+        await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+
+        // Guard cleared atomically WITH set ID 301 persisted (never clearing guard while -1 remains).
+        const firstClearedGuardSnapshot = writtenSnapshots.find((snap) =>
+          snap.includes('"offlineBaseRevision":null')
+        );
+        expect(firstClearedGuardSnapshot).toBeDefined();
+        expect(firstClearedGuardSnapshot).toContain('"id":301');
+        expect(firstClearedGuardSnapshot).not.toContain('"id":-1');
+        expect(getStore().session!.exercises[0]!.sets[2]!.id).toBe(301);
+        expect(getStore().session!.exercises[0]!.sets[2]!.weight).toBe(75);
+        expect(getStore().pendingAutosaveAttempts).toEqual([]);
+      } finally {
+        if (previousSetItem) {
+          setItemMock.mockImplementation(previousSetItem);
+        }
+      }
+    });
+
+    it('adopts verified server IDs onto surviving temp sets before clearing guarded recovery when set-list shape changes mid-PUT', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { reps: 10, weight: 75 });
+        useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+      });
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+
+      const serverRev9WithSet301: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 9,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+        })),
+      };
+
+      let releasePut!: (s: PresetSessionResponse) => void;
+      mockUpdateWorkout.mockImplementationOnce(
+        () =>
+          new Promise<PresetSessionResponse>((resolve) => {
+            releasePut = resolve;
+          })
+      );
+
+      const setItemMock = AsyncStorage.setItem as jest.Mock;
+      const previousSetItem = setItemMock.getMockImplementation();
+      const writtenSnapshots: string[] = [];
+      setItemMock.mockImplementation(async (key: string, value: string) => {
+        if (key === '@SparkyFitness/active-workout') {
+          writtenSnapshots.push(value);
+        }
+        return previousSetItem?.(key, value);
+      });
+
+      try {
+        const savePromise = saveActiveWorkoutSession(queryClient);
+        for (let i = 0; i < 12; i += 1) await Promise.resolve();
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+
+        // Delete set 101 mid-PUT so applyServerSession skips grafting due to set-list shape change,
+        // while temp set -1 survives and must still receive server ID 301 atomically with guard clear.
+        act(() => {
+          getStore().deleteSet('101');
+        });
+        expect(getStore().session!.exercises[0]!.sets.map((s) => s.id)).toEqual(
+          [102, -1]
+        );
+
+        releasePut(serverRev9WithSet301);
+        await expect(savePromise).resolves.toBe('saved');
+        await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+
+        const firstClearedGuardSnapshot = writtenSnapshots.find((snap) =>
+          snap.includes('"offlineBaseRevision":null')
+        );
+        expect(firstClearedGuardSnapshot).toBeDefined();
+        expect(firstClearedGuardSnapshot).toContain('"id":301');
+        expect(firstClearedGuardSnapshot).not.toContain('"id":-1');
+        expect(getStore().session!.exercises[0]!.sets.map((s) => s.id)).toEqual(
+          [102, 301]
+        );
+        expect(getStore().offlineBaseRevision).toBeNull();
+        expect(getStore().pendingAutosaveAttempts).toEqual([]);
+      } finally {
+        if (previousSetItem) {
+          setItemMock.mockImplementation(previousSetItem);
+        }
+      }
+    });
+
+    it('does not restore a replaced exercise watch alias during 409 lost-response recovery', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { reps: 10, weight: 75 });
+        useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+      });
+
+      // Timed-out guarded PUT committed -1 -> 301 on the server under the old exercise_id.
+      const preSwapServerRev9: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 9,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+        })),
+      };
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+
+      // Before recovery runs, user swaps ex-uuid-1 to a different strength exercise (keeping -1).
+      act(() => {
+        getStore().replaceExercise('ex-uuid-1', {
+          id: 'ex-replacement',
+          name: 'Incline Press',
+          category: 'strength',
+        } as Exercise);
+      });
+
+      const swappedServerRev10: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 10,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+        })),
+      };
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('conflict', 409))
+        .mockResolvedValueOnce(swappedServerRev10);
+      mockGetWorkout.mockResolvedValueOnce(preSwapServerRev9);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(getStore().session!.exercises[0]!.exercise_id).toBe(
+        'ex-replacement'
+      );
+      expect(getStore().session!.exercises[0]!.sets[2]!.id).toBe(301);
+      expect(getStore().adoptedTempSetIds['-1']).toBeUndefined();
+      expect(getStore().setRenderKeys['301']).toBeUndefined();
+      expect(resolveLiveSetId(getStore(), '-1')).toBeNull();
     });
 
     it('compares normalized entry_time on conflicted autosave recovery', async () => {

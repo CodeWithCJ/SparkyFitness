@@ -21,6 +21,7 @@ import {
   consumeWorkoutDiscarded,
   hasMatchingPendingPostStampFinish,
   persistActiveWorkoutStoreNow,
+  resolveLiveSetId,
   useActiveWorkoutStore,
   type ActiveSetPatch,
   type ActiveWorkoutRunKey,
@@ -678,6 +679,11 @@ type DetachedStopConflict = {
 };
 
 const CONSUMED_STOP_CONFLICT_SETTLED_PREFIX = 'conflict:';
+const SETTLED_LIVE_STOP_PREFIX = 'stop-settled:';
+
+function settledLiveStopMarker(opId: string): string {
+  return `${SETTLED_LIVE_STOP_PREFIX}${opId}`;
+}
 
 function stopConflictId(
   conflict: Pick<DetachedStopConflict, 'opId' | 'detectedAt'>
@@ -1059,20 +1065,28 @@ function sameTimerRun(active: number, startedAt: number): boolean {
 
 function applyWatchSetTimerStart(payload: WatchSetTimerStartedPayload): void {
   const state = useActiveWorkoutStore.getState();
+  const resolvedSetId =
+    state.sessionId === payload.sessionId
+      ? state.session != null
+        ? resolveLiveSetId(state, payload.setId)
+        : (state.adoptedTempSetIds?.[payload.setId] ?? payload.setId)
+      : null;
   const now = Date.now();
   const reason =
     state.sessionId !== payload.sessionId
       ? 'another session'
-      : state.completedSetIds[payload.setId] != null
-        ? 'set already logged'
-        : !Number.isFinite(payload.startedAt)
-          ? 'bad start time'
-          : now - payload.startedAt > MAX_WATCH_TIMER_AGE_MS
-            ? 'too old'
-            : null;
-  if (reason != null) {
+      : resolvedSetId == null
+        ? 'unresolved set id'
+        : state.completedSetIds[resolvedSetId] != null
+          ? 'set already logged'
+          : !Number.isFinite(payload.startedAt)
+            ? 'bad start time'
+            : now - payload.startedAt > MAX_WATCH_TIMER_AGE_MS
+              ? 'too old'
+              : null;
+  if (reason != null || resolvedSetId == null) {
     addLog(
-      `Watch timer start ignored: ${reason} (set ${payload.setId})`,
+      `Watch timer start ignored: ${reason ?? 'unresolved set id'} (set ${payload.setId})`,
       'INFO'
     );
     return;
@@ -1086,29 +1100,48 @@ function applyWatchSetTimerStart(payload: WatchSetTimerStartedPayload): void {
   ) {
     return;
   }
-  const before = state.setTimerStartedAt[payload.setId];
+  const before = state.setTimerStartedAt[resolvedSetId];
   const stored = Math.min(payload.startedAt, now);
-  state.startSetTimer(payload.setId, stored);
+  state.startSetTimer(resolvedSetId, stored);
   const after =
-    useActiveWorkoutStore.getState().setTimerStartedAt[payload.setId];
+    useActiveWorkoutStore.getState().setTimerStartedAt[resolvedSetId];
+  const renderKey = state.setRenderKeys?.[resolvedSetId];
   if (before == null && after != null) {
     if (after !== payload.startedAt) {
-      clampedWatchTimerStart.set(payload.setId, {
+      if (renderKey != null && renderKey !== resolvedSetId) {
+        clampedWatchTimerStart.delete(renderKey);
+      }
+      clampedWatchTimerStart.set(resolvedSetId, {
         raw: payload.startedAt,
         stored: after,
       });
     } else {
-      clampedWatchTimerStart.delete(payload.setId);
+      clampedWatchTimerStart.delete(resolvedSetId);
+      if (renderKey != null) clampedWatchTimerStart.delete(renderKey);
     }
   }
-  addLog(`Watch started the timer for set ${payload.setId}`, 'DEBUG');
+  addLog(`Watch started the timer for set ${resolvedSetId}`, 'DEBUG');
 }
 
 /** The wearer stopped the stopwatch on the watch: stop the phone's too. */
 function applyWatchSetTimerStop(payload: WatchSetTimerStoppedPayload): void {
   const state = useActiveWorkoutStore.getState();
-  const active = state.setTimerStartedAt[payload.setId];
-  const clamped = clampedWatchTimerStart.get(payload.setId);
+  const resolvedSetId =
+    state.sessionId === payload.sessionId
+      ? state.session != null
+        ? resolveLiveSetId(state, payload.setId)
+        : (state.adoptedTempSetIds?.[payload.setId] ?? payload.setId)
+      : null;
+  const active =
+    resolvedSetId != null ? state.setTimerStartedAt[resolvedSetId] : undefined;
+  const renderKey =
+    resolvedSetId != null ? state.setRenderKeys?.[resolvedSetId] : undefined;
+  const clamped =
+    resolvedSetId != null
+      ? (clampedWatchTimerStart.get(resolvedSetId) ??
+        clampedWatchTimerStart.get(payload.setId) ??
+        (renderKey != null ? clampedWatchTimerStart.get(renderKey) : undefined))
+      : undefined;
   const sameRun =
     active != null &&
     Number.isFinite(payload.startedAt) &&
@@ -1118,7 +1151,8 @@ function applyWatchSetTimerStop(payload: WatchSetTimerStoppedPayload): void {
         sameTimerRun(clamped.raw, payload.startedAt)));
   if (
     state.sessionId !== payload.sessionId ||
-    state.completedSetIds[payload.setId] != null ||
+    resolvedSetId == null ||
+    state.completedSetIds[resolvedSetId] != null ||
     !Number.isFinite(payload.seconds) ||
     payload.seconds <= 0 ||
     !sameRun
@@ -1129,13 +1163,15 @@ function applyWatchSetTimerStop(payload: WatchSetTimerStoppedPayload): void {
     );
     return;
   }
+  clampedWatchTimerStart.delete(resolvedSetId);
   clampedWatchTimerStart.delete(payload.setId);
+  if (renderKey != null) clampedWatchTimerStart.delete(renderKey);
   // Drop the running phone timer, then keep the time the wrist measured.
-  state.clearSetTimer(payload.setId);
-  state.updateSetField(payload.setId, {
+  state.clearSetTimer(resolvedSetId);
+  state.updateSetField(resolvedSetId, {
     duration: Math.round(payload.seconds),
   });
-  addLog(`Watch stopped the timer for set ${payload.setId}`, 'DEBUG');
+  addLog(`Watch stopped the timer for set ${resolvedSetId}`, 'DEBUG');
 }
 
 export function useWatchWorkoutBridge(
@@ -1254,6 +1290,11 @@ export function useWatchWorkoutBridge(
   const pendingClearHandoffsRef = useRef<Map<string, PendingClearHandoff>>(
     new Map()
   );
+  // Tracks settled live stops (`clearHandoffKey(ownerId, sessionId, stopOpId)`)
+  // before attempting native acknowledgement so a failed-ack redelivery after
+  // resuming the same session retries ONLY native ack and never finishes the
+  // resumed run. Also durably persisted in `detachedSettledOpIdsRef`.
+  const settledLiveStopKeysRef = useRef<Set<string>>(new Set());
   // Durably persisted recoverable conflicts for confirmed watch finish retries
   // whose reviewed revision no longer matched the latest session state.
   const detachedStopConflictsRef = useRef<Map<string, DetachedStopConflict>>(
@@ -1502,6 +1543,11 @@ export function useWatchWorkoutBridge(
         ...(unpersistedQueueRemovalsRef.current.get(sessionId)?.keys() ?? []),
         ...(pendingNativeAcksRef.current.get(sessionId)?.keys() ?? []),
       ]);
+      for (const ackOpId of pendingNativeAcksRef.current
+        .get(sessionId)
+        ?.keys() ?? []) {
+        pinnedOpIds.add(settledLiveStopMarker(ackOpId));
+      }
       for (const pendingOp of pendingDetachedOpsRef.current.get(sessionId) ??
         []) {
         pinnedOpIds.add(pendingOp.opId);
@@ -1549,6 +1595,11 @@ export function useWatchWorkoutBridge(
 
   const isOpDurablySettled = useCallback(
     (op: DetachedQueuedOp): boolean => {
+      if (op.kind === 'stop') {
+        if (!isSessionProofPersisted(op.sessionId)) return false;
+        const settled = detachedSettledOpIdsRef.current.get(op.sessionId);
+        return settled?.has(settledLiveStopMarker(op.opId)) === true;
+      }
       if (op.kind !== 'complete' && op.kind !== 'uncomplete') return false;
       if (!isSessionProofPersisted(op.sessionId)) return false;
       const settled = detachedSettledOpIdsRef.current.get(op.sessionId);
@@ -1697,6 +1748,149 @@ export function useWatchWorkoutBridge(
       return next;
     },
     [isSessionProofPersisted]
+  );
+
+  const isLiveStopSettled = useCallback(
+    (ownerId: string, sessionId: string, opId: string): boolean => {
+      if (
+        settledLiveStopKeysRef.current.has(
+          clearHandoffKey(ownerId, sessionId, opId)
+        )
+      ) {
+        return true;
+      }
+      const pendingSettled =
+        useActiveWorkoutStore.getState()?.pendingSettledWatchStop;
+      if (
+        pendingSettled != null &&
+        pendingSettled.ownerId === ownerId &&
+        pendingSettled.sessionId === sessionId &&
+        pendingSettled.stopOpId === opId
+      ) {
+        return true;
+      }
+      const ownerMatches =
+        detachedRestoredRef.current &&
+        (detachedStorageGenerationRef.current?.ownerId === ownerId ||
+          ownerRef.current === ownerId);
+      if (!ownerMatches) return false;
+      return (
+        detachedSettledOpIdsRef.current
+          .get(sessionId)
+          ?.has(settledLiveStopMarker(opId)) === true
+      );
+    },
+    []
+  );
+
+  const markLiveStopSettled = useCallback(
+    async (
+      stopOp: Extract<DetachedQueuedOp, { kind: 'stop' }>,
+      expectedEpoch: number
+    ): Promise<boolean> => {
+      // Validate account ownership and epoch BEFORE mutating settlement state
+      // so a stale continuation after an account switch cannot pollute the new
+      // account's maps or rev-chain snapshot.
+      if (
+        detachedEpochRef.current !== expectedEpoch ||
+        (ownerRef.current != null && ownerRef.current !== stopOp.ownerId) ||
+        (detachedStorageGenerationRef.current != null &&
+          detachedStorageGenerationRef.current.ownerId !== stopOp.ownerId)
+      ) {
+        return false;
+      }
+      // Track the native ack (unready) BEFORE recording the settled marker so
+      // `recordSettledOpIds` pins it against the 128-entry cap.
+      trackPendingNativeAck(stopOp, false);
+      const key = clearHandoffKey(
+        stopOp.ownerId,
+        stopOp.sessionId,
+        stopOp.opId
+      );
+      settledLiveStopKeysRef.current.add(key);
+      recordSettledOpIds(stopOp.sessionId, [
+        settledLiveStopMarker(stopOp.opId),
+      ]);
+      if (!detachedRestoredRef.current) {
+        return false;
+      }
+      const isDurable =
+        isSessionProofPersisted(stopOp.sessionId) ||
+        ((await persistDetachedRevChain(
+          stopOp.ownerId,
+          expectedEpoch,
+          stopOp.sessionId
+        )) &&
+          detachedEpochRef.current === expectedEpoch);
+      if (isDurable) {
+        const liveStore = useActiveWorkoutStore.getState();
+        if (typeof liveStore?.clearPendingSettledWatchStop === 'function') {
+          liveStore.clearPendingSettledWatchStop(
+            stopOp.ownerId,
+            stopOp.sessionId,
+            stopOp.opId
+          );
+        }
+        return true;
+      }
+      return false;
+    },
+    [
+      isSessionProofPersisted,
+      persistDetachedRevChain,
+      recordSettledOpIds,
+      trackPendingNativeAck,
+    ]
+  );
+
+  const promotePendingSettledWatchStop = useCallback(
+    async (ownerId: string, expectedEpoch: number): Promise<boolean> => {
+      const pendingSettled =
+        useActiveWorkoutStore.getState()?.pendingSettledWatchStop;
+      if (pendingSettled == null || pendingSettled.ownerId !== ownerId) {
+        return true;
+      }
+      if (
+        detachedEpochRef.current !== expectedEpoch ||
+        !detachedRestoredRef.current ||
+        (ownerRef.current != null && ownerRef.current !== ownerId) ||
+        (detachedStorageGenerationRef.current != null &&
+          detachedStorageGenerationRef.current.ownerId !== ownerId)
+      ) {
+        return false;
+      }
+      settledLiveStopKeysRef.current.add(
+        clearHandoffKey(
+          pendingSettled.ownerId,
+          pendingSettled.sessionId,
+          pendingSettled.stopOpId
+        )
+      );
+      recordSettledOpIds(pendingSettled.sessionId, [
+        settledLiveStopMarker(pendingSettled.stopOpId),
+      ]);
+      const proofSaved =
+        isSessionProofPersisted(pendingSettled.sessionId) ||
+        (await persistDetachedRevChain(
+          ownerId,
+          expectedEpoch,
+          pendingSettled.sessionId
+        ));
+      if (detachedEpochRef.current !== expectedEpoch) return false;
+      if (proofSaved) {
+        const liveStore = useActiveWorkoutStore.getState();
+        if (typeof liveStore?.clearPendingSettledWatchStop === 'function') {
+          liveStore.clearPendingSettledWatchStop(
+            pendingSettled.ownerId,
+            pendingSettled.sessionId,
+            pendingSettled.stopOpId
+          );
+        }
+        return true;
+      }
+      return false;
+    },
+    [isSessionProofPersisted, persistDetachedRevChain, recordSettledOpIds]
   );
 
   const resolveWatchRevisionChain = useCallback(
@@ -3128,6 +3322,30 @@ export function useWatchWorkoutBridge(
               if (isSessionProofPersisted(sessionId)) return true;
               return persistDetachedRevChain(ownerId, expectedEpoch, sessionId);
             };
+            if (isLiveStopSettled(ownerId, sessionId, stopOp.opId)) {
+              const settledSaved = await markLiveStopSettled(
+                stopOp,
+                expectedEpoch
+              );
+              if (detachedEpochRef.current !== expectedEpoch) return;
+              if (!settledSaved) {
+                scheduleDetachedRetry(expectedEpoch);
+                return;
+              }
+              const markerSaved = await ensureStopConsumedMarker();
+              if (detachedEpochRef.current !== expectedEpoch) return;
+              if (!markerSaved) {
+                scheduleDetachedRetry(expectedEpoch);
+                return;
+              }
+              await removeDetachedOps(
+                sessionId,
+                ownerId,
+                expectedEpoch,
+                new Set([stopOp.opId])
+              );
+              continue;
+            }
             if (detachedStopHandoffRunKeyByOpIdRef.current.has(stopOp.opId)) {
               const handoffRunKey =
                 detachedStopHandoffRunKeyByOpIdRef.current.get(stopOp.opId) ??
@@ -3143,6 +3361,15 @@ export function useWatchWorkoutBridge(
               );
               if (detachedEpochRef.current !== expectedEpoch) return;
               if (liveOutcome === 'settled') {
+                const settledSaved = await markLiveStopSettled(
+                  stopOp,
+                  expectedEpoch
+                );
+                if (detachedEpochRef.current !== expectedEpoch) return;
+                if (!settledSaved) {
+                  scheduleDetachedRetry(expectedEpoch);
+                  return;
+                }
                 const markerSaved = await ensureStopConsumedMarker();
                 if (detachedEpochRef.current !== expectedEpoch) return;
                 if (!markerSaved) {
@@ -3229,6 +3456,15 @@ export function useWatchWorkoutBridge(
               );
               if (detachedEpochRef.current !== expectedEpoch) return;
               if (liveOutcome === 'settled') {
+                const settledSaved = await markLiveStopSettled(
+                  stopOp,
+                  expectedEpoch
+                );
+                if (detachedEpochRef.current !== expectedEpoch) return;
+                if (!settledSaved) {
+                  scheduleDetachedRetry(expectedEpoch);
+                  return;
+                }
                 const markerSaved = await ensureStopConsumedMarker();
                 if (detachedEpochRef.current !== expectedEpoch) return;
                 if (!markerSaved) {
@@ -3970,7 +4206,9 @@ export function useWatchWorkoutBridge(
     [
       applyDetachedMutationsToExercises,
       enqueueDetachedSessionWork,
+      isLiveStopSettled,
       isSessionProofPersisted,
+      markLiveStopSettled,
       markOpsConfirmedProofOnly,
       patchDetachedServerSession,
       persistDetachedOps,
@@ -4194,6 +4432,14 @@ export function useWatchWorkoutBridge(
             }
           }
           detachedRestoredRef.current = true;
+          const pendingSettledPromoted = await promotePendingSettledWatchStop(
+            ownerId,
+            expectedEpoch
+          );
+          if (detachedEpochRef.current !== expectedEpoch) return false;
+          if (!pendingSettledPromoted) {
+            scheduleDetachedRetry(expectedEpoch);
+          }
           let allAcked = true;
           if (mergedOps.length > 0 || droppedSettledFromDisk) {
             const persisted = await persistDetachedOps(ownerId, expectedEpoch);
@@ -4251,6 +4497,7 @@ export function useWatchWorkoutBridge(
       mergeDetachedOpIntoMap,
       persistDetachedOps,
       pinUnpersistedQueueRemovals,
+      promotePendingSettledWatchStop,
       recordProvenRevSteps,
       recordSettledOpIds,
       scheduleDetachedRetry,
@@ -4792,10 +5039,15 @@ export function useWatchWorkoutBridge(
         if (entry.op.ownerId !== ownerId) continue;
         if (entry.needsReplayVerification && entry.op.kind === 'uncomplete') {
           const cur = useActiveWorkoutStore.getState();
+          const resolvedSetId =
+            cur.sessionId === entry.op.sessionId
+              ? resolveLiveSetId(cur, entry.op.payload.setId)
+              : null;
           const sameCompletion =
             cur.sessionId === entry.op.sessionId &&
             cur.startedAt === entry.needsReplayVerification.liveStartedAt &&
-            cur.completedSetIds[entry.op.payload.setId] ===
+            resolvedSetId != null &&
+            cur.completedSetIds[resolvedSetId] ===
               entry.needsReplayVerification.completedAt;
           if (pendingLiveDetachedOpsRef.current.get(key) === entry) {
             pendingLiveDetachedOpsRef.current.delete(key);
@@ -4874,6 +5126,19 @@ export function useWatchWorkoutBridge(
               scheduleDetachedRetry(expectedEpoch);
               continue;
             }
+            const settledSaved = await markLiveStopSettled(
+              entry.op,
+              expectedEpoch
+            );
+            if (detachedEpochRef.current !== expectedEpoch) return;
+            if (!settledSaved) {
+              if (clearEntry) {
+                clearEntry.failed = true;
+                clearEntry.persistPromise = null;
+              }
+              scheduleDetachedRetry(expectedEpoch);
+              continue;
+            }
             if (
               clearEntry &&
               pendingClearHandoffsRef.current.get(handoffKey) === clearEntry
@@ -4932,6 +5197,16 @@ export function useWatchWorkoutBridge(
         });
         if (detachedEpochRef.current !== expectedEpoch) return;
         if (outcome === 'settled') {
+          const settledSaved = await markLiveStopSettled(
+            entry.op,
+            expectedEpoch
+          );
+          if (detachedEpochRef.current !== expectedEpoch) return;
+          if (!settledSaved) {
+            entry.postStampHandoffOnly = true;
+            scheduleDetachedRetry(expectedEpoch);
+            continue;
+          }
           if (pendingLiveStopsRef.current.get(sid) === entry) {
             pendingLiveStopsRef.current.delete(sid);
           }
@@ -4982,6 +5257,7 @@ export function useWatchWorkoutBridge(
     [
       attemptNativeAck,
       consumeLiveStopConflict,
+      markLiveStopSettled,
       recordRecoverableStopConflict,
       scheduleDetachedRetry,
       trackPendingNativeAck,
@@ -4992,9 +5268,18 @@ export function useWatchWorkoutBridge(
     const activeOwner = ownerRef.current;
     if (!activeOwner) return;
     const epoch = detachedEpochRef.current;
+    let ranRestore = false;
     if (!detachedRestoredRef.current) {
+      ranRestore = true;
       const ok = await ensureDetachedOpsRestored(activeOwner, epoch);
       if (!ok || detachedEpochRef.current !== epoch) return;
+    }
+    if (!ranRestore) {
+      const promoted = await promotePendingSettledWatchStop(activeOwner, epoch);
+      if (detachedEpochRef.current !== epoch) return;
+      if (!promoted) {
+        scheduleDetachedRetry(epoch);
+      }
     }
     if (!stopConflictsRestoredRef.current) {
       await ensureStopConflictsRestored(activeOwner, epoch);
@@ -5036,10 +5321,14 @@ export function useWatchWorkoutBridge(
       if (detachedEpochRef.current !== epoch) return;
       await flushDetachedSessionOps(sid, activeOwner, epoch);
     }
+    const hasPendingSettledForOwner =
+      useActiveWorkoutStore.getState()?.pendingSettledWatchStop?.ownerId ===
+      activeOwner;
     if (
       detachedEpochRef.current === epoch &&
       stopConflictsRestoredRef.current &&
       !stopConflictsDirtyRef.current &&
+      !hasPendingSettledForOwner &&
       pendingDetachedOpsRef.current.size === 0 &&
       pendingLiveDetachedOpsRef.current.size === 0 &&
       pendingLiveStopsRef.current.size === 0 &&
@@ -5059,6 +5348,7 @@ export function useWatchWorkoutBridge(
     hasReadyPendingNativeAcks,
     persistDetachedOps,
     persistDetachedStopConflicts,
+    promotePendingSettledWatchStop,
     scheduleDetachedRetry,
   ]);
 
@@ -5137,10 +5427,15 @@ export function useWatchWorkoutBridge(
       const matchesExpectedCompletion = (): boolean => {
         if (expectedCompletion == null) return true;
         const live = useActiveWorkoutStore.getState();
+        const resolvedSetId =
+          live.sessionId === payload.sessionId
+            ? resolveLiveSetId(live, payload.setId)
+            : null;
         return (
           live.sessionId === payload.sessionId &&
           live.startedAt === expectedCompletion.liveStartedAt &&
-          live.completedSetIds[payload.setId] === expectedCompletion.completedAt
+          resolvedSetId != null &&
+          live.completedSetIds[resolvedSetId] === expectedCompletion.completedAt
         );
       };
       if (!matchesExpectedCompletion()) {
@@ -5309,7 +5604,19 @@ export function useWatchWorkoutBridge(
         );
         return;
       }
-      const alreadyCompleted = state.completedSetIds[payload.setId] != null;
+      const resolvedSetId = resolveLiveSetId(state, payload.setId);
+      if (resolvedSetId == null) {
+        // Stale or unknown set ID (e.g. retired temp ID without an alias):
+        // reject without marking handled, saving, or acknowledging so the
+        // sender can retry using the current set ID.
+        handledSetClientIdsRef.current.delete(payload.clientId);
+        addLog(
+          `Watch set-completed rejected: unresolved set ${payload.setId} in session ${payload.sessionId}`,
+          'WARNING'
+        );
+        return;
+      }
+      const alreadyCompleted = state.completedSetIds[resolvedSetId] != null;
       // Bundled Wear OS `workoutStop` replays only recover completions the
       // phone missed; if the set is already complete (e.g. after a restart
       // cleared `handledSetClientIdsRef`), do not overwrite phone edits.
@@ -5360,16 +5667,19 @@ export function useWatchWorkoutBridge(
         patch.rpe = payload.rpe;
       }
       if (Object.keys(patch).length > 0) {
-        state.updateSetField(payload.setId, patch);
+        state.updateSetField(resolvedSetId, patch);
       }
       if (!applyRpeOnly) {
         // The watch has reported the duration it timed. The phone's own
         // stopwatch for this set (started from the watch's) is done.
-        state.clearSetTimer(payload.setId);
+        state.clearSetTimer(resolvedSetId);
+        const renderKey = state.setRenderKeys?.[resolvedSetId];
+        clampedWatchTimerStart.delete(resolvedSetId);
         clampedWatchTimerStart.delete(payload.setId);
+        if (renderKey != null) clampedWatchTimerStart.delete(renderKey);
 
         state.completeSet(
-          payload.setId,
+          resolvedSetId,
           boundedWatchCompletedAt(
             payload.completedAt,
             state.startedAt,
@@ -5472,14 +5782,20 @@ export function useWatchWorkoutBridge(
       }
 
       const state = useActiveWorkoutStore.getState();
-      if (
-        expectedCompletion != null &&
-        (state.sessionId !== payload.sessionId ||
+      if (expectedCompletion != null) {
+        const expectedResolvedSetId =
+          state.sessionId === payload.sessionId
+            ? resolveLiveSetId(state, payload.setId)
+            : null;
+        if (
+          state.sessionId !== payload.sessionId ||
           state.startedAt !== expectedCompletion.liveStartedAt ||
-          state.completedSetIds[payload.setId] !==
-            expectedCompletion.completedAt)
-      ) {
-        return;
+          expectedResolvedSetId == null ||
+          state.completedSetIds[expectedResolvedSetId] !==
+            expectedCompletion.completedAt
+        ) {
+          return;
+        }
       }
       if (state.sessionId !== payload.sessionId) {
         if (
@@ -5510,10 +5826,18 @@ export function useWatchWorkoutBridge(
         );
         return;
       }
+      const resolvedSetId = resolveLiveSetId(state, payload.setId);
+      if (resolvedSetId == null) {
+        addLog(
+          `Watch set-uncompleted rejected: unresolved set ${payload.setId} in session ${payload.sessionId}`,
+          'WARNING'
+        );
+        return;
+      }
       // Completion and un-log can take different WatchConnectivity paths, so
       // the un-log can arrive first. Recording the id now would drop the
       // redelivery that arrives after the set is actually logged.
-      if (state.completedSetIds[payload.setId] == null) return;
+      if (state.completedSetIds[resolvedSetId] == null) return;
       // Reconcile uncertain undo replays (and any undo with an existing local
       // watch receipt) before clearing a live set, so an undo whose direct PUT
       // already committed before the phone re-completed the set cannot clear
@@ -5522,12 +5846,16 @@ export function useWatchWorkoutBridge(
         payload.replay === true ||
         (state.session?.activity_details?.length ?? 0) > 0
       ) {
+        const resolvedPayload =
+          resolvedSetId === payload.setId
+            ? payload
+            : { ...payload, setId: resolvedSetId };
         const liveCheckOp: DetachedSetMutationOp = {
           kind: 'uncomplete',
           opId: payload.clientId,
           ownerId: liveDetachedOp?.op.ownerId ?? '',
           sessionId: payload.sessionId,
-          payload,
+          payload: resolvedPayload,
         };
         const settleSuppressedUndo = async (
           matchedRawRevs: ReadonlySet<number>
@@ -5565,7 +5893,7 @@ export function useWatchWorkoutBridge(
         }
         if (payload.replay === true && state.pendingCreate == null) {
           const capturedStartedAt = state.startedAt;
-          const capturedCompletedAt = state.completedSetIds[payload.setId];
+          const capturedCompletedAt = state.completedSetIds[resolvedSetId];
           const retainReplayUndoForRetry = (): void => {
             if (
               !liveDetachedOp ||
@@ -5624,25 +5952,38 @@ export function useWatchWorkoutBridge(
             retainReplayUndoForRetry();
             return;
           }
+          const refreshed = useActiveWorkoutStore.getState();
+          const refreshedSetId =
+            refreshed.sessionId === payload.sessionId
+              ? resolveLiveSetId(refreshed, resolvedSetId)
+              : null;
+          const refreshedCheckOp: DetachedSetMutationOp =
+            refreshedSetId != null &&
+            refreshedSetId !== liveCheckOp.payload.setId
+              ? {
+                  ...liveCheckOp,
+                  payload: { ...liveCheckOp.payload, setId: refreshedSetId },
+                }
+              : liveCheckOp;
           if (serverSession != null) {
             const serverAnalysis = analyzeWatchReplayOps(
               serverSession,
-              [liveCheckOp],
+              [refreshedCheckOp],
               (rawRev) => resolveWatchRevisionChain(payload.sessionId, rawRev),
               confirmedProofOpIdsRef.current,
               new Set<string>()
             );
-            if (serverAnalysis.settledReplayOpIds.has(liveCheckOp.opId)) {
+            if (serverAnalysis.settledReplayOpIds.has(refreshedCheckOp.opId)) {
               await settleSuppressedUndo(serverAnalysis.matchedRawRevs);
               return;
             }
           }
-          const refreshed = useActiveWorkoutStore.getState();
           if (
             refreshed.sessionId !== payload.sessionId ||
             refreshed.startedAt !== capturedStartedAt ||
-            refreshed.completedSetIds[payload.setId] !== capturedCompletedAt ||
-            refreshed.completedSetIds[payload.setId] == null ||
+            refreshedSetId == null ||
+            refreshed.completedSetIds[refreshedSetId] !== capturedCompletedAt ||
+            refreshed.completedSetIds[refreshedSetId] == null ||
             handledSetClientIdsRef.current.has(payload.clientId)
           ) {
             return;
@@ -5663,13 +6004,15 @@ export function useWatchWorkoutBridge(
             serverSession.exercises.length > 0
           ) {
             const { exercises, unmatchedSetOpIds } =
-              applyDetachedMutationsToExercises(serverSession, [liveCheckOp]);
-            if (unmatchedSetOpIds.has(liveCheckOp.opId)) {
+              applyDetachedMutationsToExercises(serverSession, [
+                refreshedCheckOp,
+              ]);
+            if (unmatchedSetOpIds.has(refreshedCheckOp.opId)) {
               retainReplayUndoForRetry();
               return;
             }
             const cleanClient = payload.clientId.trim();
-            const cleanSet = payload.setId.trim();
+            const cleanSet = refreshedSetId.trim();
             const guardedBody: UpdatePresetSessionRequest = {
               exercises,
               revision: verifiedUndoRev,
@@ -5713,10 +6056,12 @@ export function useWatchWorkoutBridge(
                 const noUnsavedLocalEdits =
                   !hadUnsavedLocalEdits &&
                   after.sessionRevision === sentRevision;
+                const afterSetId = resolveLiveSetId(after, refreshedSetId);
                 if (
-                  after.completedSetIds[payload.setId] === capturedCompletedAt
+                  afterSetId != null &&
+                  after.completedSetIds[afterSetId] === capturedCompletedAt
                 ) {
-                  after.uncompleteSet(payload.setId);
+                  after.uncompleteSet(afterSetId);
                 }
                 const postUndo = useActiveWorkoutStore.getState();
                 if (noUnsavedLocalEdits) {
@@ -5783,13 +6128,15 @@ export function useWatchWorkoutBridge(
                   }
                   const latestAnalysis = analyzeWatchReplayOps(
                     latestServer,
-                    [liveCheckOp],
+                    [refreshedCheckOp],
                     (rawRev) =>
                       resolveWatchRevisionChain(payload.sessionId, rawRev),
                     confirmedProofOpIdsRef.current,
                     new Set<string>()
                   );
-                  if (latestAnalysis.settledReplayOpIds.has(liveCheckOp.opId)) {
+                  if (
+                    latestAnalysis.settledReplayOpIds.has(refreshedCheckOp.opId)
+                  ) {
                     await settleSuppressedUndo(latestAnalysis.matchedRawRevs);
                     return;
                   }
@@ -5808,14 +6155,19 @@ export function useWatchWorkoutBridge(
         }
       }
       const liveState = useActiveWorkoutStore.getState();
+      const liveResolvedSetId =
+        liveState.sessionId === payload.sessionId
+          ? resolveLiveSetId(liveState, payload.setId)
+          : null;
       if (
         liveState.sessionId !== payload.sessionId ||
-        liveState.completedSetIds[payload.setId] == null
+        liveResolvedSetId == null ||
+        liveState.completedSetIds[liveResolvedSetId] == null
       ) {
         return;
       }
       handledSetClientIdsRef.current.add(payload.clientId);
-      liveState.uncompleteSet(payload.setId);
+      liveState.uncompleteSet(liveResolvedSetId);
       const saveOutcome = await saveActiveWorkoutSession(queryClient);
       if (liveDetachedOp) {
         if (isLiveWorkoutSaveConfirmed(saveOutcome, payload.sessionId)) {
@@ -6360,6 +6712,19 @@ export function useWatchWorkoutBridge(
           }
           return 'retryable_handoff';
         }
+        if (options?.handoffStop != null) {
+          const settledSaved = await markLiveStopSettled(
+            options.handoffStop,
+            options.handoffEpoch ?? detachedEpochRef.current
+          );
+          if (!settledSaved) {
+            if (clearEntry) {
+              clearEntry.failed = true;
+              clearEntry.persistPromise = null;
+            }
+            return 'retryable_handoff';
+          }
+        }
         if (
           handoffKey != null &&
           clearEntry &&
@@ -6375,6 +6740,99 @@ export function useWatchWorkoutBridge(
         }
         return 'settled';
       }
+      const registerAndClearLiveWorkout = (
+        liveSnapshot: ReturnType<typeof useActiveWorkoutStore.getState>
+      ): {
+        clearHandoffKey: string | null;
+        clearHandoffEntry: PendingClearHandoff | null;
+        persistPromise: Promise<boolean>;
+      } => {
+        // Register the clear handoff BEFORE clearing the live store so a
+        // redelivery of this unacknowledged stop joins the persistence barrier
+        // instead of routing into detached sync and acking early.
+        const registeredHandoffKey = options?.handoffStop
+          ? clearHandoffKey(
+              options.handoffStop.ownerId,
+              options.handoffStop.sessionId,
+              options.handoffStop.opId
+            )
+          : null;
+        const registeredHandoffEntry: PendingClearHandoff | null =
+          registeredHandoffKey != null && options?.handoffStop != null
+            ? {
+                epoch: options.handoffEpoch ?? detachedEpochRef.current,
+                op: options.handoffStop,
+                liveRunKey: activeWorkoutRunKey(liveSnapshot),
+                persistPromise: null,
+                failed: false,
+              }
+            : null;
+        if (registeredHandoffKey != null && registeredHandoffEntry != null) {
+          pendingClearHandoffsRef.current.set(
+            registeredHandoffKey,
+            registeredHandoffEntry
+          );
+        }
+        useActiveWorkoutStore.getState().clearWorkout(
+          options?.handoffStop != null
+            ? {
+                settledWatchStop: {
+                  ownerId: options.handoffStop.ownerId,
+                  sessionId: options.handoffStop.sessionId,
+                  stopOpId: options.handoffStop.opId,
+                },
+              }
+            : undefined
+        );
+        const persistPromise = persistActiveWorkoutStoreNow({
+          retryIfDirty: false,
+        });
+        if (registeredHandoffEntry != null) {
+          registeredHandoffEntry.persistPromise = persistPromise;
+        }
+        return {
+          clearHandoffKey: registeredHandoffKey,
+          clearHandoffEntry: registeredHandoffEntry,
+          persistPromise,
+        };
+      };
+      const finishClearedHandoff = async (
+        clearKey: string | null,
+        clearEntry: PendingClearHandoff | null,
+        persistPromise: Promise<boolean>,
+        failureLog: string
+      ): Promise<'settled' | 'retryable_handoff'> => {
+        const persisted = await persistPromise;
+        if (!persisted) {
+          if (clearEntry != null) {
+            clearEntry.failed = true;
+            clearEntry.persistPromise = null;
+          }
+          addLog(failureLog, 'WARNING');
+          return 'retryable_handoff';
+        }
+        if (options?.handoffStop != null) {
+          const settledSaved = await markLiveStopSettled(
+            options.handoffStop,
+            options.handoffEpoch ?? detachedEpochRef.current
+          );
+          if (!settledSaved) {
+            if (clearEntry != null) {
+              clearEntry.failed = true;
+              clearEntry.persistPromise = null;
+            }
+            return 'retryable_handoff';
+          }
+        }
+        if (
+          clearKey != null &&
+          clearEntry != null &&
+          pendingClearHandoffsRef.current.get(clearKey) === clearEntry
+        ) {
+          pendingClearHandoffsRef.current.delete(clearKey);
+        }
+        return 'settled';
+      };
       await flushHeartRate();
       const state = useActiveWorkoutStore.getState();
       if (!isSameLiveRun(state)) {
@@ -6548,10 +7006,20 @@ export function useWatchWorkoutBridge(
             parseFinishedAtMs(liveForCelebration.session?.finished_at)
         );
         watchStoppedSessionsRef.current.add(payload.sessionId);
-        useActiveWorkoutStore.getState().clearWorkout();
+        const {
+          clearHandoffKey: clearKey,
+          clearHandoffEntry: clearEntry,
+          persistPromise,
+        } = registerAndClearLiveWorkout(liveForCelebration);
+        clearWatchSaveConflictState(payload.sessionId);
         onWatchFinishedRef.current?.(celebration, payload.sessionId);
         await settleEfforts();
-        return 'settled';
+        return finishClearedHandoff(
+          clearKey,
+          clearEntry,
+          persistPromise,
+          `Watch workout-stop found session ${payload.sessionId} already finished on server but durable persistence of workout clear failed; retaining pending stop for local handoff retry`
+        );
       }
       // Finishing on the watch ends the phone's live session too, the same
       // way the phone's own Finish does: flush any dirty sets, snapshot the
@@ -7083,39 +7551,11 @@ export function useWatchWorkoutBridge(
             parseFinishedAtMs(afterStamp.session?.finished_at);
           const celebration = buildWorkoutCelebration(afterStamp, finishedAtMs);
           watchStoppedSessionsRef.current.add(payload.sessionId);
-          // Register the clear handoff BEFORE clearing the live store so a
-          // redelivery of this unacknowledged stop joins the persistence
-          // barrier instead of routing into detached sync and acking early.
-          const registeredHandoffKey = options?.handoffStop
-            ? clearHandoffKey(
-                options.handoffStop.ownerId,
-                options.handoffStop.sessionId,
-                options.handoffStop.opId
-              )
-            : null;
-          const registeredHandoffEntry: PendingClearHandoff | null =
-            registeredHandoffKey != null && options?.handoffStop != null
-              ? {
-                  epoch: options.handoffEpoch ?? detachedEpochRef.current,
-                  op: options.handoffStop,
-                  liveRunKey: activeWorkoutRunKey(afterStamp),
-                  persistPromise: null,
-                  failed: false,
-                }
-              : null;
-          if (registeredHandoffKey != null && registeredHandoffEntry != null) {
-            pendingClearHandoffsRef.current.set(
-              registeredHandoffKey,
-              registeredHandoffEntry
-            );
-          }
-          useActiveWorkoutStore.getState().clearWorkout();
-          const persistPromise = persistActiveWorkoutStoreNow({
-            retryIfDirty: false,
-          });
-          if (registeredHandoffEntry != null) {
-            registeredHandoffEntry.persistPromise = persistPromise;
-          }
+          const {
+            clearHandoffKey: registeredHandoffKey,
+            clearHandoffEntry: registeredHandoffEntry,
+            persistPromise,
+          } = registerAndClearLiveWorkout(afterStamp);
           clearWatchSaveConflictState(payload.sessionId);
           return {
             status: 'completed',
@@ -7161,6 +7601,19 @@ export function useWatchWorkoutBridge(
           );
           return 'retryable_handoff';
         }
+        if (options?.handoffStop != null) {
+          const settledSaved = await markLiveStopSettled(
+            options.handoffStop,
+            options.handoffEpoch ?? detachedEpochRef.current
+          );
+          if (!settledSaved) {
+            addLog(
+              `Watch workout-stop stamped session ${payload.sessionId} but durable persistence of settled stop proof failed; retaining pending stop for local handoff retry`,
+              'WARNING'
+            );
+            return 'retryable_handoff';
+          }
+        }
         addLog(
           `Watch workout-stop stamped session ${payload.sessionId} but kept it live to preserve edits made during the stamp`,
           'WARNING'
@@ -7171,29 +7624,19 @@ export function useWatchWorkoutBridge(
       onWatchFinishedRef.current?.(stampResult.celebration, payload.sessionId);
       // The wearer may already have rated it while the save was running.
       await settleEfforts();
-      const persisted = await stampResult.persistPromise;
-      if (!persisted) {
-        if (stampResult.clearHandoffEntry != null) {
-          stampResult.clearHandoffEntry.failed = true;
-          stampResult.clearHandoffEntry.persistPromise = null;
-        }
-        addLog(
-          `Watch workout-stop finished session ${payload.sessionId} but durable persistence of workout clear failed; retaining pending stop for local handoff retry`,
-          'WARNING'
-        );
-        return 'retryable_handoff';
-      }
-      if (
-        stampResult.clearHandoffKey != null &&
-        stampResult.clearHandoffEntry != null &&
-        pendingClearHandoffsRef.current.get(stampResult.clearHandoffKey) ===
-          stampResult.clearHandoffEntry
-      ) {
-        pendingClearHandoffsRef.current.delete(stampResult.clearHandoffKey);
-      }
-      return 'settled';
+      return finishClearedHandoff(
+        stampResult.clearHandoffKey,
+        stampResult.clearHandoffEntry,
+        stampResult.persistPromise,
+        `Watch workout-stop finished session ${payload.sessionId} but durable persistence of workout clear failed; retaining pending stop for local handoff retry`
+      );
     },
-    [flushHeartRate, resolveWatchRevisionChain, settleEfforts]
+    [
+      flushHeartRate,
+      markLiveStopSettled,
+      resolveWatchRevisionChain,
+      settleEfforts,
+    ]
   );
 
   const handleWorkoutStop = useCallback(
@@ -7259,6 +7702,31 @@ export function useWatchWorkoutBridge(
               scheduleDetachedRetry(redeliveryEpoch);
               return;
             }
+            const ackOp = handoffEntry?.op ??
+              matchingPendingStop?.op ?? {
+                kind: 'stop' as const,
+                opId: stopOpId,
+                ownerId,
+                sessionId: payload.sessionId,
+                payload,
+              };
+            if (!detachedRestoredRef.current) {
+              await ensureDetachedOpsRestored(ownerId, redeliveryEpoch);
+              if (detachedEpochRef.current !== redeliveryEpoch) return;
+            }
+            const settledSaved = await markLiveStopSettled(
+              ackOp,
+              redeliveryEpoch
+            );
+            if (detachedEpochRef.current !== redeliveryEpoch) return;
+            if (!settledSaved) {
+              if (handoffEntry) {
+                handoffEntry.failed = true;
+                handoffEntry.persistPromise = null;
+              }
+              scheduleDetachedRetry(redeliveryEpoch);
+              return;
+            }
             if (
               handoffEntry &&
               pendingClearHandoffsRef.current.get(handoffKey) === handoffEntry
@@ -7298,14 +7766,33 @@ export function useWatchWorkoutBridge(
               );
               return;
             }
-            const ackOp = handoffEntry?.op ??
-              matchingPendingStop?.op ?? {
-                kind: 'stop' as const,
-                opId: stopOpId,
-                ownerId,
-                sessionId: payload.sessionId,
-                payload,
-              };
+            const ack = trackPendingNativeAck(ackOp, true);
+            if (ack && !(await attemptNativeAck(ack))) {
+              scheduleDetachedRetry(redeliveryEpoch);
+            }
+            return;
+          }
+          if (isLiveStopSettled(ownerId, payload.sessionId, stopOpId)) {
+            const ackOp: Extract<DetachedQueuedOp, { kind: 'stop' }> = {
+              kind: 'stop',
+              opId: stopOpId,
+              ownerId,
+              sessionId: payload.sessionId,
+              payload,
+            };
+            if (!detachedRestoredRef.current) {
+              await ensureDetachedOpsRestored(ownerId, redeliveryEpoch);
+              if (detachedEpochRef.current !== redeliveryEpoch) return;
+            }
+            const settledSaved = await markLiveStopSettled(
+              ackOp,
+              redeliveryEpoch
+            );
+            if (detachedEpochRef.current !== redeliveryEpoch) return;
+            if (!settledSaved) {
+              scheduleDetachedRetry(redeliveryEpoch);
+              return;
+            }
             const ack = trackPendingNativeAck(ackOp, true);
             if (ack && !(await attemptNativeAck(ack))) {
               scheduleDetachedRetry(redeliveryEpoch);
@@ -7369,6 +7856,26 @@ export function useWatchWorkoutBridge(
               payload,
             }
           : null;
+
+      if (
+        stopOp &&
+        isLiveStopSettled(stopOp.ownerId, stopOp.sessionId, stopOp.opId)
+      ) {
+        // This stop already settled an earlier run before its native ack
+        // succeeded: ensure proof is durable, then retry ONLY native ack so a
+        // redelivery never finishes a resumed run of the same session.
+        const settledSaved = await markLiveStopSettled(stopOp, epoch);
+        if (detachedEpochRef.current !== epoch) return;
+        if (!settledSaved) {
+          scheduleDetachedRetry(epoch);
+          return;
+        }
+        const ack = trackPendingNativeAck(stopOp, true);
+        if (ack && !(await attemptNativeAck(ack))) {
+          scheduleDetachedRetry(epoch);
+        }
+        return;
+      }
 
       const deleteOwnedPendingLiveStop = (): void => {
         const existing = pendingLiveStopsRef.current.get(payload.sessionId);
@@ -7454,6 +7961,8 @@ export function useWatchWorkoutBridge(
       enqueueAndFlushDetachedOp,
       ensureDetachedOpsRestored,
       finishLiveWorkoutFromWatch,
+      isLiveStopSettled,
+      markLiveStopSettled,
       recordRecoverableStopConflict,
       removeDetachedOps,
       resolveActiveOwnerForDetached,
@@ -7976,6 +8485,7 @@ export function useWatchWorkoutBridge(
       pendingLiveStopsRef.current.clear();
       detachedStopHandoffRunKeyByOpIdRef.current.clear();
       pendingClearHandoffsRef.current.clear();
+      settledLiveStopKeysRef.current.clear();
       detachedStopConflictsRef.current.clear();
       activeStopConflictAlertTokenRef.current = null;
       unpersistedQueueRemovalsRef.current.clear();
