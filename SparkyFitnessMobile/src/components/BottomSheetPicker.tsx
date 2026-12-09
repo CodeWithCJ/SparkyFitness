@@ -16,7 +16,6 @@ import {
 } from 'react-native';
 import {
   BottomSheetModal,
-  BottomSheetView,
   BottomSheetScrollView,
   BottomSheetTextInput,
 } from '@gorhom/bottom-sheet';
@@ -26,6 +25,7 @@ import {
   sheetContainer,
   useSheetBackdrop,
   useSheetEdgeInsets,
+  SheetScrollBody,
 } from './ui/sheetChrome';
 
 export interface PickerOption<T> {
@@ -301,7 +301,7 @@ function BottomSheetPicker<T extends string | number>({
         keyboardBlurBehavior={searchable ? 'restore' : undefined}
       >
         {enableDynamic ? (
-          <BottomSheetView className="pb-safe-or-5">
+          <SheetScrollBody className="pb-safe-or-5">
             {title && (
               <View className="px-4 py-4 border-b border-border-subtle">
                 <Text className="text-lg font-semibold text-center text-text-primary">
@@ -310,7 +310,7 @@ function BottomSheetPicker<T extends string | number>({
               </View>
             )}
             {renderSections()}
-          </BottomSheetView>
+          </SheetScrollBody>
         ) : (
           <BottomSheetScrollView
             contentContainerClassName="pb-safe-or-5"

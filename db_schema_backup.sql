@@ -1874,8 +1874,10 @@ CREATE TABLE public.ai_service_settings (
     chat_tool_profile text DEFAULT 'full'::text NOT NULL,
     supports_audio_input boolean DEFAULT false NOT NULL,
     reasoning_effort text DEFAULT 'medium'::text NOT NULL,
+    request_timeout_seconds integer,
     CONSTRAINT ai_service_settings_chat_tool_profile_check CHECK ((chat_tool_profile = ANY (ARRAY['full'::text, 'core'::text]))),
     CONSTRAINT ai_service_settings_reasoning_effort_check CHECK ((reasoning_effort = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text, 'xhigh'::text, 'max'::text]))),
+    CONSTRAINT ai_service_settings_request_timeout_check CHECK (((request_timeout_seconds IS NULL) OR ((request_timeout_seconds >= 30) AND (request_timeout_seconds <= 1800)))),
     CONSTRAINT check_public_settings_user_id_null CHECK ((((is_public = true) AND (user_id IS NULL)) OR ((is_public = false) AND (user_id IS NOT NULL))))
 );
 
@@ -3822,6 +3824,30 @@ COMMENT ON TABLE public.lab_markers IS 'A user''s own lab markers. Built-in mark
 --
 
 COMMENT ON COLUMN public.lab_markers.ref_range_low IS 'Default lower reference bound, in the marker unit. NULL when unknown.';
+
+
+--
+-- Name: lab_report_scan_jobs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.lab_report_scan_jobs (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    status text DEFAULT 'running'::text NOT NULL,
+    result jsonb,
+    http_status integer,
+    error text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone DEFAULT (now() + '01:00:00'::interval) NOT NULL,
+    CONSTRAINT lab_report_scan_jobs_status_check CHECK ((status = ANY (ARRAY['running'::text, 'done'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: TABLE lab_report_scan_jobs; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.lab_report_scan_jobs IS 'A lab report scan running or finished for one person, so the app can poll instead of holding one long request open. Owner-only; the result is removed once read and every row expires after an hour.';
 
 
 --
@@ -7652,6 +7678,14 @@ ALTER TABLE ONLY public.lab_markers
 
 
 --
+-- Name: lab_report_scan_jobs lab_report_scan_jobs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lab_report_scan_jobs
+    ADD CONSTRAINT lab_report_scan_jobs_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: lab_reports lab_reports_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9401,6 +9435,20 @@ CREATE INDEX idx_injection_entries_user_id ON public.injection_entries USING btr
 --
 
 CREATE UNIQUE INDEX idx_lab_markers_user_name ON public.lab_markers USING btree (user_id, lower(name));
+
+
+--
+-- Name: idx_lab_report_scan_jobs_expires; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_lab_report_scan_jobs_expires ON public.lab_report_scan_jobs USING btree (expires_at);
+
+
+--
+-- Name: idx_lab_report_scan_jobs_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_lab_report_scan_jobs_user ON public.lab_report_scan_jobs USING btree (user_id);
 
 
 --
@@ -11661,6 +11709,14 @@ ALTER TABLE ONLY public.lab_markers
 
 
 --
+-- Name: lab_report_scan_jobs lab_report_scan_jobs_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lab_report_scan_jobs
+    ADD CONSTRAINT lab_report_scan_jobs_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: lab_reports lab_reports_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13593,6 +13649,12 @@ ALTER TABLE public.jwks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.lab_markers ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: lab_report_scan_jobs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.lab_report_scan_jobs ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: lab_reports; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -14449,6 +14511,13 @@ CREATE POLICY owner_policy ON public.health_appointments USING ((user_id = publi
 --
 
 CREATE POLICY owner_policy ON public.intervals_nutrition_pushes USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: lab_report_scan_jobs owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.lab_report_scan_jobs USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
 
 
 --
@@ -16533,6 +16602,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.jwks TO sparky_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.lab_markers TO sparky_app;
+
+
+--
+-- Name: TABLE lab_report_scan_jobs; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.lab_report_scan_jobs TO sparky_app;
 
 
 --

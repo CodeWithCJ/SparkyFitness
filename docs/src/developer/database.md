@@ -222,6 +222,7 @@ Written only by the server (owner pool) after `services/challengeService.ts` has
 | `user_nutrient_goal_preferences` | Per-user minimum/maximum/target goal direction override per nutrient (predefined or custom) |
 | `user_water_containers` | Configured container sizes |
 | `custom_reports` | A person's saved Custom reports (Reports > Custom, web): a name and a validated JSON config of up to six metric or formula series, chart options and bucket. Owner-only, up to 50 per person, names unique per person |
+| `lab_report_scan_jobs` | A lab report scan running or finished on the server while the app polls it (#3954): status, the reviewable result or the error. Owner-only; the result is deleted once read and every row expires after an hour |
 | `user_calorie_rule_history` | Calorie settings in force from each change on, so past days keep their target |
 | `user_dashboard_layouts` | Rearranged dashboard widget positions, and the main web tabs a person hid (`page_key` `web-tabs`) |
 | `user_medication_display_preferences` | GLP-1/Medication display preferences |

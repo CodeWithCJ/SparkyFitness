@@ -496,6 +496,7 @@ const ReauthModal: React.FC<ReauthModalProps> = ({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       transparent
       animationType="fade"

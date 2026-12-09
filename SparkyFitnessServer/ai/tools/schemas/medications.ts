@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MedicationNutrientsSchema } from '../../../schemas/medicationSchemas.js';
 import { optionalDateSchema, uuidSchema, withDayNote } from './common.js';
 
 const listMedicationsSchema = z
@@ -174,6 +175,9 @@ const createMedicationSchema = z
       .boolean()
       .optional()
       .describe('Whether the medication is active'),
+    nutrients: MedicationNutrientsSchema.optional().describe(
+      'Nutrients in ONE serving of a supplement (only for is_supplement), as {nutrient_key: amount} using the same keys and units as food nutrients, e.g. {"vitamin_c": 90, "calcium": 200, "custom_nutrients": {"Vitamin D": 25}}. Replaces the stored nutrients.'
+    ),
     notes: z.string().optional().describe('Optional notes'),
   })
   .strict();
@@ -209,6 +213,9 @@ const updateMedicationSchema = z
     is_glp1: z.boolean().optional().describe('Set GLP-1 flag'),
     is_supplement: z.boolean().optional().describe('Set supplement flag'),
     is_active: z.boolean().optional().describe('Set active flag'),
+    nutrients: MedicationNutrientsSchema.optional().describe(
+      'Nutrients in ONE serving of a supplement (only for is_supplement), as {nutrient_key: amount} using the same keys and units as food nutrients, e.g. {"vitamin_c": 90, "calcium": 200, "custom_nutrients": {"Vitamin D": 25}}. Replaces the stored nutrients.'
+    ),
     notes: z
       .string()
       .nullable()
@@ -445,6 +452,9 @@ export const manageMedicationsInput = z.object({
     .boolean()
     .optional()
     .describe('Whether this is a GLP-1 medication'),
+  nutrients: MedicationNutrientsSchema.optional().describe(
+    'Nutrients in ONE serving of a supplement (only for is_supplement), as {nutrient_key: amount} using the same keys and units as food nutrients, e.g. {"vitamin_c": 90, "calcium": 200, "custom_nutrients": {"Vitamin D": 25}}. Replaces the stored nutrients.'
+  ),
   is_supplement: z
     .boolean()
     .optional()

@@ -19,6 +19,7 @@ import {
   KeyboardAvoidingView,
   ScrollView,
   AppState,
+  useWindowDimensions,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { CommonActions, useIsFocused } from '@react-navigation/native';
@@ -106,6 +107,19 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  // The meal photo guide shrinks to fit a short (landscape) window.
+  const { height: windowHeight } = useWindowDimensions();
+  const shortWindow = windowHeight < 500;
+  const photoGuideSize = shortWindow
+    ? Math.min(GUIDE_WIDTH, Math.round(windowHeight * 0.35))
+    : GUIDE_WIDTH;
+  // In a short window the caption and guide sit above the whole footer, whose
+  // height depends on the insets and the text size.
+  const [footerHeight, setFooterHeight] = useState(0);
+  // Shorter than the window when a native header is above the screen.
+  const [guideAreaHeight, setGuideAreaHeight] = useState(0);
+  // Taller than one line with larger system text.
+  const [captionHeight, setCaptionHeight] = useState(20);
   const side = useSideInsets();
   const accentPrimary = String(useCSSVariable('--color-accent-primary'));
   const [permission, requestPermission] = useCameraPermissions();
@@ -930,9 +944,11 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       !manualEntryVisible ? (
         <View
           className="items-center px-6"
-          style={
-            Platform.OS === 'android' ? { paddingTop: insets.top } : undefined
-          }
+          // In a short window the mode switcher would cover the button.
+          style={{
+            paddingTop: Platform.OS === 'android' ? insets.top : 0,
+            marginBottom: shortWindow ? footerHeight : 0,
+          }}
         >
           <Text className="text-text-primary text-base text-center mb-4">
             {t('foodScan.permission.camera', {
@@ -1305,12 +1321,22 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           pointerEvents="none"
           style={StyleSheet.absoluteFill}
           className="justify-center items-center"
+          onLayout={(event) =>
+            setGuideAreaHeight(event.nativeEvent.layout.height)
+          }
         >
           <View
             style={{
-              width: GUIDE_WIDTH,
-              height: GUIDE_WIDTH,
-              marginBottom: 120,
+              width: photoGuideSize,
+              height: photoGuideSize,
+              marginBottom: shortWindow
+                ? Math.max(
+                    0,
+                    2 * (footerHeight + captionHeight + 16) -
+                      (guideAreaHeight || windowHeight) +
+                      photoGuideSize
+                  )
+                : 120,
               borderWidth: 2,
               borderColor: 'rgba(255,255,255,0.85)',
               borderRadius: 12,
@@ -1318,7 +1344,13 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           />
           <Text
             className="text-white text-sm mt-3"
-            style={{ position: 'absolute', bottom: 220 }}
+            style={{
+              position: 'absolute',
+              bottom: shortWindow ? footerHeight + 8 : 220,
+            }}
+            onLayout={(event) =>
+              setCaptionHeight(event.nativeEvent.layout.height)
+            }
           >
             {t('foodScan.photo.frameMeal', {
               defaultValue: 'Frame the whole meal',
@@ -1330,9 +1362,19 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       {photoGateVisible ? (
         <View
           className="absolute left-0 right-0 items-center px-6"
-          style={{ bottom: Math.max(insets.bottom + 8, 24) + 76 }}
+          // In a short window the card sits just above the footer and is
+          // tighter, so it stays under the Back button.
+          style={{
+            bottom: shortWindow
+              ? footerHeight + 4
+              : Math.max(insets.bottom + 8, 24) + 76,
+          }}
         >
-          <View className="self-stretch bg-surface rounded-xl p-5 gap-3">
+          <View
+            className={`self-stretch bg-surface rounded-xl ${
+              shortWindow ? 'px-5 py-3 gap-1' : 'p-5 gap-3'
+            }`}
+          >
             <Text className="text-text-primary text-base font-semibold">
               {t('foodScan.photo.notSetUp', {
                 defaultValue: "AI photo estimates aren't set up",
@@ -1344,7 +1386,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
                   'Open SparkyFitness in a browser and visit Settings → AI to add an AI provider, then return here.',
               })}
             </Text>
-            <View className="gap-2 mt-2">
+            <View className={shortWindow ? 'gap-1' : 'gap-2 mt-2'}>
               <UIButton
                 variant="primary"
                 onPress={handlePhotoGateLogManually}
@@ -1372,6 +1414,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
         <View
           className="absolute bottom-0 left-0 right-0 items-center gap-4"
           style={{ paddingBottom: Math.max(insets.bottom + 8, 24) }}
+          onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}
         >
           <View className="bg-black/50 rounded-lg mx-8 self-stretch">
             <SegmentedControl
@@ -1530,6 +1573,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       ) : null}
 
       <Modal
+        supportedOrientations={['portrait', 'landscape']}
         visible={manualEntryVisible}
         transparent
         animationType="fade"

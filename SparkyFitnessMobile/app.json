@@ -3,7 +3,7 @@
     "name": "SparkyFitnessMobile",
     "slug": "sparkyfitnessmobile",
     "scheme": "sparkyfitnessmobile",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icons/appstore.png",
     "userInterfaceStyle": "automatic",
     "plugins": [

@@ -1,5 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { AppState, Modal, View, Text, TouchableOpacity } from 'react-native';
+import {
+  AppState,
+  Modal,
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+} from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
@@ -190,6 +197,7 @@ export const MeditationTimerModal: React.FC<MeditationTimerModalProps> = ({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       animationType="slide"
       transparent
@@ -224,98 +232,105 @@ export const MeditationTimerModal: React.FC<MeditationTimerModalProps> = ({
           </TouchableOpacity>
         </View>
 
-        {/* Mode Switcher (only when paused) */}
-        {!isActive && (
-          <View className="flex-row justify-center gap-3 my-2">
-            <TouchableOpacity
-              onPress={() => switchMode('countdown')}
-              className={`px-4 py-2 rounded-full border ${
-                mode === 'countdown'
-                  ? 'bg-purple-500/20 border-purple-500'
-                  : 'bg-surface border-border-subtle'
-              }`}
-            >
-              <Text
-                className={`text-xs font-semibold ${
-                  mode === 'countdown'
-                    ? 'text-purple-600 dark:text-purple-300'
-                    : 'text-text-secondary'
-                }`}
-              >
-                {t('mindfulness.timer.countdown', {
-                  defaultValue: 'Countdown',
-                })}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => switchMode('stopwatch')}
-              className={`px-4 py-2 rounded-full border ${
-                mode === 'stopwatch'
-                  ? 'bg-purple-500/20 border-purple-500'
-                  : 'bg-surface border-border-subtle'
-              }`}
-            >
-              <Text
-                className={`text-xs font-semibold ${
-                  mode === 'stopwatch'
-                    ? 'text-purple-600 dark:text-purple-300'
-                    : 'text-text-secondary'
-                }`}
-              >
-                {t('mindfulness.timer.openStopwatch', {
-                  defaultValue: 'Open Stopwatch',
-                })}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {/* Presets (only in countdown mode when not active) */}
-        {mode === 'countdown' && !isActive && (
-          <View className="flex-row justify-center gap-2">
-            {PRESET_MINUTES.map((mins) => (
+        {/* Scrolls in a short landscape window, so the actions stay reachable. */}
+        <ScrollView
+          className="flex-1"
+          contentContainerClassName="flex-grow justify-center"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Mode Switcher (only when paused) */}
+          {!isActive && (
+            <View className="flex-row justify-center gap-3 my-2">
               <TouchableOpacity
-                key={mins}
-                onPress={() => handleSelectMinutes(mins)}
-                className={`px-3 py-1.5 rounded-xl border ${
-                  selectedMinutes === mins
+                onPress={() => switchMode('countdown')}
+                className={`px-4 py-2 rounded-full border ${
+                  mode === 'countdown'
                     ? 'bg-purple-500/20 border-purple-500'
                     : 'bg-surface border-border-subtle'
                 }`}
               >
                 <Text
-                  className={`text-sm font-medium ${
-                    selectedMinutes === mins
+                  className={`text-xs font-semibold ${
+                    mode === 'countdown'
                       ? 'text-purple-600 dark:text-purple-300'
                       : 'text-text-secondary'
                   }`}
                 >
-                  {mins}m
+                  {t('mindfulness.timer.countdown', {
+                    defaultValue: 'Countdown',
+                  })}
                 </Text>
               </TouchableOpacity>
-            ))}
-          </View>
-        )}
-
-        {/* Clock Display */}
-        <View className="items-center justify-center my-auto">
-          <View className="w-64 h-64 rounded-full border-2 border-purple-500/30 bg-purple-500/10 items-center justify-center shadow-lg shadow-purple-500/20">
-            <Text className="text-text-primary text-5xl font-mono font-bold tracking-widest">
-              {mode === 'countdown'
-                ? formatTime(secondsRemaining)
-                : formatTime(stopwatchSeconds)}
-            </Text>
-            <Text className="text-purple-600 dark:text-purple-300 text-sm mt-3 font-medium">
-              {isActive
-                ? t('mindfulness.timer.meditating', {
-                    defaultValue: 'Meditating...',
-                  })
-                : t('mindfulness.timer.peaceful', {
-                    defaultValue: 'Find a comfortable seat',
+              <TouchableOpacity
+                onPress={() => switchMode('stopwatch')}
+                className={`px-4 py-2 rounded-full border ${
+                  mode === 'stopwatch'
+                    ? 'bg-purple-500/20 border-purple-500'
+                    : 'bg-surface border-border-subtle'
+                }`}
+              >
+                <Text
+                  className={`text-xs font-semibold ${
+                    mode === 'stopwatch'
+                      ? 'text-purple-600 dark:text-purple-300'
+                      : 'text-text-secondary'
+                  }`}
+                >
+                  {t('mindfulness.timer.openStopwatch', {
+                    defaultValue: 'Open Stopwatch',
                   })}
-            </Text>
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Presets (only in countdown mode when not active) */}
+          {mode === 'countdown' && !isActive && (
+            <View className="flex-row justify-center gap-2">
+              {PRESET_MINUTES.map((mins) => (
+                <TouchableOpacity
+                  key={mins}
+                  onPress={() => handleSelectMinutes(mins)}
+                  className={`px-3 py-1.5 rounded-xl border ${
+                    selectedMinutes === mins
+                      ? 'bg-purple-500/20 border-purple-500'
+                      : 'bg-surface border-border-subtle'
+                  }`}
+                >
+                  <Text
+                    className={`text-sm font-medium ${
+                      selectedMinutes === mins
+                        ? 'text-purple-600 dark:text-purple-300'
+                        : 'text-text-secondary'
+                    }`}
+                  >
+                    {mins}m
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+
+          {/* Clock Display */}
+          <View className="items-center justify-center my-auto">
+            <View className="w-64 h-64 rounded-full border-2 border-purple-500/30 bg-purple-500/10 items-center justify-center shadow-lg shadow-purple-500/20">
+              <Text className="text-text-primary text-5xl font-mono font-bold tracking-widest">
+                {mode === 'countdown'
+                  ? formatTime(secondsRemaining)
+                  : formatTime(stopwatchSeconds)}
+              </Text>
+              <Text className="text-purple-600 dark:text-purple-300 text-sm mt-3 font-medium">
+                {isActive
+                  ? t('mindfulness.timer.meditating', {
+                      defaultValue: 'Meditating...',
+                    })
+                  : t('mindfulness.timer.peaceful', {
+                      defaultValue: 'Find a comfortable seat',
+                    })}
+              </Text>
+            </View>
           </View>
-        </View>
+        </ScrollView>
 
         {/* Action Buttons */}
         <View className="flex-row gap-3 mt-4">
