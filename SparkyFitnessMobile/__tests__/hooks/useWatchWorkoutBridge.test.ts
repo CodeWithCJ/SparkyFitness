@@ -8,6 +8,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import type { PresetSessionResponse } from '@workspace/shared';
 import { useWatchWorkoutBridge } from '../../src/hooks/useWatchWorkoutBridge';
+import { invalidateExerciseCache } from '../../src/hooks/invalidateExerciseCache';
+import { queryClient } from '../../src/hooks/queryClient';
+import { saveActiveWorkoutSession } from '../../src/hooks/useActiveWorkoutAutosave';
 import {
   __resetActiveWorkoutStoreForTests,
   useActiveWorkoutStore,
@@ -24,12 +27,14 @@ import { addLog } from '../../src/services/LogService';
 import {
   __resetWatchTelemetryKeyForTests,
   deleteWatchTelemetryForConfig,
-  getWatchStopConflictGeneration,
+  getWatchDetachedStorageGeneration,
   notifyWatchTelemetryAccountSwitch,
   readWatchTelemetry,
   serializeWatchTelemetry,
   settleWatchTelemetryWrites,
-  writeWatchDetachedStopConflicts,
+  watchDetachedRevChainKey,
+  watchDetachedWorkoutOpsKey,
+  writeWatchDetachedStorage,
   writeWatchTelemetry,
   type WatchTelemetrySessionState,
 } from '../../src/utils/watchTelemetryPersistence';
@@ -10318,9 +10323,14 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       await deleteWatchTelemetryForConfig(OWNER);
 
       // Config B remains unaffected by OWNER's deletion fence.
-      const genB = getWatchStopConflictGeneration('config-b');
+      const genB = getWatchDetachedStorageGeneration('config-b');
       expect(
-        await writeWatchDetachedStopConflicts('config-b', genB, '[{"b":1}]')
+        await writeWatchDetachedStorage(
+          'stopConflicts',
+          'config-b',
+          genB,
+          '[{"b":1}]'
+        )
       ).toBe(true);
       expect(await AsyncStorage.getItem(conflictsKeyB)).toBe('[{"b":1}]');
 
@@ -10791,5 +10801,514 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     expect(getStore().hasUnsavedChanges).toBe(true);
     expect(getStore().session?.finished_at).toBe('2026-12-08T23:25:00.000Z');
     view.unmount();
+  });
+
+  it('pins offlineBaseRevision before releasing saveQueue after a guarded dirty save 409 so queued autosave cannot overwrite a remote rename', async () => {
+    const sessionId = 'live-dirty-409-pins-autosave';
+    const rev12Local = makeSession({
+      id: sessionId,
+      name: 'Old Name',
+      revision: 12,
+      finished_at: null,
+    });
+    const rev13Renamed = makeSession({
+      id: sessionId,
+      name: 'Renamed Elsewhere',
+      revision: 13,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(rev12Local);
+      getStore().completeSet('101');
+      useActiveWorkoutStore.setState({ offlineBaseRevision: null });
+    });
+
+    let releaseGuardedPut!: () => void;
+    let guardedPutStarted = false;
+    mockUpdateWorkout
+      .mockImplementationOnce(
+        () =>
+          new Promise<PresetSessionResponse>((_resolve, reject) => {
+            guardedPutStarted = true;
+            releaseGuardedPut = () =>
+              reject(new ApiError('Conflict', 409, 'revision mismatch'));
+          })
+      )
+      .mockRejectedValueOnce(
+        new ApiError('Conflict', 409, 'revision mismatch')
+      );
+    mockGetWorkout.mockResolvedValue(rev13Renamed);
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    try {
+      const view = renderHook(() => useWatchWorkoutBridge(true, true));
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-409-pin-test',
+          sessionId,
+          finishedAt: '2026-12-09T09:00:00.000Z',
+          expectedRevision: 12,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      // First conflict is raised for unreviewed local edits at rev 12.
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      const finishBtn = alertSpy.mock.calls[0][2]?.find(
+        (b) => b.text === 'Finish Workout'
+      );
+      expect(finishBtn?.onPress).toBeDefined();
+
+      // User confirms Finish Workout -> guarded dirty save starts inside saveQueue.
+      act(() => {
+        finishBtn?.onPress?.();
+      });
+      await waitFor(() => {
+        expect(guardedPutStarted).toBe(true);
+      });
+
+      // Ordinary autosave queues behind the guarded save with offlineBaseRevision still null.
+      const queuedAutosavePromise = saveActiveWorkoutSession(queryClient);
+
+      // Guarded save receives 409 (another client renamed at rev 13).
+      await act(async () => {
+        releaseGuardedPut();
+      });
+
+      const autosaveOutcome = await queuedAutosavePromise;
+      expect(autosaveOutcome).toBe('failed');
+      // Both PUTs must have presented revision 12; neither may send an unguarded PUT.
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(mockUpdateWorkout.mock.calls[0][1]).toMatchObject({
+        revision: 12,
+      });
+      expect(mockUpdateWorkout.mock.calls[1][1]).toMatchObject({
+        revision: 12,
+      });
+      expect(getStore().offlineBaseRevision).toBe(12);
+      // Updated conflict alert reflects the remote rename at revision 13.
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(2);
+      });
+      expect(alertSpy.mock.calls[1][1]).toContain('Renamed Elsewhere');
+      view.unmount();
+    } finally {
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('preserves explicit manual 0 and untimed positive calorie overrides on watch set edits while still recomputing derived calories', async () => {
+    const base = makeSession({
+      id: 'detached-manual-calories-session',
+      revision: 3,
+      finished_at: null,
+    });
+    const serverSession: PresetSessionResponse = {
+      ...base,
+      exercises: [
+        {
+          ...base.exercises[0],
+          id: 'ex-manual-zero',
+          duration_minutes: 20,
+          calories_burned: 0,
+          active_calories: null,
+          sets: [
+            {
+              ...base.exercises[0].sets[0],
+              id: 201,
+              reps: 8,
+              weight: 80,
+              completed_at: null,
+            },
+          ],
+        },
+        {
+          ...base.exercises[0],
+          id: 'ex-derived',
+          duration_minutes: 20,
+          calories_burned: 150,
+          active_calories: null,
+          sets: [
+            {
+              ...base.exercises[0].sets[0],
+              id: 202,
+              reps: 8,
+              weight: 80,
+              completed_at: null,
+            },
+          ],
+        },
+        {
+          ...base.exercises[0],
+          id: 'ex-manual-untimed',
+          duration_minutes: 0,
+          calories_burned: 225,
+          active_calories: null,
+          sets: [
+            {
+              ...base.exercises[0].sets[0],
+              id: 203,
+              reps: 8,
+              weight: 80,
+              completed_at: null,
+            },
+          ],
+        },
+      ],
+    };
+    mockGetWorkout.mockResolvedValue(serverSession);
+    mockUpdateWorkout.mockResolvedValue({
+      ...serverSession,
+      revision: 4,
+    });
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'cal-set-201',
+        sessionId: serverSession.id,
+        setId: '201',
+        reps: 12,
+        weightKg: 95,
+        completedAt: '2026-12-09T09:10:00.000Z',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+      fire('onSetCompleted', {
+        clientId: 'cal-set-202',
+        sessionId: serverSession.id,
+        setId: '202',
+        reps: 12,
+        weightKg: 95,
+        completedAt: '2026-12-09T09:10:01.000Z',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+      fire('onSetCompleted', {
+        clientId: 'cal-set-203',
+        sessionId: serverSession.id,
+        setId: '203',
+        reps: 12,
+        weightKg: 95,
+        completedAt: '2026-12-09T09:10:02.000Z',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    const sentExercises = mockUpdateWorkout.mock.calls[0][1].exercises ?? [];
+    // Manual 0 on a positive-duration exercise is carried through even when reps/weight changed.
+    expect(sentExercises[0].calories_burned).toBe(0);
+    // Derived calories on a positive-duration exercise omit calories_burned so server recomputes.
+    expect(sentExercises[1].calories_burned).toBeUndefined();
+    // Positive manual override on a 0-duration exercise is carried through.
+    expect(sentExercises[2].calories_burned).toBe(225);
+    view.unmount();
+  });
+
+  it('invalidates exercise caches after a successful guarded live fallback undo', async () => {
+    const sessionId = 'live-undo-invalidates-cache';
+    const rev5Session = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 5,
+      finished_at: null,
+    });
+    rev5Session.exercises[0].sets[0].completed_at = '2026-12-09T09:15:00.000Z';
+    const rev6AfterUndo = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 6,
+      finished_at: null,
+    });
+    rev6AfterUndo.exercises[0].sets[0].completed_at = null;
+
+    act(() => {
+      getStore().startWorkout(rev5Session);
+      useActiveWorkoutStore.setState({
+        completedSetIds: { '101': Date.parse('2026-12-09T09:15:00.000Z') },
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+    mockGetWorkout.mockResolvedValue(rev5Session);
+    mockUpdateWorkout.mockResolvedValue(rev6AfterUndo);
+    const mockInvalidate = invalidateExerciseCache as jest.MockedFunction<
+      typeof invalidateExerciseCache
+    >;
+    mockInvalidate.mockClear();
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    await act(async () => {
+      fire('onSetUncompleted', {
+        clientId: 'undo-cache-invalidate-1',
+        sessionId,
+        setId: '101',
+        replay: true,
+        putBaseRevision: 5,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockInvalidate).toHaveBeenCalledWith(queryClient, '2026-12-09');
+    });
+    view.unmount();
+  });
+
+  it('completes the phone finish and notifies onWatchFinishedWorkout once mid-stamp edits save without re-stamping finished_at', async () => {
+    const sessionId = 'live-stamp-then-save-completes';
+    const rev8Session = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(rev8Session);
+      useActiveWorkoutStore.setState({ hasUnsavedChanges: false });
+    });
+
+    let releaseStamp!: (s: PresetSessionResponse) => void;
+    mockUpdateWorkout.mockImplementationOnce(
+      () =>
+        new Promise<PresetSessionResponse>((resolve) => {
+          releaseStamp = resolve;
+        })
+    );
+
+    const onWatchFinished = jest.fn();
+    const view = renderHook(() =>
+      useWatchWorkoutBridge(true, true, undefined, onWatchFinished)
+    );
+    await act(async () => {
+      fire('onWorkoutStop', {
+        clientId: 'live-stop-mid-stamp-complete',
+        sessionId,
+        finishedAt: '2026-12-09T09:25:00.000Z',
+        expectedRevision: 8,
+        conflictRetryConfirmed: true,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+
+    // Mid-stamp edit keeps the workout live until the edit is saved.
+    act(() => {
+      getStore().completeSet('101');
+    });
+    await act(async () => {
+      releaseStamp({
+        ...rev8Session,
+        revision: 9,
+        finished_at: '2026-12-09T09:25:00.000Z',
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(getStore().sessionId).toBe(sessionId);
+    expect(onWatchFinished).not.toHaveBeenCalled();
+
+    // Autosave persists the remaining edit; server keeps finished_at intact.
+    const rev10WithEdit = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 10,
+      finished_at: '2026-12-09T09:25:00.000Z',
+    });
+    rev10WithEdit.exercises[0].sets[0].completed_at =
+      '2026-12-09T09:25:01.000Z';
+    mockUpdateWorkout.mockResolvedValueOnce(rev10WithEdit);
+
+    const outcome = await act(async () =>
+      saveActiveWorkoutSession(queryClient)
+    );
+    expect(outcome).toBe('saved');
+
+    // Phone clears the workout and notifies UI without sending another stamp PUT.
+    expect(getStore().sessionId).toBeNull();
+    expect(onWatchFinished).toHaveBeenCalledTimes(1);
+    expect(onWatchFinished).toHaveBeenCalledWith(
+      expect.objectContaining({
+        completedSetIds: expect.objectContaining({ '101': expect.any(Number) }),
+        session: expect.objectContaining({
+          id: sessionId,
+          revision: 10,
+          finished_at: '2026-12-09T09:25:00.000Z',
+        }),
+      }),
+      sessionId
+    );
+    expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+    expect(mockUpdateWorkout.mock.calls[1][1].finished_at).toBeUndefined();
+    view.unmount();
+  });
+
+  it('does not auto-clear a mid-stamp workout if the server reopened it before the remaining edit saves', async () => {
+    const sessionId = 'live-stamp-reopened-stays-open';
+    const rev8Session = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(rev8Session);
+      useActiveWorkoutStore.setState({ hasUnsavedChanges: false });
+    });
+
+    let releaseStamp!: (s: PresetSessionResponse) => void;
+    mockUpdateWorkout.mockImplementationOnce(
+      () =>
+        new Promise<PresetSessionResponse>((resolve) => {
+          releaseStamp = resolve;
+        })
+    );
+
+    const onWatchFinished = jest.fn();
+    const view = renderHook(() =>
+      useWatchWorkoutBridge(true, true, undefined, onWatchFinished)
+    );
+    await act(async () => {
+      fire('onWorkoutStop', {
+        clientId: 'live-stop-mid-stamp-reopened',
+        sessionId,
+        finishedAt: '2026-12-09T09:26:00.000Z',
+        expectedRevision: 8,
+        conflictRetryConfirmed: true,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+
+    act(() => {
+      getStore().completeSet('101');
+    });
+    await act(async () => {
+      releaseStamp({
+        ...rev8Session,
+        revision: 9,
+        finished_at: '2026-12-09T09:26:00.000Z',
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Server returns finished_at: null (reopened elsewhere) when the edit saves.
+    mockUpdateWorkout.mockResolvedValueOnce(
+      makeSession({
+        id: sessionId,
+        entry_date: '2026-12-09',
+        revision: 10,
+        finished_at: null,
+      })
+    );
+    const outcome = await act(async () =>
+      saveActiveWorkoutSession(queryClient)
+    );
+    expect(outcome).toBe('saved');
+    expect(getStore().sessionId).toBe(sessionId);
+    expect(onWatchFinished).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('fences and drains in-flight detached ops and rev-chain writes when a config is deleted without affecting other configs', async () => {
+    const opsKeyA = watchDetachedWorkoutOpsKey(OWNER);
+    const revKeyA = watchDetachedRevChainKey(OWNER);
+    const opsKeyB = watchDetachedWorkoutOpsKey('config-b');
+    const revKeyB = watchDetachedRevChainKey('config-b');
+
+    const genA = getWatchDetachedStorageGeneration(OWNER);
+    const genB = getWatchDetachedStorageGeneration('config-b');
+
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const previousSetItem = setItemMock.getMockImplementation();
+    let releaseInFlightOpsWrite!: () => void;
+    let opsWriteStarted = false;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (key === opsKeyA && !opsWriteStarted) {
+        opsWriteStarted = true;
+        await new Promise<void>((resolve) => {
+          releaseInFlightOpsWrite = resolve;
+        });
+      }
+      return previousSetItem?.(key, value);
+    });
+
+    try {
+      const inFlightOpsWrite = writeWatchDetachedStorage(
+        'ops',
+        OWNER,
+        genA,
+        '[{"opId":"stale-op"}]'
+      );
+      await waitFor(() => {
+        expect(opsWriteStarted).toBe(true);
+      });
+
+      const deletePromise = deleteWatchTelemetryForConfig(OWNER);
+
+      // Config B writes succeed immediately and remain untouched by OWNER's deletion.
+      expect(
+        await writeWatchDetachedStorage(
+          'ops',
+          'config-b',
+          genB,
+          '[{"opId":"b-op"}]'
+        )
+      ).toBe(true);
+      expect(
+        await writeWatchDetachedStorage(
+          'revChain',
+          'config-b',
+          genB,
+          '[["s-b",{"provenSteps":[1]}]]'
+        )
+      ).toBe(true);
+
+      // A stale revChain write queued for OWNER after deletion starts must be rejected.
+      const staleRevWrite = writeWatchDetachedStorage(
+        'revChain',
+        OWNER,
+        genA,
+        '[["s-a",{"provenSteps":[2]}]]'
+      );
+
+      releaseInFlightOpsWrite();
+      await deletePromise;
+      expect(await inFlightOpsWrite).toBe(false);
+      expect(await staleRevWrite).toBe(false);
+
+      // Deleted OWNER keys stay absent; config-b keys remain intact.
+      expect(await AsyncStorage.getItem(opsKeyA)).toBeNull();
+      expect(await AsyncStorage.getItem(revKeyA)).toBeNull();
+      expect(await AsyncStorage.getItem(opsKeyB)).toBe('[{"opId":"b-op"}]');
+      expect(await AsyncStorage.getItem(revKeyB)).toBe(
+        '[["s-b",{"provenSteps":[1]}]]'
+      );
+    } finally {
+      if (previousSetItem) {
+        setItemMock.mockImplementation(previousSetItem);
+      } else {
+        setItemMock.mockReset();
+      }
+    }
   });
 });

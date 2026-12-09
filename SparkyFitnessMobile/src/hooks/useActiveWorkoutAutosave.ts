@@ -131,6 +131,10 @@ export function runSerializedActiveWorkoutSave<T>(
 ): Promise<T> {
   const run = saveQueue.then(async () => {
     adoptHeldServerSession();
+    // Clear any prior autosave's lost-answer echo snapshot so a queued
+    // autosave running after a guarded 409 cannot auto-rebase over a remote
+    // edit that changed fields outside `serverSessionMatchesSent`.
+    lastSentExercises = null;
     return work();
   });
   saveQueue = run.catch(() => undefined);

@@ -32,33 +32,52 @@ export function watchDetachedStopConflictsKey(ownerId: string): string {
   return `${WATCH_DETACHED_STOP_CONFLICTS_KEY_PREFIX}${ownerId}`;
 }
 
-// Per-config stop-conflict write fence: deleting a server config bumps its
-// generation and drains its pending conflict writes before removing the key,
-// without delaying or invalidating writes for other configs.
-const stopConflictGenerationByConfig = new Map<string, number>();
-const stopConflictWriteChainByConfig = new Map<string, Promise<void>>();
+// Per-config detached storage write fence: deleting a server config bumps its
+// generation and drains its pending detached writes (workout ops, revision
+// chain, and stop conflicts) before removing the keys, without delaying or
+// invalidating writes for other configs.
+const detachedStorageGenerationByConfig = new Map<string, number>();
+const detachedStorageWriteChainByConfig = new Map<string, Promise<void>>();
 
-export function getWatchStopConflictGeneration(ownerId: string): number {
-  return stopConflictGenerationByConfig.get(ownerId) ?? 0;
+export type WatchDetachedStorageKind = 'ops' | 'revChain' | 'stopConflicts';
+
+function detachedStorageKey(
+  kind: WatchDetachedStorageKind,
+  ownerId: string
+): string {
+  switch (kind) {
+    case 'ops':
+      return watchDetachedWorkoutOpsKey(ownerId);
+    case 'revChain':
+      return watchDetachedRevChainKey(ownerId);
+    case 'stopConflicts':
+      return watchDetachedStopConflictsKey(ownerId);
+  }
 }
 
-export function writeWatchDetachedStopConflicts(
+export function getWatchDetachedStorageGeneration(ownerId: string): number {
+  return detachedStorageGenerationByConfig.get(ownerId) ?? 0;
+}
+
+export function writeWatchDetachedStorage(
+  kind: WatchDetachedStorageKind,
   ownerId: string,
   expectedGeneration: number,
   serialized: string | null
 ): Promise<boolean> {
   if (!ownerId) return Promise.resolve(false);
-  const prev = stopConflictWriteChainByConfig.get(ownerId) ?? Promise.resolve();
+  const prev =
+    detachedStorageWriteChainByConfig.get(ownerId) ?? Promise.resolve();
   const run = prev
     .catch(() => undefined)
     .then(async (): Promise<boolean> => {
       if (
-        (stopConflictGenerationByConfig.get(ownerId) ?? 0) !==
+        (detachedStorageGenerationByConfig.get(ownerId) ?? 0) !==
         expectedGeneration
       ) {
         return false;
       }
-      const key = watchDetachedStopConflictsKey(ownerId);
+      const key = detachedStorageKey(kind, ownerId);
       try {
         if (serialized == null) {
           await AsyncStorage.removeItem(key);
@@ -66,7 +85,7 @@ export function writeWatchDetachedStopConflicts(
           await AsyncStorage.setItem(key, serialized);
         }
         return (
-          (stopConflictGenerationByConfig.get(ownerId) ?? 0) ===
+          (detachedStorageGenerationByConfig.get(ownerId) ?? 0) ===
           expectedGeneration
         );
       } catch {
@@ -77,10 +96,10 @@ export function writeWatchDetachedStopConflicts(
     () => undefined,
     () => undefined
   );
-  stopConflictWriteChainByConfig.set(ownerId, settled);
+  detachedStorageWriteChainByConfig.set(ownerId, settled);
   void settled.finally(() => {
-    if (stopConflictWriteChainByConfig.get(ownerId) === settled) {
-      stopConflictWriteChainByConfig.delete(ownerId);
+    if (detachedStorageWriteChainByConfig.get(ownerId) === settled) {
+      detachedStorageWriteChainByConfig.delete(ownerId);
     }
   });
   return run;
@@ -546,13 +565,13 @@ export async function readWatchTelemetry(
 export async function deleteWatchTelemetryForConfig(
   ownerId: string
 ): Promise<void> {
-  // Invalidate in-flight stop-conflict producers for this config and drain
-  // their pending writes before removing the key, leaving other configs alone.
-  stopConflictGenerationByConfig.set(
+  // Invalidate in-flight detached storage producers for this config and drain
+  // their pending writes before removing the keys, leaving other configs alone.
+  detachedStorageGenerationByConfig.set(
     ownerId,
-    (stopConflictGenerationByConfig.get(ownerId) ?? 0) + 1
+    (detachedStorageGenerationByConfig.get(ownerId) ?? 0) + 1
   );
-  await (stopConflictWriteChainByConfig.get(ownerId) ?? Promise.resolve());
+  await (detachedStorageWriteChainByConfig.get(ownerId) ?? Promise.resolve());
   // A write already queued for this config would recreate the buffer.
   await writeChain;
   await AsyncStorage.removeItem(bufferKey(ownerId));
