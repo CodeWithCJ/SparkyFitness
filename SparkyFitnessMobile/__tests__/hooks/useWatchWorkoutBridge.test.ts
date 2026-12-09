@@ -3110,6 +3110,7 @@ describe('useWatchWorkoutBridge workout effort from the watch', () => {
     mockSetEffort.mockResolvedValue(undefined);
     mockAttachTelemetry.mockResolvedValue(undefined);
     act(() => {
+      useActiveWorkoutStore.setState({ pendingSettledWatchStops: [] });
       getStore().clearWorkout();
     });
   });
@@ -3227,6 +3228,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     await AsyncStorage.setItem('serverConfigs', JSON.stringify([OWNER_CONFIG]));
     await useActiveConfig(OWNER);
     act(() => {
+      useActiveWorkoutStore.setState({ pendingSettledWatchStops: [] });
       getStore().clearWorkout();
     });
   });
@@ -13256,15 +13258,17 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       });
     });
     expect(getStore().sessionId).toBe(sessionId);
-    expect(getStore().pendingSettledWatchStop).toEqual({
-      ownerId: OWNER,
-      sessionId,
-      stopOpId,
-    });
+    expect(getStore().pendingSettledWatchStops).toEqual([
+      {
+        ownerId: OWNER,
+        sessionId,
+        stopOpId,
+      },
+    ]);
 
     const view = renderHook(() => useWatchWorkoutBridge(true, true));
     try {
-      // Wait for restore to promote pendingSettledWatchStop or let redelivery finish it.
+      // Wait for restore to promote pendingSettledWatchStops or let redelivery finish it.
       await act(async () => {
         fire('onWorkoutStop', {
           clientId: stopOpId,
@@ -13291,13 +13295,13 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       // Resumed run must remain live and untouched; server must not be re-stamped.
       expect(mockUpdateWorkout).not.toHaveBeenCalled();
       expect(getStore().sessionId).toBe(sessionId);
-      expect(getStore().pendingSettledWatchStop).toBeNull();
+      expect(getStore().pendingSettledWatchStops).toEqual([]);
     } finally {
       view.unmount();
     }
   });
 
-  it('ignores pendingSettledWatchStop when the active owner mismatches', async () => {
+  it('ignores pendingSettledWatchStops entries whose ownerId does not match the active owner', async () => {
     const sessionId = 'pending-settled-stop-owner-mismatch';
     const stopOpId = 'stop-owner-mismatch-1';
     const otherOwner = 'other-account-config';
@@ -13343,13 +13347,16 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
       });
       expect(getStore().sessionId).toBeNull();
-      expect(getStore().pendingSettledWatchStop).toBeNull();
+      // Unrelated OWNER entry stays preserved for OWNER while otherOwner's own stop finished and cleared.
+      expect(getStore().pendingSettledWatchStops).toEqual([
+        { ownerId: OWNER, sessionId, stopOpId },
+      ]);
     } finally {
       view.unmount();
     }
   });
 
-  it('retries standalone pendingSettledWatchStop rev-chain persistence on subsequent flushAllDetachedOps after an initial restore write failure', async () => {
+  it('retries standalone pendingSettledWatchStops rev-chain persistence on subsequent flushAllDetachedOps after an initial restore write failure', async () => {
     const sessionId = 'pending-settled-stop-retry-after-restore-fail';
     const stopOpId = 'stop-standalone-retry-1';
     const revKey = watchDetachedRevChainKey(OWNER);
@@ -13395,12 +13402,14 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       await waitFor(() => {
         expect(revWriteAttempts).toBeGreaterThanOrEqual(1);
       });
-      // Initial restore write failed: pendingSettledWatchStop must stay persisted.
-      expect(getStore().pendingSettledWatchStop).toEqual({
-        ownerId: OWNER,
-        sessionId,
-        stopOpId,
-      });
+      // Initial restore write failed: pendingSettledWatchStops must keep the entry.
+      expect(getStore().pendingSettledWatchStops).toEqual([
+        {
+          ownerId: OWNER,
+          sessionId,
+          stopOpId,
+        },
+      ]);
       expect(await AsyncStorage.getItem(revKey)).toBeNull();
 
       // Reconnect triggers flushAllDetachedOps while detachedRestoredRef is already true.
@@ -13412,13 +13421,374 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         const persistedRev = await AsyncStorage.getItem(revKey);
         expect(persistedRev).toContain(`stop-settled:${stopOpId}`);
       });
-      expect(getStore().pendingSettledWatchStop).toBeNull();
+      expect(getStore().pendingSettledWatchStops).toEqual([]);
     } finally {
       if (previousSetItem) {
         setItemMock.mockImplementation(previousSetItem);
       } else {
         setItemMock.mockReset();
       }
+      view.unmount();
+    }
+  });
+
+  it('waits for local clearWorkout persistence before promoting pendingSettledWatchStops or acknowledging a pre-hydration stop', async () => {
+    const sessionId = 'wait-clear-before-promote';
+    const stopOpId = 'stop-wait-clear-1';
+    const revKey = watchDetachedRevChainKey(OWNER);
+    const storeKey = '@SparkyFitness/active-workout';
+    const finishedAt = new Date(Date.now() + 10_000).toISOString();
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+    });
+
+    // Persist active workout to disk first, then simulate pre-hydration arrival of the stop.
+    act(() => {
+      getStore().startWorkout(baseSession);
+    });
+    await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+    const hasHydratedSpy = jest
+      .spyOn(useActiveWorkoutStore.persist, 'hasHydrated')
+      .mockReturnValue(false);
+
+    mockUpdateWorkout.mockResolvedValueOnce({
+      ...baseSession,
+      revision: 9,
+      finished_at: finishedAt,
+    });
+
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const previousSetItem = setItemMock.getMockImplementation();
+    let failStoreClearWrite = true;
+    const writeOrder: string[] = [];
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (key === storeKey && value.includes('"sessionId":null')) {
+        if (failStoreClearWrite) {
+          throw new Error('store clear write failed');
+        }
+        const res = await previousSetItem?.(key, value);
+        writeOrder.push('store-clear');
+        return res;
+      }
+      if (key === revKey && value.includes(`stop-settled:${stopOpId}`)) {
+        const res = await previousSetItem?.(key, value);
+        writeOrder.push('rev-chain');
+        return res;
+      }
+      return previousSetItem?.(key, value);
+    });
+    mockAckDetachedWorkoutEvent.mockImplementation(
+      async (_type: string, _owner: string, opId: string) => {
+        if (opId === stopOpId) {
+          writeOrder.push('ack');
+        }
+      }
+    );
+
+    const view = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected),
+      { initialProps: { connected: true } }
+    );
+    try {
+      // Stop arrives before hydration while store appears empty; queued with preHydration: true.
+      const savedWorkout = await AsyncStorage.getItem(storeKey);
+      failStoreClearWrite = false;
+      useActiveWorkoutStore.setState({ sessionId: null, session: null });
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      failStoreClearWrite = true;
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: stopOpId,
+          sessionId,
+          finishedAt,
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+      });
+
+      // Now hydration finishes restoring the active workout and reconnect flushes the pre-hydration stop.
+      await AsyncStorage.setItem(storeKey, savedWorkout!);
+      hasHydratedSpy.mockReturnValue(true);
+      await act(async () => {
+        await useActiveWorkoutStore.persist.rehydrate();
+      });
+      view.rerender({ connected: false });
+      view.rerender({ connected: true });
+
+      await waitFor(() => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      });
+      for (let i = 0; i < 12; i += 1) {
+        await act(async () => {
+          await Promise.resolve();
+        });
+      }
+
+      // While clearWorkout persistence keeps failing, a second flush must NOT promote
+      // stop-settled proof to revKey, must NOT ack native, and must NOT send a 2nd PUT.
+      view.rerender({ connected: false });
+      view.rerender({ connected: true });
+      for (let i = 0; i < 12; i += 1) {
+        await act(async () => {
+          await Promise.resolve();
+        });
+      }
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(await AsyncStorage.getItem(revKey)).toBeNull();
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+
+      // Once local store persistence recovers, clear hits disk BEFORE rev-chain proof & native ack.
+      writeOrder.length = 0;
+      failStoreClearWrite = false;
+      view.rerender({ connected: false });
+      view.rerender({ connected: true });
+
+      await waitFor(() => {
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'workoutStop',
+          OWNER,
+          stopOpId
+        );
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      const clearIdx = writeOrder.indexOf('store-clear');
+      const revIdx = writeOrder.indexOf('rev-chain');
+      const ackIdx = writeOrder.indexOf('ack');
+      expect(clearIdx).toBeGreaterThanOrEqual(0);
+      expect(revIdx).toBeGreaterThan(clearIdx);
+      expect(ackIdx).toBeGreaterThan(revIdx);
+      expect(getStore().pendingSettledWatchStops).toEqual([]);
+    } finally {
+      hasHydratedSpy.mockRestore();
+      mockAckDetachedWorkoutEvent.mockReset();
+      mockAckDetachedWorkoutEvent.mockResolvedValue(undefined);
+      if (previousSetItem) {
+        setItemMock.mockImplementation(previousSetItem);
+      } else {
+        setItemMock.mockReset();
+      }
+      view.unmount();
+    }
+  });
+
+  it('retains stop A settlement in pendingSettledWatchStops when stop B clears another workout while rev-chain writes keep failing', async () => {
+    const sessionAId = 'multi-stop-session-a';
+    const sessionBId = 'multi-stop-session-b';
+    const stopAOpId = 'stop-a-persist-fail';
+    const stopBOpId = 'stop-b-persist-fail';
+    const revKey = watchDetachedRevChainKey(OWNER);
+    const finishedAt = '2026-12-09T12:40:00.000Z';
+
+    const sessionA = makeSession({
+      id: sessionAId,
+      entry_date: '2026-12-09',
+      revision: 8,
+    });
+    const sessionB = makeSession({
+      id: sessionBId,
+      entry_date: '2026-12-09',
+      revision: 4,
+    });
+
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const previousSetItem = setItemMock.getMockImplementation();
+    let failRevWrite = true;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (key === revKey && failRevWrite) {
+        throw new Error('rev chain write failed');
+      }
+      return previousSetItem?.(key, value);
+    });
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      // Stop A finishes workout A while rev-chain persistence fails.
+      act(() => {
+        getStore().startWorkout(sessionA);
+      });
+      mockUpdateWorkout.mockResolvedValueOnce({
+        ...sessionA,
+        revision: 9,
+        finished_at: finishedAt,
+      });
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: stopAOpId,
+          sessionId: sessionAId,
+          finishedAt,
+          expectedRevision: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 12; i += 1) await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(getStore().sessionId).toBeNull();
+      });
+
+      // Stop B finishes workout B while rev-chain persistence still fails.
+      act(() => {
+        getStore().startWorkout(sessionB);
+      });
+      mockUpdateWorkout.mockResolvedValueOnce({
+        ...sessionB,
+        revision: 5,
+        finished_at: finishedAt,
+      });
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: stopBOpId,
+          sessionId: sessionBId,
+          finishedAt,
+          expectedRevision: 4,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 12; i += 1) await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(getStore().sessionId).toBeNull();
+      });
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+
+      // BOTH stop A and stop B must still be retained on disk!
+      expect(getStore().pendingSettledWatchStops).toEqual([
+        { ownerId: OWNER, sessionId: sessionAId, stopOpId: stopAOpId },
+        { ownerId: OWNER, sessionId: sessionBId, stopOpId: stopBOpId },
+      ]);
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+
+      // Simulate restart + Resume Workout on session A while rev-chain now recovers.
+      view.unmount();
+      failRevWrite = false;
+      const savedAfterBothStops = await AsyncStorage.getItem(
+        '@SparkyFitness/active-workout'
+      );
+      useActiveWorkoutStore.setState({ pendingSettledWatchStops: [] });
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      await AsyncStorage.setItem(
+        '@SparkyFitness/active-workout',
+        savedAfterBothStops!
+      );
+      await act(async () => {
+        await useActiveWorkoutStore.persist.rehydrate();
+        getStore().startWorkout({
+          ...sessionA,
+          revision: 10,
+          finished_at: null,
+        });
+      });
+
+      const restarted = renderHook(() => useWatchWorkoutBridge(true, true));
+      try {
+        await act(async () => {
+          fire('onWorkoutStop', {
+            clientId: stopAOpId,
+            sessionId: sessionAId,
+            finishedAt,
+            expectedRevision: 8,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          });
+          for (let i = 0; i < 12; i += 1) await Promise.resolve();
+        });
+        await waitFor(() => {
+          expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+            'workoutStop',
+            OWNER,
+            stopAOpId
+          );
+        });
+        // Resumed workout A must stay open (no 3rd PUT); both proofs persisted and cleared.
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+        expect(getStore().sessionId).toBe(sessionAId);
+        const persistedRev = await AsyncStorage.getItem(revKey);
+        expect(persistedRev).toContain(`stop-settled:${stopAOpId}`);
+        expect(persistedRev).toContain(`stop-settled:${stopBOpId}`);
+        expect(getStore().pendingSettledWatchStops).toEqual([]);
+      } finally {
+        restarted.unmount();
+      }
+    } finally {
+      if (previousSetItem) {
+        setItemMock.mockImplementation(previousSetItem);
+      } else {
+        setItemMock.mockReset();
+      }
+    }
+  });
+
+  it('pins promoted pendingSettledWatchStops under the 16-session rev-chain cap until native acknowledgement succeeds', async () => {
+    const revKey = watchDetachedRevChainKey(OWNER);
+    const stopA = {
+      ownerId: OWNER,
+      sessionId: 'pinned-promoted-session-a',
+      stopOpId: 'stop-pinned-a',
+    };
+    // Queue 16 distinct NEWER stops after stopA so stopA faces real 16-session LRU
+    // eviction pressure once all 16 newer stops promote and ack without pending acks.
+    const newerStops = Array.from({ length: 16 }, (_, i) => ({
+      ownerId: OWNER,
+      sessionId: `newer-evicting-session-${i + 1}`,
+      stopOpId: `stop-newer-${i + 1}`,
+    }));
+
+    act(() => {
+      useActiveWorkoutStore.setState({
+        pendingSettledWatchStops: [stopA, ...newerStops],
+      });
+    });
+    await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+
+    // Native ack rejects for stopA while succeeding for all 16 newer stops;
+    // record only resolved acknowledgements in `ackedStops`.
+    let failStopAAck = true;
+    const ackedStops: string[] = [];
+    mockAckDetachedWorkoutEvent.mockImplementation(
+      async (_type: string, _owner: string, opId: string) => {
+        if (opId === stopA.stopOpId && failStopAAck) {
+          throw new Error('watch unreachable');
+        }
+        ackedStops.push(opId);
+      }
+    );
+
+    const view = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected),
+      { initialProps: { connected: true } }
+    );
+    try {
+      await waitFor(() => {
+        expect(ackedStops).toContain('stop-newer-16');
+      });
+      expect(ackedStops).not.toContain(stopA.stopOpId);
+      expect(getStore().pendingSettledWatchStops).toEqual([]);
+
+      // Even after 16 distinct newer sessions persisted with no pending acks,
+      // stopA's pinned proof must remain on disk in revKey.
+      const storedUnderPressure = await AsyncStorage.getItem(revKey);
+      expect(storedUnderPressure).toContain(`stop-settled:${stopA.stopOpId}`);
+      expect(storedUnderPressure).toContain('stop-settled:stop-newer-16');
+
+      // Reconnect retries stopA's pending native ack and resolves cleanly.
+      failStopAAck = false;
+      view.rerender({ connected: false });
+      view.rerender({ connected: true });
+      await waitFor(() => {
+        expect(ackedStops).toContain(stopA.stopOpId);
+      });
+      const finalRev = await AsyncStorage.getItem(revKey);
+      expect(finalRev).toContain(`stop-settled:${stopA.stopOpId}`);
+    } finally {
+      mockAckDetachedWorkoutEvent.mockReset();
+      mockAckDetachedWorkoutEvent.mockResolvedValue(undefined);
       view.unmount();
     }
   });

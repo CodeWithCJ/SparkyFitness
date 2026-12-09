@@ -1752,20 +1752,26 @@ export function useWatchWorkoutBridge(
 
   const isLiveStopSettled = useCallback(
     (ownerId: string, sessionId: string, opId: string): boolean => {
-      if (
-        settledLiveStopKeysRef.current.has(
-          clearHandoffKey(ownerId, sessionId, opId)
-        )
-      ) {
+      const key = clearHandoffKey(ownerId, sessionId, opId);
+      // Do not treat an in-process clear as settled until its local clear
+      // handoff persistence barrier finishes; otherwise a failed clear write
+      // could ack the native stop before the workout clear hits disk.
+      if (pendingClearHandoffsRef.current.has(key)) {
+        return false;
+      }
+      if (settledLiveStopKeysRef.current.has(key)) {
         return true;
       }
       const pendingSettled =
-        useActiveWorkoutStore.getState()?.pendingSettledWatchStop;
+        useActiveWorkoutStore.getState()?.pendingSettledWatchStops;
       if (
-        pendingSettled != null &&
-        pendingSettled.ownerId === ownerId &&
-        pendingSettled.sessionId === sessionId &&
-        pendingSettled.stopOpId === opId
+        Array.isArray(pendingSettled) &&
+        pendingSettled.some(
+          (item) =>
+            item.ownerId === ownerId &&
+            item.sessionId === sessionId &&
+            item.stopOpId === opId
+        )
       ) {
         return true;
       }
@@ -1843,11 +1849,17 @@ export function useWatchWorkoutBridge(
     ]
   );
 
-  const promotePendingSettledWatchStop = useCallback(
+  const promotePendingSettledWatchStops = useCallback(
     async (ownerId: string, expectedEpoch: number): Promise<boolean> => {
-      const pendingSettled =
-        useActiveWorkoutStore.getState()?.pendingSettledWatchStop;
-      if (pendingSettled == null || pendingSettled.ownerId !== ownerId) {
+      const pendingStops =
+        useActiveWorkoutStore.getState()?.pendingSettledWatchStops;
+      if (!Array.isArray(pendingStops) || pendingStops.length === 0) {
+        return true;
+      }
+      const matchingStops = pendingStops.filter(
+        (item) => item.ownerId === ownerId
+      );
+      if (matchingStops.length === 0) {
         return true;
       }
       if (
@@ -1859,38 +1871,105 @@ export function useWatchWorkoutBridge(
       ) {
         return false;
       }
-      settledLiveStopKeysRef.current.add(
-        clearHandoffKey(
+      let allPromoted = true;
+      for (const pendingSettled of matchingStops) {
+        if (detachedEpochRef.current !== expectedEpoch) return false;
+        const key = clearHandoffKey(
           pendingSettled.ownerId,
           pendingSettled.sessionId,
           pendingSettled.stopOpId
-        )
-      );
-      recordSettledOpIds(pendingSettled.sessionId, [
-        settledLiveStopMarker(pendingSettled.stopOpId),
-      ]);
-      const proofSaved =
-        isSessionProofPersisted(pendingSettled.sessionId) ||
-        (await persistDetachedRevChain(
-          ownerId,
-          expectedEpoch,
-          pendingSettled.sessionId
-        ));
-      if (detachedEpochRef.current !== expectedEpoch) return false;
-      if (proofSaved) {
-        const liveStore = useActiveWorkoutStore.getState();
-        if (typeof liveStore?.clearPendingSettledWatchStop === 'function') {
-          liveStore.clearPendingSettledWatchStop(
-            pendingSettled.ownerId,
-            pendingSettled.sessionId,
-            pendingSettled.stopOpId
-          );
+        );
+        const clearEntry = pendingClearHandoffsRef.current.get(key);
+        if (clearEntry != null) {
+          // Join the matching in-process clear handoff before writing
+          // detached rev-chain settlement proof so a failed local clear never
+          // promotes and acks the stop prematurely.
+          let clearPersisted: boolean;
+          if (clearEntry.persistPromise != null) {
+            clearPersisted = await clearEntry.persistPromise;
+          } else {
+            const retryPromise = persistActiveWorkoutStoreNow();
+            clearEntry.persistPromise = retryPromise;
+            clearPersisted = await retryPromise;
+          }
+          if (detachedEpochRef.current !== expectedEpoch) return false;
+          if (!clearPersisted) {
+            clearEntry.failed = true;
+            clearEntry.persistPromise = null;
+            allPromoted = false;
+            continue;
+          }
         }
-        return true;
+        const promotedStopOp: Extract<DetachedQueuedOp, { kind: 'stop' }> = {
+          kind: 'stop',
+          opId: pendingSettled.stopOpId,
+          ownerId: pendingSettled.ownerId,
+          sessionId: pendingSettled.sessionId,
+          payload: {
+            clientId: pendingSettled.stopOpId,
+            sessionId: pendingSettled.sessionId,
+            ownerId: pendingSettled.ownerId,
+            allowDetachedSync: true,
+          },
+        };
+        // Pin this stop in `pendingNativeAcksRef` BEFORE recording its settled
+        // marker so neither the 16-session rev-chain cap nor the 128-op cap can
+        // evict it before native acknowledgement completes.
+        trackPendingNativeAck(promotedStopOp, false);
+        settledLiveStopKeysRef.current.add(key);
+        recordSettledOpIds(pendingSettled.sessionId, [
+          settledLiveStopMarker(pendingSettled.stopOpId),
+        ]);
+        const proofSaved =
+          isSessionProofPersisted(pendingSettled.sessionId) ||
+          (await persistDetachedRevChain(
+            ownerId,
+            expectedEpoch,
+            pendingSettled.sessionId
+          ));
+        if (detachedEpochRef.current !== expectedEpoch) return false;
+        if (proofSaved) {
+          if (
+            clearEntry != null &&
+            pendingClearHandoffsRef.current.get(key) === clearEntry
+          ) {
+            pendingClearHandoffsRef.current.delete(key);
+          }
+          const liveStore = useActiveWorkoutStore.getState();
+          if (typeof liveStore?.clearPendingSettledWatchStop === 'function') {
+            liveStore.clearPendingSettledWatchStop(
+              pendingSettled.ownerId,
+              pendingSettled.sessionId,
+              pendingSettled.stopOpId
+            );
+          }
+          const stillQueuedInDetachedOps =
+            pendingDetachedOpsRef.current
+              .get(pendingSettled.sessionId)
+              ?.some((op) => op.opId === pendingSettled.stopOpId) === true;
+          if (!stillQueuedInDetachedOps) {
+            const ack = trackPendingNativeAck(promotedStopOp, true);
+            if (ack && !(await attemptNativeAck(ack))) {
+              allPromoted = false;
+            }
+          }
+        } else {
+          if (clearEntry != null) {
+            clearEntry.failed = true;
+            clearEntry.persistPromise = null;
+          }
+          allPromoted = false;
+        }
       }
-      return false;
+      return allPromoted;
     },
-    [isSessionProofPersisted, persistDetachedRevChain, recordSettledOpIds]
+    [
+      attemptNativeAck,
+      isSessionProofPersisted,
+      persistDetachedRevChain,
+      recordSettledOpIds,
+      trackPendingNativeAck,
+    ]
   );
 
   const resolveWatchRevisionChain = useCallback(
@@ -3338,6 +3417,7 @@ export function useWatchWorkoutBridge(
                 scheduleDetachedRetry(expectedEpoch);
                 return;
               }
+              detachedStopHandoffRunKeyByOpIdRef.current.delete(stopOp.opId);
               await removeDetachedOps(
                 sessionId,
                 ownerId,
@@ -4432,7 +4512,7 @@ export function useWatchWorkoutBridge(
             }
           }
           detachedRestoredRef.current = true;
-          const pendingSettledPromoted = await promotePendingSettledWatchStop(
+          const pendingSettledPromoted = await promotePendingSettledWatchStops(
             ownerId,
             expectedEpoch
           );
@@ -4497,7 +4577,7 @@ export function useWatchWorkoutBridge(
       mergeDetachedOpIntoMap,
       persistDetachedOps,
       pinUnpersistedQueueRemovals,
-      promotePendingSettledWatchStop,
+      promotePendingSettledWatchStops,
       recordProvenRevSteps,
       recordSettledOpIds,
       scheduleDetachedRetry,
@@ -5275,7 +5355,10 @@ export function useWatchWorkoutBridge(
       if (!ok || detachedEpochRef.current !== epoch) return;
     }
     if (!ranRestore) {
-      const promoted = await promotePendingSettledWatchStop(activeOwner, epoch);
+      const promoted = await promotePendingSettledWatchStops(
+        activeOwner,
+        epoch
+      );
       if (detachedEpochRef.current !== epoch) return;
       if (!promoted) {
         scheduleDetachedRetry(epoch);
@@ -5321,9 +5404,11 @@ export function useWatchWorkoutBridge(
       if (detachedEpochRef.current !== epoch) return;
       await flushDetachedSessionOps(sid, activeOwner, epoch);
     }
+    const pendingStops =
+      useActiveWorkoutStore.getState()?.pendingSettledWatchStops;
     const hasPendingSettledForOwner =
-      useActiveWorkoutStore.getState()?.pendingSettledWatchStop?.ownerId ===
-      activeOwner;
+      Array.isArray(pendingStops) &&
+      pendingStops.some((item) => item.ownerId === activeOwner);
     if (
       detachedEpochRef.current === epoch &&
       stopConflictsRestoredRef.current &&
@@ -5348,7 +5433,7 @@ export function useWatchWorkoutBridge(
     hasReadyPendingNativeAcks,
     persistDetachedOps,
     persistDetachedStopConflicts,
-    promotePendingSettledWatchStop,
+    promotePendingSettledWatchStops,
     scheduleDetachedRetry,
   ]);
 

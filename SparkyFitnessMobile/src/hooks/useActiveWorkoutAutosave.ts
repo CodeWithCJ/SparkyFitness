@@ -53,14 +53,34 @@ let saveQueue: Promise<unknown> = Promise.resolve();
  * and saves are serialized through `saveQueue`, so a second response can
  * never land while one is still held.
  */
+function maxPositiveRevision(...values: readonly unknown[]): number | null {
+  let max: number | null = null;
+  for (const value of values) {
+    if (value == null) continue;
+    const num = Number(value);
+    if (Number.isInteger(num) && num > 0 && (max == null || num > max)) {
+      max = num;
+    }
+  }
+  return max;
+}
+
+const AUTOSAVE_MUTATION_RECEIPT_PROVIDER = 'SparkyFitnessMobile';
+const AUTOSAVE_MUTATION_RECEIPT_DETAIL_TYPE =
+  'autosave_mutation_receipt_raw_data';
+
 interface UnacknowledgedAutosaveAttempt {
   attemptId?: string;
+  mutationId?: string;
+  guardedPut?: boolean;
+  fromPersistedStorage?: boolean;
   sessionId: string;
   runKey: ActiveWorkoutRunKey;
   baseRevision: number | null;
   body: UpdatePresetSessionRequest;
   sentEntryIds: string[];
   sentSetIds: string[][];
+  sentEntrySwapGenerations?: Record<string, number>;
   priorMeta: {
     notes: string | null;
     description: string | null;
@@ -74,7 +94,73 @@ let autosaveAttemptCounter = 0;
 
 function nextAutosaveAttemptId(): string {
   autosaveAttemptCounter += 1;
-  return `put-${Date.now()}-${autosaveAttemptCounter}`;
+  return `put-${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${autosaveAttemptCounter}`;
+}
+
+function withAutosaveMutationReceipt(
+  body: UpdatePresetSessionRequest,
+  mutationId: string,
+  baseRevision: number
+): UpdatePresetSessionRequest {
+  const existing = Array.isArray(body.activity_details)
+    ? body.activity_details.filter(
+        (detail) =>
+          !(
+            detail.provider_name === AUTOSAVE_MUTATION_RECEIPT_PROVIDER &&
+            detail.detail_type === AUTOSAVE_MUTATION_RECEIPT_DETAIL_TYPE
+          )
+      )
+    : [];
+  return {
+    ...body,
+    activity_details: [
+      ...existing,
+      {
+        provider_name: AUTOSAVE_MUTATION_RECEIPT_PROVIDER,
+        detail_type: AUTOSAVE_MUTATION_RECEIPT_DETAIL_TYPE,
+        detail_data: {
+          mutation_id: mutationId,
+          base_revision: baseRevision,
+        },
+      },
+    ],
+  };
+}
+
+function serverSessionHasAnyAutosaveMutationReceipt(
+  serverCopy: PresetSessionResponse
+): boolean {
+  const details = serverCopy.activity_details;
+  if (!Array.isArray(details) || details.length === 0) return false;
+  return details.some(
+    (detail) =>
+      detail?.provider_name === AUTOSAVE_MUTATION_RECEIPT_PROVIDER &&
+      detail?.detail_type === AUTOSAVE_MUTATION_RECEIPT_DETAIL_TYPE
+  );
+}
+
+function serverSessionHasAutosaveMutationReceipt(
+  serverCopy: PresetSessionResponse,
+  mutationId: string,
+  baseRevision: number
+): boolean {
+  const details = serverCopy.activity_details;
+  if (!Array.isArray(details) || details.length === 0) return false;
+  return details.some((detail) => {
+    if (
+      detail?.provider_name !== AUTOSAVE_MUTATION_RECEIPT_PROVIDER ||
+      detail?.detail_type !== AUTOSAVE_MUTATION_RECEIPT_DETAIL_TYPE ||
+      typeof detail.detail_data !== 'object' ||
+      detail.detail_data == null
+    ) {
+      return false;
+    }
+    const data = detail.detail_data as Record<string, unknown>;
+    return (
+      data.mutation_id === mutationId &&
+      Number(data.base_revision) === baseRevision
+    );
+  });
 }
 
 function appendBoundedAttempt<
@@ -157,7 +243,10 @@ function getMatchingUnacknowledgedAttempts(
 ): UnacknowledgedAutosaveAttempt[] {
   const seenAttemptIds = new Set<string>();
   const combined: UnacknowledgedAutosaveAttempt[] = [];
-  const pushIfMatch = (attempt: UnacknowledgedAutosaveAttempt): void => {
+  const pushIfMatch = (
+    attempt: UnacknowledgedAutosaveAttempt,
+    fromPersistedStorage: boolean
+  ): void => {
     if (
       attempt.sessionId !== sessionId ||
       attempt.runKey !== runKey ||
@@ -169,15 +258,15 @@ function getMatchingUnacknowledgedAttempts(
       if (seenAttemptIds.has(attempt.attemptId)) return;
       seenAttemptIds.add(attempt.attemptId);
     }
-    combined.push(attempt);
+    combined.push({ ...attempt, fromPersistedStorage });
   };
   for (const attempt of unacknowledgedAutosaves) {
-    pushIfMatch(attempt);
+    pushIfMatch(attempt, false);
   }
   const persisted = useActiveWorkoutStore.getState().pendingAutosaveAttempts;
   if (Array.isArray(persisted)) {
     for (const attempt of persisted) {
-      pushIfMatch(attempt);
+      pushIfMatch(attempt, true);
     }
   }
   return combined;
@@ -298,13 +387,10 @@ function extractWodScoreData(
   return found.detail_data as Record<string, unknown>;
 }
 
-function sameWodScore(
-  serverDetails: PresetSessionResponse['activity_details'],
-  expectedDetails:
-    readonly { detail_type?: string; detail_data?: unknown }[] | undefined
+function sameWodScoreData(
+  stored: Record<string, unknown> | null,
+  expected: Record<string, unknown> | null
 ): boolean {
-  const stored = extractWodScoreData(serverDetails);
-  const expected = extractWodScoreData(expectedDetails);
   if (stored == null || expected == null) return stored === expected;
   return (
     (stored.workout_format ?? null) === (expected.workout_format ?? null) &&
@@ -333,6 +419,32 @@ function serverSessionStrictlyMatchesAttempt(
   serverCopy: PresetSessionResponse,
   attempt: UnacknowledgedAutosaveAttempt
 ): boolean {
+  // Restored attempts from disk and guarded PUTs MUST prove commit via a
+  // server-recorded mutation receipt at `baseRevision + 1`. An in-memory
+  // unguarded first PUT still checks the receipt whenever the server records
+  // one, while remaining compatible with servers/fixtures that omit it.
+  const requiresMutationReceipt =
+    attempt.fromPersistedStorage === true ||
+    attempt.guardedPut === true ||
+    (attempt.mutationId != null &&
+      serverSessionHasAnyAutosaveMutationReceipt(serverCopy));
+  if (requiresMutationReceipt) {
+    const serverRev =
+      serverCopy.revision != null ? Number(serverCopy.revision) : null;
+    if (
+      attempt.mutationId == null ||
+      attempt.baseRevision == null ||
+      serverRev == null ||
+      serverRev !== attempt.baseRevision + 1 ||
+      !serverSessionHasAutosaveMutationReceipt(
+        serverCopy,
+        attempt.mutationId,
+        attempt.baseRevision
+      )
+    ) {
+      return false;
+    }
+  }
   const sentExercises = attempt.body.exercises ?? [];
   if (
     !serverSessionMatchesSent(serverCopy, sentExercises, {
@@ -346,9 +458,15 @@ function serverSessionStrictlyMatchesAttempt(
   ) {
     return false;
   }
-  const expectedDetails =
-    attempt.body.activity_details ?? attempt.priorMeta.activity_details;
-  if (!sameWodScore(serverCopy.activity_details, expectedDetails)) {
+  const expectedWodScore =
+    extractWodScoreData(attempt.body.activity_details) ??
+    extractWodScoreData(attempt.priorMeta.activity_details);
+  if (
+    !sameWodScoreData(
+      extractWodScoreData(serverCopy.activity_details),
+      expectedWodScore
+    )
+  ) {
     return false;
   }
   return sentExercises.every((sentExercise, exerciseIndex) => {
@@ -436,7 +554,9 @@ function buildVerifiedServerSetIdMap(
 
 function collectSwappedEntryIds(
   localSession: PresetSessionResponse | null | undefined,
-  serverSession: PresetSessionResponse
+  serverSession: PresetSessionResponse,
+  localSwapGenerations?: Readonly<Record<string, number>>,
+  sentSwapGenerations?: Readonly<Record<string, number>>
 ): Set<string> {
   const swapped = new Set<string>();
   if (!localSession) return swapped;
@@ -444,12 +564,36 @@ function collectSwappedEntryIds(
     serverSession.exercises.map((ex) => [String(ex.id), ex.exercise_id])
   );
   for (const localEx of localSession.exercises) {
-    const serverExerciseId = serverExerciseById.get(String(localEx.id));
-    if (serverExerciseId != null && localEx.exercise_id !== serverExerciseId) {
-      swapped.add(String(localEx.id));
+    const entryId = String(localEx.id);
+    const serverExerciseId = serverExerciseById.get(entryId);
+    const generationChanged =
+      localSwapGenerations != null &&
+      (localSwapGenerations[entryId] ?? 0) !==
+        (sentSwapGenerations?.[entryId] ?? 0);
+    if (
+      (serverExerciseId != null && localEx.exercise_id !== serverExerciseId) ||
+      generationChanged
+    ) {
+      swapped.add(entryId);
     }
   }
   return swapped;
+}
+
+function hasAnySwappedEntryGeneration(
+  localSwapGenerations: Readonly<Record<string, number>> | undefined,
+  sentSwapGenerations: Readonly<Record<string, number>> | undefined
+): boolean {
+  if (!localSwapGenerations || !sentSwapGenerations) return false;
+  for (const entryId of Object.keys(localSwapGenerations)) {
+    if (
+      (localSwapGenerations[entryId] ?? 0) !==
+      (sentSwapGenerations[entryId] ?? 0)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function applyVerifiedServerSetIds(
@@ -491,6 +635,7 @@ let heldResponse: {
   sentRevision: number;
   sentEntryIds: string[];
   sentSetIds: string[][];
+  sentEntrySwapGenerations: Record<string, number>;
   sessionId: string;
   runKey: ActiveWorkoutRunKey;
 } | null = null;
@@ -512,12 +657,27 @@ function adoptHeldServerSession(): boolean {
     activeWorkoutRunKey(state) !== held.runKey
   )
     return false;
-  state.applyServerSession(
-    held.result,
-    held.sentRevision,
-    held.sentEntryIds,
-    held.sentSetIds
-  );
+  if (
+    hasAnySwappedEntryGeneration(
+      state.exerciseSwapGenerations,
+      held.sentEntrySwapGenerations
+    )
+  ) {
+    state.applyServerSession(
+      held.result,
+      held.sentRevision,
+      held.sentEntryIds,
+      held.sentSetIds,
+      held.sentEntrySwapGenerations
+    );
+  } else {
+    state.applyServerSession(
+      held.result,
+      held.sentRevision,
+      held.sentEntryIds,
+      held.sentSetIds
+    );
+  }
   const afterAdopt = useActiveWorkoutStore.getState();
   if (
     afterAdopt.sessionId === held.sessionId &&
@@ -665,6 +825,9 @@ async function saveNow(
   let sentSetIds = state.session.exercises.map((e) =>
     e.sets.map((s) => String(s.id))
   );
+  const sentEntrySwapGenerations: Record<string, number> = {
+    ...(state.exerciseSwapGenerations ?? {}),
+  };
   // Captured before the request: the user may end or swap the session while
   // it is in flight, so the failure log must describe the session that was
   // being saved, not whatever the store holds at catch time.
@@ -681,12 +844,15 @@ async function saveNow(
   let sentBaseRevision =
     state.offlineBaseRevision != null
       ? Number(state.offlineBaseRevision)
-      : state.session.revision != null
-        ? Number(state.session.revision)
-        : null;
+      : maxPositiveRevision(
+          state.session.revision,
+          state.acknowledgedServerRevision
+        );
   let attemptedUpdateBody: UpdatePresetSessionRequest | null = null;
   let putMayHaveCommitted = false;
   let inFlightPersistedAttemptId: string | null = null;
+  let inFlightMutationId: string | null = null;
+  let inFlightWasGuardedPut = false;
   try {
     if (state.pendingCreate != null) {
       // The server does not have this session yet: create it, carrying the
@@ -723,28 +889,54 @@ async function saveNow(
     attemptedUpdateBody = updateBody;
     let result: PresetSessionResponse;
     if (state.offlineBaseRevision == null) {
+      const validSessionRev = maxPositiveRevision(
+        state.session.revision,
+        state.acknowledgedServerRevision
+      );
+      let firstPutBody = updateBody;
+      if (validSessionRev != null) {
+        const firstAttemptId = nextAutosaveAttemptId();
+        firstPutBody = withAutosaveMutationReceipt(
+          updateBody,
+          firstAttemptId,
+          validSessionRev
+        );
+        attemptedUpdateBody = firstPutBody;
+        inFlightPersistedAttemptId = firstAttemptId;
+        inFlightMutationId = firstAttemptId;
+      }
+      inFlightWasGuardedPut = false;
       putMayHaveCommitted = true;
-      result = await updateWorkout(sessionId, updateBody);
+      result = await updateWorkout(sessionId, firstPutBody);
       putMayHaveCommitted = false;
     } else {
       // First save after a stretch without the server: present the revision
       // last seen, so a change made elsewhere meanwhile is noticed.
       const initialBaseRev = Number(state.offlineBaseRevision);
       const initialAttemptId = nextAutosaveAttemptId();
+      const guardedUpdateBody = withAutosaveMutationReceipt(
+        updateBody,
+        initialAttemptId,
+        initialBaseRev
+      );
+      attemptedUpdateBody = guardedUpdateBody;
       persistPendingGuardedAttempt({
         attemptId: initialAttemptId,
+        mutationId: initialAttemptId,
         sessionId,
         runKey,
         baseRevision: initialBaseRev,
-        body: updateBody,
+        body: guardedUpdateBody,
         sentEntryIds,
         sentSetIds,
+        sentEntrySwapGenerations,
         priorMeta: { ...priorMeta },
       });
       if (typeof persistActiveWorkoutStoreNow === 'function') {
         const persisted = await persistActiveWorkoutStoreNow();
         if (!persisted) {
           dropPersistedPendingAttempt(sessionId, runKey, initialAttemptId);
+          lastFailureWasServerAway = false;
           addLog(
             'Active workout autosave aborted: failed to persist guarded PUT recovery evidence',
             'WARNING'
@@ -760,10 +952,12 @@ async function saveNow(
         return 'clean';
       }
       inFlightPersistedAttemptId = initialAttemptId;
+      inFlightMutationId = initialAttemptId;
+      inFlightWasGuardedPut = true;
       try {
         putMayHaveCommitted = true;
         result = await updateWorkout(sessionId, {
-          ...updateBody,
+          ...guardedUpdateBody,
           revision: state.offlineBaseRevision,
         });
         putMayHaveCommitted = false;
@@ -772,6 +966,7 @@ async function saveNow(
           if (!serverMayBeDown(error)) {
             dropPersistedPendingAttempt(sessionId, runKey, initialAttemptId);
             inFlightPersistedAttemptId = null;
+            inFlightMutationId = null;
           }
           throw error;
         }
@@ -781,6 +976,7 @@ async function saveNow(
         putMayHaveCommitted = false;
         dropPersistedPendingAttempt(sessionId, runKey, initialAttemptId);
         inFlightPersistedAttemptId = null;
+        inFlightMutationId = null;
         const baseRev = Number(state.offlineBaseRevision);
         const matchingAttempts = getMatchingUnacknowledgedAttempts(
           sessionId,
@@ -867,7 +1063,12 @@ async function saveNow(
           if (typeof preRetryState.adoptVerifiedServerSetIds === 'function') {
             const recoverySwappedEntryIds =
               verifiedSetIdMap.size > 0
-                ? collectSwappedEntryIds(preRetryState.session, serverCopy)
+                ? collectSwappedEntryIds(
+                    preRetryState.session,
+                    serverCopy,
+                    preRetryState.exerciseSwapGenerations,
+                    matchedAttempt.sentEntrySwapGenerations
+                  )
                 : undefined;
             preRetryState.adoptVerifiedServerSetIds(
               sessionId,
@@ -875,6 +1076,9 @@ async function saveNow(
               verifiedSetIdMap,
               {
                 nextOfflineBaseRevision: serverRev ?? undefined,
+                ...(serverRev != null
+                  ? { nextAcknowledgedServerRevision: serverRev }
+                  : {}),
                 ...(hasWatchConflict && serverRev != null
                   ? { nextWatchSaveConflictBaseRevision: serverRev }
                   : {}),
@@ -911,23 +1115,32 @@ async function saveNow(
           state.session,
           verifiedSetIdMap
         );
-        attemptedUpdateBody = retryBody;
+        let retryPayloadBody = retryBody;
         if (serverRev != null) {
           const retryAttemptId = nextAutosaveAttemptId();
+          retryPayloadBody = withAutosaveMutationReceipt(
+            retryBody,
+            retryAttemptId,
+            serverRev
+          );
+          attemptedUpdateBody = retryPayloadBody;
           persistPendingGuardedAttempt({
             attemptId: retryAttemptId,
+            mutationId: retryAttemptId,
             sessionId,
             runKey,
             baseRevision: serverRev,
-            body: retryBody,
+            body: retryPayloadBody,
             sentEntryIds,
             sentSetIds,
+            sentEntrySwapGenerations,
             priorMeta: { ...priorMeta },
           });
           if (typeof persistActiveWorkoutStoreNow === 'function') {
             const persisted = await persistActiveWorkoutStoreNow();
             if (!persisted) {
               dropPersistedPendingAttempt(sessionId, runKey, retryAttemptId);
+              lastFailureWasServerAway = false;
               addLog(
                 'Active workout autosave retry aborted: failed to persist guarded PUT recovery evidence',
                 'WARNING'
@@ -943,13 +1156,17 @@ async function saveNow(
             return 'clean';
           }
           inFlightPersistedAttemptId = retryAttemptId;
+          inFlightMutationId = retryAttemptId;
+          inFlightWasGuardedPut = true;
+        } else {
+          attemptedUpdateBody = retryBody;
         }
         // The retry still presents the revision just read, so a save from
         // another device that lands before it is refused again and kept for
         // the person to decide.
         putMayHaveCommitted = true;
         result = await updateWorkout(sessionId, {
-          ...retryBody,
+          ...retryPayloadBody,
           ...(serverRev != null ? { revision: serverRev } : {}),
         });
         putMayHaveCommitted = false;
@@ -958,6 +1175,7 @@ async function saveNow(
     unacknowledgedAutosaves = [];
     watchSaveConflict = null;
     inFlightPersistedAttemptId = null;
+    inFlightMutationId = null;
     let adopted = false;
     if (holdAdoption?.() === true) {
       heldResponse = {
@@ -965,6 +1183,7 @@ async function saveNow(
         sentRevision,
         sentEntryIds,
         sentSetIds,
+        sentEntrySwapGenerations,
         sessionId,
         runKey,
       };
@@ -974,12 +1193,27 @@ async function saveNow(
         preApplyState.sessionId === sessionId &&
         activeWorkoutRunKey(preApplyState) === runKey
       ) {
-        preApplyState.applyServerSession(
-          result,
-          sentRevision,
-          sentEntryIds,
-          sentSetIds
-        );
+        if (
+          hasAnySwappedEntryGeneration(
+            preApplyState.exerciseSwapGenerations,
+            sentEntrySwapGenerations
+          )
+        ) {
+          preApplyState.applyServerSession(
+            result,
+            sentRevision,
+            sentEntryIds,
+            sentSetIds,
+            sentEntrySwapGenerations
+          );
+        } else {
+          preApplyState.applyServerSession(
+            result,
+            sentRevision,
+            sentEntryIds,
+            sentSetIds
+          );
+        }
         adopted = true;
       }
     }
@@ -1004,7 +1238,12 @@ async function saveNow(
         : new Map<string, number>();
       const swappedEntryIds =
         returnedSetIdMap.size > 0
-          ? collectSwappedEntryIds(postApplyState.session, result)
+          ? collectSwappedEntryIds(
+              postApplyState.session,
+              result,
+              postApplyState.exerciseSwapGenerations,
+              sentEntrySwapGenerations
+            )
           : undefined;
       if (
         !adopted &&
@@ -1044,6 +1283,9 @@ async function saveNow(
           returnedSetIdMap,
           {
             nextOfflineBaseRevision,
+            ...(validResultRev != null
+              ? { nextAcknowledgedServerRevision: validResultRev }
+              : {}),
             nextWatchSaveConflictBaseRevision: null,
             clearPendingAutosaveAttempts: true,
             ...(swappedEntryIds && swappedEntryIds.size > 0
@@ -1053,13 +1295,21 @@ async function saveNow(
         );
       } else if (
         nextOfflineBaseRevision !== undefined ||
+        validResultRev != null ||
         postApplyState.watchSaveConflictBaseRevision != null ||
         (Array.isArray(postApplyState.pendingAutosaveAttempts) &&
           postApplyState.pendingAutosaveAttempts.length > 0)
       ) {
+        const mergedAckRev = maxPositiveRevision(
+          postApplyState.acknowledgedServerRevision,
+          validResultRev
+        );
         useActiveWorkoutStore.setState({
           ...(nextOfflineBaseRevision !== undefined
             ? { offlineBaseRevision: nextOfflineBaseRevision }
+            : {}),
+          ...(mergedAckRev != null
+            ? { acknowledgedServerRevision: mergedAckRev }
             : {}),
           watchSaveConflictBaseRevision: null,
           pendingAutosaveAttempts: [],
@@ -1106,11 +1356,17 @@ async function saveNow(
         current.sessionId === sessionId &&
         activeWorkoutRunKey(current) === runKey &&
         current.pendingCreate == null &&
-        current.offlineBaseRevision == null &&
-        current.session?.revision != null
+        current.offlineBaseRevision == null
       ) {
-        effectiveBaseRev = Number(current.session.revision);
-        shouldPinOfflineBaseRev = true;
+        const latestKnownRev = maxPositiveRevision(
+          current.session?.revision,
+          current.acknowledgedServerRevision,
+          sentBaseRevision
+        );
+        if (latestKnownRev != null) {
+          effectiveBaseRev = latestKnownRev;
+          shouldPinOfflineBaseRev = true;
+        }
       } else if (
         current.sessionId === sessionId &&
         activeWorkoutRunKey(current) === runKey &&
@@ -1121,12 +1377,17 @@ async function saveNow(
       const attemptId = inFlightPersistedAttemptId ?? nextAutosaveAttemptId();
       const nextAttempt: UnacknowledgedAutosaveAttempt = {
         attemptId,
+        ...(inFlightMutationId != null
+          ? { mutationId: inFlightMutationId }
+          : {}),
+        ...(inFlightWasGuardedPut ? { guardedPut: true } : {}),
         sessionId,
         runKey,
         baseRevision: effectiveBaseRev,
         body: attemptedUpdateBody,
         sentEntryIds,
         sentSetIds,
+        sentEntrySwapGenerations,
         priorMeta: { ...priorMeta },
       };
       unacknowledgedAutosaves = appendBoundedAttempt(
@@ -1140,14 +1401,29 @@ async function saveNow(
         current.sessionId === sessionId &&
         activeWorkoutRunKey(current) === runKey
       ) {
+        // Persist recovery evidence for any attempt (including the first
+        // unguarded PUT when `session.revision` is known) that sent a
+        // server-verifiable mutation receipt so cold restarts still recover.
         const persistedNext =
+          inFlightMutationId != null &&
           effectiveBaseRev != null &&
           Array.isArray(current.pendingAutosaveAttempts)
             ? appendBoundedAttempt(
                 current.pendingAutosaveAttempts.filter(
                   (a) => a.attemptId !== attemptId
                 ),
-                { ...nextAttempt, baseRevision: effectiveBaseRev },
+                {
+                  attemptId,
+                  mutationId: inFlightMutationId,
+                  sessionId,
+                  runKey,
+                  baseRevision: effectiveBaseRev,
+                  body: attemptedUpdateBody,
+                  sentEntryIds,
+                  sentSetIds,
+                  sentEntrySwapGenerations,
+                  priorMeta: { ...priorMeta },
+                },
                 sessionId,
                 runKey,
                 effectiveBaseRev
@@ -1155,8 +1431,8 @@ async function saveNow(
             : undefined;
         if (shouldPinOfflineBaseRev || persistedNext != null) {
           useActiveWorkoutStore.setState({
-            ...(shouldPinOfflineBaseRev && current.session?.revision != null
-              ? { offlineBaseRevision: current.session.revision }
+            ...(shouldPinOfflineBaseRev && effectiveBaseRev != null
+              ? { offlineBaseRevision: effectiveBaseRev }
               : {}),
             ...(persistedNext != null
               ? { pendingAutosaveAttempts: persistedNext }

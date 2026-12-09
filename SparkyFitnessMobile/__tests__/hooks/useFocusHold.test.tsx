@@ -1,7 +1,11 @@
 import { act, renderHook } from '@testing-library/react-native';
 import type { PresetSessionResponse } from '@workspace/shared';
+import type { Exercise } from '../../src/types/exercise';
 import { useFocusHold } from '../../src/hooks/useFocusHold';
-import { useActiveWorkoutStore } from '../../src/stores/activeWorkoutStore';
+import {
+  resolveLiveSetId,
+  useActiveWorkoutStore,
+} from '../../src/stores/activeWorkoutStore';
 import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
 import { playIntervalCue } from '../../src/services/sounds';
 
@@ -371,5 +375,176 @@ describe('useFocusHold', () => {
       ).length
     ).toBe(1);
     expect(onFinish).toHaveBeenCalledWith('301');
+  });
+
+  it('preserves a hold started on a replacement timed exercise after same-modality swap when an earlier PUT rekeys -1 to 301 while keeping old watch alias invalid', () => {
+    act(() => {
+      useAppPreferencesStore.setState({
+        watchHoldCountdown: false,
+        focusHoldAtZero: 'log',
+      });
+    });
+
+    const initialSession: PresetSessionResponse = {
+      id: 'swap-hold-session',
+      name: 'Core',
+      entry_date: '2026-12-09',
+      revision: 8,
+      exercises: [
+        {
+          id: 'e1',
+          exercise_id: 'x-plank',
+          exercise_snapshot: {
+            id: 'x-plank',
+            name: 'Plank',
+            modality: 'duration',
+            category: 'strength',
+          },
+          sets: [
+            {
+              id: 11,
+              set_number: 1,
+              set_type: 'working',
+              duration: 10,
+              weight: null,
+              reps: null,
+              distance: null,
+              rest_time: 60,
+              completed_at: null,
+              is_pr: false,
+            },
+          ],
+        },
+      ],
+    } as unknown as PresetSessionResponse;
+
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(initialSession);
+      useActiveWorkoutStore.getState().addSetToExercise('e1');
+      useActiveWorkoutStore.getState().updateSetField('-1', { duration: 10 });
+    });
+
+    const preSwap = useActiveWorkoutStore.getState();
+    const sentRevision = preSwap.sessionRevision;
+    const sentEntryIds = preSwap.session!.exercises.map((e) => e.id);
+    const sentSetIds = preSwap.session!.exercises.map((e) =>
+      e.sets.map((s) => String(s.id))
+    );
+    const preSwapServerReply: PresetSessionResponse = {
+      ...preSwap.session!,
+      revision: 9,
+      exercises: preSwap.session!.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+      })),
+    };
+
+    // Same-modality swap replaces Plank with Side Plank, keeping temp set -1.
+    act(() => {
+      useActiveWorkoutStore.getState().replaceExercise('e1', {
+        id: 'x-side-plank',
+        name: 'Side Plank',
+        modality: 'duration',
+        category: 'strength',
+      } as Exercise);
+    });
+
+    const onFinish = jest.fn();
+    const { result, rerender } = renderHook(() => {
+      const session = useActiveWorkoutStore((s) => s.session);
+      const activeSetId = useActiveWorkoutStore((s) => s.activeSetId);
+      return useFocusHold({
+        session,
+        activeSetId:
+          session?.exercises[0]?.sets[1] != null
+            ? String(session.exercises[0].sets[1].id)
+            : activeSetId,
+        enabled: true,
+        onFinish,
+      });
+    });
+
+    // User immediately starts a hold on the replacement exercise's temp set -1.
+    act(() => {
+      result.current.start();
+    });
+    expect(result.current.phase).toBe('running');
+    expect(result.current.setId).toBe('-1');
+
+    // Halfway through, the earlier pre-swap PUT returns and grafts -1 -> 301.
+    act(() => {
+      jest.advanceTimersByTime(5_000);
+      useActiveWorkoutStore
+        .getState()
+        .applyServerSession(
+          preSwapServerReply,
+          sentRevision,
+          sentEntryIds,
+          sentSetIds
+        );
+    });
+    rerender({});
+
+    // Old exercise's watch alias stays invalid, yet replacement hold survives and auto-logs 301 at zero.
+    const stateAfterRemap = useActiveWorkoutStore.getState();
+    expect(stateAfterRemap.adoptedTempSetIds['-1']).toBeUndefined();
+    expect(resolveLiveSetId(stateAfterRemap, '-1')).toBeNull();
+    expect(stateAfterRemap.setRenderKeys['301']).toBe('-1');
+
+    act(() => {
+      jest.advanceTimersByTime(5_000);
+    });
+    expect(playIntervalCue).toHaveBeenCalledWith('finish');
+    expect(onFinish).toHaveBeenCalledWith('301');
+
+    // Also verify the verified-recovery path (`adoptVerifiedServerSetIds` with `swappedEntryIds`).
+    act(() => {
+      useActiveWorkoutStore.getState().addSetToExercise('e1');
+      useActiveWorkoutStore.getState().updateSetField('-2', { duration: 10 });
+    });
+    const runKey = useActiveWorkoutStore.getState().runId!;
+    onFinish.mockClear();
+    (playIntervalCue as jest.Mock).mockClear();
+
+    const { result: recoveryResult, rerender: rerenderRecovery } = renderHook(
+      () => {
+        const session = useActiveWorkoutStore((s) => s.session);
+        const thirdSet = session?.exercises[0]?.sets[2];
+        return useFocusHold({
+          session,
+          activeSetId: thirdSet != null ? String(thirdSet.id) : null,
+          enabled: true,
+          onFinish,
+        });
+      }
+    );
+    act(() => {
+      recoveryResult.current.start();
+    });
+    expect(recoveryResult.current.setId).toBe('-2');
+
+    act(() => {
+      jest.advanceTimersByTime(5_000);
+      useActiveWorkoutStore
+        .getState()
+        .adoptVerifiedServerSetIds(
+          initialSession.id,
+          runKey,
+          new Map([['e1:-2', 302]]),
+          { swappedEntryIds: new Set(['e1']) }
+        );
+    });
+    rerenderRecovery({});
+
+    const stateAfterRecovery = useActiveWorkoutStore.getState();
+    expect(stateAfterRecovery.adoptedTempSetIds['-2']).toBeUndefined();
+    expect(resolveLiveSetId(stateAfterRecovery, '-2')).toBeNull();
+    expect(stateAfterRecovery.setRenderKeys['302']).toBe('-2');
+
+    act(() => {
+      jest.advanceTimersByTime(5_000);
+    });
+    expect(playIntervalCue).toHaveBeenCalledWith('finish');
+    expect(onFinish).toHaveBeenCalledWith('302');
   });
 });

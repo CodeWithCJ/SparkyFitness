@@ -5099,62 +5099,94 @@ describe('activeWorkoutStore', () => {
       );
       expect(afterApply.session!.exercises[0]!.sets[2]!.id).toBe(301);
       expect(afterApply.adoptedTempSetIds['-1']).toBeUndefined();
-      expect(afterApply.setRenderKeys['301']).toBeUndefined();
+      // Local render key stays intact for replacement-exercise focus holds / inputs,
+      // while the replaced exercise's watch alias remains invalid.
+      expect(afterApply.setRenderKeys['301']).toBe('-1');
       expect(resolveLiveSetId(afterApply, '-1')).toBeNull();
     });
 
-    it('persists pendingSettledWatchStop across clearWorkout, rehydrate, and startWorkout until matching clearPendingSettledWatchStop', async () => {
-      const session = makeSession();
-      useActiveWorkoutStore.getState().startWorkout(session);
+    it('retains multiple pendingSettledWatchStops across clearWorkout, rehydrate, legacy migration, and startWorkout until each matching stop clears', async () => {
+      const sessionA = makeSession({ id: 'session-a' });
+      const sessionB = makeSession({ id: 'session-b' });
+      useActiveWorkoutStore.getState().startWorkout(sessionA);
       useActiveWorkoutStore.getState().clearWorkout({
         settledWatchStop: {
           ownerId: 'owner-a',
-          sessionId: session.id,
-          stopOpId: 'stop-crash-window-1',
+          sessionId: sessionA.id,
+          stopOpId: 'stop-a-1',
+        },
+      });
+      // Second stop settles another workout while stop A's proof is still pending: both must survive.
+      useActiveWorkoutStore.getState().startWorkout(sessionB);
+      useActiveWorkoutStore.getState().clearWorkout({
+        settledWatchStop: {
+          ownerId: 'owner-a',
+          sessionId: sessionB.id,
+          stopOpId: 'stop-b-1',
         },
       });
       await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
       const saved = await AsyncStorage.getItem('@SparkyFitness/active-workout');
-      expect(saved).toContain('"stopOpId":"stop-crash-window-1"');
+      expect(saved).toContain('"stopOpId":"stop-a-1"');
+      expect(saved).toContain('"stopOpId":"stop-b-1"');
 
-      // Rehydrate and resume the same session: pendingSettledWatchStop survives startWorkout.
-      useActiveWorkoutStore.setState({ pendingSettledWatchStop: null });
+      // Rehydrate and resume session A: both pending settlements survive startWorkout.
+      useActiveWorkoutStore.setState({ pendingSettledWatchStops: [] });
       await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
       await AsyncStorage.setItem('@SparkyFitness/active-workout', saved!);
       await useActiveWorkoutStore.persist.rehydrate();
-      expect(useActiveWorkoutStore.getState().pendingSettledWatchStop).toEqual({
-        ownerId: 'owner-a',
-        sessionId: session.id,
-        stopOpId: 'stop-crash-window-1',
-      });
-      useActiveWorkoutStore.getState().startWorkout(session);
-      expect(useActiveWorkoutStore.getState().pendingSettledWatchStop).toEqual({
-        ownerId: 'owner-a',
-        sessionId: session.id,
-        stopOpId: 'stop-crash-window-1',
-      });
+      expect(useActiveWorkoutStore.getState().pendingSettledWatchStops).toEqual(
+        [
+          { ownerId: 'owner-a', sessionId: sessionA.id, stopOpId: 'stop-a-1' },
+          { ownerId: 'owner-a', sessionId: sessionB.id, stopOpId: 'stop-b-1' },
+        ]
+      );
+      useActiveWorkoutStore.getState().startWorkout(sessionA);
+      expect(
+        useActiveWorkoutStore.getState().pendingSettledWatchStops
+      ).toHaveLength(2);
 
-      // Mismatched owner does not clear it; exact match clears it.
+      // Mismatched owner clears nothing; clearing stop A leaves stop B intact.
       useActiveWorkoutStore
         .getState()
-        .clearPendingSettledWatchStop(
-          'owner-b',
-          session.id,
-          'stop-crash-window-1'
-        );
+        .clearPendingSettledWatchStop('owner-b', sessionA.id, 'stop-a-1');
       expect(
-        useActiveWorkoutStore.getState().pendingSettledWatchStop
-      ).not.toBeNull();
+        useActiveWorkoutStore.getState().pendingSettledWatchStops
+      ).toHaveLength(2);
       useActiveWorkoutStore
         .getState()
-        .clearPendingSettledWatchStop(
-          'owner-a',
-          session.id,
-          'stop-crash-window-1'
-        );
-      expect(
-        useActiveWorkoutStore.getState().pendingSettledWatchStop
-      ).toBeNull();
+        .clearPendingSettledWatchStop('owner-a', sessionA.id, 'stop-a-1');
+      expect(useActiveWorkoutStore.getState().pendingSettledWatchStops).toEqual(
+        [{ ownerId: 'owner-a', sessionId: sessionB.id, stopOpId: 'stop-b-1' }]
+      );
+
+      // Legacy singular `pendingSettledWatchStop` snapshot migrates into the array on rehydrate.
+      const legacyPayload = JSON.stringify({
+        state: {
+          ...JSON.parse(saved!).state,
+          pendingSettledWatchStops: undefined,
+          pendingSettledWatchStop: {
+            ownerId: 'owner-legacy',
+            sessionId: 'session-legacy',
+            stopOpId: 'stop-legacy-1',
+          },
+        },
+        version: 5,
+      });
+      await AsyncStorage.setItem(
+        '@SparkyFitness/active-workout',
+        legacyPayload
+      );
+      await useActiveWorkoutStore.persist.rehydrate();
+      expect(useActiveWorkoutStore.getState().pendingSettledWatchStops).toEqual(
+        [
+          {
+            ownerId: 'owner-legacy',
+            sessionId: 'session-legacy',
+            stopOpId: 'stop-legacy-1',
+          },
+        ]
+      );
     });
   });
 

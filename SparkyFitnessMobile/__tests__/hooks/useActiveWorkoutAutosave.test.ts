@@ -6,7 +6,8 @@ import {
   KeyboardController,
   KeyboardEvents,
 } from 'react-native-keyboard-controller';
-import type { Exercise, PresetSessionResponse } from '@workspace/shared';
+import type { PresetSessionResponse } from '@workspace/shared';
+import type { Exercise } from '../../src/types/exercise';
 import {
   AUTOSAVE_DEBOUNCE_MS,
   flushActiveWorkoutBeforeClear,
@@ -201,6 +202,7 @@ describe('useActiveWorkoutAutosave', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
+    mockGetWorkout.mockReset();
     __resetActiveWorkoutStoreForTests();
     queryClient = createTestQueryClient();
     // Echo the live session back, as a server whose state matches ours would.
@@ -1490,8 +1492,14 @@ describe('useActiveWorkoutAutosave', () => {
       );
       expect(getStore().offlineBaseRevision).toBe(9);
 
-      // Next autosave presents rev 9 -> 409 -> verifies rev 10 (9 + 1) matches retry body -> retries at rev 10!
-      const committedRev10 = { ...getStore().session!, revision: 10 };
+      // Next autosave presents rev 9 -> 409 -> verifies rev 10 (9 + 1) matches retry body + mutation receipt -> retries at rev 10!
+      const retryDetails = mockUpdateWorkout.mock.calls.at(-1)![1]
+        .activity_details as PresetSessionResponse['activity_details'];
+      const committedRev10 = {
+        ...getStore().session!,
+        revision: 10,
+        activity_details: retryDetails,
+      };
       const savedRev11 = { ...getStore().session!, revision: 11 };
       mockUpdateWorkout
         .mockRejectedValueOnce(new ApiError('conflict', 409))
@@ -2019,10 +2027,13 @@ describe('useActiveWorkoutAutosave', () => {
       expect(getStore().offlineBaseRevision).toBe(9);
       expect(getStore().pendingAutosaveAttempts).toHaveLength(1);
 
+      const firstGuardedDetails = mockUpdateWorkout.mock.calls[0]![1]
+        .activity_details as PresetSessionResponse['activity_details'];
       const committedRev10: PresetSessionResponse = {
         ...getStore().session!,
         revision: 10,
         finished_at: stampIso,
+        activity_details: firstGuardedDetails,
       };
       const savedRev11: PresetSessionResponse = {
         ...committedRev10,
@@ -2240,6 +2251,7 @@ describe('useActiveWorkoutAutosave', () => {
       act(() => {
         getStore().startWorkout({ ...makeSession(), revision: 8 });
         getStore().updateSetField('101', { weight: 82 });
+        useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
       });
       const runKey = getStore().runId!;
       mockUpdateWorkout.mockRejectedValueOnce(
@@ -2248,6 +2260,8 @@ describe('useActiveWorkoutAutosave', () => {
       await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
         'failed'
       );
+      const firstGuardedDetails = mockUpdateWorkout.mock.calls[0]![1]
+        .activity_details as PresetSessionResponse['activity_details'];
       recordWatchSaveConflict('session-1', runKey, 8);
       await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
       const snapshot = await AsyncStorage.getItem(
@@ -2263,16 +2277,18 @@ describe('useActiveWorkoutAutosave', () => {
       });
       expect(getStore().watchSaveConflictBaseRevision).toBe(8);
 
-      // Server copy at rev 11 (not baseRev + 1) matches payload values, but must be rejected as conflict.
+      // Server copy at rev 11 (not baseRev + 1) matches payload values + receipt, but must be rejected as conflict.
       const multiStepRev11: PresetSessionResponse = {
         ...getStore().session!,
         revision: 11,
+        activity_details: firstGuardedDetails,
       };
       mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
       mockGetWorkout.mockResolvedValueOnce(multiStepRev11);
       await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
         'failed'
       );
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
       expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
       expect(getStore().offlineBaseRevision).toBe(8);
     });
@@ -2412,20 +2428,24 @@ describe('useActiveWorkoutAutosave', () => {
       });
 
       // Timed-out guarded PUT committed -1 -> 301 on the server under the old exercise_id.
-      const preSwapServerRev9: PresetSessionResponse = {
-        ...getStore().session!,
-        revision: 9,
-        exercises: getStore().session!.exercises.map((ex) => ({
-          ...ex,
-          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
-        })),
-      };
+      const preSwapSnapshot = getStore().session!;
       mockUpdateWorkout.mockRejectedValueOnce(
         new TypeError('Network request failed')
       );
       await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
         'failed'
       );
+      const firstGuardedDetails = mockUpdateWorkout.mock.calls[0]![1]
+        .activity_details as PresetSessionResponse['activity_details'];
+      const preSwapServerRev9: PresetSessionResponse = {
+        ...preSwapSnapshot,
+        revision: 9,
+        activity_details: firstGuardedDetails,
+        exercises: preSwapSnapshot.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+        })),
+      };
 
       // Before recovery runs, user swaps ex-uuid-1 to a different strength exercise (keeping -1).
       act(() => {
@@ -2457,8 +2477,332 @@ describe('useActiveWorkoutAutosave', () => {
       );
       expect(getStore().session!.exercises[0]!.sets[2]!.id).toBe(301);
       expect(getStore().adoptedTempSetIds['-1']).toBeUndefined();
-      expect(getStore().setRenderKeys['301']).toBeUndefined();
+      // Local render key survives for any focus hold / input started on the replacement exercise,
+      // while the old exercise's watch alias stays invalid.
+      expect(getStore().setRenderKeys['301']).toBe('-1');
       expect(resolveLiveSetId(getStore(), '-1')).toBeNull();
+    });
+
+    it('rejects a restored staged attempt when the server lacks its mutation-ID receipt even if another client added an identical blank set', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().addSetToExercise('ex-uuid-1');
+        useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+      });
+
+      // Phone stages a guarded PUT adding blank set -1 at rev 8 -> receives 409 because
+      // another client independently added an identical blank set at rev 9 (no phone receipt).
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      const sentGuardedBody = mockUpdateWorkout.mock.calls[0]![1];
+      const sentDetails = sentGuardedBody.activity_details as {
+        provider_name?: string;
+        detail_type?: string;
+        detail_data?: { mutation_id?: string; base_revision?: number };
+      }[];
+      const mutationId = sentDetails?.find(
+        (d) =>
+          d.provider_name === 'SparkyFitnessMobile' &&
+          d.detail_type === 'autosave_mutation_receipt_raw_data'
+      )?.detail_data?.mutation_id;
+      expect(mutationId).toBeDefined();
+
+      // Simulate an app crash BEFORE the 409 removal reached AsyncStorage: restore the staged
+      // attempt from disk on restart, then user deletes their local blank set -1.
+      const runKey = getStore().runId!;
+      const stagedAttempt = {
+        attemptId: mutationId!,
+        mutationId: mutationId!,
+        sessionId: 'session-1',
+        runKey,
+        baseRevision: 8,
+        body: sentGuardedBody,
+        sentEntryIds: ['ex-uuid-1'],
+        sentSetIds: [['101', '102', '-1']],
+        priorMeta: {
+          notes: null,
+          description: null,
+          entry_date: '2026-03-20',
+          finished_at: null,
+          activity_details: [],
+        },
+      };
+      const otherClientRev9WithIdenticalBlankSet: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 9,
+        activity_details: [],
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+        })),
+      };
+
+      act(() => {
+        useActiveWorkoutStore.setState({
+          pendingAutosaveAttempts: [stagedAttempt],
+          offlineBaseRevision: 8,
+        });
+        getStore().deleteSet('-1');
+      });
+
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockResolvedValueOnce(
+        otherClientRev9WithIdenticalBlankSet
+      );
+
+      // Must reject as conflict instead of deleting the other client's blank set on retry.
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(getStore().offlineBaseRevision).toBe(8);
+    });
+
+    it('reports local recovery-evidence persistence failure as a storage failure rather than offline server save', async () => {
+      const { result } = renderHook(() => useActiveWorkoutAutosave(), {
+        wrapper: createQueryWrapper(queryClient),
+      });
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().updateSetField('101', { weight: 85 });
+      });
+
+      // Prior background offline network failure latches lastFailureWasServerAway = true.
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(getStore().offlineBaseRevision).toBe(8);
+      (Toast.show as jest.Mock).mockClear();
+
+      // Next guarded save fails local AsyncStorage persistence before HTTP send.
+      const setItemMock = AsyncStorage.setItem as jest.Mock;
+      const previousSetItem = setItemMock.getMockImplementation();
+      setItemMock.mockRejectedValue(new Error('disk full'));
+      try {
+        await expect(result.current.flush()).resolves.toBe(false);
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(Toast.show).toHaveBeenCalledWith(
+          expect.objectContaining({ type: 'error' })
+        );
+      } finally {
+        if (previousSetItem) {
+          setItemMock.mockImplementation(previousSetItem);
+        } else {
+          setItemMock.mockReset();
+        }
+      }
+    });
+
+    it('does not recreate watch alias after a double same-modality swap A -> B -> A mid-PUT while preserving local render key', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().addSetToExercise('ex-uuid-1');
+      });
+      const serverRev9WithSet301: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 9,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+        })),
+      };
+
+      let releasePut!: (value: PresetSessionResponse) => void;
+      mockUpdateWorkout.mockImplementationOnce(
+        () =>
+          new Promise<PresetSessionResponse>((resolve) => {
+            releasePut = resolve;
+          })
+      );
+
+      const savePromise = saveActiveWorkoutSession(queryClient);
+      for (let i = 0; i < 8; i += 1) await Promise.resolve();
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+
+      // Double swap A -> B -> A mid-PUT leaves exercise_id equal to 'ex-1' again.
+      act(() => {
+        getStore().replaceExercise('ex-uuid-1', {
+          id: 'ex-replacement',
+          name: 'Incline Press',
+          category: 'strength',
+        } as Exercise);
+        getStore().replaceExercise('ex-uuid-1', {
+          id: 'ex-1',
+          name: 'Bench Press',
+          category: 'strength',
+        } as Exercise);
+      });
+
+      releasePut(serverRev9WithSet301);
+      await expect(savePromise).resolves.toBe('saved');
+
+      expect(getStore().session!.exercises[0]!.sets[2]!.id).toBe(301);
+      expect(getStore().adoptedTempSetIds['-1']).toBeUndefined();
+      expect(resolveLiveSetId(getStore(), '-1')).toBeNull();
+      expect(getStore().setRenderKeys['301']).toBe('-1');
+    });
+
+    it('recovers the first ordinary autosave PUT across a cold restart via its persisted mutation receipt and preserves swap generations across restart', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        // Prior swap before the first PUT advances generation to 1.
+        getStore().replaceExercise('ex-uuid-1', {
+          id: 'ex-replacement',
+          name: 'Incline Press',
+          category: 'strength',
+        } as Exercise);
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { reps: 8, weight: 70 });
+      });
+      expect(getStore().offlineBaseRevision).toBeNull();
+      expect(getStore().exerciseSwapGenerations['ex-uuid-1']).toBe(1);
+
+      // First unguarded PUT commits rev 9 on the server (with receipt) and loses its response.
+      const preTimeoutSession = getStore().session!;
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      const firstPutDetails = mockUpdateWorkout.mock.calls[0]![1]
+        .activity_details as PresetSessionResponse['activity_details'];
+      expect(JSON.stringify(firstPutDetails)).toContain(
+        'autosave_mutation_receipt_raw_data'
+      );
+      expect(getStore().offlineBaseRevision).toBe(8);
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(1);
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      const snapshot = await AsyncStorage.getItem(
+        '@SparkyFitness/active-workout'
+      );
+      expect(snapshot).toContain('"exerciseSwapGenerations":{"ex-uuid-1":1}');
+
+      // Cold restart: wipe in-memory state, rehydrate from AsyncStorage.
+      await act(async () => {
+        getStore().clearWorkout();
+        await AsyncStorage.setItem('@SparkyFitness/active-workout', snapshot!);
+        await useActiveWorkoutStore.persist.rehydrate();
+      });
+      expect(getStore().exerciseSwapGenerations['ex-uuid-1']).toBe(1);
+      expect(getStore().offlineBaseRevision).toBe(8);
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(1);
+
+      const serverRev9WithSet301: PresetSessionResponse = {
+        ...preTimeoutSession,
+        revision: 9,
+        activity_details: firstPutDetails,
+        exercises: preTimeoutSession.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+        })),
+      };
+      const savedRev10: PresetSessionResponse = {
+        ...serverRev9WithSet301,
+        revision: 10,
+      };
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('conflict', 409))
+        .mockResolvedValueOnce(savedRev10);
+      mockGetWorkout.mockResolvedValueOnce(serverRev9WithSet301);
+
+      // Recovers across cold restart AND keeps valid -1 -> 301 alias since gen stayed 1 (no post-PUT swap).
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout.mock.calls.at(-1)![1]).toMatchObject({
+        revision: 9,
+      });
+      expect(getStore().adoptedTempSetIds['-1']).toBe('301');
+      expect(resolveLiveSetId(getStore(), '-1')).toBe('301');
+    });
+
+    it('uses the last acknowledged server revision for the next receipt after a mid-flight ID graft keeps session.revision stale', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { reps: 10, weight: 75 });
+      });
+
+      const serverRev9: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 9,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+        })),
+      };
+      let releaseFirstPut!: (value: PresetSessionResponse) => void;
+      mockUpdateWorkout.mockImplementationOnce(
+        () =>
+          new Promise<PresetSessionResponse>((resolve) => {
+            releaseFirstPut = resolve;
+          })
+      );
+
+      // Mid-flight edit forces applyServerSession onto the graft path (session.revision stays 8).
+      const firstSave = saveActiveWorkoutSession(queryClient);
+      for (let i = 0; i < 8; i += 1) await Promise.resolve();
+      act(() => {
+        getStore().updateSetField('-1', { weight: 80 });
+      });
+      releaseFirstPut(serverRev9);
+      await expect(firstSave).resolves.toBe('saved');
+
+      // Graft kept local session.revision = 8, yet acknowledgedServerRevision advanced to 9.
+      expect(getStore().session!.revision).toBe(8);
+      expect(getStore().acknowledgedServerRevision).toBe(9);
+      expect(getStore().hasUnsavedChanges).toBe(true);
+
+      // Next ordinary PUT must stamp base_revision: 9, commit rev 10, and recover across cold restart!
+      const preTimeoutSession = getStore().session!;
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      const secondPutDetails = mockUpdateWorkout.mock.calls[1]![1]
+        .activity_details as PresetSessionResponse['activity_details'];
+      expect(JSON.stringify(secondPutDetails)).toContain('"base_revision":9');
+      expect(getStore().offlineBaseRevision).toBe(9);
+
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      const snapshot = await AsyncStorage.getItem(
+        '@SparkyFitness/active-workout'
+      );
+      await act(async () => {
+        getStore().clearWorkout();
+        await AsyncStorage.setItem('@SparkyFitness/active-workout', snapshot!);
+        await useActiveWorkoutStore.persist.rehydrate();
+      });
+
+      const serverRev10: PresetSessionResponse = {
+        ...preTimeoutSession,
+        revision: 10,
+        activity_details: secondPutDetails,
+      };
+      const savedRev11: PresetSessionResponse = {
+        ...serverRev10,
+        revision: 11,
+      };
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('conflict', 409))
+        .mockResolvedValueOnce(savedRev11);
+      mockGetWorkout.mockResolvedValueOnce(serverRev10);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout.mock.calls.at(-1)![1]).toMatchObject({
+        revision: 10,
+      });
+      expect(getStore().offlineBaseRevision).toBeNull();
     });
 
     it('compares normalized entry_time on conflicted autosave recovery', async () => {
