@@ -610,7 +610,7 @@ export type SetInputField = 'weight' | 'reps' | 'duration' | 'distance' | 'rpe';
 
 /** What an editor taking the keyboard can tell the screen about itself. */
 export interface ActivateSetOptions {
-  /** The inputs it shows; the keyboard bar's Next skips any other field. */
+  /** The inputs it shows, in order; the keyboard bar's Next walks these. */
   fields?: readonly SetInputField[];
 }
 

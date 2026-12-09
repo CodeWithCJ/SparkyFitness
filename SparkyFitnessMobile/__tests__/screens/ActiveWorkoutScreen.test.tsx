@@ -228,6 +228,18 @@ jest.mock('../../src/components/ActiveWorkoutFocusView', () => {
                       });
                     }}
                   />
+                  {(['weight', 'duration'] as const).map((field) => (
+                    <Pressable
+                      key={field}
+                      testID={`focus-hold-${field}-${key}`}
+                      onPress={() => {
+                        registerHandle();
+                        onActivateSet?.(key, field, {
+                          fields: ['weight', 'duration'],
+                        });
+                      }}
+                    />
+                  ))}
                   <Pressable
                     testID={`focus-rpe-${key}`}
                     onPress={() => {
@@ -829,6 +841,19 @@ describe('ActiveWorkoutScreen keyboard accessory bar', () => {
     expect(queryByText('Next')).toBeNull();
     fireEvent.press(getByText('Next Set'));
     expect(mockAccessoryHandles['101'].advance).toHaveBeenCalledTimes(1);
+  });
+
+  it("walks a reporting editor's own fields: weight to seconds, then Next Set", () => {
+    const { getByTestId, getByText, queryByText } = renderScreen();
+    fireEvent.press(getByTestId('focus-hold-weight-101'));
+    expect(queryByText('Next Set')).toBeNull();
+    fireEvent.press(getByText('Next'));
+    expect(mockAccessoryHandles['101'].focusField).toHaveBeenCalledWith(
+      'duration'
+    );
+    fireEvent.press(getByTestId('focus-hold-duration-101'));
+    expect(queryByText('Next')).toBeNull();
+    expect(getByText('Next Set')).toBeTruthy();
   });
 
   it('offers Log, not Next to RPE, on an unlogged superset set', () => {

@@ -880,6 +880,39 @@ describe('ActiveWorkoutFocusView', () => {
       expect(handlers.onCommitField).not.toHaveBeenCalled();
     });
 
+    it("reports a finished weighted hold row's weight and seconds inputs", () => {
+      const hold = makeExercise('h', 'Weighted Plank', { superset_group: 1 });
+      hold.exercise_snapshot = {
+        ...hold.exercise_snapshot,
+        modality: 'weight_duration',
+      };
+      render(
+        viewElement(
+          'h',
+          {
+            supersetBorders: new Map([
+              ['h', { color: '#c8a2ff', isLast: false }],
+              ['b', { color: '#c8a2ff', isLast: true }],
+            ]),
+            activeSetId: 'b-0',
+            completedSetIds: { 'h-0': {} },
+          },
+          {
+            exercises: [
+              hold,
+              makeExercise('b', 'Lateral Raise', { superset_group: 1 }),
+            ],
+          }
+        )
+      );
+      const row = screen.getByTestId('focus-superset-step-h-0');
+      fireEvent.press(within(row).getByRole('button'));
+      fireEvent(within(row).getByLabelText('kg'), 'focus');
+      expect(handlers.onActivateSet).toHaveBeenCalledWith('h-0', 'weight', {
+        fields: ['weight', 'duration'],
+      });
+    });
+
     it('saves a typed weight before Start on a weighted hold', () => {
       const order: string[] = [];
       handlers.onCommitField.mockImplementation((id: string) =>
