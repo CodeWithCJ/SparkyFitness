@@ -59,6 +59,36 @@ async function removeUnusedPhotos(
   }
 }
 
+/**
+ * Removes freshly uploaded photo files after a save that failed with an error.
+ * The error can come after the database already took the new photo (the
+ * connection closing before the answer arrived), so a file the machine points
+ * at is kept, and so are all of them when that can't be checked: a leftover
+ * file does no harm, a machine pointing at a missing one shows a broken photo.
+ */
+async function discardUploadsAfterFailedSave(
+  uploaded: string[],
+  machineId: string,
+  userId: string,
+  actorId: string
+): Promise<void> {
+  let currentImage: string | null;
+  try {
+    const current = await getGymMachineById(userId, machineId, actorId);
+    currentImage = current?.image_url ?? null;
+  } catch (error) {
+    log(
+      'warn',
+      `Could not check which gym machine photo is in use, keeping the upload: ${describeError(error)}`
+    );
+    return;
+  }
+  const unused = uploaded.filter((path) => path !== currentImage);
+  if (unused.length > 0) {
+    await removeUnusedPhotos(unused, [], machineId);
+  }
+}
+
 /** An id that is not a UUID can't name a machine: answer 404, not a database error. */
 function parseMachineId(value: unknown): string | null {
   const parsed = machineIdSchema.safeParse(value);
@@ -343,12 +373,12 @@ router.delete('/:id', async (req, res, next) => {
 // POST /api/v2/gym-machines/:id/image
 router.post('/:id/image', uploadSingleImage, async (req, res, next) => {
   const machineId = parseMachineId(req.params.id);
+  const authenticatedUserId = req.authenticatedUserId || req.userId;
   let uploadedPaths: string[] = [];
   // Set once the new photo is saved on the machine. From then on its file
   // must stay, whatever else goes wrong.
   let photoSaved = false;
   try {
-    const authenticatedUserId = req.authenticatedUserId || req.userId;
     if (!machineId) {
       return res.status(404).json({ error: 'Machine not found' });
     }
@@ -386,9 +416,14 @@ router.post('/:id/image', uploadSingleImage, async (req, res, next) => {
     res.json(result.machine);
   } catch (error) {
     // The files are already out of staging, so only this handler can remove
-    // them, and only while the machine does not point at them.
+    // them, and only when the machine is known not to point at them.
     if (!photoSaved && machineId && uploadedPaths.length > 0) {
-      await removeUnusedPhotos(uploadedPaths, [], machineId);
+      await discardUploadsAfterFailedSave(
+        uploadedPaths,
+        machineId,
+        req.userId,
+        authenticatedUserId
+      );
     }
     next(error);
   } finally {

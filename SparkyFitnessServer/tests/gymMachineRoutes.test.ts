@@ -318,6 +318,46 @@ describe('Gym machine routes (v2)', () => {
       );
     });
 
+    it('keeps the uploaded file when the machine already points at it', async () => {
+      // The database took the photo, but the answer never arrived.
+      vi.mocked(machineRepo.getGymMachineById)
+        .mockResolvedValueOnce({ id: MACHINE_ID } as Machine)
+        .mockResolvedValueOnce({
+          id: MACHINE_ID,
+          image_url: NEW_PATH,
+        } as Machine);
+      vi.mocked(imageUpload.stagedFilesFrom).mockReturnValue([stagedFile]);
+      vi.mocked(imageUpload.finalizeUploadedImages).mockResolvedValue([
+        NEW_PATH,
+      ]);
+      vi.mocked(machineRepo.setGymMachineImage).mockRejectedValueOnce(
+        new Error('connection closed')
+      );
+      const res = await request(app).post(
+        `/api/v2/gym-machines/${MACHINE_ID}/image`
+      );
+      expect(res.statusCode).toBe(500);
+      expect(imageUpload.removeOrphanedImages).not.toHaveBeenCalled();
+    });
+
+    it('keeps the uploaded file when it cannot be checked whether it is in use', async () => {
+      vi.mocked(machineRepo.getGymMachineById)
+        .mockResolvedValueOnce({ id: MACHINE_ID } as Machine)
+        .mockRejectedValueOnce(new Error('database down'));
+      vi.mocked(imageUpload.stagedFilesFrom).mockReturnValue([stagedFile]);
+      vi.mocked(imageUpload.finalizeUploadedImages).mockResolvedValue([
+        NEW_PATH,
+      ]);
+      vi.mocked(machineRepo.setGymMachineImage).mockRejectedValueOnce(
+        new Error('database down')
+      );
+      const res = await request(app).post(
+        `/api/v2/gym-machines/${MACHINE_ID}/image`
+      );
+      expect(res.statusCode).toBe(500);
+      expect(imageUpload.removeOrphanedImages).not.toHaveBeenCalled();
+    });
+
     it('still answers when removing the old file fails after a delete of the photo', async () => {
       vi.mocked(machineRepo.setGymMachineImage).mockResolvedValue({
         machine: { id: MACHINE_ID, image_url: null } as Machine,
