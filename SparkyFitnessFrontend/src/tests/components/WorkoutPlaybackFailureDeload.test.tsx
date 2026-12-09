@@ -22,6 +22,12 @@ jest.mock('react-router-dom', () => ({
   useSearchParams: () => [new URLSearchParams('date=2026-11-29')],
 }));
 
+// The load pass reads the plate inventory for a barbell's empty bar; the
+// standard set stands in for it here.
+jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
+  useLoadPlateInventory: () => async () => null,
+}));
+
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ activeUserId: 'user-1' }),
 }));
@@ -195,8 +201,9 @@ describe('WorkoutPlaybackPage failure deloads and AMRAP bonus (#3834)', () => {
       greyskullSession('2026-11-25', 62.5, [5, 5, 4]),
     ];
     start(presetWith({ failures_allowed: 1, deload_percent: 10 }));
-    // 62.5 x 0.9 = 56.25, rounded down to 55; the warm-up is left alone.
-    await waitFor(() => expect(weights()).toEqual(['40', '55', '55', '55']));
+    // 62.5 x 0.9 = 56.25, rounded down to 55. The saved warm-up (40 before
+    // 60, so 2/3) follows it (#3835): 36.7, rounded to 37.5.
+    await waitFor(() => expect(weights()).toEqual(['37.5', '55', '55', '55']));
   });
 
   it('holds the weight while the misses are within the failures allowed', async () => {
@@ -222,8 +229,9 @@ describe('WorkoutPlaybackPage failure deloads and AMRAP bonus (#3834)', () => {
   it('adds the bonus increment after a big AMRAP set', async () => {
     mockRecentSessions = [greyskullSession('2026-11-27', 62.5, [5, 5, 11])];
     start(presetWith({ amrap_bonus_reps: 10 }));
+    // The warm-up keeps its 2/3 share of the working weight (#3835).
     await waitFor(() =>
-      expect(weights()).toEqual(['40', '67.5', '67.5', '67.5'])
+      expect(weights()).toEqual(['45', '67.5', '67.5', '67.5'])
     );
   });
 
@@ -284,6 +292,7 @@ describe('WorkoutPlaybackPage failure deloads and AMRAP bonus (#3834)', () => {
   it('keeps the usual increase with the options left empty', async () => {
     mockRecentSessions = [greyskullSession('2026-11-27', 62.5, [5, 5, 11])];
     start(presetWith({}));
-    await waitFor(() => expect(weights()).toEqual(['40', '65', '65', '65']));
+    // The warm-up keeps its 2/3 share of the working weight (#3835).
+    await waitFor(() => expect(weights()).toEqual(['42.5', '65', '65', '65']));
   });
 });
