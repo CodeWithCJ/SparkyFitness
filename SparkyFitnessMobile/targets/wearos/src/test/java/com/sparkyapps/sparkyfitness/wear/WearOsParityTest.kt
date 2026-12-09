@@ -8633,5 +8633,161 @@ class WearOsParityTest {
                 isConflictConfirmedRetry = true
             )
         )
+
+        // 24. Atomic direct workout state persists revisions alongside ops and
+        //     conflicts in one snapshot (preventing revision rollback on partial
+        //     write failures), filters foreign-owner revisions, preserves newer
+        //     in-memory revisions on restore, and parses server conflict state
+        //     + conflict op classifications for on-watch recovery UI.
+        val revSnapshotJson = WearSessionManager.serializeDirectWorkoutState(
+            ops = listOf(queuedOp),
+            conflicts = listOf(undoConflict),
+            revisions = mapOf("sess-q1" to 6, "sess-other" to 3, "" to 9, "sess-zero" to 0),
+            ownerId = "owner-1"
+        )
+        assertNotNull(revSnapshotJson)
+        val restoredRevState = WearSessionManager.deserializeDirectWorkoutState(
+            raw = revSnapshotJson,
+            activeOwner = "owner-1",
+            enqueuedGeneration = 2L
+        )
+        assertTrue(restoredRevState.hasRevisionsSection)
+        assertEquals(mapOf("sess-q1" to 6, "sess-other" to 3), restoredRevState.revisions)
+        assertEquals(listOf(queuedOp), restoredRevState.ops)
+        assertEquals(listOf(undoConflict), restoredRevState.conflicts)
+
+        // Revisions-only snapshot stays non-null when ops & conflicts are empty.
+        val revisionsOnlyJson = WearSessionManager.serializeDirectWorkoutState(
+            ops = emptyList(),
+            conflicts = emptyList(),
+            revisions = mapOf("sess-q1" to 6),
+            ownerId = "owner-1"
+        )
+        assertNotNull(revisionsOnlyJson)
+        val revisionsOnlyRestored = WearSessionManager.deserializeDirectWorkoutState(
+            raw = revisionsOnlyJson,
+            activeOwner = "owner-1",
+            enqueuedGeneration = 2L
+        )
+        assertTrue(revisionsOnlyRestored.hasRevisionsSection)
+        assertEquals(mapOf("sess-q1" to 6), revisionsOnlyRestored.revisions)
+        assertTrue(revisionsOnlyRestored.ops.isEmpty())
+        assertTrue(revisionsOnlyRestored.conflicts.isEmpty())
+
+        // Invalid-only revisions still return null when ops and conflicts are empty.
+        assertNull(
+            WearSessionManager.serializeDirectWorkoutState(
+                ops = emptyList(),
+                conflicts = emptyList(),
+                revisions = mapOf("" to 5, "sess-bad" to 0),
+                ownerId = "owner-1"
+            )
+        )
+
+        // Foreign activeOwner filters out retired owner's persisted revisions too.
+        val foreignOwnerRevState = WearSessionManager.deserializeDirectWorkoutState(
+            raw = revSnapshotJson,
+            activeOwner = "owner-2",
+            enqueuedGeneration = 3L
+        )
+        assertTrue(foreignOwnerRevState.hasRevisionsSection)
+        assertTrue(foreignOwnerRevState.revisions.isEmpty())
+        assertTrue(foreignOwnerRevState.ops.isEmpty())
+        assertTrue(foreignOwnerRevState.conflicts.isEmpty())
+
+        // Legacy snapshots without a revisions key report hasRevisionsSection=false.
+        val preV2ObjJson = JSONObject()
+            .put("ops", JSONArray())
+            .put("conflicts", JSONArray())
+            .toString()
+        val preV2State = WearSessionManager.deserializeDirectWorkoutState(
+            raw = preV2ObjJson,
+            activeOwner = "owner-1",
+            enqueuedGeneration = 2L
+        )
+        assertFalse(preV2State.hasRevisionsSection)
+        assertTrue(preV2State.revisions.isEmpty())
+        assertFalse(legacyState.hasRevisionsSection)
+
+        // Restoring disk revisions preserves already-recorded in-memory revisions.
+        WearDirectApiClient.clearDirectWorkoutRevisions(notify = false)
+        WearDirectApiClient.recordDirectWorkoutRevision("sess-q1", 7)
+        WearDirectApiClient.restoreDirectWorkoutRevisions(mapOf("sess-q1" to 5, "sess-disk" to 4))
+        assertEquals(7, WearDirectApiClient.getDirectWorkoutRevision("sess-q1"))
+        assertEquals(4, WearDirectApiClient.getDirectWorkoutRevision("sess-disk"))
+        WearDirectApiClient.clearDirectWorkoutRevisions(notify = false)
+
+        // Conflict review server state parsing covers in-progress/finished status,
+        // completed set totals, revision, and specific target set inspection.
+        val conflictInspectSession = JSONObject(multiExSession.toString())
+            .put("name", "Upper Push")
+            .put("revision", 6)
+        conflictInspectSession
+            .getJSONArray("exercises")
+            .getJSONObject(0)
+            .put("exercise_snapshot", JSONObject().put("name", "Bench Press"))
+            .getJSONArray("sets")
+            .getJSONObject(0)
+            .put("set_number", 1)
+            .put("rpe", 8.5)
+        conflictInspectSession
+            .getJSONArray("exercises")
+            .getJSONObject(1)
+            .put("exercise_name", "Overhead Press")
+            .getJSONArray("sets")
+            .getJSONObject(0)
+            .put("set_number", 2)
+
+        val completedTargetInspection = WearDirectApiClient.parseWorkoutConflictServerState(
+            sessionId = "sess-q1",
+            sessionObj = conflictInspectSession,
+            targetSetId = "8668"
+        )
+        assertEquals("Upper Push", completedTargetInspection.workoutName)
+        assertFalse(completedTargetInspection.isFinished)
+        assertNull(completedTargetInspection.finishedAtIso)
+        assertEquals(1, completedTargetInspection.completedSetsCount)
+        assertEquals(2, completedTargetInspection.totalSetsCount)
+        assertEquals(6, completedTargetInspection.revision)
+        assertEquals("Bench Press", completedTargetInspection.targetSetExerciseName)
+        assertEquals(1, completedTargetInspection.targetSetNumber)
+        assertEquals(true, completedTargetInspection.targetSetCompleted)
+        assertEquals(10.0, completedTargetInspection.targetSetReps ?: 0.0, 0.001)
+        assertEquals(50.0, completedTargetInspection.targetSetWeightKg ?: 0.0, 0.001)
+        assertEquals(8.5, completedTargetInspection.targetSetRpe ?: 0.0, 0.001)
+
+        val openTargetFinishedInspection = WearDirectApiClient.parseWorkoutConflictServerState(
+            sessionId = "sess-q1",
+            sessionObj = JSONObject(conflictInspectSession.toString())
+                .put("finished_at", "2026-12-08T18:30:00.000Z"),
+            targetSetId = "8672"
+        )
+        assertTrue(openTargetFinishedInspection.isFinished)
+        assertEquals("2026-12-08T18:30:00.000Z", openTargetFinishedInspection.finishedAtIso)
+        assertEquals("Overhead Press", openTargetFinishedInspection.targetSetExerciseName)
+        assertEquals(2, openTargetFinishedInspection.targetSetNumber)
+        assertEquals(false, openTargetFinishedInspection.targetSetCompleted)
+
+        // Conflict operation classification distinguishes finish, complete, undo, and RPE.
+        assertEquals(
+            WearSessionManager.DirectWorkoutConflictKind.FINISH_WORKOUT,
+            WearSessionManager.classifyDirectWorkoutConflict("workoutStop", storedStopConflictJson)
+        )
+        assertEquals(
+            WearSessionManager.DirectWorkoutConflictKind.UPDATE_RPE,
+            WearSessionManager.classifyDirectWorkoutConflict("setCompleted", storedRpeConflictJson)
+        )
+        assertEquals(
+            WearSessionManager.DirectWorkoutConflictKind.COMPLETE_SET,
+            WearSessionManager.classifyDirectWorkoutConflict("setCompleted", """{"type":"setCompleted","setId":"8672"}""")
+        )
+        assertEquals(
+            WearSessionManager.DirectWorkoutConflictKind.UNDO_SET,
+            WearSessionManager.classifyDirectWorkoutConflict("setUncompleted", dirtyInFlightJson)
+        )
+        assertEquals(
+            WearSessionManager.DirectWorkoutConflictKind.GENERIC,
+            WearSessionManager.classifyDirectWorkoutConflict("unknownOp", "{}")
+        )
     }
 }

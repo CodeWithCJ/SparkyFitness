@@ -111,6 +111,8 @@ private const val WATCH_ACCOUNT_GEN_OWNER_MAP_KEY = "sparky.watchAccountGenOwner
 private const val KNOWN_WORKOUT_SESSION_OWNERS_KEY = "sparky.knownWorkoutSessionOwners"
 private const val MAX_OBSERVED_WATCH_ACCOUNT_GEN_KEY = "sparky.maxObservedWatchAccountGen"
 private const val RETIRED_WATCH_ACCOUNT_GEN_FLOOR_KEY = "sparky.retiredWatchAccountGenFloor"
+private const val MAX_OBSERVED_WATCH_ACCOUNT_GEN_BY_NODE_KEY = "sparky.maxObservedWatchAccountGenByNode"
+private const val RETIRED_WATCH_ACCOUNT_GEN_FLOOR_BY_NODE_KEY = "sparky.retiredWatchAccountGenFloorByNode"
 private const val HR_OWNER_SWITCH_OCCURRED_KEY = "sparky.hrOwnerSwitchOccurred"
 private const val LAST_COMPLICATION_CONFIG_JSON_KEY = "sparky.lastComplicationConfigJson"
 private const val LAST_COMPLICATION_CONFIG_REV_KEY = "sparky.lastComplicationConfigRevision"
@@ -398,6 +400,22 @@ internal object WatchConnectivityHub {
       val maxObservedWatchGen = prefs.getLong(MAX_OBSERVED_WATCH_ACCOUNT_GEN_KEY, 0L)
       if (maxObservedWatchGen > prevRetiredWatchGen) {
         editor.putLong(RETIRED_WATCH_ACCOUNT_GEN_FLOOR_KEY, maxObservedWatchGen)
+      }
+      val observedByNode = readBoundedLongMapLocked(prefs, MAX_OBSERVED_WATCH_ACCOUNT_GEN_BY_NODE_KEY)
+      if (observedByNode.isNotEmpty()) {
+        val retiredByNode = readBoundedLongMapLocked(prefs, RETIRED_WATCH_ACCOUNT_GEN_FLOOR_BY_NODE_KEY)
+        var retiredChanged = false
+        for ((nodeId, obsGen) in observedByNode) {
+          val prevFloor = retiredByNode[nodeId] ?: 0L
+          if (obsGen > prevFloor) {
+            retiredByNode.remove(nodeId)
+            retiredByNode[nodeId] = obsGen
+            retiredChanged = true
+          }
+        }
+        if (retiredChanged) {
+          writeBoundedLongMapLocked(editor, RETIRED_WATCH_ACCOUNT_GEN_FLOOR_BY_NODE_KEY, retiredByNode)
+        }
       }
       val existingSessions = readBoundedStringMapLocked(prefs, KNOWN_WORKOUT_SESSION_OWNERS_KEY)
       if (existingSessions.isNotEmpty()) {
@@ -2023,7 +2041,9 @@ internal object WatchConnectivityHub {
     context: Context,
     json: String,
     expectedEpoch: Long? = null,
-    watchAccountGen: Long = 0L
+    watchAccountGen: Long = 0L,
+    producerNodeId: String = "",
+    skipDirectSyncNoticePersist: Boolean = false
   ): RouteOutcome {
     if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) {
       return RouteOutcome.REJECTED
@@ -2034,16 +2054,33 @@ internal object WatchConnectivityHub {
       Log.w(TAG, "Invalid incoming JSON from watch: ${e.message}")
       return RouteOutcome.CONSUMED
     }
-    return routePayloadOutcome(context.applicationContext, payload, json, expectedEpoch, watchAccountGen)
+    return routePayloadOutcome(
+      context = context.applicationContext,
+      payload = payload,
+      rawJson = json,
+      expectedEpoch = expectedEpoch,
+      watchAccountGen = watchAccountGen,
+      producerNodeId = producerNodeId,
+      skipDirectSyncNoticePersist = skipDirectSyncNoticePersist
+    )
   }
 
   fun handleIncomingJson(
     context: Context,
     json: String,
     expectedEpoch: Long? = null,
-    watchAccountGen: Long = 0L
+    watchAccountGen: Long = 0L,
+    producerNodeId: String = "",
+    skipDirectSyncNoticePersist: Boolean = false
   ): Boolean {
-    return handleIncomingJsonOutcome(context, json, expectedEpoch, watchAccountGen) != RouteOutcome.REJECTED
+    return handleIncomingJsonOutcome(
+      context = context,
+      json = json,
+      expectedEpoch = expectedEpoch,
+      watchAccountGen = watchAccountGen,
+      producerNodeId = producerNodeId,
+      skipDirectSyncNoticePersist = skipDirectSyncNoticePersist
+    ) != RouteOutcome.REJECTED
   }
 
   private fun inboundQueueFile(context: Context): File {
@@ -3300,7 +3337,9 @@ internal object WatchConnectivityHub {
       override val appCtx: Context,
       val json: String,
       override val startEpoch: Long,
-      val barrierKey: String?
+      val barrierKey: String?,
+      val producerNodeId: String = "",
+      val directSyncNoticePersisted: Boolean = false
     ) : WatchIngressItem()
 
     data class DataItemsBatch(
@@ -3412,7 +3451,13 @@ internal object WatchConnectivityHub {
               continue
             }
             val admitted = try {
-              handleIncomingJson(item.appCtx, item.json, expectedEpoch = item.startEpoch)
+              handleIncomingJson(
+                context = item.appCtx,
+                json = item.json,
+                expectedEpoch = item.startEpoch,
+                producerNodeId = item.producerNodeId,
+                skipDirectSyncNoticePersist = item.directSyncNoticePersisted
+              )
             } catch (e: Throwable) {
               Log.w(TAG, "Failed handling live watch message: ${e.message}")
               true
@@ -3774,7 +3819,8 @@ internal object WatchConnectivityHub {
     uri: Uri,
     json: String,
     expectedEpoch: Long? = null,
-    watchAccountGen: Long = 0L
+    watchAccountGen: Long = 0L,
+    producerNodeId: String = uri.host.orEmpty()
   ): Boolean {
     if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) {
       return false
@@ -3784,7 +3830,15 @@ internal object WatchConnectivityHub {
       enqueuePendingDataItemDeletion(appCtx, identity, uri)
       return true
     }
-    if (handleIncomingJson(appCtx, json, expectedEpoch, watchAccountGen = watchAccountGen)) {
+    if (
+      handleIncomingJson(
+        appCtx,
+        json,
+        expectedEpoch,
+        watchAccountGen = watchAccountGen,
+        producerNodeId = producerNodeId
+      )
+    ) {
       putBoundedLocked(admittedDataItemIdentities, identity, Unit)
       enqueuePendingDataItemDeletion(appCtx, identity, uri)
       return true
@@ -4001,7 +4055,8 @@ internal object WatchConnectivityHub {
     val ts: Long,
     val seq: Long,
     val isTerminal: Int,
-    val watchAccountGen: Long = 0L
+    val watchAccountGen: Long = 0L,
+    val producerNodeId: String = ""
   )
 
   private data class DeferredLiveWatchItem(
@@ -4140,7 +4195,8 @@ internal object WatchConnectivityHub {
     val causalScanEpoch: Long,
     val sourceRank: Int,
     val arrivalOrder: Long,
-    val watchAccountGen: Long = 0L
+    val watchAccountGen: Long = 0L,
+    val producerNodeId: String = ""
   )
 
   private fun parseLiveMessageOrder(rawJson: String): LiveMessageOrder {
@@ -4204,7 +4260,8 @@ internal object WatchConnectivityHub {
                     ts = ts,
                     seq = seq,
                     isTerminal = isTerminal,
-                    watchAccountGen = watchAccountGen
+                    watchAccountGen = watchAccountGen,
+                    producerNodeId = item.uri.host.orEmpty()
                   )
                 )
               }
@@ -4451,7 +4508,8 @@ internal object WatchConnectivityHub {
           causalScanEpoch = firstSeenEpoch,
           sourceRank = 0,
           arrivalOrder = 0L,
-          watchAccountGen = item.watchAccountGen
+          watchAccountGen = item.watchAccountGen,
+          producerNodeId = item.producerNodeId
         )
       )
     }
@@ -4549,7 +4607,8 @@ internal object WatchConnectivityHub {
           candidate.uri,
           candidate.json,
           expectedEpoch = startEpoch,
-          watchAccountGen = candidate.watchAccountGen
+          watchAccountGen = candidate.watchAccountGen,
+          producerNodeId = candidate.producerNodeId
         )
         if (deferredOwnerEpoch.get() != startEpoch) {
           return null
@@ -4926,7 +4985,7 @@ internal object WatchConnectivityHub {
             anyPending = true
             continue
           }
-          if (!admitOrDeleteDataItemLocked(appCtx, item.uri, item.json, expectedEpoch = startEpoch, watchAccountGen = item.watchAccountGen)) {
+          if (!admitOrDeleteDataItemLocked(appCtx, item.uri, item.json, expectedEpoch = startEpoch, watchAccountGen = item.watchAccountGen, producerNodeId = item.producerNodeId)) {
             if (deferredOwnerEpoch.get() != startEpoch) return
             hasUnadmittedRetainedItems.set(true)
             anyPending = true
@@ -4949,7 +5008,7 @@ internal object WatchConnectivityHub {
         if (key != null && retainedBlockedSessionKeys.contains(key)) {
           continue
         }
-        if (!admitOrDeleteDataItemLocked(appCtx, item.uri, item.json, expectedEpoch = startEpoch, watchAccountGen = item.watchAccountGen)) {
+        if (!admitOrDeleteDataItemLocked(appCtx, item.uri, item.json, expectedEpoch = startEpoch, watchAccountGen = item.watchAccountGen, producerNodeId = item.producerNodeId)) {
           if (deferredOwnerEpoch.get() != startEpoch) return
           hasUnadmittedRetainedItems.set(true)
           if (key != null) {
@@ -4970,7 +5029,7 @@ internal object WatchConnectivityHub {
       if (key != null && retainedBlockedSessionKeys.contains(key)) {
         continue
       }
-      if (!admitOrDeleteDataItemLocked(appCtx, item.uri, item.json, expectedEpoch = startEpoch, watchAccountGen = item.watchAccountGen)) {
+      if (!admitOrDeleteDataItemLocked(appCtx, item.uri, item.json, expectedEpoch = startEpoch, watchAccountGen = item.watchAccountGen, producerNodeId = item.producerNodeId)) {
         if (deferredOwnerEpoch.get() != startEpoch) return
         hasUnadmittedRetainedItems.set(true)
         if (key != null) {
@@ -4985,23 +5044,51 @@ internal object WatchConnectivityHub {
     }
   }
 
+  private fun isWorkoutDirectSyncNoticeJson(rawJson: String): Boolean {
+    return try {
+      val obj = JSONObject(rawJson)
+      obj.optString("type", "").trim() == "watchDirectSynced" &&
+        obj.optString("domain", "").trim() == "workout"
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
   /**
    * Hands live MessageClient payloads from [SparkyWearListenerService] off to
    * the shared FIFO [watchIngressChannel] without blocking the listener
-   * callback thread. Workout-session messages are persisted immediately under
-   * [inboundLock] (never waiting behind in-flight Play Services scans) and
-   * coalesced behind a single pending drain pass; non-session messages preserve
-   * receive order until routing establishes per-owner state (keeping network
-   * work for unrelated owners independent on [Dispatchers.IO]), and messages
-   * rejected by a full inbound queue are retained durably for retry.
+   * callback thread. Live workout `watchDirectSynced` notices are persisted
+   * synchronously to `direct_sync_notices.json` before returning so process
+   * exit cannot drop cache-invalidation notices. Workout-session messages are
+   * persisted immediately under [inboundLock] and coalesced behind a single
+   * pending drain pass; non-session messages preserve receive order until
+   * routing establishes per-owner state.
    */
-  internal fun handleLiveWatchMessage(context: Context, json: String) {
+  internal fun handleLiveWatchMessage(
+    context: Context,
+    json: String,
+    sourceNodeId: String = ""
+  ) {
     isSupportedFlag.set(true)
     val appCtx = context.applicationContext
     val startEpoch = deferredOwnerEpoch.get()
     val key = watchSessionBarrierKey(json)
+    val directSyncPersisted = if (isWorkoutDirectSyncNoticeJson(json)) {
+      enqueueDirectSyncNoticeJson(appCtx, json, expectedEpoch = startEpoch)
+    } else {
+      false
+    }
     ensureWatchIngressStarted(appCtx)
-    watchIngressChannel.trySend(WatchIngressItem.LiveMessage(appCtx, json, startEpoch, key))
+    watchIngressChannel.trySend(
+      WatchIngressItem.LiveMessage(
+        appCtx = appCtx,
+        json = json,
+        startEpoch = startEpoch,
+        barrierKey = key,
+        producerNodeId = sourceNodeId.trim(),
+        directSyncNoticePersisted = directSyncPersisted
+      )
+    )
   }
 
   fun ackDetachedWorkoutEvent(
@@ -5009,14 +5096,14 @@ internal object WatchConnectivityHub {
     type: String,
     ownerId: String,
     dedupeId: String
-  ) {
+  ): Boolean {
     val cleanType = type.trim()
     val cleanOwner = ownerId.trim()
     val cleanDedupe = dedupeId.trim()
-    if (cleanType.isEmpty() || cleanDedupe.isEmpty()) return
-    synchronized(inboundLock) {
+    if (cleanType.isEmpty() || cleanDedupe.isEmpty()) return true
+    val acked = synchronized(inboundLock) {
       val file = inboundQueueFile(context)
-      if (!file.exists()) return
+      if (!file.exists()) return@synchronized true
       val retained = JSONArray()
       var removedAny = false
       try {
@@ -5040,13 +5127,17 @@ internal object WatchConnectivityHub {
           }
         }
       } catch (_: Throwable) {
-        return
+        return@synchronized false
       }
       if (removedAny) {
         writeInboundQueueAtomicallyLocked(file, retained)
+      } else {
+        true
       }
     }
+    if (!acked) return false
     drainRetainedWatchDataItems(context)
+    return true
   }
 
   private fun directSyncNoticeKey(
@@ -7333,11 +7424,98 @@ internal object WatchConnectivityHub {
     }
   }
 
+  private fun readBoundedLongMapLocked(
+    prefs: android.content.SharedPreferences,
+    key: String
+  ): LinkedHashMap<String, Long> {
+    val out = LinkedHashMap<String, Long>()
+    val raw = prefs.getString(key, null) ?: return out
+    try {
+      val obj = JSONObject(raw)
+      val keys = obj.keys()
+      while (keys.hasNext()) {
+        val k = keys.next()
+        val v = obj.optLong(k, 0L)
+        if (v > 0L) out[k] = v
+      }
+    } catch (_: Throwable) {}
+    return out
+  }
+
+  private fun writeBoundedLongMapLocked(
+    editor: android.content.SharedPreferences.Editor,
+    key: String,
+    map: LinkedHashMap<String, Long>,
+    maxSize: Int = 32
+  ) {
+    while (map.size > maxSize) {
+      val oldest = map.keys.iterator().next()
+      map.remove(oldest)
+    }
+    if (map.isEmpty()) {
+      editor.remove(key)
+    } else {
+      val obj = JSONObject()
+      for ((k, v) in map) {
+        obj.put(k, v)
+      }
+      editor.putString(key, obj.toString())
+    }
+  }
+
+  private fun watchGenMapKey(producerNodeId: String, watchAccountGen: Long): String {
+    val cleanNode = producerNodeId.trim()
+    return if (cleanNode.isNotEmpty()) "$cleanNode|$watchAccountGen" else watchAccountGen.toString()
+  }
+
+  private fun retiredWatchAccountGenFloorLocked(
+    prefs: android.content.SharedPreferences,
+    producerNodeId: String
+  ): Long {
+    val cleanNode = producerNodeId.trim()
+    return if (cleanNode.isNotEmpty()) {
+      readBoundedLongMapLocked(prefs, RETIRED_WATCH_ACCOUNT_GEN_FLOOR_BY_NODE_KEY)[cleanNode] ?: 0L
+    } else {
+      prefs.getLong(RETIRED_WATCH_ACCOUNT_GEN_FLOOR_KEY, 0L)
+    }
+  }
+
+  private fun recordMaxObservedWatchAccountGenLocked(
+    prefs: android.content.SharedPreferences,
+    editor: android.content.SharedPreferences.Editor,
+    producerNodeId: String,
+    watchAccountGen: Long
+  ): Boolean {
+    if (watchAccountGen <= 0L) return false
+    val cleanNode = producerNodeId.trim()
+    return if (cleanNode.isNotEmpty()) {
+      val map = readBoundedLongMapLocked(prefs, MAX_OBSERVED_WATCH_ACCOUNT_GEN_BY_NODE_KEY)
+      val prev = map[cleanNode] ?: 0L
+      if (watchAccountGen > prev) {
+        map.remove(cleanNode)
+        map[cleanNode] = watchAccountGen
+        writeBoundedLongMapLocked(editor, MAX_OBSERVED_WATCH_ACCOUNT_GEN_BY_NODE_KEY, map)
+        true
+      } else {
+        false
+      }
+    } else {
+      val prev = prefs.getLong(MAX_OBSERVED_WATCH_ACCOUNT_GEN_KEY, 0L)
+      if (watchAccountGen > prev) {
+        editor.putLong(MAX_OBSERVED_WATCH_ACCOUNT_GEN_KEY, watchAccountGen)
+        true
+      } else {
+        false
+      }
+    }
+  }
+
   internal fun recordWatchWorkoutStartAssociation(
     context: Context,
     sessionId: String?,
     ownerId: String?,
-    watchAccountGen: Long = 0L
+    watchAccountGen: Long = 0L,
+    producerNodeId: String = ""
   ) {
     val cleanOwner = ownerId?.trim().orEmpty()
     val cleanSessionId = sessionId?.trim().orEmpty()
@@ -7355,19 +7533,16 @@ internal object WatchConnectivityHub {
         writeBoundedStringMapLocked(editor, KNOWN_WORKOUT_SESSION_OWNERS_KEY, sessionOwners)
       }
       if (watchAccountGen > 0L) {
-        val retiredFloor = prefs.getLong(RETIRED_WATCH_ACCOUNT_GEN_FLOOR_KEY, 0L)
+        val retiredFloor = retiredWatchAccountGenFloorLocked(prefs, producerNodeId)
         if (watchAccountGen > retiredFloor) {
           val genOwners = readBoundedStringMapLocked(prefs, WATCH_ACCOUNT_GEN_OWNER_MAP_KEY)
-          val genKey = watchAccountGen.toString()
+          val genKey = watchGenMapKey(producerNodeId, watchAccountGen)
           if (genOwners[genKey].isNullOrEmpty() || genOwners[genKey] == cleanOwner) {
             genOwners.remove(genKey)
             genOwners[genKey] = cleanOwner
             writeBoundedStringMapLocked(editor, WATCH_ACCOUNT_GEN_OWNER_MAP_KEY, genOwners)
           }
-          val prevMax = prefs.getLong(MAX_OBSERVED_WATCH_ACCOUNT_GEN_KEY, 0L)
-          if (watchAccountGen > prevMax) {
-            editor.putLong(MAX_OBSERVED_WATCH_ACCOUNT_GEN_KEY, watchAccountGen)
-          }
+          recordMaxObservedWatchAccountGenLocked(prefs, editor, producerNodeId, watchAccountGen)
         }
       }
       editor.apply()
@@ -7377,7 +7552,8 @@ internal object WatchConnectivityHub {
   private fun recordIncomingWatchOwnershipLocked(
     appCtx: Context,
     payload: Map<String, Any?>,
-    watchAccountGen: Long
+    watchAccountGen: Long,
+    producerNodeId: String = ""
   ) {
     val explicitOwner = (payload["ownerId"] as? String)?.trim().orEmpty().ifEmpty {
       (payload["serverId"] as? String)?.trim().orEmpty()
@@ -7388,13 +7564,13 @@ internal object WatchConnectivityHub {
     if (explicitOwner.isEmpty() && effectiveWatchGen <= 0L) return
     val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     val activeOwner = prefs.getString(TELEMETRY_OWNER_KEY, "")?.trim().orEmpty()
-    val retiredFloor = prefs.getLong(RETIRED_WATCH_ACCOUNT_GEN_FLOOR_KEY, 0L)
+    val retiredFloor = retiredWatchAccountGenFloorLocked(prefs, producerNodeId)
     val editor = prefs.edit()
     var mutated = false
     if (explicitOwner.isNotEmpty() && effectiveWatchGen > 0L) {
       val genOwners = readBoundedStringMapLocked(prefs, WATCH_ACCOUNT_GEN_OWNER_MAP_KEY)
-      val genKey = effectiveWatchGen.toString()
-      if (genOwners[genKey] != explicitOwner && genOwners[genKey].isNullOrEmpty()) {
+      val genKey = watchGenMapKey(producerNodeId, effectiveWatchGen)
+      if (genOwners[genKey].isNullOrEmpty()) {
         genOwners[genKey] = explicitOwner
         writeBoundedStringMapLocked(editor, WATCH_ACCOUNT_GEN_OWNER_MAP_KEY, genOwners)
         mutated = true
@@ -7407,9 +7583,7 @@ internal object WatchConnectivityHub {
           (explicitOwner.isEmpty() && !prefs.getBoolean(HR_OWNER_SWITCH_OCCURRED_KEY, false))
       )
     ) {
-      val prevMax = prefs.getLong(MAX_OBSERVED_WATCH_ACCOUNT_GEN_KEY, 0L)
-      if (effectiveWatchGen > prevMax) {
-        editor.putLong(MAX_OBSERVED_WATCH_ACCOUNT_GEN_KEY, effectiveWatchGen)
+      if (recordMaxObservedWatchAccountGenLocked(prefs, editor, producerNodeId, effectiveWatchGen)) {
         mutated = true
       }
     }
@@ -7436,13 +7610,16 @@ internal object WatchConnectivityHub {
   /**
    * Resolves and validates the producer owner for an incoming `heartRateBatch`
    * while holding [credentialsStateLock]. Rejects batches from retired watch
-   * generations or prior accounts, and refuses to relabel unassociated legacy
-   * batches to a new owner after an account switch or logout.
+   * generations (scoped per producer node so a replacement watch starting at
+   * generation 1 is not blocked by an old watch's retired floor) or prior
+   * accounts, and refuses to relabel unassociated legacy batches to a new owner
+   * after an account switch or logout.
    */
   private fun resolveVerifiedHeartRateBatchOwnerLocked(
     appCtx: Context,
     payload: Map<String, Any?>,
-    watchAccountGen: Long
+    watchAccountGen: Long,
+    producerNodeId: String = ""
   ): String? {
     val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     val activeOwner = prefs.getString(TELEMETRY_OWNER_KEY, "")?.trim().orEmpty()
@@ -7453,9 +7630,10 @@ internal object WatchConnectivityHub {
     val effectiveWatchGen = if (watchAccountGen > 0L) watchAccountGen else payloadAccountGen
     val sessionId = (payload["sessionId"] as? String)?.trim().orEmpty()
 
-    val retiredFloor = prefs.getLong(RETIRED_WATCH_ACCOUNT_GEN_FLOOR_KEY, 0L)
-    val genOwner = if (effectiveWatchGen > 0L) {
-      readBoundedStringMapLocked(prefs, WATCH_ACCOUNT_GEN_OWNER_MAP_KEY)[effectiveWatchGen.toString()]
+    val retiredFloor = retiredWatchAccountGenFloorLocked(prefs, producerNodeId)
+    val genKey = if (effectiveWatchGen > 0L) watchGenMapKey(producerNodeId, effectiveWatchGen) else ""
+    val genOwner = if (genKey.isNotEmpty()) {
+      readBoundedStringMapLocked(prefs, WATCH_ACCOUNT_GEN_OWNER_MAP_KEY)[genKey]
     } else {
       null
     }
@@ -7484,13 +7662,11 @@ internal object WatchConnectivityHub {
       var mutated = false
       if (positiveMatch && genOwner.isNullOrEmpty()) {
         val genOwners = readBoundedStringMapLocked(prefs, WATCH_ACCOUNT_GEN_OWNER_MAP_KEY)
-        genOwners[effectiveWatchGen.toString()] = activeOwner
+        genOwners[genKey] = activeOwner
         writeBoundedStringMapLocked(editor, WATCH_ACCOUNT_GEN_OWNER_MAP_KEY, genOwners)
         mutated = true
       }
-      val prevMax = prefs.getLong(MAX_OBSERVED_WATCH_ACCOUNT_GEN_KEY, 0L)
-      if (effectiveWatchGen > prevMax) {
-        editor.putLong(MAX_OBSERVED_WATCH_ACCOUNT_GEN_KEY, effectiveWatchGen)
+      if (recordMaxObservedWatchAccountGenLocked(prefs, editor, producerNodeId, effectiveWatchGen)) {
         mutated = true
       }
       if (mutated) {
@@ -8384,7 +8560,8 @@ internal object WatchConnectivityHub {
     preMintedSessionId: String? = null,
     accountGen: Long? = null,
     expectedEpoch: Long? = null,
-    skipInitialSessionLookup: Boolean = false
+    skipInitialSessionLookup: Boolean = false,
+    producerNodeId: String = ""
   ) {
     if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) return
     val cleanPreMintedId = preMintedSessionId?.trim()?.takeIf { it.isNotEmpty() }
@@ -8855,7 +9032,8 @@ internal object WatchConnectivityHub {
           context = context,
           sessionId = sessionId,
           ownerId = payloadOwner,
-          watchAccountGen = accountGen ?: 0L
+          watchAccountGen = accountGen ?: 0L,
+          producerNodeId = producerNodeId
         )
         val transferResult = sendMessageOrTransfer(context, startPayload, durable = true, slotKey = "latest")
         if (transferResult.durableQueued) {
@@ -9212,7 +9390,9 @@ internal object WatchConnectivityHub {
     payload: Map<String, Any?>,
     rawJson: String? = null,
     expectedEpoch: Long? = null,
-    watchAccountGen: Long = 0L
+    watchAccountGen: Long = 0L,
+    producerNodeId: String = "",
+    skipDirectSyncNoticePersist: Boolean = false
   ): RouteOutcome {
     val mod = activeModule
     val jsForeground = mod != null && isAppInForeground.get()
@@ -9220,7 +9400,12 @@ internal object WatchConnectivityHub {
     if ((payload["type"] as? String) != "heartRateBatch") {
       synchronized(credentialsStateLock) {
         if (expectedEpoch == null || deferredOwnerEpoch.get() == expectedEpoch) {
-          recordIncomingWatchOwnershipLocked(context.applicationContext, payload, watchAccountGen)
+          recordIncomingWatchOwnershipLocked(
+            context.applicationContext,
+            payload,
+            watchAccountGen,
+            producerNodeId
+          )
         }
       }
     }
@@ -9277,7 +9462,11 @@ internal object WatchConnectivityHub {
         if (sessionId != null) event["sessionId"] = sessionId
         if (domain == "workout") {
           event["noticeKey"] = directSyncNoticeKey(domain, ownerId, entryDate, sessionId)
-          if (rawJson != null && !enqueueDirectSyncNoticeJson(context, rawJson, expectedEpoch)) {
+          if (
+            rawJson != null &&
+            !skipDirectSyncNoticePersist &&
+            !enqueueDirectSyncNoticeJson(context, rawJson, expectedEpoch)
+          ) {
             return RouteOutcome.REJECTED
           }
         }
@@ -10047,7 +10236,8 @@ internal object WatchConnectivityHub {
           val verifiedOwner = resolveVerifiedHeartRateBatchOwnerLocked(
             context.applicationContext,
             payload,
-            watchAccountGen
+            watchAccountGen,
+            producerNodeId
           ) ?: return RouteOutcome.CONSUMED
           synchronized(hrLock) {
             val built = buildHeartRateEvent(payload, verifiedOwner)
@@ -10106,6 +10296,7 @@ internal object WatchConnectivityHub {
             }
           }
           val stopEvent = mutableMapOf<String, Any?>("sessionId" to stopSessionId)
+          (payload["clientId"] as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { stopEvent["clientId"] = it }
           if (stopOwnerId != null) stopEvent["ownerId"] = stopOwnerId
           if (stopAllowDetached) stopEvent["allowDetachedSync"] = true
           (payload["finishedAt"] as? String)?.takeIf { it.isNotBlank() }?.let { stopEvent["finishedAt"] = it }
@@ -10222,7 +10413,8 @@ internal object WatchConnectivityHub {
                   preMintedSessionId = effectiveSessionId,
                   accountGen = accountGen,
                   expectedEpoch = retryEpoch,
-                  skipInitialSessionLookup = preMintedSessionId == null
+                  skipInitialSessionLookup = preMintedSessionId == null,
+                  producerNodeId = producerNodeId
                 )
               } finally {
                 finishHeadlessInFlight(context, retryEpoch, durableRawJson, extraClaimKey = unmintedAliasKey)
@@ -11271,8 +11463,11 @@ class WatchConnectivityModule : Module() {
     }
 
     AsyncFunction("ackDetachedWorkoutEvent") { type: String, ownerId: String, dedupeId: String ->
-      val ctx = appContext.reactContext ?: return@AsyncFunction
-      WatchConnectivityHub.ackDetachedWorkoutEvent(ctx, type, ownerId, dedupeId)
+      val ctx = appContext.reactContext
+        ?: throw IllegalStateException("React context unavailable")
+      if (!WatchConnectivityHub.ackDetachedWorkoutEvent(ctx, type, ownerId, dedupeId)) {
+        throw IllegalStateException("Failed to acknowledge detached workout event")
+      }
     }
   }
 

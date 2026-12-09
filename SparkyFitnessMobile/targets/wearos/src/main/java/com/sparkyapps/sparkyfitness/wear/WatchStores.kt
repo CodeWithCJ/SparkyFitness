@@ -5235,6 +5235,21 @@ class WorkoutSessionStore(private val context: Context) {
   var checkInStore: CheckInStore? = null
   var demoStore: ExerciseDemoStore? = null
 
+  val directWorkoutConflicts: StateFlow<List<WearSessionManager.DirectWorkoutConflict>>
+    get() = session?.directWorkoutConflicts ?: EMPTY_DIRECT_WORKOUT_CONFLICTS
+
+  suspend fun inspectDirectWorkoutConflictServerState(
+    conflict: WearSessionManager.DirectWorkoutConflict
+  ): WearDirectApiClient.WorkoutConflictServerInspection =
+    session?.inspectDirectWorkoutConflictServerState(conflict)
+      ?: WearDirectApiClient.WorkoutConflictServerInspection.Unavailable
+
+  fun retryDirectWorkoutConflict(opId: String): Boolean =
+    session?.retryDirectWorkoutConflict(opId) ?: false
+
+  fun dismissDirectWorkoutConflict(opId: String): Boolean =
+    session?.dismissDirectWorkoutConflict(opId) ?: false
+
   data class PendingRpeCompletion(
     val step: WorkoutStep,
     val values: SetValues,
@@ -7835,6 +7850,9 @@ class WatchRunStore(private val context: Context) {
   }
 }
 
+private val EMPTY_DIRECT_WORKOUT_CONFLICTS: StateFlow<List<WearSessionManager.DirectWorkoutConflict>> =
+  MutableStateFlow<List<WearSessionManager.DirectWorkoutConflict>>(emptyList()).asStateFlow()
+
 interface WearSessionTransport {
   fun sendWeightCheckIn(payload: JSONObject, onResult: (Boolean) -> Unit)
   fun sendWorkoutStartRequest(payload: JSONObject, onResult: (Boolean) -> Unit)
@@ -7847,4 +7865,12 @@ interface WearSessionTransport {
   fun isClientIdInFlight(clientId: String): Boolean = false
   fun onOwnerConfirmed() {}
   fun refreshLiveFromServerThrottled(force: Boolean = false) {}
+  val directWorkoutConflicts: StateFlow<List<WearSessionManager.DirectWorkoutConflict>>
+    get() = EMPTY_DIRECT_WORKOUT_CONFLICTS
+  suspend fun inspectDirectWorkoutConflictServerState(
+    conflict: WearSessionManager.DirectWorkoutConflict
+  ): WearDirectApiClient.WorkoutConflictServerInspection =
+    WearDirectApiClient.WorkoutConflictServerInspection.Unavailable
+  fun retryDirectWorkoutConflict(opId: String): Boolean = false
+  fun dismissDirectWorkoutConflict(opId: String): Boolean = false
 }

@@ -7371,33 +7371,40 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
 
     renderHook(() => useWatchWorkoutBridge(true));
 
-    // Malformed [2] receipt must NOT prove 2 -> 3 for a stop expecting rev 2.
-    await act(async () => {
-      fire('onSetUncompleted', {
-        clientId: 'malformed-array-undo',
-        sessionId: 'detached-malformed-receipt',
-        setId: '101',
-        replay: true,
-        expectedRevision: 2,
-        putBaseRevision: 2,
-        ownerId: OWNER,
-        allowDetachedSync: true,
+    // Each malformed receipt ([2], null-prototype object, '2abc') must be
+    // rejected without throwing and must NOT prove 2 -> 3 for a stop expecting rev 2.
+    for (const [idx, clientId] of [
+      'malformed-array-undo',
+      'malformed-obj-undo',
+      'malformed-str-undo',
+    ].entries()) {
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId,
+          sessionId: 'detached-malformed-receipt',
+          setId: '101',
+          replay: true,
+          expectedRevision: 2,
+          putBaseRevision: 2,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        fire('onWorkoutStop', {
+          sessionId: 'detached-malformed-receipt',
+          finishedAt: `2026-12-08T19:20:0${idx}.000Z`,
+          expectedRevision: 2,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
       });
-      fire('onWorkoutStop', {
-        sessionId: 'detached-malformed-receipt',
-        finishedAt: '2026-12-08T19:20:00.000Z',
-        expectedRevision: 2,
-        ownerId: OWNER,
-        allowDetachedSync: true,
-      });
-    });
 
-    await waitFor(async () => {
-      expect(
-        await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
-      ).toBeNull();
-    });
-    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      await waitFor(async () => {
+        expect(
+          await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+        ).toBeNull();
+      });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    }
 
     // Valid receipt proves 2 -> 3 and lets the stop finish at revision 3.
     await act(async () => {
@@ -7602,5 +7609,149 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       ).toBeNull();
     });
     expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses stop payload clientId for detached deduplication and native ack while keeping derived fallback', async () => {
+    const rev5Session = makeSession({
+      id: 'detached-stop-client-id',
+      revision: 5,
+      finished_at: null,
+    });
+    mockGetWorkout.mockResolvedValue(rev5Session);
+    mockUpdateWorkout.mockResolvedValue({
+      ...rev5Session,
+      revision: 6,
+      finished_at: '2026-12-08T19:35:00.000Z',
+    });
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onWorkoutStop', {
+        clientId: 'stop-retry-cid-1',
+        sessionId: 'detached-stop-client-id',
+        finishedAt: '2026-12-08T19:35:00.000Z',
+        conflictRetryConfirmed: true,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'workoutStop',
+        OWNER,
+        'stop-retry-cid-1'
+      );
+    });
+
+    // Older stop payload without clientId retains derived `stop:<sid>:<finishedAt>`.
+    const rev7Session = makeSession({
+      id: 'detached-stop-legacy-id',
+      revision: 7,
+      finished_at: null,
+    });
+    mockGetWorkout.mockResolvedValue(rev7Session);
+    mockUpdateWorkout.mockResolvedValue({
+      ...rev7Session,
+      revision: 8,
+      finished_at: '2026-12-08T19:36:00.000Z',
+    });
+
+    await act(async () => {
+      fire('onWorkoutStop', {
+        sessionId: 'detached-stop-legacy-id',
+        finishedAt: '2026-12-08T19:36:00.000Z',
+        expectedRevision: 7,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'workoutStop',
+        OWNER,
+        'stop:detached-stop-legacy-id:2026-12-08T19:36:00.000Z'
+      );
+    });
+  });
+
+  it('withholds confirmed stop PUT until pinnedStopRevision is durably persisted', async () => {
+    const sessionId = 'detached-stop-pin-persist-fail';
+    const opsKey = `sparky.watchDetachedWorkoutOps.${OWNER}`;
+    const rev11Session = makeSession({
+      id: sessionId,
+      revision: 11,
+      finished_at: null,
+    });
+    mockGetWorkout.mockResolvedValue(rev11Session);
+    mockUpdateWorkout.mockResolvedValue({
+      ...rev11Session,
+      revision: 12,
+      finished_at: '2026-12-08T19:40:00.000Z',
+    });
+
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const origSetItemImpl = setItemMock.getMockImplementation();
+    let failPinWritesRemaining = 2;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (
+        key === opsKey &&
+        value.includes('"pinnedStopRevision":11') &&
+        failPinWritesRemaining > 0
+      ) {
+        failPinWritesRemaining -= 1;
+        throw new Error('storage full during pin write');
+      }
+      return origSetItemImpl?.(key, value);
+    });
+
+    try {
+      const { rerender } = renderHook(
+        ({ connected }: { connected: boolean }) =>
+          useWatchWorkoutBridge(true, connected),
+        { initialProps: { connected: false } }
+      );
+
+      // Attempt 1: initial enqueue persists unpinned stop, then pin write fails
+      // before PUT -> must withhold PUT and keep stop queued for retry.
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'pin-fail-stop-1',
+          sessionId,
+          finishedAt: '2026-12-08T19:40:00.000Z',
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(failPinWritesRemaining).toBe(1);
+      });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+      // Attempt 2: disk still fails on pin write -> must STILL withhold PUT.
+      rerender({ connected: true });
+      await waitFor(() => {
+        expect(failPinWritesRemaining).toBe(0);
+      });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+      // Attempt 3: storage recovers -> pin persists and PUT proceeds at rev 11.
+      rerender({ connected: false });
+      rerender({ connected: true });
+      await waitFor(() => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      });
+      expect(mockUpdateWorkout.mock.calls[0][1]).toEqual({
+        finished_at: '2026-12-08T19:40:00.000Z',
+        revision: 11,
+      });
+    } finally {
+      setItemMock.mockImplementation(origSetItemImpl);
+    }
   });
 });

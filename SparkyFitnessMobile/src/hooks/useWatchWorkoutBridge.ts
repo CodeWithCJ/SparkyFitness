@@ -564,6 +564,8 @@ type DetachedQueuedOp =
       revisionlessConflict?: true;
       /** Server revision pinned at the first authorized PUT of a confirmed stop retry. */
       pinnedStopRevision?: number;
+      /** In-memory flag set when persisting `pinnedStopRevision` failed so retries persist before PUT. */
+      pinnedStopRevisionUnpersisted?: true;
     }
   | {
       kind: 'discard';
@@ -1561,7 +1563,7 @@ export function useWatchWorkoutBridge(
           serverSession: PresetSessionResponse,
           attempt: number,
           firstRevision?: number
-        ) => boolean | Promise<boolean>;
+        ) => boolean | 'retryable' | Promise<boolean | 'retryable'>;
         onCommittedSteps?: (steps: number[]) => void;
         onConflict?: (fetchedRev: number | undefined, attempt: number) => void;
       }
@@ -1620,11 +1622,18 @@ export function useWatchWorkoutBridge(
         if (putResult.status === 'unavailable') {
           return 'retryable';
         }
-        if (
-          options?.checkBeforePut &&
-          !(await options.checkBeforePut(serverSession, attempt, firstRevision))
-        ) {
-          return 'aborted';
+        if (options?.checkBeforePut) {
+          const checkOutcome = await options.checkBeforePut(
+            serverSession,
+            attempt,
+            firstRevision
+          );
+          if (checkOutcome === 'retryable') {
+            return 'retryable';
+          }
+          if (!checkOutcome) {
+            return 'aborted';
+          }
         }
         try {
           const updated = await updateWorkout(
@@ -2762,16 +2771,29 @@ export function useWatchWorkoutBridge(
                       }
                       if (
                         stopOp.payload.conflictRetryConfirmed === true &&
-                        rawStopExpectedRev == null &&
                         serverSession.finished_at == null &&
                         curRev != null &&
                         Number.isInteger(curRev) &&
-                        curRev > 0
+                        curRev > 0 &&
+                        (rawStopExpectedRev == null ||
+                          stopOp.pinnedStopRevisionUnpersisted === true)
                       ) {
-                        stopOp.pinnedStopRevision = curRev;
-                        await persistDetachedOps(ownerId, expectedEpoch);
+                        if (stopOp.pinnedStopRevision == null) {
+                          stopOp.pinnedStopRevision = curRev;
+                        }
+                        delete stopOp.pinnedStopRevisionUnpersisted;
+                        const pinPersisted = await persistDetachedOps(
+                          ownerId,
+                          expectedEpoch
+                        );
+                        if (!pinPersisted) {
+                          stopOp.pinnedStopRevisionUnpersisted = true;
+                        }
                         if (detachedEpochRef.current !== expectedEpoch) {
                           return false;
+                        }
+                        if (!pinPersisted) {
+                          return 'retryable';
                         }
                         if (
                           useActiveWorkoutStore.getState().sessionId ===
@@ -4330,9 +4352,13 @@ export function useWatchWorkoutBridge(
         const ownerId = await resolveActiveOwnerForDetached(payload.ownerId);
         if (ownerId) {
           const preHydration = !useActiveWorkoutStore.persist.hasHydrated();
+          const trimmedClientId = payload.clientId?.trim();
+          const stopOpId =
+            trimmedClientId ||
+            `stop:${payload.sessionId}:${payload.finishedAt?.trim() ?? ''}`;
           await enqueueAndFlushDetachedOp({
             kind: 'stop',
-            opId: `stop:${payload.sessionId}:${payload.finishedAt ?? ''}`,
+            opId: stopOpId,
             ownerId,
             sessionId: payload.sessionId,
             payload,

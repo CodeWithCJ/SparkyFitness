@@ -18,7 +18,7 @@ class SparkyWearListenerService : WearableListenerService() {
     val bytes = messageEvent.data ?: return
     val json = bytes.toString(Charsets.UTF_8)
     WatchConnectivityHub.onNodeSeen(applicationContext, messageEvent.sourceNodeId)
-    WatchConnectivityHub.handleLiveWatchMessage(applicationContext, json)
+    WatchConnectivityHub.handleLiveWatchMessage(applicationContext, json, messageEvent.sourceNodeId)
   }
 
   override fun onDataChanged(dataEvents: DataEventBuffer) {
@@ -40,7 +40,15 @@ class SparkyWearListenerService : WearableListenerService() {
         path.startsWith("/sparky/transfer/watch/workoutDiscard/")
       ) 1 else 0
       itemsToConsume.add(
-        WatchConnectivityHub.RetainedWatchItem(item.uri, json, ts, seq, isTerminal, watchAccountGen)
+        WatchConnectivityHub.RetainedWatchItem(
+          item.uri,
+          json,
+          ts,
+          seq,
+          isTerminal,
+          watchAccountGen,
+          item.uri.host.orEmpty()
+        )
       )
     }
     if (itemsToConsume.isNotEmpty()) {

@@ -156,11 +156,11 @@ class WearSessionManager private constructor(private val appContext: Context) :
   private val pendingDirectWorkoutOps = ArrayDeque<PendingDirectWorkoutOp>()
   private val pendingDirectWorkoutConflicts = ArrayDeque<DirectWorkoutConflict>()
   private val _directWorkoutConflicts = MutableStateFlow<List<DirectWorkoutConflict>>(emptyList())
-  val directWorkoutConflicts: StateFlow<List<DirectWorkoutConflict>> = _directWorkoutConflicts.asStateFlow()
+  override val directWorkoutConflicts: StateFlow<List<DirectWorkoutConflict>> = _directWorkoutConflicts.asStateFlow()
   private var directWorkoutRetryJob: Job? = null
   private var directWorkoutRetryAttempt = 0
   private var directWorkoutQueuePersistDirty = false
-  private var directWorkoutRestorePending = false
+  private var directWorkoutRestorePending = true
   private val directWorkoutDrainSignal = Channel<Long>(Channel.CONFLATED)
   private val directWorkoutRestoreDone = CompletableDeferred<Unit>()
   // Persisted set of sessions whose delivery has been handed off to the phone
@@ -200,6 +200,14 @@ class WearSessionManager private constructor(private val appContext: Context) :
     val statusCode: Int,
     val createdAtMs: Long
   )
+
+  internal enum class DirectWorkoutConflictKind {
+    FINISH_WORKOUT,
+    COMPLETE_SET,
+    UNDO_SET,
+    UPDATE_RPE,
+    GENERIC
+  }
   private val dataLayerQueueMutex = Mutex()
   private val inFlightTracker = InFlightClientTracker()
   private val workoutRecoveryPrefs by lazy {
@@ -1798,7 +1806,6 @@ class WearSessionManager private constructor(private val appContext: Context) :
     clearRetiredPendingWaterReconcile(cutoff)
     inFlightTracker.clearRetired(cutoff)
     clearPendingDirectWorkoutOps()
-    WearDirectApiClient.clearDirectWorkoutRevisions()
     pruneRetiredWorkoutRecoveriesLocked(cutoff)
     bridgeOutboundChannel.trySend(OutboundOp.ClearQueued(cutoff))
   }
@@ -1911,13 +1918,22 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
     val content = serializeDirectWorkoutState(
       ops = pendingDirectWorkoutOps,
-      conflicts = pendingDirectWorkoutConflicts
+      conflicts = pendingDirectWorkoutConflicts,
+      revisions = WearDirectApiClient.exportDirectWorkoutRevisions(),
+      ownerId = checkInStore.activeOwnerId().orEmpty()
     )
     val ok = writeAtomicJsonFile(directWorkoutStorageFile(FILE_PENDING_DIRECT_WORKOUT_OPS), content)
-    if (ok) {
-      directWorkoutQueuePersistDirty = false
+    if (!ok) {
+      return false
     }
-    return ok
+    // Remove any legacy standalone revisions file once the unified snapshot
+    // (or empty deletion) has committed so old revisions cannot be resurrected.
+    val legacyRevsFile = directWorkoutStorageFile(FILE_DIRECT_WORKOUT_REVISIONS)
+    if (legacyRevsFile.exists() && !legacyRevsFile.delete() && content == null) {
+      return false
+    }
+    directWorkoutQueuePersistDirty = false
+    return true
   }
 
   private fun persistPhoneHandoffWorkoutSessionsLocked(): Boolean {
@@ -1930,97 +1946,111 @@ class WearSessionManager private constructor(private val appContext: Context) :
   }
 
   private fun persistDirectWorkoutRevisions(): Boolean {
-    return synchronized(directWorkoutRetryLock) {
-      val revisions = WearDirectApiClient.exportDirectWorkoutRevisions()
-      val content = if (revisions.isEmpty()) {
-        null
-      } else {
-        JSONObject().apply {
-          for ((sid, rev) in revisions) {
-            put(sid, rev)
-          }
-        }.toString()
+    val persisted = synchronized(directWorkoutRetryLock) {
+      val ok = persistPendingDirectWorkoutStateLocked()
+      if (!ok) {
+        directWorkoutQueuePersistDirty = true
       }
-      writeAtomicJsonFile(directWorkoutStorageFile(FILE_DIRECT_WORKOUT_REVISIONS), content)
+      ok
     }
+    if (!persisted) {
+      scheduleDirectWorkoutRetry(checkInStore.currentAccountGeneration())
+    }
+    return persisted
   }
 
   private fun restorePendingDirectWorkoutStateLocked(
     activeOwner: String,
     gen: Long
   ): Boolean {
-    return when (val read = readAtomicJsonFileStrict(directWorkoutStorageFile(FILE_PENDING_DIRECT_WORKOUT_OPS))) {
+    val state = when (
+      val stateRead = readAtomicJsonFileStrict(directWorkoutStorageFile(FILE_PENDING_DIRECT_WORKOUT_OPS))
+    ) {
       AtomicFileReadResult.ReadError -> {
         directWorkoutRestorePending = true
-        false
+        return false
       }
-      AtomicFileReadResult.Missing -> {
-        directWorkoutRestorePending = false
-        true
-      }
-      is AtomicFileReadResult.Content -> {
-        val state = deserializeDirectWorkoutState(
-          raw = read.text,
-          activeOwner = activeOwner,
-          enqueuedGeneration = gen
-        )
-        val existingOps = ArrayList(pendingDirectWorkoutOps)
-        val existingConflicts = ArrayList(pendingDirectWorkoutConflicts)
-        pendingDirectWorkoutConflicts.clear()
-        for (conflict in state.conflicts) {
-          if (pendingDirectWorkoutConflicts.none { it.opId == conflict.opId }) {
-            pendingDirectWorkoutConflicts.addLast(conflict)
-          }
+      AtomicFileReadResult.Missing -> DirectWorkoutPersistedState(emptyList(), emptyList())
+      is AtomicFileReadResult.Content -> deserializeDirectWorkoutState(
+        raw = stateRead.text,
+        activeOwner = activeOwner,
+        enqueuedGeneration = gen
+      )
+    }
+    var legacyMigrated = false
+    val restoredRevisions = LinkedHashMap<String, Int>()
+    if (state.hasRevisionsSection) {
+      restoredRevisions.putAll(state.revisions)
+    } else {
+      when (val legacyRead = readAtomicJsonFileStrict(directWorkoutStorageFile(FILE_DIRECT_WORKOUT_REVISIONS))) {
+        AtomicFileReadResult.ReadError -> {
+          directWorkoutRestorePending = true
+          return false
         }
-        for (conflict in existingConflicts) {
-          if (pendingDirectWorkoutConflicts.none { it.opId == conflict.opId }) {
-            pendingDirectWorkoutConflicts.addLast(conflict)
-          }
+        AtomicFileReadResult.Missing -> Unit
+        is AtomicFileReadResult.Content -> {
+          try {
+            val obj = JSONObject(legacyRead.text)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+              val k = keys.next().trim()
+              val rev = obj.optInt(k, 0)
+              if (k.isNotEmpty() && rev > 0) {
+                restoredRevisions[k] = rev
+              }
+            }
+          } catch (_: Throwable) {}
+          legacyMigrated = true
         }
-        val activeConflictIds = pendingDirectWorkoutConflicts.mapTo(HashSet()) { it.opId }
-        pendingDirectWorkoutOps.clear()
-        for (op in state.ops) {
-          if (op.opId !in activeConflictIds && pendingDirectWorkoutOps.none { it.opId == op.opId }) {
-            pendingDirectWorkoutOps.addLast(op)
-          }
-        }
-        for (op in existingOps) {
-          if (op.opId !in activeConflictIds && pendingDirectWorkoutOps.none { it.opId == op.opId }) {
-            pendingDirectWorkoutOps.addLast(op)
-          }
-        }
-        _directWorkoutConflicts.value = pendingDirectWorkoutConflicts.toList()
-        directWorkoutRestorePending = false
-        if (state.hadDuplicates || existingOps.isNotEmpty() || existingConflicts.isNotEmpty()) {
-          directWorkoutQueuePersistDirty = true
-        }
-        true
       }
     }
+    val existingRevisions = WearDirectApiClient.exportDirectWorkoutRevisions()
+    if (restoredRevisions.isNotEmpty()) {
+      WearDirectApiClient.restoreDirectWorkoutRevisions(restoredRevisions)
+    }
+    val existingOps = ArrayList(pendingDirectWorkoutOps)
+    val existingConflicts = ArrayList(pendingDirectWorkoutConflicts)
+    pendingDirectWorkoutConflicts.clear()
+    for (conflict in state.conflicts) {
+      if (pendingDirectWorkoutConflicts.none { it.opId == conflict.opId }) {
+        pendingDirectWorkoutConflicts.addLast(conflict)
+      }
+    }
+    for (conflict in existingConflicts) {
+      if (pendingDirectWorkoutConflicts.none { it.opId == conflict.opId }) {
+        pendingDirectWorkoutConflicts.addLast(conflict)
+      }
+    }
+    val activeConflictIds = pendingDirectWorkoutConflicts.mapTo(HashSet()) { it.opId }
+    pendingDirectWorkoutOps.clear()
+    for (op in state.ops) {
+      if (op.opId !in activeConflictIds && pendingDirectWorkoutOps.none { it.opId == op.opId }) {
+        pendingDirectWorkoutOps.addLast(op)
+      }
+    }
+    for (op in existingOps) {
+      if (op.opId !in activeConflictIds && pendingDirectWorkoutOps.none { it.opId == op.opId }) {
+        pendingDirectWorkoutOps.addLast(op)
+      }
+    }
+    _directWorkoutConflicts.value = pendingDirectWorkoutConflicts.toList()
+    directWorkoutRestorePending = false
+    if (
+      state.hadDuplicates ||
+      legacyMigrated ||
+      existingOps.isNotEmpty() ||
+      existingConflicts.isNotEmpty() ||
+      existingRevisions.isNotEmpty()
+    ) {
+      directWorkoutQueuePersistDirty = true
+    }
+    return true
   }
 
   private fun restorePendingDirectWorkoutOps() {
     val activeOwner = checkInStore.activeOwnerId().orEmpty()
     val gen = checkInStore.currentAccountGeneration()
     synchronized(directWorkoutRetryLock) {
-      val rawRevs = readAtomicJsonFile(directWorkoutStorageFile(FILE_DIRECT_WORKOUT_REVISIONS))
-      if (!rawRevs.isNullOrEmpty()) {
-        try {
-          val obj = JSONObject(rawRevs)
-          val restored = HashMap<String, Int>()
-          val keys = obj.keys()
-          while (keys.hasNext()) {
-            val k = keys.next()
-            val rev = obj.optInt(k, 0)
-            if (k.isNotBlank() && rev > 0) {
-              restored[k] = rev
-            }
-          }
-          if (restored.isNotEmpty()) {
-            WearDirectApiClient.restoreDirectWorkoutRevisions(restored)
-          }
-        } catch (_: Throwable) {}
-      }
       val rawHandoff = readAtomicJsonFile(directWorkoutStorageFile(FILE_PHONE_HANDOFF_WORKOUT_SESSIONS))
       if (!rawHandoff.isNullOrEmpty()) {
         try {
@@ -2183,7 +2213,32 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
   }
 
-  fun retryDirectWorkoutConflict(opId: String): Boolean {
+  override suspend fun inspectDirectWorkoutConflictServerState(
+    conflict: DirectWorkoutConflict
+  ): WearDirectApiClient.WorkoutConflictServerInspection {
+    val startGen = checkInStore.currentAccountGeneration()
+    val activeOwner = checkInStore.activeOwnerId().orEmpty()
+    if (activeOwner.isEmpty()) {
+      return WearDirectApiClient.WorkoutConflictServerInspection.Unavailable
+    }
+    if (conflict.ownerId.isNotEmpty() && conflict.ownerId != activeOwner) {
+      return WearDirectApiClient.WorkoutConflictServerInspection.Unavailable
+    }
+    return withContext(Dispatchers.IO) {
+      WearDirectApiClient.fetchWorkoutConflictServerState(
+        context = appContext,
+        ownerId = conflict.ownerId.ifEmpty { activeOwner },
+        sessionId = conflict.sessionId,
+        targetSetId = conflict.setId.takeIf { it.isNotEmpty() },
+        isAccountActive = {
+          checkInStore.currentAccountGeneration() == startGen &&
+            checkInStore.activeOwnerId() == activeOwner
+        }
+      )
+    }
+  }
+
+  override fun retryDirectWorkoutConflict(opId: String): Boolean {
     val activeOwner = checkInStore.activeOwnerId().orEmpty()
     val currentGen = checkInStore.currentAccountGeneration()
     if (activeOwner.isEmpty()) return false
@@ -2230,7 +2285,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
     return enqueued
   }
 
-  fun dismissDirectWorkoutConflict(opId: String): Boolean {
+  override fun dismissDirectWorkoutConflict(opId: String): Boolean {
     return synchronized(directWorkoutRetryLock) {
       val idx = pendingDirectWorkoutConflicts.indexOfFirst { it.opId == opId }
       if (idx < 0) return@synchronized false
@@ -2253,6 +2308,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
       pendingDirectWorkoutConflicts.clear()
       _directWorkoutConflicts.value = emptyList()
       phoneHandoffWorkoutSessions.clear()
+      WearDirectApiClient.clearDirectWorkoutRevisions(notify = false)
       directWorkoutRetryAttempt = 0
       directWorkoutRetryJob?.cancel()
       directWorkoutRetryJob = null
@@ -2434,8 +2490,10 @@ class WearSessionManager private constructor(private val appContext: Context) :
               matches
             }
             if (!accountMatches) return@withLock false
-            removePendingDirectWorkoutOp(next.opId)
-            anyCommittedProgress = true
+            val retired = removePendingDirectWorkoutOp(next.opId)
+            if (retired) {
+              anyCommittedProgress = true
+            }
             settleDirectWorkoutOpCallback(next.opId, true)
             val syncEntryDate = direct.entryDate?.takeIf { it.isNotEmpty() }
             val syncNotice = buildDirectSyncNotice(
@@ -2455,6 +2513,9 @@ class WearSessionManager private constructor(private val appContext: Context) :
                 payload = syncNotice,
                 accountGen = opGen
               )
+            }
+            if (!retired) {
+              break
             }
           }
           is DirectWriteOutcome.Rejected -> {
@@ -2499,9 +2560,14 @@ class WearSessionManager private constructor(private val appContext: Context) :
                 MoveToConflictOutcome.ACCOUNT_CHANGED -> return@withLock false
               }
             } else {
-              removePendingDirectWorkoutOp(next.opId)
-              anyCommittedProgress = true
+              val retired = removePendingDirectWorkoutOp(next.opId)
+              if (retired) {
+                anyCommittedProgress = true
+              }
               settleDirectWorkoutOpCallback(next.opId, false)
+              if (!retired) {
+                break
+              }
             }
           }
           DirectWriteOutcome.FallbackToPhone,
@@ -2600,9 +2666,14 @@ class WearSessionManager private constructor(private val appContext: Context) :
                 false
               }
               if (handedOff) {
-                removePendingDirectWorkoutOp(next.opId)
-                anyCommittedProgress = true
+                val retired = removePendingDirectWorkoutOp(next.opId)
+                if (retired) {
+                  anyCommittedProgress = true
+                }
                 settleDirectWorkoutOpCallback(next.opId, true)
+                if (!retired) {
+                  break
+                }
                 continue
               }
               if (!wasAlreadyPinned && routeSaved && next.sessionId.isNotEmpty()) {
@@ -2831,8 +2902,31 @@ class WearSessionManager private constructor(private val appContext: Context) :
     internal data class DirectWorkoutPersistedState(
       val ops: List<PendingDirectWorkoutOp>,
       val conflicts: List<DirectWorkoutConflict>,
+      val revisions: Map<String, Int> = emptyMap(),
+      val hasRevisionsSection: Boolean = false,
       val hadDuplicates: Boolean = false
     )
+
+    internal fun classifyDirectWorkoutConflict(
+      opType: String,
+      retryPayloadJson: String
+    ): DirectWorkoutConflictKind = when (opType.trim()) {
+      "workoutStop" -> DirectWorkoutConflictKind.FINISH_WORKOUT
+      "setUncompleted" -> DirectWorkoutConflictKind.UNDO_SET
+      "setCompleted" -> {
+        val isRpeOnly = try {
+          JSONObject(retryPayloadJson).optBoolean("rpeOnly", false)
+        } catch (_: Throwable) {
+          false
+        }
+        if (isRpeOnly) {
+          DirectWorkoutConflictKind.UPDATE_RPE
+        } else {
+          DirectWorkoutConflictKind.COMPLETE_SET
+        }
+      }
+      else -> DirectWorkoutConflictKind.GENERIC
+    }
 
     internal fun recordDirectWorkoutConflictInList(
       conflicts: MutableList<DirectWorkoutConflict>,
@@ -2853,9 +2947,18 @@ class WearSessionManager private constructor(private val appContext: Context) :
 
     internal fun serializeDirectWorkoutState(
       ops: List<PendingDirectWorkoutOp>,
-      conflicts: List<DirectWorkoutConflict>
+      conflicts: List<DirectWorkoutConflict>,
+      revisions: Map<String, Int> = emptyMap(),
+      ownerId: String = ""
     ): String? {
-      if (ops.isEmpty() && conflicts.isEmpty()) return null
+      val cleanRevisions = LinkedHashMap<String, Int>()
+      for ((sid, rev) in revisions) {
+        val trimmedSid = sid.trim()
+        if (trimmedSid.isNotEmpty() && rev > 0) {
+          cleanRevisions[trimmedSid] = rev
+        }
+      }
+      if (ops.isEmpty() && conflicts.isEmpty() && cleanRevisions.isEmpty()) return null
       val opsArr = JSONArray()
       for (op in ops) {
         opsArr.put(
@@ -2884,10 +2987,19 @@ class WearSessionManager private constructor(private val appContext: Context) :
             .put("createdAtMs", c.createdAtMs)
         )
       }
-      return JSONObject()
+      val revObj = JSONObject()
+      for ((sid, rev) in cleanRevisions) {
+        revObj.put(sid, rev)
+      }
+      val root = JSONObject()
         .put("ops", opsArr)
         .put("conflicts", conflictsArr)
-        .toString()
+        .put("revisions", revObj)
+      val cleanOwner = ownerId.trim()
+      if (cleanOwner.isNotEmpty()) {
+        root.put("ownerId", cleanOwner)
+      }
+      return root.toString()
     }
 
     internal fun deserializeDirectWorkoutState(
@@ -2900,16 +3012,41 @@ class WearSessionManager private constructor(private val appContext: Context) :
         return DirectWorkoutPersistedState(emptyList(), emptyList())
       }
       return try {
+        val cleanActiveOwner = activeOwner.trim()
         val opsArr: JSONArray?
         val conflictsArr: JSONArray?
+        val revisionsObj: JSONObject?
+        val hasRevisionsSection: Boolean
+        val rootOwnerId: String
         if (trimmed.startsWith("[")) {
           // Legacy array-only format containing pending ops.
           opsArr = JSONArray(trimmed)
           conflictsArr = null
+          revisionsObj = null
+          hasRevisionsSection = false
+          rootOwnerId = ""
         } else {
           val root = JSONObject(trimmed)
           opsArr = root.optJSONArray("ops")
           conflictsArr = root.optJSONArray("conflicts")
+          hasRevisionsSection = root.has("revisions")
+          revisionsObj = root.optJSONObject("revisions")
+          rootOwnerId = root.optString("ownerId", "").trim()
+        }
+        val rootOwnerMismatch =
+          cleanActiveOwner.isNotEmpty() &&
+            rootOwnerId.isNotEmpty() &&
+            rootOwnerId != cleanActiveOwner
+        val revisions = LinkedHashMap<String, Int>()
+        if (!rootOwnerMismatch && revisionsObj != null) {
+          val keys = revisionsObj.keys()
+          while (keys.hasNext()) {
+            val sid = keys.next().trim()
+            val rev = revisionsObj.optInt(sid, 0)
+            if (sid.isNotEmpty() && rev > 0) {
+              revisions[sid] = rev
+            }
+          }
         }
         val conflicts = mutableListOf<DirectWorkoutConflict>()
         val conflictOpIds = HashSet<String>()
@@ -2917,7 +3054,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
           for (i in 0 until conflictsArr.length()) {
             val obj = conflictsArr.optJSONObject(i) ?: continue
             val ownerId = obj.optString("ownerId", "").trim()
-            if (activeOwner.isNotEmpty() && ownerId.isNotEmpty() && ownerId != activeOwner) continue
+            if (cleanActiveOwner.isNotEmpty() && ownerId.isNotEmpty() && ownerId != cleanActiveOwner) continue
             val opId = obj.optString("opId", "").trim()
             val retryPayloadJson = obj.optString("retryPayloadJson", "")
             if (opId.isEmpty() || retryPayloadJson.isEmpty()) continue
@@ -2926,7 +3063,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
               DirectWorkoutConflict(
                 opId = opId,
                 sessionId = obj.optString("sessionId", "").trim(),
-                ownerId = ownerId.ifEmpty { activeOwner },
+                ownerId = ownerId.ifEmpty { cleanActiveOwner },
                 opType = obj.optString("opType", "").trim(),
                 setId = obj.optString("setId", "").trim(),
                 queueType = obj.optString("queueType", "workout"),
@@ -2944,8 +3081,8 @@ class WearSessionManager private constructor(private val appContext: Context) :
         if (opsArr != null) {
           for (i in 0 until opsArr.length()) {
             val obj = opsArr.optJSONObject(i) ?: continue
-            val ownerId = obj.optString("ownerId", "")
-            if (activeOwner.isNotEmpty() && ownerId.isNotEmpty() && ownerId != activeOwner) continue
+            val ownerId = obj.optString("ownerId", "").trim()
+            if (cleanActiveOwner.isNotEmpty() && ownerId.isNotEmpty() && ownerId != cleanActiveOwner) continue
             val opId = obj.optString("opId", "")
             val payloadJson = obj.optString("payloadJson", "")
             if (opId.isEmpty() || payloadJson.isEmpty()) continue
@@ -2957,7 +3094,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
               PendingDirectWorkoutOp(
                 opId = opId,
                 sessionId = obj.optString("sessionId", ""),
-                ownerId = ownerId.ifEmpty { activeOwner },
+                ownerId = ownerId.ifEmpty { cleanActiveOwner },
                 queueType = obj.optString("queueType", "workout"),
                 queueKey = obj.optString("queueKey", opId),
                 payloadJson = payloadJson,
@@ -2969,6 +3106,8 @@ class WearSessionManager private constructor(private val appContext: Context) :
         DirectWorkoutPersistedState(
           ops = ops,
           conflicts = conflicts,
+          revisions = revisions,
+          hasRevisionsSection = hasRevisionsSection,
           hadDuplicates = hadDuplicates
         )
       } catch (_: Throwable) {

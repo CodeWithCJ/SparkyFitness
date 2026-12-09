@@ -853,6 +853,8 @@ export interface WatchWorkoutEffortPayload {
 }
 
 export interface WatchWorkoutStopPayload {
+  /** Stable operation id generated on the watch when present (e.g. confirmed conflict retries). */
+  clientId?: string | null;
   sessionId: string;
   ownerId?: string;
   allowDetachedSync?: boolean;

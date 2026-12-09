@@ -2890,7 +2890,7 @@ object WearDirectApiClient {
   internal fun restoreDirectWorkoutRevisions(revisions: Map<String, Int>) {
     for ((sessionId, rev) in revisions) {
       if (sessionId.isNotBlank() && rev > 0) {
-        lastKnownDirectRevisions[sessionId] = rev
+        lastKnownDirectRevisions.putIfAbsent(sessionId, rev)
       }
     }
   }
@@ -2913,9 +2913,137 @@ object WearDirectApiClient {
     }
   }
 
-  internal fun clearDirectWorkoutRevisions() {
+  internal fun clearDirectWorkoutRevisions(notify: Boolean = true) {
     lastKnownDirectRevisions.clear()
-    onDirectWorkoutRevisionsChanged?.invoke()
+    if (notify) {
+      onDirectWorkoutRevisionsChanged?.invoke()
+    }
+  }
+
+  data class WorkoutConflictServerState(
+    val sessionId: String,
+    val workoutName: String?,
+    val isFinished: Boolean,
+    val finishedAtIso: String?,
+    val completedSetsCount: Int,
+    val totalSetsCount: Int,
+    val revision: Int?,
+    val targetSetExerciseName: String? = null,
+    val targetSetNumber: Int? = null,
+    val targetSetCompleted: Boolean? = null,
+    val targetSetReps: Double? = null,
+    val targetSetWeightKg: Double? = null,
+    val targetSetRpe: Double? = null
+  )
+
+  sealed interface WorkoutConflictServerInspection {
+    data class Loaded(val state: WorkoutConflictServerState) : WorkoutConflictServerInspection
+    data object NotFound : WorkoutConflictServerInspection
+    data object Unavailable : WorkoutConflictServerInspection
+  }
+
+  internal fun parseWorkoutConflictServerState(
+    sessionId: String,
+    sessionObj: JSONObject,
+    targetSetId: String? = null
+  ): WorkoutConflictServerState {
+    val cleanTargetSetId = targetSetId?.trim().orEmpty()
+    val workoutName = sessionObj.optStringOrNull("name")?.trim()?.takeIf { it.isNotEmpty() }
+    val finishedAtIso = sessionObj.optStringOrNull("finished_at")?.trim()?.takeIf { it.isNotEmpty() }
+    val revision = sessionObj.optIntOrNull("revision")?.takeIf { it > 0 }
+    var completedSetsCount = 0
+    var totalSetsCount = 0
+    var targetSetExerciseName: String? = null
+    var targetSetNumber: Int? = null
+    var targetSetCompleted: Boolean? = null
+    var targetSetReps: Double? = null
+    var targetSetWeightKg: Double? = null
+    var targetSetRpe: Double? = null
+    val exercisesArr = sessionObj.optJSONArray("exercises")
+    if (exercisesArr != null) {
+      for (i in 0 until exercisesArr.length()) {
+        val exObj = exercisesArr.optJSONObject(i) ?: continue
+        val snap = exObj.optJSONObject("exercise_snapshot")
+        val exName = snap?.optStringOrNull("name")?.trim()?.takeIf { it.isNotEmpty() }
+          ?: exObj.optStringOrNull("exercise_name")?.trim()?.takeIf { it.isNotEmpty() }
+        val setsArr = exObj.optJSONArray("sets") ?: continue
+        for (s in 0 until setsArr.length()) {
+          val setObj = setsArr.optJSONObject(s) ?: continue
+          totalSetsCount += 1
+          val isCompleted = !setObj.optStringOrNull("completed_at")?.trim().isNullOrEmpty()
+          if (isCompleted) {
+            completedSetsCount += 1
+          }
+          if (cleanTargetSetId.isNotEmpty() && targetSetCompleted == null) {
+            val id = setObj.opt("id")?.takeIf { it != JSONObject.NULL }?.toString()?.trim().orEmpty()
+            if (id == cleanTargetSetId) {
+              targetSetExerciseName = exName
+              targetSetNumber = setObj.optIntOrNull("set_number")?.takeIf { it > 0 } ?: (s + 1)
+              targetSetCompleted = isCompleted
+              targetSetReps = setObj.optDoubleOrNull("reps")
+              targetSetWeightKg = setObj.optDoubleOrNull("weight")
+              targetSetRpe = setObj.optDoubleOrNull("rpe")
+            }
+          }
+        }
+      }
+    }
+    return WorkoutConflictServerState(
+      sessionId = sessionId.trim(),
+      workoutName = workoutName,
+      isFinished = finishedAtIso != null,
+      finishedAtIso = finishedAtIso,
+      completedSetsCount = completedSetsCount,
+      totalSetsCount = totalSetsCount,
+      revision = revision,
+      targetSetExerciseName = targetSetExerciseName,
+      targetSetNumber = targetSetNumber,
+      targetSetCompleted = targetSetCompleted,
+      targetSetReps = targetSetReps,
+      targetSetWeightKg = targetSetWeightKg,
+      targetSetRpe = targetSetRpe
+    )
+  }
+
+  fun fetchWorkoutConflictServerState(
+    context: Context,
+    ownerId: String?,
+    sessionId: String,
+    targetSetId: String? = null,
+    isAccountActive: () -> Boolean = { true }
+  ): WorkoutConflictServerInspection {
+    val cleanSessionId = sessionId.trim()
+    if (cleanSessionId.isEmpty() || !isAccountActive()) {
+      return WorkoutConflictServerInspection.Unavailable
+    }
+    val cleanOwner = ownerId?.trim()?.takeIf { it.isNotEmpty() }
+    val creds = WearServerCredentialsStore.load(context, expectedOwnerId = cleanOwner)
+      ?: return WorkoutConflictServerInspection.Unavailable
+    if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+      return WorkoutConflictServerInspection.Unavailable
+    }
+    val getRes = request(creds, "GET", "/api/exercise-preset-entries/${Uri.encode(cleanSessionId)}")
+    if (!isAccountActive()) {
+      return WorkoutConflictServerInspection.Unavailable
+    }
+    if (getRes.status == 404) {
+      return WorkoutConflictServerInspection.NotFound
+    }
+    if (!getRes.isSuccess || getRes.body.isNullOrBlank()) {
+      return WorkoutConflictServerInspection.Unavailable
+    }
+    return try {
+      val sessionObj = JSONObject(getRes.body)
+      WorkoutConflictServerInspection.Loaded(
+        parseWorkoutConflictServerState(
+          sessionId = cleanSessionId,
+          sessionObj = sessionObj,
+          targetSetId = targetSetId
+        )
+      )
+    } catch (_: Throwable) {
+      WorkoutConflictServerInspection.Unavailable
+    }
   }
 
   internal fun canDirectDeleteWorkoutSession(
