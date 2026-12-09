@@ -17,9 +17,13 @@ import WatchConnectivity, {
   type WatchWorkoutDiscardPayload,
 } from '../../modules/watch-connectivity';
 import {
+  activeWorkoutRunKey,
   consumeWorkoutDiscarded,
+  hasMatchingPendingPostStampFinish,
+  persistActiveWorkoutStoreNow,
   useActiveWorkoutStore,
   type ActiveSetPatch,
+  type ActiveWorkoutRunKey,
 } from '../stores/activeWorkoutStore';
 import {
   newestHeartRateSample,
@@ -621,6 +625,7 @@ type DetachedWriteResult =
 type LiveFinishOutcome =
   | 'settled'
   | 'retryable'
+  | 'retryable_handoff'
   | 'not_live'
   | { status: 'conflict'; latestSession: PresetSessionResponse };
 
@@ -636,9 +641,11 @@ type PendingLiveDetachedOp = {
 
 type PendingLiveStopOp = {
   op: Extract<DetachedQueuedOp, { kind: 'stop' }>;
-  liveStartedAt: number | null;
+  liveRunKey: ActiveWorkoutRunKey;
   allowDirtyLiveSave?: boolean;
   conflictRecord?: DetachedStopConflict;
+  /** True once `finished_at` is already stamped and only local persistence needs retry. */
+  postStampHandoffOnly?: boolean;
 };
 
 type DetachedStopConflict = {
@@ -1217,6 +1224,12 @@ export function useWatchWorkoutBridge(
   // Tracks owned `allowDetachedSync` live stops that returned `'retryable'`
   // on transient server failure so backoff/reconnect retries the same run.
   const pendingLiveStopsRef = useRef<Map<string, PendingLiveStopOp>>(new Map());
+  // Tracks pre-hydration detached stop ops whose server stamp already
+  // succeeded on a live workout run, leaving only durable local store
+  // persistence to retry before removing/acking the detached stop.
+  const detachedStopHandoffRunKeyByOpIdRef = useRef<
+    Map<string, ActiveWorkoutRunKey>
+  >(new Map());
   // Durably persisted recoverable conflicts for confirmed watch finish retries
   // whose reviewed revision no longer matched the latest session state.
   const detachedStopConflictsRef = useRef<Map<string, DetachedStopConflict>>(
@@ -1282,7 +1295,8 @@ export function useWatchWorkoutBridge(
       payload: WatchWorkoutStopPayload,
       options?: {
         allowDirtyLiveSave?: boolean;
-        expectedStartedAt?: number | null;
+        expectedRunKey?: ActiveWorkoutRunKey;
+        postStampHandoffOnly?: boolean;
         onSavedRevision?: (revision: number) => void;
       }
     ) => Promise<LiveFinishOutcome>
@@ -2529,6 +2543,7 @@ export function useWatchWorkoutBridge(
       for (const op of current) {
         if (opIds.has(op.opId)) {
           removedOpIds.push(op.opId);
+          detachedStopHandoffRunKeyByOpIdRef.current.delete(op.opId);
         } else {
           remaining.push(op);
         }
@@ -3073,6 +3088,50 @@ export function useWatchWorkoutBridge(
               scheduleDetachedRetry(expectedEpoch);
               return;
             }
+            const ensureStopConsumedMarker = async (): Promise<boolean> => {
+              if (!stopOp.consumedConflictId) return true;
+              if (
+                stopConflictsRestoredRef.current &&
+                !stopConflictsDirtyRef.current
+              ) {
+                return true;
+              }
+              recordSettledOpIds(sessionId, [
+                settledStopConflictMarker(stopOp.consumedConflictId),
+              ]);
+              if (isSessionProofPersisted(sessionId)) return true;
+              return persistDetachedRevChain(ownerId, expectedEpoch, sessionId);
+            };
+            if (detachedStopHandoffRunKeyByOpIdRef.current.has(stopOp.opId)) {
+              const handoffRunKey =
+                detachedStopHandoffRunKeyByOpIdRef.current.get(stopOp.opId) ??
+                null;
+              const liveOutcome = await finishLiveWorkoutRef.current(
+                stopOp.payload,
+                {
+                  expectedRunKey: handoffRunKey,
+                  postStampHandoffOnly: true,
+                }
+              );
+              if (detachedEpochRef.current !== expectedEpoch) return;
+              if (liveOutcome === 'settled') {
+                const markerSaved = await ensureStopConsumedMarker();
+                if (detachedEpochRef.current !== expectedEpoch) return;
+                if (!markerSaved) {
+                  scheduleDetachedRetry(expectedEpoch);
+                  return;
+                }
+                await removeDetachedOps(
+                  sessionId,
+                  ownerId,
+                  expectedEpoch,
+                  new Set([stopOp.opId])
+                );
+                continue;
+              }
+              scheduleDetachedRetry(expectedEpoch);
+              return;
+            }
             const liveAfterHydration = useActiveWorkoutStore.getState();
             if (liveAfterHydration.sessionId === sessionId) {
               const stopFinishedAtMs = stopOp.payload.finishedAt
@@ -3097,25 +3156,6 @@ export function useWatchWorkoutBridge(
                 (liveAfterHydration.startedAt != null &&
                   Number.isFinite(stopFinishedAtMs) &&
                   liveAfterHydration.startedAt > stopFinishedAtMs + 2_000);
-              const ensureStopConsumedMarker = async (): Promise<boolean> => {
-                if (!stopOp.consumedConflictId) return true;
-                if (
-                  stopConflictsRestoredRef.current &&
-                  !stopConflictsDirtyRef.current
-                ) {
-                  return true;
-                }
-                recordSettledOpIds(sessionId, [
-                  settledStopConflictMarker(stopOp.consumedConflictId),
-                ]);
-                if (isSessionProofPersisted(sessionId)) return true;
-                const saved = await persistDetachedRevChain(
-                  ownerId,
-                  expectedEpoch,
-                  sessionId
-                );
-                return saved;
-              };
               if (resumedAfterStop) {
                 if (
                   stopOp.payload.conflictRetryConfirmed === true &&
@@ -3150,15 +3190,20 @@ export function useWatchWorkoutBridge(
               // Stop arrived before hydration and matches the restored live
               // workout rather than a post-stop phone resume: run the live-only
               // finish helper while keeping the stop durable until settled.
+              const expectedRunKey = activeWorkoutRunKey(liveAfterHydration);
               const liveOutcome = await finishLiveWorkoutRef.current(
                 stopOp.payload,
-                { expectedStartedAt: liveAfterHydration.startedAt }
+                { expectedRunKey }
               );
               if (detachedEpochRef.current !== expectedEpoch) return;
               if (liveOutcome === 'settled') {
                 const markerSaved = await ensureStopConsumedMarker();
                 if (detachedEpochRef.current !== expectedEpoch) return;
                 if (!markerSaved) {
+                  detachedStopHandoffRunKeyByOpIdRef.current.set(
+                    stopOp.opId,
+                    expectedRunKey
+                  );
                   scheduleDetachedRetry(expectedEpoch);
                   return;
                 }
@@ -3191,6 +3236,14 @@ export function useWatchWorkoutBridge(
                   new Set([stopOp.opId])
                 );
                 continue;
+              }
+              if (liveOutcome === 'retryable_handoff') {
+                detachedStopHandoffRunKeyByOpIdRef.current.set(
+                  stopOp.opId,
+                  expectedRunKey
+                );
+                scheduleDetachedRetry(expectedEpoch);
+                return;
               }
               if (liveOutcome === 'retryable') {
                 scheduleDetachedRetry(expectedEpoch);
@@ -4320,11 +4373,11 @@ export function useWatchWorkoutBridge(
       }
       const liveState = useActiveWorkoutStore.getState();
       if (liveState.sessionId === conflict.sessionId) {
-        const liveStartedAt = liveState.startedAt;
+        const liveRunKey = activeWorkoutRunKey(liveState);
         let retryPayload = reviewedPayload;
         const outcome = await finishLiveWorkoutRef.current(reviewedPayload, {
           allowDirtyLiveSave: true,
-          expectedStartedAt: liveStartedAt,
+          expectedRunKey: liveRunKey,
           onSavedRevision: (savedRev) => {
             retryPayload = {
               ...reviewedPayload,
@@ -4340,8 +4393,8 @@ export function useWatchWorkoutBridge(
         }
         if (outcome === 'settled') {
           if (
-            pendingLiveStopsRef.current.get(conflict.sessionId)
-              ?.liveStartedAt === liveStartedAt
+            pendingLiveStopsRef.current.get(conflict.sessionId)?.liveRunKey ===
+            liveRunKey
           ) {
             pendingLiveStopsRef.current.delete(conflict.sessionId);
           }
@@ -4349,7 +4402,7 @@ export function useWatchWorkoutBridge(
           if (detachedEpochRef.current === alertEpoch) {
             presentNextStopConflictRef.current();
           }
-        } else if (outcome === 'retryable') {
+        } else if (outcome === 'retryable' || outcome === 'retryable_handoff') {
           if (
             detachedStopConflictsRef.current.get(conflict.sessionId) ===
             conflict
@@ -4362,9 +4415,12 @@ export function useWatchWorkoutBridge(
                 sessionId: conflict.sessionId,
                 payload: retryPayload,
               },
-              liveStartedAt,
+              liveRunKey,
               allowDirtyLiveSave: true,
               conflictRecord: conflict,
+              ...(outcome === 'retryable_handoff'
+                ? { postStampHandoffOnly: true }
+                : {}),
             });
             scheduleDetachedRetry(alertEpoch);
           } else {
@@ -4375,8 +4431,8 @@ export function useWatchWorkoutBridge(
           outcome.status === 'conflict'
         ) {
           if (
-            pendingLiveStopsRef.current.get(conflict.sessionId)
-              ?.liveStartedAt === liveStartedAt
+            pendingLiveStopsRef.current.get(conflict.sessionId)?.liveRunKey ===
+            liveRunKey
           ) {
             pendingLiveStopsRef.current.delete(conflict.sessionId);
           }
@@ -4749,8 +4805,35 @@ export function useWatchWorkoutBridge(
         if (entry.op.ownerId !== ownerId) continue;
         const cur = useActiveWorkoutStore.getState();
         const sameRun =
-          cur.sessionId === sid && cur.startedAt === entry.liveStartedAt;
+          cur.sessionId === sid &&
+          activeWorkoutRunKey(cur) === entry.liveRunKey;
         if (!sameRun) {
+          if (entry.postStampHandoffOnly) {
+            const persisted = await persistActiveWorkoutStoreNow();
+            if (detachedEpochRef.current !== expectedEpoch) return;
+            if (!persisted) {
+              scheduleDetachedRetry(expectedEpoch);
+              continue;
+            }
+            if (pendingLiveStopsRef.current.get(sid) === entry) {
+              pendingLiveStopsRef.current.delete(sid);
+            }
+            if (entry.conflictRecord) {
+              await consumeLiveStopConflict(
+                entry.conflictRecord,
+                expectedEpoch
+              );
+              if (detachedEpochRef.current === expectedEpoch) {
+                presentNextStopConflictRef.current();
+              }
+            } else {
+              const ack = trackPendingNativeAck(entry.op, true);
+              if (ack && !(await attemptNativeAck(ack))) {
+                scheduleDetachedRetry(expectedEpoch);
+              }
+            }
+            continue;
+          }
           if (pendingLiveStopsRef.current.get(sid) === entry) {
             pendingLiveStopsRef.current.delete(sid);
           }
@@ -4763,7 +4846,8 @@ export function useWatchWorkoutBridge(
           continue;
         }
         const outcome = await finishLiveWorkoutRef.current(entry.op.payload, {
-          expectedStartedAt: entry.liveStartedAt,
+          expectedRunKey: entry.liveRunKey,
+          ...(entry.postStampHandoffOnly ? { postStampHandoffOnly: true } : {}),
           ...(entry.allowDirtyLiveSave
             ? {
                 allowDirtyLiveSave: true,
@@ -4795,7 +4879,10 @@ export function useWatchWorkoutBridge(
               scheduleDetachedRetry(expectedEpoch);
             }
           }
-        } else if (outcome === 'retryable') {
+        } else if (outcome === 'retryable' || outcome === 'retryable_handoff') {
+          if (outcome === 'retryable_handoff') {
+            entry.postStampHandoffOnly = true;
+          }
           scheduleDetachedRetry(expectedEpoch);
         } else if (
           typeof outcome === 'object' &&
@@ -6155,7 +6242,8 @@ export function useWatchWorkoutBridge(
       payload: WatchWorkoutStopPayload,
       options?: {
         allowDirtyLiveSave?: boolean;
-        expectedStartedAt?: number | null;
+        expectedRunKey?: ActiveWorkoutRunKey;
+        postStampHandoffOnly?: boolean;
         onSavedRevision?: (revision: number) => void;
       }
     ): Promise<LiveFinishOutcome> => {
@@ -6163,8 +6251,30 @@ export function useWatchWorkoutBridge(
         liveState: ReturnType<typeof useActiveWorkoutStore.getState>
       ): boolean =>
         liveState.sessionId === payload.sessionId &&
-        (options?.expectedStartedAt === undefined ||
-          liveState.startedAt === options.expectedStartedAt);
+        (options?.expectedRunKey === undefined ||
+          activeWorkoutRunKey(liveState) === options.expectedRunKey);
+      const initialLive = useActiveWorkoutStore.getState();
+      if (
+        options?.postStampHandoffOnly === true ||
+        (isSameLiveRun(initialLive) &&
+          hasMatchingPendingPostStampFinish(initialLive))
+      ) {
+        // `finished_at` was already stamped for this run; only retry durable
+        // local persistence (either the deferred finish marker/revision guard
+        // or the successor cleared/reopened store state) without stamping the
+        // workout on the server again.
+        const persisted = await persistActiveWorkoutStoreNow();
+        if (!persisted) {
+          return 'retryable_handoff';
+        }
+        if (
+          isSameLiveRun(initialLive) &&
+          hasMatchingPendingPostStampFinish(initialLive)
+        ) {
+          await settleEfforts();
+        }
+        return 'settled';
+      }
       await flushHeartRate();
       const state = useActiveWorkoutStore.getState();
       if (!isSameLiveRun(state)) {
@@ -6519,7 +6629,7 @@ export function useWatchWorkoutBridge(
                     if (conflictPinRev != null) {
                       recordWatchSaveConflict(
                         payload.sessionId,
-                        conflictState.startedAt,
+                        activeWorkoutRunKey(conflictState),
                         conflictPinRev
                       );
                     }
@@ -6599,7 +6709,7 @@ export function useWatchWorkoutBridge(
       const entryDate = entryDateOf(useActiveWorkoutStore.getState().session);
       type SerializedStampOutcome =
         | { status: 'completed'; celebration: WorkoutCelebration | null }
-        | { status: 'deferred_with_edits' }
+        | { status: 'deferred_with_edits'; persistPromise: Promise<boolean> }
         | { status: 'stamped_not_live' }
         | { status: 'failed' }
         | { status: 'not_live' }
@@ -6739,7 +6849,7 @@ export function useWatchWorkoutBridge(
                     if (conflictPinRev != null) {
                       recordWatchSaveConflict(
                         payload.sessionId,
-                        conflictState.startedAt,
+                        activeWorkoutRunKey(conflictState),
                         conflictPinRev
                       );
                     }
@@ -6844,15 +6954,23 @@ export function useWatchWorkoutBridge(
                 offlineBaseRevision: nextOfflineBaseRevision,
                 pendingWatchPostStampFinish: {
                   sessionId: payload.sessionId,
+                  runId: afterStamp.runId,
                   startedAt: afterStamp.startedAt,
                   finishedAt: stampBox.finishedAt,
                 },
               });
+              const persistPromise = persistActiveWorkoutStoreNow({
+                retryIfDirty: false,
+              });
               if (validStampedRev != null && stampedDirectlyFromLocalBase) {
                 clearWatchSaveConflictState(payload.sessionId);
               }
+              return { status: 'deferred_with_edits', persistPromise };
             }
-            return { status: 'deferred_with_edits' };
+            return {
+              status: 'deferred_with_edits',
+              persistPromise: Promise.resolve(true),
+            };
           }
           const finishedAtMs =
             parseFinishedAtMs(stampBox.finishedAt) ??
@@ -6891,6 +7009,14 @@ export function useWatchWorkoutBridge(
         return 'settled';
       }
       if (stampResult.status === 'deferred_with_edits') {
+        const persisted = await stampResult.persistPromise;
+        if (!persisted) {
+          addLog(
+            `Watch workout-stop stamped session ${payload.sessionId} but durable persistence of deferred finish failed; retaining pending stop for local handoff retry`,
+            'WARNING'
+          );
+          return 'retryable_handoff';
+        }
         addLog(
           `Watch workout-stop stamped session ${payload.sessionId} but kept it live to preserve edits made during the stamp`,
           'WARNING'
@@ -6940,7 +7066,7 @@ export function useWatchWorkoutBridge(
         return;
       }
 
-      const liveStartedAt = initialState.startedAt;
+      const liveRunKey = activeWorkoutRunKey(initialState);
       const epoch = detachedEpochRef.current;
       let liveStopOwnerId: string | null = null;
       if (payload.allowDetachedSync === true && payload.ownerId?.trim()) {
@@ -6981,7 +7107,7 @@ export function useWatchWorkoutBridge(
         const existing = pendingLiveStopsRef.current.get(payload.sessionId);
         if (
           existing &&
-          existing.liveStartedAt === liveStartedAt &&
+          existing.liveRunKey === liveRunKey &&
           (stopOp == null || existing.op.opId === stopOp.opId)
         ) {
           pendingLiveStopsRef.current.delete(payload.sessionId);
@@ -6989,7 +7115,7 @@ export function useWatchWorkoutBridge(
       };
 
       const outcome = await finishLiveWorkoutFromWatch(payload, {
-        expectedStartedAt: liveStartedAt,
+        expectedRunKey: liveRunKey,
       });
       if (outcome === 'settled') {
         deleteOwnedPendingLiveStop();
@@ -7003,7 +7129,7 @@ export function useWatchWorkoutBridge(
             trackPendingNativeAck(stopOp, true);
           }
         }
-      } else if (outcome === 'retryable') {
+      } else if (outcome === 'retryable' || outcome === 'retryable_handoff') {
         if (stopOp) {
           if (
             detachedEpochRef.current === epoch ||
@@ -7011,7 +7137,10 @@ export function useWatchWorkoutBridge(
           ) {
             pendingLiveStopsRef.current.set(payload.sessionId, {
               op: stopOp,
-              liveStartedAt,
+              liveRunKey,
+              ...(outcome === 'retryable_handoff'
+                ? { postStampHandoffOnly: true }
+                : {}),
             });
           }
           scheduleDetachedRetry(epoch);
@@ -7040,7 +7169,7 @@ export function useWatchWorkoutBridge(
             ) {
               pendingLiveStopsRef.current.set(payload.sessionId, {
                 op: stopOp,
-                liveStartedAt,
+                liveRunKey,
               });
             }
             scheduleDetachedRetry(epoch);
@@ -7574,6 +7703,7 @@ export function useWatchWorkoutBridge(
       pendingDetachedOpsRef.current.clear();
       pendingLiveDetachedOpsRef.current.clear();
       pendingLiveStopsRef.current.clear();
+      detachedStopHandoffRunKeyByOpIdRef.current.clear();
       detachedStopConflictsRef.current.clear();
       activeStopConflictAlertTokenRef.current = null;
       unpersistedQueueRemovalsRef.current.clear();
@@ -7639,10 +7769,7 @@ export function useWatchWorkoutBridge(
     ): boolean => {
       const pending = state.pendingWatchPostStampFinish;
       if (!pending) return false;
-      if (
-        state.sessionId !== pending.sessionId ||
-        state.startedAt !== pending.startedAt
-      ) {
+      if (!hasMatchingPendingPostStampFinish(state)) {
         useActiveWorkoutStore.setState({ pendingWatchPostStampFinish: null });
         return false;
       }

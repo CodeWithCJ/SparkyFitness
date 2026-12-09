@@ -11044,6 +11044,8 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     expect(getStore().offlineBaseRevision).toBe(8);
     const timedOutDuration =
       mockUpdateWorkout.mock.calls[0][1].exercises?.[0]?.duration_minutes ?? 20;
+    const timedOutEntryTime =
+      mockUpdateWorkout.mock.calls[0][1].exercises?.[0]?.entry_time;
 
     const serverCommittedRev9 = makeSession({
       id: sessionId,
@@ -11052,6 +11054,9 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       finished_at: null,
     });
     serverCommittedRev9.exercises[0].duration_minutes = timedOutDuration;
+    if (timedOutEntryTime != null) {
+      serverCommittedRev9.exercises[0].entry_time = `${timedOutEntryTime}:00`;
+    }
     serverCommittedRev9.exercises[0].sets[0].completed_at = completedAtIso;
 
     const serverSavedRev10 = makeSession({
@@ -11061,6 +11066,9 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       finished_at: null,
     });
     serverSavedRev10.exercises[0].duration_minutes = timedOutDuration;
+    if (timedOutEntryTime != null) {
+      serverSavedRev10.exercises[0].entry_time = `${timedOutEntryTime}:00`;
+    }
     serverSavedRev10.exercises[0].sets[0].completed_at = completedAtIso;
 
     mockUpdateWorkout.mockClear();
@@ -11537,6 +11545,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       expect(getStore().offlineBaseRevision).toBe(9);
       expect(getStore().pendingWatchPostStampFinish).toEqual({
         sessionId,
+        runId: getStore().runId,
         startedAt: getStore().startedAt,
         finishedAt: '2026-12-09T09:25:00.000Z',
       });
@@ -11945,8 +11954,10 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       await Promise.resolve();
     });
     const originalStartedAt = getStore().startedAt;
+    const originalRunId = getStore().runId;
     expect(getStore().pendingWatchPostStampFinish).toEqual({
       sessionId,
+      runId: originalRunId,
       startedAt: originalStartedAt,
       finishedAt: stampIso,
     });
@@ -11965,6 +11976,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     act(() => {
       useActiveWorkoutStore.setState({
         sessionId: null,
+        runId: null,
         session: null,
         startedAt: null,
         hasUnsavedChanges: false,
@@ -11987,6 +11999,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     expect(getStore().offlineBaseRevision).toBe(9);
     expect(getStore().pendingWatchPostStampFinish).toEqual({
       sessionId,
+      runId: originalRunId,
       startedAt: originalStartedAt,
       finishedAt: stampIso,
     });
@@ -12091,6 +12104,339 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     expect(getStore().pendingWatchPostStampFinish).toBeNull();
     expect(onWatchFinished).not.toHaveBeenCalled();
     view.unmount();
+  });
+
+  it('waits for durable storage before acknowledging a deferred watch stop and retries local handoff without re-stamping on failure', async () => {
+    const sessionId = 'live-stamp-durable-handoff-retry';
+    const stampIso = '2026-12-09T09:27:00.000Z';
+    const rev8Session = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(rev8Session);
+      useActiveWorkoutStore.setState({ hasUnsavedChanges: false });
+    });
+
+    let releaseStamp: ((s: PresetSessionResponse) => void) | undefined;
+    mockUpdateWorkout.mockImplementationOnce(
+      () =>
+        new Promise<PresetSessionResponse>((resolve) => {
+          releaseStamp = resolve;
+        })
+    );
+
+    const view = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected),
+      { initialProps: { connected: true } }
+    );
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const previousSetItem = setItemMock.getMockImplementation();
+    let failNextWorkoutPersist = false;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (key === '@SparkyFitness/active-workout' && failNextWorkoutPersist) {
+        failNextWorkoutPersist = false;
+        throw new Error('storage write failed');
+      }
+      return previousSetItem?.(key, value);
+    });
+
+    try {
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-durable-handoff-1',
+          sessionId,
+          finishedAt: stampIso,
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      });
+
+      // Mid-stamp edit lands; fail the AsyncStorage write for the deferred finish handoff.
+      act(() => {
+        getStore().completeSet('101');
+      });
+      failNextWorkoutPersist = true;
+      await act(async () => {
+        releaseStamp?.({
+          ...rev8Session,
+          revision: 9,
+          finished_at: stampIso,
+        });
+        releaseStamp = undefined;
+        for (let i = 0; i < 6; i += 1) await Promise.resolve();
+      });
+
+      // Native stop row must NOT be acknowledged while durable persistence failed.
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+
+      // Trigger reconnect flush: retries durable persistence locally without re-stamping, then acks native row.
+      view.rerender({ connected: false });
+      view.rerender({ connected: true });
+      await waitFor(() => {
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'workoutStop',
+          OWNER,
+          'stop-durable-handoff-1'
+        );
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      const persisted = await AsyncStorage.getItem(
+        '@SparkyFitness/active-workout'
+      );
+      expect(persisted).toContain('"pendingWatchPostStampFinish"');
+      expect(persisted).toContain('"offlineBaseRevision":9');
+    } finally {
+      releaseStamp?.({
+        ...rev8Session,
+        revision: 9,
+        finished_at: stampIso,
+      });
+      if (previousSetItem) {
+        setItemMock.mockImplementation(previousSetItem);
+      } else {
+        setItemMock.mockReset();
+      }
+      view.unmount();
+    }
+  });
+
+  it('persists cleared successor workout state before acknowledging a post-stamp handoff stop', async () => {
+    const sessionId = 'live-stamp-cleared-handoff-retry';
+    const stampIso = '2026-12-09T09:28:00.000Z';
+    const rev8Session = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(rev8Session);
+      useActiveWorkoutStore.setState({ hasUnsavedChanges: false });
+    });
+
+    let releaseStamp: ((s: PresetSessionResponse) => void) | undefined;
+    mockUpdateWorkout.mockImplementationOnce(
+      () =>
+        new Promise<PresetSessionResponse>((resolve) => {
+          releaseStamp = resolve;
+        })
+    );
+
+    const view = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected),
+      { initialProps: { connected: true } }
+    );
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const previousSetItem = setItemMock.getMockImplementation();
+    let failWorkoutPersist = false;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (key === '@SparkyFitness/active-workout' && failWorkoutPersist) {
+        throw new Error('storage unavailable');
+      }
+      return previousSetItem?.(key, value);
+    });
+
+    try {
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-durable-cleared-1',
+          sessionId,
+          finishedAt: stampIso,
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      });
+
+      act(() => {
+        getStore().completeSet('101');
+      });
+      failWorkoutPersist = true;
+      await act(async () => {
+        releaseStamp?.({
+          ...rev8Session,
+          revision: 9,
+          finished_at: stampIso,
+        });
+        releaseStamp = undefined;
+        for (let i = 0; i < 6; i += 1) await Promise.resolve();
+      });
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+
+      // Workout clears locally while AsyncStorage is still failing.
+      act(() => {
+        getStore().clearWorkout();
+      });
+      view.rerender({ connected: false });
+      view.rerender({ connected: true });
+      await act(async () => {
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+      });
+      // Must NOT ack while the cleared successor state has not been persisted.
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+
+      // Once storage recovers, successor state persists and native row is acked without re-stamping.
+      failWorkoutPersist = false;
+      view.rerender({ connected: false });
+      view.rerender({ connected: true });
+      await waitFor(() => {
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'workoutStop',
+          OWNER,
+          'stop-durable-cleared-1'
+        );
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      const persisted = await AsyncStorage.getItem(
+        '@SparkyFitness/active-workout'
+      );
+      expect(persisted).toContain('"sessionId":null');
+    } finally {
+      releaseStamp?.({
+        ...rev8Session,
+        revision: 9,
+        finished_at: stampIso,
+      });
+      if (previousSetItem) {
+        setItemMock.mockImplementation(previousSetItem);
+      } else {
+        setItemMock.mockReset();
+      }
+      view.unmount();
+    }
+  });
+
+  it('retains post-stamp handoff state for pre-hydration detached stops without triggering a false conflict on retry', async () => {
+    const sessionId = 'prehydration-stamp-handoff-retry';
+    const stampIso = new Date(Date.now() + 60_000).toISOString();
+    const rev8Session = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    const hasHydrated = jest
+      .spyOn(useActiveWorkoutStore.persist, 'hasHydrated')
+      .mockReturnValue(false);
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+    let releaseStamp: ((s: PresetSessionResponse) => void) | undefined;
+    mockUpdateWorkout.mockImplementationOnce(
+      () =>
+        new Promise<PresetSessionResponse>((resolve) => {
+          releaseStamp = resolve;
+        })
+    );
+
+    const view = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected),
+      { initialProps: { connected: true } }
+    );
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const previousSetItem = setItemMock.getMockImplementation();
+    let failWorkoutPersist = false;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (key === '@SparkyFitness/active-workout' && failWorkoutPersist) {
+        throw new Error('storage write failed');
+      }
+      return previousSetItem?.(key, value);
+    });
+
+    try {
+      // Stop arrives before store hydration and queues as a pre-hydration detached op.
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-prehydration-handoff-1',
+          sessionId,
+          finishedAt: stampIso,
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+      });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+      // Hydrate store with the matching live run and flush the detached stop.
+      hasHydrated.mockReturnValue(true);
+      act(() => {
+        getStore().startWorkout(rev8Session);
+        useActiveWorkoutStore.setState({ hasUnsavedChanges: false });
+      });
+      view.rerender({ connected: false });
+      view.rerender({ connected: true });
+      await waitFor(() => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      });
+
+      // Mid-stamp edit lands; stamp bumps live session revision to 9 while local persist fails.
+      act(() => {
+        getStore().completeSet('101');
+      });
+      failWorkoutPersist = true;
+      await act(async () => {
+        releaseStamp?.({
+          ...rev8Session,
+          revision: 9,
+          finished_at: stampIso,
+        });
+        releaseStamp = undefined;
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+      });
+      expect(getStore().session?.revision).toBe(9);
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+      expect(alertSpy).not.toHaveBeenCalled();
+
+      // Storage recovers: retry must finish local handoff without re-stamping or raising a false conflict.
+      failWorkoutPersist = false;
+      view.rerender({ connected: false });
+      view.rerender({ connected: true });
+      await waitFor(() => {
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'workoutStop',
+          OWNER,
+          'stop-prehydration-handoff-1'
+        );
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(alertSpy).not.toHaveBeenCalled();
+      const persisted = await AsyncStorage.getItem(
+        '@SparkyFitness/active-workout'
+      );
+      expect(persisted).toContain('"pendingWatchPostStampFinish"');
+      expect(persisted).toContain('"offlineBaseRevision":9');
+    } finally {
+      releaseStamp?.({
+        ...rev8Session,
+        revision: 9,
+        finished_at: stampIso,
+      });
+      hasHydrated.mockRestore();
+      alertSpy.mockRestore();
+      if (previousSetItem) {
+        setItemMock.mockImplementation(previousSetItem);
+      } else {
+        setItemMock.mockReset();
+      }
+      view.unmount();
+    }
   });
 
   it('fences and drains in-flight detached ops and rev-chain writes when a config is deleted without affecting other configs', async () => {

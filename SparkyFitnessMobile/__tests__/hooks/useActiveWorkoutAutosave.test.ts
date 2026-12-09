@@ -1303,7 +1303,11 @@ describe('useActiveWorkoutAutosave', () => {
       // A serialized watch save runs and records a 409 conflict at base revision 8.
       await runSerializedActiveWorkoutSave(async () => {
         const live = getStore();
-        recordWatchSaveConflict(live.sessionId!, live.startedAt, 8);
+        recordWatchSaveConflict(
+          live.sessionId!,
+          live.runId ?? live.startedAt,
+          8
+        );
       });
 
       // Next ordinary autosave gets 409 at rev 8, reads back its own exact rev 9 write,
@@ -1348,7 +1352,11 @@ describe('useActiveWorkoutAutosave', () => {
 
       await runSerializedActiveWorkoutSave(async () => {
         const live = getStore();
-        recordWatchSaveConflict(live.sessionId!, live.startedAt, 8);
+        recordWatchSaveConflict(
+          live.sessionId!,
+          live.runId ?? live.startedAt,
+          8
+        );
       });
 
       // Case 1: remote RPE change at revision 9 (not compared by serverSessionMatchesSent).
@@ -1456,7 +1464,11 @@ describe('useActiveWorkoutAutosave', () => {
 
       await runSerializedActiveWorkoutSave(async () => {
         const live = getStore();
-        recordWatchSaveConflict(live.sessionId!, live.startedAt, 8);
+        recordWatchSaveConflict(
+          live.sessionId!,
+          live.runId ?? live.startedAt,
+          8
+        );
       });
 
       const committedRev9 = { ...getStore().session!, revision: 9 };
@@ -1554,6 +1566,229 @@ describe('useActiveWorkoutAutosave', () => {
       });
       expect(getStore().hasUnsavedChanges).toBe(true);
       expect(getStore().offlineBaseRevision).toBe(10);
+    });
+
+    it('advances offlineBaseRevision when setWorkoutDurationMinutes changes startedAt mid-PUT while rejecting cleared/restarted runs', async () => {
+      startAndEdit(80);
+      const initialStartedAt = getStore().startedAt!;
+      const initialRunId = getStore().runId;
+      useActiveWorkoutStore.setState({
+        session: {
+          ...getStore().session!,
+          revision: 9,
+          finished_at: '2026-12-09T09:25:00.000Z',
+        },
+        completedSetIds: { '101': initialStartedAt + 45 * 60_000 },
+        offlineBaseRevision: 9,
+        pendingWatchPostStampFinish: {
+          sessionId: 'session-1',
+          runId: initialRunId,
+          startedAt: initialStartedAt,
+          finishedAt: '2026-12-09T09:25:00.000Z',
+        },
+      });
+
+      let resolveFirst!: (session: PresetSessionResponse) => void;
+      mockUpdateWorkout.mockImplementationOnce(
+        () =>
+          new Promise<PresetSessionResponse>((resolve) => {
+            resolveFirst = resolve;
+          })
+      );
+      const firstSave = saveActiveWorkoutSession(queryClient);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+
+      // User adjusts workout duration mid-PUT -> startedAt changes, runId stays immutable.
+      act(() => {
+        getStore().setWorkoutDurationMinutes(30);
+      });
+      expect(getStore().startedAt).not.toBe(initialStartedAt);
+      expect(getStore().runId).toBe(initialRunId);
+
+      const rev10Reply = {
+        ...getStore().session!,
+        revision: 10,
+        finished_at: '2026-12-09T09:25:00.000Z',
+      };
+      await act(async () => {
+        resolveFirst(rev10Reply);
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      await expect(firstSave).resolves.toBe('saved');
+
+      // Same run advanced offlineBaseRevision to 10 so the duration edit saves cleanly at rev 10.
+      expect(getStore().offlineBaseRevision).toBe(10);
+      const rev11Reply = {
+        ...getStore().session!,
+        revision: 11,
+        finished_at: '2026-12-09T09:25:00.000Z',
+      };
+      mockUpdateWorkout.mockResolvedValueOnce(rev11Reply);
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout.mock.calls[1]![1]).toMatchObject({
+        revision: 10,
+      });
+
+      // Now verify a cleared and restarted run (new runId) rejects a stale in-flight response.
+      startAndEdit(85);
+      useActiveWorkoutStore.setState({
+        session: { ...getStore().session!, revision: 12 },
+        offlineBaseRevision: 12,
+      });
+      let resolveStale!: (session: PresetSessionResponse) => void;
+      mockUpdateWorkout.mockImplementationOnce(
+        () =>
+          new Promise<PresetSessionResponse>((resolve) => {
+            resolveStale = resolve;
+          })
+      );
+      const staleSave = saveActiveWorkoutSession(queryClient);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      act(() => {
+        getStore().clearWorkout();
+        getStore().startWorkout({ ...makeSession(), revision: 20 });
+        useActiveWorkoutStore.setState({ offlineBaseRevision: 20 });
+      });
+      await act(async () => {
+        resolveStale({ ...makeSession(), revision: 13 });
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      await expect(staleSave).resolves.toBe('saved');
+      expect(getStore().offlineBaseRevision).toBe(20);
+    });
+
+    it('reuses server-assigned set IDs proved by a recovered timed-out save before retrying while omitting IDs for newer sets', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { reps: 12, weight: 80 });
+      });
+
+      // Timed-out autosave creates set 301 on the server at revision 9.
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(getStore().offlineBaseRevision).toBe(8);
+
+      const serverRev9WithSet301: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 9,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+        })),
+      };
+
+      // User adds another set (-2) and edits set -1 after the timed-out save.
+      act(() => {
+        getStore().updateSetField('-1', { reps: 15 });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-2', { reps: 10, weight: 75 });
+      });
+
+      const serverRev10Saved: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 10,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) =>
+            s.id === -1
+              ? { ...s, id: 301 }
+              : s.id === -2
+                ? { ...s, id: 302 }
+                : s
+          ),
+        })),
+      };
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('conflict', 409))
+        .mockResolvedValueOnce(serverRev10Saved);
+      mockGetWorkout.mockResolvedValueOnce(serverRev9WithSet301);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      const retrySets =
+        mockUpdateWorkout.mock.calls.at(-1)![1].exercises![0]!.sets!;
+      expect(retrySets.map((s) => s.id)).toEqual([101, 102, 301, undefined]);
+      expect(retrySets[2]!.reps).toBe(15);
+      expect(retrySets[3]!.weight).toBe(75);
+      expect(getStore().session!.exercises[0]!.sets.map((s) => s.id)).toEqual([
+        101, 102, 301, 302,
+      ]);
+    });
+
+    it('compares normalized entry_time on conflicted autosave recovery', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().completeSet('101', getStore().startedAt! + 60_000);
+      });
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      const sentExercise = mockUpdateWorkout.mock.calls[0]![1].exercises![0]!;
+      const sentEntryTime = sentExercise.entry_time!;
+      expect(sentEntryTime).toBeDefined();
+      const completedAtIso = new Date(
+        getStore().completedSetIds['101']!
+      ).toISOString();
+
+      // Case 1: remote client changed entry_time -> recovery must reject.
+      const differentTime = sentEntryTime === '09:30' ? '10:15:00' : '09:30:00';
+      const remoteEntryTimeRev9: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 9,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          duration_minutes:
+            sentExercise.duration_minutes ?? ex.duration_minutes,
+          entry_time: differentTime,
+          sets: ex.sets.map((s) =>
+            s.id === 101 ? { ...s, completed_at: completedAtIso } : s
+          ),
+        })),
+      };
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockResolvedValueOnce(remoteEntryTimeRev9);
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+
+      // Case 2: equivalent HH:MM:00 format matches HH:MM -> recovery retries at rev 9.
+      const matchingEntryTimeRev9: PresetSessionResponse = {
+        ...remoteEntryTimeRev9,
+        exercises: remoteEntryTimeRev9.exercises.map((ex) => ({
+          ...ex,
+          entry_time: `${sentEntryTime}:00`,
+        })),
+      };
+      const savedRev10: PresetSessionResponse = {
+        ...matchingEntryTimeRev9,
+        revision: 10,
+      };
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('conflict', 409))
+        .mockResolvedValueOnce(savedRev10);
+      mockGetWorkout.mockResolvedValueOnce(matchingEntryTimeRev9);
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout.mock.calls.at(-1)![1]).toMatchObject({
+        revision: 9,
+      });
     });
 
     it('does not treat a prior acknowledged autosave as lost-response echo proof', async () => {

@@ -71,6 +71,57 @@ import WatchConnectivity from '../../modules/watch-connectivity';
 
 const STORAGE_KEY = '@SparkyFitness/active-workout';
 
+let activeWorkoutPersistChain: Promise<void> = Promise.resolve();
+let inFlightPersistCount = 0;
+let lastActiveWorkoutPersistSucceeded = true;
+let activeWorkoutPersistDirty = false;
+
+const serializedActiveWorkoutStorage = {
+  getItem: (name: string) => AsyncStorage.getItem(name),
+  setItem: (name: string, value: string): Promise<void> => {
+    const runWrite = async (): Promise<void> => {
+      try {
+        await AsyncStorage.setItem(name, value);
+        lastActiveWorkoutPersistSucceeded = true;
+        activeWorkoutPersistDirty = false;
+      } catch {
+        lastActiveWorkoutPersistSucceeded = false;
+        activeWorkoutPersistDirty = true;
+      } finally {
+        inFlightPersistCount -= 1;
+      }
+    };
+    const wasIdle = inFlightPersistCount === 0;
+    inFlightPersistCount += 1;
+    // Start immediately when idle so synchronous test callers that write
+    // directly to AsyncStorage after `setState` aren't overwritten by a
+    // deferred microtask, while still serializing overlapping writes.
+    const next = wasIdle
+      ? runWrite()
+      : activeWorkoutPersistChain.then(runWrite);
+    activeWorkoutPersistChain = next;
+    return next;
+  },
+  removeItem: (name: string): Promise<void> => {
+    const runRemove = async (): Promise<void> => {
+      try {
+        await AsyncStorage.removeItem(name);
+      } catch {
+        // Ignore remove errors during reset.
+      } finally {
+        inFlightPersistCount -= 1;
+      }
+    };
+    const wasIdle = inFlightPersistCount === 0;
+    inFlightPersistCount += 1;
+    const next = wasIdle
+      ? runRemove()
+      : activeWorkoutPersistChain.then(runRemove);
+    activeWorkoutPersistChain = next;
+    return next;
+  },
+};
+
 /**
  * Freezes the watch cap while the phone interval is paused. Owned by the
  * store so every pause path tells the watch, not only the HUD button.
@@ -118,6 +169,14 @@ export interface PendingSessionCreate {
 
 /** Monotonic counter used to reject stale async schedule resolutions. */
 let restInstanceCounter = 0;
+
+/** Monotonic counter for live-workout run identifiers (never consumes `newUuid`). */
+let workoutRunCounter = 0;
+
+function nextWorkoutRunId(startedMs: number): string {
+  workoutRunCounter += 1;
+  return `run-${startedMs}-${workoutRunCounter}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 /** Sessions the user threw away, until the watch bridge has been told. */
 const discardedWorkoutIds = new Set<string>();
@@ -195,12 +254,55 @@ const READY_REST: Rest = {
  */
 interface PendingWatchPostStampFinish {
   sessionId: string;
+  runId?: string | null;
   startedAt: number | null;
   finishedAt: string | null;
 }
 
+export type ActiveWorkoutRunKey = string | number | null;
+
+/**
+ * Stable identity for a live workout run, preferring the immutable `runId`
+ * over `startedAt` (which `setWorkoutDurationMinutes` can rebase) while
+ * remaining compatible with legacy persisted runs that predate `runId`.
+ */
+export function activeWorkoutRunKey(state: {
+  runId?: string | null;
+  startedAt: number | null;
+}): ActiveWorkoutRunKey {
+  return state.runId ?? state.startedAt;
+}
+
+export function hasMatchingPendingPostStampFinish(
+  state: Pick<
+    ActiveWorkoutState,
+    'sessionId' | 'runId' | 'startedAt' | 'pendingWatchPostStampFinish'
+  >
+): boolean {
+  const pending = state.pendingWatchPostStampFinish;
+  if (
+    pending == null ||
+    typeof pending !== 'object' ||
+    typeof pending.sessionId !== 'string' ||
+    state.sessionId == null ||
+    pending.sessionId !== state.sessionId
+  ) {
+    return false;
+  }
+  return pending.runId != null && state.runId != null
+    ? pending.runId === state.runId
+    : (pending.startedAt ?? null) === (state.startedAt ?? null);
+}
+
 export interface ActiveWorkoutState {
   sessionId: string | null;
+  /**
+   * Immutable identifier minted per live workout run (`startWorkout` /
+   * `startWorkoutAtSet`). Never mutated by `setWorkoutDurationMinutes`, so
+   * autosave response ownership and deferred-finish markers remain bound to
+   * the same run across duration adjustments while rejecting cleared/resumed runs.
+   */
+  runId: string | null;
   /**
    * Full session snapshot for the currently-active workout. Persisted alongside
    * `steps` so the HUD can reopen WorkoutDetail after a cold start or from
@@ -703,6 +805,7 @@ export type ActiveSetPatch = Partial<
 const initialData: Pick<
   ActiveWorkoutState,
   | 'sessionId'
+  | 'runId'
   | 'session'
   | 'startedAt'
   | 'steps'
@@ -748,6 +851,7 @@ const initialData: Pick<
   | 'intervalScalingNotes'
 > = {
   sessionId: null,
+  runId: null,
   session: null,
   startedAt: null,
   steps: [],
@@ -1666,6 +1770,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
 
         set({
           sessionId: session.id,
+          runId: nextWorkoutRunId(startedMs),
           session,
           startedAt: startedMs,
           steps,
@@ -1749,6 +1854,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
 
         set({
           sessionId: session.id,
+          runId: nextWorkoutRunId(startedMs),
           session,
           startedAt: startedMs,
           steps,
@@ -2759,9 +2865,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           lastCompletedMs - Math.max(1, Math.round(minutes)) * 60_000;
         set({
           startedAt: nextStartedAt,
-          ...(state.pendingWatchPostStampFinish != null &&
-          state.pendingWatchPostStampFinish.sessionId === state.sessionId &&
-          state.pendingWatchPostStampFinish.startedAt === state.startedAt
+          ...(hasMatchingPendingPostStampFinish(state) &&
+          state.pendingWatchPostStampFinish != null
             ? {
                 pendingWatchPostStampFinish: {
                   ...state.pendingWatchPostStampFinish,
@@ -3344,9 +3449,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
     {
       name: STORAGE_KEY,
       version: 5,
-      storage: createJSONStorage(() => AsyncStorage),
+      storage: createJSONStorage(() => serializedActiveWorkoutStorage),
       partialize: (state) => ({
         sessionId: state.sessionId,
+        runId: state.runId,
         session: state.session,
         startedAt: state.startedAt,
         steps: state.steps,
@@ -3428,13 +3534,9 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         ) {
           merged.rest = { ...READY_REST };
         }
-        const pendingFinish = merged.pendingWatchPostStampFinish;
         if (
-          pendingFinish != null &&
-          (typeof pendingFinish !== 'object' ||
-            typeof pendingFinish.sessionId !== 'string' ||
-            pendingFinish.sessionId !== merged.sessionId ||
-            (pendingFinish.startedAt ?? null) !== (merged.startedAt ?? null))
+          merged.pendingWatchPostStampFinish != null &&
+          !hasMatchingPendingPostStampFinish(merged)
         ) {
           merged.pendingWatchPostStampFinish = null;
         }
@@ -3551,11 +3653,49 @@ export function initWorkoutNotificationActions(): void {
 }
 
 /**
+ * Waits for in-flight active-workout AsyncStorage persistence to commit, and
+ * optionally re-writes the current partialized snapshot when a prior write
+ * failed (`retryIfDirty`, default `true`). Returns `true` only once the latest
+ * state is durably committed to AsyncStorage.
+ */
+export async function persistActiveWorkoutStoreNow(options?: {
+  retryIfDirty?: boolean;
+}): Promise<boolean> {
+  const retryIfDirty = options?.retryIfDirty ?? true;
+  while (inFlightPersistCount > 0) {
+    await activeWorkoutPersistChain;
+  }
+  if (!activeWorkoutPersistDirty && lastActiveWorkoutPersistSucceeded) {
+    return true;
+  }
+  if (!retryIfDirty) {
+    return lastActiveWorkoutPersistSucceeded;
+  }
+  const persistOptions = useActiveWorkoutStore.persist.getOptions();
+  const state = useActiveWorkoutStore.getState();
+  const partialized = persistOptions.partialize
+    ? persistOptions.partialize(state)
+    : state;
+  const payload = JSON.stringify({
+    state: partialized,
+    version: persistOptions.version ?? 5,
+  });
+  await serializedActiveWorkoutStorage.setItem(STORAGE_KEY, payload);
+  while (inFlightPersistCount > 0) {
+    await activeWorkoutPersistChain;
+  }
+  return lastActiveWorkoutPersistSucceeded;
+}
+
+/**
  * Test-only helper — resets store state to initial data while preserving
  * action references, and clears the persisted AsyncStorage entry.
  */
 export function __resetActiveWorkoutStoreForTests(): void {
   restInstanceCounter = 0;
+  workoutRunCounter = 0;
+  lastActiveWorkoutPersistSucceeded = true;
+  activeWorkoutPersistDirty = false;
   notificationActionsSubscription?.remove();
   notificationActionsSubscription = null;
   useActiveWorkoutStore.setState({ ...initialData });

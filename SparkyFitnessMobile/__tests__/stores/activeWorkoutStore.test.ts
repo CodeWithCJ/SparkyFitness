@@ -4,6 +4,7 @@ import type { PresetSessionResponse } from '@workspace/shared';
 import {
   __resetActiveWorkoutStoreForTests,
   initWorkoutNotificationActions,
+  persistActiveWorkoutStoreNow,
   restSecAfterLoggingSet,
   useActiveWorkoutStore,
 } from '../../src/stores/activeWorkoutStore';
@@ -4766,8 +4767,11 @@ describe('activeWorkoutStore', () => {
       const session = makeSession();
       useActiveWorkoutStore.getState().startWorkout(session);
       const startedAt = useActiveWorkoutStore.getState().startedAt;
+      const runId = useActiveWorkoutStore.getState().runId;
+      expect(typeof runId).toBe('string');
       const marker = {
         sessionId: session.id,
+        runId,
         startedAt,
         finishedAt: '2026-12-09T09:25:00.000Z',
       };
@@ -4799,7 +4803,7 @@ describe('activeWorkoutStore', () => {
         useActiveWorkoutStore.getState().pendingWatchPostStampFinish
       ).toEqual(marker);
 
-      // Mismatched sessionId or startedAt drops marker on hydration.
+      // Mismatched runId drops marker on hydration.
       await AsyncStorage.setItem(
         '@SparkyFitness/active-workout',
         JSON.stringify({
@@ -4807,7 +4811,7 @@ describe('activeWorkoutStore', () => {
             ...persistedSlice,
             pendingWatchPostStampFinish: {
               ...marker,
-              startedAt: (startedAt ?? 0) + 5_000,
+              runId: 'different-run-id',
             },
           },
           version: 5,
@@ -4838,13 +4842,15 @@ describe('activeWorkoutStore', () => {
         useActiveWorkoutStore.getState().pendingWatchPostStampFinish
       ).toBeNull();
 
-      // Re-basing startedAt via setWorkoutDurationMinutes keeps matching marker in sync.
+      // Re-basing startedAt via setWorkoutDurationMinutes preserves runId and keeps matching marker in sync.
       useActiveWorkoutStore.getState().startWorkout(session);
       const runStartedAt = useActiveWorkoutStore.getState().startedAt!;
+      const stableRunId = useActiveWorkoutStore.getState().runId;
       useActiveWorkoutStore.setState({
         completedSetIds: { '101': runStartedAt + 45 * 60_000 },
         pendingWatchPostStampFinish: {
           sessionId: session.id,
+          runId: stableRunId,
           startedAt: runStartedAt,
           finishedAt: '2026-12-09T09:25:00.000Z',
         },
@@ -4852,13 +4858,30 @@ describe('activeWorkoutStore', () => {
       useActiveWorkoutStore.getState().setWorkoutDurationMinutes(30);
       const rebasedStartedAt = useActiveWorkoutStore.getState().startedAt;
       expect(rebasedStartedAt).toBe(runStartedAt + 15 * 60_000);
+      expect(useActiveWorkoutStore.getState().runId).toBe(stableRunId);
       expect(
         useActiveWorkoutStore.getState().pendingWatchPostStampFinish
       ).toEqual({
         sessionId: session.id,
+        runId: stableRunId,
         startedAt: rebasedStartedAt,
         finishedAt: '2026-12-09T09:25:00.000Z',
       });
+
+      // Drain earlier persisted writes, then verify persistActiveWorkoutStoreNow reports write failure and succeeds on retry.
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      const setItemSpy = jest
+        .spyOn(AsyncStorage, 'setItem')
+        .mockRejectedValueOnce(new Error('disk full'));
+      try {
+        useActiveWorkoutStore.setState({ offlineBaseRevision: 9 });
+        await expect(
+          persistActiveWorkoutStoreNow({ retryIfDirty: false })
+        ).resolves.toBe(false);
+        await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      } finally {
+        setItemSpy.mockRestore();
+      }
     });
   });
 
