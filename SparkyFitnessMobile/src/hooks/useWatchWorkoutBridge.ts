@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isSessionAwaitingServer } from '../offline/sessionAwaitingServer';
 import { queueActiveWorkoutForUpload } from '../offline/workoutHandOver';
 import { checkServerConnection } from '../services/api/healthDataApi';
@@ -57,16 +58,68 @@ import {
   readWatchTelemetry,
   setWatchTelemetryAccountSwitchHandler,
   settleWatchTelemetryPurges,
+  watchDetachedWorkoutOpsKey,
   writeWatchTelemetry,
   type WatchTelemetrySessionState,
 } from '../utils/watchTelemetryPersistence';
-import { getActiveServerConfigId } from '../services/storage';
+import {
+  getActiveServerConfig,
+  getActiveServerConfigId,
+} from '../services/storage';
 
 type SessionTelemetry = WatchTelemetrySessionState;
 
-type DetachedPendingMutation =
-  | { kind: 'complete'; payload: WatchSetCompletedPayload }
-  | { kind: 'uncomplete'; payload: WatchSetUncompletedPayload };
+type DetachedSetMutationOp =
+  | {
+      kind: 'complete';
+      opId: string;
+      ownerId: string;
+      sessionId: string;
+      payload: WatchSetCompletedPayload;
+    }
+  | {
+      kind: 'uncomplete';
+      opId: string;
+      ownerId: string;
+      sessionId: string;
+      payload: WatchSetUncompletedPayload;
+    };
+
+type DetachedQueuedOp =
+  | DetachedSetMutationOp
+  | {
+      kind: 'stop';
+      opId: string;
+      ownerId: string;
+      sessionId: string;
+      payload: WatchWorkoutStopPayload;
+    }
+  | {
+      kind: 'discard';
+      opId: string;
+      ownerId: string;
+      sessionId: string;
+      payload: WatchWorkoutDiscardPayload;
+    }
+  | {
+      kind: 'effort';
+      opId: string;
+      ownerId: string;
+      sessionId: string;
+      payload: WatchWorkoutEffortPayload;
+    };
+
+type DetachedWriteResult = 'applied' | 'terminal' | 'retryable';
+
+function isTerminalClientError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  return (
+    error.statusCode >= 400 &&
+    error.statusCode < 500 &&
+    error.statusCode !== 409 &&
+    !RETRYABLE_CLIENT_STATUSES.has(error.statusCode)
+  );
+}
 
 // Long enough for the watch's queued final drain to land after the phone has
 // moved on (it rides `transferUserInfo`, which can take minutes when the
@@ -346,8 +399,15 @@ export function useWatchWorkoutBridge(
         break;
       }
     }
-    // A rating still to be filed keeps the connection poll alive too.
+    // A rating or detached watch-started fallback op still waiting on the
+    // server keeps the connection poll alive too.
     if (pendingEffortsRef.current.size > 0) pending = true;
+    for (const ops of pendingDetachedOpsRef.current.values()) {
+      if (ops.length > 0) {
+        pending = true;
+        break;
+      }
+    }
     if (pendingRef.current === pending) return;
     pendingRef.current = pending;
     onPendingChangeRef.current?.(pending);
@@ -356,13 +416,86 @@ export function useWatchWorkoutBridge(
   // completeSet'd) twice — WatchConnectivity makes no once-only promise.
   const handledSetClientIdsRef = useRef<Set<string>>(new Set());
   // Serializes detached Wear OS fallback mutations per sessionId so replayed
-  // setCompleted events and workoutStop apply in order without 409 races.
+  // setCompleted, setUncompleted, stop, discard, and effort ops apply in order.
   const detachedSyncQueuesRef = useRef<Map<string, Promise<void>>>(new Map());
-  // Retains detached set mutations whose server sync failed so a subsequent
-  // workoutStop retries them before stamping finished_at.
-  const pendingDetachedMutationsRef = useRef<
-    Map<string, DetachedPendingMutation[]>
-  >(new Map());
+  // Durable queue of detached Wear OS fallback ops per sessionId, scoped to
+  // ownerRef.current and persisted in AsyncStorage until the server accepts or
+  // permanently rejects each op.
+  const pendingDetachedOpsRef = useRef<Map<string, DetachedQueuedOp[]>>(
+    new Map()
+  );
+  // Buffers detached ops arriving before the owner's saved queue has been read
+  // from AsyncStorage, so newer events never overwrite or reorder saved ops.
+  const detachedRestoredRef = useRef(false);
+  const bufferedDetachedOpsRef = useRef<DetachedQueuedOp[]>([]);
+  // Incremented on identity switch so in-flight detached writes/flushes stop
+  // immediately and never recreate a purged account's storage key.
+  const detachedEpochRef = useRef(0);
+  // Points at `flushHeartRate` below, which the batch handler and detached
+  // stop flush need before `flushHeartRate` is declared. Populated by the same
+  // effect that syncs `handlersRef`, which runs before listeners are attached.
+  const flushHeartRateRef = useRef<() => Promise<void>>(() =>
+    Promise.resolve()
+  );
+
+  const persistDetachedOps = useCallback(
+    async (ownerId: string, expectedEpoch: number): Promise<void> => {
+      if (!ownerId || !detachedRestoredRef.current) return;
+      if (detachedEpochRef.current !== expectedEpoch) return;
+      const flat: DetachedQueuedOp[] = [];
+      for (const ops of pendingDetachedOpsRef.current.values()) {
+        for (const op of ops) {
+          if (op.ownerId === ownerId) flat.push(op);
+        }
+      }
+      try {
+        if (detachedEpochRef.current !== expectedEpoch) return;
+        const key = watchDetachedWorkoutOpsKey(ownerId);
+        if (flat.length === 0) {
+          await AsyncStorage.removeItem(key);
+        } else {
+          await AsyncStorage.setItem(key, JSON.stringify(flat));
+        }
+      } catch {
+        // In-memory queue still retries on reconnect.
+      }
+    },
+    []
+  );
+
+  const resolveActiveOwnerForDetached = useCallback(
+    async (payloadOwnerId: string | undefined): Promise<string | null> => {
+      const trimmed = payloadOwnerId?.trim();
+      if (!trimmed) return null;
+      const cached = ownerRef.current;
+      if (cached != null) {
+        return cached === trimmed ? trimmed : null;
+      }
+      try {
+        const activeId = await getActiveServerConfigId();
+        return activeId != null && activeId === trimmed ? trimmed : null;
+      } catch {
+        return null;
+      }
+    },
+    []
+  );
+
+  const isOwnerStillActive = useCallback(
+    async (expectedOwnerId: string): Promise<boolean> => {
+      if (!expectedOwnerId) return false;
+      if (ownerRef.current != null && ownerRef.current !== expectedOwnerId) {
+        return false;
+      }
+      try {
+        const activeId = await getActiveServerConfigId();
+        return activeId === expectedOwnerId;
+      } catch {
+        return false;
+      }
+    },
+    []
+  );
 
   const enqueueDetachedSessionWork = useCallback(
     (sessionId: string, work: () => Promise<void>): Promise<void> => {
@@ -383,12 +516,22 @@ export function useWatchWorkoutBridge(
   const patchDetachedServerSession = useCallback(
     async (
       sessionId: string,
-      buildPatch: (serverSession: PresetSessionResponse) => {
-        exercises?: PresetSessionExerciseRequest[];
-        finished_at?: string;
-      } | null
-    ): Promise<boolean> => {
+      expectedOwnerId: string,
+      buildPatch: (serverSession: PresetSessionResponse) =>
+        | {
+            status: 'put';
+            patch: {
+              exercises?: PresetSessionExerciseRequest[];
+              finished_at?: string;
+            };
+          }
+        | { status: 'noop' }
+        | { status: 'cannot_apply' }
+    ): Promise<DetachedWriteResult> => {
       for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (!(await isOwnerStillActive(expectedOwnerId))) {
+          return 'retryable';
+        }
         let serverSession: PresetSessionResponse;
         try {
           serverSession = await getWorkout(sessionId);
@@ -399,18 +542,21 @@ export function useWatchWorkoutBridge(
             `Watch detached workout sync failed to fetch session ${sessionId} (${status ?? 'network'}): ${String(error)}`,
             'WARNING'
           );
-          return false;
+          return isTerminalClientError(error) ? 'terminal' : 'retryable';
         }
-        if (serverSession.finished_at != null) {
-          return true;
+        const plan = buildPatch(serverSession);
+        if (plan.status === 'noop') {
+          return 'applied';
         }
-        const patch = buildPatch(serverSession);
-        if (patch == null) {
-          return false;
+        if (plan.status === 'cannot_apply') {
+          return 'retryable';
+        }
+        if (!(await isOwnerStillActive(expectedOwnerId))) {
+          return 'retryable';
         }
         try {
           await updateWorkout(sessionId, {
-            ...patch,
+            ...plan.patch,
             ...(serverSession.revision != null
               ? { revision: Number(serverSession.revision) }
               : {}),
@@ -419,7 +565,7 @@ export function useWatchWorkoutBridge(
           if (entryDate != null) {
             invalidateExerciseCache(queryClient, entryDate);
           }
-          return true;
+          return 'applied';
         } catch (error) {
           if (
             attempt === 0 &&
@@ -432,20 +578,26 @@ export function useWatchWorkoutBridge(
             `Watch detached workout sync failed to update session ${sessionId}: ${String(error)}`,
             'WARNING'
           );
-          return false;
+          return isTerminalClientError(error) ? 'terminal' : 'retryable';
         }
       }
-      return false;
+      return 'retryable';
     },
-    []
+    [isOwnerStillActive]
   );
 
   const applyDetachedMutationsToExercises = (
     serverSession: PresetSessionResponse,
-    mutations: DetachedPendingMutation[],
-    elapsedSeconds?: number
-  ): { exercises: PresetSessionExerciseRequest[]; allMatched: boolean } => {
-    const bySetId = new Map<string, DetachedPendingMutation[]>();
+    mutations: DetachedSetMutationOp[],
+    elapsedSeconds?: number,
+    allowDurationBackfill = false
+  ): {
+    exercises: PresetSessionExerciseRequest[];
+    hasUnresolvedTempSets: boolean;
+    obsoleteSetOpIds: Set<string>;
+    anySetChanged: boolean;
+  } => {
+    const bySetId = new Map<string, DetachedSetMutationOp[]>();
     for (const m of mutations) {
       const id = m.payload.setId;
       const list = bySetId.get(id) ?? [];
@@ -455,8 +607,10 @@ export function useWatchWorkoutBridge(
 
     const matchedSetIds = new Set<string>();
     let anyDuration = false;
+    let anySetChanged = false;
     const completedExerciseIndices: number[] = [];
     const affectsCalorieEstimateFlags: boolean[] = [];
+    const derivedZeroCaloriesFlags: boolean[] = [];
 
     const exercises: PresetSessionExerciseRequest[] =
       serverSession.exercises.map((exercise, index) => {
@@ -481,9 +635,12 @@ export function useWatchWorkoutBridge(
             matchedSetIds.add(setIdStr);
             for (const item of pendingForSet) {
               if (item.kind === 'uncomplete') {
+                if (completedAt != null || isPr) {
+                  anySetChanged = true;
+                  exerciseAffectsCalories = true;
+                }
                 completedAt = null;
                 isPr = false;
-                exerciseAffectsCalories = true;
               } else {
                 const p = item.payload;
                 const alreadyCompleted = completedAt != null;
@@ -509,8 +666,12 @@ export function useWatchWorkoutBridge(
                   if (p.distanceKm != null) distance = p.distanceKm;
                   completedAt = p.completedAt ?? new Date().toISOString();
                   exerciseAffectsCalories = true;
+                  anySetChanged = true;
                 }
-                if (validRpe !== undefined) rpe = validRpe;
+                if (validRpe !== undefined && validRpe !== rpe) {
+                  rpe = validRpe;
+                  anySetChanged = true;
+                }
               }
             }
           }
@@ -538,12 +699,18 @@ export function useWatchWorkoutBridge(
         affectsCalorieEstimateFlags.push(exerciseAffectsCalories);
         const hasActiveCalories =
           exercise.active_calories != null && exercise.active_calories > 0;
-        const preserveManualCalories =
-          !exerciseAffectsCalories &&
-          !hasActiveCalories &&
+        const finiteCalories =
           exercise.calories_burned != null &&
           Number.isFinite(exercise.calories_burned) &&
           exercise.calories_burned >= 0;
+        derivedZeroCaloriesFlags.push(
+          !hasActiveCalories &&
+            dur <= 0 &&
+            finiteCalories &&
+            exercise.calories_burned === 0
+        );
+        const preserveManualCalories =
+          !exerciseAffectsCalories && !hasActiveCalories && finiteCalories;
 
         return {
           id: exercise.id,
@@ -561,6 +728,7 @@ export function useWatchWorkoutBridge(
       });
 
     if (
+      allowDurationBackfill &&
       !anyDuration &&
       elapsedSeconds != null &&
       elapsedSeconds > 0 &&
@@ -579,7 +747,10 @@ export function useWatchWorkoutBridge(
           const tenths = baseTenths + (pos < remainderTenths ? 1 : 0);
           if (tenths > 0) {
             exercises[idx].duration_minutes = tenths / 10;
-            if (affectsCalorieEstimateFlags[idx]) {
+            if (
+              affectsCalorieEstimateFlags[idx] ||
+              derivedZeroCaloriesFlags[idx]
+            ) {
               delete exercises[idx].calories_burned;
             }
           }
@@ -587,17 +758,403 @@ export function useWatchWorkoutBridge(
       }
     }
 
-    const allMatched = mutations.every((m) =>
-      matchedSetIds.has(m.payload.setId)
-    );
-    return { exercises, allMatched };
+    const unresolvedTempIds = new Set<string>();
+    const obsoleteSetOpIds = new Set<string>();
+    for (const m of mutations) {
+      if (!matchedSetIds.has(m.payload.setId)) {
+        if (m.payload.setId.startsWith('watch_set_')) {
+          unresolvedTempIds.add(m.payload.setId);
+        } else {
+          obsoleteSetOpIds.add(m.opId);
+        }
+      }
+    }
+    return {
+      exercises,
+      hasUnresolvedTempSets: unresolvedTempIds.size > 0,
+      obsoleteSetOpIds,
+      anySetChanged,
+    };
   };
-  // Points at `flushHeartRate` below, which the batch handler needs for a
-  // late arrival but which is declared after it. Populated by the same effect
-  // that syncs `handlersRef`, which runs before the listeners are attached.
-  const flushHeartRateRef = useRef<() => Promise<void>>(() =>
-    Promise.resolve()
+
+  const removeDetachedOps = useCallback(
+    async (
+      sessionId: string,
+      ownerId: string,
+      expectedEpoch: number,
+      opIds: Set<string>
+    ): Promise<void> => {
+      if (detachedEpochRef.current !== expectedEpoch) return;
+      const current = pendingDetachedOpsRef.current.get(sessionId);
+      if (!current) return;
+      const remaining = current.filter((op) => !opIds.has(op.opId));
+      if (remaining.length === 0) {
+        pendingDetachedOpsRef.current.delete(sessionId);
+      } else {
+        pendingDetachedOpsRef.current.set(sessionId, remaining);
+      }
+      await persistDetachedOps(ownerId, expectedEpoch);
+      syncPendingRef.current();
+    },
+    [persistDetachedOps]
   );
+
+  const flushDetachedSessionOps = useCallback(
+    (
+      sessionId: string,
+      ownerId: string,
+      expectedEpoch = detachedEpochRef.current
+    ): Promise<void> =>
+      enqueueDetachedSessionWork(sessionId, async () => {
+        while (true) {
+          if (
+            !detachedRestoredRef.current ||
+            detachedEpochRef.current !== expectedEpoch
+          ) {
+            return;
+          }
+          if (!(await isOwnerStillActive(ownerId))) return;
+          if (detachedEpochRef.current !== expectedEpoch) return;
+          const queue = (
+            pendingDetachedOpsRef.current.get(sessionId) ?? []
+          ).filter((op) => op.ownerId === ownerId);
+          if (queue.length === 0) return;
+
+          const head = queue[0];
+          if (head.kind === 'discard') {
+            if (useActiveWorkoutStore.getState().sessionId === sessionId) {
+              await removeDetachedOps(
+                sessionId,
+                ownerId,
+                expectedEpoch,
+                new Set([head.opId])
+              );
+              continue;
+            }
+            let serverSession: PresetSessionResponse;
+            try {
+              serverSession = await getWorkout(sessionId);
+            } catch (error) {
+              if (
+                (error instanceof ApiError && error.statusCode === 404) ||
+                isTerminalClientError(error)
+              ) {
+                await removeDetachedOps(
+                  sessionId,
+                  ownerId,
+                  expectedEpoch,
+                  new Set([head.opId])
+                );
+                continue;
+              }
+              addLog(
+                `Failed to inspect detached workout before discard (${sessionId}): ${String(error)}`,
+                'WARNING'
+              );
+              return;
+            }
+            // Re-check live store, owner, and finished_at right before DELETE
+            // so a workout resumed or finished during GET or owner lookup is
+            // never deleted.
+            if (
+              useActiveWorkoutStore.getState().sessionId === sessionId ||
+              serverSession.finished_at != null
+            ) {
+              await removeDetachedOps(
+                sessionId,
+                ownerId,
+                expectedEpoch,
+                new Set([head.opId])
+              );
+              continue;
+            }
+            if (
+              detachedEpochRef.current !== expectedEpoch ||
+              !(await isOwnerStillActive(ownerId))
+            ) {
+              return;
+            }
+            if (useActiveWorkoutStore.getState().sessionId === sessionId) {
+              await removeDetachedOps(
+                sessionId,
+                ownerId,
+                expectedEpoch,
+                new Set([head.opId])
+              );
+              continue;
+            }
+            try {
+              const entryDate = entryDateOf(serverSession);
+              await deleteWorkout(sessionId);
+              if (entryDate != null) {
+                invalidateExerciseCache(queryClient, entryDate);
+              }
+              await removeDetachedOps(
+                sessionId,
+                ownerId,
+                expectedEpoch,
+                new Set([head.opId])
+              );
+              continue;
+            } catch (error) {
+              if (
+                (error instanceof ApiError && error.statusCode === 404) ||
+                isTerminalClientError(error)
+              ) {
+                await removeDetachedOps(
+                  sessionId,
+                  ownerId,
+                  expectedEpoch,
+                  new Set([head.opId])
+                );
+                continue;
+              }
+              addLog(
+                `Failed to delete detached workout discarded on the watch: ${String(error)}`,
+                'ERROR'
+              );
+              return;
+            }
+          }
+
+          if (head.kind === 'effort') {
+            let entryId = head.payload.exerciseEntryId?.trim() || undefined;
+            let entryDate: string | null = null;
+            try {
+              if (!entryId) {
+                const serverSession = await getWorkout(sessionId);
+                entryDate = entryDateOf(serverSession);
+                entryId = serverSession.exercises[0]?.id;
+              }
+              if (!entryId) {
+                await removeDetachedOps(
+                  sessionId,
+                  ownerId,
+                  expectedEpoch,
+                  new Set([head.opId])
+                );
+                continue;
+              }
+              if (
+                detachedEpochRef.current !== expectedEpoch ||
+                !(await isOwnerStillActive(ownerId))
+              ) {
+                return;
+              }
+              const pinnedConfig = await getActiveServerConfig().catch(
+                () => null
+              );
+              if (pinnedConfig != null && pinnedConfig.id !== ownerId) {
+                return;
+              }
+              if (detachedEpochRef.current !== expectedEpoch) return;
+              if (pinnedConfig != null) {
+                await setExerciseEntryEffort(
+                  entryId,
+                  head.payload.rating,
+                  pinnedConfig
+                );
+              } else {
+                await setExerciseEntryEffort(entryId, head.payload.rating);
+              }
+              if (entryDate == null) {
+                const serverSession = await getWorkout(sessionId).catch(
+                  () => null
+                );
+                entryDate = entryDateOf(serverSession) ?? getTodayDate();
+              }
+              invalidateExerciseCache(queryClient, entryDate);
+              await removeDetachedOps(
+                sessionId,
+                ownerId,
+                expectedEpoch,
+                new Set([head.opId])
+              );
+              continue;
+            } catch (error) {
+              if (isTerminalClientError(error)) {
+                await removeDetachedOps(
+                  sessionId,
+                  ownerId,
+                  expectedEpoch,
+                  new Set([head.opId])
+                );
+                continue;
+              }
+              addLog(
+                `Failed to save detached watch workout effort for session ${sessionId}: ${String(error)}`,
+                'WARNING'
+              );
+              return;
+            }
+          }
+
+          // Collect leading set mutations plus an immediately following stop so
+          // pending set changes and finished_at apply atomically in order.
+          const setBatch: DetachedSetMutationOp[] = [];
+          let stopOp: Extract<DetachedQueuedOp, { kind: 'stop' }> | undefined;
+          for (const op of queue) {
+            if (op.kind === 'complete' || op.kind === 'uncomplete') {
+              setBatch.push(op);
+            } else if (op.kind === 'stop') {
+              stopOp = op;
+              break;
+            } else {
+              break;
+            }
+          }
+
+          if (stopOp) {
+            await flushHeartRateRef.current();
+            if (
+              detachedEpochRef.current !== expectedEpoch ||
+              useActiveWorkoutStore.getState().sessionId === sessionId
+            ) {
+              return;
+            }
+          }
+
+          const finishedAt =
+            stopOp?.payload.finishedAt ?? new Date().toISOString();
+          const elapsedSeconds = stopOp?.payload.elapsedSeconds;
+          let obsoleteIdsToDrop = new Set<string>();
+          const result = await patchDetachedServerSession(
+            sessionId,
+            ownerId,
+            (serverSession) => {
+              const alreadyFinished = serverSession.finished_at != null;
+              const stampFinish = stopOp != null && !alreadyFinished;
+              const totalTenths =
+                stampFinish && elapsedSeconds != null && elapsedSeconds > 0
+                  ? Math.round((elapsedSeconds / 60) * 10)
+                  : 0;
+              const needsDuration =
+                totalTenths > 0 &&
+                serverSession.exercises.length > 0 &&
+                serverSession.exercises.every(
+                  (e) => (e.duration_minutes ?? 0) <= 0
+                );
+              if (setBatch.length === 0) {
+                if (!stampFinish) return { status: 'noop' };
+                if (!needsDuration) {
+                  return {
+                    status: 'put',
+                    patch: { finished_at: finishedAt },
+                  };
+                }
+              }
+              const {
+                exercises,
+                hasUnresolvedTempSets,
+                obsoleteSetOpIds,
+                anySetChanged,
+              } = applyDetachedMutationsToExercises(
+                serverSession,
+                setBatch,
+                elapsedSeconds,
+                stampFinish
+              );
+              obsoleteIdsToDrop = obsoleteSetOpIds;
+              if (setBatch.length > 0 && hasUnresolvedTempSets) {
+                return { status: 'cannot_apply' };
+              }
+              if (!stampFinish && !anySetChanged) {
+                return { status: 'noop' };
+              }
+              return {
+                status: 'put',
+                patch: {
+                  exercises,
+                  ...(stampFinish ? { finished_at: finishedAt } : {}),
+                },
+              };
+            }
+          );
+
+          if (result === 'retryable') {
+            if (obsoleteIdsToDrop.size > 0) {
+              await removeDetachedOps(
+                sessionId,
+                ownerId,
+                expectedEpoch,
+                obsoleteIdsToDrop
+              );
+            }
+            return;
+          }
+          const settledIds = new Set<string>(setBatch.map((op) => op.opId));
+          if (stopOp) settledIds.add(stopOp.opId);
+          if (result === 'applied') {
+            for (const op of setBatch) {
+              handledSetClientIdsRef.current.add(op.payload.clientId);
+            }
+          }
+          await removeDetachedOps(
+            sessionId,
+            ownerId,
+            expectedEpoch,
+            settledIds
+          );
+        }
+      }),
+    [
+      enqueueDetachedSessionWork,
+      isOwnerStillActive,
+      patchDetachedServerSession,
+      removeDetachedOps,
+    ]
+  );
+
+  const mergeDetachedOpIntoMap = useCallback((op: DetachedQueuedOp): void => {
+    const existing = pendingDetachedOpsRef.current.get(op.sessionId) ?? [];
+    if (op.kind === 'discard') {
+      discardedSessionsRef.current.add(op.sessionId);
+      sessionsRef.current.delete(op.sessionId);
+      const alreadyHasDiscard = existing.some((item) => item.opId === op.opId);
+      pendingDetachedOpsRef.current.set(
+        op.sessionId,
+        alreadyHasDiscard ? existing : [op]
+      );
+      return;
+    }
+    if (discardedSessionsRef.current.has(op.sessionId)) return;
+    if (!existing.some((item) => item.opId === op.opId)) {
+      pendingDetachedOpsRef.current.set(op.sessionId, [...existing, op]);
+    }
+  }, []);
+
+  const enqueueAndFlushDetachedOp = useCallback(
+    async (op: DetachedQueuedOp): Promise<void> => {
+      const epoch = detachedEpochRef.current;
+      if (!detachedRestoredRef.current) {
+        if (
+          !bufferedDetachedOpsRef.current.some(
+            (existing) =>
+              existing.sessionId === op.sessionId && existing.opId === op.opId
+          )
+        ) {
+          bufferedDetachedOpsRef.current.push(op);
+        }
+        return;
+      }
+      mergeDetachedOpIntoMap(op);
+      await persistDetachedOps(op.ownerId, epoch);
+      syncPendingRef.current();
+      await flushDetachedSessionOps(op.sessionId, op.ownerId, epoch);
+    },
+    [flushDetachedSessionOps, mergeDetachedOpIntoMap, persistDetachedOps]
+  );
+
+  const flushAllDetachedOps = useCallback(async (): Promise<void> => {
+    const activeOwner = ownerRef.current;
+    if (!activeOwner || !detachedRestoredRef.current) return;
+    const epoch = detachedEpochRef.current;
+    const sessionIds = [...pendingDetachedOpsRef.current.keys()];
+    for (const sid of sessionIds) {
+      if (detachedEpochRef.current !== epoch) return;
+      await flushDetachedSessionOps(sid, activeOwner, epoch);
+    }
+  }, [flushDetachedSessionOps]);
   // False until the saved buffer has been merged. A batch for a session that
   // is not live yet has to stay in the native queue so that replay can apply
   // it; acking it here drops samples the restore has not loaded.
@@ -655,47 +1212,26 @@ export function useWatchWorkoutBridge(
 
       const state = useActiveWorkoutStore.getState();
       if (state.sessionId !== payload.sessionId) {
-        if (payload.alreadySyncedDirect === true) {
-          return;
-        }
         if (
           payload.allowDetachedSync === true &&
           !discardedSessionsRef.current.has(payload.sessionId)
         ) {
-          await enqueueDetachedSessionWork(payload.sessionId, async () => {
-            const mutation: DetachedPendingMutation = {
+          handledSetClientIdsRef.current.delete(payload.clientId);
+          const ownerId = await resolveActiveOwnerForDetached(payload.ownerId);
+          if (ownerId) {
+            await enqueueAndFlushDetachedOp({
               kind: 'complete',
+              opId: payload.clientId,
+              ownerId,
+              sessionId: payload.sessionId,
               payload,
-            };
-            const prior =
-              pendingDetachedMutationsRef.current.get(payload.sessionId) ?? [];
-            const alreadyQueued = prior.some(
-              (item) => item.payload.clientId === payload.clientId
+            });
+          } else {
+            addLog(
+              `Watch detached set-completed ignored: owner mismatch for session ${payload.sessionId}`,
+              'WARNING'
             );
-            const batch = alreadyQueued ? prior : [...prior, mutation];
-            const ok = await patchDetachedServerSession(
-              payload.sessionId,
-              (serverSession) => {
-                const { exercises, allMatched } =
-                  applyDetachedMutationsToExercises(serverSession, batch);
-                return allMatched ? { exercises } : null;
-              }
-            );
-            if (ok) {
-              pendingDetachedMutationsRef.current.delete(payload.sessionId);
-              for (const item of batch) {
-                handledSetClientIdsRef.current.add(item.payload.clientId);
-              }
-            } else {
-              handledSetClientIdsRef.current.delete(payload.clientId);
-              if (!discardedSessionsRef.current.has(payload.sessionId)) {
-                pendingDetachedMutationsRef.current.set(
-                  payload.sessionId,
-                  batch
-                );
-              }
-            }
-          });
+          }
           return;
         }
         // The watch is reporting a set for a session this phone no longer
@@ -763,19 +1299,12 @@ export function useWatchWorkoutBridge(
         );
       }
       if (applyRpeOnly && Object.keys(patch).length === 0) return;
-      if (payload.alreadySyncedDirect === true) {
-        const entryDate = entryDateOf(useActiveWorkoutStore.getState().session);
-        if (entryDate != null) {
-          invalidateExerciseCache(queryClient, entryDate);
-        }
-        return;
-      }
       // Flushed immediately rather than left to the debounced autosave: the
       // phone screen that normally drives that debounce may not even be
       // open while the wearer is logging entirely from the watch.
       await saveActiveWorkoutSession(queryClient);
     },
-    [enqueueDetachedSessionWork, patchDetachedServerSession]
+    [enqueueAndFlushDetachedOp, resolveActiveOwnerForDetached]
   );
 
   // The wearer un-logged a set on the watch. Mirrors `handleSetCompleted`:
@@ -786,50 +1315,28 @@ export function useWatchWorkoutBridge(
 
       const state = useActiveWorkoutStore.getState();
       if (state.sessionId !== payload.sessionId) {
-        handledSetClientIdsRef.current.add(payload.clientId);
-        if (payload.alreadySyncedDirect === true) {
-          return;
-        }
         if (
           payload.allowDetachedSync === true &&
           !discardedSessionsRef.current.has(payload.sessionId)
         ) {
-          await enqueueDetachedSessionWork(payload.sessionId, async () => {
-            const mutation: DetachedPendingMutation = {
+          const ownerId = await resolveActiveOwnerForDetached(payload.ownerId);
+          if (ownerId) {
+            await enqueueAndFlushDetachedOp({
               kind: 'uncomplete',
+              opId: payload.clientId,
+              ownerId,
+              sessionId: payload.sessionId,
               payload,
-            };
-            const prior =
-              pendingDetachedMutationsRef.current.get(payload.sessionId) ?? [];
-            const alreadyQueued = prior.some(
-              (item) => item.payload.clientId === payload.clientId
+            });
+          } else {
+            addLog(
+              `Watch detached set-uncompleted ignored: owner mismatch for session ${payload.sessionId}`,
+              'WARNING'
             );
-            const batch = alreadyQueued ? prior : [...prior, mutation];
-            const ok = await patchDetachedServerSession(
-              payload.sessionId,
-              (serverSession) => {
-                const { exercises, allMatched } =
-                  applyDetachedMutationsToExercises(serverSession, batch);
-                return allMatched ? { exercises } : null;
-              }
-            );
-            if (ok) {
-              pendingDetachedMutationsRef.current.delete(payload.sessionId);
-              for (const item of batch) {
-                handledSetClientIdsRef.current.add(item.payload.clientId);
-              }
-            } else {
-              handledSetClientIdsRef.current.delete(payload.clientId);
-              if (!discardedSessionsRef.current.has(payload.sessionId)) {
-                pendingDetachedMutationsRef.current.set(
-                  payload.sessionId,
-                  batch
-                );
-              }
-            }
-          });
+          }
           return;
         }
+        handledSetClientIdsRef.current.add(payload.clientId);
         addLog(
           `Watch set-uncompleted ignored: no matching active session (${payload.sessionId})`,
           'WARNING'
@@ -842,16 +1349,9 @@ export function useWatchWorkoutBridge(
       if (state.completedSetIds[payload.setId] == null) return;
       handledSetClientIdsRef.current.add(payload.clientId);
       state.uncompleteSet(payload.setId);
-      if (payload.alreadySyncedDirect === true) {
-        const entryDate = entryDateOf(useActiveWorkoutStore.getState().session);
-        if (entryDate != null) {
-          invalidateExerciseCache(queryClient, entryDate);
-        }
-        return;
-      }
       await saveActiveWorkoutSession(queryClient);
     },
-    [enqueueDetachedSessionWork, patchDetachedServerSession]
+    [enqueueAndFlushDetachedOp, resolveActiveOwnerForDetached]
   );
 
   const handleHeartRateBatch = useCallback(
@@ -1150,39 +1650,26 @@ export function useWatchWorkoutBridge(
       ) {
         return;
       }
-      if (payload.alreadySyncedDirect === true) {
-        return;
-      }
       if (
         payload.allowDetachedSync === true &&
         useActiveWorkoutStore.getState().sessionId !== payload.sessionId &&
         !sessionsRef.current.has(payload.sessionId)
       ) {
-        await enqueueDetachedSessionWork(payload.sessionId, async () => {
-          let entryId = payload.exerciseEntryId?.trim() || undefined;
-          let entryDate: string | null = null;
-          try {
-            if (!entryId) {
-              const serverSession = await getWorkout(payload.sessionId);
-              entryDate = entryDateOf(serverSession);
-              entryId = serverSession.exercises[0]?.id;
-            }
-            if (!entryId) return;
-            await setExerciseEntryEffort(entryId, payload.rating);
-            if (entryDate == null) {
-              const serverSession = await getWorkout(payload.sessionId).catch(
-                () => null
-              );
-              entryDate = entryDateOf(serverSession) ?? getTodayDate();
-            }
-            invalidateExerciseCache(queryClient, entryDate);
-          } catch (error) {
-            addLog(
-              `Failed to save detached watch workout effort for session ${payload.sessionId}: ${String(error)}`,
-              'WARNING'
-            );
-          }
-        });
+        const ownerId = await resolveActiveOwnerForDetached(payload.ownerId);
+        if (ownerId) {
+          await enqueueAndFlushDetachedOp({
+            kind: 'effort',
+            opId: `effort:${payload.sessionId}:${payload.rating}`,
+            ownerId,
+            sessionId: payload.sessionId,
+            payload,
+          });
+        } else {
+          addLog(
+            `Watch detached workout effort ignored: owner mismatch for session ${payload.sessionId}`,
+            'WARNING'
+          );
+        }
         return;
       }
       pendingEffortsRef.current.set(payload.sessionId, {
@@ -1191,7 +1678,7 @@ export function useWatchWorkoutBridge(
       });
       await settleEfforts();
     },
-    [enqueueDetachedSessionWork, settleEfforts]
+    [enqueueAndFlushDetachedOp, resolveActiveOwnerForDetached, settleEfforts]
   );
 
   // Attaches everything buffered for every session that has something new,
@@ -1329,83 +1816,36 @@ export function useWatchWorkoutBridge(
       const initialState = useActiveWorkoutStore.getState();
       if (
         initialState.sessionId !== payload.sessionId &&
-        payload.alreadySyncedDirect !== true &&
         payload.allowDetachedSync === true &&
         !discardedSessionsRef.current.has(payload.sessionId)
       ) {
-        await enqueueDetachedSessionWork(payload.sessionId, async () => {
-          await flushHeartRate();
-          if (
-            useActiveWorkoutStore.getState().sessionId === payload.sessionId ||
-            discardedSessionsRef.current.has(payload.sessionId)
-          ) {
-            return;
-          }
-          const finishedAt = payload.finishedAt ?? new Date().toISOString();
-          const pending =
-            pendingDetachedMutationsRef.current.get(payload.sessionId) ?? [];
-          const ok = await patchDetachedServerSession(
-            payload.sessionId,
-            (serverSession) => {
-              const totalTenths =
-                payload.elapsedSeconds != null && payload.elapsedSeconds > 0
-                  ? Math.round((payload.elapsedSeconds / 60) * 10)
-                  : 0;
-              const needsDuration =
-                totalTenths > 0 &&
-                serverSession.exercises.length > 0 &&
-                serverSession.exercises.every(
-                  (e) => (e.duration_minutes ?? 0) <= 0
-                );
-              if (pending.length === 0 && !needsDuration) {
-                return { finished_at: finishedAt };
-              }
-              const { exercises, allMatched } =
-                applyDetachedMutationsToExercises(
-                  serverSession,
-                  pending,
-                  payload.elapsedSeconds
-                );
-              if (pending.length > 0 && !allMatched) {
-                return null;
-              }
-              return { exercises, finished_at: finishedAt };
-            }
+        const ownerId = await resolveActiveOwnerForDetached(payload.ownerId);
+        if (ownerId) {
+          await enqueueAndFlushDetachedOp({
+            kind: 'stop',
+            opId: `stop:${payload.sessionId}:${payload.finishedAt ?? ''}`,
+            ownerId,
+            sessionId: payload.sessionId,
+            payload,
+          });
+        } else {
+          addLog(
+            `Watch detached workout-stop ignored: owner mismatch for session ${payload.sessionId}`,
+            'WARNING'
           );
-          if (ok && pending.length > 0) {
-            pendingDetachedMutationsRef.current.delete(payload.sessionId);
-            for (const item of pending) {
-              handledSetClientIdsRef.current.add(item.payload.clientId);
-            }
-          }
-        });
+        }
         return;
       }
 
       await flushHeartRate();
       const state = useActiveWorkoutStore.getState();
       if (state.sessionId !== payload.sessionId) {
-        if (payload.alreadySyncedDirect === true) {
-          return;
-        }
         // Already ended on the phone (the usual race), or a stop queued for a
         // workout that has since been replaced.
         addLog(
           `Watch workout-stop ignored: session ${payload.sessionId} is not the live one`,
           'DEBUG'
         );
-        return;
-      }
-      if (payload.alreadySyncedDirect === true) {
-        const entryDate = entryDateOf(state.session);
-        if (entryDate != null) {
-          invalidateExerciseCache(queryClient, entryDate);
-        }
-        const celebration = buildWorkoutCelebration(state);
-        watchStoppedSessionsRef.current.add(payload.sessionId);
-        useActiveWorkoutStore.getState().clearWorkout();
-        onWatchFinishedRef.current?.(celebration, payload.sessionId);
-        await settleEfforts();
         return;
       }
       // Finishing from the wrist with no server (#1983): the workout, with
@@ -1553,9 +1993,9 @@ export function useWatchWorkoutBridge(
       await settleEfforts();
     },
     [
-      enqueueDetachedSessionWork,
+      enqueueAndFlushDetachedOp,
       flushHeartRate,
-      patchDetachedServerSession,
+      resolveActiveOwnerForDetached,
       settleEfforts,
     ]
   );
@@ -1570,34 +2010,22 @@ export function useWatchWorkoutBridge(
     async (payload: WatchWorkoutDiscardPayload): Promise<void> => {
       const state = useActiveWorkoutStore.getState();
       if (state.sessionId !== payload.sessionId) {
-        if (payload.alreadySyncedDirect === true) {
-          return;
-        }
         if (payload.allowDetachedSync === true) {
-          discardedSessionsRef.current.add(payload.sessionId);
-          sessionsRef.current.delete(payload.sessionId);
-          syncPendingRef.current();
-          await enqueueDetachedSessionWork(payload.sessionId, async () => {
-            pendingDetachedMutationsRef.current.delete(payload.sessionId);
-            try {
-              const serverSession = await getWorkout(payload.sessionId).catch(
-                () => null
-              );
-              const entryDate = entryDateOf(serverSession);
-              await deleteWorkout(payload.sessionId);
-              if (entryDate != null) {
-                invalidateExerciseCache(queryClient, entryDate);
-              }
-            } catch (error) {
-              if (error instanceof ApiError && error.statusCode === 404) {
-                return;
-              }
-              addLog(
-                `Failed to delete detached workout discarded on the watch: ${String(error)}`,
-                'ERROR'
-              );
-            }
-          });
+          const ownerId = await resolveActiveOwnerForDetached(payload.ownerId);
+          if (ownerId) {
+            await enqueueAndFlushDetachedOp({
+              kind: 'discard',
+              opId: `discard:${payload.sessionId}:${payload.armedAt ?? ''}`,
+              ownerId,
+              sessionId: payload.sessionId,
+              payload,
+            });
+          } else {
+            addLog(
+              `Watch detached workout-discard ignored: owner mismatch for session ${payload.sessionId}`,
+              'WARNING'
+            );
+          }
           return;
         }
         addLog(
@@ -1632,12 +2060,6 @@ export function useWatchWorkoutBridge(
         );
       }
       state.clearWorkout({ discarded: true });
-      if (payload.alreadySyncedDirect === true) {
-        if (entryDate != null) {
-          invalidateExerciseCache(queryClient, entryDate);
-        }
-        return;
-      }
       if (!createdByLiveStart) return;
       try {
         await deleteWorkout(sessionId);
@@ -1660,7 +2082,7 @@ export function useWatchWorkoutBridge(
       }
       if (entryDate != null) invalidateExerciseCache(queryClient, entryDate);
     },
-    [enqueueDetachedSessionWork]
+    [enqueueAndFlushDetachedOp, resolveActiveOwnerForDetached]
   );
 
   const handlersRef = useRef({
@@ -1671,6 +2093,9 @@ export function useWatchWorkoutBridge(
     handleWorkoutDiscard,
     handleWorkoutEffort,
     flushHeartRate,
+    flushAllDetachedOps,
+    mergeDetachedOpIntoMap,
+    persistDetachedOps,
   });
   useEffect(() => {
     handlersRef.current = {
@@ -1681,6 +2106,9 @@ export function useWatchWorkoutBridge(
       handleWorkoutDiscard,
       handleWorkoutEffort,
       flushHeartRate,
+      flushAllDetachedOps,
+      mergeDetachedOpIntoMap,
+      persistDetachedOps,
     };
     flushHeartRateRef.current = flushHeartRate;
     onPendingChangeRef.current = onTelemetryPendingChange;
@@ -1890,6 +2318,7 @@ export function useWatchWorkoutBridge(
         syncPendingRef.current();
         void handlersRef.current.flushHeartRate();
       }
+      void handlersRef.current.flushAllDetachedOps();
       void replayPending();
     };
 
@@ -1942,6 +2371,51 @@ export function useWatchWorkoutBridge(
       for (const discarded of discardedSessionsRef.current) {
         sessionsRef.current.delete(discarded);
       }
+      // Restore any persisted detached watch-started workout fallback ops for
+      // this server config BEFORE processing or persisting buffered events, so
+      // newer arrivals merge strictly after saved operations.
+      const restoreEpoch = detachedEpochRef.current;
+      try {
+        const rawDetached = await AsyncStorage.getItem(
+          watchDetachedWorkoutOpsKey(ownerId)
+        );
+        if (!cancelled && detachedEpochRef.current === restoreEpoch) {
+          if (rawDetached) {
+            const parsed = JSON.parse(rawDetached) as unknown;
+            if (Array.isArray(parsed)) {
+              for (const item of parsed) {
+                if (
+                  item &&
+                  typeof item === 'object' &&
+                  (item as DetachedQueuedOp).ownerId === ownerId &&
+                  typeof (item as DetachedQueuedOp).sessionId === 'string' &&
+                  typeof (item as DetachedQueuedOp).opId === 'string'
+                ) {
+                  handlersRef.current.mergeDetachedOpIntoMap(
+                    item as DetachedQueuedOp
+                  );
+                }
+              }
+            }
+          }
+          const buffered = bufferedDetachedOpsRef.current.splice(0);
+          let mergedBuffered = false;
+          for (const op of buffered) {
+            if (op.ownerId === ownerId) {
+              handlersRef.current.mergeDetachedOpIntoMap(op);
+              mergedBuffered = true;
+            }
+          }
+          detachedRestoredRef.current = true;
+          if (mergedBuffered) {
+            await handlersRef.current.persistDetachedOps(ownerId, restoreEpoch);
+          }
+          syncPendingRef.current();
+        }
+      } catch {
+        // Keep detachedRestoredRef false on storage read errors so incoming
+        // events stay buffered instead of overwriting unread disk state.
+      }
       merged = true;
       // Subscribe before the hydrated check. A finish that lands in between
       // still runs the restore once, and not before the phone knows which
@@ -1987,6 +2461,7 @@ export function useWatchWorkoutBridge(
       if (state !== 'active' || cancelled) return;
       if (restoredRef.current) {
         void replayPending();
+        void handlersRef.current.flushAllDetachedOps();
       } else if (!merged && !running) {
         if (retryTimer) clearTimeout(retryTimer);
         retryTimer = undefined;
@@ -1997,6 +2472,9 @@ export function useWatchWorkoutBridge(
     void restore();
     return () => {
       cancelled = true;
+      detachedEpochRef.current += 1;
+      detachedRestoredRef.current = false;
+      bufferedDetachedOpsRef.current = [];
       if (retryTimer) clearTimeout(retryTimer);
       if (hydrationTimer) clearTimeout(hydrationTimer);
       stopHydration?.();
@@ -2008,19 +2486,25 @@ export function useWatchWorkoutBridge(
     return setWatchTelemetryAccountSwitchHandler(() => {
       // The purge of the outgoing configs is already queued by the time this
       // runs, and restore waits for it. Drop what memory holds.
+      detachedEpochRef.current += 1;
+      detachedRestoredRef.current = false;
+      bufferedDetachedOpsRef.current = [];
       sessionsRef.current.clear();
+      pendingDetachedOpsRef.current.clear();
       restoredRef.current = false;
       ownerRef.current = null;
+      syncPendingRef.current();
       setAccountEpoch((epoch) => epoch + 1);
     });
   }, []);
 
   // Listeners stay on while offline so batches are not dropped. Attach
   // cannot succeed until the API is reachable, so retry the buffered series
-  // the moment the server comes back.
+  // and any pending detached watch workout ops the moment the server returns.
   useEffect(() => {
     if (!enabled || !serverConnected) return;
     void handlersRef.current.flushHeartRate();
+    void handlersRef.current.flushAllDetachedOps();
   }, [enabled, serverConnected]);
 
   // The other way a workout ends: the wearer finished (or discarded) it on

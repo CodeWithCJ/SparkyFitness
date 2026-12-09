@@ -145,6 +145,13 @@ class WearSessionManager private constructor(private val appContext: Context) :
   private val directOutboundChannel = Channel<OutboundOp.Send>(Channel.UNLIMITED)
   private val workoutDirectOutboundChannel = Channel<OutboundOp.Send>(Channel.UNLIMITED)
   private val bridgeOutboundChannel = Channel<OutboundOp>(Channel.UNLIMITED)
+  // Once any watch-direct workout op falls back to the phone bridge for a
+  // session, keep all remaining ops for that session on the same ordered phone
+  // transport so a recovered direct HTTP write (e.g., undo or stop) cannot
+  // overtake a queued phone DataItem (e.g., an earlier set completion).
+  private val phoneFallbackWorkoutSessions = java.util.Collections.newSetFromMap(
+    java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+  )
   private val dataLayerQueueMutex = Mutex()
   private val inFlightTracker = InFlightClientTracker()
   private val workoutRecoveryPrefs by lazy {
@@ -174,8 +181,10 @@ class WearSessionManager private constructor(private val appContext: Context) :
       onResult = onResult
     )
     val type = payload.optString("type", "")
+    val isDirectWorkoutOp = WORKOUT_DIRECT_HTTP_TYPES.contains(type) &&
+      payload.optBoolean("allowDetachedSync", false)
     if (
-      (DIRECT_HTTP_TYPES.contains(type) || WORKOUT_DIRECT_HTTP_TYPES.contains(type)) &&
+      (DIRECT_HTTP_TYPES.contains(type) || isDirectWorkoutOp) &&
       payload.optString("ownerId", "").isEmpty()
     ) {
       checkInStore.activeOwnerId()?.takeIf { it.isNotEmpty() }?.let {
@@ -183,7 +192,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
       }
     }
     val sent = when {
-      WORKOUT_DIRECT_HTTP_TYPES.contains(type) -> workoutDirectOutboundChannel.trySend(op).isSuccess
+      isDirectWorkoutOp -> workoutDirectOutboundChannel.trySend(op).isSuccess
       DIRECT_HTTP_TYPES.contains(type) -> directOutboundChannel.trySend(op).isSuccess
       else -> bridgeOutboundChannel.trySend(op).isSuccess
     }
@@ -472,14 +481,19 @@ class WearSessionManager private constructor(private val appContext: Context) :
             op.onResult?.invoke(false)
             continue
           }
+          val sessionId = op.payload.optString("sessionId", "").trim()
           val activeTimeFormat = checkInStore.watchContext.value.timeFormat
-          val direct = WearDirectApiClient.executeOutbound(
-            context = appContext,
-            payload = op.payload,
-            timeFormat = activeTimeFormat,
-            isAccountActive = { checkInStore.currentAccountGeneration() == opGen },
-            currentSessionArmedAtMs = { sid -> workoutStore.currentArmedAtMs(sid) }
-          )
+          val direct = if (sessionId.isNotEmpty() && phoneFallbackWorkoutSessions.contains(sessionId)) {
+            DirectWriteOutcome.FallbackToPhone
+          } else {
+            WearDirectApiClient.executeOutbound(
+              context = appContext,
+              payload = op.payload,
+              timeFormat = activeTimeFormat,
+              isAccountActive = { checkInStore.currentAccountGeneration() == opGen },
+              currentSessionArmedAtMs = { sid -> workoutStore.currentArmedAtMs(sid) }
+            )
+          }
           when (direct) {
             is DirectWriteOutcome.Applied -> {
               if (checkInStore.currentAccountGeneration() != opGen || payloadOwner.isEmpty()) {
@@ -520,14 +534,6 @@ class WearSessionManager private constructor(private val appContext: Context) :
                       accountGen = opGen
                     )
                   }
-                  // If the workout was started on the phone, best-effort mirror the
-                  // already-persisted mutation so the open phone screen updates in real
-                  // time without issuing a redundant server write.
-                  if (!op.payload.optBoolean("allowDetachedSync", false)) {
-                    val mirrorPayload = JSONObject(op.payload.toString())
-                      .put("alreadySyncedDirect", true)
-                    sendLiveMessage(mirrorPayload)
-                  }
                 }
               }
             }
@@ -538,6 +544,12 @@ class WearSessionManager private constructor(private val appContext: Context) :
               if (checkInStore.currentAccountGeneration() != opGen) {
                 op.onResult?.invoke(false)
               } else {
+                if (sessionId.isNotEmpty()) {
+                  if (phoneFallbackWorkoutSessions.size >= 32 && !phoneFallbackWorkoutSessions.contains(sessionId)) {
+                    phoneFallbackWorkoutSessions.clear()
+                  }
+                  phoneFallbackWorkoutSessions.add(sessionId)
+                }
                 val live = sendLiveMessage(op.payload)
                 if (!live && checkInStore.currentAccountGeneration() == opGen) {
                   enqueueDataItem(op.queueType, op.queueKey, op.payload, opGen)
@@ -1735,6 +1747,8 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
     clearRetiredPendingWaterReconcile(cutoff)
     inFlightTracker.clearRetired(cutoff)
+    phoneFallbackWorkoutSessions.clear()
+    WearDirectApiClient.clearDirectWorkoutRevisions()
     pruneRetiredWorkoutRecoveriesLocked(cutoff)
     bridgeOutboundChannel.trySend(OutboundOp.ClearQueued(cutoff))
   }

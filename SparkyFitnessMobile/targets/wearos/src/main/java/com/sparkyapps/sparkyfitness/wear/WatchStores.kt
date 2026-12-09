@@ -6566,9 +6566,9 @@ class WorkoutSessionStore(private val context: Context) {
     if (_plan.value?.sessionId != sessionId) return
     val current = unconfirmedCompletions[setId] ?: return
     if (current.clientId != clientId) return
+    // Retire only the server retry record; keep wristLoggedSetIds until a phone
+    // snapshot acknowledges the set so an older targets push cannot revert it.
     unconfirmedCompletions.remove(setId)
-    phoneConfirmedSetIds.add(setId)
-    wristLoggedSetIds.remove(setId)
   }
 
   fun uncompleteStep(step: WorkoutStep): Boolean {
@@ -6863,8 +6863,10 @@ class WorkoutSessionStore(private val context: Context) {
 
   fun rateWorkoutEffort(sessionId: String, rating: Int) {
     val curPlan = _plan.value?.takeIf { it.sessionId == sessionId }
-    val firstEntryId = _steps.value.firstOrNull()?.exerciseEntryId
-      ?: curPlan?.exercises?.firstOrNull()?.exerciseEntryId
+    val firstEntryId = curPlan?.let {
+      _steps.value.firstOrNull()?.exerciseEntryId
+        ?: it.exercises.firstOrNull()?.exerciseEntryId
+    }
     session?.sendMessageOrQueue(
       OutboundPayloads.workoutEffort(
         sessionId = sessionId,

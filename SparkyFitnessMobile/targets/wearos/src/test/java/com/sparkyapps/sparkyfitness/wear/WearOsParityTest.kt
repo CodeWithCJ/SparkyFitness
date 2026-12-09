@@ -7239,6 +7239,8 @@ class WearOsParityTest {
         assertEquals("2026-12-08T14:25:00.000Z", rpeSet.getString("completed_at"))
 
         // 3. Uncompleting clears completed_at and is_pr while preserving values
+        completedSessionObj.getJSONArray("exercises").getJSONObject(0).getJSONArray("sets").getJSONObject(1)
+            .put("is_pr", true)
         val uncompleteBody = WearDirectApiClient.buildWorkoutSessionUpdateBody(
             sessionObj = completedSessionObj,
             mutations = listOf(WearDirectApiClient.WorkoutSetMutation(setId = "8669", isUncomplete = true)),
@@ -7460,10 +7462,49 @@ class WearOsParityTest {
             latePutBody.getJSONArray("exercises").getJSONObject(1).getJSONArray("sets").getJSONObject(0).getString("completed_at")
         )
 
-        // 12. Stale discard arm-stamp guard matches phone's 2000ms threshold
+        // 12. Stale discard arm-stamp guard and server revision precondition
         assertFalse(WearDirectApiClient.isStaleWorkoutDiscard(100_000L, 100_500L))
         assertFalse(WearDirectApiClient.isStaleWorkoutDiscard(null, 100_500L))
         assertFalse(WearDirectApiClient.isStaleWorkoutDiscard(100_000L, null))
         assertTrue(WearDirectApiClient.isStaleWorkoutDiscard(100_000L, 110_000L))
+
+        WearDirectApiClient.clearDirectWorkoutRevisions()
+        assertFalse(WearDirectApiClient.canDirectDeleteWorkoutSession("sess-del-1", 1, null))
+        WearDirectApiClient.recordDirectWorkoutRevision("sess-del-1", 2)
+        assertTrue(WearDirectApiClient.canDirectDeleteWorkoutSession("sess-del-1", 2, null))
+        assertFalse(WearDirectApiClient.canDirectDeleteWorkoutSession("sess-del-1", 3, null))
+        assertFalse(WearDirectApiClient.canDirectDeleteWorkoutSession("sess-del-1", 2, "2026-12-08T15:00:00.000Z"))
+        WearDirectApiClient.clearDirectWorkoutRevisions()
+
+        // 13. Duration backfill drops server-derived 0 kcal so server recalculates real calories
+        val zeroCalStop = WearDirectApiClient.buildWorkoutSessionUpdateBody(
+            sessionObj = JSONObject(
+                """
+                {
+                  "id": "22844209-c95e-4307-a9f8-bb918344a643",
+                  "entry_date": "2026-12-08",
+                  "revision": 4,
+                  "exercises": [
+                    {
+                      "id": "ff3bafbe-4716-47f4-9036-e65dd0fc6876",
+                      "exercise_id": "f32801d1-e916-4736-ac96-9568a344b3b4",
+                      "duration_minutes": 0,
+                      "calories_burned": 0,
+                      "sets": [
+                        { "id": 1, "set_number": 1, "reps": 10, "completed_at": "2026-12-08T14:20:00.000Z" }
+                      ]
+                    }
+                  ]
+                }
+                """.trimIndent()
+            ),
+            finishedAtIso = "2026-12-08T14:30:00.000Z",
+            elapsedSeconds = 600,
+            requireMutationMatch = false
+        )
+        assertNotNull(zeroCalStop)
+        val zeroCalEx = zeroCalStop!!.getJSONArray("exercises").getJSONObject(0)
+        assertEquals(10.0, zeroCalEx.getDouble("duration_minutes"), 0.001)
+        assertFalse(zeroCalEx.has("calories_burned"))
     }
 }

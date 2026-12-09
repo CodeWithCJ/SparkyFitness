@@ -13,6 +13,12 @@ import WatchConnectivity, {
 } from '../../modules/watch-connectivity';
 
 const STORAGE_KEY = 'sparky.watchTelemetryBuffer';
+export const WATCH_DETACHED_WORKOUT_OPS_KEY_PREFIX =
+  'sparky.watchDetachedWorkoutOps.';
+
+export function watchDetachedWorkoutOpsKey(ownerId: string): string {
+  return `${WATCH_DETACHED_WORKOUT_OPS_KEY_PREFIX}${ownerId}`;
+}
 const KEY_STORE = 'sparky.watchTelemetryKey';
 const keyStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
@@ -477,6 +483,7 @@ export async function deleteWatchTelemetryForConfig(
   // A write already queued for this config would recreate the buffer.
   await writeChain;
   await AsyncStorage.removeItem(bufferKey(ownerId));
+  await AsyncStorage.removeItem(watchDetachedWorkoutOpsKey(ownerId));
   await deleteWatchRunsForConfig(ownerId);
   if (
     !WatchConnectivity ||

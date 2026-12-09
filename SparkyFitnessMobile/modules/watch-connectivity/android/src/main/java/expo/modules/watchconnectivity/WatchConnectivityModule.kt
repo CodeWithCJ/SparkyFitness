@@ -5360,8 +5360,8 @@ internal object WatchConnectivityHub {
     asInt(payload["duration"])?.let { event["duration"] = it }
     asDouble(payload["distanceKm"])?.let { event["distanceKm"] = it }
     (payload["completedAt"] as? String)?.let { event["completedAt"] = it }
+    (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }?.let { event["ownerId"] = it }
     if (payload["allowDetachedSync"] == true) event["allowDetachedSync"] = true
-    if (payload["alreadySyncedDirect"] == true) event["alreadySyncedDirect"] = true
     return event
   }
 
@@ -5975,8 +5975,8 @@ internal object WatchConnectivityHub {
             "sessionId" to (payload["sessionId"] as? String ?: ""),
             "setId" to (payload["setId"] as? String ?: "")
           )
+          (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }?.let { event["ownerId"] = it }
           if (payload["allowDetachedSync"] == true) event["allowDetachedSync"] = true
-          if (payload["alreadySyncedDirect"] == true) event["alreadySyncedDirect"] = true
           mod.emitEvent("onSetUncompleted", event)
         } else if (rawJson != null) {
           enqueueInboundJson(context, rawJson)
@@ -6039,23 +6039,24 @@ internal object WatchConnectivityHub {
       "workoutStop" -> {
         if (mod != null) {
           val stopSessionId = payload["sessionId"] as? String ?: ""
+          val stopOwnerId = (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }
           val stopAllowDetached = payload["allowDetachedSync"] == true
-          val stopAlreadySynced = payload["alreadySyncedDirect"] == true
-          if (!stopAlreadySynced) {
-            for (completion in asMapList(payload["completedSets"])) {
-              val event = buildSetCompletedEvent(completion, fallbackSessionId = stopSessionId)
-              val setId = event["setId"] as? String ?: ""
-              val clientId = event["clientId"] as? String ?: ""
-              if (setId.isNotEmpty() && clientId.isNotEmpty()) {
-                event["replay"] = true
-                if (stopAllowDetached) event["allowDetachedSync"] = true
-                mod.emitEvent("onSetCompleted", event)
+          for (completion in asMapList(payload["completedSets"])) {
+            val event = buildSetCompletedEvent(completion, fallbackSessionId = stopSessionId)
+            val setId = event["setId"] as? String ?: ""
+            val clientId = event["clientId"] as? String ?: ""
+            if (setId.isNotEmpty() && clientId.isNotEmpty()) {
+              event["replay"] = true
+              if (stopAllowDetached) event["allowDetachedSync"] = true
+              if (stopOwnerId != null && (event["ownerId"] as? String).isNullOrBlank()) {
+                event["ownerId"] = stopOwnerId
               }
+              mod.emitEvent("onSetCompleted", event)
             }
           }
           val stopEvent = mutableMapOf<String, Any?>("sessionId" to stopSessionId)
+          if (stopOwnerId != null) stopEvent["ownerId"] = stopOwnerId
           if (stopAllowDetached) stopEvent["allowDetachedSync"] = true
-          if (stopAlreadySynced) stopEvent["alreadySyncedDirect"] = true
           (payload["finishedAt"] as? String)?.takeIf { it.isNotBlank() }?.let { stopEvent["finishedAt"] = it }
           asInt(payload["elapsedSeconds"])?.takeIf { it > 0 }?.let { stopEvent["elapsedSeconds"] = it }
           mod.emitEvent("onWorkoutStop", stopEvent)
@@ -6068,8 +6069,8 @@ internal object WatchConnectivityHub {
           "sessionId" to (payload["sessionId"] as? String ?: "")
         )
         asDouble(payload["armedAt"])?.let { event["armedAt"] = it }
+        (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }?.let { event["ownerId"] = it }
         if (payload["allowDetachedSync"] == true) event["allowDetachedSync"] = true
-        if (payload["alreadySyncedDirect"] == true) event["alreadySyncedDirect"] = true
         if (mod != null) {
           mod.emitEvent("onWorkoutDiscard", event)
         } else if (rawJson != null) {
@@ -6105,8 +6106,8 @@ internal object WatchConnectivityHub {
           "sessionId" to (payload["sessionId"] as? String ?: ""),
           "rating" to (asInt(payload["rating"]) ?: 0)
         )
+        (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }?.let { event["ownerId"] = it }
         if (payload["allowDetachedSync"] == true) event["allowDetachedSync"] = true
-        if (payload["alreadySyncedDirect"] == true) event["alreadySyncedDirect"] = true
         (payload["exerciseEntryId"] as? String)?.takeIf { it.isNotBlank() }?.let {
           event["exerciseEntryId"] = it
         }

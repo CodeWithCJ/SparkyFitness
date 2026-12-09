@@ -3280,14 +3280,21 @@ export function useWatchCheckInBridge(enabled: boolean): void {
           break;
         }
         case 'workout': {
-          const workoutDate = payload.entryDate ?? today;
-          invalidateExerciseCache(queryClient, workoutDate);
-          if (workoutDate !== today) {
+          const workoutDate = payload.entryDate;
+          if (workoutDate) {
+            invalidateExerciseCache(queryClient, workoutDate);
+            if (workoutDate !== today) {
+              invalidateExerciseCache(queryClient, today);
+            }
+            await queryClient.invalidateQueries({
+              queryKey: dailySummaryQueryKey(workoutDate),
+            });
+          } else {
             invalidateExerciseCache(queryClient, today);
+            await queryClient.invalidateQueries({
+              queryKey: dailySummaryRootQueryKey,
+            });
           }
-          await queryClient.invalidateQueries({
-            queryKey: dailySummaryQueryKey(today),
-          });
           break;
         }
         default:

@@ -657,10 +657,10 @@ export interface WatchSetUncompletedPayload {
   clientId: string;
   sessionId: string;
   setId: string;
+  /** Active server config owner stamped by the watch for detached fallback validation. */
+  ownerId?: string;
   /** Wear OS direct-started workout fallback: patch server session even when not open in phone store. */
   allowDetachedSync?: boolean;
-  /** Wear OS direct HTTP already persisted this mutation on the server. */
-  alreadySyncedDirect?: boolean;
 }
 
 /** One set logged on the watch during an active workout. */
@@ -707,10 +707,10 @@ export interface WatchSetCompletedPayload {
    * back onto the previous one for as long as the transfer took.
    */
   completedAt?: string | null;
+  /** Active server config owner stamped by the watch for detached fallback validation. */
+  ownerId?: string;
   /** Wear OS direct-started workout fallback: patch server session even when not open in phone store. */
   allowDetachedSync?: boolean;
-  /** Wear OS direct HTTP already persisted this mutation on the server. */
-  alreadySyncedDirect?: boolean;
 }
 
 /** One heart-rate reading captured on the watch. */
@@ -827,15 +827,15 @@ export interface WatchSetTimerStartedPayload {
 export interface WatchWorkoutEffortPayload {
   sessionId: string;
   rating: number;
+  ownerId?: string;
   allowDetachedSync?: boolean;
-  alreadySyncedDirect?: boolean;
   exerciseEntryId?: string;
 }
 
 export interface WatchWorkoutStopPayload {
   sessionId: string;
+  ownerId?: string;
   allowDetachedSync?: boolean;
-  alreadySyncedDirect?: boolean;
   finishedAt?: string;
   elapsedSeconds?: number;
 }
@@ -844,8 +844,8 @@ export interface WatchWorkoutDiscardPayload {
   sessionId: string;
   /** Epoch ms of the arm that was discarded. Absent from an older watch. */
   armedAt?: number;
+  ownerId?: string;
   allowDetachedSync?: boolean;
-  alreadySyncedDirect?: boolean;
 }
 
 /**

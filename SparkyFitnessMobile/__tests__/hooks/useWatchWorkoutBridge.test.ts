@@ -3189,12 +3189,14 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     typeof setExerciseEntryEffort
   >;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
     mockGetWorkout.mockReset();
     mockUpdateWorkout.mockReset();
     mockDeleteWorkout.mockReset();
     mockSetEffortLocal.mockReset();
+    await AsyncStorage.clear();
+    await useActiveConfig(OWNER);
     act(() => {
       getStore().clearWorkout();
     });
@@ -3220,6 +3222,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         reps: 10,
         rpe: 7.5,
         completedAt: '2026-12-08T14:25:00.000Z',
+        ownerId: OWNER,
         allowDetachedSync: true,
       });
       await Promise.resolve();
@@ -3269,6 +3272,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         weightKg: 70,
         reps: 8,
         completedAt: '2026-12-08T14:30:00.000Z',
+        ownerId: OWNER,
         allowDetachedSync: true,
       });
     });
@@ -3280,40 +3284,45 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     expect(mockUpdateWorkout.mock.calls[1][1].revision).toBe(3);
   });
 
-  it('skips detached updates when the server session is already finished', async () => {
+  it('applies a late detached setUncompleted on an already-finished session without restamping finished_at', async () => {
     const finishedSession = makeSession({
       id: 'detached-done',
       revision: 4,
       finished_at: '2026-12-08T15:00:00.000Z',
     });
+    finishedSession.exercises[0].sets[0].completed_at =
+      '2026-12-08T14:20:00.000Z';
     mockGetWorkout.mockResolvedValue(finishedSession);
+    mockUpdateWorkout.mockResolvedValue({ ...finishedSession, revision: 5 });
 
     renderHook(() => useWatchWorkoutBridge(true));
 
     await act(async () => {
-      fire('onSetCompleted', {
-        clientId: 'wear-done-1',
+      fire('onSetUncompleted', {
+        clientId: 'wear-late-undo-1',
         sessionId: 'detached-done',
         setId: '101',
-        weightKg: 60,
-        reps: 10,
+        ownerId: OWNER,
         allowDetachedSync: true,
       });
-      await Promise.resolve();
-      await Promise.resolve();
     });
 
-    expect(mockGetWorkout).toHaveBeenCalledWith('detached-done');
-    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    const [, body] = mockUpdateWorkout.mock.calls[0];
+    expect(body.finished_at).toBeUndefined();
+    expect(body.exercises?.[0].sets[0].completed_at).toBeNull();
   });
 
-  it('stamps finished_at and duration on detached workoutStop and files detached effort', async () => {
+  it('stamps finished_at, recalculates derived 0 kcal on duration backfill, and files detached effort', async () => {
     const serverSession = makeSession({
       id: 'detached-stop-1',
       revision: 2,
       finished_at: null,
     });
     serverSession.exercises[0].duration_minutes = 0;
+    serverSession.exercises[0].calories_burned = 0;
     serverSession.exercises[0].sets[0].completed_at =
       '2026-12-08T14:25:00.000Z';
     mockGetWorkout.mockResolvedValue(serverSession);
@@ -3329,6 +3338,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     await act(async () => {
       fire('onWorkoutStop', {
         sessionId: 'detached-stop-1',
+        ownerId: OWNER,
         allowDetachedSync: true,
         finishedAt: '2026-12-08T15:00:00.000Z',
         elapsedSeconds: 2400,
@@ -3336,6 +3346,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       fire('onWorkoutEffort', {
         sessionId: 'detached-stop-1',
         rating: 8,
+        ownerId: OWNER,
         allowDetachedSync: true,
         exerciseEntryId: serverSession.exercises[0].id,
       });
@@ -3354,12 +3365,16 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     expect(
       mockUpdateWorkout.mock.calls[0][1].exercises?.[0].duration_minutes
     ).toBe(40);
+    expect(
+      mockUpdateWorkout.mock.calls[0][1].exercises?.[0].calories_burned
+    ).toBeUndefined();
   });
 
   it('deletes a detached watch-started session on workoutDiscard when allowDetachedSync is true', async () => {
     const serverSession = makeSession({
       id: 'detached-discard-1',
       revision: 1,
+      finished_at: null,
     });
     mockGetWorkout.mockResolvedValue(serverSession);
     mockDeleteWorkout.mockResolvedValue(undefined);
@@ -3369,6 +3384,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     await act(async () => {
       fire('onWorkoutDiscard', {
         sessionId: 'detached-discard-1',
+        ownerId: OWNER,
         allowDetachedSync: true,
       });
     });
@@ -3378,28 +3394,127 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     });
   });
 
-  it('updates live phone store without double-saving when alreadySyncedDirect is true', async () => {
+  it('aborts detached workoutDiscard if the phone resumes the session while GET is in flight', async () => {
+    let resolveGet!: (s: PresetSessionResponse) => void;
+    const serverSession = makeSession({
+      id: 'detached-resumed-1',
+      revision: 2,
+      finished_at: null,
+    });
+    mockGetWorkout.mockReturnValue(
+      new Promise<PresetSessionResponse>((resolve) => {
+        resolveGet = resolve;
+      })
+    );
+
     renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onWorkoutDiscard', {
+        sessionId: 'detached-resumed-1',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledWith('detached-resumed-1');
+    });
+
     act(() => {
-      getStore().startWorkout(makeSession({ id: 'live-direct-1' }));
+      getStore().startWorkout(serverSession);
     });
 
     await act(async () => {
+      resolveGet(serverSession);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockDeleteWorkout).not.toHaveBeenCalled();
+  });
+
+  it('ignores detached fallback events whose ownerId does not match the active server config', async () => {
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
       fire('onSetCompleted', {
-        clientId: 'wear-mirror-1',
-        sessionId: 'live-direct-1',
+        clientId: 'wrong-owner-set',
+        sessionId: 'detached-wrong-owner',
         setId: '101',
-        weightKg: 80,
-        reps: 12,
-        completedAt: '2026-12-08T14:25:00.000Z',
-        alreadySyncedDirect: true,
+        weightKg: 60,
+        reps: 10,
+        ownerId: 'config-other',
+        allowDetachedSync: true,
+      });
+      fire('onWorkoutDiscard', {
+        sessionId: 'detached-wrong-owner',
+        ownerId: 'config-other',
+        allowDetachedSync: true,
       });
       await Promise.resolve();
       await Promise.resolve();
     });
 
-    expect(getStore().completedSetIds['101']).toBeDefined();
+    expect(mockGetWorkout).not.toHaveBeenCalled();
     expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    expect(mockDeleteWorkout).not.toHaveBeenCalled();
+  });
+
+  it('persists a failed detached workoutStop and retries it when serverConnected flips back online', async () => {
+    const serverSession = makeSession({
+      id: 'detached-offline-stop',
+      revision: 2,
+      finished_at: null,
+    });
+    mockGetWorkout.mockRejectedValue(new Error('offline'));
+    mockUpdateWorkout.mockResolvedValue({
+      ...serverSession,
+      revision: 3,
+      finished_at: '2026-12-08T15:20:00.000Z',
+    });
+
+    const { rerender } = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected),
+      { initialProps: { connected: false } }
+    );
+
+    await act(async () => {
+      fire('onWorkoutStop', {
+        sessionId: 'detached-offline-stop',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+        finishedAt: '2026-12-08T15:20:00.000Z',
+        elapsedSeconds: 900,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    await waitFor(async () => {
+      const persisted = await AsyncStorage.getItem(
+        `sparky.watchDetachedWorkoutOps.${OWNER}`
+      );
+      expect(persisted).toContain('detached-offline-stop');
+    });
+
+    mockGetWorkout.mockResolvedValue(serverSession);
+    rerender({ connected: true });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1].finished_at).toBe(
+      '2026-12-08T15:20:00.000Z'
+    );
+    await waitFor(async () => {
+      expect(
+        await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+      ).toBeNull();
+    });
   });
 
   it('preserves Apple Watch behavior by ignoring mismatched sessionId when allowDetachedSync is absent', async () => {
@@ -3431,9 +3546,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       finished_at: null,
     });
     serverSession.exercises[0].duration_minutes = 0;
-    mockGetWorkout
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce(serverSession);
+    mockGetWorkout.mockRejectedValue(new Error('offline'));
     mockUpdateWorkout.mockResolvedValue({
       ...serverSession,
       revision: 3,
@@ -3450,6 +3563,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         weightKg: 75,
         reps: 10,
         completedAt: '2026-12-08T14:40:00.000Z',
+        ownerId: OWNER,
         allowDetachedSync: true,
       });
       await Promise.resolve();
@@ -3457,9 +3571,11 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     });
     expect(mockUpdateWorkout).not.toHaveBeenCalled();
 
+    mockGetWorkout.mockResolvedValue(serverSession);
     await act(async () => {
       fire('onWorkoutStop', {
         sessionId: 'detached-retry-1',
+        ownerId: OWNER,
         allowDetachedSync: true,
         finishedAt: '2026-12-08T15:05:00.000Z',
         elapsedSeconds: 1800,
@@ -3484,10 +3600,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       revision: 1,
       finished_at: null,
     });
-    mockGetWorkout
-      .mockRejectedValueOnce(new Error('offline-1'))
-      .mockRejectedValueOnce(new Error('offline-2'))
-      .mockResolvedValueOnce(serverSession);
+    mockGetWorkout.mockRejectedValue(new Error('offline'));
     mockUpdateWorkout.mockResolvedValue({ ...serverSession, revision: 2 });
 
     renderHook(() => useWatchWorkoutBridge(true));
@@ -3500,10 +3613,16 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         weightKg: 80,
         reps: 10,
         completedAt: '2026-12-08T14:20:00.000Z',
+        ownerId: OWNER,
         allowDetachedSync: true,
       });
-      await Promise.resolve();
-      await Promise.resolve();
+    });
+
+    await waitFor(async () => {
+      const raw = await AsyncStorage.getItem(
+        `sparky.watchDetachedWorkoutOps.${OWNER}`
+      );
+      expect(raw).toContain('dup-c1');
     });
 
     await act(async () => {
@@ -3511,14 +3630,21 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         clientId: 'dup-u1',
         sessionId: 'detached-order-1',
         setId: '101',
+        ownerId: OWNER,
         allowDetachedSync: true,
       });
-      await Promise.resolve();
-      await Promise.resolve();
+    });
+
+    await waitFor(async () => {
+      const raw = await AsyncStorage.getItem(
+        `sparky.watchDetachedWorkoutOps.${OWNER}`
+      );
+      expect(raw).toContain('dup-u1');
     });
 
     // Redeliver the earlier completion: must retry [dup-c1, dup-u1] in place,
     // leaving set 101 uncompleted rather than appending dup-c1 after dup-u1.
+    mockGetWorkout.mockResolvedValue(serverSession);
     await act(async () => {
       fire('onSetCompleted', {
         clientId: 'dup-c1',
@@ -3527,6 +3653,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         weightKg: 80,
         reps: 10,
         completedAt: '2026-12-08T14:20:00.000Z',
+        ownerId: OWNER,
         allowDetachedSync: true,
       });
     });
@@ -3567,6 +3694,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     await act(async () => {
       fire('onWorkoutStop', {
         sessionId: 'detached-seq-1',
+        ownerId: OWNER,
         allowDetachedSync: true,
         finishedAt: '2026-12-08T15:10:00.000Z',
         elapsedSeconds: 600,
@@ -3574,6 +3702,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       fire('onWorkoutEffort', {
         sessionId: 'detached-seq-1',
         rating: 9,
+        ownerId: OWNER,
         allowDetachedSync: true,
         exerciseEntryId: serverSession.exercises[0].id,
       });
@@ -3581,6 +3710,99 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
 
     await waitFor(() => {
       expect(callOrder).toEqual(['stop', 'effort']);
+    });
+  });
+
+  it('settles an obsolete removed set ID without blocking a valid detached workoutStop', async () => {
+    const serverSession = makeSession({
+      id: 'detached-removed-set-1',
+      revision: 3,
+      finished_at: null,
+    });
+    mockGetWorkout.mockRejectedValue(new Error('offline'));
+    mockUpdateWorkout.mockResolvedValue({
+      ...serverSession,
+      revision: 4,
+      finished_at: '2026-12-08T15:30:00.000Z',
+    });
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'removed-set-c1',
+        sessionId: 'detached-removed-set-1',
+        setId: '9999',
+        weightKg: 70,
+        reps: 10,
+        completedAt: '2026-12-08T15:10:00.000Z',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    mockGetWorkout.mockResolvedValue(serverSession);
+    await act(async () => {
+      fire('onWorkoutStop', {
+        sessionId: 'detached-removed-set-1',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+        finishedAt: '2026-12-08T15:30:00.000Z',
+        elapsedSeconds: 600,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1].finished_at).toBe(
+      '2026-12-08T15:30:00.000Z'
+    );
+  });
+
+  it('keeps detached stop queued when both revision-guarded PUT attempts return 409', async () => {
+    const serverSession = makeSession({
+      id: 'detached-double-409',
+      revision: 2,
+      finished_at: null,
+    });
+    mockGetWorkout.mockResolvedValue(serverSession);
+    mockUpdateWorkout
+      .mockRejectedValueOnce(new ApiError('conflict-1', 409))
+      .mockRejectedValueOnce(new ApiError('conflict-2', 409))
+      .mockResolvedValueOnce({
+        ...serverSession,
+        revision: 4,
+        finished_at: '2026-12-08T15:40:00.000Z',
+      });
+
+    const { rerender } = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected),
+      { initialProps: { connected: false } }
+    );
+
+    await act(async () => {
+      fire('onWorkoutStop', {
+        sessionId: 'detached-double-409',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+        finishedAt: '2026-12-08T15:40:00.000Z',
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+    ).toContain('detached-double-409');
+
+    rerender({ connected: true });
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(3);
     });
   });
 });

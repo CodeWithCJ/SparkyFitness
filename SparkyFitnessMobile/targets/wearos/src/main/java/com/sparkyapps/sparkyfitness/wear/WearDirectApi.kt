@@ -2848,6 +2848,33 @@ object WearDirectApiClient {
    * Returns null when [requireMutationMatch] is true and none of [mutations] matched
    * a set in the session, or when the session cannot be safely updated.
    */
+  // Tracks the latest server revision written or created directly by the watch
+  // for each watch-started session so direct DELETE verifies no other device
+  // has resumed or modified the session in between.
+  private val lastKnownDirectRevisions = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+  internal fun recordDirectWorkoutRevision(sessionId: String, revision: Int) {
+    if (sessionId.isBlank() || revision <= 0) return
+    if (lastKnownDirectRevisions.size >= 32 && !lastKnownDirectRevisions.containsKey(sessionId)) {
+      lastKnownDirectRevisions.clear()
+    }
+    lastKnownDirectRevisions[sessionId] = revision
+  }
+
+  internal fun clearDirectWorkoutRevisions() {
+    lastKnownDirectRevisions.clear()
+  }
+
+  internal fun canDirectDeleteWorkoutSession(
+    sessionId: String,
+    serverRevision: Int?,
+    serverFinishedAt: String?
+  ): Boolean {
+    if (!serverFinishedAt.isNullOrBlank()) return false
+    val expected = lastKnownDirectRevisions[sessionId] ?: return false
+    return serverRevision != null && serverRevision == expected
+  }
+
   internal sealed class WorkoutUpdatePlan {
     data class Put(val body: JSONObject) : WorkoutUpdatePlan()
     object AlreadyUpToDate : WorkoutUpdatePlan()
@@ -2937,6 +2964,7 @@ object WearDirectApiClient {
     val outExercises = mutableListOf<JSONObject>()
     val completedFlags = mutableListOf<Boolean>()
     val affectsCalorieEstimateFlags = mutableListOf<Boolean>()
+    val derivedZeroCaloriesFlags = mutableListOf<Boolean>()
     var anyExistingDuration = false
     var anySetChanged = false
 
@@ -3067,6 +3095,9 @@ object WearDirectApiClient {
       outExercises.add(exJson)
       completedFlags.add(exerciseHasCompletedSet)
       affectsCalorieEstimateFlags.add(exerciseAffectsCalories)
+      derivedZeroCaloriesFlags.add(
+        !hasActiveCalories && rawDurationMin <= 0.0 && existingCalories != null && existingCalories == 0.0
+      )
     }
 
     if (outExercises.isEmpty()) return WorkoutUpdatePlan.CannotApply
@@ -3089,7 +3120,11 @@ object WearDirectApiClient {
           val tenths = baseTenths + if (pos < remainderTenths) 1 else 0
           if (tenths > 0) {
             outExercises[idx].put("duration_minutes", tenths / 10.0)
-            if (affectsCalorieEstimateFlags[idx]) {
+            // Recalculate server-derived calories when duration backfill moves
+            // an exercise from 0 -> >0 minutes (dropping derived 0 kcal or
+            // mutated exercises), while preserving measured active_calories and
+            // genuine positive manual overrides.
+            if (affectsCalorieEstimateFlags[idx] || derivedZeroCaloriesFlags[idx]) {
               outExercises[idx].remove("calories_burned")
             }
           }
@@ -3174,6 +3209,13 @@ object WearDirectApiClient {
       }
       val putRes = request(creds, "PUT", "/api/exercise-preset-entries/$encodedId", updateBody)
       if (putRes.isSuccess) {
+        val responseRev = runCatching {
+          putRes.body?.takeIf { it.isNotBlank() }?.let { JSONObject(it).optIntOrNull("revision") }
+        }.getOrNull()?.takeIf { it > 0 }
+        val nextRev = responseRev ?: sessionObj.optIntOrNull("revision")?.takeIf { it > 0 }?.plus(1)
+        if (nextRev != null) {
+          recordDirectWorkoutRevision(sessionId, nextRev)
+        }
         return DirectWriteOutcome.Applied(
           syncedDomain = "workout",
           entryDate = entryDate,
@@ -3293,10 +3335,41 @@ object WearDirectApiClient {
     if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
       return DirectWriteOutcome.FallbackToPhone
     }
-    val res = request(creds, "DELETE", "/api/exercise-preset-entries/${Uri.encode(sessionId)}")
-    if (res.isSuccess || res.status == 404) {
+    val encodedId = Uri.encode(sessionId)
+    val getRes = request(creds, "GET", "/api/exercise-preset-entries/$encodedId")
+    if (getRes.status == 404) {
+      lastKnownDirectRevisions.remove(sessionId)
       return DirectWriteOutcome.Applied(
         syncedDomain = "workout",
+        workoutSessionId = sessionId
+      )
+    }
+    if (!getRes.isSuccess || getRes.body.isNullOrBlank()) {
+      return DirectWriteOutcome.FallbackToPhone
+    }
+    val sessionObj = try {
+      JSONObject(getRes.body)
+    } catch (_: Throwable) {
+      return DirectWriteOutcome.FallbackToPhone
+    }
+    val entryDate = sessionObj.optStringOrNull("entry_date")?.trim()?.take(10)?.takeIf { it.isNotEmpty() }
+    val serverRevision = sessionObj.optIntOrNull("revision")?.takeIf { it > 0 }
+    val serverFinishedAt = sessionObj.optStringOrNull("finished_at")?.trim()?.takeIf { it.isNotEmpty() }
+    // Only delete directly when no other device has resumed, finished, or
+    // edited this session on the server; otherwise defer to the phone handler,
+    // which checks live store ownership and watchArmedAt.
+    if (!canDirectDeleteWorkoutSession(sessionId, serverRevision, serverFinishedAt)) {
+      return DirectWriteOutcome.FallbackToPhone
+    }
+    if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+      return DirectWriteOutcome.FallbackToPhone
+    }
+    val res = request(creds, "DELETE", "/api/exercise-preset-entries/$encodedId")
+    if (res.isSuccess || res.status == 404) {
+      lastKnownDirectRevisions.remove(sessionId)
+      return DirectWriteOutcome.Applied(
+        syncedDomain = "workout",
+        entryDate = entryDate,
         workoutSessionId = sessionId
       )
     }
@@ -3531,6 +3604,9 @@ object WearDirectApiClient {
         exercisesArr.put(b.exJson)
       }
       val nowIso = ContextPayloadMapper.formatIso(System.currentTimeMillis())
+      sessionObj.optIntOrNull("revision")?.takeIf { it > 0 }?.let { rev ->
+        recordDirectWorkoutRevision(sessionId, rev)
+      }
       val workoutName = sessionObj.optStringOrNull("name")?.takeIf { it.isNotBlank() } ?: presetName
       val planJson = JSONObject().apply {
         put("type", "workoutStart")
