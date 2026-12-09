@@ -90,3 +90,57 @@ it('keeps the fallback on the original server too', async () => {
     id: 'server-a',
   });
 });
+
+it('asks again after a dropped connection or a proxy 503', async () => {
+  mockApiFetch
+    .mockResolvedValueOnce({ job_id: JOB })
+    .mockRejectedValueOnce(new TypeError('Network request failed'))
+    .mockRejectedValueOnce(new ApiError('unavailable', 503))
+    .mockResolvedValueOnce({ status: 'done', report });
+
+  const promise = scanLabReport('doc', 'application/pdf');
+  await jest.advanceTimersByTimeAsync(30_000);
+
+  await expect(promise).resolves.toEqual({ report });
+  expect(mockApiFetch).toHaveBeenCalledTimes(4);
+});
+
+it.each([404, 500])('stops at once on a %i while polling', async (status) => {
+  mockApiFetch
+    .mockResolvedValueOnce({ job_id: JOB })
+    .mockRejectedValueOnce(new ApiError('nope', status));
+
+  const promise = scanLabReport('doc', 'application/pdf');
+  const assertion = expect(promise).rejects.toMatchObject({
+    statusCode: status,
+  });
+  await jest.advanceTimersByTimeAsync(5_000);
+  await assertion;
+  expect(mockApiFetch).toHaveBeenCalledTimes(2);
+});
+
+it('fails at once on a malformed answer instead of asking again', async () => {
+  mockApiFetch.mockResolvedValueOnce({ job_id: JOB }).mockResolvedValueOnce({});
+
+  const promise = scanLabReport('doc', 'application/pdf');
+  const assertion = expect(promise).rejects.toThrow();
+  await jest.advanceTimersByTimeAsync(5_000);
+  await assertion;
+  expect(mockApiFetch).toHaveBeenCalledTimes(2);
+});
+
+it('gives up after the wait limit and cancels the request in flight', async () => {
+  let pollSignal: AbortSignal | undefined;
+  mockApiFetch
+    .mockResolvedValueOnce({ job_id: JOB })
+    .mockImplementation(async (options) => {
+      pollSignal = options.signal;
+      return { status: 'running' };
+    });
+
+  const promise = scanLabReport('doc', 'application/pdf');
+  const assertion = expect(promise).rejects.toMatchObject({ statusCode: 504 });
+  await jest.advanceTimersByTimeAsync(36 * 60_000);
+  await assertion;
+  expect(pollSignal?.aborted).toBe(true);
+});

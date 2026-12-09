@@ -7,7 +7,10 @@ vi.mock('../db/poolManager.js', () => ({
   getSystemClient: vi.fn(),
 }));
 
-import { createJobIfRoom } from '../models/labReportScanJobRepository.js';
+import {
+  createJobIfRoom,
+  readJob,
+} from '../models/labReportScanJobRepository.js';
 
 const sqlOf = (call: unknown[]) => String(call[0]);
 
@@ -62,5 +65,74 @@ describe('createJobIfRoom', () => {
     await expect(createJobIfRoom('u1', 3)).rejects.toThrow('boom');
     expect(query.mock.calls.map(sqlOf)).toContain('ROLLBACK');
     expect(release).toHaveBeenCalled();
+  });
+});
+
+describe('readJob', () => {
+  beforeEach(() => {
+    query.mockReset();
+    release.mockReset();
+  });
+
+  it('hands over a finished job and keeps it readable only briefly', async () => {
+    const report = { lab_name: 'Lab', collected_on: null, results: [] };
+    query.mockResolvedValueOnce({ rows: [{ status: 'done', result: report }] });
+
+    await expect(readJob('u1', 'job-1')).resolves.toEqual({
+      status: 'done',
+      report,
+    });
+
+    const sql = sqlOf(query.mock.calls[0]!);
+    expect(sql).toContain('UPDATE lab_report_scan_jobs');
+    expect(sql).toContain('LEAST(expires_at');
+    expect(sql).toContain("status <> 'running'");
+    expect(query.mock.calls[0]![1]).toEqual(['job-1', 'u1', 120]);
+    expect(sql).not.toContain('DELETE');
+    expect(release).toHaveBeenCalled();
+  });
+
+  it('hands over the same finished job again on a repeat read', async () => {
+    const failed = { status: 'failed', http_status: 504, error: 'Timed out' };
+    query
+      .mockResolvedValueOnce({ rows: [failed] })
+      .mockResolvedValueOnce({ rows: [failed] });
+
+    const expected = { status: 'failed', http_status: 504, error: 'Timed out' };
+    await expect(readJob('u1', 'job-1')).resolves.toEqual(expected);
+    await expect(readJob('u1', 'job-1')).resolves.toEqual(expected);
+  });
+
+  it('reports a running job without writing to it', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ live: true }] });
+
+    await expect(readJob('u1', 'job-1')).resolves.toEqual({
+      status: 'running',
+    });
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(sqlOf(query.mock.calls[1]!)).toMatch(/^\s*SELECT/);
+  });
+
+  it('removes an expired job and reports it as unknown', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ live: false }] })
+      .mockResolvedValueOnce({});
+
+    await expect(readJob('u1', 'job-1')).resolves.toBeNull();
+    const sql = sqlOf(query.mock.calls[2]!);
+    expect(sql).toContain('DELETE FROM lab_report_scan_jobs');
+    expect(sql).toContain('expires_at <= now()');
+  });
+
+  it('reports an unknown job as null', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await expect(readJob('u1', 'job-1')).resolves.toBeNull();
+    expect(query).toHaveBeenCalledTimes(2);
   });
 });

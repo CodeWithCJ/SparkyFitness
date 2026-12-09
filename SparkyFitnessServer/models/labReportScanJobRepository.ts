@@ -4,6 +4,9 @@ import type { LabReportScanJobStatus } from '@workspace/shared';
 /** The most scans one person may have running at once. */
 export const MAX_RUNNING_SCAN_JOBS = 3;
 
+/** How long a finished job stays readable after its first read. */
+const READ_GRACE_SECONDS = 120;
+
 /**
  * Starts a job for `ownerId` unless they already have `max` running; null then.
  * The count and the insert are one transaction under a per-person lock, so a
@@ -75,8 +78,10 @@ export async function finishJob(
 
 /**
  * The job's state for its owner, or null for an unknown id or someone else's
- * (RLS hides it, so both look the same). A finished job is deleted as it is
- * read: the report is medical data and is handed over once.
+ * (RLS hides it, so both look the same). The report is medical data, so the
+ * first read of a finished job cuts its life to `READ_GRACE_SECONDS`: a poll
+ * whose answer was lost on the way can still collect it, then it expires and
+ * is swept.
  */
 export async function readJob(
   userId: string,
@@ -84,37 +89,33 @@ export async function readJob(
 ): Promise<LabReportScanJobStatus | null> {
   const client = await getClient(userId);
   try {
-    // A running job is returned without deletion; an expired or finished job is
-    // deleted atomically in the same statement so two concurrent polls cannot
-    // both receive the medical result.
-    const running = await client.query(
-      `SELECT status, expires_at
-         FROM lab_report_scan_jobs
-        WHERE id = $1 AND user_id = $2 AND status = 'running'`,
-      [jobId, userId]
+    const finished = await client.query(
+      `UPDATE lab_report_scan_jobs
+          SET expires_at = LEAST(expires_at, now() + make_interval(secs => $3))
+        WHERE id = $1 AND user_id = $2 AND status <> 'running'
+          AND expires_at > now()
+        RETURNING status, result, http_status, error`,
+      [jobId, userId, READ_GRACE_SECONDS]
     );
-    if (running.rows[0]) {
-      const row = running.rows[0];
-      if (new Date(row.expires_at as string).getTime() <= Date.now()) {
-        await client.query(
-          'DELETE FROM lab_report_scan_jobs WHERE id = $1 AND user_id = $2',
-          [jobId, userId]
-        );
-        return null;
-      }
-      return { status: 'running' };
+    const row = finished.rows[0];
+    if (!row) {
+      // Running, expired or unknown. A job that finishes between the two
+      // queries reads as running and is collected on the next poll.
+      const current = await client.query(
+        `SELECT expires_at > now() AS live
+           FROM lab_report_scan_jobs WHERE id = $1 AND user_id = $2`,
+        [jobId, userId]
+      );
+      const job = current.rows[0];
+      if (!job) return null;
+      if (job.live) return { status: 'running' };
+      await client.query(
+        `DELETE FROM lab_report_scan_jobs
+          WHERE id = $1 AND user_id = $2 AND expires_at <= now()`,
+        [jobId, userId]
+      );
+      return null;
     }
-
-    // Atomically claim a finished (done/failed) or expired row.
-    const deleted = await client.query(
-      `DELETE FROM lab_report_scan_jobs
-        WHERE id = $1 AND user_id = $2
-        RETURNING status, result, http_status, error, expires_at`,
-      [jobId, userId]
-    );
-    const row = deleted.rows[0];
-    if (!row) return null;
-    if (new Date(row.expires_at as string).getTime() <= Date.now()) return null;
     if (row.status === 'done') {
       return {
         status: 'done',

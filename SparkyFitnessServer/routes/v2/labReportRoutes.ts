@@ -145,9 +145,11 @@ router.post('/scan', scanLabReport);
  *   get:
  *     summary: Read a lab report scan job
  *     description: >
- *       `running`, or the finished report or error. A finished job is handed
- *       over once and removed (the report is medical data); a job expires after
- *       an hour. An unknown id, or one that belongs to someone else, is a 404.
+ *       `running`, or the finished report or error. A finished job stays
+ *       readable for 2 minutes after it is first read, so a lost answer can be
+ *       asked for again, then expires (the report is medical data); a job
+ *       expires after an hour. An unknown or expired id, or one that belongs to
+ *       someone else, is a 404.
  *     tags: [Wellness & Metrics]
  *     security: [{ cookieAuth: [] }]
  *     responses:

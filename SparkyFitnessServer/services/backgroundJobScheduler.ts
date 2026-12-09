@@ -40,8 +40,8 @@ const scheduleSessionCleanup = async () => {
       log('error', '[CRON] Passkey ticket cleanup failed:', error);
     }
   });
-  // Lab report scan results are medical data held only until read; sweep any
-  // that were never collected.
+  // Lab report scan results are medical data held only briefly after they are
+  // read; sweep those and any that were never collected.
   scheduleJob('lab-scan-job-cleanup', '*/15 * * * *', async () => {
     try {
       await deleteExpiredJobs();

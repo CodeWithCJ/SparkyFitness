@@ -77,46 +77,45 @@ export const scanLabReport = async (
     throw error;
   }
 
-  const deadline = Date.now() + SCAN_WAIT_MS;
-  const abortController = new AbortController();
-  const deadlineTimer = setTimeout(() => abortController.abort(), SCAN_WAIT_MS);
+  // One deadline covers the whole wait, including a status request in flight.
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), SCAN_WAIT_MS);
   let delay = SCAN_POLL_FIRST_MS;
   try {
-    while (Date.now() < deadline) {
+    while (!deadline.signal.aborted) {
       await wait(delay);
       delay = Math.min(Math.round(delay * 1.5), SCAN_POLL_MAX_MS);
-      let job;
+      if (deadline.signal.aborted) break;
+      let raw: unknown;
       try {
-        job = labReportScanJobStatusSchema.parse(
-          await apiFetch<unknown>({
-            endpoint: `/api/v2/lab-reports/scan-jobs/${encodeURIComponent(started.job_id)}`,
-            serviceName: SERVICE,
-            serverConfig,
-            operation: 'read lab report scan',
-            logResponseBody: false,
-            signal: abortController.signal,
-          })
-        );
-      } catch (pollError) {
-        if (abortController.signal.aborted) break;
-        if (
-          pollError instanceof ApiError &&
-          pollError.statusCode != null &&
-          pollError.statusCode >= 400 &&
-          pollError.statusCode < 500
-        ) {
-          throw pollError;
-        }
-        // Transient network/server error — wait for the next interval and retry.
-        continue;
+        raw = await apiFetch<unknown>({
+          endpoint: `/api/v2/lab-reports/scan-jobs/${encodeURIComponent(started.job_id)}`,
+          serviceName: SERVICE,
+          serverConfig,
+          operation: 'read lab report scan',
+          logResponseBody: false,
+          signal: deadline.signal,
+        });
+      } catch (error) {
+        if (deadline.signal.aborted) break;
+        // The job keeps running on the server, so a blip while asking about it
+        // (a proxy 502/503/504, a dropped connection, a timeout) is asked about
+        // again rather than ending the scan. The scan is never submitted twice.
+        const transient =
+          !(error instanceof ApiError) ||
+          [502, 503, 504].includes(error.statusCode);
+        if (transient) continue;
+        throw error;
       }
+      // Outside the catch, so a malformed answer fails at once.
+      const job = labReportScanJobStatusSchema.parse(raw);
       if (job.status === 'done') return { report: job.report };
       if (job.status === 'failed') {
         throw new ApiError(job.error, job.http_status);
       }
     }
   } finally {
-    clearTimeout(deadlineTimer);
+    clearTimeout(timer);
   }
   throw new ApiError('The scan took too long. Try again.', 504);
 };
