@@ -78,23 +78,45 @@ export const scanLabReport = async (
   }
 
   const deadline = Date.now() + SCAN_WAIT_MS;
+  const abortController = new AbortController();
+  const deadlineTimer = setTimeout(() => abortController.abort(), SCAN_WAIT_MS);
   let delay = SCAN_POLL_FIRST_MS;
-  while (Date.now() < deadline) {
-    await wait(delay);
-    delay = Math.min(Math.round(delay * 1.5), SCAN_POLL_MAX_MS);
-    const job = labReportScanJobStatusSchema.parse(
-      await apiFetch<unknown>({
-        endpoint: `/api/v2/lab-reports/scan-jobs/${encodeURIComponent(started.job_id)}`,
-        serviceName: SERVICE,
-        serverConfig,
-        operation: 'read lab report scan',
-        logResponseBody: false,
-      })
-    );
-    if (job.status === 'done') return { report: job.report };
-    if (job.status === 'failed') {
-      throw new ApiError(job.error, job.http_status);
+  try {
+    while (Date.now() < deadline) {
+      await wait(delay);
+      delay = Math.min(Math.round(delay * 1.5), SCAN_POLL_MAX_MS);
+      let job;
+      try {
+        job = labReportScanJobStatusSchema.parse(
+          await apiFetch<unknown>({
+            endpoint: `/api/v2/lab-reports/scan-jobs/${encodeURIComponent(started.job_id)}`,
+            serviceName: SERVICE,
+            serverConfig,
+            operation: 'read lab report scan',
+            logResponseBody: false,
+            signal: abortController.signal,
+          })
+        );
+      } catch (pollError) {
+        if (abortController.signal.aborted) break;
+        if (
+          pollError instanceof ApiError &&
+          pollError.statusCode != null &&
+          pollError.statusCode >= 400 &&
+          pollError.statusCode < 500
+        ) {
+          throw pollError;
+        }
+        // Transient network/server error — wait for the next interval and retry.
+        continue;
+      }
+      if (job.status === 'done') return { report: job.report };
+      if (job.status === 'failed') {
+        throw new ApiError(job.error, job.http_status);
+      }
     }
+  } finally {
+    clearTimeout(deadlineTimer);
   }
   throw new ApiError('The scan took too long. Try again.', 504);
 };

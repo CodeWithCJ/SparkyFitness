@@ -84,23 +84,37 @@ export async function readJob(
 ): Promise<LabReportScanJobStatus | null> {
   const client = await getClient(userId);
   try {
-    const result = await client.query(
-      `SELECT status, result, http_status, error, expires_at
-         FROM lab_report_scan_jobs WHERE id = $1 AND user_id = $2`,
+    // A running job is returned without deletion; an expired or finished job is
+    // deleted atomically in the same statement so two concurrent polls cannot
+    // both receive the medical result.
+    const running = await client.query(
+      `SELECT status, expires_at
+         FROM lab_report_scan_jobs
+        WHERE id = $1 AND user_id = $2 AND status = 'running'`,
       [jobId, userId]
     );
-    const row = result.rows[0];
-    if (!row) return null;
-    if (new Date(row.expires_at as string).getTime() <= Date.now()) {
-      await client.query('DELETE FROM lab_report_scan_jobs WHERE id = $1', [
-        jobId,
-      ]);
-      return null;
+    if (running.rows[0]) {
+      const row = running.rows[0];
+      if (new Date(row.expires_at as string).getTime() <= Date.now()) {
+        await client.query(
+          'DELETE FROM lab_report_scan_jobs WHERE id = $1 AND user_id = $2',
+          [jobId, userId]
+        );
+        return null;
+      }
+      return { status: 'running' };
     }
-    if (row.status === 'running') return { status: 'running' };
-    await client.query('DELETE FROM lab_report_scan_jobs WHERE id = $1', [
-      jobId,
-    ]);
+
+    // Atomically claim a finished (done/failed) or expired row.
+    const deleted = await client.query(
+      `DELETE FROM lab_report_scan_jobs
+        WHERE id = $1 AND user_id = $2
+        RETURNING status, result, http_status, error, expires_at`,
+      [jobId, userId]
+    );
+    const row = deleted.rows[0];
+    if (!row) return null;
+    if (new Date(row.expires_at as string).getTime() <= Date.now()) return null;
     if (row.status === 'done') {
       return {
         status: 'done',
