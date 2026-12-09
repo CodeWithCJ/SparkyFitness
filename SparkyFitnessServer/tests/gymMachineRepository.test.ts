@@ -145,6 +145,9 @@ describe('gymMachineRepository', () => {
     // fail between the write and the answer.
     expect(query).toHaveBeenCalledTimes(1);
     expect(query.mock.calls[0][0]).toContain('FOR UPDATE');
+    expect(query.mock.calls[0][0]).toContain(
+      'COUNT(DISTINCT wpe.workout_preset_id)'
+    );
     expect(query.mock.calls[0][1]).toEqual([
       'machine-1',
       'user-1',

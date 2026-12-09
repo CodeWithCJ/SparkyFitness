@@ -12,7 +12,7 @@ Keep a list of the machines at your gym, with the number printed on each machine
    - **Number** is the code printed on the machine, for example _R04_. Machines are listed by number, then by name.
    - **Brand** is optional.
    - **Settings & notes** is free text for your settings, for example _Seat 4, back pad 2, low grip_.
-   - **Photo** is optional: one picture of the machine, taken with the camera or picked from your photos in the app, or uploaded on the web. To replace it, remove the old one first. Photos show in the machine list and in the workout.
+   - **Photo** is optional: one picture of the machine, taken with the camera or picked from your photos in the app, or uploaded on the web. To replace it, remove the old one first. Photos show in the machine list and in the workout. Machine photos are stored like food photos: anyone who has the exact link can open the picture without logging in, so photograph the machine and keep other people out of the shot.
 
 ## Linking a machine to an exercise
 

@@ -6,16 +6,20 @@ import type {
   UpdateGymMachineBody,
 } from '@workspace/shared';
 
+// The presets the reader can see that link a machine, for the machine row
+// named `alias`. The alias is always a constant of this file, never input.
+const presetCountSql = (alias: string) => `(
+      SELECT COUNT(DISTINCT wpe.workout_preset_id)
+      FROM workout_preset_exercises wpe
+      WHERE wpe.machine_id = ${alias}.id
+    )`;
+
 // preset_count counts presets the reader can see that link the machine.
 const MACHINE_SELECT = `
   SELECT
     gm.id, gm.user_id, gm.name, gm.label, gm.brand, gm.notes, gm.image_url,
     gm.created_at, gm.updated_at,
-    (
-      SELECT COUNT(DISTINCT wpe.workout_preset_id)
-      FROM workout_preset_exercises wpe
-      WHERE wpe.machine_id = gm.id
-    ) AS preset_count
+    ${presetCountSql('gm')} AS preset_count
   FROM gym_machines gm`;
 
 function toIso(value: unknown): string {
@@ -214,11 +218,7 @@ export async function setGymMachineImage(
            previous.image_url AS previous_image_url
        )
        SELECT updated.*,
-         (
-           SELECT COUNT(DISTINCT wpe.workout_preset_id)
-           FROM workout_preset_exercises wpe
-           WHERE wpe.machine_id = updated.id
-         ) AS preset_count
+         ${presetCountSql('updated')} AS preset_count
        FROM updated`,
       [machineId, userId, imageUrl, authenticatedUserId ?? userId]
     );

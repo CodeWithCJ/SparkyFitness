@@ -612,14 +612,6 @@ export interface ActiveWorkoutState {
    */
   replaceExercise: (entryId: string, exercise: Exercise) => void;
   /**
-   * Superset `picked` with `current`: create a group of the two, or add
-   * `picked` as a member of current's existing group. `picked` moves to sit
-   * immediately after the last member of current's run, and every member's
-   * rest_time is harmonized to the anchor's (deliberately lossy — rest is
-   * per-round). `picked` must be ungrouped; grouped exercises must be
-   * ungrouped first.
-   */
-  /**
    * Machine settings edited during the workout (#3990): updates the machine
    * copy every exercise of this workout carries, so each of them shows the
    * new settings at once.
@@ -628,6 +620,14 @@ export interface ActiveWorkoutState {
     machineId: string,
     patch: Partial<PresetExerciseMachine>
   ) => void;
+  /**
+   * Superset `picked` with `current`: create a group of the two, or add
+   * `picked` as a member of current's existing group. `picked` moves to sit
+   * immediately after the last member of current's run, and every member's
+   * rest_time is harmonized to the anchor's (deliberately lossy — rest is
+   * per-round). `picked` must be ungrouped; grouped exercises must be
+   * ungrouped first.
+   */
   supersetWith: (currentEntryId: string, pickedEntryId: string) => void;
   /**
    * Remove an exercise from its superset. A middle member also moves to
