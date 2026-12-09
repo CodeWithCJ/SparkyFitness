@@ -1,5 +1,5 @@
 import { tool } from 'ai';
-import { MICRONUTRIENT_CATALOG, todayInZone } from '@workspace/shared';
+import { todayInZone } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import medicationRepository from '../../models/medicationRepository.js';
 import medicationEntryRepository from '../../models/medicationEntryRepository.js';
