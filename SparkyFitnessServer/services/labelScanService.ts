@@ -62,6 +62,7 @@ async function extractNutritionFromLabel(
   // reports each as a category the route maps to an HTTP status.
   const provider: ProviderConfig = {
     service_type: aiService.service_type,
+    request_timeout_seconds: aiService.request_timeout_seconds ?? undefined,
     api_key: aiService.api_key ?? undefined,
     model_name: aiService.model_name ?? undefined,
     custom_url: aiService.custom_url ?? undefined,

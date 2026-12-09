@@ -86,7 +86,8 @@ interface MealBuilderProps {
   initialTotalAmount?: number | null;
   // May be async: the diary edit dialog persists staged entry photos here, so
   // callers must await it rather than floating the promise.
-  onSave?: () => void | Promise<void>;
+  // `loggedMealId` is the diary meal a new food-diary log created.
+  onSave?: (loggedMealId?: string) => void | Promise<void>;
   initialEntryTime?: string | null;
 }
 
@@ -1185,6 +1186,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       };
 
       try {
+        let loggedMealId: string | undefined;
         if (foodEntryId) {
           // Use foodEntryId for an update
           await updateFoodEntryMeal({
@@ -1192,9 +1194,10 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
             data: foodEntryMealData,
           });
         } else {
-          await createFoodEntryMeal(foodEntryMealData);
+          const logged = await createFoodEntryMeal(foodEntryMealData);
+          loggedMealId = logged?.id;
         }
-        await onSave?.();
+        await onSave?.(loggedMealId);
       } catch (err) {
         error(loggingLevel, 'Error updating food diary meal entry:', err);
       }

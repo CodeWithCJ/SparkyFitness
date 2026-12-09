@@ -73,6 +73,10 @@ export const UserServiceListItem = ({
         editData.chat_tool_profile ?? service.chat_tool_profile ?? 'full',
       supports_audio_input:
         editData.supports_audio_input ?? service.supports_audio_input ?? false,
+      request_timeout_seconds:
+        editData.request_timeout_seconds !== undefined
+          ? editData.request_timeout_seconds
+          : (service.request_timeout_seconds ?? null),
     };
 
     return (

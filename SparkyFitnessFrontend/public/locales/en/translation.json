@@ -2794,6 +2794,11 @@
         "xhigh": "Extra high",
         "max": "Maximum",
         "description": "Higher effort gives complex food and meal tasks more reasoning time and can increase response time and cost."
+      },
+      "requestTimeout": {
+        "label": "Request timeout (seconds)",
+        "placeholder": "Default",
+        "description": "How long to wait for this service to answer one request of a scan or other one-shot AI feature (chat replies keep their own five minute limit). Leave empty for the default (90 seconds, or 5 minutes for a service on your own URL). Raise it for a slow model; {{min}} to {{max}} seconds."
       }
     },
     "apiKeyManagement": {
@@ -3838,7 +3843,7 @@
       "devTools": "Developer Diagnostic Tools",
       "devToolsDescription": "Enable MCP and diagnostic database inspection tools for admins.",
       "versionCheck": "Check for New Releases",
-      "versionCheckDescription": "Ask GitHub (api.github.com) for the latest release and tell users when a newer version is available. Turn this off if updates are managed outside the app or the server should not contact GitHub.",
+      "versionCheckDescription": "Ask GitHub for the latest release and the project announcement, and tell users when a newer version is available. Turn this off if updates are managed outside the app or the server should not contact GitHub.",
       "versionCheckUpdated": "Release check setting updated successfully.",
       "failedToSaveVersionCheck": "Failed to save the release check setting.",
       "loginManagement": {
@@ -8801,7 +8806,8 @@
     "editInMealBuilder": "Edit in Meal Builder",
     "loggedSuccess": "Meal successfully logged to your diary.",
     "openInMealBuilder": "Open in Meal Builder",
-    "energyPGCG": "{{calories_kcal}} {{unit}} · P: {{protein_g}}g · C: {{carbs_g}}g · F: {{fat_g}}g"
+    "energyPGCG": "{{calories_kcal}} {{unit}} · P: {{protein_g}}g · C: {{carbs_g}}g · F: {{fat_g}}g",
+    "attachPhoto": "Attach this photo to the diary entry"
   },
   "waterContainerManager": {
     "title": "Manage Water Containers",
@@ -11788,7 +11794,8 @@
       "readFailed": "Could not open that file.",
       "photoTooLarge": "That photo is too large to read (limit 6 MB). Try a smaller photo or a screenshot.",
       "lockedAfterFailedSave": "Saving did not finish, so this review is locked: Save again sends exactly the same report, and it is stored only once. To change values, choose the report again.",
-      "unconfirmedNoKey": "Saving did not finish, and this browser cannot mark the report so that saving again stores it once. The report may still be saving. Close this window and check your lab results in a few minutes before importing anything again, so it is not saved twice."
+      "unconfirmedNoKey": "Saving did not finish, and this browser cannot mark the report so that saving again stores it once. The report may still be saving. Close this window and check your lab results in a few minutes before importing anything again, so it is not saved twice.",
+      "scanTookTooLong": "The scan took too long. Try again."
     },
     "moreActions": "More actions",
     "deleteMarker": "Delete marker and all results",

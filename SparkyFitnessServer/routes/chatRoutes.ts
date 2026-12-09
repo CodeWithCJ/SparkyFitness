@@ -43,6 +43,8 @@ import {
   testAiServiceConnectionRequestSchema,
   listOpenCodeGoModelsRequestSchema,
   normalizeChatToolCategories,
+  AI_REQUEST_TIMEOUT_MAX_SECONDS,
+  AI_REQUEST_TIMEOUT_MIN_SECONDS,
   aiServiceSettingsMutatorSchema,
   MAX_VOICE_UPLOAD_BYTES,
   voiceAudioMimeTypeSchema,
@@ -325,6 +327,16 @@ router.post('/', authenticate, async (req, res, next) => {
         ).success
       ) {
         return res.status(400).json({ error: 'Invalid reasoning effort.' });
+      }
+      if (
+        service_data.request_timeout_seconds !== undefined &&
+        !aiServiceSettingsMutatorSchema.shape.request_timeout_seconds.safeParse(
+          service_data.request_timeout_seconds
+        ).success
+      ) {
+        return res.status(400).json({
+          error: `Request timeout must be a whole number of seconds from ${AI_REQUEST_TIMEOUT_MIN_SECONDS} to ${AI_REQUEST_TIMEOUT_MAX_SECONDS}.`,
+        });
       }
       // service_type and service_name are only required when creating a new record (no id)
       if (!service_data.id) {
