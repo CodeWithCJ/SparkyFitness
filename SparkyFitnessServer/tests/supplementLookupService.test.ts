@@ -435,3 +435,79 @@ describe('mapScannedLabel', () => {
     ]);
   });
 });
+
+describe('mapScannedLabel', () => {
+  const scanned = (
+    ingredients: { name: string; amount: number; unit: string }[]
+  ) =>
+    mapScannedLabel({
+      name: 'Multi',
+      brand: null,
+      form: 'tablet',
+      serving: '1 Tablet',
+      ingredients,
+    });
+
+  it('matches a line that names its source in brackets', () => {
+    const product = scanned([
+      { name: 'Vitamin D3 (as cholecalciferol)', amount: 1000, unit: 'IU' },
+      { name: 'Vitamin C (as ascorbic acid)', amount: 90, unit: 'mg' },
+      { name: 'Calcium (as calcium carbonate)', amount: 200, unit: 'mg' },
+      { name: 'Zinc (as zinc gluconate)', amount: 11, unit: 'mg' },
+    ]);
+    expect(product.fixed).toEqual(
+      expect.arrayContaining([
+        { key: 'vitamin_c', amount: 90 },
+        { key: 'calcium', amount: 200 },
+      ])
+    );
+    expect(product.catalog).toEqual(
+      expect.arrayContaining([
+        { catalogId: 'vitamin_d', amount: 25 },
+        { catalogId: 'zinc', amount: 11 },
+      ])
+    );
+    expect(product.unmatched).toEqual([]);
+  });
+
+  it('still reads the form in the brackets for the IU factor', () => {
+    const product = scanned([
+      { name: 'Vitamin A (as retinyl palmitate)', amount: 3000, unit: 'IU' },
+      { name: 'Vitamin A (as beta-carotene)', amount: 2000, unit: 'IU' },
+      {
+        name: 'Vitamin E (as dl-alpha tocopheryl acetate)',
+        amount: 30,
+        unit: 'IU',
+      },
+    ]);
+    expect(product.fixed).toContainEqual({ key: 'vitamin_a', amount: 1200 });
+    expect(product.catalog).toContainEqual({
+      catalogId: 'vitamin_e',
+      amount: 13.5,
+    });
+  });
+
+  it('matches the other name a label gives in brackets', () => {
+    const product = scanned([
+      { name: 'Vitamin B9 (Folate)', amount: 400, unit: 'mcg DFE' },
+      { name: 'EPA (Eicosapentaenoic Acid)', amount: 300, unit: 'mg' },
+    ]);
+    expect(product.catalog).toEqual(
+      expect.arrayContaining([
+        { catalogId: 'folate', amount: 400 },
+        { catalogId: 'epa', amount: 300 },
+      ])
+    );
+  });
+
+  it('leaves a blend unmatched rather than naming it after its contents', () => {
+    const product = scanned([
+      { name: 'Proprietary Blend (Ginkgo, Ginseng)', amount: 50, unit: 'mg' },
+      { name: 'Vitamin C (from acerola)', amount: 90, unit: 'mg' },
+    ]);
+    expect(product.unmatched.map((u) => u.name)).toEqual([
+      'Proprietary Blend (Ginkgo, Ginseng)',
+    ]);
+    expect(product.fixed).toContainEqual({ key: 'vitamin_c', amount: 90 });
+  });
+});

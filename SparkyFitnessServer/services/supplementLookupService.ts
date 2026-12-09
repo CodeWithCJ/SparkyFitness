@@ -273,6 +273,51 @@ export type NutrientTotals = Pick<
  * can say it was left out. "NP" and "not present" are never listed: they say
  * the ingredient is absent.
  */
+/**
+ * Names to try for one label line, whole name first. Labels add the source in
+ * brackets ("Vitamin D3 (as cholecalciferol)") or the other name of the
+ * nutrient ("Vitamin B9 (Folate)"), so the name without the brackets, then
+ * the bracketed name, are tried when the whole name matches nothing. A
+ * bracket that says where the nutrient comes from ("as …", "from …") is never
+ * a name itself.
+ */
+function candidateNames(name: string): string[] {
+  const names = [name];
+  const outside = name.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').trim();
+  if (outside && outside !== name) names.push(outside);
+  for (const match of name.matchAll(/\(([^)]*)\)|\[([^\]]*)\]/g)) {
+    const inside = (match[1] ?? match[2] ?? '').trim();
+    if (inside && !/^(as|from|providing|source|supplying)\b/i.test(inside)) {
+      names.push(inside);
+    }
+  }
+  return names;
+}
+
+// The whole name, then the line's group, decide first, as they always have;
+// the other names are only tried for a line neither matches.
+function findTarget(
+  name: string,
+  group: string | null | undefined
+): { fixed?: FixedTarget; entry?: MicronutrientCatalogEntry } {
+  const [whole, ...others] = candidateNames(name);
+  const normalized = normalizeNutrientName(whole!);
+  const fixed = FIXED_BY_NAME.get(normalized);
+  if (fixed) return { fixed };
+  const entry =
+    CATALOG_BY_NAME.get(normalized) ??
+    (group ? CATALOG_BY_NAME.get(normalizeNutrientName(group)) : undefined);
+  if (entry) return { entry };
+  for (const candidate of others) {
+    const key = normalizeNutrientName(candidate);
+    const otherFixed = FIXED_BY_NAME.get(key);
+    if (otherFixed) return { fixed: otherFixed };
+    const otherEntry = CATALOG_BY_NAME.get(key);
+    if (otherEntry) return { entry: otherEntry };
+  }
+  return {};
+}
+
 export function totalIngredients(
   lines: IngredientLine[],
   reportUnreadable: boolean
@@ -299,13 +344,7 @@ export function totalIngredients(
       continue;
     }
 
-    const normalizedName = normalizeNutrientName(name);
-    const fixedTarget = FIXED_BY_NAME.get(normalizedName);
-    const found =
-      CATALOG_BY_NAME.get(normalizedName) ??
-      (line.group
-        ? CATALOG_BY_NAME.get(normalizeNutrientName(line.group))
-        : undefined);
+    const { fixed: fixedTarget, entry: found } = findTarget(name, line.group);
     // A compound has no amount of its own; its parts are listed on their own.
     const entry = found?.components?.length ? undefined : found;
 
