@@ -2731,7 +2731,20 @@ export function useWatchCheckInBridge(enabled: boolean): void {
           fromDate: payload.entryDate,
           toDate: payload.entryDate,
         });
-        const write = watchMedicationWrite(payload, entries);
+        // The slots matter too: an entry logged without one (the web, the API)
+        // belongs to a single slot, the one nearest the time it was taken.
+        const medications = await queryClient
+          .ensureQueryData({
+            queryKey: medicationsListQueryKey({ activeOnly: true }),
+            queryFn: () => listMedications({ activeOnly: true }),
+          })
+          .catch(() => undefined);
+        const write = watchMedicationWrite(
+          payload,
+          entries,
+          medications,
+          getDeviceTimezone()
+        );
         if (write.kind === 'delete') {
           await deleteEntry(write.entryId);
         } else if (write.kind === 'update') {

@@ -615,6 +615,125 @@ describe('sparky_manage_medications log', () => {
     expect(result).toContain('Error [NOT_FOUND]');
     expect(result).toContain(MED_ID);
   });
+
+  const loggedEntry = {
+    status: 'taken',
+    dose_amount_snapshot: null,
+    dose_unit_snapshot: null,
+    med_name_snapshot: 'Metformin',
+    entry_date: '2026-10-14',
+  };
+
+  it('logs the dose against the slot it names (#4036)', async () => {
+    vi.mocked(medicationEntryRepository.createEntry).mockResolvedValue(
+      loggedEntry as never
+    );
+
+    const result = await tools.sparky_manage_medications.execute!(
+      {
+        action: 'log',
+        medication_id: MED_ID,
+        schedule_id: SCHEDULE_ID,
+        status: 'taken',
+        taken_at: '2026-10-14T10:30:00Z',
+      },
+      opts
+    );
+
+    expect(medicationEntryRepository.createEntry).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        medication_id: MED_ID,
+        schedule_id: SCHEDULE_ID,
+        status: 'taken',
+      })
+    );
+    expect(String(result)).toContain('Dose logged');
+  });
+
+  it('leaves the slot out when none is named', async () => {
+    vi.mocked(medicationEntryRepository.createEntry).mockResolvedValue(
+      loggedEntry as never
+    );
+
+    await tools.sparky_manage_medications.execute!(
+      { action: 'log', medication_id: MED_ID, status: 'taken' },
+      opts
+    );
+
+    expect(
+      vi.mocked(medicationEntryRepository.createEntry).mock.calls[0]?.[1]
+    ).not.toHaveProperty('schedule_id');
+  });
+
+  it('reads a schedule id with dose details as a log, not a schedule delete', async () => {
+    vi.mocked(medicationEntryRepository.createEntry).mockResolvedValue(
+      loggedEntry as never
+    );
+
+    await tools.sparky_manage_medications.execute!(
+      { medication_id: MED_ID, schedule_id: SCHEDULE_ID, status: 'taken' },
+      opts
+    );
+
+    expect(medicationRepository.deleteSchedule).not.toHaveBeenCalled();
+    expect(medicationEntryRepository.createEntry).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({ schedule_id: SCHEDULE_ID })
+    );
+  });
+
+  it("says the slot was not found when it is not the medication's", async () => {
+    vi.mocked(medicationEntryRepository.createEntry).mockRejectedValue(
+      new MedicationEntryReferenceError('schedule_mismatch')
+    );
+
+    const result = await tools.sparky_manage_medications.execute!(
+      {
+        action: 'log',
+        medication_id: MED_ID,
+        schedule_id: SCHEDULE_ID,
+        status: 'taken',
+      },
+      opts
+    );
+
+    expect(result).toBe(
+      `Error [NOT_FOUND]: Schedule with ID '${SCHEDULE_ID}' not found.\n\nSuggestion: Check the ID and try again.`
+    );
+  });
+
+  it('get_medication shows each slot id, for logging against it', async () => {
+    vi.mocked(medicationRepository.getMedicationById).mockResolvedValue({
+      id: MED_ID,
+      display_name: null,
+      name: 'Metformin',
+      strength_value: null,
+      strength_unit: null,
+      dose_amount: null,
+      dose_unit: 'tablet',
+      is_active: true,
+      is_glp1: false,
+      reason_text: null,
+      notes: null,
+      schedules: [
+        {
+          id: SCHEDULE_ID,
+          time_of_day: '10:30',
+          active: true,
+          dose_amount: null,
+          prn_reason: null,
+        },
+      ],
+    } as never);
+
+    const result = await tools.sparky_manage_medications.execute!(
+      { action: 'get_medication', medication_id: MED_ID },
+      opts
+    );
+
+    expect(String(result)).toContain(`- 10:30 | ID: ${SCHEDULE_ID}`);
+  });
 });
 
 describe('supplement nutrients in tool output', () => {

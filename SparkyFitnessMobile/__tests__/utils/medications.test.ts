@@ -1,9 +1,13 @@
 import {
-  entryMatchesDose,
+  doseEntryLookup,
   isDoseLogged,
   doseSlotStatus,
 } from '../../src/utils/medications';
-import type { MedicationEntry, MedicationEntryStatus } from '@workspace/shared';
+import type {
+  MedicationDetail,
+  MedicationEntry,
+  MedicationEntryStatus,
+} from '@workspace/shared';
 
 function buildEntry(overrides: Partial<MedicationEntry> = {}): MedicationEntry {
   return {
@@ -27,52 +31,79 @@ function buildEntry(overrides: Partial<MedicationEntry> = {}): MedicationEntry {
   };
 }
 
-describe('entryMatchesDose', () => {
-  it('matches an entry logged against the same schedule', () => {
-    expect(entryMatchesDose(buildEntry(), 'med-1', 'sched-1')).toBe(true);
+// Two daily slots, 10:30 and 23:00, as in issue #4036. UTC keeps the times plain.
+const TZ = 'UTC';
+const DATE = '2026-07-28';
+const twiceDaily = {
+  id: 'med-1',
+  is_active: true,
+  schedules: [
+    { id: 'sched-am', schedule_type_id: 'daily', time_of_day: '10:30' },
+    { id: 'sched-pm', schedule_type_id: 'daily', time_of_day: '23:00' },
+  ],
+} as unknown as MedicationDetail;
+
+const lookupFor = (entries: MedicationEntry[], meds = [twiceDaily]) =>
+  doseEntryLookup(meds, entries, DATE, TZ);
+
+describe('doseEntryLookup', () => {
+  it('finds an entry logged against the slot', () => {
+    const entry = buildEntry({ schedule_id: 'sched-am' });
+    expect(lookupFor([entry])('med-1', 'sched-am')).toBe(entry);
+    expect(lookupFor([entry])('med-1', 'sched-pm')).toBeUndefined();
   });
 
-  it('does not match an entry for a different schedule', () => {
-    expect(
-      entryMatchesDose(
-        buildEntry({ schedule_id: 'sched-other' }),
-        'med-1',
-        'sched-1'
-      )
-    ).toBe(false);
+  it('gives a schedule-less morning entry to the morning slot only (#4036)', () => {
+    const entry = buildEntry({
+      schedule_id: null,
+      taken_at: '2026-07-28T10:30:00Z',
+    });
+    const lookup = lookupFor([entry]);
+    expect(lookup('med-1', 'sched-am')).toBe(entry);
+    expect(lookup('med-1', 'sched-pm')).toBeUndefined();
   });
 
-  it('counts a schedule-less entry for the medication toward any scheduled slot', () => {
-    expect(
-      entryMatchesDose(buildEntry({ schedule_id: null }), 'med-1', 'sched-1')
-    ).toBe(true);
+  it('gives a schedule-less late entry to the nearest slot', () => {
+    const entry = buildEntry({
+      schedule_id: null,
+      taken_at: '2026-07-28T23:05:00Z',
+    });
+    const lookup = lookupFor([entry]);
+    expect(lookup('med-1', 'sched-am')).toBeUndefined();
+    expect(lookup('med-1', 'sched-pm')).toBe(entry);
   });
 
-  it('never counts a PRN log toward a scheduled slot', () => {
-    expect(
-      entryMatchesDose(
-        buildEntry({ schedule_id: null, status: 'prn_taken' }),
-        'med-1',
-        'sched-1'
-      )
-    ).toBe(false);
+  it('never gives a PRN log a scheduled slot', () => {
+    const lookup = lookupFor([
+      buildEntry({ schedule_id: null, status: 'prn_taken' }),
+    ]);
+    expect(lookup('med-1', 'sched-am')).toBeUndefined();
+    expect(lookup('med-1', 'sched-pm')).toBeUndefined();
   });
 
-  it('does not count a schedule-less entry of another medication', () => {
-    expect(
-      entryMatchesDose(
-        buildEntry({ schedule_id: null, medication_id: 'med-other' }),
-        'med-1',
-        'sched-1'
-      )
-    ).toBe(false);
+  it('ignores entries of another day', () => {
+    const lookup = lookupFor([
+      buildEntry({ schedule_id: 'sched-am', entry_date: '2026-07-27' }),
+    ]);
+    expect(lookup('med-1', 'sched-am')).toBeUndefined();
   });
 
-  it('matches only schedule-less entries of the medication when scheduleId is null', () => {
-    expect(
-      entryMatchesDose(buildEntry({ schedule_id: null }), 'med-1', null)
-    ).toBe(true);
-    expect(entryMatchesDose(buildEntry(), 'med-1', null)).toBe(false);
+  it('finds only entries that name the slot while the medications are unknown', () => {
+    const named = buildEntry({ id: 'named', schedule_id: 'sched-pm' });
+    const lookup = doseEntryLookup(
+      undefined,
+      [buildEntry({ schedule_id: null }), named],
+      DATE,
+      TZ
+    );
+    expect(lookup('med-1', 'sched-am')).toBeUndefined();
+    expect(lookup('med-1', 'sched-pm')).toBe(named);
+  });
+
+  it('finds a schedule-less entry for a reminder stored without a slot id', () => {
+    const entry = buildEntry({ schedule_id: null });
+    expect(lookupFor([entry])('med-1', null)).toBe(entry);
+    expect(lookupFor([buildEntry()])('med-1', null)).toBeUndefined();
   });
 });
 
@@ -80,29 +111,35 @@ describe('isDoseLogged', () => {
   it.each([['taken'], ['skipped']] as const)(
     'treats a %s entry as logged',
     (status) => {
-      expect(isDoseLogged([buildEntry({ status })], 'med-1', 'sched-1')).toBe(
-        true
-      );
+      expect(
+        isDoseLogged(
+          lookupFor([buildEntry({ status, schedule_id: 'sched-am' })]),
+          'med-1',
+          'sched-am'
+        )
+      ).toBe(true);
     }
   );
 
   it.each([['snoozed'], ['prn_taken']] as MedicationEntryStatus[][])(
     'does not treat a %s entry as logged',
     (status) => {
-      expect(isDoseLogged([buildEntry({ status })], 'med-1', 'sched-1')).toBe(
-        false
-      );
+      expect(
+        isDoseLogged(
+          lookupFor([buildEntry({ status, schedule_id: 'sched-am' })]),
+          'med-1',
+          'sched-am'
+        )
+      ).toBe(false);
     }
   );
 
-  it('is false with no matching entries', () => {
-    expect(
-      isDoseLogged(
-        [buildEntry({ schedule_id: 'sched-other' })],
-        'med-1',
-        'sched-1'
-      )
-    ).toBe(false);
+  it('keeps the evening reminder after a schedule-less morning dose (#4036)', () => {
+    const lookup = lookupFor([
+      buildEntry({ schedule_id: null, taken_at: '2026-07-28T10:31:00Z' }),
+    ]);
+    expect(isDoseLogged(lookup, 'med-1', 'sched-am')).toBe(true);
+    expect(isDoseLogged(lookup, 'med-1', 'sched-pm')).toBe(false);
   });
 });
 

@@ -59,7 +59,7 @@ const MedicationAdherenceScreen: React.FC<MedicationAdherenceScreenProps> = ({
     summary,
     refetch,
   } = adherence;
-  const dose = useLogDose(selectedDate, dayEntries);
+  const dose = useLogDose(selectedDate, dayEntries, allMedications);
 
   const deleteEntry = useDeleteMedicationEntry();
   const deleteInjection = useDeleteInjection();

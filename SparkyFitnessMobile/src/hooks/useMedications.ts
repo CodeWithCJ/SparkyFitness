@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   keepPreviousData,
@@ -30,7 +30,8 @@ import {
 } from './queryKeys';
 import { invalidateMedicationEntryCaches } from './invalidateMedicationEntryCaches';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
-import { entryMatchesDose, type DueDose } from '../utils/medications';
+import { doseEntryLookup, type DueDose } from '../utils/medications';
+import { getDeviceTimezone } from '../utils/dateUtils';
 import { addLog } from '../services/LogService';
 import type {
   CreateMedicationInput,
@@ -40,6 +41,7 @@ import type {
   CreateScheduleInput,
   UpdateScheduleInput,
   Medication,
+  MedicationDetail,
   MedicationEntry,
 } from '@workspace/shared';
 
@@ -223,23 +225,28 @@ export function useDeleteMedicationEntry() {
  * rather than creating a duplicate. All actions show their own success
  * and error toasts.
  *
- * `entries` must cover `selectedDate` for the medications being acted on.
+ * `entries` must cover `selectedDate` for the medications being acted on, and
+ * `medications` must hold those medications: a dose logged without a slot is
+ * matched to one slot among them (see `doseEntryLookup`).
  */
 export function useLogDose(
   selectedDate: string,
-  entries: MedicationEntry[] | undefined
+  entries: MedicationEntry[] | undefined,
+  medications: readonly MedicationDetail[] | undefined
 ) {
   const { t } = useTranslation();
   const createEntryMutation = useCreateMedicationEntry();
   const updateEntryMutation = useUpdateMedicationEntry();
   const deleteEntryMutation = useDeleteMedicationEntry();
 
+  const lookup = useMemo(
+    () =>
+      doseEntryLookup(medications, entries, selectedDate, getDeviceTimezone()),
+    [medications, entries, selectedDate]
+  );
   const entryForDue = useCallback(
-    (due: DueDose) =>
-      entries?.find((e) =>
-        entryMatchesDose(e, due.medication.id, due.schedule.id)
-      ),
-    [entries]
+    (due: DueDose) => lookup(due.medication.id, due.schedule.id),
+    [lookup]
   );
 
   const showEntryError = useCallback((message: string, error: Error) => {
