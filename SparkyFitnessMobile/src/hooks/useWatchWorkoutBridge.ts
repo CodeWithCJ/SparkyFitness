@@ -1485,6 +1485,31 @@ export function useWatchWorkoutBridge(
     return false;
   }, []);
 
+  const hasPendingSettledStopsForOwner = useCallback(
+    (ownerId: string): boolean => {
+      const pendingStops =
+        useActiveWorkoutStore.getState()?.pendingSettledWatchStops;
+      return (
+        Array.isArray(pendingStops) &&
+        pendingStops.some((item) => item.ownerId === ownerId)
+      );
+    },
+    []
+  );
+
+  const isDetachedWorkDrained = useCallback(
+    (ownerId: string): boolean =>
+      stopConflictsRestoredRef.current &&
+      !stopConflictsDirtyRef.current &&
+      !hasPendingSettledStopsForOwner(ownerId) &&
+      pendingDetachedOpsRef.current.size === 0 &&
+      pendingLiveDetachedOpsRef.current.size === 0 &&
+      pendingLiveStopsRef.current.size === 0 &&
+      unpersistedQueueRemovalsRef.current.size === 0 &&
+      !hasReadyPendingNativeAcks(ownerId),
+    [hasPendingSettledStopsForOwner, hasReadyPendingNativeAcks]
+  );
+
   const flushReadyPendingNativeAcks = useCallback(
     async (ownerId: string, expectedEpoch: number): Promise<boolean> => {
       let allAcked = true;
@@ -2869,15 +2894,7 @@ export function useWatchWorkoutBridge(
       }
       if (!persisted || !allNativeAcked) {
         scheduleDetachedRetry(expectedEpoch);
-      } else if (
-        stopConflictsRestoredRef.current &&
-        !stopConflictsDirtyRef.current &&
-        pendingDetachedOpsRef.current.size === 0 &&
-        pendingLiveDetachedOpsRef.current.size === 0 &&
-        pendingLiveStopsRef.current.size === 0 &&
-        unpersistedQueueRemovalsRef.current.size === 0 &&
-        !hasReadyPendingNativeAcks(ownerId)
-      ) {
+      } else if (isDetachedWorkDrained(ownerId)) {
         clearDetachedRetryTimer();
       }
       syncPendingRef.current();
@@ -2885,7 +2902,7 @@ export function useWatchWorkoutBridge(
     [
       attemptNativeAck,
       clearDetachedRetryTimer,
-      hasReadyPendingNativeAcks,
+      isDetachedWorkDrained,
       persistDetachedOps,
       pinUnpersistedQueueRemovals,
       scheduleDetachedRetry,
@@ -5404,23 +5421,12 @@ export function useWatchWorkoutBridge(
       if (detachedEpochRef.current !== epoch) return;
       await flushDetachedSessionOps(sid, activeOwner, epoch);
     }
-    const pendingStops =
-      useActiveWorkoutStore.getState()?.pendingSettledWatchStops;
-    const hasPendingSettledForOwner =
-      Array.isArray(pendingStops) &&
-      pendingStops.some((item) => item.ownerId === activeOwner);
-    if (
-      detachedEpochRef.current === epoch &&
-      stopConflictsRestoredRef.current &&
-      !stopConflictsDirtyRef.current &&
-      !hasPendingSettledForOwner &&
-      pendingDetachedOpsRef.current.size === 0 &&
-      pendingLiveDetachedOpsRef.current.size === 0 &&
-      pendingLiveStopsRef.current.size === 0 &&
-      unpersistedQueueRemovalsRef.current.size === 0 &&
-      !hasReadyPendingNativeAcks(activeOwner)
-    ) {
-      clearDetachedRetryTimer();
+    if (detachedEpochRef.current === epoch) {
+      if (isDetachedWorkDrained(activeOwner)) {
+        clearDetachedRetryTimer();
+      } else if (hasPendingSettledStopsForOwner(activeOwner)) {
+        scheduleDetachedRetry(epoch);
+      }
     }
   }, [
     clearDetachedRetryTimer,
@@ -5430,7 +5436,9 @@ export function useWatchWorkoutBridge(
     flushPendingLiveDetachedOps,
     flushPendingLiveStops,
     flushReadyPendingNativeAcks,
+    hasPendingSettledStopsForOwner,
     hasReadyPendingNativeAcks,
+    isDetachedWorkDrained,
     persistDetachedOps,
     persistDetachedStopConflicts,
     promotePendingSettledWatchStops,
@@ -7192,6 +7200,9 @@ export function useWatchWorkoutBridge(
               const sentSetIds = preSaveLive.session.exercises.map((e) =>
                 e.sets.map((s) => String(s.id))
               );
+              const sentEntrySwapGenerations: Record<string, number> = {
+                ...(preSaveLive.exerciseSwapGenerations ?? {}),
+              };
               const updateBody = buildActiveWorkoutUpdateBody({
                 ...preSaveLive,
                 session: preSaveLive.session,
@@ -7207,7 +7218,8 @@ export function useWatchWorkoutBridge(
                     savedSession,
                     sentRevision,
                     sentEntryIds,
-                    sentSetIds
+                    sentSetIds,
+                    sentEntrySwapGenerations
                   );
                   if (afterGuardedSave.offlineBaseRevision != null) {
                     useActiveWorkoutStore.setState({

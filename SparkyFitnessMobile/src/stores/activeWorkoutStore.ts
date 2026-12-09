@@ -277,8 +277,10 @@ export type ActiveWorkoutRunKey = string | number | null;
 export interface PersistedUnacknowledgedAutosave {
   /** Unique client token for this attempt so a definitively rejected 409 removes only itself. */
   attemptId?: string;
-  /** Server-recorded mutation receipt ID proving this exact guarded PUT committed. */
+  /** Server-recorded mutation receipt ID proving this exact PUT committed. */
   mutationId?: string;
+  /** True when the PUT presented `revision` (guarded); false for an unguarded first PUT. */
+  guardedPut?: boolean;
   sessionId: string;
   runKey: ActiveWorkoutRunKey;
   baseRevision: number;

@@ -12,6 +12,7 @@ import { playIntervalCue } from '../../src/services/sounds';
 jest.mock('../../src/services/sounds', () => ({
   playIntervalCue: jest.fn(),
   setRestKeepAlive: jest.fn(),
+  willBackgroundRestChimeSound: jest.fn(async () => false),
 }));
 jest.mock('../../src/services/haptics', () => ({
   fireSuccessHaptic: jest.fn(),
@@ -455,18 +456,16 @@ describe('useFocusHold', () => {
       const activeSetId = useActiveWorkoutStore((s) => s.activeSetId);
       return useFocusHold({
         session,
-        activeSetId:
-          session?.exercises[0]?.sets[1] != null
-            ? String(session.exercises[0].sets[1].id)
-            : activeSetId,
+        activeSetId,
         enabled: true,
         onFinish,
       });
     });
 
-    // User immediately starts a hold on the replacement exercise's temp set -1.
+    // Cursor sits on set 11; start an off-cursor hold on the replacement exercise's temp set -1.
+    expect(useActiveWorkoutStore.getState().activeSetId).toBe('11');
     act(() => {
-      result.current.start();
+      result.current.start('-1');
     });
     expect(result.current.phase).toBe('running');
     expect(result.current.setId).toBe('-1');
@@ -485,34 +484,50 @@ describe('useFocusHold', () => {
     });
     rerender({});
 
-    // Old exercise's watch alias stays invalid, yet replacement hold survives and auto-logs 301 at zero.
+    // Old exercise's watch alias stays invalid, yet off-cursor hold resolves -1 -> 301 and keeps its original deadline.
     const stateAfterRemap = useActiveWorkoutStore.getState();
     expect(stateAfterRemap.adoptedTempSetIds['-1']).toBeUndefined();
     expect(resolveLiveSetId(stateAfterRemap, '-1')).toBeNull();
     expect(stateAfterRemap.setRenderKeys['301']).toBe('-1');
+    expect(result.current.setId).toBe('301');
 
     act(() => {
-      jest.advanceTimersByTime(5_000);
+      jest.advanceTimersByTime(4_999);
     });
-    expect(playIntervalCue).toHaveBeenCalledWith('finish');
+    expect(playIntervalCue).not.toHaveBeenCalledWith('finish');
+    expect(onFinish).not.toHaveBeenCalled();
+
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(
+      (playIntervalCue as jest.Mock).mock.calls.filter(
+        ([cue]) => cue === 'finish'
+      )
+    ).toHaveLength(1);
+    expect(onFinish).toHaveBeenCalledTimes(1);
     expect(onFinish).toHaveBeenCalledWith('301');
 
-    // Also verify the verified-recovery path (`adoptVerifiedServerSetIds` with `swappedEntryIds`).
+    // Also verify the verified-recovery path (`adoptVerifiedServerSetIds` with `swappedEntryIds`) on the real store cursor.
     act(() => {
       useActiveWorkoutStore.getState().addSetToExercise('e1');
       useActiveWorkoutStore.getState().updateSetField('-2', { duration: 10 });
+      useActiveWorkoutStore.getState().completeSet('11');
+      useActiveWorkoutStore.getState().completeSet('301');
+      useActiveWorkoutStore.getState().dismissRest();
     });
     const runKey = useActiveWorkoutStore.getState().runId!;
+    expect(useActiveWorkoutStore.getState().activeSetId).toBe('-2');
     onFinish.mockClear();
     (playIntervalCue as jest.Mock).mockClear();
 
     const { result: recoveryResult, rerender: rerenderRecovery } = renderHook(
       () => {
         const session = useActiveWorkoutStore((s) => s.session);
-        const thirdSet = session?.exercises[0]?.sets[2];
+        const activeSetId = useActiveWorkoutStore((s) => s.activeSetId);
         return useFocusHold({
           session,
-          activeSetId: thirdSet != null ? String(thirdSet.id) : null,
+          activeSetId,
           enabled: true,
           onFinish,
         });
@@ -540,11 +555,23 @@ describe('useFocusHold', () => {
     expect(stateAfterRecovery.adoptedTempSetIds['-2']).toBeUndefined();
     expect(resolveLiveSetId(stateAfterRecovery, '-2')).toBeNull();
     expect(stateAfterRecovery.setRenderKeys['302']).toBe('-2');
+    expect(recoveryResult.current.setId).toBe('302');
 
     act(() => {
-      jest.advanceTimersByTime(5_000);
+      jest.advanceTimersByTime(4_999);
     });
-    expect(playIntervalCue).toHaveBeenCalledWith('finish');
+    expect(playIntervalCue).not.toHaveBeenCalledWith('finish');
+    expect(onFinish).not.toHaveBeenCalled();
+
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(
+      (playIntervalCue as jest.Mock).mock.calls.filter(
+        ([cue]) => cue === 'finish'
+      )
+    ).toHaveLength(1);
+    expect(onFinish).toHaveBeenCalledTimes(1);
     expect(onFinish).toHaveBeenCalledWith('302');
   });
 });

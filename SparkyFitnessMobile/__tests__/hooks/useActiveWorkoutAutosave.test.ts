@@ -2900,5 +2900,149 @@ describe('useActiveWorkoutAutosave', () => {
       expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
       expect(getStore().offlineBaseRevision).toBe(12);
     });
+
+    it('recovers a receipt-backed unguarded first PUT that committed at base + 2 both in memory and across cold restart', async () => {
+      // Part 1: in-memory unguarded first PUT (base 8 -> remote bump 9 -> our unguarded PUT commits 10).
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { reps: 8, weight: 70 });
+      });
+      const preTimeoutSession = getStore().session!;
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      const firstPutDetails = mockUpdateWorkout.mock.calls[0]![1]
+        .activity_details as PresetSessionResponse['activity_details'];
+      expect(getStore().offlineBaseRevision).toBe(8);
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(1);
+      expect(getStore().pendingAutosaveAttempts[0]!.guardedPut).toBe(false);
+
+      const serverRev10WithSet301: PresetSessionResponse = {
+        ...preTimeoutSession,
+        revision: 10,
+        activity_details: firstPutDetails,
+        exercises: preTimeoutSession.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+        })),
+      };
+      const savedRev11: PresetSessionResponse = {
+        ...serverRev10WithSet301,
+        revision: 11,
+      };
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('conflict', 409))
+        .mockResolvedValueOnce(savedRev11);
+      mockGetWorkout.mockResolvedValueOnce(serverRev10WithSet301);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout.mock.calls.at(-1)![1]).toMatchObject({
+        revision: 10,
+      });
+      expect(getStore().offlineBaseRevision).toBeNull();
+      expect(getStore().adoptedTempSetIds['-1']).toBe('301');
+
+      // Part 2: cold restart after the same unguarded first PUT committed at base + 2.
+      mockUpdateWorkout.mockClear();
+      mockGetWorkout.mockClear();
+      act(() => {
+        getStore().clearWorkout();
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { reps: 10, weight: 75 });
+      });
+      const coldPreTimeoutSession = getStore().session!;
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      const coldFirstPutDetails = mockUpdateWorkout.mock.calls[0]![1]
+        .activity_details as PresetSessionResponse['activity_details'];
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      const snapshot = await AsyncStorage.getItem(
+        '@SparkyFitness/active-workout'
+      );
+
+      await act(async () => {
+        getStore().clearWorkout();
+        await AsyncStorage.setItem('@SparkyFitness/active-workout', snapshot!);
+        await useActiveWorkoutStore.persist.rehydrate();
+      });
+      expect(getStore().pendingAutosaveAttempts[0]!.guardedPut).toBe(false);
+
+      const coldServerRev10: PresetSessionResponse = {
+        ...coldPreTimeoutSession,
+        revision: 10,
+        activity_details: coldFirstPutDetails,
+        exercises: coldPreTimeoutSession.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 401 } : s)),
+        })),
+      };
+      const coldSavedRev11: PresetSessionResponse = {
+        ...coldServerRev10,
+        revision: 11,
+      };
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('conflict', 409))
+        .mockResolvedValueOnce(coldSavedRev11);
+      mockGetWorkout.mockResolvedValueOnce(coldServerRev10);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout.mock.calls.at(-1)![1]).toMatchObject({
+        revision: 10,
+      });
+      expect(getStore().offlineBaseRevision).toBeNull();
+      expect(getStore().adoptedTempSetIds['-1']).toBe('401');
+    });
+
+    it('still rejects a guarded PUT whose server copy moved past baseRevision + 1 even with a matching receipt', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { reps: 8, weight: 70 });
+        useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+      });
+      const preTimeoutSession = getStore().session!;
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      const guardedPutDetails = mockUpdateWorkout.mock.calls[0]![1]
+        .activity_details as PresetSessionResponse['activity_details'];
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(1);
+      expect(getStore().pendingAutosaveAttempts[0]!.guardedPut).toBe(true);
+
+      const serverRev10WithReceipt: PresetSessionResponse = {
+        ...preTimeoutSession,
+        revision: 10,
+        activity_details: guardedPutDetails,
+        exercises: preTimeoutSession.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+        })),
+      };
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockResolvedValueOnce(serverRev10WithReceipt);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      // Only the timed-out guarded PUT + the 409 guarded PUT — no retry PUT at rev 10.
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(getStore().offlineBaseRevision).toBe(8);
+    });
   });
 });

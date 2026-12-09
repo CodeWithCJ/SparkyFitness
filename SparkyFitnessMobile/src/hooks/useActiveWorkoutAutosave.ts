@@ -420,9 +420,12 @@ function serverSessionStrictlyMatchesAttempt(
   attempt: UnacknowledgedAutosaveAttempt
 ): boolean {
   // Restored attempts from disk and guarded PUTs MUST prove commit via a
-  // server-recorded mutation receipt at `baseRevision + 1`. An in-memory
-  // unguarded first PUT still checks the receipt whenever the server records
-  // one, while remaining compatible with servers/fixtures that omit it.
+  // server-recorded mutation receipt. Guarded PUTs (and legacy persisted
+  // attempts without `guardedPut`) require `serverRev === baseRevision + 1`;
+  // a receipt-backed unguarded PUT (`guardedPut === false`) may commit at any
+  // `serverRev > baseRevision` when another write landed before it ran. An
+  // in-memory unguarded PUT without a server receipt stays compatible with
+  // servers/fixtures that omit it.
   const requiresMutationReceipt =
     attempt.fromPersistedStorage === true ||
     attempt.guardedPut === true ||
@@ -431,11 +434,18 @@ function serverSessionStrictlyMatchesAttempt(
   if (requiresMutationReceipt) {
     const serverRev =
       serverCopy.revision != null ? Number(serverCopy.revision) : null;
+    const requiresExactSingleStep = attempt.guardedPut !== false;
+    const revisionMatches =
+      serverRev != null &&
+      Number.isInteger(serverRev) &&
+      attempt.baseRevision != null &&
+      (requiresExactSingleStep
+        ? serverRev === attempt.baseRevision + 1
+        : serverRev > attempt.baseRevision);
     if (
       attempt.mutationId == null ||
       attempt.baseRevision == null ||
-      serverRev == null ||
-      serverRev !== attempt.baseRevision + 1 ||
+      !revisionMatches ||
       !serverSessionHasAutosaveMutationReceipt(
         serverCopy,
         attempt.mutationId,
@@ -923,6 +933,7 @@ async function saveNow(
       persistPendingGuardedAttempt({
         attemptId: initialAttemptId,
         mutationId: initialAttemptId,
+        guardedPut: true,
         sessionId,
         runKey,
         baseRevision: initialBaseRev,
@@ -1127,6 +1138,7 @@ async function saveNow(
           persistPendingGuardedAttempt({
             attemptId: retryAttemptId,
             mutationId: retryAttemptId,
+            guardedPut: true,
             sessionId,
             runKey,
             baseRevision: serverRev,
@@ -1380,7 +1392,7 @@ async function saveNow(
         ...(inFlightMutationId != null
           ? { mutationId: inFlightMutationId }
           : {}),
-        ...(inFlightWasGuardedPut ? { guardedPut: true } : {}),
+        guardedPut: inFlightWasGuardedPut,
         sessionId,
         runKey,
         baseRevision: effectiveBaseRev,
@@ -1415,6 +1427,7 @@ async function saveNow(
                 {
                   attemptId,
                   mutationId: inFlightMutationId,
+                  guardedPut: inFlightWasGuardedPut,
                   sessionId,
                   runKey,
                   baseRevision: effectiveBaseRev,

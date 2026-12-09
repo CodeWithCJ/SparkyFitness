@@ -7,6 +7,7 @@ import { Alert, AppState, type AppStateStatus } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import type { PresetSessionResponse } from '@workspace/shared';
+import type { Exercise } from '../../src/types/exercise';
 import { useWatchWorkoutBridge } from '../../src/hooks/useWatchWorkoutBridge';
 import { invalidateExerciseCache } from '../../src/hooks/invalidateExerciseCache';
 import { queryClient } from '../../src/hooks/queryClient';
@@ -14,6 +15,7 @@ import { saveActiveWorkoutSession } from '../../src/hooks/useActiveWorkoutAutosa
 import {
   __resetActiveWorkoutStoreForTests,
   persistActiveWorkoutStoreNow,
+  resolveLiveSetId,
   useActiveWorkoutStore,
 } from '../../src/stores/activeWorkoutStore';
 import {
@@ -13873,6 +13875,183 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       } else {
         setItemMock.mockReset();
       }
+    }
+  });
+
+  it('keeps the detached retry timer armed for an unpromoted pendingSettledWatchStop after an unrelated detached op completes', async () => {
+    jest.useFakeTimers();
+    const revKey = watchDetachedRevChainKey(OWNER);
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const previousSetItem = setItemMock.getMockImplementation();
+    let failRevChainWrite = true;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (key === revKey && failRevChainWrite) {
+        throw new Error('storage full');
+      }
+      return previousSetItem?.(key, value);
+    });
+
+    const stopA = {
+      ownerId: OWNER,
+      sessionId: 'sess-settled-stop-a',
+      stopOpId: 'stop-a-retry-timer',
+    };
+    act(() => {
+      useActiveWorkoutStore.setState({ pendingSettledWatchStops: [stopA] });
+    });
+
+    const effortSessionB = makeSession({
+      id: 'sess-unrelated-effort-b',
+      revision: 3,
+      finished_at: '2026-12-09T09:00:00.000Z',
+    });
+    mockGetWorkout.mockResolvedValue(effortSessionB);
+    mockSetEffort.mockResolvedValue(undefined);
+    mockCheckServerConnection.mockResolvedValue(true);
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      // Let initial restore + failed stop-A promotion settle and arm the retry timer.
+      await act(async () => {
+        for (let i = 0; i < 12; i += 1) await Promise.resolve();
+      });
+      expect(getStore().pendingSettledWatchStops).toEqual([stopA]);
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalledWith(
+        'workoutStop',
+        OWNER,
+        stopA.stopOpId
+      );
+
+      // Unrelated detached effort for session B succeeds and calls removeDetachedOps.
+      await act(async () => {
+        fire('onWorkoutEffort', {
+          sessionId: effortSessionB.id,
+          rating: 7,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+      expect(mockSetEffort).toHaveBeenCalledTimes(1);
+      expect(getStore().pendingSettledWatchStops).toEqual([stopA]);
+
+      // Storage recovers: advance only the scheduled retry timer (no reconnect or new event).
+      failRevChainWrite = false;
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      });
+
+      expect(getStore().pendingSettledWatchStops).toEqual([]);
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'workoutStop',
+        OWNER,
+        stopA.stopOpId
+      );
+      const persistedRev = await AsyncStorage.getItem(revKey);
+      expect(persistedRev).toContain(`stop-settled:${stopA.stopOpId}`);
+    } finally {
+      view.unmount();
+      if (previousSetItem) {
+        setItemMock.mockImplementation(previousSetItem);
+      } else {
+        setItemMock.mockReset();
+      }
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not recreate a watch temp-set alias when a double A -> B -> A swap occurs during a guarded watch save while preserving local render key', async () => {
+    const sessionId = 'live-guarded-save-double-swap';
+    const rev12Local = makeSession({
+      id: sessionId,
+      revision: 12,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(rev12Local);
+      getStore().addSetToExercise('ex-uuid-1');
+      getStore().updateSetField('-1', { reps: 10, weight: 80 });
+      useActiveWorkoutStore.setState({ offlineBaseRevision: null });
+    });
+
+    const savedRev13WithSet301: PresetSessionResponse = {
+      ...getStore().session!,
+      revision: 13,
+      exercises: getStore().session!.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+      })),
+    };
+
+    let releaseGuardedPut!: (value: PresetSessionResponse) => void;
+    let guardedPutStarted = false;
+    mockUpdateWorkout.mockImplementationOnce(
+      () =>
+        new Promise<PresetSessionResponse>((resolve) => {
+          guardedPutStarted = true;
+          releaseGuardedPut = resolve;
+        })
+    );
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-double-swap-guard',
+          sessionId,
+          finishedAt: '2026-12-09T09:00:00.000Z',
+          expectedRevision: 12,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      const finishBtn = alertSpy.mock.calls[0][2]?.find(
+        (b) => b.text === 'Finish Workout'
+      );
+      expect(finishBtn?.onPress).toBeDefined();
+
+      act(() => {
+        finishBtn?.onPress?.();
+      });
+      await waitFor(() => {
+        expect(guardedPutStarted).toBe(true);
+      });
+
+      // Double swap A -> B -> A mid-PUT leaves exercise_id equal to 'ex-1' while advancing generation.
+      act(() => {
+        getStore().replaceExercise('ex-uuid-1', {
+          id: 'ex-replacement',
+          name: 'Incline Press',
+          category: 'strength',
+        } as Exercise);
+        getStore().replaceExercise('ex-uuid-1', {
+          id: 'ex-1',
+          name: 'Bench Press',
+          category: 'strength',
+        } as Exercise);
+      });
+
+      await act(async () => {
+        releaseGuardedPut(savedRev13WithSet301);
+        for (let i = 0; i < 12; i += 1) await Promise.resolve();
+      });
+
+      expect(getStore().session!.exercises[0]!.sets[1]!.id).toBe(301);
+      expect(getStore().adoptedTempSetIds['-1']).toBeUndefined();
+      expect(resolveLiveSetId(getStore(), '-1')).toBeNull();
+      expect(getStore().setRenderKeys['301']).toBe('-1');
+    } finally {
+      view.unmount();
+      alertSpy.mockRestore();
     }
   });
 });
