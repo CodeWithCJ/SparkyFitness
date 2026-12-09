@@ -12,12 +12,9 @@ import {
   useSheetBackdrop,
   useSheetHardwareBack,
   useSheetEdgeInsets,
+  SheetScrollBody,
 } from './ui/sheetChrome';
-import {
-  BottomSheetModal,
-  BottomSheetView,
-  BottomSheetTextInput,
-} from '@gorhom/bottom-sheet';
+import { BottomSheetModal, BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import StepperInput from './StepperInput';
 import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
@@ -165,7 +162,7 @@ const CustomWaterAmountSheet = forwardRef<
       onChange={handleChange}
       onDismiss={handleDismiss}
     >
-      <BottomSheetView className="px-6 pb-safe-or-8">
+      <SheetScrollBody className="px-6 pb-safe-or-8">
         <View className="items-center mb-5">
           <Text className="text-text-primary text-lg font-semibold text-center">
             {t('waterIntake.customAmountTitle', {
@@ -197,7 +194,7 @@ const CustomWaterAmountSheet = forwardRef<
         >
           {t('waterIntake.logAmount', { defaultValue: 'Log' })}
         </Button>
-      </BottomSheetView>
+      </SheetScrollBody>
     </BottomSheetModal>
   );
 });
