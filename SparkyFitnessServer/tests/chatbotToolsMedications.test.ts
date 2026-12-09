@@ -252,6 +252,57 @@ describe('sparky_manage_medications supplement nutrients', () => {
     expect(String(result)).toContain('2 capsule');
     expect(String(result)).not.toContain('2 mg');
   });
+
+  const medWithSchedule = (unit: { dose_unit: string | null }) => ({
+    id: MED_ID,
+    display_name: null,
+    name: 'Fish oil',
+    strength_value: null,
+    strength_unit: null,
+    dose_amount: null,
+    ...unit,
+    is_active: true,
+    is_glp1: false,
+    reason_text: null,
+    notes: null,
+    schedules: [
+      {
+        id: 'sched-1',
+        schedule_type_id: 'daily',
+        time_of_day: '08:00',
+        active: true,
+        dose_amount: 2,
+        prn_reason: null,
+      },
+    ],
+  });
+
+  it('list_schedules shows the dose in the medication unit too', async () => {
+    vi.mocked(medicationRepository.getMedicationById).mockResolvedValue(
+      medWithSchedule({ dose_unit: 'capsule' })
+    );
+    const result = await tools.sparky_manage_medications.execute!(
+      { action: 'list_schedules', medication_id: MED_ID },
+      opts
+    );
+    expect(String(result)).toContain('| 2 capsule');
+  });
+
+  it('names no unit for a schedule dose when the medication has none', async () => {
+    vi.mocked(medicationRepository.getMedicationById).mockResolvedValue(
+      medWithSchedule({ dose_unit: null })
+    );
+    for (const action of ['get_medication', 'list_schedules'] as const) {
+      const result = String(
+        await tools.sparky_manage_medications.execute!(
+          { action, medication_id: MED_ID },
+          opts
+        )
+      );
+      expect(result).toContain('| 2');
+      expect(result).not.toContain('2 mg');
+    }
+  });
 });
 
 describe('sparky_manage_medications create/update/delete + schedules', () => {

@@ -170,6 +170,15 @@ const BUILTIN_NUTRIENT_UNITS: Record<string, string> = {
   water_ml: 'mL',
 };
 
+/** A schedule dose in the medication's own unit; no unit when it has none. */
+function scheduleDose(
+  amount: number | string,
+  med: { dose_unit?: string | null; strength_unit?: string | null }
+): string {
+  const unit = med.dose_unit || med.strength_unit;
+  return unit ? `${amount} ${unit}` : String(amount);
+}
+
 /** The unit each of the person's custom nutrients was defined with. */
 async function customNutrientUnits(
   userId: string
@@ -404,7 +413,7 @@ Actions:
                   text += `\n- ${s.time_of_day || 'Any time'}`;
                   if (!s.active) text += ' (inactive)';
                   if (s.dose_amount)
-                    text += ` | ${s.dose_amount} ${med.dose_unit || med.strength_unit || 'mg'}`;
+                    text += ` | ${scheduleDose(s.dose_amount, med)}`;
                   if (s.prn_reason) text += ` | PRN: ${s.prn_reason}`;
                 }
               }
@@ -637,7 +646,8 @@ Actions:
                 (s) => {
                   let text = `**${s.time_of_day || 'Any time'}** (${s.schedule_type_id})`;
                   if (!s.active) text += ' (inactive)';
-                  if (s.dose_amount) text += ` | ${s.dose_amount}`;
+                  if (s.dose_amount)
+                    text += ` | ${scheduleDose(s.dose_amount, med)}`;
                   if (s.prn_reason) text += ` | PRN: ${s.prn_reason}`;
                   text += `\n  ID: ${s.id}`;
                   return text;
