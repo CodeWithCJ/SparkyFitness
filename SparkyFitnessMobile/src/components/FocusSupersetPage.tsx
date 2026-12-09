@@ -1,10 +1,11 @@
 import { LOG_LOCKED_OPACITY, useFocusLogLocked } from './focusLogLock';
 import React, { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import type { PresetSessionResponse } from '@workspace/shared';
 import FocusHoldPanel from './FocusHoldPanel';
+import { HeroLabel, HeroStepper, useStepperField } from './FocusSetCells';
 import FocusHoldReadyCard from './FocusHoldReadyCard';
 import Icon from './Icon';
 import SafeImage from './SafeImage';
@@ -16,12 +17,19 @@ import type {
   ActiveSetPatch,
   CompletedSetMap,
 } from '../stores/activeWorkoutStore';
-import { DEFAULT_WARMUP_PLATE_ROUNDING } from '@workspace/shared';
+import {
+  DEFAULT_WARMUP_PLATE_ROUNDING,
+  isBodyweightModality,
+} from '@workspace/shared';
 import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { withAlpha } from '../utils/colors';
 import { resolveWarmupOptions } from '../utils/warmupSettings';
 import { formatFocusWeight } from '../utils/focusView';
+import {
+  parseDecimalInput,
+  parseSignedDecimalInput,
+} from '../utils/numericInput';
 import { storedWeightInUnit, weightToKg } from '../utils/unitConversions';
 import {
   alignPreviousSets,
@@ -264,51 +272,6 @@ const SupersetStepRow = React.memo(function SupersetStepRow({
   );
 });
 
-function RoundStepper({
-  label,
-  text,
-  onDecrement,
-  onIncrement,
-}: {
-  label: string;
-  text: string;
-  onDecrement: () => void;
-  onIncrement: () => void;
-}) {
-  const [textPrimary] = useCSSVariable(['--color-text-primary']) as [string];
-  return (
-    <View className="min-w-0 flex-1 items-center gap-1">
-      <Text className="text-[12px] font-bold uppercase text-text-secondary">
-        {label}
-      </Text>
-      <View className="h-14 w-full flex-row items-center justify-between rounded-2xl bg-raised px-1.5">
-        <Pressable
-          onPress={onDecrement}
-          accessibilityRole="button"
-          accessibilityLabel={`${label} −`}
-          className="h-11 w-11 items-center justify-center rounded-full bg-surface active:opacity-70"
-        >
-          <Icon name="remove" size={20} color={textPrimary} weight="bold" />
-        </Pressable>
-        <Text
-          className="text-[26px] font-bold text-text-primary"
-          style={{ fontVariant: ['tabular-nums'] }}
-        >
-          {text}
-        </Text>
-        <Pressable
-          onPress={onIncrement}
-          accessibilityRole="button"
-          accessibilityLabel={`${label} +`}
-          className="h-11 w-11 items-center justify-center rounded-full bg-surface active:opacity-70"
-        >
-          <Icon name="add" size={20} color={textPrimary} weight="bold" />
-        </Pressable>
-      </View>
-    </View>
-  );
-}
-
 /**
  * The weight and reps steppers of one set, committing through `onCommitField`;
  * shared by the current round card and an expanded finished row.
@@ -348,61 +311,107 @@ function StepEditor({
     weightUnit
   );
   const setIndex = exercise.sets.findIndex((s) => s.id === set.id);
+  const modality = resolveSnapshotModality(exercise.exercise_snapshot);
   const showWeight = carriesWeight(exercise);
   const timed = isTimedHoldMember(exercise);
-  const seconds =
-    effectiveSetDurationSec(
-      set,
-      resolveSnapshotModality(exercise.exercise_snapshot)
-    ) ?? 0;
-  const weightKg = set.weight ?? assumed?.[setIndex]?.weight ?? null;
-  const reps = set.reps ?? assumed?.[setIndex]?.reps ?? null;
-  const weightDisplay =
-    weightKg != null ? storedWeightInUnit(weightKg, weightUnit) : 0;
-  const commitWeight = (nextDisplay: number) =>
-    onCommitField(String(set.id), {
-      weight: quantizeSetWeightKg(
-        weightToKg(Math.max(0, nextDisplay), weightUnit)
-      ),
-    });
-  const commitReps = (nextReps: number) =>
-    onCommitField(String(set.id), { reps: Math.max(0, nextReps) });
-  const commitSeconds = (next: number) =>
-    onCommitField(String(set.id), { duration: Math.max(HOLD_STEP_SEC, next) });
+  // An assisted bodyweight set carries a negative weight.
+  const bodyweight = isBodyweightModality(modality);
+  const setId = String(set.id);
+  const assumedWeightKg = assumed?.[setIndex]?.weight ?? null;
+  const weight = useStepperField({
+    value:
+      set.weight != null ? storedWeightInUnit(set.weight, weightUnit) : null,
+    assumed:
+      assumedWeightKg != null
+        ? storedWeightInUnit(assumedWeightKg, weightUnit)
+        : null,
+    step: weightStep,
+    min: bodyweight ? -Infinity : 0,
+    format: (value) => formatFocusWeight(value, weightUnit),
+    parse: bodyweight ? parseSignedDecimalInput : parseDecimalInput,
+    onCommit: (next) =>
+      onCommitField(setId, {
+        weight:
+          next === null
+            ? null
+            : quantizeSetWeightKg(weightToKg(next, weightUnit)),
+      }),
+  });
+  const reps = useStepperField({
+    value: set.reps ?? null,
+    assumed: assumed?.[setIndex]?.reps ?? null,
+    step: 1,
+    min: 0,
+    format: String,
+    parse: (text) => parseInt(text, 10),
+    onCommit: (next) => onCommitField(setId, { reps: next }),
+  });
+  const seconds = useStepperField({
+    value: effectiveSetDurationSec(set, modality) ?? null,
+    assumed: null,
+    step: HOLD_STEP_SEC,
+    min: HOLD_STEP_SEC,
+    format: String,
+    parse: (text) => parseInt(text, 10),
+    onCommit: (next) =>
+      onCommitField(setId, {
+        duration: next === null ? null : Math.max(HOLD_STEP_SEC, next),
+      }),
+  });
+  const weightLabel =
+    weightUnit === 'kg'
+      ? t('workout.kg', { defaultValue: 'kg' })
+      : t('workout.lbs', { defaultValue: 'lbs' });
+  const repsLabel = t('activeWorkout.focus.preview.reps', {
+    defaultValue: 'Reps',
+  });
+  const secondsLabel = t('activeWorkout.focus.superset.seconds', {
+    defaultValue: 'Sec',
+  });
   return (
     <View className="flex-row gap-3">
       {showWeight && (
-        <RoundStepper
-          label={
-            weightUnit === 'kg'
-              ? t('workout.kg', { defaultValue: 'kg' })
-              : t('workout.lbs', { defaultValue: 'lbs' })
-          }
-          text={formatFocusWeight(weightDisplay, weightUnit)}
-          onDecrement={() => commitWeight(weightDisplay - weightStep)}
-          onIncrement={() => commitWeight(weightDisplay + weightStep)}
-        />
+        <View className="min-w-0 flex-1 gap-1">
+          <HeroLabel>{weightLabel}</HeroLabel>
+          <HeroStepper
+            {...weight.inputProps}
+            keyboardType={
+              !bodyweight
+                ? 'decimal-pad'
+                : Platform.OS === 'ios'
+                  ? 'numbers-and-punctuation'
+                  : 'numeric'
+            }
+            accessibilityLabel={weightLabel}
+            decrementLabel={`${weightLabel} −`}
+            incrementLabel={`${weightLabel} +`}
+          />
+        </View>
       )}
       {timed ? (
         !omitDuration && (
-          <RoundStepper
-            label={t('activeWorkout.focus.superset.seconds', {
-              defaultValue: 'Sec',
-            })}
-            text={String(seconds)}
-            onDecrement={() => commitSeconds(seconds - HOLD_STEP_SEC)}
-            onIncrement={() => commitSeconds(seconds + HOLD_STEP_SEC)}
-          />
+          <View className="min-w-0 flex-1 gap-1">
+            <HeroLabel>{secondsLabel}</HeroLabel>
+            <HeroStepper
+              {...seconds.inputProps}
+              keyboardType="number-pad"
+              accessibilityLabel={secondsLabel}
+              decrementLabel={`${secondsLabel} −`}
+              incrementLabel={`${secondsLabel} +`}
+            />
+          </View>
         )
       ) : (
-        <RoundStepper
-          label={t('activeWorkout.focus.preview.reps', {
-            defaultValue: 'Reps',
-          })}
-          text={String(reps ?? 0)}
-          onDecrement={() => commitReps((reps ?? 0) - 1)}
-          onIncrement={() => commitReps((reps ?? 0) + 1)}
-        />
+        <View className="min-w-0 flex-1 gap-1">
+          <HeroLabel>{repsLabel}</HeroLabel>
+          <HeroStepper
+            {...reps.inputProps}
+            keyboardType="number-pad"
+            accessibilityLabel={repsLabel}
+            decrementLabel={`${repsLabel} −`}
+            incrementLabel={`${repsLabel} +`}
+          />
+        </View>
       )}
     </View>
   );

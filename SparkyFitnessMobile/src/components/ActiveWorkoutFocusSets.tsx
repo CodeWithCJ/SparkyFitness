@@ -5,7 +5,6 @@ import React, {
   useEffect,
   useMemo,
   useRef,
-  useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -36,7 +35,12 @@ import ActiveWorkoutSetRow, {
 import BodyweightBanner from './BodyweightBanner';
 import CardioEffortForm from './CardioEffortForm';
 import Icon from './Icon';
-import { HeroLabel, HeroStepper, TableCellInput } from './FocusSetCells';
+import {
+  HeroLabel,
+  HeroStepper,
+  TableCellInput,
+  useStepperField,
+} from './FocusSetCells';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import {
   SetSwipeDeleteAction,
@@ -132,25 +136,6 @@ interface Props {
   ) => void;
 }
 
-interface StepperFieldOptions {
-  /** Committed value in display units; null when empty. */
-  value: number | null;
-  /** Assumed value in display units, shown grey and stepped from while empty. */
-  assumed: number | null;
-  step: number;
-  min: number;
-  /** Upper bound for +/- (RPE and RIR stop at 10). */
-  max?: number;
-  format: (value: number) => string;
-  parse: (text: string) => number;
-  onCommit: (value: number | null) => void;
-  /**
-   * Flushes the draft when this changes (besides on unmount), while the commit
-   * closure still targets what the draft was typed for.
-   */
-  commitKey?: string;
-}
-
 /** Previous cell width weight (the kg and reps cells weigh 82 and 68). */
 const PREV_FLEX = 74;
 
@@ -166,75 +151,6 @@ function prevFontSize(text: string): number {
   if (text.length <= 7) return 15;
   if (text.length <= 9) return 14;
   return 12.5;
-}
-
-/**
- * Typing-friendly state for one stepper cell: keystrokes stay in a local draft
- * and commit on blur, unmount (a blur on an unmounting input is never
- * delivered), or flush; +/- commit immediately from the visible value
- * (typed, committed, or assumed).
- */
-function useStepperField({
-  value,
-  assumed,
-  step,
-  min,
-  max = Infinity,
-  format,
-  parse,
-  onCommit,
-  commitKey,
-}: StepperFieldOptions) {
-  const [draft, setDraft] = useState<string | null>(null);
-
-  const flush = useCallback(() => {
-    if (draft === null) return;
-    setDraft(null);
-    const parsed = parse(draft);
-    const next = Number.isNaN(parsed) ? null : parsed;
-    const unchanged =
-      next === null || value === null
-        ? next === value
-        : format(next) === format(value);
-    if (!unchanged) onCommit(next);
-  }, [draft, parse, value, format, onCommit]);
-
-  // Navigating away unmounts the row with the keyboard still up; commit what
-  // was typed. Synced in an effect so no ref is written during render.
-  const latestFlushRef = useRef(flush);
-  useEffect(() => {
-    latestFlushRef.current = flush;
-  });
-  // Runs the previous render's flush when `commitKey` changes too, so a draft
-  // typed for RPE is never routed to RIR after a metric switch.
-  useEffect(() => () => latestFlushRef.current(), [commitKey]);
-
-  const adjust = (direction: 1 | -1) => {
-    const typed = draft === null ? NaN : parse(draft);
-    const base = Number.isNaN(typed) ? (value ?? assumed ?? 0) : typed;
-    setDraft(null);
-    // Round to cents so 0.1 + 0.2 style float residue never reaches the store.
-    onCommit(
-      Math.min(
-        max,
-        Math.max(min, Math.round((base + direction * step) * 100) / 100)
-      )
-    );
-  };
-
-  return {
-    flush,
-    /** Drops the typed draft, e.g. when a fill has just committed the field. */
-    reset: () => setDraft(null),
-    inputProps: {
-      value: draft ?? (value != null ? format(value) : ''),
-      onChangeText: setDraft,
-      onBlur: flush,
-      onIncrement: () => adjust(1),
-      onDecrement: () => adjust(-1),
-      placeholder: assumed != null ? format(assumed) : '–',
-    },
-  };
 }
 
 interface FocusSetRowProps {

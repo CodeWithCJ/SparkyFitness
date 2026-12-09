@@ -635,6 +635,27 @@ describe('ActiveWorkoutFocusView', () => {
       expect(handlers.onCompleteSet).toHaveBeenCalledWith('a-0');
     });
 
+    it('lets the round card weight and reps be typed in', () => {
+      render(
+        viewElement(
+          'a',
+          { supersetBorders: borders, activeSetId: 'a-0' },
+          superset
+        )
+      );
+      const card = screen.getByTestId('focus-superset-round-card');
+      const weightInput = within(card).getByLabelText('kg');
+      fireEvent.changeText(weightInput, '42.5');
+      fireEvent(weightInput, 'blur');
+      expect(handlers.onCommitField).toHaveBeenCalledWith('a-0', {
+        weight: 42.5,
+      });
+      const repsInput = within(card).getByLabelText('Reps');
+      fireEvent.changeText(repsInput, '12');
+      fireEvent(repsInput, 'blur');
+      expect(handlers.onCommitField).toHaveBeenCalledWith('a-0', { reps: 12 });
+    });
+
     it('shows the page from either member, with no open-alone buttons', () => {
       render(
         viewElement(
