@@ -23,10 +23,12 @@ import { flushActiveWorkoutBeforeClear } from '../../src/hooks/useActiveWorkoutA
 import { getActiveServerConfig } from '../../src/services/storage';
 import {
   plateInventoryQueryKey,
+  preferencesQueryKey,
   serverConnectionQueryKey,
 } from '../../src/hooks/queryKeys';
 import { queryClient as appQueryClient } from '../../src/hooks/queryClient';
 import { fetchPlateInventory } from '../../src/services/api/plateInventoryApi';
+import { fetchPreferences } from '../../src/services/api/preferencesApi';
 import { defaultWorkoutName } from '../../src/hooks/useWorkoutForm';
 import { getTodayDate } from '../../src/utils/dateUtils';
 import { buildSingleExerciseStartPayload } from '../../src/utils/workoutSession';
@@ -48,6 +50,11 @@ jest.mock('../../src/services/api/exerciseApi', () => ({
 
 jest.mock('../../src/services/api/plateInventoryApi', () => ({
   fetchPlateInventory: jest.fn(async () => ({ inventory: null })),
+}));
+
+jest.mock('../../src/services/api/preferencesApi', () => ({
+  ...jest.requireActual('../../src/services/api/preferencesApi'),
+  fetchPreferences: jest.fn(async () => ({ default_weight_unit: 'kg' })),
 }));
 
 jest.mock('../../src/hooks/invalidateExerciseCache', () => ({
@@ -186,6 +193,7 @@ describe('useStartLiveWorkout', () => {
     __resetLiveWorkoutStartForTests();
     // The start reads the plate inventory through the app's query client.
     appQueryClient.removeQueries({ queryKey: plateInventoryQueryKey });
+    appQueryClient.removeQueries({ queryKey: preferencesQueryKey });
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     mockCreateWorkout.mockResolvedValue(makeSession());
   });
@@ -526,6 +534,54 @@ describe('useStartLiveWorkout', () => {
     expect(
       useActiveWorkoutStore.getState().exerciseConfigs['ex-uuid-1']
     ).toMatchObject({ warmup_bar_kg: 15 });
+  });
+
+  it('fixes the warm-up step in pounds on a cold cache (#3835)', async () => {
+    // Nothing cached yet (a start from the watch before any screen loaded
+    // preferences): the start reads the account's unit before it builds the
+    // configs, so a lifter in pounds gets the 5 lb step and the 45 lb bar,
+    // not the kg step of 2.5.
+    jest
+      .mocked(fetchPreferences)
+      .mockResolvedValueOnce({ default_weight_unit: 'lbs' } as never);
+    const session = makeSession();
+    session.exercises[0]!.exercise_snapshot = {
+      ...session.exercises[0]!.exercise_snapshot!,
+      equipment: ['Barbell'],
+    } as never;
+    mockCreateWorkout.mockResolvedValueOnce(session);
+    const { result } = setup();
+
+    await act(async () => {
+      await result.current.startLiveWorkout({
+        exercises: EXERCISES,
+        exerciseConfigs: [{}],
+      });
+    });
+
+    expect(fetchPreferences).toHaveBeenCalledTimes(1);
+    const config =
+      useActiveWorkoutStore.getState().exerciseConfigs['ex-uuid-1'];
+    expect(config?.warmup_increment).toBe(5);
+    expect(config?.warmup_bar_kg).toBeCloseTo(45 * 0.45359237, 4);
+  });
+
+  it('keeps the kg step when preferences cannot be read at a start', async () => {
+    jest
+      .mocked(fetchPreferences)
+      .mockRejectedValueOnce(new Error('offline, nothing saved'));
+    const { result } = setup();
+
+    await act(async () => {
+      await result.current.startLiveWorkout({
+        exercises: EXERCISES,
+        exerciseConfigs: [{}],
+      });
+    });
+
+    expect(
+      useActiveWorkoutStore.getState().exerciseConfigs['ex-uuid-1']
+    ).toMatchObject({ warmup_increment: 2.5 });
   });
 
   it('defaults the name to the dated workout name when omitted', async () => {

@@ -15,6 +15,7 @@ import type {
 } from '@workspace/shared';
 import { createWorkout } from '../services/api/exerciseApi';
 import { fetchPlateInventory } from '../services/api/plateInventoryApi';
+import { fetchPreferences } from '../services/api/preferencesApi';
 import { ApiError } from '../services/api/errors';
 import { invalidateExerciseCache } from './invalidateExerciseCache';
 import { isServerKnownUnreachable } from '../offline/connection';
@@ -152,15 +153,44 @@ async function loadPlateInventoryForStart() {
   }
 }
 
-/** The account's weight unit from the cached preferences (kg until known). */
-function cachedWeightUnit(): 'kg' | 'lbs' {
-  const preferences = queryClient.getQueryData<{
-    default_weight_unit?: string;
-  }>(preferencesQueryKey);
+/** The display unit for an account's `default_weight_unit` (kg until known). */
+function weightUnitOf(
+  preferences: { default_weight_unit?: string | null } | null | undefined
+): 'kg' | 'lbs' {
   return preferences?.default_weight_unit === 'lbs' ||
     preferences?.default_weight_unit === 'st_lbs'
     ? 'lbs'
     : 'kg';
+}
+
+/** The account's weight unit from the cached preferences (kg until known). */
+function cachedWeightUnit(): 'kg' | 'lbs' {
+  return weightUnitOf(
+    queryClient.getQueryData<{ default_weight_unit?: string }>(
+      preferencesQueryKey
+    )
+  );
+}
+
+/**
+ * The account's weight unit for a live start, read when the cache has none
+ * yet (as `loadPlateInventoryForStart` reads the inventory). Each exercise's
+ * warm-up step is fixed into its live config at start in this unit, so a
+ * start before any screen has loaded preferences (from the watch, say) must
+ * not take the kg step for a lifter who uses pounds. `fetchPreferences` falls
+ * back to the phone's offline copy; kg when they cannot be read at all.
+ */
+async function loadWeightUnitForStart(): Promise<'kg' | 'lbs'> {
+  try {
+    return weightUnitOf(
+      await queryClient.ensureQueryData({
+        queryKey: preferencesQueryKey,
+        queryFn: fetchPreferences,
+      })
+    );
+  } catch {
+    return cachedWeightUnit();
+  }
 }
 
 /**
@@ -172,10 +202,10 @@ function cachedWeightUnit(): 'kg' | 'lbs' {
 function withWarmupScaling(
   configs: LiveExerciseConfig[] | undefined,
   session: PresetSessionResponse,
-  stored: GetPlateInventoryResponse['inventory']
+  stored: GetPlateInventoryResponse['inventory'],
+  unit: 'kg' | 'lbs'
 ): LiveExerciseConfig[] | undefined {
   if (configs == null) return configs;
-  const unit = cachedWeightUnit();
   const inventory = inventoryConfigFrom(stored, unit);
   const preferences = useAppPreferencesStore.getState();
   return configs.map((config, index) => {
@@ -407,8 +437,9 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
       liveWorkoutStartInFlight = true;
       setIsStarting(true);
       // Read alongside the create, and awaited before the live configs are
-      // built from it (warm-up bar floor, #3835).
+      // built from them (warm-up bar floor and step, #3835).
       const plateInventoryLoad = loadPlateInventoryForStart();
+      const weightUnitLoad = loadWeightUnitForStart();
 
       const entryDate = getTodayDate();
       try {
@@ -554,6 +585,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
           });
         }
         const storedPlates = await plateInventoryLoad;
+        const startWeightUnit = await weightUnitLoad;
         // Chained so the exact-alarm prompt never stacks on top of the OS
         // notification-permission dialog.
         void ensureNotificationPermission().then(() =>
@@ -566,7 +598,8 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
           exerciseConfigs: withWarmupScaling(
             exerciseConfigs,
             session,
-            storedPlates
+            storedPlates,
+            startWeightUnit
           ),
           sourcePresetId,
           sourceServerConfigId,
