@@ -3,7 +3,7 @@ import {
   useLiveWorkoutEnergyStore,
 } from '../../src/stores/liveHeartRateStore';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
-import { AppState, type AppStateStatus } from 'react-native';
+import { Alert, AppState, type AppStateStatus } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import type { PresetSessionResponse } from '@workspace/shared';
@@ -8117,6 +8117,1891 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     } finally {
       failRevChainWrites = false;
       setItemMock.mockImplementation(origSetItemImpl);
+    }
+  });
+
+  it('keeps the retry timer alive for a pending live set save when detached work for another workout drains', async () => {
+    const liveSessionId = 'live-timer-keep-session';
+    const otherSessionId = 'detached-other-drain-session';
+    const liveSession = makeSession({
+      id: liveSessionId,
+      revision: 3,
+      finished_at: null,
+    });
+    const otherSession = makeSession({
+      id: otherSessionId,
+      revision: 2,
+      finished_at: null,
+    });
+    const savedLiveAfterUndo = {
+      ...liveSession,
+      revision: 4,
+      exercises: [
+        {
+          ...liveSession.exercises[0],
+          sets: [
+            {
+              ...liveSession.exercises[0].sets[0],
+              completed_at: null,
+            },
+          ],
+        },
+      ],
+    };
+
+    act(() => {
+      getStore().startWorkout(liveSession);
+      getStore().completeSet('101', '2026-12-08T20:10:00.000Z');
+    });
+
+    mockGetWorkout.mockResolvedValue(otherSession);
+    let failLiveOnce = true;
+    mockUpdateWorkout.mockImplementation(async (id: string) => {
+      if (id === liveSessionId) {
+        if (failLiveOnce) {
+          failLiveOnce = false;
+          throw new Error('temporary live save failure');
+        }
+        return savedLiveAfterUndo;
+      }
+      return { ...otherSession, revision: 3 };
+    });
+
+    jest.useFakeTimers();
+    try {
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      // Live undo save fails -> schedules detached retry timer.
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'live-timer-u1',
+          sessionId: liveSessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalledWith(
+        'setUncompleted',
+        OWNER,
+        'live-timer-u1'
+      );
+
+      // Detached op for another workout completes and empties pendingDetachedOpsRef.
+      // removeDetachedOps must NOT clear the retry timer while live save is pending.
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'other-detached-c1',
+          sessionId: otherSessionId,
+          setId: '101',
+          weightKg: 70,
+          reps: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      // Advancing the backoff timer must retry and commit the live undo + ack native.
+      await act(async () => {
+        jest.advanceTimersByTime(6_000);
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'setUncompleted',
+        OWNER,
+        'live-timer-u1'
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('preserves and surfaces a recoverable conflict for confirmed detached finish mismatch and re-enqueues bound to latest revision', async () => {
+    const sessionId = 'detached-recoverable-stop-conflict';
+    const conflictsKey = `sparky.watchDetachedStopConflicts.${OWNER}`;
+    const opsKey = `sparky.watchDetachedWorkoutOps.${OWNER}`;
+    const rev12Session = makeSession({
+      id: sessionId,
+      name: 'Upper Body',
+      revision: 12,
+      finished_at: null,
+    });
+    rev12Session.exercises[0].sets[0].completed_at = '2026-12-08T20:12:00.000Z';
+
+    mockGetWorkout.mockResolvedValue(rev12Session);
+    mockUpdateWorkout.mockResolvedValue({
+      ...rev12Session,
+      revision: 13,
+      finished_at: '2026-12-08T20:15:00.000Z',
+    });
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const origSetItemImpl = setItemMock.getMockImplementation();
+    let failConflictSaveOnce = true;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (failConflictSaveOnce && key === conflictsKey) {
+        failConflictSaveOnce = false;
+        throw new Error('conflict storage full');
+      }
+      return origSetItemImpl?.(key, value);
+    });
+
+    try {
+      const { rerender } = renderHook(
+        ({ connected }: { connected: boolean }) =>
+          useWatchWorkoutBridge(true, connected),
+        { initialProps: { connected: false } }
+      );
+
+      // First attempt fails conflict storage -> stop stays queued and native unacked.
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'confirmed-stop-cid-11',
+          sessionId,
+          finishedAt: '2026-12-08T20:15:00.000Z',
+          expectedRevision: 11,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(async () => {
+        expect(failConflictSaveOnce).toBe(false);
+        expect(await AsyncStorage.getItem(opsKey)).toContain(
+          'confirmed-stop-cid-11'
+        );
+      });
+      expect(await AsyncStorage.getItem(conflictsKey)).toBeNull();
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(alertSpy).not.toHaveBeenCalled();
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+
+      // Storage recovers on reconnect -> conflict persists, queued stop clears,
+      // native event is acknowledged only after durable conflict persistence,
+      // and Alert.alert surfaces the latest revision (12) with Finish Workout.
+      rerender({ connected: true });
+      await waitFor(async () => {
+        expect(await AsyncStorage.getItem(conflictsKey)).toContain(
+          '"latestServerRevision":12'
+        );
+        expect(await AsyncStorage.getItem(opsKey)).toBeNull();
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'workoutStop',
+          OWNER,
+          'confirmed-stop-cid-11'
+        );
+      });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+      const alertButtons = alertSpy.mock.calls[0][2] ?? [];
+      const finishBtn = alertButtons.find((b) => b.text === 'Finish Workout');
+      expect(finishBtn).toBeDefined();
+
+      // Tapping Finish Workout re-enqueues strictly bound to revision 12 and finishes.
+      await act(async () => {
+        finishBtn?.onPress?.();
+      });
+
+      await waitFor(async () => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(await AsyncStorage.getItem(conflictsKey)).toBeNull();
+      });
+      expect(mockUpdateWorkout.mock.calls[0][1]).toEqual({
+        finished_at: '2026-12-08T20:15:00.000Z',
+        revision: 12,
+      });
+    } finally {
+      alertSpy.mockRestore();
+      setItemMock.mockImplementation(origSetItemImpl);
+    }
+  });
+
+  it('reconciles uncertain undo replays against receipts and revisions before mutating a live workout', async () => {
+    const sessionId = 'live-uncertain-undo-reconcile';
+    const rev7WithReceipt = makeSession({
+      id: sessionId,
+      revision: 7,
+      finished_at: null,
+    });
+    rev7WithReceipt.activity_details = [
+      {
+        id: 'rcpt-1',
+        provider_name: 'SparkyWearOS',
+        detail_type: 'watch_sync_receipt_raw_data',
+        detail_data: {
+          receipts: [
+            {
+              client_id: 'live-receipt-undo-5',
+              set_id: '101',
+              action: 'uncomplete',
+              base_revision: 5,
+            },
+          ],
+        },
+      },
+    ];
+
+    // Case 1: local live session already carries receipt at base_revision 5 ->
+    // suppress replay without clearing the newer phone completion.
+    act(() => {
+      getStore().startWorkout(rev7WithReceipt);
+      getStore().completeSet('101', '2026-12-08T20:20:00.000Z');
+    });
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+
+    await act(async () => {
+      fire('onSetUncompleted', {
+        clientId: 'live-receipt-undo-5',
+        sessionId,
+        setId: '101',
+        replay: true,
+        putBaseRevision: 5,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'setUncompleted',
+        OWNER,
+        'live-receipt-undo-5'
+      );
+    });
+    expect(getStore().completedSetIds['101']).toBeDefined();
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+    // Case 2: local live session is at rev 5, but server moved to rev 6 ->
+    // suppress uncertain replay without clearing the newer completion.
+    const rev5Local = makeSession({
+      id: sessionId,
+      revision: 5,
+      finished_at: null,
+    });
+    const rev6Server = makeSession({
+      id: sessionId,
+      revision: 6,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(rev5Local);
+      getStore().completeSet('101', '2026-12-08T20:21:00.000Z');
+    });
+    mockGetWorkout.mockResolvedValueOnce(rev6Server);
+
+    await act(async () => {
+      fire('onSetUncompleted', {
+        clientId: 'live-moved-rev-undo-5',
+        sessionId,
+        setId: '101',
+        replay: true,
+        putBaseRevision: 5,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'setUncompleted',
+        OWNER,
+        'live-moved-rev-undo-5'
+      );
+    });
+    expect(getStore().completedSetIds['101']).toBeDefined();
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+    // Case 3: server is still at putBaseRevision 5 with no receipt -> undo did
+    // NOT commit yet, so it applies to the live workout and saves normally.
+    mockGetWorkout.mockResolvedValueOnce(rev5Local);
+    mockUpdateWorkout.mockResolvedValueOnce({
+      ...rev5Local,
+      revision: 6,
+      exercises: [
+        {
+          ...rev5Local.exercises[0],
+          sets: [{ ...rev5Local.exercises[0].sets[0], completed_at: null }],
+        },
+      ],
+    });
+
+    await act(async () => {
+      fire('onSetUncompleted', {
+        clientId: 'live-uncommitted-undo-5',
+        sessionId,
+        setId: '101',
+        replay: true,
+        putBaseRevision: 5,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'setUncompleted',
+        OWNER,
+        'live-uncommitted-undo-5'
+      );
+    });
+    expect(getStore().completedSetIds['101']).toBeUndefined();
+    view.unmount();
+  });
+
+  it('enforces reviewed expectedRevision on live conflictRetryConfirmed stops and never adopts a newer revision after 409', async () => {
+    const sessionId = 'live-confirmed-stop-rev-guard';
+    const conflictsKey = `sparky.watchDetachedStopConflicts.${OWNER}`;
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+
+    try {
+      // Case 1: phone resumed live workout at rev 12 while retry reviewed rev 11 ->
+      // must NOT finish or clear live store; records recoverable conflict instead.
+      const rev12Live = makeSession({
+        id: sessionId,
+        name: 'Leg Day',
+        revision: 12,
+        finished_at: null,
+      });
+      act(() => {
+        getStore().startWorkout(rev12Live);
+      });
+
+      const view = renderHook(() => useWatchWorkoutBridge(true, true));
+
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'live-confirmed-mismatch-11',
+          sessionId,
+          finishedAt: '2026-12-08T20:25:00.000Z',
+          expectedRevision: 11,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(async () => {
+        expect(await AsyncStorage.getItem(conflictsKey)).toContain(
+          '"latestServerRevision":12'
+        );
+      });
+      expect(getStore().sessionId).toBe(sessionId);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+
+      // Dismiss alert so Case 2 starts clean.
+      const dismissBtn = (alertSpy.mock.calls[0][2] ?? []).find(
+        (b) => b.text === 'Dismiss'
+      );
+      await act(async () => {
+        dismissBtn?.onPress?.();
+      });
+      await waitFor(async () => {
+        expect(await AsyncStorage.getItem(conflictsKey)).toBeNull();
+      });
+
+      // Case 2: unchanged live session at rev 11 gets 409 on stamp because
+      // server moved to rev 12 -> must NOT adopt rev 12; records conflict.
+      const rev11Live = makeSession({
+        id: sessionId,
+        name: 'Leg Day',
+        revision: 11,
+        finished_at: null,
+      });
+      act(() => {
+        getStore().startWorkout(rev11Live);
+      });
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Conflict', 409));
+      mockGetWorkout.mockResolvedValueOnce(rev12Live);
+
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'live-confirmed-409-11',
+          sessionId,
+          finishedAt: '2026-12-08T20:26:00.000Z',
+          expectedRevision: 11,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(async () => {
+        expect(await AsyncStorage.getItem(conflictsKey)).toContain(
+          '"latestServerRevision":12'
+        );
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(getStore().sessionId).toBe(sessionId);
+
+      // Case 3: unchanged live session at rev 11 with server at rev 11 finishes normally.
+      mockUpdateWorkout.mockResolvedValueOnce({
+        ...rev11Live,
+        revision: 12,
+        finished_at: '2026-12-08T20:27:00.000Z',
+      });
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'live-confirmed-ok-11',
+          sessionId,
+          finishedAt: '2026-12-08T20:27:00.000Z',
+          expectedRevision: 11,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(getStore().sessionId).toBeNull();
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'workoutStop',
+          OWNER,
+          'live-confirmed-ok-11'
+        );
+      });
+      view.unmount();
+    } finally {
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('retries retryable allowDetachedSync live stops on reconnect and skips if a different workout run started', async () => {
+    const sessionId = 'live-stop-auto-retry';
+    const liveSession = makeSession({
+      id: sessionId,
+      revision: 3,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(liveSession);
+      getStore().completeSet('101', '2026-12-08T20:30:00.000Z');
+    });
+
+    mockCheckServerConnection.mockResolvedValue(true);
+    mockUpdateWorkout
+      .mockRejectedValueOnce(new Error('transient save failure'))
+      .mockResolvedValueOnce({ ...liveSession, revision: 4 })
+      .mockResolvedValueOnce({
+        ...liveSession,
+        revision: 5,
+        finished_at: '2026-12-08T20:31:00.000Z',
+      });
+
+    const view = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected),
+      { initialProps: { connected: false } }
+    );
+
+    await act(async () => {
+      fire('onWorkoutStop', {
+        clientId: 'live-auto-retry-stop-1',
+        sessionId,
+        finishedAt: '2026-12-08T20:31:00.000Z',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(getStore().sessionId).toBe(sessionId);
+    expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+
+    // Reconnect retries automatically without re-firing onWorkoutStop.
+    view.rerender({ connected: true });
+    await waitFor(() => {
+      expect(getStore().sessionId).toBeNull();
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'workoutStop',
+        OWNER,
+        'live-auto-retry-stop-1'
+      );
+    });
+
+    // Case 2: if a different workout run replaces the session before retry,
+    // reconnect must NOT finish the newer run.
+    const secondRunSessionId = 'live-stop-replaced-run';
+    const firstRun = makeSession({
+      id: secondRunSessionId,
+      revision: 2,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(firstRun);
+      getStore().completeSet('101', '2026-12-08T20:32:00.000Z');
+    });
+    mockUpdateWorkout.mockClear();
+    mockAckDetachedWorkoutEvent.mockClear();
+    mockUpdateWorkout.mockRejectedValueOnce(new Error('transient fail run 1'));
+
+    view.rerender({ connected: false });
+    await act(async () => {
+      fire('onWorkoutStop', {
+        clientId: 'live-stop-run-1',
+        sessionId: secondRunSessionId,
+        finishedAt: '2026-12-08T20:33:00.000Z',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+
+    // Replace with a brand-new run of the same sessionId (different startedAt).
+    act(() => {
+      getStore().clearWorkout();
+      getStore().startWorkout({ ...firstRun, revision: 3 });
+      useActiveWorkoutStore.setState({ startedAt: Date.now() + 60_000 });
+    });
+    mockUpdateWorkout.mockClear();
+    view.rerender({ connected: true });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(getStore().sessionId).toBe(secondRunSessionId);
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('pins a newly saved live settlement before pruning so 128 older pinned acks cannot drop it', async () => {
+    const sessionId = 'live-pin-128-cap';
+    const revChainKey = `sparky.watchDetachedRevChain.${OWNER}`;
+    const serverOpen = makeSession({
+      id: sessionId,
+      revision: 2,
+      finished_at: null,
+    });
+    serverOpen.exercises[0].sets[0].completed_at = null;
+    mockGetWorkout.mockResolvedValue(serverOpen);
+
+    // Seed 128 older settled IDs pinned by failing native acks on this session.
+    const olderIds = Array.from({ length: 128 }, (_, i) => `old-pinned-u-${i}`);
+    await AsyncStorage.setItem(
+      revChainKey,
+      JSON.stringify([
+        [sessionId, { provenSteps: [1], settledOpIds: olderIds }],
+      ])
+    );
+    mockAckDetachedWorkoutEvent.mockRejectedValue(
+      new Error('native ack temporarily failing')
+    );
+
+    try {
+      const view = renderHook(() => useWatchWorkoutBridge(true, true));
+
+      // Redeliver all 128 older settled undos so every one is pinned in
+      // pendingNativeAcksRef (all 128 acks fail).
+      await act(async () => {
+        for (const id of olderIds) {
+          fire('onSetUncompleted', {
+            clientId: id,
+            sessionId,
+            setId: '101',
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          });
+        }
+      });
+      await waitFor(() => {
+        expect(
+          mockAckDetachedWorkoutEvent.mock.calls.length
+        ).toBeGreaterThanOrEqual(128);
+      });
+
+      // Now open the workout live, complete set 101, and save a 129th live undo
+      // whose native ack also fails: it must be pinned BEFORE recordSettledOpIds
+      // prunes so its ID survives in watchDetachedRevChain.
+      act(() => {
+        getStore().startWorkout(
+          makeSession({ id: sessionId, revision: 3, finished_at: null })
+        );
+        getStore().completeSet('101', '2026-12-08T20:40:00.000Z');
+      });
+      mockUpdateWorkout.mockResolvedValueOnce({
+        ...serverOpen,
+        revision: 4,
+      });
+
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'live-129th-undo',
+          sessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(async () => {
+        expect(await AsyncStorage.getItem(revChainKey)).toContain(
+          'live-129th-undo'
+        );
+      });
+
+      // Restart with user re-completing set 101: redelivered 129th undo must
+      // still be suppressed by its persisted settlement record.
+      view.unmount();
+      mockUpdateWorkout.mockClear();
+      mockAckDetachedWorkoutEvent.mockReset();
+      mockAckDetachedWorkoutEvent.mockResolvedValue(undefined);
+      act(() => {
+        getStore().completeSet('101', '2026-12-08T20:41:00.000Z');
+      });
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'live-129th-undo',
+          sessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'setUncompleted',
+          OWNER,
+          'live-129th-undo'
+        );
+      });
+      expect(getStore().completedSetIds['101']).toBeDefined();
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    } finally {
+      mockAckDetachedWorkoutEvent.mockReset();
+      mockAckDetachedWorkoutEvent.mockResolvedValue(undefined);
+    }
+  });
+
+  it('allows guarded live finish at reviewed server revision when live cache is stale and preserves fetched revision when local revision is missing', async () => {
+    const sessionId = 'live-stale-cache-reviewed-rev';
+    const conflictsKey = `sparky.watchDetachedStopConflicts.${OWNER}`;
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+
+    try {
+      // Live store stays at rev 11 while server moved to rev 12.
+      const rev11Local = makeSession({
+        id: sessionId,
+        name: 'Push Day',
+        revision: 11,
+        finished_at: null,
+      });
+      const rev12Server = makeSession({
+        id: sessionId,
+        name: 'Push Day',
+        revision: 12,
+        finished_at: null,
+      });
+      act(() => {
+        getStore().startWorkout(rev11Local);
+      });
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Conflict', 409));
+      mockGetWorkout.mockResolvedValueOnce(rev12Server);
+
+      const view = renderHook(() => useWatchWorkoutBridge(true, true));
+
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'live-stale-11',
+          sessionId,
+          finishedAt: '2026-12-08T21:00:00.000Z',
+          expectedRevision: 11,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(await AsyncStorage.getItem(conflictsKey)).toContain(
+        '"latestServerRevision":12'
+      );
+      // Live store still caches rev 11.
+      expect(getStore().session?.revision).toBe(11);
+
+      // Tapping Finish Workout sends reviewed rev 12: pre-check verifies server
+      // is still at rev 12 and stamps guarded finish with revision 12 instead
+      // of looping back to rev 11.
+      mockGetWorkout.mockResolvedValueOnce(rev12Server);
+      mockUpdateWorkout.mockResolvedValueOnce({
+        ...rev12Server,
+        revision: 13,
+        finished_at: '2026-12-08T21:00:00.000Z',
+      });
+      const finishBtn = (alertSpy.mock.calls[0][2] ?? []).find(
+        (b) => b.text === 'Finish Workout'
+      );
+      expect(finishBtn).toBeDefined();
+
+      await act(async () => {
+        finishBtn?.onPress?.();
+      });
+
+      await waitFor(async () => {
+        expect(getStore().sessionId).toBeNull();
+        expect(await AsyncStorage.getItem(conflictsKey)).toBeNull();
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(mockUpdateWorkout.mock.calls[1][1]).toMatchObject({
+        revision: 12,
+      });
+
+      // Case 2: missing local revision must preserve the fetched server
+      // snapshot's revision (12) rather than replacing it with the revisionless
+      // live snapshot.
+      const missingRevLocal = makeSession({
+        id: 'live-missing-rev-session',
+        name: 'Pull Day',
+        finished_at: null,
+      });
+      delete missingRevLocal.revision;
+      const rev12Fetched = makeSession({
+        id: 'live-missing-rev-session',
+        name: 'Pull Day',
+        revision: 12,
+        finished_at: null,
+      });
+      act(() => {
+        getStore().startWorkout(missingRevLocal);
+      });
+      mockGetWorkout.mockResolvedValueOnce(rev12Fetched);
+      mockUpdateWorkout.mockClear();
+
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'live-missing-rev-stop',
+          sessionId: 'live-missing-rev-session',
+          finishedAt: '2026-12-08T21:05:00.000Z',
+          expectedRevision: 11,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(async () => {
+        expect(await AsyncStorage.getItem(conflictsKey)).toContain(
+          '"latestServerRevision":12'
+        );
+      });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      view.unmount();
+    } finally {
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('withholds finish and records conflict when a numbered confirmed stop receives a session without revision', async () => {
+    const sessionId = 'detached-numbered-missing-rev';
+    const conflictsKey = `sparky.watchDetachedStopConflicts.${OWNER}`;
+    const revisionlessServer = makeSession({
+      id: sessionId,
+      name: 'Mobility',
+      finished_at: null,
+    });
+    delete revisionlessServer.revision;
+    mockGetWorkout.mockResolvedValue(revisionlessServer);
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    try {
+      const view = renderHook(() => useWatchWorkoutBridge(true, true));
+
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'numbered-stop-missing-server-rev',
+          sessionId,
+          finishedAt: '2026-12-08T21:10:00.000Z',
+          expectedRevision: 12,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(async () => {
+        expect(await AsyncStorage.getItem(conflictsKey)).toContain(
+          '"latestServerRevision":null'
+        );
+      });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+      view.unmount();
+    } finally {
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('does not save, stamp, or clear a replacement run started while flushHeartRate is awaited during live retry', async () => {
+    jest.useFakeTimers();
+    try {
+      const sessionId = 'live-stop-mid-hr-replacement';
+      const run1Session = makeSession({
+        id: sessionId,
+        revision: 4,
+        finished_at: null,
+      });
+      const run1StartedAt = Date.parse('2026-12-08T21:10:00.000Z');
+      const run2StartedAt = Date.parse('2026-12-08T21:20:00.000Z');
+      act(() => {
+        getStore().startWorkout(run1Session);
+        useActiveWorkoutStore.setState({ startedAt: run1StartedAt });
+        getStore().completeSet('101', '2026-12-08T21:15:00.000Z');
+      });
+
+      mockCheckServerConnection.mockResolvedValue(true);
+      mockUpdateWorkout.mockRejectedValueOnce(new Error('transient save fail'));
+
+      const view = renderHook(() => useWatchWorkoutBridge(true, false));
+
+      // Let initial restore settle before firing stop.
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'live-stop-run1-mid-hr',
+          sessionId,
+          finishedAt: '2026-12-08T21:16:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+
+      // Gate attachTelemetry inside finishLiveWorkoutFromWatch's flushHeartRate
+      // during the scheduled retry so we can swap to run 2 mid-await.
+      mockUpdateWorkout.mockClear();
+      let releaseTelemetry!: () => void;
+      const telemetryGate = new Promise<void>((resolve) => {
+        releaseTelemetry = resolve;
+      });
+      let attachStarted = false;
+      mockAttachTelemetry.mockImplementation(async () => {
+        attachStarted = true;
+        await telemetryGate;
+      });
+
+      act(() => {
+        fire('onHeartRateBatch', {
+          clientId: 'hr-batch-mid-retry-2',
+          sessionId,
+          exerciseEntryId: 'ex-uuid-1',
+          samples: [
+            { t: '2026-12-08T21:15:00.000Z', bpm: 140 },
+            { t: '2026-12-08T21:15:30.000Z', bpm: 145 },
+          ],
+        });
+      });
+
+      // Fire scheduled retry timer -> flushPendingLiveStops -> finishLiveWorkoutFromWatch -> flushHeartRate.
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(attachStarted).toBe(true);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+      // Replace with a brand-new run of the same sessionId while flushHeartRate is awaiting.
+      act(() => {
+        getStore().clearWorkout();
+        getStore().startWorkout({ ...run1Session, revision: 5 });
+        useActiveWorkoutStore.setState({ startedAt: run2StartedAt });
+        getStore().completeSet('101', '2026-12-08T21:20:00.000Z');
+      });
+
+      await act(async () => {
+        releaseTelemetry();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(getStore().sessionId).toBe(sessionId);
+      expect(getStore().startedAt).toBe(run2StartedAt);
+      view.unmount();
+    } finally {
+      mockAttachTelemetry.mockResolvedValue(undefined);
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not block detached set sync on conflict-key read failure and gates conflict writes until conflict restore succeeds', async () => {
+    const setSessionId = 'detached-set-during-conflict-read-fail';
+    const stopSessionId = 'detached-stop-during-conflict-read-fail';
+    const conflictsKey = `sparky.watchDetachedStopConflicts.${OWNER}`;
+    const existingConflict = {
+      opId: 'existing-unread-stop',
+      ownerId: OWNER,
+      sessionId: 'other-unread-session',
+      payload: {
+        sessionId: 'other-unread-session',
+        finishedAt: '2026-12-08T20:00:00.000Z',
+        expectedRevision: 3,
+        conflictRetryConfirmed: true,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      },
+      latestServerName: 'Unread Workout',
+      latestServerRevision: 4,
+      latestCompletedSets: 1,
+      latestTotalSets: 2,
+      latestFinishedAt: null,
+      detectedAt: 1000,
+    };
+    await AsyncStorage.setItem(
+      conflictsKey,
+      JSON.stringify([existingConflict])
+    );
+
+    const setSession = makeSession({
+      id: setSessionId,
+      revision: 1,
+      finished_at: null,
+    });
+    setSession.exercises[0].sets[0].completed_at = null;
+    const stopSession = makeSession({
+      id: stopSessionId,
+      revision: 9,
+      finished_at: null,
+    });
+    mockGetWorkout.mockImplementation(async (id: string) =>
+      id === setSessionId ? setSession : stopSession
+    );
+    mockUpdateWorkout.mockResolvedValue({ ...setSession, revision: 2 });
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const origGetItem = getItemMock.getMockImplementation();
+    let failConflictRead = true;
+    getItemMock.mockImplementation(async (key: string) => {
+      if (failConflictRead && key === conflictsKey) {
+        throw new Error('conflict key unreadable');
+      }
+      return origGetItem ? origGetItem(key) : null;
+    });
+
+    try {
+      const view = renderHook(
+        ({ connected }: { connected: boolean }) =>
+          useWatchWorkoutBridge(true, connected),
+        { initialProps: { connected: false } }
+      );
+
+      // Unrelated detached set sync still restores and flushes despite conflict read failure.
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'set-while-conflict-unreadable',
+          sessionId: setSessionId,
+          setId: '101',
+          reps: 10,
+          weightKg: 60,
+          completedAt: '2026-12-08T21:25:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'setCompleted',
+          OWNER,
+          'set-while-conflict-unreadable'
+        );
+      });
+
+      // A confirmed stop mismatch must NOT overwrite the unread conflict key
+      // while conflict restore is still failing.
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-while-conflict-unreadable',
+          sessionId: stopSessionId,
+          finishedAt: '2026-12-08T21:26:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(alertSpy).not.toHaveBeenCalled();
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalledWith(
+        'workoutStop',
+        OWNER,
+        'stop-while-conflict-unreadable'
+      );
+
+      // Conflict storage recovers on reconnect -> existing unread conflict is
+      // preserved alongside the newly persisted conflict, then native acks.
+      failConflictRead = false;
+      view.rerender({ connected: true });
+
+      await waitFor(async () => {
+        const stored = await AsyncStorage.getItem(conflictsKey);
+        expect(stored).toContain('other-unread-session');
+        expect(stored).toContain(stopSessionId);
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'workoutStop',
+          OWNER,
+          'stop-while-conflict-unreadable'
+        );
+      });
+      view.unmount();
+    } finally {
+      alertSpy.mockRestore();
+      getItemMock.mockImplementation(origGetItem);
+    }
+  });
+
+  it('shows informational wording without Finish Workout for already-finished conflicts and keeps newer conflicts on stale dismiss', async () => {
+    const conflictsKey = `sparky.watchDetachedStopConflicts.${OWNER}`;
+    const finishedSessionId = 'conflict-already-finished';
+    const supersededSessionId = 'conflict-superseded-dismiss';
+    await AsyncStorage.setItem(
+      conflictsKey,
+      JSON.stringify([
+        {
+          opId: 'finished-stop-1',
+          ownerId: OWNER,
+          sessionId: finishedSessionId,
+          payload: {
+            sessionId: finishedSessionId,
+            finishedAt: '2026-12-08T21:30:00.000Z',
+            expectedRevision: 8,
+            conflictRetryConfirmed: true,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+          latestServerName: 'Core Circuit',
+          latestServerRevision: 9,
+          latestCompletedSets: 2,
+          latestTotalSets: 2,
+          latestFinishedAt: '2026-12-08T21:29:00.000Z',
+          detectedAt: 1000,
+        },
+        {
+          opId: 'stale-stop-12',
+          ownerId: OWNER,
+          sessionId: supersededSessionId,
+          payload: {
+            sessionId: supersededSessionId,
+            finishedAt: '2026-12-08T21:31:00.000Z',
+            expectedRevision: 11,
+            conflictRetryConfirmed: true,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+          latestServerName: 'Full Body',
+          latestServerRevision: 12,
+          latestCompletedSets: 1,
+          latestTotalSets: 2,
+          latestFinishedAt: null,
+          detectedAt: 1001,
+        },
+      ])
+    );
+
+    const rev13Server = makeSession({
+      id: supersededSessionId,
+      name: 'Full Body',
+      revision: 13,
+      finished_at: null,
+    });
+    mockGetWorkout.mockResolvedValue(rev13Server);
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    try {
+      const view = renderHook(() => useWatchWorkoutBridge(true, true));
+
+      // First alert: already-finished conflict uses informational copy, no Finish Workout.
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      const finishedMsg = alertSpy.mock.calls[0][1] ?? '';
+      const finishedButtons = alertSpy.mock.calls[0][2] ?? [];
+      expect(finishedMsg).toContain('was already finished on another device');
+      expect(finishedMsg).not.toContain('Finish this workout anyway?');
+      expect(
+        finishedButtons.find((b) => b.text === 'Finish Workout')
+      ).toBeUndefined();
+
+      // Dismiss first alert -> second alert opens for rev 12.
+      await act(async () => {
+        finishedButtons.find((b) => b.text === 'Dismiss')?.onPress?.();
+      });
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(2);
+      });
+      expect(alertSpy.mock.calls[1][1]).toContain('revision 12');
+
+      // While rev-12 alert is still open, another stop persists a rev-13 conflict
+      // for the same session.
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'newer-stop-13',
+          sessionId: supersededSessionId,
+          finishedAt: '2026-12-08T21:32:00.000Z',
+          expectedRevision: 12,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(async () => {
+        expect(await AsyncStorage.getItem(conflictsKey)).toContain(
+          '"latestServerRevision":13'
+        );
+      });
+
+      // Tapping Dismiss on the stale rev-12 alert must NOT delete rev 13 and
+      // must present rev 13 next.
+      const staleButtons = alertSpy.mock.calls[1][2] ?? [];
+      await act(async () => {
+        staleButtons.find((b) => b.text === 'Dismiss')?.onPress?.();
+      });
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(3);
+      });
+      expect(alertSpy.mock.calls[2][1]).toContain('revision 13');
+      expect(await AsyncStorage.getItem(conflictsKey)).toContain(
+        '"latestServerRevision":13'
+      );
+      view.unmount();
+    } finally {
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('queues a run-bound retry reusing the same reviewed baseline when live conflict confirmation fails transiently', async () => {
+    const sessionId = 'live-confirm-retryable-path';
+    const conflictsKey = `sparky.watchDetachedStopConflicts.${OWNER}`;
+    const rev12Live = makeSession({
+      id: sessionId,
+      name: 'Back & Biceps',
+      revision: 12,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(rev12Live);
+    });
+    await AsyncStorage.setItem(
+      conflictsKey,
+      JSON.stringify([
+        {
+          opId: 'live-confirm-op-12',
+          ownerId: OWNER,
+          sessionId,
+          payload: {
+            sessionId,
+            finishedAt: '2026-12-08T21:40:00.000Z',
+            expectedRevision: 11,
+            conflictRetryConfirmed: true,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+          latestServerName: 'Back & Biceps',
+          latestServerRevision: 12,
+          latestCompletedSets: 1,
+          latestTotalSets: 2,
+          latestFinishedAt: null,
+          detectedAt: 2000,
+        },
+      ])
+    );
+
+    mockCheckServerConnection.mockResolvedValue(true);
+    mockUpdateWorkout
+      .mockRejectedValueOnce(new Error('temporary stamp failure'))
+      .mockResolvedValueOnce({
+        ...rev12Live,
+        revision: 13,
+        finished_at: '2026-12-08T21:40:00.000Z',
+      });
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    try {
+      const view = renderHook(
+        ({ connected }: { connected: boolean }) =>
+          useWatchWorkoutBridge(true, connected),
+        { initialProps: { connected: false } }
+      );
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      const finishBtn = (alertSpy.mock.calls[0][2] ?? []).find(
+        (b) => b.text === 'Finish Workout'
+      );
+      await act(async () => {
+        finishBtn?.onPress?.();
+      });
+
+      // Transient stamp failure keeps workout open and preserves rev-12 review.
+      await waitFor(() => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      });
+      expect(getStore().sessionId).toBe(sessionId);
+      expect(await AsyncStorage.getItem(conflictsKey)).toContain(
+        '"latestServerRevision":12'
+      );
+
+      // Reconnecting retries bound to the same run and exact rev 12 baseline.
+      view.rerender({ connected: true });
+      await waitFor(async () => {
+        expect(getStore().sessionId).toBeNull();
+        expect(await AsyncStorage.getItem(conflictsKey)).toBeNull();
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(mockUpdateWorkout.mock.calls[1][1]).toMatchObject({
+        revision: 12,
+      });
+      view.unmount();
+    } finally {
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('defers native ack on buffered restore for confirmed stops until conflict persists', async () => {
+    const sessionId = 'buffered-confirmed-stop-ack-order';
+    const conflictsKey = `sparky.watchDetachedStopConflicts.${OWNER}`;
+    const opsKey = `sparky.watchDetachedWorkoutOps.${OWNER}`;
+    const rev12Server = makeSession({
+      id: sessionId,
+      name: 'Shoulders',
+      revision: 12,
+      finished_at: null,
+    });
+    mockGetWorkout.mockResolvedValue(rev12Server);
+
+    let releaseRestore!: (v: string | null) => void;
+    const restoreGate = new Promise<string | null>((resolve) => {
+      releaseRestore = resolve;
+    });
+    deferTelemetryRead(restoreGate);
+
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const origSetItem = setItemMock.getMockImplementation();
+    let failConflictOnce = true;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (failConflictOnce && key === conflictsKey) {
+        failConflictOnce = false;
+        throw new Error('conflict disk full');
+      }
+      return origSetItem?.(key, value);
+    });
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    try {
+      const view = renderHook(
+        ({ connected }: { connected: boolean }) =>
+          useWatchWorkoutBridge(true, connected),
+        { initialProps: { connected: false } }
+      );
+
+      // Fire confirmed stop while restore is still gated -> buffered path.
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'buffered-confirmed-stop-11',
+          sessionId,
+          finishedAt: '2026-12-08T21:45:00.000Z',
+          expectedRevision: 11,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      // Release restore: queue persists, flush hits rev-12 conflict, conflict
+      // save fails -> native event must NOT be acknowledged yet.
+      await act(async () => {
+        releaseRestore(null);
+      });
+      await waitFor(async () => {
+        expect(failConflictOnce).toBe(false);
+        expect(await AsyncStorage.getItem(opsKey)).toContain(
+          'buffered-confirmed-stop-11'
+        );
+      });
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+
+      // Reconnect retries -> conflict persists -> native event is now acknowledged.
+      view.rerender({ connected: true });
+      await waitFor(async () => {
+        expect(await AsyncStorage.getItem(conflictsKey)).toContain(
+          '"latestServerRevision":12'
+        );
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'workoutStop',
+          OWNER,
+          'buffered-confirmed-stop-11'
+        );
+      });
+      view.unmount();
+    } finally {
+      alertSpy.mockRestore();
+      setItemMock.mockImplementation(origSetItem);
+    }
+  });
+
+  it('persists revisionless 409 refusal before retaining a confirmed stop so restart never issues another unguarded finish PUT', async () => {
+    const sessionId = 'detached-revisionless-confirmed-restart';
+    const opsKey = `sparky.watchDetachedWorkoutOps.${OWNER}`;
+    const conflictsKey = `sparky.watchDetachedStopConflicts.${OWNER}`;
+    const revisionlessSession = makeSession({
+      id: sessionId,
+      name: 'Legacy Workout',
+      finished_at: null,
+    });
+    delete revisionlessSession.revision;
+
+    // Attempt 0 GET succeeds -> unguarded PUT returns 409 -> attempt 1 GET fails transiently.
+    mockGetWorkout
+      .mockResolvedValueOnce(revisionlessSession)
+      .mockRejectedValueOnce(new Error('transient follow-up GET failure'))
+      .mockResolvedValue(revisionlessSession);
+    mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Conflict', 409));
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    try {
+      const firstView = renderHook(() => useWatchWorkoutBridge(true, false));
+
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'revless-confirmed-stop-1',
+          sessionId,
+          finishedAt: '2026-12-08T21:50:00.000Z',
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(async () => {
+        const storedOps = await AsyncStorage.getItem(opsKey);
+        expect(storedOps).toContain('revless-confirmed-stop-1');
+        expect(storedOps).toContain('"revisionlessConflict":true');
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+
+      // Simulate app restart: restored stop must NOT issue a second unguarded
+      // finish PUT and must instead surface a fresh review conflict.
+      firstView.unmount();
+      mockUpdateWorkout.mockClear();
+
+      const restartedView = renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(async () => {
+        expect(await AsyncStorage.getItem(conflictsKey)).toContain(
+          'revless-confirmed-stop-1'
+        );
+        expect(await AsyncStorage.getItem(opsKey)).toBeNull();
+      });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+      restartedView.unmount();
+    } finally {
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('recovers detached review-to-retry transfer across restarts without re-offering a consumed review', async () => {
+    const conflictsKey = `sparky.watchDetachedStopConflicts.${OWNER}`;
+    const opsKey = `sparky.watchDetachedWorkoutOps.${OWNER}`;
+
+    // Case A: process crashed after persisting the linked retry op but before
+    // removing the old conflict record from conflictsKey.
+    const crashSessionId = 'transfer-crash-between-writes';
+    const rev12Crash = makeSession({
+      id: crashSessionId,
+      name: 'Arms',
+      revision: 12,
+      finished_at: null,
+    });
+    mockGetWorkout.mockResolvedValue(rev12Crash);
+    mockUpdateWorkout.mockResolvedValue({
+      ...rev12Crash,
+      revision: 13,
+      finished_at: '2026-12-08T22:00:00.000Z',
+    });
+
+    await AsyncStorage.setItem(
+      conflictsKey,
+      JSON.stringify([
+        {
+          opId: 'crash-stop-1',
+          ownerId: OWNER,
+          sessionId: crashSessionId,
+          payload: {
+            sessionId: crashSessionId,
+            finishedAt: '2026-12-08T22:00:00.000Z',
+            expectedRevision: 11,
+            conflictRetryConfirmed: true,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+          latestServerName: 'Arms',
+          latestServerRevision: 12,
+          latestCompletedSets: 1,
+          latestTotalSets: 1,
+          latestFinishedAt: null,
+          detectedAt: 5000,
+        },
+      ])
+    );
+    await AsyncStorage.setItem(
+      opsKey,
+      JSON.stringify([
+        {
+          kind: 'stop',
+          opId: 'crash-stop-1:retry:12:5001',
+          ownerId: OWNER,
+          sessionId: crashSessionId,
+          payload: {
+            sessionId: crashSessionId,
+            finishedAt: '2026-12-08T22:00:00.000Z',
+            expectedRevision: 12,
+            conflictRetryConfirmed: true,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+          consumedConflictId: 'crash-stop-1@5000',
+        },
+      ])
+    );
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    const removeItemMock = AsyncStorage.removeItem as jest.Mock;
+    const origRemoveItem = removeItemMock.getMockImplementation();
+
+    try {
+      const viewA = renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(async () => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(await AsyncStorage.getItem(conflictsKey)).toBeNull();
+        expect(await AsyncStorage.getItem(opsKey)).toBeNull();
+      });
+      // Old consumed review was never offered again.
+      expect(alertSpy).not.toHaveBeenCalled();
+      viewA.unmount();
+
+      // Case B: conflict removal write fails during Finish Workout tap, retry
+      // finishes the workout, and app restarts -> rev-chain marker suppresses
+      // the stale conflict record and cleans it up without re-offering.
+      const failRemoveSessionId = 'transfer-remove-fails-then-restart';
+      const rev15Server = makeSession({
+        id: failRemoveSessionId,
+        name: 'Legs',
+        revision: 15,
+        finished_at: null,
+      });
+      mockGetWorkout.mockResolvedValue(rev15Server);
+      mockUpdateWorkout.mockClear();
+      mockUpdateWorkout.mockResolvedValue({
+        ...rev15Server,
+        revision: 16,
+        finished_at: '2026-12-08T22:10:00.000Z',
+      });
+
+      await AsyncStorage.setItem(
+        conflictsKey,
+        JSON.stringify([
+          {
+            opId: 'remove-fail-stop-1',
+            ownerId: OWNER,
+            sessionId: failRemoveSessionId,
+            payload: {
+              sessionId: failRemoveSessionId,
+              finishedAt: '2026-12-08T22:10:00.000Z',
+              expectedRevision: 14,
+              conflictRetryConfirmed: true,
+              ownerId: OWNER,
+              allowDetachedSync: true,
+            },
+            latestServerName: 'Legs',
+            latestServerRevision: 15,
+            latestCompletedSets: 1,
+            latestTotalSets: 1,
+            latestFinishedAt: null,
+            detectedAt: 6000,
+          },
+        ])
+      );
+
+      let failConflictRemoveOnce = true;
+      removeItemMock.mockImplementation(async (key: string) => {
+        if (failConflictRemoveOnce && key === conflictsKey) {
+          failConflictRemoveOnce = false;
+          throw new Error('conflict removal failed');
+        }
+        return origRemoveItem?.(key);
+      });
+
+      const viewB = renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+
+      const finishBtn = (alertSpy.mock.calls[0][2] ?? []).find(
+        (b) => b.text === 'Finish Workout'
+      );
+      await act(async () => {
+        finishBtn?.onPress?.();
+      });
+
+      await waitFor(async () => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(await AsyncStorage.getItem(opsKey)).toBeNull();
+      });
+      // Stale conflict record is still on disk because removeItem failed once.
+      expect(await AsyncStorage.getItem(conflictsKey)).toContain(
+        'remove-fail-stop-1'
+      );
+
+      // Restart: consumed marker suppresses the stale conflict and deletes it.
+      viewB.unmount();
+      alertSpy.mockClear();
+      const viewBRestart = renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(async () => {
+        expect(await AsyncStorage.getItem(conflictsKey)).toBeNull();
+      });
+      expect(alertSpy).not.toHaveBeenCalled();
+      viewBRestart.unmount();
+    } finally {
+      alertSpy.mockRestore();
+      removeItemMock.mockImplementation(origRemoveItem);
+    }
+  });
+
+  it('requires fresh review when a revisionless alert hits a newly numbered revision and ignores malformed cached conflicts', async () => {
+    const sessionId = 'revless-alert-newly-numbered';
+    const conflictsKey = `sparky.watchDetachedStopConflicts.${OWNER}`;
+    await AsyncStorage.setItem(
+      conflictsKey,
+      JSON.stringify([
+        // Malformed record (`latestFinishedAt: false`) must be ignored on restore.
+        {
+          opId: 'bad-conflict-1',
+          ownerId: OWNER,
+          sessionId: 'bad-conflict-session',
+          payload: { sessionId: 'bad-conflict-session' },
+          latestServerName: 'Corrupt',
+          latestServerRevision: 1,
+          latestCompletedSets: 0,
+          latestTotalSets: 1,
+          latestFinishedAt: false,
+          detectedAt: 1000,
+        },
+        // Valid revisionless unfinished conflict.
+        {
+          opId: 'revless-review-1',
+          ownerId: OWNER,
+          sessionId,
+          payload: {
+            sessionId,
+            finishedAt: '2026-12-08T22:20:00.000Z',
+            conflictRetryConfirmed: true,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+          latestServerName: 'Core',
+          latestServerRevision: null,
+          latestCompletedSets: 1,
+          latestTotalSets: 1,
+          latestFinishedAt: null,
+          detectedAt: 2000,
+        },
+      ])
+    );
+
+    const rev12Server = makeSession({
+      id: sessionId,
+      name: 'Core',
+      revision: 12,
+      finished_at: null,
+    });
+    mockGetWorkout.mockResolvedValue(rev12Server);
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    try {
+      const view = renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      // Malformed record was skipped; valid revisionless conflict was presented.
+      expect(alertSpy.mock.calls[0][1]).toContain('Core');
+      const finishBtn = (alertSpy.mock.calls[0][2] ?? []).find(
+        (b) => b.text === 'Finish Workout'
+      );
+      expect(finishBtn).toBeDefined();
+
+      // Confirming a revisionless review when server now returns rev 12 must NOT
+      // pin and finish rev 12; it must withhold PUT and show rev 12 for review.
+      await act(async () => {
+        finishBtn?.onPress?.();
+      });
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(2);
+      });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(alertSpy.mock.calls[1][1]).toContain('revision 12');
+      view.unmount();
+    } finally {
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('verifies stale-cache live undo replays against server and does not clear a replacement completion made during GET', async () => {
+    const sessionId = 'live-undo-stale-cache-and-replacement';
+    const rev4Local = makeSession({
+      id: sessionId,
+      revision: 4,
+      finished_at: null,
+    });
+    const rev5Server = makeSession({
+      id: sessionId,
+      revision: 5,
+      finished_at: null,
+    });
+
+    // Case 1: local cache is at rev 4 while replay has putBaseRevision 5 and
+    // server is still at rev 5 with no receipt -> must verify server and apply.
+    act(() => {
+      getStore().startWorkout(rev4Local);
+      getStore().completeSet('101', '2026-12-08T22:30:00.000Z');
+    });
+    mockGetWorkout.mockResolvedValueOnce(rev5Server);
+    mockUpdateWorkout.mockResolvedValueOnce({ ...rev5Server, revision: 6 });
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    await act(async () => {
+      fire('onSetUncompleted', {
+        clientId: 'live-stale-cache-undo-5',
+        sessionId,
+        setId: '101',
+        replay: true,
+        putBaseRevision: 5,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledWith(sessionId, expect.anything());
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(getStore().completedSetIds['101']).toBeUndefined();
+
+    // Case 2: set is uncompleted and re-completed while GET is pending ->
+    // replay must NOT clear the replacement completion.
+    const initialCompletedAt = Date.parse('2026-12-08T22:31:00.000Z');
+    const replacementCompletedAt = Date.parse('2026-12-08T22:32:00.000Z');
+    act(() => {
+      getStore().completeSet('101');
+      useActiveWorkoutStore.setState({
+        completedSetIds: { '101': initialCompletedAt },
+      });
+    });
+    mockUpdateWorkout.mockClear();
+    let releaseGet!: (s: PresetSessionResponse) => void;
+    mockGetWorkout.mockImplementationOnce(
+      () =>
+        new Promise<PresetSessionResponse>((resolve) => {
+          releaseGet = resolve;
+        })
+    );
+
+    await act(async () => {
+      fire('onSetUncompleted', {
+        clientId: 'live-replaced-completion-undo',
+        sessionId,
+        setId: '101',
+        replay: true,
+        putBaseRevision: 5,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    // Replace completion while GET is still in flight.
+    act(() => {
+      getStore().uncompleteSet('101');
+      getStore().completeSet('101');
+      useActiveWorkoutStore.setState({
+        completedSetIds: { '101': replacementCompletedAt },
+      });
+    });
+
+    await act(async () => {
+      releaseGet(rev5Server);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(getStore().completedSetIds['101']).toBe(replacementCompletedAt);
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('carries post-save revision from confirmed live dirty save into stamp retry and protects newer run retry from stale not_live cleanup', async () => {
+    const sessionId = 'live-dirty-save-carries-rev-13';
+    const conflictsKey = `sparky.watchDetachedStopConflicts.${OWNER}`;
+    const rev12Live = makeSession({
+      id: sessionId,
+      name: 'Chest',
+      revision: 12,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(rev12Live);
+      getStore().completeSet('101', '2026-12-08T22:40:00.000Z');
+    });
+    await AsyncStorage.setItem(
+      conflictsKey,
+      JSON.stringify([
+        {
+          opId: 'live-dirty-confirm-12',
+          ownerId: OWNER,
+          sessionId,
+          payload: {
+            sessionId,
+            finishedAt: '2026-12-08T22:41:00.000Z',
+            expectedRevision: 11,
+            conflictRetryConfirmed: true,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+          latestServerName: 'Chest',
+          latestServerRevision: 12,
+          latestCompletedSets: 1,
+          latestTotalSets: 1,
+          latestFinishedAt: null,
+          detectedAt: 3000,
+        },
+      ])
+    );
+
+    mockCheckServerConnection.mockResolvedValue(true);
+    // Call 1: dirty save commits rev 12 -> 13.
+    // Call 2: finish stamp at rev 13 fails transiently.
+    // Call 3 (on reconnect): stamp retries with carried rev 13 (no false conflict) and succeeds.
+    mockUpdateWorkout
+      .mockResolvedValueOnce({ ...rev12Live, revision: 13 })
+      .mockRejectedValueOnce(new Error('transient stamp outage'))
+      .mockResolvedValueOnce({
+        ...rev12Live,
+        revision: 14,
+        finished_at: '2026-12-08T22:41:00.000Z',
+      });
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    try {
+      const view = renderHook(
+        ({ connected }: { connected: boolean }) =>
+          useWatchWorkoutBridge(true, connected),
+        { initialProps: { connected: false } }
+      );
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      const finishBtn = (alertSpy.mock.calls[0][2] ?? []).find(
+        (b) => b.text === 'Finish Workout'
+      );
+      await act(async () => {
+        finishBtn?.onPress?.();
+      });
+
+      await waitFor(() => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      });
+      expect(getStore().session?.revision).toBe(13);
+
+      // Reconnect must stamp at carried rev 13 without raising a false rev-13 conflict.
+      view.rerender({ connected: true });
+      await waitFor(async () => {
+        expect(getStore().sessionId).toBeNull();
+        expect(await AsyncStorage.getItem(conflictsKey)).toBeNull();
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(3);
+      expect(mockUpdateWorkout.mock.calls[2][1]).toMatchObject({
+        revision: 13,
+      });
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+      view.unmount();
+    } finally {
+      alertSpy.mockRestore();
     }
   });
 });

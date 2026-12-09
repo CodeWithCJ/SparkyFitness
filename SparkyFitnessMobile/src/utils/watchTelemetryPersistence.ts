@@ -17,6 +17,8 @@ export const WATCH_DETACHED_WORKOUT_OPS_KEY_PREFIX =
   'sparky.watchDetachedWorkoutOps.';
 export const WATCH_DETACHED_REV_CHAIN_KEY_PREFIX =
   'sparky.watchDetachedRevChain.';
+const WATCH_DETACHED_STOP_CONFLICTS_KEY_PREFIX =
+  'sparky.watchDetachedStopConflicts.';
 
 export function watchDetachedWorkoutOpsKey(ownerId: string): string {
   return `${WATCH_DETACHED_WORKOUT_OPS_KEY_PREFIX}${ownerId}`;
@@ -24,6 +26,10 @@ export function watchDetachedWorkoutOpsKey(ownerId: string): string {
 
 export function watchDetachedRevChainKey(ownerId: string): string {
   return `${WATCH_DETACHED_REV_CHAIN_KEY_PREFIX}${ownerId}`;
+}
+
+export function watchDetachedStopConflictsKey(ownerId: string): string {
+  return `${WATCH_DETACHED_STOP_CONFLICTS_KEY_PREFIX}${ownerId}`;
 }
 const KEY_STORE = 'sparky.watchTelemetryKey';
 const keyStoreOptions = {
@@ -491,6 +497,7 @@ export async function deleteWatchTelemetryForConfig(
   await AsyncStorage.removeItem(bufferKey(ownerId));
   await AsyncStorage.removeItem(watchDetachedWorkoutOpsKey(ownerId));
   await AsyncStorage.removeItem(watchDetachedRevChainKey(ownerId));
+  await AsyncStorage.removeItem(watchDetachedStopConflictsKey(ownerId));
   await deleteWatchRunsForConfig(ownerId);
   if (
     !WatchConnectivity ||
