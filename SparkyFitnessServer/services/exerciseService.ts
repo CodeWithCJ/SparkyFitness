@@ -2091,7 +2091,10 @@ function stampAutosaveMutationReceiptDetailData(
     try {
       normalizedDetailData = JSON.parse(normalizedDetailData);
     } catch {
-      return detailData;
+      throw createServiceError(
+        400,
+        'Invalid autosave mutation receipt detail_data: expected a JSON object.'
+      );
     }
   }
   if (
@@ -2100,9 +2103,10 @@ function stampAutosaveMutationReceiptDetailData(
     typeof normalizedDetailData !== 'object' ||
     Array.isArray(normalizedDetailData)
   ) {
-    // Return the original input unchanged (never a partially unwrapped string)
-    // so double-encoded JSON strings cannot be parsed a second time downstream.
-    return detailData;
+    throw createServiceError(
+      400,
+      'Invalid autosave mutation receipt detail_data: expected a JSON object.'
+    );
   }
   const sanitized: Record<string, unknown> = {
     ...(normalizedDetailData as Record<string, unknown>),

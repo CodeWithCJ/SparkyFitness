@@ -945,6 +945,7 @@ export interface ActiveWorkoutState {
       | {
           nextOfflineBaseRevision?: number | null;
           nextAcknowledgedServerRevision?: number | null;
+          nextSessionRevision?: number;
           nextWatchSaveConflictBaseRevision?: number | null;
           clearPendingAutosaveAttempts?: boolean;
           swappedEntryIds?: ReadonlySet<string>;
@@ -3827,6 +3828,31 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           typeof options === 'object'
             ? options?.nextAcknowledgedServerRevision
             : undefined;
+        const nextSessionRevision =
+          typeof options === 'object'
+            ? validPositiveRevision(options?.nextSessionRevision)
+            : null;
+        const currentLocalRev = validPositiveRevision(local.revision);
+        const shouldUpdateSessionRevision =
+          nextSessionRevision != null &&
+          (currentLocalRev == null || nextSessionRevision > currentLocalRev);
+        const validNextOfflineBaseRevision =
+          typeof nextOfflineBaseRevision === 'number'
+            ? validPositiveRevision(nextOfflineBaseRevision)
+            : null;
+        const resolvedOfflineBaseRevision =
+          nextOfflineBaseRevision === undefined
+            ? undefined
+            : nextOfflineBaseRevision === null
+              ? null
+              : validNextOfflineBaseRevision != null
+                ? maxPositiveRevision(
+                    state.offlineBaseRevision,
+                    currentLocalRev,
+                    state.acknowledgedServerRevision,
+                    validNextOfflineBaseRevision
+                  )
+                : undefined;
         const nextWatchSaveConflictBaseRevision =
           typeof options === 'object'
             ? options?.nextWatchSaveConflictBaseRevision
@@ -3880,9 +3906,9 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           nextAcknowledgedServerRevision
         );
         const auxUpdate: Partial<ActiveWorkoutState> = {
-          ...(nextOfflineBaseRevision !== undefined &&
-          state.offlineBaseRevision !== nextOfflineBaseRevision
-            ? { offlineBaseRevision: nextOfflineBaseRevision }
+          ...(resolvedOfflineBaseRevision !== undefined &&
+          state.offlineBaseRevision !== resolvedOfflineBaseRevision
+            ? { offlineBaseRevision: resolvedOfflineBaseRevision }
             : {}),
           ...(nextAcknowledgedServerRevision !== undefined &&
           mergedAcknowledgedServerRevision !== state.acknowledgedServerRevision
@@ -3903,14 +3929,28 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         };
 
         if (!changedAnySet) {
-          if (Object.keys(auxUpdate).length > 0) {
-            set(auxUpdate);
+          const patch: Partial<ActiveWorkoutState> = {
+            ...auxUpdate,
+            ...(shouldUpdateSessionRevision && nextSessionRevision != null
+              ? {
+                  session: {
+                    ...local,
+                    revision: nextSessionRevision,
+                  },
+                }
+              : {}),
+          };
+          if (Object.keys(patch).length > 0) {
+            set(patch);
           }
           return;
         }
 
         const remappedSession: PresetSessionResponse = {
           ...local,
+          ...(shouldUpdateSessionRevision && nextSessionRevision != null
+            ? { revision: nextSessionRevision }
+            : {}),
           exercises: nextExercises,
         };
         const newSteps = buildStepsFromSession(remappedSession);

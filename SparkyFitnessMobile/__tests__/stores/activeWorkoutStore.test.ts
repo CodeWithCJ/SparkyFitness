@@ -5054,6 +5054,49 @@ describe('activeWorkoutStore', () => {
       expect(resolveLiveSetId(afterSwap, '-2')).toBe('402');
     });
 
+    it('never lowers session.revision, offlineBaseRevision, or acknowledgedServerRevision when adoptVerifiedServerSetIds receives an older revision', () => {
+      const session = { ...makeSession(), revision: 10 };
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const runKey = useActiveWorkoutStore.getState().runId!;
+      useActiveWorkoutStore.setState({
+        offlineBaseRevision: 10,
+        acknowledgedServerRevision: 10,
+        hasUnsavedChanges: true,
+      });
+
+      useActiveWorkoutStore
+        .getState()
+        .adoptVerifiedServerSetIds(session.id, runKey, new Map(), {
+          nextSessionRevision: 9,
+          nextOfflineBaseRevision: 9,
+          nextAcknowledgedServerRevision: 9,
+        });
+
+      const afterPinned = useActiveWorkoutStore.getState();
+      expect(afterPinned.session?.revision).toBe(10);
+      expect(afterPinned.offlineBaseRevision).toBe(10);
+      expect(afterPinned.acknowledgedServerRevision).toBe(10);
+
+      // Even when offlineBaseRevision is null, an older nextOfflineBaseRevision must not pin below the live revision,
+      // while explicit null still clears offlineBaseRevision.
+      useActiveWorkoutStore.setState({ offlineBaseRevision: null });
+      useActiveWorkoutStore
+        .getState()
+        .adoptVerifiedServerSetIds(session.id, runKey, new Map(), {
+          nextSessionRevision: 9,
+          nextOfflineBaseRevision: 9,
+        });
+      expect(useActiveWorkoutStore.getState().session?.revision).toBe(10);
+      expect(useActiveWorkoutStore.getState().offlineBaseRevision).toBe(10);
+
+      useActiveWorkoutStore
+        .getState()
+        .adoptVerifiedServerSetIds(session.id, runKey, new Map(), {
+          nextOfflineBaseRevision: null,
+        });
+      expect(useActiveWorkoutStore.getState().offlineBaseRevision).toBeNull();
+    });
+
     it('does not recreate adoptedTempSetIds or setRenderKeys aliases when applyServerSession grafts after a mid-PUT exercise swap', () => {
       const session = makeSession();
       useActiveWorkoutStore.getState().startWorkout(session);

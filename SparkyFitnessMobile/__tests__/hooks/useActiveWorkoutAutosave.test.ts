@@ -11,9 +11,12 @@ import type { Exercise } from '../../src/types/exercise';
 import {
   AUTOSAVE_DEBOUNCE_MS,
   flushActiveWorkoutBeforeClear,
+  matchUnacknowledgedAutosaveAttempt,
+  recordUncertainGuardedPutAttempt,
   recordWatchSaveConflict,
   runSerializedActiveWorkoutSave,
   saveActiveWorkoutSession,
+  stageGuardedPutAttempt,
   useActiveWorkoutAutosave,
 } from '../../src/hooks/useActiveWorkoutAutosave';
 import {
@@ -2372,6 +2375,10 @@ describe('useActiveWorkoutAutosave', () => {
         })),
       };
 
+      let resolvePutStarted!: () => void;
+      const putStartedDeferred = new Promise<void>((resolve) => {
+        resolvePutStarted = resolve;
+      });
       let releasePut!: (s: PresetSessionResponse) => void;
       let putReleased = false;
       const putDeferred = new Promise<PresetSessionResponse>((resolve) => {
@@ -2382,7 +2389,10 @@ describe('useActiveWorkoutAutosave', () => {
           }
         };
       });
-      mockUpdateWorkout.mockImplementationOnce(() => putDeferred);
+      mockUpdateWorkout.mockImplementationOnce(() => {
+        resolvePutStarted();
+        return putDeferred;
+      });
 
       const setItemMock = AsyncStorage.setItem as jest.Mock;
       const previousSetItem = setItemMock.getMockImplementation();
@@ -2394,9 +2404,14 @@ describe('useActiveWorkoutAutosave', () => {
         return previousSetItem?.(key, value);
       });
 
+      let savePromise: Promise<unknown> | null = null;
       try {
-        const savePromise = saveActiveWorkoutSession(queryClient);
-        for (let i = 0; i < 12; i += 1) await Promise.resolve();
+        savePromise = saveActiveWorkoutSession(queryClient);
+        const startOutcome = await Promise.race([
+          putStartedDeferred.then(() => 'started' as const),
+          savePromise.then((outcome) => ({ settledBeforePut: outcome })),
+        ]);
+        expect(startOutcome).toBe('started');
         expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
 
         // Delete set 101 mid-PUT so applyServerSession skips grafting due to set-list shape change,
@@ -2425,6 +2440,7 @@ describe('useActiveWorkoutAutosave', () => {
         expect(getStore().pendingAutosaveAttempts).toEqual([]);
       } finally {
         releasePut(serverRev9WithSet301);
+        await savePromise?.catch(() => undefined);
         if (previousSetItem) {
           setItemMock.mockImplementation(previousSetItem);
         }
@@ -3222,9 +3238,14 @@ describe('useActiveWorkoutAutosave', () => {
         return firstPutDeferred;
       });
 
+      let firstSavePromise: Promise<unknown> | null = null;
       try {
-        const firstSavePromise = saveActiveWorkoutSession(queryClient);
-        await firstPutStartedDeferred;
+        firstSavePromise = saveActiveWorkoutSession(queryClient);
+        const startOutcome = await Promise.race([
+          firstPutStartedDeferred.then(() => 'started' as const),
+          firstSavePromise.then((outcome) => ({ settledBeforePut: outcome })),
+        ]);
+        expect(startOutcome).toBe('started');
         expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
           revision: 13,
         });
@@ -3276,7 +3297,237 @@ describe('useActiveWorkoutAutosave', () => {
         expect(getStore().acknowledgedServerRevision).toBe(15);
       } finally {
         releaseFirstPut(savedRev14WithSet301);
+        await firstSavePromise?.catch(() => undefined);
       }
+    });
+
+    it('preserves all five prior unresolved attempts when staging a sixth guarded PUT rolls back or hits 409, and bounds only on uncertain server-down failures', async () => {
+      const base = { ...makeSession(), revision: 8 };
+      getStore().startWorkout(base);
+      const runKey = getStore().runId!;
+      const makeAttempt = (id: string, weight: number) => ({
+        attemptId: id,
+        mutationId: id,
+        guardedPut: true,
+        sessionId: base.id,
+        runKey,
+        baseRevision: 8,
+        body: {
+          entry_date: base.entry_date,
+          notes: null,
+          description: null,
+          exercises: base.exercises.map((ex, exIdx) => ({
+            id: ex.id,
+            exercise_id: ex.exercise_id,
+            duration_minutes: ex.duration_minutes,
+            calories_burned: ex.calories_burned,
+            entry_date: ex.entry_date,
+            notes: ex.notes,
+            distance: ex.distance,
+            avg_heart_rate: ex.avg_heart_rate,
+            source: ex.source,
+            superset_group: ex.superset_group,
+            activity_details: ex.activity_details,
+            sets: ex.sets.map((s, setIdx) => ({
+              id: s.id,
+              set_number: s.set_number,
+              set_type: s.set_type,
+              weight: exIdx === 0 && setIdx === 0 ? weight : s.weight,
+              reps: s.reps,
+              duration: s.duration,
+              distance: s.distance,
+              rest_time: s.rest_time,
+              rpe: s.rpe,
+              rir: s.rir,
+              notes: s.notes,
+              is_pr: s.is_pr,
+              completed_at: s.completed_at,
+            })),
+          })),
+          activity_details: [
+            {
+              provider_name: 'SparkyFitnessMobile',
+              detail_type: 'autosave_mutation_receipt_raw_data',
+              detail_data: { mutation_id: id, base_revision: 8 },
+            },
+          ],
+        },
+        sentEntryIds: base.exercises.map((e) => e.id),
+        sentSetIds: base.exercises.map((e) => e.sets.map((s) => String(s.id))),
+        sentEntrySwapGenerations: {},
+        priorMeta: {
+          notes: null,
+          description: null,
+          entry_date: base.entry_date,
+          finished_at: null,
+          activity_details: [],
+        },
+      });
+      const fiveAttempts = [
+        makeAttempt('att-1', 81),
+        makeAttempt('att-2', 82),
+        makeAttempt('att-3', 83),
+        makeAttempt('att-4', 84),
+        makeAttempt('att-5', 85),
+      ];
+      useActiveWorkoutStore.setState({
+        offlineBaseRevision: 8,
+        pendingAutosaveAttempts: fiveAttempts,
+        hasUnsavedChanges: true,
+      });
+
+      // Step 1: persist failure during staging must roll back ONLY the 6th attempt, keeping att-2 intact.
+      const setItemSpy = jest
+        .spyOn(AsyncStorage, 'setItem')
+        .mockRejectedValue(new Error('disk full'));
+      try {
+        const failedStage = await stageGuardedPutAttempt({
+          sessionId: base.id,
+          runKey,
+          baseRevision: 8,
+          body: fiveAttempts[4]!.body,
+          sentEntryIds: fiveAttempts[4]!.sentEntryIds,
+          sentSetIds: fiveAttempts[4]!.sentSetIds,
+          sentEntrySwapGenerations: {},
+          priorMeta: fiveAttempts[4]!.priorMeta,
+        });
+        expect(failedStage).toBeNull();
+        expect(
+          getStore().pendingAutosaveAttempts.map((a) => a.attemptId)
+        ).toEqual(['att-1', 'att-2', 'att-3', 'att-4', 'att-5']);
+      } finally {
+        setItemSpy.mockRestore();
+      }
+
+      // Step 2: 6th guarded save hits 409; dropping ONLY the 6th attempt leaves att-2 intact for recovery.
+      act(() => {
+        getStore().updateSetField('101', { weight: 90 });
+      });
+      const serverCommittedAtt2: PresetSessionResponse = {
+        ...base,
+        revision: 9,
+        exercises: base.exercises.map((ex, exIdx) => ({
+          ...ex,
+          sets: ex.sets.map((s, setIdx) =>
+            exIdx === 0 && setIdx === 0 ? { ...s, weight: 82 } : s
+          ),
+        })),
+        activity_details: [
+          {
+            provider_name: 'SparkyFitnessMobile',
+            detail_type: 'autosave_mutation_receipt_raw_data',
+            detail_data: {
+              mutation_id: 'att-2',
+              base_revision: 8,
+              committed_revision: 9,
+            },
+          },
+        ],
+      };
+      const savedRev10: PresetSessionResponse = {
+        ...base,
+        revision: 10,
+        exercises: base.exercises.map((ex, exIdx) => ({
+          ...ex,
+          sets: ex.sets.map((s, setIdx) =>
+            exIdx === 0 && setIdx === 0 ? { ...s, weight: 90 } : s
+          ),
+        })),
+      };
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('conflict', 409))
+        .mockResolvedValueOnce(savedRev10);
+      mockGetWorkout.mockResolvedValueOnce(serverCommittedAtt2);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
+        revision: 8,
+      });
+      expect(mockUpdateWorkout.mock.calls[1]![1]).toMatchObject({
+        revision: 9,
+      });
+      expect(getStore().session?.revision).toBe(10);
+      expect(getStore().pendingAutosaveAttempts).toEqual([]);
+
+      // Step 3: uncertain server-down failure DOES apply the 5-attempt bound (keeping first + latest 4).
+      useActiveWorkoutStore.setState({
+        offlineBaseRevision: 8,
+        pendingAutosaveAttempts: fiveAttempts,
+        hasUnsavedChanges: true,
+      });
+      const stagedSixth = await stageGuardedPutAttempt({
+        sessionId: base.id,
+        runKey,
+        baseRevision: 8,
+        body: fiveAttempts[4]!.body,
+        sentEntryIds: fiveAttempts[4]!.sentEntryIds,
+        sentSetIds: fiveAttempts[4]!.sentSetIds,
+        sentEntrySwapGenerations: {},
+        priorMeta: fiveAttempts[4]!.priorMeta,
+      });
+      expect(stagedSixth).not.toBeNull();
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(6);
+
+      recordUncertainGuardedPutAttempt(stagedSixth!.attempt);
+      expect(
+        getStore().pendingAutosaveAttempts.map((a) => a.attemptId)
+      ).toEqual(['att-1', 'att-3', 'att-4', 'att-5', stagedSixth!.attemptId]);
+    });
+
+    it('enforces requireSingleStep even when no mutation receipt is present on the server response', async () => {
+      const base = { ...makeSession(), revision: 8 };
+      getStore().startWorkout(base);
+      const runKey = getStore().runId!;
+      act(() => {
+        getStore().updateSetField('101', { weight: 88 });
+      });
+
+      // Unguarded PUT times out, recording an in-memory unguarded attempt at baseRevision 8.
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+
+      // Clear persisted attempts so matching exercises the in-memory unguarded attempt without a server receipt.
+      useActiveWorkoutStore.setState({ pendingAutosaveAttempts: [] });
+
+      const noReceiptPayloadMatch = (
+        revision: number
+      ): PresetSessionResponse => ({
+        ...base,
+        revision,
+        activity_details: [],
+        exercises: base.exercises.map((ex, exIdx) => ({
+          ...ex,
+          sets: ex.sets.map((s, setIdx) =>
+            exIdx === 0 && setIdx === 0 ? { ...s, weight: 88 } : s
+          ),
+        })),
+      });
+
+      expect(
+        matchUnacknowledgedAutosaveAttempt(
+          noReceiptPayloadMatch(10),
+          base.id,
+          runKey,
+          8,
+          { requireSingleStep: true }
+        )
+      ).toBeNull();
+      expect(
+        matchUnacknowledgedAutosaveAttempt(
+          noReceiptPayloadMatch(9),
+          base.id,
+          runKey,
+          8,
+          { requireSingleStep: true }
+        )
+      ).not.toBeNull();
     });
   });
 });
