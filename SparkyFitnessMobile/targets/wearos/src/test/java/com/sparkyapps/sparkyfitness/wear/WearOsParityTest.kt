@@ -7514,5 +7514,1124 @@ class WearOsParityTest {
         val zeroCalEx = zeroCalStop!!.getJSONArray("exercises").getJSONObject(0)
         assertEquals(10.0, zeroCalEx.getDouble("duration_minutes"), 0.001)
         assertFalse(zeroCalEx.has("calories_burned"))
+
+        // 14. Durable watch mutation receipts use append semantics across consecutive
+        //     PUTs (preserving earlier receipts) and support both array + legacy formats.
+        val undoWithReceiptPlan = WearDirectApiClient.buildWorkoutSessionUpdatePlan(
+            sessionObj = multiExSession,
+            mutations = listOf(
+                WearDirectApiClient.WorkoutSetMutation(
+                    setId = "8668",
+                    isUncomplete = true
+                )
+            ),
+            requireMutationMatch = true,
+            mutationReceipt = WearDirectApiClient.WatchMutationReceipt(
+                clientId = "undo-cid-1",
+                setId = "8668",
+                action = "uncomplete",
+                baseRevision = 5
+            )
+        )
+        assertTrue(undoWithReceiptPlan is WearDirectApiClient.WorkoutUpdatePlan.Put)
+        val undoPutBody = (undoWithReceiptPlan as WearDirectApiClient.WorkoutUpdatePlan.Put).body
+        val receiptDetails = undoPutBody.getJSONArray("activity_details")
+        assertEquals(1, receiptDetails.length())
+        val receiptObj = receiptDetails.getJSONObject(0)
+        assertEquals(WearDirectApiClient.WATCH_SYNC_RECEIPT_PROVIDER, receiptObj.getString("provider_name"))
+        assertEquals(WearDirectApiClient.WATCH_SYNC_RECEIPT_DETAIL_TYPE, receiptObj.getString("detail_type"))
+        val receiptsArr1 = receiptObj.getJSONObject("detail_data").getJSONArray("receipts")
+        assertEquals(1, receiptsArr1.length())
+        val firstReceipt = receiptsArr1.getJSONObject(0)
+        assertEquals("undo-cid-1", firstReceipt.getString("client_id"))
+        assertEquals("8668", firstReceipt.getString("set_id"))
+        assertEquals("uncomplete", firstReceipt.getString("action"))
+        assertEquals(5, firstReceipt.getInt("base_revision"))
+
+        val sessionAfterFirstPut = JSONObject(multiExSession.toString())
+            .put("revision", 6)
+            .put("activity_details", receiptDetails)
+        // Second consecutive PUT (finish-only stop) appends its receipt without
+        // overwriting the earlier undo receipt from revision 5 -> 6.
+        val stopWithReceiptPlan = WearDirectApiClient.buildWorkoutSessionUpdatePlan(
+            sessionObj = sessionAfterFirstPut,
+            mutations = emptyList(),
+            finishedAtIso = "2026-12-08T18:00:00.000Z",
+            requireMutationMatch = false,
+            mutationReceipt = WearDirectApiClient.WatchMutationReceipt(
+                clientId = "2026-12-08T18:00:00.000Z",
+                setId = "__stop__",
+                action = "stop",
+                baseRevision = 6
+            )
+        )
+        assertTrue(stopWithReceiptPlan is WearDirectApiClient.WorkoutUpdatePlan.Put)
+        val stopPutBody = (stopWithReceiptPlan as WearDirectApiClient.WorkoutUpdatePlan.Put).body
+        val mergedDetails = stopPutBody.getJSONArray("activity_details")
+        val sessionAfterSecondPut = JSONObject(sessionAfterFirstPut.toString())
+            .put("revision", 7)
+            .put("activity_details", mergedDetails)
+        assertEquals(2, WearDirectApiClient.extractWatchMutationReceipts(sessionAfterSecondPut).size)
+        assertTrue(
+            WearDirectApiClient.hasExactWatchMutationReceipt(
+                sessionObj = sessionAfterSecondPut,
+                clientId = "undo-cid-1",
+                setId = "8668",
+                action = "uncomplete",
+                expectedBaseRevision = 5
+            )
+        )
+        assertTrue(
+            WearDirectApiClient.hasExactWatchMutationReceipt(
+                sessionObj = sessionAfterSecondPut,
+                clientId = "2026-12-08T18:00:00.000Z",
+                setId = "__stop__",
+                action = "stop",
+                expectedBaseRevision = 6
+            )
+        )
+        assertFalse(
+            WearDirectApiClient.hasExactWatchMutationReceipt(
+                sessionObj = sessionAfterSecondPut,
+                clientId = "undo-cid-other",
+                setId = "8668",
+                action = "uncomplete",
+                expectedBaseRevision = 5
+            )
+        )
+        assertFalse(
+            WearDirectApiClient.hasExactWatchMutationReceipt(
+                sessionObj = sessionAfterSecondPut,
+                clientId = "undo-cid-1",
+                setId = "8668",
+                action = "uncomplete",
+                expectedBaseRevision = 6
+            )
+        )
+        assertFalse(
+            WearDirectApiClient.hasExactWatchMutationReceipt(
+                sessionObj = multiExSession,
+                clientId = "undo-cid-1",
+                setId = "8668",
+                action = "uncomplete",
+                expectedBaseRevision = 5
+            )
+        )
+
+        // 15. Never attach a "stop" receipt when a PUT omits finished_at (e.g.
+        //     finish blocked by revision conflict or session already finished),
+        //     while preserving bundled set updates and valid stop/set receipts.
+        assertNull(
+            WearDirectApiClient.resolvePutMutationReceipt(
+                clientId = "2026-12-08T18:05:00.000Z",
+                setId = "__stop__",
+                action = "stop",
+                fetchedRev = 5,
+                putIncludesFinishedAt = false
+            )
+        )
+        val validStopReceipt = WearDirectApiClient.resolvePutMutationReceipt(
+            clientId = "2026-12-08T18:05:00.000Z",
+            setId = "__stop__",
+            action = "stop",
+            fetchedRev = 5,
+            putIncludesFinishedAt = true
+        )
+        assertEquals(
+            WearDirectApiClient.WatchMutationReceipt(
+                clientId = "2026-12-08T18:05:00.000Z",
+                setId = "__stop__",
+                action = "stop",
+                baseRevision = 5
+            ),
+            validStopReceipt
+        )
+        val setReceiptWithoutFinish = WearDirectApiClient.resolvePutMutationReceipt(
+            clientId = "cid-set-1",
+            setId = "8672",
+            action = "complete",
+            fetchedRev = 5,
+            putIncludesFinishedAt = false
+        )
+        assertEquals(
+            WearDirectApiClient.WatchMutationReceipt(
+                clientId = "cid-set-1",
+                setId = "8672",
+                action = "complete",
+                baseRevision = 5
+            ),
+            setReceiptWithoutFinish
+        )
+
+        // Set-only update when finish is withheld (finishedAtIso == null) must
+        // save the bundled set without finished_at or a "stop" receipt.
+        val blockedFinishBundledPlan = WearDirectApiClient.buildWorkoutSessionUpdatePlan(
+            sessionObj = multiExSession,
+            mutations = listOf(
+                WearDirectApiClient.WorkoutSetMutation(
+                    setId = "8672",
+                    reps = 10.0,
+                    completedAtIso = "2026-12-08T14:28:00.000Z",
+                    replay = true
+                )
+            ),
+            finishedAtIso = null,
+            requireMutationMatch = true,
+            mutationReceipt = validStopReceipt
+        )
+        assertTrue(blockedFinishBundledPlan is WearDirectApiClient.WorkoutUpdatePlan.Put)
+        val blockedFinishPutBody = (blockedFinishBundledPlan as WearDirectApiClient.WorkoutUpdatePlan.Put).body
+        assertFalse(blockedFinishPutBody.has("finished_at"))
+        assertFalse(blockedFinishPutBody.has("activity_details"))
+        assertEquals(
+            "2026-12-08T14:28:00.000Z",
+            blockedFinishPutBody
+                .getJSONArray("exercises")
+                .getJSONObject(1)
+                .getJSONArray("sets")
+                .getJSONObject(0)
+                .getString("completed_at")
+        )
+
+        // Bundled set backfill on an already-finished session also omits
+        // finished_at and must NOT attach a "stop" receipt.
+        val alreadyFinishedBundledPlan = WearDirectApiClient.buildWorkoutSessionUpdatePlan(
+            sessionObj = alreadyFinishedSession,
+            mutations = listOf(
+                WearDirectApiClient.WorkoutSetMutation(
+                    setId = "8672",
+                    reps = 10.0,
+                    completedAtIso = "2026-12-08T14:28:00.000Z",
+                    replay = true
+                )
+            ),
+            finishedAtIso = "2026-12-08T18:05:00.000Z",
+            requireMutationMatch = true,
+            mutationReceipt = validStopReceipt
+        )
+        assertTrue(alreadyFinishedBundledPlan is WearDirectApiClient.WorkoutUpdatePlan.Put)
+        val alreadyFinishedPutBody = (alreadyFinishedBundledPlan as WearDirectApiClient.WorkoutUpdatePlan.Put).body
+        assertFalse(alreadyFinishedPutBody.has("finished_at"))
+        assertFalse(alreadyFinishedPutBody.has("activity_details"))
+
+        // Unfinished session stop with bundled set includes finished_at AND
+        // attaches the "stop" receipt.
+        val unfinishedBundledStopPlan = WearDirectApiClient.buildWorkoutSessionUpdatePlan(
+            sessionObj = multiExSession,
+            mutations = listOf(
+                WearDirectApiClient.WorkoutSetMutation(
+                    setId = "8672",
+                    reps = 10.0,
+                    completedAtIso = "2026-12-08T14:28:00.000Z",
+                    replay = true
+                )
+            ),
+            finishedAtIso = "2026-12-08T18:05:00.000Z",
+            requireMutationMatch = true,
+            mutationReceipt = validStopReceipt
+        )
+        assertTrue(unfinishedBundledStopPlan is WearDirectApiClient.WorkoutUpdatePlan.Put)
+        val unfinishedStopBody = (unfinishedBundledStopPlan as WearDirectApiClient.WorkoutUpdatePlan.Put).body
+        assertEquals("2026-12-08T18:05:00.000Z", unfinishedStopBody.getString("finished_at"))
+        assertTrue(unfinishedStopBody.has("activity_details"))
+        assertTrue(
+            WearDirectApiClient.hasExactWatchMutationReceipt(
+                sessionObj = unfinishedStopBody,
+                clientId = "2026-12-08T18:05:00.000Z",
+                setId = "__stop__",
+                action = "stop",
+                expectedBaseRevision = 5
+            )
+        )
+
+        // 16. Pre-PUT write-ahead save rolls back on persistence failure, while
+        //     clearing pre-PUT metadata after a known-unsent failure retains
+        //     the known-unsent snapshot in memory with dirty=true so retries
+        //     persist it before dispatching.
+        val unsentUndoJson = """{"type":"setUncompleted","sessionId":"sess-q1","setId":"8668","clientId":"op-undo-1"}"""
+        val inFlightUndoJson = """{"type":"setUncompleted","sessionId":"sess-q1","setId":"8668","clientId":"op-undo-1","inFlight":true,"putBaseRevision":2}"""
+        val pendingOps = mutableListOf(
+            WearSessionManager.PendingDirectWorkoutOp(
+                opId = "op-undo-1",
+                sessionId = "sess-q1",
+                ownerId = "owner-1",
+                queueType = "workout",
+                queueKey = "op-undo-1",
+                payloadJson = unsentUndoJson,
+                enqueuedGeneration = 1L
+            )
+        )
+        val failedWriteAhead = WearSessionManager.applyPendingDirectWorkoutOpPayloadUpdate(
+            ops = pendingOps,
+            opId = "op-undo-1",
+            updatedPayloadJson = inFlightUndoJson,
+            currentlyDirty = false,
+            rollbackOnFailure = true,
+            persist = { false }
+        )
+        assertFalse(failedWriteAhead.committed)
+        assertTrue(failedWriteAhead.dirty)
+        assertEquals(unsentUndoJson, pendingOps.single().payloadJson)
+
+        val committedWriteAhead = WearSessionManager.applyPendingDirectWorkoutOpPayloadUpdate(
+            ops = pendingOps,
+            opId = "op-undo-1",
+            updatedPayloadJson = inFlightUndoJson,
+            currentlyDirty = true,
+            rollbackOnFailure = true,
+            persist = { true }
+        )
+        assertTrue(committedWriteAhead.committed)
+        assertFalse(committedWriteAhead.dirty)
+        assertEquals(inFlightUndoJson, pendingOps.single().payloadJson)
+
+        val failedClear = WearSessionManager.applyPendingDirectWorkoutOpPayloadUpdate(
+            ops = pendingOps,
+            opId = "op-undo-1",
+            updatedPayloadJson = unsentUndoJson,
+            currentlyDirty = false,
+            rollbackOnFailure = false,
+            persist = { false }
+        )
+        assertFalse(failedClear.committed)
+        assertTrue(failedClear.dirty)
+        assertEquals(unsentUndoJson, pendingOps.single().payloadJson)
+        assertFalse(JSONObject(pendingOps.single().payloadJson).optBoolean("inFlight", false))
+
+        var persistCalls = 0
+        val sameWhileDirty = WearSessionManager.applyPendingDirectWorkoutOpPayloadUpdate(
+            ops = pendingOps,
+            opId = "op-undo-1",
+            updatedPayloadJson = unsentUndoJson,
+            currentlyDirty = true,
+            rollbackOnFailure = false,
+            persist = {
+                persistCalls += 1
+                true
+            }
+        )
+        assertFalse(sameWhileDirty.committed)
+        assertTrue(sameWhileDirty.dirty)
+        assertEquals(0, persistCalls)
+
+        // 17. Stop replay decisions fail closed on revision conflicts (even with
+        //     bundled completions), settle committed stops via exact receipt
+        //     after later edits without advancing the watch-only rev cache, and
+        //     keep the one-step requirement for cache advancement and
+        //     timestamp-only proof.
+        val stopTs = "2026-12-08T18:00:00.000Z"
+        val conflictingStopDecision = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = JSONObject(multiExSession.toString()).put("revision", 4),
+            finishedAtIso = stopTs,
+            expectedRevisionForFinish = 2,
+            fetchedRev = 4,
+            firstFetchedRev = 4,
+            attempt = 0,
+            mutationReceiptClientId = stopTs,
+            mutationReceiptSetId = "__stop__"
+        )
+        assertFalse(conflictingStopDecision.alreadyCommittedByUs)
+        assertFalse(conflictingStopDecision.canAdvanceRevisionCache)
+        assertTrue(conflictingStopDecision.blockedByRevision)
+
+        val missingBaselineStopDecision = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = JSONObject(multiExSession.toString()).put("revision", 4),
+            finishedAtIso = stopTs,
+            expectedRevisionForFinish = null,
+            fetchedRev = 4,
+            firstFetchedRev = 4,
+            attempt = 0,
+            mutationReceiptClientId = stopTs,
+            mutationReceiptSetId = "__stop__"
+        )
+        assertFalse(missingBaselineStopDecision.alreadyCommittedByUs)
+        assertTrue(missingBaselineStopDecision.blockedByRevision)
+
+        val stopReceiptSessionRev7 = JSONObject(sessionAfterSecondPut.toString())
+            .put("revision", 7)
+            .put("finished_at", stopTs)
+        val oneStepReceiptStopDecision = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = stopReceiptSessionRev7,
+            finishedAtIso = stopTs,
+            expectedRevisionForFinish = 6,
+            fetchedRev = 7,
+            firstFetchedRev = 7,
+            attempt = 0,
+            mutationReceiptClientId = stopTs,
+            mutationReceiptSetId = "__stop__",
+            prevKnownRev = 6
+        )
+        assertTrue(oneStepReceiptStopDecision.alreadyCommittedByUs)
+        assertTrue(oneStepReceiptStopDecision.canAdvanceRevisionCache)
+        assertFalse(oneStepReceiptStopDecision.blockedByRevision)
+
+        // When the watch-only revision cache was already invalidated (prevKnownRev == null),
+        // a matching one-step stop receipt settles the stop WITHOUT rebuilding the cache.
+        val invalidatedCacheReceiptStopDecision = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = stopReceiptSessionRev7,
+            finishedAtIso = stopTs,
+            expectedRevisionForFinish = 6,
+            fetchedRev = 7,
+            firstFetchedRev = 7,
+            attempt = 0,
+            mutationReceiptClientId = stopTs,
+            mutationReceiptSetId = "__stop__",
+            prevKnownRev = null
+        )
+        assertTrue(invalidatedCacheReceiptStopDecision.alreadyCommittedByUs)
+        assertFalse(invalidatedCacheReceiptStopDecision.canAdvanceRevisionCache)
+        assertFalse(invalidatedCacheReceiptStopDecision.blockedByRevision)
+
+        // Later phone notes edit advances rev 7 -> 8 while preserving finished_at
+        // and the SparkyWearOS stop receipt: settle without another PUT, and do
+        // NOT advance the watch-only revision cache to 8.
+        val stopReceiptAfterPhoneNotesEditRev8 = JSONObject(stopReceiptSessionRev7.toString())
+            .put("revision", 8)
+        val receiptAfterLaterEditDecision = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = stopReceiptAfterPhoneNotesEditRev8,
+            finishedAtIso = stopTs,
+            expectedRevisionForFinish = 6,
+            fetchedRev = 8,
+            firstFetchedRev = 8,
+            attempt = 0,
+            mutationReceiptClientId = stopTs,
+            mutationReceiptSetId = "__stop__"
+        )
+        assertTrue(receiptAfterLaterEditDecision.alreadyCommittedByUs)
+        assertFalse(receiptAfterLaterEditDecision.canAdvanceRevisionCache)
+        assertFalse(receiptAfterLaterEditDecision.blockedByRevision)
+
+        // If another device resumed (cleared finished_at) or re-finished with a
+        // different timestamp at rev 8, do not settle via the older stop receipt.
+        val resumedAfterStopRev8 = JSONObject(stopReceiptAfterPhoneNotesEditRev8.toString()).apply {
+            remove("finished_at")
+        }
+        val resumedAfterStopDecision = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = resumedAfterStopRev8,
+            finishedAtIso = stopTs,
+            expectedRevisionForFinish = 6,
+            fetchedRev = 8,
+            firstFetchedRev = 8,
+            attempt = 0,
+            mutationReceiptClientId = stopTs,
+            mutationReceiptSetId = "__stop__"
+        )
+        assertFalse(resumedAfterStopDecision.alreadyCommittedByUs)
+        assertTrue(resumedAfterStopDecision.blockedByRevision)
+
+        val refinishedDifferentTsRev8 = JSONObject(stopReceiptAfterPhoneNotesEditRev8.toString())
+            .put("finished_at", "2026-12-08T18:10:00.000Z")
+        val refinishedDecision = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = refinishedDifferentTsRev8,
+            finishedAtIso = stopTs,
+            expectedRevisionForFinish = 6,
+            fetchedRev = 8,
+            firstFetchedRev = 8,
+            attempt = 0,
+            mutationReceiptClientId = stopTs,
+            mutationReceiptSetId = "__stop__"
+        )
+        assertFalse(refinishedDecision.alreadyCommittedByUs)
+        assertTrue(refinishedDecision.blockedByRevision)
+
+        // Timestamp-only proof without a receipt works on exact one-step (6 -> 7)
+        // but does NOT settle across later edits (6 -> 8).
+        val noReceiptFinishedRev7 = JSONObject(multiExSession.toString())
+            .put("revision", 7)
+            .put("finished_at", stopTs)
+        val tsOnlyOneStepDecision = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = noReceiptFinishedRev7,
+            finishedAtIso = stopTs,
+            expectedRevisionForFinish = 6,
+            fetchedRev = 7,
+            firstFetchedRev = 7,
+            attempt = 0,
+            mutationReceiptClientId = stopTs,
+            mutationReceiptSetId = "__stop__",
+            prevKnownRev = 6
+        )
+        assertTrue(tsOnlyOneStepDecision.alreadyCommittedByUs)
+        assertTrue(tsOnlyOneStepDecision.canAdvanceRevisionCache)
+        assertFalse(tsOnlyOneStepDecision.blockedByRevision)
+
+        val noReceiptFinishedRev8 = JSONObject(noReceiptFinishedRev7.toString()).put("revision", 8)
+        val tsOnlyMultiStepDecision = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = noReceiptFinishedRev8,
+            finishedAtIso = stopTs,
+            expectedRevisionForFinish = 6,
+            fetchedRev = 8,
+            firstFetchedRev = 8,
+            attempt = 0,
+            mutationReceiptClientId = stopTs,
+            mutationReceiptSetId = "__stop__"
+        )
+        assertFalse(tsOnlyMultiStepDecision.alreadyCommittedByUs)
+        assertFalse(tsOnlyMultiStepDecision.canAdvanceRevisionCache)
+        assertTrue(tsOnlyMultiStepDecision.blockedByRevision)
+
+        // Normal stop at matching revision passes the guard.
+        val matchingStopDecision = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = multiExSession,
+            finishedAtIso = stopTs,
+            expectedRevisionForFinish = 5,
+            fetchedRev = 5,
+            firstFetchedRev = 5,
+            attempt = 0,
+            mutationReceiptClientId = stopTs,
+            mutationReceiptSetId = "__stop__"
+        )
+        assertFalse(matchingStopDecision.alreadyCommittedByUs)
+        assertFalse(matchingStopDecision.blockedByRevision)
+
+        // 18. Standalone uncertain completions are guarded against newer session
+        //     revisions while still retrying at their original PUT baseline or
+        //     settling via exact receipt / exact watch completed_at timestamp
+        //     (and never settling rpeOnly replays from completed_at).
+        val replayCompleteMut = WearDirectApiClient.WorkoutSetMutation(
+            setId = "8672",
+            reps = 10.0,
+            replay = true,
+            completedAtIso = "2026-12-08T14:28:00.000Z"
+        )
+        // Phone completed + undid set 8672 leaving it open at rev 7 (no receipt):
+        // reject uncertain completion from rev 5 instead of re-completing it.
+        val undoneAtRev7 = JSONObject(multiExSession.toString()).put("revision", 7)
+        assertEquals(
+            WearDirectApiClient.UncertainReplayAction.REJECT_CONFLICT,
+            WearDirectApiClient.evaluateUncertainReplayAction(
+                sessionObj = undoneAtRev7,
+                mutations = listOf(replayCompleteMut),
+                finishedAtIso = null,
+                prevKnownRev = 5,
+                fetchedRev = 7,
+                effectivePutBaseRev = 5,
+                isUncertainConflictGuardedReplay = true,
+                mutationReceiptClientId = "cid-complete-1",
+                mutationReceiptSetId = "8672",
+                mutationReceiptAction = "complete"
+            )
+        )
+        // Open set still at original PUT baseline rev 5 remains eligible to write.
+        assertEquals(
+            WearDirectApiClient.UncertainReplayAction.CONTINUE,
+            WearDirectApiClient.evaluateUncertainReplayAction(
+                sessionObj = multiExSession,
+                mutations = listOf(replayCompleteMut),
+                finishedAtIso = null,
+                prevKnownRev = 5,
+                fetchedRev = 5,
+                effectivePutBaseRev = 5,
+                isUncertainConflictGuardedReplay = true,
+                mutationReceiptClientId = "cid-complete-1",
+                mutationReceiptSetId = "8672",
+                mutationReceiptAction = "complete"
+            )
+        )
+        // Exact "complete" receipt settles cleanly (advancing cache on 5 -> 6,
+        // invalidating cache on 5 -> 7 after a later foreign edit).
+        val completeReceiptPlan = WearDirectApiClient.buildWorkoutSessionUpdatePlan(
+            sessionObj = multiExSession,
+            mutations = listOf(replayCompleteMut),
+            requireMutationMatch = true,
+            mutationReceipt = WearDirectApiClient.WatchMutationReceipt(
+                clientId = "cid-complete-1",
+                setId = "8672",
+                action = "complete",
+                baseRevision = 5
+            )
+        )
+        val completeReceiptDetails = (completeReceiptPlan as WearDirectApiClient.WorkoutUpdatePlan.Put)
+            .body
+            .getJSONArray("activity_details")
+        val receiptCommittedRev6 = JSONObject(multiExSession.toString())
+            .put("revision", 6)
+            .put("activity_details", completeReceiptDetails)
+        assertEquals(
+            WearDirectApiClient.UncertainReplayAction.SETTLE_APPLIED_ADVANCE_REV,
+            WearDirectApiClient.evaluateUncertainReplayAction(
+                sessionObj = receiptCommittedRev6,
+                mutations = listOf(replayCompleteMut),
+                finishedAtIso = null,
+                prevKnownRev = 5,
+                fetchedRev = 6,
+                effectivePutBaseRev = 5,
+                isUncertainConflictGuardedReplay = true,
+                mutationReceiptClientId = "cid-complete-1",
+                mutationReceiptSetId = "8672",
+                mutationReceiptAction = "complete"
+            )
+        )
+        val receiptThenUndoneRev7 = JSONObject(receiptCommittedRev6.toString()).put("revision", 7)
+        assertEquals(
+            WearDirectApiClient.UncertainReplayAction.SETTLE_APPLIED_INVALIDATE_REV,
+            WearDirectApiClient.evaluateUncertainReplayAction(
+                sessionObj = receiptThenUndoneRev7,
+                mutations = listOf(replayCompleteMut),
+                finishedAtIso = null,
+                prevKnownRev = 5,
+                fetchedRev = 7,
+                effectivePutBaseRev = 5,
+                isUncertainConflictGuardedReplay = true,
+                mutationReceiptClientId = "cid-complete-1",
+                mutationReceiptSetId = "8672",
+                mutationReceiptAction = "complete"
+            )
+        )
+        // Legacy/no-receipt server with exact watch completed_at still settles
+        // before the 409 guard.
+        val legacyCompletedRev6 = JSONObject(multiExSession.toString()).put("revision", 6).apply {
+            getJSONArray("exercises")
+                .getJSONObject(1)
+                .getJSONArray("sets")
+                .getJSONObject(0)
+                .put("completed_at", "2026-12-08T14:28:00.000Z")
+        }
+        assertEquals(
+            WearDirectApiClient.UncertainReplayAction.SETTLE_APPLIED_ADVANCE_REV,
+            WearDirectApiClient.evaluateUncertainReplayAction(
+                sessionObj = legacyCompletedRev6,
+                mutations = listOf(replayCompleteMut),
+                finishedAtIso = null,
+                prevKnownRev = 5,
+                fetchedRev = 6,
+                effectivePutBaseRev = 5,
+                isUncertainConflictGuardedReplay = true,
+                mutationReceiptClientId = "cid-complete-1",
+                mutationReceiptSetId = "8672",
+                mutationReceiptAction = "complete"
+            )
+        )
+        // Uncertain rpeOnly replay MUST NOT settle from existing completed_at
+        // without an exact "rpe" receipt.
+        val replayRpeMut = WearDirectApiClient.WorkoutSetMutation(
+            setId = "8668",
+            rpe = 9.0,
+            rpeOnly = true,
+            replay = true,
+            completedAtIso = "2026-12-08T14:20:00.000Z"
+        )
+        val rpeConflictRev6 = JSONObject(multiExSession.toString()).put("revision", 6)
+        assertEquals(
+            WearDirectApiClient.UncertainReplayAction.REJECT_CONFLICT,
+            WearDirectApiClient.evaluateUncertainReplayAction(
+                sessionObj = rpeConflictRev6,
+                mutations = listOf(replayRpeMut),
+                finishedAtIso = null,
+                prevKnownRev = 5,
+                fetchedRev = 6,
+                effectivePutBaseRev = 5,
+                isUncertainConflictGuardedReplay = true,
+                mutationReceiptClientId = "cid-rpe-1",
+                mutationReceiptSetId = "8668",
+                mutationReceiptAction = "rpe"
+            )
+        )
+
+        // 19. Ambiguous restored undo/completion 409 conflicts are preserved as
+        //     recoverable conflicts (never auto-rebased and never silently lost),
+        //     with stripped replay metadata ready for explicit user retry.
+        assertTrue(
+            WearSessionManager.shouldPreserveRecoverableDirectConflict(
+                statusCode = 409,
+                opType = "setUncompleted",
+                wasInFlightBeforeCall = true,
+                wasReplay = false
+            )
+        )
+        assertTrue(
+            WearSessionManager.shouldPreserveRecoverableDirectConflict(
+                statusCode = 409,
+                opType = "setCompleted",
+                wasInFlightBeforeCall = false,
+                wasReplay = true
+            )
+        )
+        assertTrue(
+            WearSessionManager.shouldPreserveRecoverableDirectConflict(
+                statusCode = 409,
+                opType = "workoutStop",
+                wasInFlightBeforeCall = false,
+                wasReplay = false
+            )
+        )
+        assertTrue(
+            WearSessionManager.shouldPreserveRecoverableDirectConflict(
+                statusCode = 409,
+                opType = "setCompleted",
+                wasInFlightBeforeCall = false,
+                wasReplay = false,
+                requireAlreadyCompleted = true
+            )
+        )
+        assertFalse(
+            WearSessionManager.shouldPreserveRecoverableDirectConflict(
+                statusCode = 409,
+                opType = "workoutDiscard",
+                wasInFlightBeforeCall = true,
+                wasReplay = true
+            )
+        )
+        assertFalse(
+            WearSessionManager.shouldPreserveRecoverableDirectConflict(
+                statusCode = 409,
+                opType = "setUncompleted",
+                wasInFlightBeforeCall = false,
+                wasReplay = false
+            )
+        )
+        assertFalse(
+            WearSessionManager.shouldPreserveRecoverableDirectConflict(
+                statusCode = 400,
+                opType = "setUncompleted",
+                wasInFlightBeforeCall = true,
+                wasReplay = true
+            )
+        )
+
+        val dirtyInFlightJson =
+            """{"type":"setUncompleted","sessionId":"sess-q1","setId":"8668","clientId":"old-cid","inFlight":true,"replay":true,"putBaseRevision":5,"expectedRevision":5,"watchTs":1234,"watchSeq":9}"""
+        val cleanedRetryJson = WearSessionManager.buildRecoverableConflictPayloadJson(
+            rawPayloadJson = dirtyInFlightJson,
+            freshClientId = "fresh-retry-cid"
+        )
+        val cleanedRetryObj = JSONObject(cleanedRetryJson)
+        assertEquals("setUncompleted", cleanedRetryObj.getString("type"))
+        assertEquals("sess-q1", cleanedRetryObj.getString("sessionId"))
+        assertEquals("8668", cleanedRetryObj.getString("setId"))
+        assertEquals("fresh-retry-cid", cleanedRetryObj.getString("clientId"))
+        assertFalse(cleanedRetryObj.has("inFlight"))
+        assertFalse(cleanedRetryObj.has("replay"))
+        assertFalse(cleanedRetryObj.has("putBaseRevision"))
+        assertFalse(cleanedRetryObj.has("expectedRevision"))
+        assertFalse(cleanedRetryObj.has("watchTs"))
+        assertFalse(cleanedRetryObj.has("watchSeq"))
+
+        val conflictsList = mutableListOf<WearSessionManager.DirectWorkoutConflict>()
+        val undoConflict = WearSessionManager.DirectWorkoutConflict(
+            opId = "old-cid",
+            sessionId = "sess-q1",
+            ownerId = "owner-1",
+            opType = "setUncompleted",
+            setId = "8668",
+            queueType = "setUncompleted",
+            queueKey = "old-cid",
+            retryPayloadJson = WearSessionManager.buildRecoverableConflictPayloadJson(dirtyInFlightJson),
+            statusCode = 409,
+            createdAtMs = 1_700_000_000_000L
+        )
+        assertTrue(WearSessionManager.recordDirectWorkoutConflictInList(conflictsList, undoConflict))
+        assertTrue(WearSessionManager.recordDirectWorkoutConflictInList(conflictsList, undoConflict))
+        assertEquals(1, conflictsList.size)
+
+        // 20. Single-file atomic direct workout state persists ops + conflicts
+        //     together, preserves legacy JSONArray restore, suppresses
+        //     duplicates/foreign owners, never evicts unresolved conflicts, and
+        //     gives watchDirectSynced DataItems unique keys.
+        assertNull(WearSessionManager.serializeDirectWorkoutState(emptyList(), emptyList()))
+        val queuedOp = WearSessionManager.PendingDirectWorkoutOp(
+            opId = "fresh-retry-cid",
+            sessionId = "sess-q1",
+            ownerId = "owner-1",
+            queueType = "setUncompleted",
+            queueKey = "fresh-retry-cid",
+            payloadJson = cleanedRetryJson,
+            enqueuedGeneration = 2L
+        )
+        val combinedJson = WearSessionManager.serializeDirectWorkoutState(
+            ops = listOf(queuedOp),
+            conflicts = conflictsList
+        )
+        assertNotNull(combinedJson)
+        val roundTrippedState = WearSessionManager.deserializeDirectWorkoutState(
+            raw = combinedJson,
+            activeOwner = "owner-1",
+            enqueuedGeneration = 2L
+        )
+        assertEquals(listOf(queuedOp), roundTrippedState.ops)
+        assertEquals(listOf(undoConflict), roundTrippedState.conflicts)
+        assertFalse(roundTrippedState.hadDuplicates)
+        assertFalse(JSONObject(roundTrippedState.conflicts.single().retryPayloadJson).has("inFlight"))
+
+        // Different activeOwner filters out retired owner's ops and conflicts.
+        val foreignOwnerState = WearSessionManager.deserializeDirectWorkoutState(
+            raw = combinedJson,
+            activeOwner = "owner-2",
+            enqueuedGeneration = 3L
+        )
+        assertTrue(foreignOwnerState.ops.isEmpty())
+        assertTrue(foreignOwnerState.conflicts.isEmpty())
+
+        // Legacy array-only snapshot restores ops with empty conflicts.
+        val legacyArrayJson = JSONArray().put(
+            JSONObject()
+                .put("opId", queuedOp.opId)
+                .put("sessionId", queuedOp.sessionId)
+                .put("ownerId", queuedOp.ownerId)
+                .put("queueType", queuedOp.queueType)
+                .put("queueKey", queuedOp.queueKey)
+                .put("payloadJson", queuedOp.payloadJson)
+        ).toString()
+        val legacyState = WearSessionManager.deserializeDirectWorkoutState(
+            raw = legacyArrayJson,
+            activeOwner = "owner-1",
+            enqueuedGeneration = 2L
+        )
+        assertEquals(listOf(queuedOp), legacyState.ops)
+        assertTrue(legacyState.conflicts.isEmpty())
+
+        // Defensive deduplication suppresses any op whose opId is already in conflicts.
+        val dupCombinedJson = WearSessionManager.serializeDirectWorkoutState(
+            ops = listOf(queuedOp.copy(opId = undoConflict.opId)),
+            conflicts = listOf(undoConflict)
+        )
+        val dedupedState = WearSessionManager.deserializeDirectWorkoutState(
+            raw = dupCombinedJson,
+            activeOwner = "owner-1",
+            enqueuedGeneration = 2L
+        )
+        assertTrue(dedupedState.ops.isEmpty())
+        assertEquals(listOf(undoConflict), dedupedState.conflicts)
+        assertTrue(dedupedState.hadDuplicates)
+
+        // Conflict list capacity never evicts an unresolved conflict.
+        val secondConflict = undoConflict.copy(opId = "old-cid-2", queueKey = "old-cid-2", setId = "8672")
+        val thirdConflict = undoConflict.copy(opId = "old-cid-3", queueKey = "old-cid-3", setId = "8673")
+        val boundedConflicts = mutableListOf<WearSessionManager.DirectWorkoutConflict>()
+        assertTrue(WearSessionManager.recordDirectWorkoutConflictInList(boundedConflicts, undoConflict, maxSize = 2))
+        assertTrue(WearSessionManager.recordDirectWorkoutConflictInList(boundedConflicts, secondConflict, maxSize = 2))
+        assertFalse(WearSessionManager.recordDirectWorkoutConflictInList(boundedConflicts, thirdConflict, maxSize = 2))
+        assertEquals(listOf(undoConflict, secondConflict), boundedConflicts)
+        // Updating an already-recorded conflict in place still succeeds when full.
+        assertTrue(
+            WearSessionManager.recordDirectWorkoutConflictInList(
+                boundedConflicts,
+                undoConflict.copy(createdAtMs = 1_700_000_000_500L),
+                maxSize = 2
+            )
+        )
+        assertEquals(2, boundedConflicts.size)
+
+        // watchDirectSynced DataItem keys are unique per notice even for the same workout/domain.
+        val noticeKey1 = WearSessionManager.buildDirectSyncNoticeDataItemKey(
+            accountGen = 4L,
+            domain = "workout",
+            suffix = "sess-q1"
+        )
+        val noticeKey2 = WearSessionManager.buildDirectSyncNoticeDataItemKey(
+            accountGen = 4L,
+            domain = "workout",
+            suffix = "sess-q1"
+        )
+        assertTrue(noticeKey1.startsWith("4_workout_sess-q1_"))
+        assertTrue(noticeKey2.startsWith("4_workout_sess-q1_"))
+        assertFalse(noticeKey1 == noticeKey2)
+
+        // 21. Replayed stop matches its original PUT baseline revision (not a
+        //     later cached revision after commit+crash) while fresh stops keep
+        //     using the current cache.
+        assertEquals(
+            3,
+            WearDirectApiClient.resolveStopExpectedRevision(
+                putBaseRevision = null,
+                cachedRevision = 3,
+                payloadExpectedRevision = 2
+            )
+        )
+        assertEquals(
+            2,
+            WearDirectApiClient.resolveStopExpectedRevision(
+                putBaseRevision = 2,
+                cachedRevision = 3,
+                payloadExpectedRevision = 2
+            )
+        )
+        val stopCommittedRev2Plan = WearDirectApiClient.buildWorkoutSessionUpdatePlan(
+            sessionObj = JSONObject(multiExSession.toString()).put("revision", 2),
+            mutations = emptyList(),
+            finishedAtIso = stopTs,
+            requireMutationMatch = false,
+            mutationReceipt = WearDirectApiClient.WatchMutationReceipt(
+                clientId = stopTs,
+                setId = "__stop__",
+                action = "stop",
+                baseRevision = 2
+            )
+        )
+        val stopRev2ReceiptDetails = (stopCommittedRev2Plan as WearDirectApiClient.WorkoutUpdatePlan.Put)
+            .body
+            .getJSONArray("activity_details")
+        val stopAtRev5AfterNotes = JSONObject(multiExSession.toString())
+            .put("revision", 5)
+            .put("finished_at", stopTs)
+            .put("activity_details", stopRev2ReceiptDetails)
+        val replayedStopRev = WearDirectApiClient.resolveStopExpectedRevision(
+            putBaseRevision = 2,
+            cachedRevision = 3,
+            payloadExpectedRevision = 2
+        )
+        val replayedStopAtRev5 = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = stopAtRev5AfterNotes,
+            finishedAtIso = stopTs,
+            expectedRevisionForFinish = replayedStopRev,
+            fetchedRev = 5,
+            firstFetchedRev = 5,
+            attempt = 0,
+            mutationReceiptClientId = stopTs,
+            mutationReceiptSetId = "__stop__"
+        )
+        assertTrue(replayedStopAtRev5.alreadyCommittedByUs)
+        assertFalse(replayedStopAtRev5.canAdvanceRevisionCache)
+        assertFalse(replayedStopAtRev5.blockedByRevision)
+
+        // 22. Set-only stop write against an already-finished session (different
+        //     finished_at) emits a distinct "stop_sets" receipt (never "stop")
+        //     and settles cleanly on retry after a lost response while still
+        //     returning conflict when no matching receipt exists.
+        val setOnlyStopTs = "2026-12-08T18:15:00.000Z"
+        val setOnlyStopReceipt = WearDirectApiClient.resolvePutMutationReceipt(
+            clientId = setOnlyStopTs,
+            setId = "__stop__",
+            action = "stop",
+            fetchedRev = 5,
+            putIncludesFinishedAt = false,
+            allowSetOnlyStopReceipt = true
+        )
+        assertEquals(
+            WearDirectApiClient.WatchMutationReceipt(
+                clientId = setOnlyStopTs,
+                setId = "__stop__",
+                action = "stop_sets",
+                baseRevision = 5
+            ),
+            setOnlyStopReceipt
+        )
+        val setOnlyStopPlan = WearDirectApiClient.buildWorkoutSessionUpdatePlan(
+            sessionObj = alreadyFinishedSession,
+            mutations = listOf(
+                WearDirectApiClient.WorkoutSetMutation(
+                    setId = "8672",
+                    reps = 10.0,
+                    completedAtIso = "2026-12-08T14:28:00.000Z",
+                    replay = true
+                )
+            ),
+            finishedAtIso = setOnlyStopTs,
+            requireMutationMatch = true,
+            mutationReceipt = setOnlyStopReceipt
+        )
+        assertTrue(setOnlyStopPlan is WearDirectApiClient.WorkoutUpdatePlan.Put)
+        val setOnlyStopBody = (setOnlyStopPlan as WearDirectApiClient.WorkoutUpdatePlan.Put).body
+        assertFalse(setOnlyStopBody.has("finished_at"))
+        assertTrue(setOnlyStopBody.has("activity_details"))
+        assertTrue(
+            WearDirectApiClient.hasExactWatchMutationReceipt(
+                sessionObj = setOnlyStopBody,
+                clientId = setOnlyStopTs,
+                setId = "__stop__",
+                action = "stop_sets",
+                expectedBaseRevision = 5
+            )
+        )
+        assertFalse(
+            WearDirectApiClient.hasExactWatchMutationReceipt(
+                sessionObj = setOnlyStopBody,
+                clientId = setOnlyStopTs,
+                setId = "__stop__",
+                action = "stop",
+                expectedBaseRevision = 5
+            )
+        )
+        // Lost-response retry against rev 6 (with different finished_at from
+        // another device) settles via "stop_sets" and advances cache 5 -> 6;
+        // after a later edit to rev 7 it settles without advancing cache.
+        val setOnlyCommittedRev6 = JSONObject(alreadyFinishedSession.toString())
+            .put("revision", 6)
+            .put("activity_details", setOnlyStopBody.getJSONArray("activity_details"))
+        val setOnlyRetryRev6 = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = setOnlyCommittedRev6,
+            finishedAtIso = setOnlyStopTs,
+            expectedRevisionForFinish = 5,
+            fetchedRev = 6,
+            firstFetchedRev = 6,
+            attempt = 0,
+            mutationReceiptClientId = setOnlyStopTs,
+            mutationReceiptSetId = "__stop__",
+            prevKnownRev = 5
+        )
+        assertTrue(setOnlyRetryRev6.alreadyCommittedByUs)
+        assertTrue(setOnlyRetryRev6.canAdvanceRevisionCache)
+        assertFalse(setOnlyRetryRev6.blockedByRevision)
+
+        val setOnlyCommittedRev7 = JSONObject(setOnlyCommittedRev6.toString()).put("revision", 7)
+        val setOnlyRetryRev7 = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = setOnlyCommittedRev7,
+            finishedAtIso = setOnlyStopTs,
+            expectedRevisionForFinish = 5,
+            fetchedRev = 7,
+            firstFetchedRev = 7,
+            attempt = 0,
+            mutationReceiptClientId = setOnlyStopTs,
+            mutationReceiptSetId = "__stop__"
+        )
+        assertTrue(setOnlyRetryRev7.alreadyCommittedByUs)
+        assertFalse(setOnlyRetryRev7.canAdvanceRevisionCache)
+        assertFalse(setOnlyRetryRev7.blockedByRevision)
+
+        // Replay without matching "stop_sets" receipt at rev 6 still rejects.
+        val noReceiptRev6 = JSONObject(alreadyFinishedSession.toString()).put("revision", 6)
+        val setOnlyMissingReceiptRev6 = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = noReceiptRev6,
+            finishedAtIso = setOnlyStopTs,
+            expectedRevisionForFinish = 5,
+            fetchedRev = 6,
+            firstFetchedRev = 6,
+            attempt = 0,
+            mutationReceiptClientId = setOnlyStopTs,
+            mutationReceiptSetId = "__stop__"
+        )
+        assertFalse(setOnlyMissingReceiptRev6.alreadyCommittedByUs)
+        assertTrue(setOnlyMissingReceiptRev6.blockedByRevision)
+
+        // 23. Conflicted workoutStop + bundled sets remain recoverable and
+        //     only rebase on explicit user retry; retrying an RPE conflict
+        //     requires the set to still be completed (returning Conflict on an
+        //     open set instead of re-completing it).
+        val conflictedStopJson =
+            """{"type":"workoutStop","sessionId":"sess-q1","finishedAt":"2026-12-08T18:20:00.000Z","expectedRevision":5,"putBaseRevision":5,"inFlight":true,"completedSets":[{"setId":"8672","reps":10}]}"""
+        val storedStopConflictJson = WearSessionManager.buildRecoverableConflictPayloadJson(conflictedStopJson)
+        val storedStopConflictObj = JSONObject(storedStopConflictJson)
+        assertEquals("workoutStop", storedStopConflictObj.getString("type"))
+        assertEquals(1, storedStopConflictObj.getJSONArray("completedSets").length())
+        assertFalse(storedStopConflictObj.has("conflictRetryConfirmed"))
+        assertFalse(storedStopConflictObj.has("inFlight"))
+        assertFalse(storedStopConflictObj.has("putBaseRevision"))
+        assertFalse(storedStopConflictObj.has("expectedRevision"))
+
+        val explicitStopRetryObj = JSONObject(
+            WearSessionManager.buildRecoverableConflictPayloadJson(
+                rawPayloadJson = storedStopConflictJson,
+                freshClientId = "stop-retry-1"
+            )
+        )
+        assertTrue(explicitStopRetryObj.getBoolean("conflictRetryConfirmed"))
+        assertEquals("stop-retry-1", explicitStopRetryObj.getString("clientId"))
+        assertEquals(1, explicitStopRetryObj.getJSONArray("completedSets").length())
+
+        val confirmedStopAttempt0 = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = JSONObject(multiExSession.toString()).put("revision", 6),
+            finishedAtIso = "2026-12-08T18:20:00.000Z",
+            expectedRevisionForFinish = null,
+            fetchedRev = 6,
+            firstFetchedRev = 6,
+            attempt = 0,
+            mutationReceiptClientId = "2026-12-08T18:20:00.000Z",
+            mutationReceiptSetId = "__stop__",
+            allowUnpinnedConflictRetry = true
+        )
+        assertFalse(confirmedStopAttempt0.blockedByRevision)
+        // Once attempt 0 moved or a replay is pinned to putBaseRevision=6,
+        // revision 7 without receipt still blocks.
+        val confirmedStopMovedAttempt1 = WearDirectApiClient.evaluateStopReplayDecision(
+            sessionObj = JSONObject(multiExSession.toString()).put("revision", 7),
+            finishedAtIso = "2026-12-08T18:20:00.000Z",
+            expectedRevisionForFinish = null,
+            fetchedRev = 7,
+            firstFetchedRev = 6,
+            attempt = 1,
+            mutationReceiptClientId = "2026-12-08T18:20:00.000Z",
+            mutationReceiptSetId = "__stop__",
+            allowUnpinnedConflictRetry = true
+        )
+        assertTrue(confirmedStopMovedAttempt1.blockedByRevision)
+
+        val conflictedRpeJson =
+            """{"type":"setCompleted","sessionId":"sess-q1","setId":"8672","rpe":9.0,"rpeOnly":true,"weightKg":50.0,"reps":10.0,"completedAt":"2026-12-08T14:20:00.000Z","inFlight":true,"putBaseRevision":5}"""
+        val storedRpeConflictJson = WearSessionManager.buildRecoverableConflictPayloadJson(conflictedRpeJson)
+        assertFalse(JSONObject(storedRpeConflictJson).has("requireAlreadyCompleted"))
+        val explicitRpeRetryObj = JSONObject(
+            WearSessionManager.buildRecoverableConflictPayloadJson(
+                rawPayloadJson = storedRpeConflictJson,
+                freshClientId = "rpe-retry-1"
+            )
+        )
+        assertTrue(explicitRpeRetryObj.getBoolean("rpeOnly"))
+        assertTrue(explicitRpeRetryObj.getBoolean("requireAlreadyCompleted"))
+
+        // Open set 8672: RPE conflict retry returns Conflict instead of
+        // re-completing the undone set with stale weight/reps.
+        val openSetRpeRetryPlan = WearDirectApiClient.buildWorkoutSessionUpdatePlan(
+            sessionObj = multiExSession,
+            mutations = listOf(
+                WearDirectApiClient.WorkoutSetMutation(
+                    setId = "8672",
+                    weightKg = 50.0,
+                    reps = 10.0,
+                    rpe = 9.0,
+                    rpeOnly = true,
+                    completedAtIso = "2026-12-08T14:20:00.000Z",
+                    requireAlreadyCompleted = true
+                )
+            ),
+            requireMutationMatch = true
+        )
+        assertTrue(openSetRpeRetryPlan is WearDirectApiClient.WorkoutUpdatePlan.Conflict)
+
+        // Completed set 8668: RPE conflict retry applies ONLY RPE cleanly.
+        val completedSetRpeRetryPlan = WearDirectApiClient.buildWorkoutSessionUpdatePlan(
+            sessionObj = multiExSession,
+            mutations = listOf(
+                WearDirectApiClient.WorkoutSetMutation(
+                    setId = "8668",
+                    weightKg = 99.0,
+                    reps = 99.0,
+                    rpe = 8.5,
+                    rpeOnly = true,
+                    completedAtIso = "2026-12-08T14:25:00.000Z",
+                    requireAlreadyCompleted = true
+                )
+            ),
+            requireMutationMatch = true
+        )
+        assertTrue(completedSetRpeRetryPlan is WearDirectApiClient.WorkoutUpdatePlan.Put)
+        val completedRpeSet = (completedSetRpeRetryPlan as WearDirectApiClient.WorkoutUpdatePlan.Put)
+            .body
+            .getJSONArray("exercises")
+            .getJSONObject(0)
+            .getJSONArray("sets")
+            .getJSONObject(0)
+        assertEquals(8.5, completedRpeSet.getDouble("rpe"), 0.001)
+        assertEquals(50.0, completedRpeSet.getDouble("weight"), 0.001)
+        assertEquals(10.0, completedRpeSet.getDouble("reps"), 0.001)
+        assertEquals("2026-12-08T14:20:00.000Z", completedRpeSet.getString("completed_at"))
+
+        // Confirmed conflict retries respect usePhoneRoute (ordered behind
+        // earlier phone-queued mutations) while keeping direct watch retry when
+        // no phone handoff exists for the session.
+        assertFalse(WearSessionManager.shouldAttemptDirectWorkoutHttp(hasWatchCreds = true, usePhoneRoute = true))
+        assertTrue(WearSessionManager.shouldAttemptDirectWorkoutHttp(hasWatchCreds = true, usePhoneRoute = false))
+        assertTrue(
+            WearSessionManager.shouldHandoffDirectWorkoutOpToPhone(
+                hasWatchCreds = true,
+                usePhoneRoute = true,
+                hasConnectedPhoneNode = false,
+                isConflictConfirmedRetry = true
+            )
+        )
+        assertFalse(
+            WearSessionManager.shouldHandoffDirectWorkoutOpToPhone(
+                hasWatchCreds = true,
+                usePhoneRoute = false,
+                hasConnectedPhoneNode = true,
+                isConflictConfirmedRetry = true
+            )
+        )
+        assertTrue(
+            WearSessionManager.shouldHandoffDirectWorkoutOpToPhone(
+                hasWatchCreds = false,
+                usePhoneRoute = false,
+                hasConnectedPhoneNode = false,
+                isConflictConfirmedRetry = true
+            )
+        )
     }
 }

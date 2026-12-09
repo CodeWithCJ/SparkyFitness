@@ -94,6 +94,7 @@ jest.mock('../../modules/watch-connectivity', () => {
         if (id && drop.has(id)) queuedHeartRateBatches.splice(i, 1);
       }
     }),
+    ackDetachedWorkoutEvent: jest.fn(async () => undefined),
     addListener: jest.fn((event: string, callback: Listener) => {
       mockListeners.set(event, callback);
       const remove = jest.fn(() => mockListeners.delete(event));
@@ -141,6 +142,11 @@ const mockAckHeartRateBatches = (
     default: { ackHeartRateBatches: jest.Mock };
   }
 ).default.ackHeartRateBatches;
+const mockAckDetachedWorkoutEvent = (
+  jest.requireMock('../../modules/watch-connectivity') as {
+    default: { ackDetachedWorkoutEvent: jest.Mock };
+  }
+).default.ackDetachedWorkoutEvent;
 
 // The active server config in these tests. The native module stamps every
 // batch it receives with the config that was active then.
@@ -3360,6 +3366,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         allowDetachedSync: true,
         finishedAt: '2026-12-08T15:00:00.000Z',
         elapsedSeconds: 2400,
+        expectedRevision: 2,
       });
       fire('onWorkoutEffort', {
         sessionId: 'detached-stop-1',
@@ -3551,6 +3558,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         allowDetachedSync: true,
         finishedAt: '2026-12-08T15:20:00.000Z',
         elapsedSeconds: 900,
+        expectedRevision: 2,
       });
       await Promise.resolve();
       await Promise.resolve();
@@ -3642,6 +3650,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         allowDetachedSync: true,
         finishedAt: '2026-12-08T15:05:00.000Z',
         elapsedSeconds: 1800,
+        expectedRevision: 2,
       });
     });
 
@@ -3761,6 +3770,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         allowDetachedSync: true,
         finishedAt: '2026-12-08T15:10:00.000Z',
         elapsedSeconds: 600,
+        expectedRevision: 1,
       });
       fire('onWorkoutEffort', {
         sessionId: 'detached-seq-1',
@@ -3814,6 +3824,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         allowDetachedSync: true,
         finishedAt: '2026-12-08T15:30:00.000Z',
         elapsedSeconds: 600,
+        expectedRevision: 3,
       });
     });
 
@@ -3853,6 +3864,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         ownerId: OWNER,
         allowDetachedSync: true,
         finishedAt: '2026-12-08T15:40:00.000Z',
+        expectedRevision: 2,
       });
     });
 
@@ -3959,6 +3971,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         allowDetachedSync: true,
         finishedAt: '2026-12-08T15:45:00.000Z',
         elapsedSeconds: 600,
+        expectedRevision: 2,
       });
     });
 
@@ -4297,5 +4310,3297 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       '2026-12-08T14:35:00.000Z'
     );
     expect(mockUpdateWorkout.mock.calls[0][1].revision).toBe(2);
+  });
+
+  it('reconciles a preceding uncertain completion replay before evaluating a restored discard', async () => {
+    const completedAt = '2026-12-08T14:22:05.123Z';
+    const rev2Session = makeSession({
+      id: 'detached-replay-before-discard',
+      revision: 2,
+      finished_at: null,
+    });
+    rev2Session.exercises[0].sets[0].completed_at = completedAt;
+    mockGetWorkout.mockResolvedValue(rev2Session);
+    mockGuardedDeleteWorkout.mockResolvedValue(undefined);
+
+    await AsyncStorage.setItem(
+      `sparky.watchDetachedWorkoutOps.${OWNER}`,
+      JSON.stringify([
+        {
+          kind: 'complete',
+          opId: 'complete:replay-before-discard-1',
+          ownerId: OWNER,
+          sessionId: 'detached-replay-before-discard',
+          payload: {
+            clientId: 'replay-before-discard-1',
+            sessionId: 'detached-replay-before-discard',
+            setId: '101',
+            weightKg: 60,
+            reps: 10,
+            completedAt,
+            replay: true,
+            expectedRevision: 1,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+        },
+        {
+          kind: 'discard',
+          opId: 'discard:detached-replay-before-discard:',
+          ownerId: OWNER,
+          sessionId: 'detached-replay-before-discard',
+          expectedRevision: 1,
+          payload: {
+            sessionId: 'detached-replay-before-discard',
+            ownerId: OWNER,
+            allowDetachedSync: true,
+            expectedRevision: 1,
+          },
+        },
+      ])
+    );
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await waitFor(() => {
+      expect(mockGuardedDeleteWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockGuardedDeleteWorkout).toHaveBeenCalledWith(
+      'detached-replay-before-discard',
+      expect.objectContaining({
+        expectedRevision: 2,
+        onlyIfUnfinished: true,
+      })
+    );
+  });
+
+  it('does not reuse an already-reconciled 1 -> 2 completion replay to accept a foreign revision 3 edit', async () => {
+    const completedAt = '2026-12-08T14:25:09.456Z';
+    const rev3Session = makeSession({
+      id: 'detached-no-double-count',
+      revision: 3,
+      finished_at: null,
+    });
+    rev3Session.exercises[0].sets[0].completed_at = completedAt;
+    mockGetWorkout.mockResolvedValue(rev3Session);
+
+    await AsyncStorage.setItem(
+      `sparky.watchDetachedRevChain.${OWNER}`,
+      JSON.stringify([
+        ['detached-no-double-count', { baseRevision: 1, currentRevision: 2 }],
+      ])
+    );
+    await AsyncStorage.setItem(
+      `sparky.watchDetachedWorkoutOps.${OWNER}`,
+      JSON.stringify([
+        {
+          kind: 'complete',
+          opId: 'complete:no-double-count-1',
+          ownerId: OWNER,
+          sessionId: 'detached-no-double-count',
+          payload: {
+            clientId: 'no-double-count-1',
+            sessionId: 'detached-no-double-count',
+            setId: '101',
+            weightKg: 60,
+            reps: 10,
+            completedAt,
+            replay: true,
+            expectedRevision: 1,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+        },
+        {
+          kind: 'stop',
+          opId: 'stop:detached-no-double-count:2026-12-08T14:40:00.000Z',
+          ownerId: OWNER,
+          sessionId: 'detached-no-double-count',
+          payload: {
+            sessionId: 'detached-no-double-count',
+            ownerId: OWNER,
+            allowDetachedSync: true,
+            finishedAt: '2026-12-08T14:40:00.000Z',
+            expectedRevision: 1,
+          },
+        },
+      ])
+    );
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await waitFor(async () => {
+      expect(
+        await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+      ).toBeNull();
+    });
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+  });
+
+  it('refuses to stamp finished_at when detached workoutStop has no expectedRevision on a revisioned server', async () => {
+    const rev3Session = makeSession({
+      id: 'detached-missing-rev-stop',
+      revision: 3,
+      finished_at: null,
+    });
+    mockGetWorkout.mockResolvedValue(rev3Session);
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onWorkoutStop', {
+        sessionId: 'detached-missing-rev-stop',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+        finishedAt: '2026-12-08T15:50:00.000Z',
+      });
+    });
+
+    await waitFor(async () => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+      expect(
+        await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+      ).toBeNull();
+    });
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+  });
+
+  it('reconciles an uncertain undo only when the server carries the matching SparkyWearOS receipt', async () => {
+    const rev3WithReceipt = makeSession({
+      id: 'detached-undo-receipt-ok',
+      revision: 3,
+      finished_at: null,
+    });
+    rev3WithReceipt.exercises[0].sets[0].completed_at = null;
+    rev3WithReceipt.activity_details = [
+      {
+        id: 'receipt-1',
+        provider_name: 'SparkyWearOS',
+        detail_type: 'watch_sync_receipt_raw_data',
+        detail_data: {
+          client_id: 'undo-client-1',
+          set_id: '101',
+          action: 'uncomplete',
+          base_revision: 2,
+        },
+      },
+    ];
+    mockGetWorkout.mockResolvedValueOnce(rev3WithReceipt);
+    mockGetWorkout.mockResolvedValueOnce(rev3WithReceipt);
+    mockUpdateWorkout.mockResolvedValueOnce({
+      ...rev3WithReceipt,
+      revision: 4,
+      finished_at: '2026-12-08T15:55:00.000Z',
+    });
+
+    const rev3WithoutReceipt = makeSession({
+      id: 'detached-undo-no-receipt',
+      revision: 3,
+      finished_at: null,
+    });
+    rev3WithoutReceipt.exercises[0].sets[0].completed_at = null;
+    rev3WithoutReceipt.activity_details = [];
+    mockGetWorkout.mockResolvedValue(rev3WithoutReceipt);
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    // Case 1: matching durable receipt proves 2 -> 3 so stop finishes at rev 3.
+    await act(async () => {
+      fire('onSetUncompleted', {
+        clientId: 'undo-client-1',
+        sessionId: 'detached-undo-receipt-ok',
+        setId: '101',
+        replay: true,
+        expectedRevision: 2,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+    });
+    await act(async () => {
+      fire('onWorkoutStop', {
+        sessionId: 'detached-undo-receipt-ok',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+        finishedAt: '2026-12-08T15:55:00.000Z',
+        expectedRevision: 2,
+      });
+    });
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1].finished_at).toBe(
+      '2026-12-08T15:55:00.000Z'
+    );
+    expect(mockUpdateWorkout.mock.calls[0][1].revision).toBe(3);
+
+    // Case 2: open set alone (without receipt) does NOT prove 2 -> 3.
+    await act(async () => {
+      fire('onSetUncompleted', {
+        clientId: 'undo-client-2',
+        sessionId: 'detached-undo-no-receipt',
+        setId: '101',
+        replay: true,
+        expectedRevision: 2,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(3);
+    });
+    await act(async () => {
+      fire('onWorkoutStop', {
+        sessionId: 'detached-undo-no-receipt',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+        finishedAt: '2026-12-08T15:56:00.000Z',
+        expectedRevision: 2,
+      });
+    });
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(4);
+    });
+    expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+  });
+
+  it('settles an already-committed uncertain undo without clearing a newer completion at revision 4', async () => {
+    const rev4Session = makeSession({
+      id: 'detached-undo-recompleted-rev4',
+      revision: 4,
+      finished_at: null,
+    });
+    // Another device re-completed set 101 at rev 4 after the watch undo had
+    // committed at rev 2 -> 3 and left its SparkyWearOS receipt.
+    rev4Session.exercises[0].sets[0].completed_at = '2026-12-08T16:00:00.000Z';
+    rev4Session.activity_details = [
+      {
+        id: 'receipt-undo-old',
+        provider_name: 'SparkyWearOS',
+        detail_type: 'watch_sync_receipt_raw_data',
+        detail_data: {
+          client_id: 'undo-old-1',
+          set_id: '101',
+          action: 'uncomplete',
+          base_revision: 2,
+        },
+      },
+    ];
+    mockGetWorkout.mockResolvedValue(rev4Session);
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onSetUncompleted', {
+        clientId: 'undo-old-1',
+        sessionId: 'detached-undo-recompleted-rev4',
+        setId: '101',
+        replay: true,
+        expectedRevision: 2,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+      fire('onWorkoutStop', {
+        sessionId: 'detached-undo-recompleted-rev4',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+        finishedAt: '2026-12-08T16:01:00.000Z',
+        expectedRevision: 2,
+      });
+    });
+
+    await waitFor(async () => {
+      expect(mockGetWorkout).toHaveBeenCalled();
+      expect(
+        await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+      ).toBeNull();
+    });
+    // Neither the undo nor the stop may issue a PUT against revision 4.
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+  });
+
+  it('resolves intermediate baselines within a proven chain and counts a receipted undo even when a later watch write re-completed the set', async () => {
+    const rev4Session = makeSession({
+      id: 'detached-multi-step-chain',
+      revision: 4,
+      finished_at: null,
+    });
+    rev4Session.exercises[0].sets[0].completed_at = '2026-12-08T16:10:00.000Z';
+    rev4Session.activity_details = [
+      {
+        id: 'receipt-undo-2',
+        provider_name: 'SparkyWearOS',
+        detail_type: 'watch_sync_receipt_raw_data',
+        detail_data: {
+          client_id: 'multi-undo-2',
+          set_id: '101',
+          action: 'uncomplete',
+          base_revision: 2,
+        },
+      },
+      {
+        id: 'receipt-complete-3',
+        provider_name: 'SparkyWearOS',
+        detail_type: 'watch_sync_receipt_raw_data',
+        detail_data: {
+          client_id: 'multi-complete-3',
+          set_id: '101',
+          action: 'complete',
+          base_revision: 3,
+        },
+      },
+    ];
+    mockGetWorkout.mockResolvedValue(rev4Session);
+    mockUpdateWorkout.mockResolvedValueOnce({
+      ...rev4Session,
+      revision: 5,
+      finished_at: '2026-12-08T16:15:00.000Z',
+    });
+
+    await AsyncStorage.setItem(
+      `sparky.watchDetachedRevChain.${OWNER}`,
+      JSON.stringify([
+        ['detached-multi-step-chain', { baseRevision: 1, currentRevision: 2 }],
+      ])
+    );
+    await AsyncStorage.setItem(
+      `sparky.watchDetachedWorkoutOps.${OWNER}`,
+      JSON.stringify([
+        {
+          kind: 'uncomplete',
+          opId: 'uncomplete:multi-undo-2',
+          ownerId: OWNER,
+          sessionId: 'detached-multi-step-chain',
+          payload: {
+            clientId: 'multi-undo-2',
+            sessionId: 'detached-multi-step-chain',
+            setId: '101',
+            replay: true,
+            expectedRevision: 2,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+        },
+        {
+          kind: 'complete',
+          opId: 'complete:multi-complete-3',
+          ownerId: OWNER,
+          sessionId: 'detached-multi-step-chain',
+          payload: {
+            clientId: 'multi-complete-3',
+            sessionId: 'detached-multi-step-chain',
+            setId: '101',
+            weightKg: 60,
+            reps: 10,
+            completedAt: '2026-12-08T16:10:00.000Z',
+            replay: true,
+            expectedRevision: 3,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+        },
+        {
+          kind: 'stop',
+          opId: 'stop:detached-multi-step-chain:2026-12-08T16:15:00.000Z',
+          ownerId: OWNER,
+          sessionId: 'detached-multi-step-chain',
+          payload: {
+            sessionId: 'detached-multi-step-chain',
+            ownerId: OWNER,
+            allowDetachedSync: true,
+            finishedAt: '2026-12-08T16:15:00.000Z',
+            expectedRevision: 2,
+          },
+        },
+      ])
+    );
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1].finished_at).toBe(
+      '2026-12-08T16:15:00.000Z'
+    );
+    expect(mockUpdateWorkout.mock.calls[0][1].revision).toBe(4);
+  });
+
+  it('retains a confirmed single-step proof across separate flushes and bridges when the remaining step arrives', async () => {
+    const rev4Session = makeSession({
+      id: 'detached-split-flush-steps',
+      revision: 4,
+      finished_at: null,
+    });
+    rev4Session.exercises[0].sets[0].completed_at = '2026-12-08T16:20:00.000Z';
+    rev4Session.activity_details = [
+      {
+        id: 'split-undo-2',
+        provider_name: 'SparkyWearOS',
+        detail_type: 'watch_sync_receipt_raw_data',
+        detail_data: {
+          client_id: 'split-undo-2',
+          set_id: '101',
+          action: 'uncomplete',
+          base_revision: 2,
+        },
+      },
+      {
+        id: 'split-complete-3',
+        provider_name: 'SparkyWearOS',
+        detail_type: 'watch_sync_receipt_raw_data',
+        detail_data: {
+          client_id: 'split-complete-3',
+          set_id: '101',
+          action: 'complete',
+          base_revision: 3,
+        },
+      },
+    ];
+    mockGetWorkout.mockResolvedValue(rev4Session);
+    mockUpdateWorkout.mockResolvedValueOnce({
+      ...rev4Session,
+      revision: 5,
+      finished_at: '2026-12-08T16:25:00.000Z',
+    });
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    // Flush 1: only undo 2 -> 3 arrives while server is already at rev 4.
+    await act(async () => {
+      fire('onSetUncompleted', {
+        clientId: 'split-undo-2',
+        sessionId: 'detached-split-flush-steps',
+        setId: '101',
+        replay: true,
+        expectedRevision: 2,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(async () => {
+      const chainRaw = await AsyncStorage.getItem(
+        `sparky.watchDetachedRevChain.${OWNER}`
+      );
+      expect(chainRaw).toContain('detached-split-flush-steps');
+    });
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+    // Flush 2: completion 3 -> 4 + stop expecting 2 arrive separately.
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'split-complete-3',
+        sessionId: 'detached-split-flush-steps',
+        setId: '101',
+        weightKg: 60,
+        reps: 10,
+        completedAt: '2026-12-08T16:20:00.000Z',
+        replay: true,
+        expectedRevision: 3,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+      fire('onWorkoutStop', {
+        sessionId: 'detached-split-flush-steps',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+        finishedAt: '2026-12-08T16:25:00.000Z',
+        expectedRevision: 2,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1].finished_at).toBe(
+      '2026-12-08T16:25:00.000Z'
+    );
+    expect(mockUpdateWorkout.mock.calls[0][1].revision).toBe(4);
+  });
+
+  it('does not reapply a timestamp-confirmed completion retained only to retry a failed chain save', async () => {
+    const completedAt = '2026-12-08T16:30:12.789Z';
+    const rev2Session = makeSession({
+      id: 'detached-chain-save-retry',
+      revision: 2,
+      finished_at: null,
+    });
+    rev2Session.exercises[0].sets[0].completed_at = completedAt;
+    const rev3UnloggedSession = makeSession({
+      id: 'detached-chain-save-retry',
+      revision: 3,
+      finished_at: null,
+    });
+    rev3UnloggedSession.exercises[0].sets[0].completed_at = null;
+
+    mockGetWorkout
+      .mockResolvedValueOnce(rev2Session)
+      .mockResolvedValue(rev3UnloggedSession);
+
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const origSetItemImpl = setItemMock.getMockImplementation();
+    let failRevChainOnce = true;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (failRevChainOnce && key === `sparky.watchDetachedRevChain.${OWNER}`) {
+        failRevChainOnce = false;
+        throw new Error('disk full');
+      }
+      return origSetItemImpl?.(key, value);
+    });
+
+    try {
+      const { rerender } = renderHook(
+        ({ connected }: { connected: boolean }) =>
+          useWatchWorkoutBridge(true, connected),
+        { initialProps: { connected: false } }
+      );
+
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'proof-only-c1',
+          sessionId: 'detached-chain-save-retry',
+          setId: '101',
+          weightKg: 60,
+          reps: 10,
+          completedAt,
+          replay: true,
+          expectedRevision: 1,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      // Wait for initial GET (rev 2) and failed chain persistence keeping op queued.
+      await waitFor(() => {
+        expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+      });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+      // Retry via reconnect while server is now at rev 3 with the set unlogged:
+      // must persist the chain and clear the op WITHOUT re-applying the completion.
+      rerender({ connected: true });
+      await waitFor(async () => {
+        const chainRaw = await AsyncStorage.getItem(
+          `sparky.watchDetachedRevChain.${OWNER}`
+        );
+        expect(chainRaw).toContain('detached-chain-save-retry');
+        expect(
+          await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+        ).toBeNull();
+      });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    } finally {
+      setItemMock.mockImplementation(origSetItemImpl);
+    }
+  });
+
+  it('reads appended receipts array and bridges consecutive steps for stop without overwriting earlier receipts', async () => {
+    const rev4Session = makeSession({
+      id: 'detached-appended-receipts',
+      revision: 4,
+      finished_at: null,
+    });
+    rev4Session.exercises[0].sets[0].completed_at = '2026-12-08T17:00:00.000Z';
+    rev4Session.activity_details = [
+      {
+        id: 'appended-row',
+        provider_name: 'SparkyWearOS',
+        detail_type: 'watch_sync_receipt_raw_data',
+        detail_data: {
+          receipts: [
+            {
+              client_id: 'app-undo-2',
+              set_id: '101',
+              action: 'uncomplete',
+              base_revision: 2,
+            },
+            {
+              client_id: 'app-complete-3',
+              set_id: '101',
+              action: 'complete',
+              base_revision: 3,
+            },
+          ],
+        },
+      },
+    ];
+    mockGetWorkout.mockResolvedValue(rev4Session);
+    mockUpdateWorkout.mockResolvedValueOnce({
+      ...rev4Session,
+      revision: 5,
+      finished_at: '2026-12-08T17:05:00.000Z',
+    });
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onSetUncompleted', {
+        clientId: 'app-undo-2',
+        sessionId: 'detached-appended-receipts',
+        setId: '101',
+        replay: true,
+        expectedRevision: 2,
+        putBaseRevision: 2,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+      fire('onSetCompleted', {
+        clientId: 'app-complete-3',
+        sessionId: 'detached-appended-receipts',
+        setId: '101',
+        weightKg: 60,
+        reps: 10,
+        completedAt: '2026-12-08T17:00:00.000Z',
+        replay: true,
+        expectedRevision: 3,
+        putBaseRevision: 3,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+      fire('onWorkoutStop', {
+        sessionId: 'detached-appended-receipts',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+        finishedAt: '2026-12-08T17:05:00.000Z',
+        expectedRevision: 2,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1].finished_at).toBe(
+      '2026-12-08T17:05:00.000Z'
+    );
+    expect(mockUpdateWorkout.mock.calls[0][1].revision).toBe(4);
+  });
+
+  it('does not treat a timestamp-only match across a revision gap as proof of the intervening step', async () => {
+    const completedAt = '2026-12-08T17:10:00.123Z';
+    const rev4Session = makeSession({
+      id: 'detached-timestamp-gap',
+      revision: 4,
+      finished_at: null,
+    });
+    // Another device saved rev 3; watch completion landed at rev 4 with no receipt.
+    rev4Session.exercises[0].sets[0].completed_at = completedAt;
+    mockGetWorkout.mockResolvedValue(rev4Session);
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'gap-c1',
+        sessionId: 'detached-timestamp-gap',
+        setId: '101',
+        weightKg: 60,
+        reps: 10,
+        completedAt,
+        replay: true,
+        expectedRevision: 2,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+      fire('onWorkoutStop', {
+        sessionId: 'detached-timestamp-gap',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+        finishedAt: '2026-12-08T17:12:00.000Z',
+        expectedRevision: 2,
+      });
+    });
+
+    await waitFor(async () => {
+      expect(mockGetWorkout).toHaveBeenCalled();
+      expect(
+        await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+      ).toBeNull();
+    });
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+  });
+
+  it('refuses an uncertain rpeOnly replay without a receipt when server moved past putBaseRevision', async () => {
+    const rev5Session = makeSession({
+      id: 'detached-rpe-conflict',
+      revision: 5,
+      finished_at: null,
+    });
+    rev5Session.exercises[0].sets[0].completed_at = '2026-12-08T17:15:00.000Z';
+    rev5Session.exercises[0].sets[0].rpe = 9;
+    mockGetWorkout.mockResolvedValue(rev5Session);
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'rpe-stale-1',
+        sessionId: 'detached-rpe-conflict',
+        setId: '101',
+        rpe: 7,
+        rpeOnly: true,
+        replay: true,
+        expectedRevision: 2,
+        putBaseRevision: 3,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(async () => {
+      expect(mockGetWorkout).toHaveBeenCalled();
+      expect(
+        await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+      ).toBeNull();
+    });
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+  });
+
+  it('settles a confirmed replay even when a companion set edit fails transiently so later unlog is not overwritten', async () => {
+    const completedAt = '2026-12-08T17:20:00.456Z';
+    const secondSet = {
+      id: 102,
+      set_number: 2,
+      set_type: 'normal',
+      reps: 8,
+      weight: 65,
+      duration: null,
+      rest_time: 60,
+      notes: null,
+      rpe: null,
+      completed_at: null,
+    };
+    const rev2Session = makeSession({
+      id: 'detached-partial-retry-confirmed',
+      revision: 2,
+      finished_at: null,
+    });
+    rev2Session.exercises[0].sets[0].completed_at = completedAt;
+    rev2Session.exercises[0].sets.push({ ...secondSet } as any);
+    const rev3UnloggedSession = makeSession({
+      id: 'detached-partial-retry-confirmed',
+      revision: 3,
+      finished_at: null,
+    });
+    // Another device unlogged set 101 before retry runs for set 102.
+    rev3UnloggedSession.exercises[0].sets[0].completed_at = null;
+    rev3UnloggedSession.exercises[0].sets.push({ ...secondSet } as any);
+    mockGetWorkout
+      .mockResolvedValueOnce(rev2Session)
+      .mockResolvedValue(rev3UnloggedSession);
+    mockUpdateWorkout
+      .mockRejectedValueOnce(new Error('network blip'))
+      .mockResolvedValueOnce({ ...rev3UnloggedSession, revision: 4 });
+
+    const { rerender } = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected),
+      { initialProps: { connected: false } }
+    );
+
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'confirmed-a',
+        sessionId: 'detached-partial-retry-confirmed',
+        setId: '101',
+        weightKg: 60,
+        reps: 10,
+        completedAt,
+        replay: true,
+        expectedRevision: 1,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+      fire('onSetCompleted', {
+        clientId: 'pending-b',
+        sessionId: 'detached-partial-retry-confirmed',
+        setId: '102',
+        weightKg: 65,
+        reps: 8,
+        completedAt: '2026-12-08T17:21:00.000Z',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+
+    // Retry on reconnect: set 101 must NOT be re-completed; only set 102 is updated.
+    rerender({ connected: true });
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+    });
+    const retrySets = mockUpdateWorkout.mock.calls[1][1].exercises[0].sets;
+    expect(retrySets[0].completed_at).toBeNull();
+    expect(retrySets[1].completed_at).toBe('2026-12-08T17:21:00.000Z');
+  });
+
+  it('rebuilds proof from an in-memory pending op surviving an enable toggle when both proof and queue saves failed', async () => {
+    const completedAt = '2026-12-08T17:30:05.111Z';
+    const rev2Session = makeSession({
+      id: 'detached-toggle-surviving-proof',
+      revision: 2,
+      finished_at: null,
+    });
+    rev2Session.exercises[0].sets[0].completed_at = completedAt;
+    mockGetWorkout.mockResolvedValue(rev2Session);
+
+    await AsyncStorage.setItem(
+      `sparky.watchDetachedWorkoutOps.${OWNER}`,
+      JSON.stringify([
+        {
+          kind: 'complete',
+          opId: 'toggle-proof-c1',
+          ownerId: OWNER,
+          sessionId: 'detached-toggle-surviving-proof',
+          payload: {
+            clientId: 'toggle-proof-c1',
+            sessionId: 'detached-toggle-surviving-proof',
+            setId: '101',
+            weightKg: 60,
+            reps: 10,
+            completedAt,
+            replay: true,
+            expectedRevision: 1,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+        },
+      ])
+    );
+
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const origSetItemImpl = setItemMock.getMockImplementation();
+    let failWrites = true;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (
+        failWrites &&
+        (key === `sparky.watchDetachedRevChain.${OWNER}` ||
+          key === `sparky.watchDetachedWorkoutOps.${OWNER}`)
+      ) {
+        throw new Error('disk full');
+      }
+      return origSetItemImpl?.(key, value);
+    });
+
+    try {
+      const { rerender } = renderHook(
+        ({ enabled }: { enabled: boolean }) => useWatchWorkoutBridge(enabled),
+        { initialProps: { enabled: true } }
+      );
+
+      await waitFor(() => {
+        expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+      });
+      // Both chain persistence and queue persistence failed, so disk has no chain
+      // and still holds the original op without confirmedProofOnly.
+      expect(
+        await AsyncStorage.getItem(`sparky.watchDetachedRevChain.${OWNER}`)
+      ).toBeNull();
+      const diskOpsBeforeToggle = await AsyncStorage.getItem(
+        `sparky.watchDetachedWorkoutOps.${OWNER}`
+      );
+      expect(diskOpsBeforeToggle).not.toContain('confirmedProofOnly');
+
+      // Toggle off then back on with storage healthy: surviving in-memory op must
+      // rebuild step 1 -> 2 and persist it via the proof-only fast path.
+      rerender({ enabled: false });
+      failWrites = false;
+      rerender({ enabled: true });
+
+      await waitFor(async () => {
+        const chainRaw = await AsyncStorage.getItem(
+          `sparky.watchDetachedRevChain.${OWNER}`
+        );
+        expect(chainRaw).toContain('detached-toggle-surviving-proof');
+        expect(chainRaw).toContain('"provenSteps":[1]');
+        expect(
+          await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+        ).toBeNull();
+      });
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    } finally {
+      setItemMock.mockImplementation(origSetItemImpl);
+    }
+  });
+
+  it('clears persisted revision-chain version state in place across an enable toggle', async () => {
+    const completedAt1 = '2026-12-08T17:35:00.111Z';
+    const completedAt2 = '2026-12-08T17:36:00.222Z';
+    const rev2Session = makeSession({
+      id: 'detached-toggle-persisted-map',
+      revision: 2,
+      finished_at: null,
+    });
+    rev2Session.exercises[0].sets[0].completed_at = completedAt1;
+    const rev3Session = makeSession({
+      id: 'detached-toggle-persisted-map',
+      revision: 3,
+      finished_at: null,
+    });
+    rev3Session.exercises[0].sets[0].completed_at = completedAt2;
+    mockGetWorkout
+      .mockResolvedValueOnce(rev2Session)
+      .mockResolvedValue(rev3Session);
+
+    const { rerender } = renderHook(
+      ({ enabled }: { enabled: boolean }) => useWatchWorkoutBridge(enabled),
+      { initialProps: { enabled: true } }
+    );
+
+    // First proof persists rev 1 -> 2 (updating persistedRevChainVersionBySessionRef).
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'map-clear-c1',
+        sessionId: 'detached-toggle-persisted-map',
+        setId: '101',
+        weightKg: 60,
+        reps: 10,
+        completedAt: completedAt1,
+        replay: true,
+        expectedRevision: 1,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(async () => {
+      const chainRaw = await AsyncStorage.getItem(
+        `sparky.watchDetachedRevChain.${OWNER}`
+      );
+      expect(chainRaw).toContain('"provenSteps":[1]');
+    });
+
+    // Toggle off, clear persisted chain storage (simulating eviction), then toggle back on.
+    rerender({ enabled: false });
+    await AsyncStorage.removeItem(`sparky.watchDetachedRevChain.${OWNER}`);
+    rerender({ enabled: true });
+
+    // Record a fresh step 2 -> 3 (curVer = 1): cleanup must have cleared the live
+    // persisted-version map so step 2 is actually written instead of skipped.
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'map-clear-c2',
+        sessionId: 'detached-toggle-persisted-map',
+        setId: '101',
+        weightKg: 60,
+        reps: 10,
+        completedAt: completedAt2,
+        replay: true,
+        expectedRevision: 2,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(async () => {
+      const chainRaw = await AsyncStorage.getItem(
+        `sparky.watchDetachedRevChain.${OWNER}`
+      );
+      expect(chainRaw).toContain('detached-toggle-persisted-map');
+      expect(chainRaw).toContain('"provenSteps":[2]');
+    });
+  });
+
+  it('retains proof-only work without re-PUTting when proof persistence fails after a successful ordinary detached PUT', async () => {
+    const rev2Session = makeSession({
+      id: 'detached-put-proof-retry',
+      revision: 2,
+      finished_at: null,
+    });
+    const rev3Completed = makeSession({
+      id: 'detached-put-proof-retry',
+      revision: 3,
+      finished_at: null,
+    });
+    rev3Completed.exercises[0].sets[0].completed_at =
+      '2026-12-08T17:40:00.000Z';
+    const rev3UnloggedElsewhere = makeSession({
+      id: 'detached-put-proof-retry',
+      revision: 3,
+      finished_at: null,
+    });
+    rev3UnloggedElsewhere.exercises[0].sets[0].completed_at = null;
+
+    mockGetWorkout
+      .mockResolvedValueOnce(rev2Session)
+      .mockResolvedValue(rev3UnloggedElsewhere);
+    mockUpdateWorkout
+      .mockResolvedValueOnce(rev3Completed)
+      .mockResolvedValueOnce({
+        ...rev3UnloggedElsewhere,
+        revision: 4,
+        finished_at: '2026-12-08T17:45:00.000Z',
+      });
+
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const origSetItemImpl = setItemMock.getMockImplementation();
+    let failRevChainOnce = true;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (failRevChainOnce && key === `sparky.watchDetachedRevChain.${OWNER}`) {
+        failRevChainOnce = false;
+        throw new Error('disk full');
+      }
+      return origSetItemImpl?.(key, value);
+    });
+
+    try {
+      const firstMount = renderHook(() => useWatchWorkoutBridge(true));
+
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'ordinary-put-c1',
+          sessionId: 'detached-put-proof-retry',
+          setId: '101',
+          weightKg: 60,
+          reps: 10,
+          completedAt: '2026-12-08T17:40:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(async () => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        const opsRaw = await AsyncStorage.getItem(
+          `sparky.watchDetachedWorkoutOps.${OWNER}`
+        );
+        expect(opsRaw).toContain('"confirmedProofOnly":true');
+        expect(opsRaw).toContain('"provenRevisionStep":2');
+      });
+      expect(
+        await AsyncStorage.getItem(`sparky.watchDetachedRevChain.${OWNER}`)
+      ).toBeNull();
+
+      // Simulate cold restart: proof-only op must persist step 2 without re-PUTting
+      // the set mutation, then allow a delayed stop expecting rev 2 to finish at rev 3.
+      firstMount.unmount();
+      renderHook(() => useWatchWorkoutBridge(true));
+
+      await waitFor(async () => {
+        const chainRaw = await AsyncStorage.getItem(
+          `sparky.watchDetachedRevChain.${OWNER}`
+        );
+        expect(chainRaw).toContain('detached-put-proof-retry');
+        expect(chainRaw).toContain('"provenSteps":[2]');
+        expect(
+          await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+        ).toBeNull();
+      });
+      // Still only the original PUT; set 101 was never re-applied.
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        fire('onWorkoutStop', {
+          sessionId: 'detached-put-proof-retry',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+          finishedAt: '2026-12-08T17:45:00.000Z',
+          expectedRevision: 2,
+        });
+      });
+
+      await waitFor(() => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      });
+      expect(mockUpdateWorkout.mock.calls[1][1]).toEqual({
+        finished_at: '2026-12-08T17:45:00.000Z',
+        revision: 3,
+      });
+    } finally {
+      setItemMock.mockImplementation(origSetItemImpl);
+    }
+  });
+
+  it('uses an earlier same-batch proof to allow a later uncertain undo without putBaseRevision', async () => {
+    const completedAt = '2026-12-08T17:50:00.321Z';
+    const rev2Session = makeSession({
+      id: 'detached-same-batch-undo',
+      revision: 2,
+      finished_at: null,
+    });
+    rev2Session.exercises[0].sets[0].completed_at = completedAt;
+    mockGetWorkout.mockResolvedValue(rev2Session);
+    mockUpdateWorkout.mockResolvedValueOnce({
+      ...rev2Session,
+      revision: 3,
+    });
+
+    await AsyncStorage.setItem(
+      `sparky.watchDetachedWorkoutOps.${OWNER}`,
+      JSON.stringify([
+        {
+          kind: 'complete',
+          opId: 'batch-complete-1',
+          ownerId: OWNER,
+          sessionId: 'detached-same-batch-undo',
+          payload: {
+            clientId: 'batch-complete-1',
+            sessionId: 'detached-same-batch-undo',
+            setId: '101',
+            weightKg: 60,
+            reps: 10,
+            completedAt,
+            replay: true,
+            expectedRevision: 1,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+        },
+        {
+          kind: 'uncomplete',
+          opId: 'batch-undo-1',
+          ownerId: OWNER,
+          sessionId: 'detached-same-batch-undo',
+          payload: {
+            clientId: 'batch-undo-1',
+            sessionId: 'detached-same-batch-undo',
+            setId: '101',
+            replay: true,
+            expectedRevision: 1,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+        },
+      ])
+    );
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1].revision).toBe(2);
+    expect(
+      mockUpdateWorkout.mock.calls[0][1].exercises?.[0].sets[0].completed_at
+    ).toBeNull();
+  });
+
+  it('uses an earlier same-batch proof for uncertain rpeOnly without putBaseRevision while keeping exact putBaseRevision conflicts rejected', async () => {
+    const completedAt = '2026-12-08T17:55:00.654Z';
+    const rev2Session = makeSession({
+      id: 'detached-same-batch-rpe',
+      revision: 2,
+      finished_at: null,
+    });
+    rev2Session.exercises[0].sets[0].completed_at = completedAt;
+    rev2Session.exercises[0].sets[0].rpe = null;
+    mockGetWorkout.mockResolvedValue(rev2Session);
+    mockUpdateWorkout.mockResolvedValueOnce({
+      ...rev2Session,
+      revision: 3,
+    });
+
+    await AsyncStorage.setItem(
+      `sparky.watchDetachedWorkoutOps.${OWNER}`,
+      JSON.stringify([
+        {
+          kind: 'complete',
+          opId: 'batch-rpe-complete-1',
+          ownerId: OWNER,
+          sessionId: 'detached-same-batch-rpe',
+          payload: {
+            clientId: 'batch-rpe-complete-1',
+            sessionId: 'detached-same-batch-rpe',
+            setId: '101',
+            weightKg: 60,
+            reps: 10,
+            completedAt,
+            replay: true,
+            expectedRevision: 1,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+        },
+        {
+          kind: 'complete',
+          opId: 'batch-rpe-only-1',
+          ownerId: OWNER,
+          sessionId: 'detached-same-batch-rpe',
+          payload: {
+            clientId: 'batch-rpe-only-1',
+            sessionId: 'detached-same-batch-rpe',
+            setId: '101',
+            rpe: 8,
+            rpeOnly: true,
+            replay: true,
+            expectedRevision: 1,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+        },
+        {
+          kind: 'uncomplete',
+          opId: 'batch-explicit-putbase-conflict-1',
+          ownerId: OWNER,
+          sessionId: 'detached-same-batch-rpe',
+          payload: {
+            clientId: 'batch-explicit-putbase-conflict-1',
+            sessionId: 'detached-same-batch-rpe',
+            setId: '101',
+            replay: true,
+            expectedRevision: 1,
+            putBaseRevision: 1,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+        },
+      ])
+    );
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1].revision).toBe(2);
+    expect(
+      mockUpdateWorkout.mock.calls[0][1].exercises?.[0].sets[0]
+    ).toMatchObject({
+      rpe: 8,
+      completed_at: completedAt,
+    });
+  });
+
+  it('marks a committed detached completion proof-only before awaiting proof persistence so disabling mid-write never reapplies it', async () => {
+    const rev2Session = makeSession({
+      id: 'detached-mid-write-disable',
+      revision: 2,
+      finished_at: null,
+    });
+    const rev3Completed = makeSession({
+      id: 'detached-mid-write-disable',
+      revision: 3,
+      finished_at: null,
+    });
+    rev3Completed.exercises[0].sets[0].completed_at =
+      '2026-12-08T18:00:00.000Z';
+    const rev4UnloggedElsewhere = makeSession({
+      id: 'detached-mid-write-disable',
+      revision: 4,
+      finished_at: null,
+    });
+    rev4UnloggedElsewhere.exercises[0].sets[0].completed_at = null;
+
+    mockGetWorkout
+      .mockResolvedValueOnce(rev2Session)
+      .mockResolvedValue(rev4UnloggedElsewhere);
+    mockUpdateWorkout.mockResolvedValueOnce(rev3Completed);
+
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const origSetItemImpl = setItemMock.getMockImplementation();
+    let rejectRevChain!: (err: Error) => void;
+    let revChainWriteStarted = false;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (
+        !revChainWriteStarted &&
+        key === `sparky.watchDetachedRevChain.${OWNER}`
+      ) {
+        revChainWriteStarted = true;
+        return new Promise<void>((_, reject) => {
+          rejectRevChain = reject;
+        });
+      }
+      return origSetItemImpl?.(key, value);
+    });
+
+    try {
+      const { rerender } = renderHook(
+        ({ enabled }: { enabled: boolean }) => useWatchWorkoutBridge(enabled),
+        { initialProps: { enabled: true } }
+      );
+
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'mid-write-disable-c1',
+          sessionId: 'detached-mid-write-disable',
+          setId: '101',
+          weightKg: 60,
+          reps: 10,
+          completedAt: '2026-12-08T18:00:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(revChainWriteStarted).toBe(true);
+      });
+
+      // Disable while proof persistence is still pending, then fail that write.
+      rerender({ enabled: false });
+      await act(async () => {
+        rejectRevChain(new Error('disk full'));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      // Re-enable with healthy storage: op was already marked confirmedProofOnly
+      // before awaiting storage, so it must persist proof via fast path only.
+      rerender({ enabled: true });
+      await waitFor(async () => {
+        const chainRaw = await AsyncStorage.getItem(
+          `sparky.watchDetachedRevChain.${OWNER}`
+        );
+        expect(chainRaw).toContain('detached-mid-write-disable');
+        expect(chainRaw).toContain('"provenSteps":[2]');
+        expect(chainRaw).toContain('"settledOpIds":["mid-write-disable-c1"]');
+        expect(
+          await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+        ).toBeNull();
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+    } finally {
+      setItemMock.mockImplementation(origSetItemImpl);
+    }
+  });
+
+  it('marks confirmed replays proof-only before awaiting storage in retainConfirmedReplays when disabled mid-write', async () => {
+    const completedAt = '2026-12-08T18:05:00.456Z';
+    const makeTwoSetSession = (
+      revision: number,
+      set101CompletedAt: string | null
+    ): PresetSessionResponse => {
+      const session = makeSession({
+        id: 'detached-retain-mid-write-disable',
+        revision,
+        finished_at: null,
+      });
+      session.exercises[0].sets[0].completed_at = set101CompletedAt;
+      session.exercises[0].sets.push({
+        ...session.exercises[0].sets[0],
+        id: 102,
+        set_number: 2,
+        reps: 8,
+        weight: 65,
+        completed_at: null,
+      });
+      return session;
+    };
+
+    const rev2Session = makeTwoSetSession(2, completedAt);
+    const rev3UnloggedSession = makeTwoSetSession(3, null);
+    mockGetWorkout
+      .mockResolvedValueOnce(rev2Session)
+      .mockResolvedValue(rev3UnloggedSession);
+    mockUpdateWorkout
+      .mockRejectedValueOnce(new Error('network blip'))
+      .mockResolvedValueOnce({ ...rev3UnloggedSession, revision: 4 });
+
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const origSetItemImpl = setItemMock.getMockImplementation();
+    let rejectRevChain!: (err: Error) => void;
+    let revChainWriteStarted = false;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (
+        !revChainWriteStarted &&
+        key === `sparky.watchDetachedRevChain.${OWNER}`
+      ) {
+        revChainWriteStarted = true;
+        return new Promise<void>((_, reject) => {
+          rejectRevChain = reject;
+        });
+      }
+      return origSetItemImpl?.(key, value);
+    });
+
+    try {
+      const { rerender } = renderHook(
+        ({ enabled }: { enabled: boolean }) => useWatchWorkoutBridge(enabled),
+        { initialProps: { enabled: true } }
+      );
+
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'retain-mid-confirmed-a',
+          sessionId: 'detached-retain-mid-write-disable',
+          setId: '101',
+          weightKg: 60,
+          reps: 10,
+          completedAt,
+          replay: true,
+          expectedRevision: 1,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        fire('onSetCompleted', {
+          clientId: 'retain-mid-pending-b',
+          sessionId: 'detached-retain-mid-write-disable',
+          setId: '102',
+          weightKg: 65,
+          reps: 8,
+          completedAt: '2026-12-08T18:06:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(revChainWriteStarted).toBe(true);
+      });
+
+      rerender({ enabled: false });
+      await act(async () => {
+        rejectRevChain(new Error('disk full'));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      rerender({ enabled: true });
+      await waitFor(() => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      });
+      const retrySets = mockUpdateWorkout.mock.calls[1][1].exercises[0].sets;
+      expect(retrySets[0].completed_at).toBeNull();
+      expect(retrySets[1].completed_at).toBe('2026-12-08T18:06:00.000Z');
+    } finally {
+      setItemMock.mockImplementation(origSetItemImpl);
+    }
+  });
+
+  it('honors explicit putBaseRevision on uncertain completions so stale replays do not overwrite newer unlogs while baseline retries remain eligible', async () => {
+    const rev4OpenSession = makeSession({
+      id: 'detached-uncertain-complete-conflict',
+      revision: 4,
+      finished_at: null,
+    });
+    rev4OpenSession.exercises[0].sets[0].completed_at = null;
+    const rev2OpenSession = makeSession({
+      id: 'detached-uncertain-complete-eligible',
+      revision: 2,
+      finished_at: null,
+    });
+    rev2OpenSession.exercises[0].sets[0].completed_at = null;
+
+    mockGetWorkout.mockImplementation(async (sessionId: string) =>
+      sessionId === 'detached-uncertain-complete-conflict'
+        ? rev4OpenSession
+        : rev2OpenSession
+    );
+    mockUpdateWorkout.mockResolvedValueOnce({
+      ...rev2OpenSession,
+      revision: 3,
+    });
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    // Case 1: server moved from rev 2 to rev 4 without proof -> settle as conflict, no PUT.
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'uncertain-complete-stale-1',
+        sessionId: 'detached-uncertain-complete-conflict',
+        setId: '101',
+        weightKg: 60,
+        reps: 10,
+        completedAt: '2026-12-08T18:10:00.123Z',
+        replay: true,
+        expectedRevision: 2,
+        putBaseRevision: 2,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(async () => {
+      expect(mockGetWorkout).toHaveBeenCalledWith(
+        'detached-uncertain-complete-conflict',
+        expect.anything()
+      );
+      expect(
+        await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+      ).toBeNull();
+    });
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+    // Case 2: open set is still at putBaseRevision 2 -> retry applies completion.
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'uncertain-complete-ok-1',
+        sessionId: 'detached-uncertain-complete-eligible',
+        setId: '101',
+        weightKg: 60,
+        reps: 10,
+        completedAt: '2026-12-08T18:11:00.456Z',
+        replay: true,
+        expectedRevision: 2,
+        putBaseRevision: 2,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1].revision).toBe(2);
+    expect(
+      mockUpdateWorkout.mock.calls[0][1].exercises?.[0].sets[0].completed_at
+    ).toBe('2026-12-08T18:11:00.456Z');
+  });
+
+  it('does not reapply a settled ordinary completion after restart when proof persistence succeeded but queue removal failed', async () => {
+    const rev2Session = makeSession({
+      id: 'detached-failed-remove-after-proof',
+      revision: 2,
+      finished_at: null,
+    });
+    const rev3Completed = makeSession({
+      id: 'detached-failed-remove-after-proof',
+      revision: 3,
+      finished_at: null,
+    });
+    rev3Completed.exercises[0].sets[0].completed_at =
+      '2026-12-08T18:15:00.000Z';
+    const rev4UnloggedElsewhere = makeSession({
+      id: 'detached-failed-remove-after-proof',
+      revision: 4,
+      finished_at: null,
+    });
+    rev4UnloggedElsewhere.exercises[0].sets[0].completed_at = null;
+
+    mockGetWorkout
+      .mockResolvedValueOnce(rev2Session)
+      .mockResolvedValue(rev4UnloggedElsewhere);
+    mockUpdateWorkout.mockResolvedValueOnce(rev3Completed);
+
+    const removeItemMock = AsyncStorage.removeItem as jest.Mock;
+    const origRemoveItemImpl = removeItemMock.getMockImplementation();
+    let failOpsRemoveOnce = true;
+    removeItemMock.mockImplementation(async (key: string) => {
+      if (
+        failOpsRemoveOnce &&
+        key === `sparky.watchDetachedWorkoutOps.${OWNER}`
+      ) {
+        failOpsRemoveOnce = false;
+        throw new Error('disk full');
+      }
+      return origRemoveItemImpl?.(key);
+    });
+
+    try {
+      const firstMount = renderHook(() => useWatchWorkoutBridge(true));
+
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'failed-remove-c1',
+          sessionId: 'detached-failed-remove-after-proof',
+          setId: '101',
+          weightKg: 60,
+          reps: 10,
+          completedAt: '2026-12-08T18:15:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(async () => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        const chainRaw = await AsyncStorage.getItem(
+          `sparky.watchDetachedRevChain.${OWNER}`
+        );
+        expect(chainRaw).toContain('"provenSteps":[2]');
+        expect(chainRaw).toContain('"settledOpIds":["failed-remove-c1"]');
+      });
+      // Queue removal failed, so the original un-marked op is still on disk.
+      const staleDiskOps = await AsyncStorage.getItem(
+        `sparky.watchDetachedWorkoutOps.${OWNER}`
+      );
+      expect(staleDiskOps).toContain('failed-remove-c1');
+      expect(staleDiskOps).not.toContain('confirmedProofOnly');
+
+      // Cold restart: settledOpIds must recognize and drop failed-remove-c1 on
+      // restore without re-applying it to the unlogged rev-4 session.
+      firstMount.unmount();
+      renderHook(() => useWatchWorkoutBridge(true));
+
+      await waitFor(async () => {
+        expect(
+          await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+        ).toBeNull();
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+    } finally {
+      removeItemMock.mockImplementation(origRemoveItemImpl);
+    }
+  });
+
+  it('persists proof carried by an op whose previous-epoch PUT resolved after re-enable restored', async () => {
+    const rev2Session = makeSession({
+      id: 'detached-inflight-reenable-proof',
+      revision: 2,
+      finished_at: null,
+    });
+    const rev3Completed = makeSession({
+      id: 'detached-inflight-reenable-proof',
+      revision: 3,
+      finished_at: null,
+    });
+    rev3Completed.exercises[0].sets[0].completed_at =
+      '2026-12-08T18:20:00.000Z';
+
+    let resolvePut!: (session: PresetSessionResponse) => void;
+    mockGetWorkout
+      .mockResolvedValueOnce(rev2Session)
+      .mockResolvedValue(rev3Completed);
+    mockUpdateWorkout
+      .mockImplementationOnce(
+        () =>
+          new Promise<PresetSessionResponse>((resolve) => {
+            resolvePut = resolve;
+          })
+      )
+      .mockResolvedValueOnce({
+        ...rev3Completed,
+        revision: 4,
+        finished_at: '2026-12-08T18:25:00.000Z',
+      });
+
+    const { rerender } = renderHook(
+      ({ enabled }: { enabled: boolean }) => useWatchWorkoutBridge(enabled),
+      { initialProps: { enabled: true } }
+    );
+
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'in-flight-reenable-c1',
+        sessionId: 'detached-inflight-reenable-proof',
+        setId: '101',
+        weightKg: 60,
+        reps: 10,
+        completedAt: '2026-12-08T18:20:00.000Z',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+
+    // Disable and re-enable BEFORE the old PUT resolves so the new epoch finishes
+    // restore while version is still 0, then let the old PUT resolve.
+    rerender({ enabled: false });
+    rerender({ enabled: true });
+    await act(async () => {
+      for (let i = 0; i < 6; i += 1) {
+        await Promise.resolve();
+      }
+    });
+
+    await act(async () => {
+      resolvePut(rev3Completed);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await waitFor(async () => {
+      const chainRaw = await AsyncStorage.getItem(
+        `sparky.watchDetachedRevChain.${OWNER}`
+      );
+      expect(chainRaw).toContain('detached-inflight-reenable-proof');
+      expect(chainRaw).toContain('"provenSteps":[2]');
+      expect(chainRaw).toContain('"settledOpIds":["in-flight-reenable-c1"]');
+      expect(
+        await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+      ).toBeNull();
+    });
+    expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+
+    // A delayed stop expecting revision 2 must now see 2 -> 3 and finish cleanly.
+    await act(async () => {
+      fire('onWorkoutStop', {
+        sessionId: 'detached-inflight-reenable-proof',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+        finishedAt: '2026-12-08T18:25:00.000Z',
+        expectedRevision: 2,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+    });
+    expect(mockUpdateWorkout.mock.calls[1][1]).toEqual({
+      finished_at: '2026-12-08T18:25:00.000Z',
+      revision: 3,
+    });
+  });
+
+  it('attaches merged SparkyWearOS receipts on phone fallback PUTs so a lost response reconciles on retry and lets stop finish', async () => {
+    const rev2Session = makeSession({
+      id: 'detached-phone-put-receipt',
+      revision: 2,
+      finished_at: null,
+    });
+    rev2Session.exercises[0].sets[0].completed_at = '2026-12-08T18:28:00.000Z';
+    rev2Session.activity_details = [
+      {
+        id: 'existing-wod',
+        provider_name: 'SparkyFitness',
+        detail_type: 'wod_score',
+        detail_data: { status: 'rx' },
+      },
+      {
+        id: 'existing-receipt',
+        provider_name: 'SparkyWearOS',
+        detail_type: 'watch_sync_receipt_raw_data',
+        detail_data: {
+          receipts: [
+            {
+              client_id: 'prev-c0',
+              set_id: '100',
+              action: 'complete',
+              base_revision: 1,
+            },
+          ],
+        },
+      },
+    ];
+
+    let committedDetails: PresetSessionResponse['activity_details'] = [];
+    mockGetWorkout.mockResolvedValueOnce(rev2Session);
+    mockUpdateWorkout
+      .mockImplementationOnce(async (_id, body) => {
+        const incomingDetails = (body.activity_details ?? []).map((d, idx) => ({
+          id: `saved-detail-${idx}`,
+          provider_name: d.provider_name ?? '',
+          detail_type: d.detail_type ?? '',
+          detail_data: d.detail_data,
+        }));
+        const replacedKeys = new Set(
+          incomingDetails.map((d) => `${d.provider_name}::${d.detail_type}`)
+        );
+        // Server update replaces only incoming (provider_name, detail_type)
+        // pairs, preserving unrelated rows like SparkyFitness/wod_score.
+        committedDetails = [
+          ...(rev2Session.activity_details ?? []).filter(
+            (d) => !replacedKeys.has(`${d.provider_name}::${d.detail_type}`)
+          ),
+          ...incomingDetails,
+        ];
+        // Simulate server committing rev 2 -> 3 with receipts before response drops.
+        throw new Error('connection reset after commit');
+      })
+      .mockResolvedValueOnce({
+        ...rev2Session,
+        revision: 4,
+        finished_at: '2026-12-08T18:35:00.000Z',
+      });
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await act(async () => {
+      fire('onSetUncompleted', {
+        clientId: 'lost-resp-undo-1',
+        sessionId: 'detached-phone-put-receipt',
+        setId: '101',
+        replay: true,
+        expectedRevision: 2,
+        putBaseRevision: 2,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    // PUT must carry only the merged SparkyWearOS receipt row (preserving prior
+    // receipts and omitting other providers like wod_score).
+    expect(mockUpdateWorkout.mock.calls[0][1].activity_details).toEqual([
+      {
+        provider_name: 'SparkyWearOS',
+        detail_type: 'watch_sync_receipt_raw_data',
+        detail_data: {
+          receipts: [
+            {
+              client_id: 'prev-c0',
+              set_id: '100',
+              action: 'complete',
+              base_revision: 1,
+            },
+            {
+              client_id: 'lost-resp-undo-1',
+              set_id: '101',
+              action: 'uncomplete',
+              base_revision: 2,
+            },
+          ],
+        },
+      },
+    ]);
+
+    // Server now sits at revision 3 with the committed undo + receipt.
+    const rev3AfterLostResp = makeSession({
+      id: 'detached-phone-put-receipt',
+      revision: 3,
+      finished_at: null,
+    });
+    rev3AfterLostResp.exercises[0].sets[0].completed_at = null;
+    rev3AfterLostResp.activity_details = committedDetails;
+    expect(rev3AfterLostResp.activity_details).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          provider_name: 'SparkyFitness',
+          detail_type: 'wod_score',
+        }),
+      ])
+    );
+    mockGetWorkout.mockResolvedValue(rev3AfterLostResp);
+
+    // Queue stop expecting revision 2: retry must reconcile lost-resp-undo-1 via
+    // its receipt (proving 2 -> 3) and finish the workout at revision 3.
+    await act(async () => {
+      fire('onWorkoutStop', {
+        sessionId: 'detached-phone-put-receipt',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+        finishedAt: '2026-12-08T18:35:00.000Z',
+        expectedRevision: 2,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+    });
+    expect(mockUpdateWorkout.mock.calls[1][1]).toEqual({
+      finished_at: '2026-12-08T18:35:00.000Z',
+      revision: 3,
+    });
+  });
+
+  it('keeps settlement proofs pinned against the 16-session idle cap while queue removal remains unpersisted', async () => {
+    const noopOpenSession = (sessionId: string): PresetSessionResponse => {
+      const s = makeSession({ id: sessionId, revision: 2, finished_at: null });
+      s.exercises[0].sets[0].completed_at = null;
+      return s;
+    };
+    mockGetWorkout.mockImplementation(async (sessionId: string) =>
+      noopOpenSession(sessionId)
+    );
+
+    await AsyncStorage.setItem(
+      `sparky.watchDetachedWorkoutOps.${OWNER}`,
+      JSON.stringify([
+        {
+          kind: 'uncomplete',
+          opId: 'pinned-noop-undo-0',
+          ownerId: OWNER,
+          sessionId: 'detached-pin-s0',
+          payload: {
+            clientId: 'pinned-noop-undo-0',
+            sessionId: 'detached-pin-s0',
+            setId: '101',
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+        },
+      ])
+    );
+
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const removeItemMock = AsyncStorage.removeItem as jest.Mock;
+    const origSetItemImpl = setItemMock.getMockImplementation();
+    const origRemoveItemImpl = removeItemMock.getMockImplementation();
+    let failOpsStorage = true;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (failOpsStorage && key === `sparky.watchDetachedWorkoutOps.${OWNER}`) {
+        throw new Error('disk full');
+      }
+      return origSetItemImpl?.(key, value);
+    });
+    removeItemMock.mockImplementation(async (key: string) => {
+      if (failOpsStorage && key === `sparky.watchDetachedWorkoutOps.${OWNER}`) {
+        throw new Error('disk full');
+      }
+      return origRemoveItemImpl?.(key);
+    });
+
+    try {
+      const firstMount = renderHook(() => useWatchWorkoutBridge(true));
+
+      await waitFor(async () => {
+        const chainRaw = await AsyncStorage.getItem(
+          `sparky.watchDetachedRevChain.${OWNER}`
+        );
+        expect(chainRaw).toContain('detached-pin-s0');
+        expect(chainRaw).toContain('pinned-noop-undo-0');
+      });
+
+      // Settle 16 newer sessions while queue writes continue failing: s0 must stay
+      // pinned because its executable op is still on disk.
+      for (let i = 1; i <= 16; i += 1) {
+        const sid = `detached-pin-s${i}`;
+        await act(async () => {
+          fire('onSetUncompleted', {
+            clientId: `pinned-noop-undo-${i}`,
+            sessionId: sid,
+            setId: '101',
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          });
+        });
+        await waitFor(async () => {
+          const chainRaw = await AsyncStorage.getItem(
+            `sparky.watchDetachedRevChain.${OWNER}`
+          );
+          expect(chainRaw).toContain(sid);
+        });
+      }
+
+      const chainBeforeRestart = await AsyncStorage.getItem(
+        `sparky.watchDetachedRevChain.${OWNER}`
+      );
+      expect(chainBeforeRestart).toContain('detached-pin-s0');
+      expect(chainBeforeRestart).toContain('pinned-noop-undo-0');
+
+      // Cold restart with another device having completed set 101 on s0: the
+      // pinned settlement proof prevents pinned-noop-undo-0 from clearing it.
+      failOpsStorage = false;
+      const s0CompletedElsewhere = makeSession({
+        id: 'detached-pin-s0',
+        revision: 3,
+        finished_at: null,
+      });
+      s0CompletedElsewhere.exercises[0].sets[0].completed_at =
+        '2026-12-08T18:40:00.000Z';
+      mockGetWorkout.mockResolvedValue(s0CompletedElsewhere);
+
+      firstMount.unmount();
+      renderHook(() => useWatchWorkoutBridge(true));
+
+      await waitFor(async () => {
+        expect(
+          await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+        ).toBeNull();
+      });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    } finally {
+      setItemMock.mockImplementation(origSetItemImpl);
+      removeItemMock.mockImplementation(origRemoveItemImpl);
+    }
+  });
+
+  it('guards legacy standalone uncertain completions without putBaseRevision against newer revisions while keeping stop-bundled completions eligible', async () => {
+    const rev4Open = (sessionId: string): PresetSessionResponse => {
+      const s = makeSession({ id: sessionId, revision: 4, finished_at: null });
+      s.exercises[0].sets[0].completed_at = null;
+      return s;
+    };
+    const rev2Open = makeSession({
+      id: 'detached-legacy-complete-ok',
+      revision: 2,
+      finished_at: null,
+    });
+    rev2Open.exercises[0].sets[0].completed_at = null;
+
+    mockGetWorkout.mockImplementation(async (sessionId: string) =>
+      sessionId === 'detached-legacy-complete-ok'
+        ? rev2Open
+        : rev4Open(sessionId)
+    );
+    mockUpdateWorkout
+      .mockResolvedValueOnce({ ...rev2Open, revision: 3 })
+      .mockResolvedValueOnce({
+        ...rev4Open('detached-bundled-complete-ok'),
+        revision: 5,
+      });
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    // Case 1: legacy standalone replay with expectedRevision=2 (no putBaseRevision)
+    // at server rev 4 -> settle as conflict without re-completing open set.
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'legacy-complete-conflict-1',
+        sessionId: 'detached-legacy-complete-conflict',
+        setId: '101',
+        weightKg: 60,
+        reps: 10,
+        completedAt: '2026-12-08T18:45:00.111Z',
+        replay: true,
+        expectedRevision: 2,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(async () => {
+      expect(mockGetWorkout).toHaveBeenCalledWith(
+        'detached-legacy-complete-conflict',
+        expect.anything()
+      );
+      expect(
+        await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+      ).toBeNull();
+    });
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+    // Case 2: legacy standalone replay at its proved baseline (rev 2) -> eligible.
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'legacy-complete-ok-1',
+        sessionId: 'detached-legacy-complete-ok',
+        setId: '101',
+        weightKg: 60,
+        reps: 10,
+        completedAt: '2026-12-08T18:46:00.222Z',
+        replay: true,
+        expectedRevision: 2,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1].revision).toBe(2);
+
+    // Case 3: stop-bundled completion (replay: true, no expectedRevision/putBaseRevision)
+    // on open set at rev 4 -> still applied.
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'bundled-complete-ok-1',
+        sessionId: 'detached-bundled-complete-ok',
+        setId: '101',
+        weightKg: 60,
+        reps: 10,
+        completedAt: '2026-12-08T18:47:00.333Z',
+        replay: true,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+    });
+    expect(mockUpdateWorkout.mock.calls[1][1].revision).toBe(4);
+    expect(
+      mockUpdateWorkout.mock.calls[1][1].exercises?.[0].sets[0].completed_at
+    ).toBe('2026-12-08T18:47:00.333Z');
+  });
+
+  it('caps each detached PUT to 64 set mutations and defers stop until the final batch so every mutation keeps a receipt', async () => {
+    const make65SetSession = (revision: number): PresetSessionResponse => {
+      const s = makeSession({
+        id: 'detached-batch-cap-65',
+        revision,
+        finished_at: null,
+      });
+      const templateSet = s.exercises[0].sets[0];
+      s.exercises[0].sets = Array.from({ length: 65 }, (_, idx) => ({
+        ...templateSet,
+        id: 101 + idx,
+        set_number: idx + 1,
+        completed_at: null,
+      }));
+      return s;
+    };
+
+    const rev1Session = make65SetSession(1);
+    const rev2Session = make65SetSession(2);
+    mockGetWorkout
+      .mockResolvedValueOnce(rev1Session)
+      .mockResolvedValue(rev2Session);
+    mockUpdateWorkout
+      .mockImplementationOnce(async (_id, body) => {
+        if (body.exercises?.[0]?.sets) {
+          rev2Session.exercises[0].sets = rev2Session.exercises[0].sets.map(
+            (set, idx) => ({
+              ...set,
+              completed_at:
+                body.exercises?.[0]?.sets[idx]?.completed_at ??
+                set.completed_at,
+            })
+          );
+        }
+        rev2Session.activity_details = (body.activity_details ?? []).map(
+          (d, idx) => ({
+            id: `r1-${idx}`,
+            provider_name: d.provider_name ?? '',
+            detail_type: d.detail_type ?? '',
+            detail_data: d.detail_data,
+          })
+        );
+        return rev2Session;
+      })
+      .mockResolvedValueOnce({
+        ...rev2Session,
+        revision: 3,
+        finished_at: '2026-12-08T19:00:00.000Z',
+      });
+
+    const ops = [
+      ...Array.from({ length: 65 }, (_, idx) => ({
+        kind: 'complete' as const,
+        opId: `cap-op-${idx}`,
+        ownerId: OWNER,
+        sessionId: 'detached-batch-cap-65',
+        payload: {
+          clientId: `cap-op-${idx}`,
+          sessionId: 'detached-batch-cap-65',
+          setId: String(101 + idx),
+          weightKg: 60,
+          reps: 10,
+          completedAt: `2026-12-08T18:50:${String(idx % 60).padStart(2, '0')}.000Z`,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        },
+      })),
+      {
+        kind: 'stop' as const,
+        opId: 'stop:detached-batch-cap-65:2026-12-08T19:00:00.000Z',
+        ownerId: OWNER,
+        sessionId: 'detached-batch-cap-65',
+        payload: {
+          sessionId: 'detached-batch-cap-65',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+          finishedAt: '2026-12-08T19:00:00.000Z',
+          expectedRevision: 1,
+        },
+      },
+    ];
+    await AsyncStorage.setItem(
+      `sparky.watchDetachedWorkoutOps.${OWNER}`,
+      JSON.stringify(ops)
+    );
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+    });
+
+    const firstBody = mockUpdateWorkout.mock.calls[0][1];
+    expect(firstBody.revision).toBe(1);
+    expect(firstBody.finished_at).toBeUndefined();
+    const firstReceipts = (
+      firstBody.activity_details?.[0]?.detail_data as {
+        receipts: { client_id: string; base_revision: number }[];
+      }
+    ).receipts;
+    expect(firstReceipts).toHaveLength(64);
+    expect(firstReceipts[0]).toMatchObject({
+      client_id: 'cap-op-0',
+      base_revision: 1,
+    });
+    expect(firstReceipts[63]).toMatchObject({
+      client_id: 'cap-op-63',
+      base_revision: 1,
+    });
+
+    const secondBody = mockUpdateWorkout.mock.calls[1][1];
+    expect(secondBody.revision).toBe(2);
+    expect(secondBody.finished_at).toBe('2026-12-08T19:00:00.000Z');
+    const secondSets = secondBody.exercises?.[0].sets ?? [];
+    expect(secondSets).toHaveLength(65);
+    for (let idx = 0; idx < 65; idx += 1) {
+      expect(secondSets[idx].completed_at).toBe(
+        `2026-12-08T18:50:${String(idx % 60).padStart(2, '0')}.000Z`
+      );
+    }
+    const secondReceipts = (
+      secondBody.activity_details?.[0]?.detail_data as {
+        receipts: { client_id: string; base_revision: number }[];
+      }
+    ).receipts;
+    expect(secondReceipts[secondReceipts.length - 1]).toMatchObject({
+      client_id: 'cap-op-64',
+      base_revision: 2,
+    });
+  });
+
+  it('keeps an unpersisted settled opId pinned past 128 later settlements on the same workout while queue writes fail', async () => {
+    const openSession = makeSession({
+      id: 'detached-pin-128',
+      revision: 2,
+      finished_at: null,
+    });
+    openSession.exercises[0].sets[0].completed_at = null;
+    mockGetWorkout.mockResolvedValue(openSession);
+
+    await AsyncStorage.setItem(
+      `sparky.watchDetachedWorkoutOps.${OWNER}`,
+      JSON.stringify([
+        {
+          kind: 'uncomplete',
+          opId: 'same-session-pin-0',
+          ownerId: OWNER,
+          sessionId: 'detached-pin-128',
+          payload: {
+            clientId: 'same-session-pin-0',
+            sessionId: 'detached-pin-128',
+            setId: '101',
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+        },
+      ])
+    );
+
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const removeItemMock = AsyncStorage.removeItem as jest.Mock;
+    const origSetItemImpl = setItemMock.getMockImplementation();
+    const origRemoveItemImpl = removeItemMock.getMockImplementation();
+    let failOpsStorage = true;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (failOpsStorage && key === `sparky.watchDetachedWorkoutOps.${OWNER}`) {
+        throw new Error('disk full');
+      }
+      return origSetItemImpl?.(key, value);
+    });
+    removeItemMock.mockImplementation(async (key: string) => {
+      if (failOpsStorage && key === `sparky.watchDetachedWorkoutOps.${OWNER}`) {
+        throw new Error('disk full');
+      }
+      return origRemoveItemImpl?.(key);
+    });
+
+    try {
+      const firstMount = renderHook(() => useWatchWorkoutBridge(true));
+
+      await waitFor(async () => {
+        const chainRaw = await AsyncStorage.getItem(
+          `sparky.watchDetachedRevChain.${OWNER}`
+        );
+        expect(chainRaw).toContain('same-session-pin-0');
+      });
+
+      // Fire 128 more settlements on the SAME session while queue writes keep failing.
+      await act(async () => {
+        for (let i = 1; i <= 128; i += 1) {
+          fire('onSetUncompleted', {
+            clientId: `same-session-pin-${i}`,
+            sessionId: 'detached-pin-128',
+            setId: '101',
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          });
+        }
+      });
+
+      await waitFor(async () => {
+        const chainRaw = await AsyncStorage.getItem(
+          `sparky.watchDetachedRevChain.${OWNER}`
+        );
+        expect(chainRaw).toContain('same-session-pin-128');
+      });
+      const chainBeforeRestart = await AsyncStorage.getItem(
+        `sparky.watchDetachedRevChain.${OWNER}`
+      );
+      expect(chainBeforeRestart).toContain('same-session-pin-0');
+
+      // Cold restart with another device having completed set 101: pinned op-0
+      // must still be recognized as settled and never clear the completion.
+      failOpsStorage = false;
+      const completedElsewhere = makeSession({
+        id: 'detached-pin-128',
+        revision: 3,
+        finished_at: null,
+      });
+      completedElsewhere.exercises[0].sets[0].completed_at =
+        '2026-12-08T19:05:00.000Z';
+      mockGetWorkout.mockResolvedValue(completedElsewhere);
+
+      firstMount.unmount();
+      renderHook(() => useWatchWorkoutBridge(true));
+
+      await waitFor(async () => {
+        expect(
+          await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+        ).toBeNull();
+      });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    } finally {
+      setItemMock.mockImplementation(origSetItemImpl);
+      removeItemMock.mockImplementation(origRemoveItemImpl);
+    }
+  });
+
+  it('acknowledges durably settled detached redeliveries before returning on handledSetClientIdsRef without acking unpersisted settlements', async () => {
+    const openSession = makeSession({
+      id: 'detached-redelivery-ack',
+      revision: 2,
+      finished_at: null,
+    });
+    openSession.exercises[0].sets[0].completed_at = null;
+    const rev3Session = makeSession({
+      id: 'detached-redelivery-ack',
+      revision: 3,
+      finished_at: null,
+    });
+    rev3Session.exercises[0].sets[0].completed_at = '2026-12-08T19:10:00.000Z';
+
+    const unpersistedSession = makeSession({
+      id: 'detached-redelivery-unpersisted',
+      revision: 2,
+      finished_at: null,
+    });
+    unpersistedSession.exercises[0].sets[0].completed_at = null;
+
+    mockGetWorkout.mockImplementation(async (sessionId: string) =>
+      sessionId === 'detached-redelivery-unpersisted'
+        ? unpersistedSession
+        : openSession
+    );
+    mockUpdateWorkout
+      .mockResolvedValueOnce(rev3Session)
+      .mockResolvedValueOnce({ ...unpersistedSession, revision: 3 });
+
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const origSetItemImpl = setItemMock.getMockImplementation();
+    let failOpsWrites = true;
+    let failRevChainWrites = false;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (failOpsWrites && key === `sparky.watchDetachedWorkoutOps.${OWNER}`) {
+        throw new Error('disk full');
+      }
+      if (
+        failRevChainWrites &&
+        key === `sparky.watchDetachedRevChain.${OWNER}`
+      ) {
+        throw new Error('disk full');
+      }
+      return origSetItemImpl?.(key, value);
+    });
+
+    try {
+      // Fail the first native ack attempt on settlement so the native copy
+      // stays queued and redelivery must exercise the handledSetClientIdsRef ack path.
+      mockAckDetachedWorkoutEvent
+        .mockRejectedValueOnce(new Error('native ipc busy'))
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('native ipc busy'))
+        .mockResolvedValue(undefined);
+      renderHook(() => useWatchWorkoutBridge(true));
+
+      // Queue save fails, PUT + proof save succeed, first native ack fails.
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'redeliver-complete-1',
+          sessionId: 'detached-redelivery-ack',
+          setId: '101',
+          weightKg: 60,
+          reps: 10,
+          completedAt: '2026-12-08T19:10:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(async () => {
+        const chainRaw = await AsyncStorage.getItem(
+          `sparky.watchDetachedRevChain.${OWNER}`
+        );
+        expect(chainRaw).toContain('redeliver-complete-1');
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledTimes(1);
+      });
+      mockAckDetachedWorkoutEvent.mockClear();
+
+      // Same-instance redelivery hits handledSetClientIdsRef and must ack native.
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'redeliver-complete-1',
+          sessionId: 'detached-redelivery-ack',
+          setId: '101',
+          weightKg: 60,
+          reps: 10,
+          completedAt: '2026-12-08T19:10:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'setCompleted',
+          OWNER,
+          'redeliver-complete-1'
+        );
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+
+      // Same check for an uncomplete whose initial native ack failed after settlement.
+      mockAckDetachedWorkoutEvent.mockClear();
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'redeliver-undo-1',
+          sessionId: 'detached-redelivery-ack',
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(async () => {
+        const chainRaw = await AsyncStorage.getItem(
+          `sparky.watchDetachedRevChain.${OWNER}`
+        );
+        expect(chainRaw).toContain('redeliver-undo-1');
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledTimes(1);
+      });
+      mockAckDetachedWorkoutEvent.mockClear();
+
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'redeliver-undo-1',
+          sessionId: 'detached-redelivery-ack',
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'setUncompleted',
+          OWNER,
+          'redeliver-undo-1'
+        );
+      });
+
+      // Now fail proof persistence too: settlement is only in memory, so
+      // redelivery must NOT ack native.
+      failRevChainWrites = true;
+      mockAckDetachedWorkoutEvent.mockClear();
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'redeliver-unpersisted-1',
+          sessionId: 'detached-redelivery-unpersisted',
+          setId: '101',
+          weightKg: 60,
+          reps: 10,
+          completedAt: '2026-12-08T19:12:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      });
+
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'redeliver-unpersisted-1',
+          sessionId: 'detached-redelivery-unpersisted',
+          setId: '101',
+          weightKg: 60,
+          reps: 10,
+          completedAt: '2026-12-08T19:12:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+    } finally {
+      failOpsWrites = false;
+      failRevChainWrites = false;
+      setItemMock.mockImplementation(origSetItemImpl);
+      mockAckDetachedWorkoutEvent.mockReset();
+      mockAckDetachedWorkoutEvent.mockResolvedValue(undefined);
+    }
+  });
+
+  it('keeps the revisionless stop guard across scheduled retries after 409 + transient follow-up GET while keeping set edits retryable', async () => {
+    const revisionlessSession: PresetSessionResponse = {
+      ...makeSession({
+        id: 'detached-revisionless-409',
+        finished_at: null,
+      }),
+      revision: undefined,
+    };
+    revisionlessSession.exercises[0].sets[0].completed_at = null;
+
+    mockGetWorkout
+      .mockResolvedValueOnce(revisionlessSession)
+      .mockRejectedValueOnce(new Error('transient follow-up get failure'))
+      .mockResolvedValue(revisionlessSession);
+    mockUpdateWorkout
+      .mockRejectedValueOnce(new ApiError('conflict', 409))
+      .mockResolvedValueOnce(revisionlessSession);
+
+    const { rerender } = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected),
+      { initialProps: { connected: false } }
+    );
+
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'revless-set-1',
+        sessionId: 'detached-revisionless-409',
+        setId: '101',
+        weightKg: 70,
+        reps: 8,
+        completedAt: '2026-12-08T19:20:00.000Z',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+      fire('onWorkoutStop', {
+        sessionId: 'detached-revisionless-409',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+        finishedAt: '2026-12-08T19:25:00.000Z',
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockGetWorkout).toHaveBeenCalledTimes(2);
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1].finished_at).toBe(
+      '2026-12-08T19:25:00.000Z'
+    );
+
+    // Reconnect triggers a fresh flush: conflicted stop must NOT send finished_at
+    // again, while the pending set completion still applies cleanly.
+    rerender({ connected: true });
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+    });
+    expect(mockUpdateWorkout.mock.calls[1][1].finished_at).toBeUndefined();
+    expect(
+      mockUpdateWorkout.mock.calls[1][1].exercises?.[0].sets[0].completed_at
+    ).toBe('2026-12-08T19:20:00.000Z');
+  });
+
+  it('keeps settlement proof pinned until native confirms ack and retries failed native acks', async () => {
+    const noopOpenSession = (sessionId: string): PresetSessionResponse => {
+      const s = makeSession({ id: sessionId, revision: 2, finished_at: null });
+      s.exercises[0].sets[0].completed_at = null;
+      return s;
+    };
+    mockGetWorkout.mockImplementation(async (sessionId: string) =>
+      noopOpenSession(sessionId)
+    );
+
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const origSetItemImpl = setItemMock.getMockImplementation();
+    let failInitialOpsSaveOnce = true;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (
+        failInitialOpsSaveOnce &&
+        key === `sparky.watchDetachedWorkoutOps.${OWNER}`
+      ) {
+        failInitialOpsSaveOnce = false;
+        throw new Error('disk full');
+      }
+      return origSetItemImpl?.(key, value);
+    });
+
+    let failNativeAckForS0 = true;
+    mockAckDetachedWorkoutEvent.mockImplementation(
+      async (_type: string, _owner: string, opId: string) => {
+        if (failNativeAckForS0 && opId === 'native-pin-undo-0') {
+          throw new Error('native ack failed');
+        }
+      }
+    );
+
+    try {
+      const { rerender } = renderHook(
+        ({ connected }: { connected: boolean }) =>
+          useWatchWorkoutBridge(true, connected),
+        { initialProps: { connected: false } }
+      );
+
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'native-pin-undo-0',
+          sessionId: 'detached-native-pin-s0',
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(async () => {
+        const chainRaw = await AsyncStorage.getItem(
+          `sparky.watchDetachedRevChain.${OWNER}`
+        );
+        expect(chainRaw).toContain('detached-native-pin-s0');
+        expect(chainRaw).toContain('native-pin-undo-0');
+        // JS queue removal succeeded, leaving only the unconfirmed native ack.
+        expect(
+          await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+        ).toBeNull();
+      });
+
+      // Settle 16 newer sessions with healthy native acks: s0 must stay pinned
+      // until native confirms removal of native-pin-undo-0.
+      for (let i = 1; i <= 16; i += 1) {
+        const sid = `detached-native-pin-s${i}`;
+        await act(async () => {
+          fire('onSetUncompleted', {
+            clientId: `native-pin-undo-${i}`,
+            sessionId: sid,
+            setId: '101',
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          });
+        });
+        await waitFor(async () => {
+          const chainRaw = await AsyncStorage.getItem(
+            `sparky.watchDetachedRevChain.${OWNER}`
+          );
+          expect(chainRaw).toContain(sid);
+        });
+      }
+
+      const chainWhileUnacked = await AsyncStorage.getItem(
+        `sparky.watchDetachedRevChain.${OWNER}`
+      );
+      expect(chainWhileUnacked).toContain('detached-native-pin-s0');
+      expect(chainWhileUnacked).toContain('native-pin-undo-0');
+
+      // Once native ack recovers, reconnect retries and confirms removal.
+      failNativeAckForS0 = false;
+      mockAckDetachedWorkoutEvent.mockClear();
+      rerender({ connected: true });
+      await waitFor(() => {
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'setUncompleted',
+          OWNER,
+          'native-pin-undo-0'
+        );
+      });
+    } finally {
+      setItemMock.mockImplementation(origSetItemImpl);
+      mockAckDetachedWorkoutEvent.mockReset();
+      mockAckDetachedWorkoutEvent.mockResolvedValue(undefined);
+    }
+  });
+
+  it('retries failed empty-queue cleanup on reconnect when no operations remain in memory', async () => {
+    const openSession = makeSession({
+      id: 'detached-empty-cleanup',
+      revision: 2,
+      finished_at: null,
+    });
+    openSession.exercises[0].sets[0].completed_at = null;
+    mockGetWorkout.mockResolvedValue(openSession);
+
+    await AsyncStorage.setItem(
+      `sparky.watchDetachedWorkoutOps.${OWNER}`,
+      JSON.stringify([
+        {
+          kind: 'uncomplete',
+          opId: 'empty-cleanup-undo-1',
+          ownerId: OWNER,
+          sessionId: 'detached-empty-cleanup',
+          payload: {
+            clientId: 'empty-cleanup-undo-1',
+            sessionId: 'detached-empty-cleanup',
+            setId: '101',
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          },
+        },
+      ])
+    );
+
+    const removeItemMock = AsyncStorage.removeItem as jest.Mock;
+    const origRemoveItemImpl = removeItemMock.getMockImplementation();
+    let failRemoveOnce = true;
+    removeItemMock.mockImplementation(async (key: string) => {
+      if (failRemoveOnce && key === `sparky.watchDetachedWorkoutOps.${OWNER}`) {
+        failRemoveOnce = false;
+        throw new Error('disk full');
+      }
+      return origRemoveItemImpl?.(key);
+    });
+
+    try {
+      const { rerender } = renderHook(
+        ({ connected }: { connected: boolean }) =>
+          useWatchWorkoutBridge(true, connected),
+        { initialProps: { connected: false } }
+      );
+
+      await waitFor(async () => {
+        const chainRaw = await AsyncStorage.getItem(
+          `sparky.watchDetachedRevChain.${OWNER}`
+        );
+        expect(chainRaw).toContain('empty-cleanup-undo-1');
+      });
+      // Queue removal failed even though 0 ops remain in memory.
+      expect(
+        await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+      ).toContain('empty-cleanup-undo-1');
+
+      // Reconnect must retry the empty-queue cleanup without re-fetching/re-mutating.
+      rerender({ connected: true });
+      await waitFor(async () => {
+        expect(
+          await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+        ).toBeNull();
+      });
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    } finally {
+      removeItemMock.mockImplementation(origRemoveItemImpl);
+    }
+  });
+
+  it('closes the detached restore buffer before awaiting native acks so concurrent arrivals are not stranded', async () => {
+    const revChainKey = `sparky.watchDetachedRevChain.${OWNER}`;
+    await AsyncStorage.setItem(
+      revChainKey,
+      JSON.stringify([
+        [
+          'detached-restore-ack-race',
+          { provenSteps: [2], settledOpIds: ['settled-buf-undo-1'] },
+        ],
+      ])
+    );
+
+    const openSession = makeSession({
+      id: 'detached-restore-ack-race',
+      revision: 3,
+      finished_at: null,
+    });
+    mockGetWorkout.mockResolvedValue(openSession);
+    mockUpdateWorkout.mockResolvedValue({ ...openSession, revision: 4 });
+
+    // Gate the rev-chain read so a settled op enters bufferedDetachedOpsRef,
+    // and gate its native ack so a fresh op arrives while the ack is pending.
+    let releaseRevChainRead!: () => void;
+    const revChainGate = new Promise<void>((resolve) => {
+      releaseRevChainRead = resolve;
+    });
+    let releaseSettledAck!: () => void;
+    const settledAckGate = new Promise<void>((resolve) => {
+      releaseSettledAck = resolve;
+    });
+
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const origGetItemImpl = getItemMock.getMockImplementation();
+    let gatedChainOnce = false;
+    getItemMock.mockImplementation(async (key: string) => {
+      if (!gatedChainOnce && key === revChainKey) {
+        gatedChainOnce = true;
+        await revChainGate;
+      }
+      return origGetItemImpl?.(key);
+    });
+
+    mockAckDetachedWorkoutEvent.mockImplementation(
+      async (_type: string, _owner: string, opId: string) => {
+        if (opId === 'settled-buf-undo-1') {
+          await settledAckGate;
+        }
+      }
+    );
+
+    try {
+      renderHook(() => useWatchWorkoutBridge(true));
+
+      await waitFor(() => {
+        expect(gatedChainOnce).toBe(true);
+      });
+
+      // Fires while restore is still reading storage -> enters restore buffer.
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'settled-buf-undo-1',
+          sessionId: 'detached-restore-ack-race',
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      // Let restore finish reading and begin the deferred native ack.
+      releaseRevChainRead();
+      await waitFor(() => {
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'setUncompleted',
+          OWNER,
+          'settled-buf-undo-1'
+        );
+      });
+
+      // New set completion arrives while the settled op's native ack is pending.
+      // Because detachedRestoredRef is already true before native acks run, it
+      // must flush immediately instead of being stranded in the closed buffer.
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'fresh-concurrent-c2',
+          sessionId: 'detached-restore-ack-race',
+          setId: '101',
+          weightKg: 85,
+          reps: 6,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      });
+      releaseSettledAck();
+
+      await waitFor(() => {
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'setUncompleted',
+          OWNER,
+          'settled-buf-undo-1'
+        );
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'setCompleted',
+          OWNER,
+          'fresh-concurrent-c2'
+        );
+      });
+    } finally {
+      releaseRevChainRead();
+      releaseSettledAck();
+      getItemMock.mockImplementation(origGetItemImpl);
+      mockAckDetachedWorkoutEvent.mockReset();
+      mockAckDetachedWorkoutEvent.mockResolvedValue(undefined);
+    }
+  });
+
+  it('checks durable settlement before applying owned detached-capable redeliveries to a resumed live workout', async () => {
+    const sessionId = 'detached-resumed-live-settled';
+    const revChainKey = `sparky.watchDetachedRevChain.${OWNER}`;
+    await AsyncStorage.setItem(
+      revChainKey,
+      JSON.stringify([
+        [sessionId, { provenSteps: [2], settledOpIds: ['settled-undo-prev'] }],
+      ])
+    );
+
+    // User resumed the workout live on the phone and completed set 101 again.
+    act(() => {
+      getStore().startWorkout(makeSession({ id: sessionId, revision: 3 }));
+      getStore().completeSet('101', '2026-12-08T19:00:00.000Z');
+    });
+    expect(getStore().completedSetIds['101']).toBeDefined();
+
+    // Hold restore open so the redelivered undo arrives while settlement data
+    // is still loading.
+    let releaseRevChainRead!: () => void;
+    const revChainGate = new Promise<void>((resolve) => {
+      releaseRevChainRead = resolve;
+    });
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const origGetItemImpl = getItemMock.getMockImplementation();
+    let gatedOnce = false;
+    getItemMock.mockImplementation(async (key: string) => {
+      if (!gatedOnce && key === revChainKey) {
+        gatedOnce = true;
+        await revChainGate;
+      }
+      return origGetItemImpl?.(key);
+    });
+
+    try {
+      renderHook(() => useWatchWorkoutBridge(true));
+      await waitFor(() => {
+        expect(gatedOnce).toBe(true);
+      });
+
+      // Redeliver previously settled undo while restore is still pending.
+      fire('onSetUncompleted', {
+        clientId: 'settled-undo-prev',
+        sessionId,
+        setId: '101',
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+
+      // Set must remain completed while settlement records are still loading.
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(getStore().completedSetIds['101']).toBeDefined();
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+      // Once restore completes, durable settlement must suppress the live undo
+      // and acknowledge native instead.
+      releaseRevChainRead();
+      await waitFor(() => {
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'setUncompleted',
+          OWNER,
+          'settled-undo-prev'
+        );
+      });
+      expect(getStore().completedSetIds['101']).toBeDefined();
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    } finally {
+      releaseRevChainRead();
+      getItemMock.mockImplementation(origGetItemImpl);
+    }
+  });
+
+  it('honors requireAlreadyCompleted and conflictRetryConfirmed on phone-routed conflict retries', async () => {
+    const openSession = makeSession({
+      id: 'detached-confirmed-conflict-retry',
+      revision: 5,
+      finished_at: null,
+    });
+    openSession.exercises[0].sets[0].completed_at = null;
+    mockGetWorkout.mockResolvedValue(openSession);
+    mockUpdateWorkout.mockResolvedValue({
+      ...openSession,
+      revision: 6,
+      finished_at: '2026-12-08T19:15:00.000Z',
+    });
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    // Confirmed RPE conflict retry with requireAlreadyCompleted must NOT
+    // re-complete an open set that another device already undid.
+    await act(async () => {
+      fire('onSetCompleted', {
+        clientId: 'confirmed-rpe-open-set',
+        sessionId: 'detached-confirmed-conflict-retry',
+        setId: '101',
+        weightKg: 70,
+        reps: 8,
+        rpe: 9,
+        rpeOnly: true,
+        requireAlreadyCompleted: true,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledWith(
+        'detached-confirmed-conflict-retry',
+        expect.anything()
+      );
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'setCompleted',
+        OWNER,
+        'confirmed-rpe-open-set'
+      );
+    });
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+    // Confirmed stop conflict retry (without expectedRevision) must stamp
+    // finished_at on attempt 0 against the server's current revision when the
+    // workout is not actively open on the phone.
+    await act(async () => {
+      fire('onWorkoutStop', {
+        sessionId: 'detached-confirmed-conflict-retry',
+        finishedAt: '2026-12-08T19:15:00.000Z',
+        conflictRetryConfirmed: true,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1]).toEqual({
+      finished_at: '2026-12-08T19:15:00.000Z',
+      revision: 5,
+    });
+  });
+
+  it('rejects malformed receipt base_revision values without throwing while preserving valid receipts', async () => {
+    const nullProtoObj: Record<string, unknown> = Object.create(null);
+    const rev3Session = makeSession({
+      id: 'detached-malformed-receipt',
+      revision: 3,
+      finished_at: null,
+    });
+    rev3Session.exercises[0].sets[0].completed_at = null;
+    rev3Session.activity_details = [
+      {
+        id: 'mixed-receipts',
+        provider_name: 'SparkyWearOS',
+        detail_type: 'watch_sync_receipt_raw_data',
+        detail_data: {
+          receipts: [
+            // Array base_revision must NOT coerce [2] -> 2.
+            {
+              client_id: 'malformed-array-undo',
+              set_id: '101',
+              action: 'uncomplete',
+              base_revision: [2],
+            },
+            // Null-prototype object base_revision must NOT throw inside parser.
+            {
+              client_id: 'malformed-obj-undo',
+              set_id: '101',
+              action: 'uncomplete',
+              base_revision: nullProtoObj,
+            },
+            // Non-strict string must be rejected.
+            {
+              client_id: 'malformed-str-undo',
+              set_id: '101',
+              action: 'uncomplete',
+              base_revision: '2abc',
+            },
+            // Valid positive digit-string receipt still reconciles.
+            {
+              client_id: 'valid-str-undo',
+              set_id: '101',
+              action: 'uncomplete',
+              base_revision: '2',
+            },
+          ],
+        },
+      },
+    ];
+    mockGetWorkout.mockResolvedValue(rev3Session);
+    mockUpdateWorkout.mockResolvedValue({
+      ...rev3Session,
+      revision: 4,
+      finished_at: '2026-12-08T19:20:00.000Z',
+    });
+
+    renderHook(() => useWatchWorkoutBridge(true));
+
+    // Malformed [2] receipt must NOT prove 2 -> 3 for a stop expecting rev 2.
+    await act(async () => {
+      fire('onSetUncompleted', {
+        clientId: 'malformed-array-undo',
+        sessionId: 'detached-malformed-receipt',
+        setId: '101',
+        replay: true,
+        expectedRevision: 2,
+        putBaseRevision: 2,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+      fire('onWorkoutStop', {
+        sessionId: 'detached-malformed-receipt',
+        finishedAt: '2026-12-08T19:20:00.000Z',
+        expectedRevision: 2,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(async () => {
+      expect(
+        await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+      ).toBeNull();
+    });
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+    // Valid receipt proves 2 -> 3 and lets the stop finish at revision 3.
+    await act(async () => {
+      fire('onSetUncompleted', {
+        clientId: 'valid-str-undo',
+        sessionId: 'detached-malformed-receipt',
+        setId: '101',
+        replay: true,
+        expectedRevision: 2,
+        putBaseRevision: 2,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+      fire('onWorkoutStop', {
+        sessionId: 'detached-malformed-receipt',
+        finishedAt: '2026-12-08T19:21:00.000Z',
+        expectedRevision: 2,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1]).toEqual({
+      finished_at: '2026-12-08T19:21:00.000Z',
+      revision: 3,
+    });
+  });
+
+  it('suppresses live mutation for known settled ops even while another op proof save is in flight', async () => {
+    const sessionId = 'detached-settled-dirty-session';
+    const revChainKey = `sparky.watchDetachedRevChain.${OWNER}`;
+    await AsyncStorage.setItem(
+      revChainKey,
+      JSON.stringify([
+        [sessionId, { provenSteps: [2], settledOpIds: ['earlier-settled-u1'] }],
+      ])
+    );
+
+    const rev3Session = makeSession({
+      id: sessionId,
+      revision: 3,
+      finished_at: null,
+    });
+    mockGetWorkout.mockResolvedValue(rev3Session);
+    mockUpdateWorkout.mockResolvedValue({ ...rev3Session, revision: 4 });
+
+    let releaseChainWrite!: () => void;
+    const chainWriteGate = new Promise<void>((resolve) => {
+      releaseChainWrite = resolve;
+    });
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const origSetItemImpl = setItemMock.getMockImplementation();
+    let chainWriteInFlight = false;
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (
+        !chainWriteInFlight &&
+        key === revChainKey &&
+        value.includes('second-op-c2')
+      ) {
+        chainWriteInFlight = true;
+        await chainWriteGate;
+      }
+      return origSetItemImpl?.(key, value);
+    });
+
+    try {
+      renderHook(() => useWatchWorkoutBridge(true));
+
+      // A second detached op commits and advances the session's in-memory
+      // proof version while its AsyncStorage write is held in flight.
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'second-op-c2',
+          sessionId,
+          setId: '101',
+          weightKg: 80,
+          reps: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(chainWriteInFlight).toBe(true);
+      });
+
+      // User resumes the workout live and completes set 101 while the session
+      // proof write is still pending (so isSessionProofPersisted is false).
+      act(() => {
+        getStore().startWorkout(makeSession({ id: sessionId, revision: 4 }));
+        getStore().completeSet('101', '2026-12-08T19:25:00.000Z');
+      });
+      mockUpdateWorkout.mockClear();
+      mockAckDetachedWorkoutEvent.mockClear();
+
+      // Redelivering the earlier settled undo must neither uncomplete the live
+      // set nor ack native before the session proof write becomes durable.
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'earlier-settled-u1',
+          sessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(getStore().completedSetIds['101']).toBeDefined();
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalledWith(
+        'setUncompleted',
+        OWNER,
+        'earlier-settled-u1'
+      );
+
+      // Once the proof save commits, a subsequent redelivery acknowledges native.
+      releaseChainWrite();
+      await waitFor(async () => {
+        expect(await AsyncStorage.getItem(revChainKey)).toContain(
+          'second-op-c2'
+        );
+      });
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'earlier-settled-u1',
+          sessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'setUncompleted',
+          OWNER,
+          'earlier-settled-u1'
+        );
+      });
+      expect(getStore().completedSetIds['101']).toBeDefined();
+    } finally {
+      releaseChainWrite();
+      setItemMock.mockImplementation(origSetItemImpl);
+    }
+  });
+
+  it('pins the confirmed finish revision at first PUT so retries cannot stamp a newer unproven revision', async () => {
+    const sessionId = 'detached-confirmed-stop-pin';
+    const rev11Session = makeSession({
+      id: sessionId,
+      revision: 11,
+      finished_at: null,
+    });
+    const rev12Session = makeSession({
+      id: sessionId,
+      revision: 12,
+      finished_at: null,
+    });
+
+    mockGetWorkout
+      .mockResolvedValueOnce(rev11Session)
+      .mockResolvedValueOnce(rev12Session);
+    mockUpdateWorkout.mockRejectedValueOnce(new Error('network timeout'));
+
+    const { rerender } = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected),
+      { initialProps: { connected: false } }
+    );
+
+    await act(async () => {
+      fire('onWorkoutStop', {
+        sessionId,
+        finishedAt: '2026-12-08T19:30:00.000Z',
+        conflictRetryConfirmed: true,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpdateWorkout.mock.calls[0][1]).toEqual({
+      finished_at: '2026-12-08T19:30:00.000Z',
+      revision: 11,
+    });
+    expect(
+      await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+    ).toContain('"pinnedStopRevision":11');
+
+    // Another device advances the server to revision 12 before reconnect retry.
+    // The pinned baseline (11) must refuse finishing unproven revision 12.
+    rerender({ connected: true });
+    await waitFor(async () => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(2);
+      expect(
+        await AsyncStorage.getItem(`sparky.watchDetachedWorkoutOps.${OWNER}`)
+      ).toBeNull();
+    });
+    expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
   });
 });

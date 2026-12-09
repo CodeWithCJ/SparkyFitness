@@ -154,9 +154,13 @@ class WearSessionManager private constructor(private val appContext: Context) :
   private val directWorkoutRetryLock = Any()
   private val directWorkoutDrainMutex = Mutex()
   private val pendingDirectWorkoutOps = ArrayDeque<PendingDirectWorkoutOp>()
+  private val pendingDirectWorkoutConflicts = ArrayDeque<DirectWorkoutConflict>()
+  private val _directWorkoutConflicts = MutableStateFlow<List<DirectWorkoutConflict>>(emptyList())
+  val directWorkoutConflicts: StateFlow<List<DirectWorkoutConflict>> = _directWorkoutConflicts.asStateFlow()
   private var directWorkoutRetryJob: Job? = null
   private var directWorkoutRetryAttempt = 0
   private var directWorkoutQueuePersistDirty = false
+  private var directWorkoutRestorePending = false
   private val directWorkoutDrainSignal = Channel<Long>(Channel.CONFLATED)
   private val directWorkoutRestoreDone = CompletableDeferred<Unit>()
   // Persisted set of sessions whose delivery has been handed off to the phone
@@ -174,7 +178,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
   private val pendingDirectOpCallbacks =
     HashMap<String, MutableList<DirectWorkoutOpCallback>>()
 
-  private data class PendingDirectWorkoutOp(
+  internal data class PendingDirectWorkoutOp(
     val opId: String,
     val sessionId: String,
     val ownerId: String,
@@ -182,6 +186,19 @@ class WearSessionManager private constructor(private val appContext: Context) :
     val queueKey: String,
     val payloadJson: String,
     val enqueuedGeneration: Long
+  )
+
+  data class DirectWorkoutConflict(
+    val opId: String,
+    val sessionId: String,
+    val ownerId: String,
+    val opType: String,
+    val setId: String,
+    val queueType: String,
+    val queueKey: String,
+    val retryPayloadJson: String,
+    val statusCode: Int,
+    val createdAtMs: Long
   )
   private val dataLayerQueueMutex = Mutex()
   private val inFlightTracker = InFlightClientTracker()
@@ -375,7 +392,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
                           if (!sentLive && checkInStore.currentAccountGeneration() == opGen) {
                             enqueueDataItem(
                               type = "watchDirectSynced",
-                              key = "${opGen}_${undoOutcome.syncedDomain}_$undoClientId",
+                              key = buildDirectSyncNoticeDataItemKey(opGen, undoOutcome.syncedDomain, undoClientId),
                               payload = syncNotice,
                               accountGen = opGen
                             )
@@ -383,7 +400,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
                         }
                       }
                       DirectWriteOutcome.FallbackToPhone,
-                      DirectWriteOutcome.FallbackToPhoneUncertainWrite -> {
+                      is DirectWriteOutcome.FallbackToPhoneUncertainWrite -> {
                         if (checkInStore.currentAccountGeneration() == opGen) {
                           val live = sendLiveMessage(undoPayload)
                           if (!live && checkInStore.currentAccountGeneration() == opGen) {
@@ -415,7 +432,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
                       val keySuffix = clientId.ifEmpty { syncEntryDate ?: "latest" }
                       enqueueDataItem(
                         type = "watchDirectSynced",
-                        key = "${opGen}_${direct.syncedDomain}_$keySuffix",
+                        key = buildDirectSyncNoticeDataItemKey(opGen, direct.syncedDomain, keySuffix),
                         payload = syncNotice,
                         accountGen = opGen
                       )
@@ -441,7 +458,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
                       val keySuffix = clientId.ifEmpty { syncEntryDate ?: "latest" }
                       enqueueDataItem(
                         type = "watchDirectSynced",
-                        key = "${opGen}_${direct.syncedDomain}_$keySuffix",
+                        key = buildDirectSyncNoticeDataItemKey(opGen, direct.syncedDomain, keySuffix),
                         payload = syncNotice,
                         accountGen = opGen
                       )
@@ -467,7 +484,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
               op.onResult?.invoke(false)
             }
             DirectWriteOutcome.FallbackToPhone,
-            DirectWriteOutcome.FallbackToPhoneUncertainWrite -> {
+            is DirectWriteOutcome.FallbackToPhoneUncertainWrite -> {
               val waterExpired = payloadType == "waterIntake" &&
                 isWaterIntakePayloadExpired(op.payload.optString("entryDate", ""), CheckInDate.today())
               if (waterExpired) {
@@ -510,8 +527,13 @@ class WearSessionManager private constructor(private val appContext: Context) :
     scope.launch(Dispatchers.IO) {
       restorePendingDirectWorkoutOps()
       directWorkoutRestoreDone.complete(Unit)
-      if (hasPendingDirectWorkoutOps()) {
-        directWorkoutDrainSignal.trySend(checkInStore.currentAccountGeneration())
+      if (hasPendingDirectWorkoutOps() || hasDirtyDirectWorkoutQueue()) {
+        val currentGen = checkInStore.currentAccountGeneration()
+        if (isDirectWorkoutRestorePending()) {
+          scheduleDirectWorkoutRetry(currentGen)
+        } else {
+          directWorkoutDrainSignal.trySend(currentGen)
+        }
       }
       for (op in workoutDirectOutboundChannel) {
         val clientId = op.payload.optString("clientId", "")
@@ -1660,7 +1682,12 @@ class WearSessionManager private constructor(private val appContext: Context) :
           )
           val sentLive = sendLiveMessage(syncNotice)
           if (!sentLive && checkInStore.currentAccountGeneration() == startGen) {
-            enqueueDataItem("watchDirectSynced", "${startGen}_workout_${resolved.plan.sessionId}", syncNotice, startGen)
+            enqueueDataItem(
+              type = "watchDirectSynced",
+              key = buildDirectSyncNoticeDataItemKey(startGen, "workout", resolved.plan.sessionId),
+              payload = syncNotice,
+              accountGen = startGen
+            )
           }
         }
         is PresetWorkoutDirectResult.UnconfirmedCreate -> {
@@ -1852,6 +1879,12 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
   }
 
+  private sealed interface AtomicFileReadResult {
+    data object Missing : AtomicFileReadResult
+    data class Content(val text: String) : AtomicFileReadResult
+    data object ReadError : AtomicFileReadResult
+  }
+
   private fun readAtomicJsonFile(file: File): String? {
     return try {
       if (!file.exists()) null else file.readText(StandardCharsets.UTF_8)
@@ -1860,20 +1893,26 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
   }
 
-  private fun persistPendingDirectWorkoutOpsLocked(): Boolean {
-    val arr = JSONArray()
-    for (op in pendingDirectWorkoutOps) {
-      arr.put(
-        JSONObject()
-          .put("opId", op.opId)
-          .put("sessionId", op.sessionId)
-          .put("ownerId", op.ownerId)
-          .put("queueType", op.queueType)
-          .put("queueKey", op.queueKey)
-          .put("payloadJson", op.payloadJson)
-      )
+  private fun readAtomicJsonFileStrict(file: File): AtomicFileReadResult {
+    return try {
+      if (!file.exists()) {
+        AtomicFileReadResult.Missing
+      } else {
+        AtomicFileReadResult.Content(file.readText(StandardCharsets.UTF_8))
+      }
+    } catch (_: Throwable) {
+      AtomicFileReadResult.ReadError
     }
-    val content = if (arr.length() == 0) null else arr.toString()
+  }
+
+  private fun persistPendingDirectWorkoutStateLocked(): Boolean {
+    if (directWorkoutRestorePending) {
+      return false
+    }
+    val content = serializeDirectWorkoutState(
+      ops = pendingDirectWorkoutOps,
+      conflicts = pendingDirectWorkoutConflicts
+    )
     val ok = writeAtomicJsonFile(directWorkoutStorageFile(FILE_PENDING_DIRECT_WORKOUT_OPS), content)
     if (ok) {
       directWorkoutQueuePersistDirty = false
@@ -1903,6 +1942,60 @@ class WearSessionManager private constructor(private val appContext: Context) :
         }.toString()
       }
       writeAtomicJsonFile(directWorkoutStorageFile(FILE_DIRECT_WORKOUT_REVISIONS), content)
+    }
+  }
+
+  private fun restorePendingDirectWorkoutStateLocked(
+    activeOwner: String,
+    gen: Long
+  ): Boolean {
+    return when (val read = readAtomicJsonFileStrict(directWorkoutStorageFile(FILE_PENDING_DIRECT_WORKOUT_OPS))) {
+      AtomicFileReadResult.ReadError -> {
+        directWorkoutRestorePending = true
+        false
+      }
+      AtomicFileReadResult.Missing -> {
+        directWorkoutRestorePending = false
+        true
+      }
+      is AtomicFileReadResult.Content -> {
+        val state = deserializeDirectWorkoutState(
+          raw = read.text,
+          activeOwner = activeOwner,
+          enqueuedGeneration = gen
+        )
+        val existingOps = ArrayList(pendingDirectWorkoutOps)
+        val existingConflicts = ArrayList(pendingDirectWorkoutConflicts)
+        pendingDirectWorkoutConflicts.clear()
+        for (conflict in state.conflicts) {
+          if (pendingDirectWorkoutConflicts.none { it.opId == conflict.opId }) {
+            pendingDirectWorkoutConflicts.addLast(conflict)
+          }
+        }
+        for (conflict in existingConflicts) {
+          if (pendingDirectWorkoutConflicts.none { it.opId == conflict.opId }) {
+            pendingDirectWorkoutConflicts.addLast(conflict)
+          }
+        }
+        val activeConflictIds = pendingDirectWorkoutConflicts.mapTo(HashSet()) { it.opId }
+        pendingDirectWorkoutOps.clear()
+        for (op in state.ops) {
+          if (op.opId !in activeConflictIds && pendingDirectWorkoutOps.none { it.opId == op.opId }) {
+            pendingDirectWorkoutOps.addLast(op)
+          }
+        }
+        for (op in existingOps) {
+          if (op.opId !in activeConflictIds && pendingDirectWorkoutOps.none { it.opId == op.opId }) {
+            pendingDirectWorkoutOps.addLast(op)
+          }
+        }
+        _directWorkoutConflicts.value = pendingDirectWorkoutConflicts.toList()
+        directWorkoutRestorePending = false
+        if (state.hadDuplicates || existingOps.isNotEmpty() || existingConflicts.isNotEmpty()) {
+          directWorkoutQueuePersistDirty = true
+        }
+        true
+      }
     }
   }
 
@@ -1940,30 +2033,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
           }
         } catch (_: Throwable) {}
       }
-      val raw = readAtomicJsonFile(directWorkoutStorageFile(FILE_PENDING_DIRECT_WORKOUT_OPS)) ?: return
-      try {
-        val arr = JSONArray(raw)
-        for (i in 0 until arr.length()) {
-          val obj = arr.optJSONObject(i) ?: continue
-          val ownerId = obj.optString("ownerId", "")
-          if (activeOwner.isNotEmpty() && ownerId.isNotEmpty() && ownerId != activeOwner) continue
-          val opId = obj.optString("opId", "")
-          val payloadJson = obj.optString("payloadJson", "")
-          if (opId.isEmpty() || payloadJson.isEmpty()) continue
-          if (pendingDirectWorkoutOps.any { it.opId == opId }) continue
-          pendingDirectWorkoutOps.addLast(
-            PendingDirectWorkoutOp(
-              opId = opId,
-              sessionId = obj.optString("sessionId", ""),
-              ownerId = ownerId.ifEmpty { activeOwner },
-              queueType = obj.optString("queueType", "workout"),
-              queueKey = obj.optString("queueKey", opId),
-              payloadJson = payloadJson,
-              enqueuedGeneration = gen
-            )
-          )
-        }
-      } catch (_: Throwable) {}
+      restorePendingDirectWorkoutStateLocked(activeOwner = activeOwner, gen = gen)
     }
   }
 
@@ -1971,7 +2041,12 @@ class WearSessionManager private constructor(private val appContext: Context) :
     synchronized(directWorkoutRetryLock) { pendingDirectWorkoutOps.isNotEmpty() }
 
   private fun hasDirtyDirectWorkoutQueue(): Boolean =
-    synchronized(directWorkoutRetryLock) { directWorkoutQueuePersistDirty }
+    synchronized(directWorkoutRetryLock) {
+      directWorkoutQueuePersistDirty || directWorkoutRestorePending
+    }
+
+  private fun isDirectWorkoutRestorePending(): Boolean =
+    synchronized(directWorkoutRetryLock) { directWorkoutRestorePending }
 
   private fun isPhoneHandoffSession(sessionId: String): Boolean =
     synchronized(directWorkoutRetryLock) { phoneHandoffWorkoutSessions.contains(sessionId) }
@@ -2018,7 +2093,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
       }
       pendingDirectWorkoutOps.addLast(op)
       pendingDirectOpCallbacks.getOrPut(op.opId) { mutableListOf() }.add(callback)
-      val committed = persistPendingDirectWorkoutOpsLocked()
+      val committed = persistPendingDirectWorkoutStateLocked()
       if (!committed) {
         // Keep the entry in FIFO order in memory while marking persistence
         // dirty: the atomic file helper left the last committed snapshot intact
@@ -2029,16 +2104,22 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
   }
 
-  private fun updatePendingDirectWorkoutOpPayload(opId: String, updatedPayloadJson: String) {
-    synchronized(directWorkoutRetryLock) {
-      val idx = pendingDirectWorkoutOps.indexOfFirst { it.opId == opId }
-      if (idx < 0) return
-      val existing = pendingDirectWorkoutOps[idx]
-      if (existing.payloadJson == updatedPayloadJson) return
-      pendingDirectWorkoutOps[idx] = existing.copy(payloadJson = updatedPayloadJson)
-      if (!persistPendingDirectWorkoutOpsLocked()) {
-        directWorkoutQueuePersistDirty = true
-      }
+  private fun updatePendingDirectWorkoutOpPayload(
+    opId: String,
+    updatedPayloadJson: String,
+    rollbackOnFailure: Boolean = true
+  ): Boolean {
+    return synchronized(directWorkoutRetryLock) {
+      val result = applyPendingDirectWorkoutOpPayloadUpdate(
+        ops = pendingDirectWorkoutOps,
+        opId = opId,
+        updatedPayloadJson = updatedPayloadJson,
+        currentlyDirty = directWorkoutQueuePersistDirty,
+        rollbackOnFailure = rollbackOnFailure,
+        persist = { persistPendingDirectWorkoutStateLocked() }
+      )
+      directWorkoutQueuePersistDirty = result.dirty
+      result.committed
     }
   }
 
@@ -2047,7 +2128,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
       val idx = pendingDirectWorkoutOps.indexOfFirst { it.opId == opId }
       if (idx < 0) return@synchronized true
       pendingDirectWorkoutOps.removeAt(idx)
-      val committed = persistPendingDirectWorkoutOpsLocked()
+      val committed = persistPendingDirectWorkoutStateLocked()
       if (!committed) {
         directWorkoutQueuePersistDirty = true
       }
@@ -2065,16 +2146,119 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
   }
 
+  private enum class MoveToConflictOutcome {
+    COMMITTED,
+    CAPACITY_FULL,
+    PERSIST_FAILED,
+    ACCOUNT_CHANGED
+  }
+
+  private fun movePendingDirectOpToConflict(
+    conflict: DirectWorkoutConflict,
+    expectedGen: Long
+  ): MoveToConflictOutcome {
+    return synchronized(directWorkoutRetryLock) {
+      if (checkInStore.currentAccountGeneration() != expectedGen) {
+        return@synchronized MoveToConflictOutcome.ACCOUNT_CHANGED
+      }
+      val opIdx = pendingDirectWorkoutOps.indexOfFirst { it.opId == conflict.opId }
+      if (opIdx < 0) {
+        return@synchronized MoveToConflictOutcome.ACCOUNT_CHANGED
+      }
+      val conflictsSnapshot = ArrayList(pendingDirectWorkoutConflicts)
+      if (!recordDirectWorkoutConflictInList(pendingDirectWorkoutConflicts, conflict)) {
+        return@synchronized MoveToConflictOutcome.CAPACITY_FULL
+      }
+      val removedOp = pendingDirectWorkoutOps.removeAt(opIdx)
+      val committed = persistPendingDirectWorkoutStateLocked()
+      if (!committed) {
+        pendingDirectWorkoutConflicts.clear()
+        pendingDirectWorkoutConflicts.addAll(conflictsSnapshot)
+        pendingDirectWorkoutOps.add(opIdx, removedOp)
+        MoveToConflictOutcome.PERSIST_FAILED
+      } else {
+        _directWorkoutConflicts.value = pendingDirectWorkoutConflicts.toList()
+        MoveToConflictOutcome.COMMITTED
+      }
+    }
+  }
+
+  fun retryDirectWorkoutConflict(opId: String): Boolean {
+    val activeOwner = checkInStore.activeOwnerId().orEmpty()
+    val currentGen = checkInStore.currentAccountGeneration()
+    if (activeOwner.isEmpty()) return false
+    val enqueued = synchronized(directWorkoutRetryLock) {
+      if (
+        checkInStore.currentAccountGeneration() != currentGen ||
+        checkInStore.activeOwnerId() != activeOwner
+      ) {
+        return@synchronized false
+      }
+      val idx = pendingDirectWorkoutConflicts.indexOfFirst { it.opId == opId }
+      if (idx < 0) return@synchronized false
+      val conflict = pendingDirectWorkoutConflicts[idx]
+      if (conflict.ownerId.isNotEmpty() && conflict.ownerId != activeOwner) {
+        return@synchronized false
+      }
+      val freshOpId = UUID.randomUUID().toString()
+      val freshPayloadJson = buildRecoverableConflictPayloadJson(
+        rawPayloadJson = conflict.retryPayloadJson,
+        freshClientId = freshOpId
+      )
+      val retryOp = PendingDirectWorkoutOp(
+        opId = freshOpId,
+        sessionId = conflict.sessionId,
+        ownerId = conflict.ownerId.ifEmpty { activeOwner },
+        queueType = conflict.queueType,
+        queueKey = freshOpId,
+        payloadJson = freshPayloadJson,
+        enqueuedGeneration = currentGen
+      )
+      pendingDirectWorkoutConflicts.removeAt(idx)
+      pendingDirectWorkoutOps.addLast(retryOp)
+      if (!persistPendingDirectWorkoutStateLocked()) {
+        pendingDirectWorkoutOps.removeLast()
+        pendingDirectWorkoutConflicts.add(idx, conflict)
+        return@synchronized false
+      }
+      _directWorkoutConflicts.value = pendingDirectWorkoutConflicts.toList()
+      true
+    }
+    if (enqueued) {
+      directWorkoutDrainSignal.trySend(currentGen)
+    }
+    return enqueued
+  }
+
+  fun dismissDirectWorkoutConflict(opId: String): Boolean {
+    return synchronized(directWorkoutRetryLock) {
+      val idx = pendingDirectWorkoutConflicts.indexOfFirst { it.opId == opId }
+      if (idx < 0) return@synchronized false
+      val removed = pendingDirectWorkoutConflicts.removeAt(idx)
+      if (!persistPendingDirectWorkoutStateLocked()) {
+        pendingDirectWorkoutConflicts.add(idx, removed)
+        false
+      } else {
+        _directWorkoutConflicts.value = pendingDirectWorkoutConflicts.toList()
+        true
+      }
+    }
+  }
+
   private fun clearPendingDirectWorkoutOps() {
     val callbacksToFail = ArrayList<DirectWorkoutOpCallback>()
     synchronized(directWorkoutRetryLock) {
+      directWorkoutRestorePending = false
       pendingDirectWorkoutOps.clear()
+      pendingDirectWorkoutConflicts.clear()
+      _directWorkoutConflicts.value = emptyList()
       phoneHandoffWorkoutSessions.clear()
       directWorkoutRetryAttempt = 0
       directWorkoutRetryJob?.cancel()
       directWorkoutRetryJob = null
-      if (!persistPendingDirectWorkoutOpsLocked()) {
+      if (!persistPendingDirectWorkoutStateLocked()) {
         directWorkoutQueuePersistDirty = true
+        scheduleDirectWorkoutRetry(checkInStore.currentAccountGeneration())
       }
       persistPhoneHandoffWorkoutSessionsLocked()
       for (list in pendingDirectOpCallbacks.values) {
@@ -2090,7 +2274,11 @@ class WearSessionManager private constructor(private val appContext: Context) :
 
   private fun scheduleDirectWorkoutRetry(opGen: Long) {
     synchronized(directWorkoutRetryLock) {
-      if (pendingDirectWorkoutOps.isEmpty() && !directWorkoutQueuePersistDirty) return
+      if (
+        pendingDirectWorkoutOps.isEmpty() &&
+        !directWorkoutQueuePersistDirty &&
+        !directWorkoutRestorePending
+      ) return
       if (directWorkoutRetryJob?.isActive == true) return
       val delayMs = DIRECT_WORKOUT_RETRY_DELAYS_MS[
         directWorkoutRetryAttempt.coerceAtMost(DIRECT_WORKOUT_RETRY_DELAYS_MS.lastIndex)
@@ -2123,14 +2311,24 @@ class WearSessionManager private constructor(private val appContext: Context) :
       var anyCommittedProgress = false
       while (true) {
         if (checkInStore.currentAccountGeneration() != opGen) return@withLock false
-        val dirtyOk = synchronized(directWorkoutRetryLock) {
-          if (directWorkoutQueuePersistDirty) {
-            persistPendingDirectWorkoutOpsLocked()
+        val stateReady = synchronized(directWorkoutRetryLock) {
+          val restoreOk = if (directWorkoutRestorePending) {
+            restorePendingDirectWorkoutStateLocked(
+              activeOwner = checkInStore.activeOwnerId().orEmpty(),
+              gen = opGen
+            )
+          } else {
+            true
+          }
+          if (!restoreOk) {
+            false
+          } else if (directWorkoutQueuePersistDirty) {
+            persistPendingDirectWorkoutStateLocked()
           } else {
             true
           }
         }
-        if (!dirtyOk) {
+        if (!stateReady) {
           break
         }
         val next = synchronized(directWorkoutRetryLock) {
@@ -2162,7 +2360,20 @@ class WearSessionManager private constructor(private val appContext: Context) :
         val usePhoneRoute = next.sessionId.isNotEmpty() &&
           isPhoneHandoffSession(next.sessionId)
 
-        val direct = if (!hasWatchCreds || usePhoneRoute) {
+        val wasInFlightBeforeCall = payload.optBoolean("inFlight", false)
+        val initialType = payload.optString("type", "")
+        val isConflictConfirmedRetry =
+          payload.optBoolean("requireAlreadyCompleted", false) ||
+            payload.optBoolean("conflictRetryConfirmed", false)
+        if (
+          (initialType == "setUncompleted" || initialType == "setCompleted") &&
+          payload.optString("clientId", "").isBlank()
+        ) {
+          payload.put("clientId", next.opId)
+        }
+        var prePutPersistFailed = false
+        var prePutWrittenThisCall = false
+        val direct = if (!shouldAttemptDirectWorkoutHttp(hasWatchCreds, usePhoneRoute)) {
           DirectWriteOutcome.FallbackToPhone
         } else {
           WearDirectApiClient.executeOutbound(
@@ -2170,7 +2381,38 @@ class WearSessionManager private constructor(private val appContext: Context) :
             payload = payload,
             timeFormat = activeTimeFormat,
             isAccountActive = { checkInStore.currentAccountGeneration() == opGen },
-            currentSessionArmedAtMs = { sid -> workoutStore.currentArmedAtMs(sid) }
+            currentSessionArmedAtMs = { sid -> workoutStore.currentArmedAtMs(sid) },
+            onBeforePut = { attemptedRev ->
+              val opType = payload.optString("type", "")
+              if (opType == "setUncompleted" || opType == "setCompleted" || opType == "workoutStop") {
+                if (opType != "workoutStop" && payload.optString("clientId", "").isBlank()) {
+                  payload.put("clientId", next.opId)
+                }
+                payload.put("inFlight", true)
+                if (attemptedRev != null && attemptedRev > 0) {
+                  payload.put("putBaseRevision", attemptedRev)
+                }
+                if (next.sessionId.isNotEmpty() && !payload.has("expectedRevision")) {
+                  WearDirectApiClient.getDirectWorkoutRevision(next.sessionId)?.let { rev ->
+                    payload.put("expectedRevision", rev)
+                  }
+                }
+                val saved = updatePendingDirectWorkoutOpPayload(
+                  opId = next.opId,
+                  updatedPayloadJson = payload.toString(),
+                  rollbackOnFailure = true
+                )
+                if (!saved) {
+                  prePutPersistFailed = true
+                  false
+                } else {
+                  prePutWrittenThisCall = true
+                  true
+                }
+              } else {
+                true
+              }
+            }
           )
         }
 
@@ -2209,43 +2451,129 @@ class WearSessionManager private constructor(private val appContext: Context) :
                 ?: clientId.ifEmpty { syncEntryDate ?: "latest" }
               enqueueDataItem(
                 type = "watchDirectSynced",
-                key = "${opGen}_${direct.syncedDomain}_$keySuffix",
+                key = buildDirectSyncNoticeDataItemKey(opGen, direct.syncedDomain, keySuffix),
                 payload = syncNotice,
                 accountGen = opGen
               )
             }
           }
           is DirectWriteOutcome.Rejected -> {
-            removePendingDirectWorkoutOp(next.opId)
-            anyCommittedProgress = true
-            settleDirectWorkoutOpCallback(next.opId, false)
+            if (checkInStore.currentAccountGeneration() != opGen) return@withLock false
+            val opType = payload.optString("type", "")
+            val isRecoverableConflict = shouldPreserveRecoverableDirectConflict(
+              statusCode = direct.statusCode,
+              opType = opType,
+              wasInFlightBeforeCall = wasInFlightBeforeCall,
+              wasReplay = payload.optBoolean("replay", false),
+              requireAlreadyCompleted = payload.optBoolean("requireAlreadyCompleted", false)
+            )
+            if (isRecoverableConflict) {
+              // Do not auto-rebase an ambiguous restored undo/completion across
+              // a newer server revision, and do not silently drop it either:
+              // atomically record the recoverable conflict and retire the
+              // original op in one snapshot before exposing conflict actions.
+              val conflict = DirectWorkoutConflict(
+                opId = next.opId,
+                sessionId = next.sessionId,
+                ownerId = payloadOwner,
+                opType = opType,
+                setId = payload.optString("setId", "").trim(),
+                queueType = next.queueType,
+                queueKey = next.queueKey,
+                retryPayloadJson = buildRecoverableConflictPayloadJson(payload.toString()),
+                statusCode = direct.statusCode,
+                createdAtMs = System.currentTimeMillis()
+              )
+              when (movePendingDirectOpToConflict(conflict, opGen)) {
+                MoveToConflictOutcome.COMMITTED -> {
+                  anyCommittedProgress = true
+                  settleDirectWorkoutOpCallback(next.opId, false)
+                }
+                MoveToConflictOutcome.CAPACITY_FULL -> {
+                  // Keep this session blocked in FIFO order while allowing
+                  // unrelated workouts to keep draining.
+                  blockedSessions.add(sessionKey)
+                  continue
+                }
+                MoveToConflictOutcome.PERSIST_FAILED -> break
+                MoveToConflictOutcome.ACCOUNT_CHANGED -> return@withLock false
+              }
+            } else {
+              removePendingDirectWorkoutOp(next.opId)
+              anyCommittedProgress = true
+              settleDirectWorkoutOpCallback(next.opId, false)
+            }
           }
           DirectWriteOutcome.FallbackToPhone,
-          DirectWriteOutcome.FallbackToPhoneUncertainWrite -> {
+          is DirectWriteOutcome.FallbackToPhoneUncertainWrite -> {
             if (checkInStore.currentAccountGeneration() != opGen) return@withLock false
-            // If a direct PUT may have committed before the response was lost,
-            // mark standalone setCompleted with replay=true before retrying or
-            // handing off so a newer phone edit cannot be overwritten while an
-            // uncompleted set will still be completed.
+            if (prePutPersistFailed) {
+              // Could not durably record in-flight attempt metadata before PUT;
+              // leave the unsent operation queued for retry without sending.
+              // If an earlier 409 retry attempt in this call already wrote
+              // inFlight/putBaseRevision, clear those markers in memory without
+              // rolling back on failure so the next retry does not treat this
+              // known-unsent op as uncertain.
+              if (!wasInFlightBeforeCall && prePutWrittenThisCall) {
+                payload.remove("inFlight")
+                payload.remove("putBaseRevision")
+                updatePendingDirectWorkoutOpPayload(
+                  opId = next.opId,
+                  updatedPayloadJson = payload.toString(),
+                  rollbackOnFailure = false
+                )
+              }
+              break
+            }
+            // If a direct PUT may have committed before the response was lost
+            // (or an earlier watch process exited while the PUT was inFlight),
+            // mark standalone setCompleted (including rpeOnly) / setUncompleted
+            // with replay=true and carry both watch-only expectedRevision AND
+            // actual PUT baseline putBaseRevision separately so retries proceed
+            // if the server stayed at the PUT revision without overwriting
+            // newer edits or authorizing stop/discard across a foreign edit.
+            val opType = payload.optString("type", "")
+            val uncertainOrRestoredInFlight =
+              direct is DirectWriteOutcome.FallbackToPhoneUncertainWrite || wasInFlightBeforeCall
             if (
-              direct is DirectWriteOutcome.FallbackToPhoneUncertainWrite &&
-              payload.optString("type", "") == "setCompleted" &&
-              !payload.optBoolean("rpeOnly", false) &&
-              !payload.optBoolean("replay", false)
+              uncertainOrRestoredInFlight &&
+              (opType == "setCompleted" || opType == "setUncompleted")
             ) {
-              payload.put("replay", true)
+              if (!payload.optBoolean("replay", false)) {
+                payload.put("replay", true)
+              }
               if (next.sessionId.isNotEmpty() && !payload.has("expectedRevision")) {
                 WearDirectApiClient.getDirectWorkoutRevision(next.sessionId)?.let { rev ->
                   payload.put("expectedRevision", rev)
                 }
               }
+              val attemptedRev = (direct as? DirectWriteOutcome.FallbackToPhoneUncertainWrite)?.attemptedRevision
+              if (attemptedRev != null && attemptedRev > 0) {
+                payload.put("putBaseRevision", attemptedRev)
+              }
+            } else if (!wasInFlightBeforeCall && direct === DirectWriteOutcome.FallbackToPhone) {
+              // PUT definitely never committed on this attempt (e.g., failed
+              // before writing request body or returned non-uncertain 4xx):
+              // clear the transient inFlight/putBaseRevision markers so a fresh
+              // phone handoff runs on the normal first-attempt path.
+              payload.remove("inFlight")
+              payload.remove("putBaseRevision")
             }
-            // Persist any payload updates made by executeOutbound (such as an
-            // advanced watch-only expectedRevision or replay=true) so retries
-            // and phone DataItem handoffs carry the exact verified metadata.
+            // Persist any payload updates made during this attempt (such as an
+            // advanced watch-only expectedRevision, replay=true, or cleared
+            // inFlight/putBaseRevision after a known-unsent failure). Always
+            // compare against the live queue entry inside
+            // updatePendingDirectWorkoutOpPayload (not the pre-onBeforePut
+            // `next.payloadJson`), and keep the updated snapshot in memory on
+            // write failure so dispatch stays blocked until it persists.
             val updatedJson = payload.toString()
-            if (updatedJson != next.payloadJson) {
-              updatePendingDirectWorkoutOpPayload(next.opId, updatedJson)
+            val payloadPersisted = updatePendingDirectWorkoutOpPayload(
+              opId = next.opId,
+              updatedPayloadJson = updatedJson,
+              rollbackOnFailure = false
+            )
+            if (!payloadPersisted) {
+              break
             }
             // Hand off via durable Wear DataItem (never fire-and-forget
             // sendMessage) when watch lacks direct credentials, the session is
@@ -2253,7 +2581,12 @@ class WearSessionManager private constructor(private val appContext: Context) :
             // over. Persist the phone route before publication so a crash
             // mid-publish preserves ordering; if publication definitively fails,
             // clear a newly added pin so direct HTTP retry stays available.
-            val shouldHandoffToPhone = !hasWatchCreds || usePhoneRoute || hasConnectedPhoneNode()
+            val shouldHandoffToPhone = shouldHandoffDirectWorkoutOpToPhone(
+              hasWatchCreds = hasWatchCreds,
+              usePhoneRoute = usePhoneRoute,
+              hasConnectedPhoneNode = !usePhoneRoute && !isConflictConfirmedRetry && hasWatchCreds && hasConnectedPhoneNode(),
+              isConflictConfirmedRetry = isConflictConfirmedRetry
+            )
             if (shouldHandoffToPhone) {
               val wasAlreadyPinned = usePhoneRoute
               val routeSaved = if (!wasAlreadyPinned && next.sessionId.isNotEmpty()) {
@@ -2286,7 +2619,10 @@ class WearSessionManager private constructor(private val appContext: Context) :
         if (anyCommittedProgress) {
           directWorkoutRetryAttempt = 0
         }
-        val emptyAndClean = pendingDirectWorkoutOps.isEmpty() && !directWorkoutQueuePersistDirty
+        val emptyAndClean =
+          pendingDirectWorkoutOps.isEmpty() &&
+            !directWorkoutQueuePersistDirty &&
+            !directWorkoutRestorePending
         if (emptyAndClean) {
           directWorkoutRetryAttempt = 0
           directWorkoutRetryJob?.cancel()
@@ -2303,6 +2639,12 @@ class WearSessionManager private constructor(private val appContext: Context) :
 
   private suspend fun sendLiveMessage(payload: JSONObject): Boolean {
     return try {
+      if (!payload.has("watchTs")) {
+        payload.put("watchTs", System.currentTimeMillis())
+      }
+      if (!payload.has("watchSeq")) {
+        payload.put("watchSeq", outboundSeq.incrementAndGet())
+      }
       val bytes = payload.toString().toByteArray(StandardCharsets.UTF_8)
       if (bytes.size > MAX_INLINE_WEARABLE_BYTES) return false
       val nodes = Wearable.getNodeClient(appContext).connectedNodes.await()
@@ -2326,11 +2668,26 @@ class WearSessionManager private constructor(private val appContext: Context) :
     return dataLayerQueueMutex.withLock {
       if (checkInStore.currentAccountGeneration() != accountGen) return false
       try {
+        val ts = payload.optLong("watchTs", 0L).takeIf { it > 0L } ?: System.currentTimeMillis().also {
+          payload.put("watchTs", it)
+        }
+        val seq = payload.optLong("watchSeq", 0L).takeIf { it > 0L } ?: outboundSeq.incrementAndGet().also {
+          payload.put("watchSeq", it)
+        }
         val safeKey = key.replace("/", "_")
-        val req = PutDataMapRequest.create("$PREFIX_WATCH_TO_PHONE$type/$safeKey").apply {
+        val pathKey = if (
+          type == "waterIntake" ||
+          type == "workoutStartRequested" ||
+          type == "watchDirectSynced"
+        ) {
+          safeKey
+        } else {
+          "${safeKey}_${UUID.randomUUID()}"
+        }
+        val req = PutDataMapRequest.create("$PREFIX_WATCH_TO_PHONE$type/$pathKey").apply {
           dataMap.putString("json", payload.toString())
-          dataMap.putLong("ts", System.currentTimeMillis())
-          dataMap.putLong("seq", outboundSeq.incrementAndGet())
+          dataMap.putLong("ts", ts)
+          dataMap.putLong("seq", seq)
           dataMap.putLong("watchAccountGen", accountGen)
         }.asPutDataRequest().setUrgent()
         Wearable.getDataClient(appContext).putDataItem(req).await()
@@ -2398,6 +2755,253 @@ class WearSessionManager private constructor(private val appContext: Context) :
       "fastStart",
       "fastEnd"
     )
+
+    internal data class PendingDirectOpPayloadUpdateResult(
+      val committed: Boolean,
+      val dirty: Boolean
+    )
+
+    internal fun shouldAttemptDirectWorkoutHttp(
+      hasWatchCreds: Boolean,
+      usePhoneRoute: Boolean
+    ): Boolean = hasWatchCreds && !usePhoneRoute
+
+    internal fun shouldHandoffDirectWorkoutOpToPhone(
+      hasWatchCreds: Boolean,
+      usePhoneRoute: Boolean,
+      hasConnectedPhoneNode: Boolean,
+      isConflictConfirmedRetry: Boolean
+    ): Boolean =
+      usePhoneRoute || !hasWatchCreds || (!isConflictConfirmedRetry && hasConnectedPhoneNode)
+
+    internal fun shouldPreserveRecoverableDirectConflict(
+      statusCode: Int,
+      opType: String,
+      wasInFlightBeforeCall: Boolean,
+      wasReplay: Boolean,
+      requireAlreadyCompleted: Boolean = false
+    ): Boolean =
+      statusCode == 409 && (
+        opType == "workoutStop" ||
+          (
+            (opType == "setUncompleted" || opType == "setCompleted") &&
+              (wasInFlightBeforeCall || wasReplay || requireAlreadyCompleted)
+            )
+        )
+
+    internal fun buildRecoverableConflictPayloadJson(
+      rawPayloadJson: String,
+      freshClientId: String? = null
+    ): String {
+      return try {
+        val obj = JSONObject(rawPayloadJson)
+        obj.remove("inFlight")
+        obj.remove("replay")
+        obj.remove("putBaseRevision")
+        obj.remove("expectedRevision")
+        obj.remove("watchTs")
+        obj.remove("watchSeq")
+        obj.remove("requireAlreadyCompleted")
+        obj.remove("conflictRetryConfirmed")
+        if (!freshClientId.isNullOrBlank()) {
+          obj.put("clientId", freshClientId)
+          val opType = obj.optString("type", "")
+          if (opType == "setCompleted" && obj.optBoolean("rpeOnly", false)) {
+            obj.put("requireAlreadyCompleted", true)
+          } else if (opType == "workoutStop") {
+            obj.put("conflictRetryConfirmed", true)
+          }
+        }
+        obj.toString()
+      } catch (_: Throwable) {
+        rawPayloadJson
+      }
+    }
+
+    internal fun buildDirectSyncNoticeDataItemKey(
+      accountGen: Long,
+      domain: String,
+      suffix: String,
+      uniqueId: String = UUID.randomUUID().toString()
+    ): String {
+      val cleanSuffix = suffix.trim().ifEmpty { "latest" }
+      return "${accountGen}_${domain}_${cleanSuffix}_$uniqueId"
+    }
+
+    internal data class DirectWorkoutPersistedState(
+      val ops: List<PendingDirectWorkoutOp>,
+      val conflicts: List<DirectWorkoutConflict>,
+      val hadDuplicates: Boolean = false
+    )
+
+    internal fun recordDirectWorkoutConflictInList(
+      conflicts: MutableList<DirectWorkoutConflict>,
+      conflict: DirectWorkoutConflict,
+      maxSize: Int = 32
+    ): Boolean {
+      val existingIdx = conflicts.indexOfFirst { it.opId == conflict.opId }
+      if (existingIdx >= 0) {
+        conflicts[existingIdx] = conflict
+        return true
+      }
+      if (conflicts.size >= maxSize) {
+        return false
+      }
+      conflicts.add(conflict)
+      return true
+    }
+
+    internal fun serializeDirectWorkoutState(
+      ops: List<PendingDirectWorkoutOp>,
+      conflicts: List<DirectWorkoutConflict>
+    ): String? {
+      if (ops.isEmpty() && conflicts.isEmpty()) return null
+      val opsArr = JSONArray()
+      for (op in ops) {
+        opsArr.put(
+          JSONObject()
+            .put("opId", op.opId)
+            .put("sessionId", op.sessionId)
+            .put("ownerId", op.ownerId)
+            .put("queueType", op.queueType)
+            .put("queueKey", op.queueKey)
+            .put("payloadJson", op.payloadJson)
+        )
+      }
+      val conflictsArr = JSONArray()
+      for (c in conflicts) {
+        conflictsArr.put(
+          JSONObject()
+            .put("opId", c.opId)
+            .put("sessionId", c.sessionId)
+            .put("ownerId", c.ownerId)
+            .put("opType", c.opType)
+            .put("setId", c.setId)
+            .put("queueType", c.queueType)
+            .put("queueKey", c.queueKey)
+            .put("retryPayloadJson", c.retryPayloadJson)
+            .put("statusCode", c.statusCode)
+            .put("createdAtMs", c.createdAtMs)
+        )
+      }
+      return JSONObject()
+        .put("ops", opsArr)
+        .put("conflicts", conflictsArr)
+        .toString()
+    }
+
+    internal fun deserializeDirectWorkoutState(
+      raw: String?,
+      activeOwner: String,
+      enqueuedGeneration: Long
+    ): DirectWorkoutPersistedState {
+      val trimmed = raw?.trim().orEmpty()
+      if (trimmed.isEmpty()) {
+        return DirectWorkoutPersistedState(emptyList(), emptyList())
+      }
+      return try {
+        val opsArr: JSONArray?
+        val conflictsArr: JSONArray?
+        if (trimmed.startsWith("[")) {
+          // Legacy array-only format containing pending ops.
+          opsArr = JSONArray(trimmed)
+          conflictsArr = null
+        } else {
+          val root = JSONObject(trimmed)
+          opsArr = root.optJSONArray("ops")
+          conflictsArr = root.optJSONArray("conflicts")
+        }
+        val conflicts = mutableListOf<DirectWorkoutConflict>()
+        val conflictOpIds = HashSet<String>()
+        if (conflictsArr != null) {
+          for (i in 0 until conflictsArr.length()) {
+            val obj = conflictsArr.optJSONObject(i) ?: continue
+            val ownerId = obj.optString("ownerId", "").trim()
+            if (activeOwner.isNotEmpty() && ownerId.isNotEmpty() && ownerId != activeOwner) continue
+            val opId = obj.optString("opId", "").trim()
+            val retryPayloadJson = obj.optString("retryPayloadJson", "")
+            if (opId.isEmpty() || retryPayloadJson.isEmpty()) continue
+            if (!conflictOpIds.add(opId)) continue
+            conflicts.add(
+              DirectWorkoutConflict(
+                opId = opId,
+                sessionId = obj.optString("sessionId", "").trim(),
+                ownerId = ownerId.ifEmpty { activeOwner },
+                opType = obj.optString("opType", "").trim(),
+                setId = obj.optString("setId", "").trim(),
+                queueType = obj.optString("queueType", "workout"),
+                queueKey = obj.optString("queueKey", opId),
+                retryPayloadJson = retryPayloadJson,
+                statusCode = obj.optInt("statusCode", 409),
+                createdAtMs = obj.optLong("createdAtMs", 0L)
+              )
+            )
+          }
+        }
+        val ops = mutableListOf<PendingDirectWorkoutOp>()
+        val seenOpIds = HashSet<String>()
+        var hadDuplicates = false
+        if (opsArr != null) {
+          for (i in 0 until opsArr.length()) {
+            val obj = opsArr.optJSONObject(i) ?: continue
+            val ownerId = obj.optString("ownerId", "")
+            if (activeOwner.isNotEmpty() && ownerId.isNotEmpty() && ownerId != activeOwner) continue
+            val opId = obj.optString("opId", "")
+            val payloadJson = obj.optString("payloadJson", "")
+            if (opId.isEmpty() || payloadJson.isEmpty()) continue
+            if (opId in conflictOpIds || !seenOpIds.add(opId)) {
+              hadDuplicates = true
+              continue
+            }
+            ops.add(
+              PendingDirectWorkoutOp(
+                opId = opId,
+                sessionId = obj.optString("sessionId", ""),
+                ownerId = ownerId.ifEmpty { activeOwner },
+                queueType = obj.optString("queueType", "workout"),
+                queueKey = obj.optString("queueKey", opId),
+                payloadJson = payloadJson,
+                enqueuedGeneration = enqueuedGeneration
+              )
+            )
+          }
+        }
+        DirectWorkoutPersistedState(
+          ops = ops,
+          conflicts = conflicts,
+          hadDuplicates = hadDuplicates
+        )
+      } catch (_: Throwable) {
+        DirectWorkoutPersistedState(emptyList(), emptyList())
+      }
+    }
+
+    internal fun applyPendingDirectWorkoutOpPayloadUpdate(
+      ops: MutableList<PendingDirectWorkoutOp>,
+      opId: String,
+      updatedPayloadJson: String,
+      currentlyDirty: Boolean,
+      rollbackOnFailure: Boolean = true,
+      persist: () -> Boolean
+    ): PendingDirectOpPayloadUpdateResult {
+      val idx = ops.indexOfFirst { it.opId == opId }
+      if (idx < 0) {
+        return PendingDirectOpPayloadUpdateResult(committed = false, dirty = currentlyDirty)
+      }
+      val existing = ops[idx]
+      if (existing.payloadJson == updatedPayloadJson) {
+        return PendingDirectOpPayloadUpdateResult(committed = !currentlyDirty, dirty = currentlyDirty)
+      }
+      ops[idx] = existing.copy(payloadJson = updatedPayloadJson)
+      val committed = persist()
+      if (!committed) {
+        if (rollbackOnFailure) {
+          ops[idx] = existing
+        }
+        return PendingDirectOpPayloadUpdateResult(committed = false, dirty = true)
+      }
+      return PendingDirectOpPayloadUpdateResult(committed = true, dirty = false)
+    }
 
     internal fun runAccountRetirementWorkoutCleanup(
       resetWorkoutStore: () -> Unit,

@@ -661,8 +661,12 @@ export interface WatchSetUncompletedPayload {
   ownerId?: string;
   /** Wear OS direct-started workout fallback: patch server session even when not open in phone store. */
   allowDetachedSync?: boolean;
-  /** Last server revision known to the watch before an uncertain direct set PUT. */
+  /** True when replaying an uncertain direct watch undo whose server commit status was unknown. */
+  replay?: boolean;
+  /** Last watch-only server revision known before an uncertain direct set PUT. */
   expectedRevision?: number;
+  /** Actual server revision targeted by the uncertain direct undo PUT attempt (may differ from watch-only cache after a foreign edit). */
+  putBaseRevision?: number;
 }
 
 /** One set logged on the watch during an active workout. */
@@ -697,11 +701,23 @@ export interface WatchSetCompletedPayload {
    */
   rpeOnly?: boolean | null;
   /**
+   * True when the wearer explicitly confirmed retrying a conflicted RPE-only
+   * update: if the target set is no longer completed on the server or phone,
+   * skip it instead of re-completing the set.
+   */
+  requireAlreadyCompleted?: boolean | null;
+  /**
    * True when the native bridge is replaying an unconfirmed completion bundled
    * inside Wear OS `workoutStop`. Replays recover completions the phone missed
    * without overwriting phone-side edits if the set is already complete.
    */
   replay?: boolean | null;
+  /**
+   * Actual server revision against which the watch attempted its direct PUT
+   * before an uncertain write or crash, distinct from watch-only
+   * `expectedRevision` so receipt lookup and conflict guards stay accurate.
+   */
+  putBaseRevision?: number | null;
   /**
    * When the wearer tapped the set on the watch, ISO 8601. The phone stamps
    * its own clock when this is absent (an older watch build, or a set logged
@@ -844,6 +860,12 @@ export interface WatchWorkoutStopPayload {
   elapsedSeconds?: number;
   /** Last server revision known to the watch before stopping. */
   expectedRevision?: number;
+  /**
+   * True when the wearer explicitly confirmed retrying a conflicted finish:
+   * allows detached stop sync to stamp `finished_at` against the current
+   * server revision on its first attempt when the session is not open live.
+   */
+  conflictRetryConfirmed?: boolean | null;
 }
 
 export interface WatchWorkoutDiscardPayload {
