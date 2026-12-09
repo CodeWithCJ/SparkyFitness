@@ -37,6 +37,8 @@ export const gymMachineResponseSchema = z.object({
   label: z.string().nullable(),
   brand: z.string().nullable(),
   notes: z.string().nullable(),
+  /** Web path of the machine's photo, or null when it has none. */
+  image_url: z.string().nullable(),
   /** Workout presets with at least one exercise linked to this machine. */
   preset_count: z.number(),
   created_at: z.string(),
@@ -59,6 +61,8 @@ export const presetExerciseMachineSchema = z.object({
   label: z.string().nullable(),
   brand: z.string().nullable(),
   notes: z.string().nullable(),
+  /** Optional so a preset cached before photos existed still parses. */
+  image_url: z.string().nullable().optional(),
 });
 export type PresetExerciseMachine = z.infer<typeof presetExerciseMachineSchema>;
 

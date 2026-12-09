@@ -6,7 +6,9 @@ import type {
 import {
   createGymMachine,
   deleteGymMachine,
+  deleteGymMachineImage,
   fetchGymMachines,
+  setGymMachineImage,
   updateGymMachine,
 } from '../services/api/gymMachinesApi';
 import { gymMachinesQueryKey } from './queryKeys';
@@ -64,5 +66,23 @@ export function useGymMachineMutations() {
     onSuccess: refreshMachinesAndPresets,
   });
 
-  return { createMutation, updateMutation, deleteMutation };
+  // Presets carry the machine's photo too, so both caches are refreshed.
+  const setImageMutation = useMutation({
+    mutationFn: ({ id, uri }: { id: string; uri: string }) =>
+      setGymMachineImage(id, uri),
+    onSuccess: refreshMachinesAndPresets,
+  });
+
+  const removeImageMutation = useMutation({
+    mutationFn: (id: string) => deleteGymMachineImage(id),
+    onSuccess: refreshMachinesAndPresets,
+  });
+
+  return {
+    createMutation,
+    updateMutation,
+    deleteMutation,
+    setImageMutation,
+    removeImageMutation,
+  };
 }

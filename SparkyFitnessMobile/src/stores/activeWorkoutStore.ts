@@ -13,6 +13,7 @@ import {
   type ExerciseSnapshotResponse,
   type IntervalEngineStep,
   type IntervalPhase,
+  type PresetExerciseMachine,
   type PresetSessionResponse,
   type WorkoutFormat,
   type DropSetWeightUnit,
@@ -610,6 +611,15 @@ export interface ActiveWorkoutState {
    * position and superset grouping.
    */
   replaceExercise: (entryId: string, exercise: Exercise) => void;
+  /**
+   * Machine settings edited during the workout (#3990): updates the machine
+   * copy every exercise of this workout carries, so each of them shows the
+   * new settings at once.
+   */
+  updateMachineInConfigs: (
+    machineId: string,
+    patch: Partial<PresetExerciseMachine>
+  ) => void;
   /**
    * Superset `picked` with `current`: create a group of the two, or add
    * `picked` as a member of current's existing group. `picked` moves to sit
@@ -2949,6 +2959,24 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           declinedAdaptive,
           setTimerStartedAt,
         });
+      },
+
+      updateMachineInConfigs: (machineId, patch) => {
+        const configs = get().exerciseConfigs;
+        let changed = false;
+        const next: Record<string, LiveExerciseConfig> = {};
+        for (const [entryId, config] of Object.entries(configs)) {
+          if (config.machine?.id === machineId) {
+            changed = true;
+            next[entryId] = {
+              ...config,
+              machine: { ...config.machine, ...patch },
+            };
+          } else {
+            next[entryId] = config;
+          }
+        }
+        if (changed) set({ exerciseConfigs: next });
       },
 
       supersetWith: (currentEntryId, pickedEntryId) => {

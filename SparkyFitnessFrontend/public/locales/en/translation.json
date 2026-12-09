@@ -10892,7 +10892,11 @@
     "failedToDelete": "Failed to delete machine.",
     "search": "Search machines...",
     "presets": "Presets",
-    "openMenu": "Open menu"
+    "openMenu": "Open menu",
+    "photo": "Photo",
+    "photoOf": "Photo of {{name}}",
+    "photoHint": "One photo per machine. Remove it to choose another.",
+    "failedToSavePhoto": "Failed to save the photo."
   },
   "trainingPrograms": {
     "banner": {

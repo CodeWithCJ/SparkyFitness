@@ -8,7 +8,9 @@ import type {
 import {
   createGymMachine,
   deleteGymMachine,
+  deleteGymMachineImage,
   fetchGymMachines,
+  setGymMachineImage,
   updateGymMachine,
 } from '@/api/GymMachines/gymMachineService';
 import { gymMachineKeys } from '@/api/keys/gymMachines';
@@ -81,6 +83,42 @@ export const useDeleteGymMachineMutation = () => {
       errorMessage: i18n.t(
         'machines.failedToDelete',
         'Failed to delete machine.'
+      ),
+    },
+  });
+};
+
+export const useSetGymMachineImageMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, file }: { id: string; file: File }) =>
+      setGymMachineImage(id, file),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: gymMachineKeys.all });
+      // Presets carry the machine's photo.
+      queryClient.invalidateQueries({ queryKey: presetKeys.all });
+    },
+    meta: {
+      errorMessage: i18n.t(
+        'machines.failedToSavePhoto',
+        'Failed to save the photo.'
+      ),
+    },
+  });
+};
+
+export const useDeleteGymMachineImageMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteGymMachineImage(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: gymMachineKeys.all });
+      queryClient.invalidateQueries({ queryKey: presetKeys.all });
+    },
+    meta: {
+      errorMessage: i18n.t(
+        'machines.failedToSavePhoto',
+        'Failed to save the photo.'
       ),
     },
   });

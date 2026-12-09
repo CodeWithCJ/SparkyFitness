@@ -17,6 +17,7 @@ import Animated, {
 import { useCSSVariable } from 'uniwind';
 import Icon from './Icon';
 import ExerciseMachineLine from './ExerciseMachineLine';
+import { useMachineSettingsEditor } from '../hooks/useMachineSettingsEditor';
 import SafeImage from './SafeImage';
 import ImageLightbox from './ImageLightbox';
 import CompletionCheck from './CompletionCheck';
@@ -549,6 +550,7 @@ function ActiveWorkoutExerciseCard({
     isLive ? s.exerciseConfigs[String(exercise.id)] : undefined
   );
   const machine = exercise.machine ?? liveConfig?.machine ?? null;
+  const machineSettingsEditor = useMachineSettingsEditor();
   const equipmentBrand =
     exercise.equipment_brand ?? liveConfig?.equipment_brand ?? null;
   const linkedMachineMissing =
@@ -936,6 +938,7 @@ function ActiveWorkoutExerciseCard({
             autoPlay={false}
           />
         ) : null}
+        {isLive && !readOnly ? machineSettingsEditor.modal : null}
         <Pressable
           onPress={() => onToggleExpanded(exercise.id)}
           onLongPress={longPressMenu}
@@ -956,6 +959,9 @@ function ActiveWorkoutExerciseCard({
           <ExerciseMachineLine
             machine={machine}
             equipmentBrand={equipmentBrand}
+            onEditSettings={
+              isLive && !readOnly ? machineSettingsEditor.openEditor : undefined
+            }
           />
         </Pressable>
         {!readOnly && (

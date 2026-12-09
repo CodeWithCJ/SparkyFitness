@@ -7,6 +7,7 @@ import errorHandler from '../middleware/errorHandler.js';
 import gymMachineRoutes from '../routes/v2/gymMachineRoutes.js';
 import * as machineRepo from '../models/gymMachineRepository.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
+import * as imageUpload from '../middleware/imageUpload.js';
 
 vi.mock('../models/gymMachineRepository.js', () => ({
   getGymMachines: vi.fn(),
@@ -14,6 +15,20 @@ vi.mock('../models/gymMachineRepository.js', () => ({
   createGymMachine: vi.fn(),
   updateGymMachine: vi.fn(),
   deleteGymMachine: vi.fn(),
+  setGymMachineImage: vi.fn(),
+}));
+
+vi.mock('../middleware/imageUpload.js', () => ({
+  uploadSingleImage: (
+    _req: express.Request,
+    _res: express.Response,
+    next: express.NextFunction
+  ) => next(),
+  stagedFilesFrom: vi.fn(() => []),
+  finalizeUploadedImages: vi.fn(),
+  cleanupStagedImages: vi.fn(),
+  removeOrphanedImages: vi.fn(),
+  removeEntityImageDir: vi.fn(),
 }));
 
 vi.mock('../middleware/authMiddleware.js', () => ({
@@ -162,5 +177,238 @@ describe('Gym machine routes (v2)', () => {
       (await request(app).delete(`/api/v2/gym-machines/${MACHINE_ID}`))
         .statusCode
     ).toBe(404);
+  });
+
+  describe('photo', () => {
+    const NEW_PATH = `/uploads/gym_machines/${MACHINE_ID}/new.png`;
+    const OLD_PATH = `/uploads/gym_machines/${MACHINE_ID}/old.png`;
+    const stagedFile = {
+      originalname: 'a.png',
+      filename: 'new.png',
+      path: '/x',
+    };
+
+    it('stores the uploaded photo and removes the one it replaces', async () => {
+      vi.mocked(machineRepo.getGymMachineById).mockResolvedValue({
+        id: MACHINE_ID,
+      } as Machine);
+      vi.mocked(imageUpload.stagedFilesFrom).mockReturnValue([stagedFile]);
+      vi.mocked(imageUpload.finalizeUploadedImages).mockResolvedValue([
+        NEW_PATH,
+      ]);
+      vi.mocked(machineRepo.setGymMachineImage).mockResolvedValue({
+        machine: { id: MACHINE_ID, image_url: NEW_PATH } as Machine,
+        previousImageUrl: OLD_PATH,
+      });
+      const res = await request(app).post(
+        `/api/v2/gym-machines/${MACHINE_ID}/image`
+      );
+      expect(res.statusCode).toBe(200);
+      expect(res.body.image_url).toBe(NEW_PATH);
+      expect(imageUpload.finalizeUploadedImages).toHaveBeenCalledWith(
+        [stagedFile],
+        'gym_machines',
+        MACHINE_ID
+      );
+      expect(machineRepo.setGymMachineImage).toHaveBeenCalledWith(
+        'test-user-id',
+        MACHINE_ID,
+        NEW_PATH,
+        'test-user-id'
+      );
+      expect(imageUpload.removeOrphanedImages).toHaveBeenCalledWith(
+        [OLD_PATH],
+        [NEW_PATH],
+        { domain: 'gym_machines', entityId: MACHINE_ID }
+      );
+    });
+
+    it('answers 400 when no image was sent', async () => {
+      vi.mocked(machineRepo.getGymMachineById).mockResolvedValue({
+        id: MACHINE_ID,
+      } as Machine);
+      vi.mocked(imageUpload.stagedFilesFrom).mockReturnValue([]);
+      const res = await request(app).post(
+        `/api/v2/gym-machines/${MACHINE_ID}/image`
+      );
+      expect(res.statusCode).toBe(400);
+      expect(machineRepo.setGymMachineImage).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 for an unknown machine and an id that is not a uuid', async () => {
+      vi.mocked(machineRepo.getGymMachineById).mockResolvedValue(null);
+      expect(
+        (await request(app).post(`/api/v2/gym-machines/${MACHINE_ID}/image`))
+          .statusCode
+      ).toBe(404);
+      expect(
+        (await request(app).post('/api/v2/gym-machines/not-a-uuid/image'))
+          .statusCode
+      ).toBe(404);
+      expect(imageUpload.finalizeUploadedImages).not.toHaveBeenCalled();
+    });
+
+    it('removes the new file again when the machine vanished meanwhile', async () => {
+      vi.mocked(machineRepo.getGymMachineById).mockResolvedValue({
+        id: MACHINE_ID,
+      } as Machine);
+      vi.mocked(imageUpload.stagedFilesFrom).mockReturnValue([stagedFile]);
+      vi.mocked(imageUpload.finalizeUploadedImages).mockResolvedValue([
+        NEW_PATH,
+      ]);
+      vi.mocked(machineRepo.setGymMachineImage).mockResolvedValue(null);
+      const res = await request(app).post(
+        `/api/v2/gym-machines/${MACHINE_ID}/image`
+      );
+      expect(res.statusCode).toBe(404);
+      expect(imageUpload.removeEntityImageDir).toHaveBeenCalledWith(
+        'gym_machines',
+        MACHINE_ID
+      );
+    });
+
+    it('keeps the new photo when removing the replaced file fails', async () => {
+      vi.mocked(machineRepo.getGymMachineById).mockResolvedValue({
+        id: MACHINE_ID,
+      } as Machine);
+      vi.mocked(imageUpload.stagedFilesFrom).mockReturnValue([stagedFile]);
+      vi.mocked(imageUpload.finalizeUploadedImages).mockResolvedValue([
+        NEW_PATH,
+      ]);
+      vi.mocked(machineRepo.setGymMachineImage).mockResolvedValue({
+        machine: { id: MACHINE_ID, image_url: NEW_PATH } as Machine,
+        previousImageUrl: OLD_PATH,
+      });
+      vi.mocked(imageUpload.removeOrphanedImages).mockRejectedValueOnce(
+        new Error('no connection')
+      );
+      const res = await request(app).post(
+        `/api/v2/gym-machines/${MACHINE_ID}/image`
+      );
+      // The photo is saved, so this is a success and its file stays.
+      expect(res.statusCode).toBe(200);
+      expect(res.body.image_url).toBe(NEW_PATH);
+      expect(imageUpload.removeOrphanedImages).toHaveBeenCalledTimes(1);
+      expect(imageUpload.removeOrphanedImages).toHaveBeenCalledWith(
+        [OLD_PATH],
+        [NEW_PATH],
+        { domain: 'gym_machines', entityId: MACHINE_ID }
+      );
+    });
+
+    it('removes the uploaded file when the photo could not be saved', async () => {
+      vi.mocked(machineRepo.getGymMachineById).mockResolvedValue({
+        id: MACHINE_ID,
+      } as Machine);
+      vi.mocked(imageUpload.stagedFilesFrom).mockReturnValue([stagedFile]);
+      vi.mocked(imageUpload.finalizeUploadedImages).mockResolvedValue([
+        NEW_PATH,
+      ]);
+      vi.mocked(machineRepo.setGymMachineImage).mockRejectedValueOnce(
+        new Error('database down')
+      );
+      const res = await request(app).post(
+        `/api/v2/gym-machines/${MACHINE_ID}/image`
+      );
+      expect(res.statusCode).toBe(500);
+      expect(imageUpload.removeOrphanedImages).toHaveBeenCalledWith(
+        [NEW_PATH],
+        [],
+        { domain: 'gym_machines', entityId: MACHINE_ID }
+      );
+    });
+
+    it('keeps the uploaded file when the machine already points at it', async () => {
+      // The database took the photo, but the answer never arrived.
+      vi.mocked(machineRepo.getGymMachineById)
+        .mockResolvedValueOnce({ id: MACHINE_ID } as Machine)
+        .mockResolvedValueOnce({
+          id: MACHINE_ID,
+          image_url: NEW_PATH,
+        } as Machine);
+      vi.mocked(imageUpload.stagedFilesFrom).mockReturnValue([stagedFile]);
+      vi.mocked(imageUpload.finalizeUploadedImages).mockResolvedValue([
+        NEW_PATH,
+      ]);
+      vi.mocked(machineRepo.setGymMachineImage).mockRejectedValueOnce(
+        new Error('connection closed')
+      );
+      const res = await request(app).post(
+        `/api/v2/gym-machines/${MACHINE_ID}/image`
+      );
+      expect(res.statusCode).toBe(500);
+      expect(imageUpload.removeOrphanedImages).not.toHaveBeenCalled();
+    });
+
+    it('keeps the uploaded file when it cannot be checked whether it is in use', async () => {
+      vi.mocked(machineRepo.getGymMachineById)
+        .mockResolvedValueOnce({ id: MACHINE_ID } as Machine)
+        .mockRejectedValueOnce(new Error('database down'));
+      vi.mocked(imageUpload.stagedFilesFrom).mockReturnValue([stagedFile]);
+      vi.mocked(imageUpload.finalizeUploadedImages).mockResolvedValue([
+        NEW_PATH,
+      ]);
+      vi.mocked(machineRepo.setGymMachineImage).mockRejectedValueOnce(
+        new Error('database down')
+      );
+      const res = await request(app).post(
+        `/api/v2/gym-machines/${MACHINE_ID}/image`
+      );
+      expect(res.statusCode).toBe(500);
+      expect(imageUpload.removeOrphanedImages).not.toHaveBeenCalled();
+    });
+
+    it('still answers when removing the old file fails after a delete of the photo', async () => {
+      vi.mocked(machineRepo.setGymMachineImage).mockResolvedValue({
+        machine: { id: MACHINE_ID, image_url: null } as Machine,
+        previousImageUrl: OLD_PATH,
+      });
+      vi.mocked(imageUpload.removeOrphanedImages).mockRejectedValueOnce(
+        new Error('no connection')
+      );
+      const res = await request(app).delete(
+        `/api/v2/gym-machines/${MACHINE_ID}/image`
+      );
+      expect(res.statusCode).toBe(200);
+    });
+
+    it('removes the photo and its file', async () => {
+      vi.mocked(machineRepo.setGymMachineImage).mockResolvedValue({
+        machine: { id: MACHINE_ID, image_url: null } as Machine,
+        previousImageUrl: OLD_PATH,
+      });
+      const res = await request(app).delete(
+        `/api/v2/gym-machines/${MACHINE_ID}/image`
+      );
+      expect(res.statusCode).toBe(200);
+      expect(machineRepo.setGymMachineImage).toHaveBeenCalledWith(
+        'test-user-id',
+        MACHINE_ID,
+        null,
+        'test-user-id'
+      );
+      expect(imageUpload.removeOrphanedImages).toHaveBeenCalledWith(
+        [OLD_PATH],
+        [],
+        { domain: 'gym_machines', entityId: MACHINE_ID }
+      );
+    });
+
+    it('answers 404 when removing the photo of a missing machine', async () => {
+      vi.mocked(machineRepo.setGymMachineImage).mockResolvedValue(null);
+      expect(
+        (await request(app).delete(`/api/v2/gym-machines/${MACHINE_ID}/image`))
+          .statusCode
+      ).toBe(404);
+    });
+
+    it('deletes the photo folder together with the machine', async () => {
+      vi.mocked(machineRepo.deleteGymMachine).mockResolvedValue(true);
+      await request(app).delete(`/api/v2/gym-machines/${MACHINE_ID}`);
+      expect(imageUpload.removeEntityImageDir).toHaveBeenCalledWith(
+        'gym_machines',
+        MACHINE_ID
+      );
+    });
   });
 });

@@ -17,11 +17,17 @@ import {
 import ConfirmationDialog from '@/components/ui/ConfirmationDialog';
 import {
   useCreateGymMachineMutation,
+  useDeleteGymMachineImageMutation,
   useDeleteGymMachineMutation,
   useGymMachines,
+  useSetGymMachineImageMutation,
   useUpdateGymMachineMutation,
 } from '@/hooks/GymMachines/useGymMachines';
-import { MachineFormDialog } from './MachineFormDialog';
+import { resolveFoodImageSrc } from '@/utils/foodImages';
+import {
+  MachineFormDialog,
+  type MachinePhotoChange,
+} from './MachineFormDialog';
 
 interface MachinesSectionProps {
   canWrite: boolean;
@@ -59,18 +65,32 @@ export const MachinesSection: React.FC<MachinesSectionProps> = ({
   const createMachine = useCreateGymMachineMutation();
   const updateMachine = useUpdateGymMachineMutation();
   const deleteMachine = useDeleteGymMachineMutation();
+  const setImage = useSetGymMachineImageMutation();
+  const deleteImage = useDeleteGymMachineImageMutation();
 
   const [search, setSearch] = useState('');
   const [pendingDelete, setPendingDelete] = useState<GymMachineResponse | null>(
     null
   );
 
-  const handleSubmit = (
-    data: Parameters<typeof createMachine.mutateAsync>[0]
-  ) =>
-    editing
-      ? updateMachine.mutateAsync({ id: editing.id, data })
-      : createMachine.mutateAsync(data);
+  const handleSubmit = async (
+    data: Parameters<typeof createMachine.mutateAsync>[0],
+    photo: MachinePhotoChange
+  ) => {
+    const saved = editing
+      ? await updateMachine.mutateAsync({ id: editing.id, data })
+      : await createMachine.mutateAsync(data);
+    try {
+      if (photo.kind === 'set') {
+        await setImage.mutateAsync({ id: saved.id, file: photo.file });
+      } else if (photo.kind === 'remove') {
+        await deleteImage.mutateAsync(saved.id);
+      }
+    } catch {
+      // The machine is saved and the mutation already showed the error; let
+      // the dialog close, since saving again would add the machine twice.
+    }
+  };
 
   const filtered = useMemo(
     () => (machines ?? []).filter((machine) => matchesSearch(machine, search)),
@@ -79,6 +99,25 @@ export const MachinesSection: React.FC<MachinesSectionProps> = ({
 
   const columns = useMemo<ColumnDef<DataTableFeatures, GymMachineResponse>[]>(
     () => [
+      {
+        id: 'photo',
+        header: t('machines.photo', 'Photo'),
+        enableSorting: false,
+        cell: ({ row }) => {
+          const src = resolveFoodImageSrc(row.original.image_url);
+          return src ? (
+            <img
+              src={src}
+              alt={t('machines.photoOf', 'Photo of {{name}}', {
+                name: row.original.name,
+              })}
+              loading="lazy"
+              className="h-10 w-10 rounded-md object-cover"
+            />
+          ) : null;
+        },
+        meta: { hideOnMobile: true },
+      },
       {
         accessorKey: 'label',
         header: t('machines.label', 'Number'),
@@ -193,7 +232,12 @@ export const MachinesSection: React.FC<MachinesSectionProps> = ({
         onOpenChange={onDialogOpenChange}
         machine={editing}
         onSubmit={handleSubmit}
-        isSaving={createMachine.isPending || updateMachine.isPending}
+        isSaving={
+          createMachine.isPending ||
+          updateMachine.isPending ||
+          setImage.isPending ||
+          deleteImage.isPending
+        }
       />
       <ConfirmationDialog
         open={pendingDelete !== null}

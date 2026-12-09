@@ -8639,7 +8639,14 @@
     "notFound": "Machine not found.",
     "saveFailed": "Failed to save machine",
     "search": "Search machines...",
-    "noMatches": "No machines match your search"
+    "noMatches": "No machines match your search",
+    "photo": "Photo",
+    "photoSaveFailed": "Could not save the photo",
+    "editSettings": "Edit settings",
+    "editSettingsFor": "Edit settings for {{name}}",
+    "settingsTitle": "Machine settings",
+    "settingsSaveFailed": "Could not save the settings",
+    "settingsHint": "Saved on the machine, so every workout that uses it shows the change."
   },
   "workoutNotes": {
     "title": "Notes",

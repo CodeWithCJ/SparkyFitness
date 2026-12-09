@@ -5,6 +5,7 @@ import {
   createGymMachine,
   deleteGymMachine,
   getGymMachines,
+  setGymMachineImage,
   updateGymMachine,
 } from '../models/gymMachineRepository.js';
 
@@ -17,14 +18,20 @@ const row = {
   label: 'R04',
   brand: null,
   notes: 'Seat 4',
+  image_url: null as string | null,
   preset_count: '2',
   created_at: '2026-12-01T00:00:00Z',
   updated_at: '2026-12-02T00:00:00Z',
 };
-const query = vi.fn(async (_sql: string, _params?: unknown[]) => ({
-  rows: [row],
-  rowCount: 1,
-}));
+const query = vi.fn(
+  async (
+    _sql: string,
+    _params?: unknown[]
+  ): Promise<{ rows: Record<string, unknown>[]; rowCount: number }> => ({
+    rows: [row],
+    rowCount: 1,
+  })
+);
 const release = vi.fn();
 
 beforeEach(() => {
@@ -48,6 +55,7 @@ describe('gymMachineRepository', () => {
         label: 'R04',
         brand: null,
         notes: 'Seat 4',
+        image_url: null,
         preset_count: 2,
         created_at: '2026-12-01T00:00:00.000Z',
         updated_at: '2026-12-02T00:00:00.000Z',
@@ -107,5 +115,61 @@ describe('gymMachineRepository', () => {
     await expect(deleteGymMachine('user-1', 'machine-1')).resolves.toBe(true);
     query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
     await expect(deleteGymMachine('user-1', 'machine-1')).resolves.toBe(false);
+  });
+
+  it('sets a photo and hands back the machine and the photo it replaced', async () => {
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          ...row,
+          image_url: '/uploads/gym_machines/machine-1/new.png',
+          previous_image_url: '/uploads/gym_machines/machine-1/old.png',
+        },
+      ],
+      rowCount: 1,
+    });
+    const result = await setGymMachineImage(
+      'user-1',
+      'machine-1',
+      '/uploads/gym_machines/machine-1/new.png',
+      'delegate-1'
+    );
+    expect(result?.previousImageUrl).toBe(
+      '/uploads/gym_machines/machine-1/old.png'
+    );
+    expect(result?.machine.image_url).toBe(
+      '/uploads/gym_machines/machine-1/new.png'
+    );
+    expect(result?.machine.preset_count).toBe(2);
+    // Read of the old photo, write and answer are one statement: nothing can
+    // fail between the write and the answer.
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][0]).toContain('FOR UPDATE');
+    expect(query.mock.calls[0][0]).toContain(
+      'COUNT(DISTINCT wpe.workout_preset_id)'
+    );
+    expect(query.mock.calls[0][1]).toEqual([
+      'machine-1',
+      'user-1',
+      '/uploads/gym_machines/machine-1/new.png',
+      'delegate-1',
+    ]);
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it('has no previous photo to hand back for a machine without one', async () => {
+    query.mockResolvedValueOnce({
+      rows: [{ ...row, previous_image_url: null }],
+      rowCount: 1,
+    });
+    const result = await setGymMachineImage('user-1', 'machine-1', null);
+    expect(result?.previousImageUrl).toBeNull();
+  });
+
+  it('returns null when the machine to photograph is gone', async () => {
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    expect(await setGymMachineImage('user-1', 'machine-1', null)).toBeNull();
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledOnce();
   });
 });
