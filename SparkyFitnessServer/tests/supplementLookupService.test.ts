@@ -500,6 +500,23 @@ describe('mapScannedLabel', () => {
     );
   });
 
+  it('never counts a blend as the nutrient its brackets name', () => {
+    const product = scanned([
+      { name: 'Proprietary Blend (Vitamin C)', amount: 500, unit: 'mg' },
+      { name: 'Energy Complex [Caffeine]', amount: 200, unit: 'mg' },
+      { name: 'Antioxidant Formula (Vitamin E)', amount: 100, unit: 'mg' },
+      { name: 'Electrolytes (Sodium, Potassium)', amount: 300, unit: 'mg' },
+    ]);
+    expect(product.fixed).toEqual([]);
+    expect(product.catalog).toEqual([]);
+    expect(product.unmatched.map((u) => u.name)).toEqual([
+      'Proprietary Blend (Vitamin C)',
+      'Energy Complex [Caffeine]',
+      'Antioxidant Formula (Vitamin E)',
+      'Electrolytes (Sodium, Potassium)',
+    ]);
+  });
+
   it('leaves a blend unmatched rather than naming it after its contents', () => {
     const product = scanned([
       { name: 'Proprietary Blend (Ginkgo, Ginseng)', amount: 50, unit: 'mg' },

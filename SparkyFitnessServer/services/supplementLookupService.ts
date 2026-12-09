@@ -266,28 +266,32 @@ export type NutrientTotals = Pick<
   'fixed' | 'catalog' | 'unmatched'
 >;
 
-/**
- * Matches ingredient lines to nutrient fields and totals them in the app's
- * units. `reportUnreadable` lists a line whose unit is missing or cannot be
- * converted (a photographed label's "%DV" or "CFU") as unmatched, so the app
- * can say it was left out. "NP" and "not present" are never listed: they say
- * the ingredient is absent.
- */
+// A line that names a blend of several ingredients.
+const BLEND_NAME =
+  /\b(blend|complex|matrix|formula|mix|mixture|extract|proprietary|concentrate)\b/i;
+
 /**
  * Names to try for one label line, whole name first. Labels add the source in
  * brackets ("Vitamin D3 (as cholecalciferol)") or the other name of the
  * nutrient ("Vitamin B9 (Folate)"), so the name without the brackets, then
  * the bracketed name, are tried when the whole name matches nothing. A
- * bracket that says where the nutrient comes from ("as …", "from …") is never
- * a name itself.
+ * bracket that says where the nutrient comes from ("as …", "from …"), lists
+ * several things, or belongs to a blend is never a name itself.
  */
 function candidateNames(name: string): string[] {
   const names = [name];
   const outside = name.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').trim();
   if (outside && outside !== name) names.push(outside);
+  // A blend's brackets list what is in it, and its amount is the whole
+  // blend's: "Proprietary Blend (Vitamin C) 500 mg" is not 500 mg of vitamin C.
+  if (BLEND_NAME.test(outside)) return names;
   for (const match of name.matchAll(/\(([^)]*)\)|\[([^\]]*)\]/g)) {
     const inside = (match[1] ?? match[2] ?? '').trim();
-    if (inside && !/^(as|from|providing|source|supplying)\b/i.test(inside)) {
+    if (
+      inside &&
+      !/^(as|from|providing|source|supplying)\b/i.test(inside) &&
+      !/[,;&+/]|\band\b/i.test(inside)
+    ) {
       names.push(inside);
     }
   }
@@ -318,6 +322,13 @@ function findTarget(
   return {};
 }
 
+/**
+ * Matches ingredient lines to nutrient fields and totals them in the app's
+ * units. `reportUnreadable` lists a line whose unit is missing or cannot be
+ * converted (a photographed label's "%DV" or "CFU") as unmatched, so the app
+ * can say it was left out. "NP" and "not present" are never listed: they say
+ * the ingredient is absent.
+ */
 export function totalIngredients(
   lines: IngredientLine[],
   reportUnreadable: boolean
