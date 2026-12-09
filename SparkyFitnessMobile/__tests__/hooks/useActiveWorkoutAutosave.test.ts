@@ -3529,5 +3529,69 @@ describe('useActiveWorkoutAutosave', () => {
         )
       ).not.toBeNull();
     });
+
+    it('keeps offlineBaseRevision pinned on staging persist failure so queued ordinary autosaves stay guarded while storage is down and retry guarded once storage recovers', async () => {
+      const base = { ...makeSession(), revision: 12 };
+      getStore().startWorkout(base);
+      const runKey = getStore().runId!;
+      act(() => {
+        getStore().updateSetField('101', { weight: 92 });
+      });
+      expect(getStore().offlineBaseRevision).toBeNull();
+
+      const setItemSpy = jest
+        .spyOn(AsyncStorage, 'setItem')
+        .mockRejectedValue(new Error('disk full'));
+      try {
+        const staged = await stageGuardedPutAttempt({
+          sessionId: base.id,
+          runKey,
+          baseRevision: 12,
+          body: {
+            name: base.name,
+            location: null,
+            exercises: [],
+          },
+          sentEntryIds: ['ex-uuid-1'],
+          sentSetIds: [['101', '102']],
+          sentEntrySwapGenerations: {},
+          priorMeta: {
+            notes: null,
+            description: null,
+            entry_date: base.entry_date,
+            finished_at: null,
+            activity_details: [],
+          },
+        });
+        expect(staged).toBeNull();
+        expect(getStore().pendingAutosaveAttempts).toEqual([]);
+        // Reviewed revision stays pinned instead of reverting to null.
+        expect(getStore().offlineBaseRevision).toBe(12);
+
+        // A queued ordinary autosave while storage is still unavailable must stop before PUT.
+        await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+          'failed'
+        );
+        expect(mockUpdateWorkout).not.toHaveBeenCalled();
+        expect(getStore().offlineBaseRevision).toBe(12);
+      } finally {
+        setItemSpy.mockRestore();
+      }
+
+      // Once storage recovers, the next save sends a guarded PUT at revision 12.
+      const savedRev13: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 13,
+      };
+      mockUpdateWorkout.mockResolvedValueOnce(savedRev13);
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
+        revision: 12,
+      });
+      expect(getStore().offlineBaseRevision).toBeNull();
+    });
   });
 });

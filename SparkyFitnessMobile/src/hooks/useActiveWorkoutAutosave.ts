@@ -346,12 +346,12 @@ export async function stageGuardedPutAttempt(params: {
         const filtered = rollbackState.pendingAutosaveAttempts.filter(
           (a) => a.attemptId !== attemptId
         );
+        // Remove only the failed staging attempt while keeping the reviewed
+        // `offlineBaseRevision` pinned so queued ordinary autosaves cannot fire
+        // unguarded while storage is unavailable and retry guarded once storage
+        // recovers.
         useActiveWorkoutStore.setState({
           pendingAutosaveAttempts: filtered,
-          ...(shouldPinOfflineBase &&
-          rollbackState.offlineBaseRevision === params.baseRevision
-            ? { offlineBaseRevision: prevOfflineBase }
-            : {}),
         });
       }
       return null;
@@ -572,6 +572,118 @@ function sameOptionalNumber(
   return Math.abs(left - right) < 0.005;
 }
 
+function sameExactOptionalNumber(
+  a: number | string | null | undefined,
+  b: number | string | null | undefined
+): boolean {
+  const left = a == null || a === '' ? null : Number(a);
+  const right = b == null || b === '' ? null : Number(b);
+  if (left === null || right === null) return left === right;
+  if (!Number.isFinite(left) || !Number.isFinite(right)) {
+    return Object.is(left, right);
+  }
+  return Math.abs(left - right) < 1e-6;
+}
+
+function sameOptionalInstant(
+  a: string | null | undefined,
+  b: string | null | undefined
+): boolean {
+  if (a == null || b == null) return (a ?? null) === (b ?? null);
+  return new Date(a).getTime() === new Date(b).getTime();
+}
+
+export function updatePayloadMatchesAttemptAtInputPrecision(
+  liveBody: UpdatePresetSessionRequest,
+  livePriorMeta: PersistedUnacknowledgedAutosave['priorMeta'],
+  attemptBody: UpdatePresetSessionRequest,
+  attemptPriorMeta: PersistedUnacknowledgedAutosave['priorMeta']
+): boolean {
+  if (
+    (liveBody.name ?? null) !== (attemptBody.name ?? null) ||
+    (liveBody.location ?? null) !== (attemptBody.location ?? null) ||
+    (livePriorMeta.notes ?? null) !== (attemptPriorMeta.notes ?? null) ||
+    (livePriorMeta.description ?? null) !==
+      (attemptPriorMeta.description ?? null) ||
+    String(livePriorMeta.entry_date ?? '').slice(0, 10) !==
+      String(attemptPriorMeta.entry_date ?? '').slice(0, 10) ||
+    !sameOptionalInstant(
+      livePriorMeta.finished_at,
+      attemptPriorMeta.finished_at
+    )
+  ) {
+    return false;
+  }
+  const liveWod =
+    extractWodScoreData(liveBody.activity_details) ??
+    extractWodScoreData(livePriorMeta.activity_details);
+  const attemptWod =
+    extractWodScoreData(attemptBody.activity_details) ??
+    extractWodScoreData(attemptPriorMeta.activity_details);
+  if (liveWod == null || attemptWod == null) {
+    if (liveWod !== attemptWod) return false;
+  } else if (
+    (liveWod.workout_format ?? null) !== (attemptWod.workout_format ?? null) ||
+    !sameExactOptionalNumber(
+      asNumberish(liveWod.rounds_completed),
+      asNumberish(attemptWod.rounds_completed)
+    ) ||
+    !sameExactOptionalNumber(
+      asNumberish(liveWod.reps_completed),
+      asNumberish(attemptWod.reps_completed)
+    ) ||
+    !sameExactOptionalNumber(
+      asNumberish(liveWod.time_cap_seconds),
+      asNumberish(attemptWod.time_cap_seconds)
+    ) ||
+    (liveWod.status ?? null) !== (attemptWod.status ?? null) ||
+    (liveWod.scaling_notes ?? null) !== (attemptWod.scaling_notes ?? null)
+  ) {
+    return false;
+  }
+  const liveExercises = liveBody.exercises ?? [];
+  const attemptExercises = attemptBody.exercises ?? [];
+  if (liveExercises.length !== attemptExercises.length) return false;
+  return liveExercises.every((liveEx, exIdx) => {
+    const attemptEx = attemptExercises[exIdx]!;
+    if (
+      (liveEx.id ?? null) !== (attemptEx.id ?? null) ||
+      (liveEx.exercise_id ?? null) !== (attemptEx.exercise_id ?? null) ||
+      (liveEx.notes ?? null) !== (attemptEx.notes ?? null) ||
+      (liveEx.superset_group ?? null) !== (attemptEx.superset_group ?? null) ||
+      !sameExactOptionalNumber(
+        liveEx.duration_minutes,
+        attemptEx.duration_minutes
+      ) ||
+      normalizeEntryTime(liveEx.entry_time) !==
+        normalizeEntryTime(attemptEx.entry_time)
+    ) {
+      return false;
+    }
+    const liveSets = liveEx.sets ?? [];
+    const attemptSets = attemptEx.sets ?? [];
+    if (liveSets.length !== attemptSets.length) return false;
+    return liveSets.every((liveSet, setIdx) => {
+      const attemptSet = attemptSets[setIdx]!;
+      return (
+        (liveSet.id ?? null) === (attemptSet.id ?? null) &&
+        (liveSet.set_type ?? null) === (attemptSet.set_type ?? null) &&
+        sameExactOptionalNumber(liveSet.reps, attemptSet.reps) &&
+        sameExactOptionalNumber(liveSet.weight, attemptSet.weight) &&
+        sameExactOptionalNumber(liveSet.duration, attemptSet.duration) &&
+        sameExactOptionalNumber(liveSet.distance, attemptSet.distance) &&
+        sameExactOptionalNumber(liveSet.rest_time, attemptSet.rest_time) &&
+        sameExactOptionalNumber(liveSet.rpe, attemptSet.rpe) &&
+        sameExactOptionalNumber(liveSet.rir, attemptSet.rir) &&
+        (liveSet.notes ?? null) === (attemptSet.notes ?? null) &&
+        Boolean(liveSet.is_pr) === Boolean(attemptSet.is_pr) &&
+        sameOptionalInstant(liveSet.completed_at, attemptSet.completed_at) &&
+        sameOptionalInstant(liveSet.started_at, attemptSet.started_at)
+      );
+    });
+  });
+}
+
 function asNumberish(value: unknown): number | string | null {
   return typeof value === 'number' || typeof value === 'string' ? value : null;
 }
@@ -603,7 +715,8 @@ function extractWodScoreData(
 
 function sameWodScoreData(
   stored: Record<string, unknown> | null,
-  expected: Record<string, unknown> | null
+  expected: Record<string, unknown> | null,
+  options?: { ignoreElapsedSeconds?: boolean }
 ): boolean {
   if (stored == null || expected == null) return stored === expected;
   return (
@@ -620,10 +733,11 @@ function sameWodScoreData(
       asNumberish(stored.time_cap_seconds),
       asNumberish(expected.time_cap_seconds)
     ) &&
-    sameOptionalNumber(
-      asNumberish(stored.elapsed_seconds),
-      asNumberish(expected.elapsed_seconds)
-    ) &&
+    (options?.ignoreElapsedSeconds === true ||
+      sameOptionalNumber(
+        asNumberish(stored.elapsed_seconds),
+        asNumberish(expected.elapsed_seconds)
+      )) &&
     (stored.status ?? null) === (expected.status ?? null) &&
     (stored.scaling_notes ?? null) === (expected.scaling_notes ?? null)
   );
@@ -632,7 +746,8 @@ function sameWodScoreData(
 export function serverSessionStrictlyMatchesPayload(
   serverCopy: PresetSessionResponse,
   body: UpdatePresetSessionRequest,
-  priorMeta: PersistedUnacknowledgedAutosave['priorMeta']
+  priorMeta: PersistedUnacknowledgedAutosave['priorMeta'],
+  options?: { ignoreWodElapsedSeconds?: boolean }
 ): boolean {
   const sentExercises = body.exercises ?? [];
   if (
@@ -653,7 +768,8 @@ export function serverSessionStrictlyMatchesPayload(
   if (
     !sameWodScoreData(
       extractWodScoreData(serverCopy.activity_details),
-      expectedWodScore
+      expectedWodScore,
+      { ignoreElapsedSeconds: options?.ignoreWodElapsedSeconds }
     )
   ) {
     return false;

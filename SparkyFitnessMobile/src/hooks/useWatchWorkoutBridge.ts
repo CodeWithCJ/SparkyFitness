@@ -44,6 +44,7 @@ import {
   saveActiveWorkoutSession,
   serverSessionStrictlyMatchesPayload,
   stageGuardedPutAttempt,
+  updatePayloadMatchesAttemptAtInputPrecision,
 } from './useActiveWorkoutAutosave';
 import { serverMayBeDown } from '../utils/serverErrors';
 import { syncExerciseSessionInCache } from './syncExerciseSessionInCache';
@@ -7309,10 +7310,17 @@ export function useWatchWorkoutBridge(
                   liveUpdateBody != null &&
                   afterRecover.sessionRevision === sentRevision &&
                   !hasWodScoreEditsSinceSnapshot(preSaveLive, afterRecover) &&
+                  updatePayloadMatchesAttemptAtInputPrecision(
+                    liveUpdateBody,
+                    livePriorMeta,
+                    recovered.matchedAttempt.body,
+                    recovered.matchedAttempt.priorMeta
+                  ) &&
                   serverSessionStrictlyMatchesPayload(
                     recoveredServerCopy,
                     liveUpdateBody,
-                    livePriorMeta
+                    livePriorMeta,
+                    { ignoreWodElapsedSeconds: true }
                   );
                 if (matchesCurrentEditsCleanly) {
                   afterRecover.applyServerSession(
@@ -7360,6 +7368,12 @@ export function useWatchWorkoutBridge(
                       });
                     }
                     clearWatchSaveConflictState(payload.sessionId);
+                    const recoveredEntryDate =
+                      entryDateOf(recoveredServerCopy) ??
+                      entryDateOf(postClean.session);
+                    if (recoveredEntryDate != null) {
+                      invalidateExerciseCache(queryClient, recoveredEntryDate);
+                    }
                     if (options?.allowDirtyLiveSave === true) {
                       options.onSavedRevision?.(validRecoveredRev);
                     }
@@ -7417,6 +7431,12 @@ export function useWatchWorkoutBridge(
                 }
                 clearWatchSaveConflictState(payload.sessionId);
                 syncExerciseSessionInCache(queryClient, recoveredServerCopy);
+                const recoveredEntryDate =
+                  entryDateOf(recoveredServerCopy) ??
+                  entryDateOf(postDirty.session);
+                if (recoveredEntryDate != null) {
+                  invalidateExerciseCache(queryClient, recoveredEntryDate);
+                }
                 if (options?.allowDirtyLiveSave === true) {
                   options.onSavedRevision?.(validRecoveredRev);
                 }
@@ -7503,6 +7523,108 @@ export function useWatchWorkoutBridge(
                 updateBody == null
               ) {
                 return { status: 'failed' };
+              }
+              const pinWatchConflictBaseline = (): void => {
+                const conflictState = useActiveWorkoutStore.getState();
+                if (isSameLiveRun(conflictState)) {
+                  const currentLiveRev = parsePositiveRev(
+                    conflictState.session?.revision
+                  );
+                  const phoneAlreadyAdvanced =
+                    currentLiveRev != null && currentLiveRev > guardedSaveRev;
+                  if (
+                    conflictState.offlineBaseRevision == null &&
+                    !phoneAlreadyAdvanced
+                  ) {
+                    useActiveWorkoutStore.setState({
+                      offlineBaseRevision: guardedSaveRev,
+                    });
+                  }
+                  const conflictPinRev =
+                    conflictState.offlineBaseRevision != null
+                      ? Number(conflictState.offlineBaseRevision)
+                      : !phoneAlreadyAdvanced
+                        ? guardedSaveRev
+                        : undefined;
+                  if (conflictPinRev != null) {
+                    recordWatchSaveConflict(
+                      payload.sessionId,
+                      activeWorkoutRunKey(conflictState),
+                      conflictPinRev
+                    );
+                  }
+                }
+              };
+              if (
+                hasUnacknowledgedAutosaveAttempts(
+                  payload.sessionId,
+                  runKey,
+                  guardedSaveRev
+                )
+              ) {
+                // Reconcile prior uncertain guarded PUT proof via GET before
+                // issuing another PUT that could evict unresolved evidence.
+                let reconciledCopy: PresetSessionResponse;
+                try {
+                  reconciledCopy = await getWorkout(payload.sessionId);
+                } catch {
+                  const retryState = useActiveWorkoutStore.getState();
+                  if (isSameLiveRun(retryState)) {
+                    const currentLiveRev = parsePositiveRev(
+                      retryState.session?.revision
+                    );
+                    const phoneAlreadyAdvanced =
+                      currentLiveRev != null && currentLiveRev > guardedSaveRev;
+                    if (
+                      retryState.offlineBaseRevision == null &&
+                      !phoneAlreadyAdvanced
+                    ) {
+                      useActiveWorkoutStore.setState({
+                        offlineBaseRevision: guardedSaveRev,
+                      });
+                    }
+                  }
+                  return { status: 'retryable' };
+                }
+                const postReconcile = useActiveWorkoutStore.getState();
+                if (!isSameLiveRun(postReconcile)) {
+                  return { status: 'not_live' };
+                }
+                const reconciledRev = parsePositiveRev(reconciledCopy.revision);
+                if (reconciledRev == null) {
+                  return { status: 'retryable' };
+                }
+                if (reconciledRev !== guardedSaveRev) {
+                  const recovered = matchUnacknowledgedAutosaveAttempt(
+                    reconciledCopy,
+                    payload.sessionId,
+                    runKey,
+                    guardedSaveRev,
+                    { requireReceipt: true, requireSingleStep: true }
+                  );
+                  if (recovered != null) {
+                    return applyRecoveredGuardedCommit(
+                      reconciledCopy,
+                      recovered
+                    );
+                  }
+                  pinWatchConflictBaseline();
+                  return { status: 'conflict', latestSession: reconciledCopy };
+                }
+                const postReconcileMaxRev = getMaxKnownLiveRev(postReconcile);
+                if (
+                  postReconcileMaxRev != null &&
+                  postReconcileMaxRev > guardedSaveRev
+                ) {
+                  return { status: 'retryable' };
+                }
+                if (
+                  reconciledCopy.finished_at != null &&
+                  preSaveLive.session.finished_at == null
+                ) {
+                  pinWatchConflictBaseline();
+                  return { status: 'conflict', latestSession: reconciledCopy };
+                }
               }
               const staged = await stageGuardedPutAttempt({
                 sessionId: payload.sessionId,
@@ -7642,6 +7764,12 @@ export function useWatchWorkoutBridge(
                       });
                     }
                     clearWatchSaveConflictState(payload.sessionId);
+                    const savedEntryDate =
+                      entryDateOf(savedSession) ??
+                      entryDateOf(postApply.session);
+                    if (savedEntryDate != null) {
+                      invalidateExerciseCache(queryClient, savedEntryDate);
+                    }
                     if (
                       options?.allowDirtyLiveSave === true &&
                       validSavedRev != null
@@ -7695,38 +7823,6 @@ export function useWatchWorkoutBridge(
                     runKey,
                     staged.attemptId
                   );
-                  const pinWatchConflictBaseline = (): void => {
-                    const conflictState = useActiveWorkoutStore.getState();
-                    if (isSameLiveRun(conflictState)) {
-                      const currentLiveRev = parsePositiveRev(
-                        conflictState.session?.revision
-                      );
-                      const phoneAlreadyAdvanced =
-                        currentLiveRev != null &&
-                        currentLiveRev > guardedSaveRev;
-                      if (
-                        conflictState.offlineBaseRevision == null &&
-                        !phoneAlreadyAdvanced
-                      ) {
-                        useActiveWorkoutStore.setState({
-                          offlineBaseRevision: guardedSaveRev,
-                        });
-                      }
-                      const conflictPinRev =
-                        conflictState.offlineBaseRevision != null
-                          ? Number(conflictState.offlineBaseRevision)
-                          : !phoneAlreadyAdvanced
-                            ? guardedSaveRev
-                            : undefined;
-                      if (conflictPinRev != null) {
-                        recordWatchSaveConflict(
-                          payload.sessionId,
-                          activeWorkoutRunKey(conflictState),
-                          conflictPinRev
-                        );
-                      }
-                    }
-                  };
                   try {
                     const latest = await getWorkout(payload.sessionId);
                     if (!isSameLiveRun(useActiveWorkoutStore.getState())) {

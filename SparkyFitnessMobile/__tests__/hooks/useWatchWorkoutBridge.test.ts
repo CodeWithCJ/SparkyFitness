@@ -12,6 +12,7 @@ import { useWatchWorkoutBridge } from '../../src/hooks/useWatchWorkoutBridge';
 import { invalidateExerciseCache } from '../../src/hooks/invalidateExerciseCache';
 import { syncExerciseSessionInCache } from '../../src/hooks/syncExerciseSessionInCache';
 import { queryClient } from '../../src/hooks/queryClient';
+import { buildActiveWorkoutUpdateBody } from '../../src/utils/activeWorkoutPayload';
 import * as activeWorkoutAutosave from '../../src/hooks/useActiveWorkoutAutosave';
 import {
   runSerializedActiveWorkoutSave,
@@ -11083,11 +11084,9 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
 
     mockUpdateWorkout.mockClear();
     mockUpdateWorkout
-      // 1. Confirmed watch dirty save at rev 8 -> 409 (server already has phone's rev 9).
+      // 1. Next ordinary autosave at rev 8 -> 409 -> fetches rev 9 -> recognizes own write.
       .mockRejectedValueOnce(new ApiError('Conflict', 409, 'revision mismatch'))
-      // 2. Next ordinary autosave at rev 8 -> 409 -> fetches rev 9 -> recognizes own write.
-      .mockRejectedValueOnce(new ApiError('Conflict', 409, 'revision mismatch'))
-      // 3. Autosave retries at rev 9 -> succeeds with rev 10.
+      // 2. Autosave retries at rev 9 -> succeeds with rev 10.
       .mockResolvedValueOnce(serverSavedRev10);
     mockGetWorkout.mockResolvedValue(serverCommittedRev9);
 
@@ -11116,24 +11115,24 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       );
       expect(finishBtn?.onPress).toBeDefined();
 
-      // Confirmed watch finish tries guarded dirty save at rev 8 and receives 409.
+      // Confirmed watch finish reconciles prior uncertain attempt via pre-PUT GET,
+      // sees unreceipted rev 9, pins conflict state, and re-opens conflict review without sending a redundant PUT.
       act(() => {
         finishBtn?.onPress?.();
       });
       await waitFor(() => {
-        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
         expect(alertSpy).toHaveBeenCalledTimes(2);
       });
-      expect(mockUpdateWorkout.mock.calls[0][1]).toMatchObject({ revision: 8 });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
 
       // Next ordinary autosave still recovers its own committed rev-9 write and retries at rev 9.
       const outcome = await act(async () =>
         saveActiveWorkoutSession(queryClient)
       );
       expect(outcome).toBe('saved');
-      expect(mockUpdateWorkout).toHaveBeenCalledTimes(3);
-      expect(mockUpdateWorkout.mock.calls[1][1]).toMatchObject({ revision: 8 });
-      expect(mockUpdateWorkout.mock.calls[2][1]).toMatchObject({ revision: 9 });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(mockUpdateWorkout.mock.calls[0][1]).toMatchObject({ revision: 8 });
+      expect(mockUpdateWorkout.mock.calls[1][1]).toMatchObject({ revision: 9 });
       expect(getStore().hasUnsavedChanges).toBe(false);
       expect(getStore().offlineBaseRevision).toBeNull();
       view.unmount();
@@ -14762,9 +14761,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
           body.activity_details as PresetSessionResponse['activity_details'];
         throw new TypeError('Network request failed');
       })
-      // 2nd PUT: queued finish retry at rev 8 hits 409 because 1st PUT already committed rev 9.
-      .mockRejectedValueOnce(new ApiError('Conflict', 409, 'revision mismatch'))
-      // 3rd PUT: stampFromWrist stamps finished_at at recovered rev 9 -> rev 10.
+      // 2nd PUT: after pre-PUT GET recovers rev 9 via the persisted receipt, stampFromWrist stamps finished_at at rev 9 -> rev 10.
       .mockImplementationOnce(async (_id, body) => ({
         ...buildCommittedRev9(),
         revision: 10,
@@ -14806,19 +14803,16 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       expect(getStore().offlineBaseRevision).toBe(8);
       expect(getStore().pendingAutosaveAttempts).toHaveLength(1);
 
-      // Advance scheduled retry timer -> 2nd PUT hits 409, recovers via receipt at rev 9,
-      // stamps finished_at at rev 9, and clears the live workout without re-opening conflict review.
+      // Advance scheduled retry timer -> pre-PUT GET reconciles & recovers via receipt at rev 9
+      // (without issuing a redundant rev-8 PUT), stamps finished_at at rev 9, and clears the live workout.
       await act(async () => {
         jest.advanceTimersByTime(2_000);
         for (let i = 0; i < 30; i += 1) await Promise.resolve();
       });
 
       expect(alertSpy).toHaveBeenCalledTimes(1);
-      expect(mockUpdateWorkout).toHaveBeenCalledTimes(3);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
       expect(mockUpdateWorkout.mock.calls[1]![1]).toMatchObject({
-        revision: 8,
-      });
-      expect(mockUpdateWorkout.mock.calls[2]![1]).toMatchObject({
         revision: 9,
         finished_at: expect.any(String),
       });
@@ -15158,9 +15152,6 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     };
 
     mockUpdateWorkout.mockClear();
-    mockUpdateWorkout.mockRejectedValueOnce(
-      new ApiError('Conflict', 409, 'revision mismatch')
-    );
     mockGetWorkout.mockResolvedValue(serverRev10BasePlus2);
 
     const alertSpy = jest
@@ -15196,7 +15187,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       await waitFor(() => {
         expect(alertSpy).toHaveBeenCalledTimes(2);
       });
-      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
       expect(getStore().sessionId).toBe(sessionId);
     } finally {
       view.unmount();
@@ -15314,9 +15305,6 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       };
     });
     let getStarted = false;
-    mockUpdateWorkout.mockRejectedValueOnce(
-      new ApiError('Conflict', 409, 'revision mismatch')
-    );
     mockGetWorkout.mockImplementationOnce(() => {
       getStarted = true;
       return getDeferred;
@@ -15370,7 +15358,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       expect(getStore().session!.revision).toBe(10);
       expect(getStore().offlineBaseRevision).toBe(10);
       expect(getStore().acknowledgedServerRevision).toBe(10);
-      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
     } finally {
       releaseGet(staleRev9);
       view.unmount();
@@ -15487,9 +15475,6 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       })),
     };
 
-    mockUpdateWorkout.mockRejectedValueOnce(
-      new ApiError('Conflict', 409, 'revision mismatch')
-    );
     mockGetWorkout.mockResolvedValue(committedRev9WithRow301);
 
     const alertSpy = jest
@@ -15531,7 +15516,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         101, -2,
       ]);
       expect(getStore().adoptedTempSetIds['-2']).toBeUndefined();
-      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
     } finally {
       view.unmount();
       alertSpy.mockRestore();
@@ -15770,9 +15755,6 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       };
     });
 
-    mockUpdateWorkout.mockRejectedValueOnce(
-      new ApiError('Conflict', 409, 'revision mismatch')
-    );
     mockGetWorkout.mockImplementationOnce(() => {
       getStarted = true;
       return getDeferred;
@@ -15830,9 +15812,539 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       expect(getStore().hasUnsavedChanges).toBe(true);
       expect(getStore().session?.revision).toBe(9);
       expect(getStore().intervalRepsCompleted).toBe(35);
-      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
     } finally {
       releaseGet(committedRev9OldScore);
+      view.unmount();
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('reconciles prior uncertain guarded PUT proof via GET before sending another PUT, retaining all evidence on GET failure and recovering att-2 on retry', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-finish-reconcile-before-put';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      getStore().updateSetField('101', { weight: 82 });
+    });
+    const runKey = getStore().runId!;
+    const currentSession = getStore().session!;
+    const makeAttempt = (id: string, weight: number) => ({
+      attemptId: id,
+      mutationId: id,
+      guardedPut: true,
+      sessionId,
+      runKey,
+      baseRevision: 8,
+      body: {
+        name: currentSession.name,
+        location: currentSession.location ?? null,
+        exercises: currentSession.exercises.map((ex) => ({
+          id: ex.id,
+          exercise_id: ex.exercise_id,
+          sort_order: 0,
+          duration_minutes: ex.duration_minutes,
+          notes: ex.notes,
+          superset_group: ex.superset_group ?? null,
+          sets: ex.sets.map((s) => ({
+            id: s.id,
+            set_number: s.set_number,
+            set_type: s.set_type,
+            reps: s.reps,
+            weight,
+            duration: s.duration,
+            distance: s.distance ?? null,
+            rest_time: s.rest_time,
+            notes: s.notes,
+            rpe: s.rpe,
+            rir: s.rir ?? null,
+            completed_at: s.completed_at ?? null,
+            is_pr: Boolean(s.is_pr),
+          })),
+        })),
+        activity_details: [
+          {
+            provider_name: 'SparkyFitnessMobile',
+            detail_type: 'autosave_mutation_receipt_raw_data',
+            detail_data: { mutation_id: id, base_revision: 8 },
+          },
+        ],
+      },
+      sentEntryIds: ['ex-uuid-1'],
+      sentSetIds: [['101']],
+      sentEntrySwapGenerations: {},
+      priorMeta: {
+        notes: null,
+        description: null,
+        entry_date: currentSession.entry_date,
+        finished_at: null,
+        activity_details: [],
+      },
+    });
+    useActiveWorkoutStore.setState({
+      offlineBaseRevision: 8,
+      pendingAutosaveAttempts: [
+        makeAttempt('att-1', 81),
+        makeAttempt('att-2', 82),
+        makeAttempt('att-3', 83),
+        makeAttempt('att-4', 84),
+        makeAttempt('att-5', 85),
+      ],
+      hasUnsavedChanges: true,
+    });
+
+    const committedRev9Att2: PresetSessionResponse = {
+      ...currentSession,
+      revision: 9,
+      activity_details: [
+        {
+          provider_name: 'SparkyFitnessMobile',
+          detail_type: 'autosave_mutation_receipt_raw_data',
+          detail_data: {
+            mutation_id: 'att-2',
+            base_revision: 8,
+            committed_revision: 9,
+          },
+        },
+      ],
+    };
+
+    mockGetWorkout
+      // 1st attempt: GET fails offline -> must NOT send a PUT or evict att-2.
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      // 2nd attempt: GET succeeds and returns rev 9 committed by att-2 -> recovers cleanly.
+      .mockResolvedValueOnce(committedRev9Att2);
+    mockUpdateWorkout.mockImplementationOnce(async (_id, body) => ({
+      ...committedRev9Att2,
+      revision: 10,
+      finished_at: body.finished_at ?? '2026-12-09T09:05:00.000Z',
+    }));
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-reconcile-before-put',
+          sessionId,
+          finishedAt: '2026-12-09T09:00:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 12; i += 1) await Promise.resolve();
+      });
+
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+      const finishBtn = alertSpy.mock.calls[0][2]?.find(
+        (b) => b.text === 'Finish Workout'
+      );
+      await act(async () => {
+        finishBtn?.onPress?.();
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      });
+
+      // GET failed: zero PUTs issued and all 5 attempts (including att-2) preserved intact.
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(
+        getStore().pendingAutosaveAttempts.map((a) => a.attemptId)
+      ).toEqual(['att-1', 'att-2', 'att-3', 'att-4', 'att-5']);
+
+      // Retry timer runs -> GET recovers att-2 at rev 9, stamps finished_at at rev 9 -> 10, and clears workout.
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 30; i += 1) await Promise.resolve();
+      });
+
+      expect(mockGetWorkout).toHaveBeenCalledTimes(2);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
+        revision: 9,
+        finished_at: expect.any(String),
+      });
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+      expect(getStore().sessionId).toBeNull();
+    } finally {
+      view.unmount();
+      alertSpy.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('proceeds with the guarded watch PUT when pre-PUT GET confirms the server is still at the original base revision', async () => {
+    const sessionId = 'watch-finish-reconcile-still-base-rev';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      getStore().updateSetField('101', { weight: 88 });
+      useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+    });
+    const runKey = getStore().runId!;
+    const currentSession = getStore().session!;
+    const staged = await activeWorkoutAutosave.stageGuardedPutAttempt({
+      sessionId,
+      runKey,
+      baseRevision: 8,
+      body: {
+        name: currentSession.name,
+        location: null,
+        exercises: currentSession.exercises.map((ex) => ({
+          id: ex.id,
+          exercise_id: ex.exercise_id,
+          sort_order: 0,
+          duration_minutes: ex.duration_minutes,
+          notes: ex.notes,
+          superset_group: null,
+          sets: ex.sets.map((s) => ({
+            id: s.id,
+            set_number: s.set_number,
+            set_type: s.set_type,
+            reps: s.reps,
+            weight: 88,
+            duration: s.duration,
+            distance: s.distance ?? null,
+            rest_time: s.rest_time,
+            notes: s.notes,
+            rpe: s.rpe,
+            rir: s.rir ?? null,
+            completed_at: null,
+            is_pr: false,
+          })),
+        })),
+      },
+      sentEntryIds: ['ex-uuid-1'],
+      sentSetIds: [['101']],
+      sentEntrySwapGenerations: {},
+      priorMeta: {
+        notes: null,
+        description: null,
+        entry_date: currentSession.entry_date,
+        finished_at: null,
+        activity_details: [],
+      },
+    });
+    expect(staged).not.toBeNull();
+
+    // Server is still at rev 8 (prior uncertain attempt never committed).
+    mockGetWorkout.mockResolvedValueOnce(baseSession);
+    const savedRev9: PresetSessionResponse = {
+      ...currentSession,
+      revision: 9,
+    };
+    mockUpdateWorkout
+      .mockResolvedValueOnce(savedRev9)
+      .mockImplementationOnce(async (_id, body) => ({
+        ...savedRev9,
+        revision: 10,
+        finished_at: body.finished_at ?? '2026-12-09T09:05:00.000Z',
+      }));
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-reconcile-still-base-rev',
+          sessionId,
+          finishedAt: '2026-12-09T09:00:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      const finishBtn = alertSpy.mock.calls[0][2]?.find(
+        (b) => b.text === 'Finish Workout'
+      );
+      act(() => {
+        finishBtn?.onPress?.();
+      });
+
+      await waitFor(() => {
+        expect(getStore().sessionId).toBeNull();
+      });
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
+        revision: 8,
+      });
+      expect(mockUpdateWorkout.mock.calls[1]![1]).toMatchObject({
+        revision: 9,
+        finished_at: expect.any(String),
+      });
+    } finally {
+      view.unmount();
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('keeps a 0.001-km distance edit dirty on recovery while adopting verified set IDs, advancing revision, and invalidating entry-date caches immediately', async () => {
+    const sessionId = 'watch-finish-recovery-distance-precision';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      getStore().addSetToExercise('ex-uuid-1');
+      getStore().updateSetField('-1', { distance: 1.2, duration: 300 });
+      useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+    });
+
+    const preTimeoutState = getStore();
+    const preTimeoutSession = preTimeoutState.session!;
+    const runKey = preTimeoutState.runId!;
+    const staged = await activeWorkoutAutosave.stageGuardedPutAttempt({
+      sessionId,
+      runKey,
+      baseRevision: 8,
+      body: buildActiveWorkoutUpdateBody({
+        ...preTimeoutState,
+        session: preTimeoutSession,
+      }),
+      sentEntryIds: ['ex-uuid-1'],
+      sentSetIds: [['101', '-1']],
+      sentEntrySwapGenerations: {},
+      priorMeta: {
+        notes: null,
+        description: null,
+        entry_date: preTimeoutSession.entry_date,
+        finished_at: null,
+        activity_details: [],
+      },
+    });
+    expect(staged).not.toBeNull();
+
+    // User increments distance by 0.001 km (1.200 -> 1.201 km, inside sessionsEqual's 0.005 km tolerance).
+    act(() => {
+      getStore().updateSetField('-1', { distance: 1.201 });
+    });
+
+    const committedRev9WithRow301: PresetSessionResponse = {
+      ...preTimeoutSession,
+      revision: 9,
+      activity_details: [
+        {
+          provider_name: 'SparkyFitnessMobile',
+          detail_type: 'autosave_mutation_receipt_raw_data',
+          detail_data: {
+            mutation_id: staged!.attempt.mutationId!,
+            base_revision: 8,
+            committed_revision: 9,
+          },
+        },
+      ],
+      exercises: preTimeoutSession.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === -1 ? { ...s, id: 301, distance: 1.2 } : s
+        ),
+      })),
+    };
+
+    const mockInvalidate = invalidateExerciseCache as jest.MockedFunction<
+      typeof invalidateExerciseCache
+    >;
+    mockInvalidate.mockClear();
+    mockGetWorkout.mockResolvedValueOnce(committedRev9WithRow301);
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-distance-precision',
+          sessionId,
+          finishedAt: '2026-12-09T09:00:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      const finishBtn = alertSpy.mock.calls[0][2]?.find(
+        (b) => b.text === 'Finish Workout'
+      );
+      act(() => {
+        finishBtn?.onPress?.();
+      });
+
+      // Must adopt server set ID 301 + rev 9 and invalidate caches immediately,
+      // while keeping the workout open & dirty so 1.201 km is not lost.
+      await waitFor(() => {
+        expect(getStore().offlineBaseRevision).toBe(9);
+      });
+      expect(getStore().sessionId).toBe(sessionId);
+      expect(getStore().hasUnsavedChanges).toBe(true);
+      expect(getStore().session?.revision).toBe(9);
+      expect(getStore().session?.exercises[0]?.sets.map((s) => s.id)).toEqual([
+        101, 301,
+      ]);
+      expect(
+        getStore().session?.exercises[0]?.sets.find((s) => s.id === 301)
+          ?.distance
+      ).toBe(1.201);
+      expect(mockInvalidate).toHaveBeenCalledWith(queryClient, '2026-12-09');
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('finishes a recovered WOD workout cleanly when only elapsed_seconds advances with no user edits', async () => {
+    const sessionId = 'watch-finish-recovery-wod-elapsed-tick';
+    const baseNow = Date.parse('2026-12-09T09:02:00.000Z');
+    const startedAt = baseNow - 120_000;
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        workoutFormat: 'amrap',
+        startedAt,
+        intervalRoundsCompleted: 4,
+        intervalRepsCompleted: 30,
+        intervalStatus: 'rx',
+        intervalScalingNotes: '',
+        offlineBaseRevision: 8,
+        hasUnsavedChanges: true,
+      });
+    });
+
+    const preTimeoutState = getStore();
+    const preTimeoutSession = preTimeoutState.session!;
+    const runKey = preTimeoutState.runId!;
+    // Original guarded PUT committed at elapsed_seconds = 120.
+    const originalBody = buildActiveWorkoutUpdateBody(
+      { ...preTimeoutState, session: preTimeoutSession },
+      baseNow
+    );
+    const staged = await activeWorkoutAutosave.stageGuardedPutAttempt({
+      sessionId,
+      runKey,
+      baseRevision: 8,
+      body: originalBody,
+      sentEntryIds: ['ex-uuid-1'],
+      sentSetIds: [['101']],
+      sentEntrySwapGenerations: {},
+      priorMeta: {
+        notes: null,
+        description: null,
+        entry_date: preTimeoutSession.entry_date,
+        finished_at: null,
+        activity_details: [],
+      },
+    });
+    expect(staged).not.toBeNull();
+
+    const committedRev9At120s: PresetSessionResponse = {
+      ...preTimeoutSession,
+      revision: 9,
+      activity_details: [
+        {
+          provider_name: 'SparkyFitnessMobile',
+          detail_type: 'autosave_mutation_receipt_raw_data',
+          detail_data: {
+            mutation_id: staged!.attempt.mutationId!,
+            base_revision: 8,
+            committed_revision: 9,
+          },
+        },
+        {
+          detail_type: 'wod_score',
+          detail_data: {
+            workout_format: 'amrap',
+            format: 'amrap',
+            rounds_completed: 4,
+            reps_completed: 30,
+            elapsed_seconds: 120,
+            status: 'rx',
+          },
+        },
+      ],
+    };
+
+    // Advance wall clock by 5s (elapsed_seconds = 125) with zero user edits before recovery runs.
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(baseNow + 5_000);
+    mockGetWorkout.mockResolvedValueOnce(committedRev9At120s);
+    mockUpdateWorkout.mockImplementationOnce(async (_id, body) => ({
+      ...committedRev9At120s,
+      revision: 10,
+      finished_at: body.finished_at ?? '2026-12-09T09:02:05.000Z',
+    }));
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-wod-elapsed-tick',
+          sessionId,
+          finishedAt: '2026-12-09T09:02:05.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      const finishBtn = alertSpy.mock.calls[0][2]?.find(
+        (b) => b.text === 'Finish Workout'
+      );
+      act(() => {
+        finishBtn?.onPress?.();
+      });
+
+      // Must recover cleanly, stamp finished_at at rev 9 -> 10 (only 1 PUT: the finish stamp), and clear workout.
+      await waitFor(() => {
+        expect(getStore().sessionId).toBeNull();
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
+        revision: 9,
+        finished_at: expect.any(String),
+      });
+    } finally {
+      nowSpy.mockRestore();
       view.unmount();
       alertSpy.mockRestore();
     }
