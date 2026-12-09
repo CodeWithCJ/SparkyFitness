@@ -3295,6 +3295,11 @@ export function useWatchCheckInBridge(enabled: boolean): void {
               queryKey: dailySummaryRootQueryKey,
             });
           }
+          if (payload.noticeKey) {
+            void WatchConnectivity?.ackDirectSyncNotice?.(
+              payload.noticeKey
+            ).catch(() => undefined);
+          }
           break;
         }
         default:
@@ -3403,6 +3408,21 @@ export function useWatchCheckInBridge(enabled: boolean): void {
       }
     );
 
+    const claimPendingDirectSyncNotices = (): void => {
+      if (typeof WatchConnectivity?.pendingDirectSyncNotices !== 'function') {
+        return;
+      }
+      void WatchConnectivity.pendingDirectSyncNotices()
+        .then((notices) => {
+          for (const notice of notices) {
+            void handlersRef.current.handleWatchServerSynced(notice);
+          }
+        })
+        .catch(() => undefined);
+    };
+
+    claimPendingDirectSyncNotices();
+
     // Coming back to the foreground is the other way a new day first shows up
     // — the app can sit resident for days without re-rendering this hook.
     const appStateSub = AppState.addEventListener('change', (state) => {
@@ -3411,6 +3431,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
       setDirectAckFlushVersion((v) =>
         Math.max(v, nextDirectAckFlushVersionRef.current)
       );
+      claimPendingDirectSyncNotices();
       void handlersRef.current.reconcilePendingCancelledQueuedTaps();
       void handlersRef.current.pushContext();
     });

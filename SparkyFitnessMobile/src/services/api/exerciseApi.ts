@@ -751,27 +751,47 @@ export const updateWorkout = async (
 
 export const deleteWorkout = async (
   id: string,
-  options?: {
+  serverConfig?: ServerConfig
+): Promise<void> => {
+  return apiFetch<void>({
+    endpoint: `/api/exercise-preset-entries/${id}`,
+    serviceName: 'Exercise API',
+    operation: 'delete workout',
+    method: 'DELETE',
+    serverConfig,
+  });
+};
+
+/**
+ * Atomic guarded workout delete backed by a dedicated endpoint so older servers
+ * without guard support fail closed instead of executing an unconditional delete.
+ */
+export const guardedDeleteWorkout = async (
+  id: string,
+  options: {
     expectedRevision?: number;
     onlyIfUnfinished?: boolean;
     /** Pins a background delete to the server config validated by the caller. */
     serverConfig?: ServerConfig;
   }
 ): Promise<void> => {
-  const params = new URLSearchParams();
-  if (options?.expectedRevision != null) {
-    params.set('expected_revision', String(options.expectedRevision));
+  const body: {
+    expected_revision?: number;
+    only_if_unfinished?: boolean;
+  } = {};
+  if (options.expectedRevision != null) {
+    body.expected_revision = options.expectedRevision;
   }
-  if (options?.onlyIfUnfinished === true) {
-    params.set('only_if_unfinished', 'true');
+  if (options.onlyIfUnfinished === true) {
+    body.only_if_unfinished = true;
   }
-  const query = params.toString();
   return apiFetch<void>({
-    endpoint: `/api/exercise-preset-entries/${id}${query ? `?${query}` : ''}`,
+    endpoint: `/api/exercise-preset-entries/${id}/guarded-delete`,
     serviceName: 'Exercise API',
-    operation: 'delete workout',
-    method: 'DELETE',
-    serverConfig: options?.serverConfig,
+    operation: 'guarded delete workout',
+    method: 'POST',
+    body,
+    serverConfig: options.serverConfig,
   });
 };
 

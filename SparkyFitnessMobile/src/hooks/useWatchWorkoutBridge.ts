@@ -31,6 +31,7 @@ import {
   attachExerciseEntryWatchTelemetry,
   deleteWorkout,
   getWorkout,
+  guardedDeleteWorkout,
   setExerciseEntryEffort,
   updateWorkout,
 } from '../services/api/exerciseApi';
@@ -58,6 +59,7 @@ import {
   readWatchTelemetry,
   setWatchTelemetryAccountSwitchHandler,
   settleWatchTelemetryPurges,
+  watchDetachedRevChainKey,
   watchDetachedWorkoutOpsKey,
   writeWatchTelemetry,
   type WatchTelemetrySessionState,
@@ -94,6 +96,8 @@ type DetachedQueuedOp =
       ownerId: string;
       sessionId: string;
       payload: WatchWorkoutStopPayload;
+      /** True when enqueued before active-workout store hydration completed. */
+      preHydration?: boolean;
     }
   | {
       kind: 'discard';
@@ -126,6 +130,41 @@ function isTerminalClientError(error: unknown): boolean {
     error.statusCode !== 409 &&
     !RETRYABLE_CLIENT_STATUSES.has(error.statusCode)
   );
+}
+
+function isSessionNotFoundApiError(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.statusCode !== 404) return false;
+  if (!error.body) return false;
+  try {
+    const parsed = JSON.parse(error.body) as { code?: unknown };
+    return parsed?.code === 'SESSION_NOT_FOUND';
+  } catch {
+    return false;
+  }
+}
+
+function nativeTypeForDetachedOp(op: DetachedQueuedOp): string {
+  switch (op.kind) {
+    case 'complete':
+      return 'setCompleted';
+    case 'uncomplete':
+      return 'setUncompleted';
+    case 'stop':
+      return 'workoutStop';
+    case 'discard':
+      return 'workoutDiscard';
+    case 'effort':
+      return 'workoutEffort';
+  }
+}
+
+function ackNativeDetachedOp(op: DetachedQueuedOp): void {
+  if (typeof WatchConnectivity?.ackDetachedWorkoutEvent !== 'function') return;
+  void WatchConnectivity.ackDetachedWorkoutEvent(
+    nativeTypeForDetachedOp(op),
+    op.ownerId,
+    op.opId
+  ).catch(() => undefined);
 }
 
 // Long enough for the watch's queued final drain to land after the phone has
@@ -432,6 +471,12 @@ export function useWatchWorkoutBridge(
   const pendingDetachedOpsRef = useRef<Map<string, DetachedQueuedOp[]>>(
     new Map()
   );
+  // Tracks unbroken revision transitions produced by confirmed phone-fallback
+  // PUTs for watch-started sessions, so a subsequent watch discard/stop carrying
+  // the pre-fallback revision stays traceable without accepting foreign edits.
+  const detachedRevChainRef = useRef<
+    Map<string, { baseRevision: number; currentRevision: number }>
+  >(new Map());
   // False until the saved buffer has been merged. A batch for a session that
   // is not live yet has to stay in the native queue so that replay can apply
   // it; acking it here drops samples the restore has not loaded.
@@ -465,6 +510,9 @@ export function useWatchWorkoutBridge(
   const retryDetachedOpsRef = useRef<() => Promise<void>>(() =>
     Promise.resolve()
   );
+  const handleWorkoutStopRef = useRef<
+    (payload: WatchWorkoutStopPayload) => Promise<void>
+  >(() => Promise.resolve());
 
   const clearDetachedRetryTimer = useCallback((): void => {
     if (detachedRetryTimerRef.current != null) {
@@ -474,10 +522,41 @@ export function useWatchWorkoutBridge(
     detachedRetryAttemptRef.current = 0;
   }, []);
 
-  const persistDetachedOps = useCallback(
+  const persistDetachedRevChain = useCallback(
     async (ownerId: string, expectedEpoch: number): Promise<void> => {
       if (!ownerId || !detachedRestoredRef.current) return;
       if (detachedEpochRef.current !== expectedEpoch) return;
+      const entries = [...detachedRevChainRef.current.entries()].slice(-16);
+      try {
+        if (detachedEpochRef.current !== expectedEpoch) return;
+        const key = watchDetachedRevChainKey(ownerId);
+        if (entries.length === 0) {
+          await AsyncStorage.removeItem(key);
+        } else {
+          await AsyncStorage.setItem(key, JSON.stringify(entries));
+        }
+      } catch {
+        // Best-effort cache for revision provenance across restarts.
+      }
+    },
+    []
+  );
+
+  const resolveWatchRevisionChain = useCallback(
+    (sessionId: string, watchExpectedRev: number): number => {
+      const chain = detachedRevChainRef.current.get(sessionId);
+      if (chain && chain.baseRevision === watchExpectedRev) {
+        return chain.currentRevision;
+      }
+      return watchExpectedRev;
+    },
+    []
+  );
+
+  const persistDetachedOps = useCallback(
+    async (ownerId: string, expectedEpoch: number): Promise<boolean> => {
+      if (!ownerId || !detachedRestoredRef.current) return false;
+      if (detachedEpochRef.current !== expectedEpoch) return false;
       const flat: DetachedQueuedOp[] = [];
       for (const ops of pendingDetachedOpsRef.current.values()) {
         for (const op of ops) {
@@ -485,15 +564,17 @@ export function useWatchWorkoutBridge(
         }
       }
       try {
-        if (detachedEpochRef.current !== expectedEpoch) return;
+        if (detachedEpochRef.current !== expectedEpoch) return false;
         const key = watchDetachedWorkoutOpsKey(ownerId);
         if (flat.length === 0) {
           await AsyncStorage.removeItem(key);
         } else {
           await AsyncStorage.setItem(key, JSON.stringify(flat));
         }
+        return true;
       } catch {
-        // In-memory queue still retries on reconnect.
+        // In-memory queue still retries on reconnect; keep native copy unacked.
+        return false;
       }
     },
     []
@@ -565,8 +646,16 @@ export function useWatchWorkoutBridge(
             };
           }
         | { status: 'noop' }
-        | { status: 'cannot_apply' }
+        | { status: 'cannot_apply' },
+      options?: {
+        checkBeforePut?: (
+          serverSession: PresetSessionResponse,
+          attempt: number,
+          firstRevision?: number
+        ) => boolean;
+      }
     ): Promise<DetachedWriteResult> => {
+      let firstRevision: number | undefined;
       for (let attempt = 0; attempt < 2; attempt += 1) {
         if (detachedEpochRef.current !== expectedEpoch) {
           return 'aborted';
@@ -596,6 +685,13 @@ export function useWatchWorkoutBridge(
         if (detachedEpochRef.current !== expectedEpoch) {
           return 'aborted';
         }
+        const fetchedRev =
+          serverSession.revision != null
+            ? Number(serverSession.revision)
+            : undefined;
+        if (attempt === 0) {
+          firstRevision = fetchedRev;
+        }
         const plan = buildPatch(serverSession);
         if (plan.status === 'noop') {
           return 'applied';
@@ -613,17 +709,43 @@ export function useWatchWorkoutBridge(
         if (putResult.status === 'unavailable') {
           return 'retryable';
         }
+        if (
+          options?.checkBeforePut &&
+          !options.checkBeforePut(serverSession, attempt, firstRevision)
+        ) {
+          return 'aborted';
+        }
         try {
-          await updateWorkout(
+          const updated = await updateWorkout(
             sessionId,
             {
               ...plan.patch,
-              ...(serverSession.revision != null
-                ? { revision: Number(serverSession.revision) }
-                : {}),
+              ...(fetchedRev != null ? { revision: fetchedRev } : {}),
             },
             putResult.config
           );
+          if (
+            fetchedRev != null &&
+            detachedEpochRef.current === expectedEpoch
+          ) {
+            const postPutRev =
+              updated?.revision != null
+                ? Number(updated.revision)
+                : fetchedRev + 1;
+            const prevChain = detachedRevChainRef.current.get(sessionId);
+            if (!prevChain) {
+              detachedRevChainRef.current.set(sessionId, {
+                baseRevision: fetchedRev,
+                currentRevision: postPutRev,
+              });
+            } else if (prevChain.currentRevision === fetchedRev) {
+              prevChain.currentRevision = postPutRev;
+            } else {
+              // Another device modified the session between watch-handoff PUTs.
+              detachedRevChainRef.current.delete(sessionId);
+            }
+            void persistDetachedRevChain(expectedOwnerId, expectedEpoch);
+          }
           const entryDate = entryDateOf(serverSession);
           if (entryDate != null) {
             invalidateExerciseCache(queryClient, entryDate);
@@ -646,7 +768,7 @@ export function useWatchWorkoutBridge(
       }
       return 'retryable';
     },
-    [resolvePinnedServerConfig]
+    [persistDetachedRevChain, resolvePinnedServerConfig]
   );
 
   const applyDetachedMutationsToExercises = (
@@ -910,6 +1032,9 @@ export function useWatchWorkoutBridge(
           const confirmDiscardRemoved = async (): Promise<void> => {
             if (detachedEpochRef.current !== expectedEpoch) return;
             discardedSessionsRef.current.add(sessionId);
+            if (detachedRevChainRef.current.delete(sessionId)) {
+              void persistDetachedRevChain(ownerId, expectedEpoch);
+            }
             const hadTelemetry = sessionsRef.current.delete(sessionId);
             if (hadTelemetry && restoredRef.current) {
               await writeWatchTelemetry(
@@ -984,6 +1109,10 @@ export function useWatchWorkoutBridge(
               );
               continue;
             }
+            const effectiveExpectedRev = resolveWatchRevisionChain(
+              sessionId,
+              pinnedExpectedRev
+            );
             let serverSession: PresetSessionResponse;
             try {
               serverSession = await getWorkout(sessionId, pinnedConfig);
@@ -1017,7 +1146,7 @@ export function useWatchWorkoutBridge(
               useActiveWorkoutStore.getState().sessionId === sessionId ||
               serverSession.finished_at != null ||
               serverRev == null ||
-              serverRev !== pinnedExpectedRev
+              serverRev !== effectiveExpectedRev
             ) {
               await removeDetachedOps(
                 sessionId,
@@ -1049,8 +1178,8 @@ export function useWatchWorkoutBridge(
             }
             try {
               const entryDate = entryDateOf(serverSession);
-              await deleteWorkout(sessionId, {
-                expectedRevision: pinnedExpectedRev,
+              await guardedDeleteWorkout(sessionId, {
+                expectedRevision: effectiveExpectedRev,
                 onlyIfUnfinished: true,
                 serverConfig: deleteConfigResult.config,
               });
@@ -1060,8 +1189,26 @@ export function useWatchWorkoutBridge(
               await confirmDiscardRemoved();
               continue;
             } catch (error) {
-              if (error instanceof ApiError && error.statusCode === 404) {
+              if (isSessionNotFoundApiError(error)) {
                 await confirmDiscardRemoved();
+                continue;
+              }
+              if (
+                error instanceof ApiError &&
+                (error.statusCode === 404 || error.statusCode === 405)
+              ) {
+                // Fail closed on older servers that do not expose /guarded-delete
+                // instead of falling back to an unconditional DELETE.
+                addLog(
+                  `Server does not support guarded workout delete for session ${sessionId}; leaving workout in diary for manual confirmation`,
+                  'WARNING'
+                );
+                await removeDetachedOps(
+                  sessionId,
+                  ownerId,
+                  expectedEpoch,
+                  new Set([discardOp.opId])
+                );
                 continue;
               }
               if (error instanceof ApiError && error.statusCode === 409) {
@@ -1069,7 +1216,7 @@ export function useWatchWorkoutBridge(
                 // inspect current state. If confirmed absent, clear all ops; if
                 // finished or revision changed, settle only the discard so
                 // intervening edits are preserved; if inspection fails
-                // transiently, retry with the SAME pinned expectedRevision.
+                // transiently, retry with the SAME effective expectedRevision.
                 try {
                   const latest = await getWorkout(
                     sessionId,
@@ -1083,9 +1230,7 @@ export function useWatchWorkoutBridge(
                   if (
                     latest.finished_at != null ||
                     useActiveWorkoutStore.getState().sessionId === sessionId ||
-                    (pinnedExpectedRev != null &&
-                      latestRev != null &&
-                      latestRev !== pinnedExpectedRev)
+                    (latestRev != null && latestRev !== effectiveExpectedRev)
                   ) {
                     await removeDetachedOps(
                       sessionId,
@@ -1212,26 +1357,95 @@ export function useWatchWorkoutBridge(
           }
 
           if (stopOp) {
-            await flushHeartRateRef.current();
-            if (
-              detachedEpochRef.current !== expectedEpoch ||
-              useActiveWorkoutStore.getState().sessionId === sessionId
-            ) {
+            if (!useActiveWorkoutStore.persist.hasHydrated()) {
+              scheduleDetachedRetry(expectedEpoch);
               return;
+            }
+            const liveAfterHydration = useActiveWorkoutStore.getState();
+            if (liveAfterHydration.sessionId === sessionId) {
+              const stopFinishedAtMs = stopOp.payload.finishedAt
+                ? Date.parse(stopOp.payload.finishedAt)
+                : Number.NaN;
+              const stopRev =
+                stopOp.payload.expectedRevision != null &&
+                Number.isInteger(stopOp.payload.expectedRevision) &&
+                stopOp.payload.expectedRevision > 0
+                  ? resolveWatchRevisionChain(
+                      sessionId,
+                      stopOp.payload.expectedRevision
+                    )
+                  : undefined;
+              const liveRev =
+                liveAfterHydration.session?.revision != null
+                  ? Number(liveAfterHydration.session.revision)
+                  : undefined;
+              const resumedAfterStop =
+                !stopOp.preHydration ||
+                (stopRev != null && liveRev != null && liveRev > stopRev) ||
+                (liveAfterHydration.startedAt != null &&
+                  Number.isFinite(stopFinishedAtMs) &&
+                  liveAfterHydration.startedAt > stopFinishedAtMs + 2_000);
+              await removeDetachedOps(
+                sessionId,
+                ownerId,
+                expectedEpoch,
+                new Set([stopOp.opId])
+              );
+              if (!resumedAfterStop) {
+                // Stop arrived before hydration and matches the restored live
+                // workout rather than a post-stop phone resume: finish it via
+                // the live-store handler so the workout does not stay open.
+                await handleWorkoutStopRef.current(stopOp.payload);
+              }
+              continue;
+            }
+            await flushHeartRateRef.current();
+            if (detachedEpochRef.current !== expectedEpoch) {
+              return;
+            }
+            if (useActiveWorkoutStore.getState().sessionId === sessionId) {
+              await removeDetachedOps(
+                sessionId,
+                ownerId,
+                expectedEpoch,
+                new Set([stopOp.opId])
+              );
+              continue;
             }
           }
 
           const finishedAt =
             stopOp?.payload.finishedAt ?? new Date().toISOString();
           const elapsedSeconds = stopOp?.payload.elapsedSeconds;
+          const stopExpectedRev =
+            stopOp?.payload.expectedRevision != null &&
+            Number.isInteger(stopOp.payload.expectedRevision) &&
+            stopOp.payload.expectedRevision > 0
+              ? resolveWatchRevisionChain(
+                  sessionId,
+                  stopOp.payload.expectedRevision
+                )
+              : undefined;
           let unmatchedToReport = new Set<string>();
+          let abortedByResume = false;
           const result = await patchDetachedServerSession(
             sessionId,
             ownerId,
             expectedEpoch,
             (serverSession) => {
+              const serverRev =
+                serverSession.revision != null
+                  ? Number(serverSession.revision)
+                  : undefined;
               const alreadyFinished = serverSession.finished_at != null;
-              const stampFinish = stopOp != null && !alreadyFinished;
+              const resumedOrEditedElsewhere =
+                stopOp != null &&
+                (useActiveWorkoutStore.getState().sessionId === sessionId ||
+                  (stopExpectedRev != null &&
+                    serverRev != null &&
+                    serverRev !== stopExpectedRev));
+              const stampFinish =
+                stopOp != null && !alreadyFinished && !resumedOrEditedElsewhere;
               const totalTenths =
                 stampFinish && elapsedSeconds != null && elapsedSeconds > 0
                   ? Math.round((elapsedSeconds / 60) * 10)
@@ -1269,10 +1483,48 @@ export function useWatchWorkoutBridge(
                   ...(stampFinish ? { finished_at: finishedAt } : {}),
                 },
               };
-            }
+            },
+            stopOp != null
+              ? {
+                  checkBeforePut: (serverSession, attempt, firstRevision) => {
+                    if (
+                      useActiveWorkoutStore.getState().sessionId === sessionId
+                    ) {
+                      abortedByResume = true;
+                      return false;
+                    }
+                    const curRev =
+                      serverSession.revision != null
+                        ? Number(serverSession.revision)
+                        : undefined;
+                    if (
+                      attempt > 0 &&
+                      firstRevision != null &&
+                      curRev != null &&
+                      curRev !== firstRevision
+                    ) {
+                      // Another device modified or resumed the session during
+                      // a 409 conflict; do not adopt the newer revision to
+                      // stamp finished_at onto a potentially resumed arm.
+                      abortedByResume = true;
+                      return false;
+                    }
+                    return true;
+                  },
+                }
+              : undefined
           );
 
           if (result === 'aborted') {
+            if (abortedByResume && stopOp != null) {
+              await removeDetachedOps(
+                sessionId,
+                ownerId,
+                expectedEpoch,
+                new Set([stopOp.opId])
+              );
+              continue;
+            }
             return;
           }
 
@@ -1315,8 +1567,10 @@ export function useWatchWorkoutBridge(
     [
       enqueueDetachedSessionWork,
       patchDetachedServerSession,
+      persistDetachedRevChain,
       removeDetachedOps,
       resolvePinnedServerConfig,
+      resolveWatchRevisionChain,
       scheduleDetachedRetry,
     ]
   );
@@ -1356,6 +1610,46 @@ export function useWatchWorkoutBridge(
             watchDetachedWorkoutOpsKey(ownerId)
           );
           if (detachedEpochRef.current !== expectedEpoch) return false;
+          const rawRevChain = await AsyncStorage.getItem(
+            watchDetachedRevChainKey(ownerId)
+          ).catch(() => null);
+          if (detachedEpochRef.current !== expectedEpoch) return false;
+          if (rawRevChain) {
+            try {
+              const parsedChain = JSON.parse(rawRevChain) as unknown;
+              if (Array.isArray(parsedChain)) {
+                for (const entry of parsedChain) {
+                  if (
+                    Array.isArray(entry) &&
+                    typeof entry[0] === 'string' &&
+                    entry[1] &&
+                    typeof entry[1] === 'object'
+                  ) {
+                    const base = Number(
+                      (entry[1] as { baseRevision?: unknown }).baseRevision
+                    );
+                    const cur = Number(
+                      (entry[1] as { currentRevision?: unknown })
+                        .currentRevision
+                    );
+                    if (
+                      Number.isInteger(base) &&
+                      base > 0 &&
+                      Number.isInteger(cur) &&
+                      cur > 0
+                    ) {
+                      detachedRevChainRef.current.set(entry[0], {
+                        baseRevision: base,
+                        currentRevision: cur,
+                      });
+                    }
+                  }
+                }
+              }
+            } catch {
+              // Ignore malformed cached revision chain.
+            }
+          }
           if (rawDetached) {
             const parsed = JSON.parse(rawDetached) as unknown;
             if (Array.isArray(parsed)) {
@@ -1373,16 +1667,21 @@ export function useWatchWorkoutBridge(
             }
           }
           const buffered = bufferedDetachedOpsRef.current.splice(0);
-          let mergedBuffered = false;
+          const mergedOps: DetachedQueuedOp[] = [];
           for (const op of buffered) {
             if (op.ownerId === ownerId) {
               mergeDetachedOpIntoMap(op);
-              mergedBuffered = true;
+              mergedOps.push(op);
             }
           }
           detachedRestoredRef.current = true;
-          if (mergedBuffered) {
-            await persistDetachedOps(ownerId, expectedEpoch);
+          if (mergedOps.length > 0) {
+            const persisted = await persistDetachedOps(ownerId, expectedEpoch);
+            if (persisted) {
+              for (const op of mergedOps) {
+                ackNativeDetachedOp(op);
+              }
+            }
           }
           syncPendingRef.current();
           return true;
@@ -1424,7 +1723,10 @@ export function useWatchWorkoutBridge(
         return;
       }
       mergeDetachedOpIntoMap(op);
-      await persistDetachedOps(op.ownerId, epoch);
+      const persisted = await persistDetachedOps(op.ownerId, epoch);
+      if (persisted) {
+        ackNativeDetachedOp(op);
+      }
       syncPendingRef.current();
       await flushDetachedSessionOps(op.sessionId, op.ownerId, epoch);
     },
@@ -2108,12 +2410,14 @@ export function useWatchWorkoutBridge(
       ) {
         const ownerId = await resolveActiveOwnerForDetached(payload.ownerId);
         if (ownerId) {
+          const preHydration = !useActiveWorkoutStore.persist.hasHydrated();
           await enqueueAndFlushDetachedOp({
             kind: 'stop',
             opId: `stop:${payload.sessionId}:${payload.finishedAt ?? ''}`,
             ownerId,
             sessionId: payload.sessionId,
             payload,
+            ...(preHydration ? { preHydration: true } : {}),
           });
         } else {
           addLog(
@@ -2416,6 +2720,7 @@ export function useWatchWorkoutBridge(
     };
     flushHeartRateRef.current = flushHeartRate;
     retryDetachedOpsRef.current = retryDetachedOps;
+    handleWorkoutStopRef.current = handleWorkoutStop;
     onPendingChangeRef.current = onTelemetryPendingChange;
     onWatchFinishedRef.current = onWatchFinishedWorkout;
   });
@@ -2521,6 +2826,7 @@ export function useWatchWorkoutBridge(
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let hydrationTimer: ReturnType<typeof setTimeout> | undefined;
     let stopHydration: (() => void) | undefined;
+    const revChain = detachedRevChainRef.current;
     restoredRef.current = false;
 
     const errorText = (error: unknown): string =>
@@ -2747,6 +3053,7 @@ export function useWatchWorkoutBridge(
       detachedRestoredRef.current = false;
       detachedRestorePromiseRef.current = null;
       bufferedDetachedOpsRef.current = [];
+      revChain.clear();
       handlersRef.current.clearDetachedRetryTimer();
       if (retryTimer) clearTimeout(retryTimer);
       if (hydrationTimer) clearTimeout(hydrationTimer);
@@ -2763,6 +3070,7 @@ export function useWatchWorkoutBridge(
       detachedRestoredRef.current = false;
       detachedRestorePromiseRef.current = null;
       bufferedDetachedOpsRef.current = [];
+      detachedRevChainRef.current.clear();
       handlersRef.current.clearDetachedRetryTimer();
       sessionsRef.current.clear();
       pendingDetachedOpsRef.current.clear();

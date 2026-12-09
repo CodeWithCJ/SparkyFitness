@@ -51,8 +51,10 @@ class SparkyWearListenerService : WearableListenerService() {
     itemsToConsume.sortWith(compareBy<QueuedWatchItem>({ it.ts }, { it.seq }, { it.isTerminal }))
     val appCtx = applicationContext
     for (item in itemsToConsume) {
-      WatchConnectivityHub.handleIncomingJson(appCtx, item.json)
-      Wearable.getDataClient(appCtx).deleteDataItems(item.uri)
+      val accepted = WatchConnectivityHub.handleIncomingJson(appCtx, item.json)
+      if (accepted) {
+        Wearable.getDataClient(appCtx).deleteDataItems(item.uri)
+      }
     }
   }
 }

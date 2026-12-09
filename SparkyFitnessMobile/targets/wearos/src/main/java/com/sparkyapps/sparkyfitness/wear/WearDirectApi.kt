@@ -1044,7 +1044,8 @@ object WearDirectApiClient {
 
   private data class HttpResult(
     val status: Int,
-    val body: String?
+    val body: String?,
+    val bodyWritten: Boolean = false
   ) {
     val isSuccess: Boolean get() = status in 200..299
     val isValidationFailure: Boolean get() = status == 400 || status == 422
@@ -1059,8 +1060,9 @@ object WearDirectApiClient {
     val conn = try {
       (URL("${creds.baseUrl}$endpoint").openConnection() as HttpURLConnection)
     } catch (_: Throwable) {
-      return HttpResult(-1, null)
+      return HttpResult(-1, null, bodyWritten = false)
     }
+    var bodyWritten = false
     return try {
       (conn as? HttpsURLConnection)?.sslSocketFactory = HttpsURLConnection.getDefaultSSLSocketFactory()
       conn.requestMethod = method
@@ -1074,9 +1076,12 @@ object WearDirectApiClient {
       if (bodyJson != null) {
         conn.doOutput = true
         conn.setRequestProperty("Content-Type", "application/json")
-        conn.outputStream.use { os ->
-          os.write(bodyJson.toString().toByteArray(StandardCharsets.UTF_8))
-        }
+        val bodyBytes = bodyJson.toString().toByteArray(StandardCharsets.UTF_8)
+        // Obtain outputStream first so TCP/TLS connect failures leave
+        // bodyWritten = false; only mark bodyWritten = true once bytes are sent.
+        val os = conn.outputStream
+        bodyWritten = true
+        os.use { it.write(bodyBytes) }
       }
       val status = conn.responseCode
       val text = try {
@@ -1085,9 +1090,9 @@ object WearDirectApiClient {
       } catch (_: Throwable) {
         null
       }
-      HttpResult(status, text)
+      HttpResult(status, text, bodyWritten = bodyWritten)
     } catch (_: Throwable) {
-      HttpResult(-1, null)
+      HttpResult(-1, null, bodyWritten = bodyWritten)
     } finally {
       conn.disconnect()
     }
@@ -3266,10 +3271,14 @@ object WearDirectApiClient {
       if (putRes.status == 409 && attempt == 0) {
         continue
       }
-      // If the PUT was dispatched and failed with a lost response or transient
-      // server status, the server may already have committed the write. Signal
+      // If the PUT body was written to the connection before a transport
+      // failure (status < 0 && bodyWritten) or received a transient server
+      // status, the server may already have committed the write. Signal
       // uncertain write so callers retry completions safely with replay=true.
-      val uncertainWrite = putRes.status == 0 || putRes.status >= 500 || putRes.status == 408 || putRes.status == 429
+      val uncertainWrite = (putRes.status < 0 && putRes.bodyWritten) ||
+        putRes.status >= 500 ||
+        putRes.status == 408 ||
+        putRes.status == 429
       return if (uncertainWrite) {
         DirectWriteOutcome.FallbackToPhoneUncertainWrite
       } else {
@@ -3334,6 +3343,10 @@ object WearDirectApiClient {
   ): DirectWriteOutcome {
     val sessionId = payload.optString("sessionId", "").trim()
     if (sessionId.isEmpty()) return DirectWriteOutcome.FallbackToPhone
+    val cachedRevision = lastKnownDirectRevisions[sessionId]
+    if (cachedRevision != null) {
+      payload.put("expectedRevision", cachedRevision)
+    }
     val nowIso = ContextPayloadMapper.formatIso(System.currentTimeMillis())
     val finishedAtIso = payload.optStringOrNull("finishedAt")?.takeIf { it.isNotBlank() } ?: nowIso
     val elapsedSeconds = payload.optIntOrNull("elapsedSeconds")?.takeIf { it > 0 }
@@ -3386,12 +3399,16 @@ object WearDirectApiClient {
     val payloadExpectedRevision = payload.optIntOrNull("expectedRevision")?.takeIf { it > 0 }
     val cachedRevision = lastKnownDirectRevisions[sessionId]
     // Use cachedRevision when the watch-only revision chain is intact (each
-    // preceding watch write started from the previous watch-known revision). If
-    // an intervening edit from another device broke that chain, cachedRevision
-    // was cleared and we preserve payloadExpectedRevision so the foreign edit
+    // preceding watch write started from the previous watch-known revision) and
+    // keep payload.expectedRevision updated to that same verified revision so
+    // any fallback to the phone sees the exact post-write revision. If an
+    // intervening edit from another device broke the chain, cachedRevision was
+    // cleared and we preserve payloadExpectedRevision so the foreign edit
     // triggers a 409 rejection instead of being deleted.
     val expectedRevision = cachedRevision ?: payloadExpectedRevision
-    if (expectedRevision != null && !payload.has("expectedRevision")) {
+    if (cachedRevision != null) {
+      payload.put("expectedRevision", cachedRevision)
+    } else if (expectedRevision != null && !payload.has("expectedRevision")) {
       payload.put("expectedRevision", expectedRevision)
     }
     val encodedId = Uri.encode(sessionId)
@@ -3431,19 +3448,39 @@ object WearDirectApiClient {
       return DirectWriteOutcome.FallbackToPhone
     }
     val guardedRevision = expectedRevision ?: serverRevision
-    val deletePath = if (guardedRevision != null) {
-      "/api/exercise-preset-entries/$encodedId?expected_revision=$guardedRevision&only_if_unfinished=true"
-    } else {
-      "/api/exercise-preset-entries/$encodedId?only_if_unfinished=true"
+    val guardedBody = JSONObject().apply {
+      if (guardedRevision != null) put("expected_revision", guardedRevision)
+      put("only_if_unfinished", true)
     }
-    val res = request(creds, "DELETE", deletePath)
-    if (res.isSuccess || res.status == 404) {
+    // Use the dedicated guarded-delete endpoint so older servers without guard
+    // support fail closed instead of executing an unconditional DELETE.
+    val res = request(creds, "POST", "/api/exercise-preset-entries/$encodedId/guarded-delete", guardedBody)
+    if (res.isSuccess) {
       removeDirectWorkoutRevision(sessionId)
       return DirectWriteOutcome.Applied(
         syncedDomain = "workout",
         entryDate = entryDate,
         workoutSessionId = sessionId
       )
+    }
+    if (res.status == 404) {
+      val notFoundCode = runCatching {
+        res.body?.takeIf { it.isNotBlank() }?.let { JSONObject(it).optString("code", "") }
+      }.getOrNull()
+      removeDirectWorkoutRevision(sessionId)
+      if (notFoundCode == "SESSION_NOT_FOUND") {
+        return DirectWriteOutcome.Applied(
+          syncedDomain = "workout",
+          entryDate = entryDate,
+          workoutSessionId = sessionId
+        )
+      }
+      // Older server without /guarded-delete route: fail closed.
+      return DirectWriteOutcome.Rejected(statusCode = 404)
+    }
+    if (res.status == 405) {
+      removeDirectWorkoutRevision(sessionId)
+      return DirectWriteOutcome.Rejected(statusCode = 405)
     }
     if (res.status == 409) {
       // Server rejected our guarded DELETE because another device modified or

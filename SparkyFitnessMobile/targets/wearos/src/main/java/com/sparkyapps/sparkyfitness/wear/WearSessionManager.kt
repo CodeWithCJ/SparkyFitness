@@ -523,8 +523,9 @@ class WearSessionManager private constructor(private val appContext: Context) :
           continue
         }
         val sessionId = op.payload.optString("sessionId", "").trim()
+        val opType = op.payload.optString("type", "")
         if (
-          op.payload.optString("type", "") == "workoutDiscard" &&
+          (opType == "workoutDiscard" || opType == "workoutStop") &&
           sessionId.isNotEmpty() &&
           !op.payload.has("expectedRevision")
         ) {
@@ -533,14 +534,14 @@ class WearSessionManager private constructor(private val appContext: Context) :
           }
         }
         val opId = clientId.ifEmpty {
-          "${op.payload.optString("type", "")}_${sessionId}_${op.opToken}"
+          "${opType}_${sessionId}_${op.opToken}"
         }
         val callback = DirectWorkoutOpCallback(
           clientId = clientId,
           opToken = op.opToken,
           onResult = op.onResult
         )
-        val queued = enqueuePendingDirectWorkoutOp(
+        val persisted = enqueuePendingDirectWorkoutOp(
           PendingDirectWorkoutOp(
             opId = opId,
             sessionId = sessionId,
@@ -552,31 +553,15 @@ class WearSessionManager private constructor(private val appContext: Context) :
           ),
           callback
         )
-        if (queued) {
+        if (persisted) {
           directWorkoutDrainSignal.trySend(opGen)
         } else {
-          // Atomic file write failed: do not treat as durably queued. Only
-          // fall back to immediate DataItem publication when this session has
-          // NO earlier queued work awaiting retry so a later op (e.g. undo)
-          // can never overtake an earlier queued op (e.g. set completion).
-          val hasEarlierForSession = sessionId.isNotEmpty() &&
-            hasPendingDirectWorkoutOpsForSession(sessionId)
-          val wasAlreadyPinned = sessionId.isNotEmpty() && isPhoneHandoffSession(sessionId)
-          val handedOff = if (
-            !hasEarlierForSession &&
-            checkInStore.currentAccountGeneration() == opGen &&
-            (sessionId.isEmpty() || wasAlreadyPinned || recordPhoneHandoffSession(sessionId))
-          ) {
-            val published = enqueueDataItem(op.queueType, op.queueKey, op.payload, opGen)
-            if (!published && !wasAlreadyPinned && sessionId.isNotEmpty()) {
-              unrecordPhoneHandoffSession(sessionId)
-            }
-            published
-          } else {
-            false
-          }
-          op.onResult?.invoke(handedOff)
-          inFlightTracker.release(clientId, op.opToken)
+          // Local atomic file write failed: the op remains retained in FIFO
+          // order in memory with `directWorkoutQueuePersistDirty = true`, so
+          // no earlier op for this session (e.g. a set completion) can dispatch
+          // ahead of a later undo, and the retry loop will re-attempt atomic
+          // persistence before draining.
+          scheduleDirectWorkoutRetry(opGen)
         }
       }
     }
@@ -1985,11 +1970,6 @@ class WearSessionManager private constructor(private val appContext: Context) :
   private fun hasPendingDirectWorkoutOps(): Boolean =
     synchronized(directWorkoutRetryLock) { pendingDirectWorkoutOps.isNotEmpty() }
 
-  private fun hasPendingDirectWorkoutOpsForSession(sessionId: String): Boolean =
-    synchronized(directWorkoutRetryLock) {
-      pendingDirectWorkoutOps.any { it.sessionId == sessionId }
-    }
-
   private fun hasDirtyDirectWorkoutQueue(): Boolean =
     synchronized(directWorkoutRetryLock) { directWorkoutQueuePersistDirty }
 
@@ -2034,23 +2014,18 @@ class WearSessionManager private constructor(private val appContext: Context) :
         // Attach the duplicate token/callback to the retained entry so every
         // registered in-flight token is settled when the operation finishes.
         pendingDirectOpCallbacks.getOrPut(op.opId) { mutableListOf() }.add(callback)
-        return@synchronized true
+        return@synchronized !directWorkoutQueuePersistDirty
       }
       pendingDirectWorkoutOps.addLast(op)
-      val list = pendingDirectOpCallbacks.getOrPut(op.opId) { mutableListOf() }
-      list.add(callback)
-      if (!persistPendingDirectWorkoutOpsLocked()) {
-        // Roll back both the queue entry and its callback atomically; the
-        // atomic file helper leaves the committed file untouched on failure.
-        pendingDirectWorkoutOps.removeLast()
-        list.removeAt(list.lastIndex)
-        if (list.isEmpty()) {
-          pendingDirectOpCallbacks.remove(op.opId)
-        }
-        false
-      } else {
-        true
+      pendingDirectOpCallbacks.getOrPut(op.opId) { mutableListOf() }.add(callback)
+      val committed = persistPendingDirectWorkoutOpsLocked()
+      if (!committed) {
+        // Keep the entry in FIFO order in memory while marking persistence
+        // dirty: the atomic file helper left the last committed snapshot intact
+        // on disk, and the drainer refuses to dispatch until persistence commits.
+        directWorkoutQueuePersistDirty = true
       }
+      committed
     }
   }
 
@@ -2144,21 +2119,20 @@ class WearSessionManager private constructor(private val appContext: Context) :
 
   private suspend fun drainPendingDirectWorkoutOps(opGen: Long): Boolean {
     return directWorkoutDrainMutex.withLock {
-      val dirtyOk = synchronized(directWorkoutRetryLock) {
-        if (directWorkoutQueuePersistDirty) {
-          persistPendingDirectWorkoutOpsLocked()
-        } else {
-          true
-        }
-      }
-      if (!dirtyOk) {
-        scheduleDirectWorkoutRetry(opGen)
-        return@withLock false
-      }
       val blockedSessions = HashSet<String>()
       var anyCommittedProgress = false
       while (true) {
         if (checkInStore.currentAccountGeneration() != opGen) return@withLock false
+        val dirtyOk = synchronized(directWorkoutRetryLock) {
+          if (directWorkoutQueuePersistDirty) {
+            persistPendingDirectWorkoutOpsLocked()
+          } else {
+            true
+          }
+        }
+        if (!dirtyOk) {
+          break
+        }
         val next = synchronized(directWorkoutRetryLock) {
           pendingDirectWorkoutOps.firstOrNull { candidate ->
             val key = candidate.sessionId.ifEmpty { candidate.opId }
@@ -2260,7 +2234,13 @@ class WearSessionManager private constructor(private val appContext: Context) :
               !payload.optBoolean("replay", false)
             ) {
               payload.put("replay", true)
-              updatePendingDirectWorkoutOpPayload(next.opId, payload.toString())
+            }
+            // Persist any payload updates made by executeOutbound (such as an
+            // advanced watch-only expectedRevision or replay=true) so retries
+            // and phone DataItem handoffs carry the exact verified metadata.
+            val updatedJson = payload.toString()
+            if (updatedJson != next.payloadJson) {
+              updatePendingDirectWorkoutOpPayload(next.opId, updatedJson)
             }
             // Hand off via durable Wear DataItem (never fire-and-forget
             // sendMessage) when watch lacks direct credentials, the session is

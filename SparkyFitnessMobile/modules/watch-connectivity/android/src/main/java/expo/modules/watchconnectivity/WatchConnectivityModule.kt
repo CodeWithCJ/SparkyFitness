@@ -1942,14 +1942,53 @@ internal object WatchConnectivityHub {
     }
   }
 
-  fun handleIncomingJson(context: Context, json: String) {
+  private fun prePersistDurableIncoming(
+    context: Context,
+    payload: Map<String, Any?>,
+    rawJson: String
+  ): Boolean {
+    val type = payload["type"] as? String ?: return true
+    if (type == "watchDirectSynced") {
+      val domain = payload["domain"] as? String ?: ""
+      if (domain == "workout") {
+        return enqueueDirectSyncNoticeJson(context, rawJson)
+      }
+      return true
+    }
+    if (
+      payload["allowDetachedSync"] == true &&
+      (type == "setCompleted" ||
+        type == "setUncompleted" ||
+        type == "workoutStop" ||
+        type == "workoutDiscard" ||
+        type == "workoutEffort")
+    ) {
+      if (
+        (type == "workoutStop" || type == "workoutDiscard") &&
+        payload.containsKey("expectedRevision") &&
+        payload["expectedRevision"] != null &&
+        parseStrictPositiveRevision(payload["expectedRevision"]) == null
+      ) {
+        return true
+      }
+      return enqueueInboundJson(context, rawJson)
+    }
+    return true
+  }
+
+  fun handleIncomingJson(context: Context, json: String): Boolean {
     val payload = try {
       jsonObjectToMap(JSONObject(json))
     } catch (e: Throwable) {
       Log.w(TAG, "Invalid incoming JSON from watch: ${e.message}")
-      return
+      return true
     }
-    routePayload(context.applicationContext, payload, json)
+    val appCtx = context.applicationContext
+    if (!prePersistDurableIncoming(appCtx, payload, json)) {
+      return false
+    }
+    routePayload(appCtx, payload, json)
+    return true
   }
 
   private fun inboundQueueFile(context: Context): File {
@@ -2081,7 +2120,11 @@ internal object WatchConnectivityHub {
     val parent = file.parentFile ?: return false
     val tmp = File(parent, "${file.name}.tmp.${UUID.randomUUID()}")
     return try {
-      tmp.writeText(retained.toString(), Charsets.UTF_8)
+      java.io.FileOutputStream(tmp).use { fos ->
+        fos.write(retained.toString().toByteArray(Charsets.UTF_8))
+        fos.flush()
+        fos.fd.sync()
+      }
       if (tmp.renameTo(file)) {
         true
       } else {
@@ -2264,7 +2307,53 @@ internal object WatchConnectivityHub {
     return if (hasUnsettledStart) emptyList() else pendingEnds
   }
 
-  private fun enqueueInboundJson(context: Context, rawJson: String) {
+  private fun inboundDedupeKey(obj: JSONObject): Triple<String, String, String>? {
+    val type = obj.optString("type", "").trim()
+    if (type.isEmpty()) return null
+    val clientId = obj.optString("clientId", "").trim()
+    val dedupeId = clientId.ifEmpty {
+      when (type) {
+        "workoutStartRequested" -> obj.optString("sessionId", "").trim()
+        "workoutStop" -> {
+          val sid = obj.optString("sessionId", "").trim()
+          if (sid.isNotEmpty()) "stop:$sid:${obj.optString("finishedAt", "").trim()}" else ""
+        }
+        "workoutDiscard" -> {
+          val sid = obj.optString("sessionId", "").trim()
+          val armed = if (obj.has("armedAt") && !obj.isNull("armedAt")) obj.opt("armedAt")?.toString().orEmpty() else ""
+          if (sid.isNotEmpty()) "discard:$sid:$armed" else ""
+        }
+        "workoutEffort" -> {
+          val sid = obj.optString("sessionId", "").trim()
+          val rating = obj.optInt("rating", 0)
+          if (sid.isNotEmpty() && rating > 0) "effort:$sid:$rating" else ""
+        }
+        else -> ""
+      }
+    }
+    val owner = obj.optString("ownerId", "").trim().ifEmpty {
+      obj.optString("serverId", "").trim()
+    }
+    return if (dedupeId.isNotEmpty()) Triple(type, owner, dedupeId) else null
+  }
+
+  private fun isDetachedWorkoutJson(rawJson: String): Boolean {
+    return try {
+      val obj = JSONObject(rawJson)
+      val type = obj.optString("type", "").trim()
+      obj.optBoolean("allowDetachedSync", false) && (
+        type == "setCompleted" ||
+          type == "setUncompleted" ||
+          type == "workoutStop" ||
+          type == "workoutDiscard" ||
+          type == "workoutEffort"
+      )
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun enqueueInboundJson(context: Context, rawJson: String): Boolean {
     synchronized(inboundLock) {
       val file = inboundQueueFile(context)
       val arr = if (file.exists()) {
@@ -2277,16 +2366,7 @@ internal object WatchConnectivityHub {
         JSONArray()
       }
       val incomingKey = try {
-        val obj = JSONObject(rawJson)
-        val type = obj.optString("type", "").trim()
-        val clientId = obj.optString("clientId", "").trim()
-        val dedupeId = clientId.ifEmpty {
-          if (type == "workoutStartRequested") obj.optString("sessionId", "").trim() else ""
-        }
-        val owner = obj.optString("ownerId", "").trim().ifEmpty {
-          obj.optString("serverId", "").trim()
-        }
-        if (type.isNotEmpty() && dedupeId.isNotEmpty()) Triple(type, owner, dedupeId) else null
+        inboundDedupeKey(JSONObject(rawJson))
       } catch (_: Throwable) {
         null
       }
@@ -2295,23 +2375,12 @@ internal object WatchConnectivityHub {
           val existingRaw = arr.optString(i, "")
           if (existingRaw.isEmpty()) continue
           val matches = try {
-            val obj = JSONObject(existingRaw)
-            val existingType = obj.optString("type", "").trim()
-            val existingClientId = obj.optString("clientId", "").trim()
-            val existingDedupeId = existingClientId.ifEmpty {
-              if (existingType == "workoutStartRequested") obj.optString("sessionId", "").trim() else ""
-            }
-            val existingOwner = obj.optString("ownerId", "").trim().ifEmpty {
-              obj.optString("serverId", "").trim()
-            }
-            existingType == incomingKey.first &&
-              existingOwner == incomingKey.second &&
-              existingDedupeId == incomingKey.third
+            inboundDedupeKey(JSONObject(existingRaw)) == incomingKey
           } catch (_: Throwable) {
             false
           }
           if (matches) {
-            return
+            return true
           }
         }
       }
@@ -2321,11 +2390,62 @@ internal object WatchConnectivityHub {
       for (i in start until arr.length()) {
         trimmed.put(arr.getString(i))
       }
-      writeInboundQueueAtomicallyLocked(file, trimmed)
+      return writeInboundQueueAtomicallyLocked(file, trimmed)
     }
   }
 
-  private fun enqueueDirectSyncNoticeJson(context: Context, rawJson: String) {
+  fun ackDetachedWorkoutEvent(
+    context: Context,
+    type: String,
+    ownerId: String,
+    dedupeId: String
+  ) {
+    val cleanType = type.trim()
+    val cleanOwner = ownerId.trim()
+    val cleanDedupe = dedupeId.trim()
+    if (cleanType.isEmpty() || cleanDedupe.isEmpty()) return
+    synchronized(inboundLock) {
+      val file = inboundQueueFile(context)
+      if (!file.exists()) return
+      val retained = JSONArray()
+      var removedAny = false
+      try {
+        val arr = JSONArray(file.readText(Charsets.UTF_8))
+        for (i in 0 until arr.length()) {
+          val raw = arr.optString(i, "")
+          if (raw.isEmpty()) continue
+          val key = try {
+            inboundDedupeKey(JSONObject(raw))
+          } catch (_: Throwable) {
+            null
+          }
+          val matches = key != null &&
+            key.first == cleanType &&
+            (cleanOwner.isEmpty() || key.second.isEmpty() || key.second == cleanOwner) &&
+            key.third == cleanDedupe
+          if (matches) {
+            removedAny = true
+          } else {
+            retained.put(raw)
+          }
+        }
+      } catch (_: Throwable) {
+        return
+      }
+      if (removedAny) {
+        writeInboundQueueAtomicallyLocked(file, retained)
+      }
+    }
+  }
+
+  private fun directSyncNoticeKey(
+    domain: String,
+    ownerId: String,
+    entryDate: String?,
+    sessionId: String?
+  ): String = "${domain.trim()}|${ownerId.trim()}|${entryDate?.trim().orEmpty()}|${sessionId?.trim().orEmpty()}"
+
+  private fun enqueueDirectSyncNoticeJson(context: Context, rawJson: String): Boolean {
     synchronized(inboundLock) {
       val file = directSyncNoticeFile(context)
       val arr = if (file.exists()) {
@@ -2339,11 +2459,12 @@ internal object WatchConnectivityHub {
       }
       val incomingKey = try {
         val obj = JSONObject(rawJson)
-        val domain = obj.optString("domain", "").trim()
-        val owner = obj.optString("ownerId", "").trim()
-        val entryDate = obj.optString("entryDate", "").trim()
-        val sessionId = obj.optString("sessionId", "").trim()
-        "$domain|$owner|$entryDate|$sessionId"
+        directSyncNoticeKey(
+          obj.optString("domain", ""),
+          obj.optString("ownerId", ""),
+          obj.optString("entryDate", ""),
+          obj.optString("sessionId", "")
+        )
       } catch (_: Throwable) {
         null
       }
@@ -2354,7 +2475,12 @@ internal object WatchConnectivityHub {
         if (incomingKey != null) {
           val existingKey = try {
             val obj = JSONObject(existingRaw)
-            "${obj.optString("domain", "").trim()}|${obj.optString("ownerId", "").trim()}|${obj.optString("entryDate", "").trim()}|${obj.optString("sessionId", "").trim()}"
+            directSyncNoticeKey(
+              obj.optString("domain", ""),
+              obj.optString("ownerId", ""),
+              obj.optString("entryDate", ""),
+              obj.optString("sessionId", "")
+            )
           } catch (_: Throwable) {
             null
           }
@@ -2368,7 +2494,81 @@ internal object WatchConnectivityHub {
       for (i in start until next.length()) {
         trimmed.put(next.getString(i))
       }
-      writeInboundQueueAtomicallyLocked(file, trimmed)
+      return writeInboundQueueAtomicallyLocked(file, trimmed)
+    }
+  }
+
+  fun pendingDirectSyncNotices(context: Context): List<Map<String, Any?>> {
+    synchronized(inboundLock) {
+      val file = directSyncNoticeFile(context)
+      if (!file.exists()) return emptyList()
+      val out = mutableListOf<Map<String, Any?>>()
+      try {
+        val arr = JSONArray(file.readText(Charsets.UTF_8))
+        for (i in 0 until arr.length()) {
+          val raw = arr.optString(i, "")
+          if (raw.isEmpty()) continue
+          try {
+            val obj = JSONObject(raw)
+            val domain = obj.optString("domain", "").trim()
+            val ownerId = obj.optString("ownerId", "").trim()
+            val entryDate = obj.optString("entryDate", "").trim().takeIf { it.isNotEmpty() }
+            val clientId = obj.optString("clientId", "").trim().takeIf { it.isNotEmpty() }
+            val sessionId = obj.optString("sessionId", "").trim().takeIf { it.isNotEmpty() }
+            val map = mutableMapOf<String, Any?>(
+              "domain" to domain,
+              "ownerId" to ownerId,
+              "noticeKey" to directSyncNoticeKey(domain, ownerId, entryDate, sessionId)
+            )
+            if (entryDate != null) map["entryDate"] = entryDate
+            if (clientId != null) map["clientId"] = clientId
+            if (sessionId != null) map["sessionId"] = sessionId
+            out.add(map)
+          } catch (_: Throwable) {}
+        }
+      } catch (_: Throwable) {
+        return emptyList()
+      }
+      return out
+    }
+  }
+
+  fun ackDirectSyncNotice(context: Context, noticeKey: String) {
+    val cleanKey = noticeKey.trim()
+    if (cleanKey.isEmpty()) return
+    synchronized(inboundLock) {
+      val file = directSyncNoticeFile(context)
+      if (!file.exists()) return
+      val retained = JSONArray()
+      var removedAny = false
+      try {
+        val arr = JSONArray(file.readText(Charsets.UTF_8))
+        for (i in 0 until arr.length()) {
+          val raw = arr.optString(i, "")
+          if (raw.isEmpty()) continue
+          val existingKey = try {
+            val obj = JSONObject(raw)
+            directSyncNoticeKey(
+              obj.optString("domain", ""),
+              obj.optString("ownerId", ""),
+              obj.optString("entryDate", ""),
+              obj.optString("sessionId", "")
+            )
+          } catch (_: Throwable) {
+            null
+          }
+          if (existingKey == cleanKey) {
+            removedAny = true
+          } else {
+            retained.put(raw)
+          }
+        }
+      } catch (_: Throwable) {
+        return
+      }
+      if (removedAny) {
+        writeInboundQueueAtomicallyLocked(file, retained)
+      }
     }
   }
 
@@ -2378,18 +2578,25 @@ internal object WatchConnectivityHub {
       delay(800L)
       if (activeModule == null) return@launch
       val items = synchronized(inboundLock) {
-        val combined = mutableListOf<String>()
-        for (file in listOf(inboundQueueFile(appCtx), directSyncNoticeFile(appCtx))) {
-          if (!file.exists()) continue
-          try {
-            val arr = JSONArray(file.readText(Charsets.UTF_8))
-            for (i in 0 until arr.length()) {
-              arr.optString(i).takeIf { s -> s.isNotEmpty() }?.let { combined.add(it) }
+        val file = inboundQueueFile(appCtx)
+        if (!file.exists()) return@synchronized emptyList<String>()
+        val dispatchList = mutableListOf<String>()
+        val retainedDetached = JSONArray()
+        try {
+          val arr = JSONArray(file.readText(Charsets.UTF_8))
+          for (i in 0 until arr.length()) {
+            val raw = arr.optString(i, "")
+            if (raw.isEmpty()) continue
+            dispatchList.add(raw)
+            // Keep detached workout ops persisted in pending.json until JS
+            // explicitly acknowledges durable persistence via ackDetachedWorkoutEvent.
+            if (isDetachedWorkoutJson(raw)) {
+              retainedDetached.put(raw)
             }
-          } catch (_: Throwable) {}
-          file.delete()
-        }
-        combined
+          }
+        } catch (_: Throwable) {}
+        writeInboundQueueAtomicallyLocked(file, retainedDetached)
+        dispatchList
       }
       for (raw in items) {
         handleIncomingJson(appCtx, raw)
@@ -5413,7 +5620,20 @@ internal object WatchConnectivityHub {
     (payload["completedAt"] as? String)?.let { event["completedAt"] = it }
     (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }?.let { event["ownerId"] = it }
     if (payload["allowDetachedSync"] == true) event["allowDetachedSync"] = true
+    if (payload["replay"] == true) event["replay"] = true
     return event
+  }
+
+  private fun parseStrictPositiveRevision(rawRev: Any?): Int? = when (rawRev) {
+    is Int -> rawRev.takeIf { it > 0 }
+    is Long -> rawRev.takeIf { it in 1L..Int.MAX_VALUE.toLong() }?.toInt()
+    is Double -> rawRev.takeIf {
+      it.isFinite() && it >= 1.0 && it <= Int.MAX_VALUE.toDouble() && kotlin.math.floor(it) == it
+    }?.toInt()
+    is Float -> rawRev.toDouble().takeIf {
+      it.isFinite() && it >= 1.0 && it <= Int.MAX_VALUE.toDouble() && kotlin.math.floor(it) == it
+    }?.toInt()
+    else -> null
   }
 
   private fun routePayload(context: Context, payload: Map<String, Any?>, rawJson: String? = null) {
@@ -5460,10 +5680,14 @@ internal object WatchConnectivityHub {
         if (fastId != null) event["fastId"] = fastId
         val sessionId = (payload["sessionId"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
         if (sessionId != null) event["sessionId"] = sessionId
+        if (domain == "workout") {
+          event["noticeKey"] = directSyncNoticeKey(domain, ownerId, entryDate, sessionId)
+          if (rawJson != null) {
+            enqueueDirectSyncNoticeJson(context, rawJson)
+          }
+        }
         if (mod != null) {
           mod.emitEvent("onWatchServerSynced", event)
-        } else if (domain == "workout" && rawJson != null) {
-          enqueueDirectSyncNoticeJson(context, rawJson)
         }
       }
       "checkIn" -> {
@@ -6017,13 +6241,21 @@ internal object WatchConnectivityHub {
         }
       }
       "setCompleted" -> {
+        val isDetached = payload["allowDetachedSync"] == true
+        if (isDetached && rawJson != null) {
+          enqueueInboundJson(context, rawJson)
+        }
         if (mod != null) {
           mod.emitEvent("onSetCompleted", buildSetCompletedEvent(payload))
-        } else if (rawJson != null) {
+        } else if (!isDetached && rawJson != null) {
           enqueueInboundJson(context, rawJson)
         }
       }
       "setUncompleted" -> {
+        val isDetached = payload["allowDetachedSync"] == true
+        if (isDetached && rawJson != null) {
+          enqueueInboundJson(context, rawJson)
+        }
         if (mod != null) {
           val event = mutableMapOf<String, Any?>(
             "clientId" to (payload["clientId"] as? String ?: ""),
@@ -6031,9 +6263,9 @@ internal object WatchConnectivityHub {
             "setId" to (payload["setId"] as? String ?: "")
           )
           (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }?.let { event["ownerId"] = it }
-          if (payload["allowDetachedSync"] == true) event["allowDetachedSync"] = true
+          if (isDetached) event["allowDetachedSync"] = true
           mod.emitEvent("onSetUncompleted", event)
-        } else if (rawJson != null) {
+        } else if (!isDetached && rawJson != null) {
           enqueueInboundJson(context, rawJson)
         }
       }
@@ -6092,10 +6324,21 @@ internal object WatchConnectivityHub {
         )
       }
       "workoutStop" -> {
+        val stopAllowDetached = payload["allowDetachedSync"] == true
+        var stopExpectedRev: Int? = null
+        if (payload.containsKey("expectedRevision") && payload["expectedRevision"] != null) {
+          stopExpectedRev = parseStrictPositiveRevision(payload["expectedRevision"])
+          if (stopExpectedRev == null) {
+            Log.w(TAG, "Rejecting workoutStop with invalid expectedRevision: ${payload["expectedRevision"]}")
+            return
+          }
+        }
+        if (stopAllowDetached && rawJson != null) {
+          enqueueInboundJson(context, rawJson)
+        }
         if (mod != null) {
           val stopSessionId = payload["sessionId"] as? String ?: ""
           val stopOwnerId = (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }
-          val stopAllowDetached = payload["allowDetachedSync"] == true
           for (completion in asMapList(payload["completedSets"])) {
             val event = buildSetCompletedEvent(completion, fallbackSessionId = stopSessionId)
             val setId = event["setId"] as? String ?: ""
@@ -6114,8 +6357,9 @@ internal object WatchConnectivityHub {
           if (stopAllowDetached) stopEvent["allowDetachedSync"] = true
           (payload["finishedAt"] as? String)?.takeIf { it.isNotBlank() }?.let { stopEvent["finishedAt"] = it }
           asInt(payload["elapsedSeconds"])?.takeIf { it > 0 }?.let { stopEvent["elapsedSeconds"] = it }
+          if (stopExpectedRev != null) stopEvent["expectedRevision"] = stopExpectedRev
           mod.emitEvent("onWorkoutStop", stopEvent)
-        } else if (rawJson != null) {
+        } else if (!stopAllowDetached && rawJson != null) {
           enqueueInboundJson(context, rawJson)
         }
       }
@@ -6125,29 +6369,22 @@ internal object WatchConnectivityHub {
         )
         asDouble(payload["armedAt"])?.let { event["armedAt"] = it }
         (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }?.let { event["ownerId"] = it }
-        if (payload["allowDetachedSync"] == true) event["allowDetachedSync"] = true
+        val isDetached = payload["allowDetachedSync"] == true
+        if (isDetached) event["allowDetachedSync"] = true
         if (payload.containsKey("expectedRevision") && payload["expectedRevision"] != null) {
-          val rawRev = payload["expectedRevision"]
-          val exactRev: Int? = when (rawRev) {
-            is Int -> rawRev.takeIf { it > 0 }
-            is Long -> rawRev.takeIf { it in 1L..Int.MAX_VALUE.toLong() }?.toInt()
-            is Double -> rawRev.takeIf {
-              it.isFinite() && it >= 1.0 && it <= Int.MAX_VALUE.toDouble() && kotlin.math.floor(it) == it
-            }?.toInt()
-            is Float -> rawRev.toDouble().takeIf {
-              it.isFinite() && it >= 1.0 && it <= Int.MAX_VALUE.toDouble() && kotlin.math.floor(it) == it
-            }?.toInt()
-            else -> null
-          }
+          val exactRev = parseStrictPositiveRevision(payload["expectedRevision"])
           if (exactRev == null) {
-            Log.w(TAG, "Rejecting workoutDiscard with invalid expectedRevision: $rawRev")
+            Log.w(TAG, "Rejecting workoutDiscard with invalid expectedRevision: ${payload["expectedRevision"]}")
             return
           }
           event["expectedRevision"] = exactRev
         }
+        if (isDetached && rawJson != null) {
+          enqueueInboundJson(context, rawJson)
+        }
         if (mod != null) {
           mod.emitEvent("onWorkoutDiscard", event)
-        } else if (rawJson != null) {
+        } else if (!isDetached && rawJson != null) {
           enqueueInboundJson(context, rawJson)
         }
       }
@@ -6181,13 +6418,17 @@ internal object WatchConnectivityHub {
           "rating" to (asInt(payload["rating"]) ?: 0)
         )
         (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }?.let { event["ownerId"] = it }
-        if (payload["allowDetachedSync"] == true) event["allowDetachedSync"] = true
+        val isDetached = payload["allowDetachedSync"] == true
+        if (isDetached) event["allowDetachedSync"] = true
         (payload["exerciseEntryId"] as? String)?.takeIf { it.isNotBlank() }?.let {
           event["exerciseEntryId"] = it
         }
+        if (isDetached && rawJson != null) {
+          enqueueInboundJson(context, rawJson)
+        }
         if (mod != null) {
           mod.emitEvent("onWorkoutEffort", event)
-        } else if (rawJson != null) {
+        } else if (!isDetached && rawJson != null) {
           enqueueInboundJson(context, rawJson)
         }
       }
@@ -7159,6 +7400,21 @@ class WatchConnectivityModule : Module() {
 
     AsyncFunction("takeDroppedHeartRateBatchCount") {
       WatchConnectivityHub.takeDroppedHeartRateBatchCount()
+    }
+
+    AsyncFunction("pendingDirectSyncNotices") {
+      val ctx = appContext.reactContext ?: return@AsyncFunction emptyList<Map<String, Any?>>()
+      WatchConnectivityHub.pendingDirectSyncNotices(ctx)
+    }
+
+    AsyncFunction("ackDirectSyncNotice") { noticeKey: String ->
+      val ctx = appContext.reactContext ?: return@AsyncFunction
+      WatchConnectivityHub.ackDirectSyncNotice(ctx, noticeKey)
+    }
+
+    AsyncFunction("ackDetachedWorkoutEvent") { type: String, ownerId: String, dedupeId: String ->
+      val ctx = appContext.reactContext ?: return@AsyncFunction
+      WatchConnectivityHub.ackDetachedWorkoutEvent(ctx, type, ownerId, dedupeId)
     }
   }
 

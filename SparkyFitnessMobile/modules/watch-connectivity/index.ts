@@ -838,6 +838,8 @@ export interface WatchWorkoutStopPayload {
   allowDetachedSync?: boolean;
   finishedAt?: string;
   elapsedSeconds?: number;
+  /** Last server revision known to the watch before stopping. */
+  expectedRevision?: number;
 }
 
 export interface WatchWorkoutDiscardPayload {
@@ -1262,6 +1264,8 @@ export interface WatchServerSyncedPayload {
   fastStartOutcome?: 'confirmed' | 'terminal' | 'superseded';
   fastId?: string;
   sessionId?: string;
+  /** Native durable notice key acknowledged once cache invalidation runs. */
+  noticeKey?: string;
 }
 
 export type WatchConnectivityEvents = {
@@ -1436,6 +1440,16 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
    */
   pendingHeartRateBatches(): Promise<WatchHeartRateBatchPayload[]>;
   ackHeartRateBatches(clientIds: string[]): Promise<void>;
+  /** Pending Wear OS direct-sync notices awaiting cache invalidation. */
+  pendingDirectSyncNotices?(): Promise<WatchServerSyncedPayload[]>;
+  /** Acknowledges a persisted direct-sync notice once caches are invalidated. */
+  ackDirectSyncNotice?(noticeKey: string): Promise<void>;
+  /** Acknowledges a detached workout event once persisted or applied in JS. */
+  ackDetachedWorkoutEvent?(
+    type: string,
+    ownerId: string,
+    dedupeId: string
+  ): Promise<void>;
   /**
    * Wrist-only runs received before JavaScript was listening. Kept until
    * `ackWatchRuns` says the phone has stored them.
