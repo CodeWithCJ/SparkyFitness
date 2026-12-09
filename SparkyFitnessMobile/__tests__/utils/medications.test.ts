@@ -100,6 +100,26 @@ describe('doseEntryLookup', () => {
     expect(lookup('med-1', 'sched-pm')).toBe(named);
   });
 
+  it('prefers a taken entry over a pending one for a reminder stored without a slot id', () => {
+    const taken = buildEntry({ id: 'taken', schedule_id: null });
+    const prn = buildEntry({
+      id: 'prn',
+      schedule_id: null,
+      status: 'prn_taken',
+    });
+    const snoozed = buildEntry({
+      id: 'snoozed',
+      schedule_id: null,
+      status: 'snoozed',
+    });
+    // Either order: a newer pending entry must not hide the completed one.
+    expect(lookupFor([prn, taken])('med-1', null)).toBe(taken);
+    expect(lookupFor([taken, prn])('med-1', null)).toBe(taken);
+    expect(lookupFor([snoozed, taken])('med-1', null)).toBe(taken);
+    expect(isDoseLogged(lookupFor([snoozed, taken]), 'med-1', null)).toBe(true);
+    expect(isDoseLogged(lookupFor([prn]), 'med-1', null)).toBe(false);
+  });
+
   it('finds a schedule-less entry for a reminder stored without a slot id', () => {
     const entry = buildEntry({ schedule_id: null });
     expect(lookupFor([entry])('med-1', null)).toBe(entry);

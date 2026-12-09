@@ -2732,13 +2732,14 @@ export function useWatchCheckInBridge(enabled: boolean): void {
           toDate: payload.entryDate,
         });
         // The slots matter too: an entry logged without one (the web, the API)
-        // belongs to a single slot, the one nearest the time it was taken.
-        const medications = await queryClient
-          .ensureQueryData({
-            queryKey: medicationsListQueryKey({ activeOnly: true }),
-            queryFn: () => listMedications({ activeOnly: true }),
-          })
-          .catch(() => undefined);
+        // belongs to a single slot, the one nearest the time it was taken. A
+        // failure here goes to the catch below like a failed entry read: without
+        // the slots a tap could duplicate a dose or clear nothing, and the catch
+        // releases the client id so the watch retries.
+        const medications = await queryClient.ensureQueryData({
+          queryKey: medicationsListQueryKey({ activeOnly: true }),
+          queryFn: () => listMedications({ activeOnly: true }),
+        });
         const write = watchMedicationWrite(
           payload,
           entries,

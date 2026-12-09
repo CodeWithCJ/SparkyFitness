@@ -61,13 +61,17 @@ function entryMinutes(
  * one slot and each slot to at most one entry. Returns the entry of each matched slot,
  * keyed by `doseSlotKey`.
  *
- * 1. An entry that names its slot (`schedule_id`) takes it; a taken or skipped entry
- *    outranks a snooze, otherwise the first such entry wins.
+ * Completed entries (taken or skipped) are placed before snoozed ones, so a snooze never
+ * keeps a slot from a dose that completed it (a snoozed GLP-1 dose later logged as an
+ * injection, which names no slot). Within each group:
+ *
+ * 1. An entry that names its slot (`schedule_id`) takes it; the first such entry wins.
  * 2. Entries logged without one (the API, MCP, iOS Shortcuts, GLP-1 injection rows),
- *    taken or skipped before snoozed and then oldest first, each take the open slot of
- *    their medication whose time is nearest the time they were taken in `timezone`;
- *    with no time to compare, the earliest open slot. As-needed (PRN) logs never take a
- *    scheduled slot, and an entry finds no slot once its medication's are all taken.
+ *    oldest first, each take the open slot of their medication whose time is nearest
+ *    the time they were taken in `timezone`; with no time to compare, the earliest open
+ *    slot. An entry finds no slot once its medication's are all taken.
+ *
+ * As-needed (PRN) logs never take a scheduled slot.
  *
  * `entries` must be the entries of the day the `dues` belong to.
  */
@@ -81,48 +85,54 @@ export function assignEntriesToDues<E extends AdherenceEntry>(
     dues.map((d) => doseSlotKey(d.medication.id, d.schedule.id))
   );
 
-  for (const entry of entries) {
-    if (entry.status === 'prn_taken' || !entry.schedule_id) continue;
-    const key = doseSlotKey(entry.medication_id, entry.schedule_id);
-    if (!slotKeys.has(key)) continue;
-    const held = assigned.get(key);
-    // A taken or skipped entry outranks a snooze of the same slot.
-    if (!held || (!isDone(held) && isDone(entry))) assigned.set(key, entry);
-  }
-
-  const unattributed = entries
-    .filter((e) => e.status !== 'prn_taken' && !e.schedule_id)
-    .map((entry, index) => ({
-      entry,
-      index,
-      minutes: entryMinutes(entry.taken_at, timezone),
-    }))
-    // Taken or skipped before snoozed, then oldest first; entries without a time keep
-    // their order after the timed ones.
-    .sort((a, b) => {
-      const tier = Number(isDone(b.entry)) - Number(isDone(a.entry));
-      if (tier !== 0) return tier;
-      if (a.minutes === null && b.minutes === null) return a.index - b.index;
-      if (a.minutes === null) return 1;
-      if (b.minutes === null) return -1;
-      return a.minutes - b.minutes || a.index - b.index;
-    });
-
-  for (const { entry, minutes } of unattributed) {
-    let best: { key: string; distance: number } | null = null;
-    let firstOpen: string | null = null;
-    for (const due of dues) {
-      if (due.medication.id !== entry.medication_id) continue;
-      const key = doseSlotKey(due.medication.id, due.schedule.id);
-      if (assigned.has(key)) continue;
-      firstOpen ??= key;
-      const slot = slotMinutes(due.schedule.time_of_day);
-      if (minutes === null || slot === null) continue;
-      const distance = Math.abs(slot - minutes);
-      if (!best || distance < best.distance) best = { key, distance };
+  const claimNamed = (named: readonly E[]) => {
+    for (const entry of named) {
+      if (!entry.schedule_id) continue;
+      const key = doseSlotKey(entry.medication_id, entry.schedule_id);
+      if (slotKeys.has(key) && !assigned.has(key)) assigned.set(key, entry);
     }
-    const key = best?.key ?? firstOpen;
-    if (key) assigned.set(key, entry);
+  };
+
+  const placeLoose = (loose: readonly E[]) => {
+    const ordered = loose
+      .map((entry, index) => ({
+        entry,
+        index,
+        minutes: entryMinutes(entry.taken_at, timezone),
+      }))
+      // Oldest first; entries without a time keep their order after the timed ones.
+      .sort((a, b) => {
+        if (a.minutes === null && b.minutes === null) return a.index - b.index;
+        if (a.minutes === null) return 1;
+        if (b.minutes === null) return -1;
+        return a.minutes - b.minutes || a.index - b.index;
+      });
+
+    for (const { entry, minutes } of ordered) {
+      let best: { key: string; distance: number } | null = null;
+      let firstOpen: string | null = null;
+      for (const due of dues) {
+        if (due.medication.id !== entry.medication_id) continue;
+        const key = doseSlotKey(due.medication.id, due.schedule.id);
+        if (assigned.has(key)) continue;
+        firstOpen ??= key;
+        const slot = slotMinutes(due.schedule.time_of_day);
+        if (minutes === null || slot === null) continue;
+        const distance = Math.abs(slot - minutes);
+        if (!best || distance < best.distance) best = { key, distance };
+      }
+      const key = best?.key ?? firstOpen;
+      if (key) assigned.set(key, entry);
+    }
+  };
+
+  const placeable = entries.filter((e) => e.status !== 'prn_taken');
+  for (const group of [
+    placeable.filter((e) => isDone(e)),
+    placeable.filter((e) => !isDone(e)),
+  ]) {
+    claimNamed(group);
+    placeLoose(group.filter((e) => !e.schedule_id));
   }
 
   return assigned;

@@ -48,8 +48,13 @@ export function doseEntryLookup(
   const assigned = assignEntriesToDues(dues, dayEntries, timezone);
   return (medicationId, scheduleId) => {
     if (!scheduleId) {
-      return dayEntries.find(
+      // Prefer a taken or skipped entry, as `isDoseLogged` reads only those.
+      const slotless = dayEntries.filter(
         (e) => e.medication_id === medicationId && !e.schedule_id
+      );
+      return (
+        slotless.find((e) => e.status === 'taken' || e.status === 'skipped') ??
+        slotless[0]
       );
     }
     return (

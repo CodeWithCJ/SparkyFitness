@@ -110,6 +110,28 @@ describe('assignEntriesToDues', () => {
     ).toBe(taken);
   });
 
+  it('lets a completed dose with no slot finish a slot a snooze names', () => {
+    // A snoozed GLP-1 dose later taken: the injection row names no slot.
+    const snoozed = entry({ schedule_id: 'pm', status: 'snoozed' });
+    const shot = loose({
+      entry_type: 'injection',
+      taken_at: '2026-10-14T23:10:00Z',
+    });
+    const assigned = assignEntriesToDues(twice, [snoozed, shot], TZ);
+    expect(assigned.get(doseSlotKey('med-1', 'pm'))).toBe(shot);
+    expect(computeChecklistProgress(twice, [snoozed, shot], TZ).completed).toBe(
+      1
+    );
+  });
+
+  it('gives a snooze a slot only when no completed dose wants it', () => {
+    const snoozed = entry({ schedule_id: 'am', status: 'snoozed' });
+    const taken = loose({ taken_at: '2026-10-14T23:00:00Z' });
+    const assigned = assignEntriesToDues(twice, [taken, snoozed], TZ);
+    expect(assigned.get(doseSlotKey('med-1', 'am'))).toBe(snoozed);
+    expect(assigned.get(doseSlotKey('med-1', 'pm'))).toBe(taken);
+  });
+
   it('fills the earliest open slot when the dose has no time', () => {
     const dose = loose({ taken_at: null });
     expect(slotOf(assignEntriesToDues(twice, [dose], TZ), dose)).toBe(

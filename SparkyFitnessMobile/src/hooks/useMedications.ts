@@ -31,7 +31,7 @@ import {
 import { invalidateMedicationEntryCaches } from './invalidateMedicationEntryCaches';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 import { doseEntryLookup, type DueDose } from '../utils/medications';
-import { getDeviceTimezone } from '../utils/dateUtils';
+import { useDeviceTimezone } from './useDeviceClock';
 import { addLog } from '../services/LogService';
 import type {
   CreateMedicationInput,
@@ -239,10 +239,12 @@ export function useLogDose(
   const updateEntryMutation = useUpdateMedicationEntry();
   const deleteEntryMutation = useDeleteMedicationEntry();
 
+  // The timezone decides which slot a dose logged without one fills, so a change
+  // of it (travel, an automatic switch) must recompute the match.
+  const timezone = useDeviceTimezone();
   const lookup = useMemo(
-    () =>
-      doseEntryLookup(medications, entries, selectedDate, getDeviceTimezone()),
-    [medications, entries, selectedDate]
+    () => doseEntryLookup(medications, entries, selectedDate, timezone),
+    [medications, entries, selectedDate, timezone]
   );
   const entryForDue = useCallback(
     (due: DueDose) => lookup(due.medication.id, due.schedule.id),
