@@ -4870,9 +4870,16 @@ describe('activeWorkoutStore', () => {
 
       // Drain earlier persisted writes, then verify persistActiveWorkoutStoreNow reports write failure and succeeds on retry.
       await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
-      const setItemSpy = jest
-        .spyOn(AsyncStorage, 'setItem')
-        .mockRejectedValueOnce(new Error('disk full'));
+      const setItemMock = AsyncStorage.setItem as jest.Mock;
+      const previousSetItem = setItemMock.getMockImplementation();
+      let failOnce = true;
+      setItemMock.mockImplementation(async (key: string, value: string) => {
+        if (key === '@SparkyFitness/active-workout' && failOnce) {
+          failOnce = false;
+          throw new Error('disk full');
+        }
+        return previousSetItem?.(key, value);
+      });
       try {
         useActiveWorkoutStore.setState({ offlineBaseRevision: 9 });
         await expect(
@@ -4880,8 +4887,101 @@ describe('activeWorkoutStore', () => {
         ).resolves.toBe(false);
         await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
       } finally {
-        setItemSpy.mockRestore();
+        if (previousSetItem) {
+          setItemMock.mockImplementation(previousSetItem);
+        }
       }
+    });
+
+    it('assigns a stable runId when hydrating legacy snapshots lacking one and upgrades matching legacy finish markers', async () => {
+      jest.useRealTimers();
+      const session = makeSession();
+      const legacyStartedAt = FIXED_NOW;
+      const legacySnapshot = {
+        sessionId: session.id,
+        session,
+        startedAt: legacyStartedAt,
+        steps: [],
+        completedSetIds: { '101': legacyStartedAt + 45 * 60_000 },
+        activeSetId: '102',
+        rest: {
+          state: 'ready',
+          durationSec: 0,
+          endsAt: null,
+          pausedRemainingMs: null,
+          scheduledNotificationId: null,
+          instanceToken: 0,
+        },
+        hasUnsavedChanges: true,
+        createdByLiveStart: false,
+        offlineBaseRevision: 9,
+        pendingWatchPostStampFinish: {
+          sessionId: session.id,
+          startedAt: legacyStartedAt,
+          finishedAt: '2026-12-09T09:25:00.000Z',
+        },
+      };
+      await AsyncStorage.setItem(
+        '@SparkyFitness/active-workout',
+        JSON.stringify({ state: legacySnapshot, version: 5 })
+      );
+      await useActiveWorkoutStore.persist.rehydrate();
+      const hydrated = useActiveWorkoutStore.getState();
+      expect(typeof hydrated.runId).toBe('string');
+      expect(hydrated.runId!.length).toBeGreaterThan(0);
+      expect(hydrated.pendingWatchPostStampFinish).toEqual({
+        sessionId: session.id,
+        runId: hydrated.runId,
+        startedAt: legacyStartedAt,
+        finishedAt: '2026-12-09T09:25:00.000Z',
+      });
+
+      // Adjusting duration keeps the hydrated runId and matching marker bound.
+      const assignedRunId = hydrated.runId;
+      useActiveWorkoutStore.getState().setWorkoutDurationMinutes(30);
+      expect(useActiveWorkoutStore.getState().runId).toBe(assignedRunId);
+      expect(
+        useActiveWorkoutStore.getState().pendingWatchPostStampFinish?.runId
+      ).toBe(assignedRunId);
+
+      // Legacy snapshot with a mismatched marker still gets a runId but drops the marker.
+      await AsyncStorage.setItem(
+        '@SparkyFitness/active-workout',
+        JSON.stringify({
+          state: {
+            ...legacySnapshot,
+            pendingWatchPostStampFinish: {
+              sessionId: session.id,
+              startedAt: legacyStartedAt + 5_000,
+              finishedAt: '2026-12-09T09:25:00.000Z',
+            },
+          },
+          version: 5,
+        })
+      );
+      await useActiveWorkoutStore.persist.rehydrate();
+      expect(typeof useActiveWorkoutStore.getState().runId).toBe('string');
+      expect(
+        useActiveWorkoutStore.getState().pendingWatchPostStampFinish
+      ).toBeNull();
+    });
+
+    it('issues monotonic temporary set IDs within a run even after deleting an added temp set', () => {
+      const session = makeSession();
+      useActiveWorkoutStore.getState().startWorkout(session);
+      useActiveWorkoutStore.getState().addSetToExercise('ex-uuid-1');
+      const addedIds = useActiveWorkoutStore
+        .getState()
+        .session!.exercises[0]!.sets.map((s) => s.id);
+      expect(addedIds).toEqual([101, 102, -1]);
+
+      useActiveWorkoutStore.getState().deleteSet('-1');
+      useActiveWorkoutStore.getState().addSetToExercise('ex-uuid-1');
+      const replacementIds = useActiveWorkoutStore
+        .getState()
+        .session!.exercises[0]!.sets.map((s) => s.id);
+      expect(replacementIds).toEqual([101, 102, -2]);
+      expect(useActiveWorkoutStore.getState().lastIssuedTempSetId).toBe(-2);
     });
   });
 

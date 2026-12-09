@@ -6708,7 +6708,11 @@ export function useWatchWorkoutBridge(
       // mid-stamp edit before the confirmed stamp revision guard is installed.
       const entryDate = entryDateOf(useActiveWorkoutStore.getState().session);
       type SerializedStampOutcome =
-        | { status: 'completed'; celebration: WorkoutCelebration | null }
+        | {
+            status: 'completed';
+            celebration: WorkoutCelebration | null;
+            persistPromise: Promise<boolean>;
+          }
         | { status: 'deferred_with_edits'; persistPromise: Promise<boolean> }
         | { status: 'stamped_not_live' }
         | { status: 'failed' }
@@ -6978,8 +6982,11 @@ export function useWatchWorkoutBridge(
           const celebration = buildWorkoutCelebration(afterStamp, finishedAtMs);
           watchStoppedSessionsRef.current.add(payload.sessionId);
           useActiveWorkoutStore.getState().clearWorkout();
+          const persistPromise = persistActiveWorkoutStoreNow({
+            retryIfDirty: false,
+          });
           clearWatchSaveConflictState(payload.sessionId);
-          return { status: 'completed', celebration };
+          return { status: 'completed', celebration, persistPromise };
         });
 
       const stampResult = await stampFromWrist();
@@ -7027,6 +7034,14 @@ export function useWatchWorkoutBridge(
       onWatchFinishedRef.current?.(stampResult.celebration, payload.sessionId);
       // The wearer may already have rated it while the save was running.
       await settleEfforts();
+      const persisted = await stampResult.persistPromise;
+      if (!persisted) {
+        addLog(
+          `Watch workout-stop finished session ${payload.sessionId} but durable persistence of workout clear failed; retaining pending stop for local handoff retry`,
+          'WARNING'
+        );
+        return 'retryable_handoff';
+      }
       return 'settled';
     },
     [flushHeartRate, resolveWatchRevisionChain, settleEfforts]

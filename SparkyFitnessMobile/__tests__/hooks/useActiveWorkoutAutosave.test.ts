@@ -1633,7 +1633,8 @@ describe('useActiveWorkoutAutosave', () => {
         revision: 10,
       });
 
-      // Now verify a cleared and restarted run (new runId) rejects a stale in-flight response.
+      // Now verify a cleared and restarted run (new runId) rejects a stale
+      // in-flight response even when both runs are at sessionRevision === 1.
       startAndEdit(85);
       useActiveWorkoutStore.setState({
         session: { ...getStore().session!, revision: 12 },
@@ -1653,14 +1654,18 @@ describe('useActiveWorkoutAutosave', () => {
       act(() => {
         getStore().clearWorkout();
         getStore().startWorkout({ ...makeSession(), revision: 20 });
+        getStore().updateSetField('101', { weight: 99 });
         useActiveWorkoutStore.setState({ offlineBaseRevision: 20 });
       });
+      expect(getStore().sessionRevision).toBe(1);
       await act(async () => {
         resolveStale({ ...makeSession(), revision: 13 });
         await jest.advanceTimersByTimeAsync(0);
       });
       await expect(staleSave).resolves.toBe('saved');
       expect(getStore().offlineBaseRevision).toBe(20);
+      expect(getStore().hasUnsavedChanges).toBe(true);
+      expect(getStore().session!.exercises[0]!.sets[0]!.weight).toBe(99);
     });
 
     it('reuses server-assigned set IDs proved by a recovered timed-out save before retrying while omitting IDs for newer sets', async () => {
@@ -1722,6 +1727,135 @@ describe('useActiveWorkoutAutosave', () => {
       expect(retrySets.map((s) => s.id)).toEqual([101, 102, 301, undefined]);
       expect(retrySets[2]!.reps).toBe(15);
       expect(retrySets[3]!.weight).toBe(75);
+      expect(getStore().session!.exercises[0]!.sets.map((s) => s.id)).toEqual([
+        101, 102, 301, 302,
+      ]);
+    });
+
+    it('does not assign a deleted temp set server ID to a replacement set during recovery', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { reps: 12, weight: 80 });
+      });
+
+      // Timed-out autosave creates set 301 on the server for temp set -1 at rev 9.
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+
+      const serverRev9WithSet301: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 9,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+        })),
+      };
+
+      // User deletes temp set -1 and adds a replacement set (receives monotonic temp id -2).
+      act(() => {
+        getStore().deleteSet('-1');
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-2', { reps: 6, weight: 95 });
+      });
+
+      const serverRev10Replacement: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 10,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -2 ? { ...s, id: 305 } : s)),
+        })),
+      };
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('conflict', 409))
+        .mockResolvedValueOnce(serverRev10Replacement);
+      mockGetWorkout.mockResolvedValueOnce(serverRev9WithSet301);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      const retrySets =
+        mockUpdateWorkout.mock.calls.at(-1)![1].exercises![0]!.sets!;
+      expect(retrySets.map((s) => s.id)).toEqual([101, 102, undefined]);
+      expect(retrySets[2]!.weight).toBe(95);
+      expect(retrySets[2]!.reps).toBe(6);
+    });
+
+    it('retains verified server set IDs for surviving sets after an immediate recovery retry fails', async () => {
+      act(() => {
+        getStore().startWorkout({ ...makeSession(), revision: 8 });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { reps: 12, weight: 80 });
+      });
+
+      // Timed-out autosave creates set 301 on the server at revision 9.
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+
+      const serverRev9WithSet301: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 9,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+        })),
+      };
+
+      // Edit surviving temp set -1 and add a brand-new temp set -2.
+      act(() => {
+        getStore().updateSetField('-1', { reps: 14 });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-2', { reps: 8, weight: 70 });
+      });
+
+      // Recovery verifies rev 9 and advances guard to 9, but the immediate retry fails without committing.
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('conflict', 409))
+        .mockRejectedValueOnce(new TypeError('Network request failed'));
+      mockGetWorkout.mockResolvedValueOnce(serverRev9WithSet301);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(getStore().offlineBaseRevision).toBe(9);
+
+      // Next autosave goes straight to PUT at rev 9 (no 409 recovery) and must still reuse set ID 301 for -1.
+      const serverRev10Saved: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 10,
+        exercises: getStore().session!.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) =>
+            s.id === -1
+              ? { ...s, id: 301 }
+              : s.id === -2
+                ? { ...s, id: 302 }
+                : s
+          ),
+        })),
+      };
+      mockUpdateWorkout.mockResolvedValueOnce(serverRev10Saved);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      const finalPayload = mockUpdateWorkout.mock.calls.at(-1)![1];
+      expect(finalPayload.revision).toBe(9);
+      expect(finalPayload.exercises![0]!.sets!.map((s) => s.id)).toEqual([
+        101,
+        102,
+        301,
+        undefined,
+      ]);
       expect(getStore().session!.exercises[0]!.sets.map((s) => s.id)).toEqual([
         101, 102, 301, 302,
       ]);

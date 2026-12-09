@@ -289,9 +289,16 @@ export function hasMatchingPendingPostStampFinish(
   ) {
     return false;
   }
-  return pending.runId != null && state.runId != null
-    ? pending.runId === state.runId
-    : (pending.startedAt ?? null) === (state.startedAt ?? null);
+  if (pending.runId != null || state.runId != null) {
+    if (pending.runId != null && state.runId != null) {
+      return pending.runId === state.runId;
+    }
+    // Only a legacy marker without `runId` may fall back to `startedAt`.
+    if (pending.runId != null) {
+      return false;
+    }
+  }
+  return (pending.startedAt ?? null) === (state.startedAt ?? null);
 }
 
 export interface ActiveWorkoutState {
@@ -410,6 +417,12 @@ export interface ActiveWorkoutState {
    * stable across an autosave.
    */
   setRenderKeys: Record<string, string>;
+  /**
+   * Lowest negative temporary set ID issued during the current live run (0 when
+   * none has been issued yet). Persisted and monotonic so deleting a temp set
+   * and adding a replacement never reuses the deleted set's temporary ID.
+   */
+  lastIssuedTempSetId: number;
   /**
    * Epoch ms a timed/hold set's stopwatch was started, by set id. Persisted so
    * a running stopwatch survives the row unmounting, a collapsed card, and a
@@ -824,6 +837,7 @@ const initialData: Pick<
   | 'prSetIds'
   | 'resumedDurationMinutes'
   | 'setRenderKeys'
+  | 'lastIssuedTempSetId'
   | 'setTimerStartedAt'
   | 'setStartedAt'
   | 'setStartSupported'
@@ -870,6 +884,7 @@ const initialData: Pick<
   prSetIds: {},
   resumedDurationMinutes: {},
   setRenderKeys: {},
+  lastIssuedTempSetId: 0,
   setTimerStartedAt: {},
   setStartedAt: {},
   setStartSupported: false,
@@ -1112,9 +1127,13 @@ export function graftServerSessionIds(
  */
 function nextTempSetId(
   session: PresetSessionResponse,
-  setRenderKeys: Record<string, string>
+  setRenderKeys: Record<string, string>,
+  lastIssuedTempSetId = 0
 ): number {
-  let min = 0;
+  let min =
+    Number.isInteger(lastIssuedTempSetId) && lastIssuedTempSetId < 0
+      ? lastIssuedTempSetId
+      : 0;
   for (const exercise of session.exercises) {
     for (const set of exercise.sets) {
       if (set.id < min) min = set.id;
@@ -1798,6 +1817,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           prSetIds: seedPrFromSession(session),
           // A fresh start has no id churn yet — every set keys by its own id.
           setRenderKeys: {},
+          lastIssuedTempSetId: 0,
           setTimerStartedAt: {},
           setStartedAt: seedSetStartsFromSession(session),
           setStartSupported: sessionStoresSetStart(session),
@@ -1879,6 +1899,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           prSetIds: seedPrFromSession(session),
           // A fresh start has no id churn yet — every set keys by its own id.
           setRenderKeys: {},
+          lastIssuedTempSetId: 0,
           setTimerStartedAt: {},
           setStartedAt: seedSetStartsFromSession(session),
           setStartSupported: sessionStoresSetStart(session),
@@ -1927,6 +1948,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           exercises: session.exercises,
         };
 
+        let lastIssuedTempSetId = state.lastIssuedTempSetId;
         const updatedExercises = session.exercises.map((exercise) => {
           const roundSetsCount = Math.max(
             1,
@@ -1942,7 +1964,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
 
           const newSets: ExerciseEntrySetResponse[] = sources.map(
             (set, idx) => {
-              const tempId = nextTempSetId(runningSession, renderKeys);
+              const tempId = nextTempSetId(
+                runningSession,
+                renderKeys,
+                lastIssuedTempSetId
+              );
+              lastIssuedTempSetId = tempId;
               // Update runningSession so nextTempSetId advances
               runningSession = {
                 ...runningSession,
@@ -1987,6 +2014,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         set({
           ...sessionEditState,
           intervalRoundsCompleted: nextRounds,
+          lastIssuedTempSetId,
         });
       },
 
@@ -2635,7 +2663,11 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const exercise = session.exercises.find((e) => e.id === entryId);
         if (!exercise) return;
 
-        const tempId = nextTempSetId(session, state.setRenderKeys);
+        const tempId = nextTempSetId(
+          session,
+          state.setRenderKeys,
+          state.lastIssuedTempSetId
+        );
         const lastSet = exercise.sets[exercise.sets.length - 1];
         // Clone the last set's structure (rest/type) but not its
         // weight/reps — a new set starts empty and shows the row above's
@@ -2673,7 +2705,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             e.id === entryId ? { ...e, sets: [...e.sets, newSet] } : e
           ),
         };
-        set(buildSessionEditState(state, next));
+        set({
+          ...buildSessionEditState(state, next),
+          lastIssuedTempSetId: tempId,
+        });
       },
 
       addDropSetsToExercise: (entryId, baseWeightKg, unit) => {
@@ -2688,7 +2723,11 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
 
         // Mint ids against the whole session so they can't collide with
         // unsaved temp sets in other exercises; count down from there.
-        let tempId = nextTempSetId(session, state.setRenderKeys);
+        let tempId = nextTempSetId(
+          session,
+          state.setRenderKeys,
+          state.lastIssuedTempSetId
+        );
         const lastSet = exercise.sets[exercise.sets.length - 1];
         const newSets = [...exercise.sets];
         for (const dropWeight of dropWeights) {
@@ -2716,7 +2755,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             e.id === entryId ? { ...e, sets: newSets } : e
           ),
         };
-        set(buildSessionEditState(state, next));
+        set({
+          ...buildSessionEditState(state, next),
+          lastIssuedTempSetId: tempId + 1,
+        });
       },
 
       addWarmupSetsToExercise: (entryId, workingWeightKg, unit, options) => {
@@ -2742,7 +2784,11 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           (s) => !isWarmupSetType(s.set_type)
         );
 
-        let tempId = nextTempSetId(session, state.setRenderKeys);
+        let tempId = nextTempSetId(
+          session,
+          state.setRenderKeys,
+          state.lastIssuedTempSetId
+        );
         const warmupSets: ExerciseEntrySetResponse[] = warmups.map((w) => {
           const created: ExerciseEntrySetResponse = {
             id: tempId,
@@ -2789,7 +2835,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           edited.activeSetId = String(warmupSets[0].id);
           edited.rest = READY_REST;
         }
-        set(edited);
+        set({
+          ...edited,
+          lastIssuedTempSetId: tempId + 1,
+        });
       },
 
       deleteSet: (setId) => {
@@ -2948,7 +2997,11 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           activity_details: [],
           sets: [
             makeDefaultSet(
-              nextTempSetId(session, state.setRenderKeys),
+              nextTempSetId(
+                session,
+                state.setRenderKeys,
+                state.lastIssuedTempSetId
+              ),
               1,
               resolveSnapshotModality(snapshot)
             ),
@@ -2959,7 +3012,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           ...session,
           exercises: [...session.exercises, entry],
         };
-        set(buildSessionEditState(state, next));
+        set({
+          ...buildSessionEditState(state, next),
+          lastIssuedTempSetId: entry.sets[0]!.id,
+        });
       },
 
       removeExercise: (entryId) => {
@@ -3012,6 +3068,13 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const preservedIds = new Set(
           preserveSets ? replaced.sets.map((s) => String(s.id)) : []
         );
+        const replacementTempId = preserveSets
+          ? null
+          : nextTempSetId(
+              session,
+              state.setRenderKeys,
+              state.lastIssuedTempSetId
+            );
         const sets: ExerciseEntrySetResponse[] = preserveSets
           ? replaced.sets.map((s) => ({
               ...s,
@@ -3021,13 +3084,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
               completed_at: null,
               is_pr: false,
             }))
-          : [
-              makeDefaultSet(
-                nextTempSetId(session, state.setRenderKeys),
-                1,
-                newModality
-              ),
-            ];
+          : [makeDefaultSet(replacementTempId!, 1, newModality)];
         const next: PresetSessionResponse = {
           ...session,
           exercises: session.exercises.map((e) =>
@@ -3085,6 +3142,9 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           exerciseConfigs,
           declinedAdaptive,
           setTimerStartedAt,
+          ...(replacementTempId != null
+            ? { lastIssuedTempSetId: replacementTempId }
+            : {}),
         });
       },
 
@@ -3471,6 +3531,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         createAttempted: state.createAttempted,
         offlineBaseRevision: state.offlineBaseRevision,
         pendingWatchPostStampFinish: state.pendingWatchPostStampFinish,
+        lastIssuedTempSetId: state.lastIssuedTempSetId,
         // Baseline and stamps survive a cold-start resume.
         prBaseline: state.prBaseline,
         prSetIds: state.prSetIds,
@@ -3534,11 +3595,37 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         ) {
           merged.rest = { ...READY_REST };
         }
-        if (
+        const markerMatched =
           merged.pendingWatchPostStampFinish != null &&
-          !hasMatchingPendingPostStampFinish(merged)
-        ) {
-          merged.pendingWatchPostStampFinish = null;
+          hasMatchingPendingPostStampFinish(merged);
+        if (merged.sessionId != null && !merged.runId) {
+          merged.runId = nextWorkoutRunId(merged.startedAt ?? Date.now());
+        }
+        if (merged.pendingWatchPostStampFinish != null) {
+          if (!markerMatched) {
+            merged.pendingWatchPostStampFinish = null;
+          } else if (
+            merged.runId != null &&
+            merged.pendingWatchPostStampFinish.runId == null
+          ) {
+            merged.pendingWatchPostStampFinish = {
+              ...merged.pendingWatchPostStampFinish,
+              runId: merged.runId,
+            };
+          }
+        }
+        if (merged.session != null) {
+          let minTemp =
+            Number.isInteger(merged.lastIssuedTempSetId) &&
+            merged.lastIssuedTempSetId < 0
+              ? merged.lastIssuedTempSetId
+              : 0;
+          for (const ex of merged.session.exercises) {
+            for (const s of ex.sets) {
+              if (s.id < minTemp) minTemp = s.id;
+            }
+          }
+          merged.lastIssuedTempSetId = minTemp;
         }
         return merged;
       },
