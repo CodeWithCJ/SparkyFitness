@@ -588,6 +588,13 @@ object WatchTelemetryPayloadBuilder {
  * (or hand off to the phone bridge on fallback) without partial-window overwrites.
  */
 class WatchExerciseTelemetryAccumulator {
+  data class UnresolvedWatchExerciseTelemetry(
+    val localExerciseEntryId: String,
+    val samples: List<HeartRateSample>,
+    val activeEnergyKcal: Double?,
+    val durationMinutes: Double?
+  )
+
   private class EntryBucket {
     val samples = ArrayList<HeartRateSample>()
     val seenTimestamps = HashSet<String>()
@@ -606,6 +613,7 @@ class WatchExerciseTelemetryAccumulator {
   private var activeExerciseEntryId: String? = null
   private var lastObservedMs: Long = 0L
   private var wasPaused: Boolean = false
+  private var appliedPauseCutoffMs: Long? = null
   private val buckets = LinkedHashMap<String, EntryBucket>()
   private val idAliases = HashMap<String, String>()
   private val creditedIntervals = ArrayList<CreditedInterval>()
@@ -622,6 +630,7 @@ class WatchExerciseTelemetryAccumulator {
     this.activeExerciseEntryId = normalizeEntryKey(activeExerciseEntryId)
     this.lastObservedMs = startedAtMs.coerceAtLeast(0L)
     this.wasPaused = isPaused
+    this.appliedPauseCutoffMs = null
     buckets.clear()
   }
 
@@ -636,6 +645,7 @@ class WatchExerciseTelemetryAccumulator {
     if (!wasPaused) {
       if (isPaused && pausedAtMs != null && pausedAtMs < lastObservedMs) {
         trimCreditedAfterLocked(pausedAtMs)
+        appliedPauseCutoffMs = pausedAtMs
       } else if (prevId != null && lastObservedMs > 0L) {
         val activeEndMs = if (isPaused) {
           (pausedAtMs ?: lastObservedMs).coerceAtMost(nowMs)
@@ -645,7 +655,23 @@ class WatchExerciseTelemetryAccumulator {
         if (activeEndMs > lastObservedMs) {
           creditIntervalLocked(prevId, lastObservedMs, activeEndMs)
         }
+        if (isPaused) {
+          appliedPauseCutoffMs = pausedAtMs?.coerceAtMost(nowMs)
+        }
+      } else if (isPaused) {
+        appliedPauseCutoffMs = pausedAtMs?.coerceAtMost(nowMs)
       }
+    } else if (
+      isPaused &&
+      pausedAtMs != null &&
+      pausedAtMs < lastObservedMs &&
+      (appliedPauseCutoffMs == null || pausedAtMs < appliedPauseCutoffMs!!)
+    ) {
+      trimCreditedAfterLocked(pausedAtMs)
+      appliedPauseCutoffMs = pausedAtMs
+    }
+    if (!isPaused) {
+      appliedPauseCutoffMs = null
     }
     activeExerciseEntryId = resolveEntryKeyLocked(exerciseEntryId)
     lastObservedMs = max(lastObservedMs, nowMs)
@@ -711,24 +737,59 @@ class WatchExerciseTelemetryAccumulator {
     target.activeDurationMs += oldBucket.activeDurationMs
   }
 
-  fun buildSummaries(nowMs: Long, isPaused: Boolean = false): List<HeartRateBatch> =
+  fun buildSummaries(
+    nowMs: Long,
+    isPaused: Boolean = false,
+    pausedAtMs: Long? = null
+  ): List<HeartRateBatch> =
+    buildSummariesWithUnresolved(
+      nowMs = nowMs,
+      isPaused = isPaused,
+      pausedAtMs = pausedAtMs
+    ).first
+
+  fun buildSummariesWithUnresolved(
+    nowMs: Long,
+    isPaused: Boolean = false,
+    pausedAtMs: Long? = null
+  ): Pair<List<HeartRateBatch>, List<UnresolvedWatchExerciseTelemetry>> =
     synchronized(lock) {
-      val sid = sessionId ?: return@synchronized emptyList()
-      // Settle the final active interval when the accumulator had not yet observed a pause
-      // (finishWorkout passes pausedAtMs as nowMs when finishing while paused).
+      val sid = sessionId ?: return@synchronized (emptyList<HeartRateBatch>() to emptyList())
+      val effectiveEndMs = if (isPaused && pausedAtMs != null) {
+        min(nowMs, pausedAtMs)
+      } else {
+        nowMs
+      }
+      // Settle the final active interval when the accumulator had not yet observed a pause,
+      // or trim further if an earlier pause cutoff arrives while already paused.
       if (!wasPaused) {
-        if (isPaused && lastObservedMs > 0L && nowMs < lastObservedMs) {
-          trimCreditedAfterLocked(nowMs)
-        } else if (activeExerciseEntryId != null && lastObservedMs > 0L && nowMs > lastObservedMs) {
-          creditIntervalLocked(activeExerciseEntryId!!, lastObservedMs, nowMs)
+        if (isPaused && lastObservedMs > 0L && effectiveEndMs < lastObservedMs) {
+          trimCreditedAfterLocked(effectiveEndMs)
+          appliedPauseCutoffMs = effectiveEndMs
+        } else if (activeExerciseEntryId != null && lastObservedMs > 0L && effectiveEndMs > lastObservedMs) {
+          creditIntervalLocked(activeExerciseEntryId!!, lastObservedMs, effectiveEndMs)
+          if (isPaused && pausedAtMs != null) {
+            appliedPauseCutoffMs = effectiveEndMs
+          }
         }
+      } else if (
+        isPaused &&
+        pausedAtMs != null &&
+        effectiveEndMs < lastObservedMs &&
+        (appliedPauseCutoffMs == null || effectiveEndMs < appliedPauseCutoffMs!!)
+      ) {
+        trimCreditedAfterLocked(effectiveEndMs)
+        appliedPauseCutoffMs = effectiveEndMs
+      }
+      if (!isPaused) {
+        appliedPauseCutoffMs = null
       }
       lastObservedMs = max(lastObservedMs, nowMs)
       wasPaused = isPaused
 
-      val out = ArrayList<HeartRateBatch>()
+      val resolved = ArrayList<HeartRateBatch>()
+      val unresolved = ArrayList<UnresolvedWatchExerciseTelemetry>()
       for ((entryId, bucket) in buckets) {
-        if (!WatchTelemetryPayloadBuilder.isValidUuid(entryId)) continue
         val durationMin = if (bucket.activeDurationMs >= 1000L) {
           round((bucket.activeDurationMs / 60_000.0) * 100.0) / 100.0
         } else {
@@ -741,19 +802,30 @@ class WatchExerciseTelemetryAccumulator {
         if (samplesCopy.size < WatchTelemetryPayloadBuilder.MIN_HR_SAMPLES && kcal == null && durationMin == null) {
           continue
         }
-        out.add(
-          HeartRateBatch(
-            clientId = UUID.randomUUID().toString(),
-            sessionId = sid,
-            exerciseEntryId = entryId,
-            samples = samplesCopy,
-            activeEnergyKcal = kcal,
-            durationMinutes = durationMin,
-            allowDetachedSync = true
+        if (WatchTelemetryPayloadBuilder.isValidUuid(entryId)) {
+          resolved.add(
+            HeartRateBatch(
+              clientId = UUID.randomUUID().toString(),
+              sessionId = sid,
+              exerciseEntryId = entryId,
+              samples = samplesCopy,
+              activeEnergyKcal = kcal,
+              durationMinutes = durationMin,
+              allowDetachedSync = true
+            )
           )
-        )
+        } else if (entryId.startsWith("watch_ex_")) {
+          unresolved.add(
+            UnresolvedWatchExerciseTelemetry(
+              localExerciseEntryId = entryId,
+              samples = samplesCopy,
+              activeEnergyKcal = kcal,
+              durationMinutes = durationMin
+            )
+          )
+        }
       }
-      out
+      resolved to unresolved
     }
 
   fun clear() = synchronized(lock) {
@@ -761,6 +833,7 @@ class WatchExerciseTelemetryAccumulator {
     activeExerciseEntryId = null
     lastObservedMs = 0L
     wasPaused = false
+    appliedPauseCutoffMs = null
     buckets.clear()
     idAliases.clear()
     creditedIntervals.clear()
@@ -841,4 +914,203 @@ internal fun matchReconciledWatchExercises(
   }
 
   return matches
+}
+
+/**
+ * Computes `(localWatchId -> serverUuid)` matches ONLY for temporary `watch_ex_*` exercises
+ * that were present in [prevExercises] and are NO LONGER present in [nextExercises], matching
+ * them against newly introduced server UUIDs in [nextExercises].
+ */
+internal fun reconcileRemovedWatchExercises(
+  prevExercises: List<PlannedExercise>,
+  nextExercises: List<PlannedExercise>
+): List<Pair<String, String>> {
+  val nextIds = nextExercises.map { it.exerciseEntryId }.toSet()
+  val prevLocal = prevExercises
+    .filter { ex ->
+      ex.exerciseEntryId.startsWith("watch_ex_") &&
+        !nextIds.contains(ex.exerciseEntryId)
+    }
+    .map { it.exerciseEntryId to it.name }
+  if (prevLocal.isEmpty()) return emptyList()
+  val prevIds = prevExercises.map { it.exerciseEntryId }.toSet()
+  val newlyAddedServer = nextExercises
+    .filter { ex ->
+      !prevIds.contains(ex.exerciseEntryId) &&
+        WatchTelemetryPayloadBuilder.isValidUuid(ex.exerciseEntryId)
+    }
+    .map { it.exerciseEntryId to it.name }
+  if (newlyAddedServer.isEmpty()) return emptyList()
+  return matchReconciledWatchExercises(prevLocal, newlyAddedServer)
+}
+
+/**
+ * Retains unresolved `watch_ex_*` telemetry buckets captured during a finished direct-started
+ * watch workout until a subsequent plan update for the same `sessionId` provides their
+ * server-assigned exercise UUIDs.
+ */
+internal class DeferredWatchTelemetryStore(
+  private val maxSessions: Int = 5
+) {
+  private data class Entry(
+    val sessionId: String,
+    var knownServerIds: Set<String>,
+    val pending: LinkedHashMap<String, Pair<String, WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry>>
+  )
+
+  private val bySession = LinkedHashMap<String, Entry>()
+
+  fun retain(
+    sessionId: String,
+    planExercises: List<PlannedExercise>,
+    unresolved: List<WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry>
+  ) {
+    if (unresolved.isEmpty()) {
+      bySession.remove(sessionId)
+      return
+    }
+    val namesById = planExercises.associate { it.exerciseEntryId to it.name }
+    val knownServerIds = planExercises
+      .map { it.exerciseEntryId }
+      .filter { WatchTelemetryPayloadBuilder.isValidUuid(it) }
+      .toSet()
+    val pendingMap = LinkedHashMap<String, Pair<String, WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry>>()
+    for (item in unresolved) {
+      pendingMap[item.localExerciseEntryId] = (namesById[item.localExerciseEntryId] ?: "") to item
+    }
+    bySession.remove(sessionId)
+    bySession[sessionId] = Entry(
+      sessionId = sessionId,
+      knownServerIds = knownServerIds,
+      pending = pendingMap
+    )
+    while (bySession.size > maxSessions) {
+      val oldest = bySession.keys.firstOrNull() ?: break
+      bySession.remove(oldest)
+    }
+  }
+
+  fun resolveFromPlanUpdate(
+    sessionId: String,
+    nextExercises: List<PlannedExercise>
+  ): List<HeartRateBatch> {
+    val entry = bySession[sessionId] ?: return emptyList()
+    val nextIds = nextExercises.map { it.exerciseEntryId }.toSet()
+    val removedLocal = entry.pending
+      .filterKeys { localId -> !nextIds.contains(localId) }
+      .map { (localId, pair) -> localId to pair.first }
+    if (removedLocal.isEmpty()) return emptyList()
+    val newlyAddedServer = nextExercises
+      .filter { ex ->
+        !entry.knownServerIds.contains(ex.exerciseEntryId) &&
+          WatchTelemetryPayloadBuilder.isValidUuid(ex.exerciseEntryId)
+      }
+      .map { it.exerciseEntryId to it.name }
+    if (newlyAddedServer.isEmpty()) return emptyList()
+    val matches = matchReconciledWatchExercises(removedLocal, newlyAddedServer)
+    if (matches.isEmpty()) return emptyList()
+    val batches = ArrayList<HeartRateBatch>(matches.size)
+    val matchedServerIds = HashSet<String>(matches.size)
+    for ((localId, serverId) in matches) {
+      val item = entry.pending.remove(localId)?.second ?: continue
+      matchedServerIds.add(serverId)
+      batches.add(
+        HeartRateBatch(
+          clientId = UUID.randomUUID().toString(),
+          sessionId = entry.sessionId,
+          exerciseEntryId = serverId,
+          samples = item.samples,
+          activeEnergyKcal = item.activeEnergyKcal,
+          durationMinutes = item.durationMinutes,
+          allowDetachedSync = true
+        )
+      )
+    }
+    if (entry.pending.isEmpty()) {
+      bySession.remove(sessionId)
+    } else if (matchedServerIds.isNotEmpty()) {
+      entry.knownServerIds = entry.knownServerIds + matchedServerIds
+    }
+    return batches
+  }
+
+  fun hasPending(sessionId: String): Boolean = bySession[sessionId]?.pending?.isNotEmpty() == true
+
+  fun removeSession(sessionId: String) {
+    bySession.remove(sessionId)
+  }
+
+  fun clear() {
+    bySession.clear()
+  }
+}
+
+/**
+ * Tracks active elapsed time for HR-derived calorie accrual so ticks, pauses, resumes,
+ * mid-interval exercise transitions, flushes, and stops credit only actual active elapsed
+ * seconds to the exercise active during that interval.
+ */
+internal class ActiveCalorieAccrualTracker {
+  var lastAccrualMs: Long = 0L
+    private set
+  var lastExerciseEntryId: String? = null
+    private set
+
+  fun reset(nowMs: Long = 0L, isPaused: Boolean = false, exerciseEntryId: String? = null) {
+    lastAccrualMs = if (!isPaused && nowMs > 0L) nowMs else 0L
+    lastExerciseEntryId = exerciseEntryId
+  }
+
+  fun onResume(nowMs: Long, currentExerciseEntryId: String?) {
+    lastAccrualMs = nowMs
+    lastExerciseEntryId = currentExerciseEntryId
+  }
+
+  fun onPause(
+    nowMs: Long,
+    hrBpm: Double?,
+    currentExerciseEntryId: String?
+  ): Pair<String?, Double> {
+    val settled = settle(
+      nowMs = nowMs,
+      hrBpm = hrBpm,
+      isPaused = false,
+      currentExerciseEntryId = currentExerciseEntryId
+    )
+    lastAccrualMs = 0L
+    lastExerciseEntryId = currentExerciseEntryId
+    return settled
+  }
+
+  fun settle(
+    nowMs: Long,
+    hrBpm: Double?,
+    isPaused: Boolean,
+    currentExerciseEntryId: String?
+  ): Pair<String?, Double> {
+    if (isPaused) {
+      lastAccrualMs = 0L
+      lastExerciseEntryId = currentExerciseEntryId
+      return null to 0.0
+    }
+    if (hrBpm == null || !hrBpm.isFinite()) {
+      lastAccrualMs = nowMs
+      lastExerciseEntryId = currentExerciseEntryId
+      return null to 0.0
+    }
+    if (lastAccrualMs <= 0L) {
+      lastAccrualMs = nowMs
+      lastExerciseEntryId = currentExerciseEntryId
+      return null to 0.0
+    }
+    val dtMs = (nowMs - lastAccrualMs).coerceAtLeast(0L)
+    val creditExerciseId = lastExerciseEntryId ?: currentExerciseEntryId
+    lastAccrualMs = nowMs
+    lastExerciseEntryId = currentExerciseEntryId
+    if (dtMs == 0L) return creditExerciseId to 0.0
+    val dtSec = dtMs / 1000.0
+    val kcalPerMin = ((hrBpm - 60.0).coerceAtLeast(25.0)) * 0.085
+    val kcal = kcalPerMin * (dtSec / 60.0)
+    return creditExerciseId to kcal
+  }
 }

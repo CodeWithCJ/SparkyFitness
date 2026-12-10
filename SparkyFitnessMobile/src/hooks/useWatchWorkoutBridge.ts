@@ -8141,6 +8141,14 @@ export function useWatchWorkoutBridge(
             session.unposted = true;
             break;
           }
+          // Discarded, replaced, or switched account while checking pending offline uploads.
+          if (
+            accountEpochRef.current !== flushEpoch ||
+            discardedSessionsRef.current.has(sessionId) ||
+            sessionsRef.current.get(sessionId) !== session
+          ) {
+            break;
+          }
           try {
             await attachExerciseEntryWatchTelemetry(exerciseEntryId, {
               ...(hrSamples ? { hrSamples } : {}),
@@ -11401,6 +11409,10 @@ export function useWatchWorkoutBridge(
     const revVersions = revChainVersionBySessionRef.current;
     const persistedRevVersions = persistedRevChainVersionBySessionRef.current;
     const confirmedProofIds = confirmedProofOpIdsRef.current;
+    const pendingDetached = pendingDetachedBatchesRef.current;
+    const resolvingDetached = resolvingDetachedSessionsRef.current;
+    const replayDuringResolve = replayRequestedDuringResolveRef.current;
+    const syncPending = syncPendingRef.current;
     restoredRef.current = false;
 
     const errorText = (error: unknown): string =>
@@ -11446,17 +11458,27 @@ export function useWatchWorkoutBridge(
         } finally {
           replayRef.current = null;
         }
+        // Snapshot the dirty buffer synchronously BEFORE `flushHeartRate`
+        // clears `session.unposted` so disk never records `unposted: false`
+        // ahead of a successful attach; `writeWatchTelemetry` queues writes in
+        // call order while `flushHeartRate` starts without blocking on storage.
+        const persistStored =
+          replay.stored.length > 0
+            ? writeWatchTelemetry(sessionsRef.current, ownerRef.current)
+            : null;
+        if (persistStored) void persistStored.catch(() => undefined);
         // One flush for every late batch replay applied. It posts from the
         // map, so it does not wait for the save below.
         if (replay.flush) void handlersRef.current.flushHeartRate();
         if (replay.dropped.length > 0) {
           await native.ackHeartRateBatches(replay.dropped);
+          if (cancelled) return;
         }
-        if (replay.stored.length > 0) {
-          // Ack only once the buffer that holds these batches is saved. If
-          // the write fails they stay queued, and their stored client ids
+        if (persistStored) {
+          // Ack only once the dirty buffer that holds these batches is saved.
+          // If the write fails they stay queued, and their stored client ids
           // keep a later replay from adding their energy twice.
-          await writeWatchTelemetry(sessionsRef.current, ownerRef.current);
+          await persistStored;
           if (cancelled) return;
           await native.ackHeartRateBatches(replay.stored);
         }
@@ -11679,6 +11701,10 @@ export function useWatchWorkoutBridge(
     void restore();
     return () => {
       cancelled = true;
+      restoredRef.current = false;
+      pendingDetached.clear();
+      resolvingDetached.clear();
+      replayDuringResolve.clear();
       detachedEpochRef.current += 1;
       detachedRestoredRef.current = false;
       detachedRestorePromiseRef.current = null;
@@ -11700,6 +11726,7 @@ export function useWatchWorkoutBridge(
       clearAllDetachedTelemetryRetryTimers();
       stopHydration?.();
       appStateSub.remove();
+      syncPending();
     };
   }, [
     clearAllDetachedTelemetryRetryTimers,

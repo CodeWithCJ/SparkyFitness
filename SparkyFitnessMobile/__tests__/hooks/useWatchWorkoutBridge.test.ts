@@ -49,6 +49,7 @@ import {
 } from '../../src/utils/watchTelemetryPersistence';
 import { ApiError } from '../../src/services/api/errors';
 import { clearServerConfigCache } from '../../src/services/storage';
+import * as sessionAwaitingServer from '../../src/offline/sessionAwaitingServer';
 import type { WatchHeartRateBatchPayload } from '../../modules/watch-connectivity';
 
 jest.mock('../../src/services/api/exerciseApi', () => ({
@@ -21374,6 +21375,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         order.indexOf('attach')
       );
     } finally {
+      releaseWrite();
       if (prevImpl) setItemSpy.mockImplementation(prevImpl);
       else setItemSpy.mockRestore();
       if (prevAckImpl) mockAckHeartRateBatches.mockImplementation(prevAckImpl);
@@ -22286,6 +22288,121 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
     });
     await waitFor(() => {
       expect(mockAckHeartRateBatches).toHaveBeenCalledWith(['ep2-s3']);
+    });
+  });
+
+  it('does not attach telemetry when session is discarded while isSessionAwaitingServer is pending', async () => {
+    let releaseAwaitingCheck: (value: boolean) => void = () => {};
+    let notifyCheckStarted!: () => void;
+    const checkStarted = new Promise<void>((resolve) => {
+      notifyCheckStarted = resolve;
+    });
+    const awaitingSpy = jest
+      .spyOn(sessionAwaitingServer, 'isSessionAwaitingServer')
+      .mockImplementationOnce(async () => {
+        notifyCheckStarted();
+        return new Promise<boolean>((resolve) => {
+          releaseAwaitingCheck = resolve;
+        });
+      });
+
+    try {
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      act(() => {
+        fire('onHeartRateBatch', {
+          clientId: 'discard-mid-await',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 18,
+          durationMinutes: 4,
+          allowDetachedSync: true,
+        });
+      });
+
+      await checkStarted;
+      await act(async () => {
+        fire('onWorkoutDiscard', { sessionId: detachedSessionId });
+        releaseAwaitingCheck(false);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+    } finally {
+      releaseAwaitingCheck(false);
+      awaitingSpy.mockRestore();
+    }
+  });
+
+  it('cancels in-flight detached verification when bridge is disabled and replays on re-enable', async () => {
+    let resolveGet!: (session: PresetSessionResponse) => void;
+    mockGetWorkout
+      .mockImplementationOnce(
+        () =>
+          new Promise<PresetSessionResponse>((resolve) => {
+            resolveGet = resolve;
+          })
+      )
+      .mockResolvedValueOnce(makeDetachedServerSession());
+
+    const { rerender } = renderHook(
+      ({ isEnabled }: { isEnabled: boolean }) =>
+        useWatchWorkoutBridge(isEnabled, true),
+      { initialProps: { isEnabled: true } }
+    );
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    act(() => {
+      fire('onHeartRateBatch', {
+        clientId: 'disable-inflight-1',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 16,
+        durationMinutes: 3.5,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+    });
+
+    // Disable the bridge while getWorkout is still in flight.
+    rerender({ isEnabled: false });
+
+    await act(async () => {
+      resolveGet(makeDetachedServerSession());
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Returning getWorkout must not attach or ack while disabled.
+    expect(mockAttachTelemetry).not.toHaveBeenCalled();
+    expect(mockAckHeartRateBatches).not.toHaveBeenCalled();
+    expect(queuedHeartRateBatches).toHaveLength(1);
+
+    // Re-enabling replays the unacked native batch and attaches cleanly.
+    rerender({ isEnabled: true });
+
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(ownedEntry1, {
+        hrSamples: detachedSamples,
+        activeEnergyKcal: 16,
+        durationMinutes: 3.5,
+      });
+    });
+    await waitFor(() => {
+      expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+        'disable-inflight-1',
+      ]);
     });
   });
 });

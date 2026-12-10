@@ -537,7 +537,8 @@ describe('watchTelemetryPersistence', () => {
       { t: '2026-12-10T14:01:10.000Z', bpm: 122 },
     ]);
 
-    // Round-trips armedAt and re-arms unposted/shouldFlush when merge completes a chunk group even with incoming.unposted=false
+    // Round-trips armedAt, re-arms unposted/shouldFlush, and chronologically sorts out-of-order samples
+    // when merge completes the last pending chunk group even without verifiedEntryIds or incoming.unposted
     const withArmed = new Map<string, WatchTelemetrySessionState>([
       [
         'session-armed',
@@ -565,7 +566,7 @@ describe('watchTelemetryPersistence', () => {
         'session-armed',
         session({
           samples: new Map([
-            ['ex-1', [{ t: '2026-12-10T14:00:00.000Z', bpm: 110 }]],
+            ['ex-1', [{ t: '2026-12-10T14:01:00.000Z', bpm: 125 }]],
           ]),
           unposted: false,
           pendingChunkGroups: {
@@ -578,6 +579,10 @@ describe('watchTelemetryPersistence', () => {
     expect(liveArmed.get('session-armed')?.unposted).toBe(true);
     expect(liveArmed.get('session-armed')?.armedAt).toBe(2_000_000);
     expect(liveArmed.get('session-armed')?.pendingChunkGroups).toBeUndefined();
+    expect(liveArmed.get('session-armed')?.samples.get('ex-1')).toEqual([
+      { t: '2026-12-10T14:00:00.000Z', bpm: 110 },
+      { t: '2026-12-10T14:01:00.000Z', bpm: 125 },
+    ]);
   });
 });
 

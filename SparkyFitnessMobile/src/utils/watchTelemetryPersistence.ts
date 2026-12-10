@@ -623,7 +623,8 @@ export function mergeWatchTelemetry(
     }
     if (
       (target.verifiedEntryIds && target.verifiedEntryIds.size > 0) ||
-      target.pendingChunkGroups != null
+      target.pendingChunkGroups != null ||
+      completedChunkGroup
     ) {
       for (const [exerciseEntryId, samples] of target.samples) {
         if (samples.length > 1) {
