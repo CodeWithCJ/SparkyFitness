@@ -514,5 +514,40 @@
     <string name="workout_new_changed_preset">You changed %1$s</string>
     <string name="workout_new_keep_short">Keep</string>
 
+    <!-- Workout Sync Conflicts -->
+    <string name="workout_conflict_title">Sync conflict</string>
+    <plurals name="workout_conflict_count">
+        <item quantity="one">%1$d change needs review</item>
+        <item quantity="other">%1$d changes need review</item>
+    </plurals>
+    <string name="workout_conflict_position">%1$d of %2$d</string>
+    <string name="workout_conflict_review_btn">Review</string>
+    <string name="workout_conflict_watch_change">Watch change</string>
+    <string name="workout_conflict_reason_http">Modified elsewhere (HTTP %1$d)</string>
+    <string name="workout_conflict_op_finish">Finish workout</string>
+    <string name="workout_conflict_op_complete_set">Complete set</string>
+    <string name="workout_conflict_op_undo_set">Undo set</string>
+    <string name="workout_conflict_op_rpe">Update set RPE</string>
+    <string name="workout_conflict_op_generic">Workout update</string>
+    <string name="workout_conflict_server_state">Server state</string>
+    <string name="workout_conflict_checking">Checking server…</string>
+    <string name="workout_conflict_status_finished">Status: Finished</string>
+    <string name="workout_conflict_status_in_progress">Status: In progress</string>
+    <string name="workout_conflict_sets_done">Sets: %1$d / %2$d done</string>
+    <string name="workout_conflict_target_set_named">%1$s · Set %2$d</string>
+    <string name="workout_conflict_target_set_num">Set %1$d</string>
+    <string name="workout_conflict_set_completed">On server: Completed</string>
+    <string name="workout_conflict_set_open">On server: Not completed</string>
+    <string name="workout_conflict_set_rpe">Server RPE: %1$s</string>
+    <string name="workout_conflict_revision">Version: v%1$d</string>
+    <string name="workout_conflict_deleted">Workout was deleted on the server.</string>
+    <string name="workout_conflict_unavailable">Could not reach server. Refresh when online.</string>
+    <string name="workout_conflict_retry_btn">Retry</string>
+    <string name="workout_conflict_dismiss_btn">Dismiss</string>
+    <string name="workout_conflict_refresh_btn">Refresh</string>
+    <string name="workout_conflict_next_btn">Next</string>
+    <string name="workout_conflict_close_btn">Close</string>
+    <string name="workout_conflict_action_failed">Could not save. Try again.</string>
+
     <color name="iconBackground">#FFFFFF</color>
 </resources>

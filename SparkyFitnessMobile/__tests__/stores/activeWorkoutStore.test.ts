@@ -4,6 +4,8 @@ import type { PresetSessionResponse } from '@workspace/shared';
 import {
   __resetActiveWorkoutStoreForTests,
   initWorkoutNotificationActions,
+  persistActiveWorkoutStoreNow,
+  resolveLiveSetId,
   restSecAfterLoggingSet,
   useActiveWorkoutStore,
 } from '../../src/stores/activeWorkoutStore';
@@ -4711,7 +4713,7 @@ describe('activeWorkoutStore', () => {
       expect(store().prSetIds['102']).toBeUndefined();
     });
 
-    it('does not resurrect a stale stamp when a temp set id is re-minted', () => {
+    it('does not resurrect a stale stamp when a temp set id is deleted and replaced', () => {
       store().startWorkout(benchSession(set(101, 60, 10), set(-1, 80, 8)));
       // The temp set earned a PR earlier this session.
       useActiveWorkoutStore.setState({ prSetIds: { '-1': true } });
@@ -4719,11 +4721,12 @@ describe('activeWorkoutStore', () => {
       store().deleteSet('-1'); // pruned by buildSessionEditState
       expect(store().prSetIds).toEqual({});
 
-      store().addSetToExercise('ex-uuid-1'); // clones set 101, re-mints id -1
+      store().addSetToExercise('ex-uuid-1'); // clones set 101, mints monotonic id -2
       const sets = store().session!.exercises[0].sets;
       const newSet = sets[sets.length - 1];
-      expect(newSet.id).toBe(-1);
+      expect(newSet.id).toBe(-2);
       expect(store().prSetIds['-1']).toBeUndefined();
+      expect(store().prSetIds['-2']).toBeUndefined();
     });
 
     it('hydrates safely from v4 state lacking prBaseline/prSetIds', async () => {
@@ -4758,6 +4761,475 @@ describe('activeWorkoutStore', () => {
       const st = useActiveWorkoutStore.getState();
       expect(st.prSetIds).toEqual({});
       expect(st.prBaseline).toEqual({});
+      expect(st.pendingWatchPostStampFinish).toBeNull();
+    });
+
+    it('persists and rehydrates pendingWatchPostStampFinish for matching runs and clears it on clear/start or mismatched hydration', async () => {
+      jest.useRealTimers();
+      const session = makeSession();
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const startedAt = useActiveWorkoutStore.getState().startedAt;
+      const runId = useActiveWorkoutStore.getState().runId;
+      expect(typeof runId).toBe('string');
+      const marker = {
+        sessionId: session.id,
+        runId,
+        startedAt,
+        finishedAt: '2026-12-09T09:25:00.000Z',
+      };
+      useActiveWorkoutStore.setState({
+        pendingWatchPostStampFinish: marker,
+        offlineBaseRevision: 9,
+        hasUnsavedChanges: true,
+      });
+
+      const persistedSlice = useActiveWorkoutStore.persist.getOptions()
+        .partialize!(useActiveWorkoutStore.getState());
+      expect(persistedSlice.pendingWatchPostStampFinish).toEqual(marker);
+
+      // Rehydrate matching run preserves marker.
+      useActiveWorkoutStore.setState({
+        sessionId: null,
+        session: null,
+        startedAt: null,
+        pendingWatchPostStampFinish: null,
+        offlineBaseRevision: null,
+        hasUnsavedChanges: false,
+      });
+      await AsyncStorage.setItem(
+        '@SparkyFitness/active-workout',
+        JSON.stringify({ state: persistedSlice, version: 5 })
+      );
+      await useActiveWorkoutStore.persist.rehydrate();
+      expect(
+        useActiveWorkoutStore.getState().pendingWatchPostStampFinish
+      ).toEqual(marker);
+
+      // Mismatched runId drops marker on hydration.
+      await AsyncStorage.setItem(
+        '@SparkyFitness/active-workout',
+        JSON.stringify({
+          state: {
+            ...persistedSlice,
+            pendingWatchPostStampFinish: {
+              ...marker,
+              runId: 'different-run-id',
+            },
+          },
+          version: 5,
+        })
+      );
+      await useActiveWorkoutStore.persist.rehydrate();
+      expect(
+        useActiveWorkoutStore.getState().pendingWatchPostStampFinish
+      ).toBeNull();
+
+      // Cleared on clearWorkout, startWorkout, and startWorkoutAtSet.
+      useActiveWorkoutStore.setState({ pendingWatchPostStampFinish: marker });
+      useActiveWorkoutStore.getState().clearWorkout();
+      expect(
+        useActiveWorkoutStore.getState().pendingWatchPostStampFinish
+      ).toBeNull();
+
+      useActiveWorkoutStore.getState().startWorkout(session);
+      useActiveWorkoutStore.setState({ pendingWatchPostStampFinish: marker });
+      useActiveWorkoutStore.getState().startWorkout(session);
+      expect(
+        useActiveWorkoutStore.getState().pendingWatchPostStampFinish
+      ).toBeNull();
+
+      useActiveWorkoutStore.setState({ pendingWatchPostStampFinish: marker });
+      useActiveWorkoutStore.getState().startWorkoutAtSet(session, '101');
+      expect(
+        useActiveWorkoutStore.getState().pendingWatchPostStampFinish
+      ).toBeNull();
+
+      // Re-basing startedAt via setWorkoutDurationMinutes preserves runId and keeps matching marker in sync.
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const runStartedAt = useActiveWorkoutStore.getState().startedAt!;
+      const stableRunId = useActiveWorkoutStore.getState().runId;
+      useActiveWorkoutStore.setState({
+        completedSetIds: { '101': runStartedAt + 45 * 60_000 },
+        pendingWatchPostStampFinish: {
+          sessionId: session.id,
+          runId: stableRunId,
+          startedAt: runStartedAt,
+          finishedAt: '2026-12-09T09:25:00.000Z',
+        },
+      });
+      useActiveWorkoutStore.getState().setWorkoutDurationMinutes(30);
+      const rebasedStartedAt = useActiveWorkoutStore.getState().startedAt;
+      expect(rebasedStartedAt).toBe(runStartedAt + 15 * 60_000);
+      expect(useActiveWorkoutStore.getState().runId).toBe(stableRunId);
+      expect(
+        useActiveWorkoutStore.getState().pendingWatchPostStampFinish
+      ).toEqual({
+        sessionId: session.id,
+        runId: stableRunId,
+        startedAt: rebasedStartedAt,
+        finishedAt: '2026-12-09T09:25:00.000Z',
+      });
+
+      // Drain earlier persisted writes, then verify persistActiveWorkoutStoreNow reports write failure and succeeds on retry.
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      const setItemMock = AsyncStorage.setItem as jest.Mock;
+      const previousSetItem = setItemMock.getMockImplementation();
+      let failOnce = true;
+      setItemMock.mockImplementation(async (key: string, value: string) => {
+        if (key === '@SparkyFitness/active-workout' && failOnce) {
+          failOnce = false;
+          throw new Error('disk full');
+        }
+        return previousSetItem?.(key, value);
+      });
+      try {
+        useActiveWorkoutStore.setState({ offlineBaseRevision: 9 });
+        await expect(
+          persistActiveWorkoutStoreNow({ retryIfDirty: false })
+        ).resolves.toBe(false);
+        await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      } finally {
+        if (previousSetItem) {
+          setItemMock.mockImplementation(previousSetItem);
+        }
+      }
+    });
+
+    it('assigns a stable runId when hydrating legacy snapshots lacking one and upgrades matching legacy finish markers', async () => {
+      jest.useRealTimers();
+      const session = makeSession();
+      const legacyStartedAt = FIXED_NOW;
+      const legacySnapshot = {
+        sessionId: session.id,
+        session,
+        startedAt: legacyStartedAt,
+        steps: [],
+        completedSetIds: { '101': legacyStartedAt + 45 * 60_000 },
+        activeSetId: '102',
+        rest: {
+          state: 'ready',
+          durationSec: 0,
+          endsAt: null,
+          pausedRemainingMs: null,
+          scheduledNotificationId: null,
+          instanceToken: 0,
+        },
+        hasUnsavedChanges: true,
+        createdByLiveStart: false,
+        offlineBaseRevision: 9,
+        pendingWatchPostStampFinish: {
+          sessionId: session.id,
+          startedAt: legacyStartedAt,
+          finishedAt: '2026-12-09T09:25:00.000Z',
+        },
+      };
+      await AsyncStorage.setItem(
+        '@SparkyFitness/active-workout',
+        JSON.stringify({ state: legacySnapshot, version: 5 })
+      );
+      await useActiveWorkoutStore.persist.rehydrate();
+      const hydrated = useActiveWorkoutStore.getState();
+      expect(typeof hydrated.runId).toBe('string');
+      expect(hydrated.runId!.length).toBeGreaterThan(0);
+      expect(hydrated.pendingWatchPostStampFinish).toEqual({
+        sessionId: session.id,
+        runId: hydrated.runId,
+        startedAt: legacyStartedAt,
+        finishedAt: '2026-12-09T09:25:00.000Z',
+      });
+
+      // Adjusting duration keeps the hydrated runId and matching marker bound.
+      const assignedRunId = hydrated.runId;
+      useActiveWorkoutStore.getState().setWorkoutDurationMinutes(30);
+      expect(useActiveWorkoutStore.getState().runId).toBe(assignedRunId);
+      expect(
+        useActiveWorkoutStore.getState().pendingWatchPostStampFinish?.runId
+      ).toBe(assignedRunId);
+
+      // Legacy snapshot with a mismatched marker still gets a runId but drops the marker.
+      await AsyncStorage.setItem(
+        '@SparkyFitness/active-workout',
+        JSON.stringify({
+          state: {
+            ...legacySnapshot,
+            pendingWatchPostStampFinish: {
+              sessionId: session.id,
+              startedAt: legacyStartedAt + 5_000,
+              finishedAt: '2026-12-09T09:25:00.000Z',
+            },
+          },
+          version: 5,
+        })
+      );
+      await useActiveWorkoutStore.persist.rehydrate();
+      expect(typeof useActiveWorkoutStore.getState().runId).toBe('string');
+      expect(
+        useActiveWorkoutStore.getState().pendingWatchPostStampFinish
+      ).toBeNull();
+    });
+
+    it('issues monotonic temporary set IDs within a run even after deleting an added temp set', () => {
+      const session = makeSession();
+      useActiveWorkoutStore.getState().startWorkout(session);
+      useActiveWorkoutStore.getState().addSetToExercise('ex-uuid-1');
+      const addedIds = useActiveWorkoutStore
+        .getState()
+        .session!.exercises[0]!.sets.map((s) => s.id);
+      expect(addedIds).toEqual([101, 102, -1]);
+
+      useActiveWorkoutStore.getState().deleteSet('-1');
+      useActiveWorkoutStore.getState().addSetToExercise('ex-uuid-1');
+      const replacementIds = useActiveWorkoutStore
+        .getState()
+        .session!.exercises[0]!.sets.map((s) => s.id);
+      expect(replacementIds).toEqual([101, 102, -2]);
+      expect(useActiveWorkoutStore.getState().lastIssuedTempSetId).toBe(-2);
+    });
+
+    it('seeds lastIssuedTempSetId from incoming offline preset temp sets so deleting a temp set never reuses its ID or planned values', () => {
+      // Server-only session keeps floor at 0.
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+      expect(useActiveWorkoutStore.getState().lastIssuedTempSetId).toBe(0);
+
+      // Offline preset arriving with temp sets -1 and -2 seeds floor to -2.
+      const offlinePreset = benchSession(set(-1, 60, 10), set(-2, 70, 8));
+      useActiveWorkoutStore.getState().startWorkout(offlinePreset, {
+        plannedSetValues: [
+          [
+            { weight: 60, reps: 10 },
+            { weight: 70, reps: 8 },
+          ],
+        ],
+      });
+      expect(useActiveWorkoutStore.getState().lastIssuedTempSetId).toBe(-2);
+      expect(useActiveWorkoutStore.getState().plannedSetValues['-2']).toEqual({
+        weight: 70,
+        reps: 8,
+      });
+
+      useActiveWorkoutStore.getState().deleteSet('-2');
+      useActiveWorkoutStore.getState().addSetToExercise('ex-uuid-1');
+      const sets = useActiveWorkoutStore.getState().session!.exercises[0]!.sets;
+      expect(sets.map((s) => s.id)).toEqual([-1, -3]);
+      expect(useActiveWorkoutStore.getState().lastIssuedTempSetId).toBe(-3);
+      expect(
+        useActiveWorkoutStore.getState().plannedSetValues['-3']
+      ).toBeUndefined();
+    });
+
+    it('invalidates adoptedTempSetIds and setRenderKeys for replaced exercise sets while keeping untouched aliases', () => {
+      const session = makeSession();
+      useActiveWorkoutStore.getState().startWorkout(session);
+      useActiveWorkoutStore.getState().addSetToExercise('ex-uuid-1');
+      useActiveWorkoutStore.getState().addSetToExercise('ex-uuid-2');
+      const runKey = useActiveWorkoutStore.getState().runId!;
+      useActiveWorkoutStore.getState().adoptVerifiedServerSetIds(
+        session.id,
+        runKey,
+        new Map([
+          ['ex-uuid-1:-1', 301],
+          ['ex-uuid-2:-2', 402],
+        ])
+      );
+      expect(resolveLiveSetId(useActiveWorkoutStore.getState(), '-1')).toBe(
+        '301'
+      );
+      expect(resolveLiveSetId(useActiveWorkoutStore.getState(), '-2')).toBe(
+        '402'
+      );
+
+      // Same-modality swap on ex-uuid-1 keeps set 301's structure for the new movement,
+      // but must invalidate the old -1 -> 301 alias and render key while keeping -2 -> 402.
+      useActiveWorkoutStore.getState().replaceExercise('ex-uuid-1', {
+        id: 'ex-replacement',
+        name: 'Incline Press',
+        category: 'strength',
+      } as Exercise);
+
+      const afterSwap = useActiveWorkoutStore.getState();
+      expect(afterSwap.adoptedTempSetIds['-1']).toBeUndefined();
+      expect(afterSwap.setRenderKeys['301']).toBeUndefined();
+      expect(resolveLiveSetId(afterSwap, '-1')).toBeNull();
+      expect(afterSwap.adoptedTempSetIds['-2']).toBe('402');
+      expect(resolveLiveSetId(afterSwap, '-2')).toBe('402');
+    });
+
+    it('never lowers session.revision, offlineBaseRevision, or acknowledgedServerRevision when adoptVerifiedServerSetIds receives an older revision', () => {
+      const session = { ...makeSession(), revision: 10 };
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const runKey = useActiveWorkoutStore.getState().runId!;
+      useActiveWorkoutStore.setState({
+        offlineBaseRevision: 10,
+        acknowledgedServerRevision: 10,
+        hasUnsavedChanges: true,
+      });
+
+      useActiveWorkoutStore
+        .getState()
+        .adoptVerifiedServerSetIds(session.id, runKey, new Map(), {
+          nextSessionRevision: 9,
+          nextOfflineBaseRevision: 9,
+          nextAcknowledgedServerRevision: 9,
+        });
+
+      const afterPinned = useActiveWorkoutStore.getState();
+      expect(afterPinned.session?.revision).toBe(10);
+      expect(afterPinned.offlineBaseRevision).toBe(10);
+      expect(afterPinned.acknowledgedServerRevision).toBe(10);
+
+      // Even when offlineBaseRevision is null, an older nextOfflineBaseRevision must not pin below the live revision,
+      // while explicit null still clears offlineBaseRevision.
+      useActiveWorkoutStore.setState({ offlineBaseRevision: null });
+      useActiveWorkoutStore
+        .getState()
+        .adoptVerifiedServerSetIds(session.id, runKey, new Map(), {
+          nextSessionRevision: 9,
+          nextOfflineBaseRevision: 9,
+        });
+      expect(useActiveWorkoutStore.getState().session?.revision).toBe(10);
+      expect(useActiveWorkoutStore.getState().offlineBaseRevision).toBe(10);
+
+      useActiveWorkoutStore
+        .getState()
+        .adoptVerifiedServerSetIds(session.id, runKey, new Map(), {
+          nextOfflineBaseRevision: null,
+        });
+      expect(useActiveWorkoutStore.getState().offlineBaseRevision).toBeNull();
+    });
+
+    it('does not recreate adoptedTempSetIds or setRenderKeys aliases when applyServerSession grafts after a mid-PUT exercise swap', () => {
+      const session = makeSession();
+      useActiveWorkoutStore.getState().startWorkout(session);
+      useActiveWorkoutStore.getState().addSetToExercise('ex-uuid-1');
+      const preSwapState = useActiveWorkoutStore.getState();
+      const sentRevision = preSwapState.sessionRevision;
+      const sentEntryIds = preSwapState.session!.exercises.map((e) => e.id);
+      const sentSetIds = preSwapState.session!.exercises.map((e) =>
+        e.sets.map((s) => String(s.id))
+      );
+      const stalePreSwapServerReply: PresetSessionResponse = {
+        ...preSwapState.session!,
+        revision: 9,
+        exercises: preSwapState.session!.exercises.map((ex) =>
+          ex.id === 'ex-uuid-1'
+            ? {
+                ...ex,
+                sets: ex.sets.map((s) => (s.id === -1 ? { ...s, id: 301 } : s)),
+              }
+            : ex
+        ),
+      };
+
+      // Mid-PUT same-modality replaceExercise changes exercise_id while keeping entry UUID and set -1.
+      useActiveWorkoutStore.getState().replaceExercise('ex-uuid-1', {
+        id: 'ex-replacement',
+        name: 'Incline Press',
+        category: 'strength',
+      } as Exercise);
+
+      useActiveWorkoutStore
+        .getState()
+        .applyServerSession(
+          stalePreSwapServerReply,
+          sentRevision,
+          sentEntryIds,
+          sentSetIds
+        );
+
+      const afterApply = useActiveWorkoutStore.getState();
+      expect(afterApply.session!.exercises[0]!.exercise_id).toBe(
+        'ex-replacement'
+      );
+      expect(afterApply.session!.exercises[0]!.sets[2]!.id).toBe(301);
+      expect(afterApply.adoptedTempSetIds['-1']).toBeUndefined();
+      // Local render key stays intact for replacement-exercise focus holds / inputs,
+      // while the replaced exercise's watch alias remains invalid.
+      expect(afterApply.setRenderKeys['301']).toBe('-1');
+      expect(resolveLiveSetId(afterApply, '-1')).toBeNull();
+    });
+
+    it('retains multiple pendingSettledWatchStops across clearWorkout, rehydrate, legacy migration, and startWorkout until each matching stop clears', async () => {
+      const sessionA = makeSession({ id: 'session-a' });
+      const sessionB = makeSession({ id: 'session-b' });
+      useActiveWorkoutStore.getState().startWorkout(sessionA);
+      useActiveWorkoutStore.getState().clearWorkout({
+        settledWatchStop: {
+          ownerId: 'owner-a',
+          sessionId: sessionA.id,
+          stopOpId: 'stop-a-1',
+        },
+      });
+      // Second stop settles another workout while stop A's proof is still pending: both must survive.
+      useActiveWorkoutStore.getState().startWorkout(sessionB);
+      useActiveWorkoutStore.getState().clearWorkout({
+        settledWatchStop: {
+          ownerId: 'owner-a',
+          sessionId: sessionB.id,
+          stopOpId: 'stop-b-1',
+        },
+      });
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      const saved = await AsyncStorage.getItem('@SparkyFitness/active-workout');
+      expect(saved).toContain('"stopOpId":"stop-a-1"');
+      expect(saved).toContain('"stopOpId":"stop-b-1"');
+
+      // Rehydrate and resume session A: both pending settlements survive startWorkout.
+      useActiveWorkoutStore.setState({ pendingSettledWatchStops: [] });
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      await AsyncStorage.setItem('@SparkyFitness/active-workout', saved!);
+      await useActiveWorkoutStore.persist.rehydrate();
+      expect(useActiveWorkoutStore.getState().pendingSettledWatchStops).toEqual(
+        [
+          { ownerId: 'owner-a', sessionId: sessionA.id, stopOpId: 'stop-a-1' },
+          { ownerId: 'owner-a', sessionId: sessionB.id, stopOpId: 'stop-b-1' },
+        ]
+      );
+      useActiveWorkoutStore.getState().startWorkout(sessionA);
+      expect(
+        useActiveWorkoutStore.getState().pendingSettledWatchStops
+      ).toHaveLength(2);
+
+      // Mismatched owner clears nothing; clearing stop A leaves stop B intact.
+      useActiveWorkoutStore
+        .getState()
+        .clearPendingSettledWatchStop('owner-b', sessionA.id, 'stop-a-1');
+      expect(
+        useActiveWorkoutStore.getState().pendingSettledWatchStops
+      ).toHaveLength(2);
+      useActiveWorkoutStore
+        .getState()
+        .clearPendingSettledWatchStop('owner-a', sessionA.id, 'stop-a-1');
+      expect(useActiveWorkoutStore.getState().pendingSettledWatchStops).toEqual(
+        [{ ownerId: 'owner-a', sessionId: sessionB.id, stopOpId: 'stop-b-1' }]
+      );
+
+      // Legacy singular `pendingSettledWatchStop` snapshot migrates into the array on rehydrate.
+      const legacyPayload = JSON.stringify({
+        state: {
+          ...JSON.parse(saved!).state,
+          pendingSettledWatchStops: undefined,
+          pendingSettledWatchStop: {
+            ownerId: 'owner-legacy',
+            sessionId: 'session-legacy',
+            stopOpId: 'stop-legacy-1',
+          },
+        },
+        version: 5,
+      });
+      await AsyncStorage.setItem(
+        '@SparkyFitness/active-workout',
+        legacyPayload
+      );
+      await useActiveWorkoutStore.persist.rehydrate();
+      expect(useActiveWorkoutStore.getState().pendingSettledWatchStops).toEqual(
+        [
+          {
+            ownerId: 'owner-legacy',
+            sessionId: 'session-legacy',
+            stopOpId: 'stop-legacy-1',
+          },
+        ]
+      );
     });
   });
 

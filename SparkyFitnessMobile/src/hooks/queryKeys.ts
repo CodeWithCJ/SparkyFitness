@@ -424,6 +424,9 @@ export const foodEntriesRangeQueryKey = (startDate: string, endDate: string) =>
 export const lastCookedFoodEntryQueryKey = (foodId: string) =>
   ['lastCookedFoodEntry', foodId] as const;
 
+export const lastLoggedPortionQueryKey = (foodId: string) =>
+  ['lastLoggedPortion', foodId] as const;
+
 export const exerciseDashboardQueryKey = (startDate: string, endDate: string) =>
   ['exerciseDashboard', startDate, endDate] as const;
 

@@ -5,6 +5,7 @@ import {
   SYNCED_TABLE_COLUMNS,
   isUserOriginatedSource,
   deleteSyncedDataBySource,
+  getSyncedSourceSummary,
 } from '../models/syncedDataRepository.js';
 import { getClient } from '../db/poolManager.js';
 
@@ -51,6 +52,71 @@ describe('syncedDataRepository', () => {
       expect(allTables).not.toContain('exercise_entry_gps_points');
       expect(allTables).not.toContain('exercise_entry_laps');
       expect(allTables).not.toContain('exercise_entry_hr_zones');
+    });
+  });
+
+  describe('getSyncedSourceSummary', () => {
+    const mockQuery = vi.fn();
+    const mockClient = { query: mockQuery, release: vi.fn() };
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      (getClient as ReturnType<typeof vi.fn>).mockResolvedValue(mockClient);
+    });
+
+    it('reports the latest write per source across tables, merging case variants', async () => {
+      mockQuery.mockImplementation(async (sql: string) => {
+        if (sql.includes('FROM sleep_entries')) {
+          return {
+            rows: [
+              {
+                source: 'HealthKit',
+                count: 2,
+                last_written_at: new Date('2026-12-09T06:00:00Z'),
+              },
+            ],
+          };
+        }
+        if (sql.includes('FROM daily_health_metrics')) {
+          return {
+            rows: [
+              {
+                source: 'healthkit',
+                count: 3,
+                last_written_at: new Date('2026-12-10T07:30:00Z'),
+              },
+            ],
+          };
+        }
+        return { rows: [] };
+      });
+
+      const summary = await getSyncedSourceSummary('user-1');
+
+      expect(summary).toEqual([
+        {
+          source: 'HealthKit',
+          totalCount: 5,
+          byTable: { sleep_entries: 2, daily_health_metrics: 3 },
+          lastWrittenAt: new Date('2026-12-10T07:30:00Z'),
+        },
+      ]);
+    });
+
+    it('reads created_at on tables without updated_at', async () => {
+      mockQuery.mockResolvedValue({ rows: [] });
+
+      await getSyncedSourceSummary('user-1');
+
+      const sqlFor = (table: string) =>
+        mockQuery.mock.calls
+          .map(([sql]) => sql as string)
+          .find((sql) => sql.split(/\s+/).join(' ').includes(`FROM ${table} `));
+      expect(sqlFor('food_entries')).toContain('MAX(created_at)');
+      expect(sqlFor('water_intake_entries')).toContain('MAX(created_at)');
+      expect(sqlFor('exercise_entries')).toContain(
+        'MAX(COALESCE(updated_at, created_at))'
+      );
     });
   });
 

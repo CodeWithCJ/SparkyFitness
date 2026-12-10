@@ -528,7 +528,8 @@ data class ActiveWorkoutPlan(
   val fromPreset: Boolean? = null,
   val pausedAtMs: Long? = null,
   val excludedPauseSeconds: Int = 0,
-  val prSetIds: Set<String> = emptySet()
+  val prSetIds: Set<String> = emptySet(),
+  val startedDirectOnWatch: Boolean = false
 ) {
   /** Maps each superset member's `exerciseEntryId` to its partner names. */
   fun supersetPartners(): Map<String, String> {

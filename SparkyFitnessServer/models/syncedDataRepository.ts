@@ -72,10 +72,19 @@ const SYNCED_TABLE_COLUMNS: ReadonlyArray<
 // The list and its check live in @workspace/shared (also used by health
 // write-back); re-exported here for existing imports.
 
+// Synced tables without an updated_at column. created_at is the best we have
+// there, so an in-place edit of such a row does not move lastWrittenAt.
+const TABLES_WITHOUT_UPDATED_AT: ReadonlySet<SyncedSourceTable> = new Set([
+  'food_entries',
+  'water_intake_entries',
+]);
+
 export interface SyncedSourceSummary {
   source: string;
   totalCount: number;
   byTable: Partial<Record<SyncedSourceTable, number>>;
+  /** Latest time a row from this source was written, across all tables. */
+  lastWrittenAt: Date | null;
 }
 
 // Returns one entry per distinct provider `source` the user has synced data
@@ -90,8 +99,12 @@ async function getSyncedSourceSummary(
   try {
     const summary = new Map<string, SyncedSourceSummary>();
     for (const [table, column] of SYNCED_TABLE_COLUMNS) {
+      const writtenAtSql = TABLES_WITHOUT_UPDATED_AT.has(table)
+        ? 'created_at'
+        : 'COALESCE(updated_at, created_at)';
       const result = await client.query(
-        `SELECT ${column} AS source, COUNT(*)::int AS count
+        `SELECT ${column} AS source, COUNT(*)::int AS count,
+                MAX(${writtenAtSql}) AS last_written_at
            FROM ${table}
           WHERE user_id = $1
             AND ${column} IS NOT NULL
@@ -109,9 +122,18 @@ async function getSyncedSourceSummary(
           source,
           totalCount: 0,
           byTable: {},
+          lastWrittenAt: null,
         };
         existing.totalCount += count;
         existing.byTable[table] = (existing.byTable[table] ?? 0) + count;
+        const writtenAt: Date | null = row.last_written_at ?? null;
+        if (
+          writtenAt !== null &&
+          (existing.lastWrittenAt === null ||
+            writtenAt > existing.lastWrittenAt)
+        ) {
+          existing.lastWrittenAt = writtenAt;
+        }
         summary.set(key, existing);
       }
     }
