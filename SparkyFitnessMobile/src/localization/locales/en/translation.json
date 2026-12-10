@@ -2588,6 +2588,7 @@
     "missingName": "Missing name",
     "invalidNumber": "Please enter a valid number.",
     "exerciseCreated": "Exercise created",
+    "shareExercisePublicly": "Share this exercise publicly",
     "exerciseUpdated": "Exercise updated",
     "advanced": "Advanced",
     "nameRequired": "Name *",
@@ -3771,6 +3772,7 @@
     "servingUnit": "Serving Unit",
     "autoScaleNutrition": "Auto Scale Nutrition",
     "caloriesRequiredWithUnit": "Calories ({{unit}}) *",
+    "calculateFromMacros": "Calculate from macros",
     "saltG": "Salt (g)",
     "sodiumEntryUnit": "Enter sodium as",
     "sodiumShort": "sodium",
@@ -5188,6 +5190,23 @@
       "title": "Show Net Carbs",
       "description": "When enabled, carbohydrate summaries display net carbs (total carbs − fiber), and a Total Carbs row is added in nutrient breakdowns."
     },
+    "startQuantity": {
+      "title": "Starting Quantity",
+      "pickerTitle": "Starting Quantity",
+      "description": "Where the amount starts when you open a food to log.",
+      "current": "The serving’s size (usually 100 g)",
+      "serving": "The food’s labelled serving, when it has one",
+      "lastUsed": "The amount I logged last time",
+      "blank": "Empty, I type the amount"
+    },
+    "shareFoods": {
+      "title": "Share New Foods Publicly",
+      "description": "When on, the share switch on a new food starts on. You can still change it for each food."
+    },
+    "shareExercises": {
+      "title": "Share New Exercises Publicly",
+      "description": "When on, the share switch on a new exercise starts on. You can still change it for each exercise."
+    },
     "foodSource": {
       "title": "Default Food Provider",
       "pickerTitle": "Search Provider",
@@ -5308,6 +5327,7 @@
     "selectMeal": "Select Meal",
     "perServing": "per serving",
     "saveToDatabase": "Save to Database",
+    "shareFoodPublicly": "Share this food publicly",
     "actions": {
       "addFood": "Add Food"
     },
@@ -5322,6 +5342,8 @@
       "invalidBarcode": "Invalid barcode",
       "barcodeRequired": "Barcode must be 8-14 digits.",
       "equivalentsSaveFailed": "Some equivalent units could not be saved",
+      "sharingFailed": "Could not update sharing",
+      "sharingFailedMessage": "The food was saved. Try again to change who can see it.",
       "foodSaveFailed": "Failed to save food",
       "invalidAmount": "Invalid amount",
       "amountRequired": "Amount must be greater than zero.",

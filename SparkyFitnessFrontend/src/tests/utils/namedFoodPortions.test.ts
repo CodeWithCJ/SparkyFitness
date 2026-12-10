@@ -118,4 +118,48 @@ describe('named food portions', () => {
     expect(shared.getFoodPortionUnit('l')).toBe('ml');
     expect(shared.getFoodPortionUnit('piece')).toBeNull();
   });
+
+  describe('labelledServingOf', () => {
+    const reference = { id: 'ref', serving_size: 100, serving_unit: 'g' };
+
+    it('is the described serving, not the 100 g reference', () => {
+      const described = {
+        id: 'cup',
+        serving_size: 1,
+        serving_unit: 'cup',
+        serving_description: '1 cup (240 ml)',
+      };
+      expect(shared.labelledServingOf([reference, described])).toBe(described);
+    });
+
+    it('reads a named portion such as "slice (30 g)"', () => {
+      const slice = {
+        id: 'slice',
+        serving_size: 1,
+        serving_unit: 'slice (30 g)',
+      };
+      expect(shared.labelledServingOf([reference, slice])).toBe(slice);
+    });
+
+    it('is undefined when only the reference serving exists', () => {
+      expect(shared.labelledServingOf([reference])).toBeUndefined();
+      expect(shared.labelledServingOf([])).toBeUndefined();
+    });
+
+    it('never picks a 100 g or 100 ml reference even with a description', () => {
+      const labelled100 = {
+        id: 'ref2',
+        serving_size: 100,
+        serving_unit: 'ml',
+        serving_description: 'per 100 ml',
+      };
+      expect(shared.labelledServingOf([labelled100])).toBeUndefined();
+    });
+
+    it('works with variants that have no description field at all', () => {
+      expect(
+        shared.labelledServingOf([{ serving_size: 30, serving_unit: 'g' }])
+      ).toBeUndefined();
+    });
+  });
 });

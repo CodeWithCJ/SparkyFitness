@@ -347,6 +347,8 @@ export interface CreateExercisePayload {
   mechanic?: string;
   /** Image references carried over when duplicating an exercise. */
   images?: string[];
+  /** Shared with everyone (#2435). Omitted, the exercise stays private. */
+  shared_with_public?: boolean;
 }
 
 export interface UpdateExercisePayload {
@@ -497,7 +499,8 @@ export async function createExercise(
     ...payload,
     source: 'custom',
     is_custom: true,
-    shared_with_public: false,
+    // Private unless the person chose to share it (#2435).
+    shared_with_public: payload.shared_with_public ?? false,
   };
 
   const form = new FormData();
