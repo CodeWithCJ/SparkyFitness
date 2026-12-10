@@ -91,7 +91,6 @@ import { useAssignShoeMutation } from '@/hooks/Shoes/useShoes';
 import { cn } from '@/lib/utils';
 import { v4 as uuidv4 } from 'uuid';
 import {
-  classifyActivitySport,
   resolveExerciseModality,
   setsDurationMinutes,
   toHourMinute,
@@ -311,13 +310,7 @@ const EditExerciseEntryDialog = ({
   // A ride is given a bike instead of a pair of shoes.
   // An entry already linked to a bike keeps the bike control, even if its
   // name or notes no longer read as cycling.
-  const isRide =
-    !!entry.bike_id ||
-    classifyActivitySport({
-      exerciseName: entry.exercise_snapshot?.name,
-      category: entry.exercise_snapshot?.category,
-      notes: entry.notes,
-    }).sport === 'cycling';
+  const isRide = !!entry.bike_id || exerciseEntrySport(entry) === 'cycling';
   // The server's reading of the sport, from the same provider data as the
   // VO2 max report; the diary's own copy of that data is stripped.
   const isRun = exerciseEntrySport(entry) === 'running';

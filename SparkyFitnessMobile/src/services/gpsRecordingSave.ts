@@ -297,7 +297,7 @@ export async function saveRecordedActivity(
     }
     if (session.activity === 'run') {
       wornOutShoe = await assignDefaultShoe(entryId);
-    } else if (session.activity === 'ride') {
+    } else if (session.activity === 'ride' && !indoor) {
       await assignDefaultBike(entryId);
     }
   }
@@ -320,14 +320,23 @@ export async function saveRecordedActivity(
   return { entryId, entryDate, form, ...(wornOutShoe && { wornOutShoe }) };
 }
 
+const BIKE_LOOKUP_DEADLINE_MS = 8000;
+
 /**
  * Links a freshly saved ride to the person's default bike. Best effort, like
  * the default shoe: the ride is already in the diary, so a failure is logged
  * and never blocks the save.
  */
 async function assignDefaultBike(entryId: string): Promise<void> {
+  // The whole optional lookup, response body included, is cancelled when the
+  // deadline passes, so a stalled server can't hold up the route upload.
+  const controller = new AbortController();
+  const deadline = setTimeout(
+    () => controller.abort(),
+    BIKE_LOOKUP_DEADLINE_MS
+  );
   try {
-    const bikes = await fetchBikes('active');
+    const bikes = await fetchBikes('active', controller.signal);
     const defaultBike = bikes.find((bike) => bike.is_default);
     if (!defaultBike) return;
     await assignBikeToExerciseEntry(entryId, defaultBike.id);
@@ -337,6 +346,8 @@ async function assignDefaultBike(entryId: string): Promise<void> {
       `[GPS Recording] Could not assign default bike: ${message}`,
       'WARNING'
     );
+  } finally {
+    clearTimeout(deadline);
   }
 }
 

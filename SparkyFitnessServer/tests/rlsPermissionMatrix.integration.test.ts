@@ -1125,7 +1125,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
           );
           bikeId = bike.rows[0].id;
           const component = await sys.query(
-            "INSERT INTO public.bike_components (user_id, bike_id, component_type, name, installed_on) VALUES ($1, $2, 'chain', 'rls-matrix', '2026-01-01') RETURNING id",
+            "INSERT INTO public.bike_components (user_id, bike_id, component_type, name, installed_on, expected_life_km) VALUES ($1, $2, 'chain', 'rls-matrix', '2026-01-01', 4000) RETURNING id",
             [OWNER, bikeId]
           );
           componentId = component.rows[0].id;
@@ -1157,7 +1157,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
         read: ['diary', 'reports'],
         write: ['diary'],
         insert: () => ({
-          sql: "INSERT INTO public.bike_components (user_id, bike_id, component_type, name, installed_on) VALUES ($1, $2, 'chain', 'rls-matrix-w', '2026-01-01')",
+          sql: "INSERT INTO public.bike_components (user_id, bike_id, component_type, name, installed_on, expected_life_km) VALUES ($1, $2, 'chain', 'rls-matrix-w', '2026-01-01', 4000)",
           params: [OWNER, bikeId],
         }),
         touchColumn: 'name',

@@ -19,11 +19,15 @@ const bikePath = (id: string) => `/api/v2/bikes/${encodeURIComponent(id)}`;
 const componentPath = (bikeId: string, componentId: string) =>
   `${bikePath(bikeId)}/components/${encodeURIComponent(componentId)}`;
 
-export const fetchBikes = (status?: BikeStatus): Promise<BikeListResponse> =>
+export const fetchBikes = (
+  status?: BikeStatus,
+  signal?: AbortSignal
+): Promise<BikeListResponse> =>
   apiFetch<BikeListResponse>({
     endpoint: status ? `/api/v2/bikes?status=${status}` : '/api/v2/bikes',
     serviceName: SERVICE,
     operation: 'fetch bikes',
+    ...(signal ? { signal } : {}),
   });
 
 export const fetchBike = (id: string): Promise<BikeDetailResponse> =>

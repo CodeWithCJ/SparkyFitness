@@ -1415,7 +1415,7 @@ function AppContent() {
           <Stack.Screen
             name="BikeForm"
             component={SafeBikeForm}
-            options={createStackScreenOptions(t('bikes.title', { defaultValue: 'Bikes' }), { headerBackTitle: t('bikes.title', { defaultValue: 'Bikes' }) })}
+            options={createStackScreenOptions(t('bikes.title', { defaultValue: 'Bikes' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="BikeDetail"
@@ -1425,7 +1425,7 @@ function AppContent() {
           <Stack.Screen
             name="BikeComponentForm"
             component={SafeBikeComponentForm}
-            options={createStackScreenOptions(t('bikes.components', { defaultValue: 'Components' }), { headerBackTitle: t('bikes.title', { defaultValue: 'Bikes' }) })}
+            options={createStackScreenOptions(t('bikes.components', { defaultValue: 'Components' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="PlateInventory"

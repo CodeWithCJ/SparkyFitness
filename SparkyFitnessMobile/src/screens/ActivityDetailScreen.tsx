@@ -135,9 +135,14 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     queryKey: cardioSessionDetailQueryKey('entry', session.id),
     queryFn: () => fetchExerciseEntry(session.id),
   });
-  const isRide =
+  const readsAsRide =
     !!linkedBikeQuery.data?.bike_id ||
     exerciseEntrySport(session) === 'cycling';
+  // Once a ride, always a ride on this screen: clearing the bike must not
+  // swap the picker for the shoe picker.
+  const [wasRide, setWasRide] = useState(false);
+  if (readsAsRide && !wasRide) setWasRide(true);
+  const isRide = wasRide || readsAsRide;
 
   const firstImage = session.exercise_snapshot?.images?.[0];
   const firstImageSource = firstImage ? getImageSource(firstImage) : null;
@@ -852,8 +857,8 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             // picker rather than a shoe picker for a ride that has a bike.
             <View className="mt-4 bg-surface rounded-xl p-4 shadow-sm">
               <Text className="text-sm text-text-secondary mb-3">
-                {t('bikes.entryLoadFailed', {
-                  defaultValue: "Could not load this ride's bike.",
+                {t('bikes.equipmentLoadFailed', {
+                  defaultValue: "Could not load this activity's equipment.",
                 })}
               </Text>
               <Button

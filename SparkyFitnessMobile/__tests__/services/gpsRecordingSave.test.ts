@@ -631,7 +631,7 @@ describe('saveRecordedActivity default bike', () => {
       .mocked(fetchBikes)
       .mockResolvedValue([bike('a', false), bike('b', true)]);
     await saveRecordedActivity(ride, points, 'km');
-    expect(fetchBikes).toHaveBeenCalledWith('active');
+    expect(fetchBikes).toHaveBeenCalledWith('active', expect.anything());
     expect(assignBikeToExerciseEntry).toHaveBeenCalledWith('entry-1', 'b');
     expect(mockedAssignShoe).not.toHaveBeenCalled();
   });
@@ -647,6 +647,35 @@ describe('saveRecordedActivity default bike', () => {
     await expect(saveRecordedActivity(ride, points, 'km')).resolves.toEqual(
       expect.objectContaining({ entryId: 'entry-1' })
     );
+  });
+
+  it('does not assign a default bike to an indoor ride', async () => {
+    jest.mocked(fetchBikes).mockResolvedValue([bike('b', true)]);
+    await saveRecordedActivity({ ...ride, indoor: true }, [], 'km', 20);
+    expect(fetchBikes).not.toHaveBeenCalled();
+    expect(assignBikeToExerciseEntry).not.toHaveBeenCalled();
+  });
+
+  it('cancels a stalled bike lookup and still saves the ride', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.mocked(fetchBikes).mockImplementation(
+        (_status, signal) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener('abort', () =>
+              reject(new Error('aborted'))
+            );
+          })
+      );
+      const saved = saveRecordedActivity(ride, points, 'km');
+      await jest.advanceTimersByTimeAsync(8000);
+      await expect(saved).resolves.toEqual(
+        expect.objectContaining({ entryId: 'entry-1' })
+      );
+      expect(assignBikeToExerciseEntry).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('does not look for a bike on a run', async () => {
