@@ -20,8 +20,19 @@ import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
 import Toast from 'react-native-toast-message';
 
 import Icon from './Icon';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import { useEndFast } from '../hooks/useFasting';
+import {
+  emptyFastOutcomeForm,
+  fastOutcomePayload,
+  isFastOutcomeFormEmpty,
+  type FastOutcomeForm,
+} from '@workspace/shared';
+import FastOutcomeSection from './FastOutcomeSection';
 import { usePreferences } from '../hooks/usePreferences';
 import { formatHoursMinutes, formatDateTime } from '../utils/fasting';
 import { is12HourTimeFormat } from '../utils/entryTimeDisplay';
@@ -44,6 +55,7 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
     const { t } = useTranslation();
     const { preferences } = usePreferences();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
+    const { sheetStyle } = useSheetEdgeInsets();
 
     const use12Hours = is12HourTimeFormat(preferences?.time_format);
 
@@ -60,6 +72,8 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
     const [startDate, setStartDate] = useState<Date>(() => new Date());
     const [endDate, setEndDate] = useState<Date>(() => new Date());
     const [openPicker, setOpenPicker] = useState<'start' | 'end' | null>(null);
+    const [outcomeForm, setOutcomeForm] =
+      useState<FastOutcomeForm>(emptyFastOutcomeForm);
 
     const { mutate: endFast, isPending } = useEndFast();
 
@@ -70,6 +84,7 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
         setStartDate(Number.isNaN(start.getTime()) ? new Date() : start);
         setEndDate(new Date());
         setOpenPicker(null);
+        setOutcomeForm(emptyFastOutcomeForm);
         bottomSheetRef.current?.present();
       },
       dismiss: () => bottomSheetRef.current?.dismiss(),
@@ -140,6 +155,10 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
           id: fastId,
           startTime: startDate.toISOString(),
           endTime: endDate.toISOString(),
+          // Nothing answered sends nothing, so a plain end is unchanged.
+          outcome: isFastOutcomeFormEmpty(outcomeForm)
+            ? undefined
+            : fastOutcomePayload(outcomeForm),
         },
         {
           onSuccess: () => {
@@ -232,6 +251,7 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
+        style={sheetStyle}
         enableDynamicSizing
         // On Android the sheet's content pan gesture steals vertical drags from
         // the time picker's wheels (plain FlatLists), so content panning stays
@@ -273,6 +293,8 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
             'end'
           )}
           {openPicker === 'end' && renderInlinePicker(endDate, handleEndChange)}
+
+          <FastOutcomeSection value={outcomeForm} onChange={setOutcomeForm} />
 
           {!isValid && (
             <Text className="text-text-danger-subtle text-sm mt-3 text-center">

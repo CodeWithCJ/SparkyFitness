@@ -8,6 +8,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import externalProviderRoutes from '../routes/externalProviderRoutes.js';
 import externalProviderService from '../services/externalProviderService.js';
+import { resolveIsAdminByUserId } from '../utils/adminCheck.js';
 
 const OWNER_ID = 'owner-1';
 const DELEGATE_ID = 'delegate-2';
@@ -27,9 +28,13 @@ vi.mock('../services/externalProviderService.js', () => ({
     createExternalDataProvider: vi.fn(),
     updateExternalDataProvider: vi.fn(),
     deleteExternalDataProvider: vi.fn(),
+    getExternalProviderTypes: vi.fn(),
   },
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
+vi.mock('../utils/adminCheck.js', () => ({
+  resolveIsAdminByUserId: vi.fn(),
+}));
 
 const app = express();
 app.use(express.json());
@@ -54,6 +59,26 @@ beforeEach(() => {
   ).mockResolvedValue(true);
 });
 
+describe('external provider types', () => {
+  it.each([true, false])(
+    'decides on the logged-in actor, not the active profile (admin: %s)',
+    async (isAdmin) => {
+      vi.mocked(resolveIsAdminByUserId).mockResolvedValue(isAdmin);
+      vi.mocked(
+        externalProviderService.getExternalProviderTypes
+      ).mockResolvedValue([]);
+
+      const response = await request(app).get('/external-providers/types');
+
+      expect(response.statusCode).toBe(200);
+      expect(resolveIsAdminByUserId).toHaveBeenCalledWith(DELEGATE_ID);
+      expect(
+        externalProviderService.getExternalProviderTypes
+      ).toHaveBeenCalledWith({ includeAdminOnly: isAdmin });
+    }
+  );
+});
+
 describe('external provider list actor context', () => {
   it('passes the active target and logged-in actor separately to the default list', async () => {
     const response = await request(app).get('/external-providers');
@@ -73,6 +98,26 @@ describe('external provider list actor context', () => {
     expect(
       externalProviderService.getExternalDataProvidersForUser
     ).toHaveBeenCalledWith(DELEGATE_ID, OWNER_ID);
+  });
+
+  it('returns 403 Forbidden when externalProviderService throws Forbidden', async () => {
+    vi.mocked(
+      externalProviderService.getExternalDataProvidersForUser
+    ).mockRejectedValue(
+      new Error(
+        'Forbidden: You do not have permission to access external data providers for this user.'
+      )
+    );
+
+    const response = await request(app).get(
+      `/external-providers/user/${OWNER_ID}`
+    );
+
+    expect(response.statusCode).toBe(403);
+    expect(response.body).toEqual({
+      error:
+        'Forbidden: You do not have permission to access external data providers for this user.',
+    });
   });
 
   it('creates personal providers only for the logged-in actor', async () => {

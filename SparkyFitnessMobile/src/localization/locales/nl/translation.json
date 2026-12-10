@@ -180,7 +180,10 @@
       "beforeMeal": "Voor maaltijd",
       "withMeal": "Met maaltijd",
       "afterMeal": "Na maaltijd",
-      "awayFromMeals": "Buiten maaltijden om"
+      "awayFromMeals": "Buiten maaltijden om",
+      "softgel": "Softgel",
+      "gummy": "Gummy",
+      "powder": "Poeder"
     },
     "weekdays": {
       "title": "Dagen van de Week",
@@ -218,7 +221,45 @@
     "inactiveA11y_one": "Inactief medicijn ({{count}})",
     "inactiveA11y_other": "Inactieve medicijnen ({{count}})",
     "inactiveCount_one": "Inactief ({{count}})",
-    "inactiveCount_other": "Inactief ({{count}})"
+    "inactiveCount_other": "Inactief ({{count}})",
+    "notificationScheduledDoses_one": "U hebt {{count}} geplande doses",
+    "notificationScheduledDoses_other": "",
+    "notificationScheduledDosesNamed": "Geplande doses: {{names}}",
+    "notificationScheduledDosesOverflow_one": "Geplande doses: {{names}} en nog {{count}}",
+    "notificationScheduledDosesOverflow_other": "",
+    "filter": {
+      "all": "Alles",
+      "meds": "Medicijnen",
+      "supplements": "Supplementen"
+    },
+    "supplement": {
+      "add": "Supplement Toevoegen",
+      "none": "Nog geen supplementen",
+      "toggle": "Dit is een supplement",
+      "form": "Vorm",
+      "formTitle": "Supplementvorm",
+      "newTitle": "Nieuw Supplement",
+      "editTitle": "Supplement Bewerken",
+      "nameRequired": "Voer een naam voor het supplement in.",
+      "invalidAmount": "Hoeveelheden voedingsstoffen moeten getallen zijn die nul of hoger zijn.",
+      "nutrientsFailed": "De voedingsstoffen konden niet worden ingesteld: {{error}}",
+      "nutritionTitle": "Voeding per portie",
+      "nutritionHint": "Voer de hoeveelheden van het etiket in voor één portie. Elke dosis die u registreert, voegt deze toe aan uw dag.",
+      "energyAndMacros": "Energie en macro's",
+      "vitaminsAndMinerals": "Vitamines, mineralen en meer",
+      "addNutrient": "Voedingsstof toevoegen",
+      "multivitaminPanel": "Multivitaminepaneel",
+      "amountA11y": "Hoeveelheid {{name}} in {{unit}}",
+      "removeNutrient": "{{name}} verwijderen",
+      "nutrientCount_one": "{{count}} voedingsstoffen",
+      "nutrientCount_other": "",
+      "scheduleResetFailed": "De doses van het schema konden niet worden gereset: {{error}}",
+      "scheduleRestoreFailed": "De dosis voor {{schedules}} kon niet worden hersteld. Stel deze opnieuw in op het schema.",
+      "unnamedSchedule": "een schema",
+      "modeUpdateNotApplied": "De gevraagde supplementmodus is niet toegepast.",
+      "nutrientsNotSaved": "Het supplement is aangemaakt, maar de waarden van de voedingsstoffen zijn niet opgeslagen omdat dit account geen dagboektoegang heeft.",
+      "nutrientsNotUpdated": "De wijzigingen in voedingsstoffen zijn niet opgeslagen."
+    }
   },
   "common": {
     "save": "Opslaan",
@@ -235,19 +276,19 @@
     "details": "Details",
     "error": "Fout",
     "delete": "Verwijderen",
-    "collapseSection": "Klap deze sectie in",
-    "expandSection": "Breid deze sectie uit",
+    "collapseSection": "Inklappen",
+    "expandSection": "Uitklappen",
     "itemCount_one": "{{count}} item",
     "itemCount_other": "{{count}} items",
     "off": "Uit",
-    "openSelectionMenu": "Opent selectiemenu",
+    "openSelectionMenu": "Selectiemenu openen",
     "selectOptionHint": "Dubbelklik om deze optie te selecteren",
     "success": "Gelukt",
     "clear": "Leegmaken",
     "discardChanges": "Verwerp wijzigingen",
     "loadMore": "Meer laden",
     "edit": "Aanpassen",
-    "connectionRetry": "Controleer uw verbinding en probeer opnieuw.",
+    "connectionRetry": "Controleer uw verbinding en probeer het opnieuw.",
     "deleteItemTitle": "Wilt u {{title}} verwijderen?",
     "tryAgain": "Probeer opnieuw.",
     "yes": "Ja",
@@ -282,7 +323,16 @@
     "selectOption": "Selecteer een optie",
     "requestTimedOut": "Verzoek timed out. Controleer de verbinding van de server.",
     "nextStep": "Volgende stap",
-    "notNow": "Niet nu"
+    "notNow": "Niet nu",
+    "more": "meer",
+    "undo": "Ongedaan maken",
+    "all": "Alles",
+    "builtIn": "Ingebouwd",
+    "kcalUnit": "kcal",
+    "kJUnit": "kJ",
+    "energy": "Energie",
+    "apply": "Toepassen",
+    "reset": "Terugzetten"
   },
   "settings": {
     "app": "App-instellingen",
@@ -297,7 +347,20 @@
       "managedByIOS": "Beheerd door iOS",
       "iosSettingsHint": "Wijzig de taal van deze app in de iOS-instellingen",
       "openSettingsFailed": "Kon de iOS-instellingen niet openen",
-      "iosSubtitle": "{{language}} · {{managedBy}}"
+      "iosSubtitle": "{{language}} · {{managedBy}}",
+      "simplifiedChinese": "简体中文",
+      "traditionalChinese": "正體中文",
+      "cantoneseTraditional": "正體粵語",
+      "german": "Deutsch",
+      "french": "Français",
+      "hungarian": "Magyar",
+      "italian": "Italiano",
+      "latvian": "Latviešu",
+      "norwegianBokmal": "Norsk bokmål",
+      "dutch": "Nederlands",
+      "brazilianPortuguese": "Português (Brasil)",
+      "russian": "Русский",
+      "turkish": "Turks"
     },
     "lastSynced": "Laatst gesynchroniseerd {{time}}",
     "addServer": "Tik om een server toe te voegen",
@@ -321,7 +384,12 @@
       "whatsNew": "Wat is er nieuw",
       "logs": "Logs bekijken",
       "about": "Over",
-      "shareReport": "Diagnostisch rapport delen"
+      "shareReport": "Diagnostisch rapport delen",
+      "watch": "Apple Watch",
+      "ai": "AI",
+      "fasting": "Vasten",
+      "goals": "Doelen",
+      "reports": "Reportages"
     },
     "theme": {
       "title": "Thema",
@@ -368,12 +436,17 @@
     "channels": {
       "medicationReminders": "Medicatieherinneringen",
       "workoutTimer": "Trainingstimer",
-      "fasting": "Vasten"
+      "fasting": "Vasten",
+      "ongoingWorkout": "Lopende training",
+      "hydration": "Hydratatieherinneringen"
     },
     "actions": {
       "completeSet": "Set voltooien",
       "logAsTaken": "Als ingenomen registreren",
-      "skip": "Overslaan"
+      "skip": "Overslaan",
+      "logAllAsTaken": "Alles als ingenomen registreren",
+      "skipAll": "Alles overslaan",
+      "remindInMinutes": "Herinner mij in {{minutes}}min"
     },
     "permission": {
       "notificationsOff": "Meldingen uitgeschakeld",
@@ -396,20 +469,28 @@
     "fasting": {
       "title": "Vastendoel bereikt",
       "body": "U heeft uw vastendoel bereikt. Goed gedaan!"
+    },
+    "fastingPreEnd": {
+      "title": "Vastendoel bijna bereikt",
+      "body": "Uw vasten bereikt over {{minutes}} minuten het doel."
+    },
+    "hydration": {
+      "title": "Tijd om te drinken 💧",
+      "body": "U hebt al een tijdje geen water geregistreerd."
     }
   },
   "auth": {
     "frontendUrl": "Frontend-URL",
     "email": "E-mail",
-    "password": "Wachtwoord",
+    "password": "Password",
     "apiKey": "API-sleutel",
-    "signIn": "Inloggen",
+    "signIn": "Sign In",
     "sso": "SSO",
     "passkey": "Passkey",
     "connect": "Verbinden",
     "connectTitle": "Verbinden met SparkyFitness",
     "signInWithPasskey": "Inloggen met Passkey",
-    "orSignInWith": "Of log in met",
+    "orSignInWith": "Or sign in with",
     "noMethods": "Er zijn momenteel geen standaard inlogmethoden ingeschakeld op deze server. Gebruik een API-sleutel of neem contact op met een beheerder.",
     "pasteUrl": "URL uit klembord plakken",
     "twoFactorTitle": "Tweestapsverificatie",
@@ -471,9 +552,6 @@
   },
   "dashboard": {
     "chooseDate": "Kies dashboarddatum",
-    "noServerConfigured": "Geen server geconfigureerd",
-    "configureServer": "Configureer uw serververbinding in Instellingen om uw dagelijkse samenvatting te bekijken.",
-    "goToSettings": "Ga naar Instellingen",
     "loadingSummary": "Samenvatting laden...",
     "loadFailed": "Laden van samenvatting mislukt",
     "checkConnection": "Controleer uw verbinding en probeer het opnieuw.",
@@ -484,7 +562,6 @@
     "healthTrends": "Gezondheidstrends",
     "consumed": "Verbruikt",
     "remaining": "resterend",
-    "ofCalories": "van {{value}} kcal",
     "burned": "Verbrand",
     "hydration": "Hydratatie",
     "ofVolume": "van {{value}} {{unit}}",
@@ -496,7 +573,14 @@
     "removeWater": "Water verwijderen",
     "addWater": "Water toevoegen",
     "selectContainer": "Selecteer {{container}}",
-    "perContainer": "{{value}} {{unit}} per verpakking"
+    "perContainer": "{{value}} {{unit}} per verpakking",
+    "waterFromFood": "Bevat {{value}} {{unit}} uit voeding",
+    "chooseWaterContainer": "Kies een watercontainer om snel toevoegen/verwijderen in te schakelen",
+    "quickAddDrinks": "Snel toevoegen",
+    "logDrink": "{{drink}} registreren",
+    "perPress": "{{value}} {{unit}}",
+    "logDrinkFailed": "Die drank kon niet worden geregistreerd",
+    "exerciseStatistics": "Statistieken"
   },
   "notificationSettings": {
     "title": "Meldingen",
@@ -518,7 +602,19 @@
     "openSettings": "Instellingen openen",
     "permissionTitle": "Machtigingen verlenen",
     "permissionBody": "Meldingen van SparkyFitness (rusttimers, vastendoelen, medicatieherinneringen) worden niet weergegeven.",
-    "permissionWarningAccessibility": "{{title}}. {{body}} {{action}}."
+    "permissionWarningAccessibility": "{{title}}. {{body}} {{action}}.",
+    "consolidateReminders": "Herinneringen Samenvoegen",
+    "consolidateRemindersSubtitle": "Groepeer medicijnen die op hetzelfde tijdstip gepland staan in één melding.",
+    "hydration": "Hydratatie",
+    "waterReminders": "Waterherinneringen",
+    "waterRemindersSubtitle": "Herinnert u eraan te drinken als u al een tijdje geen water hebt geregistreerd.",
+    "waterReminderInterval": "Herinner Na",
+    "waterReminderIntervalOption": "{{hours}} u",
+    "waterReminderStart": "Starttijd",
+    "waterReminderStartAccessibility": "Starttijd, {{time}}",
+    "waterReminderEnd": "Eindtijd",
+    "waterReminderEndAccessibility": "Eindtijd, {{time}}",
+    "waterReminderInvalidWindow": "De eindtijd moet na de starttijd liggen."
   },
   "familyDiary": {
     "title": "Familiedagboeken",
@@ -536,7 +632,6 @@
     "emptyForDate": "Geen voedingsregistraties voor deze datum",
     "diaryForDate": "Familiedagboek · {{date}}",
     "openMeal": "Maaltijd {{meal}} openen",
-    "mealCalories": "{{calories}} kcal",
     "unnamedFood": "Naamloos voedingsmiddel",
     "selectAll": "Alles selecteren",
     "deselectAll": "Alles deselecteren",
@@ -544,15 +639,12 @@
     "selectFood": "{{food}} selecteren",
     "deselectFood": "{{food}} deselecteren",
     "continue": "Doorgaan",
-    "nutritionSummary": "{{calories}} kcal · E {{protein}} g · K {{carbs}} g · V {{fat}} g",
-    "selectedNutrition": "Geselecteerd: {{calories}} kcal · E {{protein}} g · K {{carbs}} g · V {{fat}} g",
     "copyReview": "Kopie beoordelen",
     "copyFrom": "Kopiëren van {{name}}",
     "copyMealTitle": "Maaltijd {{meal}}",
     "quantityForFood": "Hoeveelheid voor {{food}}",
     "quantityMustBePositive": "Voer een hoeveelheid groter dan nul in.",
     "copyNutrition": "Voedingswaarde kopiëren",
-    "copyCalories": "{{calories}} kcal",
     "copyProtein": "{{protein}} g eiwit",
     "copyCarbs": "{{carbs}} g koolhydraten",
     "copyFat": "{{fat}} g vet",
@@ -593,7 +685,10 @@
       "workout": "Training",
       "exercise": "Oefening",
       "set": "Set",
-      "setOf": "van"
+      "setOf": "van",
+      "subtractFifteenSecondsShort": "-15s",
+      "skip": "Overslaan",
+      "next": "Volgende"
     },
     "bar": {
       "clearWorkout": "Training wissen",
@@ -631,7 +726,9 @@
       "renameWorkout": "Training hernoemen",
       "reorderExercises": "Oefeningen herschikken",
       "menu": "Trainingsmenu",
-      "settings": "Trainingsinstellingen"
+      "settings": "Trainingsinstellingen",
+      "gymLocation": "Sportschool / Locatie",
+      "gymLocationSet": "Sportschool: {{location}}"
     },
     "exerciseCard": {
       "addNote": "Voeg een notitie toe voor deze oefening…",
@@ -691,7 +788,11 @@
       "incomplete": "Set {{setNumber}} als niet voltooid markeren",
       "weight": "Gewicht",
       "rpe": "RPE",
-      "fillFromPrevious": "Set {{setNumber}} vullen met vorige waarden"
+      "fillFromPrevious": "Set {{setNumber}} vullen met vorige waarden",
+      "distance": "Afstand",
+      "rir": "RIR",
+      "startTimer": "Stopwatch starten",
+      "stopTimer": "Stopwatch stoppen"
     },
     "columns": {
       "set": "Set",
@@ -711,10 +812,39 @@
       "changeMetric": "Metriekkolom wijzigen",
       "notesForSet": "Notities voor set {{number}}",
       "addSet": "Set toevoegen aan {{name}}",
-      "caloriesUnit": "kcal",
-      "addSetLabel": "Set toevoegen"
+      "addSetLabel": "Set toevoegen",
+      "viewImages": "Afbeeldingen van {{name}} bekijken",
+      "heartRateFor": "Gemiddelde hartslag voor {{name}}",
+      "liveHeartRateFor": "Huidige hartslag voor {{name}}",
+      "heartRateUnit": "bpm"
     },
-    "nextSet": "Volgende Set"
+    "nextSet": "Volgende Set",
+    "failedToDeleteWorkout": "De weggegooide trainingssessie kon niet uit het dagboek worden verwijderd.",
+    "progression": {
+      "toggleSettings": "Progressie-instellingen omschakelen",
+      "title": "Progressie",
+      "manualOff": "Handmatig (Uit)",
+      "fixedSummary": "Vast Doel · +{{value}} {{unit}}",
+      "stepLoadSummary": "Stapsgewijze Belasting · {{reps}} herhalingen · +{{value}} herhalingen",
+      "repGoalSummary": "Herhalingsdoel · {{reps}} herhalingen · +{{value}} {{unit}}",
+      "overloadMode": "Overbelastingsmodus",
+      "modeRepGoal": "Herhalingsdoel",
+      "modeFixed": "Vast",
+      "modeStepLoad": "Stapsgewijze Belasting",
+      "modeOff": "Uit",
+      "targetRepsPerSet": "Doelherhalingen / Set",
+      "targetRepsTotal": "Doelherhalingen (Totaal)",
+      "incrementReps": "Toename (Herhalingen)",
+      "incrementWeight": "Toename ({{unit}})",
+      "equipmentBrand": "Apparatuur / Merk Machine",
+      "equipmentBrandPlaceholder": "bijv. Hammer Strength, kabelstack",
+      "rampTitle": "Toevoegen per set (deze training)",
+      "rampUp": "Omhoog",
+      "rampDown": "Omlaag",
+      "rampAmountLabel": "Gewicht toegevoegd per set ({{unit}})",
+      "rampPlaceholder": "Uit ({{unit}})",
+      "rampHint": "Elke werkset na de eerste wordt in dezelfde training zoveel zwaarder (of lichter) vooraf ingevuld. Warming-up- en dropsets worden overgeslagen."
+    }
   },
   "addSheet": {
     "food": "Voeding",
@@ -732,7 +862,10 @@
     "syncHealth": "Gezondheidsgegevens Synchroniseren",
     "logPregnancyEntry": "Zwangerschapsregistratie",
     "logCycle": "Cyclus Registreren",
-    "progressPhotos": "Voortgangsfoto's"
+    "progressPhotos": "Voortgangsfoto's",
+    "symptoms": "Symptomen",
+    "mindfulness": "Mindfulness",
+    "mood": "Gemoedstoestand"
   },
   "screens": {
     "foods": "Voedingsmiddelen",
@@ -787,9 +920,6 @@
     "medications": "Medicijnen",
     "medication": "Medicijn",
     "library": {
-      "noServerConfigured": "Geen server geconfigureerd",
-      "configureServer": "Configureer uw serververbinding in Instellingen om uw bibliotheek te bekijken.",
-      "goToSettings": "Ga naar Instellingen",
       "loading": "Bibliotheek laden...",
       "title": "Bibliotheek",
       "create": "Aanmaken",
@@ -812,13 +942,32 @@
       "noRecentItems": "Nog geen recente items",
       "recentItemsHint": "Voedingsmiddelen, maaltijden en oefeningen die u registreert, verschijnen hier voor snelle toegang.",
       "mealPlans": "Maaltijdplannen",
-      "mealPlansSubtitle": "Maaltijden op bepaalde dagen herhalen"
+      "mealPlansSubtitle": "Maaltijden op bepaalde dagen herhalen",
+      "waterContainers": "Watercontainers",
+      "waterContainersSubtitle": "Flessen, glazen en dranken gekoppeld aan voedingsmiddelen",
+      "reports": "Rapportages",
+      "personalRecords": "Persoonlijke records",
+      "routes": "Routes",
+      "equipment": "Materiaal"
     },
     "sleep": "Slaap",
     "healthTrendsSettings": "Gezondheidstrends",
     "progressPhotos": "Voortgangsfoto's",
     "progressPhotoCompare": "Vergelijken",
-    "progressPhotoTimelapse": "Time-lapse"
+    "progressPhotoTimelapse": "Time-lapse",
+    "duplicateExercise": "Oefening Dupliceren",
+    "symptomLog": "Symptoom Registreren",
+    "symptomHistory": "Symptoomgeschiedenis",
+    "manageSymptoms": "Symptomen Beheren",
+    "symptomDefinition": "Symptoomgegevens",
+    "exerciseStatistics": "Oefenstatistieken",
+    "cardioSession": "Cardiosessie",
+    "watchSettings": "Apple Watch",
+    "aiSettings": "AI",
+    "moodLog": "Gemoedstoestand",
+    "reports": "Rapportages",
+    "moodReport": "Gemoedstoestand",
+    "measurementsReport": "Maten"
   },
   "healthMetrics": {
     "steps": "Stappen",
@@ -880,7 +1029,8 @@
     "appleMoveTime": "Apple Beweegtijd",
     "appleExerciseTime": "Apple Trainingstijd",
     "appleStandTime": "Apple Statijd",
-    "unknown": "Gezondheidsmeting"
+    "unknown": "Gezondheidsmeting",
+    "bodyWaterMass": "Lichaamswatermassa"
   },
   "healthCategories": {
     "Common": "Algemeen",
@@ -1005,6 +1155,14 @@
       "subtitle": "Geanonimiseerde gezondheidsgegevens exporteren voor bugmeldingen",
       "privacy": "Leest de laatste 4 uur aan gegevens uit Health Connect voor probleemoplossing.\nWaarden worden afgerond voor privacy. Er wordt niets automatisch verzonden.",
       "error": "Genereren van rapport met gezondheidsgegevens mislukt: {{error}}"
+    },
+    "syncChoice": {
+      "title": "Synchroniseer {{start}} – {{end}}",
+      "titleSingleDay": "Synchroniseer {{day}}",
+      "quick": "Snelle Synchronisatie",
+      "quickDescription": "Verstuurt al uw gezondheidsgegevens. Trainingen die al zijn gesynchroniseerd, behouden hun kaart en hartslag.",
+      "all": "Volledige Synchronisatie",
+      "allDescription": "Hetzelfde, maar leest ook de kaart en hartslag opnieuw in voor trainingen die al zijn gesynchroniseerd. Langzamer."
     }
   },
   "syncFrequency": {
@@ -1046,7 +1204,6 @@
     "exerciseCaloriesDescription": "Hoeveel van uw trainingscalorieën worden teruggegeven aan uw dagelijkse doel.",
     "activityLevel": "Activiteitsniveau",
     "activityBaseline": "Wordt gebruikt als basislijn voor TDEE.",
-    "adaptiveFallback": "Werkt als terugval totdat u genoeg trackinggegevens heeft.",
     "allowNegative": "Lagere Terugvalprojectie Toestaan",
     "negativeDescription": "Als een apparaattotaal niet beschikbaar is, laat de BMR + actieve calorieën-terugval uw doel verlagen.",
     "includeResting": "Rustcalorieën Meetellen",
@@ -1105,7 +1262,10 @@
       "bulk": "Spiermassa (+20%)",
       "manual": "Handmatig (Aangepast %)",
       "customPercentage": "Aangepast percentage",
-      "customPercentageDescription": "Positief voegt calorieën toe; negatief creëert een tekort. Beperkt tot ±40%."
+      "customPercentageDescription": "Positief voegt calorieën toe; negatief creëert een tekort. Beperkt tot ±40%.",
+      "calculationMethod": "Berekeningsmethode",
+      "methodAdaptive": "Adaptief",
+      "methodManual": "Handmatig"
     },
     "safetyFloor": {
       "title": "Veiligheidsgrens",
@@ -1116,7 +1276,10 @@
       "standardDescription": "Gebruikt het hoogste van uw geschatte RMR en het klinische minimum.",
       "customDescription": "Vervangt de standaardgrens door uw gekozen minimum. Gezondheidsaanbevelingen blijven zichtbaar.",
       "disabledDescription": "Stopt automatische begrenzing van het doel. Gezondheidswaarschuwingen blijven zichtbaar."
-    }
+    },
+    "useExternalBmr": "Gemeten BMR uit check-ins en gesynchroniseerde apparaten gebruiken",
+    "useExternalBmrHint": "Standaard uit — uw gekozen formule wordt altijd gebruikt totdat u dit inschakelt. Indien ingeschakeld vervangt een BMR die is vastgelegd bij een check-in of is gesynchroniseerd vanaf een slimme weegschaal of gezondheidsprovider de formule voor die dag, mits deze fysiologisch plausibel is voor u.",
+    "useExternalBmrIosNote": "De rustenergie van Apple Health bevat al lichte dagelijkse activiteit. Overweeg daarom het activiteitsniveau op Geen (×1,0) te zetten om dubbeltellen te voorkomen."
   },
   "dashboardSettings": {
     "updateFailed": "Bijwerken van instelling mislukt.",
@@ -1137,7 +1300,27 @@
     "healthTrends": "Gezondheidstrends",
     "healthTrendsSubtitle": "Kies welke grafieken op het Dashboard worden getoond en in welke volgorde",
     "progressPhotos": "Voortgangsfoto's",
-    "progressPhotosSubtitle": "Toon de voortgangsfoto's-kaart op het Dashboard"
+    "progressPhotosSubtitle": "Toon de voortgangsfoto's-kaart op het Dashboard",
+    "description": "Sleep een kaart aan de hendel om uw dashboard te herschikken. Schakel uit om kaarten te verbergen die u niet gebruikt.",
+    "calorieRing": "Calorieoverzicht",
+    "calorieRingSubtitle": "Toon de dagelijkse calorieënbalans en voortgangsring",
+    "macros": "Voedingsstoffen",
+    "macrosSubtitle": "Toon macrodoelen en totalen van eigen voedingsstoffen",
+    "exercise": "Oefenvoortgang",
+    "exerciseSubtitle": "Toon trainingsminuten en doelen voor calorieverbruik",
+    "symptoms": "Symptomen",
+    "symptomsSubtitle": "Toon symptoomstatus, actieve episodes en snel registreren",
+    "caffeine": "Cafeïne",
+    "caffeineSubtitle": "Toon de kaart met actieve cafeïne op het dashboard",
+    "mindfulness": "Mindfulness",
+    "mindfulnessSubtitle": "Toon mindfulnesssessies, ademhaling en meditatie op het dashboard",
+    "reorder": "{{name}} herschikken",
+    "reorderHint": "Herschik deze kaart op uw dashboard",
+    "moveUp": "Omhoog verplaatsen",
+    "moveDown": "Omlaag verplaatsen",
+    "stateShown": "Getoond",
+    "stateHidden": "Verborgen",
+    "configureCard": "{{name}} configureren"
   },
   "diarySettings": {
     "updateFailed": "Bijwerken van instelling mislukt.",
@@ -1178,7 +1361,17 @@
     "keepAwake": "Scherm actief houden",
     "keepAwakeSubtitle": "Voorkomt dat het scherm in slaapstand gaat tijdens een actieve training.",
     "restSoundAccessibility": "Geluid rusttimer",
-    "keepAwakeAccessibility": "Scherm actief houden"
+    "keepAwakeAccessibility": "Scherm actief houden",
+    "restSoundSilent": "Afspelen in stille modus",
+    "restSoundSilentSubtitleIos": "Speel de rustklank af, ook wanneer uw telefoon op stil staat, ook als de app op de achtergrond draait of het scherm is vergrendeld.",
+    "restSoundSilentSubtitle": "Speel de rustklank af, ook wanneer uw telefoon op stil of trillen staat.",
+    "restSoundSilentAccessibility": "Geluid van rusttimer afspelen in stille modus",
+    "adaptiveCoaching": "Adaptieve suggesties",
+    "adaptiveCoachingSubtitle": "Past komende sets en oefeningsuggesties aan op basis van de feedback op uw geregistreerde sessies.",
+    "adaptiveCoachingAccessibility": "Adaptieve suggesties",
+    "duckMusic": "Muziek zachter tijdens aanwijzingen",
+    "duckMusicSubtitle": "Zet muziek van andere apps kort zachter terwijl een trainingspiep of gesproken aanwijzing wordt afgespeeld.",
+    "duckMusicAccessibility": "Muziek zachter tijdens aanwijzingen"
   },
   "restPeriod": {
     "title": "Rustperiode",
@@ -1191,9 +1384,6 @@
   },
   "diary": {
     "chooseDate": "Kies dagboekdatum",
-    "noServer": "Geen server geconfigureerd",
-    "configureServer": "Configureer uw serververbinding in Instellingen om uw dagboek te bekijken.",
-    "goToSettings": "Ga naar Instellingen",
     "loading": "Dagboek laden...",
     "loadFailed": "Laden van dagboek mislukt",
     "checkConnection": "Controleer uw verbinding en probeer het opnieuw.",
@@ -1315,6 +1505,15 @@
         "late": "Menstruatie te laat — dag 31",
         "unknown": "Cyclusfase"
       }
+    },
+    "watch": {
+      "title": "Apple Watch",
+      "description": "Status van de koppeling met de watch-app. Check-ins die op de watch zijn vastgelegd, worden in de wachtrij gezet en afgeleverd, ook als \"bereikbaar\" uit staat, dus een grijze stip hier betekent niet dat gegevens verloren gaan.",
+      "paired": "Watch gekoppeld",
+      "notPaired": "Geen watch gekoppeld",
+      "unsupported": "Niet ondersteund op dit platform",
+      "reachable": "Watch-app nu bereikbaar",
+      "notReachable": "Watch-app niet op de voorgrond"
     }
   },
   "workout": {
@@ -1531,7 +1730,6 @@
     "forceStatic": "Statisch",
     "mechanicCompound": "Samengesteld",
     "mechanicIsolation": "Isolatie",
-    "caloriesPerHour": "Calorieën per Uur",
     "muscles": "Spieren",
     "classification": "Classificatie",
     "selectValue": "Selecteer…",
@@ -1610,13 +1808,26 @@
     "setCount_one": "{{formattedCount}} set",
     "setCount_other": "{{formattedCount}} sets",
     "caloriesShort": "kcal",
-    "caloriesUnit": "Cal",
     "unknownExercise": "Onbekende oefening",
     "addNotePlaceholder": "Voeg een notitie toe…",
     "setOf_one": "Set {{number}} van {{count}}",
     "setOf_other": "Set {{number}} van {{count}}",
     "repCount_one": "{{formattedCount}} herhaling",
-    "repCount_other": "{{formattedCount}} herhalingen"
+    "repCount_other": "{{formattedCount}} herhalingen",
+    "addDropSets": "{{sets}} dropsets toevoegen (-{{percent}}%)",
+    "dismissLocation": "Locatie sluiten",
+    "gymLocation": "Sportschool / Locatie",
+    "gymLocationDesc": "Markeer deze training met uw huidige sportschool of trainingslocatie",
+    "locationPlaceholder": "bijv. Basic-Fit - Centrum",
+    "metricRir": "RIR",
+    "recentLocations": "Recente Locaties",
+    "tagPlaceholder": "Typ om toe te voegen of te zoeken...",
+    "addCustomTag": "Voeg \"{{tag}}\" toe",
+    "modalityBodyweight": "Lichaamsgewicht (+/− gewicht)",
+    "bodyweightBanner": "Lichaamsgewichtoefening: telt uw lichaamsgewicht ({{bodyWeight}} {{unit}}) plus het gewicht dat u invoert. Gebruik een minteken voor ondersteuning.",
+    "bodyweightBannerNoWeight": "Lichaamsgewichtoefening: telt uw lichaamsgewicht plus het gewicht dat u invoert. Gebruik een minteken voor ondersteuning. Registreer een lichaamsgewicht zodat het volume kan worden berekend.",
+    "modalityWeightDistance": "Gewicht & Afstand (dragen)",
+    "modalityWeightDuration": "Gewicht & Duur (belaste houdingen)"
   },
   "cycleCard": {
     "mode": {
@@ -1694,7 +1905,14 @@
     "lastFast": "Laatste vasten {{duration}}",
     "lastFastWithDate": "Laatste vasten {{duration}} · {{date}}",
     "today": "vandaag",
-    "yesterday": "gisteren"
+    "yesterday": "gisteren",
+    "auto": "Auto",
+    "autoFromMeal": "Auto · {{meal}}",
+    "eatingWindow": "Eetvenster",
+    "eatingWindowOpen": "Eetvenster",
+    "eatingWindowMeal": "Venster · {{meal}}",
+    "eatingWindowProgress": "Nog {{remaining}} in eetvenster",
+    "details": "Details"
   },
   "fastingProtocol": {
     "fastStarted": "Vasten gestart",
@@ -1851,8 +2069,6 @@
     "protein": "eiwit",
     "carbs": "koolhydraten",
     "fat": "vet",
-    "caloriesShort": "kcal",
-    "caloriesUnit": "Cal",
     "proteinAmount": "eiwit",
     "carbsAmount": "koolhydraten",
     "fatAmount": "vet",
@@ -1866,19 +2082,25 @@
   "foodSummary": {
     "tapToAddFood": "Tik om voeding toe te voegen",
     "caloriesShort": "kcal",
-    "caloriesUnit": "Cal",
     "nutritionBreakdown": "Voedingswaarde-uitsplitsing van {{label}}"
   },
   "exerciseSummary": {
     "tapToAdd": "Tik om oefening toe te voegen",
     "addExercise": "Oefening toevoegen",
-    "title": "Oefening"
+    "title": "Oefening",
+    "planUpNext": "Schema Volgende",
+    "sessionNumber": "Sessie {{current}} van {{total}}",
+    "sessionNumberIndex": "Sessie {{current}}",
+    "startWorkout": "Start",
+    "switchSession": "Wisselen",
+    "suggestedPlanSession": "Voorgesteld",
+    "scheduledToday": "Vandaag Gepland",
+    "selectSession": "Sessie Selecteren"
   },
   "foodRow": {
     "unknownFood": "Onbekend voedingsmiddel",
     "adjustServing": "Portie aanpassen",
     "caloriesShort": "kcal",
-    "caloriesUnit": "Cal",
     "deleteFood": "Voedingsmiddel verwijderen"
   },
   "exerciseRow": {
@@ -1932,10 +2154,6 @@
     "title": {
       "wellness": "Welzijnsinstellingen",
       "cyclePregnancy": "Cyclus & Zwangerschap"
-    },
-    "enable": {
-      "title": "Cyclus & Zwangerschap Bijhouden Inschakelen",
-      "subtitle": "Registratie, voorspellingen en geschiedenis inschakelen"
     },
     "groups": {
       "features": "Functieconfiguratie",
@@ -1992,7 +2210,6 @@
       "weightWithUnit": "Gewicht ({{unit}})",
       "muscleMassWithUnit": "Spiermassa ({{unit}})",
       "boneMassWithUnit": "Botmassa ({{unit}})",
-      "bmrWithUnit": "BMR (kcal)",
       "weightStones": "Gewicht in stones",
       "weightPounds": "Gewicht in ponden",
       "heightFeet": "Lengte in voet",
@@ -2010,8 +2227,7 @@
       "invalidHeight": "Ongeldige lengte",
       "feetInchesNumber": "Voer een getal in voor voet en inches.",
       "bodyFatRange": "Lichaamsvet % moet tussen 0 en 100 liggen.",
-      "bodyWaterRange": "Lichaamswater % moet tussen 0 en 100 liggen.",
-      "bmrRange": "BMR moet tussen 300 en 10000 kcal liggen."
+      "bodyWaterRange": "Lichaamswater % moet tussen 0 en 100 liggen."
     },
     "nothingToSave": "Niets om op te slaan",
     "enterValue": "Voer minstens één waarde in of wis deze.",
@@ -2026,7 +2242,8 @@
       "moreCategories": "Meer categorieën ▾",
       "hideCategories": "Categorieën verbergen ▴",
       "hideCategoriesToggle": "Categorieën verbergen ▴",
-      "moreCategoriesToggle": "Meer categorieën ▾"
+      "moreCategoriesToggle": "Meer categorieën ▾",
+      "lastValue": "Laatste: {{value}}"
     },
     "confirm": {
       "measurement": "meting",
@@ -2042,7 +2259,21 @@
       "in": "in"
     },
     "title": "Metingen",
-    "edit": "Metingen bewerken"
+    "edit": "Metingen bewerken",
+    "useLast": "Laatste gebruiken",
+    "useLastFor": "Laatste waarde voor {{label}} gebruiken",
+    "previousUnavailable": "Eerdere waarden konden niet worden geladen. Uw server moet mogelijk worden bijgewerkt.",
+    "bodyFat": {
+      "calculate": "Berekenen",
+      "useRecent": "Recente gebruiken",
+      "calculateFailedTitle": "Lichaamsvet kon niet worden berekend",
+      "calculatedTitle": "Lichaamsvet berekend",
+      "calculatedMessage": "Controleer de waarde en sla daarna op om hem te bewaren.",
+      "profileRequired": "Stel uw geslacht in uw profiel in om deze berekening te gebruiken.",
+      "bmiRequiredFields": "Gewicht, lengte, leeftijd en geslacht zijn vereist voor de BMI-methode.",
+      "navyRequiredFields": "Geslacht, lengte, taille, nek en (bij vrouwen) heupmetingen zijn vereist voor de U.S. Navy-methode.",
+      "uncomputable": "Deze metingen leveren geen geldig lichaamsvetpercentage op. Controleer de waarden voor taille, nek, lengte en heupen."
+    }
   },
   "foodScan": {
     "segment": {
@@ -2057,7 +2288,8 @@
       "analyzeLabel": "Analyseren van voedingswaardetabel mislukt. Probeer het opnieuw.",
       "loadPhoto": "Laden van foto mislukt.",
       "lookupBarcode": "Kon deze streepjescode niet opzoeken. Probeer het opnieuw.",
-      "timeout": "Aanvraag verlopen. Controleer uw serververbinding."
+      "timeout": "Aanvraag verlopen. Controleer uw serververbinding.",
+      "retryOnDevice": "Deze iPhone kon het etiket niet lezen."
     },
     "permission": {
       "camera": "We hebben uw toestemming nodig om de camera te tonen",
@@ -2100,7 +2332,11 @@
       "retakePhoto": "Foto opnieuw maken",
       "takeLabelPhoto": "Foto van voedingswaardetabel maken",
       "takeMealPhoto": "Foto van maaltijd maken"
-    }
+    },
+    "labelReadOnDevice": "Etiket gelezen op deze iPhone",
+    "labelReadByServer": "Etiket gelezen door de server-AI",
+    "retryWithServer": "Opnieuw lezen met de server-AI",
+    "retryOnDevice": "Opnieuw lezen op deze iPhone"
   },
   "cycleToday": {
     "menstrualFlow": "Menstruatiebloeding",
@@ -2331,7 +2567,10 @@
     "glycemicIndexMedium": "Gemiddeld",
     "glycemicIndexHigh": "Hoog",
     "glycemicIndexVeryHigh": "Zeer Hoog",
-    "saturatedFatCompact": "Verz. vet"
+    "saturatedFatCompact": "Verz. vet",
+    "caffeine": "Cafeïne",
+    "waterContent": "Watergehalte",
+    "alcohol": "Alcohol"
   },
   "foodNutrition": {
     "hideExtra": "Extra voedingsstoffen verbergen ▴",
@@ -2341,8 +2580,6 @@
     "remaining": "resterend",
     "over": "te veel",
     "title": "Samenvatting",
-    "projectedTdee": "Geprojecteerde TDEE: {{value}} kcal",
-    "goalModeTarget": "Doel van Doelmodus: {{value}} kcal",
     "healthConnectProjectionSource": "Totale calorieën Health Connect",
     "fallbackProjectionSource": "BMR + actieve calorieën als terugval",
     "legacyProjectionSource": "Apparaatprojectie",
@@ -2377,7 +2614,6 @@
     "servingSize": "Portiegrootte",
     "servingUnit": "Portie-eenheid",
     "autoScaleNutrition": "Voedingswaarde Automatisch Schalen",
-    "caloriesRequired": "Calorieën (kcal) *",
     "ai": {
       "couldNotEstimate": "Kon niet schatten",
       "noTrustedDefault": "Dit voedingsmiddel heeft geen vertrouwde standaard om vanuit te schalen.",
@@ -2558,7 +2794,8 @@
     "iosAuthMethods": "Face ID, Touch ID, of de pincode van uw apparaat",
     "androidAuthMethods": "uw vingerafdruk, gezichtsherkenning, of de pincode van uw apparaat",
     "iosNameExample": "Mijn iPhone",
-    "androidNameExample": "Mijn Android-telefoon"
+    "androidNameExample": "Mijn Android-telefoon",
+    "disabledHint": "Aanmelden met passkey is uitgeschakeld op deze server."
   },
   "whatsNewPage": {
     "title": "Wat is er Nieuw",
@@ -2792,7 +3029,39 @@
         "name": "Diepe ketose",
         "description": "Een fase die vaak samengaat met verhoogde autofagie"
       }
-    }
+    },
+    "tabs": {
+      "fasting": "Vasten",
+      "history": "Geschiedenis"
+    },
+    "startedAt": "Gestart {{time}}",
+    "targetAt": "Doel {{time}}",
+    "closesAt": "Sluit {{time}}",
+    "eatingBands": {
+      "open": {
+        "name": "Venster Open",
+        "shortName": "Open"
+      },
+      "fuel": {
+        "name": "Optimale Brandstof",
+        "shortName": "Brandstof"
+      },
+      "sustain": {
+        "name": "Midden van Venster",
+        "shortName": "Volhouden"
+      },
+      "closing": {
+        "name": "Venster Sluit",
+        "shortName": "Sluit"
+      }
+    },
+    "metabolicState": "Metabolische Toestand",
+    "eatingWindowOpen": "Eetvenster Open",
+    "remainingInEatingWindow": "Resterend in uw eetvenster",
+    "eatingWindowHint": "Het vasten wordt automatisch hervat nadat uw eetvenster sluit.",
+    "startFastEarly": "Nu Beginnen met Vasten",
+    "eatingWindowOpened": "Venster geopend",
+    "eatingWindowCloses": "Venster sluit"
   },
   "exerciseDetail": {
     "sharedPublicly": "Oefening openbaar gedeeld",
@@ -2812,7 +3081,6 @@
     "showMore": "Meer tonen",
     "best": "Beste ({{unit}})",
     "last": "Laatste ({{unit}})",
-    "caloriesPerHour": "Cal / uur",
     "equipment": "Apparatuur",
     "primaryMuscles": "Primaire spieren",
     "secondaryMuscles": "Secundaire spieren",
@@ -2828,7 +3096,11 @@
     "deleting": "Verwijderen...",
     "deleteExercise": "Oefening Verwijderen",
     "makePrivate": "Privé maken",
-    "shareWithPublic": "Delen met publiek"
+    "shareWithPublic": "Delen met publiek",
+    "duplicate": "Oefening dupliceren",
+    "viewImages": "Afbeeldingen op volledig scherm bekijken",
+    "duplicateName": "{{name}} (kopie)",
+    "deleteSheetTitle": "Oefening verwijderen"
   },
   "mealTypeSettings": {
     "reorder": "{{name}} herschikken",
@@ -2864,8 +3136,6 @@
     "makePrivate": "Privé maken",
     "shareWithPublic": "Delen met publiek",
     "editMeal": "Maaltijd bewerken",
-    "noServer": "Geen server geconfigureerd",
-    "configureServer": "Configureer uw serververbinding in Instellingen om maaltijddetails te bekijken.",
     "loading": "Maaltijd laden...",
     "loadFailed": "Laden van maaltijd mislukt",
     "perServing": "Per portie",
@@ -2879,7 +3149,6 @@
     "protein": "eiwit",
     "carbs": "koolhydraten",
     "fat": "vet",
-    "calories": "kcal",
     "viewLinkedMeal": "Gekoppelde maaltijd {{name}} bekijken",
     "logMeal": "Maaltijd Registreren",
     "deleting": "Verwijderen...",
@@ -2956,7 +3225,8 @@
     "title": "Oefeningen",
     "tabs": {
       "search": "Zoeken",
-      "online": "Online"
+      "online": "Online",
+      "suggested": "Voorgesteld"
     },
     "sections": {
       "recent": "Recent",
@@ -3001,6 +3271,30 @@
     "accessibility": {
       "provider": "Oefeningprovider {{provider}}",
       "loadingMore": "Meer oefeningen laden"
+    },
+    "replaceTitle": "Oefening Vervangen",
+    "alternatives": {
+      "heading": "In plaats van {{name}}",
+      "modes": {
+        "similar": "Vergelijkbaar",
+        "differentEquipment": "Andere apparatuur"
+      },
+      "reasons": {
+        "sameMuscles": "Dezelfde spieren",
+        "sharesMuscle": "Vergelijkbare spieren",
+        "sameEquipment": "Dezelfde apparatuur",
+        "differentEquipment": "Andere apparatuur",
+        "sameMovement": "Dezelfde beweging",
+        "recent": "Onlangs gedaan",
+        "inLibrary": "In uw bibliotheek"
+      },
+      "newBadge": "Nieuw",
+      "searchAll": "Alle oefeningen doorzoeken",
+      "failed": "Alternatieven konden niet worden geladen",
+      "noMuscles": "Geen spieren vastgelegd voor {{name}}",
+      "noMusclesHint": "Voeg de primaire spieren toe in de oefenbibliotheek om suggesties te krijgen.",
+      "empty": "Geen alternatieven gevonden",
+      "catalogUnavailable": "Free Exercise DB is niet beschikbaar, daarom wordt alleen uw bibliotheek getoond."
     }
   },
   "foodSearch": {
@@ -3075,12 +3369,22 @@
     },
     "labels": {
       "caloriesShort": "kcal",
-      "caloriesUnit": "cal",
       "foods": "voedingsmiddelen",
       "meals": "maaltijden",
       "meal": "Maaltijd",
       "itemCount_one": "{{count}} item",
       "itemCount_other": "{{count}} items"
+    },
+    "multiSelect": {
+      "select": "Selecteren",
+      "cancel": "Annuleren",
+      "clear": "Wissen",
+      "review": "Controleren",
+      "selectAll": "Alles selecteren",
+      "selected_one": "{{count}} geselecteerd",
+      "selected_other": "",
+      "limitReached": "U kunt maximaal {{limit}} voedingsmiddelen selecteren",
+      "foodCheckbox": "{{name}} selecteren"
     }
   },
   "editBarcode": {
@@ -3123,7 +3427,9 @@
       "exercise_other": "Oefeningen",
       "sets": "Sets",
       "volume": "Volume",
-      "calories": "Calorieën"
+      "calories": "Calorieën",
+      "avgHeartRate": "Gem. HR",
+      "maxHeartRate": "Max. HR"
     },
     "errors": {
       "needsExercise": "Training heeft een oefening nodig",
@@ -3133,7 +3439,8 @@
     "labels": {
       "details": "Details",
       "name": "Naam",
-      "notes": "Notities"
+      "notes": "Notities",
+      "location": "Sportschool / Locatie"
     },
     "placeholders": {
       "workoutName": "Naam van de Training",
@@ -3223,7 +3530,9 @@
       "sets": "Sets",
       "calories": "Calorieën",
       "distance": "Afstand",
-      "averageRpe": "Gemiddelde RPE"
+      "averageRpe": "Gemiddelde RPE",
+      "avgHeartRate": "Gem. HR",
+      "maxHeartRate": "Max. HR"
     },
     "labels": {
       "todayAt": " · Vandaag om ",
@@ -3267,6 +3576,9 @@
     "sections": {
       "exercises": "Oefeningen",
       "volume": "Volume"
+    },
+    "units": {
+      "bpm": "bpm"
     }
   },
   "createFood": {
@@ -3306,8 +3618,6 @@
     "makePrivate": "Privé maken",
     "sharePublic": "Delen met publiek",
     "editFood": "Voedingsmiddel bewerken",
-    "noServer": "Geen server geconfigureerd",
-    "configureServer": "Configureer uw serververbinding in Instellingen om voedingsdetails te bekijken.",
     "serving": "Portie",
     "selectServing": "Selecteer Portie",
     "servingOptions": "Portieopties",
@@ -3316,7 +3626,8 @@
     "barcode": "Streepjescode",
     "logFood": "Voeding Registreren",
     "deleteFood": "Voedingsmiddel Verwijderen",
-    "notes": "Notities"
+    "notes": "Notities",
+    "deleteSheetTitle": "Voedingsmiddel verwijderen"
   },
   "foodEntryView": {
     "saveChanges": "Wijzigingen aan voedingsregistratie opslaan",
@@ -3388,7 +3699,16 @@
       "nameRequired": "Voer een naam voor deze voorinstelling in.",
       "addExercise": "Voeg een oefening toe",
       "addExerciseSet": "Voeg minstens één oefening met een set toe voordat u opslaat."
-    }
+    },
+    "formatInterval": "Interval / HIIT",
+    "formatTabata": "Tabata",
+    "formatEmom": "EMOM",
+    "formatAmrap": "AMRAP",
+    "formatForTime": "Op Tijd",
+    "format": "Formaat",
+    "formatStandard": "Standaard",
+    "timeCapMinutes": "Tijdslimiet (minuten)",
+    "timeCapPlaceholder": "bijv. 20"
   },
   "logScreen": {
     "title": "Logboek",
@@ -3478,9 +3798,55 @@
       "exercise": "Oefening",
       "checkin": "Check-in",
       "goals": "Doelen",
-      "lookedUp": "{{name}} opgezocht"
+      "lookedUp": "{{name}} opgezocht",
+      "generic": "Gereedschap",
+      "outside": "een externe tool",
+      "outsideNamed": "{{server}}: {{tool}}",
+      "withAction": "{{tool}} ({{action}})",
+      "runProgram": "Programma uitvoeren"
     },
-    "typing": "Sparky is aan het typen"
+    "typing": "Sparky is aan het typen",
+    "voice": {
+      "stop": "Stop dicteren"
+    },
+    "approval": {
+      "title": "Deze stap toestaan?",
+      "details": "Details",
+      "allow": "Toestaan",
+      "deny": "Weigeren",
+      "allowed": "Toegestaan",
+      "denied": "Geweigerd",
+      "failed": "Uw antwoord kon niet worden opgeslagen. Probeer het opnieuw.",
+      "working": "Bezig…",
+      "done": "Klaar",
+      "notRun": "Niet uitgevoerd",
+      "cancelled": "U heeft eerst een nieuw bericht verzonden.",
+      "nothingChanged": "Er is niets gewijzigd.",
+      "toolFailed": "Toegestaan, maar het is niet gelukt",
+      "otherPending": "Beantwoord de andere stap om door te gaan.",
+      "composerHint": "Beantwoord eerst de bovenstaande stap, of typ verder om deze over te slaan.",
+      "announce": "Sparky heeft uw antwoord nodig: deze stap toestaan?"
+    },
+    "outsideSource": {
+      "delete": "Dit bericht verwijderen",
+      "clear": "Chat wissen",
+      "failed": "Dit bericht kon niet worden verwijderd. Probeer het opnieuw.",
+      "deleteTitle": "Dit antwoord verwijderen?",
+      "deleteBody": "Hiermee wordt het antwoord uit uw chat verwijderd. Wijzigingen die Sparky al heeft aangebracht, worden niet ongedaan gemaakt.",
+      "cancel": "Annuleren",
+      "confirmDelete": "Verwijderen",
+      "deleting": "Verwijderen…"
+    },
+    "outsideError": {
+      "unavailable": "{{server}} heeft niet gereageerd. Probeer het later opnieuw.",
+      "turnedOff": "{{server}} is voor u uitgeschakeld in de AI-instellingen."
+    },
+    "clearConfirm": {
+      "title": "Chat wissen?",
+      "body": "Hiermee wordt uw Sparky-chatgeschiedenis definitief verwijderd. Dit kan niet ongedaan worden gemaakt.",
+      "cancel": "Annuleren",
+      "clear": "Wissen"
+    }
   },
   "foodImagePicker": {
     "photos": "Foto's",
@@ -3558,7 +3924,21 @@
       "deleteActivityTitle": "Activiteit Verwijderen?",
       "deleteActivityMessage": "Deze activiteit wordt permanent verwijderd.",
       "deleteExerciseTitle": "Oefening Verwijderen?",
-      "deleteExerciseMessage": "Deze oefening wordt verwijderd uit uw bibliotheek. Eerder geregistreerde sessies blijven behouden."
+      "deleteExerciseMessage": "Deze oefening wordt verwijderd uit uw bibliotheek. Eerder geregistreerde sessies blijven behouden.",
+      "deleteWithHistoryTitle": "Ook trainingen verwijderen?",
+      "deleteWithHistoryMessage": "Hiermee verwijdert u ook definitief uw geregistreerde trainingen voor deze oefening. Dit kan niet ongedaan worden gemaakt."
+    },
+    "hidden": {
+      "title": "Oefening verborgen",
+      "usedByOthers": "Hij wordt door andere mensen gebruikt, dus hij is verborgen in plaats van verwijderd. Hun geschiedenis blijft ongewijzigd."
+    },
+    "options": {
+      "hide": "Verbergen uit zoekresultaten",
+      "hideDescription": "Laat alles zoals het is. De oefening verschijnt alleen niet meer als u zoekt.",
+      "delete": "Verwijderen",
+      "deleteDescription": "Verwijdert de oefening uit uw bibliotheek, presets en schema's. Uw geregistreerde trainingen blijven behouden.",
+      "deleteWithHistory": "Verwijderen inclusief geschiedenis",
+      "deleteWithHistoryDescription": "Verwijdert ook definitief uw geregistreerde trainingen voor deze oefening."
     }
   },
   "foodPhotoEstimate": {
@@ -3608,11 +3988,8 @@
       "count_one": "{{count}} ingrediënt",
       "count_other": "{{count}} ingrediënten",
       "totals": "Totaal",
-      "rowSummary": "{{grams}} g · {{calories}} kcal",
-      "macroSummary": "{{calories}} kcal · {{protein}}E · {{carbs}}K · {{fat}}V",
       "addFood": "Voeding Toevoegen",
       "addedFood": "Voedingsmiddel",
-      "pickedRowSummary": "{{quantity}} {{unit}} · {{calories}} kcal",
       "pickedFoodNote": "Toegevoegd vanuit uw voedingsmiddelen. Verwijder het en voeg het opnieuw toe om de hoeveelheid te wijzigen."
     },
     "match": {
@@ -3674,7 +4051,6 @@
       "activity": "Activiteit",
       "duration": "Duur (min)",
       "distance": "Afstand ({{unit}})",
-      "calories": "Calorieën",
       "avgHeartRate": "Gem. Hartslag (bpm)",
       "notes": "Notities",
       "notesPlaceholder": "Optionele notities..."
@@ -3706,8 +4082,6 @@
   },
   "mealTypeDetail": {
     "states": {
-      "noServer": "Geen server geconfigureerd",
-      "noServerHint": "Configureer uw serververbinding in Instellingen om maaltijdvoedingswaarde te bekijken.",
       "loading": "Maaltijd laden…",
       "loadFailed": "Laden van maaltijd mislukt",
       "noFoods": "Geen {{meal}}-voedingsmiddelen",
@@ -3719,8 +4093,7 @@
     "accessibility": {
       "addFood": "Voeding Toevoegen",
       "copyMeal": "Maaltijd kopiëren naar andere dag"
-    },
-    "targetCalories": "Doel: {{calories}} kcal"
+    }
   },
   "nutrientTrends": {
     "title": "{{nutrient}}-trends",
@@ -3922,7 +4295,8 @@
       "scoop": "schep",
       "bar": "reep",
       "stick": "stok",
-      "whole": "geheel"
+      "whole": "geheel",
+      "flOz": "fl oz"
     },
     "confidence": {
       "high": "Hoog",
@@ -4005,16 +4379,28 @@
       "empty": "Geen slaapgegevens voor deze periode",
       "avgTimeInBed": "Gem. tijd in bed",
       "avgTimeAsleep": "Gem. tijd geslapen",
-      "rangeLabel": "{{startDate}} – {{endDate}}"
+      "tooltip": "{{timeInBed}} in bed · {{timeAsleep}} geslapen"
     },
-    "allTrendsHidden": "Alle grafieken zijn verborgen. Kies welke u wilt tonen in Dashboardinstellingen."
+    "allTrendsHidden": "Alle grafieken zijn verborgen. Kies welke u wilt tonen in Dashboardinstellingen.",
+    "hydration": {
+      "title": "Hydratatie",
+      "loadFailed": "Hydratatiegegevens konden niet worden geladen",
+      "empty": "Geen hydratatiegegevens voor deze periode",
+      "tooltip": "{{formattedVolume}} {{unit}} · {{date}}"
+    },
+    "calories": {
+      "title": "Calorieën",
+      "loadFailed": "Caloriegegevens konden niet worden geladen",
+      "empty": "Geen caloriegegevens voor deze periode",
+      "tooltipMacro": "{{percent}}% {{macroLabel}}",
+      "otherMacro": "Overig",
+      "avgCalories": "Gem.",
+      "noAverage": "—"
+    }
   },
   "exerciseLibrary": {
     "title": "Oefeningen",
     "search": "Oefeningen zoeken...",
-    "noServer": "Geen server geconfigureerd",
-    "configure": "Configureer uw serververbinding in Instellingen om uw oefeningbibliotheek te bekijken.",
-    "go": "Ga naar Instellingen",
     "loading": "Oefeningen laden...",
     "failed": "Laden van oefeningen mislukt",
     "retry": "Opnieuw proberen",
@@ -4030,9 +4416,6 @@
   "foodLibrary": {
     "title": "Voedingsmiddelen",
     "search": "Voeding zoeken...",
-    "noServer": "Geen server geconfigureerd",
-    "configure": "Configureer uw serververbinding in Instellingen om uw voedingsbibliotheek te bekijken.",
-    "go": "Ga naar Instellingen",
     "loading": "Voedingsmiddelen laden...",
     "failed": "Laden van voedingsmiddelen mislukt",
     "retry": "Opnieuw proberen",
@@ -4047,9 +4430,6 @@
   "mealLibrary": {
     "title": "Maaltijden",
     "search": "Maaltijden zoeken...",
-    "noServer": "Geen server geconfigureerd",
-    "configure": "Configureer uw serververbinding in Instellingen om uw maaltijdbibliotheek te bekijken.",
-    "go": "Ga naar Instellingen",
     "loading": "Maaltijden laden...",
     "failed": "Laden van maaltijden mislukt",
     "searchFailed": "Zoeken naar maaltijden mislukt",
@@ -4064,9 +4444,7 @@
   "presetLibrary": {
     "title": "Trainingsvoorinstellingen",
     "search": "Trainingsvoorinstellingen zoeken...",
-    "noServer": "Geen server geconfigureerd",
     "configure": "Configureer uw serververbinding in Instellingen om uw trainingsvoorinstellingen te bekijken.",
-    "go": "Ga naar Instellingen",
     "loading": "Trainingsvoorinstellingen laden...",
     "failed": "Laden van trainingsvoorinstellingen mislukt",
     "retry": "Opnieuw proberen",
@@ -4120,7 +4498,10 @@
     "heartRateZoneModerate": "Gematigd",
     "heartRateZoneIntense": "Intensief",
     "heartRateZonePeak": "Piek",
-    "durationMinutesSeconds": "{{minutes}}m {{seconds}}s"
+    "durationMinutesSeconds": "{{minutes}}m {{seconds}}s",
+    "wodScoreFormat": "{{format}}-Score",
+    "timeCap": "Tijdslimiet",
+    "scalingNotes": "Schaalnotities"
   },
   "copyMeal": {
     "title": "Maaltijd kopiëren: {{meal}}",
@@ -4209,7 +4590,21 @@
   "foodDelete": {
     "failed": "Verwijderen van voedingsmiddel mislukt",
     "title": "Voedingsmiddel Verwijderen",
-    "message": "Weet u zeker dat u dit voedingsmiddel wilt verwijderen? Bestaande geregistreerde vermeldingen blijven ongewijzigd."
+    "message": "Weet u zeker dat u dit voedingsmiddel wilt verwijderen? Bestaande geregistreerde vermeldingen blijven ongewijzigd.",
+    "hidden": {
+      "title": "Voedingsmiddel verborgen",
+      "usedByOthers": "Het wordt door andere mensen gebruikt, dus het is verborgen in plaats van verwijderd. Hun geschiedenis blijft ongewijzigd."
+    },
+    "confirmWithHistoryTitle": "Ook registraties verwijderen?",
+    "confirmWithHistoryMessage": "Hiermee verwijdert u ook definitief uw geregistreerde dagboekregistraties voor dit voedingsmiddel. Dit kan niet ongedaan worden gemaakt.",
+    "options": {
+      "hide": "Verbergen uit zoekresultaten",
+      "hideDescription": "Laat alles zoals het is. Het voedingsmiddel verschijnt alleen niet meer als u zoekt.",
+      "delete": "Verwijderen",
+      "deleteDescription": "Verwijdert het uit uw bibliotheek, maaltijden en maaltijdplannen. Uw geregistreerde items blijven behouden.",
+      "deleteWithHistory": "Verwijderen inclusief geschiedenis",
+      "deleteWithHistoryDescription": "Verwijdert ook definitief uw geregistreerde dagboekregistraties voor dit voedingsmiddel."
+    }
   },
   "exerciseEditing": {
     "removeTitle": "Oefening Verwijderen?",
@@ -4250,7 +4645,290 @@
   },
   "symptoms": {
     "saveFailed": "Opslaan van symptoom mislukt",
-    "removeFailed": "Verwijderen van symptoom mislukt"
+    "removeFailed": "Verwijderen van symptoom mislukt",
+    "severity": {
+      "mild": "Mild",
+      "moderate": "Matig",
+      "severe": "Ernstig",
+      "unset": "Niet ingesteld",
+      "none": "Geen",
+      "substantial": "Aanzienlijk",
+      "unbearable": "Ondraaglijk"
+    },
+    "categories": {
+      "general": "Algemeen",
+      "pain": "Pijn",
+      "skin": "Huid",
+      "other": "Overig",
+      "head": "Hoofdpijn / Hoofd",
+      "gi": "Maag-darm / Spijsvertering",
+      "respiratory": "Ademhaling",
+      "mental": "Mentaal"
+    },
+    "title": "Symptomen",
+    "history": "Geschiedenis",
+    "historyTitle": "Symptoomgeschiedenis",
+    "logTitle": "Symptoom Registreren",
+    "editTitle": "Symptoom Bewerken",
+    "manageTitle": "Symptomen Beheren",
+    "newDefinitionTitle": "Nieuw Symptoomtype",
+    "editDefinitionTitle": "Symptoomtype Bewerken",
+    "symptom": "Symptoom",
+    "orCustomName": "Of typ een eigen symptoom...",
+    "ongoingEpisode": "Bijhouden als lopende episode",
+    "startedWhen": "Begonnen wanneer:",
+    "endEpisodeNow": "Episode Nu Beëindigen",
+    "severityTitle": "Ernst",
+    "location": "Locatie",
+    "qualities": "Pijnkenmerken",
+    "associated": "Bijkomende Symptomen / Aura",
+    "triggers": "Triggers",
+    "treatments": "Behandelingen & Verlichting",
+    "impact": "Impact op de Dag",
+    "notes": "Notities & Observaties",
+    "notesPlaceholder": "Eventuele aanvullende notities of observaties...",
+    "logSymptom": "Symptoom Registreren",
+    "logAnother": "Nog een symptoom registreren",
+    "logShort": "+ Registreren",
+    "activeEpisode": "Actieve Episode",
+    "noneToday": "Vandaag geen",
+    "anySymptomsQuestion": "Hebt u vandaag symptomen of pijn gehad?",
+    "markedSymptomFreeToday": "Vandaag als symptoomvrij gemarkeerd",
+    "noSymptomsTodayPrompt": "Vandaag geen symptomen?",
+    "markFree": "Markeer Vrij",
+    "noSymptomsLoggedToday": "Vandaag geen symptomen geregistreerd",
+    "sparkline7d": "Trend over 7 Dagen",
+    "freeDaysShort": "vrije dagen",
+    "insights30d": "Inzichten over 30 Dagen",
+    "topTriggers": "Belangrijkste Triggers",
+    "effectiveRelief": "Effectieve Verlichting",
+    "countTimes": "({{times}}x)",
+    "noneRecorded": "Niets geregistreerd",
+    "activeOngoing": "Actieve Lopende Episodes",
+    "noHistory": "Geen symptoomregistraties gevonden",
+    "noHistoryDesc": "Registraties en eerdere episodes van de afgelopen 30 dagen worden hier getoond.",
+    "yourCustomSymptoms": "Uw Eigen Symptomen",
+    "noCustomSymptoms": "Nog geen eigen symptomen aangemaakt.",
+    "createFirst": "+ Eigen Symptoom Aanmaken",
+    "builtInTemplates": "Standaardsjablonen",
+    "namePlaceholder": "bijv. Migraine, knieklachten, zure reflux",
+    "templates": {
+      "generic": "Algemeen",
+      "headache": "Hoofdpijn / Migraine",
+      "pain": "Lichaamspijn",
+      "gi": "Maag-darm / Spijsvertering",
+      "respiratory": "Ademhaling",
+      "skin": "Huiduitslag",
+      "mental": "Mentale Gezondheid"
+    },
+    "scales": {
+      "oneToTen": "Schaal van 1 - 10",
+      "oneToFive": "Schaal van 1 - 5",
+      "noneToSevere": "Geen - Ernstig (5 niveaus)",
+      "count": "Aantal / Frequentie",
+      "text": "Alleen Tekst / Notities"
+    },
+    "impacts": {
+      "none": "Geen",
+      "mild": "Mild",
+      "moderate": "Matig",
+      "severe": "Ernstig"
+    },
+    "timing": {
+      "now": "Nu",
+      "m15": "-15 min",
+      "h1": "-1 u",
+      "h3": "-3 u",
+      "started": "Begonnen",
+      "episode": "Episode"
+    },
+    "name": "Symptoomnaam",
+    "nameRequired": "Voer een naam voor het symptoom in.",
+    "template": "Sjabloon (vooraf ingestelde secties)",
+    "category": "Categorie",
+    "scaleType": "Ernstschaal",
+    "isEpisodic": "Episodes op basis van duur",
+    "isEpisodicDesc": "Houdt starttijd, banner voor lopende episode en totale duur bij",
+    "isPinned": "Bovenaan de lijst vastzetten",
+    "isPinnedDesc": "Wordt als eerste getoond bij de snelle registratiechips",
+    "deleteTitle": "Symptoomregistratie Verwijderen",
+    "deleteConfirm": "Weet u zeker dat u deze registratie wilt verwijderen?",
+    "mapPerspective": "Links en rechts komen overeen met uw lichaam",
+    "addTreatmentPlaceholder": "Voeg medicijn of verlichtingsmethode toe...",
+    "updateFailed": "De symptoomregistratie kon niet worden bijgewerkt",
+    "endFailed": "De episode kon niet worden beëindigd",
+    "saveDefinitionFailed": "Het symptoom kon niet worden opgeslagen",
+    "saveOptionFailed": "De optie kon niet worden opgeslagen",
+    "severityFailed": "De ernst kon niet worden bijgewerkt",
+    "freeFailed": "De symptoomvrije status kon niet worden bijgewerkt",
+    "photoFailed": "De foto kon niet worden geüpload",
+    "views": {
+      "front": "Voorkant",
+      "back": "Achterkant"
+    },
+    "effectiveness": {
+      "helped": "Geholpen",
+      "partly": "Gedeeltelijk",
+      "didntHelp": "Niet geholpen",
+      "unknown": "Onzeker"
+    },
+    "kinds": {
+      "relief": "Verlichting / Zonder Medicatie",
+      "medication": "Medicatie"
+    },
+    "actions": {
+      "endNow": "Nu beëindigen",
+      "stillOngoing": "Nog bezig"
+    },
+    "notification": {
+      "dailyTitle": "Symptoomcheck-in",
+      "dailyBody": "Hoe voelt u zich vandaag? Tik om eventuele symptomen te registreren.",
+      "nudgeTitle": "Episode nog actief?",
+      "nudgeBody": "{{name}} loopt al {{hours}} uur. Is het nog bezig of afgelopen?"
+    },
+    "builtIn": {
+      "head": "Hoofd",
+      "neck": "Nek",
+      "shoulders": "Schouders",
+      "upperBack": "Upper back",
+      "lowerBack": "Laager back",
+      "chest": "Borst",
+      "abdomen": "Buik",
+      "pelvis": "Pelvis",
+      "hips": "Heupen",
+      "arms": "Arms",
+      "handsWrists": "Hands / wrists",
+      "legs": "Benen",
+      "knees": "Knees",
+      "feetAnkles": "Feet / ankles",
+      "wholeBody": "Hele lichaam",
+      "forehead": "Forehead",
+      "behindBothEyes": "Behind both eyes",
+      "behindLeftEye": "Behind links eye",
+      "behindRightEye": "Behind rechts eye",
+      "leftTemple": "links temple",
+      "rightTemple": "rechts temple",
+      "topOfHead": "Top of head",
+      "backOfHead": "Back of head",
+      "jaw": "Jaw",
+      "sinuses": "Sinuses",
+      "face": "Face",
+      "wholeHead": "Whole head",
+      "throbbing": "Throbbing",
+      "pulsing": "Pulsing",
+      "sharp": "Sharp",
+      "dullAche": "Dull / ache",
+      "burning": "Burning",
+      "stiffness": "Stiffness",
+      "shooting": "Shooting",
+      "stabbing": "Stabbing",
+      "pressure": "Pressure",
+      "cramping": "Cramping",
+      "itchy": "Itchy",
+      "aura": "Aura",
+      "nausea": "Misselijkheid",
+      "vomiting": "Braken",
+      "neckPain": "Neck pain",
+      "stuffyNose": "Stuffy nose",
+      "dizziness": "Duizeligheid",
+      "lightSensitivity": "Light sensitivity",
+      "soundSensitivity": "Sound sensitivity",
+      "touchSensitivity": "Touch sensitivity",
+      "smellSensitivity": "Smell sensitivity",
+      "fatigue": "Vermoeidheid",
+      "irritability": "Irritability",
+      "confusion": "Confusion",
+      "sweating": "Sweating",
+      "bodyTemperatureChange": "lichaam temperature change",
+      "stomachAche": "Stomach ache",
+      "visionProblems": "Vision problems",
+      "numbnessTingling": "Numbness / tingling",
+      "difficultySpeaking": "Difficulty speaking",
+      "ringingInEars": "Ringing in ears",
+      "poorSleep": "Slechte slaap",
+      "tooMuchSleep": "Te veel slaap",
+      "irregularSleepSchedule": "Irregular slaap schedule",
+      "skippedMeal": "Skipped meal",
+      "dehydration": "Dehydration",
+      "caffeine": "Cafeïne",
+      "alcohol": "Alcohol",
+      "redWine": "Red wine",
+      "chocolate": "Chocolate",
+      "agedCheese": "Aged cheese",
+      "curedMeats": "Cured meats",
+      "mSG": "MSG",
+      "artificialSweeteners": "Artificial sweeteners",
+      "histamineRichFood": "Histamine-rich voedingsmiddel",
+      "stress": "Stress",
+      "overexertion": "Overexertion",
+      "screenTime": "Schermtijd",
+      "travel": "Travel",
+      "weatherChange": "Weather change",
+      "brightLight": "Bright light",
+      "loudNoise": "Loud noise",
+      "strongSmell": "Strong smell",
+      "pollen": "Pollen",
+      "dust": "Dust",
+      "menstruation": "Menstruation",
+      "hormonalChange": "Hormonal change",
+      "medicationOveruse": "Medication overuse",
+      "illness": "Illness",
+      "rest": "Rust",
+      "darkQuietRoom": "Dark, quiet room",
+      "coldCompress": "Cold compress",
+      "warmCompress": "Warm compress",
+      "heatPack": "Heat pack",
+      "scalpMassage": "Scalp massage",
+      "templePressure": "Temple pressure",
+      "stretching": "Rekken",
+      "meditation": "Meditatie",
+      "hydration": "Hydratatie",
+      "sleep": "Slaap",
+      "moodChange": "Mood change",
+      "poorConcentration": "Poor concentration",
+      "yawning": "Yawning",
+      "foodCravings": "Voedingsmiddel cravings",
+      "neckStiffness": "Neck stiffness",
+      "frequentUrination": "Frequent urination",
+      "visual": "Visual",
+      "sensory": "Sensory",
+      "motor": "Motor",
+      "speech": "Speech",
+      "drained": "Uitgeput",
+      "stiffNeck": "Stiff neck",
+      "foodDrink": "Eten & drinken",
+      "lifestyle": "Levensstijl",
+      "environment": "Omgeving",
+      "hormonal": "Hormonaal",
+      "other": "Overig",
+      "headache": "Hoofdpijn",
+      "constipation": "Constipatie",
+      "diarrhea": "Diarree",
+      "acidRefluxGERD": "Zuurbranden / GERD",
+      "stomachPainCramping": "Buikpijn / krampen",
+      "migraine": "Migraine",
+      "backPain": "Back pain",
+      "jointPain": "Joint pain",
+      "musclePain": "Spier pain",
+      "bloating": "Bloating",
+      "anxiety": "Anxiety",
+      "panicAttack": "Panic attack",
+      "brainFog": "Brain fog",
+      "hayFever": "Hay fever",
+      "cough": "Cough",
+      "wheezing": "Wheezing",
+      "soreThroat": "Sore throat",
+      "rash": "Rash",
+      "eczemaFlare": "Eczema flare",
+      "itching": "Itching",
+      "fever": "Fever"
+    },
+    "episode": {
+      "ongoing": "bezig"
+    },
+    "calendar": {
+      "next": "Volgende maand"
+    }
   },
   "waterIntake": {
     "updateFailed": "Fout",
@@ -4258,7 +4936,10 @@
     "noPrimary": "Geen Primaire Container",
     "noContainers": "Geen Watercontainers",
     "multipleNoPrimary": "U heeft meerdere watercontainers, maar geen daarvan is als primair ingesteld. Stel er een in als primair op de server.",
-    "configure": "Configureer een watercontainer op de server om hydratatie bij te houden."
+    "configure": "Configureer een watercontainer op de server om hydratatie bij te houden.",
+    "multipleNoPrimaryMobile": "U hebt meerdere watercontainers, maar geen enkele is als primair gemarkeerd. Tik om er een te kiezen.",
+    "configureMobile": "Voeg een watercontainer toe om hydratatie bij te houden.",
+    "defaultContainer": "Standaard"
   },
   "activeWorkoutAutosave": {
     "failedTitle": "Training niet opgeslagen",
@@ -4656,9 +5337,6 @@
       "dayCycle_other": "{{count}}-daagse cyclus"
     }
   },
-  "workoutPresetLibrary": {
-    "configure": "Configureer uw serververbinding in Instellingen om uw trainingsvoorinstellingen te bekijken."
-  },
   "time": {
     "hoursShort": "u",
     "minutesShort": "m"
@@ -4684,7 +5362,6 @@
   },
   "healthDataDisplay": {
     "distance": "{{value}} km",
-    "kcal": "{{value}} kcal",
     "bpm": "{{value}} bpm",
     "kg": "{{value}} kg",
     "percent": "{{value}}%",
@@ -4732,9 +5409,6 @@
     "deleteMessage": "{{name}} verwijderen? Toekomstige dagboekregistraties die door dit plan zijn gegenereerd, worden verwijderd.",
     "deleteFailed": "Verwijderen van maaltijdplan mislukt",
     "deleteSuccess": "Maaltijdplan verwijderd",
-    "noServer": "Geen server geconfigureerd",
-    "noServerSubtitle": "Configureer uw serververbinding om maaltijdplannen te beheren.",
-    "goToSettings": "Ga naar Instellingen",
     "loading": "Maaltijdplannen laden...",
     "loadFailed": "Laden van maaltijdplannen mislukt",
     "loadFailedSubtitle": "Controleer uw verbinding en probeer het opnieuw.",
@@ -4793,11 +5467,8 @@
     "proteinLabel": "Eiwit",
     "carbsLabel": "Koolhydraten",
     "fatLabel": "Vet",
-    "nutritionLine": "{{calories}} kcal · {{protein}} g E · {{carbs}} g K · {{fat}} g V",
     "dailyNutritionAccessibility": "Dagelijks {{nutrient}} {{value}} {{unit}}",
-    "mealTypeNutritionAccessibility": "Totaal {{mealType}}: {{calories}} kcal, {{protein}} g eiwit, {{carbs}} g koolhydraten, {{fat}} g vet",
     "mealTypeMacros": "{{protein}} g E · {{carbs}} g K · {{fat}} g V",
-    "caloriesValue": "{{value}} kcal",
     "nutritionLoading": "Ontbrekende voedingsdetails laden. Totalen kunnen onvolledig zijn.",
     "nutritionLoadFailed": "Sommige voedingsdetails konden niet worden geladen. Totalen kunnen onvolledig zijn.",
     "assignmentRequired": "Voeg minstens één volledige maaltijdtoewijzing toe.",
@@ -4885,15 +5556,12 @@
   },
   "healthTrendsSettings": {
     "description": "Sleep een grafiek aan de hendel om deze te herschikken. Zet hem onder de lijn Verborgen om hem van het Dashboard te halen.",
-    "hiddenLabel": "Verborgen",
     "reorder": "{{name}} herschikken",
     "reorderHint": "Verplaats onder de lijn Verborgen om deze grafiek te verbergen, of erboven om hem te tonen",
     "moveUp": "Omhoog verplaatsen",
     "moveDown": "Omlaag verplaatsen",
     "stateShown": "Getoond",
-    "stateHidden": "Verborgen",
-    "emptyShown": "Er worden geen grafieken getoond. Sleep er een boven de lijn om hem terug te zetten.",
-    "emptyHidden": "Sleep hier een grafiek naartoe om deze te verbergen."
+    "stateHidden": "Verborgen"
   },
   "progressPhotos": {
     "card": {
@@ -4967,5 +5635,1269 @@
     "rangeA11y": "Kies hoe ver terug u wilt afspelen",
     "deltaBadge": "Δ {{value}}",
     "frameCountRanged": "{{current}} van {{total}} · {{range}}"
+  },
+  "mindfulness": {
+    "timer": {
+      "title": "Meditatietimer",
+      "resume": "Hervatten",
+      "pause": "Pauzeren",
+      "countdownSubtitle": "Getimede meditatiesessie",
+      "stopwatchSubtitle": "Open contemplatiesessie",
+      "countdown": "Aftellen",
+      "openStopwatch": "Open Stopwatch",
+      "meditating": "Mediteren...",
+      "peaceful": "Zoek een comfortabele zit",
+      "start": "Begin Meditatie",
+      "finishAndSave": "Afronden & Opslaan"
+    },
+    "actions": {
+      "breathe": "Ademen",
+      "timer": "Timer",
+      "log": "Registreren"
+    },
+    "types": {
+      "meditation": "Meditatie",
+      "breathwork": "Ademwerk",
+      "reflection": "Reflectie",
+      "walking": "Mindful Wandelen",
+      "yoga": "Yoga",
+      "other": "Overig",
+      "guided": "Begeleid",
+      "unguided": "Onbegeleid"
+    },
+    "card": {
+      "title": "Mindfulness",
+      "sessionCount_one": "{{count}} sessies",
+      "sessionCount_other": "",
+      "todayTotal": "vandaag",
+      "minuteUnit": "min",
+      "bpmUnit": "bpm",
+      "msUnit": "ms",
+      "details": "Details",
+      "openDetails": "Mindfulnessdetails openen",
+      "noSessions": "Vandaag geen sessies",
+      "readyPrompt": "Klaar om te oefenen",
+      "latestAt": "Laatste om",
+      "latestSession": "Laatste",
+      "tapToPractice": "Neem een mindful pauze · Ademhaling & timer in Details"
+    },
+    "tools": {
+      "title": "Interactieve Oefening",
+      "breatheTitle": "Gestuurde Ademhaling",
+      "breatheSubtitle": "Box-, 4-7-8- en coherentieprotocollen",
+      "timerTitle": "Meditatietimer",
+      "timerSubtitle": "Getimed aftellen & open stopwatch",
+      "startAction": "Starten"
+    },
+    "detail": {
+      "title": "Mindfulness",
+      "practiceTab": "Oefenen & Registreren",
+      "historyTab": "Geschiedenis",
+      "historyHint": "Tik op bewerken of verwijderen om uw sessies te beheren",
+      "noHistory": "Nog geen mindfulnesssessies",
+      "noHistorySubtitle": "Voltooi een ademhalings- of meditatiesessie om het bijhouden te starten",
+      "logTitle": "Mindful Sessie Registreren",
+      "saveSession": "Mindful Sessie Opslaan",
+      "updateSession": "Mindful Sessie Bijwerken",
+      "sessionSaved": "Sessie succesvol opgeslagen",
+      "sessionDeleted": "Sessie verwijderd",
+      "deletePrompt": "Mindful Sessie Verwijderen",
+      "deleteConfirm": "Weet u zeker dat u deze sessie wilt verwijderen?"
+    },
+    "modal": {
+      "addTitle": "Mindful Sessie Registreren",
+      "editTitle": "Mindful Sessie Bewerken",
+      "type": "Sessietype",
+      "durationMinutes": "Duur (minuten)",
+      "durationMinutesAccessibility": "Duur in minuten",
+      "minutes": "Minuten",
+      "seconds": "Seconden",
+      "durationSecondsAccessibility": "Duur in seconden",
+      "vitalsHeader": "Hartslag & HRV (Optioneel)",
+      "avgHr": "Gem. HR (bpm)",
+      "avgHrAccessibility": "Gemiddelde hartslag",
+      "hrv": "HRV (ms)",
+      "hrvAccessibility": "HRV RMSSD",
+      "startHr": "Start-HR",
+      "startHrAccessibility": "Starthartslag",
+      "endHr": "Eind-HR",
+      "endHrAccessibility": "Eindhartslag",
+      "notes": "Notities (Optioneel)",
+      "notesAccessibility": "Notities",
+      "notesPlaceholder": "Hoe was uw oefening?"
+    },
+    "fields": {
+      "durationMinutes": "Duur (min)",
+      "sessionType": "Type",
+      "notes": "Notities",
+      "heartRateAvg": "Gem. Hartslag (bpm)",
+      "heartRateStart": "Starthartslag (bpm)",
+      "heartRateEnd": "Eindhartslag (bpm)",
+      "hrvRmssd": "HRV RMSSD (ms)"
+    },
+    "breathwork": {
+      "title": "Ademwerk",
+      "boxDescription": "4-4-4-4 • Focus & Kalmte",
+      "relaxDescription": "Diepe kalmte & slaapvoorbereiding",
+      "coherenceDescription": "5-5 • Balans & hartslagdaling",
+      "ready": "Klaar",
+      "inhale": "Inademen",
+      "hold": "Vasthouden",
+      "exhale": "Uitademen",
+      "time": "Tijd",
+      "cycles": "Cycli",
+      "start": "Begin met Ademen",
+      "pause": "Pauzeren",
+      "resume": "Hervatten",
+      "finishAndSave": "Afronden & Opslaan"
+    }
+  },
+  "muscles": {
+    "abdominals": "Buikspieren",
+    "abductors": "Abductors",
+    "adductors": "Adductors",
+    "biceps": "Biceps",
+    "calves": "Kuiten",
+    "chest": "Borst",
+    "forearms": "Onderarmen",
+    "glutes": "Bilspieren",
+    "hamstrings": "Hamstrings",
+    "lats": "Lats",
+    "lower back": "Onderrug",
+    "middle back": "Middenrug",
+    "neck": "Nek",
+    "quadriceps": "Quadriceps",
+    "shoulders": "Schouders",
+    "traps": "Trapezius",
+    "triceps": "Triceps"
+  },
+  "equipment": {
+    "barbell": "Halterstang",
+    "dumbbell": "Dumbbell",
+    "kettlebells": "Kettlebells",
+    "cable": "Kabel",
+    "machine": "Machine",
+    "bands": "Weerstandsbanden",
+    "body only": "Alleen lichaamsgewicht",
+    "medicine ball": "Medicijnbal",
+    "exercise ball": "Gymbal",
+    "foam roll": "Foamroller",
+    "e-z curl bar": "E-Z Curlstang",
+    "other": "Overig"
+  },
+  "interval": {
+    "countdown": "Maak U Klaar",
+    "extraReps": "Extra Herhalingen",
+    "pause": "Pauzeren",
+    "ready": "Klaar",
+    "rest": "Rust",
+    "resume": "Hervatten",
+    "round": "Ronde {{current}}",
+    "roundOfTotal": "Ronde {{current}} van {{total}}",
+    "rx": "Rx",
+    "scaled": "Aangepast",
+    "timeCapLabel": "Limiet: {{cap}}",
+    "wodScoring": "WOD-Score",
+    "work": "Training",
+    "finished": "Voltooid",
+    "roundPlusOne": "+1 Ronde ({{current}})",
+    "timeCap": "Tijdslimiet",
+    "wodScore": "WOD-Score",
+    "amrapScore": "{{rounds}} rondes + {{reps}} herhalingen",
+    "completed": "Voltooid",
+    "roundsCompleted": "{{rounds}} rondes voltooid"
+  },
+  "guidedWorkout": {
+    "cue": {
+      "getReady": "Maak u klaar. {{name}} begint.",
+      "setStartReps_one": "{{name}}. {{count}} herhalingen.",
+      "setStartReps_other": "",
+      "setStartSeconds_one": "{{name}}. {{count}} seconden.",
+      "setStartSeconds_other": "",
+      "setStartOpen": "{{name}}.",
+      "halfway": "Halverwege.",
+      "rest_one": "Rust. {{count}} seconden.",
+      "rest_other": "",
+      "intervalRest": "Rust.",
+      "nextUp": "Hierna: {{name}}.",
+      "workoutComplete": "Training voltooid."
+    },
+    "card": {
+      "badge": "GEGIDST",
+      "getReady": "Maak u klaar",
+      "setOfTotal": "Set {{current}} van {{total}}",
+      "rest": "Rust",
+      "nextUp": "Hierna",
+      "targetReps_one": "{{count}} herhalingen",
+      "targetReps_other": "",
+      "targetSeconds_one": "{{count}} seconden",
+      "targetSeconds_other": "",
+      "paused": "Gepauzeerd",
+      "pause": "Pauzeren",
+      "resume": "Hervatten",
+      "mute": "Stem dempen",
+      "unmute": "Stem inschakelen",
+      "replay": "Instructies opnieuw afspelen",
+      "doneNext": "KLAAR — VOLGENDE",
+      "doneHintReps_one": "Tik wanneer u {{count}} herhalingen hebt gedaan",
+      "doneHintReps_other": "",
+      "doneHint": "Tik wanneer u klaar bent",
+      "done": "Alle sets gedaan. Beëindig de training om hem op te slaan."
+    },
+    "settings": {
+      "section": "Gegidste trainingen",
+      "enabled": "Gegidste modus",
+      "voice": "Stem",
+      "rate": "Spreeksnelheid",
+      "rateValue": "{{rate}}×",
+      "countdown": "Aftellen om klaar te staan",
+      "countdownSubtitle": "Voor de eerste oefening en vóór elke getimede set.",
+      "countdownValue_one": "{{count}} s",
+      "countdownValue_other": "",
+      "sample": "Zo klinken uw gegidste trainingen.",
+      "test": "Stem testen",
+      "enabledSubtitle": "Noemt elke oefening en het doel, telt u in, laat getimede sets zelf lopen en gaat door naar de volgende set. Aanwijzingen klinken ook als de telefoon op stil staat en het scherm blijft aan tijdens de training."
+    }
+  },
+  "workoutFeedback": {
+    "title": "Hoe voelde het?",
+    "subtitle": "Uw volgende suggesties worden hierop afgestemd.",
+    "difficulty": {
+      "tooEasy": "Te makkelijk",
+      "justRight": "Precies goed",
+      "tooHard": "Te zwaar"
+    },
+    "painQuestion": "Pijn of ongemak?",
+    "painWhere": "Bij welke oefeningen? (optioneel)",
+    "painNotePlaceholder": "Wat deed pijn? (optioneel)",
+    "painPrivacy": "Suggesties voor deze oefeningen worden lichter, nooit zwaarder.",
+    "rateExercises": "Beoordeel elke oefening",
+    "saving": "Opslaan…",
+    "saved": "Opgeslagen",
+    "saveFailed": "Uw feedback kon niet worden opgeslagen. Tik om het opnieuw te proberen.",
+    "loadFailed": "Uw feedback kon niet worden geladen. Tik om het opnieuw te proberen."
+  },
+  "adaptiveCoaching": {
+    "reasons": {
+      "painReported": "Lichter vandaag: u meldde de vorige keer pijn hier.",
+      "painRepeated": "Lichter vandaag: twee sessies achter elkaar pijn hier. Overweeg een alternatief.",
+      "sessionPain": "Gewicht aanhouden: u meldde ongemak tijdens uw laatste training.",
+      "tooHard": "Gewicht aanhouden: de vorige keer voelde te zwaar.",
+      "tooHardRepeated": "Lichter vandaag: twee sessies achter elkaar te zwaar.",
+      "highEffort": "Gewicht aanhouden: uw laatste sets waren bijna maximale inspanning.",
+      "tooEasyRepeated": "Een stapje zwaarder: twee sessies achter elkaar te makkelijk.",
+      "lowEffort": "A step heavier: uw last sets were logged as easy."
+    },
+    "declined": "Uw gebruikelijke suggestie wordt gebruikt.",
+    "variation": "U hebt dit in de meeste recente trainingen gedaan. Een variatie proberen?",
+    "useUsual": "Mijn gebruikelijke gebruiken",
+    "useAdjusted": "Aangepaste suggestie gebruiken",
+    "seeAlternatives": "Alternatieven bekijken"
+  },
+  "foodEntryMultiAdd": {
+    "title": "Controleren",
+    "addingToDate": "Toevoegen aan {{date}}",
+    "labels": {
+      "meal": "Maaltijd",
+      "chooseMeal": "Kies maaltijd"
+    },
+    "pickers": {
+      "selectMeal": "Maaltijd Selecteren",
+      "selectServing": "Portie Selecteren"
+    },
+    "accessibility": {
+      "mealForAll": "Maaltijd voor alle items: {{meal}}",
+      "mealForRow": "Maaltijd voor {{food}}: {{meal}}",
+      "increaseQuantity": "Hoeveelheid verhogen",
+      "decreaseQuantity": "Hoeveelheid verlagen",
+      "changeServing": "Portie wijzigen voor {{name}}"
+    },
+    "actions": {
+      "addAll_one": "Alles toevoegen ({{count}})",
+      "addAll_other": "",
+      "remove": "{{name}} verwijderen",
+      "addAnyway": "Toch toevoegen",
+      "addAnywayFor": "{{name}} toch toevoegen"
+    },
+    "banners": {
+      "unknownOutcome": "Sommige items konden niet worden toegevoegd en staan mogelijk al in uw dagboek"
+    },
+    "errors": {
+      "invalidQuantity": "Voer een hoeveelheid groter dan nul in.",
+      "rowRejected": "Dit item kon niet worden toegevoegd. Controleer het en probeer het opnieuw."
+    },
+    "states": {
+      "empty": "Geen voedingsmiddelen geselecteerd"
+    },
+    "toasts": {
+      "added_one": "{{count}} voedingsmiddelen toegevoegd",
+      "added_other": ""
+    }
+  },
+  "waterContainers": {
+    "title": "Watercontainers",
+    "add": "Container toevoegen",
+    "loading": "Watercontainers laden...",
+    "loadFailed": "Watercontainers konden niet worden geladen",
+    "loadFailedSubtitle": "Controleer uw verbinding en probeer het opnieuw.",
+    "emptyTitle": "Nog geen watercontainers",
+    "emptySubtitle": "Voeg een fles of glas toe om hydratatie bij te houden -- eventueel gekoppeld aan een voedingsmiddel zodat één tik beide registreert.",
+    "linkedTo": "Gekoppeld aan {{food}}",
+    "deleteTitle": "Container verwijderen",
+    "deleteMessage": "{{name}} verwijderen?",
+    "deleteNamed": "{{name}} verwijderen",
+    "deleteSuccess": "Container verwijderd",
+    "deleteFailed": "Container kon niet worden verwijderd",
+    "setPrimaryNamed": "{{name}} als primair instellen",
+    "setPrimaryFailed": "Primaire container kon niet worden ingesteld",
+    "moveUp": "{{name}} omhoog verplaatsen",
+    "moveDown": "{{name}} omlaag verplaatsen",
+    "reorderFailed": "Containers konden niet worden herordend",
+    "presets": "Snel-toevoegpresets",
+    "addPresetFailed": "Drankpreset kon niet worden toegevoegd"
+  },
+  "waterContainerEdit": {
+    "createTitle": "Container toevoegen",
+    "editTitle": "Container bewerken",
+    "loading": "Container laden...",
+    "name": "Naam",
+    "namePlaceholder": "bijv. Mijn waterfles",
+    "volume": "Volume",
+    "unit": "Eenheid",
+    "units": {
+      "ml": "ml",
+      "oz": "oz",
+      "liter": "liter"
+    },
+    "servingsPerContainer": "Porties per container",
+    "primary": "Primaire container",
+    "hydrationFactor": "Hydratatiefactor",
+    "hydrationFactorHint": "Schaalt alleen het bijgeschreven water: 1 voor water, ongeveer 0,9 voor koffie of thee, 0 voor een drank die helemaal niet als water moet tellen. Calorieën, cafeïne en alcohol tellen altijd volledig mee.",
+    "linkedFood": "Gekoppeld voedingsmiddel",
+    "selectFood": "Selecteer een voedingsmiddel (optioneel)",
+    "unlinkFood": "Voedingsmiddel ontkoppelen",
+    "linkedMealType": "Maaltijdtype",
+    "noMealType": "Geen (tijdstip van de dag gebruiken)",
+    "delete": "Container verwijderen",
+    "saveSuccess": "Watercontainer opgeslagen",
+    "saveFailed": "Watercontainer kon niet worden opgeslagen",
+    "errors": {
+      "title": "Controleer het formulier",
+      "nameRequired": "Naam is verplicht.",
+      "volumeInvalid": "Volume moet groter zijn dan nul.",
+      "servingsInvalid": "Porties per container moet minimaal 1 zijn.",
+      "factorInvalid": "Hydratatiefactor moet tussen 0 en 2 liggen.",
+      "foodRequired": "Kies het voedingsmiddel dat deze container bevat.",
+      "quantityInvalid": "Hoeveelheid moet groter zijn dan nul."
+    },
+    "tabWater": "Water",
+    "tabDrink": "Drank (gekoppeld voedingsmiddel)",
+    "quantity": "Hoeveelheid",
+    "hydrationFactorExample": "Bij {{factor}} voegt één druk {{credited}} {{unit}} toe aan uw waterring van de {{total}} {{unit}} van de drank. Calorieën, cafeïne en alcohol tellen altijd volledig mee.",
+    "hydrationFactorApplies": "Geldt voor dranken die vanaf nu worden geregistreerd -- eerdere registraties behouden de factor waarmee ze zijn geregistreerd."
+  },
+  "quickActions": {
+    "scanFood": "Voedingsmiddel scannen",
+    "searchFood": "Voedingsmiddel registreren",
+    "logWater": "Water registreren",
+    "fasting": "Vasten",
+    "waterLogged": "Water geregistreerd",
+    "waterFailed": "Water kon niet worden geregistreerd"
+  },
+  "watchSettings": {
+    "gesturesTitle": "Gebaren",
+    "doubleTapTitle": "Dubbeltik om een set te registreren",
+    "doubleTapSubtitle": "Dubbeltikken op een ondersteunde watch (Series 9, Ultra 2 of nieuwer, watchOS 11) registreert tijdens een training de set op het scherm.",
+    "pagesTitle": "Pagina's",
+    "description": "Sleep een pagina aan de hendel om de volgorde te wijzigen waarin u er op uw watch doorheen veegt. Schakel een pagina uit om hem te verbergen. De trainingspagina verschijnt nog steeds terwijl een training loopt.",
+    "reorder": "{{name}} herschikken",
+    "reorderHint": "Wijzigt waar deze pagina op uw watch staat",
+    "pages": {
+      "goals": "Doelen",
+      "water": "Water",
+      "entry": "Gewichtscheck-in",
+      "trend": "Gewichtstrend",
+      "workout": "Training"
+    },
+    "nutrientsTitle": "Voedingsstoffen op doelenpagina",
+    "nutrientsDescription": "Kies de voedingsstoffen die onder de calorieënring op uw watch worden getoond en sleep om de volgorde in te stellen. Elk toont de hoeveelheid van vandaag ten opzichte van het doel.",
+    "nutrientReorderHint": "Wijzigt waar deze voedingsstof op uw watch staat",
+    "setInputTitle": "Setinvoer",
+    "setInputDescription": "Hoe u gewicht en herhalingen op de watch invoert tijdens een training: typ ze op een toetsenblok, of tik op een waarde en draai aan de Digital Crown of sleep, bij gewicht per 0,5.",
+    "setInputKeypad": "Toetsenblok",
+    "setInputCrown": "Digital Crown"
+  },
+  "caffeine": {
+    "title": "Actieve Cafeïne",
+    "activeNow": "Nu actief",
+    "atBedtime": "Om {{time}}",
+    "lastDose": "Laatste dosis uiterlijk",
+    "cutoffPassed": "Te laat",
+    "cutoffOver": "Boven",
+    "anytimeSafe": "Op elk moment",
+    "crossingNote": "Vanaf {{time}} weer onder {{threshold}} mg",
+    "underThreshold": "Blijft vanavond onder {{threshold}} mg",
+    "estimatedTimes": "Sommige doseringstijden zijn geschat",
+    "legendCurve": "Actieve cafeïne",
+    "legendThreshold": "Drempel van {{threshold}} mg",
+    "unitMg": "mg"
+  },
+  "exerciseStatistics": {
+    "title": "Oefenstatistieken",
+    "sets_one": "{{formattedCount}} sets",
+    "sets_other": "",
+    "stats": {
+      "workouts": "Trainingen",
+      "volume": "Volume",
+      "reps": "Herhalingen"
+    },
+    "setsPerMuscle": {
+      "title": "Sets per Spier",
+      "subtitle": "Werksets op primaire spieren in dit bereik",
+      "none": "Nog geen werksets met een primaire spier."
+    },
+    "heatMap": {
+      "title": "Spierheatmap",
+      "subtitle": "Voor- en achterkant, ingekleurd op basis van werksets",
+      "a11y": "Lichaamsfiguur ingekleurd op basis van werksets. Dezelfde aantallen staan onder Sets per Spier, waar het selecteren van een spier die hier markeert.",
+      "tap": "Tik op een spier",
+      "fewer": "Minder",
+      "more": "Meer",
+      "notOnFigure": "Niet op de figuur",
+      "male": "Man",
+      "female": "Vrouw"
+    },
+    "analysis": {
+      "title": "Meer Analyse",
+      "recovery": "Laatst Getraind",
+      "variety": "Oefeningsvariatie",
+      "volume": "Volume per Spier",
+      "exerciseCount_one": "{{count}} oefeningen",
+      "exerciseCount_other": ""
+    },
+    "recovery": {
+      "today": "Vandaag",
+      "yesterday": "Gisteren",
+      "daysAgo_one": "{{count}} dagen geleden",
+      "daysAgo_other": ""
+    },
+    "states": {
+      "loadFailed": "Oefenstatistieken konden niet worden geladen",
+      "empty": "Geen trainingen in dit bereik",
+      "emptyHint": "Registreer een training en de sets verschijnen hier per spier."
+    },
+    "views": {
+      "strength": "Kracht",
+      "cardio": "Cardio"
+    },
+    "cardio": {
+      "hint": "Tik op een training voor de route en hartslag.",
+      "empty": "Geen cardiotrainingen in dit bereik",
+      "loadFailed": "Cardiosessies konden niet worden geladen",
+      "olderSessions": "Oudere sessies",
+      "unitKm": "km",
+      "unitMi": "mi",
+      "minutes_one": "{{formattedCount}} min",
+      "minutes_other": "",
+      "bpm": "{{value}} bpm",
+      "distance": "Afstand",
+      "duration": "Duur",
+      "pace": "Tempo",
+      "avgHeartRate": "Gem. hartslag",
+      "caloriesLabel": "Calorieën",
+      "route": "Route",
+      "routeA11y": "Route van deze training, van de groene stip tot de rode ring",
+      "noRoute": "Geen GPS-route opgeslagen. Indoortrainingen hebben er geen. Een buitenwandeling heeft alleen een route als Apple Health deze heeft gedeeld toen de training werd gesynchroniseerd.",
+      "heartRate": "Hartslag",
+      "average": "Gem. {{value}}",
+      "peak": "Max. {{value}}",
+      "onlyAverage": "Gemiddelde hartslag {{value}}. Slag-voor-slag-metingen zijn niet opgeslagen.",
+      "noHeartRate": "Geen hartslagmetingen voor deze training.",
+      "zones": "Hartslagzones",
+      "zone": "Zone {{zone}}",
+      "zoneFrom": "vanaf {{bpm}} bpm",
+      "minutesAxis": "Minuten sinds start",
+      "underOneMinute": "<1 min"
+    },
+    "consistency": {
+      "title": "Trainingsconsistentie",
+      "subtitle_one": "Laatste {{formattedCount}} weken, {{first}} tot {{last}}",
+      "subtitle_other": "",
+      "legendTrained": "Trainingsdag",
+      "legendRest": "Geen training",
+      "legendHelp": "Elk vierkantje is een dag en elke kolom is een week.",
+      "streak": "Weken op rij",
+      "longest": "Langste",
+      "thisWeek": "Deze week",
+      "lastWeek": "Vorige week",
+      "weeks_one": "{{formattedCount}} weken",
+      "weeks_other": "",
+      "days_one": "{{formattedCount}} dagen",
+      "days_other": "",
+      "calendarA11y_one": "Trainingskalender: {{count}} trainingsdagen in de afgelopen {{weeks}} weken",
+      "calendarA11y_other": "",
+      "setsTitle": "Sets per spier",
+      "noSets": "Deze week of vorige week zijn geen sets geregistreerd.",
+      "loadFailed": "Uw trainingsconsistentie kon niet worden geladen."
+    }
+  },
+  "aiSettings": {
+    "server": {
+      "title": "Server-AI-provider",
+      "loading": "Controleren…",
+      "error": "De AI-provider kon niet worden gecontroleerd.",
+      "none": "Er is geen AI-provider geconfigureerd",
+      "description": "Wordt gebruikt voor etikettenscans, tenzij een on-device-optie hieronder ze afhandelt. Providers worden ingesteld in de webapp."
+    },
+    "onDevice": {
+      "title": "Op het apparaat (Apple Intelligence)",
+      "description": "Deze draaien op deze telefoon. Alles wat het model op het apparaat niet aankan, valt terug op de serverprovider.",
+      "unavailable": "Niet beschikbaar op dit apparaat. Vereist iOS 27 of nieuwer met Apple Intelligence ingeschakeld en gereed.",
+      "labelScan": {
+        "title": "Etiketten Scannen op Apparaat",
+        "description": "Lees voedingsetiketten met Apple Intelligence op dit apparaat. Als een etiket niet kan worden gelezen, wordt de server-AI-provider gebruikt."
+      }
+    }
+  },
+  "recipeImport": {
+    "inactive": "Inactief",
+    "inactiveManagement": "Activeer deze provider in Instellingen om recepten te importeren. Opgeslagen keuzes kunnen hier nog steeds worden beheerd.",
+    "syncEnergy": "Energie",
+    "syncProtein": "Eiwit",
+    "syncCarbs": "Koolhydraten",
+    "syncFat": "Vet",
+    "syncSaturatedFat": "Verzadigd vet",
+    "syncTransFat": "Transvet",
+    "syncUnsaturatedFat": "Onverzadigd vet",
+    "syncCholesterol": "Cholesterol",
+    "syncSodium": "Natrium",
+    "syncFiber": "Voedingsvezels",
+    "syncSugars": "Suikers",
+    "syncPotassium": "Kalium",
+    "syncVitaminA": "Vitamine A",
+    "syncVitaminC": "Vitamine C",
+    "syncCalcium": "Calcium",
+    "syncIron": "IJzer",
+    "syncCaffeine": "Cafeïne",
+    "syncAlcohol": "Alcohol",
+    "syncWater": "Water",
+    "syncSavedValues": "Dit zijn opgeslagen ingrediëntwaarden. Als u een correctie uit de bibliotheek wilt opnemen, vervangt u het betreffende ingrediënt door de gecorrigeerde voedingsvariant, controleert u de waarden en slaat u de maaltijd op.",
+    "syncSavedAt": "Laatst opgeslagen: {{date}}",
+    "syncSavedAtUnknown": "Tijdstip van laatste opslag niet beschikbaar.",
+    "syncPartial": "Gedeeltelijk: {{known}}/{{total}} waarden bekend",
+    "syncSkippedUnknown": "Overgeslagen: geen bekende ingrediëntwaarden.",
+    "syncCoverageHelp": "Gedeeltelijke totalen bevatten alleen bekende ingrediëntwaarden. Overgeslagen waarden blijven in Mealie ongewijzigd.",
+    "syncSkippedUnsupported": "{{nutrient}} — niet ondersteund door Mealie.",
+    "syncReviewTitle": "Synchronisatie van voedingswaarden controleren",
+    "syncMeal": "Opgeslagen maaltijd: {{name}}",
+    "syncReviewDescription": "Controleer de voedingswaarden van de opgeslagen maaltijd voordat u de voedingswaarden van het recept in Mealie vervangt. Alleen voedingswaarden worden verzonden.",
+    "loadingSyncPreview": "Huidige voedingswaarden laden…",
+    "syncServings": "Mealie-porties: {{servings}}",
+    "syncSourceChanged": "Dit recept is gewijzigd in Mealie. Controleer het huidige recept en het aantal porties voordat u bevestigt.",
+    "syncPerServing": "Voedingswaarden per Mealie-portie",
+    "syncNutrient": "Voedingsstof",
+    "syncCurrent": "In Mealie",
+    "syncProposed": "Van opgeslagen maaltijd",
+    "refreshSyncPreview": "Voorbeeld vernieuwen",
+    "confirmSync": "Synchronisatie van voedingswaarden bevestigen",
+    "syncReviewHelp": "Controleer en bevestig de huidige voedingswaarden van de opgeslagen maaltijd voordat u Mealie bijwerkt. Wijzigingen in het dagboek staan hier los van.",
+    "syncNeedsCompleteMeal": "Controleer de ingrediënten van de opgeslagen maaltijd en vul de voedingswaarden aan voordat u synchroniseert.",
+    "sourceIngredient": "Mealie-ingrediënt",
+    "savedChoice": "Opgeslagen keuze",
+    "savedSuggestion": "Voorgesteld op basis van een eerdere import",
+    "confirmSavedChoice": "Opgeslagen keuze bevestigen",
+    "confirmSavedChoiceFor": "Opgeslagen keuze voor {{name}} bevestigen",
+    "forgetSavedChoice": "Opgeslagen keuze vergeten",
+    "forgetSavedChoiceFor": "Opgeslagen keuze voor {{name}} vergeten",
+    "forgetFailed": "De opgeslagen keuze kon niet worden vergeten. Probeer het opnieuw.",
+    "noteNeedsReview": "Deze notitie begint met een hoeveelheid en beschrijft mogelijk een ander ingrediënt. Controleer dit apart voordat u opslaat.",
+    "hideSavedChoices": "Opgeslagen keuzes verbergen",
+    "manageSavedChoices": "Opgeslagen keuzes beheren",
+    "manageSavedChoicesHelp": "Opgeslagen keuzes zijn suggesties voor toekomstige imports. Als u een keuze vergeet, blijven uw opgeslagen maaltijden en dagboekregistraties behouden.",
+    "loadingSavedChoices": "Opgeslagen keuzes laden…",
+    "savedSourceIngredient": "Broningrediënt",
+    "savedFoodUnavailable": "Niet-beschikbaar voedingsmiddel",
+    "savedMappingPair": "{{ingredient}} → {{food}}",
+    "savedMappingRatio": "{{quantity}} {{unit}} / 1 {{sourceUnit}}",
+    "sourceUnit": "broneenheid",
+    "noSavedChoices": "Geen opgeslagen keuzes voor deze provider.",
+    "selectedFoodAmount": "Geselecteerd voedingsmiddel en hoeveelheid",
+    "savedChoiceHelp": "Controleer deze opgeslagen keuze en de hoeveelheid voor het hele recept voordat u opslaat.",
+    "matchesFor": "Overeenkomsten voor {{name}} — kies er één en controleer de hoeveelheid.",
+    "sourceReviewWarnings": "Controleer hieronder ontbrekende bronhoeveelheden, eenheden en porties. Voer de hoeveelheden voor het hele recept in die u voor de voedingsberekeningen gebruikt.",
+    "missingSourceServingsReview": "Voer het aantal porties voor de opgeslagen maaltijd in. Als u later voedingswaarden wilt synchroniseren, stelt u in Mealie een positief aantal porties in en vernieuwt u het voorbeeld van de voedingswaarden.",
+    "incompleteCoreNutrition": "De belangrijkste voedingswaarden zijn onvolledig. Kies een volledige voedingsvariant.",
+    "sourceAmount": "Oorspronkelijke hoeveelheid voor het hele recept: {{quantity}} {{unit}}",
+    "notProvided": "niet opgegeven",
+    "title": "Mealie-ingrediënten importeren",
+    "loadingRecipes": "Recepten laden…",
+    "noRecipes": "Geen recepten gevonden.",
+    "mealName": "Naam maaltijd",
+    "servings": "Aantal porties van recept",
+    "suggestFailed": "Suggesties konden niet worden geladen. Kies de voedingsmiddelen handmatig.",
+    "confirmed": "Bevestigd",
+    "unresolved": "Bevestiging nodig",
+    "missingNutrients": "Ontbrekende voedingsstoffen: {{nutrients}}",
+    "loadingFood": "Geselecteerd voedingsmiddel laden…",
+    "chooseFoodFor": "Kies een voedingsmiddel voor {{name}}",
+    "reviewSuggestions": "Controleer de kandidaten en bevestig daarna het voedingsmiddel, de variant en de hoeveelheid voor het hele recept.",
+    "noCandidates": "Geen kandidaten gevonden. Kies handmatig een voedingsmiddel.",
+    "suggested": "Voorgesteld — controle vereist",
+    "reviewCandidate": "{{name}} controleren",
+    "ownerOnly": "Schakel over naar uw eigen profiel om recepten te importeren of te synchroniseren.",
+    "syncExplanation": "Werk de voedingswaarden per oorspronkelijke Mealie-receptportie bij. Bewerk het recept tijdens het synchroniseren niet in Mealie. Gelijktijdige wijzigingen in voedingswaarden kunnen worden overschreven. Ingrediënthoeveelheden worden niet verzonden.",
+    "sync": "Voedingswaarden synchroniseren met Mealie",
+    "synced": "Voedingswaarden gesynchroniseerd met Mealie.",
+    "issues": {
+      "missing_quantity": "De bronhoeveelheid ontbreekt. Voer de hoeveelheid voor het hele recept in.",
+      "missing_unit": "De broneenheid ontbreekt. Kies een expliciete compatibele eenheid.",
+      "unstructured_food": "De identiteit van het voedingsmiddel in de bron moet handmatig worden gecontroleerd.",
+      "linked_recipe": "Gekoppelde recepten kunnen hier niet worden geïmporteerd. Gebruik een recept met expliciete ingrediënten.",
+      "mapping_unavailable": "De opgeslagen koppeling met het voedingsmiddel is niet beschikbaar. Kies opnieuw een voedingsmiddel.",
+      "incomplete_nutrition": "Sommige optionele voedingsstoffen zijn onbekend. Bekende voedingswaarden kunnen nog steeds worden gebruikt.",
+      "incompatible_unit": "Controleer de hoeveelheid in de geselecteerde eenheid van het voedingsmiddel. Volume wordt nooit als massa beschouwd."
+    },
+    "reviewIngredients": "Ingrediënten controleren",
+    "recipeYield_one": "Recept levert {{servings}} portie op",
+    "recipeYield_other": "",
+    "noDeclaredNutrition": "Geen opgegeven voedingswaarden",
+    "missingNutritionHint": "Dit Mealie-recept bevat geen opgegeven voedingswaarden. Bereken deze op basis van gekoppelde ingrediënten.",
+    "importAsMeal": "Ingrediënten als maaltijd importeren",
+    "searchMacros": "Eiwit {{protein}} g · Koolhydraten {{carbs}} g · Vet {{fat}} g"
+  },
+  "voiceSettings": {
+    "title": "Spraakinvoer",
+    "open": "Spraakinstellingen",
+    "recognition": "Recognition",
+    "system": "System (default)",
+    "ai": "AI transcription",
+    "model": "spraak model",
+    "chooseModel": "Kiezen a model",
+    "chatModel": "Used voor chat",
+    "syncHint": "These settings apply naar web en mobile. Turning voice input off hides the microphone zonder changing uw model selection.",
+    "systemHint": "Uses uw device of browser speech recognizer zonder a Sparky AI transcription charge. Availability en online processing depend on uw device of browser.",
+    "aiHint": "Audio is sent naar the selected AI provider through uw server. Provider charges may apply. Kiezen a model naar enable AI transcription.",
+    "noModels": "geen compatible spraak models zijn ingeschakeld. Configure an audio-capable model in AI Service instellingen in de web app, then refresh.",
+    "unavailable": "The selected voice model is unavailable. Kiezen another model of switch naar System.",
+    "manualSend": "Dictation fills uw draft. Review of edit it, then send it yourself."
+  },
+  "toolfallback": {
+    "used": "Used tool",
+    "cancelled": "Annulerenled tool",
+    "error": "Fout:",
+    "cancelledReason": "Annulerenled reason:"
+  },
+  "shoes": {
+    "title": "Schoenen",
+    "shoe": "Schoen",
+    "noShoe": "Geen schoen",
+    "addShoe": "Toevoegen shoe",
+    "editShoe": "Bewerken shoe",
+    "name": "Naam",
+    "brand": "Merk",
+    "model": "Model",
+    "nickname": "Nickname",
+    "purchaseDate": "Aankoopdatum",
+    "purchasePrice": "Price",
+    "startingDistance": "Startening mileage ({{unit}})",
+    "retireAt": "Retire at ({{unit}})",
+    "useAsDefault": "gebruiken as my default pair",
+    "retired": "Retired",
+    "retiredSection": "Retired",
+    "wornOut": "Worn out",
+    "ofLimit": "of {{limit}} {{unit}}",
+    "runCount_one": "{{count}} ronde",
+    "runCount_other": "",
+    "lastUsed": "laatste used {{date}}",
+    "retire": "Retire",
+    "retirePrompt": "deze pair heeft reached its limit. Retire it?",
+    "reactivate": "Reactivate",
+    "deleteTitle": "Verwijderen this shoe?",
+    "deleteDescription": "Runs logged met this pair stay in uw diary, but they will no longer be linked naar a shoe."
+  },
+  "compareReport": {
+    "screen": {
+      "retry": "Opnieuw proberen"
+    },
+    "groups": {
+      "feelings": "How u felt",
+      "sleep": "Slaap",
+      "meditation": "Meditatie",
+      "food": "Voedingsmiddel",
+      "training": "Training",
+      "body": "lichaam"
+    },
+    "metrics": {
+      "mood": "Stemming",
+      "energy": "Energie",
+      "focus": "Focus",
+      "timeAsleep": "Tijd asleep",
+      "sleepScore": "Slaap score",
+      "overnightHrv": "Overnight HRV",
+      "restingHeartRate": "Resting hartslag",
+      "bedtime": "Bedtijd",
+      "bedtimeConsistency": "Bedtime consistency",
+      "meditationMinutes": "Meditation minuutn",
+      "meditationSessions7d": "Meditation sessions (7 dagen)",
+      "meditated": "Meditated",
+      "calories": "Calorieën",
+      "protein": "Eiwit",
+      "carbs": "Koolhydraten",
+      "fat": "Vet",
+      "caffeine": "Cafeïne",
+      "alcohol": "Alcohol",
+      "workoutMinutes": "Training minuutn",
+      "cardioMinutes": "Cardio minuutn",
+      "strengthVolume": "Strength volume",
+      "trainingLoad": "Training laden",
+      "weightTrend": "Gewicht trend",
+      "steps": "Stappen"
+    },
+    "metricNouns": {
+      "meditated": "meditating"
+    },
+    "phrase": {
+      "lastNights": "laatste night's {{metric}}",
+      "daysYou": "the number of dagen u {{verb}}",
+      "your": "uw {{metric}}",
+      "yourWhen": "uw {{metric}} {{timing}}"
+    },
+    "timing": {
+      "sameDay": "the same dag",
+      "thatDay": "that dag",
+      "nextDay": "the next dag",
+      "dayAfterYouWoke": "the dag after u woke",
+      "thatNight": "dat night",
+      "dayBefore": "the dag before",
+      "nightBefore": "de night voor",
+      "twoNightsBefore": "two nights voor",
+      "sameNight": "de same night",
+      "nextNight": "de next night",
+      "sameWeek": "de same week",
+      "nextWeek": "de next week"
+    },
+    "yesNo": {
+      "onDays": "On dagen u {{yes}}",
+      "dayAfter": "The dag after u {{yes}}",
+      "dayBefore": "The dag before u {{yes}}",
+      "nightAfter": "The night after u {{yes}}",
+      "nightBefore": "The night before u {{yes}}",
+      "twoNightsBefore": "Two nights before u {{yes}}"
+    },
+    "verdict": {
+      "question": "Does {{a}} go met {{b}} {{timing}}?",
+      "days_one": "{{count}} dagen",
+      "days_other": "",
+      "weeks_one": "{{count}} weken",
+      "weeks_other": "",
+      "strength": {
+        "weak": "zwak",
+        "moderate": "gematigd",
+        "strong": "sterk"
+      },
+      "linkedHeadline": "Yes, a {{strength}} link",
+      "linkedPositive": "wanneer {{a}} was {{aDirection}}, {{b}} {{timing}} was {{bDirection}} too.",
+      "linkedNegative": "wanneer {{a}} was {{aDirection}}, {{b}} {{timing}} was {{bDirection}}.",
+      "noLinkHeadline": "Geen duidelijk verband",
+      "noLinkDetail": "Over deze {{n}}, they didn't move together meer dan chance zou explain.",
+      "longerSpan": "A longer span makes a weak link easier naar see.",
+      "differenceHeadline": "Yes, a difference",
+      "differenceHigher": "{{when}}, {{outcome}} was higher dan on {{others}}.",
+      "differenceLower": "{{when}}, {{outcome}} was lower dan on {{others}}.",
+      "differenceLater": "{{when}}, {{outcome}} was later dan on {{others}}.",
+      "differenceEarlier": "{{when}}, {{outcome}} was earlier dan on {{others}}.",
+      "noDifferenceHeadline": "Geen duidelijk verschil",
+      "noDifferenceDetail": "Over these {{n}}, uw {{outcome}} wasn't different enough between the two kinds of dag naar rule out chance.",
+      "tooFewHeadline": "Not enough dagen yet",
+      "tooFewHeadlineWeeks": "Not enough weken yet",
+      "tooFewDetail": "U have {{n}}; an answer needs {{needed}}.",
+      "logDays_one": "Log {{weaker}} on {{count}} meer day, of pick a langer span.",
+      "logDays_other": "",
+      "logWeeks_one": "Log {{weaker}} voor {{count}} meer week, of pick a langer span.",
+      "logWeeks_other": "",
+      "needsHistory": "Each dag is compared met uw previous two weken, so a dag needs a week of history first.",
+      "fewYesHeadline": "Not enough dagen when u {{yes}} yet",
+      "fewYesDetail": "U have {{n}}; an answer needs {{needed}}. Try a longer span.",
+      "fewNoHeadline": "Not enough dagen zonder {{yesNoun}} yet",
+      "fewNoDetail": "U {{yes}} on almost every dag here, so there's nothing naar compare against. Try a longer span.",
+      "noVariationHeadline": "Nothing naar compare yet",
+      "noVariationDetail": "{{metric}} was the same every time over this span, so there's nothing naar compare it with.",
+      "noVariationGeneric": "één of deze didn't change over deze span.",
+      "longerSpanDifference": "A longer span makes a small difference easier naar see."
+    },
+    "howSure": {
+      "differenceHigher": "{{diff}} higher than on {{others}} (each measured against uw own normal)",
+      "differenceLower": "{{diff}} lower than on {{others}} (each measured against uw own normal)",
+      "differenceLater": "{{diff}} min later than on {{others}} (each measured against uw own normal)",
+      "differenceEarlier": "{{diff}} min earlier than on {{others}} (each measured against uw own normal)",
+      "differenceSame": "About the same as on {{others}} (each measured against uw own normal)"
+    },
+    "since": {
+      "question": "sinds I started {{habit}} regularly, heeft {{outcome}} gewijzigd?",
+      "changedHeadline": "Yes, it gewijzigd",
+      "changedDetail": "Since {{start}}, uw {{outcome}} averaged {{since}} vs {{before}} before ({{diff}}).",
+      "changedDetailLastYear": "Over the last jaar, uw {{outcome}} averaged {{since}} vs {{before}} in the jaar before u started ({{diff}}).",
+      "noChangeHeadline": "geen clear change",
+      "noChangeDetail": "Since {{start}}, uw {{outcome}} averaged {{since}} vs {{before}} before, not different enough naar rule out chance.",
+      "noChangeDetailLastYear": "Over the last jaar, uw {{outcome}} averaged {{since}} vs {{before}} in the jaar before u started, not different enough naar rule out chance.",
+      "minutesLater": "{{minutes}} min later",
+      "minutesEarlier": "{{minutes}} min earlier",
+      "fewBeforeHeadline": "niet enough voor {{start}} yet",
+      "fewSinceHeadline": "niet enough sinds {{start}} yet",
+      "fewValuesDetail": "U have {{n}} met {{outcome}}; an answer needs {{needed}}.",
+      "shortSinceDetail": "It's been {{days}} sinds then; an antwoorden vereist {{needed}}.",
+      "shortBeforeDetail": "Uw {{outcome}} records begin {{days}} before then; an answer needs {{needed}}.",
+      "noStartHeadline": "Pick the dag u started",
+      "noStartDetail": "Then this compares uw {{outcome}} before en since that dag.",
+      "regularity_one": "je behouden it up in {{weeksKept}} of {{count}} week sinds.",
+      "regularity_other": "",
+      "alreadyRising": "⚠ {{metric}} was already rising before u started.",
+      "alreadyFalling": "⚠ {{metric}} was already falling before u started.",
+      "alreadyLater": "⚠ {{metric}} was already getting later before u started.",
+      "alreadyEarlier": "⚠ {{metric}} was already getting earlier before u started.",
+      "caveat": "A lot can change over maanden; this shows a change since u started, not that {{habit}} caused it.",
+      "startLabel": "Sinds",
+      "startTitle": "Startdatum",
+      "suggested": "(suggested)",
+      "pickDate": "Kies een datum",
+      "lineLabel": "Line: {{metric}} ≥",
+      "lineTitle": "{{metric}} at of above",
+      "chartBefore": "Voor",
+      "chartSince": "Sinds",
+      "chartLine": "Line {{line}}",
+      "chartLabel": "{{metric}} over time, before en since {{start}}"
+    },
+    "stats": {
+      "pTiny": "p < 0.001"
+    },
+    "direction": {
+      "higher": "higher dan usual",
+      "lower": "lower dan usual",
+      "later": "later dan usual",
+      "earlier": "earlier dan usual"
+    },
+    "logged": {
+      "weight": "gewicht",
+      "sleep": "slaap",
+      "workouts": "trainings",
+      "meditation": "meditation"
+    },
+    "answer": {
+      "throughYesterday": "Through yesterdag",
+      "throughLastWeek": "Through laatste week",
+      "throughDate": "Through {{date}}"
+    },
+    "chart": {
+      "eachDay": "Each dag as a dot",
+      "eachWeek": "elke week as a dot",
+      "overTime": "Over time",
+      "axis": "{{metric}} vs. uw usual",
+      "axisYesNo": "{{metric}} (yes of no)",
+      "axisDaysYou": "Days u {{verb}} vs. uw usual",
+      "range": "{{metric}} {{min}}–{{max}}",
+      "noDots": "No dagen met both yet",
+      "noDotsWeeks": "No weken met both yet",
+      "noOverTime": "Nothing geregistreerd in deze bereik",
+      "dotsLabel": "Each dot pairs {{a}} met {{b}}",
+      "overTimeLabel": "{{a}} en {{b}} over time, each scaled naar its own range"
+    },
+    "bars": {
+      "yesDays": "Days u {{yes}}",
+      "noDays": "Days zonder {{yesNoun}}",
+      "otherDays": "Overig dagen",
+      "otherNights": "Overig nights",
+      "meanAndDays_one": "{{mean}} · {{count}} dag",
+      "meanAndDays_other": "",
+      "meanAndNights_one": "{{mean}} · {{count}} night",
+      "meanAndNights_other": ""
+    },
+    "checks": {
+      "ownNormal": "✓ Vergelijkend met uw own normal",
+      "notProof": "A link, niet proof of cause",
+      "seemsFirst": "{{metric}} seems naar come first",
+      "comesFirst": "{{metric}} comes eerste",
+      "otherWay": "de link is stronger de andere way round",
+      "cantTell": "kan't tell die comes eerste",
+      "weekendHolds": "Still holds after accounting voor weekends",
+      "weekendMay": "This may be a weekdag-versus-weekend pattern"
+    },
+    "sentence": {
+      "something": "something",
+      "sometime": "some time",
+      "does": "Does",
+      "goWith": "go with",
+      "questionMark": "?",
+      "firstTitle": "eerste thing",
+      "secondTitle": "Second thing",
+      "timingTitle": "wanneer",
+      "dayByDay": "Day by dag",
+      "weekByWeek": "Week voor week",
+      "sameDay": "The same dag",
+      "nextDay": "The next dag",
+      "dayBefore": "The dag before",
+      "sameWeek": "de same week",
+      "nextWeek": "de next week",
+      "since": "Sinds",
+      "iStarted": "I started",
+      "regularlyHas": "regularly, heeft",
+      "changed": "gewijzigd?",
+      "sinceHabit": "Sinds a habit started",
+      "beforeVsSince": "Voor en sinds"
+    },
+    "span": {
+      "30d": "30 dagen",
+      "60d": "60 dagen",
+      "90d": "90 dagen",
+      "6m": "6 maanden",
+      "1y": "1 jaar"
+    },
+    "start": {
+      "suggestions": "Try één of deze",
+      "recent": "Uw recent questions"
+    }
+  },
+  "plates": {
+    "title": "Schijven & bars",
+    "calculatorTitle": "Schijf calculator",
+    "enterWeight": "Enter a gewicht voor the set first.",
+    "collarsWeight": "collars {{weight}} {{unit}}",
+    "nearestBelow": "Dichtstbijzijnde lagere waarde: {{weight}} {{unit}}",
+    "nearestAbove": "Dichtstbijzijnde hogere waarde: {{weight}} {{unit}}",
+    "shortBy": "{{diff}} {{unit}} short of de doel",
+    "overBy": "{{diff}} {{unit}} over de doel",
+    "nothingBelow": "de doel is lighter dan de empty bar, collars included.",
+    "nothingAbove": "The target is heavier than uw plates can load.",
+    "tooLarge": "This inventory is too large naar search. Verwijderen some plates of pairs.",
+    "barKind": {
+      "barbell": "Halterstang",
+      "womens": "Women's bar",
+      "ez": "EZ bar",
+      "trap": "Trap bar",
+      "other": "Overig bar"
+    },
+    "useKgPlates": "gebruiken kg plates",
+    "useLbPlates": "gebruiken lb plates",
+    "presetHint": "Startens van the standard set; u can edit it below.",
+    "platesHeading": "Schijven ({{unit}})",
+    "barsHeading": "Bars ({{unit}})",
+    "plateWeight": "Gewicht",
+    "addPlate": "Toevoegen plate",
+    "removePlate": "Verwijderen plate {{weight}}",
+    "barName": "Naam",
+    "addBar": "Toevoegen bar",
+    "removeBar": "Verwijderen bar {{name}}",
+    "collarsCount": "Collars count",
+    "collarWeight": "Gewicht of one collar ({{unit}})",
+    "resetToStandard": "Reset naar standard",
+    "invalid": "Check the gewichts en pairs: gewichts have at most 3 decimals, each plate size is listed once, en pairs are whole numbers up naar 20."
+  },
+  "labs": {
+    "add": "Toevoegen labuitslag",
+    "changeMarker": "Wijzigen",
+    "chartEmpty": "Nog geen resultaten",
+    "chartOtherUnits_one": "{{count}} resultaat in andere unit is niet plotted.",
+    "chartOtherUnits_other": "",
+    "createCustom": "Toevoegen \"{{name}}\" as a new marker",
+    "date": "Datum of test",
+    "dateFuture": "de test date cannot be in de future.",
+    "deleteFailed": "kon niet verwijderen de resultaat",
+    "deleteMessage": "Verwijderen this labuitslag?",
+    "deleteTitle": "Verwijderen result",
+    "empty": "No labuitslags yet. Toevoegen a result like HbA1c, LDL of vitamin D en track it over time.",
+    "latest": "Latest",
+    "loadFailed": "Kon niet laden: uw labuitslags.",
+    "noMatches": "geen matching markers",
+    "noResults": "Geen resultaten",
+    "notesPlaceholder": "Toevoegen a note (optional)",
+    "rangeHigh": "Hoog",
+    "rangeInvalid": "Enter numbers, met the low value not above the high value.",
+    "rangeLow": "Laag",
+    "rangeOptional": "Referentie range (optional)",
+    "referenceRange": "Referentie range: {{range}}",
+    "saveFailed": "Could not save the labuitslag",
+    "searchPlaceholder": "Zoeken markers (HbA1c, LDL, ...)",
+    "status": {
+      "high": "Hoog",
+      "inRange": "Binnen bereik",
+      "low": "Laag"
+    },
+    "unit": "Eenheid",
+    "value": "Resultaat",
+    "markers": {
+      "hba1c": "HbA1c",
+      "fasting_glucose": "Fasting Glucose",
+      "total_cholesterol": "Totaal Cholesterol",
+      "hdl": "HDL Cholesterol",
+      "ldl": "LDL Cholesterol",
+      "triglycerides": "Triglycerides",
+      "vitamin_d": "Vitamin D (25-OH)",
+      "tsh": "TSH",
+      "ferritin": "Ferritin",
+      "vitamin_b12": "Vitamin B12",
+      "creatinine": "Creatinine",
+      "egfr": "eGFR",
+      "alt": "ALT",
+      "ast": "AST",
+      "non_hdl": "Non-HDL Cholesterol",
+      "apob": "Apolipoprotein B",
+      "vldl": "VLDL Cholesterol",
+      "fasting_insulin": "Fasting Insulin",
+      "wbc": "White Blood Cells",
+      "rbc": "Red Blood Cells",
+      "hemoglobin": "Hemoglobin",
+      "hematocrit": "Hematocrit",
+      "mcv": "MCV",
+      "platelets": "Schijflets",
+      "sodium": "Natrium",
+      "potassium": "Kalium",
+      "chloride": "Chloride",
+      "bicarbonate": "Bicarbonate (CO2)",
+      "calcium": "Calcium",
+      "magnesium": "Magnesium",
+      "phosphorus": "Phosphorus",
+      "bun": "BUN",
+      "uric_acid": "Uric Acid",
+      "albumin": "Albumin",
+      "total_protein": "Totaal Eiwit",
+      "alp": "Alkaline Phosphatase",
+      "total_bilirubin": "Totaal Bilirubin",
+      "ggt": "GGT",
+      "free_t4": "Free T4",
+      "free_t3": "Free T3",
+      "iron": "Ijzer",
+      "tibc": "TIBC",
+      "transferrin_saturation": "Transferrin Saturation",
+      "folate": "Folate",
+      "crp": "hs-CRP",
+      "esr": "ESR",
+      "homocysteine": "Homocysteine",
+      "cortisol": "Cortisol (AM)",
+      "psa": "PSA",
+      "testosterone": "Testosterone (Totaal)",
+      "estradiol": "Estradiol",
+      "lipoprotein_a": "Lipoprotein(a)",
+      "ketones": "Ketones (Beta-Hydroxybutyrate)",
+      "c_peptide": "C-Peptide",
+      "fructosamine": "Fructosamine",
+      "neutrophils": "Neutrophils",
+      "lymphocytes": "Lymphocytes",
+      "monocytes": "Monocytes",
+      "eosinophils": "Eosinophils",
+      "mch": "MCH",
+      "mchc": "MCHC",
+      "rdw": "RDW",
+      "mpv": "MPV",
+      "globulin": "Globulin",
+      "direct_bilirubin": "Direct Bilirubin",
+      "anion_gap": "Anion Gap",
+      "bun_creatinine_ratio": "BUN/Creatinine Ratio",
+      "cystatin_c": "Cystatin C",
+      "urine_albumin_creatinine": "Urine Albumin/Creatinine Ratio",
+      "amylase": "Amylase",
+      "lipase": "Lipase",
+      "ldh": "LDH",
+      "ck": "Creatine Kinase",
+      "ammonia": "Ammonia",
+      "zinc": "Zinc",
+      "copper": "Copper",
+      "selenium": "Selenium",
+      "vitamin_b6": "Vitamin B6",
+      "vitamin_a": "Vitamine A",
+      "vitamin_e": "Vitamin E",
+      "pth": "PTH",
+      "igf_1": "IGF-1",
+      "dhea_s": "DHEA-S",
+      "free_testosterone": "Free Testosterone",
+      "shbg": "SHBG",
+      "fsh": "FSH",
+      "lh": "LH",
+      "progesterone": "Progesteron",
+      "prolactin": "Prolactin",
+      "tpo_antibodies": "TPO Antibodies"
+    },
+    "rangeFromReport": "Use the range printed on uw report. It is saved met this result.",
+    "import": {
+      "blocked": {
+        "duplicate": "Already included van this report."
+      },
+      "chooseAnother": "Kiezen a different report",
+      "cta": "Importeren van a report",
+      "includeRow": "Include {{name}}",
+      "newMarker": "Nieuwe marker",
+      "reading": "Reading uw report...",
+      "saveCount_one": "opslaan {{count}} resultaat",
+      "saveCount_other": "",
+      "saved_one": "Saved {{count}} resultaat",
+      "saved_other": "",
+      "scanFailed": "Dit rapport kon niet worden gelezen.",
+      "valueFor": "Resultaat voor {{name}}",
+      "deleteTitle": "Verwijderen imported results",
+      "deleteMessage": "Verwijderen every result that was imported van a report, en any marker of uw own left empty? Resultaats u entered yourself are kept.",
+      "deleted_one": "Deleted {{count}} imported resultaat",
+      "deleted_other": "",
+      "deleteFailed": "kon niet verwijderen de imported results",
+      "saveFailed": "kon niet opslaan de rapport. Nothing was saved.",
+      "warning": {
+        "unit": "Uw earlier results use {{earlierUnit}}, but this report uses {{reportUnit}}. Eenheids are not converted."
+      },
+      "lockedAfterFailedSave": "Saving did not finish, so this review is locked: Opslaan again sends exactly the same report, en it is stored only once. To change values, choose the report again."
+    },
+    "moreActions": "meer actions",
+    "deleteMarker": "Verwijderen marker en all results",
+    "deleteMarkerTitle": "Verwijderen marker",
+    "deleteMarkerMessage": "Verwijderen {{name}} en all of its results? This cannot be undone.",
+    "deleteMarkerFailed": "kon niet verwijderen de marker"
+  },
+  "oralCare": {
+    "title": "Oral care",
+    "loading": "Laden mondverzorging...",
+    "types": {
+      "brushing": "Poetsen",
+      "flossing": "Flossing",
+      "mouthwash": "Mouthwash",
+      "other": "Overig"
+    },
+    "goal": {
+      "title": "Poetsen goal",
+      "dailyTarget": "Poetsbeurten per dag",
+      "targetTime": "Tijd per brush",
+      "hint": "Dentists usually recommend poetsen twice a dag voor 2 minuutn."
+    },
+    "stats": {
+      "brushed": "Brushed",
+      "time": "Tijd poetsen"
+    },
+    "source": {
+      "timer": "Timer",
+      "health": "Apple Gezondheid"
+    },
+    "coveredBySync": "Also geregistreerd by Apple gezondheid · counted één keer",
+    "errors": {
+      "save": "kon niet opslaan de session.",
+      "delete": "kon niet verwijderen de session.",
+      "goal": "kon niet opslaan de goal."
+    },
+    "timer": {
+      "title": "Poetsen timer",
+      "subtitle": "{{time}}, a quarter of uw mouth at a time",
+      "upperLeft": "Upper links",
+      "upperRight": "Upper right",
+      "lowerRight": "Laager right",
+      "lowerLeft": "Laager left",
+      "ready": "Klaar",
+      "start": "Starten",
+      "pause": "Pauzeren",
+      "resume": "Hervatten"
+    }
+  },
+  "healthActivityTypes": {
+    "american_football": "American Football",
+    "archery": "Archery",
+    "australian_football": "Australian Football",
+    "badminton": "Badminton",
+    "baseball": "Baseball",
+    "basketball": "Basketball",
+    "bowling": "Bowling",
+    "boxing": "Boxing",
+    "climbing": "Climbing",
+    "cricket": "Cricket",
+    "cross_training": "Cross Training",
+    "curling": "Curling",
+    "cycling": "Cycling",
+    "cycling_indoor": "Indoor Cycling",
+    "elliptical": "Elliptical",
+    "equestrian_sports": "Equestrian Sports",
+    "fencing": "Fencing",
+    "fishing": "Fishing",
+    "functional_strength_training": "Functional Strength Training",
+    "golf": "Golf",
+    "gymnastics": "Gymnastics",
+    "handball": "Handball",
+    "hiking": "Hiking",
+    "ice_hockey": "Ice Hockey",
+    "roller_hockey": "Roller Hockey",
+    "hunting": "Hunting",
+    "lacrosse": "Lacrosse",
+    "martial_arts": "Martial Arts",
+    "mind_and_body": "Mind en Body",
+    "breathing": "Ademhaling",
+    "paddle_sports": "Paddle Sports",
+    "play": "Spelen",
+    "preparation_and_recovery": "Preparation en Recovery",
+    "racquetball": "Racquetball",
+    "rowing": "Rowing",
+    "rowing_machine": "Rowing Machine",
+    "rugby": "Rugby",
+    "running": "Running",
+    "running_treadmill": "Treadmill Running",
+    "sailing": "Sailing",
+    "skating": "Skating",
+    "ice_skating": "Ice Skating",
+    "snowshoeing": "Snowshoeing",
+    "soccer": "Soccer",
+    "softball": "Softball",
+    "squash": "Squash",
+    "stair_climbing_machine": "Stair Climbing Machine",
+    "surfing": "Surfing",
+    "swimming_pool": "Pool Swimming",
+    "swimming_open_water": "Openen Water Swimming",
+    "table_tennis": "Table Tennis",
+    "tennis": "Tennis",
+    "track_and_field": "Track en Field",
+    "strength_training": "Strength Training",
+    "weightlifting": "Gewichtlifting",
+    "volleyball": "Volleyball",
+    "walking": "Wandelen",
+    "walking_treadmill": "Indoor Walking",
+    "water_fitness": "Water Conditie",
+    "water_polo": "Water Polo",
+    "water_sports": "Water Sports",
+    "wrestling": "Wrestling",
+    "yoga": "Yoga",
+    "barre": "Barre",
+    "core_training": "Core Training",
+    "calisthenics": "Calisthenics",
+    "cross_country_skiing": "Cross Country Skiing",
+    "downhill_skiing": "Downhill Skiing",
+    "stretching": "Rekken",
+    "hiit": "Hoog Intensity Interval Training",
+    "jump_rope": "Jump Rope",
+    "kickboxing": "Kickboxing",
+    "pilates": "Pilates",
+    "snowboarding": "Snowboarding",
+    "stairs": "Stairs",
+    "step_training": "Step Training",
+    "wheelchair_walk_pace": "Wheelchair (Walk Tempo)",
+    "wheelchair_run_pace": "Wheelchair (Run Tempo)",
+    "tai_chi": "Tai Chi",
+    "mixed_cardio": "Gemengde Cardio",
+    "exercise_class": "Oefening Class",
+    "boot_camp": "Boot Camp",
+    "hand_cycling": "Hand Cycling",
+    "disc_sports": "Disc Sports",
+    "fitness_gaming": "Fitness Gaming",
+    "cardio_dance": "Cardio Dance",
+    "social_dance": "Dance",
+    "pickleball": "Pickleball",
+    "cooldown": "Cooldown",
+    "underwater_diving": "Underwater Diving",
+    "paragliding": "Paragliding",
+    "other": "Overig"
+  },
+  "barcodeSources": {
+    "currentSource": "Bron: {{name}}",
+    "local": "Jouw voedingsmiddelen",
+    "external": "Online provider",
+    "fallback": "Open Food Facts terugval",
+    "otherSources": "Andere bronnen",
+    "empty": "Geen andere bronnen beschikbaar",
+    "error": "Bronnen van barcode ophalen mislukt. Probeer opnieuw.",
+    "comparison": "Vergelijk de gelabelde hoeveelheid voor elk resultaat. Grammen en milliliters zijn verschillend.",
+    "retry": "Bronnen konden niet geladen worden. Druk om opnieuw te proberen.",
+    "providerError": "Bron niet beschikbaar",
+    "noMatch": "Geen overeenkomst",
+    "basis": "Per {{size}} {{unit}}",
+    "macrosWithUnit": "{{calories}} {{unit}} · Protein {{protein}} gr. · Carbs {{carbs}} gr. · Fat {{fat}} gr.",
+    "unknown": "—"
   }
 }

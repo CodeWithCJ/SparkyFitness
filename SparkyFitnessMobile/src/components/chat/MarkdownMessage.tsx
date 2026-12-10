@@ -33,6 +33,7 @@ const MD4C_FLAGS = { latexMath: false } as const;
 const REMEND_OPTIONS = { katex: false, linkMode: 'text-only' } as const;
 
 function openLink({ url }: LinkPressEvent) {
+  if (!/^https?:\/\//i.test(url)) return;
   Linking.openURL(url).catch((error) => {
     addLog('Failed to open chat link', 'WARNING', [url, String(error)]);
   });
@@ -52,10 +53,7 @@ export default function MarkdownMessage({
   fontSize?: number;
   /** Fade in appended characters. Leave off for already-complete text. */
   streaming?: boolean;
-  /**
-   * Per-element style overrides merged over the themed defaults. Notes use it
-   * to size embedded photos, which chat never has.
-   */
+  /** Per-element style overrides merged over the themed defaults. */
   styleOverrides?: MarkdownStyle;
 }) {
   const [textPrimary, muted, accent, raised, background, border] =
@@ -100,7 +98,12 @@ export default function MarkdownMessage({
     [body, muted, accent, raised, background, border, fontSize, styleOverrides]
   );
 
-  const markdown = useMemo(() => remend(text, REMEND_OPTIONS), [text]);
+  // The native API has no image filter. Escaping the image opener blocks
+  // inline and reference images before native code can start a download.
+  const markdown = useMemo(
+    () => remend(text, REMEND_OPTIONS).replace(/\\*!\[/g, '\\!['),
+    [text]
+  );
 
   return (
     <EnrichedMarkdownText

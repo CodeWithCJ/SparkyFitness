@@ -1,4 +1,6 @@
 import undici from 'undici';
+import { randomUUID } from 'node:crypto';
+import { isGpt6Model } from '@workspace/shared';
 import convert from 'heic-convert';
 import sharp from 'sharp';
 import { log } from '../config/logging.js';
@@ -7,10 +9,13 @@ import {
   getDefaultVisionModel,
   getOpenAiCompatibleBaseUrl,
   getPerplexityPreset,
+  OPENCODE_GO_USER_AGENT,
 } from './config.js';
 import {
   createGuardedDispatcher,
   createGuardedFetch,
+  createGuardedFetchWithWait,
+  forNativeFetch,
   assertOutboundUrlShapeAndLiteralAllowed,
   getOutboundUrlBlockedError,
   OutboundUrlShapeError,
@@ -25,7 +30,7 @@ import {
   supportsTemperature,
 } from './modelCapabilities.js';
 
-const { Agent } = undici;
+const { Agent, EnvHttpProxyAgent } = undici;
 
 /**
  * Shared AI provider-dispatch helper.
@@ -42,6 +47,13 @@ export interface ProviderConfig {
   api_key?: string;
   model_name?: string;
   custom_url?: string;
+  reasoning_effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  /**
+   * The service's own request timeout (30 to 1800 s), set by its owner for a
+   * slow model. Unset uses the defaults below. A call's explicit `timeoutMs`
+   * still wins.
+   */
+  request_timeout_seconds?: number;
 }
 
 export interface DispatchImage {
@@ -51,11 +63,11 @@ export interface DispatchImage {
 
 /** A minimal JSON Schema node. */
 export interface JsonSchemaNode {
-  type?: string;
-  properties?: Record<string, JsonSchemaNode>;
+  type?: string | string[];
+  properties?: Record<string, JsonSchemaNode | boolean>;
   required?: string[];
-  items?: JsonSchemaNode;
-  additionalProperties?: boolean;
+  items?: JsonSchemaNode | boolean | (JsonSchemaNode | boolean)[];
+  additionalProperties?: boolean | JsonSchemaNode;
   propertyOrdering?: string[];
   [k: string]: unknown;
 }
@@ -76,6 +88,8 @@ export interface DispatchRequest {
   temperature?: number;
   /** Default 90_000; 300_000 for custom-URL services (ollama, openai_compatible, custom). */
   timeoutMs?: number;
+  /** Stable conversation identifier for providers that require session affinity. */
+  sessionId?: string;
 }
 
 export type DispatchErrorCategory =
@@ -102,6 +116,8 @@ export type DispatchResult =
     };
 
 const DEFAULT_TIMEOUT_MS = 90_000;
+/** What undici waits for response headers and body chunks unless told otherwise. */
+const UNDICI_DEFAULT_WAIT_MS = 300_000;
 // Ollama and models using a custom URL are nearly always local, where the first
 // request often triggers a cold start: loading a multi-billion-parameter model
 // can take minutes on modest hardware, before inference begins. 120s was short
@@ -165,6 +181,7 @@ const STRICT_SCHEMA_PROVIDERS = new Set([
   'openrouter',
   'xai',
   'perplexity',
+  'opencode_go',
 ]);
 
 function providerFamily(serviceType: string): ProviderFamily | null {
@@ -172,6 +189,7 @@ function providerFamily(serviceType: string): ProviderFamily | null {
     case 'google':
       return 'google';
     case 'openai':
+    case 'opencode_go':
     case 'openai_compatible':
     case 'mistral':
     case 'groq':
@@ -296,9 +314,27 @@ function sniffImageMime(head: Buffer): string | null {
 // bounds). Oversized camera shots (12-108 MP) are automatically downscaled while
 // preserving aspect ratio and EXIF orientation.
 const MAX_VISION_IMAGE_DIMENSION = 2048;
+// Local/self-hosted vision models (Ollama, local custom endpoints) running on
+// consumer GPUs (e.g. 8 GB VRAM) require significant CUDA buffers for high-res
+// vision patch grids (~1.9 GB buffer at 2048px on 12 MP phone shots), which
+// triggers `cudaMalloc failed` out-of-memory errors. Capping the long edge at
+// 1280px preserves food and label legibility while fitting comfortably within
+// consumer GPU VRAM.
+const LOCAL_MAX_VISION_IMAGE_DIMENSION = 1280;
+
+function resolveMaxImageDimension(family: ProviderFamily): number {
+  if (process.env.TEST_MAX_VISION_IMAGE_DIMENSION) {
+    return Number(process.env.TEST_MAX_VISION_IMAGE_DIMENSION);
+  }
+  if (family === 'ollama') {
+    return LOCAL_MAX_VISION_IMAGE_DIMENSION;
+  }
+  return MAX_VISION_IMAGE_DIMENSION;
+}
 
 async function downscaleImageForDispatch(
-  img: DispatchImage
+  img: DispatchImage,
+  maxDimension: number
 ): Promise<DispatchImage> {
   if (
     !img.base64 ||
@@ -307,10 +343,6 @@ async function downscaleImageForDispatch(
   ) {
     return img;
   }
-
-  const maxDimension =
-    Number(process.env.TEST_MAX_VISION_IMAGE_DIMENSION) ||
-    MAX_VISION_IMAGE_DIMENSION;
 
   try {
     const inputBuf = Buffer.from(img.base64, 'base64');
@@ -363,7 +395,8 @@ async function downscaleImageForDispatch(
  * Oversized images are subsequently downscaled to fit within vision provider limits.
  */
 async function normalizeImagesForDispatch(
-  images: DispatchImage[]
+  images: DispatchImage[],
+  maxDimension: number
 ): Promise<DispatchImage[]> {
   const normalized = await Promise.all(
     images.map(async (img) => {
@@ -422,7 +455,9 @@ async function normalizeImagesForDispatch(
     })
   );
 
-  return Promise.all(normalized.map(downscaleImageForDispatch));
+  return Promise.all(
+    normalized.map((img) => downscaleImageForDispatch(img, maxDimension))
+  );
 }
 
 function isBlank(value: string | undefined | null): boolean {
@@ -463,10 +498,16 @@ function stripCodeFences(content: string): string {
  */
 export function toStrictJsonSchema(input: unknown): JsonSchemaNode {
   const clone: JsonSchemaNode = JSON.parse(JSON.stringify(input));
-  const walk = (node: JsonSchemaNode): void => {
+  const walk = (
+    node: JsonSchemaNode | boolean | (JsonSchemaNode | boolean)[]
+  ): void => {
     if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
     delete node.propertyOrdering;
-    if (node.type === 'object') {
+    if (node.type === 'object' || node.type?.includes('object')) {
       node.additionalProperties = false;
       if (node.properties) {
         for (const child of Object.values(node.properties)) {
@@ -475,6 +516,12 @@ export function toStrictJsonSchema(input: unknown): JsonSchemaNode {
       }
     }
     if (node.items) walk(node.items);
+    for (const keyword of ['anyOf', 'allOf', 'oneOf', '$defs', 'definitions']) {
+      const children = node[keyword];
+      if (children && typeof children === 'object') {
+        for (const child of Object.values(children)) walk(child);
+      }
+    }
   };
   walk(clone);
   return clone;
@@ -487,8 +534,14 @@ export function toStrictJsonSchema(input: unknown): JsonSchemaNode {
  */
 function stripAdditionalProperties(input: JsonSchemaNode): JsonSchemaNode {
   const clone: JsonSchemaNode = JSON.parse(JSON.stringify(input));
-  const walk = (node: JsonSchemaNode): void => {
+  const walk = (
+    node: JsonSchemaNode | boolean | (JsonSchemaNode | boolean)[]
+  ): void => {
     if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
     delete node.additionalProperties;
     if (node.properties) {
       for (const child of Object.values(node.properties)) {
@@ -496,6 +549,12 @@ function stripAdditionalProperties(input: JsonSchemaNode): JsonSchemaNode {
       }
     }
     if (node.items) walk(node.items);
+    for (const keyword of ['anyOf', 'allOf', 'oneOf', '$defs', 'definitions']) {
+      const children = node[keyword];
+      if (children && typeof children === 'object') {
+        for (const child of Object.values(children)) walk(child);
+      }
+    }
   };
   walk(clone);
   return clone;
@@ -509,6 +568,7 @@ interface BuildContext {
   jsonSchema?: JsonSchemaNode;
   toolName: string;
   temperature?: number;
+  sessionId: string;
 }
 
 interface BuiltRequest {
@@ -576,6 +636,43 @@ function buildGoogleRequest(
 }
 
 function buildOpenAiFamilyRequest(ctx: BuildContext): BuiltRequest {
+  // GPT-6 tool use and structured output use the Responses protocol. Keep
+  // user-hosted compatible endpoints on their configured Chat protocol.
+  if (ctx.provider.service_type === 'openai' && isGpt6Model(ctx.model)) {
+    const format = ctx.jsonSchema
+      ? {
+          type: 'json_schema',
+          name: ctx.toolName,
+          strict: true,
+          schema: toStrictJsonSchema(ctx.jsonSchema),
+        }
+      : undefined;
+    return {
+      url: 'https://api.openai.com/v1/responses',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${ctx.provider.api_key}`,
+      },
+      body: {
+        model: ctx.model,
+        store: false,
+        reasoning: { effort: ctx.provider.reasoning_effort ?? 'medium' },
+        input: [
+          {
+            role: 'user',
+            content: [
+              { type: 'input_text', text: ctx.prompt },
+              ...ctx.images.map((img) => ({
+                type: 'input_image',
+                image_url: `data:${img.mimeType};base64,${img.base64}`,
+              })),
+            ],
+          },
+        ],
+        ...(format ? { text: { format } } : {}),
+      },
+    };
+  }
   // DeepSeek's OpenAI-compatible endpoint supports JSON mode, not strict JSON Schema.
   const isDeepSeek =
     ctx.provider.service_type === 'openai_compatible' &&
@@ -677,6 +774,10 @@ function buildOpenAiFamilyRequest(ctx: BuildContext): BuiltRequest {
       // Local/self-hosted types may have no key; send the chat path's `no-key`
       // sentinel so a keyless server sees the same header from both paths.
       Authorization: `Bearer ${ctx.provider.api_key || 'no-key'}`,
+      ...(ctx.provider.service_type === 'opencode_go' && {
+        'x-opencode-session': ctx.sessionId,
+        'User-Agent': OPENCODE_GO_USER_AGENT,
+      }),
     },
     body,
   };
@@ -728,7 +829,11 @@ function buildAnthropicRequest(ctx: BuildContext): BuiltRequest {
   };
 }
 
-function buildOllamaRequest(ctx: BuildContext): BuiltRequest {
+function buildOllamaRequest(
+  ctx: BuildContext,
+  parseJson: boolean
+): BuiltRequest {
+  const wantsJson = Boolean(ctx.jsonSchema) || parseJson;
   const prompt = ctx.jsonSchema
     ? `${ctx.prompt}\n\nRespond with a single JSON object that conforms to this JSON Schema:\n${JSON.stringify(toStrictJsonSchema(ctx.jsonSchema))}`
     : ctx.prompt;
@@ -749,8 +854,13 @@ function buildOllamaRequest(ctx: BuildContext): BuiltRequest {
       ...(ctx.temperature !== undefined && { temperature: ctx.temperature }),
     },
   };
-  if (ctx.jsonSchema) {
+  if (wantsJson) {
     body.format = 'json';
+    // Models that reason by default (e.g. gemma4, qwen3, qwen3.6, deepseek-r1)
+    // spend their context tokens generating reasoning traces before writing JSON.
+    // Disabling thinking via `think: false` allows the model to produce valid
+    // structured JSON within the token budget. Non-reasoning models safely ignore it.
+    body.think = false;
   }
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -778,7 +888,7 @@ function buildRequest(
     case 'anthropic':
       return buildAnthropicRequest(ctx);
     case 'ollama':
-      return buildOllamaRequest(ctx);
+      return buildOllamaRequest(ctx, parseJson);
   }
 }
 
@@ -816,6 +926,9 @@ function extractTextFromAgentOutput(output: unknown): string | null {
       output_text?: unknown;
       content?: unknown;
     };
+    // Responses reasoning and tool items are not assistant answer text.
+    if (obj.type && !['message', 'output_text', 'text'].includes(obj.type))
+      continue;
     if (typeof obj.text === 'string') {
       texts.push(obj.text);
     } else if (typeof obj.output_text === 'string') {
@@ -830,6 +943,7 @@ function extractTextFromAgentOutput(output: unknown): string | null {
           text?: unknown;
           output_text?: unknown;
         };
+        if (b.type && !['output_text', 'text'].includes(b.type)) continue;
         if (typeof b.text === 'string') {
           texts.push(b.text);
         } else if (typeof b.output_text === 'string') {
@@ -851,8 +965,43 @@ function extractOpenAiFamily(data: unknown): ExtractResult {
     }>;
     output_text?: unknown;
     output?: unknown;
+    status?: string;
+    incomplete_details?: { reason?: string };
   };
+  if (d?.status === 'incomplete') {
+    return {
+      kind: 'error',
+      category:
+        d.incomplete_details?.reason === 'content_filter'
+          ? 'refused'
+          : 'truncated',
+      detail: `AI service returned an incomplete response (${d.incomplete_details?.reason || 'unknown reason'}).`,
+    };
+  }
   // Perplexity Agent API responses (/v1/responses) return `output_text` or `output`
+  if (
+    Array.isArray(d?.output) &&
+    (d.output as unknown[]).some(
+      (item) =>
+        item &&
+        typeof item === 'object' &&
+        'content' in item &&
+        Array.isArray(item.content) &&
+        (item.content as unknown[]).some(
+          (block) =>
+            block &&
+            typeof block === 'object' &&
+            'type' in block &&
+            block.type === 'refusal'
+        )
+    )
+  ) {
+    return {
+      kind: 'error',
+      category: 'refused',
+      detail: 'AI service refused the request.',
+    };
+  }
   if (typeof d?.output_text === 'string' && d.output_text.trim() !== '') {
     return { kind: 'text', text: d.output_text };
   }
@@ -1012,12 +1161,24 @@ function isImageSizeOrPatchLimitError(status: number, body: string): boolean {
   );
 }
 
+/** The names an expired deadline surfaces as, on the request or while reading. */
+function isTimeoutFailure(error: unknown): boolean {
+  const name = (error as { name?: string } | null)?.name;
+  return (
+    name === 'TimeoutError' ||
+    name === 'AbortError' ||
+    name === 'HeadersTimeoutError' ||
+    name === 'BodyTimeoutError'
+  );
+}
+
 async function readResponse(response: Response): Promise<HttpOutcome> {
   if (!response.ok) {
     let body = '';
     try {
       body = await response.text();
-    } catch {
+    } catch (error) {
+      if (isTimeoutFailure(error)) return { error: timeoutError() };
       // best-effort; body stays empty
     }
     // A 400 naming a request parameter is otherwise surfaced as raw JSON the
@@ -1055,7 +1216,8 @@ async function readResponse(response: Response): Promise<HttpOutcome> {
   }
   try {
     return { data: await response.json() };
-  } catch {
+  } catch (error) {
+    if (isTimeoutFailure(error)) return { error: timeoutError() };
     return {
       error: {
         ok: false,
@@ -1071,9 +1233,56 @@ async function performFetch(
   timeoutMs: number,
   networkPolicy?: AiNetworkPolicy
 ): Promise<HttpOutcome> {
-  let response: Response | undefined;
-  const fetchImpl = networkPolicy ? createGuardedFetch(networkPolicy) : fetch;
+  // undici waits at most 300 s for response headers and between body chunks,
+  // whatever the abort signal says, so a longer allowance needs a dispatcher
+  // with its own waits (one request's worth of connections, closed after).
+  const longWait = timeoutMs > UNDICI_DEFAULT_WAIT_MS;
+  const ownGuarded =
+    networkPolicy && longWait
+      ? createGuardedFetchWithWait(networkPolicy, timeoutMs)
+      : null;
+  // Cloud providers carry no network policy. Their longer wait needs its own
+  // dispatcher too, proxy-aware when the server routes through a proxy.
+  const ownAgent = !networkPolicy && longWait ? waitingAgent(timeoutMs) : null;
+  const fetchImpl: typeof fetch = ownGuarded
+    ? ownGuarded.fetch
+    : networkPolicy
+      ? createGuardedFetch(networkPolicy)
+      : fetch;
+  try {
+    return await performFetchWith(
+      fetchImpl,
+      built,
+      timeoutMs,
+      ownAgent ? forNativeFetch(ownAgent) : undefined
+    );
+  } finally {
+    ownGuarded?.close();
+    void ownAgent?.destroy();
+  }
+}
 
+/** A one-request dispatcher whose header and body waits last `waitMs`. */
+function waitingAgent(
+  waitMs: number
+): InstanceType<typeof Agent> | InstanceType<typeof EnvHttpProxyAgent> {
+  const waits = { headersTimeout: waitMs, bodyTimeout: waitMs };
+  const proxied = Boolean(
+    process.env.HTTPS_PROXY ||
+    process.env.https_proxy ||
+    process.env.HTTP_PROXY ||
+    process.env.http_proxy
+  );
+  return proxied ? new EnvHttpProxyAgent(waits) : new Agent(waits);
+}
+
+async function performFetchWith(
+  fetchImpl: typeof fetch,
+  built: BuiltRequest,
+  timeoutMs: number,
+  dispatcher?: unknown
+): Promise<HttpOutcome> {
+  let response: Response | undefined;
   for (let attempt = 0; attempt <= MAX_FETCH_RETRIES; attempt++) {
     try {
       response = await fetchImpl(built.url, {
@@ -1081,7 +1290,9 @@ async function performFetch(
         headers: built.headers,
         body: JSON.stringify(built.body),
         signal: AbortSignal.timeout(timeoutMs),
-      });
+        // undici-only option; absent, fetch uses its usual dispatcher.
+        ...(dispatcher ? { dispatcher } : {}),
+      } as RequestInit);
     } catch (error) {
       const name = (error as { name?: string } | null)?.name;
       if (name === 'TimeoutError' || name === 'AbortError') {
@@ -1150,12 +1361,20 @@ async function performOllama(
         headers: built.headers,
         body: JSON.stringify(built.body),
         redirect: 'manual',
+        // The agent's waits are per header and per chunk; this bounds the whole
+        // request to the same time, as the other providers are bounded.
+        signal: AbortSignal.timeout(timeoutMs),
         // @ts-expect-error undici dispatcher option is not in fetch DOM types
-        dispatcher: agent,
+        dispatcher: forNativeFetch(agent),
       });
     } catch (error) {
       const name = (error as { name?: string } | null)?.name;
-      if (name === 'HeadersTimeoutError' || name === 'BodyTimeoutError') {
+      if (
+        name === 'TimeoutError' ||
+        name === 'AbortError' ||
+        name === 'HeadersTimeoutError' ||
+        name === 'BodyTimeoutError'
+      ) {
         return { error: timeoutError() };
       }
       const blockedError = getOutboundUrlBlockedError(error);
@@ -1187,6 +1406,10 @@ async function performOllama(
 
 function resolveTimeout(req: DispatchRequest, family: ProviderFamily): number {
   if (typeof req.timeoutMs === 'number') return req.timeoutMs;
+  const own = req.provider.request_timeout_seconds;
+  if (typeof own === 'number' && Number.isFinite(own) && own > 0) {
+    return Math.round(own * 1000);
+  }
   if (family === 'ollama' || requiresCustomUrl(req.provider.service_type)) {
     return LOCAL_MODEL_TIMEOUT_MS;
   }
@@ -1348,7 +1571,8 @@ export async function dispatchAiRequest(
   // to convert the image stays HEIC and we fail loud below rather than shipping
   // bytes the provider might reject.
   if (hasImages) {
-    images = await normalizeImagesForDispatch(images);
+    const maxDimension = resolveMaxImageDimension(family);
+    images = await normalizeImagesForDispatch(images, maxDimension);
     if (images.some((img) => HEIC_MIME_TYPES.has(img.mimeType))) {
       return {
         ok: false,
@@ -1364,6 +1588,7 @@ export async function dispatchAiRequest(
     (hasImages
       ? getDefaultVisionModel(serviceType)
       : getDefaultModel(serviceType));
+  const sessionId = req.sessionId?.trim() || randomUUID();
 
   const toolName = schemaName ?? DEFAULT_SCHEMA_NAME;
 
@@ -1378,6 +1603,7 @@ export async function dispatchAiRequest(
     jsonSchema,
     toolName,
     temperature,
+    sessionId,
   });
   const temperature = supportsTemperature(serviceType, model)
     ? req.temperature

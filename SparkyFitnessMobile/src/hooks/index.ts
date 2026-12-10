@@ -5,7 +5,6 @@ export {
   fastingRootQueryKey,
   chatHistoryQueryKey,
   medicationsRootQueryKey,
-  caffeineActiveRootQueryKey,
 } from './queryKeys';
 export { useServerConnection } from './useServerConnection';
 export { useServerConfigs } from './useServerConfigs';
@@ -25,9 +24,11 @@ export { useWatchWorkoutBridge } from './useWatchWorkoutBridge';
 export { useWatchSetTargetsSync } from './useWatchSetTargetsSync';
 export { useWatchRecordingBridge } from './useWatchRecordingBridge';
 export { useWatchRunBridge } from './useWatchRunBridge';
+export { useWatchRouteBridge } from './useWatchRouteBridge';
 export { useWatchPlanSync } from './useWatchPlanSync';
 export { useWatchWorkoutEdit } from './useWatchWorkoutEdit';
 export { useWatchFastingBridge } from './useWatchFastingBridge';
+export { useWatchComplicationSync } from './useWatchComplicationSync';
 export {
   drainQuickActionNavigation,
   useControlRouteHandoff,
@@ -84,7 +85,12 @@ export type { ProviderSearchResult } from './useAllProvidersSearch';
 export { useMealTypes } from './useMealTypes';
 export { useDeleteFood } from './useDeleteFood';
 export { useCaffeineKinetics } from './useCaffeineKinetics';
-export { useFoodVariants } from './useFoodVariants';
+export { useBloodAlcohol } from './useBloodAlcohol';
+export {
+  useFoodVariants,
+  useSetDefaultFoodVariant,
+  useDeleteFoodVariant,
+} from './useFoodVariants';
 export type { StepsDataPoint, WeightDataPoint } from './useMeasurementsRange';
 export { useHealthTrends } from './useHealthTrends';
 export { useSuggestedExercises } from './useSuggestedExercises';
@@ -110,7 +116,6 @@ export { useCustomNutrients } from './useCustomNutrients';
 export type { UserCustomNutrient } from './useCustomNutrients';
 export { useNutrientDisplayPreferences } from './useNutrientDisplayPreferences';
 export { useChatHistory } from './useChatHistory';
-export { useCycleMode } from './useCycleMode';
 export { useMedications } from './useMedications';
 export {
   useSetFoodEntryImages,

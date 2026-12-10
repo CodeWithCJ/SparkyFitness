@@ -1,6 +1,7 @@
 import {
   medicationsForWatch,
   watchDoseId,
+  watchMedicationWrite,
 } from '../../src/utils/watchMedications';
 import type { MedicationDetail, MedicationEntry } from '@workspace/shared';
 
@@ -73,8 +74,44 @@ describe('medicationsForWatch', () => {
         detail: '10 mg',
         time: '08:00',
         status: 'pending',
+        supplement: false,
       },
     ]);
+  });
+
+  it('marks supplements so the watch can draw their icon', () => {
+    const doses = medicationsForWatch(
+      [
+        buildMedication(
+          'med-1',
+          'Omega-3',
+          [{ id: 'sched-1', time_of_day: '08:00' }],
+          { is_supplement: true }
+        ),
+      ],
+      [],
+      DAY,
+      'UTC',
+      'HH:mm'
+    );
+
+    expect(doses[0].supplement).toBe(true);
+  });
+
+  it('fills one slot with a schedule-less entry, the nearest (#4036)', () => {
+    const med = buildMedication('med-1', 'Vitamin D', [
+      { id: 'sched-1', time_of_day: '10:30' },
+      { id: 'sched-2', time_of_day: '23:00' },
+    ]);
+    const doses = medicationsForWatch(
+      [med],
+      [buildEntry({ schedule_id: null, taken_at: '2026-07-28T10:30:00Z' })],
+      DAY,
+      'UTC',
+      'HH:mm'
+    );
+
+    expect(doses.map((d) => d.status)).toEqual(['taken', 'pending']);
   });
 
   it('reads status from the same entry matching the phone rows use', () => {
@@ -183,5 +220,94 @@ describe('medicationsForWatch', () => {
         'HH:mm'
       )
     ).toEqual([]);
+  });
+});
+
+describe('watchMedicationWrite', () => {
+  const med = buildMedication('med-1', 'Vitamin D', [
+    { id: 'sched-1', time_of_day: '08:00' },
+    { id: 'sched-2', time_of_day: '20:00' },
+  ]);
+  const write = (
+    payload: Parameters<typeof watchMedicationWrite>[0],
+    entries: MedicationEntry[]
+  ) => watchMedicationWrite(payload, entries, [med], 'UTC');
+  const slot = { medicationId: 'med-1', scheduleId: 'sched-1', entryDate: DAY };
+
+  it('creates a taken entry for an untouched slot', () => {
+    expect(write(slot, [])).toEqual({
+      kind: 'create',
+      status: 'taken',
+    });
+  });
+
+  it('creates a skipped entry when the watch skips an untouched slot', () => {
+    expect(write({ ...slot, skipped: true }, [])).toEqual({
+      kind: 'create',
+      status: 'skipped',
+    });
+  });
+
+  it('turns a taken slot into a skipped one', () => {
+    expect(
+      write({ ...slot, taken: false, skipped: true }, [
+        buildEntry({ status: 'taken' }),
+      ])
+    ).toEqual({ kind: 'update', entryId: 'entry-1', status: 'skipped' });
+  });
+
+  it('turns a skipped slot into a taken one', () => {
+    expect(write(slot, [buildEntry({ status: 'skipped' })])).toEqual({
+      kind: 'update',
+      entryId: 'entry-1',
+      status: 'taken',
+    });
+  });
+
+  it('leaves a slot alone when it is already in the asked-for state', () => {
+    expect(write(slot, [buildEntry()])).toEqual({
+      kind: 'none',
+    });
+    expect(
+      write({ ...slot, skipped: true }, [buildEntry({ status: 'skipped' })])
+    ).toEqual({ kind: 'none' });
+  });
+
+  it('clears a taken or skipped slot on an un-tick', () => {
+    expect(write({ ...slot, taken: false }, [buildEntry()])).toEqual({
+      kind: 'delete',
+      entryId: 'entry-1',
+    });
+    expect(
+      write({ ...slot, taken: false }, [buildEntry({ status: 'skipped' })])
+    ).toEqual({ kind: 'delete', entryId: 'entry-1' });
+    expect(write({ ...slot, taken: false }, [])).toEqual({
+      kind: 'none',
+    });
+  });
+
+  it('logs an as-needed row once a day and never skips it', () => {
+    const prn = { medicationId: 'med-1', scheduleId: '', entryDate: DAY };
+    expect(write(prn, [])).toEqual({
+      kind: 'create',
+      status: 'prn_taken',
+    });
+    expect(
+      write({ ...prn, skipped: true }, [
+        buildEntry({ schedule_id: null, status: 'prn_taken' }),
+      ])
+    ).toEqual({ kind: 'none' });
+  });
+
+  it('takes over a schedule-less morning entry only for the morning slot (#4036)', () => {
+    const morning = buildEntry({
+      schedule_id: null,
+      taken_at: '2026-07-28T08:02:00Z',
+    });
+    expect(write(slot, [morning])).toEqual({ kind: 'none' });
+    expect(write({ ...slot, scheduleId: 'sched-2' }, [morning])).toEqual({
+      kind: 'create',
+      status: 'taken',
+    });
   });
 });

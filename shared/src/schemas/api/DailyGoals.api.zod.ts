@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from 'zod';
 
 export const dailyGoalsResponseSchema = z.object({
   calories: z.number(),
@@ -27,11 +27,17 @@ export const dailyGoalsResponseSchema = z.object({
   protein_percentage: z.number().nullable(),
   carbs_percentage: z.number().nullable(),
   fat_percentage: z.number().nullable(),
+  protein_g_per_kg: z.number().nullable().optional(),
+  carbs_g_per_kg: z.number().nullable().optional(),
+  fat_g_per_kg: z.number().nullable().optional(),
+  macro_reference_weight_kg: z.number().nullable().optional(),
   breakfast_percentage: z.number(),
   lunch_percentage: z.number(),
   dinner_percentage: z.number(),
   snacks_percentage: z.number(),
-  custom_nutrients: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+  custom_nutrients: z
+    .record(z.string(), z.union([z.string(), z.number()]))
+    .optional(),
   custom_meal_percentages: z.record(z.string(), z.number()).optional(),
 });
 

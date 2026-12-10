@@ -8,16 +8,24 @@ import WatchConnectivity, {
 } from '../../modules/watch-connectivity';
 import {
   addHeartRateSamples,
+  clearAppleWorkoutZones,
+  clearSavedRecordingEntryId,
   elapsedSeconds,
   finishRecording,
   hydrate,
   markLap,
+  noteAppleWorkoutZones,
   noteLiveHeartRate,
   pauseRecording,
+  peekAppleWorkoutZones,
   resumeRecording,
+  savedRecordingEntryId,
+  wasRecordingDiscarded,
   useGpsRecording,
   type RecordingSnapshot,
 } from '../services/gpsRecordingService';
+import { attachExerciseEntryWatchTelemetry } from '../services/api/exerciseApi';
+import { noteWatchRunEntry } from '../services/healthkit/watchRunEntries';
 import { addLog } from '../services/LogService';
 import { useLiveHeartRateStore } from '../stores/liveHeartRateStore';
 import { notificationText } from '../utils/recordingNotification';
@@ -32,7 +40,7 @@ import {
   METERS_PER_MILE,
   summarizeRecording,
 } from '../utils/gpsRecording';
-import { intervalPosition } from '@workspace/shared';
+import { intervalPosition, appleWorkoutZonesFromWire } from '@workspace/shared';
 import { usePreferences } from './usePreferences';
 
 /** How often the watch's distance and pace are refreshed while recording. */
@@ -62,8 +70,13 @@ export function useWatchRecordingBridge(enabled: boolean): void {
   // after the session is gone from the store.
   const lastSent = useRef<{ id: string; status: WatchStatus } | null>(null);
   // The newest session seen, to tell a saved recording from a discarded one
-  // once it has left the store: only a saved one has a diary entry id.
+  // once it has left the store: a saved one has a diary entry id and was not
+  // discarded (a discard that deleted its entry may leave before the cleared
+  // id is rendered, so `wasRecordingDiscarded` decides).
   const lastSession = useRef<RecordingSnapshot['session']>(null);
+  // Recordings the watch has sent readings for: it saves its own workout to
+  // Apple Health for them, once the phone says the recording was kept.
+  const watchRecorded = useRef<Set<string>>(new Set());
 
   // Declared first so the effects below read the current render's values.
   useEffect(() => {
@@ -128,7 +141,8 @@ export function useWatchRecordingBridge(enabled: boolean): void {
           : intervalStepName(
               translate,
               position.step.kind,
-              session.intervals.plan.style
+              session.intervals.plan.style,
+              position.step.effort
             );
         // The watch counts time down on its own between updates; a distance
         // step has nothing to count, so its metres left ride in the label
@@ -142,7 +156,8 @@ export function useWatchRecordingBridge(enabled: boolean): void {
           state.intervalNext = `${intervalStepName(
             translate,
             position.next.kind,
-            session.intervals.plan.style
+            session.intervals.plan.style,
+            position.next.effort
           )} ${stepLengthText(translate, position.next)}`;
         }
       }
@@ -169,7 +184,19 @@ export function useWatchRecordingBridge(enabled: boolean): void {
       // Saved or discarded: the session left the store.
       const saved =
         lastSession.current?.id === lastSent.current.id &&
-        lastSession.current.savedEntryId != null;
+        lastSession.current.savedEntryId != null &&
+        !wasRecordingDiscarded(lastSent.current.id);
+      // The watch writes its workout to Apple Health after this, so the diary
+      // entry must not be written back as a second one.
+      const keptEntryId = lastSession.current?.savedEntryId;
+      if (
+        saved &&
+        keptEntryId &&
+        watchRecorded.current.has(lastSent.current.id)
+      ) {
+        void noteWatchRunEntry(keptEntryId);
+      }
+      watchRecorded.current.delete(lastSent.current.id);
       endRecording(lastSent.current.id, unitRef.current, !saved);
       lastSent.current = null;
       lastSession.current = null;
@@ -229,15 +256,32 @@ export function useWatchRecordingBridge(enabled: boolean): void {
     const heartRate = WatchConnectivity.addListener(
       'onRecordingHeartRate',
       (payload: WatchRecordingHeartRatePayload) => {
+        watchRecorded.current.add(payload.sessionId);
+        // A recording kept before this batch arrived: its entry is known now.
+        const keptEntry = savedRecordingEntryId(payload.sessionId);
+        if (keptEntry) void noteWatchRunEntry(keptEntry);
         const readings = (payload.samples ?? []).map((sample) => ({
           t: Date.parse(sample.t),
           bpm: sample.bpm,
         }));
-        void addHeartRateSamples(
-          payload.sessionId,
-          payload.clientId,
-          readings
-        ).catch((error: unknown) => logError('store heart rate', error));
+        if (readings.length > 0) {
+          void addHeartRateSamples(
+            payload.sessionId,
+            payload.clientId,
+            readings
+          ).catch((error: unknown) => logError('store heart rate', error));
+        }
+        const zones = appleWorkoutZonesFromWire(payload.appleZones);
+        if (!zones) return;
+        noteAppleWorkoutZones(payload.sessionId, zones);
+        const entryId = savedRecordingEntryId(payload.sessionId);
+        if (!entryId || !peekAppleWorkoutZones(payload.sessionId)) return;
+        void attachExerciseEntryWatchTelemetry(entryId, { appleZones: zones })
+          .then(() => {
+            clearAppleWorkoutZones(payload.sessionId);
+            clearSavedRecordingEntryId(payload.sessionId);
+          })
+          .catch((error: unknown) => logError('store apple zones', error));
       }
     );
     // The wrist's current reading, display only. The batches above are what

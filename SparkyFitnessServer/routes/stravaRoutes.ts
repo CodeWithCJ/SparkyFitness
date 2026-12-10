@@ -10,6 +10,7 @@ import {
   SYNC_ALREADY_RUNNING_RESPONSE,
   startProviderSync,
 } from '../services/providerSyncClaim.js';
+import { publicErrorMessage } from '../utils/errors.js';
 const router = express.Router();
 // All Strava routes require authentication, and — when acting in a switched
 // family context — diary access to the active user.
@@ -38,15 +39,17 @@ router.get('/authorize', requireSelfActor, async (req, res) => {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       `[stravaRoutes] Error getting authorization URL: ${error.message}`
     );
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: publicErrorMessage(error) });
   }
 });
 /**
  * POST /callback
  * Exchange authorization code for tokens
  */
-router.post('/callback', async (req, res) => {
+// Self-only: linking from a switched/delegated context would let a delegate
+// attach their own Strava account to the owner's row. requireSelfActor rejects a
+// switched context (the router-level diary guard above does not).
+router.post('/callback', requireSelfActor, async (req, res) => {
   try {
     const userId = req.userId;
     const { code } = req.body;
@@ -61,8 +64,7 @@ router.post('/callback', async (req, res) => {
   } catch (error) {
     // @ts-expect-error TS(2571): Object is of type 'unknown'.
     log('error', `[stravaRoutes] Error exchanging code: ${error.message}`);
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: publicErrorMessage(error) });
   }
 });
 /**
@@ -102,8 +104,7 @@ router.post('/sync', async (req, res) => {
   } catch (error) {
     // @ts-expect-error TS(2571): Object is of type 'unknown'.
     log('error', `[stravaRoutes] Error syncing data: ${error.message}`);
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: publicErrorMessage(error) });
   }
 });
 /**
@@ -118,8 +119,7 @@ router.post('/disconnect', async (req, res) => {
   } catch (error) {
     // @ts-expect-error TS(2571): Object is of type 'unknown'.
     log('error', `[stravaRoutes] Error disconnecting: ${error.message}`);
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: publicErrorMessage(error) });
   }
 });
 /**
@@ -134,8 +134,7 @@ router.get('/status', async (req, res) => {
   } catch (error) {
     // @ts-expect-error TS(2571): Object is of type 'unknown'.
     log('error', `[stravaRoutes] Error getting status: ${error.message}`);
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: publicErrorMessage(error) });
   }
 });
 export default router;

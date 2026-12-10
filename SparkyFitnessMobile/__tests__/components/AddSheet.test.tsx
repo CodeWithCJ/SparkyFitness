@@ -2,6 +2,11 @@ import React from 'react';
 import { BackHandler, Platform } from 'react-native';
 import { render, fireEvent, act } from '@testing-library/react-native';
 import AddSheet, { type AddSheetRef } from '../../src/components/AddSheet';
+import {
+  __resetAppPreferencesStoreForTests,
+  useAppPreferencesStore,
+} from '../../src/stores/appPreferencesStore';
+import { catalogText } from '../helpers/catalogText';
 
 const mockBottomSheetControls = {
   openCount: 0,
@@ -28,11 +33,9 @@ jest.mock('@gorhom/bottom-sheet', () => {
       ({ children, onDismiss, onAnimate, onChange }: any, ref) => {
         // Test mock stashes the latest handlers for assertions; writing to the
         // module-scoped controls during the mock's render is intentional.
-        /* eslint-disable react-hooks/immutability */
         mockBottomSheetControls.onDismiss = onDismiss;
         mockBottomSheetControls.onAnimate = onAnimate;
         mockBottomSheetControls.onChange = onChange;
-        /* eslint-enable react-hooks/immutability */
 
         React.useImperativeHandle(ref, () => ({
           present: mockBottomSheetControls.present,
@@ -48,9 +51,18 @@ jest.mock('@gorhom/bottom-sheet', () => {
     ),
     BottomSheetView: ({ children }: any) =>
       React.createElement(View, null, children),
+    BottomSheetScrollView: ({ children }: any) =>
+      React.createElement(View, null, children),
     BottomSheetBackdrop: () => null,
   };
 });
+
+// Items of features turned off in Settings → Features.
+let mockUnavailableItems = new Set<string>();
+jest.mock('../../src/hooks/useAddMenuItemAvailable', () => ({
+  useAddMenuItemAvailable: () => (key: string) =>
+    !mockUnavailableItems.has(key),
+}));
 
 function renderAddSheet(
   overrides: Partial<React.ComponentProps<typeof AddSheet>> = {}
@@ -82,6 +94,7 @@ describe('AddSheet', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUnavailableItems = new Set();
     mockBottomSheetControls.openCount = 0;
     mockBottomSheetControls.isPresentBlocked = false;
     mockBottomSheetControls.onDismiss = undefined;
@@ -135,11 +148,100 @@ describe('AddSheet', () => {
     expect(onDismissWithoutAction).toHaveBeenCalledTimes(1);
   });
 
-  it('renders the Measurements tile in the main grid', () => {
+  it('shows the rows in the saved order and leaves out hidden ones', () => {
+    __resetAppPreferencesStoreForTests();
+    useAppPreferencesStore.setState({
+      addMenuOrder: ['syncHealth', 'askSparky'],
+      hiddenAddMenuItems: ['progressPhotos'],
+    });
+    const { queryByText, toJSON } = renderAddSheet();
+
+    expect(queryByText('Progress Photos')).toBeNull();
+    const text = JSON.stringify(toJSON());
+    // Saved rows first, then the rest in their usual order.
+    expect(text.indexOf('Sync Health')).toBeLessThan(
+      text.indexOf('Ask Sparky')
+    );
+    __resetAppPreferencesStoreForTests();
+  });
+
+  it('puts a chosen item on a big card and the old card in the rows', () => {
+    __resetAppPreferencesStoreForTests();
+    useAppPreferencesStore.setState({
+      addMenuCards: ['askSparky', 'exercise', 'measurements', 'scanFood'],
+    });
+    const onAskSparky = jest.fn();
+    const { getByText } = renderAddSheet({ onAskSparky });
+
+    // Ask Sparky is a card now, Food is a row, and both still work.
+    fireEvent.press(getByText('Ask Sparky'));
+    expect(onAskSparky).toHaveBeenCalled();
+    expect(getByText('Food')).toBeTruthy();
+    __resetAppPreferencesStoreForTests();
+  });
+
+  it('shows an item as the style the person chose', () => {
+    __resetAppPreferencesStoreForTests();
+    useAppPreferencesStore.getState().setAddMenuRowStyle('symptoms', 'action');
+    const onAddSymptoms = jest.fn();
+    const { getByText } = renderAddSheet({ onAddSymptoms });
+
+    // A button now, and it still works.
+    fireEvent.press(getByText('Symptoms & Health'));
+    expect(onAddSymptoms).toHaveBeenCalledTimes(1);
+    __resetAppPreferencesStoreForTests();
+  });
+
+  it('keeps action button labels single-line and auto-fitted after menu rows change (#3873)', () => {
+    __resetAppPreferencesStoreForTests();
+    const { getByText } = renderAddSheet({ onAddMood: jest.fn() });
+
+    expect(getByText('Mood').props.className).toBe(
+      'text-text-primary text-base font-medium'
+    );
+    const askSparkyBefore = getByText('Ask Sparky');
+    expect(askSparkyBefore.props.numberOfLines).toBe(1);
+    expect(askSparkyBefore.props.adjustsFontSizeToFit).toBe(true);
+    expect(askSparkyBefore.props.minimumFontScale).toBe(0.8);
+
+    // Change the menu's rows while the sheet stays mounted.
+    act(() => {
+      useAppPreferencesStore.getState().setAddMenuRowStyle('mood', 'list');
+    });
+
+    expect(getByText('Mood').props.className).toBe(
+      'flex-1 text-text-primary text-base font-medium ml-3'
+    );
+    const askSparkyAfter = getByText('Ask Sparky');
+    expect(askSparkyAfter.props.numberOfLines).toBe(1);
+    expect(askSparkyAfter.props.adjustsFontSizeToFit).toBe(true);
+    expect(askSparkyAfter.props.minimumFontScale).toBe(0.8);
+
+    const syncHealthAfter = getByText('Sync Health');
+    expect(syncHealthAfter.props.numberOfLines).toBe(1);
+    expect(syncHealthAfter.props.adjustsFontSizeToFit).toBe(true);
+    __resetAppPreferencesStoreForTests();
+  });
+
+  it('opens the exercise sub-menu from a row', () => {
+    __resetAppPreferencesStoreForTests();
+    useAppPreferencesStore.setState({
+      addMenuCards: ['food', 'mood', 'measurements', 'scanFood'],
+    });
+    const { getByText } = renderAddSheet({ onAddMood: jest.fn() });
+
+    fireEvent.press(getByText('Exercise'));
+    expect(getByText('Workout')).toBeTruthy();
+    __resetAppPreferencesStoreForTests();
+  });
+
+  it('renders the quick action tiles with their short names', () => {
     const { ref, getByText } = renderAddSheet();
 
     act(() => ref.current?.present());
-    expect(getByText('Measurements')).toBeTruthy();
+    expect(getByText('Quick Actions')).toBeTruthy();
+    expect(getByText('Measure')).toBeTruthy();
+    expect(getByText('Scan')).toBeTruthy();
   });
 
   it('invokes onAddProgressPhotos when the Progress Photos row is pressed', () => {
@@ -158,7 +260,7 @@ describe('AddSheet', () => {
     expect(onDismissWithoutAction).not.toHaveBeenCalled();
   });
 
-  it('invokes onSyncHealthData when the secondary Sync Health Data row is pressed', () => {
+  it('invokes onSyncHealthData when the Sync Health button is pressed', () => {
     const onSyncHealthData = jest.fn();
     const onDismissWithoutAction = jest.fn();
     const { ref, getByText } = renderAddSheet({
@@ -167,14 +269,14 @@ describe('AddSheet', () => {
     });
 
     act(() => ref.current?.present());
-    fireEvent.press(getByText('Sync Health Data'));
+    fireEvent.press(getByText('Sync Health'));
     act(() => mockBottomSheetControls.onDismiss?.());
 
     expect(onSyncHealthData).toHaveBeenCalledTimes(1);
     expect(onDismissWithoutAction).not.toHaveBeenCalled();
   });
 
-  it('invokes onAddSymptoms when the secondary Symptoms row is pressed', () => {
+  it('invokes onAddSymptoms when the Symptoms & Health row is pressed', () => {
     const onAddSymptoms = jest.fn();
     const onDismissWithoutAction = jest.fn();
     const { ref, getByText } = renderAddSheet({
@@ -183,7 +285,7 @@ describe('AddSheet', () => {
     });
 
     act(() => ref.current?.present());
-    fireEvent.press(getByText('Symptoms'));
+    fireEvent.press(getByText('Symptoms & Health'));
     act(() => mockBottomSheetControls.onDismiss?.());
 
     expect(onAddSymptoms).toHaveBeenCalledTimes(1);
@@ -199,6 +301,149 @@ describe('AddSheet', () => {
     act(() => mockBottomSheetControls.onDismiss?.());
 
     expect(onAddMood).toHaveBeenCalledTimes(1);
+  });
+
+  it('invokes onCopyFromYesterday when the Copy from yesterday row is pressed', () => {
+    const onCopyFromYesterday = jest.fn();
+    const onDismissWithoutAction = jest.fn();
+    const { ref, getByText } = renderAddSheet({
+      onCopyFromYesterday,
+      onDismissWithoutAction,
+    });
+
+    act(() => ref.current?.present());
+    fireEvent.press(getByText('Copy from yesterday'));
+    act(() => mockBottomSheetControls.onDismiss?.());
+
+    expect(onCopyFromYesterday).toHaveBeenCalledTimes(1);
+    expect(onDismissWithoutAction).not.toHaveBeenCalled();
+  });
+
+  it('leaves the Copy from yesterday row out when it has no handler', () => {
+    const { ref, queryByText } = renderAddSheet();
+
+    act(() => ref.current?.present());
+
+    expect(queryByText('Copy from yesterday')).toBeNull();
+  });
+
+  describe('items of optional features', () => {
+    afterEach(() => __resetAppPreferencesStoreForTests());
+
+    it('offers the Oral care row while oral care is on, and leaves it out while it is off', () => {
+      const onAddOralCare = jest.fn();
+      const shown = renderAddSheet({ onAddOralCare });
+      fireEvent.press(shown.getByText('Oral care'));
+      expect(onAddOralCare).toHaveBeenCalledTimes(1);
+      shown.unmount();
+
+      mockUnavailableItems = new Set(['oralCare']);
+      const hidden = renderAddSheet({ onAddOralCare });
+      expect(hidden.queryByText('Oral care')).toBeNull();
+      // The rest of the sheet is untouched.
+      expect(hidden.getByText('Symptoms & Health')).toBeTruthy();
+    });
+
+    it('leaves the card slot of a turned-off item empty, keeping the other cards', () => {
+      __resetAppPreferencesStoreForTests();
+      useAppPreferencesStore.setState({
+        addMenuCards: ['oralCare', 'exercise', 'measurements', 'scanFood'],
+      });
+      mockUnavailableItems = new Set(['oralCare']);
+      const { queryByText, getByText, getByTestId } = renderAddSheet({
+        onAddOralCare: jest.fn(),
+      });
+      expect(queryByText('Oral care')).toBeNull();
+      // Its slot stays, empty, so the other cards keep their width.
+      expect(getByTestId('add-sheet-empty-card-oralCare')).toBeTruthy();
+      expect(getByText('Measure')).toBeTruthy();
+      // Food, moved off the cards, is still offered below them.
+      expect(getByText('Food')).toBeTruthy();
+    });
+
+    it('offers the cycle row only while cycle is on', () => {
+      const onOpenCycle = jest.fn();
+      const shown = renderAddSheet({ onOpenCycle, cycleLabel: 'Cycle' });
+      fireEvent.press(shown.getByText('Cycle'));
+      expect(onOpenCycle).toHaveBeenCalledTimes(1);
+      shown.unmount();
+
+      mockUnavailableItems = new Set(['wellness']);
+      const hidden = renderAddSheet({ onOpenCycle, cycleLabel: 'Cycle' });
+      expect(hidden.queryByText('Cycle')).toBeNull();
+    });
+  });
+
+  it('dismisses from Done without counting as an action', () => {
+    const onDismissWithoutAction = jest.fn();
+    const { ref, getByText } = renderAddSheet({ onDismissWithoutAction });
+
+    act(() => ref.current?.present());
+    fireEvent.press(getByText('Done'));
+    expect(mockBottomSheetControls.dismiss).toHaveBeenCalled();
+    act(() => mockBottomSheetControls.onDismiss?.());
+
+    expect(onDismissWithoutAction).toHaveBeenCalledTimes(1);
+  });
+
+  describe('guided check-in row', () => {
+    it('shows with no setting to turn on, as soon as there is a handler', () => {
+      const onStartCheckIn = jest.fn();
+      const { ref, getByText } = renderAddSheet({ onStartCheckIn });
+
+      act(() => ref.current?.present());
+
+      expect(getByText('Daily Check-In')).toBeTruthy();
+      expect(onStartCheckIn).not.toHaveBeenCalled();
+    });
+
+    it('is left out when hidden in Quick Actions, like any other item', () => {
+      __resetAppPreferencesStoreForTests();
+      useAppPreferencesStore.setState({ hiddenAddMenuItems: ['checkIn'] });
+      const { ref, getByText, queryByText } = renderAddSheet({
+        onStartCheckIn: jest.fn(),
+      });
+
+      act(() => ref.current?.present());
+
+      expect(queryByText('Daily Check-In')).toBeNull();
+      expect(getByText('Progress Photos')).toBeTruthy();
+      __resetAppPreferencesStoreForTests();
+    });
+
+    it('shows the Check-In row before Progress Photos, first among the secondary rows', () => {
+      const { ref, getAllByText } = renderAddSheet({
+        onStartCheckIn: jest.fn(),
+        onAddMood: jest.fn(),
+      });
+
+      act(() => ref.current?.present());
+
+      const rowLabels = getAllByText(
+        /^(Daily Check-In|Progress Photos|Mood)$/
+      ).map((node) => node.props.children);
+      expect(rowLabels).toEqual(['Daily Check-In', 'Progress Photos', 'Mood']);
+    });
+
+    it('invokes onStartCheckIn when the Check-In row is pressed', () => {
+      const onStartCheckIn = jest.fn();
+      const onAddMood = jest.fn();
+      const onDismissWithoutAction = jest.fn();
+      const { ref, getByText } = renderAddSheet({
+        onStartCheckIn,
+        onAddMood,
+        onDismissWithoutAction,
+      });
+
+      act(() => ref.current?.present());
+      fireEvent.press(getByText('Daily Check-In'));
+      act(() => mockBottomSheetControls.onDismiss?.());
+
+      expect(onStartCheckIn).toHaveBeenCalledTimes(1);
+      expect(mockBottomSheetControls.dismiss).toHaveBeenCalledTimes(1);
+      expect(onAddMood).not.toHaveBeenCalled();
+      expect(onDismissWithoutAction).not.toHaveBeenCalled();
+    });
   });
 
   it('offers live start, activity, and past logging in the exercise submenu', () => {
@@ -227,9 +472,9 @@ describe('AddSheet', () => {
     const { ref, getByText } = renderAddSheet();
     await i18n.changeLanguage('pl');
     act(() => ref.current?.present({ initialMenu: 'exercise' }));
-    expect(getByText('Trening')).toBeTruthy();
-    expect(getByText('Serie i powtórzenia na żywo')).toBeTruthy();
-    expect(getByText('Wstecz')).toBeTruthy();
+    expect(getByText(catalogText('pl', 'addSheet.workout'))).toBeTruthy();
+    expect(getByText(catalogText('pl', 'addSheet.liveSets'))).toBeTruthy();
+    expect(getByText(catalogText('pl', 'common.back'))).toBeTruthy();
     await i18n.changeLanguage('en');
   });
 

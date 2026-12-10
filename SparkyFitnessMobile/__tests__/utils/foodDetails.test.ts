@@ -6,6 +6,8 @@ import {
   buildExternalVariantOptions,
   buildLocalVariantOptions,
   convertEquivalentVariantQuantity,
+  equivalentQuantityOnSwitch,
+  formatConvertedQuantity,
   diffSiblingRows,
   foodInfoToDisplayValues,
   formatVariantLabel,
@@ -329,6 +331,55 @@ describe('formatVariantLabel', () => {
 });
 
 describe('buildLocalVariantOptions', () => {
+  test('keeps both metric references selectable when a portion shares their nutrition', () => {
+    const variants = [
+      makeLocalVariant({ id: 'grams' }),
+      makeLocalVariant({ id: 'milliliters', serving_unit: 'ml' }),
+      makeLocalVariant({
+        id: 'portion',
+        serving_size: 1,
+        serving_unit: 'portion',
+      }),
+    ];
+
+    expect(
+      buildLocalVariantOptions(variants).map((option) => option.id)
+    ).toEqual(['portion', 'grams', 'milliliters']);
+    expect(resolveLocalPickerVariantId(variants, 'grams')).toBe('grams');
+    expect(resolveLocalPickerVariantId(variants, 'milliliters')).toBe(
+      'milliliters'
+    );
+  });
+
+  test.each(['g', 'ml'])(
+    'keeps a 100 %s reference selectable beside an equally sized saved portion',
+    (unit) => {
+      const variants = [
+        makeLocalVariant({ id: 'reference', serving_unit: unit }),
+        makeLocalVariant({
+          id: 'portion',
+          serving_size: 1,
+          serving_unit: 'portion',
+        }),
+      ];
+
+      expect(buildLocalVariantOptions(variants)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: 'portion', servingSize: 1 }),
+          expect.objectContaining({
+            id: 'reference',
+            servingSize: 100,
+            servingUnit: unit,
+            calories: 52,
+          }),
+        ])
+      );
+      expect(resolveLocalPickerVariantId(variants, 'reference')).toBe(
+        'reference'
+      );
+    }
+  );
+
   test('returns an empty list when variants is undefined', () => {
     expect(buildLocalVariantOptions(undefined)).toEqual([]);
   });
@@ -361,7 +412,7 @@ describe('buildLocalVariantOptions', () => {
     });
   });
 
-  test('reconstructs local provider portion labels from equivalent metric variants', () => {
+  test('keeps the metric equivalent in the label and as its own option', () => {
     const options = buildLocalVariantOptions([
       makeLocalVariant({
         id: 'v-piece',
@@ -385,7 +436,7 @@ describe('buildLocalVariantOptions', () => {
       servingUnit: 'piece',
       calories: 50,
     });
-    expect(options).toHaveLength(1);
+    expect(options.map((option) => option.id)).toEqual(['v-piece', 'v-grams']);
   });
 
   test('keeps the 100g reference visible when a named provider portion is available', () => {
@@ -416,13 +467,17 @@ describe('buildLocalVariantOptions', () => {
         label: '1 portion (150 g) (180 cal)',
       }),
       expect.objectContaining({
+        id: 'v-portion-grams',
+        label: '150 g (180 cal)',
+      }),
+      expect.objectContaining({
         id: 'v-reference',
         label: '100 g (120 cal)',
       }),
     ]);
   });
 
-  test('maps a selected hidden metric sibling to its visible named portion', () => {
+  test('keeps a selected metric sibling of a named portion as its own option', () => {
     const variants = [
       makeLocalVariant({
         id: 'v-portion',
@@ -439,7 +494,7 @@ describe('buildLocalVariantOptions', () => {
     ];
 
     expect(resolveLocalPickerVariantId(variants, 'v-portion-grams')).toBe(
-      'v-portion'
+      'v-portion-grams'
     );
   });
 });
@@ -460,6 +515,65 @@ describe('convertEquivalentVariantQuantity', () => {
 });
 
 describe('buildExternalVariantOptions', () => {
+  test('keeps both metric references selectable when a portion shares their nutrition', () => {
+    const options = buildExternalVariantOptions([
+      makeExternalVariant({
+        serving_size: 100,
+        serving_unit: 'g',
+        serving_description: '100 g',
+      }),
+      makeExternalVariant({
+        serving_size: 100,
+        serving_unit: 'ml',
+        serving_description: '100 ml',
+      }),
+      makeExternalVariant({
+        serving_unit: 'portion',
+        serving_description: '1 portion (100 ml)',
+      }),
+    ]);
+
+    expect(options.map((option) => option.id)).toEqual([
+      'ext-2',
+      'ext-0',
+      'ext-1',
+    ]);
+    expect(options.slice(1)).toMatchObject([
+      { servingSize: 100, servingUnit: 'g' },
+      { servingSize: 100, servingUnit: 'ml' },
+    ]);
+  });
+
+  test.each(['g', 'ml'])(
+    'keeps the YAZIO 100 %s reference selectable beside an equally sized portion',
+    (unit) => {
+      const options = buildExternalVariantOptions([
+        makeExternalVariant({
+          serving_size: 100,
+          serving_unit: unit,
+          serving_description: `100 ${unit}`,
+        }),
+        makeExternalVariant({
+          serving_unit: 'portion',
+          serving_description: `1 portion (100 ${unit})`,
+        }),
+      ]);
+
+      expect(options).toHaveLength(2);
+      expect(options).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: 'ext-1', servingSize: 1 }),
+          expect.objectContaining({
+            id: 'ext-0',
+            servingSize: 100,
+            servingUnit: unit,
+            calories: 95,
+          }),
+        ])
+      );
+    }
+  );
+
   test('returns an empty list when variants is undefined', () => {
     expect(buildExternalVariantOptions(undefined)).toEqual([]);
   });
@@ -536,6 +650,230 @@ describe('buildExternalVariantOptions', () => {
       '100 g (61 cal)',
     ]);
     expect(options[0].id).toBe('ext-0');
+  });
+
+  // #3402: Open Food Facts "1 portion (100 g)" arrives as a 100 g default plus
+  // a 1 serving variant with the same values, and the mappers fill in
+  // "1 serving" as its description. That filled-in text only restates the
+  // size and unit, so it must not hide the metric weight.
+  test('shows the metric weight of a serving whose description only restates it', () => {
+    const offPortion = {
+      calories: 125,
+      protein: 9.5,
+      carbs: 6.9,
+      fat: 7,
+    };
+    const options = buildExternalVariantOptions([
+      makeExternalVariant({
+        ...offPortion,
+        serving_size: 1,
+        serving_unit: 'serving',
+        serving_description: '1 serving',
+      }),
+      makeExternalVariant({
+        ...offPortion,
+        serving_size: 100,
+        serving_unit: 'g',
+        serving_description: '100 g',
+      }),
+    ]);
+
+    expect(options).toHaveLength(2);
+    expect(options[0]).toMatchObject({
+      id: 'ext-0',
+      label: '1 serving (100 g) (125 cal)',
+      quantityUnitLabel: 'serving (100 g)',
+      perServingLabel: '1 serving (100 g)',
+    });
+  });
+
+  test('reads a restated size by its number, not its spelling', () => {
+    const portion = { calories: 125, protein: 9.5, carbs: 6.9, fat: 7 };
+    const options = buildExternalVariantOptions([
+      makeExternalVariant({
+        ...portion,
+        serving_size: 1,
+        serving_unit: 'serving',
+        serving_description: '1.0 serving',
+      }),
+      makeExternalVariant({
+        ...portion,
+        serving_size: 100,
+        serving_unit: 'g',
+        serving_description: '100 g',
+      }),
+    ]);
+
+    expect(options[0].label).toBe('1 serving (100 g) (125 cal)');
+  });
+
+  test('shows the weight of a zero-calorie serving that another nutrient identifies', () => {
+    // A diet drink: no calories, but enough sodium to set the amount.
+    const dietDrink = { calories: 0, protein: 0, carbs: 0, fat: 0, sodium: 20 };
+    const options = buildExternalVariantOptions([
+      makeExternalVariant({
+        ...dietDrink,
+        serving_size: 100,
+        serving_unit: 'ml',
+        serving_description: '100 ml',
+      }),
+      makeExternalVariant({
+        ...dietDrink,
+        serving_size: 1,
+        serving_unit: 'serving',
+        serving_description: '1 serving',
+      }),
+    ]);
+
+    expect(options).toHaveLength(2);
+    expect(options[0]).toMatchObject({
+      label: '1 serving (100 ml) (0 cal)',
+      quantityUnitLabel: 'serving (100 ml)',
+      perServingLabel: '1 serving (100 ml)',
+    });
+  });
+
+  test('keeps the amount beside the quantity for a serving that is not one unit', () => {
+    // FatSecret "3 oz" = 85 g: the 85 g is the whole serving, so "oz (85 g)"
+    // beside the quantity would say one ounce weighs 85 g. Half a cup is the
+    // same: "cup (120 g)" would say a whole cup weighs 120 g.
+    const options = buildExternalVariantOptions([
+      makeExternalVariant({
+        serving_size: 3,
+        serving_unit: 'oz',
+        serving_description: '3 oz',
+        calories: 140,
+      }),
+      makeExternalVariant({
+        serving_size: 85,
+        serving_unit: 'g',
+        serving_description: '85 g',
+        calories: 140,
+      }),
+      makeExternalVariant({
+        serving_size: 0.5,
+        serving_unit: 'cup',
+        serving_description: '0.5 cup',
+        calories: 60,
+      }),
+      makeExternalVariant({
+        serving_size: 120,
+        serving_unit: 'g',
+        serving_description: '120 g',
+        calories: 60,
+      }),
+    ]);
+
+    expect(options).toHaveLength(2);
+    expect(options[0]).toMatchObject({
+      label: '3 oz (85 g) (140 cal)',
+      quantityUnitLabel: '3 oz',
+    });
+    expect(options[1]).toMatchObject({
+      label: '0.5 cup (120 g) (60 cal)',
+      quantityUnitLabel: '0.5 cup',
+    });
+  });
+
+  test('does not borrow a weight for servings that only match on zero nutrition', () => {
+    // Water: every serving matches on nutrition, so the group says nothing
+    // about which weight belongs to which serving.
+    const water = { calories: 0, protein: 0, carbs: 0, fat: 0 };
+    const options = buildExternalVariantOptions([
+      makeExternalVariant({
+        ...water,
+        serving_size: 1,
+        serving_unit: 'bottle',
+        serving_description: '1 bottle',
+      }),
+      makeExternalVariant({
+        ...water,
+        serving_size: 100,
+        serving_unit: 'ml',
+        serving_description: '100 ml',
+      }),
+      makeExternalVariant({
+        ...water,
+        serving_size: 500,
+        serving_unit: 'ml',
+        serving_description: '500 ml',
+      }),
+    ]);
+
+    expect(options[0]).toMatchObject({
+      label: '1 bottle (0 cal)',
+      quantityUnitLabel: 'bottle',
+      perServingLabel: '1 bottle',
+    });
+  });
+
+  test('keeps the weight a provider states for a small serving', () => {
+    // FatSecret sends one almond with its own 1.2 g and the same values.
+    const almond = { calories: 7, protein: 0.25, carbs: 0.26, fat: 0.6 };
+    const options = buildExternalVariantOptions([
+      makeExternalVariant({
+        ...almond,
+        serving_size: 1,
+        serving_unit: 'almond',
+        serving_description: '1 almond',
+      }),
+      makeExternalVariant({
+        ...almond,
+        serving_size: 1.2,
+        serving_unit: 'g',
+        serving_description: '1.2 g',
+      }),
+    ]);
+
+    expect(options[0]).toMatchObject({
+      label: '1 almond (1.2 g) (7 cal)',
+      quantityUnitLabel: 'almond (1.2 g)',
+    });
+  });
+
+  test('does not borrow a weight for trace nutrition that rounds alike', () => {
+    // A 125 ml glass and 100 ml of a drink with 1 kcal, 0.1 g of carbs and
+    // 1 mg of sodium per 100 ml round to the same values.
+    const trace = { calories: 1, protein: 0, carbs: 0.1, fat: 0, sodium: 1 };
+    const options = buildExternalVariantOptions([
+      makeExternalVariant({
+        ...trace,
+        serving_size: 1,
+        serving_unit: 'glass',
+        serving_description: '1 glass',
+      }),
+      makeExternalVariant({
+        ...trace,
+        serving_size: 100,
+        serving_unit: 'ml',
+        serving_description: '100 ml',
+      }),
+    ]);
+
+    expect(options[0]).toMatchObject({
+      label: '1 glass (1 cal)',
+      quantityUnitLabel: 'glass',
+    });
+  });
+
+  test('keeps a provider description that says more than the size and unit', () => {
+    const options = buildExternalVariantOptions([
+      makeExternalVariant({
+        serving_size: 1,
+        serving_unit: 'cup',
+        serving_description: '1 cup, chopped',
+      }),
+      makeExternalVariant({
+        serving_size: 150,
+        serving_unit: 'g',
+        serving_description: '150 g',
+      }),
+    ]);
+
+    expect(options[0]).toMatchObject({
+      label: '1 cup, chopped (95 cal)',
+      quantityUnitLabel: '1 cup, chopped',
+    });
   });
 });
 
@@ -685,6 +1023,25 @@ describe('nutritionMatches', () => {
 });
 
 describe('groupEquivalentVariants', () => {
+  test('keeps named portions distinct when one name contains an interior space', () => {
+    const variants = [
+      makeLocalVariant({
+        id: 'with-space',
+        serving_size: 1,
+        serving_unit: 'protein bar (100 g)',
+      }),
+      makeLocalVariant({
+        id: 'without-space',
+        serving_size: 1,
+        serving_unit: 'proteinbar (100 g)',
+      }),
+    ];
+
+    expect(
+      buildLocalVariantOptions(variants).map((option) => option.id)
+    ).toEqual(['with-space', 'without-space']);
+  });
+
   test('returns empty array for undefined input', () => {
     expect(groupEquivalentVariants(undefined)).toEqual([]);
   });
@@ -740,12 +1097,13 @@ describe('groupEquivalentVariants', () => {
       const groups = groupEquivalentVariants([legacy, package200, package400]);
 
       expect(groups.map((group) => group.base.id)).toEqual([
+        'legacy-package',
         'package-200',
         'package-400',
       ]);
-      expect(groups[0].equivalents.map((equivalent) => equivalent.id)).toEqual([
-        'legacy-package',
-      ]);
+      expect(groups.every((group) => group.equivalents.length === 0)).toBe(
+        true
+      );
     }
   );
 
@@ -944,5 +1302,132 @@ describe('diffSiblingRows', () => {
     expect(creates).toEqual([]);
     expect(updates).toEqual([]);
     expect(deletes).toEqual(['b']);
+  });
+});
+
+describe('every saved unit is its own picker option', () => {
+  const snowballs = [
+    makeLocalVariant({
+      id: 'g28',
+      serving_size: 28,
+      serving_unit: 'g',
+      calories: 150,
+    }),
+    makeLocalVariant({
+      id: 'serving',
+      serving_size: 1,
+      serving_unit: 'serving',
+      calories: 150,
+    }),
+    makeLocalVariant({
+      id: 'oz',
+      serving_size: 1,
+      serving_unit: 'oz',
+      calories: 150,
+    }),
+    makeLocalVariant({
+      id: 'piece',
+      serving_size: 25,
+      serving_unit: 'piece',
+      calories: 150,
+    }),
+    makeLocalVariant({
+      id: 'g100',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 536,
+    }),
+  ];
+
+  test('lists the equivalents of a gram serving (#3868)', () => {
+    expect(buildLocalVariantOptions(snowballs).map((o) => o.id)).toEqual([
+      'g28',
+      'serving',
+      'oz',
+      'piece',
+      'g100',
+    ]);
+  });
+
+  test('keeps a selected equivalent instead of snapping to the main unit', () => {
+    expect(resolveLocalPickerVariantId(snowballs, 'serving')).toBe('serving');
+    expect(resolveLocalPickerVariantId(snowballs, 'piece')).toBe('piece');
+  });
+
+  test('converts the amount between equal units only', () => {
+    const shown = (size: number, unit: string) => ({
+      servingSize: size,
+      servingUnit: unit,
+    });
+    expect(
+      equivalentQuantityOnSwitch(snowballs, 'g28', 'piece', 56, shown(28, 'g'))
+    ).toBe(50);
+    expect(
+      equivalentQuantityOnSwitch(
+        snowballs,
+        'g28',
+        'serving',
+        56,
+        shown(28, 'g')
+      )
+    ).toBe(2);
+    expect(
+      equivalentQuantityOnSwitch(snowballs, 'g28', 'g100', 28, shown(28, 'g'))
+    ).toBeUndefined();
+    expect(
+      equivalentQuantityOnSwitch(snowballs, undefined, 'oz', 1, shown(28, 'g'))
+    ).toBeUndefined();
+  });
+
+  test('does not convert from a unit that is not the one shown', () => {
+    // The adjust screen changed the shown unit to 1 kg; the saved row is 28 g.
+    expect(
+      equivalentQuantityOnSwitch(snowballs, 'g28', 'piece', 1, {
+        servingSize: 1,
+        servingUnit: 'kg',
+      })
+    ).toBeUndefined();
+  });
+
+  test('converts between a named portion and its gram weight', () => {
+    const rows = [
+      makeLocalVariant({
+        id: 'portion',
+        serving_size: 1,
+        serving_unit: 'portion',
+        calories: 180,
+      }),
+      makeLocalVariant({
+        id: 'grams',
+        serving_size: 150,
+        serving_unit: 'g',
+        calories: 180,
+      }),
+    ];
+    expect(
+      equivalentQuantityOnSwitch(rows, 'portion', 'grams', 2, {
+        servingSize: 1,
+        servingUnit: 'portion',
+      })
+    ).toBe(300);
+  });
+});
+
+describe('formatConvertedQuantity', () => {
+  test('keeps small amounts instead of rounding them to four decimals', () => {
+    expect(formatConvertedQuantity(0.06 / 1000)).toBe('0.00006');
+    expect(formatConvertedQuantity(0.0000004)).toBe('0.0000004');
+  });
+
+  test('keeps six significant digits and drops trailing zeros', () => {
+    expect(formatConvertedQuantity(100 / 28.3495)).toBe('3.5274');
+    expect(formatConvertedQuantity(2)).toBe('2');
+    expect(formatConvertedQuantity(0.1 + 0.2)).toBe('0.3');
+    expect(formatConvertedQuantity(1234567)).toBe('1234570');
+  });
+
+  test('never writes exponent notation and falls back to 0', () => {
+    expect(formatConvertedQuantity(1e-9)).not.toMatch(/e/i);
+    expect(formatConvertedQuantity(Number.NaN)).toBe('0');
   });
 });

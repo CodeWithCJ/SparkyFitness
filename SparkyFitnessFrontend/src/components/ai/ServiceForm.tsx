@@ -1,4 +1,10 @@
+import { useState, useId } from 'react';
 import { useTranslation } from 'react-i18next';
+import {
+  AI_REQUEST_TIMEOUT_MAX_SECONDS,
+  AI_REQUEST_TIMEOUT_MIN_SECONDS,
+  isGpt6Model,
+} from '@workspace/shared';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -24,6 +30,7 @@ import {
   UpdateAiServiceSettingsFormInput,
 } from '@/schemas/form/AiServiceSettings.form.zod';
 import type { TestConnectionStatus } from '@/hooks/AI/useTestAIServiceConnection';
+import { useOpenCodeGoModels } from '@/hooks/AI/useOpenCodeGoModels';
 
 interface ServiceFormProps {
   formData: AiServiceSettingsFormInput;
@@ -55,8 +62,26 @@ export const ServiceForm = ({
 }: ServiceFormProps) => {
   const { t } = useTranslation();
   const { toast } = useToast();
+  const timeoutFieldId = useId();
   const serviceTypes = getServiceTypes(t);
   const modelOptions = getModelOptions(formData.service_type ?? '');
+  const isOpenCodeGo = formData.service_type === 'opencode_go';
+  const modelRequestKey = `${('id' in formData && formData.id) || ''}\n${formData.api_key?.trim() ?? ''}`;
+  const [loadedOpenCodeModels, setLoadedOpenCodeModels] = useState<{
+    requestKey: string;
+    models: string[];
+  } | null>(null);
+  const opencodeModels =
+    loadedOpenCodeModels?.requestKey === modelRequestKey
+      ? loadedOpenCodeModels.models
+      : [];
+  const { loadModels, isLoading: loadingModels } = useOpenCodeGoModels();
+  const availableOpenCodeModels =
+    isOpenCodeGo &&
+    formData.model_name &&
+    !opencodeModels.includes(formData.model_name)
+      ? [formData.model_name, ...opencodeModels]
+      : opencodeModels;
   const voiceRoutingSupported = supportsVoiceTranscriptionServiceType(
     formData.service_type
   );
@@ -67,6 +92,25 @@ export const ServiceForm = ({
       ? formData.custom_model_name
       : formData.model_name
   )?.trim();
+
+  const loadOpenCodeModels = async () => {
+    const requestKey = modelRequestKey;
+    try {
+      const result = await loadModels({
+        ...('id' in formData && formData.id ? { id: formData.id } : {}),
+        ...(formData.api_key?.trim()
+          ? { api_key: formData.api_key.trim() }
+          : {}),
+      });
+      setLoadedOpenCodeModels({ requestKey, models: result.models });
+    } catch {
+      toast({
+        title: t(`${translationPrefix}.error`),
+        description: t(`${translationPrefix}.openCodeGoModelsLoadFailed`),
+        variant: 'destructive',
+      });
+    }
+  };
 
   const requiresCustomUrl =
     formData.service_type === 'custom' ||
@@ -119,12 +163,20 @@ export const ServiceForm = ({
                 custom_model_name: '',
                 // Types without preset models (openai_compatible/custom/ollama)
                 // have no dropdown, so reveal the custom-model input directly.
-                showCustomModelInput: getModelOptions(value).length === 0,
+                showCustomModelInput:
+                  value !== 'opencode_go' &&
+                  getModelOptions(value).length === 0,
                 // Default all services to the 'full' tool profile.
                 // Users can manually select 'core' if they wish to optimize
                 // their local system performance, and are guided by warnings.
                 chat_tool_profile: 'full',
-                supports_audio_input: false,
+                // Keep a ticked audio switch when the new type can still route
+                // voice transcription; other types cannot, so clear it.
+                supports_audio_input: supportsVoiceTranscriptionServiceType(
+                  value
+                )
+                  ? (formData.supports_audio_input ?? false)
+                  : false,
               })
             }
           >
@@ -168,6 +220,40 @@ export const ServiceForm = ({
           </p>
         )}
       </div>
+
+      {formData.service_type === 'openai' &&
+        isGpt6Model(selectedModel ?? '') && (
+          <div>
+            <Label htmlFor="reasoning_effort">
+              {t('settings.aiService.reasoningEffort.label')}
+            </Label>
+            <Select
+              value={formData.reasoning_effort ?? 'medium'}
+              onValueChange={(value) =>
+                onFormDataChange({
+                  reasoning_effort: value as
+                    'low' | 'medium' | 'high' | 'xhigh' | 'max',
+                })
+              }
+            >
+              <SelectTrigger id="reasoning_effort">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(['low', 'medium', 'high', 'xhigh', 'max'] as const).map(
+                  (effort) => (
+                    <SelectItem key={effort} value={effort}>
+                      {t(`settings.aiService.reasoningEffort.${effort}`)}
+                    </SelectItem>
+                  )
+                )}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground mt-1">
+              {t('settings.aiService.reasoningEffort.description')}
+            </p>
+          </div>
+        )}
 
       {requiresCustomUrl && (
         <div>
@@ -271,35 +357,85 @@ export const ServiceForm = ({
         </Label>
       </div>
 
-      {!formData.showCustomModelInput && modelOptions.length > 0 && (
-        <div>
-          <Label htmlFor="model_name_select">
-            {t(`${translationPrefix}.model`)}
-          </Label>
-          <Select
-            value={formData.model_name ?? ''}
-            onValueChange={(value) => onFormDataChange({ model_name: value })}
-          >
-            <SelectTrigger id="model_name_select">
-              <SelectValue
-                placeholder={t(`${translationPrefix}.selectModel`)}
-              />
-            </SelectTrigger>
-            <SelectContent>
-              {modelOptions.map((model) => (
-                <SelectItem key={model} value={model}>
-                  {model}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-muted-foreground mt-1">
-            {t(`${translationPrefix}.recommendedModel`, {
-              model: modelOptions[0],
-            })}
-          </p>
+      {isOpenCodeGo && !formData.showCustomModelInput && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="flex-1">
+              <Label htmlFor="model_name_select">
+                {t(`${translationPrefix}.model`)}
+              </Label>
+              <Select
+                value={formData.model_name ?? ''}
+                onValueChange={(value) =>
+                  onFormDataChange({ model_name: value })
+                }
+              >
+                <SelectTrigger id="model_name_select">
+                  <SelectValue
+                    placeholder={t(`${translationPrefix}.selectModel`)}
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  {availableOpenCodeModels.map((model) => (
+                    <SelectItem key={model} value={model}>
+                      {model}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void loadOpenCodeModels()}
+              disabled={
+                loadingModels ||
+                (!formData.api_key?.trim() &&
+                  !('id' in formData && formData.id))
+              }
+            >
+              {loadingModels && (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              )}
+              {loadingModels
+                ? t(`${translationPrefix}.loadingModels`)
+                : t(`${translationPrefix}.loadModels`)}
+            </Button>
+          </div>
         </div>
       )}
+
+      {!isOpenCodeGo &&
+        !formData.showCustomModelInput &&
+        modelOptions.length > 0 && (
+          <div>
+            <Label htmlFor="model_name_select">
+              {t(`${translationPrefix}.model`)}
+            </Label>
+            <Select
+              value={formData.model_name ?? ''}
+              onValueChange={(value) => onFormDataChange({ model_name: value })}
+            >
+              <SelectTrigger id="model_name_select">
+                <SelectValue
+                  placeholder={t(`${translationPrefix}.selectModel`)}
+                />
+              </SelectTrigger>
+              <SelectContent>
+                {modelOptions.map((model) => (
+                  <SelectItem key={model} value={model}>
+                    {model}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground mt-1">
+              {t(`${translationPrefix}.recommendedModel`, {
+                model: modelOptions[0],
+              })}
+            </p>
+          </div>
+        )}
 
       {formData.showCustomModelInput && (
         <div>
@@ -340,6 +476,44 @@ export const ServiceForm = ({
           {t(`${translationPrefix}.audioInputProviderUnsupported`)}
         </p>
       )}
+
+      <div>
+        <Label htmlFor={timeoutFieldId}>
+          {t(
+            'settings.aiService.requestTimeout.label',
+            'Request timeout (seconds)'
+          )}
+        </Label>
+        <Input
+          id={timeoutFieldId}
+          type="number"
+          inputMode="numeric"
+          min={AI_REQUEST_TIMEOUT_MIN_SECONDS}
+          max={AI_REQUEST_TIMEOUT_MAX_SECONDS}
+          step={1}
+          value={formData.request_timeout_seconds ?? ''}
+          onChange={(e) => {
+            const raw = e.target.value.trim();
+            onFormDataChange({
+              request_timeout_seconds: raw === '' ? null : Number(raw),
+            });
+          }}
+          placeholder={t(
+            'settings.aiService.requestTimeout.placeholder',
+            'Default'
+          )}
+        />
+        <p className="text-xs text-muted-foreground mt-1">
+          {t(
+            'settings.aiService.requestTimeout.description',
+            'How long to wait for this service to answer one request. Leave empty for the default (90 seconds, or 5 minutes for a service on your own URL). Raise it for a slow model; {{min}} to {{max}} seconds.',
+            {
+              min: AI_REQUEST_TIMEOUT_MIN_SECONDS,
+              max: AI_REQUEST_TIMEOUT_MAX_SECONDS,
+            }
+          )}
+        </p>
+      </div>
 
       <div>
         <Label htmlFor="system_prompt">
@@ -411,12 +585,17 @@ export const ServiceForm = ({
             className={
               testStatus.state === 'success'
                 ? 'text-sm font-medium text-green-600 dark:text-green-400'
-                : 'text-sm font-medium text-destructive'
+                : 'text-sm font-medium text-destructive break-words'
             }
           >
             {testStatus.state === 'success'
               ? t('settings.aiService.test.successTitle')
-              : `${t('settings.aiService.test.failureTitle')}: ${testStatus.message}`}
+              : [
+                  `${t('settings.aiService.test.failureTitle')}: ${testStatus.message}`,
+                  testStatus.detail,
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
           </span>
         )}
       </div>

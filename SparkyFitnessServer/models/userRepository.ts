@@ -1,5 +1,6 @@
 import { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
+import type { MenstruationStatus } from '@workspace/shared';
 
 async function createUser(
   userId: string,
@@ -77,6 +78,39 @@ async function findUserById(userId: string) {
     client.release();
   }
 }
+/**
+ * Loads only identity fields needed to establish an authenticated request.
+ * Unlike findUserById, this deliberately excludes MFA secrets and recovery
+ * codes so bearer-token middleware never carries credential material.
+ */
+async function findAuthIdentityById(userId: string) {
+  const client = await getSystemClient();
+  try {
+    const result = await client.query(
+      `SELECT id, email, email_verified, name, image, role, banned,
+              ban_reason, ban_expires, two_factor_enabled,
+              mfa_totp_enabled, mfa_email_enabled, last_login_at,
+              created_at, updated_at
+         FROM "user"
+        WHERE id = $1`,
+      [userId]
+    );
+    const user = result.rows[0];
+    if (!user) return null;
+    const banExpiresAt = user.ban_expires
+      ? new Date(user.ban_expires).getTime()
+      : null;
+    if (
+      user.banned === true &&
+      (banExpiresAt === null || banExpiresAt > Date.now())
+    ) {
+      return null;
+    }
+    return user;
+  } finally {
+    client.release();
+  }
+}
 async function findUserIdByEmail(email: string) {
   const client = await getSystemClient(); // System client for finding user ID by email (authentication)
   try {
@@ -119,11 +153,17 @@ async function getAccessibleUsers(userId: string) {
     client.release();
   }
 }
+/** The profile fields sleep scoring reads (age and gender). */
+export interface SleepUserProfile {
+  date_of_birth?: string | null;
+  gender?: string | null;
+}
+
 async function getUserProfile(userId: string) {
   const client = await getClient(userId); // User-specific operation
   try {
     const result = await client.query(
-      `SELECT p.id, p.full_name, p.phone_number, TO_CHAR(p.date_of_birth, 'YYYY-MM-DD') AS date_of_birth, p.bio, p.avatar_url, p.gender, o.target_weight
+      `SELECT p.id, p.full_name, p.phone_number, TO_CHAR(p.date_of_birth, 'YYYY-MM-DD') AS date_of_birth, p.bio, p.avatar_url, p.gender, p.menstruation_status, o.target_weight
        FROM profiles p
        LEFT JOIN onboarding_data o ON p.id = o.user_id
        WHERE p.id = $1`,
@@ -141,10 +181,13 @@ async function updateUserProfile(
   date_of_birth: string | Date | null | undefined,
   bio: string | null | undefined,
   avatar_url: string | null | undefined,
-  gender: string | null | undefined
+  gender: string | null | undefined,
+  menstruation_status?: MenstruationStatus | null
 ) {
   const client = await getClient(userId); // User-specific operation
   try {
+    // menstruation_status: undefined keeps the stored value (callers such as
+    // the avatar upload send no status), null clears it.
     const result = await client.query(
       `UPDATE profiles
        SET full_name = COALESCE($2, full_name),
@@ -153,10 +196,21 @@ async function updateUserProfile(
            bio = COALESCE($5, bio),
            avatar_url = COALESCE($6, avatar_url),
            gender = COALESCE($7, gender),
+           menstruation_status = CASE WHEN $9::boolean THEN $8 ELSE menstruation_status END,
            updated_at = now()
         WHERE id = $1
         RETURNING *`,
-      [userId, full_name, phone_number, date_of_birth, bio, avatar_url, gender]
+      [
+        userId,
+        full_name,
+        phone_number,
+        date_of_birth,
+        bio,
+        avatar_url,
+        gender,
+        menstruation_status ?? null,
+        menstruation_status !== undefined,
+      ]
     );
     return result.rows[0];
   } finally {
@@ -199,18 +253,6 @@ async function updateAuthUserProfile(
       [userId, name, email, image]
     );
     return result.rows[0];
-  } finally {
-    client.release();
-  }
-}
-async function updateUserPassword(userId: string, hashedPassword: string) {
-  const client = await getClient(userId); // User-specific operation
-  try {
-    const result = await client.query(
-      'UPDATE "account" SET password = $1, updated_at = now() WHERE user_id = $2 AND provider_id = \'credential\' RETURNING user_id',
-      [hashedPassword, userId]
-    );
-    return result.rowCount > 0;
   } finally {
     client.release();
   }
@@ -591,13 +633,13 @@ export { createUser };
 export { createOidcUser };
 export { findUserByEmail };
 export { findUserById };
+export { findAuthIdentityById };
 export { findUserIdByEmail };
 export { getAccessibleUsers };
 export { getUserProfile };
 export { updateUserProfile };
 export { getAuthUserProfile };
 export { updateAuthUserProfile };
-export { updateUserPassword };
 export { getCredentialPasswordHash };
 export { updateUserEmail };
 export { getUserRole };
@@ -622,13 +664,13 @@ export default {
   createOidcUser,
   findUserByEmail,
   findUserById,
+  findAuthIdentityById,
   findUserIdByEmail,
   getAccessibleUsers,
   getUserProfile,
   updateUserProfile,
   getAuthUserProfile,
   updateAuthUserProfile,
-  updateUserPassword,
   getCredentialPasswordHash,
   updateUserEmail,
   getUserRole,

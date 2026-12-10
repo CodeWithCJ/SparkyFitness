@@ -155,10 +155,7 @@ const FoodSettingsScreen: React.FC<FoodSettingsScreenProps> = ({
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         contentContainerStyle={{
@@ -193,6 +190,31 @@ const FoodSettingsScreen: React.FC<FoodSettingsScreenProps> = ({
                 'Get warnings on foods and scans that contain allergens you track',
             })}
             onPress={() => navigation.navigate('AllergenSettings')}
+          />
+        </SettingsRowGroup>
+
+        <SettingsRowGroup
+          title={t('foodSettings.nutrients.title', {
+            defaultValue: 'Nutrients',
+          })}
+        >
+          <SettingsRow
+            title={t('foodSettings.nutrients.custom', {
+              defaultValue: 'Custom Nutrients',
+            })}
+            subtitle={t('foodSettings.nutrients.customSubtitle', {
+              defaultValue: 'Create and edit your own nutrients',
+            })}
+            onPress={() => navigation.navigate('CustomNutrients')}
+          />
+          <SettingsRow
+            title={t('foodSettings.nutrients.display', {
+              defaultValue: 'Nutrient Display',
+            })}
+            subtitle={t('foodSettings.nutrients.displaySubtitle', {
+              defaultValue: 'Choose and order the nutrients shown in each view',
+            })}
+            onPress={() => navigation.navigate('NutrientDisplaySettings')}
           />
         </SettingsRowGroup>
 

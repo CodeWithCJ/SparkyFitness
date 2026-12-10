@@ -1,5 +1,10 @@
 import { act, renderHook } from '@testing-library/react-native';
+import { AppState, type NativeEventSubscription } from 'react-native';
 import Toast from 'react-native-toast-message';
+import {
+  KeyboardController,
+  KeyboardEvents,
+} from 'react-native-keyboard-controller';
 import type { PresetSessionResponse } from '@workspace/shared';
 import {
   AUTOSAVE_DEBOUNCE_MS,
@@ -11,7 +16,11 @@ import {
   __resetActiveWorkoutStoreForTests,
   useActiveWorkoutStore,
 } from '../../src/stores/activeWorkoutStore';
-import { updateWorkout } from '../../src/services/api/exerciseApi';
+import {
+  createWorkout,
+  getWorkout,
+  updateWorkout,
+} from '../../src/services/api/exerciseApi';
 import { ApiError } from '../../src/services/api/errors';
 import { invalidateExerciseCache } from '../../src/hooks/invalidateExerciseCache';
 import { syncExerciseSessionInCache } from '../../src/hooks/syncExerciseSessionInCache';
@@ -24,6 +33,8 @@ import {
 
 jest.mock('../../src/services/api/exerciseApi', () => ({
   updateWorkout: jest.fn(),
+  createWorkout: jest.fn(),
+  getWorkout: jest.fn(),
 }));
 
 jest.mock('../../src/hooks/invalidateExerciseCache', () => ({
@@ -44,6 +55,10 @@ jest.mock('../../src/services/notifications', () => ({
   fireRestCompleteCue: jest.fn(),
 }));
 
+const mockCreateWorkout = createWorkout as jest.MockedFunction<
+  typeof createWorkout
+>;
+const mockGetWorkout = getWorkout as jest.MockedFunction<typeof getWorkout>;
 const mockUpdateWorkout = updateWorkout as jest.MockedFunction<
   typeof updateWorkout
 >;
@@ -55,6 +70,13 @@ const mockSyncCache = syncExerciseSessionInCache as jest.MockedFunction<
 >;
 const mockAddLog = addLog as jest.MockedFunction<typeof addLog>;
 const mockToastShow = Toast.show as jest.MockedFunction<typeof Toast.show>;
+const mockKeyboardVisible = KeyboardController.isVisible as jest.MockedFunction<
+  typeof KeyboardController.isVisible
+>;
+const mockAddKeyboardListener =
+  KeyboardEvents.addListener as jest.MockedFunction<
+    typeof KeyboardEvents.addListener
+  >;
 
 function makeSession(): PresetSessionResponse {
   return {
@@ -132,6 +154,34 @@ async function advance(ms: number) {
   await act(async () => {
     await jest.advanceTimersByTimeAsync(ms);
   });
+}
+
+const SET_START_MS = Date.UTC(2026, 2, 20, 9, 0, 0);
+
+/**
+ * The reply of a server that stores set starts (#2840): every set carries
+ * started_at, holding what the save sent and null where it sent none.
+ */
+function storingEcho(
+  body: Parameters<typeof updateWorkout>[1]
+): PresetSessionResponse {
+  const local = getStore().session!;
+  return {
+    ...local,
+    exercises: local.exercises.map((exercise, e) => ({
+      ...exercise,
+      sets: exercise.sets.map((set, s) => ({
+        ...set,
+        started_at: body.exercises?.[e]?.sets?.[s]?.started_at ?? null,
+      })),
+    })),
+  };
+}
+
+/** started_at of the first set in the body of the given save. */
+function sentStart(call: number): string | null | undefined {
+  return mockUpdateWorkout.mock.calls[call]![1].exercises![0]!.sets![0]!
+    .started_at;
 }
 
 describe('useActiveWorkoutAutosave', () => {
@@ -391,6 +441,366 @@ describe('useActiveWorkoutAutosave', () => {
     });
   });
 
+  describe('while a set is being edited', () => {
+    type ResolveSave = (session: PresetSessionResponse) => Promise<void>;
+
+    function renderEditable(editing: boolean) {
+      return renderHook(
+        (props: { editing: boolean }) => useActiveWorkoutAutosave(props),
+        {
+          initialProps: { editing },
+          wrapper: createQueryWrapper(queryClient),
+        }
+      );
+    }
+
+    /** The server's copy of the live session, with these set ids reassigned. */
+    function serverCopy(ids: Record<string, number>): PresetSessionResponse {
+      const local = getStore().session!;
+      return {
+        ...local,
+        exercises: local.exercises.map((exercise) => ({
+          ...exercise,
+          sets: exercise.sets.map((set) => ({
+            ...set,
+            id: ids[String(set.id)] ?? set.id,
+          })),
+        })),
+      };
+    }
+
+    /** Make the next save hang until the returned function resolves it. */
+    function deferNextSave(): ResolveSave {
+      let resolve!: (session: PresetSessionResponse) => void;
+      mockUpdateWorkout.mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            resolve = r;
+          })
+      );
+      return async (session) => {
+        await act(async () => {
+          resolve(session);
+          await jest.advanceTimersByTimeAsync(0);
+        });
+      };
+    }
+
+    function sentSetIds(call: number): (number | undefined)[] {
+      const payload = mockUpdateWorkout.mock.calls[call]![1];
+      return payload.exercises![0]!.sets!.map((set) => set.id);
+    }
+
+    // The jest preset mocks AppState.currentState as a function; a response
+    // is only held while the app is in the foreground.
+    const currentStateDescriptor = Object.getOwnPropertyDescriptor(
+      AppState,
+      'currentState'
+    );
+
+    function setAppState(state: string): void {
+      Object.defineProperty(AppState, 'currentState', {
+        get: () => state,
+        configurable: true,
+      });
+    }
+
+    beforeEach(() => {
+      // Editing ends with the keyboard already gone unless a test says not.
+      mockKeyboardVisible.mockReturnValue(false);
+      setAppState('active');
+    });
+
+    afterEach(() => {
+      mockKeyboardVisible.mockReturnValue(true);
+      if (currentStateDescriptor != null) {
+        Object.defineProperty(AppState, 'currentState', currentStateDescriptor);
+      }
+    });
+
+    it('still sends the save on the usual debounce', async () => {
+      renderEditable(true);
+      startAndEdit();
+
+      await advance(AUTOSAVE_DEBOUNCE_MS - 1);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      await advance(1);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not push back a pending save when a cell gains focus', async () => {
+      const { rerender } = renderEditable(false);
+      startAndEdit();
+
+      await advance(AUTOSAVE_DEBOUNCE_MS - 500);
+      rerender({ editing: true });
+      await advance(500);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+
+    it('holds a response that lands mid-edit and adopts it once editing ends', async () => {
+      const { rerender } = renderEditable(false);
+      startAndEdit(80);
+      const resolveSave = deferNextSave();
+      await advance(AUTOSAVE_DEBOUNCE_MS);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+
+      // The lifter taps a cell before the reply arrives.
+      rerender({ editing: true });
+      const localBefore = getStore().session;
+      await resolveSave(serverCopy({ '101': 501, '102': 502 }));
+
+      expect(getStore().session).toBe(localBefore);
+      expect(getStore().hasUnsavedChanges).toBe(true);
+
+      rerender({ editing: false });
+      await advance(0);
+      const sets = getStore().session!.exercises[0].sets;
+      expect(sets.map((set) => set.id)).toEqual([501, 502]);
+      expect(sets[0].weight).toBe(80);
+      expect(getStore().hasUnsavedChanges).toBe(false);
+      // Adopting a clean echo leaves nothing for another save.
+      await advance(AUTOSAVE_DEBOUNCE_MS);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps edits made while the response was held and sends them with the server ids', async () => {
+      const { rerender } = renderEditable(false);
+      act(() => {
+        getStore().startWorkout(makeSession());
+        getStore().addSetToExercise('ex-uuid-1');
+      });
+      const resolveSave = deferNextSave();
+      await advance(AUTOSAVE_DEBOUNCE_MS);
+      expect(sentSetIds(0)).toEqual([101, 102, undefined]);
+
+      rerender({ editing: true });
+      await resolveSave(serverCopy({ '-1': 103 }));
+      act(() => {
+        getStore().updateSetField('-1', { reps: 12 });
+      });
+
+      rerender({ editing: false });
+      await advance(0);
+      const sets = getStore().session!.exercises[0].sets;
+      expect(sets.map((set) => set.id)).toEqual([101, 102, 103]);
+      expect(sets[2].reps).toBe(12);
+      expect(getStore().hasUnsavedChanges).toBe(true);
+
+      await advance(AUTOSAVE_DEBOUNCE_MS);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(sentSetIds(1)).toEqual([101, 102, 103]);
+      const resent = mockUpdateWorkout.mock.calls[1]![1].exercises![0]!.sets!;
+      expect(resent[2]!.reps).toBe(12);
+    });
+
+    it('adopts a held response before any other save builds its payload', async () => {
+      const { rerender } = renderEditable(false);
+      act(() => {
+        getStore().startWorkout(makeSession());
+        getStore().addSetToExercise('ex-uuid-1');
+      });
+      const resolveSave = deferNextSave();
+      await advance(AUTOSAVE_DEBOUNCE_MS);
+      rerender({ editing: true });
+      await resolveSave(serverCopy({ '-1': 103 }));
+      expect(getStore().session!.exercises[0].sets[2].id).toBe(-1);
+
+      // e.g. the watch logs a set while the phone still has a cell focused.
+      act(() => {
+        getStore().completeSet('101');
+      });
+      await act(async () => {
+        await saveActiveWorkoutSession(queryClient);
+      });
+
+      expect(sentSetIds(1)).toEqual([101, 102, 103]);
+    });
+
+    it('takes in a held response on flush, even mid-edit', async () => {
+      const { result, rerender } = renderEditable(false);
+      startAndEdit(80);
+      const resolveSave = deferNextSave();
+      await advance(AUTOSAVE_DEBOUNCE_MS);
+      rerender({ editing: true });
+      await resolveSave(serverCopy({ '101': 501, '102': 502 }));
+
+      await act(async () => {
+        await result.current.flush();
+      });
+
+      expect(
+        getStore().session!.exercises[0].sets.map((set) => set.id)
+      ).toEqual([501, 502]);
+      expect(getStore().hasUnsavedChanges).toBe(false);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    });
+
+    it('saves again on flush when a held reply leaves a set start unsent (#2840)', async () => {
+      const { result } = renderEditable(true);
+      act(() => {
+        getStore().startWorkout(makeSession());
+        getStore().startSet('101', SET_START_MS);
+      });
+      mockUpdateWorkout.mockImplementation(async (_id, body) =>
+        storingEcho(body)
+      );
+
+      let ok = false;
+      await act(async () => {
+        ok = await result.current.flush();
+      });
+
+      expect(ok).toBe(true);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(sentStart(1)).toBe(new Date(SET_START_MS).toISOString());
+      expect(getStore().hasUnsavedChanges).toBe(false);
+    });
+
+    it('sends a start a held reply left unsent once editing ends (#2840)', async () => {
+      const { rerender } = renderEditable(false);
+      act(() => {
+        getStore().startWorkout(makeSession());
+        getStore().startSet('101', SET_START_MS);
+      });
+      mockUpdateWorkout.mockImplementation(async (_id, body) =>
+        storingEcho(body)
+      );
+      const resolveSave = deferNextSave();
+      await advance(AUTOSAVE_DEBOUNCE_MS);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+
+      rerender({ editing: true });
+      await resolveSave(storingEcho(mockUpdateWorkout.mock.calls[0]![1]));
+      expect(getStore().hasUnsavedChanges).toBe(true);
+
+      rerender({ editing: false });
+      await advance(0);
+      await advance(0);
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(sentStart(1)).toBe(new Date(SET_START_MS).toISOString());
+      expect(getStore().hasUnsavedChanges).toBe(false);
+    });
+
+    it('waits for the keyboard to finish closing before adopting', async () => {
+      const { rerender } = renderEditable(false);
+      startAndEdit(80);
+      const resolveSave = deferNextSave();
+      await advance(AUTOSAVE_DEBOUNCE_MS);
+      rerender({ editing: true });
+      await resolveSave(serverCopy({ '101': 501, '102': 502 }));
+
+      // Log dismisses the keyboard as it ends editing: still closing.
+      mockKeyboardVisible.mockReturnValue(true);
+      mockAddKeyboardListener.mockClear();
+      rerender({ editing: false });
+      await advance(0);
+      expect(getStore().session!.exercises[0].sets[0].id).toBe(101);
+
+      const didHide = mockAddKeyboardListener.mock.calls.find(
+        ([event]) => event === 'keyboardDidHide'
+      );
+      expect(didHide).toBeDefined();
+      act(() => {
+        didHide![1]({
+          height: 0,
+          duration: 0,
+          timestamp: 0,
+          target: -1,
+          type: 'default',
+          appearance: 'light',
+        });
+      });
+      expect(getStore().session!.exercises[0].sets[0].id).toBe(501);
+    });
+
+    describe('when the app leaves the foreground', () => {
+      let appStateListeners: ((state: string) => void)[];
+      // The jest preset's AppState mock: a spy over it would restore it to
+      // an empty implementation, so its own implementation is swapped back.
+      const mockAddEventListener = AppState.addEventListener as jest.Mock;
+      const defaultAddEventListener =
+        mockAddEventListener.getMockImplementation();
+      beforeEach(() => {
+        appStateListeners = [];
+        mockAddEventListener.mockImplementation(
+          (_: string, handler: (state: string) => void) => {
+            appStateListeners.push(handler);
+            return { remove: jest.fn() } as unknown as NativeEventSubscription;
+          }
+        );
+      });
+
+      afterEach(() => {
+        mockAddEventListener.mockImplementation(defaultAddEventListener);
+      });
+
+      // The held response lives only in memory; an app killed in the
+      // background must come back with the server's ids in the store.
+      it('takes in a held response mid-edit', async () => {
+        const { rerender } = renderEditable(false);
+        startAndEdit(80);
+        const resolveSave = deferNextSave();
+        await advance(AUTOSAVE_DEBOUNCE_MS);
+        rerender({ editing: true });
+        await resolveSave(serverCopy({ '101': 501, '102': 502 }));
+        expect(getStore().session!.exercises[0].sets[0].id).toBe(101);
+
+        act(() => {
+          for (const listener of appStateListeners) listener('background');
+        });
+
+        expect(
+          getStore().session!.exercises[0].sets.map((set) => set.id)
+        ).toEqual([501, 502]);
+        expect(getStore().hasUnsavedChanges).toBe(false);
+      });
+
+      // iOS reports inactive (app switcher, a call) before background, and a
+      // swipe from the app switcher can kill the app without reaching it.
+      it.each(['inactive', 'background'])(
+        'does not hold a response that lands while the app is %s',
+        async (appState) => {
+          const { rerender } = renderEditable(false);
+          startAndEdit(80);
+          const resolveSave = deferNextSave();
+          await advance(AUTOSAVE_DEBOUNCE_MS);
+          rerender({ editing: true });
+          setAppState(appState);
+          await resolveSave(serverCopy({ '101': 501, '102': 502 }));
+
+          expect(
+            getStore().session!.exercises[0].sets.map((set) => set.id)
+          ).toEqual([501, 502]);
+          expect(getStore().hasUnsavedChanges).toBe(false);
+        }
+      );
+    });
+
+    it('drops a held response once its live run has been replaced', async () => {
+      const { rerender } = renderEditable(false);
+      startAndEdit(80);
+      const resolveSave = deferNextSave();
+      await advance(AUTOSAVE_DEBOUNCE_MS);
+      rerender({ editing: true });
+      await resolveSave(serverCopy({ '101': 501, '102': 502 }));
+
+      // Discarded and started again from the same diary session.
+      await advance(1_000);
+      act(() => {
+        getStore().clearWorkout({ discarded: true });
+        getStore().startWorkout(makeSession());
+      });
+      const restarted = getStore().session;
+
+      rerender({ editing: false });
+      await advance(0);
+      expect(getStore().session).toBe(restarted);
+      expect(getStore().session!.exercises[0].sets[0].id).toBe(101);
+    });
+  });
+
   describe('failures', () => {
     it('fails silently in the background: store stays dirty, no toast, error logged', async () => {
       renderAutosave();
@@ -442,6 +852,42 @@ describe('useActiveWorkoutAutosave', () => {
       expect(getStore().hasUnsavedChanges).toBe(false);
       expect(mockInvalidate).toHaveBeenCalledTimes(1);
       expect(mockToastShow).toHaveBeenCalledTimes(1);
+    });
+
+    it('says the workout is saved on the phone, not that it failed, when the server cannot be reached', async () => {
+      const { result } = renderAutosave();
+      mockUpdateWorkout.mockRejectedValue(
+        new TypeError('Network request failed')
+      );
+      startAndEdit();
+
+      await act(async () => {
+        await result.current.flush();
+      });
+
+      expect(mockToastShow).toHaveBeenCalledTimes(1);
+      expect(mockToastShow).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'info',
+          text1: 'Saved on this phone',
+        })
+      );
+    });
+
+    it('treats an Android plain-Error network failure the same way', async () => {
+      const { result } = renderAutosave();
+      mockUpdateWorkout.mockRejectedValue(
+        new Error('fetch failed: java.net.UnknownHostException')
+      );
+      startAndEdit();
+
+      await act(async () => {
+        await result.current.flush();
+      });
+
+      expect(mockToastShow).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'info' })
+      );
     });
 
     it('logs ApiError status and exact body for workout plan conflicts', async () => {
@@ -594,6 +1040,28 @@ describe('useActiveWorkoutAutosave', () => {
         })
       );
     });
+
+    it('sends a start the first reply left unsent before reporting success (#2840)', async () => {
+      const { result } = renderAutosave();
+      act(() => {
+        getStore().startWorkout(makeSession());
+        getStore().startSet('101', SET_START_MS);
+      });
+      mockUpdateWorkout.mockImplementation(async (_id, body) =>
+        storingEcho(body)
+      );
+
+      let ok = false;
+      await act(async () => {
+        ok = await result.current.flush();
+      });
+
+      expect(ok).toBe(true);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(sentStart(0)).toBeUndefined();
+      expect(sentStart(1)).toBe(new Date(SET_START_MS).toISOString());
+      expect(getStore().hasUnsavedChanges).toBe(false);
+    });
   });
 
   describe('saveActiveWorkoutSession', () => {
@@ -698,6 +1166,122 @@ describe('useActiveWorkoutAutosave', () => {
       );
       expect(mockInvalidate).not.toHaveBeenCalled();
       expect(getStore().hasUnsavedChanges).toBe(true);
+    });
+  });
+  describe('a workout that exists only on this phone (#1983)', () => {
+    const pending = {
+      entryDate: '2026-11-16',
+      workoutPresetId: 7,
+      workoutPlanAssignmentId: null,
+    };
+
+    function startPending() {
+      act(() => {
+        getStore().startWorkout(makeSession(), { pendingCreate: pending });
+      });
+    }
+
+    it('creates it with its own id, then sends the sets as they stand', async () => {
+      mockCreateWorkout.mockResolvedValue(makeSession());
+      startPending();
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+
+      expect(mockCreateWorkout).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: makeSession().id,
+          entry_date: '2026-11-16',
+          source: 'sparky',
+          workout_preset_id: 7,
+        })
+      );
+      // The create's answer may be an older stored copy; an update follows.
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(getStore().pendingCreate).toBeNull();
+      expect(getStore().createAttempted).toBe(true);
+      expect(getStore().hasUnsavedChanges).toBe(false);
+    });
+
+    it('stays waiting to be created while the server cannot be reached', async () => {
+      mockCreateWorkout.mockRejectedValue(
+        new TypeError('Network request failed')
+      );
+      startPending();
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+
+      expect(getStore().pendingCreate).toEqual(pending);
+      expect(getStore().hasUnsavedChanges).toBe(true);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a workout the server had, changed while it was away', () => {
+    it('remembers the revision last seen and presents it once back', async () => {
+      startAndEdit();
+      useActiveWorkoutStore.setState({
+        session: { ...getStore().session!, revision: 4 },
+      });
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+
+      await saveActiveWorkoutSession(queryClient);
+      expect(getStore().offlineBaseRevision).toBe(4);
+
+      await saveActiveWorkoutSession(queryClient);
+      expect(mockUpdateWorkout.mock.calls[1]![1]).toMatchObject({
+        revision: 4,
+      });
+      expect(getStore().offlineBaseRevision).toBeNull();
+    });
+
+    it("presents the revision just read when it resends the phone's own save", async () => {
+      startAndEdit();
+      useActiveWorkoutStore.setState({
+        session: { ...getStore().session!, revision: 4 },
+      });
+      mockUpdateWorkout.mockRejectedValueOnce(
+        new TypeError('Network request failed')
+      );
+      await saveActiveWorkoutSession(queryClient);
+      expect(getStore().offlineBaseRevision).toBe(4);
+
+      // The server saw that save with its answer lost: the copy it holds is
+      // the phone's own, now at revision 9.
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockResolvedValue({
+        ...getStore().session!,
+        revision: 9,
+      });
+      mockUpdateWorkout.mockImplementationOnce(async () => getStore().session!);
+
+      await saveActiveWorkoutSession(queryClient);
+
+      expect(mockUpdateWorkout.mock.calls.at(-1)![1]).toMatchObject({
+        revision: 9,
+      });
+    });
+
+    it('keeps the edits on the phone when the workout really changed elsewhere', async () => {
+      startAndEdit();
+      useActiveWorkoutStore.setState({ offlineBaseRevision: 4 });
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockResolvedValue({
+        ...makeSession(),
+        exercises: [],
+      });
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+
+      expect(getStore().hasUnsavedChanges).toBe(true);
+      expect(getStore().offlineBaseRevision).toBe(4);
     });
   });
 });

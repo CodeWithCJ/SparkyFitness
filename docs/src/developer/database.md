@@ -1,6 +1,6 @@
 # Database Schema & Migrations
 
-*Last updated: 2026-09-01*
+*Last updated: 2026-11-17*
 
 This document covers the database structure, schema design, and migration process for SparkyFitness.
 
@@ -72,6 +72,21 @@ Quick reference of all tables by domain and purpose. For detailed security tier,
 | `verification` | Email verification tokens |
 | `account` | Auth credentials and email accounts |
 
+### MCP OAuth (System-Only)
+| Table | Purpose |
+|-------|---------|
+| `jwks` | OAuth signing key pairs |
+| `oauth_client` | Registered OAuth clients and redirect/authentication metadata |
+| `oauth_resource` | Protected resources, scopes, token lifetimes, and signing policy |
+| `oauth_client_resource` | Client-to-resource associations |
+| `oauth_refresh_token` | Refresh tokens, rotation state, scopes, and session/user links |
+| `oauth_access_token` | Access tokens, scopes, resource grants, and revocation state |
+| `oauth_consent` | User consent grants |
+| `oauth_authorization_revocation` | Per-user/client OAuth JWT revocation watermarks |
+| `oauth_client_assertion` | Client assertion replay-protection records |
+
+These tables are managed by Better Auth and are not exposed through family sharing or profile delegation. Better Auth's Kysely adapter serializes its `string[]` fields as JSON text, so OAuth list columns are PostgreSQL `text` values containing JSON arrays rather than native `text[]` columns.
+
 ### Food & Nutrition (Tier 2/3: Owner-Write, Delegate-Read/Write)
 | Table | Purpose |
 |-------|---------|
@@ -87,7 +102,14 @@ Quick reference of all tables by domain and purpose. For detailed security tier,
 | `meal_plan_template_assignments` | Scheduled meal templates to calendar |
 | `meal_plan_assignment_sets` | Sets within assigned meal plans |
 
-### Exercise & Workouts (Tier 2/3: Owner-Write, Delegate-Read/Write)
+### Recipe Ingredient Imports (Tier 1: Owner-Only)
+
+| Table | Purpose |
+| --- | --- |
+| `recipe_imports` | Mealie source provenance, reviewed mappings, meal fingerprint and explicit nutrition sync status for an ordinary reusable meal. The private source JSON optionally stores a versioned content/nutrition baseline; it is excluded from the strict public source DTO. Legacy rows retain full-source fingerprint checks. |
+| `recipe_food_mappings` | Confirmed food mappings reused against current quantities only for unique, unchanged source preparation contexts. Ambiguous repeated contexts require individual review. |
+
+### Exercise & Workouts (Tier 1/2/3: Owner-Only, Owner-Write, or Delegate-Read/Write)
 | Table | Purpose |
 |-------|---------|
 | `exercises` | Custom exercises created by user |
@@ -98,6 +120,9 @@ Quick reference of all tables by domain and purpose. For detailed security tier,
 | `shoes` | Running-shoe inventory with retirement mileage; linked from `exercise_entries.shoe_id` |
 | `bikes` | Bike inventory with distance and moving time from linked rides; linked from `exercise_entries.bike_id` |
 | `bike_components` | Per-bike components with install date, expected life and wear; replaced parts stay as retired history |
+| `plate_inventories` | Bars and plates a person owns, for the plate calculator (one row per user) |
+| `gym_machines` | Gym machines with number and settings; linked from `workout_preset_exercises.machine_id` |
+| `action_tags` | NFC tags: a random tag code plus the saved action a tap runs (owner-only) |
 | `exercise_entry_laps` | Lap split intervals for workouts |
 | `exercise_entry_hr_zones` | Heart-rate time-in-zone splits per workout |
 | `exercise_entry_distance_series` | Distance-against-time rows for an indoor entry with no route, behind its pace chart. One row per workout (`points` is JSONB) |
@@ -113,28 +138,33 @@ Quick reference of all tables by domain and purpose. For detailed security tier,
 ### Measurements & Health (Tier 1/3: Owner-Only or Delegate-Write)
 | Table | Purpose |
 |-------|---------|
-| `check_in_measurements` | Weight, body composition, BMR, and circumference measurements |
+| `check_in_measurements` | Weight, body composition, BMR, circumference measurements, and resting heart rate |
 | `check_in_photos` | Progress photos |
 | `custom_measurements` | User-defined custom measurement types |
 | `custom_categories` | User-defined measurement categories |
 | `water_intake` | Total water logged for the day |
 | `water_intake_entries` | Individual logged water cups |
 | `water_containers` | Configured container sizes |
-| `sleep_entries` | Sleep logs (bedtime, wake time) |
+| `sleep_entries` | Sleep logs (bedtime, wake time). `sleep_score` is only what a device reported; `sparky_sleep_score` is Sparky's own score for every night |
 | `sleep_entry_stages` | Sleep stage breakdowns (REM, Deep, Light) |
 | `sleep_need_calculations` | AI sleep need calculations |
 | `daily_sleep_need` | Sleep goals calculated for the day |
 | `health_metric_samples` | Intraday wearable telemetry — heart rate, HRV, respiration, SpO2, stress, body battery, skin temperature. One JSONB-bucketed row per user/metric/day/provider (not one row per sample) |
-| `vitals_entries` | Blood pressure, blood glucose, and temperature logs |
+| `vitals_entries` | Blood pressure, blood glucose, temperature, and pulse logs |
 | `daily_health_metrics` | Daily automated wearable summary, scores, and source-timed total calories |
 
 ### Fasting, Mood, Medications, & Symptoms (Tier 1/3: Owner-Only or Delegate-Write)
 | Table | Purpose |
 |-------|---------|
-| `fasting_logs` | Fasting timeline logs (start/end fast) |
+| `fasting_logs` | Fasting timeline logs (start/end fast, plus optional outcome, reasons, difficulty and note) |
 | `user_fasting_preferences` | Intermittent fasting targets, auto-calculation config, and alert timing |
-| `mood_entries` | Logged mood and energy levels |
+| `mood_entries` | Logged mood check-ins, several per day: optional mood, energy and focus ratings, tags and journal notes, with a timestamp and a `source` (`manual`, `garmin` or `import`) |
 | `mindfulness_sessions` | Logged mindfulness, meditation, and breathwork sessions |
+| `oral_care_sessions` | Brushing, flossing, mouthwash, tongue cleaning and custom ("other") oral care sessions, logged in Sparky (`manual`, `timer`) or synced from Apple Health; a synced sample upserts on `(user_id, provider, external_id)`. The daily brushing goal is `user_preferences.oral_care_daily_target` / `oral_care_target_seconds` |
+| `lab_markers` | A user's own lab markers with optional default reference range (built-in markers are defined in `@workspace/shared`) |
+| `lab_results` | Lab results with their own unit and reference range, for built-in or custom markers |
+| `lab_reports` | One imported lab report (a PDF or photo read into results); results link to it with `report_id`, and the report itself is not stored. `client_request_id` makes a retried import save once |
+| `immunizations` | One vaccine a person has had (name, date, dose, lot, administered by, optional next-due date) |
 | `user_custom_moods` | User-defined mood tags (icon/color) |
 | `medications` | Custom medication inventory lists |
 | `medication_schedules` | Reminders and schedules for medications |
@@ -149,6 +179,19 @@ Quick reference of all tables by domain and purpose. For detailed security tier,
 | `symptom_entry_photos` | Photos attached to a symptom entry |
 | `symptom_free_days` | Explicit "no symptoms today" markers |
 
+### Challenges (Tier 2: Member-Read, Server-Write)
+Written only by the server (owner pool) after `services/challengeService.ts` has checked membership or the host role; members read them through `is_challenge_member(challenge_id)`. Family delegation never applies.
+
+| Table | Purpose |
+|-------|---------|
+| `challenges` | A challenge: host, name, `rules` JSONB (the shared versioned `challengeRulesSchema`), start and end dates, the time zone that decides when a period is over, member limit, late joining, the sha256 of the current invite code and its expiry, and `frozen_period_starts` (the periods already frozen, kept here so an account deletion never reopens one) |
+| `challenge_members` | Who is in a challenge (`host` or `member`), the display name other members see, the personal goal type and `share_routes` (off by default). Leaving deletes the row and, by cascade, the member's scores, cards and queued days |
+| `challenge_daily_scores` | One member's computed value for one day (points parts, minutes, steps, workouts, and a `detail` breakdown); read by standings |
+| `challenge_activity_cards` | The per-workout summary members see (type, name, minutes, distance in metres, pace, heart rate, points); deleted with the workout |
+| `challenge_results` | A finished period frozen once its 48 h late-sync window has passed, one row per member; never rewritten; removed with the member's account |
+| `challenge_rule_changes` | Every rules change with the day it takes effect (the challenge start, or the next period once running), visible to all members |
+| `challenge_score_queue` | Member-days waiting to be scored again, filled by the `queue_challenge_scores` triggers (workouts, sets checked off, sessions finished, steps), rules changes and the nightly catch-up; drained by the score job. Deny-all to the app role |
+
 ### Cycle & Pregnancy (Tier 1: Owner-Only)
 | Table | Purpose |
 |-------|---------|
@@ -158,7 +201,11 @@ Quick reference of all tables by domain and purpose. For detailed security tier,
 | `cycle_test_entries` | Ovulation and pregnancy test logs |
 | `pregnancies` | Pregnancy records (due date, status) |
 | `run_programs` | A person's run program, their place in it, its Diary schedule, goal date, adjustments to it and which diary entries its workouts were done as |
+| `run_goals` | A person's weekly running distance target and the race they are counting down to |
+| `intervals_nutrition_pushes` | The daily nutrition totals (kcal, protein, carbohydrates, fat) last accepted by Intervals.icu for each day, one row per user per day, so pushing and removal only touch values SparkyFitness wrote |
 | `custom_run_programs` | A person's own run or walk plans: a name, the activity and an ordered list of workouts, each a list of timed steps. Starting one copies it into `run_programs` |
+| `fitness_tests` | A person's running fitness tests (5K time trial, 30-minute run, Cooper test): measurements, whether it was run outdoors or on a treadmill (and the incline), result, the training paces derived from them and the recorded activity it was run as |
+| `routes` | A person's saved routes: name, activity, source (drawn, GPX, activity), distance, elevation gain, a simplified track of points and optional turn cues |
 | `pregnancy_kick_sessions` | Fetal kick-counter sessions |
 | `pregnancy_contractions` | Contraction timer logs |
 | `pregnancy_photos` | Bump photo journal |
@@ -169,14 +216,17 @@ Quick reference of all tables by domain and purpose. For detailed security tier,
 | Table | Purpose |
 |-------|---------|
 | `profiles` | User full name, height, display metrics |
-| `user_preferences` | Unit, formatting, and chart display preferences |
+| `user_preferences` | Unit, formatting, chart display, heart rate zone, weight trend smoothing (`weight_trend_smoothing`, `weight_trend_ema_alpha`, display only) and optional feature (`feature_choices`, per platform) preferences |
 | `user_nutrient_display_preferences` | Nutrient column display preferences |
 | `user_meal_visibilities` | Visibility settings for meals |
 | `user_goals` | Active daily calorie/macro goals |
 | `user_custom_nutrients` | Custom nutrient definitions |
 | `user_nutrient_goal_preferences` | Per-user minimum/maximum/target goal direction override per nutrient (predefined or custom) |
 | `user_water_containers` | Configured container sizes |
-| `user_dashboard_layouts` | Rearranged dashboard widget positions |
+| `custom_reports` | A person's saved Custom reports (Reports > Custom, web): a name and a validated JSON config of up to six metric or formula series, chart options and bucket. Owner-only, up to 50 per person, names unique per person |
+| `lab_report_scan_jobs` | A lab report scan running or finished on the server while the app polls it (#3954): status, the reviewable result or the error. Owner-only; the result is deleted once read and every row expires after an hour |
+| `user_calorie_rule_history` | Calorie settings in force from each change on, so past days keep their target |
+| `user_dashboard_layouts` | Rearranged dashboard widget positions, and the main web tabs a person hid (`page_key` `web-tabs`) |
 | `user_medication_display_preferences` | GLP-1/Medication display preferences |
 | `user_mood_display_preferences` | Mood picker visibility settings |
 | `user_cycle_display_preferences` | Cycle dashboard tile visibility |
@@ -187,12 +237,18 @@ Quick reference of all tables by domain and purpose. For detailed security tier,
 | Table | Purpose |
 |-------|---------|
 | `sparky_chat_history` | AI Assistant chat messages and history |
+| `coach_profile` | AI coaches: shared "About me", check-in times, daily message limit, pause |
+| `user_coaches` | AI coaches a person switched on or created, with rule changes and settings |
+| `coach_nudges` | Messages AI coaches sent, why, and whether they were read |
+| `food_assistant_preferences` | Explicit lasting food preferences, independently editable and forgettable |
+| `food_assistant_tasks` | Versioned food tasks, recoverable recipe ingredients and source evidence |
+| `food_assistant_operations` | Idempotent task operations and before/after checkpoints |
 | `ai_service_settings` | User-defined custom assistant configurations |
 
 ### Admin & System (Tier 1: Admin-Only or Public)
 | Table | Purpose |
 |-------|---------|
-| `global_settings` | Application feature flags and config |
+| `global_settings` | Application feature flags and config (including `enable_challenges`, the Challenges switch, on by default) |
 | `sso_provider` | Active Single Sign-On providers |
 | `oidc_providers` | OpenID Connect integration settings |
 | `external_provider_types` | Search provider configurations (FatSecret, USDA, Canadian Nutrient File, Livsmedelsverket) |
@@ -200,6 +256,10 @@ Quick reference of all tables by domain and purpose. For detailed security tier,
 | `openfoodfacts_product_read_rate_limit` | Singleton lease and cooldown coordinating Open Food Facts product reads across server instances |
 | `openfoodfacts_sync_queue` | Dormant revision-aware automatic upload state and retained history; unused by manual contributions |
 | `rate_limit` | Sign-in rate limit counters shared across server instances |
+| `system.rate_limit_windows` | Per-address limits of the server's own routes (`middleware/ipRateLimit.ts`) shared across server instances |
+| `system.scheduled_jobs` | The latest tick of each scheduled job and the server instance that ran it (`services/scheduledJobs.ts`), so each tick runs on one instance |
+| `system.bulk_imports` | Progress of the latest Canadian Nutrient File and Livsmedelsverket import per user (`services/bulkImports.ts`), so any server instance reports it |
+| `system.rls_policy_state` | The last `rls_policies.sql` apply (`utils/applyRlsPolicies.ts`), so startup skips an unchanged one |
 | `medication_types` | Medication categories lookup |
 | `medication_route_types` | Medication administration routes lookup |
 | `medication_schedule_types` | Medication scheduling frequencies lookup |
@@ -298,10 +358,9 @@ SparkyFitness uses a custom migration system that runs automatically on server s
 ### Migration Process
 
 The migration system:
-1. **Checks current database version** on startup
-2. **Applies pending migrations** in order
-3. **Tracks applied migrations** in the `migrations` table
-4. **Logs migration results** for debugging
+1. **Checks which migrations are applied** on startup
+2. **Applies pending migrations** in order, each file in one transaction together with its record in `system.schema_migrations`
+3. **Logs migration results** for debugging
 
 ### Migration Structure
 
@@ -322,36 +381,30 @@ Example: `20240315103000_add_exercise_tracking.sql`
 
 2. **Write the migration SQL** — see the migration checklist in the repo's agent-docs folder (for developers and AI tools)
 
-3. **`db_schema_backup.sql` updates itself** — after merge, CI regenerates it from the migrations and opens an automated sync PR; never edit it by hand
+3. **`db_schema_backup.sql` updates itself** — after merge, CI regenerates it from the migrations and opens a sync PR that merges itself; never edit it by hand
 
-4. **Apply RLS policies** (these are reapplied automatically on startup from `db/rls_policies.sql`)
+4. **Apply RLS policies** (startup applies `db/rls_policies.sql` again whenever the file or the policies in the database changed; it records what it applied in `system.rls_policy_state`)
 
 ### Migration Best Practices
 
 #### Backwards Compatibility
 - **Add columns** with default values to avoid breaking existing code
 - **Create new tables** rather than modifying existing ones when possible
-- **Use transactions** to ensure atomic migrations
 - **Test migrations** on development data first
 
 #### Transaction Management
-```sql
-BEGIN;
--- All migration statements here
--- If any statement fails, entire migration rolls back
-COMMIT;
-```
+Each migration file runs in one transaction with its `system.schema_migrations` record, so if any statement fails, nothing in the file is applied or recorded. A file therefore contains no `BEGIN;`/`COMMIT;` of its own; a test fails if it does. To commit steps separately, such as adding a constraint `NOT VALID` and validating it afterwards, write two migration files.
 
 #### Index Creation
 ```sql
--- Create indexes concurrently to avoid blocking
-CREATE INDEX CONCURRENTLY idx_food_entries_user_date 
+-- Plain CREATE INDEX: CONCURRENTLY cannot run inside a transaction
+CREATE INDEX IF NOT EXISTS idx_food_entries_user_date
 ON food_entries(user_id, created_at);
 ```
+Statements that cannot run inside a transaction block, such as `CREATE INDEX CONCURRENTLY` or `VACUUM`, are not supported in migrations; startup stops with an error naming the file.
 
 #### Data Migration
 ```sql
-BEGIN;
 -- Create new table
 CREATE TABLE new_table (id UUID PRIMARY KEY, ...);
 
@@ -361,8 +414,6 @@ SELECT ... FROM old_table;
 
 -- Drop old table (after verifying migration)
 -- DROP TABLE old_table;
-
-COMMIT;
 ```
 
 ### Rollback Strategy
@@ -385,11 +436,12 @@ While not automated, rollback migrations can be created:
 #### Migration Tracking Issues
 ```sql
 -- Check applied migrations
-SELECT * FROM migrations ORDER BY applied_at;
+SELECT * FROM system.schema_migrations ORDER BY applied_at;
 
--- Manually mark migration as applied (if needed)
-INSERT INTO migrations (version, applied_at) 
-VALUES ('20240315142000', NOW());
+-- Manually mark migration as applied, only after confirming every change in
+-- the file is already in the database; startup never runs a recorded file
+INSERT INTO system.schema_migrations (name)
+VALUES ('20240315142000_add_meal_planning.sql');
 ```
 
 #### Database State Issues

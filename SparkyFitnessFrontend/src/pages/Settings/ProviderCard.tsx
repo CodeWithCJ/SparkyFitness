@@ -1,4 +1,8 @@
 import { useState } from 'react';
+import {
+  MCP_SERVER_PROVIDER_TYPE,
+  getFoodProviderMetadata,
+} from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import {
@@ -51,6 +55,13 @@ import {
   useSyncHevyMutation,
   useSyncLiftosaurMutation,
   useDisconnectLiftosaurMutation,
+  useSyncIntervalsMutation,
+  useDisconnectIntervalsMutation,
+  useSetIntervalsNutritionPushMutation,
+  useRemoveIntervalsPushedDataMutation,
+  useSyncZeppBridgeMutation,
+  useDisconnectZeppBridgeMutation,
+  useTestZeppBridgeMutation,
   useConnectCorosMutation,
   useDisconnectCorosMutation,
   useManualSyncCorosMutation,
@@ -230,6 +241,27 @@ export const ProviderCard = ({
     mutate: handleDisconnectLiftosaur,
     isPending: isDisconnectLiftosaurPending,
   } = useDisconnectLiftosaurMutation();
+  const { mutate: syncIntervalsData, isPending: isSyncIntervalsPending } =
+    useSyncIntervalsMutation();
+  const {
+    mutate: handleDisconnectIntervals,
+    isPending: isDisconnectIntervalsPending,
+  } = useDisconnectIntervalsMutation();
+  const { mutate: setIntervalsPush, isPending: isSetIntervalsPushPending } =
+    useSetIntervalsNutritionPushMutation();
+  const {
+    mutate: removeIntervalsPushed,
+    isPending: isRemoveIntervalsPushedPending,
+  } = useRemoveIntervalsPushedDataMutation();
+
+  const { mutate: syncZeppBridgeData, isPending: isSyncZeppBridgePending } =
+    useSyncZeppBridgeMutation();
+  const {
+    mutate: handleDisconnectZeppBridge,
+    isPending: isDisconnectZeppBridgePending,
+  } = useDisconnectZeppBridgeMutation();
+  const { mutate: testZeppBridge, isPending: isTestZeppBridgePending } =
+    useTestZeppBridgeMutation();
 
   const [isSyncDialogOpen, setIsSyncDialogOpen] = useState(false);
 
@@ -302,6 +334,21 @@ export const ProviderCard = ({
           endDate,
         });
         break;
+      case 'intervals':
+        syncIntervalsData({
+          providerId: provider.id,
+          startDate,
+          endDate,
+          ...mock,
+        });
+        break;
+      case 'zeppbridge':
+        syncZeppBridgeData({
+          providerId: provider.id,
+          startDate,
+          endDate,
+        });
+        break;
     }
   };
 
@@ -336,7 +383,14 @@ export const ProviderCard = ({
     isSyncCorosPending ||
     isSyncHevyPending ||
     isSyncLiftosaurPending ||
-    isDisconnectLiftosaurPending;
+    isDisconnectLiftosaurPending ||
+    isSyncIntervalsPending ||
+    isDisconnectIntervalsPending ||
+    isSetIntervalsPushPending ||
+    isRemoveIntervalsPushedPending ||
+    isSyncZeppBridgePending ||
+    isDisconnectZeppBridgePending ||
+    isTestZeppBridgePending;
 
   const handleToggleActive = async (providerId: string, isActive: boolean) => {
     try {
@@ -413,8 +467,12 @@ export const ProviderCard = ({
       provider.garmin_connect_status === 'linked' ||
       provider.garmin_connect_status === 'connected' ||
       provider.hevy_connect_status === 'connected' ||
-      provider.liftosaur_connect_status === 'connected';
+      provider.liftosaur_connect_status === 'connected' ||
+      provider.intervals_connect_status === 'connected' ||
+      provider.zeppbridge_connect_status === 'connected';
 
+    // Polar's is the only token expiry shown: the other OAuth providers refresh their
+    // access tokens on their own, so their short expiry misleads users into reconnecting.
     switch (provider.provider_type) {
       case 'withings':
         return {
@@ -422,7 +480,7 @@ export const ProviderCard = ({
           disconnect: () => handleDisconnectWithings(),
           sync: () => setIsSyncDialogOpen(true),
           lastSync: provider.withings_last_sync_at,
-          tokenExpires: provider.withings_token_expires,
+          tokenExpires: null,
           hasToken: isLinked && provider.is_active,
         };
       case 'fitbit':
@@ -431,7 +489,7 @@ export const ProviderCard = ({
           disconnect: () => handleDisconnectFitbit(),
           sync: () => setIsSyncDialogOpen(true),
           lastSync: provider.fitbit_last_sync_at,
-          tokenExpires: provider.fitbit_token_expires,
+          tokenExpires: null,
           hasToken: isLinked && provider.is_active,
         };
       case 'oura':
@@ -440,7 +498,7 @@ export const ProviderCard = ({
           disconnect: () => handleDisconnectOura(),
           sync: () => setIsSyncDialogOpen(true),
           lastSync: provider.oura_last_sync_at,
-          tokenExpires: provider.oura_token_expires,
+          tokenExpires: null,
           hasToken: isLinked && provider.is_active,
         };
       case 'googlehealth':
@@ -449,7 +507,7 @@ export const ProviderCard = ({
           disconnect: () => handleDisconnectGoogleHealth(),
           sync: () => setIsSyncDialogOpen(true),
           lastSync: provider.googlehealth_last_sync_at,
-          tokenExpires: null, // access tokens auto-refresh; showing 1h expiry misleads users
+          tokenExpires: null,
           hasToken: isLinked && provider.is_active,
         };
       case 'polar':
@@ -467,7 +525,7 @@ export const ProviderCard = ({
           disconnect: () => handleDisconnectStrava(),
           sync: () => setIsSyncDialogOpen(true),
           lastSync: provider.strava_last_sync_at,
-          tokenExpires: provider.strava_token_expires,
+          tokenExpires: null,
           hasToken: isLinked && provider.is_active,
         };
       case 'coros_mcp':
@@ -476,7 +534,7 @@ export const ProviderCard = ({
           disconnect: () => handleDisconnectCoros(provider.id),
           sync: () => setIsSyncDialogOpen(true),
           lastSync: provider.coros_last_sync_at,
-          tokenExpires: provider.coros_token_expires,
+          tokenExpires: null,
           hasToken: isLinked && provider.is_active,
         };
       case 'garmin':
@@ -485,7 +543,7 @@ export const ProviderCard = ({
           disconnect: () => handleDisconnectGarmin(),
           sync: () => setIsSyncDialogOpen(true),
           lastSync: provider.garmin_last_status_check,
-          tokenExpires: provider.garmin_token_expires,
+          tokenExpires: null,
           hasToken: isLinked && provider.is_active,
         };
       case 'hevy':
@@ -506,12 +564,34 @@ export const ProviderCard = ({
           tokenExpires: null,
           hasToken: isLinked && provider.is_active,
         };
+      case 'intervals':
+        return {
+          connect: null,
+          disconnect: () => handleDisconnectIntervals(provider.id),
+          sync: () => setIsSyncDialogOpen(true),
+          lastSync: provider.intervals_last_sync_at,
+          tokenExpires: null,
+          hasToken: isLinked && provider.is_active,
+        };
+      case 'zeppbridge':
+        return {
+          connect: null,
+          disconnect: () => handleDisconnectZeppBridge(provider.id),
+          sync: () => setIsSyncDialogOpen(true),
+          lastSync: provider.zeppbridge_last_sync_at,
+          tokenExpires: null,
+          hasToken: isLinked && provider.is_active,
+        };
       default:
         return null;
     }
   };
 
   const config = getProviderConfig();
+  // The Garmin status check reports null when the account has never synced.
+  const garminNeverSynced =
+    provider.provider_type === 'garmin' &&
+    provider.garmin_last_status_check === null;
 
   return (
     <div className="space-y-3">
@@ -700,6 +780,8 @@ export const ProviderCard = ({
               'mealie',
               'tandoor',
               'norish',
+              'valhalla',
+              'open_meteo',
               'free-exercise-db',
               'wger',
             ].includes(provider.provider_type) && (
@@ -725,6 +807,24 @@ export const ProviderCard = ({
             )}
           {provider.sync_frequency && (
             <span>{` - ${t('settings.providerCard.syncLabel', 'Sync:')} ${provider.sync_frequency}`}</span>
+          )}
+          {provider.provider_type === MCP_SERVER_PROVIDER_TYPE && (
+            <span>
+              {` - ${t(
+                'settings.providerCard.mcpServerToolCount',
+                'Chat may use {{count}} tools',
+                {
+                  count: provider.provider_options?.allowed_tools.length ?? 0,
+                  defaultValue_one: 'Chat may use {{count}} tool',
+                  defaultValue_other: 'Chat may use {{count}} tools',
+                }
+              )}`}
+              {provider.provider_options?.send_user_id &&
+                ` - ${t(
+                  'settings.providerCard.mcpServerSendsUserId',
+                  'Tells the server who is chatting'
+                )}`}
+            </span>
           )}
         </p>
 
@@ -925,7 +1025,10 @@ export const ProviderCard = ({
 
         {(() => {
           const portal = PROVIDER_PORTALS[provider.provider_type];
-          if (!portal) return null;
+          const meta = getFoodProviderMetadata(provider.provider_type);
+          const portalUrl = portal?.url || meta?.portalUrl;
+          const portalLabel = portal?.label || meta?.displayName;
+          if (!portalUrl) return null;
           return (
             <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
               <Trans
@@ -933,11 +1036,11 @@ export const ProviderCard = ({
                 defaults={
                   'For more details or to manage your integration, visit the <link>{{label}}</link>.'
                 }
-                values={{ label: portal.label }}
+                values={{ label: portalLabel }}
                 components={{
                   link: (
                     <a
-                      href={portal.url}
+                      href={portalUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-primary hover:underline font-medium"
@@ -949,24 +1052,156 @@ export const ProviderCard = ({
           );
         })()}
 
-        {config?.hasToken && (config.lastSync || config.tokenExpires) && (
-          <div className="text-sm text-muted-foreground">
-            {config.lastSync && (
-              <span>
-                {t('settings.providerCard.lastSync2', 'Last Sync: {{value}}', {
-                  value: new Date(config.lastSync).toLocaleString(),
-                })}
-              </span>
+        {config?.hasToken &&
+          (config.lastSync || config.tokenExpires || garminNeverSynced) && (
+            <div className="text-sm text-muted-foreground">
+              {config.lastSync && (
+                <span>
+                  {t(
+                    'settings.providerCard.lastSync2',
+                    'Last Sync: {{value}}',
+                    {
+                      value: new Date(config.lastSync).toLocaleString(),
+                    }
+                  )}
+                </span>
+              )}
+              {!config.lastSync && garminNeverSynced && (
+                <span>
+                  {t('settings.providerCard.neverSynced', 'Last Sync: never')}
+                </span>
+              )}
+              {config.lastSync && config.tokenExpires && <span> | </span>}
+              {config.tokenExpires && (
+                <span>
+                  {t(
+                    'settings.providerCard.tokenExpires2',
+                    'Token Expires: {{value}}',
+                    { value: new Date(config.tokenExpires).toLocaleString() }
+                  )}
+                </span>
+              )}
+            </div>
+          )}
+
+        {provider.provider_type === 'garmin' &&
+          provider.garmin_service_reachable === false && (
+            <p className="text-sm text-destructive">
+              {t(
+                'settings.providerCard.garminServiceUnreachable',
+                'Garmin service unreachable. Syncing is not possible.'
+              )}
+            </p>
+          )}
+
+        {provider.provider_type === 'intervals' && (
+          <p className="text-xs text-muted-foreground mt-2">
+            {t(
+              'integrations.intervalsGarminNote',
+              'Activities that Intervals.icu received from Garmin Connect are skipped while Garmin is connected here, so they are not imported twice.'
             )}
-            {config.lastSync && config.tokenExpires && <span> | </span>}
-            {config.tokenExpires && (
-              <span>
+          </p>
+        )}
+
+        {provider.provider_type === 'zeppbridge' && (
+          <div className="mt-2 space-y-2">
+            <p className="text-xs text-muted-foreground">
+              <Trans
+                i18nKey="integrations.zeppbridgeThirdPartyNote"
+                defaults={
+                  'Third-party integration: it needs <repo>ZeppBridge</repo>, an independent project not supported by SparkyFitness, running on your own machine.'
+                }
+                components={{
+                  repo: (
+                    <a
+                      href="https://github.com/lingcang728/ZeppBridge"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-500 underline"
+                    />
+                  ),
+                }}
+              />
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'integrations.zeppbridgeDuplicateNote',
+                'If the Zepp app also writes to Apple Health or Health Connect and you sync that here too, the same night or workout can appear twice. Use one of the two.'
+              )}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loading}
+              onClick={() => testZeppBridge(provider.id)}
+            >
+              {t('integrations.zeppbridgeTestButton', 'Test connection')}
+            </Button>
+          </div>
+        )}
+
+        {provider.provider_type === 'intervals' && (
+          <div className="mt-3 space-y-2">
+            <div className="flex items-center gap-2">
+              <Switch
+                id={`intervals-push-${provider.id}`}
+                checked={!!provider.intervals_push_nutrition}
+                disabled={loading}
+                onCheckedChange={(enabled) => setIntervalsPush(enabled)}
+              />
+              <label
+                htmlFor={`intervals-push-${provider.id}`}
+                className="text-sm"
+              >
                 {t(
-                  'settings.providerCard.tokenExpires2',
-                  'Token Expires: {{value}}',
-                  { value: new Date(config.tokenExpires).toLocaleString() }
+                  'integrations.intervalsPushLabel',
+                  'Push daily nutrition to Intervals.icu'
                 )}
-              </span>
+              </label>
+            </div>
+            {provider.intervals_push_nutrition &&
+              provider.intervals_pushed_since && (
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    'integrations.intervalsPushingSince',
+                    'Pushing since {{date}}',
+                    {
+                      date: provider.intervals_pushed_since,
+                    }
+                  )}
+                </p>
+              )}
+            {!provider.intervals_push_nutrition &&
+              (provider.intervals_pushed_days ?? 0) > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    'integrations.intervalsPushedRemain',
+                    '{{count}} days of pushed data remain',
+                    { count: provider.intervals_pushed_days }
+                  )}
+                </p>
+              )}
+            {(provider.intervals_pushed_days ?? 0) > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loading}
+                onClick={() => {
+                  if (
+                    confirm(
+                      t(
+                        'integrations.intervalsRemoveConfirm',
+                        'Turn off pushing and remove the nutrition values SparkyFitness wrote to Intervals.icu? Values another app has changed since are left alone.'
+                      )
+                    )
+                  ) {
+                    removeIntervalsPushed(provider.id);
+                  }
+                }}
+              >
+                {t('integrations.intervalsRemovePushed', 'Remove pushed data')}
+              </Button>
             )}
           </div>
         )}

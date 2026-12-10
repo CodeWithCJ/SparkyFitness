@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { addDays } from 'date-fns';
+import { addDays, format, parseISO, subYears } from 'date-fns';
 import { DateRange } from 'react-day-picker';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
@@ -50,6 +50,24 @@ const PRESETS = [
     },
     days: 365,
   },
+  {
+    get label() {
+      return i18n.t('ui.dateRangeWithPresets.n2Years', '2 years');
+    },
+    years: 2,
+  },
+  {
+    get label() {
+      return i18n.t('ui.dateRangeWithPresets.n3Years', '3 years');
+    },
+    years: 3,
+  },
+  {
+    get label() {
+      return i18n.t('ui.dateRangeWithPresets.n5Years', '5 years');
+    },
+    years: 5,
+  },
 ];
 
 interface Props {
@@ -68,7 +86,7 @@ export const DateRangePickerWithPresets = ({
   const { t } = useTranslation();
   const { formatDate, formatDateInUserTimezone } = usePreferences();
   const [open, setOpen] = React.useState(false);
-  const [activePreset, setActivePreset] = React.useState<number | null>(null);
+  const [activePreset, setActivePreset] = React.useState<string | null>(null);
   const [range, setRange] = React.useState<DateRange | undefined>({
     from: new Date(`${startDate}T00:00:00`),
     to: new Date(`${endDate}T00:00:00`),
@@ -88,15 +106,19 @@ export const DateRangePickerWithPresets = ({
     }
   };
 
-  const handlePreset = (days: number) => {
-    const end = new Date();
-    const start = addDays(new Date(), -days);
+  const handlePreset = (preset: (typeof PRESETS)[number]) => {
+    const today = formatDateInUserTimezone(new Date(), 'yyyy-MM-dd');
+    const end = parseISO(today);
+    const start =
+      preset.years !== undefined
+        ? subYears(end, preset.years)
+        : addDays(end, -preset.days);
     const newRange = { from: start, to: end };
     setRange(newRange);
-    setActivePreset(days);
+    setActivePreset(preset.label);
     setCurrentMonth(new Date(start.getFullYear(), start.getMonth(), 1));
-    onStartDateChange(formatDateInUserTimezone(start, 'yyyy-MM-dd'));
-    onEndDateChange(formatDateInUserTimezone(end, 'yyyy-MM-dd'));
+    onStartDateChange(format(start, 'yyyy-MM-dd'));
+    onEndDateChange(today);
     setOpen(false);
   };
 
@@ -123,24 +145,24 @@ export const DateRangePickerWithPresets = ({
       >
         <div className="flex">
           {/* Presets sidebar */}
-          <div className="flex flex-col gap-0.5 p-2 border-r border-border/40 bg-muted/30 min-w-[130px]">
+          <div className="flex max-h-[min(80vh,500px)] flex-col gap-0.5 overflow-y-auto p-2 border-r border-border/40 bg-muted/30 min-w-[130px]">
             <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground px-2 pt-1 pb-2">
               {t('ui.dateRangeWithPresets.quickSelect', 'Quick select')}
             </p>
-            {PRESETS.map(({ label, days }) => (
+            {PRESETS.map((preset) => (
               <button
-                key={days}
-                onClick={() => handlePreset(days)}
+                key={preset.label}
+                onClick={() => handlePreset(preset)}
                 className={`
                   text-left text-sm px-2.5 py-1.5 rounded-lg transition-colors w-full
                   ${
-                    activePreset === days
+                    activePreset === preset.label
                       ? 'bg-primary text-primary-foreground font-medium'
                       : 'text-foreground/80 hover:bg-accent hover:text-accent-foreground'
                   }
                 `}
               >
-                {label}
+                {preset.label}
               </button>
             ))}
           </div>

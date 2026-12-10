@@ -1,8 +1,9 @@
 import type React from 'react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Loader2, Save, Play, Upload, Download } from 'lucide-react';
+import { Loader2, Save, Play, Upload, Archive } from 'lucide-react';
 import { Input } from '@/components/ui/input';
+import { TimeInput } from '@/components/ui/TimeInput';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { BackupSettings, BackupSettingsMutator } from '@workspace/shared';
@@ -15,9 +16,11 @@ interface BackupSettingsFormProps {
   onSave: (settings: BackupSettingsMutator) => void;
   onManualBackup: () => void;
   onRestore: (file: File) => void;
+  onRestoreStoredBackup: (fileName: string) => void;
   isSaving: boolean;
   isRunningBackup: boolean;
   isRestoring: boolean;
+  restoringFileName?: string;
   backupLocation: string;
 }
 
@@ -26,9 +29,11 @@ export const BackupSettingsForm: React.FC<BackupSettingsFormProps> = ({
   onSave,
   onManualBackup,
   onRestore,
+  onRestoreStoredBackup,
   isSaving,
   isRunningBackup,
   isRestoring,
+  restoringFileName,
   backupLocation,
 }) => {
   const { t } = useTranslation();
@@ -119,10 +124,6 @@ export const BackupSettingsForm: React.FC<BackupSettingsFormProps> = ({
     }
   };
 
-  const handleDownloadBackup = () => {
-    setIsBackupListOpen(true);
-  };
-
   return (
     <div className="p-4 pt-0 space-y-6">
       <div className="mb-4">
@@ -161,7 +162,7 @@ export const BackupSettingsForm: React.FC<BackupSettingsFormProps> = ({
           <div className="mb-4">
             <label
               className="block text-foreground text-sm font-bold mb-2"
-              htmlFor="backupTime"
+              id="backup-time-label"
             >
               {t('admin.backupSettings.backupTime', {
                 timezone: new Date()
@@ -170,10 +171,10 @@ export const BackupSettingsForm: React.FC<BackupSettingsFormProps> = ({
                 defaultValue: `Backup Time (${new Date().toLocaleTimeString('en-us', { timeZoneName: 'short' }).split(' ')[2]}):`,
               })}
             </label>
-            <Input
-              type="time"
+            <TimeInput
+              aria-labelledby="backup-time-label"
               value={backupTime}
-              onChange={(e) => setBackupTime(e.target.value)}
+              onChange={setBackupTime}
               className="bg-muted shadow appearance-none border rounded w-full py-2 px-3 leading-tight focus:outline-none focus:shadow-outline"
             />
           </div>
@@ -241,17 +242,20 @@ export const BackupSettingsForm: React.FC<BackupSettingsFormProps> = ({
           {t('admin.backupSettings.runManualBackup', 'Run Manual Backup Now')}
         </Button>
         <Button
-          onClick={handleDownloadBackup}
+          onClick={() => setIsBackupListOpen(true)}
           className="flex items-center gap-2"
         >
-          <Download className="h-4 w-4" />
-          {t('admin.backupSettings.downloadBackup', 'Download Backup')}
+          <Archive className="h-4 w-4" />
+          {t('admin.backupSettings.availableBackups', 'Available Backups')}
         </Button>
       </div>
 
       <BackupListDialog
         open={isBackupListOpen}
         onOpenChange={setIsBackupListOpen}
+        onRestore={onRestoreStoredBackup}
+        isRestoring={isRestoring}
+        restoringFileName={restoringFileName}
       />
 
       {/* Restore Section */}
@@ -276,7 +280,7 @@ export const BackupSettingsForm: React.FC<BackupSettingsFormProps> = ({
           )}
         </p>
         <div className="relative">
-          {isRestoring && (
+          {isRestoring && !restoringFileName && (
             <div className="absolute inset-0 bg-background/50 z-10 flex items-center justify-center">
               <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
             </div>

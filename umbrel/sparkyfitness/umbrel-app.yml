@@ -2,7 +2,7 @@ manifestVersion: 1
 id: sparkyfitness
 category: files
 name: SparkyFitness
-version: "v1.8.0"
+version: "v1.13.2"
 tagline: Self-hosted nutrition, exercise, and body metrics tracker
 description: >-
   🥗 SparkyFitness is a self-hosted alternative to MyFitnessPal for tracking
@@ -40,31 +40,15 @@ description: >-
   Online food databases and AI features are off until you add your own
   credentials in the app's settings; nothing is sent anywhere by default.
 releaseNotes: >-
-  - Refresh food information from data provider API
+  - Run the EAS Android build serially so a cold compile fits in memory
 
-  - Add Umbrel App Store package and release automation
+  - No "Failed to load cycle settings" on the login page and after signing out
 
-  - Draw cardio routes over a map
+  - Remove Android NotificationListenerService to unblock Play Protect sideloading
 
-  - Let one instance run the scheduled jobs when scaled out
+  - Sync translations from Weblate by @sparkyfitness-sync[bot] in
 
-  - Run scheduled jobs on one replica when server.replicas > 1
-
-  - Add Calories graph to Health Trends and make Sleep graph consistent with other graphs
-
-  - Rest chime through silent mode, wrist buzz at rest end
-
-  - Derive versions from Conventional Commits with release-please
-
-  - Share sign-in rate limits across server instances
-
-  - Open the watch app on the workout page when a workout starts
-
-  - Tap feedback on every watch button
-
-  - Let admins turn off passkey login
-
-  Full release notes: https://github.com/CodeWithCJ/SparkyFitness/releases/tag/v1.8.0
+  Full release notes: https://github.com/CodeWithCJ/SparkyFitness/releases/tag/v1.13.2
 
 developer: CodeWithCJ
 website: https://codewithcj.github.io/SparkyFitness/
@@ -72,7 +56,7 @@ dependencies: []
 repo: https://github.com/CodeWithCJ/SparkyFitness
 support: https://github.com/CodeWithCJ/SparkyFitness/issues
 
-port: 3019
+port: 3023
 gallery: []
 path: ""
 

@@ -1,9 +1,15 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
+import { useOnChange } from '@/hooks/useOnChange';
 import { useAuth } from '@/hooks/useAuth';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { toast } from '@/hooks/use-toast';
 import { useUpdateFoodEntriesSnapshotMutation } from '@/hooks/Foods/useFoods';
+import type {
+  FoodCreateProgress,
+  ManagedFoodPortion,
+} from '@/api/Foods/enhancedCustomFoodFormService';
 
 /** The three outcomes of the "Sync Past Entries?" prompt. */
 export type SyncPastEntriesChoice =
@@ -35,6 +41,11 @@ import {
   getConversionFactor,
   shouldOfferAiConversion,
   convertNutrientAmount,
+  buildNamedFoodPortion,
+  getFoodPortionUnit,
+  isCalculatedFoodPortion,
+  parseNamedFoodPortion,
+  type FoodPortionDefinition,
 } from '@workspace/shared';
 import type { AiEstimateData } from '@/hooks/Foods/useUnitConversion';
 import type {
@@ -62,6 +73,8 @@ type VariantMeta = {
   aiEstimatedUnit: string | null;
   autoScaleIntent: boolean;
   hasTrustedCompatibilityBase: boolean;
+  managedPortion: boolean;
+  initiallyProportionalPortion: boolean;
   error: string;
 };
 
@@ -70,6 +83,8 @@ const DEFAULT_VARIANT_META: VariantMeta = {
   aiEstimatedUnit: null,
   autoScaleIntent: false,
   hasTrustedCompatibilityBase: false,
+  managedPortion: false,
+  initiallyProportionalPortion: false,
   error: '',
 };
 
@@ -217,6 +232,13 @@ function groupEquivalentVariants(
 
   for (const variant of variants) {
     const matchIndex = grouped.findIndex((g) => {
+      // Named portions carry their own measured definition, even when their
+      // nutrients happen to equal the reference (100g portions, water, etc.).
+      if (
+        parseNamedFoodPortion(g.serving_unit) ||
+        parseNamedFoodPortion(variant.serving_unit)
+      )
+        return false;
       for (const field of nutrientFields) {
         if (g[field] !== variant[field]) return false;
       }
@@ -244,6 +266,21 @@ function groupEquivalentVariants(
   }
 
   return grouped;
+}
+
+function portionReferenceSignature(
+  variant: FormFoodVariant | undefined
+): string {
+  if (!variant) return '';
+  return JSON.stringify([
+    variant.serving_size,
+    variant.serving_unit,
+    ...nutrientFields.map((field) => variant[field]),
+    variant.glycemic_index,
+    Object.entries(variant.custom_nutrients ?? {}).sort(([left], [right]) =>
+      left.localeCompare(right)
+    ),
+  ]);
 }
 
 function tryExactUnitSwap(
@@ -407,7 +444,59 @@ export function useCustomFoodForm({
   const { mutateAsync: saveFood } = useSaveFoodMutation();
 
   const [loading, setLoading] = useState(false);
+  const partiallySavedFoodRef = useRef<Food | null>(null);
+  const createProgressRef = useRef<FoodCreateProgress>({});
+  const [initialPortionReference, setInitialPortionReference] = useState('');
+  const [variantMeta, setVariantMeta] = useState<VariantMeta[]>([]);
   const [variants, setVariants] = useState<GroupedFormFoodVariant[]>([]);
+  const portionReference =
+    variants.find(
+      (variant) =>
+        variant.is_default && getFoodPortionUnit(variant.serving_unit)
+    ) ?? variants.find((variant) => getFoodPortionUnit(variant.serving_unit));
+  const referenceChanged =
+    portionReferenceSignature(portionReference) !== initialPortionReference;
+  const managedPortionRows = useMemo(
+    () =>
+      variants.map(
+        (variant, index) =>
+          !!parseNamedFoodPortion(variant.serving_unit) &&
+          (variantMeta[index]?.managedPortion ||
+            (referenceChanged &&
+              variantMeta[index]?.initiallyProportionalPortion)) === true
+      ),
+    [variants, variantMeta, referenceChanged]
+  );
+  // Derive measured portions from the current reference, including unsaved
+  // nutrition edits. Keep identity and grouping metadata on persisted rows.
+  const resolvedVariants = useMemo(
+    () =>
+      variants.map((variant, index) => {
+        const definition = parseNamedFoodPortion(variant.serving_unit);
+        if (!definition || !portionReference || !managedPortionRows[index])
+          return variant;
+        const portion = buildNamedFoodPortion(
+          {
+            ...formVariantToFoodVariant(portionReference),
+            serving_size: Number(portionReference.serving_size),
+          },
+          definition
+        );
+        return portion
+          ? {
+              ...variant,
+              ...portion,
+              glycemic_index: portionReference.glycemic_index,
+              // A portion can also be logged/edited as multiples of its definition.
+              ...(variant.serving_size !== 1
+                ? scaleVariantNutrition(portion, Number(variant.serving_size))
+                : {}),
+              serving_size: variant.serving_size,
+            }
+          : variant;
+      }),
+    [variants, portionReference, managedPortionRows]
+  );
   const [originalVariants, setOriginalVariants] = useState<
     GroupedFormFoodVariant[]
   >([]);
@@ -416,7 +505,6 @@ export function useCustomFoodForm({
   const [loadedVariants, setLoadedVariants] = useState<
     (GroupedFormFoodVariant | null)[]
   >([]);
-  const [variantMeta, setVariantMeta] = useState<VariantMeta[]>([]);
   const [showSyncConfirmation, setShowSyncConfirmation] = useState(false);
   const [savedFoodResult, setSavedFoodResult] = useState<Food | null>(null);
   // Whether the save that triggered the sync prompt also replaced the food's
@@ -429,10 +517,18 @@ export function useCustomFoodForm({
   // new photo ahead of an existing one before saving.
   const [imageItems, setImageItems] = useState<PickerImage[]>([]);
   const [barcodeConflictFoodName, setBarcodeConflictFoodName] = useState('');
+  // New foods start shared or private by the person's default (#2435).
+  const { shareFoodsPublic } = useFoodLoggingPreferences();
+  // Read through a ref so a preference that arrives late changes the sharing
+  // control alone and never re-runs the form's initialization (which would
+  // clear a draft the person has started).
+  const shareFoodsPublicRef = useRef(shareFoodsPublic);
+  const shareTouched = useRef(false);
   const [formData, setFormData] = useState({
     name: '',
     brand: '',
     is_quick_food: false,
+    shared_with_public: false,
     barcode: '',
     notes: '',
   });
@@ -487,12 +583,19 @@ export function useCustomFoodForm({
     []
   );
 
-  const initializeVariantState = useCallback(
+  const applyVariantState = useCallback(
     (
       grouped: GroupedFormFoodVariant[],
       options: { autoScaleIntent: boolean; hasTrustedBase: boolean }
     ) => {
       const withMatches = applyProviderMatchesToVariants(grouped);
+      const reference =
+        withMatches.find(
+          (variant) =>
+            variant.is_default && getFoodPortionUnit(variant.serving_unit)
+        ) ??
+        withMatches.find((variant) => getFoodPortionUnit(variant.serving_unit));
+      setInitialPortionReference(portionReferenceSignature(reference));
       const trustedSnapshot = deepClone(withMatches);
       const scalingSnapshot = deepClone(withMatches);
       setVariants(withMatches);
@@ -505,165 +608,256 @@ export function useCustomFoodForm({
           aiEstimatedUnit: v.source === 'ai_estimate' ? v.serving_unit : null,
           autoScaleIntent: options.autoScaleIntent,
           hasTrustedCompatibilityBase: options.hasTrustedBase,
+          // Classify each row independently: identical units may have custom nutrition.
+          initiallyProportionalPortion:
+            !!reference &&
+            isCalculatedFoodPortion(
+              {
+                ...formVariantToFoodVariant(reference),
+                glycemic_index: sanitizeGlycemicIndexFrontend(
+                  reference.glycemic_index
+                ),
+              },
+              {
+                ...formVariantToFoodVariant(v),
+                glycemic_index: sanitizeGlycemicIndexFrontend(v.glycemic_index),
+              }
+            ),
         }))
       );
     },
     [applyProviderMatchesToVariants]
   );
 
-  const resetForm = useCallback(() => {
+  const initializeVariantState = useCallback(
+    (
+      grouped: GroupedFormFoodVariant[],
+      options: { autoScaleIntent: boolean; hasTrustedBase: boolean }
+    ) => {
+      partiallySavedFoodRef.current = null;
+      createProgressRef.current = {};
+      applyVariantState(grouped, options);
+    },
+    [applyVariantState]
+  );
+
+  // State-only reset, safe to run while rendering.
+  const resetFormState = useCallback(() => {
     setFormData({
       name: '',
       brand: '',
       is_quick_food: false,
+      shared_with_public: shareFoodsPublicRef.current,
       barcode: '',
       notes: '',
     });
     setImageItems([]);
     const defaultVariant = createDefaultFormVariant(customNutrients);
     const grouped = groupEquivalentVariants([defaultVariant]);
-    initializeVariantState(grouped, {
+    applyVariantState(grouped, {
       autoScaleIntent: false,
       hasTrustedBase: false,
     });
-  }, [customNutrients, initializeVariantState]);
+  }, [customNutrients, applyVariantState]);
 
-  const loadExistingVariants = useCallback(async () => {
-    if (!food?.id || !isUUID(food.id)) return;
+  // The sharing default arriving (or changing) while a new food is open sets
+  // only that control, unless the person has already chosen.
+  useOnChange([shareFoodsPublic], () => {
+    shareFoodsPublicRef.current = shareFoodsPublic;
+    if (food || shareTouched.current) return;
+    setFormData((prev) =>
+      prev.shared_with_public === shareFoodsPublic
+        ? prev
+        : { ...prev, shared_with_public: shareFoodsPublic }
+    );
+  });
 
-    try {
-      const data = await queryClient.fetchQuery(foodVariantsOptions(food.id));
-      let loaded: FormFoodVariant[] = [];
+  const resetForm = useCallback(() => {
+    shareTouched.current = false;
+    partiallySavedFoodRef.current = null;
+    createProgressRef.current = {};
+    resetFormState();
+  }, [resetFormState]);
 
-      if (data && data.length > 0) {
-        let defaultVariant =
-          data.find((v) => v.is_default) ??
-          (food.default_variant
-            ? data.find((v) => v.id === food.default_variant?.id)
-            : undefined) ??
-          data[0];
+  const foodId = food?.id;
+  const foodDefaultVariantId = food?.default_variant?.id;
+  const loadExistingVariants = useCallback((): Promise<void> => {
+    if (!foodId || !isUUID(foodId)) return Promise.resolve();
 
-        if (defaultVariant) {
-          defaultVariant = { ...defaultVariant, is_default: true };
+    return queryClient
+      .fetchQuery(foodVariantsOptions(foodId))
+      .then((data) => {
+        let loaded: FormFoodVariant[];
+
+        if (data && data.length > 0) {
+          let defaultVariant =
+            data.find((v) => v.is_default) ??
+            (foodDefaultVariantId
+              ? data.find((v) => v.id === foodDefaultVariantId)
+              : undefined) ??
+            data[0];
+
+          if (defaultVariant) {
+            defaultVariant = { ...defaultVariant, is_default: true };
+            loaded = [
+              foodVariantToFormVariant({
+                ...defaultVariant,
+                is_locked: autoScaleOnlineImports,
+              }),
+              ...data
+                .filter((v) => v.id !== defaultVariant?.id)
+                .map((v) =>
+                  foodVariantToFormVariant({
+                    ...v,
+                    is_locked: autoScaleOnlineImports,
+                  })
+                ),
+            ];
+          } else {
+            loaded = data.map((v) =>
+              foodVariantToFormVariant({
+                ...v,
+                is_locked: autoScaleOnlineImports,
+              })
+            );
+          }
+        } else {
           loaded = [
-            foodVariantToFormVariant({
-              ...defaultVariant,
+            createDefaultFormVariant(customNutrients, {
               is_locked: autoScaleOnlineImports,
             }),
-            ...data
-              .filter((v) => v.id !== defaultVariant?.id)
-              .map((v) =>
-                foodVariantToFormVariant({
-                  ...v,
-                  is_locked: autoScaleOnlineImports,
-                })
-              ),
           ];
-        } else {
-          loaded = data.map((v) =>
-            foodVariantToFormVariant({
-              ...v,
-              is_locked: autoScaleOnlineImports,
-            })
-          );
         }
-      } else {
-        loaded = [
-          createDefaultFormVariant(customNutrients, {
-            is_locked: autoScaleOnlineImports,
-          }),
-        ];
-      }
 
-      const grouped = groupEquivalentVariants(loaded);
-      initializeVariantState(grouped, {
-        autoScaleIntent: autoScaleOnlineImports,
-        hasTrustedBase: true,
+        const grouped = groupEquivalentVariants(loaded);
+        initializeVariantState(grouped, {
+          autoScaleIntent: autoScaleOnlineImports,
+          hasTrustedBase: true,
+        });
+      })
+      .catch((err: unknown) => {
+        console.error('Error loading variants:', err);
+        const fallback = createDefaultFormVariant(customNutrients, {
+          is_locked: autoScaleOnlineImports,
+        });
+        const grouped = groupEquivalentVariants([fallback]);
+        initializeVariantState(grouped, {
+          autoScaleIntent: autoScaleOnlineImports,
+          hasTrustedBase: true,
+        });
       });
-    } catch (err) {
-      console.error('Error loading variants:', err);
-      const fallback = createDefaultFormVariant(customNutrients, {
-        is_locked: autoScaleOnlineImports,
-      });
-      const grouped = groupEquivalentVariants([fallback]);
-      initializeVariantState(grouped, {
-        autoScaleIntent: autoScaleOnlineImports,
-        hasTrustedBase: true,
-      });
-    }
   }, [
     autoScaleOnlineImports,
     customNutrients,
-    food?.default_variant,
-    food?.id,
+    foodDefaultVariantId,
+    foodId,
     initializeVariantState,
     queryClient,
   ]);
 
-  useEffect(() => {
-    if (food) {
-      setFormData({
-        name: food.name || '',
-        brand: food.brand || '',
-        is_quick_food: food.is_quick_food || false,
-        barcode: food.barcode || '',
-        notes: food.notes || '',
-      });
-      // A provider search result has no `images` array yet — its photo is the
-      // single upstream `image_url`. Seed the picker with it so importing
-      // keeps the image the user saw on the search card; the server downloads
-      // remote URLs into /uploads on save (see utils/imageLocalizer.ts).
-      // Precedence mirrors the server's resolveImageInput: stored array first,
-      // then the full-size URL, then the thumbnail.
-      const providerImage = food.image_source_url || food.image_url;
-      const existingImages = toSavedImages(food.images);
-      setImageItems(
-        existingImages.length > 0
-          ? existingImages
-          : toSavedImages(providerImage ? [providerImage] : [])
-      );
+  // Name, brand, barcode and notes belong to the form's identity (the food or
+  // the provider result being edited), not to the nutrient list. They are
+  // re-seeded only when that identity changes; a custom-nutrient refetch
+  // rebuilds the variants below but keeps what the user already typed.
+  const [formIdentity, setFormIdentity] = useState<
+    readonly [typeof food, typeof initialVariants] | null
+  >(null);
 
-      if (food.variants && food.variants.length > 0) {
-        const mapped = food.variants.map((v) =>
+  useOnChange(
+    [
+      autoScaleOnlineImports,
+      customNutrients,
+      food,
+      initialVariants,
+      initializeVariantState,
+      loadExistingVariants,
+      resetForm,
+    ],
+    () => {
+      const isNewForm =
+        formIdentity === null ||
+        formIdentity[0] !== food ||
+        formIdentity[1] !== initialVariants;
+      if (isNewForm) setFormIdentity([food, initialVariants]);
+
+      if (food) {
+        if (isNewForm) {
+          setFormData({
+            name: food.name || '',
+            brand: food.brand || '',
+            is_quick_food: food.is_quick_food || false,
+            shared_with_public: food.shared_with_public ?? false,
+            barcode: food.barcode || '',
+            notes: food.notes || '',
+          });
+        }
+        // A provider search result has no `images` array yet — its photo is the
+        // single upstream `image_url`. Seed the picker with it so importing
+        // keeps the image the user saw on the search card; the server downloads
+        // remote URLs into /uploads on save (see utils/imageLocalizer.ts).
+        // Precedence mirrors the server's resolveImageInput: stored array first,
+        // then the full-size URL, then the thumbnail.
+        const providerImage = food.image_source_url || food.image_url;
+        const existingImages = toSavedImages(food.images);
+        setImageItems(
+          existingImages.length > 0
+            ? existingImages
+            : toSavedImages(providerImage ? [providerImage] : [])
+        );
+
+        if (food.variants && food.variants.length > 0) {
+          const mapped = food.variants.map((v) =>
+            foodVariantToFormVariant({
+              ...v,
+              is_locked: autoScaleOnlineImports,
+              glycemic_index: sanitizeGlycemicIndexFrontend(v.glycemic_index),
+            })
+          );
+          mapped.sort(
+            (a, b) => (b.is_default ? 1 : 0) - (a.is_default ? 1 : 0)
+          );
+
+          const grouped = groupEquivalentVariants(mapped);
+          applyVariantState(grouped, {
+            autoScaleIntent: autoScaleOnlineImports,
+            hasTrustedBase: true,
+          });
+        }
+      } else if (initialVariants && initialVariants.length > 0) {
+        if (isNewForm) {
+          setFormData({
+            name: '',
+            brand: '',
+            is_quick_food: false,
+            shared_with_public: shareFoodsPublicRef.current,
+            barcode: '',
+            notes: '',
+          });
+        }
+        const mapped = initialVariants.map((variant) =>
           foodVariantToFormVariant({
-            ...v,
+            ...variant,
             is_locked: autoScaleOnlineImports,
-            glycemic_index: sanitizeGlycemicIndexFrontend(v.glycemic_index),
           })
         );
         mapped.sort((a, b) => (b.is_default ? 1 : 0) - (a.is_default ? 1 : 0));
 
         const grouped = groupEquivalentVariants(mapped);
-        initializeVariantState(grouped, {
+        applyVariantState(grouped, {
           autoScaleIntent: autoScaleOnlineImports,
           hasTrustedBase: true,
         });
       } else {
-        loadExistingVariants();
+        resetFormState();
       }
-    } else if (initialVariants && initialVariants.length > 0) {
-      setFormData({
-        name: '',
-        brand: '',
-        is_quick_food: false,
-        barcode: '',
-        notes: '',
-      });
-      const mapped = initialVariants.map((variant) =>
-        foodVariantToFormVariant({
-          ...variant,
-          is_locked: autoScaleOnlineImports,
-        })
-      );
-      mapped.sort((a, b) => (b.is_default ? 1 : 0) - (a.is_default ? 1 : 0));
+    }
+  );
 
-      const grouped = groupEquivalentVariants(mapped);
-      initializeVariantState(grouped, {
-        autoScaleIntent: autoScaleOnlineImports,
-        hasTrustedBase: true,
-      });
-    } else {
-      resetForm();
+  useEffect(() => {
+    partiallySavedFoodRef.current = null;
+    createProgressRef.current = {};
+    if (food && !(food.variants && food.variants.length > 0)) {
+      void loadExistingVariants();
     }
   }, [
     autoScaleOnlineImports,
@@ -689,6 +883,52 @@ export function useCustomFoodForm({
     setServingSizeScalingBaseVariants((prev) => [...prev, deepClone(clone)]);
     setLoadedVariants((prev) => [...prev, null]);
     setVariantMeta((prev) => [...prev, { ...DEFAULT_VARIANT_META }]);
+  };
+
+  const addNamedPortion = (definition: FoodPortionDefinition): boolean => {
+    if (!portionReference) return false;
+    const portion = buildNamedFoodPortion(
+      {
+        ...formVariantToFoodVariant(portionReference),
+        serving_size: Number(portionReference.serving_size),
+      },
+      definition
+    );
+    if (!portion) return false;
+    const normalizeUnit = (unit: string) =>
+      unit.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+    const key = normalizeUnit(portion.serving_unit);
+    if (
+      variants.some(
+        (variant) =>
+          normalizeUnit(variant.serving_unit) === key ||
+          variant.equivalents?.some(
+            (equivalent) => normalizeUnit(equivalent.serving_unit) === key
+          )
+      )
+    )
+      return false;
+    const next: GroupedFormFoodVariant = {
+      ...portion,
+      glycemic_index: portionReference.glycemic_index,
+      allergens: portionReference.allergens,
+      traces: portionReference.traces,
+      is_default: false,
+      is_locked: false,
+      equivalents: [],
+    };
+    setVariants((previous) => [...previous, next]);
+    setOriginalVariants((previous) => [...previous, deepClone(next)]);
+    setServingSizeScalingBaseVariants((previous) => [
+      ...previous,
+      deepClone(next),
+    ]);
+    setLoadedVariants((previous) => [...previous, null]);
+    setVariantMeta((previous) => [
+      ...previous,
+      { ...DEFAULT_VARIANT_META, managedPortion: true },
+    ]);
+    return true;
   };
 
   const duplicateVariant = (index: number) => {
@@ -732,10 +972,13 @@ export function useCustomFoodForm({
     setVariantMeta((prev) => [
       ...prev,
       {
+        ...DEFAULT_VARIANT_META,
         manualUnitConversionPending: sourceRequiresManualConversion,
         aiEstimatedUnit: src.source === 'ai_estimate' ? src.serving_unit : null,
         autoScaleIntent: sourceAutoScaleIntent,
         hasTrustedCompatibilityBase: sourceMeta.hasTrustedCompatibilityBase,
+        managedPortion: sourceMeta.managedPortion,
+        initiallyProportionalPortion: sourceMeta.initiallyProportionalPortion,
         error: '',
       },
     ]);
@@ -777,7 +1020,7 @@ export function useCustomFoodForm({
       | EquivalentUnit[]
       | string[]
   ) => {
-    const updatedVariants = [...variants];
+    const updatedVariants = [...resolvedVariants];
     const updatedOriginalVariants = [...originalVariants];
     const updatedServingSizeScalingBaseVariants = [
       ...servingSizeScalingBaseVariants,
@@ -800,6 +1043,10 @@ export function useCustomFoodForm({
     const isNutrientField =
       nutrientFields.includes(field as NumericFoodVariantKeys) ||
       isCustomNutrient;
+
+    if (isNutrientField || field === 'glycemic_index') {
+      metaPatch.initiallyProportionalPortion = false;
+    }
 
     let newVariant: FormFoodVariant & { equivalents?: EquivalentUnit[] };
 
@@ -896,8 +1143,12 @@ export function useCustomFoodForm({
           updatedOriginalVariants[index] = exactSwap.originalPatch;
         }
 
-        updatedVariants[index] = newVariant;
-        setVariants(updatedVariants);
+        const replacedVariant = newVariant;
+        setVariants(
+          updatedVariants.map((variant, i) =>
+            i === index ? replacedVariant : variant
+          )
+        );
         setOriginalVariants(updatedOriginalVariants);
         setServingSizeScalingBaseVariants(
           updatedServingSizeScalingBaseVariants
@@ -935,8 +1186,12 @@ export function useCustomFoodForm({
         if (aiSwap.showManualToast) {
           toast(buildManualConversionToast());
         }
-        updatedVariants[index] = newVariant;
-        setVariants(updatedVariants);
+        const swappedVariant = newVariant;
+        setVariants(
+          updatedVariants.map((variant, i) =>
+            i === index ? swappedVariant : variant
+          )
+        );
         setVariantMeta((prev) =>
           prev.map((m, i) => (i === index ? { ...m, ...metaPatch } : m))
         );
@@ -1045,8 +1300,12 @@ export function useCustomFoodForm({
       }
     }
 
-    updatedVariants[index] = newVariant;
-    setVariants(updatedVariants);
+    const replacedVariant = newVariant;
+    setVariants(
+      updatedVariants.map((variant, i) =>
+        i === index ? replacedVariant : variant
+      )
+    );
     if (Object.keys(metaPatch).length > 0) {
       setVariantMeta((prev) =>
         prev.map((m, i) => (i === index ? { ...m, ...metaPatch } : m))
@@ -1181,6 +1440,7 @@ export function useCustomFoodForm({
   );
 
   const updateField = (field: string, value: string | boolean) => {
+    if (field === 'shared_with_public') shareTouched.current = true;
     setFormData((prev) => ({ ...prev, [field]: value }));
   };
 
@@ -1355,10 +1615,14 @@ export function useCustomFoodForm({
         splitPickerImages(imageItems);
 
       const foodData: Food = {
-        id: food?.id || '',
+        id: food?.id || partiallySavedFoodRef.current?.id || '',
         name: formData.name,
         brand: formData.brand,
         is_quick_food: formData.is_quick_food,
+        // A quick-added food is not kept, so it is never shared.
+        shared_with_public: formData.is_quick_food
+          ? false
+          : formData.shared_with_public,
         is_custom: true,
         barcode: formData.barcode.trim() || null,
         // Always send the key, even when empty: the server treats an omitted
@@ -1372,9 +1636,17 @@ export function useCustomFoodForm({
       };
 
       const expandedVariants: FormFoodVariant[] = [];
+      const managedPortions: ManagedFoodPortion[] = [];
 
-      variants.forEach((variant) => {
+      resolvedVariants.forEach((variant, index) => {
         const { equivalents, ...baseVariant } = variant;
+        if (managedPortionRows[index]) {
+          managedPortions.push(
+            variant.id
+              ? { id: variant.id }
+              : { draftIndex: expandedVariants.length }
+          );
+        }
         expandedVariants.push(baseVariant as FormFoodVariant);
 
         if (equivalents && equivalents.length > 0) {
@@ -1394,8 +1666,14 @@ export function useCustomFoodForm({
         foodData,
         variants: expandedVariants.map(formVariantToFoodVariant),
         userId: user.id,
-        foodId: food?.id,
+        foodId: food?.id || partiallySavedFoodRef.current?.id,
+        createProgress: !food?.id ? createProgressRef.current : undefined,
+        managedPortions,
         imageFiles,
+        onFoodPersisted: (persistedFood: Food) => {
+          partiallySavedFoodRef.current = persistedFood;
+          setImageItems(toSavedImages(persistedFood.images));
+        },
       });
 
       const photosChanged = pickerImagesDiffer(imageItems, food?.images);
@@ -1417,7 +1695,17 @@ export function useCustomFoodForm({
     } finally {
       setLoading(false);
     }
-  }, [food, formData, imageItems, onSave, resetForm, saveFood, user, variants]);
+  }, [
+    food,
+    formData,
+    imageItems,
+    onSave,
+    resetForm,
+    saveFood,
+    user,
+    resolvedVariants,
+    managedPortionRows,
+  ]);
 
   const handleBarcodeConflictConfirm = async () => {
     setShowBarcodeConflictConfirmation(false);
@@ -1432,15 +1720,24 @@ export function useCustomFoodForm({
     }
 
     const barcode = formData.barcode ? formData.barcode.trim() : '';
-    if (barcode) {
+    // Separate provider products may intentionally share a barcode. The server
+    // deduplicates imports by their explicit source identity instead.
+    const isProviderImport =
+      !food?.id && !!food?.provider_type && !!food?.provider_external_id;
+    if (barcode && !isProviderImport) {
       try {
         const lookup = await queryClient.fetchQuery(
-          searchBarcodeV2Options(barcode)
+          searchBarcodeV2Options(
+            barcode,
+            undefined,
+            user?.id,
+            user?.activeUserId
+          )
         );
         if (
           lookup?.source === 'local' &&
           lookup?.food &&
-          lookup?.food?.id !== food?.id
+          lookup?.food?.id !== (food?.id || partiallySavedFoodRef.current?.id)
         ) {
           setBarcodeConflictFoodName(lookup.food.name || 'another food');
           setShowBarcodeConflictConfirmation(true);
@@ -1497,7 +1794,8 @@ export function useCustomFoodForm({
 
   return {
     formData,
-    variants,
+    variants: resolvedVariants,
+    managedPortionRows,
     variantErrors,
     loading,
     showSyncConfirmation,
@@ -1512,6 +1810,10 @@ export function useCustomFoodForm({
     updateField,
     applyProviderRefresh,
     addVariant,
+    addNamedPortion,
+    portionUnit: portionReference
+      ? getFoodPortionUnit(portionReference.serving_unit)
+      : null,
     duplicateVariant,
     removeVariant,
     updateVariant,

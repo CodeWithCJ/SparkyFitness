@@ -2,6 +2,7 @@ import {
   calculateWarmupSets,
   findWarmupBaseIndex,
   isWarmupSetType,
+  type PlateInventoryConfig,
 } from '@workspace/shared';
 import { weightFromKg } from './unitConversions';
 import { resolveWarmupOptions } from './warmupSettings';
@@ -21,8 +22,9 @@ export interface WarmupDraft {
 
 /**
  * The warm-up ramp for an exercise in a form (preset or workout): built from
- * its first working set's weight, in the lifter's method and rounding. Empty
- * for cardio and timed exercises, when the first working set has no weight, or
+ * its first working set's weight, in the lifter's method and rounding, and for
+ * a barbell exercise never under the empty bar from `inventory`. Empty for
+ * cardio and timed exercises, when the first working set has no weight, or
  * when the calculator is off.
  */
 export function buildWarmupDrafts(
@@ -34,7 +36,8 @@ export function buildWarmupDrafts(
     | 'warmupMethod'
     | 'warmupPlateRounding'
     | 'warmupDumbbellRounding'
-  >
+  >,
+  inventory?: Pick<PlateInventoryConfig, 'unit' | 'bars'> | null
 ): WarmupDraft[] {
   if (!preferences.warmupCalculatorEnabled) return [];
   const modality = resolveSnapshotModality(exercise.exercise_snapshot);
@@ -48,7 +51,8 @@ export function buildWarmupDrafts(
     resolveWarmupOptions(
       preferences,
       unit,
-      exercise.exercise_snapshot?.equipment
+      exercise.exercise_snapshot?.equipment,
+      inventory
     )
   );
   return warmups.map((w) => ({

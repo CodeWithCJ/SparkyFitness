@@ -10,6 +10,7 @@ import {
   SYNC_ALREADY_RUNNING_RESPONSE,
   startProviderSync,
 } from '../services/providerSyncClaim.js';
+import { publicErrorMessage } from '../utils/errors.js';
 const router = express.Router();
 /**
  * @swagger
@@ -43,8 +44,7 @@ router.get(
       log('error', `Error initiating Fitbit authorization: ${error.message}`);
       res.status(500).json({
         message: 'Error initiating Fitbit authorization',
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        error: error.message,
+        error: publicErrorMessage(error),
       });
     }
   }
@@ -59,7 +59,9 @@ router.get(
 router.post(
   '/callback',
   authMiddleware.authenticate,
-  checkPermissionMiddleware('diary'),
+  // Self-only: linking from a switched/delegated context would let a delegate
+  // attach their own Fitbit account to the owner's row. See ouraRoutes callback.
+  requireSelfActor,
   async (req, res) => {
     try {
       const { code } = req.body;
@@ -90,8 +92,7 @@ router.post(
       log('error', `Error handling Fitbit OAuth callback: ${error.message}`);
       res.status(500).json({
         message: 'Error handling Fitbit OAuth callback',
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        error: error.message,
+        error: publicErrorMessage(error),
       });
     }
   }
@@ -144,8 +145,7 @@ router.post(
       log('error', `Error initiating manual Fitbit sync: ${error.message}`);
       res.status(500).json({
         message: 'Error initiating manual Fitbit sync',
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        error: error.message,
+        error: publicErrorMessage(error),
       });
     }
   }
@@ -173,8 +173,7 @@ router.post(
       log('error', `Error disconnecting Fitbit account: ${error.message}`);
       res.status(500).json({
         message: 'Error disconnecting Fitbit account',
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        error: error.message,
+        error: publicErrorMessage(error),
       });
     }
   }
@@ -198,10 +197,10 @@ router.get(
     } catch (error) {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       log('error', `Error getting Fitbit status: ${error.message}`);
-      res
-        .status(500)
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        .json({ message: 'Error getting Fitbit status', error: error.message });
+      res.status(500).json({
+        message: 'Error getting Fitbit status',
+        error: publicErrorMessage(error),
+      });
     }
   }
 );

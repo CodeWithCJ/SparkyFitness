@@ -98,6 +98,35 @@ describe('WeightLineChart', () => {
     expect(screen.queryByTestId('line-mark')).toBeNull();
   });
 
+  it('smooths the trend line as a 7-day average unless the account chose otherwise', () => {
+    renderChart(weightSeries(3));
+    const [, trend] = screen.getAllByTestId('line-mark');
+    const last = trend.props.points[2].yValue as number;
+    expect(last).toBeCloseTo(81, 5);
+  });
+
+  it('smooths the trend line exponentially when the account chose it', () => {
+    render(
+      <WeightLineChart
+        data={weightSeries(3)}
+        isLoading={false}
+        isError={false}
+        range="7d"
+        unit="kg"
+        trendOptions={{ method: 'ema', alpha: 0.5 }}
+      />
+    );
+    const [readings, trend] = screen.getAllByTestId('line-mark');
+    // Seeded on the first weigh-in: 80, 80.5, 81.25.
+    expect(trend.props.points.map((p: { yValue: number }) => p.yValue)).toEqual(
+      [80, 80.5, 81.25]
+    );
+    // The raw readings are never smoothed.
+    expect(
+      readings.props.points.map((p: { yValue: number }) => p.yValue)
+    ).toEqual([80, 81, 82]);
+  });
+
   it('draws a line when the window holds several weigh-ins', () => {
     renderChart(weightSeries(3));
 

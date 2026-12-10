@@ -1,18 +1,28 @@
-import cron from 'node-cron';
+import { runCoachCheckins } from './coachCheckinService.js';
+import { scheduleJob } from './scheduledJobs.js';
 import { scheduleBackupsOnStartup } from './backupScheduler.js';
 import { scheduleOpenFoodFactsAutoSyncOnStartup } from './openFoodFactsAutoSyncScheduler.js';
 import { startProviderSyncSchedulers } from './providerSyncScheduler.js';
 import { cleanupSessions } from '../auth.js';
+import { deleteExpiredJobs } from '../models/labReportScanJobRepository.js';
 import { deleteExpiredTickets } from './passkeyTicketService.js';
 import { scheduleDemoMidnightReset } from './demoSeedService.js';
 import { log } from '../config/logging.js';
 import { scheduledJobsDisabled } from '../utils/scheduledJobs.js';
+import { backfillSleepScores } from '../models/sleepScoreRepository.js';
+import { isShuttingDown } from '../utils/shutdownHooks.js';
+import { runNightlyNutritionPush } from '../integrations/intervals/intervalsNutritionPush.js';
+import {
+  finalizePeriods,
+  nightlyCatchUp,
+  processScoreQueue,
+} from './challengeService.js';
 
 // Backup scheduling is handled by services/backupScheduler.ts
 // Session cleanup scheduling
 const scheduleSessionCleanup = async () => {
   // Run every day at 3 AM
-  cron.schedule('0 3 * * *', async () => {
+  scheduleJob('session-cleanup', '0 3 * * *', async () => {
     try {
       await cleanupSessions();
     } catch (error) {
@@ -30,6 +40,72 @@ const scheduleSessionCleanup = async () => {
       log('error', '[CRON] Passkey ticket cleanup failed:', error);
     }
   });
+  // Lab report scan results are medical data held only briefly after they are
+  // read; sweep those and any that were never collected.
+  scheduleJob('lab-scan-job-cleanup', '*/15 * * * *', async () => {
+    try {
+      await deleteExpiredJobs();
+    } catch (error) {
+      log('error', '[CRON] Lab scan job cleanup failed:', error);
+    }
+  });
+};
+
+// Challenges: score queued member-days every minute (a day is scored once it
+// has been quiet for 30 s, so a burst of edits is scored once), re-score the
+// last days nightly for steps and late syncs, and freeze finished periods
+// hourly once their 48 h late-sync window has passed. Each tick runs on one
+// instance; every step is safe to run twice.
+const scheduleChallengeJobs = () => {
+  scheduleJob(
+    'challenge-score-queue',
+    '* * * * *',
+    async () => {
+      try {
+        await processScoreQueue();
+      } catch (error) {
+        log('error', '[CRON] Challenge scoring failed:', error);
+      }
+    },
+    { noOverlap: true }
+  );
+  scheduleJob('challenge-catch-up', '30 2 * * *', async () => {
+    try {
+      await nightlyCatchUp();
+    } catch (error) {
+      log('error', '[CRON] Challenge catch-up failed:', error);
+    }
+  });
+  scheduleJob('challenge-finalize', '15 * * * *', async () => {
+    try {
+      await finalizePeriods();
+    } catch (error) {
+      log('error', '[CRON] Challenge finalise failed:', error);
+    }
+  });
+};
+
+// Sparky's sleep score (#3776): scores stored nights that have none yet, in
+// batches, until every person's history is done. Each batch only picks nights
+// with no score, so it is safe to run twice and resumes where it stopped.
+const MAX_SLEEP_SCORE_BATCHES_PER_TICK = 20;
+const scheduleSleepScoreBackfill = () => {
+  scheduleJob(
+    'sleep-score-backfill',
+    '*/10 * * * *',
+    async () => {
+      try {
+        for (let i = 0; i < MAX_SLEEP_SCORE_BATCHES_PER_TICK; i += 1) {
+          if (isShuttingDown()) break;
+          const scored = await backfillSleepScores();
+          if (scored === 0) break;
+        }
+      } catch (error) {
+        log('error', '[CRON] Sleep score backfill failed:', error);
+      }
+    },
+    { noOverlap: true }
+  );
 };
 
 /** Registers every scheduled background job after the database is initialized. */
@@ -45,5 +121,29 @@ export async function scheduleBackgroundJobs(): Promise<void> {
   await scheduleOpenFoodFactsAutoSyncOnStartup();
   scheduleSessionCleanup();
   startProviderSyncSchedulers();
+  scheduleJob(
+    'intervals-nutrition-push',
+    '45 23 * * *',
+    runNightlyNutritionPush,
+    {
+      noOverlap: true,
+    }
+  );
   scheduleDemoMidnightReset();
+  scheduleChallengeJobs();
+  scheduleSleepScoreBackfill();
+  // AI coaches (#2013): each person's check-in times are checked every
+  // minute; a slot is claimed once, so it runs on one instance.
+  scheduleJob(
+    'ai-coach-checkins',
+    '* * * * *',
+    async () => {
+      try {
+        await runCoachCheckins();
+      } catch (error) {
+        log('error', '[CRON] AI coach check-ins failed:', error);
+      }
+    },
+    { noOverlap: true }
+  );
 }

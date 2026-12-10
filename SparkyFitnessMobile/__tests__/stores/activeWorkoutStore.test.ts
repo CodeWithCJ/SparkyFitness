@@ -4,6 +4,7 @@ import type { PresetSessionResponse } from '@workspace/shared';
 import {
   __resetActiveWorkoutStoreForTests,
   initWorkoutNotificationActions,
+  restSecAfterLoggingSet,
   useActiveWorkoutStore,
 } from '../../src/stores/activeWorkoutStore';
 import {
@@ -18,6 +19,12 @@ import {
   fireSuccessHaptic,
 } from '../../src/services/haptics';
 import { newUuid } from '../../src/utils/ids';
+import {
+  buildSessionExercisesPayload,
+  sessionStoresSetStart,
+  storesSetStart,
+} from '../../src/utils/workoutSession';
+import { buildActiveWorkoutUpdateBody } from '../../src/utils/activeWorkoutPayload';
 import {
   useAppPreferencesStore,
   __resetAppPreferencesStoreForTests,
@@ -1057,6 +1064,80 @@ describe('activeWorkoutStore', () => {
         });
       });
 
+      it('builds interval phases from the planned work durations when the created session has none', () => {
+        // A live start strips set durations from the created session; the
+        // configured values only survive in plannedSetValues.
+        useActiveWorkoutStore.getState().startWorkout(makeEmptySession(), {
+          createdByLiveStart: true,
+          workoutFormat: 'interval',
+          plannedSetValues: [
+            [
+              { weight: null, reps: null, duration: 45 },
+              { weight: null, reps: null, duration: 20 },
+            ],
+            [{ weight: null, reps: null, duration: 30 }],
+          ],
+        });
+        const workPhases = useActiveWorkoutStore
+          .getState()
+          .intervalPhases.filter((phase) => phase.kind === 'work');
+        expect(workPhases.map((phase) => phase.durationSec)).toEqual([
+          45, 20, 30,
+        ]);
+      });
+
+      it('reads legacy duration-modality seconds stored in reps when building interval phases', () => {
+        const base = makeEmptySession();
+        const session: PresetSessionResponse = {
+          ...base,
+          exercises: base.exercises.map((e) => ({
+            ...e,
+            exercise_snapshot: {
+              ...e.exercise_snapshot,
+              modality: 'duration',
+            } as any,
+          })),
+        };
+        useActiveWorkoutStore.getState().startWorkout(session, {
+          createdByLiveStart: true,
+          workoutFormat: 'interval',
+          plannedSetValues: [
+            [
+              { weight: null, reps: 45, duration: null },
+              { weight: null, reps: 20, duration: null },
+            ],
+            [{ weight: null, reps: 30, duration: null }],
+          ],
+        });
+        const workPhases = useActiveWorkoutStore
+          .getState()
+          .intervalPhases.filter((phase) => phase.kind === 'work');
+        expect(workPhases.map((phase) => phase.durationSec)).toEqual([
+          45, 20, 30,
+        ]);
+      });
+
+      it('builds EMOM work phases from the first set planned durations when the session has none', () => {
+        useActiveWorkoutStore.getState().startWorkout(makeEmptySession(), {
+          createdByLiveStart: true,
+          workoutFormat: 'emom',
+          timeCapSeconds: 120,
+          plannedSetValues: [
+            [
+              { weight: null, reps: null, duration: 40 },
+              { weight: null, reps: null, duration: 99 },
+            ],
+            [{ weight: null, reps: null, duration: 25 }],
+          ],
+        });
+        const workPhases = useActiveWorkoutStore
+          .getState()
+          .intervalPhases.filter((phase) => phase.kind === 'work');
+        // Two one-minute rounds alternate through the exercises' first sets;
+        // without the planned fallback each would fill the full 60 s.
+        expect(workPhases.map((phase) => phase.durationSec)).toEqual([40, 25]);
+      });
+
       it('clears the plan and captured history when a workout starts without them', () => {
         useActiveWorkoutStore.getState().startWorkout(makeEmptySession(), {
           createdByLiveStart: true,
@@ -1176,6 +1257,81 @@ describe('activeWorkoutStore', () => {
           useActiveWorkoutStore.getState().session!.exercises[0].sets[0];
         expect(set0.weight).toBe(80);
         expect(set0.reps).toBe(5);
+      });
+
+      it('adopts the plan over the history when it was started plan-first (#3417)', () => {
+        // The plan was raised to 110 x 5 after the last session (100 x 8):
+        // logging without typing records what the row showed, the plan.
+        useActiveWorkoutStore.getState().startWorkout(makeEmptySession(), {
+          createdByLiveStart: true,
+          plannedSetValues: [
+            [
+              { weight: 110, reps: 5, preferOverHistory: true },
+              { weight: 110, reps: 5, preferOverHistory: true },
+            ],
+            [{ weight: 120, reps: 3, preferOverHistory: true }],
+          ],
+        });
+        expect(
+          useActiveWorkoutStore.getState().plannedSetValues['101']
+        ).toEqual({ weight: 110, reps: 5, preferOverHistory: true });
+        useActiveWorkoutStore
+          .getState()
+          .capturePreviousSessionSets('ex-1', PREVIOUS_EX1);
+
+        useActiveWorkoutStore.getState().completeSet('101');
+
+        const set0 =
+          useActiveWorkoutStore.getState().session!.exercises[0].sets[0];
+        expect(set0.weight).toBe(110);
+        expect(set0.reps).toBe(5);
+      });
+
+      it('adopts the history over an unmarked plan, as before', () => {
+        useActiveWorkoutStore.getState().startWorkout(makeEmptySession(), {
+          createdByLiveStart: true,
+          plannedSetValues: [
+            [
+              { weight: 110, reps: 5 },
+              { weight: 110, reps: 5 },
+            ],
+            [{ weight: 120, reps: 3 }],
+          ],
+        });
+        useActiveWorkoutStore
+          .getState()
+          .capturePreviousSessionSets('ex-1', PREVIOUS_EX1);
+
+        useActiveWorkoutStore.getState().completeSet('101');
+
+        const set0 =
+          useActiveWorkoutStore.getState().session!.exercises[0].sets[0];
+        expect(set0.weight).toBe(100);
+        expect(set0.reps).toBe(8);
+      });
+
+      it('adopts the history when a session resumes without its plan', () => {
+        // A resumed diary workout has no live-start plan to prefer.
+        useActiveWorkoutStore.getState().startWorkout(makeEmptySession(), {
+          createdByLiveStart: true,
+          plannedSetValues: [
+            [{ weight: 110, reps: 5, preferOverHistory: true }],
+          ],
+        });
+        useActiveWorkoutStore
+          .getState()
+          .startWorkoutAtSet(makeEmptySession(), '101');
+        expect(useActiveWorkoutStore.getState().plannedSetValues).toEqual({});
+        useActiveWorkoutStore
+          .getState()
+          .capturePreviousSessionSets('ex-1', PREVIOUS_EX1);
+
+        useActiveWorkoutStore.getState().completeSet('101');
+
+        const set0 =
+          useActiveWorkoutStore.getState().session!.exercises[0].sets[0];
+        expect(set0.weight).toBe(100);
+        expect(set0.reps).toBe(8);
       });
 
       it('adopts the ramped weight from the live-start preset config', () => {
@@ -1542,6 +1698,18 @@ describe('activeWorkoutStore', () => {
       useActiveWorkoutStore.getState().completeSet('402'); // finishes round 1
       expect(useActiveWorkoutStore.getState().rest.durationSec).toBe(60);
       await flushPromises();
+    });
+
+    it('previews the rest completion will start (restSecAfterLoggingSet)', () => {
+      const { session, steps, completedSetIds } =
+        useActiveWorkoutStore.getState();
+      const rest = (id: string, done = completedSetIds) =>
+        restSecAfterLoggingSet(session!, steps, done, id);
+      // Partner in the same round: none. End of the round: the group rest.
+      expect(rest('301')).toBe(0);
+      expect(rest('401')).toBe(90);
+      // The very last set has no rest after it.
+      expect(rest('402', { 301: 1, 401: 1, 302: 1 })).toBeNull();
     });
 
     it('rests between rounds but not between partners when logged in order', async () => {
@@ -2701,7 +2869,7 @@ describe('activeWorkoutStore', () => {
         tags: [],
       };
 
-      it('swaps the exercise in place and resets to one default set', () => {
+      it('swaps the exercise in place and keeps the sets when the modality matches', () => {
         useActiveWorkoutStore
           .getState()
           .replaceExercise('ex-uuid-1', replacement);
@@ -2710,11 +2878,24 @@ describe('activeWorkoutStore', () => {
         expect(entry.id).toBe('ex-uuid-1'); // entry id (position) preserved
         expect(entry.exercise_id).toBe('ex-9');
         expect(entry.exercise_snapshot?.name).toBe('Overhead Press');
+        expect(
+          entry.sets.map((s) => [s.id, s.weight, s.reps, s.set_type])
+        ).toEqual([
+          [101, 60, 10, 'working'],
+          [102, 70, 8, 'working'],
+        ]);
+        expect(state.session!.exercises[1].id).toBe('ex-uuid-2'); // sibling untouched
+        expect(state.hasUnsavedChanges).toBe(true);
+      });
+
+      it('resets to one default set when the modality changes', () => {
+        useActiveWorkoutStore
+          .getState()
+          .replaceExercise('ex-uuid-1', { ...replacement, category: 'Cardio' });
+        const entry = useActiveWorkoutStore.getState().session!.exercises[0];
         expect(entry.sets).toHaveLength(1);
         expect(entry.sets[0].id).toBe(-1);
         expect(entry.sets[0].set_type).toBe('normal');
-        expect(state.session!.exercises[1].id).toBe('ex-uuid-2'); // sibling untouched
-        expect(state.hasUnsavedChanges).toBe(true);
       });
 
       it('forgets a declined adaptive suggestion for the replaced entry', () => {
@@ -2744,7 +2925,7 @@ describe('activeWorkoutStore', () => {
         });
       });
 
-      it('prunes completions for the replaced sets and repoints the cursor', async () => {
+      it('clears completions on the kept sets and repoints the cursor', async () => {
         useActiveWorkoutStore.getState().completeActiveSet(); // 101 done, cursor 102
         await flushPromises();
         useActiveWorkoutStore
@@ -2752,8 +2933,8 @@ describe('activeWorkoutStore', () => {
           .replaceExercise('ex-uuid-1', replacement);
         const state = useActiveWorkoutStore.getState();
         expect(state.completedSetIds['101']).toBeUndefined();
-        expect(state.activeSetId).toBe('-1');
-        expect(state.steps.map((s) => s.setId)).toEqual(['-1', '201']);
+        expect(state.activeSetId).toBe('101');
+        expect(state.steps.map((s) => s.setId)).toEqual(['101', '102', '201']);
       });
 
       it('is a no-op for an unknown entry id', () => {
@@ -2826,6 +3007,121 @@ describe('activeWorkoutStore', () => {
     });
   });
 
+  describe('autosave against a server that reorders its reply (#3295)', () => {
+    type PayloadExercise = ReturnType<
+      typeof buildSessionExercisesPayload
+    >[number];
+
+    /**
+     * Stand-in for the server before it ordered a session by sort_order only:
+     * the reply lists exercises by entry_time first, and a set id that is not
+     * one of the entry's own sets is rejected, as in
+     * `_reconcileExerciseEntrySetsWithClient`.
+     */
+    function makeFakeServer(initial: PresetSessionResponse) {
+      const entries = new Map<
+        string,
+        { setIds: number[]; entryTime: string | null }
+      >(
+        initial.exercises.map((e) => [
+          e.id,
+          { setIds: e.sets.map((s) => s.id), entryTime: null },
+        ])
+      );
+      let nextSetId = 900;
+      return {
+        update(payload: PayloadExercise[]): PresetSessionResponse {
+          const rows = payload.map((ex) => {
+            const existing = entries.get(ex.id as string);
+            const setIds = ex.sets.map((set) => {
+              if (set.id === undefined) return nextSetId++;
+              if (!existing?.setIds.includes(set.id)) {
+                throw new Error(
+                  `Set does not belong to this exercise entry (set ${set.id} on ${ex.id})`
+                );
+              }
+              return set.id;
+            });
+            const entryTime = ex.entry_time ?? existing?.entryTime ?? null;
+            entries.set(ex.id as string, { setIds, entryTime });
+            return { ex, setIds, entryTime };
+          });
+          rows.sort(
+            (a, b) =>
+              (a.entryTime ?? '99:99').localeCompare(b.entryTime ?? '99:99') ||
+              (a.ex.sort_order ?? 0) - (b.ex.sort_order ?? 0)
+          );
+          const base = makeSession();
+          return {
+            ...base,
+            exercises: rows.map(({ ex, setIds }) => ({
+              ...base.exercises.find((e) => e.id === ex.id)!,
+              id: ex.id as string,
+              sets: ex.sets.map((set, i) => ({
+                ...(set as any),
+                id: setIds[i],
+              })),
+            })),
+          };
+        },
+      };
+    }
+
+    it('keeps saving after an exercise is logged out of turn and a set is added mid-save', () => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+      const server = makeFakeServer(makeSession());
+      const store = useActiveWorkoutStore;
+
+      // The squat (second exercise) is logged first, so only it gets an
+      // entry_time and the server lists it first from now on.
+      store.setState({
+        completedSetIds: { '201': FIXED_NOW + 60_000 },
+        hasUnsavedChanges: true,
+      });
+
+      const send = () => {
+        const state = store.getState();
+        return {
+          sentRevision: state.sessionRevision,
+          sentEntryIds: state.session!.exercises.map((e) => e.id),
+          sentSetIds: state.session!.exercises.map((e) =>
+            e.sets.map((s) => String(s.id))
+          ),
+          reply: server.update(
+            buildSessionExercisesPayload(
+              state.session!,
+              state.completedSetIds,
+              state.prSetIds,
+              state.startedAt
+            )
+          ),
+        };
+      };
+
+      const first = send();
+      expect(first.reply.exercises.map((e) => e.id)).toEqual([
+        'ex-uuid-2',
+        'ex-uuid-1',
+      ]);
+
+      // An edit lands while the save is in flight, so the reply is grafted
+      // onto the local session instead of adopted whole.
+      store.getState().updateSetField('101', { weight: 65 });
+      store
+        .getState()
+        .applyServerSession(
+          first.reply,
+          first.sentRevision,
+          first.sentEntryIds,
+          first.sentSetIds
+        );
+
+      // The next autosave must be accepted: no set id may sit under an
+      // exercise that does not own it.
+      expect(() => send()).not.toThrow();
+    });
+  });
+
   describe('applyServerSession', () => {
     /** Entry-id order of makeSession() at autosave send time. */
     const SENT_ENTRY_IDS = ['ex-uuid-1', 'ex-uuid-2'];
@@ -2878,6 +3174,94 @@ describe('activeWorkoutStore', () => {
       const state = useActiveWorkoutStore.getState();
       expect(state.completedSetIds).toEqual({ '501': FIXED_NOW });
       expect(state.activeSetId).toBe('502');
+    });
+
+    it('pairs exercises by entry id when the reply comes back in another order (#3295)', async () => {
+      useActiveWorkoutStore.getState().completeActiveSet(); // 101 done
+      await flushPromises();
+      const sentRevision = useActiveWorkoutStore.getState().sessionRevision;
+
+      // Same exercises and ids as sent, but the server lists them swapped.
+      const response = makeSession();
+      response.exercises.reverse();
+      useActiveWorkoutStore
+        .getState()
+        .applyServerSession(response, sentRevision, SENT_ENTRY_IDS);
+
+      const state = useActiveWorkoutStore.getState();
+      // Exercise 1's sets keep their own ids rather than taking exercise 2's.
+      expect(state.completedSetIds).toEqual({ '101': FIXED_NOW });
+      expect(
+        state.session?.exercises
+          .find((e) => e.id === 'ex-uuid-1')
+          ?.sets.map((s) => s.id)
+      ).toEqual([101, 102]);
+      expect(
+        state.session?.exercises
+          .find((e) => e.id === 'ex-uuid-2')
+          ?.sets.map((s) => s.id)
+      ).toEqual([201]);
+      expect(state.steps.map((s) => s.setId).sort()).toEqual([
+        '101',
+        '102',
+        '201',
+      ]);
+    });
+
+    it('does not carry completion onto another exercise when the reply is reordered (#3295)', async () => {
+      useActiveWorkoutStore.getState().completeActiveSet(); // 101 done
+      await flushPromises();
+      useActiveWorkoutStore.getState().updateSetField('102', { weight: 72.5 });
+      const sentRevision = useActiveWorkoutStore.getState().sessionRevision;
+      // Edit lands mid-flight, so the graft branch runs.
+      useActiveWorkoutStore.getState().updateSetField('201', { weight: 40 });
+
+      const response = makeSession();
+      response.exercises.reverse();
+      useActiveWorkoutStore
+        .getState()
+        .applyServerSession(response, sentRevision, SENT_ENTRY_IDS);
+
+      const state = useActiveWorkoutStore.getState();
+      expect(Object.keys(state.completedSetIds)).toEqual(['101']);
+      expect(state.session?.exercises.map((e) => e.id)).toEqual([
+        'ex-uuid-1',
+        'ex-uuid-2',
+      ]);
+    });
+
+    it('logs a warning when the reply does not hold the sent exercises in the sent order', () => {
+      const { addLog } = jest.requireMock('../../src/services/LogService');
+      addLog.mockClear();
+      useActiveWorkoutStore.getState().updateSetField('101', { weight: 65 });
+      const sentRevision = useActiveWorkoutStore.getState().sessionRevision;
+
+      const response = makeSession();
+      response.exercises.reverse();
+      useActiveWorkoutStore
+        .getState()
+        .applyServerSession(response, sentRevision, SENT_ENTRY_IDS);
+
+      expect(addLog).toHaveBeenCalledWith(
+        expect.stringContaining('does not match what was sent'),
+        'WARNING'
+      );
+    });
+
+    it('does not log when the reply matches what was sent', () => {
+      const { addLog } = jest.requireMock('../../src/services/LogService');
+      addLog.mockClear();
+      useActiveWorkoutStore.getState().updateSetField('101', { weight: 65 });
+      const sentRevision = useActiveWorkoutStore.getState().sessionRevision;
+
+      useActiveWorkoutStore
+        .getState()
+        .applyServerSession(makeSession(), sentRevision, SENT_ENTRY_IDS);
+
+      expect(addLog).not.toHaveBeenCalledWith(
+        expect.stringContaining('does not match what was sent'),
+        'WARNING'
+      );
     });
 
     it('preserves a running rest when the cursor id changes but the logical set survives', async () => {
@@ -3160,6 +3544,92 @@ describe('activeWorkoutStore', () => {
     });
   });
 
+  describe('per-set map identity across session rebuilds', () => {
+    const SENT_ENTRY_IDS = ['ex-uuid-1', 'ex-uuid-2'];
+
+    beforeEach(async () => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+      useActiveWorkoutStore.getState().completeActiveSet(); // 101 done
+      await flushPromises();
+      useActiveWorkoutStore.setState({ prSetIds: { '101': true } });
+    });
+
+    it('keeps completedSetIds and prSetIds across a value-only set edit', () => {
+      const before = useActiveWorkoutStore.getState();
+      before.updateSetField('102', { weight: 72.5 });
+
+      const after = useActiveWorkoutStore.getState();
+      expect(after.session).not.toBe(before.session);
+      expect(after.completedSetIds).toBe(before.completedSetIds);
+      expect(after.prSetIds).toBe(before.prSetIds);
+    });
+
+    it('replaces them when an edit removes a logged set', () => {
+      const before = useActiveWorkoutStore.getState();
+      before.deleteSet('101');
+
+      const after = useActiveWorkoutStore.getState();
+      expect(after.completedSetIds).not.toBe(before.completedSetIds);
+      expect(after.completedSetIds).toEqual({});
+      expect(after.prSetIds).toEqual({});
+    });
+
+    it('keeps them and the render keys when a save echoes the same ids', () => {
+      const before = useActiveWorkoutStore.getState();
+      before.applyServerSession(
+        makeSession(),
+        before.sessionRevision,
+        SENT_ENTRY_IDS
+      );
+
+      const after = useActiveWorkoutStore.getState();
+      expect(after.hasUnsavedChanges).toBe(false);
+      expect(after.completedSetIds).toBe(before.completedSetIds);
+      expect(after.prSetIds).toBe(before.prSetIds);
+      expect(after.setRenderKeys).toBe(before.setRenderKeys);
+    });
+
+    it('keeps them when a response is grafted under newer edits', () => {
+      const sentRevision = useActiveWorkoutStore.getState().sessionRevision;
+      useActiveWorkoutStore.getState().updateSetField('102', { reps: 6 });
+      const before = useActiveWorkoutStore.getState();
+
+      before.applyServerSession(makeSession(), sentRevision, SENT_ENTRY_IDS);
+
+      const after = useActiveWorkoutStore.getState();
+      expect(after.hasUnsavedChanges).toBe(true);
+      expect(after.session?.exercises[0].sets[1].reps).toBe(6);
+      expect(after.completedSetIds).toBe(before.completedSetIds);
+      expect(after.prSetIds).toBe(before.prSetIds);
+      expect(after.setRenderKeys).toBe(before.setRenderKeys);
+    });
+
+    it('re-keys them when the server assigns new ids', () => {
+      const before = useActiveWorkoutStore.getState();
+      const response = makeSession();
+      response.exercises[0].sets[0].id = 501;
+      before.applyServerSession(
+        response,
+        before.sessionRevision,
+        SENT_ENTRY_IDS
+      );
+
+      const after = useActiveWorkoutStore.getState();
+      expect(after.completedSetIds).toEqual({ '501': FIXED_NOW });
+      expect(after.prSetIds).toEqual({ '501': true });
+    });
+
+    it('keeps them across a reconcile that leaves the set ids alone', () => {
+      const before = useActiveWorkoutStore.getState();
+      before.reconcileWithSession(makeSession());
+
+      const after = useActiveWorkoutStore.getState();
+      expect(after.completedSetIds).toBe(before.completedSetIds);
+      expect(after.prSetIds).toBe(before.prSetIds);
+      expect(after.setRenderKeys).toBe(before.setRenderKeys);
+    });
+  });
+
   describe('setRenderKeys (stable render keys across id churn)', () => {
     const ENTRY_IDS = ['ex-uuid-1', 'ex-uuid-2'];
 
@@ -3271,6 +3741,114 @@ describe('activeWorkoutStore', () => {
     });
   });
 
+  describe('doExerciseNow', () => {
+    beforeEach(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+    });
+
+    it('moves an upcoming exercise before the current one and starts it', () => {
+      useActiveWorkoutStore.getState().doExerciseNow('ex-uuid-2');
+      const state = useActiveWorkoutStore.getState();
+      expect(state.session!.exercises.map((e) => e.id)).toEqual([
+        'ex-uuid-2',
+        'ex-uuid-1',
+      ]);
+      expect(state.activeSetId).toBe('201');
+      expect(state.hasUnsavedChanges).toBe(true);
+    });
+
+    it('keeps a running rest going and comes back to the skipped exercise after (#3989)', async () => {
+      useActiveWorkoutStore.getState().completeActiveSet(); // 101 done, cursor → 102, resting
+      await flushPromises();
+      const before = useActiveWorkoutStore.getState().rest;
+      expect(before.state).toBe('resting');
+      mockCancel.mockClear();
+      mockSchedule.mockClear();
+
+      useActiveWorkoutStore.getState().doExerciseNow('ex-uuid-2');
+
+      let state = useActiveWorkoutStore.getState();
+      expect(state.activeSetId).toBe('201');
+      // The countdown from the last set carries on to the same deadline.
+      expect(state.rest.state).toBe('resting');
+      expect(state.rest.endsAt).toBe(before.endsAt);
+      expect(state.rest.instanceToken).not.toBe(before.instanceToken);
+      // Its alert is replaced, so it names the exercise now up next.
+      expect(mockCancel).toHaveBeenCalled();
+      expect(mockSchedule).toHaveBeenCalledTimes(1);
+      expect(state.completedSetIds).toEqual({ '101': FIXED_NOW });
+
+      useActiveWorkoutStore.getState().completeActiveSet();
+      state = useActiveWorkoutStore.getState();
+      expect(state.activeSetId).toBe('102');
+    });
+
+    it('keeps a paused rest paused when another exercise is pulled forward', async () => {
+      useActiveWorkoutStore.getState().completeActiveSet();
+      await flushPromises();
+      useActiveWorkoutStore.getState().pauseRest();
+      const paused = useActiveWorkoutStore.getState().rest;
+      expect(paused.state).toBe('paused');
+      mockSchedule.mockClear();
+
+      useActiveWorkoutStore.getState().doExerciseNow('ex-uuid-2');
+
+      const state = useActiveWorkoutStore.getState();
+      expect(state.activeSetId).toBe('201');
+      expect(state.rest.state).toBe('paused');
+      expect(state.rest.pausedRemainingMs).toBe(paused.pausedRemainingMs);
+      expect(mockSchedule).not.toHaveBeenCalled();
+    });
+
+    it('starts the picked exercise fresh when there is no rest running', () => {
+      useActiveWorkoutStore.getState().doExerciseNow('ex-uuid-2');
+
+      const state = useActiveWorkoutStore.getState();
+      expect(state.activeSetId).toBe('201');
+      expect(state.rest.state).toBe('ready');
+    });
+
+    it('moves in front of the anchor the watch sends, not the phone cursor', () => {
+      useActiveWorkoutStore.getState().completeActiveSet(); // 101
+      useActiveWorkoutStore.getState().completeActiveSet(); // 102, cursor → 201
+      // The phone's cursor is already on ex-uuid-2, so without an anchor this
+      // would be a no-op. The watch is still on ex-uuid-1, and the move is
+      // relative to it.
+      useActiveWorkoutStore.getState().doExerciseNow('ex-uuid-2', 'ex-uuid-1');
+      const state = useActiveWorkoutStore.getState();
+      expect(state.session!.exercises.map((e) => e.id)).toEqual([
+        'ex-uuid-2',
+        'ex-uuid-1',
+      ]);
+      expect(state.activeSetId).toBe('201');
+    });
+
+    it('ignores the current exercise and finished earlier ones', () => {
+      useActiveWorkoutStore.getState().doExerciseNow('ex-uuid-1');
+      expect(useActiveWorkoutStore.getState().sessionRevision).toBe(0);
+
+      useActiveWorkoutStore.getState().completeActiveSet(); // 101
+      useActiveWorkoutStore.getState().completeActiveSet(); // 102, cursor → 201
+      const revision = useActiveWorkoutStore.getState().sessionRevision;
+      useActiveWorkoutStore.getState().doExerciseNow('ex-uuid-1');
+      expect(useActiveWorkoutStore.getState().sessionRevision).toBe(revision);
+      expect(useActiveWorkoutStore.getState().activeSetId).toBe('201');
+    });
+
+    it('puts the cursor on an unfinished exercise that sits before the current one', () => {
+      // The cursor was moved on to ex-uuid-2 while ex-uuid-1 still has sets:
+      // Do it now on ex-uuid-1 used to do nothing (it was not "after" the cursor).
+      useActiveWorkoutStore.setState({ activeSetId: '201' });
+      useActiveWorkoutStore.getState().doExerciseNow('ex-uuid-1');
+      const state = useActiveWorkoutStore.getState();
+      expect(state.session!.exercises.map((e) => e.id)).toEqual([
+        'ex-uuid-1',
+        'ex-uuid-2',
+      ]);
+      expect(state.activeSetId).toBe('101');
+    });
+  });
+
   describe('reorderExercises', () => {
     beforeEach(() => {
       useActiveWorkoutStore.getState().startWorkout(makeSession());
@@ -3309,6 +3887,20 @@ describe('activeWorkoutStore', () => {
       expect(state.rest).toBe(restBefore); // rest object untouched
       expect(mockCancel).not.toHaveBeenCalled();
       expect(state.completedSetIds).toEqual({ '101': FIXED_NOW }); // completion intact
+    });
+
+    it('leaves a paused rest paused when the exercises are reordered', async () => {
+      useActiveWorkoutStore.getState().completeActiveSet();
+      await flushPromises();
+      useActiveWorkoutStore.getState().pauseRest();
+      const paused = useActiveWorkoutStore.getState().rest;
+      expect(paused.state).toBe('paused');
+
+      useActiveWorkoutStore.getState().reorderExercises(0, 1);
+
+      const state = useActiveWorkoutStore.getState();
+      expect(state.activeSetId).toBe('102');
+      expect(state.rest).toBe(paused);
     });
 
     it('preserves PR stamps for surviving sets across a reorder', () => {
@@ -3499,6 +4091,25 @@ describe('activeWorkoutStore', () => {
           })
         );
       });
+    });
+
+    it('doExerciseNow moves a picked superset member together with its whole superset', () => {
+      useActiveWorkoutStore.getState().startWorkout(makeThreeExerciseSession());
+      // ex-uuid-2 and ex-uuid-3 form a superset after ex-uuid-1.
+      useActiveWorkoutStore.getState().supersetWith('ex-uuid-2', 'ex-uuid-3');
+
+      useActiveWorkoutStore.getState().doExerciseNow('ex-uuid-3');
+
+      const state = useActiveWorkoutStore.getState();
+      expect(state.session!.exercises.map((e) => e.id)).toEqual([
+        'ex-uuid-2',
+        'ex-uuid-3',
+        'ex-uuid-1',
+      ]);
+      expect(state.session!.exercises[0].superset_group).toBe(
+        state.session!.exercises[1].superset_group
+      );
+      expect(state.activeSetId).toBe('301');
     });
 
     describe('supersetWith', () => {
@@ -4323,6 +4934,263 @@ describe('activeWorkoutStore', () => {
     });
   });
 
+  describe('set starts (#2840)', () => {
+    /** makeSession() as a server that stores a set's start returns it. */
+    function makeStoringSession(): PresetSessionResponse {
+      const session = makeSession();
+      for (const exercise of session.exercises) {
+        for (const set of exercise.sets) set.started_at = null;
+      }
+      return session;
+    }
+
+    /** The sets of the body the autosave and the upload queue send. */
+    function payloadSets() {
+      const state = useActiveWorkoutStore.getState();
+      return (
+        buildActiveWorkoutUpdateBody({ ...state, session: state.session! })
+          .exercises ?? []
+      ).flatMap((e) => e.sets ?? []);
+    }
+
+    function applyReply(response: PresetSessionResponse) {
+      const sentRevision = useActiveWorkoutStore.getState().sessionRevision;
+      useActiveWorkoutStore
+        .getState()
+        .applyServerSession(response, sentRevision, ['ex-uuid-1', 'ex-uuid-2']);
+    }
+
+    beforeEach(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeStoringSession());
+    });
+
+    it('records a start once and marks the session dirty', () => {
+      useActiveWorkoutStore.getState().startSet('101');
+      let state = useActiveWorkoutStore.getState();
+      expect(state.setStartedAt).toEqual({ '101': FIXED_NOW });
+      expect(state.hasUnsavedChanges).toBe(true);
+
+      jest.setSystemTime(new Date(FIXED_NOW + 5_000));
+      useActiveWorkoutStore.getState().startSet('101');
+      state = useActiveWorkoutStore.getState();
+      expect(state.setStartedAt).toEqual({ '101': FIXED_NOW });
+    });
+
+    it('ignores a set id that is not in the workout', () => {
+      useActiveWorkoutStore.getState().startSet('999');
+      expect(useActiveWorkoutStore.getState().setStartedAt).toEqual({});
+    });
+
+    it('ends the rest before the active set when that set is started', async () => {
+      useActiveWorkoutStore.getState().completeActiveSet(); // rest before 102
+      await flushPromises();
+      expect(useActiveWorkoutStore.getState().rest.state).toBe('resting');
+      mockCancel.mockClear();
+
+      jest.setSystemTime(new Date(FIXED_NOW + 20_000));
+      useActiveWorkoutStore.getState().startSet('102');
+
+      const state = useActiveWorkoutStore.getState();
+      expect(state.rest.state).toBe('ready');
+      expect(mockCancel).toHaveBeenCalledWith('notif-abc');
+      expect(state.setStartedAt['102']).toBe(FIXED_NOW + 20_000);
+    });
+
+    it('leaves the rest alone when another set is started', async () => {
+      useActiveWorkoutStore.getState().completeActiveSet(); // rest before 102
+      await flushPromises();
+      const restBefore = useActiveWorkoutStore.getState().rest;
+
+      useActiveWorkoutStore.getState().startSet('201');
+
+      expect(useActiveWorkoutStore.getState().rest).toBe(restBefore);
+    });
+
+    it('takes the stopwatch start as the set start and keeps it after stop', () => {
+      useActiveWorkoutStore.getState().startSetTimer('101');
+      jest.setSystemTime(new Date(FIXED_NOW + 30_000));
+      useActiveWorkoutStore.getState().shiftSetTimer('101', 10_000);
+      useActiveWorkoutStore.getState().stopSetTimer('101');
+
+      const state = useActiveWorkoutStore.getState();
+      expect(state.setTimerStartedAt['101']).toBeUndefined();
+      expect(state.setStartedAt['101']).toBe(FIXED_NOW);
+    });
+
+    it('takes a start time the watch passes to the stopwatch', () => {
+      useActiveWorkoutStore.getState().startSetTimer('101', FIXED_NOW - 3_000);
+      expect(useActiveWorkoutStore.getState().setStartedAt['101']).toBe(
+        FIXED_NOW - 3_000
+      );
+    });
+
+    it('seeds starts the server already stored', () => {
+      const session = makeStoringSession();
+      session.exercises[0].sets[0].started_at = '2023-11-14T22:12:00.000Z';
+      useActiveWorkoutStore.getState().startWorkout(session);
+      expect(useActiveWorkoutStore.getState().setStartedAt).toEqual({
+        '101': Date.parse('2023-11-14T22:12:00.000Z'),
+      });
+    });
+
+    it('sends the start of a started set and leaves the others out', () => {
+      useActiveWorkoutStore.getState().startSet('101');
+      const sets = payloadSets();
+      expect(sets[0].started_at).toBe(new Date(FIXED_NOW).toISOString());
+      expect(sets[1]).not.toHaveProperty('started_at');
+      expect(sets[2]).not.toHaveProperty('started_at');
+    });
+
+    it('never sends a start to a server that does not store it', () => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+      useActiveWorkoutStore.getState().startSet('101');
+      for (const set of payloadSets()) {
+        expect(set).not.toHaveProperty('started_at');
+      }
+    });
+
+    it('drops the start of a deleted set', () => {
+      useActiveWorkoutStore.getState().startSet('102');
+      useActiveWorkoutStore.getState().deleteSet('102');
+      expect(useActiveWorkoutStore.getState().setStartedAt).toEqual({});
+    });
+
+    it('moves a start to the server id across a recreate save', () => {
+      useActiveWorkoutStore.getState().startSet('101');
+      const sentRevision = useActiveWorkoutStore.getState().sessionRevision;
+      const response = makeStoringSession();
+      response.exercises[0].id = 'ex-uuid-1-new';
+      response.exercises[0].sets[0].id = 501;
+      response.exercises[0].sets[0].started_at = new Date(
+        FIXED_NOW
+      ).toISOString();
+      response.exercises[0].sets[1].id = 502;
+      response.exercises[1].id = 'ex-uuid-2-new';
+      response.exercises[1].sets[0].id = 601;
+
+      useActiveWorkoutStore
+        .getState()
+        .applyServerSession(response, sentRevision, ['ex-uuid-1', 'ex-uuid-2']);
+
+      expect(useActiveWorkoutStore.getState().setStartedAt).toEqual({
+        '501': FIXED_NOW,
+      });
+    });
+
+    it('clears the start of a set kept by an exercise swap on the next save', () => {
+      useActiveWorkoutStore.getState().startSet('101');
+      useActiveWorkoutStore.getState().replaceExercise('ex-uuid-1', {
+        id: 'ex-9',
+        name: 'Overhead Press',
+        category: 'Strength',
+        equipment: ['barbell'],
+        primary_muscles: ['shoulders'],
+        secondary_muscles: [],
+        calories_per_hour: 300,
+        source: 'system',
+        images: ['ohp.jpg'],
+        tags: [],
+      } as unknown as Exercise);
+
+      expect(useActiveWorkoutStore.getState().setStartedAt).toEqual({
+        '101': null,
+      });
+      expect(payloadSets()[0].started_at).toBeNull();
+
+      // Once a save went out, the clear has done its job.
+      const sentRevision = useActiveWorkoutStore.getState().sessionRevision;
+      const response = makeStoringSession();
+      response.exercises[0].exercise_id = 'ex-9';
+      useActiveWorkoutStore
+        .getState()
+        .applyServerSession(response, sentRevision, ['ex-uuid-1', 'ex-uuid-2']);
+      expect(useActiveWorkoutStore.getState().setStartedAt).toEqual({});
+    });
+
+    it('stays unsaved when the reply lacks a start that was never sent', () => {
+      // A workout created offline carries no started_at keys until its
+      // first save, so that save leaves the start out.
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+      useActiveWorkoutStore.getState().startSet('101');
+      expect(payloadSets()[0]).not.toHaveProperty('started_at');
+
+      applyReply(makeStoringSession());
+
+      expect(useActiveWorkoutStore.getState().hasUnsavedChanges).toBe(true);
+      expect(payloadSets()[0].started_at).toBe(
+        new Date(FIXED_NOW).toISOString()
+      );
+    });
+
+    it('is saved once the reply carries the start', () => {
+      useActiveWorkoutStore.getState().startSet('101');
+      const response = makeStoringSession();
+      response.exercises[0].sets[0].started_at = new Date(
+        FIXED_NOW
+      ).toISOString();
+
+      applyReply(response);
+
+      expect(useActiveWorkoutStore.getState().hasUnsavedChanges).toBe(false);
+    });
+
+    it('acknowledges a start the watch gave with a fraction of a millisecond', () => {
+      useActiveWorkoutStore.getState().startSet('101', FIXED_NOW + 0.25);
+      const response = makeStoringSession();
+      response.exercises[0].sets[0].started_at = new Date(
+        FIXED_NOW
+      ).toISOString();
+
+      applyReply(response);
+
+      expect(useActiveWorkoutStore.getState().hasUnsavedChanges).toBe(false);
+    });
+
+    it('is saved after a reply from a server that does not store starts', () => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+      useActiveWorkoutStore.getState().startSet('101');
+
+      applyReply(makeSession());
+
+      expect(useActiveWorkoutStore.getState().hasUnsavedChanges).toBe(false);
+    });
+
+    it('keeps sending starts after swaps replace every set the server returned', () => {
+      const rowing = {
+        id: 'ex-9',
+        name: 'Rowing',
+        category: 'Cardio',
+        equipment: [],
+        primary_muscles: [],
+        secondary_muscles: [],
+        calories_per_hour: 600,
+        source: 'system',
+        images: [],
+        tags: [],
+      } as unknown as Exercise;
+      for (const entryId of ['ex-uuid-1', 'ex-uuid-2']) {
+        useActiveWorkoutStore.getState().replaceExercise(entryId, rowing);
+      }
+      const setId = String(
+        useActiveWorkoutStore.getState().session!.exercises[0].sets[0].id
+      );
+      useActiveWorkoutStore.getState().startSet(setId);
+      expect(payloadSets()[0].started_at).toBe(
+        new Date(FIXED_NOW).toISOString()
+      );
+
+      // Only default sets made on the phone are left; the support is kept.
+      const state = useActiveWorkoutStore.getState();
+      expect(sessionStoresSetStart(state.session)).toBe(false);
+      expect(storesSetStart(state)).toBe(true);
+    });
+
+    it('forgets the support when the next workout starts', () => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+      expect(storesSetStart(useActiveWorkoutStore.getState())).toBe(false);
+    });
+  });
+
   describe('adaptive coaching state (#1560)', () => {
     const signal = {
       exercise_id: 'ex-1',
@@ -4379,6 +5247,52 @@ describe('activeWorkoutStore', () => {
       });
       useActiveWorkoutStore.getState().setAdaptiveDeclined('ex-uuid-1', false);
       expect(useActiveWorkoutStore.getState().declinedAdaptive).toEqual({});
+    });
+  });
+
+  describe('updateMachineInConfigs (#3990)', () => {
+    const machine = (id: string, notes: string | null) => ({
+      id,
+      name: 'Chest press',
+      label: 'R04',
+      brand: null,
+      notes,
+    });
+
+    it('updates the machine on every exercise that uses it', () => {
+      useActiveWorkoutStore.setState({
+        exerciseConfigs: {
+          a: { machine: machine('m1', 'Seat 4') },
+          b: { machine: machine('m1', 'Seat 4') },
+          c: { machine: machine('m2', 'Pad 2') },
+          d: { machine: null },
+        },
+      });
+      useActiveWorkoutStore
+        .getState()
+        .updateMachineInConfigs('m1', { notes: 'Seat 5' });
+      const configs = useActiveWorkoutStore.getState().exerciseConfigs;
+      expect(configs.a.machine?.notes).toBe('Seat 5');
+      expect(configs.b.machine?.notes).toBe('Seat 5');
+      expect(configs.c.machine?.notes).toBe('Pad 2');
+      expect(configs.d.machine).toBeNull();
+    });
+
+    it('can clear the settings and changes nothing for an unknown machine', () => {
+      useActiveWorkoutStore.setState({
+        exerciseConfigs: { a: { machine: machine('m1', 'Seat 4') } },
+      });
+      const before = useActiveWorkoutStore.getState().exerciseConfigs;
+      useActiveWorkoutStore
+        .getState()
+        .updateMachineInConfigs('other', { notes: 'x' });
+      expect(useActiveWorkoutStore.getState().exerciseConfigs).toBe(before);
+      useActiveWorkoutStore
+        .getState()
+        .updateMachineInConfigs('m1', { notes: null });
+      expect(
+        useActiveWorkoutStore.getState().exerciseConfigs.a.machine?.notes
+      ).toBeNull();
     });
   });
 });

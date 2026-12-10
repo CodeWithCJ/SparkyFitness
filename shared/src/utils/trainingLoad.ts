@@ -1,4 +1,9 @@
-import { addDays, daysBetween } from "./timezone.ts";
+import {
+  heartRateZoneFor,
+  percentMaxFloors,
+  FALLBACK_MAX_HR,
+} from './heartRateZones.ts';
+import { addDays, daysBetween } from './timezone.ts';
 
 /** One finished cardio session, as far as load is concerned. */
 export interface LoadSession {
@@ -6,10 +11,16 @@ export interface LoadSession {
   day: string;
   durationMinutes: number;
   avgHeartRate: number | null;
+  /** Seconds recorded per heart rate zone 1-5, used before the average heart rate. */
+  zoneSeconds?: readonly { zoneIndex: number; seconds: number }[] | null;
+  /**
+   * Load of the logged sets (session RPE x minutes x 0.5, `muscularLoad` in
+   * `dailyStrain.ts`). Used when the session has no heart rate, in place of the
+   * flat minutes x 2, so a lifting session counts by how hard it was.
+   */
+  muscularLoad?: number | null;
 }
 
-/** Used when the person's age is not known. */
-export const DEFAULT_MAX_HEART_RATE = 190;
 /** Sessions longer than this are treated as this long (a forgotten stop). */
 const MAX_SESSION_MINUTES = 600;
 /** Load points per minute for a session with no heart rate. */
@@ -19,45 +30,68 @@ export const MIN_HISTORY_DAYS = 21;
 export const LOAD_WEEKS = 4;
 
 export type LoadStatus =
-  | "noData"
-  | "learning"
-  | "low"
-  | "steady"
-  | "high"
-  | "spike";
+  'noData' | 'learning' | 'low' | 'steady' | 'high' | 'spike';
 
-export type RecoveryHint = "ready" | "ok" | "takeRest";
-
-/** 220 - age, kept to a believable range; the default without an age. */
-export function estimateMaxHeartRate(age: number | null | undefined): number {
-  if (age == null || !Number.isFinite(age) || age < 10 || age > 100) {
-    return DEFAULT_MAX_HEART_RATE;
-  }
-  return Math.min(210, Math.max(150, 220 - Math.round(age)));
-}
+export type RecoveryHint = 'ready' | 'ok' | 'takeRest';
 
 /**
  * Load points for one session: minutes weighted by how hard the heart worked
- * (1 under 60% of the maximum, up to 5 above 90%, the Edwards zone method). A
- * session without a heart rate counts as moderate, so a run from a phone with
- * no watch still counts.
+ * (the Edwards zone method: the weight is the person's heart-rate zone, 1 up to
+ * 5, with anything below zone 1 counting as 1). Recorded time in each zone is
+ * used when present, else the average heart rate. A session without a heart
+ * rate counts as moderate, so a run from a phone with no watch still counts.
  */
-export function sessionLoad(
-  session: Pick<LoadSession, "durationMinutes" | "avgHeartRate">,
-  maxHeartRate: number,
-): number {
+export function sessionLoadParts(
+  session: Pick<
+    LoadSession,
+    'durationMinutes' | 'avgHeartRate' | 'zoneSeconds' | 'muscularLoad'
+  >,
+  zoneFloors: readonly number[]
+): { load: number; muscular: number } {
+  const recorded = (session.zoneSeconds ?? []).filter(
+    (zone) => Number.isFinite(zone.seconds) && zone.seconds > 0
+  );
+  if (recorded.length > 0) {
+    const weighted = recorded.reduce(
+      (sum, zone) =>
+        sum + (zone.seconds / 60) * Math.min(5, Math.max(1, zone.zoneIndex)),
+      0
+    );
+    const total = recorded.reduce((sum, zone) => sum + zone.seconds / 60, 0);
+    // Scale a forgotten stop down to the same cap as the other paths.
+    return {
+      load:
+        total > MAX_SESSION_MINUTES
+          ? weighted * (MAX_SESSION_MINUTES / total)
+          : weighted,
+      muscular: 0,
+    };
+  }
   const minutes = Math.min(
     MAX_SESSION_MINUTES,
-    Math.max(0, session.durationMinutes),
+    Math.max(0, session.durationMinutes)
   );
   const bpm = session.avgHeartRate;
   if (bpm == null || !Number.isFinite(bpm) || bpm <= 0) {
-    return minutes * UNKNOWN_HEART_RATE_WEIGHT;
+    const muscular = session.muscularLoad;
+    if (muscular != null && Number.isFinite(muscular) && muscular > 0) {
+      return { load: muscular, muscular };
+    }
+    return { load: minutes * UNKNOWN_HEART_RATE_WEIGHT, muscular: 0 };
   }
-  const share = bpm / maxHeartRate;
-  const weight =
-    share < 0.6 ? 1 : share < 0.7 ? 2 : share < 0.8 ? 3 : share < 0.9 ? 4 : 5;
-  return minutes * weight;
+  const weight = Math.max(1, heartRateZoneFor(bpm, zoneFloors));
+  return { load: minutes * weight, muscular: 0 };
+}
+
+/** Load points of one session; `sessionLoadParts` also says how much of it came from lifting sets. */
+export function sessionLoad(
+  session: Pick<
+    LoadSession,
+    'durationMinutes' | 'avgHeartRate' | 'zoneSeconds' | 'muscularLoad'
+  >,
+  zoneFloors: readonly number[]
+): number {
+  return sessionLoadParts(session, zoneFloors).load;
 }
 
 export interface TrainingLoad {
@@ -76,14 +110,17 @@ export interface TrainingLoad {
 }
 
 /**
- * Acute (7 days) against chronic (4-week average) load, the usual guide to
- * ramping up too fast: a ratio of 0.8 to 1.3 is steady, above 1.5 is a spike
- * where injury risk climbs. Pure; `today` and the days are local YYYY-MM-DD.
+ * This week's load against the 4-week average, as a ratio. The bands only
+ * describe how this week compares with the person's own usual (0.8 to 1.3 is
+ * about their usual, above 1.5 is well above it). The acute:chronic ratio is a
+ * descriptive number, not an injury predictor: its published injury link is
+ * disputed (Lolli 2019, Impellizzeri 2020), so no wording or colour says
+ * "danger". Pure; `today` and the days are local YYYY-MM-DD.
  */
 export function computeTrainingLoad(
   sessions: readonly LoadSession[],
   today: string,
-  maxHeartRate: number = DEFAULT_MAX_HEART_RATE,
+  zoneFloors: readonly number[] = percentMaxFloors(FALLBACK_MAX_HR)
 ): TrainingLoad {
   const windowDays = LOAD_WEEKS * 7;
   const oldest = addDays(today, -(windowDays - 1));
@@ -98,7 +135,7 @@ export function computeTrainingLoad(
     const slot = Math.floor(daysBetween(oldest, session.day) / 7);
     const week = weeks[slot];
     if (!week) continue;
-    week.load += sessionLoad(session, maxHeartRate);
+    week.load += sessionLoad(session, zoneFloors);
     if (earliest === null || session.day < earliest) earliest = session.day;
     if (latest === null || session.day > latest) latest = session.day;
   }
@@ -110,19 +147,19 @@ export function computeTrainingLoad(
   const restDays = latest === null ? null : daysBetween(latest, today);
 
   let status: LoadStatus;
-  if (earliest === null) status = "noData";
-  else if (daysBetween(earliest, today) < MIN_HISTORY_DAYS) status = "learning";
-  else if (ratio === null || ratio < 0.8) status = "low";
-  else if (ratio <= 1.3) status = "steady";
-  else if (ratio <= 1.5) status = "high";
-  else status = "spike";
+  if (earliest === null) status = 'noData';
+  else if (daysBetween(earliest, today) < MIN_HISTORY_DAYS) status = 'learning';
+  else if (ratio === null || ratio < 0.8) status = 'low';
+  else if (ratio <= 1.3) status = 'steady';
+  else if (ratio <= 1.5) status = 'high';
+  else status = 'spike';
 
   const recovery: RecoveryHint =
-    (status === "high" || status === "spike") && (restDays ?? 9) <= 1
-      ? "takeRest"
-      : status === "low" && (restDays ?? 0) >= 2
-        ? "ready"
-        : "ok";
+    (status === 'high' || status === 'spike') && (restDays ?? 9) <= 1
+      ? 'takeRest'
+      : status === 'low' && (restDays ?? 0) >= 2
+        ? 'ready'
+        : 'ok';
 
   return {
     weeks,

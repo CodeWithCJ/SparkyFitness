@@ -1,3 +1,4 @@
+import { presetInventory } from '@workspace/shared';
 import type { WorkoutPreset } from '@/types/workout';
 import type { Exercise } from '@/types/exercises';
 import {
@@ -8,8 +9,10 @@ import {
   addWorkoutSetToExercise,
   clearWorkoutPlaybackDraftFromStorage,
   buildPresetSessionCreateRequestFromDraft,
+  buildPresetSessionUpdateRequestFromDraft,
   completeCurrentWorkoutSet,
   createWorkoutPlaybackDraftFromExercise,
+  createWorkoutPlaybackDraftFromSession,
   createWorkoutPlaybackDraftFromPreset,
   createWorkoutPlaybackRouteState,
   createWorkoutPlaybackRouteStateFromExercise,
@@ -24,6 +27,9 @@ import {
   setWorkoutPlaybackPointer,
   toggleWorkoutSetCompletion,
   updateWorkoutSetAtPointer,
+  mergeLoadAdjustments,
+  scaleDraftWarmups,
+  type WorkoutPlaybackExerciseDraft,
 } from '@/utils/workoutPlayback';
 
 const createPresetFixture = (): WorkoutPreset =>
@@ -67,14 +73,66 @@ describe('workoutPlayback utils', () => {
     ).toBe(true);
   });
 
+  it('ignores a stray "[" or quote stored as a preset exercise image', () => {
+    const base = createPresetFixture();
+    const preset = {
+      ...base,
+      exercises: base.exercises.map((exercise, index) => ({
+        ...exercise,
+        image_url: index === 0 ? '[' : 'Bent_Over_Barbell_Row/0.jpg',
+      })),
+    } as WorkoutPreset;
+
+    const draft = createWorkoutPlaybackDraftFromPreset(preset, '2026-04-27');
+
+    expect(draft.exercises[0]?.image_url).toBeUndefined();
+    expect(draft.exercises[1]?.image_url).toBe('Bent_Over_Barbell_Row/0.jpg');
+  });
+
+  it('keeps the equipment the preset API sends on each exercise', () => {
+    // GET /api/workout-presets returns library equipment on the preset
+    // exercise itself, with no nested `exercise` object. The plate
+    // calculator in playback is offered only when this reaches the draft.
+    const base = createPresetFixture();
+    const preset = {
+      ...base,
+      exercises: base.exercises.map((exercise, index) => ({
+        ...exercise,
+        equipment: index === 0 ? ['Barbell'] : [],
+      })),
+    } as WorkoutPreset;
+
+    const draft = createWorkoutPlaybackDraftFromPreset(preset, '2026-04-27');
+
+    expect(draft.exercises[0]?.equipment).toEqual(['Barbell']);
+    expect(draft.exercises[1]?.equipment).toEqual([]);
+  });
+
+  it('falls back to the nested exercise equipment when the preset has none', () => {
+    const base = createPresetFixture();
+    const preset = {
+      ...base,
+      exercises: base.exercises.map((exercise) => ({
+        ...exercise,
+        exercise: { equipment: ['EZ Bar'] },
+      })),
+    } as unknown as WorkoutPreset;
+
+    const draft = createWorkoutPlaybackDraftFromPreset(preset, '2026-04-27');
+
+    expect(draft.exercises[0]?.equipment).toEqual(['EZ Bar']);
+  });
+
   it('builds a route state that carries the draft and return path', () => {
     const routeState = createWorkoutPlaybackRouteState(
       createPresetFixture(),
       '2026-04-27',
+      'user-1',
       '/diary'
     );
 
     expect(routeState.returnTo).toBe('/diary');
+    expect(routeState.ownerId).toBe('user-1');
     expect(routeState.draft?.entry_date).toBe('2026-04-27');
     expect(routeState.draft?.name).toBe('Upper Body');
   });
@@ -118,38 +176,89 @@ describe('workoutPlayback utils', () => {
     const routeState = createWorkoutPlaybackRouteStateFromExercise(
       exercise,
       '2026-04-27',
+      'user-1',
       '/diary'
     );
 
     expect(routeState.returnTo).toBe('/diary');
+    expect(routeState.ownerId).toBe('user-1');
     expect(routeState.draft?.name).toBe('Bicep Curl');
     expect(routeState.draft?.exercises[0]?.exercise_id).toBe('ex-123');
   });
 
-  it('saves, loads, and clears a persisted draft by date', () => {
+  it("saves, loads, and clears a person's persisted draft by date", () => {
     const draft = createWorkoutPlaybackDraftFromPreset(
       createPresetFixture(),
       '2026-04-27'
     );
 
-    saveWorkoutPlaybackDraftToStorage(draft);
+    saveWorkoutPlaybackDraftToStorage('user-1', draft);
     expect(
       window.localStorage.getItem(
-        getWorkoutPlaybackDraftStorageKey('2026-04-27')
+        getWorkoutPlaybackDraftStorageKey('user-1', '2026-04-27')
       )
     ).not.toBeNull();
 
-    const restored = loadWorkoutPlaybackDraftFromStorage('2026-04-27');
+    const restored = loadWorkoutPlaybackDraftFromStorage(
+      'user-1',
+      '2026-04-27'
+    );
 
     expect(restored?.preset_id).toBe('preset-1');
     expect(restored?.entry_date).toBe('2026-04-27');
 
-    clearWorkoutPlaybackDraftFromStorage('2026-04-27');
+    clearWorkoutPlaybackDraftFromStorage('user-1', '2026-04-27');
     expect(
       window.localStorage.getItem(
-        getWorkoutPlaybackDraftStorageKey('2026-04-27')
+        getWorkoutPlaybackDraftStorageKey('user-1', '2026-04-27')
       )
     ).toBeNull();
+  });
+
+  it("never offers one person's draft to another on the same browser", () => {
+    const draft = createWorkoutPlaybackDraftFromPreset(
+      createPresetFixture(),
+      '2026-04-27'
+    );
+    saveWorkoutPlaybackDraftToStorage('user-1', draft);
+
+    expect(
+      loadWorkoutPlaybackDraftFromStorage('user-2', '2026-04-27')
+    ).toBeNull();
+    clearWorkoutPlaybackDraftFromStorage('user-2', '2026-04-27');
+    expect(
+      loadWorkoutPlaybackDraftFromStorage('user-1', '2026-04-27')
+    ).not.toBeNull();
+  });
+
+  it('ignores and removes drafts saved before they were kept per person', () => {
+    const draft = createWorkoutPlaybackDraftFromPreset(
+      createPresetFixture(),
+      '2026-04-27'
+    );
+    window.localStorage.setItem(
+      'sparky.workoutPlaybackDraft.v1:2026-04-27',
+      JSON.stringify(draft)
+    );
+
+    expect(
+      loadWorkoutPlaybackDraftFromStorage('user-2', '2026-04-27')
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem('sparky.workoutPlaybackDraft.v1:2026-04-27')
+    ).toBeNull();
+  });
+
+  it('stores and loads nothing without a person', () => {
+    window.localStorage.clear();
+    const draft = createWorkoutPlaybackDraftFromPreset(
+      createPresetFixture(),
+      '2026-04-27'
+    );
+    saveWorkoutPlaybackDraftToStorage(null, draft);
+
+    expect(window.localStorage.length).toBe(0);
+    expect(loadWorkoutPlaybackDraftFromStorage(null, '2026-04-27')).toBeNull();
   });
 
   it('derives rest remaining from the target end timestamp', () => {
@@ -803,5 +912,173 @@ describe('adaptive draft helpers', () => {
       72.5, 72.5,
     ]);
     expect(setWorkoutAdaptiveDeclined(back, 1, true)).toBe(back);
+  });
+});
+describe('#1995 phase 1 resume lifecycle', () => {
+  const buildResumedSession = (revision: number) =>
+    ({
+      type: 'preset',
+      id: 'session-1',
+      entry_date: '2026-11-10',
+      workout_preset_id: 42,
+      name: 'Evening Workout',
+      description: null,
+      notes: 'half done',
+      location: null,
+      source: 'sparky',
+      status: 'partial',
+      finished_at: '2026-11-10T18:00:00.000Z',
+      revision,
+      total_duration_minutes: 30,
+      exercises: [
+        {
+          id: 'entry-1',
+          exercise_id: 'exercise-1',
+          exercise_snapshot: { name: 'Bench Press' },
+          sets: [
+            {
+              set_number: 1,
+              reps: 8,
+              weight: 80,
+              completed_at: '2026-11-10T17:00:00.000Z',
+            },
+            { set_number: 2, reps: 8, weight: 80, completed_at: null },
+          ],
+        },
+      ],
+      activity_details: [],
+    }) as unknown as Parameters<
+      typeof createWorkoutPlaybackDraftFromSession
+    >[0];
+
+  it('seeds a resumable draft from the reopened response, carrying its fresh revision', () => {
+    // The resume PUT bumps the server revision, so the draft must be
+    // built from the reopened session (revision 5), not the stale
+    // pre-update snapshot (revision 4).
+    const draft = createWorkoutPlaybackDraftFromSession(buildResumedSession(5));
+    expect(draft).not.toBeNull();
+    expect(draft!.session_id).toBe('session-1');
+    expect(draft!.revision).toBe(5);
+    expect(draft!.started_at).toBe('2026-11-10T17:00:00.000Z');
+    expect(draft!.exercises[0]!.sets[0]!.completed).toBe(true);
+    expect(draft!.exercises[0]!.sets[1]!.completed).toBe(false);
+  });
+
+  it('presents the draft revision on the finish update so concurrent edits are refused, not overwritten', () => {
+    const draft = createWorkoutPlaybackDraftFromSession(
+      buildResumedSession(5)
+    )!;
+    const update = buildPresetSessionUpdateRequestFromDraft(draft, 'UTC');
+    expect(update.revision).toBe(5);
+    expect(update.finished_at).toEqual(expect.any(String));
+    expect((update.exercises as unknown as { id?: string }[])[0]!.id).toBe(
+      'entry-1'
+    );
+  });
+});
+
+describe('saved warm-ups in the load pass (#3835)', () => {
+  const exercise = (
+    weights: number[],
+    overrides: Partial<WorkoutPlaybackExerciseDraft> = {}
+  ): WorkoutPlaybackExerciseDraft =>
+    ({
+      exercise_id: 'squat',
+      exercise_name: 'Squat',
+      notes: null,
+      equipment: ['Barbell'],
+      sets: weights.map((weight, index) => ({
+        set_number: index + 1,
+        set_type: index < 2 ? 'Warm-up' : 'Working Set',
+        reps: 5,
+        weight,
+        completed: false,
+        completed_at: null,
+      })),
+      ...overrides,
+    }) as unknown as WorkoutPlaybackExerciseDraft;
+
+  it('scales saved warm-ups to the working weight and keeps the bar', () => {
+    const saved = exercise([20, 40, 60]);
+    const progressed = exercise([20, 40, 102.5]);
+    expect(
+      scaleDraftWarmups(
+        progressed,
+        saved,
+        'kg',
+        presetInventory('kg')
+      ).sets.map((s) => s.weight)
+    ).toEqual([20, 67.5, 102.5]);
+    // With no bar known, the 20 kg warm-up scales too (1/3 of 102.5 is 35).
+    expect(
+      scaleDraftWarmups(progressed, saved, 'kg', null).sets.map((s) => s.weight)
+    ).toEqual([35, 67.5, 102.5]);
+  });
+
+  it('caps a warm-up saved at the working weight under it after a deload', () => {
+    // Saved: bar, 100 kg, then 100 kg working; deloaded to 90 kg today.
+    const saved = exercise([20, 100, 100]);
+    const deloaded = exercise([20, 100, 90]);
+    expect(
+      scaleDraftWarmups(deloaded, saved, 'kg', presetInventory('kg')).sets.map(
+        (s) => s.weight
+      )
+    ).toEqual([20, 87.5, 90]);
+  });
+
+  it('leaves a warm-up with no loadable step under the working weight empty', () => {
+    // No bar: 0.5 kg before 60 is 0.67 kg of 80, 0 on the 2.5 kg step.
+    const saved = exercise([20, 0.5, 60]);
+    const moved = exercise([20, 0.5, 80]);
+    expect(
+      scaleDraftWarmups(moved, saved, 'kg', null).sets.map((s) => s.weight)
+    ).toEqual([27.5, null, 80]);
+    // A warm-up saved without a weight stays as it is.
+    const blank = exercise([20, 40, 60]);
+    blank.sets[1]!.weight = null;
+    const blankMoved = exercise([20, 40, 80]);
+    blankMoved.sets[1]!.weight = null;
+    expect(
+      scaleDraftWarmups(blankMoved, blank, 'kg', null).sets[1]?.weight
+    ).toBeNull();
+  });
+
+  it('leaves the draft alone when nothing moved or a set is logged', () => {
+    const saved = exercise([20, 40, 60]);
+    expect(scaleDraftWarmups(saved, saved, 'kg', null)).toBe(saved);
+    const logged = exercise([20, 40, 102.5]);
+    logged.sets[0]!.completed = true;
+    expect(scaleDraftWarmups(logged, saved, 'kg', null)).toBe(logged);
+  });
+
+  it('applies results only to exercises unchanged since the pass started', () => {
+    const squat = exercise([20, 40, 60]);
+    const bench = exercise([20, 30, 50], { exercise_id: 'bench' });
+    const started = [squat, bench];
+    const adjusted = [exercise([20, 67.5, 102.5]), exercise([20, 50, 82.5])];
+    // The lifter logged a bench set while the pass was waiting.
+    const loggedBench = {
+      ...bench,
+      sets: bench.sets.map((s, i) => (i === 0 ? { ...s, completed: true } : s)),
+    };
+    const merged = mergeLoadAdjustments(
+      [squat, loggedBench],
+      started,
+      adjusted
+    );
+    expect(merged[0]).toBe(adjusted[0]);
+    expect(merged[1]).toBe(loggedBench);
+  });
+
+  it('keeps the results for an exercise only moved within (a set tapped)', () => {
+    const squat = exercise([20, 40, 60]);
+    const adjusted = exercise([20, 67.5, 102.5], { ramp_base_weight: 102.5 });
+    // Selecting a set stamps the exercise's start time: a new object with the
+    // same sets, which is not an edit.
+    const tapped = { ...squat, started_at: '2026-11-30T08:00:00.000Z' };
+    const [merged] = mergeLoadAdjustments([tapped], [squat], [adjusted]);
+    expect(merged!.sets).toBe(adjusted.sets);
+    expect(merged!.ramp_base_weight).toBe(102.5);
+    expect(merged!.started_at).toBe('2026-11-30T08:00:00.000Z');
   });
 });

@@ -11,6 +11,7 @@ import {
   createGuardedFetch,
   PUBLIC_ONLY_AI_NETWORK_POLICY,
 } from './outboundUrlPolicy.js';
+import { isSafePathSegment } from './uploadsPath.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,7 +24,12 @@ const baseUploadsDir = process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY
 // Domains that may own a downloaded-image subdirectory under the uploads root.
 // Kept as a closed union so a caller can never steer writes outside the base dir.
 type ImageDomain =
-  'exercises' | 'foods' | 'meals' | 'food_entries' | 'food_entry_meals';
+  | 'exercises'
+  | 'foods'
+  | 'meals'
+  | 'food_entries'
+  | 'food_entry_meals'
+  | 'gym_machines';
 
 function domainUploadsDir(domain: ImageDomain): string {
   return path.join(baseUploadsDir, domain);
@@ -129,6 +135,10 @@ async function downloadImage(
   entityId: string,
   domain: ImageDomain = 'exercises'
 ): Promise<string> {
+  // The id becomes a folder name; refuse anything that could leave the domain.
+  if (!isSafePathSegment(entityId)) {
+    throw new Error('[imageDownloader] Invalid entity id for an image folder');
+  }
   await ensureUploadsDir(domain);
 
   try {

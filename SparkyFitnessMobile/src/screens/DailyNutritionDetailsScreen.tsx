@@ -1,12 +1,6 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  View,
-  Text,
-  ScrollView,
-  TouchableOpacity,
-  Platform,
-} from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 
@@ -83,6 +77,7 @@ const DailyNutritionDetailsScreen: React.FC<
 
   // Configure screen header
   const header = useScreenHeader({
+    topInset: 'android-only',
     title: t('dailyNutritionDetails.title', {
       defaultValue: 'Nutrition Details',
     }),
@@ -219,11 +214,10 @@ const DailyNutritionDetailsScreen: React.FC<
     );
   }
 
+  const calorieBudget =
+    summary.calorieBalance.eaten + summary.calorieBalance.remaining;
   const goalPercentages = {
-    calories:
-      summary.calorieGoal > 0
-        ? Math.round((summary.caloriesConsumed / summary.calorieGoal) * 100)
-        : null,
+    calories: calorieBudget > 0 ? summary.calorieBalance.progress : null,
     protein:
       summary.protein.goal > 0
         ? Math.round((summary.protein.consumed / summary.protein.goal) * 100)
@@ -346,12 +340,7 @@ const DailyNutritionDetailsScreen: React.FC<
   };
 
   return (
-    <View
-      className="flex-1 bg-background"
-      // iOS keeps no top inset even without the native header: this modal
-      // sheet already starts below the status bar.
-      style={Platform.OS === 'android' ? { paddingTop: insets.top } : undefined}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         className="flex-1"
@@ -370,10 +359,18 @@ const DailyNutritionDetailsScreen: React.FC<
           fiber={summary.fiber.consumed}
           goalPercentages={goalPercentages}
           showNetCarbs={false}
-          calorieGoal={summary.calorieGoal}
+          calorieGoal={calorieBudget}
           proteinGoal={summary.protein.goal}
           carbsGoal={summary.carbs.goal}
           fatGoal={summary.fat.goal}
+          onMacroPress={(macro) =>
+            navigation.navigate('NutrientTrends', {
+              nutrientKey: macro.key,
+              nutrientLabel: macro.label,
+              unit: 'g',
+              goal: macro.goal,
+            })
+          }
         />
 
         {/* Predefined Nutrients Section */}

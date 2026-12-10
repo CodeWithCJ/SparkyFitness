@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from 'zod';
 
 export const bikesIdSchema = z.string();
 
@@ -12,7 +12,7 @@ export const bikesSchema = z.object({
   purchase_price: z.number().nullable(),
   starting_distance_km: z.number(),
   starting_moving_time_seconds: z.number(),
-  status: z.enum(["active", "retired"]),
+  status: z.enum(['active', 'retired']),
   is_default: z.boolean(),
   retired_at: z.coerce.date().nullable(),
   created_at: z.coerce.date(),
@@ -31,7 +31,7 @@ export const bikesInitializerSchema = z.object({
   purchase_price: z.number().optional().nullable(),
   starting_distance_km: z.number().optional().default(0),
   starting_moving_time_seconds: z.number().optional().default(0),
-  status: z.enum(["active", "retired"]).optional().default("active"),
+  status: z.enum(['active', 'retired']).optional().default('active'),
   is_default: z.boolean().optional().default(false),
   retired_at: z.coerce.date().optional().nullable(),
   created_at: z.coerce.date().optional(),

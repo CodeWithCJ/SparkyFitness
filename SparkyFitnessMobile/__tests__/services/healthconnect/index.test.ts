@@ -1,6 +1,7 @@
 import {
   initHealthConnect,
   requestHealthPermissions,
+  requestGrantedHealthPermissions,
   ensureHistoryReadPermission,
   getSyncStartDate,
   readHealthRecords,
@@ -29,6 +30,7 @@ import {
   requestPermission,
   getGrantedPermissions,
   readRecords,
+  getChanges,
   aggregateRecord,
   aggregateGroupByDuration,
   aggregateGroupByPeriod,
@@ -89,6 +91,7 @@ const mockInitialize = initialize as jest.Mock;
 const mockRequestPermission = requestPermission as jest.Mock;
 const mockGetGrantedPermissions = getGrantedPermissions as jest.Mock;
 const mockReadRecords = readRecords as jest.Mock;
+const mockGetChanges = getChanges as jest.Mock;
 const mockAggregateRecord = aggregateRecord as jest.Mock;
 const mockAggregateGroupByDuration = aggregateGroupByDuration as jest.Mock;
 const mockAggregateGroupByPeriod = aggregateGroupByPeriod as jest.Mock;
@@ -208,6 +211,27 @@ describe('initHealthConnect', () => {
     const result = await initHealthConnect();
 
     expect(result).toBe(false);
+  });
+});
+
+describe('requestGrantedHealthPermissions', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  test('returns only the requested permissions that came back granted', async () => {
+    mockRequestPermission.mockResolvedValue([
+      { recordType: 'Steps', accessType: 'read' },
+      { recordType: 'Weight', accessType: 'write' },
+    ] as GrantedPermission[]);
+
+    const granted = await requestGrantedHealthPermissions([
+      { recordType: 'Steps', accessType: 'read' },
+      { recordType: 'Steps', accessType: 'read' },
+      { recordType: 'HeartRate', accessType: 'read' },
+    ]);
+
+    expect(granted).toEqual([{ recordType: 'Steps', accessType: 'read' }]);
   });
 });
 
@@ -457,6 +481,43 @@ describe('readHealthRecords', () => {
     );
 
     expect(result).toEqual([]);
+  });
+
+  test('reads Hydration and appends deletions reported by getChanges', async () => {
+    mockReadRecords.mockResolvedValueOnce({
+      records: [
+        {
+          metadata: { id: 'hc-water-1' },
+          volume: { inLiters: 0.5 },
+          startTime: '2024-01-15T10:00:00.000Z',
+        },
+      ],
+    });
+
+    mockGetChanges.mockResolvedValueOnce({
+      upsertionChanges: [],
+      deletionChanges: [{ recordId: 'hc-water-del-1' }],
+      nextChangesToken: 'new-hc-token-789',
+      hasMore: false,
+      changesTokenExpired: false,
+    });
+
+    const result = await readHealthRecordsDetailed(
+      'Hydration',
+      new Date('2024-01-15T00:00:00Z'),
+      new Date('2024-01-15T23:59:59Z')
+    );
+
+    expect(result.error).toBeUndefined();
+    expect(result.records).toHaveLength(2);
+    expect(result.records[0]).toMatchObject({
+      metadata: { id: 'hc-water-1' },
+      volume: { inLiters: 0.5 },
+    });
+    expect(result.records[1]).toEqual({
+      deleted: true,
+      source_id: 'hc-water-del-1',
+    });
   });
 
   test('does not call native readRecords when the requested window is invalid', async () => {
@@ -1576,6 +1637,178 @@ describe('enrichExerciseSessions', () => {
     });
   });
 
+  test.each([
+    'ActiveCaloriesBurned',
+    'TotalCaloriesBurned',
+    'BasalMetabolicRate',
+  ])('rejects an asynchronous %s calorie read failure', async (failedType) => {
+    const failure = new Error('Binder transaction failed');
+    mockAggregateRecord.mockImplementation(
+      ({ recordType }: { recordType: string }) => {
+        if (recordType === failedType) return Promise.reject(failure);
+        if (recordType === 'ActiveCaloriesBurned') {
+          return Promise.resolve({
+            ACTIVE_CALORIES_TOTAL: { inKilocalories: 0 },
+          });
+        }
+        if (recordType === 'TotalCaloriesBurned') {
+          return Promise.resolve({ ENERGY_TOTAL: { inKilocalories: 75 } });
+        }
+        if (recordType === 'BasalMetabolicRate') {
+          return Promise.resolve({
+            BASAL_CALORIES_TOTAL: { inKilocalories: 75 },
+          });
+        }
+        return Promise.resolve({});
+      }
+    );
+
+    await expect(
+      enrichExerciseSessions([makeSession()], createTelemetryRunContext())
+    ).rejects.toBe(failure);
+  });
+
+  test.each([
+    ['ActiveCaloriesBurned', 'API call quota exceeded'],
+    ['TotalCaloriesBurned', 'Health Connect client is not initialized'],
+  ])(
+    'rejects an asynchronous fallback %s failure',
+    async (failedType, message) => {
+      const failure = new Error(message);
+      mockAggregateRecord.mockImplementation(
+        ({
+          recordType,
+          dataOriginFilter,
+        }: {
+          recordType: string;
+          dataOriginFilter?: string[];
+        }) => {
+          if (!dataOriginFilter && recordType === failedType) {
+            return Promise.reject(failure);
+          }
+          if (recordType === 'ActiveCaloriesBurned') {
+            return Promise.resolve({
+              ACTIVE_CALORIES_TOTAL: { inKilocalories: 0 },
+            });
+          }
+          if (recordType === 'TotalCaloriesBurned') {
+            return Promise.resolve({ ENERGY_TOTAL: { inKilocalories: 75 } });
+          }
+          if (recordType === 'BasalMetabolicRate') {
+            return Promise.resolve({
+              BASAL_CALORIES_TOTAL: { inKilocalories: 75 },
+            });
+          }
+          return Promise.resolve({});
+        }
+      );
+
+      await expect(
+        enrichExerciseSessions([makeSession()], createTelemetryRunContext())
+      ).rejects.toBe(failure);
+    }
+  );
+
+  test.each<[string, string, number]>([
+    ['ActiveCaloriesBurned', 'Permission denied', 225],
+    ['TotalCaloriesBurned', 'Record type is not supported', 200],
+    ['BasalMetabolicRate', 'SecurityException: permission denied', 200],
+  ])(
+    'keeps the optional %s fallback when access is unavailable',
+    async (unavailableType, message, expectedCalories) => {
+      mockAggregateRecord.mockImplementation(
+        ({ recordType }: { recordType: string }) => {
+          if (recordType === unavailableType) {
+            return Promise.reject(new Error(message));
+          }
+          if (recordType === 'ActiveCaloriesBurned') {
+            return Promise.resolve({
+              ACTIVE_CALORIES_TOTAL: { inKilocalories: 200 },
+            });
+          }
+          if (recordType === 'TotalCaloriesBurned') {
+            return Promise.resolve({ ENERGY_TOTAL: { inKilocalories: 300 } });
+          }
+          if (recordType === 'BasalMetabolicRate') {
+            return Promise.resolve({
+              BASAL_CALORIES_TOTAL: { inKilocalories: 75 },
+            });
+          }
+          return Promise.resolve({});
+        }
+      );
+
+      const result = await enrichExerciseSessions(
+        [makeSession()],
+        createTelemetryRunContext()
+      );
+      expect(result[0]).toMatchObject({
+        energy: { inKilocalories: expectedCalories },
+      });
+    }
+  );
+
+  test.each([
+    'PERMISSION_ERROR',
+    'AGGREGATION_NOT_SUPPORTED',
+    'SDK_VERSION_ERROR',
+  ])(
+    'keeps active calories when optional basal access fails with code %s',
+    async (code) => {
+      mockAggregateRecord.mockImplementation(
+        ({ recordType }: { recordType: string }) => {
+          if (recordType === 'BasalMetabolicRate') {
+            return Promise.reject(
+              Object.assign(new Error('Native read failed'), { code })
+            );
+          }
+          if (recordType === 'ActiveCaloriesBurned') {
+            return Promise.resolve({
+              ACTIVE_CALORIES_TOTAL: { inKilocalories: 200 },
+            });
+          }
+          if (recordType === 'TotalCaloriesBurned') {
+            return Promise.resolve({ ENERGY_TOTAL: { inKilocalories: 300 } });
+          }
+          return Promise.resolve({});
+        }
+      );
+
+      const result = await enrichExerciseSessions(
+        [makeSession()],
+        createTelemetryRunContext()
+      );
+      expect(result[0]).toMatchObject({ energy: { inKilocalories: 200 } });
+    }
+  );
+
+  test('keeps valid calories when optional distance and step reads fail', async () => {
+    mockAggregateRecord.mockImplementation(
+      ({ recordType }: { recordType: string }) => {
+        if (recordType === 'Distance' || recordType === 'Steps') {
+          return Promise.reject(new Error('Binder transaction failed'));
+        }
+        if (recordType === 'ActiveCaloriesBurned') {
+          return Promise.resolve({
+            ACTIVE_CALORIES_TOTAL: { inKilocalories: 200 },
+          });
+        }
+        if (recordType === 'TotalCaloriesBurned') {
+          return Promise.resolve({ ENERGY_TOTAL: { inKilocalories: 300 } });
+        }
+        return Promise.resolve({
+          BASAL_CALORIES_TOTAL: { inKilocalories: 75 },
+        });
+      }
+    );
+
+    const result = await enrichExerciseSessions(
+      [makeSession()],
+      createTelemetryRunContext()
+    );
+    expect(result[0]).toMatchObject({ energy: { inKilocalories: 225 } });
+  });
+
   test('leaves record untouched when both calorie aggregates return 0', async () => {
     mockAggregateRecord.mockImplementation(
       ({ recordType }: { recordType: string }) => {
@@ -1816,7 +2049,38 @@ describe('enrichExerciseSessions', () => {
     );
   });
 
-  test('keeps the legacy total fallback when basal consumes the total', async () => {
+  test.each([75, 80])(
+    'preserves zero active energy for 75 kcal total and basal %s within the resting-rate cap',
+    async (basal) => {
+      mockAggregateRecord.mockImplementation(
+        ({ recordType }: { recordType: string }) => {
+          if (recordType === 'ActiveCaloriesBurned') {
+            return Promise.resolve({
+              ACTIVE_CALORIES_TOTAL: { inKilocalories: 0 },
+            });
+          }
+          if (recordType === 'TotalCaloriesBurned') {
+            return Promise.resolve({ ENERGY_TOTAL: { inKilocalories: 75 } });
+          }
+          if (recordType === 'BasalMetabolicRate') {
+            return Promise.resolve({
+              BASAL_CALORIES_TOTAL: { inKilocalories: basal },
+            });
+          }
+          return Promise.resolve({});
+        }
+      );
+
+      const result = await enrichExerciseSessions(
+        [makeSession({ exerciseType: 70 })],
+        createTelemetryRunContext()
+      );
+
+      expect(result[0]).toMatchObject({ energy: { inKilocalories: 0 } });
+    }
+  );
+
+  test('keeps the legacy total fallback when basal exceeds the resting-rate cap', async () => {
     mockAggregateRecord.mockImplementation(
       ({ recordType }: { recordType: string }) => {
         if (recordType === 'ActiveCaloriesBurned') {
@@ -3122,6 +3386,183 @@ describe('dead Health Connect client is reconnected, not abandoned (#2191)', () 
     expect(mockInitialize).not.toHaveBeenCalled();
     expect(getClientUnavailableCount()).toBe(0);
   });
+
+  test('reconnects and retries when aggregateGroupByPeriod hits a dead client', async () => {
+    mockReadRecords.mockResolvedValue(offsetlessProbeResult());
+    mockAggregateGroupByPeriod
+      .mockRejectedValueOnce(deadClient())
+      .mockResolvedValueOnce([
+        periodBucket(2024, 1, 15, { COUNT_TOTAL: 5000 }),
+      ]);
+
+    const result = await getAggregatedStepsByDateDetailed(
+      localMidnight(2024, 1, 15),
+      localEndOfDay(2024, 1, 15)
+    );
+
+    expect(mockInitialize).toHaveBeenCalledTimes(1);
+    expect(result.records).toHaveLength(1);
+    expect(result.records[0].value).toBe(5000);
+    expect(result.error).toBeUndefined();
+  });
+
+  test('surfaces aggregateGroupByPeriod error and tracks count when client remains dead after reconnect', async () => {
+    mockReadRecords.mockResolvedValue(offsetlessProbeResult());
+    mockAggregateGroupByPeriod.mockRejectedValue(deadClient());
+
+    const result = await getAggregatedStepsByDateDetailed(
+      localMidnight(2024, 1, 15),
+      localEndOfDay(2024, 1, 15)
+    );
+
+    expect(mockInitialize).toHaveBeenCalledTimes(1);
+    expect(getClientUnavailableCount()).toBe(1);
+    expect(result.records).toHaveLength(0);
+    expect(result.error).toContain('client is not initialized');
+  });
+
+  describe('record-offset aggregation recovery', () => {
+    const start = localMidnight(2024, 1, 15);
+    const end = localEndOfDay(2024, 1, 15);
+    const probeInstant = new Date(2024, 0, 15, 12);
+    const offset = deviceOffsetMinutesAt(probeInstant) + 120;
+    const anchor = midnightAtOffset(2024, 1, 15, offset);
+
+    beforeEach(() => {
+      mockProbeTimeline([{ start: probeInstant, offsetMinutes: offset }]);
+      mockAggregateGroupByDuration.mockReset();
+    });
+
+    test('retries the same segment and preserves the record day and offset', async () => {
+      mockAggregateGroupByDuration
+        .mockRejectedValueOnce(deadClient())
+        .mockResolvedValueOnce([durationBucket(anchor, { COUNT_TOTAL: 5000 })]);
+
+      const result = await getAggregatedStepsByDateDetailed(start, end);
+
+      expect(result).toEqual({
+        records: [
+          {
+            date: '2024-01-15',
+            value: 5000,
+            type: 'step',
+            record_utc_offset_minutes: offset,
+          },
+        ],
+      });
+      expect(mockInitialize).toHaveBeenCalledTimes(1);
+      expect(getClientUnavailableCount()).toBe(1);
+      expect(mockAggregateGroupByDuration).toHaveBeenCalledTimes(2);
+      const expectedQuery = {
+        recordType: 'Steps',
+        timeRangeFilter: {
+          operator: 'between',
+          startTime: new Date(anchor).toISOString(),
+          endTime: localMidnight(2024, 1, 16).toISOString(),
+        },
+        timeRangeSlicer: { duration: 'DAYS', length: 1 },
+      };
+      expect(mockAggregateGroupByDuration).toHaveBeenNthCalledWith(
+        1,
+        expectedQuery
+      );
+      expect(mockAggregateGroupByDuration).toHaveBeenNthCalledWith(
+        2,
+        expectedQuery
+      );
+      expect(mockAggregateGroupByPeriod).not.toHaveBeenCalled();
+    });
+
+    test('returns the retry error without further attempts', async () => {
+      mockAggregateGroupByDuration
+        .mockRejectedValueOnce(deadClient())
+        .mockRejectedValueOnce(new Error('permission revoked'));
+
+      const result = await getAggregatedStepsByDateDetailed(start, end);
+
+      expect(result).toEqual({ records: [], error: 'permission revoked' });
+      expect(mockInitialize).toHaveBeenCalledTimes(1);
+      expect(mockAggregateGroupByDuration).toHaveBeenCalledTimes(2);
+    });
+
+    test('preserves the original error when reconnection fails', async () => {
+      mockInitialize.mockResolvedValue(false);
+      mockAggregateGroupByDuration.mockRejectedValue(deadClient());
+
+      const result = await getAggregatedStepsByDateDetailed(start, end);
+
+      expect(result).toEqual({
+        records: [],
+        error: 'Health Connect client is not initialized',
+      });
+      expect(mockInitialize).toHaveBeenCalledTimes(1);
+      expect(mockAggregateGroupByDuration).toHaveBeenCalledTimes(1);
+    });
+
+    test('does not reconnect for an unrelated aggregation error', async () => {
+      mockAggregateGroupByDuration.mockRejectedValue(
+        new Error('quota exceeded')
+      );
+
+      const result = await getAggregatedStepsByDateDetailed(start, end);
+
+      expect(result).toEqual({ records: [], error: 'quota exceeded' });
+      expect(mockInitialize).not.toHaveBeenCalled();
+      expect(getClientUnavailableCount()).toBe(0);
+      expect(mockAggregateGroupByDuration).toHaveBeenCalledTimes(1);
+    });
+
+    test('shares the reconnect budget with device-zone aggregation', async () => {
+      mockReadRecords.mockResolvedValue(offsetlessProbeResult());
+      mockAggregateGroupByPeriod
+        .mockRejectedValueOnce(deadClient())
+        .mockResolvedValueOnce([]);
+      await getAggregatedStepsByDateDetailed(start, end);
+      mockProbeTimeline([{ start: probeInstant, offsetMinutes: offset }]);
+      mockAggregateGroupByDuration.mockRejectedValue(deadClient());
+
+      const result = await getAggregatedStepsByDateDetailed(start, end);
+
+      expect(result.error).toBe('Health Connect client is not initialized');
+      expect(mockInitialize).toHaveBeenCalledTimes(1);
+      expect(getClientUnavailableCount()).toBe(2);
+      expect(mockAggregateGroupByDuration).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  test('concurrent aggregate reads share the in-flight reconnect attempt', async () => {
+    mockReadRecords.mockResolvedValue(offsetlessProbeResult());
+    let resolveInit!: (val: boolean) => void;
+    const initPromise = new Promise<boolean>((resolve) => {
+      resolveInit = resolve;
+    });
+    mockInitialize.mockImplementation(() => initPromise);
+    mockAggregateGroupByPeriod
+      .mockRejectedValueOnce(deadClient())
+      .mockRejectedValueOnce(deadClient())
+      .mockResolvedValueOnce([periodBucket(2024, 1, 15, { COUNT_TOTAL: 5000 })])
+      .mockResolvedValueOnce([
+        periodBucket(2024, 1, 16, { COUNT_TOTAL: 7000 }),
+      ]);
+
+    const stepsPromise = getAggregatedStepsByDateDetailed(
+      localMidnight(2024, 1, 15),
+      localEndOfDay(2024, 1, 15)
+    );
+    const stepsPromise2 = getAggregatedStepsByDateDetailed(
+      localMidnight(2024, 1, 16),
+      localEndOfDay(2024, 1, 16)
+    );
+
+    await new Promise((r) => setTimeout(r, 10));
+    resolveInit(true);
+
+    const [steps1, steps2] = await Promise.all([stepsPromise, stepsPromise2]);
+
+    expect(mockInitialize).toHaveBeenCalledTimes(1);
+    expect(steps1.records[0].value).toBe(5000);
+    expect(steps2.records[0].value).toBe(7000);
+  });
 });
 
 describe('telemetry cache commits only after a successful upload (PR #2218 review)', () => {
@@ -3174,5 +3615,197 @@ describe('telemetry cache commits only after a successful upload (PR #2218 revie
     await enrichExerciseSessions(sessions, createTelemetryRunContext());
 
     expect(mockReadRecords).not.toHaveBeenCalled();
+  });
+});
+
+describe('daily totals leave out exercise write-back records (#1750)', () => {
+  const {
+    setOwnPackageName,
+  } = require('../../../src/services/healthconnect/dataTransformation');
+  const {
+    saveHealthPreference,
+  } = require('../../../src/services/healthconnect/preferences');
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    await AsyncStorage.clear();
+    mockReadRecords.mockResolvedValue(offsetlessProbeResult());
+    setOwnPackageName('com.sparky.app');
+  });
+
+  afterEach(() => {
+    setOwnPackageName(null);
+  });
+
+  // Answers per record type and filter, since the active-calorie read also
+  // asks for other calorie types.
+  const answer = (withOwn: number, withoutOwn: number, origins: string[]) =>
+    mockAggregateGroupByPeriod.mockImplementation(
+      async (request: { recordType: string; dataOriginFilter?: string[] }) => {
+        if (request.recordType !== 'ActiveCaloriesBurned') return [];
+        return request.dataOriginFilter
+          ? [
+              periodBucket(2024, 1, 15, {
+                ACTIVE_CALORIES_TOTAL: { inKilocalories: withoutOwn },
+                dataOrigins: request.dataOriginFilter,
+              }),
+            ]
+          : [
+              periodBucket(2024, 1, 15, {
+                ACTIVE_CALORIES_TOTAL: { inKilocalories: withOwn },
+                dataOrigins: origins,
+              }),
+            ];
+      }
+    );
+
+  const activeCalls = () =>
+    mockAggregateGroupByPeriod.mock.calls
+      .map(([request]) => request)
+      .filter(
+        (request: { recordType: string }) =>
+          request.recordType === 'ActiveCaloriesBurned'
+      );
+
+  test('re-aggregates without this app once it has written a workout', async () => {
+    await saveHealthPreference('writebackExerciseFilterOwn', true);
+    answer(700, 500, ['com.sparky.app', 'com.watch.app']);
+
+    const result = await getAggregatedActiveCaloriesByDate(
+      localMidnight(2024, 1, 15),
+      localEndOfDay(2024, 1, 15)
+    );
+
+    expect(result[0].value).toBe(500);
+    expect(activeCalls()[1]).toMatchObject({
+      dataOriginFilter: ['com.watch.app'],
+    });
+  });
+
+  test('leaves the query alone until something was written', async () => {
+    answer(700, 500, ['com.sparky.app', 'com.watch.app']);
+
+    const result = await getAggregatedActiveCaloriesByDate(
+      localMidnight(2024, 1, 15),
+      localEndOfDay(2024, 1, 15)
+    );
+
+    expect(result[0].value).toBe(700);
+    expect(activeCalls()).toHaveLength(1);
+  });
+
+  test('reads nothing when this app was the only contributor', async () => {
+    await saveHealthPreference('writebackExerciseFilterOwn', true);
+    answer(300, 0, ['com.sparky.app']);
+
+    const result = await getAggregatedActiveCaloriesByDate(
+      localMidnight(2024, 1, 15),
+      localEndOfDay(2024, 1, 15)
+    );
+
+    expect(result).toEqual([]);
+  });
+
+  test('finds an app hidden behind this app by priority deduplication', async () => {
+    await saveHealthPreference('writebackExerciseFilterOwn', true);
+    answer(300, 200, ['com.sparky.app']);
+    const ownStart = '2024-01-15T08:00:00.000Z';
+    mockReadRecords.mockImplementation(
+      async (
+        _recordType: string,
+        options: {
+          dataOriginFilter?: string[];
+          timeRangeFilter?: { startTime?: string };
+        }
+      ) => {
+        if (options.dataOriginFilter?.includes('com.sparky.app')) {
+          return {
+            records: [
+              {
+                startTime: ownStart,
+                endTime: '2024-01-15T08:30:00.000Z',
+                metadata: { dataOrigin: 'com.sparky.app' },
+              },
+            ],
+          };
+        }
+        if (options.timeRangeFilter?.startTime === ownStart) {
+          return {
+            records: [
+              { metadata: { dataOrigin: 'com.sparky.app' } },
+              { metadata: { dataOrigin: 'com.watch.app' } },
+            ],
+          };
+        }
+        return offsetlessProbeResult();
+      }
+    );
+
+    const result = await getAggregatedActiveCaloriesByDate(
+      localMidnight(2024, 1, 15),
+      localEndOfDay(2024, 1, 15)
+    );
+
+    expect(result[0].value).toBe(200);
+    expect(activeCalls()[1]).toMatchObject({
+      dataOriginFilter: ['com.watch.app'],
+    });
+  });
+
+  test('fails the day when origin discovery cannot be read', async () => {
+    await saveHealthPreference('writebackExerciseFilterOwn', true);
+    answer(300, 200, ['com.sparky.app']);
+    mockReadRecords.mockImplementation(
+      async (_recordType: string, options: { dataOriginFilter?: string[] }) => {
+        if (options.dataOriginFilter?.includes('com.sparky.app')) {
+          throw new Error('quota');
+        }
+        return offsetlessProbeResult();
+      }
+    );
+
+    const result = await getAggregatedActiveCaloriesByDateDetailed(
+      localMidnight(2024, 1, 15),
+      localEndOfDay(2024, 1, 15)
+    );
+
+    expect(result.error).toContain('quota');
+    expect(result.records).toEqual([]);
+  });
+
+  test('fails the day when origin discovery runs past its page limit', async () => {
+    await saveHealthPreference('writebackExerciseFilterOwn', true);
+    answer(300, 200, ['com.sparky.app']);
+    mockReadRecords.mockImplementation(
+      async (_recordType: string, options: { dataOriginFilter?: string[] }) => {
+        if (options.dataOriginFilter?.includes('com.sparky.app')) {
+          return { records: [], pageToken: 'more' };
+        }
+        return offsetlessProbeResult();
+      }
+    );
+
+    const result = await getAggregatedActiveCaloriesByDateDetailed(
+      localMidnight(2024, 1, 15),
+      localEndOfDay(2024, 1, 15)
+    );
+
+    expect(result.error).toContain('origin discovery exceeded');
+  });
+
+  test('drops written sessions before enrichment', async () => {
+    const result = await enrichExerciseSessions(
+      [
+        {
+          startTime: '2024-01-15T08:00:00Z',
+          endTime: '2024-01-15T08:30:00Z',
+          metadata: {
+            clientRecordId: 'sparky-exercise-individual-e1-session-1',
+          },
+        },
+      ],
+      createTelemetryRunContext()
+    );
+    expect(result).toEqual([]);
   });
 });

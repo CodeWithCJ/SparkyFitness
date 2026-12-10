@@ -22,6 +22,7 @@ import {
 import { UuidParamSchema } from '../../schemas/measurementSchemas.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
 import { canAccessUserData } from '../../utils/permissionUtils.js';
+import { stripNutritionWritesWithoutDiaryAccess } from '../../utils/supplementNutritionAccess.js';
 import { getClient } from '../../db/poolManager.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import medicationRepository from '../../models/medicationRepository.js';
@@ -30,6 +31,7 @@ import injectionRepository from '../../models/injectionRepository.js';
 import titrationRepository from '../../models/titrationRepository.js';
 import glp1Service from '../../services/glp1Service.js';
 import medicationEntryRepository from '../../models/medicationEntryRepository.js';
+import { MedicationEntryReferenceError } from '../../utils/medicationEntryErrors.js';
 import medicationDisplayPreferenceRepository from '../../models/medicationDisplayPreferenceRepository.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import {
@@ -83,31 +85,21 @@ const stripNutrientFieldsWithoutDiaryAccess = ({
   keepSupplementFlag: boolean;
 }): RequestHandler => {
   return async (req, res, next) => {
-    // dose_amount belongs in this set: the entry snapshot multiplies the nutrient
-    // payload by it, so changing a supplement's dose changes future nutrition just
-    // as editing the payload does.
-    const touchesNutrition =
-      req.body?.nutrients !== undefined ||
-      req.body?.is_supplement !== undefined ||
-      req.body?.dose_amount !== undefined;
-    if (!touchesNutrition) return next();
-
     const authUserId =
       req.originalUserId || req.authenticatedUserId || req.userId;
     try {
-      const allowed = await canAccessUserData(req.userId, 'diary', authUserId);
-      if (!allowed) {
-        // On update the body alone does not say whether the target is a supplement,
-        // so resolve it: a bare dose_amount patch carries no is_supplement flag.
-        const targetIsSupplement =
-          req.body?.is_supplement === true ||
-          (await resolveIsSupplement(req.userId, {
+      await stripNutritionWritesWithoutDiaryAccess(req.body ?? {}, {
+        accountId: req.userId,
+        actorId: authUserId,
+        keepSupplementFlag,
+        // On update the body alone does not say whether the target is a
+        // supplement, so resolve it: a bare dose_amount patch carries no
+        // is_supplement flag.
+        targetIsSupplement: () =>
+          resolveIsSupplement(req.userId, {
             medicationId: asUuid(oneParam(req.params.id)),
-          }));
-        delete req.body.nutrients;
-        if (!keepSupplementFlag) delete req.body.is_supplement;
-        if (targetIsSupplement) delete req.body.dose_amount;
-      }
+          }),
+      });
       return next();
     } catch (error) {
       return next(error);
@@ -651,6 +643,19 @@ const listEntries: RequestHandler = async (req, res, next) => {
   }
 };
 
+// An entry that names a medication or schedule the caller does not own is a
+// client error, not a server one: 404 for the medication, 400 for the schedule.
+const respondEntryReferenceError = (
+  res: Parameters<RequestHandler>[1],
+  error: unknown
+): boolean => {
+  if (!(error instanceof MedicationEntryReferenceError)) return false;
+  res
+    .status(error.reason === 'medication_not_found' ? 404 : 400)
+    .json({ error: error.message });
+  return true;
+};
+
 const createEntry: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateMedicationEntryBodySchema.safeParse(req.body);
@@ -669,6 +674,7 @@ const createEntry: RequestHandler = async (req, res, next) => {
     );
     res.status(201).json(entry);
   } catch (error) {
+    if (respondEntryReferenceError(res, error)) return;
     next(error);
   }
 };
@@ -690,6 +696,7 @@ const updateEntry: RequestHandler = async (req, res, next) => {
     }
     res.json(entry);
   } catch (error) {
+    if (respondEntryReferenceError(res, error)) return;
     next(error);
   }
 };

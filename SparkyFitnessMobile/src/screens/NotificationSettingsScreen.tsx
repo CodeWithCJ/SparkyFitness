@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
 import SettingsRow, { SettingsRowGroup } from '../components/SettingsRow';
+import FeaturesOffNotice from '../components/FeaturesOffNotice';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import NotificationPermissionBanner, {
   type NotificationPermissionBannerHandle,
@@ -19,25 +20,36 @@ import {
   setRestTimerNotificationsEnabled,
 } from '../services/notifications';
 import {
+  MEDICATION_REMINDER_SNOOZE_OPTIONS,
   WATER_REMINDER_INTERVAL_OPTIONS,
   useAppPreferencesStore,
+  type MedicationReminderSnoozeMinutes,
   type WaterReminderIntervalHours,
 } from '../stores/appPreferencesStore';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { usePreferences } from '../hooks/usePreferences';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import { useServerConnection } from '../hooks/useServerConnection';
+import { markCheckinReminderOfferShown } from '../services/checkinReminderOffer';
+import {
+  MAX_CHECKIN_REMINDERS,
+  MAX_ORAL_CARE_REMINDERS,
+} from '../utils/checkinReminderTimes';
 import { formatTimeLabel } from '../utils/entryTimeDisplay';
+import { useReminderTimeRows } from '../components/ReminderTimeRows';
 import { isValidReminderWindow } from '../utils/hydrationReminder';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type IntervalKey = `${WaterReminderIntervalHours}`;
+type SnoozeMinutesKey = `${MedicationReminderSnoozeMinutes}`;
 
 type NotificationSettingsScreenProps =
   RootStackScreenProps<'NotificationSettings'>;
 
-const NotificationSettingsScreen: React.FC<
-  NotificationSettingsScreenProps
-> = () => {
+const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
+  navigation,
+}) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
@@ -77,6 +89,12 @@ const NotificationSettingsScreen: React.FC<
   const setMedicationReminderConsolidate = useAppPreferencesStore(
     (s) => s.setMedicationReminderConsolidate
   );
+  const medicationReminderSnoozeMinutes = useAppPreferencesStore(
+    (s) => s.medicationReminderSnoozeMinutes
+  );
+  const setMedicationReminderSnoozeMinutes = useAppPreferencesStore(
+    (s) => s.setMedicationReminderSnoozeMinutes
+  );
   const waterReminderEnabled = useAppPreferencesStore(
     (s) => s.waterReminderEnabled
   );
@@ -98,6 +116,18 @@ const NotificationSettingsScreen: React.FC<
   const setWaterReminderWindow = useAppPreferencesStore(
     (s) => s.setWaterReminderWindow
   );
+  const checkinRemindersEnabled = useAppPreferencesStore(
+    (s) => s.checkinRemindersEnabled
+  );
+  const setCheckinRemindersEnabled = useAppPreferencesStore(
+    (s) => s.setCheckinRemindersEnabled
+  );
+  const checkinReminderTimes = useAppPreferencesStore(
+    (s) => s.checkinReminderTimes
+  );
+  const setCheckinReminderTimes = useAppPreferencesStore(
+    (s) => s.setCheckinReminderTimes
+  );
   const { preferences } = usePreferences();
   const startTimeSheetRef = useRef<TimeSheetRef>(null);
   const endTimeSheetRef = useRef<TimeSheetRef>(null);
@@ -109,9 +139,12 @@ const NotificationSettingsScreen: React.FC<
       await setNotificationsEnabled(false);
       return;
     }
-    await setNotificationsEnabled(true);
-    await requestNotificationPermission();
+    // Ask first: switching on without permission would let reminders be
+    // rescheduled (and cancelled) before the grant arrives, and a denial
+    // would leave the toggle showing on. The banner explains a denial.
+    const status = await requestNotificationPermission();
     bannerRef.current?.refresh();
+    if (status === 'granted') await setNotificationsEnabled(true);
   }, []);
 
   const handleMedicationRemindersToggle = useCallback(
@@ -149,6 +182,144 @@ const NotificationSettingsScreen: React.FC<
     },
     [setWaterReminderEnabled]
   );
+
+  const handleCheckinRemindersToggle = useCallback(
+    async (value: boolean) => {
+      // Whoever uses this toggle has made their choice; skip the one-time offer.
+      void markCheckinReminderOfferShown();
+      if (!value) {
+        setCheckinRemindersEnabled(false);
+        return;
+      }
+      const status = await requestNotificationPermission();
+      bannerRef.current?.refresh();
+      // Same rule as the other reminders: never show "on" while the OS would
+      // silently drop every reminder.
+      if (status === 'granted') setCheckinRemindersEnabled(true);
+    },
+    [setCheckinRemindersEnabled]
+  );
+
+  const immunizationRemindersEnabled = useAppPreferencesStore(
+    (s) => s.immunizationRemindersEnabled
+  );
+  const setImmunizationRemindersEnabled = useAppPreferencesStore(
+    (s) => s.setImmunizationRemindersEnabled
+  );
+  const handleImmunizationRemindersToggle = useCallback(
+    async (value: boolean) => {
+      if (!value) {
+        setImmunizationRemindersEnabled(false);
+        return;
+      }
+      const status = await requestNotificationPermission();
+      bannerRef.current?.refresh();
+      if (status === 'granted') setImmunizationRemindersEnabled(true);
+    },
+    [setImmunizationRemindersEnabled]
+  );
+
+  const oralCareRemindersEnabled = useAppPreferencesStore(
+    (s) => s.oralCareRemindersEnabled
+  );
+  const setOralCareRemindersEnabled = useAppPreferencesStore(
+    (s) => s.setOralCareRemindersEnabled
+  );
+  const oralCareReminderTimes = useAppPreferencesStore(
+    (s) => s.oralCareReminderTimes
+  );
+  const setOralCareReminderTimes = useAppPreferencesStore(
+    (s) => s.setOralCareReminderTimes
+  );
+
+  const handleOralCareRemindersToggle = useCallback(
+    async (value: boolean) => {
+      if (!value) {
+        setOralCareRemindersEnabled(false);
+        return;
+      }
+      const status = await requestNotificationPermission();
+      bannerRef.current?.refresh();
+      if (status === 'granted') setOralCareRemindersEnabled(true);
+    },
+    [setOralCareRemindersEnabled]
+  );
+
+  const challengeWeekNotificationsEnabled = useAppPreferencesStore(
+    (s) => s.challengeWeekNotificationsEnabled
+  );
+  const setChallengeWeekNotificationsEnabled = useAppPreferencesStore(
+    (s) => s.setChallengeWeekNotificationsEnabled
+  );
+
+  const handleChallengeWeekToggle = useCallback(
+    async (value: boolean) => {
+      if (!value) {
+        setChallengeWeekNotificationsEnabled(false);
+        return;
+      }
+      const status = await requestNotificationPermission();
+      bannerRef.current?.refresh();
+      if (status === 'granted') setChallengeWeekNotificationsEnabled(true);
+    },
+    [setChallengeWeekNotificationsEnabled]
+  );
+
+  const oralCareReminderRows = useReminderTimeRows({
+    times: oralCareReminderTimes,
+    onChangeTimes: setOralCareReminderTimes,
+    maxTimes: MAX_ORAL_CARE_REMINDERS,
+    timeFormat: preferences?.time_format,
+    labels: {
+      reminder: (number) =>
+        t('notificationSettings.oralCareReminderTime', {
+          defaultValue: 'Reminder {{number}}',
+          number,
+        }),
+      reminderA11y: (number, time) =>
+        t('notificationSettings.oralCareReminderTimeAccessibility', {
+          defaultValue: 'Brushing reminder {{number}}, {{time}}',
+          number,
+          time,
+        }),
+      remove: (number) =>
+        t('notificationSettings.oralCareRemoveReminder', {
+          defaultValue: 'Remove brushing reminder {{number}}',
+          number,
+        }),
+      add: t('notificationSettings.oralCareAddReminder', {
+        defaultValue: 'Add reminder',
+      }),
+    },
+  });
+
+  const checkinReminderRows = useReminderTimeRows({
+    times: checkinReminderTimes,
+    onChangeTimes: setCheckinReminderTimes,
+    maxTimes: MAX_CHECKIN_REMINDERS,
+    timeFormat: preferences?.time_format,
+    labels: {
+      reminder: (number) =>
+        t('notificationSettings.moodCheckinReminderTime', {
+          defaultValue: 'Reminder {{number}}',
+          number,
+        }),
+      reminderA11y: (number, time) =>
+        t('notificationSettings.moodCheckinReminderTimeAccessibility', {
+          defaultValue: 'Reminder {{number}}, {{time}}',
+          number,
+          time,
+        }),
+      remove: (number) =>
+        t('notificationSettings.moodCheckinRemoveReminder', {
+          defaultValue: 'Remove reminder {{number}}',
+          number,
+        }),
+      add: t('notificationSettings.moodCheckinAddReminder', {
+        defaultValue: 'Add reminder',
+      }),
+    },
+  });
 
   const intervalSegments = useMemo(
     () =>
@@ -207,16 +378,51 @@ const NotificationSettingsScreen: React.FC<
     formatTimeLabel(waterReminderWindowEnd, preferences?.time_format) ??
     waterReminderWindowEnd;
 
+  const snoozeSegments = useMemo(
+    () =>
+      MEDICATION_REMINDER_SNOOZE_OPTIONS.map((minutes) => ({
+        key: String(minutes) as SnoozeMinutesKey,
+        label: t('notificationSettings.snoozeMinutesOption', {
+          defaultValue: '{{minutes}}m',
+          minutes,
+        }),
+      })),
+    [t]
+  );
+
   const header = useScreenHeader({
     title: t('notificationSettings.title', { defaultValue: 'Notifications' }),
     left: { kind: 'back' },
   });
 
+  // While Fasting, Medications or Oral care is off in Settings → Features its
+  // alert or reminder settings are left out (and kept as they are). One "Some
+  // features are turned off" line says so, at the first place something was
+  // left out: after the Alerts group for its Fasting Goals row, else in place
+  // of the Medications group, else of the Oral care group.
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  const fastingOn = isFeatureOn('fasting');
+  const medicationsOn = isFeatureOn('medications');
+  const oralCareOn = isFeatureOn('oralCare');
+  const { isConnected } = useServerConnection();
+  const featuresOffNoticeAt = !fastingOn
+    ? 'fasting'
+    : !medicationsOn
+      ? 'medications'
+      : !oralCareOn
+        ? 'oralCare'
+        : null;
+  const featuresOffNotice = (
+    <FeaturesOffNotice
+      className="mb-4"
+      onManage={
+        isConnected ? () => navigation.navigate('FeatureSettings') : undefined
+      }
+    />
+  );
+
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         contentContainerStyle={{
@@ -273,28 +479,38 @@ const NotificationSettingsScreen: React.FC<
                 />
               }
             />
-            <SettingsRow
-              title={t('notificationSettings.fastingGoals', {
-                defaultValue: 'Fasting Goals',
-              })}
-              subtitle={t('notificationSettings.fastingGoalsSubtitle', {
-                defaultValue: 'Alert when you reach your fasting goal.',
-              })}
-              subtitleNumberOfLines={0}
-              rightAccessory={
-                <Switch
-                  accessibilityLabel={t('notificationSettings.fastingGoals', {
-                    defaultValue: 'Fasting Goals',
-                  })}
-                  value={fastingGoalNotificationsEnabled}
-                  onValueChange={setFastingGoalNotificationsEnabled}
-                />
-              }
-            />
+            {fastingOn && (
+              <SettingsRow
+                title={t('notificationSettings.fastingGoals', {
+                  defaultValue: 'Fasting Goals',
+                })}
+                subtitle={t('notificationSettings.fastingGoalsSubtitle', {
+                  defaultValue: 'Alert when you reach your fasting goal.',
+                })}
+                subtitleNumberOfLines={0}
+                rightAccessory={
+                  <Switch
+                    accessibilityLabel={t('notificationSettings.fastingGoals', {
+                      defaultValue: 'Fasting Goals',
+                    })}
+                    value={fastingGoalNotificationsEnabled}
+                    onValueChange={setFastingGoalNotificationsEnabled}
+                  />
+                }
+              />
+            )}
           </SettingsRowGroup>
         )}
 
-        {notificationsEnabled && (
+        {notificationsEnabled &&
+          featuresOffNoticeAt === 'fasting' &&
+          featuresOffNotice}
+
+        {notificationsEnabled &&
+          featuresOffNoticeAt === 'medications' &&
+          featuresOffNotice}
+
+        {notificationsEnabled && medicationsOn && (
           <SettingsRowGroup
             title={t('notificationSettings.medications', {
               defaultValue: 'Medications',
@@ -391,6 +607,30 @@ const NotificationSettingsScreen: React.FC<
                 }
               />
             )}
+            {medicationRemindersEnabled && (
+              <SettingsRow
+                title={t('notificationSettings.medicationSnoozeInterval', {
+                  defaultValue: 'Remind In',
+                })}
+                subtitle={
+                  <View className="mt-2">
+                    <SegmentedControl
+                      segments={snoozeSegments}
+                      activeKey={
+                        String(
+                          medicationReminderSnoozeMinutes
+                        ) as SnoozeMinutesKey
+                      }
+                      onSelect={(key) =>
+                        setMedicationReminderSnoozeMinutes(
+                          Number(key) as MedicationReminderSnoozeMinutes
+                        )
+                      }
+                    />
+                  </View>
+                }
+              />
+            )}
           </SettingsRowGroup>
         )}
 
@@ -473,8 +713,132 @@ const NotificationSettingsScreen: React.FC<
             )}
           </SettingsRowGroup>
         )}
+
+        {notificationsEnabled && (
+          <SettingsRowGroup
+            title={t('notificationSettings.moodCheckins', {
+              defaultValue: 'Mood check-ins',
+            })}
+          >
+            <SettingsRow
+              title={t('notificationSettings.moodCheckinReminders', {
+                defaultValue: 'Check-in reminders',
+              })}
+              subtitle={t('notificationSettings.moodCheckinRemindersSubtitle', {
+                defaultValue: 'A daily nudge to log how you feel',
+              })}
+              subtitleNumberOfLines={0}
+              rightAccessory={
+                <Switch
+                  accessibilityLabel={t(
+                    'notificationSettings.moodCheckinReminders',
+                    { defaultValue: 'Check-in reminders' }
+                  )}
+                  value={checkinRemindersEnabled}
+                  onValueChange={handleCheckinRemindersToggle}
+                />
+              }
+            />
+            {checkinRemindersEnabled && checkinReminderRows.rows}
+          </SettingsRowGroup>
+        )}
+
+        {notificationsEnabled &&
+          featuresOffNoticeAt === 'oralCare' &&
+          featuresOffNotice}
+
+        {notificationsEnabled && oralCareOn && (
+          <SettingsRowGroup
+            title={t('notificationSettings.oralCare', {
+              defaultValue: 'Oral care',
+            })}
+          >
+            <SettingsRow
+              title={t('notificationSettings.oralCareReminders', {
+                defaultValue: 'Brushing reminders',
+              })}
+              subtitle={t('notificationSettings.oralCareRemindersSubtitle', {
+                defaultValue: 'A daily nudge to brush your teeth',
+              })}
+              subtitleNumberOfLines={0}
+              rightAccessory={
+                <Switch
+                  accessibilityLabel={t(
+                    'notificationSettings.oralCareReminders',
+                    { defaultValue: 'Brushing reminders' }
+                  )}
+                  value={oralCareRemindersEnabled}
+                  onValueChange={handleOralCareRemindersToggle}
+                />
+              }
+            />
+            {oralCareRemindersEnabled && oralCareReminderRows.rows}
+          </SettingsRowGroup>
+        )}
+
+        {notificationsEnabled && isFeatureOn('immunizations') && (
+          <SettingsRowGroup
+            title={t('notificationSettings.immunizations', {
+              defaultValue: 'Vaccines',
+            })}
+          >
+            <SettingsRow
+              title={t('notificationSettings.immunizationReminders', {
+                defaultValue: 'Vaccine reminders',
+              })}
+              subtitle={t(
+                'notificationSettings.immunizationRemindersSubtitle',
+                {
+                  defaultValue:
+                    'A reminder a week before a vaccine is due, and on the day',
+                }
+              )}
+              subtitleNumberOfLines={0}
+              rightAccessory={
+                <Switch
+                  accessibilityLabel={t(
+                    'notificationSettings.immunizationReminders',
+                    { defaultValue: 'Vaccine reminders' }
+                  )}
+                  value={immunizationRemindersEnabled}
+                  onValueChange={handleImmunizationRemindersToggle}
+                />
+              }
+            />
+          </SettingsRowGroup>
+        )}
+
+        {notificationsEnabled && (
+          <SettingsRowGroup
+            title={t('notificationSettings.challenges', {
+              defaultValue: 'Challenges',
+            })}
+          >
+            <SettingsRow
+              title={t('notificationSettings.challengeWeek', {
+                defaultValue: 'Week leader',
+              })}
+              subtitle={t('notificationSettings.challengeWeekSubtitle', {
+                defaultValue:
+                  'The last evening of each challenge week: who leads each weekly challenge you are in',
+              })}
+              subtitleNumberOfLines={0}
+              rightAccessory={
+                <Switch
+                  accessibilityLabel={t('notificationSettings.challengeWeek', {
+                    defaultValue: 'Week leader',
+                  })}
+                  value={challengeWeekNotificationsEnabled}
+                  onValueChange={handleChallengeWeekToggle}
+                />
+              }
+            />
+          </SettingsRowGroup>
+        )}
       </ScrollView>
 
+      {checkinReminderRows.sheet}
+      {oralCareReminderRows.sheet}
       <TimeSheet
         ref={startTimeSheetRef}
         value={waterReminderWindowStart}

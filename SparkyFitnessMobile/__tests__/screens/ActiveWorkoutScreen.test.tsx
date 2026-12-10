@@ -1,19 +1,31 @@
 import React from 'react';
-import { Alert } from 'react-native';
-import { fireEvent, render, act } from '@testing-library/react-native';
+import { Alert, AppState, Dimensions } from 'react-native';
+import { fireEvent, render, act, within } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useIsFocused } from '@react-navigation/native';
 import ActiveWorkoutScreen from '../../src/screens/ActiveWorkoutScreen';
+import { KeyboardController } from 'react-native-keyboard-controller';
 import { useActiveWorkoutAutosave } from '../../src/hooks/useActiveWorkoutAutosave';
+import { useNavigationActionGuard } from '../../src/hooks/useNavigationActionGuard';
 import {
   __resetActiveWorkoutStoreForTests,
   useActiveWorkoutStore,
 } from '../../src/stores/activeWorkoutStore';
-import { __resetAppPreferencesStoreForTests } from '../../src/stores/appPreferencesStore';
+import { useLiveWorkoutEnergyStore } from '../../src/stores/liveHeartRateStore';
+import {
+  __resetAppPreferencesStoreForTests,
+  useAppPreferencesStore,
+} from '../../src/stores/appPreferencesStore';
+import { SET_ACCESSORY_BAR_HEIGHT } from '../../src/components/SetRowChrome';
 import type { ActionSheetItem } from '../../src/components/ActionSheet';
 import type { PresetSessionResponse } from '@workspace/shared';
 import { getActiveServerConfig } from '../../src/services/storage';
+import {
+  getWorkoutReorderSource,
+  setWorkoutReorderSource,
+} from '../../src/services/workoutReorderSource';
+import { getWorkout, updateWorkout } from '../../src/services/api/exerciseApi';
 
 jest.mock('../../src/services/storage', () => ({
   getActiveServerConfig: jest.fn(),
@@ -34,6 +46,20 @@ jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: jest.fn(() => ({ preferences: null })),
 }));
 
+// Warm-ups read the bar weight; the standard set stands in for the server's.
+jest.mock('../../src/hooks/usePlateInventory', () => {
+  const { presetInventory } = jest.requireActual('@workspace/shared');
+  return {
+    usePlateInventory: (unit: 'kg' | 'lbs') => ({
+      inventory: presetInventory(unit),
+      hasSaved: false,
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    }),
+  };
+});
+
 jest.mock('../../src/hooks/useExerciseImageSource', () => ({
   useExerciseImageSource: jest.fn(() => ({
     getImageSource: jest.fn(() => null),
@@ -47,6 +73,18 @@ jest.mock('../../src/hooks/useActiveWorkoutAutosave', () => ({
     flush: jest.fn(async () => true),
   })),
 }));
+
+// #1995 phase 1: the finish flow stamps the lifecycle end with a
+// finished_at-only PUT after the final flush; keep it off the network here.
+jest.mock('../../src/services/api/exerciseApi', () => ({
+  getWorkout: jest.fn(),
+  updateWorkout: jest.fn(async () => null),
+  deleteWorkout: jest.fn(),
+}));
+const mockGetWorkout = getWorkout as jest.MockedFunction<typeof getWorkout>;
+const mockUpdateWorkout = updateWorkout as jest.MockedFunction<
+  typeof updateWorkout
+>;
 
 jest.mock('../../src/hooks/useSelectedExercise', () => ({
   useSelectedExercise: jest.fn(),
@@ -62,13 +100,11 @@ jest.mock('../../src/hooks/useNavigationActionGuard', () => ({
   })),
 }));
 
-// Keep the real useSupersetBorders (the overflow menu's candidate logic
-// depends on it); only the rail's rendering is stubbed out.
-jest.mock('../../src/components/ActiveWorkoutRail', () => {
-  const actual = jest.requireActual('../../src/components/ActiveWorkoutRail');
-  return { __esModule: true, ...actual, default: () => null };
-});
-
+// The stub is not memoized, so it renders with every render of the screen:
+// its count is the screen's render count, and the props it last received show
+// whether the real (memoized) header would have re-rendered.
+let mockHeaderRenders = 0;
+let mockHeaderProps: Record<string, unknown> = {};
 jest.mock('../../src/components/ActiveWorkoutHeader', () => {
   const React = require('react');
   const { View } = require('react-native');
@@ -76,7 +112,11 @@ jest.mock('../../src/components/ActiveWorkoutHeader', () => {
   return {
     __esModule: true,
     buildExerciseProgress: actual.buildExerciseProgress,
-    default: () => <View testID="header" />,
+    default: (props: Record<string, unknown>) => {
+      mockHeaderRenders += 1;
+      mockHeaderProps = props;
+      return <View testID="header" />;
+    },
   };
 });
 
@@ -87,59 +127,221 @@ const mockAccessoryHandles: Record<
   { log: jest.Mock; focusField: jest.Mock; advance: jest.Mock }
 > = {};
 
-// Trigger pressables standing in for each card, driving the screen's wiring.
-jest.mock('../../src/components/ActiveWorkoutExerciseCard', () => {
+// The focus view's own behaviour is covered in its component test; here it
+// only has to show up with the screen's handlers.
+const mockFocusScrollToEnd = jest.fn();
+const mockFocusScrollTo = jest.fn();
+jest.mock('../../src/components/ActiveWorkoutFocusView', () => {
   const React = require('react');
+  const { View, Pressable, Text } = require('react-native');
+  const MockFocusView = ({
+    activeExerciseId,
+    children,
+    session,
+    onRegisterAccessoryHandle,
+    onPressOverflow,
+    onActivateRpe,
+    verifiedSourcePresetId,
+    topSlot,
+    guidedCard,
+    onPressMetricHeader,
+    onPressSetType,
+    onToggleSetDetail,
+    onActivateSet,
+    onCompleteSet,
+    onUncomplete,
+    onDismissKeyboard,
+    showRequest,
+    scrollRef,
+    expandedSetKey,
+    noteEditorEntryId,
+    nowBanner,
+  }: any) => {
+    // The real view owns the scroll view the screen's ref points at.
+    React.useImperativeHandle(scrollRef, () => ({
+      scrollTo: mockFocusScrollTo,
+      scrollToEnd: mockFocusScrollToEnd,
+    }));
+    return (
+      <View
+        testID="focus-view"
+        accessibilityLabel={`active:${String(activeExerciseId)}`}
+      >
+        <Text testID="focus-show">{`show:${showRequest?.seq ?? 0}:${String(showRequest?.id)}`}</Text>
+        <Pressable testID="focus-page-change" onPress={onDismissKeyboard} />
+        <Text testID="focus-state">{`note:${String(noteEditorEntryId)} detail:${String(expandedSetKey)}`}</Text>
+        <Pressable
+          testID="focus-overflow"
+          onPress={() => onPressOverflow('ex-a')}
+        />
+        <Pressable
+          testID="focus-metric"
+          onPress={() =>
+            onPressMetricHeader({ x: 10, y: 10, width: 40, height: 20 }, false)
+          }
+        />
+        <Pressable
+          testID="focus-set-type"
+          onPress={() =>
+            onPressSetType('102', { x: 10, y: 10, width: 40, height: 20 })
+          }
+        />
+        <Pressable
+          testID="focus-detail"
+          onPress={() => onToggleSetDetail('102')}
+        />
+        <Pressable
+          testID="focus-weight-field"
+          onPress={() => onActivateSet('102', 'weight')}
+        />
+        {topSlot}
+        {guidedCard}
+        {/* Stands in for each exercise's page: overflow button and the set cells. */}
+        {session.exercises.map((e: any) => (
+          <View
+            key={e.id}
+            testID={`card-${e.id}`}
+            accessibilityLabel={`sourcePresetId:${String(verifiedSourcePresetId)}`}
+          >
+            <Pressable
+              testID={`card-${e.id}-overflow`}
+              onPress={() => onPressOverflow?.(e.id)}
+            />
+            {e.sets.map((set: any) => {
+              const key = String(set.id);
+              const registerHandle = () => {
+                const handle = {
+                  log: jest.fn(),
+                  focusField: jest.fn(),
+                  advance: jest.fn(),
+                };
+                mockAccessoryHandles[key] = handle;
+                onRegisterAccessoryHandle?.(key, handle);
+              };
+              return (
+                <React.Fragment key={key}>
+                  {(['weight', 'duration', 'distance'] as const).map(
+                    (field) => (
+                      <Pressable
+                        key={field}
+                        testID={`focus-${field}-${key}`}
+                        onPress={() => {
+                          registerHandle();
+                          onActivateSet?.(key, field);
+                        }}
+                      />
+                    )
+                  )}
+                  {/* A superset page editor: reports its inputs (no RPE). */}
+                  <Pressable
+                    testID={`focus-superset-reps-${key}`}
+                    onPress={() => {
+                      registerHandle();
+                      onActivateSet?.(key, 'reps', {
+                        fields: ['weight', 'reps'],
+                      });
+                    }}
+                  />
+                  {(['weight', 'duration'] as const).map((field) => (
+                    <Pressable
+                      key={field}
+                      testID={`focus-hold-${field}-${key}`}
+                      onPress={() => {
+                        registerHandle();
+                        onActivateSet?.(key, field, {
+                          fields: ['weight', 'duration'],
+                        });
+                      }}
+                    />
+                  ))}
+                  <Pressable
+                    testID={`focus-rpe-${key}`}
+                    onPress={() => {
+                      registerHandle();
+                      onActivateRpe?.(key);
+                    }}
+                  />
+                </React.Fragment>
+              );
+            })}
+          </View>
+        ))}
+        {/* Mounts a set's row, as the real view does for the shown exercise. */}
+        {session.exercises.flatMap((e: any) =>
+          e.sets.map((set: any) => (
+            <Pressable
+              key={set.id}
+              testID={`focus-mount-${set.id}`}
+              onPress={() =>
+                onRegisterAccessoryHandle?.(String(set.id), {
+                  log: jest.fn(),
+                  focusField: jest.fn(),
+                  advance: jest.fn(),
+                })
+              }
+            />
+          ))
+        )}
+        <Pressable
+          testID="focus-unmount-102"
+          onPress={() => onRegisterAccessoryHandle?.('102', null)}
+        />
+        <Pressable
+          testID="focus-complete-last"
+          onPress={() => onCompleteSet('301')}
+        />
+        <Pressable
+          testID="focus-uncomplete-102"
+          onPress={() => onUncomplete('102')}
+        />
+        <Pressable
+          testID="focus-complete-102"
+          onPress={() => onCompleteSet('102')}
+        />
+        {nowBanner != null && (
+          <View testID="focus-now-banner">
+            <Text>{`${nowBanner.exerciseName}|${nowBanner.setNumber}/${nowBanner.setCount}|${nowBanner.load}`}</Text>
+          </View>
+        )}
+        {children}
+      </View>
+    );
+  };
+  return { __esModule: true, default: MockFocusView };
+});
+
+jest.mock('../../src/components/ActiveWorkoutIntervalHud', () => {
+  const { View } = require('react-native');
+  return { __esModule: true, default: () => <View testID="interval-hud" /> };
+});
+
+jest.mock('../../src/components/ActiveWorkoutGuidedCard', () => {
   const { View, Pressable } = require('react-native');
   return {
     __esModule: true,
-    default: (props: any) => (
-      <View
-        testID={`card-${props.exercise.id}`}
-        accessibilityLabel={`sourcePresetId:${String(props.sourcePresetId)}`}
-      >
+    default: ({ onCompleteSet }: { onCompleteSet: (id: string) => void }) => (
+      <View testID="guided-card">
         <Pressable
-          testID={`card-${props.exercise.id}-overflow`}
-          onPress={() => props.onPressOverflow?.(props.exercise.id)}
+          testID="guided-card-complete"
+          onPress={() => onCompleteSet('102')}
         />
-        {props.exercise.sets.map((set: any) => {
-          const key = String(set.id);
-          const registerHandle = () => {
-            const handle = {
-              log: jest.fn(),
-              focusField: jest.fn(),
-              advance: jest.fn(),
-            };
-            mockAccessoryHandles[key] = handle;
-            props.onRegisterAccessoryHandle?.(key, handle);
-          };
-          return (
-            <React.Fragment key={key}>
-              <Pressable
-                testID={`focus-rpe-${key}`}
-                onPress={() => {
-                  registerHandle();
-                  props.onActivateRpe?.(key);
-                }}
-              />
-              <Pressable
-                testID={`focus-duration-${key}`}
-                onPress={() => {
-                  registerHandle();
-                  props.onActivateSet?.(key, 'duration');
-                }}
-              />
-              <Pressable
-                testID={`focus-distance-${key}`}
-                onPress={() => {
-                  registerHandle();
-                  props.onActivateSet?.(key, 'distance');
-                }}
-              />
-            </React.Fragment>
-          );
-        })}
       </View>
+    ),
+  };
+});
+
+jest.mock('../../src/components/PlateCalculatorSheet', () => {
+  const { Text } = require('react-native');
+  return {
+    __esModule: true,
+    default: (props: {
+      targetWeight: number | null;
+      onUseWeight?: (weight: number) => void;
+    }) => (
+      <Text
+        testID="plate-sheet"
+        onPress={() => props.onUseWeight?.(85)}
+      >{`plates:${props.targetWeight}`}</Text>
     ),
   };
 });
@@ -158,9 +360,50 @@ jest.mock('../../src/components/RestPeriodSheet', () => {
   };
 });
 
-jest.mock('../../src/components/WorkoutReorderList', () => ({
+// The per-set rest drawer: only its present call is asserted.
+const mockSetRestSheetPresent = jest.fn();
+jest.mock('../../src/components/ExerciseSetRestSheet', () => {
+  const React = require('react');
+  return {
+    __esModule: true,
+    default: React.forwardRef((_props: any, ref: any) => {
+      React.useImperativeHandle(ref, () => ({
+        present: mockSetRestSheetPresent,
+        dismiss: jest.fn(),
+      }));
+      return null;
+    }),
+  };
+});
+
+// The post-set effort sheet and PR card have component tests; here only when
+// the screen shows them and what Save writes.
+const mockEffortSheet: { props: any } = { props: null };
+jest.mock('../../src/components/FocusEffortSheet', () => ({
   __esModule: true,
-  default: () => null,
+  effortStartValue: (metric: string) => (metric === 'rir' ? 2 : 8),
+  default: (props: any) => {
+    mockEffortSheet.props = props;
+    return null;
+  },
+}));
+const mockPrCard: { props: any } = { props: null };
+jest.mock('../../src/components/FocusPrCard', () => ({
+  __esModule: true,
+  default: (props: any) => {
+    mockPrCard.props = props;
+    return null;
+  },
+}));
+
+// The Exercises sheet has its own component test; here only its wiring.
+const mockExercisesSheet: { props: any } = { props: null };
+jest.mock('../../src/components/FocusExercisesSheet', () => ({
+  __esModule: true,
+  default: (props: any) => {
+    mockExercisesSheet.props = props;
+    return null;
+  },
 }));
 
 // Captures the custom-duration sheet's props and present args so tests can
@@ -274,6 +517,7 @@ function makeSession(): PresetSessionResponse {
     description: null,
     notes: null,
     source: 'sparky',
+    revision: 1,
     total_duration_minutes: 60,
     activity_details: [],
     exercises: [
@@ -294,6 +538,7 @@ function makeSession(): PresetSessionResponse {
 // workout cleared elsewhere (e.g. ended on the watch).
 let screenFocused = true;
 beforeEach(() => {
+  useLiveWorkoutEnergyStore.getState().reset();
   screenFocused = true;
 });
 const navigation = {
@@ -301,6 +546,7 @@ const navigation = {
     screenFocused = false;
   }),
   navigate: jest.fn(),
+  push: jest.fn(),
   replace: jest.fn(() => {
     screenFocused = false;
   }),
@@ -343,7 +589,7 @@ function pressSheetItem(key: string) {
 describe('ActiveWorkoutScreen overflow menu wiring', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    // The screen's 1s elapsed tick would otherwise fire outside act().
+    // The rest bar's own countdown would otherwise tick outside act().
     jest.useFakeTimers();
     __resetActiveWorkoutStoreForTests();
     __resetAppPreferencesStoreForTests();
@@ -366,6 +612,8 @@ describe('ActiveWorkoutScreen overflow menu wiring', () => {
     expect(sheetItemKeys()).toEqual([
       'view',
       'notes',
+      'rest',
+      'do-now',
       'superset-with',
       'warmups',
       'replace',
@@ -377,6 +625,50 @@ describe('ActiveWorkoutScreen overflow menu wiring', () => {
     // Menu item must show the full action "Remove exercise", not the short
     // destructive alert button text "Remove".
     expect(remove?.label).toBe('Remove exercise');
+  });
+
+  it('opens a fresh reorder screen on the live session, not a form source left in the stack', () => {
+    // A reorder screen opened from a workout form leaves its list here; the
+    // active workout must not reuse it.
+    setWorkoutReorderSource({ exercises: [], onMove: jest.fn() });
+    renderScreen();
+
+    act(() => (mockHeaderProps.onReorder as () => void)());
+
+    expect(getWorkoutReorderSource()).toBeNull();
+    expect(navigation.push).toHaveBeenCalledWith('WorkoutReorder');
+    expect(navigation.navigate).not.toHaveBeenCalledWith('WorkoutReorder');
+  });
+
+  it('lists the upcoming exercises to do now, and does the picked one first', () => {
+    const { getByTestId } = renderScreen();
+
+    fireEvent.press(getByTestId('card-ex-a-overflow'));
+    pressSheetItem('do-now');
+
+    expect(mockSheet.props?.title).toBe('Swap Bench Press');
+    expect(sheetItemKeys()).toEqual(['ex-b', 'ex-c', 'replace']);
+
+    pressSheetItem('ex-b');
+    const state = useActiveWorkoutStore.getState();
+    expect(state.session!.exercises.map((e) => e.id)).toEqual([
+      'ex-b',
+      'ex-a',
+      'ex-c',
+    ]);
+    expect(
+      state.session!.exercises[0].sets.some(
+        (set) => String(set.id) === state.activeSetId
+      )
+    ).toBe(true);
+  });
+
+  it('offers Do now only on the exercise the cursor is on', () => {
+    const { getByTestId } = renderScreen();
+
+    fireEvent.press(getByTestId('card-ex-b-overflow'));
+
+    expect(sheetItemKeys()).not.toContain('do-now');
   });
 
   it('uses short "Remove" for the destructive alert button, not "Remove exercise"', () => {
@@ -409,7 +701,7 @@ describe('ActiveWorkoutScreen overflow menu wiring', () => {
     expect(sheetItemKeys()).not.toContain('clear');
   });
 
-  it('omits Clear logged sets for a completed cardio effort form', () => {
+  it('offers Clear logged sets and Rest timer for a completed cardio effort form', () => {
     __resetActiveWorkoutStoreForTests();
     const session = makeSession();
     const cardio = makeExercise('ex-d', 'Running', [
@@ -429,7 +721,8 @@ describe('ActiveWorkoutScreen overflow menu wiring', () => {
     fireEvent.press(getByTestId('card-ex-d-overflow'));
 
     expect(mockSheet.props?.title).toBe('Running');
-    expect(sheetItemKeys()).not.toContain('clear');
+    expect(sheetItemKeys()).toContain('clear');
+    expect(sheetItemKeys()).toContain('rest');
   });
 
   it('adds a warm-up ramp from the first working set, and hides the item once one is logged', () => {
@@ -556,12 +849,77 @@ describe('ActiveWorkoutScreen keyboard accessory bar', () => {
     expect(mockAccessoryHandles['101'].advance).toHaveBeenCalledTimes(1);
   });
 
+  it('skips RPE for an editor without it: Next Set on a finished superset row', () => {
+    const { getByTestId, getByText, queryByText } = renderScreen();
+    fireEvent.press(getByTestId('focus-superset-reps-101'));
+    expect(queryByText('Next')).toBeNull();
+    fireEvent.press(getByText('Next Set'));
+    expect(mockAccessoryHandles['101'].advance).toHaveBeenCalledTimes(1);
+  });
+
+  it("walks a reporting editor's own fields: weight to seconds, then Next Set", () => {
+    const { getByTestId, getByText, queryByText } = renderScreen();
+    fireEvent.press(getByTestId('focus-hold-weight-101'));
+    expect(queryByText('Next Set')).toBeNull();
+    fireEvent.press(getByText('Next'));
+    expect(mockAccessoryHandles['101'].focusField).toHaveBeenCalledWith(
+      'duration'
+    );
+    fireEvent.press(getByTestId('focus-hold-duration-101'));
+    expect(queryByText('Next')).toBeNull();
+    expect(getByText('Next Set')).toBeTruthy();
+  });
+
+  it('offers Log, not Next to RPE, on an unlogged superset set', () => {
+    const { getByTestId, getByText, queryByText } = renderScreen();
+    fireEvent.press(getByTestId('focus-superset-reps-102'));
+    expect(queryByText('Next')).toBeNull();
+    fireEvent.press(getByText('Log'));
+    expect(mockAccessoryHandles['102'].log).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps Log (and no Next Set) on an uncompleted set's last field", () => {
     const { getByTestId, getByText, queryByText } = renderScreen();
     fireEvent.press(getByTestId('focus-rpe-102'));
     expect(queryByText('Next Set')).toBeNull();
     fireEvent.press(getByText('Log'));
     expect(mockAccessoryHandles['102'].log).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the plate calculator on a barbell weight field and opens it for that set', () => {
+    __resetActiveWorkoutStoreForTests();
+    const session = makeSession();
+    session.exercises[0].exercise_snapshot.equipment = ['barbell'];
+    useActiveWorkoutStore.getState().startWorkout(session);
+    const { getByTestId, getByText, queryByTestId } = renderScreen();
+
+    fireEvent.press(getByTestId('focus-weight-102'));
+    expect(queryByTestId('plate-sheet')).toBeNull();
+    fireEvent.press(getByText('Calculator'));
+    expect(getByTestId('plate-sheet')).toBeTruthy();
+  });
+
+  it('writes the weight chosen in the plate calculator to its set and closes it', () => {
+    __resetActiveWorkoutStoreForTests();
+    const session = makeSession();
+    session.exercises[0].exercise_snapshot.equipment = ['barbell'];
+    useActiveWorkoutStore.getState().startWorkout(session);
+    const { getByTestId, getByText, queryByTestId } = renderScreen();
+
+    fireEvent.press(getByTestId('focus-weight-102'));
+    fireEvent.press(getByText('Calculator'));
+    fireEvent.press(getByTestId('plate-sheet'));
+    expect(queryByTestId('plate-sheet')).toBeNull();
+    const set = useActiveWorkoutStore
+      .getState()
+      .session?.exercises[0].sets.find((s) => String(s.id) === '102');
+    expect(Number(set?.weight)).toBe(85);
+  });
+
+  it('has no plate calculator for other exercises or other fields', () => {
+    const { getByTestId, queryByText } = renderScreen();
+    fireEvent.press(getByTestId('focus-weight-102'));
+    expect(queryByText('Calculator')).toBeNull();
   });
 
   const startWithCardio = (completed: boolean) => {
@@ -605,6 +963,29 @@ describe('ActiveWorkoutScreen keyboard accessory bar', () => {
     expect(mockAccessoryHandles['401'].log).toHaveBeenCalledTimes(1);
   });
 
+  it('walks a multi-set cardio row from duration to distance to RPE', () => {
+    __resetActiveWorkoutStoreForTests();
+    const session = makeSession();
+    const cardio = makeExercise('ex-d', 'Running', [
+      makeSet(401, { reps: null, weight: null, duration: 600, distance: 1 }),
+      makeSet(402, { reps: null, weight: null, duration: 600, distance: 1 }),
+    ]);
+    cardio.exercise_snapshot.modality = 'duration_distance';
+    session.exercises.push(cardio);
+    useActiveWorkoutStore.getState().startWorkout(session);
+    const { getByTestId, getByText } = renderScreen();
+
+    fireEvent.press(getByTestId('focus-duration-401'));
+    fireEvent.press(getByText('Next'));
+    expect(mockAccessoryHandles['401'].focusField).toHaveBeenCalledWith(
+      'distance'
+    );
+
+    fireEvent.press(getByTestId('focus-distance-401'));
+    fireEvent.press(getByText('Next'));
+    expect(mockAccessoryHandles['401'].focusField).toHaveBeenCalledWith('rpe');
+  });
+
   it('ends a completed cardio bar at Done — no Next Set into a second set', () => {
     startWithCardio(true);
     const { getByTestId, queryByText } = renderScreen();
@@ -615,55 +996,307 @@ describe('ActiveWorkoutScreen keyboard accessory bar', () => {
     expect(queryByText('Next Set')).toBeNull();
     expect(queryByText('Log')).toBeNull();
   });
+
+  it('keeps the bar mounted, parked behind the keyboard, with nothing on it until a set is focused', () => {
+    const { getByTestId } = renderScreen();
+    const hidden = { includeHiddenElements: true };
+    const sticky = () => getByTestId('set-accessory-sticky', hidden);
+
+    expect(sticky().props.offset).toEqual({
+      closed: SET_ACCESSORY_BAR_HEIGHT,
+      opened: 0,
+    });
+    expect(within(sticky()).queryByText('Done', hidden)).toBeNull();
+
+    fireEvent.press(getByTestId('focus-rpe-102'));
+    expect(within(sticky()).queryByText('Done')).toBeTruthy();
+  });
+
+  it('carries the compact rest row while a rest runs; its ±15 s adjust the rest', () => {
+    act(() => {
+      useActiveWorkoutStore.getState().completeSet('102');
+    });
+    expect(useActiveWorkoutStore.getState().rest.state).toBe('resting');
+    const { getByTestId } = renderScreen();
+
+    fireEvent.press(getByTestId('focus-rpe-201'));
+    // The docked bar has the same controls behind the keyboard; these are
+    // the keyboard bar's own.
+    const bar = within(getByTestId('set-accessory-bar'));
+    expect(bar.getByTestId('compact-rest-row')).toBeTruthy();
+
+    const endsAt = useActiveWorkoutStore.getState().rest.endsAt!;
+    fireEvent.press(bar.getByLabelText('Extend rest by 15 seconds'));
+    expect(useActiveWorkoutStore.getState().rest.endsAt).toBe(endsAt + 15_000);
+    fireEvent.press(bar.getByLabelText('Shorten rest by 15 seconds'));
+    expect(useActiveWorkoutStore.getState().rest.endsAt).toBe(endsAt);
+  });
+
+  it('leaves the rest row out of the bar on a short screen, so the set being edited stays in view', () => {
+    const windowSize = jest.spyOn(Dimensions, 'get').mockReturnValue({
+      width: 360,
+      height: 640,
+      scale: 2,
+      fontScale: 1,
+    });
+    try {
+      act(() => {
+        useActiveWorkoutStore.getState().completeSet('102');
+      });
+      expect(useActiveWorkoutStore.getState().rest.state).toBe('resting');
+      const { getByTestId } = renderScreen();
+
+      fireEvent.press(getByTestId('focus-rpe-201'));
+      const bar = within(getByTestId('set-accessory-bar'));
+      expect(bar.queryByTestId('compact-rest-row')).toBeNull();
+      expect(bar.getByText('Done')).toBeTruthy();
+    } finally {
+      windowSize.mockRestore();
+    }
+  });
+
+  it('leaves the rest row out of the bar while no rest runs', () => {
+    const { getByTestId } = renderScreen();
+    fireEvent.press(getByTestId('focus-rpe-102'));
+    expect(
+      within(getByTestId('set-accessory-bar')).queryByTestId('compact-rest-row')
+    ).toBeNull();
+  });
+
+  describe('rest expiry auto-focus', () => {
+    // The RN preset mocks currentState as a function; the screen only acts
+    // on an expiry while the app is in the foreground.
+    let currentStateDescriptor: PropertyDescriptor | undefined;
+
+    beforeEach(() => {
+      currentStateDescriptor = Object.getOwnPropertyDescriptor(
+        AppState,
+        'currentState'
+      );
+      Object.defineProperty(AppState, 'currentState', {
+        get: () => 'active',
+        configurable: true,
+      });
+    });
+
+    afterEach(() => {
+      if (currentStateDescriptor != null) {
+        Object.defineProperty(AppState, 'currentState', currentStateDescriptor);
+      }
+    });
+
+    const expireRest = () =>
+      act(() => {
+        useActiveWorkoutStore.setState({ restExpiredAt: Date.now() });
+      });
+
+    describe('on the focus page', () => {
+      it('leaves focus alone when the on-deck set is not mounted', () => {
+        const { getByTestId } = renderScreen();
+        const bar = () =>
+          within(
+            getByTestId('set-accessory-sticky', {
+              includeHiddenElements: true,
+            })
+          );
+
+        expireRest();
+
+        expect(bar().queryByText('Next')).toBeNull();
+        expect(bar().queryByText('Log')).toBeNull();
+      });
+
+      it('activates the on-deck set when its row is mounted', () => {
+        const { getByTestId } = renderScreen();
+        const bar = () =>
+          within(
+            getByTestId('set-accessory-sticky', {
+              includeHiddenElements: true,
+            })
+          );
+        fireEvent.press(getByTestId('focus-mount-102'));
+
+        expireRest();
+
+        expect(bar().queryByText('Next')).toBeTruthy();
+        expect(bar().queryByText('Log')).toBeTruthy();
+      });
+
+      it('leaves a mounted on-deck set alone when the setting is off (#3581)', () => {
+        useAppPreferencesStore.getState().setFocusNextSetOnRestEnd(false);
+        const { getByTestId } = renderScreen();
+        const bar = () =>
+          within(
+            getByTestId('set-accessory-sticky', {
+              includeHiddenElements: true,
+            })
+          );
+        fireEvent.press(getByTestId('focus-mount-102'));
+
+        expireRest();
+
+        expect(bar().queryByText('Next')).toBeNull();
+        expect(bar().queryByText('Log')).toBeNull();
+      });
+    });
+
+    it('does not move the keyboard off a set the lifter is editing', () => {
+      const { getByTestId, getByText, queryByText } = renderScreen();
+      // RPE is the walk's last field: the bar offers Log only.
+      fireEvent.press(getByTestId('focus-rpe-102'));
+      expect(queryByText('Next')).toBeNull();
+
+      expireRest();
+
+      // Still on RPE: a jump to the weight cell would offer Next.
+      expect(queryByText('Next')).toBeNull();
+      fireEvent.press(getByText('Log'));
+      expect(mockAccessoryHandles['102'].log).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not move the keyboard off a cell tapped in the same tick', () => {
+      const { getByTestId, getByText, queryByText } = renderScreen();
+
+      // The outer act holds the tap's commit and effects back, so the expiry
+      // lands before the screen has rendered the focus.
+      act(() => {
+        fireEvent.press(getByTestId('focus-rpe-102'));
+        useActiveWorkoutStore.setState({ restExpiredAt: Date.now() });
+      });
+
+      expect(queryByText('Next')).toBeNull();
+      fireEvent.press(getByText('Log'));
+      expect(mockAccessoryHandles['102'].log).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
-describe('ActiveWorkoutScreen persistent rest bar', () => {
+describe('ActiveWorkoutScreen render cost', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers();
     __resetActiveWorkoutStoreForTests();
     __resetAppPreferencesStoreForTests();
     useActiveWorkoutStore.getState().startWorkout(makeSession());
+    // The real hooks return stable callbacks; the default stubs mint new
+    // ones per render, which would churn every callback built on them.
+    (useActiveWorkoutAutosave as jest.Mock).mockReturnValue({
+      flush: jest.fn(async () => true),
+    });
+    (useNavigationActionGuard as jest.Mock).mockReturnValue({
+      runNavigationAction: jest.fn((action: () => void) => action()),
+    });
   });
 
   afterEach(() => {
     jest.useRealTimers();
+    (useActiveWorkoutAutosave as jest.Mock).mockImplementation(() => ({
+      flush: jest.fn(async () => true),
+    }));
+    (useNavigationActionGuard as jest.Mock).mockImplementation(() => ({
+      runNavigationAction: jest.fn((action: () => void) => action()),
+    }));
   });
 
-  it('keeps the bar up while no rest is running, showing the on-deck set', () => {
-    const { getByText, getByLabelText } = renderScreen();
+  async function renderSettled() {
+    const utils = renderScreen();
+    await act(async () => {});
+    mockHeaderRenders = 0;
+    return utils;
+  }
 
-    // Set 101 is server-completed, so the cursor starts on Bench Press set 2
-    // with the rest state 'ready' — the bar must still be there.
-    expect(getByText('Bench Press · Set 2')).toBeTruthy();
-    expect(getByLabelText('Complete set')).toBeTruthy();
-  });
+  it('does not re-render the screen while its clocks tick', async () => {
+    await renderSettled();
 
-  it('completes the cursor set from the bar and starts the next rest', () => {
-    const { getByLabelText } = renderScreen();
-
-    fireEvent.press(getByLabelText('Complete set'));
-
-    const store = useActiveWorkoutStore.getState();
-    expect(store.completedSetIds['102']).toBeTruthy();
-    expect(store.activeSetId).toBe('201');
-    expect(store.rest.state).toBe('resting');
-  });
-
-  it('hides the bar once every set is complete', () => {
-    // Completing the final set leaves no next step, so the store lands on
-    // 'ready' with a null cursor rather than starting a last rest.
     act(() => {
-      const store = useActiveWorkoutStore.getState();
-      store.completeSet('102');
-      store.completeSet('201');
-      store.completeSet('301');
+      jest.advanceTimersByTime(5_000);
     });
 
-    const { queryByLabelText } = renderScreen();
+    expect(mockHeaderRenders).toBe(0);
+  });
 
-    expect(queryByLabelText('Complete set')).toBeNull();
-    expect(queryByLabelText('Skip rest')).toBeNull();
+  it('counts a running rest down inside the rest card without re-rendering the screen', async () => {
+    const { getByTestId } = await renderSettled();
+    fireEvent.press(getByTestId('focus-complete-102'));
+    const restBar = () => within(getByTestId('focus-rest-card'));
+    expect(restBar().getByText('1:30')).toBeTruthy();
+    mockHeaderRenders = 0;
+
+    act(() => {
+      jest.advanceTimersByTime(2_000);
+    });
+
+    expect(restBar().getByText('1:28')).toBeTruthy();
+    expect(mockHeaderRenders).toBe(0);
+  });
+
+  it("ticks the keyboard bar's rest row on the shared clock, without re-rendering the screen", async () => {
+    const { getByTestId } = await renderSettled();
+    fireEvent.press(getByTestId('focus-complete-102'));
+    // The rest card hides behind the keyboard, whose bar carries the row.
+    fireEvent.press(getByTestId('focus-rpe-201'));
+    const keyboardBar = () => within(getByTestId('set-accessory-bar'));
+    expect(keyboardBar().getByText('1:30')).toBeTruthy();
+    mockHeaderRenders = 0;
+
+    for (const shown of ['1:29', '1:28']) {
+      act(() => {
+        jest.advanceTimersByTime(1_000);
+      });
+      expect(keyboardBar().getByText(shown)).toBeTruthy();
+    }
+    expect(mockHeaderRenders).toBe(0);
+  });
+
+  it('tells the autosave a set is being edited while a cell holds focus', async () => {
+    const { getByTestId } = await renderSettled();
+    expect(useActiveWorkoutAutosave).toHaveBeenLastCalledWith({
+      editing: false,
+    });
+
+    fireEvent.press(getByTestId('focus-rpe-102'));
+    expect(useActiveWorkoutAutosave).toHaveBeenLastCalledWith({
+      editing: true,
+    });
+
+    // Logging a set ends the edit.
+    fireEvent.press(getByTestId('focus-complete-102'));
+    expect(useActiveWorkoutAutosave).toHaveBeenLastCalledWith({
+      editing: false,
+    });
+  });
+
+  it("hands the header the watch's live calories, and none without them", async () => {
+    const { unmount } = await renderSettled();
+    expect(
+      (mockHeaderProps.focusBar as { caloriesKcal?: number | null })
+        .caloriesKcal ?? null
+    ).toBeNull();
+    unmount();
+
+    const { sessionId, startedAt } = useActiveWorkoutStore.getState();
+    useLiveWorkoutEnergyStore
+      .getState()
+      .add(sessionId as string, startedAt as number, 42);
+    await renderSettled();
+    expect(
+      (mockHeaderProps.focusBar as { caloriesKcal?: number | null })
+        .caloriesKcal
+    ).toBe(42);
+    useLiveWorkoutEnergyStore.getState().reset();
+  });
+
+  it('hands the header the same props when only the focused cell moves', async () => {
+    const { getByTestId } = await renderSettled();
+    const before = mockHeaderProps;
+
+    fireEvent.press(getByTestId('focus-rpe-102'));
+
+    expect(mockHeaderRenders).toBeGreaterThan(0);
+    const changed = Object.keys(before).filter(
+      (key) => mockHeaderProps[key] !== before[key]
+    );
+    expect(changed).toEqual([]);
   });
 });
 
@@ -774,6 +1407,23 @@ describe('ActiveWorkoutScreen finish success celebration', () => {
       lastAlertButton('End Workout').onPress?.();
     });
   }
+
+  it('fetches the server revision before the finish stamp when a restored session lacks one', async () => {
+    mockGetWorkout.mockResolvedValue({ ...makeSession(), revision: 3 });
+    useActiveWorkoutStore.getState().startWorkout({
+      ...makeSession(),
+      revision: null,
+    } as any);
+    act(() => useActiveWorkoutStore.getState().completeSet('102'));
+    const { getByText } = renderScreen();
+
+    await endWorkout(getByText);
+
+    expect(mockGetWorkout).toHaveBeenCalledWith('session-1');
+    expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+    expect(mockUpdateWorkout.mock.calls[0][1].revision).toBe(3);
+    expect(navigation.replace).toHaveBeenCalledTimes(1);
+  });
 
   it('replaces to WorkoutComplete with a snapshot taken before clearing the store', async () => {
     useActiveWorkoutStore.getState().startWorkout(makeSession(), {
@@ -1229,5 +1879,444 @@ describe('ActiveWorkoutScreen session cleared from outside the screen', () => {
     );
 
     expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ActiveWorkoutScreen focus view', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    __resetActiveWorkoutStoreForTests();
+    __resetAppPreferencesStoreForTests();
+    useActiveWorkoutStore.getState().startWorkout(makeSession());
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('shows the focus view with Add and End', () => {
+    const { getByTestId, getByText } = renderScreen();
+
+    expect(getByTestId('focus-view').props.accessibilityLabel).toBe(
+      'active:ex-a'
+    );
+    expect(getByText('Add an Exercise')).toBeTruthy();
+    expect(getByText('End Workout')).toBeTruthy();
+  });
+
+  it('opens the focus workout settings page from the header menu', () => {
+    const { queryByTestId } = renderScreen();
+    expect(queryByTestId('focus-workout-settings')).toBeNull();
+    act(() => (mockHeaderProps.onOpenSettings as () => void)());
+    expect(navigation.navigate).not.toHaveBeenCalledWith('WorkoutSettings');
+  });
+
+  describe('post-set effort sheet and PR card', () => {
+    const logLast = (getByTestId: (id: string) => any) => {
+      fireEvent.press(getByTestId('focus-complete-last'));
+    };
+    const findSet = (setId: string) =>
+      useActiveWorkoutStore
+        .getState()
+        .session?.exercises.flatMap((e) => e.sets)
+        .find((set) => String(set.id) === setId);
+
+    beforeEach(() => {
+      mockEffortSheet.props = null;
+      mockPrCard.props = null;
+      useAppPreferencesStore.setState({ watchRpeEnabled: true });
+    });
+
+    it('asks how hard the set was when the effort column is on, and saves it', () => {
+      useAppPreferencesStore.getState().setActiveWorkoutMetricColumn('rpe');
+      const { getByTestId } = renderScreen();
+      logLast(getByTestId);
+
+      expect(mockEffortSheet.props.metric).toBe('rpe');
+      expect(mockEffortSheet.props.initialValue).toBe(8);
+      act(() => mockEffortSheet.props.onSave(9));
+      expect(findSet('301')?.rpe).toBe(9);
+    });
+
+    it('writes RIR when that is the effort column, and Skip writes nothing', () => {
+      useAppPreferencesStore.getState().setActiveWorkoutMetricColumn('rir');
+      const { getByTestId } = renderScreen();
+      logLast(getByTestId);
+      expect(mockEffortSheet.props.metric).toBe('rir');
+      act(() => mockEffortSheet.props.onSkip());
+      expect(findSet('301')?.rir ?? null).toBeNull();
+      expect(findSet('301')?.rpe ?? null).toBeNull();
+    });
+
+    it('adds no step when the effort column is off', () => {
+      useAppPreferencesStore.getState().setActiveWorkoutMetricColumn('volume');
+      const { getByTestId } = renderScreen();
+      logLast(getByTestId);
+      expect(mockEffortSheet.props).toBeNull();
+    });
+
+    it('detects a real record against the captured best and shows the PR card after the effort sheet', () => {
+      useAppPreferencesStore.getState().setActiveWorkoutMetricColumn('rpe');
+      useActiveWorkoutStore
+        .getState()
+        .capturePrBaseline('x-ex-c', { weight: 50, reps: 8 });
+      const { getByTestId } = renderScreen();
+      logLast(getByTestId);
+      expect(useActiveWorkoutStore.getState().prSetIds).toEqual({
+        '301': true,
+      });
+      expect(mockEffortSheet.props).not.toBeNull();
+      expect(mockPrCard.props).toBeNull();
+      act(() => mockEffortSheet.props.onSave(9));
+      expect(mockPrCard.props.exerciseName).toBe('Deadlift');
+      expect(mockPrCard.props.detail).toEqual({
+        gain: '+10 kg',
+        previous: '50 kg',
+      });
+      expect(useActiveWorkoutStore.getState().prSetIds).toEqual({
+        '301': true,
+      });
+    });
+
+    it('shows the PR card for a record, after the effort sheet', () => {
+      useAppPreferencesStore.getState().setActiveWorkoutMetricColumn('rpe');
+      const { getByTestId } = renderScreen();
+      act(() => {
+        useActiveWorkoutStore.setState({
+          prSetIds: { '301': true },
+        });
+      });
+      // completeSet restamps PR ids from the baseline; stub the stamp through
+      // the store state the screen reads after completing.
+      const original = useActiveWorkoutStore.getState().completeSet;
+      useActiveWorkoutStore.setState({
+        completeSet: (setId: string) => {
+          original(setId);
+          useActiveWorkoutStore.setState({ prSetIds: { [setId]: true } });
+        },
+      });
+      logLast(getByTestId);
+      expect(mockEffortSheet.props).not.toBeNull();
+      act(() => mockEffortSheet.props.onSkip());
+      expect(mockPrCard.props.exerciseName).toBe('Deadlift');
+      act(() => mockPrCard.props.onClose());
+    });
+  });
+
+  it('opens the Exercises sheet from the header list button', () => {
+    renderScreen();
+    expect(mockExercisesSheet.props.visible).toBe(false);
+
+    act(() =>
+      (mockHeaderProps.focusBar as { onOpenList: () => void }).onOpenList()
+    );
+    expect(mockExercisesSheet.props.visible).toBe(true);
+
+    act(() => mockExercisesSheet.props.onClose());
+    expect(mockExercisesSheet.props.visible).toBe(false);
+  });
+
+  describe('guided mode and interval formats', () => {
+    beforeEach(() => {
+      mockEffortSheet.props = null;
+      mockPrCard.props = null;
+      useAppPreferencesStore.getState().setActiveWorkoutMetricColumn('rpe');
+    });
+
+    it('renders the interval HUD slot and no guided card for a standard workout', () => {
+      const { getByTestId, queryByTestId } = renderScreen();
+      expect(
+        within(getByTestId('focus-view')).getByTestId('interval-hud')
+      ).toBeTruthy();
+      expect(queryByTestId('guided-card')).toBeNull();
+    });
+
+    it('renders the guided card inside the focus view when guided mode is on, and logs sets through it', () => {
+      useAppPreferencesStore.getState().setGuidedWorkoutEnabled(true);
+      const { getByTestId } = renderScreen();
+
+      const view = within(getByTestId('focus-view'));
+      expect(view.getByTestId('guided-card')).toBeTruthy();
+      expect(view.getByTestId('interval-hud')).toBeTruthy();
+
+      fireEvent.press(getByTestId('guided-card-complete'));
+      expect(
+        useActiveWorkoutStore.getState().completedSetIds['102']
+      ).toBeDefined();
+    });
+
+    it('leaves the effort sheet to standard workouts: guided mode runs its own flow', () => {
+      useAppPreferencesStore.getState().setGuidedWorkoutEnabled(true);
+      const { getByTestId } = renderScreen();
+
+      fireEvent.press(getByTestId('focus-complete-last'));
+
+      expect(
+        useActiveWorkoutStore.getState().completedSetIds['301']
+      ).toBeDefined();
+      expect(mockEffortSheet.props).toBeNull();
+    });
+
+    it('keeps the HUD and drops the guided card and effort sheet in an interval format', () => {
+      useActiveWorkoutStore.setState({ workoutFormat: 'tabata' });
+      useAppPreferencesStore.getState().setGuidedWorkoutEnabled(true);
+      const { getByTestId, queryByTestId } = renderScreen();
+
+      expect(
+        within(getByTestId('focus-view')).getByTestId('interval-hud')
+      ).toBeTruthy();
+      expect(queryByTestId('guided-card')).toBeNull();
+
+      fireEvent.press(getByTestId('focus-complete-last'));
+      expect(mockEffortSheet.props).toBeNull();
+    });
+
+    it('shows the standard rest card (with -15 s / +15 s) during a guided rest', () => {
+      useAppPreferencesStore.getState().setGuidedWorkoutEnabled(true);
+      const { getByTestId } = renderScreen();
+      act(() => {
+        useActiveWorkoutStore.getState().completeSet('102');
+      });
+      expect(useActiveWorkoutStore.getState().rest.state).toBe('resting');
+      expect(getByTestId('focus-rest-card')).toBeTruthy();
+      expect(getByTestId('focus-rest-shorten')).toBeTruthy();
+      expect(getByTestId('focus-rest-extend')).toBeTruthy();
+    });
+
+    it('starts no rest timer and shows no rest card in an interval format', () => {
+      useActiveWorkoutStore.setState({ workoutFormat: 'tabata' });
+      const { queryByTestId } = renderScreen();
+      act(() => {
+        useActiveWorkoutStore.getState().completeSet('102');
+      });
+      expect(useActiveWorkoutStore.getState().rest.state).toBe('ready');
+      expect(queryByTestId('focus-rest-card')).toBeNull();
+    });
+  });
+
+  describe('focus page controls', () => {
+    it('blocks logging a new set while a standard rest runs, lets un-log through, and unlocks on skip', () => {
+      const { getByTestId } = renderScreen();
+      act(() => {
+        useActiveWorkoutStore.getState().completeSet('102');
+      });
+      expect(useActiveWorkoutStore.getState().rest.state).toBe('resting');
+      const isDone = (id: string) =>
+        useActiveWorkoutStore.getState().completedSetIds[id] != null;
+
+      fireEvent.press(getByTestId('focus-complete-last'));
+      expect(isDone('301')).toBe(false);
+
+      fireEvent.press(getByTestId('focus-uncomplete-102'));
+      expect(isDone('102')).toBe(false);
+
+      act(() => {
+        useActiveWorkoutStore.getState().dismissRest();
+      });
+      fireEvent.press(getByTestId('focus-complete-last'));
+      expect(isDone('301')).toBe(true);
+    });
+
+    it('does not lock logging while a guided rest runs', () => {
+      useAppPreferencesStore.getState().setGuidedWorkoutEnabled(true);
+      const { getByTestId } = renderScreen();
+      act(() => {
+        useActiveWorkoutStore.getState().completeSet('102');
+      });
+      expect(useActiveWorkoutStore.getState().rest.state).toBe('resting');
+      fireEvent.press(getByTestId('focus-complete-last'));
+      expect(useActiveWorkoutStore.getState().completedSetIds['301']).toEqual(
+        expect.anything()
+      );
+    });
+
+    it('floats the focus rest card over the page while a rest runs and hides it behind the keyboard', () => {
+      const { getByTestId, queryByTestId, getByText } = renderScreen();
+      expect(queryByTestId('focus-rest-card')).toBeNull();
+
+      act(() => {
+        useActiveWorkoutStore.getState().completeSet('102');
+      });
+      expect(getByTestId('focus-rest-card')).toBeTruthy();
+      expect(getByText(/^Next: Set \d/)).toBeTruthy();
+
+      fireEvent.press(getByTestId('focus-weight-field'));
+      expect(queryByTestId('focus-rest-card')).toBeNull();
+
+      fireEvent.press(getByTestId('focus-page-change'));
+      act(() => {
+        useActiveWorkoutStore.getState().dismissRest();
+      });
+      expect(queryByTestId('focus-rest-card')).toBeNull();
+    });
+
+    it('opens the exercise note editor from the overflow Notes item', () => {
+      const { getByTestId } = renderScreen();
+      expect(getByTestId('focus-state').props.children).toContain('note:null');
+
+      fireEvent.press(getByTestId('focus-overflow'));
+      pressSheetItem('notes');
+
+      expect(getByTestId('focus-state').props.children).toContain('note:ex-a');
+    });
+
+    it('opens the rest picker for the exercise from the exercise menu', () => {
+      const { getByTestId } = renderScreen();
+      fireEvent.press(getByTestId('card-ex-a-overflow'));
+      mockSheet.props?.items.find((i) => i.key === 'rest')?.onPress?.();
+      expect(mockSetRestSheetPresent).toHaveBeenCalledWith(
+        'Bench Press',
+        expect.any(Array),
+        false
+      );
+    });
+
+    it('opens the metric column menu from the effort header', () => {
+      const { getByTestId, getByText } = renderScreen();
+      fireEvent.press(getByTestId('focus-metric'));
+      expect(getByText('Est. 1RM')).toBeTruthy();
+    });
+
+    it('opens the set-type menu for the tapped set', () => {
+      const { getByTestId, getByText } = renderScreen();
+      fireEvent.press(getByTestId('focus-set-type'));
+      expect(getByText('Warm-up')).toBeTruthy();
+    });
+
+    it('toggles a set detail panel by render key', () => {
+      const { getByTestId } = renderScreen();
+      fireEvent.press(getByTestId('focus-detail'));
+      expect(getByTestId('focus-state').props.children).toContain('detail:102');
+      fireEvent.press(getByTestId('focus-detail'));
+      expect(getByTestId('focus-state').props.children).toContain(
+        'detail:null'
+      );
+    });
+
+    it('scrolls to the end buttons after the last set is logged', () => {
+      jest.mocked(KeyboardController.isVisible).mockReturnValue(false);
+      const store = useActiveWorkoutStore.getState();
+      for (const id of ['101', '102', '201']) store.completeSet(id);
+      store.dismissRest();
+      const { getByTestId } = renderScreen();
+
+      fireEvent.press(getByTestId('focus-complete-last'));
+      act(() => {
+        jest.advanceTimersByTime(400);
+      });
+
+      expect(mockFocusScrollToEnd).toHaveBeenCalledWith({ animated: true });
+      jest.mocked(KeyboardController.isVisible).mockReturnValue(true);
+    });
+
+    it('clears the focused set and hides the keyboard when the view changes page', () => {
+      const { getByTestId, queryByText, getByText } = renderScreen();
+      fireEvent.press(getByTestId('focus-mount-102'));
+      fireEvent.press(getByTestId('focus-weight-field'));
+      expect(getByText('Log')).toBeTruthy();
+
+      fireEvent.press(getByTestId('focus-page-change'));
+      expect(queryByText('Log')).toBeNull();
+    });
+
+    it('has no docked Log set bar while no rest runs (the active-set card logs the set)', () => {
+      const { queryByText } = renderScreen();
+      expect(queryByText('Log set')).toBeNull();
+    });
+
+    it('passes the now banner naming the current set, and tapping never un-logs one', () => {
+      // Set 101 is already logged, so the banner names set 102.
+      const { getByTestId, getByText } = renderScreen();
+      expect(getByText(/^Bench Press\|2\/2\|/)).toBeTruthy();
+      fireEvent.press(getByTestId('focus-now-banner'));
+      expect(
+        useActiveWorkoutStore.getState().completedSetIds['101']
+      ).toBeDefined();
+    });
+
+    it('fills the now banner load from the assumed values of a set with empty fields', () => {
+      __resetActiveWorkoutStoreForTests();
+      const session = makeSession();
+      session.exercises[0].sets[0].completed_at = null;
+      session.exercises[0].sets[0].weight = null;
+      session.exercises[0].sets[0].reps = null;
+      useActiveWorkoutStore.getState().startWorkout(session);
+      useActiveWorkoutStore.setState({
+        plannedSetValues: { '101': { weight: 85, reps: 8 } },
+      } as never);
+      const { getByText } = renderScreen();
+      expect(getByText(/^Bench Press\|1\/2\|85 kg × 8$/)).toBeTruthy();
+    });
+
+    it('passes the now banner before anything is logged too', () => {
+      __resetActiveWorkoutStoreForTests();
+      const session = makeSession();
+      session.exercises[0].sets[0].completed_at = null;
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const { getByTestId } = renderScreen();
+      expect(getByTestId('focus-now-banner')).toBeTruthy();
+    });
+
+    it('asks the view to show an exercise picked with "Do another exercise first"', () => {
+      const { getByTestId } = renderScreen();
+      fireEvent.press(getByTestId('focus-overflow'));
+      pressSheetItem('do-now');
+      pressSheetItem('ex-b');
+      expect(getByTestId('focus-show').props.children).toBe('show:1:ex-b');
+    });
+
+    it('does not move the keyboard to a row that has left the page', () => {
+      const { getByTestId } = renderScreen();
+      fireEvent.press(getByTestId('focus-mount-102'));
+      fireEvent.press(getByTestId('focus-unmount-102'));
+
+      act(() => {
+        useActiveWorkoutStore.setState({ restExpiredAt: Date.now() });
+      });
+
+      const bar = within(
+        getByTestId('set-accessory-sticky', { includeHiddenElements: true })
+      );
+      expect(bar.queryByText('Next')).toBeNull();
+      expect(bar.queryByText('Log')).toBeNull();
+    });
+
+    it('does not scroll while sets remain', () => {
+      jest.mocked(KeyboardController.isVisible).mockReturnValue(false);
+      const { getByTestId } = renderScreen();
+      fireEvent.press(getByTestId('focus-complete-last'));
+      act(() => {
+        jest.advanceTimersByTime(400);
+      });
+      expect(mockFocusScrollToEnd).not.toHaveBeenCalled();
+      jest.mocked(KeyboardController.isVisible).mockReturnValue(true);
+    });
+
+    it('offers the plate calculator from the weight field on a barbell exercise', () => {
+      __resetActiveWorkoutStoreForTests();
+      const session = makeSession();
+      session.exercises[0].exercise_snapshot.equipment = ['barbell'];
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const { getByTestId, getByText, queryByTestId } = renderScreen();
+
+      fireEvent.press(getByTestId('focus-mount-102'));
+      fireEvent.press(getByTestId('focus-weight-field'));
+      expect(queryByTestId('plate-sheet')).toBeNull();
+      fireEvent.press(getByText('Calculator'));
+      expect(getByTestId('plate-sheet')).toBeTruthy();
+    });
+
+    it('offers the plate calculator from the set-type menu on a barbell exercise', () => {
+      __resetActiveWorkoutStoreForTests();
+      const session = makeSession();
+      session.exercises[0].exercise_snapshot.equipment = ['barbell'];
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const { getByTestId, getByText } = renderScreen();
+
+      fireEvent.press(getByTestId('focus-set-type'));
+      fireEvent.press(getByText('Plate calculator'));
+      expect(getByTestId('plate-sheet')).toBeTruthy();
+    });
   });
 });

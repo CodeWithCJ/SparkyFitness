@@ -70,6 +70,17 @@ export const formatXLabel30d90d = (day: string): string => {
   });
 };
 
+/** Month and two-digit year, for a chart that spans months or years ("Jan 25"). */
+export const formatXLabelLong = (day: string): string => {
+  if (typeof day !== 'string') return '';
+  const [year, month, d] = day.split('-').map(Number);
+  const date = new Date(year, month - 1, d);
+  return date.toLocaleDateString(getAppLocale(), {
+    month: 'short',
+    year: '2-digit',
+  });
+};
+
 export const formatTooltipDate = (day: string): string => {
   const parts = day.split('-');
   if (parts.length < 3) return day;
@@ -79,19 +90,6 @@ export const formatTooltipDate = (day: string): string => {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
-  });
-};
-
-/** A calendar day with its year, for dates far enough out that the year matters. */
-export const formatDateWithYear = (day: string): string => {
-  const parts = day.split('-');
-  if (parts.length < 3) return day;
-  const [year, month, d] = parts.map(Number);
-  const date = new Date(year, (month || 1) - 1, d || 1);
-  return date.toLocaleDateString(getAppLocale(), {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
   });
 };
 

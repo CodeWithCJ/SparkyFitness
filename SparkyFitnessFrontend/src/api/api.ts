@@ -9,6 +9,9 @@ interface ApiCallOptions extends RequestInit {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   params?: Record<string, any>;
   suppress404Toast?: boolean; // New option to suppress toast for 404 errors
+  // Still throws, but shows no toast for an HTTP or network error: for
+  // secondary requests whose failure the caller already shows in place.
+  suppressErrorToast?: boolean;
   externalApi?: boolean;
   isFormData?: boolean; // New option to indicate if the body is FormData
   responseType?: 'json' | 'text' | 'blob'; // Add responseType option
@@ -184,11 +187,9 @@ export async function apiCall<T = any>(
   }
 
   if (options?.body) {
-    logging.debug(
-      userLoggingLevel,
-      `API Call: Request body for ${endpoint}:`,
-      options.body
-    );
+    // Do not log the request body: it can contain health data, passwords, and
+    // integration credentials, which must never reach the browser console even
+    // at the user's DEBUG log level.
     if (!options.isFormData && typeof options.body === 'object') {
       config.body = JSON.stringify(options.body);
     } else {
@@ -199,8 +200,7 @@ export async function apiCall<T = any>(
   try {
     logging.debug(
       userLoggingLevel,
-      `API Call: Sending request to ${url} with config:`,
-      config
+      `API Call: Sending ${config.method ?? 'GET'} request to ${url}`
     );
     const response = await fetch(url, config);
     logging.debug(
@@ -301,7 +301,10 @@ export async function apiCall<T = any>(
         // makes real errors impossible to spot. Only reads are silenced --
         // a write is something the visitor just clicked, and swallowing that
         // leaves them staring at a button that appears to do nothing.
-        if (!isDemoRestriction || method !== 'GET') {
+        if (
+          (!isDemoRestriction || method !== 'GET') &&
+          !options?.suppressErrorToast
+        ) {
           toast({
             title: i18n.t('hooks.api.apiError', 'API Error'),
             description: errorMessage,
@@ -346,16 +349,18 @@ export async function apiCall<T = any>(
 
     const errorMessage = err instanceof Error ? err.message : String(err);
     logging.error(userLoggingLevel, 'API call network error:', err); // Log the raw error object for better debugging
-    toast({
-      title: i18n.t('hooks.api.networkError', 'Network Error'),
-      description:
-        errorMessage ||
-        i18n.t(
-          'hooks.api.couldNotConnectToThe',
-          'Could not connect to the server.'
-        ),
-      variant: 'destructive',
-    });
+    if (!options?.suppressErrorToast) {
+      toast({
+        title: i18n.t('hooks.api.networkError', 'Network Error'),
+        description:
+          errorMessage ||
+          i18n.t(
+            'hooks.api.couldNotConnectToThe',
+            'Could not connect to the server.'
+          ),
+        variant: 'destructive',
+      });
+    }
     throw new Error(errorMessage, { cause: err });
   }
 }

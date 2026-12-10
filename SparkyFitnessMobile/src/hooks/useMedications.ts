@@ -1,6 +1,11 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
 
 import {
@@ -25,7 +30,8 @@ import {
 } from './queryKeys';
 import { invalidateMedicationEntryCaches } from './invalidateMedicationEntryCaches';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
-import { entryMatchesDose, type DueDose } from '../utils/medications';
+import { doseEntryLookup, type DueDose } from '../utils/medications';
+import { useDeviceTimezone } from './useDeviceClock';
 import { addLog } from '../services/LogService';
 import type {
   CreateMedicationInput,
@@ -35,11 +41,17 @@ import type {
   CreateScheduleInput,
   UpdateScheduleInput,
   Medication,
+  MedicationDetail,
   MedicationEntry,
 } from '@workspace/shared';
 
 interface QueryOptions {
   enabled?: boolean;
+}
+
+interface EntriesQueryOptions extends QueryOptions {
+  /** Keep the previous filter's entries on screen while a new range loads. */
+  keepPrevious?: boolean;
 }
 
 export function useMedications(opts?: { activeOnly?: boolean } & QueryOptions) {
@@ -68,13 +80,14 @@ export function useMedicationEntries(
     fromDate?: string;
     toDate?: string;
     medicationId?: string;
-  } & QueryOptions
+  } & EntriesQueryOptions
 ) {
-  const { enabled, ...filters } = opts ?? {};
+  const { enabled, keepPrevious, ...filters } = opts ?? {};
   const query = useQuery({
     queryKey: medicationEntriesQueryKey(filters),
     queryFn: () => listEntries(filters),
     enabled: enabled ?? true,
+    placeholderData: keepPrevious ? keepPreviousData : undefined,
   });
   useRefetchOnFocus(query.refetch, enabled ?? true);
   return query;
@@ -212,23 +225,30 @@ export function useDeleteMedicationEntry() {
  * rather than creating a duplicate. All actions show their own success
  * and error toasts.
  *
- * `entries` must cover `selectedDate` for the medications being acted on.
+ * `entries` must cover `selectedDate` for the medications being acted on, and
+ * `medications` must hold those medications: a dose logged without a slot is
+ * matched to one slot among them (see `doseEntryLookup`).
  */
 export function useLogDose(
   selectedDate: string,
-  entries: MedicationEntry[] | undefined
+  entries: MedicationEntry[] | undefined,
+  medications: readonly MedicationDetail[] | undefined
 ) {
   const { t } = useTranslation();
   const createEntryMutation = useCreateMedicationEntry();
   const updateEntryMutation = useUpdateMedicationEntry();
   const deleteEntryMutation = useDeleteMedicationEntry();
 
+  // The timezone decides which slot a dose logged without one fills, so a change
+  // of it (travel, an automatic switch) must recompute the match.
+  const timezone = useDeviceTimezone();
+  const lookup = useMemo(
+    () => doseEntryLookup(medications, entries, selectedDate, timezone),
+    [medications, entries, selectedDate, timezone]
+  );
   const entryForDue = useCallback(
-    (due: DueDose) =>
-      entries?.find((e) =>
-        entryMatchesDose(e, due.medication.id, due.schedule.id)
-      ),
-    [entries]
+    (due: DueDose) => lookup(due.medication.id, due.schedule.id),
+    [lookup]
   );
 
   const showEntryError = useCallback((message: string, error: Error) => {

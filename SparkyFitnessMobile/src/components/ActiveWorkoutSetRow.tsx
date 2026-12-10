@@ -1,3 +1,4 @@
+import { LOG_LOCKED_OPACITY, useFocusLogLocked } from './focusLogLock';
 import React, {
   useCallback,
   useEffect,
@@ -6,16 +7,25 @@ import React, {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, Pressable, Text, TextInput, View } from 'react-native';
+import {
+  Platform,
+  Pressable,
+  Text,
+  View,
+  type TextInputInstance,
+  type ViewInstance,
+} from 'react-native';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { useCSSVariable } from 'uniwind';
 import { RIR_MAX, RIR_MIN, isBodyweightModality } from '@workspace/shared';
 import { measureAnchoredMenuTrigger, type AnchorRect } from './AnchoredMenu';
 import CompletionCheck, { LogCircle } from './CompletionCheck';
 import Icon from './Icon';
+import { TableCellInput } from './FocusSetCells';
 import {
   SetCellInput,
   SetSwipeDeleteAction,
+  SwipeRevealedDelete,
   type SetInputField,
   type SetRowAccessoryHandle,
 } from './SetRowChrome';
@@ -28,9 +38,11 @@ import {
 import {
   distanceFromKm,
   weightFromKg,
+  storedWeightInUnit,
   weightToKg,
 } from '../utils/unitConversions';
 import { formatLocalizedNumber } from '../localization';
+import { formatFocusWeight } from '../utils/focusView';
 import {
   effectiveSetDurationSec,
   epley1RmKg,
@@ -42,6 +54,7 @@ import {
   isDurationModality,
   isWeightDistanceModality,
   isWeightDurationModality,
+  previousSetFillPatch,
   quantizeSetWeightKg,
   setDistanceFromKm,
   setDistanceToKm,
@@ -71,14 +84,23 @@ export const RPE_TONE_VARS: Record<RpeTone, string> = {
   max: '--color-icon-danger',
 };
 
-function formatDisplayWeight(
+/** A stored distance (km) as the draft text of its cell, to two decimals. */
+function formatDistanceDraft(
+  km: number,
+  distanceUnit: 'km' | 'miles',
+  modality: ExerciseModality
+): string {
+  return String(
+    parseFloat(setDistanceFromKm(km, distanceUnit, modality).toFixed(2))
+  );
+}
+
+export function formatDisplayWeight(
   weightKg: number | null,
   unit: 'kg' | 'lbs'
 ): string {
   if (weightKg == null) return '';
-  return formatLocalizedNumber(weightFromKg(weightKg, unit), {
-    maximumFractionDigits: 1,
-  });
+  return formatFocusWeight(storedWeightInUnit(weightKg, unit), unit);
 }
 
 function formatMetricWeight(valueKg: number, unit: 'kg' | 'lbs'): string {
@@ -86,7 +108,38 @@ function formatMetricWeight(valueKg: number, unit: 'kg' | 'lbs'): string {
   return formatLocalizedNumber(Math.round(weightFromKg(valueKg, unit)));
 }
 
-function formatRpe(rpe: number | null): string {
+/** The read-only weight-derived metric cell (Vol / 1RM / 10RM), shared with the focus view. */
+export function weightMetricText(
+  column: 'volume' | 'e1rm' | 'tenrm',
+  set: WorkoutCardSet,
+  modality: ExerciseModality,
+  bodyWeightKg: number | null,
+  weightUnit: 'kg' | 'lbs'
+): string {
+  switch (column) {
+    case 'volume':
+      return formatMetricWeight(
+        setVolumeKg(set, modality, bodyWeightKg),
+        weightUnit
+      );
+    case 'e1rm':
+      return formatMetricWeight(
+        epley1RmKg(setLoadKg(set.weight, modality, bodyWeightKg), set.reps),
+        weightUnit
+      );
+    case 'tenrm':
+      return formatMetricWeight(
+        estimateRepMaxKg(
+          setLoadKg(set.weight, modality, bodyWeightKg),
+          set.reps,
+          10
+        ),
+        weightUnit
+      );
+  }
+}
+
+export function formatRpe(rpe: number | null): string {
   if (rpe == null) return '–';
   return Number.isInteger(rpe)
     ? String(rpe)
@@ -115,6 +168,8 @@ export type { SetRowAccessoryHandle } from './SetRowChrome';
 
 interface ActiveWorkoutSetRowProps {
   set: WorkoutCardSet;
+  /** Focus view: an earlier set that is open again can be logged during a rest. */
+  reLogAllowed?: boolean;
   /**
    * The owning exercise's resolved modality (see `resolveSnapshotModality`):
    * it decides which value cells the row renders — weight+reps, reps only, or
@@ -202,6 +257,8 @@ interface ActiveWorkoutSetRowProps {
   entryId?: string;
   /** False hides the RPE input (preset sets store no RPE). */
   rpeEditable?: boolean;
+  /** Drops the swipe-to-delete wrapper, for hosts whose own pan owns horizontal drags. */
+  disableSwipeDelete?: boolean;
   /** Whether this set is completed (draft `completedAt`) — drives the check. */
   completedBadge?: boolean;
   /**
@@ -219,6 +276,12 @@ interface ActiveWorkoutSetRowProps {
   ) => void;
   onAddSet?: (entryId: string) => void;
   /**
+   * The focus view's table look (Phone-OtherTypes board): 34 pt rounded value
+   * cells like the stepper rows' instead of the list's flat ones. Same inputs,
+   * drafts and handlers.
+   */
+  focusLook?: boolean;
+  /**
    * Live and edit: register this row's {@link SetRowAccessoryHandle} (keyed by
    * its render key) so the screen's sticky accessory bar can dispatch
    * Next/Log/advance to the focused row. Called with `null` on unmount.
@@ -229,8 +292,40 @@ interface ActiveWorkoutSetRowProps {
   ) => void;
 }
 
+type CellInputProps = React.ComponentProps<typeof SetCellInput>;
+
+/** `SetCellInput`'s props on the focus view's 44 pt cell (the list's chip-only props are dropped). */
+function FocusCellInput({
+  className: _className,
+  flat: _flat,
+  keyboardType,
+  placeholder,
+  ...rest
+}: CellInputProps) {
+  // The cell fills its column: the list's cells are sized by their callers'
+  // `w-16` / `w-11`, which would shrink these 44 pt chips around the value.
+  return (
+    <View
+      style={{
+        alignSelf: 'stretch',
+        flexGrow: 1,
+        flexShrink: 1,
+        minWidth: 0,
+        paddingHorizontal: 2,
+      }}
+    >
+      <TableCellInput
+        {...rest}
+        keyboardType={keyboardType}
+        placeholder={placeholder}
+      />
+    </View>
+  );
+}
+
 function ActiveWorkoutSetRow({
   set,
+  reLogAllowed = false,
   modality = 'weight_reps',
   bodyWeightKg = null,
   distanceUnit = 'km',
@@ -253,15 +348,18 @@ function ActiveWorkoutSetRow({
   nextSetId,
   entryId,
   rpeEditable = true,
+  disableSwipeDelete = false,
   completedBadge = false,
   onToggleComplete,
   onActivateSet,
   onActivateRpe,
   onEditFieldChange,
   onAddSet,
+  focusLook = false,
   onRegisterAccessoryHandle,
 }: ActiveWorkoutSetRowProps) {
   const { t } = useTranslation();
+  const CellInput = focusLook ? FocusCellInput : SetCellInput;
   const readOnly = mode === 'view';
   const isEdit = mode === 'edit';
   const isLive = mode === 'live';
@@ -311,6 +409,9 @@ function ActiveWorkoutSetRow({
   // in place of reps.
   const weightDuration = isWeightDurationModality(modality);
   const weightDistance = isWeightDistanceModality(modality);
+  // A multi-set cardio row logs a distance next to its duration. Only a live
+  // row edits it; view rows show it as text and edit rows keep the duration cell.
+  const cardioDistance = isLive && modality === 'duration_distance';
   // Legacy-aware display seconds: `duration` modality falls back to
   // reps-as-seconds for pre-modality isometric rows (see
   // effectiveSetDurationSec). Editing writes `duration`; reps stay untouched.
@@ -332,13 +433,38 @@ function ActiveWorkoutSetRow({
   const [durationDraft, setDurationDraft] = useState(durationSeedText);
   const distanceSeedText =
     set.distance != null
-      ? String(
-          parseFloat(
-            setDistanceFromKm(set.distance, distanceUnit, modality).toFixed(2)
-          )
-        )
+      ? formatDistanceDraft(set.distance, distanceUnit, modality)
       : '';
   const [distanceDraft, setDistanceDraft] = useState(distanceSeedText);
+  // Whether the user typed in each value draft since it was last committed or
+  // re-seeded. Only an edited draft is ever written back: while the row was
+  // focused a value may have changed under it (a set edited on the watch), and
+  // writing an untouched draft on blur would undo that. It is a flag, not a
+  // comparison of the text with some baseline, because a draft typed away and
+  // back to its original text is still an edit.
+  const [edited, setEdited] = useState({
+    weight: false,
+    reps: false,
+    duration: false,
+    distance: false,
+    effort: false,
+  });
+  const handleWeightTyped = useCallback((text: string) => {
+    setWeightDraft(text);
+    setEdited((previous) => ({ ...previous, weight: true }));
+  }, []);
+  const handleRepsTyped = useCallback((text: string) => {
+    setRepsDraft(text);
+    setEdited((previous) => ({ ...previous, reps: true }));
+  }, []);
+  const handleDurationTyped = useCallback((text: string) => {
+    setDurationDraft(text);
+    setEdited((previous) => ({ ...previous, duration: true }));
+  }, []);
+  const handleDistanceTyped = useCallback((text: string) => {
+    setDistanceDraft(text);
+    setEdited((previous) => ({ ...previous, distance: true }));
+  }, []);
   // The per-set effort input edits whichever effort metric the column shows:
   // RIR when the RIR column is picked, otherwise RPE. The draft, ref, focus
   // field ('rpe') and accessory-bar wiring are shared between the two.
@@ -355,48 +481,110 @@ function ActiveWorkoutSetRow({
   const [rpeDraft, setRpeDraft] = useState(() =>
     effortValue != null ? formatRpe(effortValue) : ''
   );
+  const handleEffortTyped = useCallback((text: string) => {
+    setRpeDraft(text);
+    setEdited((previous) => ({ ...previous, effort: true }));
+  }, []);
 
   // Re-seed drafts when the underlying set's VALUES change (unit change or an
   // external edit) — but deliberately NOT on `set.id`. A stable render key keeps
   // this row's instance alive across an autosave that only reassigns the id, so
   // keying the re-seed on the id would wipe in-progress text under a still-open
   // keyboard.
+  const [prevEffortField, setPrevEffortField] = useState(effortField);
   const signature = `${set.weight}|${set.reps}|${set.duration}|${set.distance}|${set.rpe}|${set.rir}|${effortField}|${weightUnit}|${distanceUnit}`;
   const [prevSignature, setPrevSignature] = useState(signature);
+  // A store change (an autosave echo normalizing a value, or a set edited on
+  // the watch) re-seeds every draft the user has not typed in, even while this
+  // row is focused, so an untouched field never shows or writes back a stale
+  // value. A draft the user edited and has not committed yet is kept while the
+  // row is focused and in the render where focus is lost (the deactivation
+  // commit writes it), whatever the store holds: a watch value that happens to
+  // match the draft is not a phone commit. Any later re-seed, including the one
+  // that commit's own store write causes, replaces every draft. The flags only
+  // mean something within one focus, so they are cleared when focus returns.
+  const [wasFocused, setWasFocused] = useState(isFocusedRow);
+  const justLostFocus = wasFocused && !isFocusedRow;
+  const justGainedFocus = !wasFocused && isFocusedRow;
+  if (wasFocused !== isFocusedRow) setWasFocused(isFocusedRow);
+  if (justGainedFocus) {
+    setEdited({
+      weight: false,
+      reps: false,
+      duration: false,
+      distance: false,
+      effort: false,
+    });
+  }
+  const liveEdited = justGainedFocus
+    ? {
+        weight: false,
+        reps: false,
+        duration: false,
+        distance: false,
+        effort: false,
+      }
+    : edited;
   if (signature !== prevSignature) {
     setPrevSignature(signature);
-    // While this row is the focused cell its drafts are the source of
-    // truth: a store change landing under the open keyboard (e.g. an autosave
-    // echo normalizing a value) must not rewrite in-progress text. The
-    // deactivation-commit effect below flushes the drafts, and that store
-    // write re-enters this block to snap them to their committed forms.
-    if (!isFocusedRow) {
-      setWeightDraft(formatDisplayWeight(set.weight, weightUnit));
-      setRepsDraft(set.reps != null ? String(set.reps) : '');
-      setDurationDraft(durationSeedText);
-      setDistanceDraft(distanceSeedText);
-      // RPE alone commits per keystroke in edit mode, so a re-seed can arrive
-      // mid-typing: leave the draft alone while its parse already matches the
-      // committed value (e.g. "0" clamps to 1 — rewriting would jump the text
-      // under the user's cursor). Blur still snaps the text via commitRpe.
-      if (parseEffortInput(rpeDraft) !== effortValue) {
-        setRpeDraft(effortValue != null ? formatRpe(effortValue) : '');
-      }
+    const keepEdits = isFocusedRow || justLostFocus;
+    // A metric switch never keeps the effort draft: it was flushed to the old
+    // field (see effortFlushRef) and the new field starts from its own value.
+    const effortSwitched = effortField !== prevEffortField;
+    if (effortSwitched) setPrevEffortField(effortField);
+    const fromStore = {
+      weight: formatDisplayWeight(set.weight, weightUnit),
+      reps: set.reps != null ? String(set.reps) : '',
+      duration: durationSeedText,
+      distance: distanceSeedText,
+    };
+    const kept = {
+      weight: keepEdits && liveEdited.weight,
+      reps: keepEdits && liveEdited.reps,
+      duration: keepEdits && liveEdited.duration,
+      distance: keepEdits && liveEdited.distance,
+      effort: keepEdits && liveEdited.effort && !effortSwitched,
+    };
+    if (!kept.weight) setWeightDraft(fromStore.weight);
+    if (!kept.reps) setRepsDraft(fromStore.reps);
+    if (!kept.duration) setDurationDraft(fromStore.duration);
+    if (!kept.distance) setDistanceDraft(fromStore.distance);
+    setEdited({
+      weight: kept.weight,
+      reps: kept.reps,
+      duration: kept.duration,
+      distance: kept.distance,
+      effort: kept.effort,
+    });
+    // RPE alone commits per keystroke in edit mode, so a re-seed can arrive
+    // mid-typing: leave the draft alone while its parse already matches the
+    // committed value (e.g. "0" clamps to 1 — rewriting would jump the text
+    // under the user's cursor). Blur still snaps the text via commitRpe. A
+    // draft the user typed is kept while focused; an untouched one follows the
+    // store even under the keyboard, so a watch edit shows and is not undone.
+    if (
+      !kept.effort &&
+      (effortSwitched || parseEffortInput(rpeDraft) !== effortValue)
+    ) {
+      setRpeDraft(effortValue != null ? formatRpe(effortValue) : '');
     }
   }
 
-  const weightInputRef = useRef<TextInput>(null);
-  const repsInputRef = useRef<TextInput>(null);
-  const durationInputRef = useRef<TextInput>(null);
-  const distanceInputRef = useRef<TextInput>(null);
-  const rpeInputRef = useRef<TextInput>(null);
+  const weightInputRef = useRef<TextInputInstance>(null);
+  const repsInputRef = useRef<TextInputInstance>(null);
+  const durationInputRef = useRef<TextInputInstance>(null);
+  const distanceInputRef = useRef<TextInputInstance>(null);
+  const rpeInputRef = useRef<TextInputInstance>(null);
 
   // Move the keyboard to the commanded input when this row is the focused
-  // cell. All rows keep their inputs mounted, so a user tap focuses natively
-  // and this is a no-op backstop; it does the real work for programmatic
-  // moves (the accessory bar's Next Set landing on this row, live's
-  // tap-on-RPE-cell) — a native input-to-input move, so the keyboard never
-  // dips.
+  // cell. All rows keep their inputs mounted, so this does the real work only
+  // for programmatic moves (the accessory bar's Next Set landing on this row,
+  // a rest expiry, a stopped stopwatch handing the duration cell back) — a
+  // native input-to-input move, so the keyboard never dips — and those keep
+  // the Android IME retry. A user tap has already focused the input natively,
+  // and Android asked the IME to show as part of that tap: the effect stands
+  // down, because a retry firing while a slow IME is still animating in
+  // issues a second showSoftInput mid-animation and the keyboard stutters.
   useEffect(() => {
     if (!isFocusedRow) return;
     const ref =
@@ -409,6 +597,7 @@ function ActiveWorkoutSetRow({
             : activeField === 'rpe'
               ? rpeInputRef
               : weightInputRef;
+    if (ref.current?.isFocused()) return;
     return focusWithAndroidImeRetry(ref);
   }, [isFocusedRow, activeField]);
 
@@ -437,65 +626,33 @@ function ActiveWorkoutSetRow({
   const canFillFromPrevious = previousSet != null;
   const handleFillFromPrevious = useCallback(() => {
     if (previousSet == null) return;
-    if (durationLike) {
-      const seconds = effectiveSetDurationSec(
-        { duration: previousSet.duration ?? null, reps: previousSet.reps },
-        modality
-      );
-      if (seconds == null) return;
-      onCommitField?.(setId, { duration: seconds });
-      setDurationDraft(String(seconds));
-      return;
-    }
-    const patch: ActiveSetPatch = {};
-    if (previousSet.weight != null) patch.weight = previousSet.weight;
-    if (weightDuration) {
-      if (previousSet.duration != null) patch.duration = previousSet.duration;
-    } else if (weightDistance) {
-      if (previousSet.distance != null) patch.distance = previousSet.distance;
-    } else if (previousSet.reps != null) {
-      patch.reps = previousSet.reps;
-    }
+    const patch = previousSetFillPatch(previousSet, modality);
     if (Object.keys(patch).length === 0) return;
     onCommitField?.(setId, patch);
     // A focused row skips the store-driven re-seed (drafts win under the
     // keyboard), so mirror the fill into the drafts here; on an unfocused row
-    // the re-seed writes the same values.
-    if (previousSet.weight != null) {
-      setWeightDraft(formatDisplayWeight(previousSet.weight, weightUnit));
+    // the re-seed writes the same values. The fill is committed above, so
+    // it is not an edit left to write back.
+    if (patch.weight != null) {
+      setWeightDraft(formatDisplayWeight(patch.weight, weightUnit));
     }
-    if (weightDuration) {
-      if (previousSet.duration != null) {
-        setDurationDraft(String(previousSet.duration));
-      }
-    } else if (weightDistance) {
-      if (previousSet.distance != null) {
-        setDistanceDraft(
-          String(
-            parseFloat(
-              setDistanceFromKm(
-                previousSet.distance,
-                distanceUnit,
-                modality
-              ).toFixed(2)
-            )
-          )
-        );
-      }
-    } else if (previousSet.reps != null) {
-      setRepsDraft(String(previousSet.reps));
+    if (patch.duration != null) setDurationDraft(String(patch.duration));
+    if (patch.distance != null) {
+      setDistanceDraft(
+        formatDistanceDraft(patch.distance, distanceUnit, modality)
+      );
     }
-  }, [
-    previousSet,
-    durationLike,
-    weightDuration,
-    weightDistance,
-    distanceUnit,
-    modality,
-    onCommitField,
-    setId,
-    weightUnit,
-  ]);
+    if (patch.reps != null) setRepsDraft(String(patch.reps));
+    // What the fill wrote is committed, so a field typed in before the fill is
+    // no longer an unwritten edit. Fields the fill did not touch keep theirs.
+    setEdited((previous) => ({
+      weight: patch.weight != null ? false : previous.weight,
+      reps: patch.reps != null ? false : previous.reps,
+      duration: patch.duration != null ? false : previous.duration,
+      distance: patch.distance != null ? false : previous.distance,
+      effort: previous.effort,
+    }));
+  }, [previousSet, modality, distanceUnit, onCommitField, setId, weightUnit]);
 
   // Commit the parsed+clamped value on every keystroke — including empty → null
   // — so WorkoutDetailScreen's header Save, which reads the reducer synchronously
@@ -504,10 +661,10 @@ function ActiveWorkoutSetRow({
   // in rpeDraft for display; blur still echoes the snapped value via commitRpe.
   const handleEditRpeChange = useCallback(
     (text: string) => {
-      setRpeDraft(text);
+      handleEffortTyped(text);
       onCommitField?.(setId, effortPatch(parseEffortInput(text)));
     },
-    [onCommitField, setId, effortPatch, parseEffortInput]
+    [handleEffortTyped, onCommitField, setId, effortPatch, parseEffortInput]
   );
 
   // Advance past this row: activate the next set's first value cell, or add a
@@ -525,14 +682,16 @@ function ActiveWorkoutSetRow({
     if (entryId) onAddSet?.(entryId);
   }, [entryId, nextSetId, firstField, onActivateSet, onAddSet]);
 
-  const commitWeight = useCallback(
-    (text: string) => {
+  const writeWeight = useCallback(
+    (text: string): boolean => {
       // Skip an unchanged value: the draft is seeded from the stored weight's
       // display form, so re-committing it would round-trip through the unit
       // conversion and drift the stored kg (e.g. 60 kg → 60.01 kg for a lbs
       // user). Only a real edit — a draft that no longer matches — reaches the
       // store. This also spares an unedited log a spurious revision bump.
-      if (text === formatDisplayWeight(set.weight, weightUnit)) return;
+      if (text === formatDisplayWeight(set.weight, weightUnit)) return false;
+      // Never edited here: the store may have moved on under it.
+      if (!edited.weight) return false;
       // A bodyweight set accepts a sign. Every other modality rejects it, so a
       // pasted minus does not become a negative load.
       const value = isBodyweightModality(modality)
@@ -546,39 +705,48 @@ function ActiveWorkoutSetRow({
         : quantizeSetWeightKg(weightToKg(value, weightUnit));
       // A draft that parses back to the stored kg (e.g. more display decimals
       // than the seeded form) is also unchanged — skip the spurious write.
-      if (weightKg === (set.weight ?? null)) return;
+      if (weightKg === (set.weight ?? null)) return false;
       onCommitField?.(setId, { weight: weightKg });
+      return true;
     },
-    [modality, onCommitField, setId, weightUnit, set.weight]
+    [modality, onCommitField, setId, weightUnit, set.weight, edited.weight]
   );
 
-  const commitReps = useCallback(
-    (text: string) => {
+  const writeReps = useCallback(
+    (text: string): boolean => {
       // Unchanged reps need no re-commit — skip the spurious store write.
-      if (text === (set.reps != null ? String(set.reps) : '')) return;
+      if (text === (set.reps != null ? String(set.reps) : '')) return false;
+      if (!edited.reps) return false;
       const value = parseInt(text, 10);
-      onCommitField?.(setId, { reps: Number.isNaN(value) ? null : value });
+      const reps = Number.isNaN(value) ? null : value;
+      // A draft that parses back to the stored reps ("08") is unchanged too.
+      if (reps === (set.reps ?? null)) return false;
+      onCommitField?.(setId, { reps });
+      return true;
     },
-    [onCommitField, setId, set.reps]
+    [onCommitField, setId, set.reps, edited.reps]
   );
 
-  const commitDuration = useCallback(
-    (text: string) => {
+  const writeDuration = useCallback(
+    (text: string): boolean => {
       // The draft is seeded from the legacy-aware effective seconds, so an
       // untouched legacy reps-as-seconds row commits nothing — only a real
       // edit writes `duration` (reps are never migrated silently).
-      if (text === durationSeedText) return;
+      if (text === durationSeedText) return false;
+      if (!edited.duration) return false;
       const value = parseInt(text, 10);
       const seconds = Number.isNaN(value) ? null : value;
-      if (seconds === (set.duration ?? null)) return;
+      if (seconds === (set.duration ?? null)) return false;
       onCommitField?.(setId, { duration: seconds });
+      return true;
     },
-    [onCommitField, setId, set.duration, durationSeedText]
+    [onCommitField, setId, set.duration, durationSeedText, edited.duration]
   );
 
-  const commitDistance = useCallback(
-    (text: string) => {
-      if (text === distanceSeedText) return;
+  const writeDistance = useCallback(
+    (text: string): boolean => {
+      if (text === distanceSeedText) return false;
+      if (!edited.distance) return false;
       const value = parseDecimalInput(text);
       // Three decimals of km is a millimetre: enough that a metre or a yard
       // survives the round trip.
@@ -586,8 +754,9 @@ function ActiveWorkoutSetRow({
         ? null
         : Math.round(setDistanceToKm(value, distanceUnit, modality) * 1e6) /
           1e6;
-      if (km === (set.distance ?? null)) return;
+      if (km === (set.distance ?? null)) return false;
       onCommitField?.(setId, { distance: km });
+      return true;
     },
     [
       onCommitField,
@@ -596,18 +765,65 @@ function ActiveWorkoutSetRow({
       distanceSeedText,
       distanceUnit,
       modality,
+      edited.distance,
     ]
+  );
+
+  // What the row's own handlers (blur, log, the accessory bar) call: the write,
+  // then the field is no longer an unwritten edit. The deactivation effect
+  // below uses the plain `write*` helpers instead, since it cannot set state;
+  // the row is unfocused there and the next re-seed clears the flags.
+  const commitWeight = useCallback(
+    (text: string) => {
+      writeWeight(text);
+      setEdited((previous) => ({ ...previous, weight: false }));
+    },
+    [writeWeight]
+  );
+  const commitReps = useCallback(
+    (text: string) => {
+      writeReps(text);
+      setEdited((previous) => ({ ...previous, reps: false }));
+    },
+    [writeReps]
+  );
+  const commitDuration = useCallback(
+    (text: string) => {
+      writeDuration(text);
+      setEdited((previous) => ({ ...previous, duration: false }));
+    },
+    [writeDuration]
+  );
+  const commitDistance = useCallback(
+    (text: string) => {
+      writeDistance(text);
+      setEdited((previous) => ({ ...previous, distance: false }));
+    },
+    [writeDistance]
   );
 
   // Store-commit only, no draft echo — the deactivation effect below may call
   // this, and setting state from an effect is forbidden. Unchanged RPE needs
-  // no re-commit; the draft already holds its snapped display form.
+  // no re-commit; the draft already holds its snapped display form. A draft
+  // that snaps to the stored value (an edit row's per-keystroke commit already
+  // landed it) is unchanged too.
   const commitRpeValue = useCallback(
     (text: string) => {
+      // Never typed here: the store may have moved on under it (a watch edit).
+      if (!edited.effort) return;
       if (text === (effortValue != null ? formatRpe(effortValue) : '')) return;
-      onCommitField?.(setId, effortPatch(parseEffortInput(text)));
+      const value = parseEffortInput(text);
+      if (value === effortValue) return;
+      onCommitField?.(setId, effortPatch(value));
     },
-    [onCommitField, setId, effortValue, effortPatch, parseEffortInput]
+    [
+      onCommitField,
+      setId,
+      effortValue,
+      effortPatch,
+      parseEffortInput,
+      edited.effort,
+    ]
   );
 
   // Blur handler: commit, then snap the visible text to the committed form
@@ -617,6 +833,8 @@ function ActiveWorkoutSetRow({
       commitRpeValue(text);
       const value = parseEffortInput(text);
       setRpeDraft(value != null ? formatRpe(value) : '');
+      // Committed, so a later store change (a watch edit) is not written over.
+      setEdited((previous) => ({ ...previous, effort: false }));
     },
     [commitRpeValue, parseEffortInput]
   );
@@ -628,31 +846,30 @@ function ActiveWorkoutSetRow({
   // this idempotent with any blur that did fire. Edit rows don't flush:
   // they're controlled by the form reducer per keystroke, and this row's
   // local drafts can hold stale values there.
-  useEffect(() => {
-    if (!isLive || isFocusedRow) return;
+  const writeDrafts = useCallback(() => {
     if (durationLike) {
-      commitDuration(durationDraft);
+      writeDuration(durationDraft);
+      if (cardioDistance) writeDistance(distanceDraft);
     } else if (weightDuration) {
-      commitWeight(weightDraft);
-      commitDuration(durationDraft);
+      writeWeight(weightDraft);
+      writeDuration(durationDraft);
     } else if (weightDistance) {
-      commitWeight(weightDraft);
-      commitDistance(distanceDraft);
+      writeWeight(weightDraft);
+      writeDistance(distanceDraft);
     } else {
-      commitWeight(weightDraft);
-      commitReps(repsDraft);
+      writeWeight(weightDraft);
+      writeReps(repsDraft);
     }
     if (isEffortColumn) commitRpeValue(rpeDraft);
   }, [
-    isLive,
-    isFocusedRow,
     durationLike,
+    cardioDistance,
     weightDuration,
     weightDistance,
-    commitWeight,
-    commitReps,
-    commitDuration,
-    commitDistance,
+    writeWeight,
+    writeReps,
+    writeDuration,
+    writeDistance,
     commitRpeValue,
     isEffortColumn,
     weightDraft,
@@ -661,14 +878,41 @@ function ActiveWorkoutSetRow({
     distanceDraft,
     rpeDraft,
   ]);
+  useEffect(() => {
+    if (!isLive || isFocusedRow) return;
+    writeDrafts();
+  }, [isLive, isFocusedRow, writeDrafts]);
 
-  // Log the set: flush any in-progress edits first so the values the user
-  // sees are exactly what gets completed (and autosaved). The completion
-  // haptic fires in the store (selection tick, or the stronger success buzz on
-  // a PR), so it stays mutually exclusive.
-  const handleLog = useCallback(() => {
+  // A row unmounted while it holds the keyboard (the focus view paging to
+  // another exercise) never sees a blur or a deactivation render, so flush
+  // once on the way out. It reads the latest writers through a ref so the
+  // cleanup runs on unmount only, not on every keystroke, and goes through
+  // the same edited / unchanged guards: an untouched draft writes nothing.
+  // A draft typed for RPE is committed to RPE when the column switches to RIR
+  // (and vice versa): the previous render's writer still targets the field the
+  // draft was typed for, like FocusSetRow's useStepperField commitKey flush.
+  const effortFlushRef = useRef({ field: effortField, flush: () => {} });
+  useEffect(() => {
+    const previous = effortFlushRef.current;
+    if (previous.field !== effortField) previous.flush();
+    effortFlushRef.current = {
+      field: effortField,
+      flush: () => commitRpeValue(rpeDraft),
+    };
+  });
+
+  const unmountFlushRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    unmountFlushRef.current = isLive && isFocusedRow ? writeDrafts : () => {};
+  });
+  useEffect(() => () => unmountFlushRef.current(), []);
+
+  // Commit every in-progress draft of the row, for the row's own Log and for
+  // a Log pressed outside it (the bottom bar, through the accessory handle).
+  const commitDrafts = useCallback(() => {
     if (durationLike) {
       commitDuration(durationDraft);
+      if (cardioDistance) commitDistance(distanceDraft);
     } else if (weightDuration) {
       commitWeight(weightDraft);
       commitDuration(durationDraft);
@@ -680,9 +924,9 @@ function ActiveWorkoutSetRow({
       commitReps(repsDraft);
     }
     if (isEffortColumn) commitRpe(rpeDraft);
-    onComplete?.(setId);
   }, [
     durationLike,
+    cardioDistance,
     weightDuration,
     weightDistance,
     commitWeight,
@@ -691,14 +935,20 @@ function ActiveWorkoutSetRow({
     commitDistance,
     commitRpe,
     isEffortColumn,
-    onComplete,
-    setId,
     weightDraft,
     repsDraft,
     durationDraft,
     distanceDraft,
     rpeDraft,
   ]);
+  // Log the set: flush any in-progress edits first so the values the user
+  // sees are exactly what gets completed (and autosaved). The completion
+  // haptic fires in the store (selection tick, or the stronger success buzz on
+  // a PR), so it stays mutually exclusive.
+  const handleLog = useCallback(() => {
+    commitDrafts();
+    onComplete?.(setId);
+  }, [commitDrafts, onComplete, setId]);
 
   // Register this row's accessory handle for the screen's sticky bar (live
   // and edit — view rows have nothing to dispatch to). The handle is
@@ -708,9 +958,15 @@ function ActiveWorkoutSetRow({
   // input-to-input move, so the keyboard stays attached).
   const handleLogRef = useRef(handleLog);
   const handleAdvanceRef = useRef(handleAdvance);
+  const flushWeightRef = useRef(() => commitWeight(weightDraft));
+  // Edit rows are written per keystroke by the form reducer and their local
+  // drafts can be stale, so only a live row flushes every draft.
+  const flushDraftsRef = useRef(() => {});
   useEffect(() => {
     handleLogRef.current = handleLog;
     handleAdvanceRef.current = handleAdvance;
+    flushWeightRef.current = () => commitWeight(weightDraft);
+    flushDraftsRef.current = isLive ? commitDrafts : () => {};
   });
   useEffect(() => {
     if (readOnly || !onRegisterAccessoryHandle) return;
@@ -731,6 +987,8 @@ function ActiveWorkoutSetRow({
         ref.current?.focus();
       },
       advance: () => handleAdvanceRef.current(),
+      flushWeight: () => flushWeightRef.current(),
+      flushDrafts: () => flushDraftsRef.current(),
     });
     return () => onRegisterAccessoryHandle(key, null);
   }, [readOnly, renderKey, setId, onRegisterAccessoryHandle]);
@@ -749,27 +1007,14 @@ function ActiveWorkoutSetRow({
         return { text: formatRpe(set.rir) };
       }
       case 'volume':
-        return {
-          text: formatMetricWeight(
-            setVolumeKg(set, modality, bodyWeightKg),
-            weightUnit
-          ),
-        };
       case 'e1rm':
-        return {
-          text: formatMetricWeight(
-            epley1RmKg(setLoadKg(set.weight, modality, bodyWeightKg), set.reps),
-            weightUnit
-          ),
-        };
       case 'tenrm':
         return {
-          text: formatMetricWeight(
-            estimateRepMaxKg(
-              setLoadKg(set.weight, modality, bodyWeightKg),
-              set.reps,
-              10
-            ),
+          text: weightMetricText(
+            metricColumn,
+            set,
+            modality,
+            bodyWeightKg,
             weightUnit
           ),
         };
@@ -794,7 +1039,7 @@ function ActiveWorkoutSetRow({
 
   // Tap the set number (or long-press the row) to change this set's type. The
   // menu anchors to the number cell, measured on demand.
-  const setNumberRef = useRef<View>(null);
+  const setNumberRef = useRef<ViewInstance>(null);
   const openSetTypeMenu = useCallback(() => {
     if (!onPressSetType) return;
     measureAnchoredMenuTrigger(setNumberRef.current, (anchor) =>
@@ -840,7 +1085,53 @@ function ActiveWorkoutSetRow({
     setNumberAnchor
   );
 
+  // The focus table's check cell: a 44 pt rounded chip, accent once logged
+  // (like the stepper rows'), a muted tick while it still waits.
+  const logLocked = useFocusLogLocked() && !reLogAllowed;
+  const focusCheckCell = (
+    done: boolean,
+    onPress: () => void,
+    label: string
+  ) => (
+    <Pressable
+      onPress={onPress}
+      disabled={logLocked && !done}
+      accessibilityState={{ disabled: logLocked && !done }}
+      hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      className={`h-[34px] w-[34px] items-center justify-center rounded-[12px] active:opacity-80 ${done ? '' : 'bg-raised'}`}
+      style={{
+        ...(done ? { backgroundColor: accentPrimary } : null),
+        ...(logLocked && !done ? { opacity: LOG_LOCKED_OPACITY } : null),
+      }}
+    >
+      <Icon
+        name="checkmark"
+        size={17}
+        color={done ? '#ffffff' : textMuted}
+        weight="bold"
+      />
+    </Pressable>
+  );
+
   const checkControl = (() => {
+    if (focusLook && isLive && !readOnly) {
+      const done = state === 'done';
+      return focusCheckCell(
+        done,
+        done ? () => onUncomplete?.(setId) : handleLog,
+        done
+          ? t('activeWorkout.setRow.incomplete', {
+              defaultValue: 'Un-complete set {{setNumber}}',
+              setNumber: set.set_number,
+            })
+          : t('activeWorkout.setRow.log', {
+              defaultValue: 'Log set {{setNumber}}',
+              setNumber: set.set_number,
+            })
+      );
+    }
     if (state === 'done') {
       if (readOnly) {
         return <CompletionCheck size={28} />;
@@ -1053,13 +1344,13 @@ function ActiveWorkoutSetRow({
       : 'numeric';
   const weightInputCell = (
     <View className="flex-1 items-center">
-      <SetCellInput
+      <CellInput
         inputRef={weightInputRef}
         value={isEdit ? editWeightText : weightDraft}
         onChangeText={
           isEdit
             ? (text) => onEditFieldChange?.(setId, 'weight', text)
-            : setWeightDraft
+            : handleWeightTyped
         }
         onBlur={isEdit ? undefined : () => commitWeight(weightDraft)}
         onFocus={() => onActivateSet?.(setId, 'weight')}
@@ -1075,13 +1366,13 @@ function ActiveWorkoutSetRow({
   );
   const repsInputCell = (
     <View className="flex-1 items-center">
-      <SetCellInput
+      <CellInput
         inputRef={repsInputRef}
         value={isEdit ? editRepsText : repsDraft}
         onChangeText={
           isEdit
             ? (text) => onEditFieldChange?.(setId, 'reps', text)
-            : setRepsDraft
+            : handleRepsTyped
         }
         onBlur={isEdit ? undefined : () => commitReps(repsDraft)}
         onFocus={() => onActivateSet?.(setId, 'reps')}
@@ -1099,23 +1390,17 @@ function ActiveWorkoutSetRow({
   );
   const assumedDistanceText =
     isLive && set.distance == null && assumed?.distance != null
-      ? String(
-          parseFloat(
-            setDistanceFromKm(assumed.distance, distanceUnit, modality).toFixed(
-              2
-            )
-          )
-        )
+      ? formatDistanceDraft(assumed.distance, distanceUnit, modality)
       : null;
   const distanceInputCell = (
     <View className="flex-1 items-center">
-      <SetCellInput
+      <CellInput
         inputRef={distanceInputRef}
         value={isEdit ? editDistanceText : distanceDraft}
         onChangeText={
           isEdit
             ? (text) => onEditFieldChange?.(setId, 'distance', text)
-            : setDistanceDraft
+            : handleDistanceTyped
         }
         onBlur={isEdit ? undefined : () => commitDistance(distanceDraft)}
         onFocus={() => onActivateSet?.(setId, 'distance')}
@@ -1146,7 +1431,8 @@ function ActiveWorkoutSetRow({
     stopwatchStartedAt != null
       ? Math.max(0, Math.floor((stopwatchNowMs - stopwatchStartedAt) / 1000))
       : 0;
-  const showStopwatch = isLive && !readOnly && state !== 'done';
+  // The focus view runs timed holds from its own Ready card and panel.
+  const showStopwatch = isLive && !readOnly && state !== 'done' && !focusLook;
 
   const handleToggleStopwatch = useCallback(() => {
     const store = useActiveWorkoutStore.getState();
@@ -1167,7 +1453,7 @@ function ActiveWorkoutSetRow({
       className="flex-1 flex-row items-center justify-center"
       style={{ gap: 4 }}
     >
-      <SetCellInput
+      <CellInput
         inputRef={durationInputRef}
         value={
           stopwatchStartedAt != null
@@ -1181,7 +1467,7 @@ function ActiveWorkoutSetRow({
         onChangeText={
           isEdit
             ? (text) => onEditFieldChange?.(setId, 'duration', text)
-            : setDurationDraft
+            : handleDurationTyped
         }
         onBlur={
           isEdit || stopwatchStartedAt != null
@@ -1240,10 +1526,10 @@ function ActiveWorkoutSetRow({
   // cell being an input.
   const rpeInputCell = showRpeInput ? (
     <View className="w-14 items-center">
-      <SetCellInput
+      <CellInput
         inputRef={rpeInputRef}
         value={rpeDraft}
-        onChangeText={isEdit ? handleEditRpeChange : setRpeDraft}
+        onChangeText={isEdit ? handleEditRpeChange : handleEffortTyped}
         onBlur={() => commitRpe(rpeDraft)}
         onFocus={() => onActivateRpe?.(setId)}
         keyboardType="decimal-pad"
@@ -1268,9 +1554,9 @@ function ActiveWorkoutSetRow({
     <Pressable
       testID="set-row"
       onLongPress={longPress}
-      className={`flex-row items-center ${isLive ? 'py-2' : 'py-2.5'} px-1 ${isCursor ? 'rounded-xl' : 'bg-background'}`}
+      className={`flex-row items-center ${focusLook ? 'py-1' : isLive ? 'py-2' : 'py-2.5'} px-1 ${isCursor && !focusLook ? 'rounded-xl' : focusLook ? '' : 'bg-background'}`}
       style={
-        isCursor
+        isCursor && !focusLook
           ? { backgroundColor: withAlpha(accentPrimary, 0.12) }
           : undefined
       }
@@ -1289,6 +1575,11 @@ function ActiveWorkoutSetRow({
             <>
               {durationCellText}
               {modality === 'duration_distance' && distanceCellText}
+            </>
+          ) : cardioDistance ? (
+            <>
+              {durationInputCell}
+              {distanceInputCell}
             </>
           ) : (
             durationInputCell
@@ -1324,24 +1615,29 @@ function ActiveWorkoutSetRow({
           </Text>
         )}
       </View>
-      <View className="w-10 items-center">
+      <View
+        className={focusLook ? 'w-[34px] items-center' : 'w-10 items-center'}
+      >
         {isEdit ? editLastCell : checkControl}
       </View>
     </Pressable>
   );
 
-  if (readOnly) return row;
+  if (readOnly || disableSwipeDelete) return row;
 
   return (
     <ReanimatedSwipeable
-      renderRightActions={() => (
-        <SetSwipeDeleteAction
-          onPress={() => onDelete?.(setId)}
-          accessibilityLabel={t('activeWorkout.setRow.delete', {
-            defaultValue: 'Delete set {{setNumber}}',
-            setNumber: set.set_number,
-          })}
-        />
+      renderRightActions={(progress) => (
+        <SwipeRevealedDelete progress={progress}>
+          <SetSwipeDeleteAction
+            onPress={() => onDelete?.(setId)}
+            height={focusLook ? 34 : undefined}
+            accessibilityLabel={t('activeWorkout.setRow.delete', {
+              defaultValue: 'Delete set {{setNumber}}',
+              setNumber: set.set_number,
+            })}
+          />
+        </SwipeRevealedDelete>
       )}
       overshootRight={false}
       rightThreshold={40}

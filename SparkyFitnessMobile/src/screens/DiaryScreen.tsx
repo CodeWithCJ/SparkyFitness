@@ -1,3 +1,4 @@
+import DiaryMealSections from '../components/DiaryMealSections';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -5,7 +6,9 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   hasSupplementNutrition,
   isCardioModality,
+  isRawSeriesCategory,
   resolveExerciseModality,
+  type ExerciseSessionResponse,
   type PresetSessionExerciseRequest,
 } from '@workspace/shared';
 import React, {
@@ -17,7 +20,13 @@ import React, {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { RefreshControl, ScrollView, Text, View } from 'react-native';
+import {
+  RefreshControl,
+  ScrollView,
+  Text,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
 import {
   Directions,
   Gesture,
@@ -32,6 +41,12 @@ import CalendarSheet, {
 } from '../components/CalendarSheet';
 import CheckInPhotosSummary from '../components/CheckInPhotosSummary';
 import DateNavigator from '../components/DateNavigator';
+import CopyMealSheet, {
+  type CopyMealSheetRef,
+} from '../components/CopyMealSheet';
+import DiaryEntrySelectionBar, {
+  createDiaryEntrySelectionHeader,
+} from '../components/DiaryEntrySelectionBar';
 import DiaryCalorieMacroSummary from '../components/DiaryCalorieMacroSummary';
 import EmptyDayIllustration from '../components/EmptyDayIllustration';
 import ExerciseSummary from '../components/ExerciseSummary';
@@ -42,6 +57,11 @@ import ServingAdjustSheet, {
 } from '../components/ServingAdjustSheet';
 import { BedTimeCard, NapsCard, WakeUpCard } from '../components/SleepCards';
 import StatusView from '../components/StatusView';
+import { ServerStatusView } from '../components/ServerGate';
+import OfflineBanner from '../components/OfflineBanner';
+import { useOfflineDiaryDay } from '../hooks/useOfflineDiaryDay';
+import { useDiaryEntrySelection } from '../hooks/useDiaryEntrySelection';
+import { mergeWaitingFood, mergeWaitingWorkouts } from '../offline/diaryDay';
 import Button from '../components/ui/Button';
 import {
   useCustomNutrients,
@@ -55,19 +75,24 @@ import { useWorkoutPresets } from '../hooks/useWorkoutPresets';
 import { getWorkoutPresetById } from '../services/api/workoutPresetsApi';
 import RunProgramBanner from '../components/recording/RunProgramBanner';
 import RunEffortPrompt from '../components/recording/RunEffortPrompt';
+import ProgramRetestPrompt from '../components/recording/ProgramRetestPrompt';
 import { useActiveWorkoutPlans } from '../hooks/useActiveWorkoutPlan';
 import { useStartLiveWorkout } from '../hooks/useStartLiveWorkout';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import {
   useCheckInPhotoDates,
   useCheckInPhotosByDate,
 } from '../hooks/useCheckInPhotos';
 import { useCustomMeasurementsByDate } from '../hooks/useCustomMeasurements';
 import { useExerciseImageSource } from '../hooks/useExerciseImageSource';
+import { useDateColumnCollapsed } from '../hooks/useDateColumnCollapsed';
+import { crossfadeHeaderColumn } from '../../modules/side-bar-metrics';
 import { useHeaderActionColors } from '../hooks/useHeaderActionColors';
 import { useMeasurements } from '../hooks/useMeasurements';
 import { usePreferences } from '../hooks/usePreferences';
 import { useSleepDay } from '../hooks/useSleepDay';
 import { useNativeIOSTabsActive } from '../services/nativeTabBarPreference';
+import { useVerticalBar } from '../hooks/useVerticalBar';
 import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
 import type { FoodEntry } from '../types/foodEntries';
@@ -92,10 +117,12 @@ import {
   makeDefaultStartSet,
 } from '../utils/workoutSession';
 import type { LiveExerciseConfig } from '../utils/workoutSession';
+import { setNativeHeaderDatePickerOptions } from '../utils/nativeHeaderDatePicker';
 import {
-  setNativeHeaderDatePickerOptions,
-  type NativeHeaderDatePickerNavigation,
-} from '../utils/nativeHeaderDatePicker';
+  createNativeHeaderIconButtonItem,
+  setNativeHeaderItems,
+  type NativeHeaderNavigation,
+} from '../utils/nativeHeaderItems';
 
 type DiaryScreenProps = CompositeScreenProps<
   BottomTabScreenProps<TabParamList, 'Diary'>,
@@ -108,16 +135,34 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     ? 'pl-PL'
     : 'en-US';
   const insets = useSafeAreaInsets();
-  const { isConnected, isLoading: isConnectionLoading } = useServerConnection();
+  const verticalBar = useVerticalBar();
+  // A live activity lengthens the status cluster in a side-bar pose and can
+  // push the date buttons onto the Add button; then only the calendar stays.
+  const dateColumnCollapsed = useDateColumnCollapsed(verticalBar);
+  const lastDateCollapsedRef = useRef<boolean | null>(null);
+  const {
+    isConnected,
+    isLoading: isConnectionLoading,
+    status: connectionStatus,
+    refetch: recheckConnection,
+  } = useServerConnection();
+  // Set up but not answering: the diary then shows the day's workouts from
+  // this phone (#1983) instead of the blocking message.
+  const isOffline = !isConnectionLoading && connectionStatus === 'unreachable';
   const { data: familyUsers = [] } = useFamilyUsers({ enabled: isConnected });
   const hasFamilyDiaries = isConnected && familyUsers.length > 0;
   const selectedDate = useDiaryDateStore((s) => s.selectedDate);
+  const offlineDay = useOfflineDiaryDay(selectedDate);
+  const waitingSessionIds = useMemo(
+    () => new Set(offlineDay.waiting.map((session) => session.id)),
+    [offlineDay.waiting]
+  );
   const setSelectedDate = useDiaryDateStore((s) => s.setSelectedDate);
   const goToPreviousDay = useDiaryDateStore((s) => s.goToPreviousDay);
   const goToNextDay = useDiaryDateStore((s) => s.goToNextDay);
   const goToToday = useDiaryDateStore((s) => s.goToToday);
   const syncTodayRollover = useDiaryDateStore((s) => s.syncTodayRollover);
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<ScrollViewInstance>(null);
   const calendarRef = useRef<CalendarSheetRef>(null);
   const servingSheetRef = useRef<ServingAdjustSheetRef>(null);
 
@@ -170,8 +215,90 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   const usesNativeTabs = useNativeIOSTabsActive();
   const { defaultColor: nativeHeaderActionColor } = useHeaderActionColors();
 
-  const syncNativeHeaderDatePicker = useCallback(() => {
+  const { summary, isLoading, isError, refetch } = useDailySummary({
+    date: selectedDate,
+    // With the server away the day's totals come from the phone's copy plus
+    // what is waiting to upload.
+    enabled: isConnected || isOffline,
+  });
+  const moveSheetRef = useRef<CopyMealSheetRef>(null);
+  const diarySelection = useDiaryEntrySelection({
+    date: selectedDate,
+    entries: summary?.foodEntries ?? [],
+    enabled: isConnected,
+    moveSheetRef,
+  });
+  const {
+    cancelSelection,
+    confirmDelete,
+    isPending,
+    isSelecting,
+    openMove,
+    selectedCount,
+  } = diarySelection;
+  const selectionActions = useRef({ cancelSelection, confirmDelete, openMove });
+  useLayoutEffect(() => {
+    selectionActions.current = { cancelSelection, confirmDelete, openMove };
+  }, [cancelSelection, confirmDelete, openMove]);
+  useEffect(
+    () => navigation.addListener('blur', cancelSelection),
+    [navigation, cancelSelection]
+  );
+
+  const syncNativeHeader = useCallback(() => {
     if (!usesNativeTabs) return;
+    const headerNavigation = navigation as unknown as NativeHeaderNavigation;
+    if (isSelecting) {
+      const selection = createDiaryEntrySelectionHeader(t, {
+        selectedCount,
+        isPending,
+        cancelSelection: () => selectionActions.current.cancelSelection(),
+        confirmDelete: () => selectionActions.current.confirmDelete(),
+        openMove: () => selectionActions.current.openMove(),
+      });
+      setNativeHeaderItems(headerNavigation, {
+        title: selection.title,
+        headerLargeTitleEnabled: false,
+        leftItems: [
+          createNativeHeaderIconButtonItem({
+            ...selection.left,
+            sfSymbol: 'xmark',
+            tintColor: nativeHeaderActionColor,
+          }),
+        ],
+        rightItems: selection.right.map((action) =>
+          createNativeHeaderIconButtonItem({
+            ...action,
+            tintColor: nativeHeaderActionColor,
+          })
+        ),
+      });
+      return;
+    }
+
+    const headerPresentation = {
+      title: t('navigation.diary', { defaultValue: 'Diary' }),
+      headerLargeTitleEnabled: true,
+    };
+    // Beside a vertical bar, wait for the first measurement before adding date
+    // buttons. Restore the title and clear any selection actions immediately.
+    if (dateColumnCollapsed === null) {
+      setNativeHeaderItems(headerNavigation, headerPresentation);
+      return;
+    }
+    // The system swaps native bar items with no animation: when the group
+    // changes under an already-visible pill, dissolve it instead of popping.
+    // Only on the screen being looked at: the screen under a pushed one still
+    // follows the live activity (so its buttons are right on return), and the
+    // column on show then belongs to the screen on top.
+    if (
+      lastDateCollapsedRef.current !== null &&
+      lastDateCollapsedRef.current !== dateColumnCollapsed &&
+      navigation.isFocused()
+    ) {
+      crossfadeHeaderColumn();
+    }
+    lastDateCollapsedRef.current = dateColumnCollapsed;
 
     const relation = getDateRelationToToday(selectedDate);
     const dateTintColor =
@@ -181,35 +308,35 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
           ? dateFutureColor
           : nativeHeaderActionColor;
 
-    setNativeHeaderDatePickerOptions(
-      navigation as unknown as NativeHeaderDatePickerNavigation,
-      {
-        selectedDate,
-        onPreviousDate: goToPreviousDay,
-        onDatePress: openCalendar,
-        onNextDate: goToNextDay,
-        tintColor: nativeHeaderActionColor,
-        dateTintColor,
-        accessibilityLabel: t('diary.chooseDate', {
-          defaultValue: 'Choose diary date',
-        }),
-        previousDayLabel: t('common.previousDay', {
-          defaultValue: ': previous day',
-        }),
-        nextDayLabel: t('common.nextDay', { defaultValue: ': next day' }),
-        dateLabel: `${formatDateLabel(selectedDate, t, dateLocale)} ▾`,
-        t,
-        locale: dateLocale,
-        leadingAction: hasFamilyDiaries
-          ? {
-              sfSymbol: 'person.2.fill',
-              onPress: openFamilyDiaries,
-              accessibilityLabel: familyDiariesAccessibilityLabel,
-              identifier: 'family-diaries',
-            }
-          : undefined,
-      }
-    );
+    setNativeHeaderDatePickerOptions(headerNavigation, {
+      selectedDate,
+      onPreviousDate: goToPreviousDay,
+      onDatePress: openCalendar,
+      onNextDate: goToNextDay,
+      tintColor: nativeHeaderActionColor,
+      dateTintColor,
+      compactCalendarButton: verticalBar,
+      collapseToCalendar: dateColumnCollapsed ?? false,
+      accessibilityLabel: t('diary.chooseDate', {
+        defaultValue: 'Choose diary date',
+      }),
+      previousDayLabel: t('common.previousDay', {
+        defaultValue: ': previous day',
+      }),
+      nextDayLabel: t('common.nextDay', { defaultValue: ': next day' }),
+      dateLabel: `${formatDateLabel(selectedDate, t, dateLocale)} ▾`,
+      t,
+      locale: dateLocale,
+      headerPresentation,
+      leadingAction: hasFamilyDiaries
+        ? {
+            sfSymbol: 'person.2.fill',
+            onPress: openFamilyDiaries,
+            accessibilityLabel: familyDiariesAccessibilityLabel,
+            identifier: 'family-diaries',
+          }
+        : undefined,
+    });
   }, [
     dateFutureColor,
     dateLocale,
@@ -218,23 +345,28 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     goToNextDay,
     goToPreviousDay,
     hasFamilyDiaries,
+    isPending,
+    isSelecting,
     nativeHeaderActionColor,
     navigation,
     openCalendar,
     openFamilyDiaries,
+    selectedCount,
     selectedDate,
     t,
     usesNativeTabs,
+    verticalBar,
+    dateColumnCollapsed,
   ]);
 
   useLayoutEffect(() => {
-    syncNativeHeaderDatePicker();
-  }, [syncNativeHeaderDatePicker]);
+    syncNativeHeader();
+  }, [syncNativeHeader]);
 
   useFocusEffect(
     useCallback(() => {
-      syncNativeHeaderDatePicker();
-    }, [syncNativeHeaderDatePicker])
+      syncNativeHeader();
+    }, [syncNativeHeader])
   );
 
   const swipeGesture = useMemo(
@@ -285,10 +417,6 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   const heightMode = preferences?.default_measurement_unit ?? 'cm';
   const { getImageSource } = useExerciseImageSource();
 
-  const { summary, isLoading, isError, refetch } = useDailySummary({
-    date: selectedDate,
-    enabled: isConnected,
-  });
   const { measurements, refetch: refetchMeasurements } = useMeasurements({
     date: selectedDate,
     enabled: isConnected,
@@ -315,13 +443,30 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     0,
     4
   );
+  // Manual-only custom entries for the Diary tiles: health-synced entries are
+  // filtered here (before presentation) so MeasurementsSummary never receives
+  // them; the component itself re-filters defensively too. Entries of a
+  // feature turned off on purpose (the reproductive categories while cycle is
+  // off in Settings → Features) are left out as well, and so is a manual row
+  // of a raw data series category (#3848), which MeasurementsSummary never
+  // shows, so a day holding only such a row still reads as empty.
+  const { hiddenCustomCategories } = useMobileFeatures();
+  const manualCustomMeasurements = useMemo(
+    () =>
+      (customMeasurements ?? []).filter(
+        (e) =>
+          isManualSource(e.source) &&
+          !hiddenCustomCategories.has(e.custom_categories?.name ?? '') &&
+          !isRawSeriesCategory(e.custom_categories)
+      ),
+    [customMeasurements, hiddenCustomCategories]
+  );
+
   const hasAnyMeasurement = useMemo(() => {
     // Only MANUAL custom entries make the Measurements section meaningful — a
     // user with pages of health-synced custom entries should not see the
     // section flash on their behalf.
-    const manualCustom =
-      customMeasurements?.filter((e) => isManualSource(e.source)) ?? [];
-    if (manualCustom.length > 0) return true;
+    if (manualCustomMeasurements.length > 0) return true;
     if (!measurements) return false;
     return (
       measurements.weight != null ||
@@ -332,15 +477,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
       measurements.hips != null ||
       measurements.steps != null
     );
-  }, [measurements, customMeasurements]);
-
-  // Manual-only custom entries for the Diary tiles: health-synced entries are
-  // filtered here (before presentation) so MeasurementsSummary never receives
-  // them; the component itself re-filters defensively too.
-  const manualCustomMeasurements = useMemo(
-    () => (customMeasurements ?? []).filter((e) => isManualSource(e.source)),
-    [customMeasurements]
-  );
+  }, [measurements, manualCustomMeasurements]);
 
   const { startLiveWorkout } = useStartLiveWorkout(navigation);
   const { plans: activePlans } = useActiveWorkoutPlans(selectedDate);
@@ -516,6 +653,9 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
       summary?.foodEntries.length === 0 &&
       !hasSupplementNutrition(summary?.supplementTotals) && //A logged supplement is something the user recorded for this day, so the day is not empty even with no food, exercise or measurement.
       summary?.exerciseEntries.length === 0 &&
+      // A workout waiting to upload is on the day too (#1983), whether or
+      // not the server has it yet.
+      offlineDay.waiting.length === 0 &&
       !hasAnyMeasurement &&
       // A progress photo is something the user recorded for this day, so it
       // defeats the empty state exactly as a logged supplement does. Gated on
@@ -531,6 +671,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     isSleepLoading,
     wakeUp,
     summary,
+    offlineDay.waiting,
     hasAnyMeasurement,
     isPhotosLoading,
     dayPhotos,
@@ -539,25 +680,165 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     activePlans,
   ]);
 
-  const renderContent = () => {
-    if (!isConnectionLoading && !isConnected) {
-      return (
-        <StatusView
-          icon="cloud-offline"
-          iconTone="muted"
-          iconSize={64}
-          title={t('diary.noServer', { defaultValue: 'No server configured' })}
-          subtitle={t('diary.configureServer', {
+  const openWorkout = (session: ExerciseSessionResponse) => {
+    if (session.type === 'preset') {
+      // The live workout's surface is the active screen; detail is
+      // for reviewing past or planned sessions.
+      if (useActiveWorkoutStore.getState().sessionId === session.id) {
+        navigation.navigate('ActiveWorkout');
+        return;
+      }
+      navigation.navigate('WorkoutDetail', { session });
+    } else {
+      const synced = cardioSessionFromDiaryEntry(session, distanceUnit);
+      if (synced) {
+        navigation.navigate('CardioSession', {
+          session: synced,
+          distanceUnit,
+        });
+        return;
+      }
+      // A run, walk or ride logged in the app (a GPS recording
+      // or a watch run is saved as an in-app entry) opens the
+      // stats screen too, with an Edit button that hands over to
+      // the activity editor. Anything without a distance or heart
+      // rate has nothing for that screen to show.
+      const inApp =
+        (session.distance ?? 0) > 0 || session.avg_heart_rate != null
+          ? cardioSessionFromDiaryEntry(session, distanceUnit, {
+              allowInApp: true,
+            })
+          : null;
+      if (!inApp) {
+        navigation.navigate('ActivityDetail', { session });
+        return;
+      }
+      navigation.navigate('CardioSession', {
+        session: inApp,
+        distanceUnit,
+        diaryEntry: session,
+      });
+    }
+  };
+
+  const renderFoodSection = (entries: FoodEntry[], offline = false) => {
+    const foodProps = {
+      foodEntries: entries,
+      mealTypes,
+      goals: summary?.goals,
+      calorieGoal: summary?.calorieGoal,
+      onAddFood: () =>
+        navigation.navigate('FoodSearch', { date: selectedDate }),
+      onAdjustServing: (entry: FoodEntry) =>
+        servingSheetRef.current?.present(entry),
+      onPressMealType:
+        offline || diarySelection.isSelecting ? undefined : openMealTypeDetail,
+      getRowSelection: offline ? undefined : diarySelection.rowSelection,
+    };
+    if (!mealTypes.length || diarySelection.isSelecting)
+      return <FoodSummary {...foodProps} />;
+    return (
+      <DiaryMealSections
+        key={selectedDate}
+        {...foodProps}
+        date={selectedDate}
+        offline={offline}
+        onSearch={(mealTypeId) =>
+          navigation.navigate('FoodSearch', { date: selectedDate, mealTypeId })
+        }
+      />
+    );
+  };
+
+  const renderOfflineDay = () => {
+    const sessions = mergeWaitingWorkouts(
+      offlineDay.saved ?? [],
+      offlineDay.waiting,
+      offlineDay.deleted
+    );
+    const waitingFood = offlineDay.waitingFood ?? [];
+    // The day's summary from the phone already has the waiting entries in it.
+    const hasFoodDay =
+      summary != null || offlineDay.savedFood != null || waitingFood.length > 0;
+    const offlineFood = summary
+      ? summary.foodEntries
+      : mergeWaitingFood(
+          offlineDay.savedFood ?? [],
+          waitingFood,
+          offlineDay.deletedFood ?? [],
+          offlineDay.updatedFood ?? {},
+          offlineDay.deletedFoodMeals ?? []
+        );
+    return (
+      <ScrollView
+        className="flex-1 bg-background"
+        style={{ flex: 1 }}
+        contentContainerStyle={{
+          paddingHorizontal: 16,
+          paddingTop: usesNativeTabs && verticalBar ? 12 : 8,
+          paddingBottom: 80 + activeWorkoutBarPadding,
+        }}
+        contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
+        automaticallyAdjustsScrollIndicatorInsets={usesNativeTabs}
+        refreshControl={
+          <RefreshControl
+            refreshing={false}
+            onRefresh={() => void recheckConnection()}
+            tintColor={accentColor}
+          />
+        }
+      >
+        <OfflineBanner />
+        <Text
+          testID="diary-offline-note"
+          className="text-sm text-text-secondary my-3"
+        >
+          {t('offline.diaryNote', {
             defaultValue:
-              'Configure your server connection in Settings to view your diary.',
+              'Food and workouts from the last week are available offline. Sleep and the other entries need a connection.',
           })}
-          action={{
-            label: t('diary.goToSettings', { defaultValue: 'Go to Settings' }),
-            onPress: () => navigation.navigate('Settings'),
-            variant: 'primary',
-          }}
-        />
-      );
+        </Text>
+        {summary ? (
+          <DiaryCalorieMacroSummary
+            summary={summary}
+            showNetCarbs={preferences?.show_net_carbs === true}
+            customNutrientKeys={customNutrientKeys}
+            customNutrients={customNutrients}
+          />
+        ) : null}
+        {hasFoodDay ? renderFoodSection(offlineFood, true) : null}
+        {offlineDay.saved == null && sessions.length === 0 && !hasFoodDay ? (
+          <StatusView
+            inline
+            icon="cloud-offline"
+            iconTone="muted"
+            title={t('offline.diaryNothingSaved', {
+              defaultValue: 'Nothing saved for this day',
+            })}
+          />
+        ) : (
+          <ExerciseSummary
+            exerciseEntries={sessions}
+            waitingSessionIds={waitingSessionIds}
+            entryDate={selectedDate}
+            getImageSource={getImageSource}
+            weightUnit={weightUnit}
+            distanceUnit={distanceUnit}
+            onAddExercise={() =>
+              addSheetRef.current?.present({ initialMenu: 'exercise' })
+            }
+            onPressPlanAssignment={handleStartPlanAssignment}
+            onPressWorkout={openWorkout}
+          />
+        )}
+      </ScrollView>
+    );
+  };
+
+  const renderContent = () => {
+    if (isOffline) return renderOfflineDay();
+    if (!isConnectionLoading && !isConnected) {
+      return <ServerStatusView />;
     }
 
     // Sleep is deliberately not part of this gate: the cards render nothing until their
@@ -604,7 +885,9 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingHorizontal: 16,
-          paddingTop: 8,
+          // Beside a vertical bar the gap under the large title is 12 pt, the
+          // same as Dashboard, Library and Settings.
+          paddingTop: usesNativeTabs && verticalBar ? 12 : 8,
           paddingBottom: 80 + activeWorkoutBarPadding,
         }}
         showsVerticalScrollIndicator={false}
@@ -630,7 +913,9 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             customNutrients={customNutrients}
           />
         )}
-        {isDayEmpty ? (
+        {isDayEmpty && mealTypes.length > 0 ? (
+          renderFoodSection(summary.foodEntries)
+        ) : isDayEmpty ? (
           <>
             <EmptyDayIllustration />
             <Button
@@ -650,21 +935,14 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
               day={selectedDate}
               navigation={navigation}
             />
-            <FoodSummary
-              foodEntries={summary.foodEntries}
-              mealTypes={mealTypes}
-              goals={summary.goals}
-              calorieGoal={summary.calorieGoal}
-              onAddFood={() =>
-                navigation.navigate('FoodSearch', { date: selectedDate })
-              }
-              onAdjustServing={(entry) =>
-                servingSheetRef.current?.present(entry)
-              }
-              onPressMealType={openMealTypeDetail}
-            />
+            {renderFoodSection(summary.foodEntries)}
             <ExerciseSummary
-              exerciseEntries={summary.exerciseEntries}
+              exerciseEntries={mergeWaitingWorkouts(
+                summary.exerciseEntries,
+                offlineDay.waiting,
+                offlineDay.deleted
+              )}
+              waitingSessionIds={waitingSessionIds}
               entryDate={selectedDate}
               getImageSource={getImageSource}
               weightUnit={weightUnit}
@@ -678,6 +956,11 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
                     date={selectedDate}
                     today={toLocalDateString(new Date())}
                   />
+                  <ProgramRetestPrompt
+                    date={selectedDate}
+                    today={toLocalDateString(new Date())}
+                    onRetest={() => navigation.navigate('FitnessTest')}
+                  />
                   <RunProgramBanner
                     date={selectedDate}
                     exerciseEntries={summary.exerciseEntries}
@@ -690,52 +973,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
                 </>
               }
               onPressPlanAssignment={handleStartPlanAssignment}
-              onPressWorkout={(session) => {
-                if (session.type === 'preset') {
-                  // The live workout's surface is the active screen; detail is
-                  // for reviewing past or planned sessions.
-                  if (
-                    useActiveWorkoutStore.getState().sessionId === session.id
-                  ) {
-                    navigation.navigate('ActiveWorkout');
-                    return;
-                  }
-                  navigation.navigate('WorkoutDetail', { session });
-                } else {
-                  const synced = cardioSessionFromDiaryEntry(
-                    session,
-                    distanceUnit
-                  );
-                  if (synced) {
-                    navigation.navigate('CardioSession', {
-                      session: synced,
-                      distanceUnit,
-                    });
-                    return;
-                  }
-                  // A run, walk or ride logged in the app (a GPS recording
-                  // or a watch run is saved as an in-app entry) opens the
-                  // stats screen too, with an Edit button that hands over to
-                  // the activity editor. Anything without a distance or heart
-                  // rate has nothing for that screen to show.
-                  const inApp =
-                    (session.distance ?? 0) > 0 ||
-                    session.avg_heart_rate != null
-                      ? cardioSessionFromDiaryEntry(session, distanceUnit, {
-                          allowInApp: true,
-                        })
-                      : null;
-                  if (!inApp) {
-                    navigation.navigate('ActivityDetail', { session });
-                    return;
-                  }
-                  navigation.navigate('CardioSession', {
-                    session: inApp,
-                    distanceUnit,
-                    diaryEntry: session,
-                  });
-                }
-              }}
+              onPressWorkout={openWorkout}
             />
             <NapsCard naps={naps} day={selectedDate} navigation={navigation} />
             <BedTimeCard
@@ -770,6 +1008,13 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   };
 
   const renderedContent = renderContent();
+  const moveSheet = (
+    <CopyMealSheet
+      ref={moveSheetRef}
+      move={diarySelection.move}
+      isPending={isPending}
+    />
+  );
 
   if (usesNativeTabs) {
     return (
@@ -779,6 +1024,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             {renderedContent ?? <View className="flex-1 bg-background" />}
           </View>
         </GestureDetector>
+        {moveSheet}
         <CalendarSheet
           ref={calendarRef}
           selectedDate={selectedDate}
@@ -797,7 +1043,9 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
 
   const content = (
     <>
-      {!isConnectionLoading && isConnected ? (
+      {isSelecting ? (
+        <DiaryEntrySelectionBar {...diarySelection} />
+      ) : !isConnectionLoading && (isConnected || isOffline) ? (
         <DateNavigator
           title={t('diary.title', { defaultValue: 'Diary' })}
           selectedDate={selectedDate}
@@ -825,6 +1073,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         )
       )}
       {renderedContent}
+      {moveSheet}
       <CalendarSheet
         ref={calendarRef}
         selectedDate={selectedDate}

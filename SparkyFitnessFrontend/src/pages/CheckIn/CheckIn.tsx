@@ -14,7 +14,10 @@ import { useCheckInPhotoDates } from '@/hooks/CheckIn/useCheckInPhotos';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EditFastDialog } from '../Fasting/EditFastDialog';
-import { useUpdateFastMutation } from '@/hooks/Fasting/useFasting';
+import {
+  useAddManualFastMutation,
+  useUpdateFastMutation,
+} from '@/hooks/Fasting/useFasting';
 import { FastingLog } from '@/types/fasting';
 import { CombinedMeasurement } from '@/types/checkin';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
@@ -24,10 +27,19 @@ import {
   Moon,
   Camera,
   HeartPulse,
+  Smile,
   Sparkles,
+  Gauge,
+  type LucideIcon,
 } from 'lucide-react';
+import { filterByFeature, type FeatureKey } from '@workspace/shared';
+import Tooth from '@/components/icons/Tooth';
 import { useTranslation } from 'react-i18next';
 import { MindfulnessSection } from './MindfulnessSection';
+import { OralCareSection } from './OralCareSection';
+import { BloodPressureSection } from './BloodPressureSection';
+import { FeatureRoute } from '@/components/FeatureRoute';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 
 const CheckIn = () => {
   const { user } = useAuth();
@@ -52,9 +64,6 @@ const CheckIn = () => {
     height,
     hips,
     loading,
-    mood,
-    moodNotes,
-    moodTags,
     neck,
     placeholders,
     recentMeasurements,
@@ -68,9 +77,6 @@ const CheckIn = () => {
     setCustomValues,
     setHeight,
     setHips,
-    setMood,
-    setMoodNotes,
-    setMoodTags,
     setNeck,
     setSelectedDate,
     setSteps,
@@ -82,8 +88,12 @@ const CheckIn = () => {
     useMostRecentForCalculation,
     waist,
     weight,
-    handleSaveMood,
-    isSavingMood,
+    moodCheckins,
+    isLoadingMoodCheckins,
+    isSavingMoodCheckin,
+    handleCreateMoodCheckin,
+    handleUpdateMoodCheckin,
+    handleDeleteMoodCheckin,
   } = useCheckInLogic(currentUserId);
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -93,6 +103,8 @@ const CheckIn = () => {
   const [editingFast, setEditingFast] = useState<FastingLog | null>(null);
   const [isEditFastOpen, setIsEditFastOpen] = useState(false);
   const { mutateAsync: updateFast } = useUpdateFastMutation();
+  const { mutateAsync: addManualFast } = useAddManualFastMutation();
+  const [isAddPastFastOpen, setIsAddPastFastOpen] = useState(false);
 
   const handleEditFastClick = (measurement: CombinedMeasurement) => {
     if (measurement.originalFast) {
@@ -102,6 +114,66 @@ const CheckIn = () => {
   };
 
   const activeTab = searchParams.get('tab') || 'measurements';
+  const { isShown } = useWebFeatures();
+  // Mood shares the fasting tab, so the tab stays while fasting is off
+  // (Settings > Features): it is then named Mood and holds only the check-ins.
+  // Its id and `?tab=fasting` never change.
+  const showFasting = isShown('fasting');
+
+  // A tab of an optional feature names it in `feature`; its button leaves
+  // while that feature is off (Settings > Features).
+  const checkInTabs: {
+    id: string;
+    label: string;
+    icon: LucideIcon;
+    feature?: FeatureKey;
+  }[] = [
+    {
+      id: 'measurements',
+      label: t('checkIn.tabs.measurements', 'Measurements'),
+      icon: Activity,
+    },
+    {
+      id: 'fasting',
+      label: showFasting
+        ? t('checkIn.tabs.fasting', 'Fasting & Mood')
+        : t('checkIn.tabs.mood', 'Mood'),
+      icon: showFasting ? Timer : Smile,
+    },
+    {
+      id: 'mindfulness',
+      label: t('checkIn.tabs.mindfulness', 'Mindfulness'),
+      icon: Sparkles,
+      feature: 'mindfulness',
+    },
+    {
+      id: 'oralCare',
+      label: t('checkIn.tabs.oralCare', 'Oral care'),
+      icon: Tooth,
+      feature: 'oralCare',
+    },
+    {
+      id: 'bloodPressure',
+      label: t('checkIn.tabs.bloodPressure', 'Blood pressure'),
+      icon: Gauge,
+      feature: 'bloodPressure',
+    },
+    {
+      id: 'sleep',
+      label: t('checkIn.tabs.sleep', 'Sleep'),
+      icon: Moon,
+    },
+    {
+      id: 'photos',
+      label: t('checkIn.tabs.photos', 'Photos'),
+      icon: Camera,
+    },
+    {
+      id: 'symptoms',
+      label: t('checkIn.tabs.symptoms', 'Symptoms'),
+      icon: HeartPulse,
+    },
+  ];
 
   const handleTabChange = (value: string) => {
     setSearchParams((prev) => {
@@ -120,38 +192,7 @@ const CheckIn = () => {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 pb-2 border-b">
           {/* Tab Selector on the Left */}
           <div className="flex flex-wrap items-center justify-center lg:justify-start gap-1">
-            {[
-              {
-                id: 'measurements',
-                label: t('checkIn.tabs.measurements', 'Measurements'),
-                icon: Activity,
-              },
-              {
-                id: 'fasting',
-                label: t('checkIn.tabs.fasting', 'Fasting & Mood'),
-                icon: Timer,
-              },
-              {
-                id: 'mindfulness',
-                label: t('checkIn.tabs.mindfulness', 'Mindfulness'),
-                icon: Sparkles,
-              },
-              {
-                id: 'sleep',
-                label: t('checkIn.tabs.sleep', 'Sleep'),
-                icon: Moon,
-              },
-              {
-                id: 'photos',
-                label: t('checkIn.tabs.photos', 'Photos'),
-                icon: Camera,
-              },
-              {
-                id: 'symptoms',
-                label: t('checkIn.tabs.symptoms', 'Symptoms'),
-                icon: HeartPulse,
-              },
-            ].map((tab) => {
+            {filterByFeature(checkInTabs, isShown).map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
               return (
@@ -199,30 +240,33 @@ const CheckIn = () => {
           className="focus-visible:outline-none space-y-6"
         >
           <CheckInTopRow
-            mood={mood}
-            moodNotes={moodNotes}
-            moodTags={moodTags}
-            setMood={setMood}
-            setMoodNotes={setMoodNotes}
-            setMoodTags={setMoodTags}
-            onSaveMood={handleSaveMood}
-            isSavingMood={isSavingMood}
+            selectedDate={selectedDate}
+            checkins={moodCheckins}
+            isLoadingCheckins={isLoadingMoodCheckins}
+            isSavingCheckin={isSavingMoodCheckin}
+            onCreateCheckin={handleCreateMoodCheckin}
+            onUpdateCheckin={handleUpdateMoodCheckin}
+            onDeleteCheckin={handleDeleteMoodCheckin}
+            showFasting={showFasting}
           />
-          <RecentActivity
-            convertMeasurement={convertMeasurement}
-            convertWeight={convertWeight}
-            handleDeleteMeasurementClick={handleDeleteMeasurementClick}
-            recentMeasurements={recentMeasurements.filter(
-              (m) => m.type === 'fasting'
-            )}
-            shouldConvertCustomMeasurement={shouldConvertCustomMeasurement}
-            handleEditFastClick={handleEditFastClick}
-            title={t('checkIn.recentFasts', 'Recent Fasts')}
-            description={t(
-              'checkIn.recentFastsDescription',
-              'Your latest fasting logs and status.'
-            )}
-          />
+          {showFasting && (
+            <RecentActivity
+              convertMeasurement={convertMeasurement}
+              convertWeight={convertWeight}
+              handleDeleteMeasurementClick={handleDeleteMeasurementClick}
+              recentMeasurements={recentMeasurements.filter(
+                (m) => m.type === 'fasting'
+              )}
+              shouldConvertCustomMeasurement={shouldConvertCustomMeasurement}
+              handleEditFastClick={handleEditFastClick}
+              onAddPastFast={() => setIsAddPastFastOpen(true)}
+              title={t('checkIn.recentFasts', 'Recent Fasts')}
+              description={t(
+                'checkIn.recentFastsDescription',
+                'Your latest fasting logs and status.'
+              )}
+            />
+          )}
         </TabsContent>
 
         <TabsContent
@@ -283,7 +327,24 @@ const CheckIn = () => {
         </TabsContent>
 
         <TabsContent value="mindfulness" className="focus-visible:outline-none">
-          <MindfulnessSection selectedDate={selectedDate} />
+          <FeatureRoute feature="mindfulness">
+            <MindfulnessSection selectedDate={selectedDate} />
+          </FeatureRoute>
+        </TabsContent>
+
+        <TabsContent value="oralCare" className="focus-visible:outline-none">
+          <FeatureRoute feature="oralCare">
+            <OralCareSection selectedDate={selectedDate} />
+          </FeatureRoute>
+        </TabsContent>
+
+        <TabsContent
+          value="bloodPressure"
+          className="focus-visible:outline-none"
+        >
+          <FeatureRoute feature="bloodPressure">
+            <BloodPressureSection selectedDate={selectedDate} />
+          </FeatureRoute>
         </TabsContent>
 
         <TabsContent value="sleep" className="focus-visible:outline-none">
@@ -291,7 +352,17 @@ const CheckIn = () => {
         </TabsContent>
 
         <TabsContent value="photos" className="focus-visible:outline-none">
-          <CheckInPhotos selectedDate={selectedDate} />
+          <CheckInPhotos
+            selectedDate={selectedDate}
+            onLogWeight={(dateString) => {
+              setSelectedDate(dateString);
+              setSearchParams((prev) => {
+                prev.set('tab', 'measurements');
+                prev.set('date', dateString);
+                return prev;
+              });
+            }}
+          />
         </TabsContent>
 
         <TabsContent value="symptoms" className="focus-visible:outline-none">
@@ -308,12 +379,24 @@ const CheckIn = () => {
         </TabsContent>
       </Tabs>
 
-      <EditFastDialog
-        isOpen={isEditFastOpen}
-        onClose={() => setIsEditFastOpen(false)}
-        fast={editingFast}
-        onSave={updateFast}
-      />
+      {showFasting && (
+        <EditFastDialog
+          isOpen={isEditFastOpen}
+          onClose={() => setIsEditFastOpen(false)}
+          fast={editingFast}
+          onSave={updateFast}
+        />
+      )}
+      {showFasting && (
+        <EditFastDialog
+          mode="create"
+          isOpen={isAddPastFastOpen}
+          onClose={() => setIsAddPastFastOpen(false)}
+          fast={null}
+          onSave={updateFast}
+          onCreate={addManualFast}
+        />
+      )}
     </div>
   );
 };

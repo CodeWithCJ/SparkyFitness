@@ -4,7 +4,11 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import WorkoutPresetDetailScreen from '../../src/screens/WorkoutPresetDetailScreen';
-import { usePreferences, useCreateWorkoutPreset } from '../../src/hooks';
+import {
+  usePreferences,
+  useCreateWorkoutPreset,
+  useProfile,
+} from '../../src/hooks';
 import { useStartLiveWorkout } from '../../src/hooks/useStartLiveWorkout';
 import { loadActiveDraft } from '../../src/services/workoutDraftService';
 import {
@@ -20,6 +24,7 @@ import type {
   WorkoutPresetSet,
 } from '../../src/types/workoutPresets';
 import type { RootStackScreenProps } from '../../src/types/navigation';
+import { catalogText } from '../helpers/catalogText';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 
 type ScreenProps = RootStackScreenProps<'WorkoutPresetDetail'>;
@@ -183,10 +188,22 @@ describe('WorkoutPresetDetailScreen', () => {
       ],
     });
     const screen = renderScreen(preset);
-    expect(screen.getByText('Rozpocznij trening')).toBeTruthy();
-    expect(screen.getByText('Zapisz wcześniejszy trening')).toBeTruthy();
-    expect(screen.getByText('Powiel szablon')).toBeTruthy();
-    expect(screen.getByText('1 ćwiczenie')).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'workoutPresetDetail.actions.start'))
+    ).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'workoutPresetDetail.actions.logPast'))
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        catalogText('pl', 'workoutPresetDetail.actions.duplicate')
+      )
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        catalogText('pl', 'workoutPresetDetail.exerciseCount_one', { count: 1 })
+      )
+    ).toBeTruthy();
     expect(screen.getByText('Push Day')).toBeTruthy();
     expect(screen.getByText('Bench Press')).toBeTruthy();
   });
@@ -210,26 +227,43 @@ describe('WorkoutPresetDetailScreen', () => {
     await act(async () => {
       await i18n.changeLanguage('pl');
     });
-    expect(screen.getByText('Rozpocznij trening')).toBeTruthy();
-    expect(screen.getByText('Powiel szablon')).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'workoutPresetDetail.actions.start'))
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        catalogText('pl', 'workoutPresetDetail.actions.duplicate')
+      )
+    ).toBeTruthy();
     expect(screen.getByText('Push Day')).toBeTruthy();
     expect(screen.getByText('Bench Press')).toBeTruthy();
   });
 
   it('uses the localized Polish copy-name contract and success presentation when duplicating', async () => {
+    const polishCopyName = catalogText(
+      'pl',
+      'workoutPresetDetail.duplicateName',
+      {
+        name: 'Push Day',
+      }
+    );
     const createPresetAsync = jest
       .fn()
-      .mockResolvedValue(buildPreset({ id: 8, name: 'Push Day (kopia)' }));
+      .mockResolvedValue(buildPreset({ id: 8, name: polishCopyName }));
     mockUseCreateWorkoutPreset.mockReturnValue({
       createPresetAsync,
       isPending: false,
     });
     await i18n.changeLanguage('pl');
     const screen = renderScreen(buildPreset());
-    fireEvent.press(screen.getByLabelText('Powiel szablon treningu'));
+    fireEvent.press(
+      screen.getByLabelText(
+        catalogText('pl', 'workoutPresetDetail.accessibility.duplicate')
+      )
+    );
     await waitFor(() =>
       expect(createPresetAsync).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'Push Day (kopia)' })
+        expect.objectContaining({ name: polishCopyName })
       )
     );
     expect(createPresetAsync.mock.calls[0][0].name).toContain('Push Day');
@@ -283,6 +317,8 @@ describe('WorkoutPresetDetailScreen', () => {
           increment_value: 2.5,
           equipment_brand: 'Rogue',
           ramp_increment: -4.54,
+          failures_allowed: 1,
+          amrap_bonus_reps: 10,
           sets: [buildSet({ id: 's-1', set_number: 1, reps: 5, weight: 100 })],
         },
       ],
@@ -310,6 +346,11 @@ describe('WorkoutPresetDetailScreen', () => {
           increment_value: 2.5,
           equipment_brand: 'Rogue',
           ramp_increment: -4.54,
+          failures_allowed: 1,
+          deload_percent: null,
+          amrap_bonus_reps: 10,
+          amrap_bonus_multiplier: null,
+          machine_id: null,
           sets: [
             {
               set_number: 1,
@@ -418,11 +459,13 @@ describe('WorkoutPresetDetailScreen', () => {
     });
     const screen = renderScreen(buildPreset());
 
-    fireEvent.press(screen.getByText('Zapisz wcześniejszy trening'));
+    fireEvent.press(
+      screen.getByText(catalogText('pl', 'workoutPresetDetail.actions.logPast'))
+    );
 
     await waitFor(() => {
       expect(alertSpy).toHaveBeenCalledWith(
-        'Niezapisany szkic',
+        catalogText('pl', 'workoutPresetDetail.draft.title'),
         expect.any(String),
         expect.any(Array)
       );
@@ -433,21 +476,34 @@ describe('WorkoutPresetDetailScreen', () => {
       onPress?: () => void;
     }[];
     expect(buttons.map((button) => button.text)).toEqual(
-      expect.arrayContaining(['Wznów szkic', 'Odrzuć i kontynuuj'])
+      expect.arrayContaining([
+        catalogText('pl', 'workoutPresetDetail.draft.resume'),
+        catalogText('pl', 'workoutPresetDetail.draft.discard'),
+      ])
     );
-    buttons.find((button) => button.text === 'Wznów szkic')?.onPress?.();
+    buttons
+      .find(
+        (button) =>
+          button.text === catalogText('pl', 'workoutPresetDetail.draft.resume')
+      )
+      ?.onPress?.();
     expect(navigation.navigate).toHaveBeenCalledWith('WorkoutAdd');
   });
 
   it.each([
-    [1, '1 ćwiczenie'],
-    [2, '2 ćwiczenia'],
-    [5, '5 ćwiczeń'],
-    [22, '22 ćwiczenia'],
-    [25, '25 ćwiczeń'],
+    [1, 'one'],
+    [2, 'few'],
+    [5, 'many'],
+    [22, 'few'],
+    [25, 'many'],
   ])(
     'renders the Polish exercise count for %i exercises',
-    async (count, expected) => {
+    async (count, form) => {
+      const expected = catalogText(
+        'pl',
+        `workoutPresetDetail.exerciseCount_${form}`,
+        { count }
+      );
       await i18n.changeLanguage('pl');
       const preset = buildPreset({
         exercises: Array.from({ length: count as number }, (_, index) => ({
@@ -459,7 +515,7 @@ describe('WorkoutPresetDetailScreen', () => {
         })),
       });
       const screen = renderScreen(preset);
-      expect(screen.getByText(expected as string)).toBeTruthy();
+      expect(screen.getByText(expected)).toBeTruthy();
     }
   );
 
@@ -678,5 +734,69 @@ describe('WorkoutPresetDetailScreen', () => {
     expect(screen.getByText('Sec')).toBeTruthy();
     expect(screen.getByText('45')).toBeTruthy();
     expect(screen.getByText('90')).toBeTruthy();
+  });
+
+  describe('duplicating a preset with a linked machine (#3990)', () => {
+    const MACHINE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const presetWithMachine = buildPreset({
+      exercises: [
+        {
+          id: 'pe-1',
+          exercise_id: 'ex-1',
+          exercise_name: 'Chest Press',
+          image_url: null,
+          machine_id: MACHINE_ID,
+          machine: {
+            id: MACHINE_ID,
+            name: 'Chest press',
+            label: 'R04',
+            brand: null,
+            notes: 'Seat 4',
+          },
+          sets: [buildSet()],
+        },
+      ],
+    });
+
+    const duplicateAs = async (profileId: string | undefined) => {
+      jest.mocked(useProfile).mockReturnValue({
+        profile: profileId ? { id: profileId } : undefined,
+        isLoading: false,
+        isError: false,
+        refetch: jest.fn(),
+      } as unknown as ReturnType<typeof useProfile>);
+      const createPresetAsync = jest
+        .fn()
+        .mockResolvedValue(buildPreset({ id: 8 }));
+      mockUseCreateWorkoutPreset.mockReturnValue({
+        createPresetAsync,
+        isPending: false,
+      });
+      const screen = renderScreen(presetWithMachine);
+      fireEvent.press(screen.getByLabelText('Duplicate workout preset'));
+      await waitFor(() => expect(createPresetAsync).toHaveBeenCalledTimes(1));
+      return createPresetAsync.mock.calls[0][0].exercises[0].machine_id;
+    };
+
+    afterEach(() => {
+      jest.mocked(useProfile).mockReturnValue({
+        profile: undefined,
+        isLoading: false,
+        isError: false,
+        refetch: jest.fn(),
+      } as unknown as ReturnType<typeof useProfile>);
+    });
+
+    it('keeps the machine for the owner', async () => {
+      expect(await duplicateAs('user-1')).toBe(MACHINE_ID);
+    });
+
+    it("leaves out someone else's machine", async () => {
+      expect(await duplicateAs('someone-else')).toBeNull();
+    });
+
+    it('keeps the machine while the profile is unknown', async () => {
+      expect(await duplicateAs(undefined)).toBe(MACHINE_ID);
+    });
   });
 });

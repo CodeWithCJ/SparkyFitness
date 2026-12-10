@@ -18,17 +18,25 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import {
-  addDays,
+  adherenceBar,
+  adherenceTier,
+  computeAdherence,
+  assignEntriesToDues,
+  computeChecklistProgress,
+  doseSlotKey,
   getDueDosesForDate,
-  dayToUtcRange,
   localDateTimeToUtc,
   utcToLocalDateTimeInput,
-  formatDose,
+  visibleDoseCards,
+  formatDoseWithTotal,
   INJECTION_SITES,
+  type MedSubtype,
   type SharedScheduleRule,
+  type MedicationWithMeal,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { DateTimeInput } from '@/components/ui/TimeInput';
 import { Label } from '@/components/ui/label';
 import {
   Card,
@@ -52,8 +60,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { entryMatchesDue } from '@/utils/medicationUtils';
 import { formatTimeOfDayString } from '@/utils/timeFormatters';
+import { translateMealRelation } from './medicationUtils';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import {
@@ -64,7 +72,6 @@ import {
   useUpdateInjectionEntryMutation,
   useDeleteInjectionEntryMutation,
 } from '@/hooks/useMedications';
-import { visibleDoseCards, type MedSubtype } from './medicationUtils';
 import type {
   Medication,
   MedicationDetail,
@@ -159,6 +166,15 @@ export default function TodayMedications({
     if (loadingMeds || meds.length === 0) return [];
     return getDueDosesForDate(meds, selectedDate, timezone);
   }, [meds, selectedDate, timezone, loadingMeds]);
+
+  // Each logged entry fills at most one slot, so one dose logged without a slot (API,
+  // MCP, Shortcuts) never completes every slot of a several-times-a-day medication.
+  const entryBySlot = useMemo(
+    () => assignEntriesToDues(dueDoses, entries, timezone),
+    [dueDoses, entries, timezone]
+  );
+  const entryForDue = (due: DueDose) =>
+    entryBySlot.get(doseSlotKey(due.medication.id, due.schedule.id));
 
   const prnMeds = useMemo(() => {
     return meds.filter((m) => {
@@ -261,12 +277,15 @@ export default function TodayMedications({
           )}
           {!loadingMeds &&
             dues.map((due, idx) => {
-              const entry = entries.find((e) => entryMatchesDue(e, due));
+              const entry = entryForDue(due);
               const isLogged =
                 entry &&
                 (entry.status === 'taken' || entry.status === 'skipped');
               const isSnoozed = entry && entry.status === 'snoozed';
-              const doseLabel = formatDose(due.medication, due.schedule);
+              const doseLabel = formatDoseWithTotal(
+                due.medication,
+                due.schedule
+              );
 
               return (
                 <div
@@ -323,6 +342,16 @@ export default function TodayMedications({
                               )
                             : t('medications.schedule.anyTime', 'Any time')}
                         </span>
+                        {due.schedule.with_meal && (
+                          <>
+                            <span>•</span>
+                            <span className="font-medium text-foreground">
+                              {translateMealRelation(
+                                due.schedule.with_meal as MedicationWithMeal
+                              )}
+                            </span>
+                          </>
+                        )}
                       </div>
                       {!isLogged && (
                         <Input
@@ -446,7 +475,7 @@ export default function TodayMedications({
                           {med.display_name || med.name}
                         </p>
                         <p className="text-[10px] text-muted-foreground">
-                          {formatDose(med) ?? med.type_id}
+                          {formatDoseWithTotal(med) ?? med.type_id}
                         </p>
                       </div>
                     </div>
@@ -485,128 +514,22 @@ export default function TodayMedications({
     </Card>
   );
 
-  const completedDosesCount = useMemo(() => {
-    return dueDoses.filter((due) =>
-      entries.some(
-        (e) =>
-          entryMatchesDue(e, due) &&
-          (e.status === 'taken' || e.status === 'skipped')
-      )
-    ).length;
-  }, [dueDoses, entries]);
-
-  const progressPercentage = useMemo(() => {
-    return dueDoses.length > 0
-      ? Math.round((completedDosesCount / dueDoses.length) * 100)
-      : 100;
-  }, [completedDosesCount, dueDoses.length]);
+  const { completed: completedDosesCount, pct: progressPercentage } = useMemo(
+    () => computeChecklistProgress(dueDoses, entries, timezone),
+    [dueDoses, entries, timezone]
+  );
 
   // True 14-day adherence: evaluate each day's scheduled doses vs. what was taken.
-  const adherence14 = useMemo(() => {
-    let due = 0;
-    let taken = 0;
-    let perfectDays = 0;
-    const days: {
-      date: string;
-      due: number;
-      taken: number;
-      prnTaken: number;
-      pct: number;
-    }[] = [];
-    for (let i = 13; i >= 0; i--) {
-      const d = addDays(selectedDate, -i);
-      const dayDue = getDueDosesForDate(meds, d, timezone);
-      let dayTaken = 0;
-      for (const dd of dayDue) {
-        const hit = recentEntries.some(
-          (e) =>
-            entryMatchesDue(e, dd) &&
-            e.entry_date === d &&
-            (e.status === 'taken' || e.status === 'prn_taken')
-        );
-        if (hit) dayTaken++;
-      }
-      const dayPrnTaken = recentEntries.filter(
-        (e) => e.entry_date === d && e.status === 'prn_taken'
-      ).length;
-      // Effective completion: scheduled taken + PRN activity (capped at due count)
-      const effectiveTaken =
-        dayDue.length > 0
-          ? Math.min(dayDue.length, dayTaken + dayPrnTaken)
-          : dayPrnTaken;
-      const effectivePct =
-        dayDue.length > 0
-          ? Math.round((effectiveTaken / dayDue.length) * 100)
-          : dayPrnTaken > 0
-            ? 100
-            : -1;
-      days.push({
-        date: d,
-        due: dayDue.length,
-        taken: dayTaken,
-        prnTaken: dayPrnTaken,
-        pct: effectivePct,
-      });
-      if (dayDue.length > 0) {
-        due += dayDue.length;
-        taken += effectiveTaken;
-        if (effectiveTaken >= dayDue.length) perfectDays++;
-      } else if (dayPrnTaken > 0) {
-        // PRN-only day with activity counts as a perfect day
-        due += 1;
-        taken += 1;
-        perfectDays++;
-      }
-    }
-    // Current streak of perfect days (walk back from newest).
-    let streak = 0;
-    let startIndex = days.length - 1;
-    const todayDay = days[startIndex];
-    if (todayDay) {
-      const todayHasSkips = recentEntries.some(
-        (e) => e.entry_date === todayDay.date && e.status === 'skipped'
-      );
-      const todayIsComplete =
-        todayDay.due > 0
-          ? todayDay.taken === todayDay.due
-          : todayDay.prnTaken > 0;
-
-      if (!todayIsComplete && !todayHasSkips) {
-        startIndex = days.length - 2; // start from yesterday
-      }
-    }
-
-    for (let k = startIndex; k >= 0; k--) {
-      const day = days[k];
-      if (!day) continue;
-
-      const hasSkips = recentEntries.some(
-        (e) => e.entry_date === day.date && e.status === 'skipped'
-      );
-
-      if (day.due > 0) {
-        if (day.taken === day.due && !hasSkips) {
-          streak++;
-        } else {
-          break;
-        }
-      } else if (day.prnTaken > 0) {
-        if (!hasSkips) {
-          streak++;
-        } else {
-          break;
-        }
-      }
-    }
-    return {
-      due,
-      taken,
-      perfectDays,
-      days,
-      streak,
-      pct: due > 0 ? Math.round((taken / due) * 100) : 100,
-    };
-  }, [meds, selectedDate, recentEntries, timezone]);
+  const adherence14 = useMemo(
+    () =>
+      computeAdherence({
+        medications: meds,
+        entries: recentEntries,
+        endDate: selectedDate,
+        timezone,
+      }),
+    [meds, selectedDate, recentEntries, timezone]
+  );
 
   // The next GLP-1 dose due today (if any), for the next-injection banner.
   const nextGlpDue = useMemo(() => {
@@ -614,15 +537,13 @@ export default function TodayMedications({
       dueDoses.find((d) => {
         if (!d.medication.is_glp1) return false;
         // Check if already logged on the selected date to hide the due banner once taken/skipped
-        const isLogged = entries.some(
-          (e) =>
-            entryMatchesDue(e, d) &&
-            (e.status === 'taken' || e.status === 'skipped')
+        const entry = entryBySlot.get(
+          doseSlotKey(d.medication.id, d.schedule.id)
         );
-        return !isLogged;
+        return !(entry?.status === 'taken' || entry?.status === 'skipped');
       }) ?? null
     );
-  }, [dueDoses, entries]);
+  }, [dueDoses, entryBySlot]);
 
   const handleLogScheduled = (
     due: DueDose,
@@ -631,12 +552,12 @@ export default function TodayMedications({
     let scheduledFor = null;
     if (due.schedule.time_of_day) {
       try {
-        const { start } = dayToUtcRange(selectedDate, timezone);
-        const [h, m] = due.schedule.time_of_day.split(':');
-        scheduledFor = new Date(
-          start.getTime() +
-            parseInt(h || '0', 10) * 3600000 +
-            parseInt(m || '0', 10) * 60000
+        // Wall-clock time on the selected day, so a dose on a clock-change day
+        // is not stored an hour off.
+        const [h = '0', m = '0'] = due.schedule.time_of_day.split(':');
+        scheduledFor = localDateTimeToUtc(
+          `${selectedDate}T${h.padStart(2, '0')}:${m.padStart(2, '0')}`,
+          timezone
         ).toISOString();
       } catch (e) {
         console.error(e);
@@ -809,9 +730,10 @@ export default function TodayMedications({
   };
 
   const ringColor = useMemo(() => {
-    return adherence14.pct >= 90
+    const tier = adherenceTier(adherence14.pct);
+    return tier === 'good'
       ? '#22c55e'
-      : adherence14.pct >= 70
+      : tier === 'fair'
         ? '#f59e0b'
         : '#ef4444';
   }, [adherence14.pct]);
@@ -895,10 +817,9 @@ export default function TodayMedications({
                 </p>
               </div>
             </div>
-            {!entries.some(
-              (e) =>
-                entryMatchesDue(e, nextGlpDue) &&
-                (e.status === 'taken' || e.status === 'skipped')
+            {!(
+              entryForDue(nextGlpDue)?.status === 'taken' ||
+              entryForDue(nextGlpDue)?.status === 'skipped'
             ) && (
               <Button
                 size="sm"
@@ -1008,18 +929,17 @@ export default function TodayMedications({
                   {adherence14.days.map((d, i) => {
                     const noScheduled = d.due === 0;
                     const hasPrn = d.prnTaken > 0;
-                    const idle = noScheduled && !hasPrn;
+                    const { level, heightPct } = adherenceBar(d);
+                    const idle = level === 'idle';
 
                     // d.pct already includes PRN contribution
-                    const color = idle
-                      ? 'bg-muted'
-                      : d.pct === 100
-                        ? 'bg-green-500'
-                        : d.pct >= 50
-                          ? 'bg-amber-500'
-                          : d.pct > 0
-                            ? 'bg-orange-500'
-                            : 'bg-red-500';
+                    const color = {
+                      idle: 'bg-muted',
+                      full: 'bg-green-500',
+                      partial: 'bg-amber-500',
+                      low: 'bg-orange-500',
+                      missed: 'bg-red-500',
+                    }[level];
 
                     const tooltip = noScheduled
                       ? hasPrn
@@ -1027,19 +947,13 @@ export default function TodayMedications({
                         : `${d.date}: no doses`
                       : `${d.date}: ${d.taken}/${d.due} taken${d.prnTaken > 0 ? ` + ${d.prnTaken} PRN` : ''}`;
 
-                    const height = idle
-                      ? 18
-                      : noScheduled && hasPrn
-                        ? Math.min(100, 40 + d.prnTaken * 20)
-                        : Math.max(14, d.pct);
-
                     return (
                       <div
                         key={i}
                         title={tooltip}
                         className={`flex-1 rounded-sm transition-all hover:opacity-80 ${color} ${idle ? 'opacity-40' : ''}`}
                         style={{
-                          height: `${height}%`,
+                          height: `${heightPct}%`,
                         }}
                       />
                     );
@@ -1349,13 +1263,16 @@ export default function TodayMedications({
               </p>
             )}
             <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">
+              <Label
+                id="medication-taken-at-label"
+                className="text-xs text-muted-foreground"
+              >
                 {t('medications.today.takenAt', 'Taken at')}
               </Label>
-              <Input
-                type="datetime-local"
+              <DateTimeInput
+                aria-labelledby="medication-taken-at-label"
                 value={editTime}
-                onChange={(e) => setEditTime(e.target.value)}
+                onChange={setEditTime}
               />
             </div>
             {editingEntry?.entry_type === 'injection' && (

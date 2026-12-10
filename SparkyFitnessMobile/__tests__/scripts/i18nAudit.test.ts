@@ -442,6 +442,35 @@ describe('LocaleValidator', () => {
     expect(result.errors).toHaveLength(0);
   });
 
+  it('passes when a translated string repeats a valid source placeholder', () => {
+    const tmpDir = createFixtureStructure({
+      en: '{"msg": "{{name}} paused at {{done}} of {{total}}."}',
+      pl: '{"msg": "{{name}} wstrzymano na {{done}} (z {{done}} / {{total}})."}',
+    });
+
+    const validator = new LocaleValidator(
+      path.join(
+        tmpDir,
+        'src',
+        'localization',
+        'locales',
+        'en',
+        'translation.json'
+      ),
+      path.join(
+        tmpDir,
+        'src',
+        'localization',
+        'locales',
+        'pl',
+        'translation.json'
+      )
+    );
+
+    const result = validator.validate();
+    expect(result.errors).toHaveLength(0);
+  });
+
   it('fails for duplicate locale keys (singular colliding with plural group)', () => {
     const tmpDir = createFixtureStructure({
       en: '{"item": "Item", "item_one": "One item", "item_other": "Items"}',
@@ -1028,7 +1057,7 @@ describe('Static key resolution', () => {
     const tmpDir = createFixtureStructure(
       {
         en: '{"common":{"save_as":"Save as"}}',
-        pl: '{"common":{"save_as":"Zapisz jako"}}',
+        pl: '{"common":{"save_as":"Zapisz jako"}}', // i18n-literal-ok
       },
       { 'x.ts': src }
     );
@@ -1527,7 +1556,7 @@ describe('Multilingual source-first regressions', () => {
     const tmpDir = createFixtureStructure({
       en: '{"dashboard": {"weeklyProgress": "Weekly progress"}}',
       pl: '{"dashboard": {}}',
-      de: '{"dashboard": {"weeklyProgress": "Wöchentlicher Fortschritt"}}',
+      de: '{"dashboard": {"weeklyProgress": "Wöchentlicher Fortschritt"}}', // i18n-literal-ok
     });
     const result = auditRun(tmpDir);
     expect(result.hasErrors).toBe(false);

@@ -1,20 +1,15 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { createCell } from '../utils/mutableCell';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
-  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
+  ScrollView,
+  useWindowDimensions,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { Image } from 'expo-image';
 import { useCSSVariable } from 'uniwind';
@@ -30,26 +25,21 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useCheckInPhotoGallery } from '../hooks/useCheckInPhotos';
 import { useCheckInPhotoSource } from '../hooks/useCheckInPhotoSource';
 import { usePreferences } from '../hooks/usePreferences';
-import { addDays, compareDays } from '@workspace/shared';
-import { formatShortDate, getTodayDate } from '../utils/dateUtils';
+import {
+  framesForAngle,
+  framesInRange,
+  type CustomRange,
+  type TimelapseRange,
+} from '@workspace/shared';
+import { useToday } from '../hooks/useDeviceClock';
+import { formatShortDate } from '../utils/dateUtils';
 import { type WeightDisplayMode } from '../utils/unitConversions';
-import type { PhotoType, ProgressPhotoDay } from '../types/checkInPhotos';
+import type { PhotoType } from '../types/checkInPhotos';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'ProgressPhotoTimelapse'>;
 
 type Speed = 'slow' | 'normal' | 'fast';
-
-/** How far back the playback reaches. */
-type Range = '30d' | '3m' | 'all' | 'custom';
-
-const PRESET_DAYS: Record<'30d' | '3m', number> = { '30d': 30, '3m': 92 };
-
-/** Inclusive YYYY-MM-DD bounds, or null for an unbounded end. */
-type Bounds = { from: string | null; to: string | null };
-
-/** A user-picked range always has both ends. */
-type CustomRange = { from: string; to: string };
 
 /**
  * How long each frame is held, and how long the cross-fade between two frames
@@ -80,7 +70,6 @@ const ProgressPhotoTimelapseScreen: React.FC<Props> = ({
   route,
 }) => {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
   const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
   const [accentPrimary, mutedColor] = useCSSVariable([
     '--color-accent-primary',
@@ -95,75 +84,34 @@ const ProgressPhotoTimelapseScreen: React.FC<Props> = ({
   const weightMode: WeightDisplayMode =
     preferences?.default_weight_unit ?? 'kg';
 
-  const [range, setRange] = useState<Range>('3m');
+  const [range, setRange] = useState<TimelapseRange>('3m');
   const [custom, setCustom] = useState<CustomRange | null>(null);
-  const rangeSheetRef = useRef<DateRangeSheetRef>(null);
+  const [rangeSheet] = useState(() =>
+    createCell<DateRangeSheetRef | null>(null)
+  );
 
   // Oldest → newest: the whole point is watching the change accumulate.
-  const allFrames = useMemo<ProgressPhotoDay[]>(
-    () =>
-      days
-        .filter((day) => day.photos[angle])
-        .slice()
-        .reverse(),
-    [days, angle]
-  );
+  const allFrames = useMemo(() => framesForAngle(days, angle), [days, angle]);
 
   const markedDays = useMemo(
     () => allFrames.map((day) => day.entry_date),
     [allFrames]
   );
 
-  // Every window is expressed as absolute bounds, presets included: a preset is
-  // just "N days back from today", so one filter serves both and a custom range
-  // needs no second code path.
-  const boundsFor = useCallback(
-    (window: Range): Bounds => {
-      if (window === 'all') return { from: null, to: null };
-      if (window === 'custom') {
-        return custom ?? { from: null, to: null };
-      }
-      const today = getTodayDate();
-      return { from: addDays(today, -PRESET_DAYS[window]), to: today };
-    },
-    [custom]
+  // The window rules (presets as absolute day bounds, a sparse preset widening
+  // to all time, a custom range never widening) live in @workspace/shared and
+  // are the web player's too. Memoized so the identity only changes with the
+  // frame set: the prefetch effect below lists `frames` as a dependency.
+  const today = useToday();
+  const { frames, widened } = useMemo(
+    () => framesInRange(allFrames, range, today, custom),
+    [allFrames, range, today, custom]
   );
-
-  const framesIn = useCallback(
-    (window: Range): ProgressPhotoDay[] => {
-      const { from, to } = boundsFor(window);
-      if (from == null && to == null) return allFrames;
-      return allFrames.filter(
-        (day) =>
-          (from == null || compareDays(day.entry_date, from) >= 0) &&
-          (to == null || compareDays(day.entry_date, to) <= 0)
-      );
-    },
-    [allFrames, boundsFor]
-  );
-
-  // A default window that happens to be empty would show "add two photos" to
-  // someone whose whole history is older than it, so fall back to everything
-  // rather than to a dead screen. Derived, so a later pick still wins.
-  //
-  // A custom range is exempt: the dates were chosen deliberately, and quietly
-  // playing the whole history instead would misreport what is in them.
-  // Memoized so the identity only changes with the frame set: the prefetch
-  // effect below lists `frames` as a dependency, and an inline filter would
-  // hand it a fresh array on every render.
-  const keepsEmptyWindow = range === 'all' || range === 'custom';
-  const { frames, widened } = useMemo(() => {
-    const windowed = framesIn(range);
-    if (windowed.length >= 2 || keepsEmptyWindow) {
-      return { frames: windowed, widened: false };
-    }
-    return { frames: allFrames, widened: true };
-  }, [framesIn, range, keepsEmptyWindow, allFrames]);
 
   // What is actually playing, which is not always what the menu has selected.
   // The counter reads from this: labelling a widened run with the preset the
   // user picked would claim their whole history fits in the last 30 days.
-  const playingRange: Range = widened ? 'all' : range;
+  const playingRange: TimelapseRange = widened ? 'all' : range;
 
   const [index, setIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -172,7 +120,7 @@ const ProgressPhotoTimelapseScreen: React.FC<Props> = ({
   const { holdMs, fadeMs } = SPEEDS[speed];
 
   const rangeLabel = useCallback(
-    (window: Range): string => {
+    (window: TimelapseRange): string => {
       switch (window) {
         case '30d':
           return t('progressPhotos.range30d', {
@@ -211,14 +159,16 @@ const ProgressPhotoTimelapseScreen: React.FC<Props> = ({
           label: t('progressPhotos.rangeSection', {
             defaultValue: 'Play back',
           }),
-          items: (['30d', '3m', 'all', 'custom'] as Range[]).map((window) => ({
-            label: rangeLabel(window),
-            selected: range === window,
-            onPress: () =>
-              window === 'custom'
-                ? rangeSheetRef.current?.present()
-                : setRange(window),
-          })),
+          items: (['30d', '3m', 'all', 'custom'] as TimelapseRange[]).map(
+            (window) => ({
+              label: rangeLabel(window),
+              selected: range === window,
+              onPress: () =>
+                window === 'custom'
+                  ? rangeSheet.get()?.present()
+                  : setRange(window),
+            })
+          ),
         },
       ],
       identifier: 'timelapse-range',
@@ -306,6 +256,8 @@ const ProgressPhotoTimelapseScreen: React.FC<Props> = ({
   const current = frames[index];
   const currentPhoto = current?.photos[angle];
 
+  const { height: windowHeight } = useWindowDimensions();
+
   const body = () => {
     if (isLoading) {
       return (
@@ -338,8 +290,15 @@ const ProgressPhotoTimelapseScreen: React.FC<Props> = ({
             duration of its exit animation, so the two overlap into a real
             cross-fade rather than a cut. */}
         <View
-          className="bg-surface rounded-xl overflow-hidden mx-4"
-          style={{ aspectRatio: 3 / 4 }}
+          className="bg-surface rounded-xl overflow-hidden"
+          // The photo never takes the whole of a short (landscape) window, so
+          // the controls under it stay in reach.
+          style={{
+            aspectRatio: 3 / 4,
+            width: '100%',
+            maxWidth: windowHeight * 0.65 * (3 / 4),
+            alignSelf: 'center',
+          }}
         >
           <Animated.View
             key={currentPhoto.id}
@@ -435,15 +394,17 @@ const ProgressPhotoTimelapseScreen: React.FC<Props> = ({
   };
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={Platform.OS === 'android' ? { paddingTop: insets.top } : undefined}
-    >
+    <View className="flex-1 bg-background">
       {header}
-      <View className="pt-2">{body()}</View>
+      <ScrollView
+        className="flex-1"
+        contentContainerClassName="pt-2 pb-safe-or-4"
+      >
+        {body()}
+      </ScrollView>
 
       <DateRangeSheet
-        ref={rangeSheetRef}
+        ref={(node) => rangeSheet.set(node)}
         // The days that have this angle, so a range can be drawn around the
         // photos rather than guessed at - the same dots the gallery's picker
         // shows.

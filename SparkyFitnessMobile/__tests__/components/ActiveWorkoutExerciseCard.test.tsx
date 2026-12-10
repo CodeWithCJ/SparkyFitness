@@ -1,8 +1,18 @@
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { render, fireEvent } from '@testing-library/react-native';
 import type { ExerciseEntryResponse } from '@workspace/shared';
 import ActiveWorkoutExerciseCard from '../../src/components/ActiveWorkoutExerciseCard';
 
+const mockSetVariationsEnabled = jest.fn();
+jest.mock('../../src/hooks/useVariationSuggestions', () => ({
+  useVariationSuggestions: () => ({
+    enabled: true,
+    isLoading: false,
+    isUpdating: false,
+    setEnabled: mockSetVariationsEnabled,
+  }),
+}));
 jest.mock('../../src/components/Icon', () => {
   const { View } = require('react-native');
   return {
@@ -34,30 +44,54 @@ jest.mock('../../src/components/SafeImage', () => {
   };
 });
 
+// Committed renders per set id of the memoized row stub, so a test can assert
+// which rows a prop change reached.
+const mockRowRenders: Record<string, number> = {};
+
 // Surface state/mode/badge on the stub so tests can assert what the card
 // derived for each row. accessibilityValue carries the PREVIOUS-column prop:
 // 'hidden' = column omitted (undefined), 'dash' = no previous (null).
+// Memoized like the real row.
 jest.mock('../../src/components/ActiveWorkoutSetRow', () => {
+  const React = require('react');
   const { View } = require('react-native');
-  return {
-    __esModule: true,
-    default: ({
-      set,
-      state,
-      mode,
-      completedBadge,
-      isFocused,
-      nextSetId,
-      entryId,
-      previousSet,
-      assumed,
-      displayNumber,
-      distanceUnit,
-    }: any) => (
+  function SetRow({
+    set,
+    state,
+    mode,
+    completedBadge,
+    isFocused,
+    nextSetId,
+    entryId,
+    previousSet,
+    assumed,
+    displayNumber,
+    distanceUnit,
+    activeField,
+  }: {
+    set: { id: number | string };
+    state: string;
+    mode?: string;
+    completedBadge?: boolean;
+    isFocused?: boolean;
+    nextSetId?: string | null;
+    entryId?: string;
+    previousSet?: { weight: number | null; reps: number | null } | null;
+    assumed?: { weight?: number | null; reps?: number | null } | null;
+    displayNumber?: number;
+    distanceUnit?: string;
+    activeField?: string;
+  }) {
+    const key = String(set.id);
+    React.useEffect(() => {
+      mockRowRenders[key] = (mockRowRenders[key] ?? 0) + 1;
+    });
+    return (
       <View
         testID={`set-row-${set.id}`}
         displayNumber={displayNumber}
         distanceUnit={distanceUnit}
+        activeField={activeField ?? 'none'}
         assumed={assumed == null ? 'none' : `${assumed.weight}x${assumed.reps}`}
         accessibilityLabel={`row ${set.id} ${state}${mode === 'view' ? ' read-only' : ''}${completedBadge ? ' badged' : ''}${isFocused ? ' focused' : ''}`}
         accessibilityHint={`next:${nextSetId ?? 'none'} entry:${entryId ?? 'none'}`}
@@ -71,8 +105,9 @@ jest.mock('../../src/components/ActiveWorkoutSetRow', () => {
           }`,
         }}
       />
-    ),
-  };
+    );
+  }
+  return { __esModule: true, default: React.memo(SetRow) };
 });
 
 // Surface which set the note expand rendered for.
@@ -106,6 +141,12 @@ const mockUseLiveHeartRate = jest.fn(
 jest.mock('../../src/stores/liveHeartRateStore', () => ({
   useLiveHeartRate: (entryId: string | null) => mockUseLiveHeartRate(entryId),
 }));
+const mockUseHeartRateZoneColor = jest.fn(
+  (_bpm: number | null): string | null => null
+);
+jest.mock('../../src/hooks/useHeartRateZoneColor', () => ({
+  useHeartRateZoneColor: (bpm: number | null) => mockUseHeartRateZoneColor(bpm),
+}));
 
 jest.mock('../../src/stores/activeWorkoutStore', () => {
   const capturePrBaseline = jest.fn();
@@ -119,6 +160,8 @@ jest.mock('../../src/stores/activeWorkoutStore', () => {
     workoutFormat: 'standard',
     coachingSignals: {},
     declinedAdaptive: {},
+    previousSessionSets: {} as Record<string, unknown[]>,
+    earlierSessionSets: {} as Record<string, unknown[][]>,
   };
   return {
     __esModule: true,
@@ -126,6 +169,7 @@ jest.mock('../../src/stores/activeWorkoutStore', () => {
       selector(storeState),
     __capturePrBaseline: capturePrBaseline,
     __capturePreviousSessionSets: capturePreviousSessionSets,
+    __storeState: storeState,
   };
 });
 
@@ -321,6 +365,23 @@ describe('ActiveWorkoutExerciseCard', () => {
       expect(utils.getByText('Sec')).toBeTruthy();
       expect(utils.queryByText('Duration (min)')).toBeNull();
       expect(utils.queryByText('Km')).toBeNull();
+    });
+
+    it('adds a distance column to the live multi-set cardio table', () => {
+      const base = withModality('duration_distance');
+      const utils = renderCard(true, {
+        exercise: {
+          ...base,
+          sets: [base.sets[0], { ...base.sets[0], id: 102, set_number: 2 }],
+        },
+      });
+      expect(utils.getByText('Sec')).toBeTruthy();
+      expect(utils.getByText('km')).toBeTruthy();
+    });
+
+    it('keeps the live plain duration table without a distance column', () => {
+      const utils = renderCard(true, { exercise: withModality('duration') });
+      expect(utils.queryByText('km')).toBeNull();
     });
 
     it('adds a distance column to the view-mode cardio table', () => {
@@ -641,6 +702,31 @@ describe('ActiveWorkoutExerciseCard', () => {
       }
     });
 
+    it('colors the live reading by the heart rate zone, never the saved average', () => {
+      mockUseLiveHeartRate.mockImplementation((entryId) =>
+        entryId === 'ex-uuid-1' ? 137 : null
+      );
+      mockUseHeartRateZoneColor.mockImplementation((bpm) =>
+        bpm != null ? '#22c55e' : null
+      );
+      try {
+        const live = renderCard(true, { mode: 'live' });
+        const text = live.getByText('137 bpm');
+        expect(StyleSheet.flatten(text.props.style).color).toBe('#22c55e');
+
+        const view = renderCard(true, {
+          mode: 'view',
+          exercise: makeExercise({ avg_heart_rate: 140, max_heart_rate: 140 }),
+        });
+        expect(
+          StyleSheet.flatten(view.getByText('140 bpm').props.style).color
+        ).toBeUndefined();
+      } finally {
+        mockUseLiveHeartRate.mockImplementation(() => null);
+        mockUseHeartRateZoneColor.mockImplementation(() => null);
+      }
+    });
+
     it('shows a lone figure when max matches the average', () => {
       const view = renderCard(true, {
         mode: 'view',
@@ -790,6 +876,53 @@ describe('ActiveWorkoutExerciseCard', () => {
       expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
         incrementValue: 5,
       });
+    });
+
+    it('commits failure handling and AMRAP bonus settings (#3834)', () => {
+      const onUpdateProgression = jest.fn();
+      const { getByLabelText } = renderCard(true, {
+        mode: 'edit',
+        onUpdateProgression,
+        exercise: { ...makeExercise(), amrap_bonus_reps: 10 },
+      });
+      fireEvent.press(getByLabelText('Toggle progression settings'));
+      fireEvent.changeText(getByLabelText('Misses before deload'), '1');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        failuresAllowed: 1,
+      });
+      fireEvent.changeText(getByLabelText('Deload %'), '12,5');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        deloadPercent: 12.5,
+      });
+      // Held within what the server takes; empty switches it off.
+      fireEvent.changeText(getByLabelText('Misses before deload'), '9');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        failuresAllowed: 5,
+      });
+      // On leaving the field it shows the value that will be saved.
+      fireEvent(getByLabelText('Misses before deload'), 'blur');
+      expect(getByLabelText('Misses before deload').props.value).toBe('5');
+      fireEvent.changeText(getByLabelText('Misses before deload'), '');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        failuresAllowed: null,
+      });
+      expect(getByLabelText('AMRAP bonus at reps').props.value).toBe('10');
+      fireEvent.changeText(getByLabelText('Increment multiple'), '3');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        amrapBonusMultiplier: 3,
+      });
+    });
+
+    it('offers failure handling for weight progression only', () => {
+      const { getByLabelText, getByText, queryByLabelText } = renderCard(true, {
+        mode: 'edit',
+        onUpdateProgression: jest.fn(),
+      });
+      fireEvent.press(getByLabelText('Toggle progression settings'));
+      expect(getByLabelText('Misses before deload')).toBeTruthy();
+      fireEvent.press(getByText('Step-Load'));
+      expect(queryByLabelText('Misses before deload')).toBeNull();
+      expect(queryByLabelText('AMRAP bonus at reps')).toBeNull();
     });
 
     it("shows a stored kg ramp in the lifter's unit", () => {
@@ -1292,7 +1425,8 @@ describe('ActiveWorkoutExerciseCard', () => {
       renderCard(true, { mode: 'live' });
       expect(mockCapturePreviousSessionSets).toHaveBeenCalledWith(
         'ex-1',
-        STATS_WITH_HISTORY.data.recentSessions[0].sets
+        STATS_WITH_HISTORY.data.recentSessions[0].sets,
+        STATS_WITH_HISTORY.data.recentSessions.slice(1).map((s) => s.sets)
       );
     });
 
@@ -1322,7 +1456,8 @@ describe('ActiveWorkoutExerciseCard', () => {
       );
       expect(mockCapturePreviousSessionSets).toHaveBeenCalledWith(
         'ex-1',
-        STATS_WITH_HISTORY.data.recentSessions[0].sets
+        STATS_WITH_HISTORY.data.recentSessions[0].sets,
+        STATS_WITH_HISTORY.data.recentSessions.slice(1).map((s) => s.sets)
       );
     });
 
@@ -1331,7 +1466,11 @@ describe('ActiveWorkoutExerciseCard', () => {
         data: { bestSet: null, lastSet: null },
       });
       renderCard(true, { mode: 'live' });
-      expect(mockCapturePreviousSessionSets).toHaveBeenCalledWith('ex-1', []);
+      expect(mockCapturePreviousSessionSets).toHaveBeenCalledWith(
+        'ex-1',
+        [],
+        []
+      );
     });
   });
 
@@ -1372,6 +1511,31 @@ describe('ActiveWorkoutExerciseCard', () => {
       expect(assumedOf(utils, 102)).toBe('95x6');
       // Beyond history: the row above's resolved placeholder.
       expect(assumedOf(utils, 103)).toBe('95x6');
+    });
+
+    it('reads live rows from the captured snapshot, not a refetch (#3834)', () => {
+      const store = jest.requireMock('../../src/stores/activeWorkoutStore')
+        .__storeState as {
+        previousSessionSets: Record<string, unknown[]>;
+      };
+      // Captured at live start; the stats query has since refetched.
+      store.previousSessionSets = {
+        'ex-1': [
+          { setNumber: 1, setType: null, weight: 80, reps: 5 },
+          { setNumber: 2, setType: null, weight: 80, reps: 5 },
+        ],
+      };
+      try {
+        mockUseExerciseStats.mockReturnValue(STATS_WITH_HISTORY);
+        const utils = renderCard(true, {
+          mode: 'live',
+          exercise: emptySets(),
+        });
+        expect(assumedOf(utils, 101)).toBe('80x5');
+        expect(assumedOf(utils, 102)).toBe('80x5');
+      } finally {
+        store.previousSessionSets = {};
+      }
     });
 
     it('passes no assumed values outside live mode', () => {
@@ -1500,6 +1664,74 @@ describe('ActiveWorkoutExerciseCard', () => {
       const { queryByLabelText } = renderCard(true, { mode: 'view' });
       expect(queryByLabelText('Notes for Bench Press')).toBeNull();
       expect(queryByLabelText('Notes for set 1')).toBeNull();
+    });
+  });
+
+  describe('activeField scoping', () => {
+    const base = makeExercise();
+    // Created once, so between rerenders only the props a test passes change.
+    const stableProps: CardProps = {
+      exercise: makeExercise({
+        sets: [base.sets[0], { ...base.sets[0], id: 102, set_number: 2 }],
+      }),
+      expanded: true,
+      completedSetIds: {},
+      activeSetId: '101',
+      metricColumn: 'rpe',
+      weightUnit: 'kg',
+      getImageSource: () => null,
+      onToggleExpanded: jest.fn(),
+      onPressMetricHeader: jest.fn(),
+      mode: 'live',
+    };
+
+    beforeEach(() => {
+      for (const key of Object.keys(mockRowRenders)) delete mockRowRenders[key];
+    });
+
+    it('hands activeField only to the tap-focused live row', () => {
+      const { getByTestId } = render(
+        <ActiveWorkoutExerciseCard
+          {...stableProps}
+          focusedSetKey="102"
+          activeField="reps"
+        />
+      );
+      expect(getByTestId('set-row-102').props.activeField).toBe('reps');
+      expect(getByTestId('set-row-101').props.activeField).toBe('none');
+    });
+
+    it('hands activeField only to the cursor row in edit mode', () => {
+      const { getByTestId } = render(
+        <ActiveWorkoutExerciseCard
+          {...stableProps}
+          mode="edit"
+          activeSetId="102"
+          activeField="reps"
+        />
+      );
+      expect(getByTestId('set-row-102').props.activeField).toBe('reps');
+      expect(getByTestId('set-row-101').props.activeField).toBe('none');
+    });
+
+    it('re-renders only the focused row when its field moves', () => {
+      const { rerender } = render(
+        <ActiveWorkoutExerciseCard
+          {...stableProps}
+          focusedSetKey="101"
+          activeField="weight"
+        />
+      );
+      for (const key of Object.keys(mockRowRenders)) delete mockRowRenders[key];
+
+      rerender(
+        <ActiveWorkoutExerciseCard
+          {...stableProps}
+          focusedSetKey="101"
+          activeField="reps"
+        />
+      );
+      expect(mockRowRenders).toEqual({ '101': 1 });
     });
   });
 });

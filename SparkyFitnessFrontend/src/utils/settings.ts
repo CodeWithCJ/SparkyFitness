@@ -1,10 +1,16 @@
 import { ExternalDataProvider } from '@/pages/Settings/ExternalProviderSettings';
 import { DataProvider } from '@/types/settings';
+import {
+  MCP_SERVER_PROVIDER_TYPE,
+  getFoodProviderMetadata,
+} from '@workspace/shared';
 
 export const providerRequirements: Record<string, string[]> = {
   mealie: ['base_url', 'app_key'],
   tandoor: ['base_url', 'app_key'],
   norish: ['base_url', 'app_key'],
+  valhalla: ['base_url'],
+  open_meteo: ['base_url'],
   nutritionix: ['app_id', 'app_key'],
   fatsecret: ['app_id', 'app_key'],
   withings: ['app_id', 'app_key'],
@@ -16,6 +22,8 @@ export const providerRequirements: Record<string, string[]> = {
   usda: ['app_key'],
   hevy: ['app_key'],
   liftosaur: ['app_key'],
+  intervals: ['app_id', 'app_key'],
+  zeppbridge: ['base_url', 'app_key'],
   yazio: ['app_id', 'app_key', 'yazio_client_id', 'yazio_client_secret'],
   coros_mcp: [],
 };
@@ -29,6 +37,14 @@ const providerFieldLabels: Record<string, Record<string, string>> = {
   },
   liftosaur: {
     app_key: 'Liftosaur API Key',
+  },
+  intervals: {
+    app_id: 'Athlete ID',
+    app_key: 'API Key',
+  },
+  zeppbridge: {
+    base_url: 'ZeppBridge URL',
+    app_key: 'Pull token',
   },
 };
 
@@ -45,9 +61,13 @@ const PROVIDERS_WITHOUT_APP_ID = [
   'mealie',
   'tandoor',
   'norish',
+  'valhalla',
+  'open_meteo',
   'free-exercise-db',
   'wger',
   'liftosaur',
+  'zeppbridge',
+  MCP_SERVER_PROVIDER_TYPE,
 ];
 const OAUTH_TOKEN_PROVIDERS = [
   'googlehealth',
@@ -57,6 +77,20 @@ const OAUTH_TOKEN_PROVIDERS = [
   'polar',
   'coros_mcp',
 ];
+
+/**
+ * Whether a type is offered in the add and edit forms. The admin's global
+ * providers leave out strictly private types, which are personal, except the
+ * MCP tool server: it is strictly private so it is never shared, yet only an
+ * admin may add one. The personal form never offers it.
+ */
+export const isProviderTypeOffered = (
+  type: { id: string; is_strictly_private?: boolean | null },
+  isAdminMode: boolean
+): boolean =>
+  type.id === MCP_SERVER_PROVIDER_TYPE
+    ? isAdminMode
+    : !isAdminMode || !type.is_strictly_private;
 
 export const encodeYazioAppId = (
   username?: string | null,
@@ -117,7 +151,14 @@ export const validateProvider = (
 ): string | null => {
   if (!provider.provider_name) return 'Please fill in the provider name';
 
-  let requiredFields = providerRequirements[provider.provider_type || ''] || [];
+  let requiredFields = providerRequirements[provider.provider_type || ''];
+  if (
+    !requiredFields &&
+    getFoodProviderMetadata(provider.provider_type)?.credentials === 'api_key'
+  ) {
+    requiredFields = ['app_key'];
+  }
+  requiredFields = requiredFields || [];
   let fieldLabels = providerFieldLabels[provider.provider_type || ''] || {};
 
   if (providerTypes && provider.provider_type) {
@@ -304,4 +345,23 @@ export const resolveSettingsFoodProviderValue = (
     (p) => p.id === defaultFoodDataProviderId
   );
   return stored?.id ?? foodProviderOptions[0]?.id ?? '';
+};
+
+/**
+ * Example base URL for self-hosted data provider inputs.
+ * Uses RFC 2606 reserved domains (example.com) to avoid real domain squatting or phishing risks.
+ */
+export const getProviderBaseUrlExample = (providerType?: string): string => {
+  switch (providerType) {
+    case 'norish':
+      return 'https://norish.example.com';
+    case 'tandoor':
+      return 'http://tandoor.example.com';
+    case 'mealie':
+      return 'http://mealie.example.com';
+    default:
+      return providerType
+        ? `http://${providerType}.example.com`
+        : 'http://mealie.example.com';
+  }
 };

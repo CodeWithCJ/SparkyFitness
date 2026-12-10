@@ -33,6 +33,8 @@ private class WatchSessionDelegateHandler: NSObject, WCSessionDelegate {
     var onLiveHeartRate: (([String: Any]) -> Void)?
     /// The wearer ended the workout on the watch.
     var onWorkoutStop: (([String: Any]) -> Void)?
+    /// How hard the wearer rated a finished strength workout (1-10).
+    var onWorkoutEffort: (([String: Any]) -> Void)?
     var onWorkoutDiscard: (([String: Any]) -> Void)?
     /// The wearer picked a saved workout on the watch. The phone starts it.
     var onWorkoutStartRequested: (([String: Any]) -> Void)?
@@ -51,6 +53,10 @@ private class WatchSessionDelegateHandler: NSObject, WCSessionDelegate {
     var onRunCue: (([String: Any]) -> Void)?
     /// A walk or run recorded on the watch alone, sent when it finished.
     var onRunFinished: (([String: Any]) -> Void)?
+    /// How hard the wearer rated a finished run (1-10).
+    var onRunEffort: (([String: Any]) -> Void)?
+    /// Which routes the watch holds, and which it turned away.
+    var onRouteLibrary: (([String: Any]) -> Void)?
 
     /// The newest `setTargets` update sent before the session finished
     /// activating. Apple only queues `transferUserInfo` on an activated
@@ -62,6 +68,11 @@ private class WatchSessionDelegateHandler: NSObject, WCSessionDelegate {
     /// reason. Also a full snapshot, so only the latest matters; queued ahead
     /// of held targets on activation, since those may name its new sets.
     private var heldPlanUpdate: [String: Any]?
+    /// The newest `complicationConfig`, held the same way and for the same
+    /// reason: the phone sends it as soon as the app opens, which is before the
+    /// session has usually finished activating, and a transfer made then is
+    /// dropped. A full list, so only the latest matters.
+    private var heldComplicationConfig: [String: Any]?
     private let heldLock = NSLock()
 
     /// Queues `payload` now if the session is activated, else holds it for
@@ -73,6 +84,34 @@ private class WatchSessionDelegateHandler: NSObject, WCSessionDelegate {
     /// As `transferSetTargets`, for a plan update.
     func transferPlanUpdate(_ payload: [String: Any]) {
         transferOrHold(payload, into: \.heldPlanUpdate)
+    }
+
+    /// Queues the wearer's complications now if the session is activated, else
+    /// holds them for `activationDidCompleteWith`.
+    func transferComplicationConfig(_ payload: [String: Any]) {
+        heldLock.lock()
+        defer { heldLock.unlock() }
+        guard WCSession.default.activationState == .activated else {
+            heldComplicationConfig = payload
+            return
+        }
+        heldComplicationConfig = nil
+        sendComplicationConfigNow(payload)
+    }
+
+    /// Only the newest list matters, so a copy still waiting is cancelled rather
+    /// than left to arrive after it. Also sent live when the watch is reachable,
+    /// so an open watch app has it at once; the watch keeps the newest revision,
+    /// so the two copies cannot undo each other.
+    private func sendComplicationConfigNow(_ payload: [String: Any]) {
+        for transfer in WCSession.default.outstandingUserInfoTransfers
+        where transfer.userInfo["type"] as? String == "complicationConfig" {
+            transfer.cancel()
+        }
+        WCSession.default.transferUserInfo(payload)
+        if WCSession.default.isReachable {
+            WCSession.default.sendMessage(payload, replyHandler: nil, errorHandler: nil)
+        }
     }
 
     private func transferOrHold(
@@ -127,6 +166,8 @@ private class WatchSessionDelegateHandler: NSObject, WCSessionDelegate {
             onLiveHeartRate?(payload)
         case "workoutStop":
             onWorkoutStop?(payload)
+        case "workoutEffort":
+            onWorkoutEffort?(payload)
         case "workoutDiscard":
             onWorkoutDiscard?(payload)
         case "workoutStartRequested":
@@ -149,6 +190,10 @@ private class WatchSessionDelegateHandler: NSObject, WCSessionDelegate {
             onRunCue?(payload)
         case "runFinished":
             onRunFinished?(payload)
+        case "runEffort":
+            onRunEffort?(payload)
+        case "routeLibrary":
+            onRouteLibrary?(payload)
         default:
             break
         }
@@ -162,14 +207,20 @@ private class WatchSessionDelegateHandler: NSObject, WCSessionDelegate {
         error: Error?
     ) {
         if activationState == .activated {
+            // Drained under the lock, as `transferComplicationConfig` sends:
+            // a send made between the release and the drain could queue a
+            // newer list that this older held copy then cancels.
             heldLock.lock()
             let plan = heldPlanUpdate
             let targets = heldSetTargets
+            let complications = heldComplicationConfig
             heldPlanUpdate = nil
             heldSetTargets = nil
-            heldLock.unlock()
+            heldComplicationConfig = nil
             if let plan { session.transferUserInfo(plan) }
             if let targets { session.transferUserInfo(targets) }
+            if let complications { sendComplicationConfigNow(complications) }
+            heldLock.unlock()
         }
         onReachabilityChange?(session.isReachable)
     }
@@ -255,6 +306,9 @@ public class WatchConnectivityModule: Module {
     private var runQueueLoaded = false
     private let runQueueLimit = 50
     private let runAccess = DispatchQueue(label: "sparky.watch.runQueue")
+    /// The newest `routeLibrary` report, held for a listener that attaches late.
+    private var latestRouteLibraryReport: [String: Any]?
+    private let routeLibraryLock = NSLock()
 
     /// Opens the watch app for the workout the phone just started, the same
     /// way the system Workout app does. Without it the queued plan waits
@@ -303,6 +357,7 @@ public class WatchConnectivityModule: Module {
             "onHeartRateBatch",
             "onLiveHeartRate",
             "onWorkoutStop",
+            "onWorkoutEffort",
             "onWorkoutDiscard",
             "onWorkoutStartRequested",
             "onWorkoutEdit",
@@ -313,7 +368,9 @@ public class WatchConnectivityModule: Module {
             "onFastEndRequested",
             "onRunLive",
             "onRunCue",
-            "onRunFinished"
+            "onRunFinished",
+            "onRunEffort",
+            "onRouteLibrary"
         )
 
         OnCreate {
@@ -359,6 +416,7 @@ public class WatchConnectivityModule: Module {
                     "medicationId": payload["medicationId"] as? String ?? "",
                     "scheduleId": payload["scheduleId"] as? String ?? "",
                     "taken": payload["taken"] as? Bool ?? true,
+                    "skipped": payload["skipped"] as? Bool ?? false,
                 ])
             }
             self.delegateHandler.onSetCompleted = { [weak self] payload in
@@ -458,6 +516,12 @@ public class WatchConnectivityModule: Module {
                     "at": at,
                 ])
             }
+            self.delegateHandler.onWorkoutEffort = { [weak self] payload in
+                self?.sendEvent("onWorkoutEffort", [
+                    "sessionId": payload["sessionId"] as? String ?? "",
+                    "rating": payload["rating"] as? Int ?? 0,
+                ])
+            }
             self.delegateHandler.onWorkoutStop = { [weak self] payload in
                 self?.sendEvent("onWorkoutStop", [
                     "sessionId": payload["sessionId"] as? String ?? "",
@@ -484,8 +548,12 @@ public class WatchConnectivityModule: Module {
                     "clientId": payload["clientId"] as? String ?? "",
                     "action": payload["action"] as? String ?? "",
                 ]
-                for key in ["exerciseEntryId", "setId", "exerciseId", "setType"] {
+                for key in ["exerciseEntryId", "anchorEntryId", "setId", "exerciseId", "setType"] {
                     if let value = payload[key] as? String { event[key] = value }
+                }
+                // Values typed on the watch (`setValues`): only the ones sent.
+                for key in ["weightKg", "reps", "distanceKm", "at", "armedAt"] {
+                    if let value = (payload[key] as? NSNumber)?.doubleValue { event[key] = value }
                 }
                 self?.sendEvent("onWorkoutEdit", event)
             }
@@ -493,6 +561,7 @@ public class WatchConnectivityModule: Module {
                 self?.sendEvent("onPresetUpdateAnswer", [
                     "sessionId": payload["sessionId"] as? String ?? "",
                     "update": payload["update"] as? Bool ?? false,
+                    "waiting": payload["waiting"] as? Bool ?? false,
                 ])
             }
             self.delegateHandler.onRecordingControl = { [weak self] payload in
@@ -506,11 +575,16 @@ public class WatchConnectivityModule: Module {
                 self?.sendEvent("onRecordingControl", event)
             }
             self.delegateHandler.onRecordingHeartRate = { [weak self] payload in
-                self?.sendEvent("onRecordingHeartRate", [
+                var event: [String: Any] = [
                     "sessionId": payload["sessionId"] as? String ?? "",
                     "clientId": payload["clientId"] as? String ?? "",
                     "samples": dictionaryArray(payload["samples"]),
-                ])
+                ]
+                let zones = dictionaryArray(payload["appleZones"])
+                if !zones.isEmpty {
+                    event["appleZones"] = zones
+                }
+                self?.sendEvent("onRecordingHeartRate", event)
             }
             self.delegateHandler.onRunLive = { [weak self] payload in
                 var event: [String: Any] = [
@@ -541,6 +615,7 @@ public class WatchConnectivityModule: Module {
                     "id": payload["id"] as? String ?? "",
                     "text": payload["text"] as? String ?? "",
                     "interrupt": payload["interrupt"] as? Bool ?? false,
+                    "language": payload["language"] as? String ?? "",
                 ])
             }
             self.delegateHandler.onRunFinished = { [weak self] payload in
@@ -548,6 +623,30 @@ public class WatchConnectivityModule: Module {
                 let event = self.normalizedRunEvent(payload)
                 self.rememberFinishedRun(event)
                 self.sendEvent("onRunFinished", event)
+            }
+            self.delegateHandler.onRunEffort = { [weak self] payload in
+                self?.sendEvent("onRunEffort", [
+                    "clientId": payload["clientId"] as? String ?? "",
+                    "rating": payload["rating"] as? Int ?? 0,
+                ])
+            }
+            self.delegateHandler.onRouteLibrary = { [weak self] payload in
+                let routes: [[String: Any]] = dictionaryArray(payload["routes"]).compactMap { row in
+                    guard let id = row["id"] as? String, !id.isEmpty else { return nil }
+                    return ["id": id, "updatedAt": (row["updatedAt"] as? NSNumber)?.doubleValue ?? 0]
+                }
+                let rejected: [[String: Any]] = dictionaryArray(payload["rejected"]).compactMap { row in
+                    guard let id = row["id"] as? String, !id.isEmpty else { return nil }
+                    return ["id": id, "reason": row["reason"] as? String ?? ""]
+                }
+                let report: [String: Any] = [
+                    "routes": routes,
+                    "rejected": rejected,
+                    "capacity": (payload["capacity"] as? NSNumber)?.intValue ?? 0,
+                    "sentAt": (payload["sentAt"] as? NSNumber)?.doubleValue ?? 0,
+                ]
+                self?.rememberRouteLibrary(report)
+                self?.sendEvent("onRouteLibrary", report)
             }
             self.delegateHandler.activate()
         }
@@ -610,6 +709,32 @@ public class WatchConnectivityModule: Module {
             Self.launchWatchApp()
         }
 
+        /// One exercise demo picture for the watch's demo page: a small JPEG
+        /// (about 15 KB) sent as `Data` in a message when the watch is
+        /// reachable (a workout running on it normally is), else queued with
+        /// `transferUserInfo` for when it next is. `transferFile` was not used:
+        /// paired simulators report it delivered but never hand the file to
+        /// the watch. The payload names the exercise's cache key and which
+        /// picture (0 start, 1 end); the watch stores it under that name.
+        AsyncFunction("sendExerciseImage") { (image: [String: Any]) throws -> Void in
+            // Rejects instead of returning, so the caller does not mark the
+            // exercise as sent and retries on the next plan send.
+            guard WCSession.isSupported(),
+                let key = image["key"] as? String,
+                let index = (image["index"] as? NSNumber)?.intValue,
+                let uri = image["uri"] as? String,
+                let url = URL(string: uri), url.isFileURL,
+                let data = try? Data(contentsOf: url)
+            else { throw ExerciseImageError.unreadable }
+            let payload: [String: Any] = ["type": "exerciseImage", "key": key, "index": index, "data": data]
+            let session = WCSession.default
+            if session.isReachable {
+                session.sendMessage(payload, replyHandler: nil) { _ in session.transferUserInfo(payload) }
+            } else {
+                session.transferUserInfo(payload)
+            }
+        }
+
         /// The live workout's plan again, after an exercise, superset or set
         /// was added, removed or regrouped on the phone. Same shape as
         /// `startWorkout` plus a `revision`; the watch swaps the plan in
@@ -660,6 +785,34 @@ public class WatchConnectivityModule: Module {
                 activity: payload["kind"] as? String,
                 indoor: payload["place"] as? String == "indoor"
             )
+        }
+
+        /// Puts a saved route in the watch's library, for runs without the
+        /// phone. Queued only, never also sent live: a live copy that lands
+        /// after a later `routeRemove` would bring the route back. The watch
+        /// keeps the newest `updatedAt` and answers with `routeLibrary`.
+        AsyncFunction("sendRoute") { (sync: [String: Any]) -> Void in
+            guard WCSession.isSupported() else { return }
+            var payload = sync.compactMapValues(withoutNulls)
+            payload["type"] = "routeSync"
+            WCSession.default.transferUserInfo(payload)
+        }
+
+        /// Takes a route out of the watch's library. Queued, like `sendRoute`.
+        AsyncFunction("removeRoute") { (routeId: String) -> Void in
+            guard WCSession.isSupported() else { return }
+            WCSession.default.transferUserInfo(["type": "routeRemove", "routeId": routeId])
+        }
+
+        /// The wearer's custom complications. Queued (and sent live when the
+        /// watch is reachable), and held until the session is activated: the
+        /// phone sends this as the app opens, before activation has usually
+        /// finished. See `transferComplicationConfig`.
+        AsyncFunction("sendComplicationConfig") { (config: [String: Any]) -> Void in
+            guard WCSession.isSupported() else { return }
+            var payload = config
+            payload["type"] = "complicationConfig"
+            self.delegateHandler.transferComplicationConfig(payload)
         }
 
         /// Pause, resume, lap, finish or discard for the run going on the
@@ -762,6 +915,15 @@ public class WatchConnectivityModule: Module {
                     return self.deleteHeartRateBatchFile(batch.fileName)
                 }
             }
+        }
+
+        /// The watch's latest route library report, for a report that arrived
+        /// before the hook attached its `onRouteLibrary` listener. Each report
+        /// is a full snapshot, so only the latest is kept.
+        AsyncFunction("latestRouteLibrary") { () -> [String: Any]? in
+            self.routeLibraryLock.lock()
+            defer { self.routeLibraryLock.unlock() }
+            return self.latestRouteLibraryReport
         }
 
         /// Runs that arrived before JavaScript was listening. JS drains these
@@ -986,6 +1148,10 @@ public class WatchConnectivityModule: Module {
         if let minutes = payload["durationMinutes"] as? Double {
             event["durationMinutes"] = minutes
         }
+        let zones = dictionaryArray(payload["appleZones"])
+        if !zones.isEmpty {
+            event["appleZones"] = zones
+        }
         if !telemetryOwnerId.isEmpty {
             event["ownerId"] = telemetryOwnerId
         }
@@ -1086,7 +1252,22 @@ public class WatchConnectivityModule: Module {
         if let estimated = (payload["estimatedDistanceMeters"] as? NSNumber)?.doubleValue {
             event["estimatedDistanceMeters"] = estimated
         }
+        let zones = dictionaryArray(payload["appleZones"])
+        if !zones.isEmpty {
+            event["appleZones"] = zones
+        }
         return event
+    }
+
+    private func rememberRouteLibrary(_ report: [String: Any]) {
+        routeLibraryLock.lock()
+        defer { routeLibraryLock.unlock() }
+        if let sentAt = report["sentAt"] as? Double,
+           let held = latestRouteLibraryReport?["sentAt"] as? Double,
+           sentAt > 0, sentAt < held {
+            return
+        }
+        latestRouteLibraryReport = report
     }
 
     /// Caller holds `runAccess` only through `rememberFinishedRun`.
@@ -1202,4 +1383,10 @@ private func numberList(_ value: Any?) -> [Double] {
     if let numbers = value as? [NSNumber] { return numbers.map { $0.doubleValue } }
     if let numbers = value as? [Double] { return numbers }
     return []
+}
+
+/// A demo picture the watch could not be handed (unsupported session, bad
+/// payload or an unreadable file).
+private enum ExerciseImageError: Error {
+    case unreadable
 }

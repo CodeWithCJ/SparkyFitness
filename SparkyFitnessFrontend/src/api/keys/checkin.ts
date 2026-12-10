@@ -2,6 +2,8 @@ export const checkInKeys = {
   all: ['checkIn'] as const,
   customCategories: (userId?: string) =>
     [...checkInKeys.all, 'customCategories', userId] as const,
+  vo2MaxCustom: (startDate: string, endDate: string, userId?: string) =>
+    [...checkInKeys.all, 'vo2MaxCustom', startDate, endDate, userId] as const,
   recentCustom: () => [...checkInKeys.all, 'recentCustom'] as const,
   recentStandard: (startDate: string, endDate: string) =>
     [...checkInKeys.all, 'recentStandard', startDate, endDate] as const,
@@ -19,6 +21,9 @@ export const checkInKeys = {
     [...checkInKeys.all, 'customEntries', categoryId, userId] as const,
   rawStressData: (userId: string, categoryId: string) =>
     [...checkInKeys.all, 'rawStressData', userId, categoryId] as const,
+  // Under checkInKeys.all so the measurement mutations, which invalidate the
+  // whole family, also refresh the day weights shown with the photos.
+  photoGallery: () => [...checkInKeys.all, 'photoGallery'] as const,
 };
 
 export const moodKeys = {
@@ -45,4 +50,18 @@ export const mindfulnessKeys = {
     [...mindfulnessKeys.all, 'entries', date] as const,
   range: (startDate: string, endDate: string) =>
     [...mindfulnessKeys.all, 'range', startDate, endDate] as const,
+};
+
+export const oralCareKeys = {
+  all: ['oralCare'] as const,
+  daySummary: (date: string) =>
+    [...oralCareKeys.all, 'daySummary', date] as const,
+  history: (startDate: string, endDate: string) =>
+    [...oralCareKeys.all, 'history', startDate, endDate] as const,
+};
+
+export const bloodPressureKeys = {
+  all: ['bloodPressure'] as const,
+  range: (startDate: string, endDate: string) =>
+    [...bloodPressureKeys.all, 'range', startDate, endDate] as const,
 };

@@ -13,11 +13,9 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
-  Platform,
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import Toast from 'react-native-toast-message';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import Icon from '../components/Icon';
 import Button from '../components/ui/Button';
@@ -28,18 +26,15 @@ import CalendarSheet, {
   type CalendarSheetRef,
 } from '../components/CalendarSheet';
 import { FooterSaveBar } from '../components/FormScreenChrome';
+import GuidedCheckInStepIndicator from '../components/GuidedCheckInStepIndicator';
 import {
   useLatestMeasurementsOnOrBefore,
   useMeasurements,
 } from '../hooks/useMeasurements';
-import {
-  useMindfulnessDay,
-  useMindfulnessMutations,
-} from '../hooks/useMindfulness';
-import { MindfulnessCard } from '../components/mindfulness/MindfulnessCard';
 import { useUpsertCheckIn } from '../hooks/useUpsertCheckIn';
 import { usePreferences } from '../hooks/usePreferences';
 import { useProfile } from '../hooks/useProfile';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import { getTodayDate, addDays, formatDate } from '../utils/dateUtils';
 import {
   weightToKg,
@@ -52,6 +47,10 @@ import {
   MIN_MEASURED_BMR_KCAL,
   MAX_MEASURED_BMR_KCAL,
   calculateAge,
+  energyFromKcal,
+  isRawSeriesCategory,
+  normalizeEnergyUnit,
+  withoutHiddenCategories,
 } from '@workspace/shared';
 import {
   EMPTY_FORM,
@@ -91,6 +90,7 @@ import { isAutoHealthSyncCustomCategoryName } from '../utils/autoHealthSyncCateg
 import type { RootStackScreenProps } from '../types/navigation';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { useGuidedCheckIn } from '../hooks/useGuidedCheckIn';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
 import {
   useCustomCategories,
@@ -99,6 +99,8 @@ import {
   useSaveCustomMeasurement,
   useDeleteCustomMeasurement,
 } from '../hooks/useCustomMeasurements';
+import { energyUnitLabel } from '../utils/energyUnit';
+import EnergyFormInput from '../components/EnergyFormInput';
 
 type Props = RootStackScreenProps<'MeasurementsAdd'>;
 
@@ -155,11 +157,19 @@ const UseLastButton: React.FC<{
  * typed inside the collapsed "More categories" section still saves with
  * source 'manual'. Presentation (primary vs More) is partitioned separately
  * from the form model.
+ *
+ * Raw data series (`isRawSeriesCategory`: Garmin's "Raw Stress Data", or any
+ * category with the JSON unit) are left out: Garmin syncs write a whole day of
+ * readings into "Raw Stress Data" for the stress chart, a JSON unit marks a
+ * category as holding such series, and a value saved here would be a second,
+ * manual series for that day (#3848).
  */
 function isDailyCustomCategory(category: {
+  name: string;
   frequency: string | null | undefined;
+  measurement_type: string | null | undefined;
 }): boolean {
-  return category.frequency === 'Daily';
+  return category.frequency === 'Daily' && !isRawSeriesCategory(category);
 }
 
 const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
@@ -203,7 +213,6 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     },
     [t]
   );
-  const insets = useSafeAreaInsets();
   const usesNativeHeader = useNativeIOSHeadersActive();
   const calendarSheetRef = useRef<CalendarSheetRef>(null);
 
@@ -215,6 +224,13 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const initialDate =
     route.params?.date ?? useDiaryDateStore.getState().selectedDate;
   const [selectedDate, setSelectedDate] = useState<string>(initialDate);
+  // Step 2 of the guided check-in, which keeps the day the check-in started on.
+  const guidedCheckIn = useGuidedCheckIn({
+    navigation,
+    step: 'MeasurementsAdd',
+    date: route.params?.date,
+    params: route.params?.guidedCheckIn,
+  });
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [prefilledKeys, setPrefilledKeys] = useState<Set<FieldKey>>(
     () => new Set()
@@ -247,12 +263,6 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     });
   const { preferences, isLoading: isPreferencesLoading } = usePreferences();
   const { profile } = useProfile();
-  const { sessions: mindfulSessions, totalMindfulMinutes } =
-    useMindfulnessDay(selectedDate);
-  const {
-    saveSession: saveMindfulSession,
-    deleteSession: deleteMindfulSession,
-  } = useMindfulnessMutations(selectedDate);
   // Weight supports a third "stones + lbs" mode that renders as two inputs.
   const weightMode: 'kg' | 'lbs' | 'st_lbs' =
     preferences?.default_weight_unit ?? 'kg';
@@ -263,6 +273,16 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   // Height supports a third "feet + inches" mode that renders as two inputs.
   const heightMode: 'cm' | 'inches' | 'ft_in' =
     preferences?.default_measurement_unit ?? 'cm';
+  // BMR is stored in kcal and typed in the account's energy unit.
+  const energyUnit = normalizeEnergyUnit(preferences?.energy_unit);
+  // The form keeps kcal; only the range in the message is in the user's unit,
+  // rounded inward so a value typed at either end is accepted.
+  const bmrMinShown = Math.ceil(
+    energyFromKcal(MIN_MEASURED_BMR_KCAL, energyUnit)
+  );
+  const bmrMaxShown = Math.floor(
+    energyFromKcal(MAX_MEASURED_BMR_KCAL, energyUnit)
+  );
 
   // Stable identity so the derivation memos below do not recompute per render.
   const units: MeasurementUnitModes = useMemo(
@@ -295,16 +315,32 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     });
 
   // Filter BEFORE presentation: the manual Daily editor only exposes eligible
-  // Daily categories. Health-sync categories (and Hourly/All/Unlimited) never
-  // reach the form state, so they cannot flood the screen. Memoized so the
+  // Daily categories. Hourly/All/Unlimited categories and raw data series never
+  // reach the form state; health-sync names do, collapsed under "More
+  // categories" so they cannot flood the screen. Memoized so the
   // reconciliation effect below has a stable identity across renders.
-  /** FORM MODEL: every Daily category (health-sync names included). Used by
-   * syncCustomForm / buildCustomOps / delete lookup / reconciliation / dirty
-   * preservation — never the presentation partition, so a value typed inside
-   * "More categories" is always part of the form regardless of expansion. */
+  /** FORM MODEL: every Daily category (health-sync names included), except
+   * raw data series (see `isDailyCustomCategory`). Used by
+   * syncCustomForm / reconciliation / dirty preservation — never the
+   * presentation partition, so a value typed inside "More categories" is
+   * always part of the form regardless of expansion. Saving goes through
+   * `shownCustomCategories` below. */
   const dailyCustomCategories = useMemo(
     () => (customCategories ?? []).filter(isDailyCustomCategory),
     [customCategories]
+  );
+
+  /** SHOWN: the form model less the categories of a feature turned off on
+   * purpose (the reproductive ones while cycle is off in Settings →
+   * Features). What is listed, checked for unsaved edits, validated and
+   * saved. A value typed before the feature's state loaded stays in the form
+   * model, so it comes back with the feature, but a hidden draft is neither
+   * saved nor allowed to block Save. Their stored data is kept. */
+  const { hiddenCustomCategories } = useMobileFeatures();
+  const shownCustomCategories = useMemo(
+    () =>
+      withoutHiddenCategories(dailyCustomCategories, hiddenCustomCategories),
+    [dailyCustomCategories, hiddenCustomCategories]
   );
 
   /**
@@ -351,12 +387,12 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
    * for the selected date. Always visible in the main custom list. */
   const primaryCustomCategories = useMemo(
     () =>
-      dailyCustomCategories.filter(
+      shownCustomCategories.filter(
         (cat) =>
           !isAutoHealthSyncCustomCategoryName(cat.name) ||
           manualCategoryIds.has(cat.id)
       ),
-    [dailyCustomCategories, manualCategoryIds]
+    [shownCustomCategories, manualCategoryIds]
   );
 
   /** More: a known health-sync name with NO manual entry for the selected
@@ -365,17 +401,29 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
    * accessible. */
   const moreCustomCategories = useMemo(
     () =>
-      dailyCustomCategories.filter(
+      shownCustomCategories.filter(
         (cat) =>
           isAutoHealthSyncCustomCategoryName(cat.name) &&
           !manualCategoryIds.has(cat.id)
       ),
-    [dailyCustomCategories, manualCategoryIds]
+    [shownCustomCategories, manualCategoryIds]
   );
 
   // Lazy "More categories" expansion state (presentation only — never owns the
   // form value; collapsing keeps typed values in customForm).
   const [showMoreCategories, setShowMoreCategories] = useState(false);
+
+  // The form starts empty whenever a day (or the preferences) is still loading.
+  const isSyncing = isLoading || isPreferencesLoading;
+  const syncKey = `${selectedDate}|${isSyncing}`;
+  const [lastSyncKey, setLastSyncKey] = useState<string | null>(null);
+  if (lastSyncKey !== syncKey) {
+    setLastSyncKey(syncKey);
+    if (isSyncing) {
+      setForm(EMPTY_FORM);
+      setPrefilledKeys(new Set());
+    }
+  }
 
   // Sync the form to the latest measurements snapshot. Re-runs on every
   // measurements change (including background refetches) so cached-then-fresh
@@ -388,13 +436,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
 
     const dirtyFields = new Set(dirtyFieldsRef.current);
 
-    if (isLoading || isPreferencesLoading) {
-      // Syncs the form to the latest measurements snapshot (cached-then-fresh)
-      // with dirty-field tracking; a legitimate external-data sync effect.
-      setForm(EMPTY_FORM);
-      setPrefilledKeys(new Set());
-      return;
-    }
+    if (isLoading || isPreferencesLoading) return;
 
     const { values, prefilled } = buildStandardFormFromMeasurement(
       measurements,
@@ -479,6 +521,52 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const handleClose = useCallback(() => {
     navigation.goBack();
   }, [navigation]);
+
+  // Set once a write of this step reaches the server, so the check-in still
+  // counts the step as saved when a retry after a partial failure, Skip or
+  // Back then has nothing left to send.
+  const stepSavedRef = useRef(false);
+
+  /**
+   * Whether the form differs from what the day already holds. Compared by
+   * value, so a field typed and then cleared again is not an edit.
+   */
+  const hasUnsavedEdits = useCallback(() => {
+    const loaded: FormState =
+      isLoading || isPreferencesLoading
+        ? EMPTY_FORM
+        : {
+            ...EMPTY_FORM,
+            ...buildStandardFormFromMeasurement(measurements, units).values,
+          };
+    const standardChanged = (Object.keys(form) as (keyof FormState)[]).some(
+      (key) => form[key].trim() !== loaded[key].trim()
+    );
+    if (standardChanged) return true;
+
+    const loadedCustom = syncCustomForm({
+      categories: shownCustomCategories,
+      serverEntries: customMeasurements ?? [],
+      current: {},
+      dirtyKeys: new Set(),
+    }).form;
+    return shownCustomCategories.some((category) => {
+      const current = customForm[category.id];
+      if (!current) return false;
+      if (current.deleted.length > 0) return true;
+      const value = current.rows[0]?.value.trim() ?? '';
+      return value !== (loadedCustom[category.id]?.rows[0]?.value.trim() ?? '');
+    });
+  }, [
+    form,
+    customForm,
+    isLoading,
+    isPreferencesLoading,
+    measurements,
+    units,
+    shownCustomCategories,
+    customMeasurements,
+  ]);
 
   const setSingleCustomValue = useCallback(
     (categoryId: string, value: string) => {
@@ -636,6 +724,14 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   ]);
 
   const handleSave = useCallback(() => {
+    if (guidedCheckIn?.hasLeft()) return;
+    // In the check-in an unchanged form moves on to the photos instead of
+    // saving the same values again or showing "Nothing to save".
+    if (guidedCheckIn && !hasUnsavedEdits()) {
+      guidedCheckIn.advance({ saved: stepSavedRef.current });
+      return;
+    }
+
     type FieldResult =
       | { kind: 'invalid' }
       | { kind: 'omit' }
@@ -935,11 +1031,17 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
         evaluateField('bmr', fieldLabel('bmr', 'BMR'), {
           min: MIN_MEASURED_BMR_KCAL,
           max: MAX_MEASURED_BMR_KCAL,
-          minMessage: t('measurements.validation.bmrRange', {
-            defaultValue: 'BMR must be between 600 and 6000 kcal.',
+          minMessage: t('measurements.validation.bmrRangeWithUnit', {
+            defaultValue: 'BMR must be between {{min}} and {{max}} {{unit}}.',
+            min: bmrMinShown,
+            max: bmrMaxShown,
+            unit: energyUnitLabel(energyUnit, t),
           }),
-          maxMessage: t('measurements.validation.bmrRange', {
-            defaultValue: 'BMR must be between 600 and 6000 kcal.',
+          maxMessage: t('measurements.validation.bmrRangeWithUnit', {
+            defaultValue: 'BMR must be between {{min}} and {{max}} {{unit}}.',
+            min: bmrMinShown,
+            max: bmrMaxShown,
+            unit: energyUnitLabel(energyUnit, t),
           }),
         }),
         (v) => v
@@ -966,7 +1068,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     // means a changed row failed validation, so handleSave stops before any
     // mutation runs; untouched rows are never parsed and cannot block saves.
     const customResult = buildCustomOps({
-      categories: dailyCustomCategories,
+      categories: shownCustomCategories,
       form: customForm,
       dirtyKeys: new Set(dirtyCustomKeysRef.current),
       onInvalid: (label) => {
@@ -986,6 +1088,12 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     const customOps = customResult.operations;
 
     if (!hasAnyField && customOps.length === 0) {
+      // With nothing to send, the check-in moves on rather than stopping on
+      // "Nothing to save".
+      if (guidedCheckIn) {
+        guidedCheckIn.advance({ saved: stepSavedRef.current });
+        return;
+      }
       Toast.show({
         type: 'info',
         text1: t('measurements.nothingToSave', {
@@ -1044,6 +1152,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
             // This operation reached the server successfully; it must not be
             // retried by a later partial-failure retry.
             if (op.rowKey) remainingDirtyCustom.delete(op.rowKey);
+            stepSavedRef.current = true;
           } catch {
             // Stop at the first failure; later operations remain pending.
             customSucceeded = false;
@@ -1054,12 +1163,18 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
         if (customSucceeded && hasAnyField) {
           try {
             await upsertMutation.mutateAsync(payload);
+            stepSavedRef.current = true;
           } catch {
             customSucceeded = false;
           }
         }
 
         if (customSucceeded) {
+          if (guidedCheckIn) {
+            // The next step is the confirmation; a toast would cover its header.
+            guidedCheckIn.advance({ saved: true });
+            return;
+          }
           Toast.show({
             type: 'success',
             text1: t('measurements.saved', { defaultValue: 'Saved' }),
@@ -1100,7 +1215,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     const clearingLabels = [
       ...cleared.map((k) => fieldLabel(k, k)),
       ...customDeleteOps.map((op) => {
-        const cat = dailyCustomCategories.find((c) => c.id === op.categoryId);
+        const cat = shownCustomCategories.find((c) => c.id === op.categoryId);
         return cat ? (cat.display_name ?? cat.name) : op.categoryId;
       }),
     ];
@@ -1146,16 +1261,21 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     weightMode,
     bodyUnit,
     heightMode,
+    energyUnit,
+    bmrMinShown,
+    bmrMaxShown,
     upsertMutation,
     saveCustomMutation,
     deleteCustomMutation,
     navigation,
-    dailyCustomCategories,
+    shownCustomCategories,
     customForm,
     refetchMeasurements,
     refetchCustomCategories,
     refetchCustomEntries,
     fieldLabel,
+    guidedCheckIn,
+    hasUnsavedEdits,
     t,
   ]);
 
@@ -1243,7 +1363,12 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const companionPlaceholder = (field: FieldKey, fallback: string): string =>
     standardHintFor(field)?.companionDisplay ?? fallback;
 
+  const saveLabel = guidedCheckIn
+    ? t('guidedCheckIn.saveAndContinue', { defaultValue: 'Save & continue' })
+    : t('common.save', { defaultValue: 'Save' });
+
   const header = useScreenHeader({
+    topInset: 'android-only',
     title: t('screens.measurements', { defaultValue: 'Measurements' }),
     left: {
       kind: 'dismiss',
@@ -1252,7 +1377,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     },
     right: {
       kind: 'primary',
-      label: t('common.save', { defaultValue: 'Save' }),
+      label: saveLabel,
       busyLabel: t('common.saving', { defaultValue: 'Saving…' }),
       busy: isSaving,
       disabled: isSaveDisabled,
@@ -1268,8 +1393,8 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     clear: t('common.clear', { defaultValue: 'Clear' }),
   };
 
-  // Daily manual editor: exactly one editable row per category. Health-sync
-  // categories and Hourly/All/Unlimited never reach this renderer.
+  // Daily manual editor: exactly one editable row per category. Hourly/All/
+  // Unlimited categories and raw data series never reach this renderer.
   const renderCustomCategory = (
     cat: NonNullable<typeof customCategories>[number]
   ) => {
@@ -1375,44 +1500,79 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     );
   };
 
+  const dateLabel =
+    selectedDate === getTodayDate()
+      ? t('date.today', { defaultValue: 'Today' })
+      : selectedDate === addDays(getTodayDate(), -1)
+        ? t('date.yesterday', { defaultValue: 'Yesterday' })
+        : formatDate(
+            selectedDate,
+            i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US'
+          );
+
   return (
-    <View
-      className="flex-1 bg-background"
-      style={Platform.OS === 'android' ? { paddingTop: insets.top } : undefined}
-    >
+    <View className="flex-1 bg-background">
       {header}
+      {guidedCheckIn && (
+        <GuidedCheckInStepIndicator
+          step={guidedCheckIn.step}
+          total={guidedCheckIn.total}
+          onBack={() =>
+            guidedCheckIn.back?.(hasUnsavedEdits(), {
+              saved: stepSavedRef.current,
+            })
+          }
+          backDisabled={isMutationPending}
+          onSkip={() =>
+            guidedCheckIn.skip(hasUnsavedEdits(), {
+              saved: stepSavedRef.current,
+            })
+          }
+          skipDisabled={isMutationPending}
+        />
+      )}
 
       <KeyboardAwareScrollView
         contentContainerClassName="px-4 py-4"
         bottomOffset={80}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Date row */}
-        <TouchableOpacity
-          onPress={() => calendarSheetRef.current?.present()}
-          activeOpacity={0.7}
-          className="flex-row items-center mb-4"
-        >
-          <Text className="text-text-primary text-base">
-            {t('measurements.date', { defaultValue: 'Date' })}
-          </Text>
-          <Text className="text-accent-primary text-base font-medium mx-1.5">
-            {selectedDate === getTodayDate()
-              ? t('date.today', { defaultValue: 'Today' })
-              : selectedDate === addDays(getTodayDate(), -1)
-                ? t('date.yesterday', { defaultValue: 'Yesterday' })
-                : formatDate(
-                    selectedDate,
-                    i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US'
-                  )}
-          </Text>
-          <Icon
-            name="chevron-down"
-            size={12}
-            color={accentPrimary}
-            weight="medium"
-          />
-        </TouchableOpacity>
+        {/* Date row. The check-in keeps every step on one day, so there it
+            only names the day. */}
+        {guidedCheckIn ? (
+          // One screen-reader stop, as the pressable row is.
+          <View
+            testID="measurements-date-row"
+            accessible
+            className="flex-row items-center mb-4"
+          >
+            <Text className="text-text-primary text-base">
+              {t('measurements.date', { defaultValue: 'Date' })}
+            </Text>
+            <Text className="text-text-primary text-base font-medium mx-1.5">
+              {dateLabel}
+            </Text>
+          </View>
+        ) : (
+          <TouchableOpacity
+            onPress={() => calendarSheetRef.current?.present()}
+            activeOpacity={0.7}
+            className="flex-row items-center mb-4"
+          >
+            <Text className="text-text-primary text-base">
+              {t('measurements.date', { defaultValue: 'Date' })}
+            </Text>
+            <Text className="text-accent-primary text-base font-medium mx-1.5">
+              {dateLabel}
+            </Text>
+            <Icon
+              name="chevron-down"
+              size={12}
+              color={accentPrimary}
+              weight="medium"
+            />
+          </TouchableOpacity>
+        )}
 
         {isLoading || isPreferencesLoading ? (
           <View className="py-12 items-center">
@@ -1766,13 +1926,14 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
             <View className="mb-4">
               {renderFieldLabel(
                 'bmr',
-                t('measurements.fields.bmrWithUnit', {
-                  defaultValue: 'BMR (kcal)',
+                t('measurements.fields.bmrWithUnitInUnit', {
+                  defaultValue: 'BMR ({{unit}})',
+                  unit: energyUnitLabel(energyUnit, t),
                 })
               )}
-              <FormInput
-                value={form.bmr}
-                onChangeText={(v) => updateField('bmr', v)}
+              <EnergyFormInput
+                kcalValue={form.bmr}
+                onChangeKcal={(v) => updateField('bmr', v)}
                 keyboardType="decimal-pad"
                 placeholder={standardPlaceholder('bmr', '0')}
                 accessibilityLabel={t('measurements.fields.bmr', {
@@ -1808,7 +1969,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
                 <ActivityIndicator size="small" color={accentPrimary} />
               </View>
             ) : (
-              dailyCustomCategories.length > 0 && (
+              shownCustomCategories.length > 0 && (
                 <View className="mt-4 mb-2">
                   <Text className="text-text-primary text-base font-semibold mb-3">
                     {t('measurements.custom.title', {
@@ -1856,19 +2017,6 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
                 </View>
               )
             )}
-
-            <View className="mt-4 mb-2">
-              <MindfulnessCard
-                sessions={mindfulSessions}
-                totalMindfulMinutes={totalMindfulMinutes}
-                selectedDate={selectedDate}
-                onSaveSession={saveMindfulSession}
-                onDeleteSession={deleteMindfulSession}
-                onPressDetails={() =>
-                  navigation.navigate('MindfulnessDetail', { selectedDate })
-                }
-              />
-            </View>
           </>
         )}
 
@@ -1881,14 +2029,17 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
           onPress={handleSave}
           disabled={isSaveDisabled}
           busy={isMutationPending}
+          label={saveLabel}
         />
       )}
 
-      <CalendarSheet
-        ref={calendarSheetRef}
-        selectedDate={selectedDate}
-        onSelectDate={handleSelectDate}
-      />
+      {!guidedCheckIn && (
+        <CalendarSheet
+          ref={calendarSheetRef}
+          selectedDate={selectedDate}
+          onSelectDate={handleSelectDate}
+        />
+      )}
     </View>
   );
 };

@@ -50,6 +50,10 @@ jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({ weightUnit: 'kg' }),
 }));
 
+jest.mock('@/contexts/ActiveUserContext', () => ({
+  useActiveUser: () => ({ activeUserId: 'user-1' }),
+}));
+
 jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1' } }),
 }));
@@ -71,6 +75,23 @@ const presetFixture: WorkoutPreset = {
     },
   ],
 } as unknown as WorkoutPreset;
+
+const mockRefetchMachines = jest.fn(() =>
+  Promise.resolve({ isSuccess: true, dataUpdatedAt: 0 })
+);
+const mockCancelMachineListReads = jest.fn(() => Promise.resolve());
+jest.mock('@/hooks/GymMachines/useGymMachines', () => ({
+  useGymMachines: () => ({
+    data: [],
+    isLoading: false,
+    isError: false,
+    isSuccess: true,
+    isFetching: false,
+    dataUpdatedAt: 0,
+    refetch: mockRefetchMachines,
+  }),
+  useCancelGymMachineListReads: () => mockCancelMachineListReads,
+}));
 
 jest.mock('@/hooks/Exercises/useWorkoutPresets', () => ({
   useWorkoutPresets: (...args: unknown[]) => mockUseWorkoutPresets(...args),

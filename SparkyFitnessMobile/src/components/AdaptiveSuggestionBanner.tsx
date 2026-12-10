@@ -1,4 +1,5 @@
 import React from 'react';
+import { useVariationSuggestions } from '../hooks/useVariationSuggestions';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Pressable, Text, View } from 'react-native';
@@ -37,6 +38,10 @@ export function adaptiveReasonText(
       return t('adaptiveCoaching.reasons.highEffort', {
         defaultValue: 'Holding weight: your last sets were near max effort.',
       });
+    case 'low_effort':
+      return t('adaptiveCoaching.reasons.lowEffort', {
+        defaultValue: 'A step heavier: your last sets were logged as easy.',
+      });
     case 'too_easy_repeated':
       return t('adaptiveCoaching.reasons.tooEasyRepeated', {
         defaultValue: 'A step heavier: too easy two sessions running.',
@@ -69,6 +74,8 @@ const AdaptiveSuggestionBanner: React.FC<AdaptiveSuggestionBannerProps> = ({
   onSeeAlternatives,
 }) => {
   const { t } = useTranslation();
+  const { setEnabled: setVariationsEnabled, saveFailed } =
+    useVariationSuggestions();
   const [accentColor, textSecondary] = useCSSVariable([
     '--color-accent-primary',
     '--color-text-secondary',
@@ -109,6 +116,26 @@ const AdaptiveSuggestionBanner: React.FC<AdaptiveSuggestionBannerProps> = ({
         </Text>
       </View>
       <View className="flex-row flex-wrap gap-3 mt-1.5 ml-5">
+        {suggestVariation && !adjustment.reason && saveFailed && (
+          <Text className="text-xs text-text-muted">
+            {t('adaptiveCoaching.dontShowFailed', {
+              defaultValue: 'Could not save that. Try again.',
+            })}
+          </Text>
+        )}
+        {suggestVariation && !adjustment.reason && (
+          <Pressable
+            onPress={() => setVariationsEnabled(false)}
+            accessibilityRole="button"
+            hitSlop={6}
+          >
+            <Text className="text-xs font-semibold text-accent-primary">
+              {t('adaptiveCoaching.dontShowAgain', {
+                defaultValue: "Don't show again",
+              })}
+            </Text>
+          </Pressable>
+        )}
         {adjustment.reason && !declined && (
           <Pressable onPress={onDecline} accessibilityRole="button" hitSlop={6}>
             <Text className="text-xs font-semibold text-accent-primary">

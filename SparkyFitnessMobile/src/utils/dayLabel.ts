@@ -1,3 +1,4 @@
+import { dayToPickerDate, isDayString } from '@workspace/shared';
 import { getAppLocale } from '../localization';
 
 /** "Oct 14, 2026" for a YYYY-MM-DD calendar day, without a UTC conversion. */
@@ -20,5 +21,23 @@ export function formatDayLabel(
     weekday: 'short',
     month,
     day: 'numeric',
+  });
+}
+
+/** A calendar day with its year, for dates far enough out that the year matters; anything else as it is. */
+export const formatDateWithYear = (day: string): string => {
+  if (!isDayString(day)) return day;
+  return dayToPickerDate(day).toLocaleDateString(getAppLocale(), {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+};
+
+/** "Mar 2026" for a YYYY-MM-DD calendar day, for an axis that spans months. */
+export function formatMonthYear(day: string): string {
+  return dayToPickerDate(day).toLocaleDateString(getAppLocale(), {
+    month: 'short',
+    year: 'numeric',
   });
 }

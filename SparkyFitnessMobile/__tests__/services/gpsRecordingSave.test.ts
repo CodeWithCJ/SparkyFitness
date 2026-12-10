@@ -19,16 +19,19 @@ import {
   markRecordingSaved,
 } from '../../src/services/gpsRecordingService';
 import {
+  recordingCaloriesPerHour,
   resolveRecordingExercise,
   saveRecordedActivity,
 } from '../../src/services/gpsRecordingSave';
 import {
   learnFromIndoorEntry,
   learnFromOutdoorRecording,
+  measureOutdoorForm,
 } from '../../src/services/stepDistance';
 import type { RecordedPoint } from '../../src/utils/gpsRecording';
 import type { RecordingSession } from '../../src/services/gpsRecordingService';
 import type { Exercise } from '../../src/types/exercise';
+import * as dateUtils from '../../src/utils/dateUtils';
 
 jest.mock('../../src/services/api/exerciseApi');
 jest.mock('../../src/services/api/shoesApi');
@@ -38,6 +41,8 @@ jest.mock('../../src/services/gpsRecordingService', () => ({
   elapsedSeconds: jest.fn(() => 1500),
   markRecordingSaved: jest.fn(() => Promise.resolve()),
   getHeartRateSamples: jest.fn(() => Promise.resolve([])),
+  peekAppleWorkoutZones: jest.fn(() => null),
+  clearAppleWorkoutZones: jest.fn(),
 }));
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
 jest.mock('../../src/services/stepDistance');
@@ -50,6 +55,7 @@ const mockedTelemetry = jest.mocked(attachExerciseEntryWatchTelemetry);
 const mockedHeartRate = jest.mocked(getHeartRateSamples);
 const mockedLearnIndoor = jest.mocked(learnFromIndoorEntry);
 const mockedLearnOutdoor = jest.mocked(learnFromOutdoorRecording);
+const mockedMeasureForm = jest.mocked(measureOutdoorForm);
 const mockedFetchShoes = jest.mocked(fetchShoes);
 const mockedAssignShoe = jest.mocked(assignShoeToExerciseEntry);
 const mockedWornOut = jest.mocked(findShoeThatReachedLimit);
@@ -113,6 +119,21 @@ describe('resolveRecordingExercise', () => {
     expect(mockedCreateExercise).not.toHaveBeenCalled();
   });
 
+  it('ignores an existing jump rope saved with distance and creates a duration one', async () => {
+    mockedSearch.mockResolvedValue([
+      exercise({ id: 'old', name: 'Jump Rope', modality: 'duration_distance' }),
+    ]);
+    mockedCreateExercise.mockResolvedValue(
+      exercise({ id: 'new', name: 'Jump Rope', modality: 'duration' })
+    );
+
+    await resolveRecordingExercise('jumpRope');
+
+    expect(mockedCreateExercise).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Jump Rope', modality: 'duration' })
+    );
+  });
+
   it('creates a cardio exercise when the library has none', async () => {
     mockedSearch.mockResolvedValue([]);
     mockedCreateExercise.mockResolvedValue(
@@ -131,16 +152,75 @@ describe('resolveRecordingExercise', () => {
   });
 });
 
+describe('recordingCaloriesPerHour', () => {
+  it('is the library cardio exercise rate, the one the server applies', async () => {
+    mockedSearch.mockResolvedValue([
+      exercise({
+        id: 'c',
+        name: 'Running',
+        category: 'cardio',
+        calories_per_hour: 720,
+      }),
+    ]);
+    expect(await recordingCaloriesPerHour('run')).toBe(720);
+    expect(mockedCreateExercise).not.toHaveBeenCalled();
+  });
+
+  it('is the fallback rate when the library has none, without creating one', async () => {
+    mockedSearch.mockResolvedValue([]);
+    expect(await recordingCaloriesPerHour('walk')).toBe(250);
+    expect(mockedCreateExercise).not.toHaveBeenCalled();
+  });
+
+  it('is null for a non-cardio exercise, which the server values another way', async () => {
+    mockedSearch.mockResolvedValue([
+      exercise({
+        id: 'c',
+        name: 'Running',
+        category: 'strength',
+        calories_per_hour: 720,
+      }),
+    ]);
+    expect(await recordingCaloriesPerHour('run')).toBeNull();
+  });
+});
+
 describe('saveRecordedActivity', () => {
+  it('sends the zone read with the date, even if the zone changes during the save', async () => {
+    const zone = jest
+      .spyOn(dateUtils, 'getDeviceTimezone')
+      .mockReturnValue('America/Los_Angeles');
+    mockedSearch.mockImplementationOnce(async (name: string) => {
+      // The phone lands in another zone while the save is under way.
+      zone.mockReturnValue('Asia/Tokyo');
+      return [{ id: 'ex-1', name, modality: 'duration_distance' } as Exercise];
+    });
+    try {
+      await saveRecordedActivity(session, points, 'km');
+      expect(mockedCreateEntry.mock.calls[0][0]).toMatchObject({
+        entry_date: '2026-10-06',
+        entry_time: '07:05',
+        record_timezone: 'America/Los_Angeles',
+      });
+    } finally {
+      zone.mockRestore();
+    }
+  });
+
   it('logs the entry, then attaches the route and per-km splits', async () => {
     const saved = await saveRecordedActivity(session, points, 'km');
 
-    expect(saved).toEqual({ entryId: 'entry-1', entryDate: '2026-10-06' });
+    expect(saved).toMatchObject({
+      entryId: 'entry-1',
+      entryDate: '2026-10-06',
+    });
     const entry = mockedCreateEntry.mock.calls[0][0];
     expect(entry).toMatchObject({
       exercise_id: 'ex-1',
       entry_date: '2026-10-06',
       entry_time: '07:05',
+      // The time is read on this phone, so its zone travels with it.
+      record_timezone: expect.any(String),
       duration_minutes: 25,
     });
     expect(entry.distance).toBeCloseTo(2.5, 2);
@@ -148,7 +228,11 @@ describe('saveRecordedActivity', () => {
     expect(entry).not.toHaveProperty('calories_burned');
     expect(entry.sets?.[0]).toMatchObject({ duration: 1500 });
 
-    expect(markRecordingSaved).toHaveBeenCalledWith('entry-1');
+    expect(markRecordingSaved).toHaveBeenCalledWith(
+      session.id,
+      'entry-1',
+      null
+    );
     const [entryId, track] = mockedAttach.mock.calls[0];
     expect(entryId).toBe('entry-1');
     expect(track.points).toHaveLength(11);
@@ -186,13 +270,29 @@ describe('saveRecordedActivity', () => {
     expect(mockedAttach.mock.calls[0][0]).toBe('entry-9');
   });
 
+  it('returns the form saved with the first attempt when retrying', async () => {
+    const savedForm = { avgCadence: 160, strideLengthCm: 105 };
+    const saved = await saveRecordedActivity(
+      { ...session, savedEntryId: 'entry-9', savedForm },
+      points,
+      'km'
+    );
+
+    expect(saved.form).toEqual(savedForm);
+    expect(mockedCreateEntry).not.toHaveBeenCalled();
+  });
+
   it('keeps the entry id for a retry when the track upload fails', async () => {
     mockedAttach.mockRejectedValueOnce(new Error('offline'));
 
     await expect(saveRecordedActivity(session, points, 'km')).rejects.toThrow(
       'offline'
     );
-    expect(markRecordingSaved).toHaveBeenCalledWith('entry-1');
+    expect(markRecordingSaved).toHaveBeenCalledWith(
+      session.id,
+      'entry-1',
+      null
+    );
   });
 
   it('attaches watch heart rate to the saved entry', async () => {
@@ -224,10 +324,47 @@ describe('saveRecordedActivity', () => {
     ]);
     mockedTelemetry.mockRejectedValueOnce(new Error('offline'));
 
-    await expect(saveRecordedActivity(session, points, 'km')).resolves.toEqual({
+    await expect(
+      saveRecordedActivity(session, points, 'km')
+    ).resolves.toMatchObject({
       entryId: 'entry-1',
       entryDate: '2026-10-06',
     });
+  });
+});
+
+describe('saveRecordedActivity with no GPS fix', () => {
+  it.each([
+    ['no points', [] as RecordedPoint[]],
+    ['a single point', points.slice(0, 1)],
+  ])(
+    'saves the time with no route or distance when there are %s',
+    async (_label, few) => {
+      const saved = await saveRecordedActivity(session, few, 'km');
+
+      expect(saved.entryId).toBe('entry-1');
+      const entry = mockedCreateEntry.mock.calls[0][0];
+      expect(entry.distance).toBeNull();
+      expect(entry.duration_minutes).toBe(25);
+      // The server needs two points for a route; sending fewer failed every
+      // save and left the entry behind (#3470).
+      expect(mockedAttach).not.toHaveBeenCalled();
+      expect(mockedLearnOutdoor).not.toHaveBeenCalled();
+    }
+  );
+
+  it('still attaches the watch heart rate', async () => {
+    mockedHeartRate.mockResolvedValueOnce([
+      { t: T0, bpm: 120 },
+      { t: T0 + 60_000, bpm: 130 },
+    ]);
+
+    await saveRecordedActivity(session, [], 'km');
+
+    expect(mockedTelemetry).toHaveBeenCalledWith(
+      'entry-1',
+      expect.objectContaining({ hrSamples: expect.any(Array) })
+    );
   });
 });
 
@@ -237,7 +374,10 @@ describe('saveRecordedActivity for an indoor session', () => {
   it('logs the entered distance and sends no route', async () => {
     const saved = await saveRecordedActivity(indoor, [], 'km', 5.2);
 
-    expect(saved).toEqual({ entryId: 'entry-1', entryDate: '2026-10-06' });
+    expect(saved).toMatchObject({
+      entryId: 'entry-1',
+      entryDate: '2026-10-06',
+    });
     expect(mockedCreateEntry).toHaveBeenCalledWith(
       expect.objectContaining({
         exercise_name: 'Indoor Running',
@@ -327,6 +467,35 @@ describe('learning a stride while saving', () => {
     );
   });
 
+  it('logs cadence and stride measured from the step count', async () => {
+    mockedMeasureForm.mockResolvedValueOnce({
+      avgCadence: 168,
+      strideLengthCm: 104.2,
+    });
+
+    const saved = await saveRecordedActivity(
+      { ...session, activity: 'run' },
+      points,
+      'km'
+    );
+
+    expect(mockedCreateEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ avg_cadence: 168, stride_length_cm: 104.2 })
+    );
+    // Handed back so the summary can show the same numbers.
+    expect(saved.form).toEqual({ avgCadence: 168, strideLengthCm: 104.2 });
+  });
+
+  it('logs the run without form metrics when the phone cannot measure them', async () => {
+    mockedMeasureForm.mockRejectedValueOnce(new Error('no pedometer'));
+
+    await saveRecordedActivity({ ...session, activity: 'run' }, points, 'km');
+
+    const payload = mockedCreateEntry.mock.calls[0][0];
+    expect(payload).not.toHaveProperty('avg_cadence');
+    expect(payload).not.toHaveProperty('stride_length_cm');
+  });
+
   it('teaches the app from the GPS distance of an outdoor recording', async () => {
     await saveRecordedActivity({ ...session, activity: 'run' }, points, 'km');
 
@@ -357,7 +526,9 @@ describe('learning a stride while saving', () => {
   it('never fails the save', async () => {
     mockedLearnOutdoor.mockRejectedValueOnce(new Error('storage full'));
 
-    await expect(saveRecordedActivity(session, points, 'km')).resolves.toEqual({
+    await expect(
+      saveRecordedActivity(session, points, 'km')
+    ).resolves.toMatchObject({
       entryId: 'entry-1',
       entryDate: '2026-10-06',
     });

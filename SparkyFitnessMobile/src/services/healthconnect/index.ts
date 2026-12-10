@@ -3,10 +3,12 @@ import {
   requestPermission,
   getGrantedPermissions,
   readRecords,
+  getChanges,
   aggregateRecord,
   aggregateGroupByDuration,
   aggregateGroupByPeriod,
 } from 'react-native-health-connect';
+import { loadHealthWaterSyncToken, saveHealthWaterSyncToken } from '../storage';
 import { addLog } from '../LogService';
 import {
   AggregatedHealthRecord,
@@ -15,10 +17,18 @@ import {
   type HCZoneOffset,
   type ReadResult,
 } from '../../types/healthRecords';
+import { toLocalDateString } from '../../utils/dateUtils';
+import {
+  getOwnPackageName,
+  isOwnWrittenExerciseRecord,
+  mapHealthConnectSleepStage,
+} from './dataTransformation';
+import { EXERCISE_FILTER_OWN_PREF } from './exerciseWriteback';
 import { ceilToLocalDayStart, getSyncStartDate } from '../../utils/syncUtils';
 import {
   isClientUnavailableError,
   isQuotaExceededError,
+  isRetryableHealthReadError,
 } from '../shared/quotaError';
 import {
   createGraceWindowClaimLimiter,
@@ -33,10 +43,16 @@ import {
 import {
   createConcurrencyLimiter,
   runTasksInBatches,
+  withTimeout,
 } from '../../utils/concurrency';
 import { getErrorMessage } from '../../utils/errors';
+import { loadHealthPreference } from './preferences';
 import { collectSessionTelemetry, sessionCacheKey } from './workoutTelemetry';
-import { deriveActiveCalories } from '@workspace/shared';
+import {
+  deriveActiveCalories,
+  keepMostDetailedSleep,
+  type SleepPlacement,
+} from '@workspace/shared';
 
 // Re-export for backward compatibility with callers importing from this module
 export { getSyncStartDate };
@@ -82,31 +98,49 @@ export const initHealthConnect = async (): Promise<boolean> => {
   }
 };
 
+const uniquePermissionRequests = (
+  permissions: PermissionRequest[]
+): PermissionRequest[] =>
+  permissions.filter(
+    (permission, index, allPermissions) =>
+      allPermissions.findIndex(
+        (candidate) =>
+          candidate.recordType === permission.recordType &&
+          candidate.accessType === permission.accessType
+      ) === index
+  );
+
+/**
+ * Requests the permissions and returns the requested ones that came back
+ * granted. The person can decline some, and an older Health Connect can't
+ * grant record types it doesn't support, so callers that request many at once
+ * use this to keep what was granted.
+ */
+export const requestGrantedHealthPermissions = async (
+  permissionsToRequest: PermissionRequest[]
+): Promise<PermissionRequest[]> => {
+  const uniquePermissions = uniquePermissionRequests(permissionsToRequest);
+  // Cast to library's Permission type - our PermissionRequest interface is compatible
+  const grantedPermissions = (await requestPermission(
+    uniquePermissions as Parameters<typeof requestPermission>[0]
+  )) as GrantedPermission[];
+  return uniquePermissions.filter((requestedPerm) =>
+    grantedPermissions.some(
+      (grantedPerm) =>
+        grantedPerm.recordType === requestedPerm.recordType &&
+        grantedPerm.accessType === requestedPerm.accessType
+    )
+  );
+};
+
 export const requestHealthPermissions = async (
   permissionsToRequest: PermissionRequest[]
 ): Promise<boolean> => {
   try {
-    const uniquePermissions = permissionsToRequest.filter(
-      (permission, index, allPermissions) =>
-        allPermissions.findIndex(
-          (candidate) =>
-            candidate.recordType === permission.recordType &&
-            candidate.accessType === permission.accessType
-        ) === index
-    );
-
-    // Cast to library's Permission type - our PermissionRequest interface is compatible
-    const grantedPermissions = (await requestPermission(
-      uniquePermissions as Parameters<typeof requestPermission>[0]
-    )) as GrantedPermission[];
-
-    const allGranted = uniquePermissions.every((requestedPerm) =>
-      grantedPermissions.some(
-        (grantedPerm) =>
-          grantedPerm.recordType === requestedPerm.recordType &&
-          grantedPerm.accessType === requestedPerm.accessType
-      )
-    );
+    const uniquePermissions = uniquePermissionRequests(permissionsToRequest);
+    const grantedPermissions =
+      await requestGrantedHealthPermissions(uniquePermissions);
+    const allGranted = grantedPermissions.length === uniquePermissions.length;
 
     if (allGranted) {
       addLog(
@@ -175,6 +209,13 @@ export const ensureHistoryReadPermission = async (): Promise<boolean> => {
 
 const PAGE_SIZE = 5000;
 const MAX_PAGES = 100;
+
+/**
+ * Enrichment runs inside the SleepSession metric's own timeout; each optional
+ * HRV/RHR read gets its own shorter limit, so a slow read cannot fail the sleep
+ * sync or discard the other metric's result.
+ */
+const SLEEP_BIOMETRICS_TIMEOUT_MS = 15_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FALLBACK_DAY_WINDOW_MS = DAY_MS;
 const FALLBACK_HOUR_WINDOW_MS = 60 * 60 * 1000;
@@ -401,10 +442,12 @@ const readHealthRecordsFallback = async (
  */
 let clientUnavailableCount = 0;
 let reconnectAttemptedThisRun = false;
+let inFlightReconnect: Promise<boolean> | null = null;
 
 export function resetClientUnavailableState(): void {
   clientUnavailableCount = 0;
   reconnectAttemptedThisRun = false;
+  inFlightReconnect = null;
 }
 
 export function getClientUnavailableCount(): number {
@@ -413,10 +456,12 @@ export function getClientUnavailableCount(): number {
 
 /**
  * Reconnects once per run and reports whether a retry is worth attempting.
- * A second caller in the same run gets false — the first attempt already
- * settled it, and the client does not become available by asking twice.
+ * Concurrent callers in the same run await the in-flight attempt; a caller
+ * arriving after that attempt has settled gets false (the client does not
+ * become available by asking twice).
  */
 const tryReconnectOnce = async (): Promise<boolean> => {
+  if (inFlightReconnect) return inFlightReconnect;
   if (reconnectAttemptedThisRun) return false;
   reconnectAttemptedThisRun = true;
 
@@ -424,10 +469,187 @@ const tryReconnectOnce = async (): Promise<boolean> => {
     '[HealthConnectService] Health Connect client is unavailable — reconnecting once before giving up.',
     'WARNING'
   );
-  return initHealthConnect();
+  inFlightReconnect = initHealthConnect().finally(() => {
+    inFlightReconnect = null;
+  });
+  return inFlightReconnect;
+};
+
+/** Retries a native aggregation once using the run's shared reconnect attempt. */
+const withClientRecovery = async <T>(read: () => Promise<T>): Promise<T> => {
+  try {
+    return await read();
+  } catch (error) {
+    if (!isClientUnavailableError(error)) throw error;
+    clientUnavailableCount++;
+    if (!(await tryReconnectOnce())) throw error;
+    return read();
+  }
+};
+
+interface StagedWaterRun {
+  token: string | null;
+  configId: string | null;
+  cancelled: boolean;
+}
+const stagedWaterRuns = new Map<number, StagedWaterRun>();
+let nextWaterRunId = 1;
+
+export const beginWaterDeletionRun = (configId?: string | null): number => {
+  const runId = nextWaterRunId++;
+  stagedWaterRuns.set(runId, {
+    token: null,
+    configId: configId ?? null,
+    cancelled: false,
+  });
+  return runId;
+};
+
+export const cancelWaterDeletionRun = (runId?: number): void => {
+  if (runId !== undefined) {
+    const staged = stagedWaterRuns.get(runId);
+    if (staged) {
+      staged.cancelled = true;
+      staged.token = null;
+    }
+  } else {
+    for (const staged of stagedWaterRuns.values()) {
+      staged.cancelled = true;
+      staged.token = null;
+    }
+  }
+};
+
+export const commitWaterDeletionRun = async (runId?: number): Promise<void> => {
+  if (runId !== undefined) {
+    const staged = stagedWaterRuns.get(runId);
+    if (!staged) return;
+    stagedWaterRuns.delete(runId);
+    if (staged.token && !staged.cancelled) {
+      await saveHealthWaterSyncToken('android', staged.token, staged.configId);
+    }
+  } else {
+    for (const [id, staged] of Array.from(stagedWaterRuns.entries())) {
+      stagedWaterRuns.delete(id);
+      if (staged.token && !staged.cancelled) {
+        await saveHealthWaterSyncToken(
+          'android',
+          staged.token,
+          staged.configId
+        );
+      }
+    }
+  }
+};
+
+const readHydrationDeletions = async (
+  runId?: number
+): Promise<Record<string, unknown>[]> => {
+  const staged = runId != null ? stagedWaterRuns.get(runId) : undefined;
+  try {
+    const savedToken = await loadHealthWaterSyncToken(
+      'android',
+      staged?.configId
+    );
+    let currentToken = savedToken;
+    let hasMore = true;
+    const deletedRecords: Record<string, unknown>[] = [];
+
+    if (!currentToken) {
+      const initial = await getChanges({
+        recordTypes: ['Hydration'],
+      });
+      if (initial.nextChangesToken && staged && !staged.cancelled) {
+        staged.token = initial.nextChangesToken;
+      }
+      if (initial.deletionChanges) {
+        for (const del of initial.deletionChanges) {
+          if (del.recordId) {
+            deletedRecords.push({
+              deleted: true,
+              source_id: del.recordId,
+            });
+          }
+        }
+      }
+      return deletedRecords;
+    }
+
+    let pageToken = currentToken;
+    while (hasMore) {
+      const changes = await getChanges({
+        changesToken: pageToken,
+        recordTypes: ['Hydration'],
+      });
+      if (changes.changesTokenExpired) {
+        const fresh = await getChanges({
+          recordTypes: ['Hydration'],
+        });
+        if (fresh.nextChangesToken && staged && !staged.cancelled) {
+          staged.token = fresh.nextChangesToken;
+        }
+        return [];
+      }
+      if (changes.deletionChanges) {
+        for (const del of changes.deletionChanges) {
+          if (del.recordId) {
+            deletedRecords.push({
+              deleted: true,
+              source_id: del.recordId,
+            });
+          }
+        }
+      }
+      if (changes.nextChangesToken) {
+        pageToken = changes.nextChangesToken;
+      }
+      hasMore = changes.hasMore && !!changes.nextChangesToken;
+    }
+    // Only stage the new token once pagination completes without throwing and run is not cancelled
+    if (staged && !staged.cancelled) {
+      staged.token = pageToken;
+    }
+    return deletedRecords;
+  } catch (error) {
+    addLog(
+      `[HealthConnectService] Failed reading changes for Hydration: ${(error as Error).message}`,
+      'WARNING'
+    );
+    if (staged) {
+      staged.token = null;
+    }
+    return [];
+  }
 };
 
 export const readHealthRecordsDetailed = async (
+  recordType: string,
+  startDate: Date,
+  endDate: Date,
+  _telemetry?: TelemetryRunContext,
+  runId?: number
+): Promise<HealthConnectReadResult> => {
+  if (recordType === 'Hydration') {
+    // Establish deletion baseline/changes query BEFORE reading sample window
+    // so any sample deleted during or after the window read is detected on the next sync
+    const deletions = await readHydrationDeletions(runId);
+    const result = await readHealthRecordsDetailedInner(
+      recordType,
+      startDate,
+      endDate
+    );
+    if (deletions.length > 0) {
+      return {
+        records: [...result.records, ...deletions],
+        error: result.error,
+      };
+    }
+    return result;
+  }
+  return readHealthRecordsDetailedInner(recordType, startDate, endDate);
+};
+
+const readHealthRecordsDetailedInner = async (
   recordType: string,
   startDate: Date,
   endDate: Date
@@ -587,6 +809,27 @@ const formatLocalDay = (date: Date): string => {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+/**
+ * Calendar day (YYYY-MM-DD) of an instant at the record's own UTC offset, the
+ * way the server dates a record from its stored offset. Without an offset it
+ * falls back to the device day.
+ */
+const dayAtRecordOffset = (
+  time: string,
+  offset: HCZoneOffset | undefined
+): string => {
+  const totalSeconds = offset?.totalSeconds;
+  const ms = Date.parse(time);
+  if (typeof totalSeconds !== 'number' || !Number.isFinite(ms)) {
+    return toLocalDateString(time);
+  }
+  const shifted = new Date(ms + totalSeconds * 1000);
+  const y = String(shifted.getUTCFullYear()).padStart(4, '0');
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(shifted.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 };
 
@@ -886,6 +1129,141 @@ const buildOffsetSegments = async (
   ];
 };
 
+// Daily totals exercise write-back also writes into (#1750). Health Connect
+// derives total calories from active energy, so it is filtered too.
+const EXERCISE_WRITTEN_DAILY_TYPES: ReadonlySet<string> = new Set([
+  'ActiveCaloriesBurned',
+  'TotalCaloriesBurned',
+  'Distance',
+]);
+
+/**
+ * Runs a daily aggregate, and when this app's own written workouts
+ * contributed to it, runs it again limited to the other apps that did, so a
+ * workout logged in Sparky is not read back as device activity and counted
+ * twice. Only once something was written, so nobody who never turned exercise
+ * write-back on sees a changed query. Health Connect has no "exclude" filter,
+ * hence the second pass with the remaining origins.
+ *
+ * An aggregate's `dataOrigins` lists only the apps that contributed after
+ * priority deduplication, so an app whose overlapping data lost to Sparky's is
+ * missing from it. Those apps can only hide inside the windows of Sparky's own
+ * records, so the records there are read to find them.
+ */
+const aggregateWithoutOwnWrites = async <B extends { result: unknown }>(
+  recordType: string,
+  range: { startTime: string; endTime: string },
+  run: (dataOriginFilter?: string[]) => Promise<B[]>
+): Promise<B[]> => {
+  const buckets = await run();
+  if (!EXERCISE_WRITTEN_DAILY_TYPES.has(recordType)) return buckets;
+  const own = getOwnPackageName();
+  if (!own) return buckets;
+  if (
+    (await loadHealthPreference<boolean>(EXERCISE_FILTER_OWN_PREF)) !== true
+  ) {
+    return buckets;
+  }
+  const origins = new Set<string>();
+  for (const bucket of buckets) {
+    const list = (bucket.result as { dataOrigins?: unknown } | null)
+      ?.dataOrigins;
+    if (Array.isArray(list)) {
+      for (const origin of list) {
+        if (typeof origin === 'string') origins.add(origin);
+      }
+    }
+  }
+  if (!origins.has(own)) return buckets;
+  for (const origin of await originsUnderOwnWrites(recordType, range, own)) {
+    origins.add(origin);
+  }
+  origins.delete(own);
+  if (origins.size === 0) return [];
+  return run([...origins]);
+};
+
+// Sparky writes active energy, not total; Health Connect derives the total
+// from it, so the windows of a total come from the active records.
+const OWN_WRITTEN_TYPE: Readonly<Record<string, string>> = {
+  TotalCaloriesBurned: 'ActiveCaloriesBurned',
+};
+const ORIGIN_DISCOVERY_PAGE_LIMIT = 5;
+
+type OriginRecord = {
+  startTime?: string;
+  endTime?: string;
+  metadata?: { dataOrigin?: string };
+};
+
+const readAllPages = async (
+  recordType: string,
+  options: {
+    timeRangeFilter: {
+      operator: 'between';
+      startTime: string;
+      endTime: string;
+    };
+    dataOriginFilter?: string[];
+  }
+): Promise<OriginRecord[]> => {
+  const records: OriginRecord[] = [];
+  let pageToken: string | undefined;
+  for (let page = 0; page < ORIGIN_DISCOVERY_PAGE_LIMIT; page++) {
+    const result = await withClientRecovery(() =>
+      readRecords(
+        recordType as Parameters<typeof readRecords>[0],
+        {
+          ...options,
+          ...(pageToken ? { pageToken } : {}),
+        } as unknown as Parameters<typeof readRecords>[1]
+      )
+    );
+    records.push(...(result.records as OriginRecord[]));
+    pageToken = (result as { pageToken?: string }).pageToken || undefined;
+    if (!pageToken) return records;
+  }
+  // A partial origin list would undercount the day, so it fails like a read.
+  throw new Error(
+    `${recordType} origin discovery exceeded ${ORIGIN_DISCOVERY_PAGE_LIMIT} pages`
+  );
+};
+
+/**
+ * The apps with records of `recordType` overlapping this app's own written
+ * records in the range. A failed or truncated read throws, so the aggregate
+ * fails and the sync retries, instead of reporting a day without them.
+ */
+const originsUnderOwnWrites = async (
+  recordType: string,
+  range: { startTime: string; endTime: string },
+  own: string
+): Promise<Set<string>> => {
+  const found = new Set<string>();
+  const ownRecords = await readAllPages(
+    OWN_WRITTEN_TYPE[recordType] ?? recordType,
+    {
+      timeRangeFilter: { operator: 'between', ...range },
+      dataOriginFilter: [own],
+    }
+  );
+  for (const record of ownRecords) {
+    if (!record.startTime || !record.endTime) continue;
+    const others = await readAllPages(recordType, {
+      timeRangeFilter: {
+        operator: 'between',
+        startTime: record.startTime,
+        endTime: record.endTime,
+      },
+    });
+    for (const other of others) {
+      const origin = other.metadata?.dataOrigin;
+      if (typeof origin === 'string' && origin !== own) found.add(origin);
+    }
+  }
+  return found;
+};
+
 /**
  * Today's stationary path: one aggregateGroupByPeriod call bucketing by
  * device-local calendar days.
@@ -899,17 +1277,25 @@ const aggregateByDeviceZone = async (
   type PeriodBucket = { result: unknown; startTime: string; endTime: string };
   let buckets: PeriodBucket[];
   try {
-    buckets = (await aggregateGroupByPeriod({
-      recordType: spec.recordType as Parameters<
-        typeof aggregateGroupByPeriod
-      >[0]['recordType'],
-      timeRangeFilter: {
-        operator: 'between',
-        startTime: startDate.toISOString(),
-        endTime: endDate.toISOString(),
-      },
-      timeRangeSlicer: { period: 'DAYS', length: 1 },
-    })) as unknown as PeriodBucket[];
+    buckets = await aggregateWithoutOwnWrites(
+      spec.recordType,
+      { startTime: startDate.toISOString(), endTime: endDate.toISOString() },
+      async (dataOriginFilter) =>
+        (await withClientRecovery(() =>
+          aggregateGroupByPeriod({
+            recordType: spec.recordType as Parameters<
+              typeof aggregateGroupByPeriod
+            >[0]['recordType'],
+            timeRangeFilter: {
+              operator: 'between',
+              startTime: startDate.toISOString(),
+              endTime: endDate.toISOString(),
+            },
+            timeRangeSlicer: { period: 'DAYS', length: 1 },
+            ...(dataOriginFilter ? { dataOriginFilter } : {}),
+          })
+        )) as unknown as PeriodBucket[]
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     addLog(
@@ -964,17 +1350,28 @@ const aggregateByRecordOffsets = async (
     };
     let buckets: DurationBucket[];
     try {
-      buckets = (await aggregateGroupByDuration({
-        recordType: spec.recordType as Parameters<
-          typeof aggregateGroupByDuration
-        >[0]['recordType'],
-        timeRangeFilter: {
-          operator: 'between',
+      buckets = await aggregateWithoutOwnWrites(
+        spec.recordType,
+        {
           startTime: new Date(segment.startMs).toISOString(),
           endTime: new Date(segment.endMs).toISOString(),
         },
-        timeRangeSlicer: { duration: 'DAYS', length: 1 },
-      })) as unknown as DurationBucket[];
+        async (dataOriginFilter) =>
+          (await withClientRecovery(() =>
+            aggregateGroupByDuration({
+              recordType: spec.recordType as Parameters<
+                typeof aggregateGroupByDuration
+              >[0]['recordType'],
+              timeRangeFilter: {
+                operator: 'between',
+                startTime: new Date(segment.startMs).toISOString(),
+                endTime: new Date(segment.endMs).toISOString(),
+              },
+              timeRangeSlicer: { duration: 'DAYS', length: 1 },
+              ...(dataOriginFilter ? { dataOriginFilter } : {}),
+            })
+          )) as unknown as DurationBucket[]
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       addLog(
@@ -1369,6 +1766,14 @@ type SessionCaloriePair = {
   total?: number;
 };
 
+/**
+ * Selects active session energy after validating basal energy against the
+ * duration-based resting-rate cap. Missing, non-finite, negative, or over-cap
+ * basal values retain the legacy Active/Total fallback. An accepted basal value
+ * may exceed Total; its derived zero is preserved instead of crediting resting
+ * energy as exercise. A positive, session-valid Active value still takes priority
+ * when it exceeds that derived estimate.
+ */
 const selectBasalNormalizedSessionCalories = (
   active: number | undefined,
   total: number | undefined,
@@ -1392,14 +1797,30 @@ const selectBasalNormalizedSessionCalories = (
   const reportedActive =
     isPositiveCalories(active) && active <= totalValid ? active : undefined;
   const derivedActive = deriveActiveCalories(totalValid, basalValid);
-  const derivedPositive =
-    derivedActive != null && derivedActive > 0 ? derivedActive : undefined;
 
-  if (derivedPositive == null) {
+  if (derivedActive == null) {
     return selectSessionCalories(active, total, durationMs);
   }
-  if (reportedActive == null) return derivedPositive;
-  return Math.max(reportedActive, derivedPositive);
+  // A plausible basal aggregate can account for all the total energy. That is
+  // a valid zero active estimate, not a missing Android bridge value: falling
+  // back to Total here would label the resting energy as workout calories.
+  if (reportedActive == null) return derivedActive;
+  return Math.max(reportedActive, derivedActive);
+};
+
+const assertSessionCalorieReads = (
+  results: readonly PromiseSettledResult<unknown>[]
+): void => {
+  for (const result of results) {
+    if (
+      result.status === 'rejected' &&
+      isRetryableHealthReadError(result.reason)
+    ) {
+      // Failed reads are not evidence of missing/zero energy. Reject the metric
+      // so the sync layer holds its cursor and never uploads this partial result.
+      throw result.reason;
+    }
+  }
 };
 
 const extractSessionCaloriePair = (
@@ -1433,6 +1854,317 @@ export const isPlausibleSessionDistance = (
   return meters >= MIN_DISTANCE_FOR_LONG_SESSION_M;
 };
 
+interface SleepEnrichmentWindow {
+  startMs: number;
+  endMs: number;
+  wakeDay: string;
+  asleepMs: number;
+}
+
+const sleepEnrichmentWindow = (
+  record: unknown
+): SleepEnrichmentWindow | null => {
+  const rec = record as {
+    startTime?: unknown;
+    endTime?: unknown;
+    startZoneOffset?: HCZoneOffset;
+    endZoneOffset?: HCZoneOffset;
+    stages?: { startTime: string; endTime: string; stage: number }[];
+  };
+  if (typeof rec.startTime !== 'string' || typeof rec.endTime !== 'string') {
+    return null;
+  }
+  const startMs = Date.parse(rec.startTime);
+  const endMs = Date.parse(rec.endTime);
+  if (
+    !Number.isFinite(startMs) ||
+    !Number.isFinite(endMs) ||
+    endMs <= startMs
+  ) {
+    return null;
+  }
+  // Same "asleep" definition as the SleepSession transformer: light, deep and
+  // REM stages only, falling back to the duration when no stage is recognised.
+  let asleepMs = 0;
+  let hasRecognizedStages = false;
+  for (const stage of rec.stages ?? []) {
+    const stageType = mapHealthConnectSleepStage(stage.stage);
+    if (!stageType) continue;
+    const stageMs = Date.parse(stage.endTime) - Date.parse(stage.startTime);
+    if (!Number.isFinite(stageMs) || stageMs <= 0) continue;
+    hasRecognizedStages = true;
+    if (stageType !== 'awake') asleepMs += stageMs;
+  }
+  return {
+    startMs,
+    endMs,
+    // The server dates a sleep entry from wake_time at the record's offset.
+    wakeDay: dayAtRecordOffset(
+      rec.endTime,
+      rec.endZoneOffset ?? rec.startZoneOffset
+    ),
+    asleepMs: hasRecognizedStages ? asleepMs : endMs - startMs,
+  };
+};
+
+/**
+ * Sleep sessions with one per night: of the sessions two apps wrote for the
+ * same night (same wake day, overlapping for most of the shorter one), only the
+ * most detailed, by the shared `keepMostDetailedSleep` rule (among sessions
+ * nearly as long as the longest: more stage kinds, then more stages, then the
+ * longer session). Every session is uploaded as 'Health Connect', so the
+ * server would otherwise merge both apps' nights into one entry. A nap that
+ * does not overlap the night stays, and a session without usable times is
+ * passed through.
+ */
+export const keepMostDetailedSleepSessions = (
+  records: unknown[]
+): unknown[] => {
+  const placed: { index: number; placement: SleepPlacement }[] = [];
+  records.forEach((record, index) => {
+    const w = sleepEnrichmentWindow(record);
+    if (!w) return;
+    const stages =
+      (
+        record as {
+          stages?: { startTime: string; endTime: string; stage: number }[];
+        }
+      ).stages ?? [];
+    const kinds = stages.flatMap((stage) => {
+      const stageType = mapHealthConnectSleepStage(stage.stage);
+      const stageMs = Date.parse(stage.endTime) - Date.parse(stage.startTime);
+      return stageType && Number.isFinite(stageMs) && stageMs > 0
+        ? [stageType]
+        : [];
+    });
+    placed.push({
+      index,
+      placement: {
+        day: w.wakeDay,
+        start: w.startMs,
+        end: w.endMs,
+        detail: {
+          stageKinds: new Set(kinds).size,
+          measures: 0,
+          segments: kinds.length,
+          durationSeconds: (w.endMs - w.startMs) / 1000,
+        },
+      },
+    });
+  });
+  const kept = new Set(
+    keepMostDetailedSleep(placed, (p) => p.placement).map((p) => p.index)
+  );
+  const placedIndexes = new Set(placed.map((p) => p.index));
+  return records.filter(
+    (_, index) => !placedIndexes.has(index) || kept.has(index)
+  );
+};
+
+/**
+ * Records of an optional read, or [] with a debug log when the type is not
+ * enabled or the read failed. Uses a single paged read with no day/hour window
+ * fallback: an unpermitted or failing read must cost one native call, not a
+ * split storm. A truncated window would bias the mean/latest value, so any
+ * error (including too many pages) yields [].
+ */
+const readOptionalSleepBiometric = async (
+  recordType: string,
+  enabled: ReadonlySet<string>,
+  start: Date,
+  end: Date
+): Promise<unknown[]> => {
+  if (!enabled.has(recordType)) {
+    addLog(
+      `[HealthConnectService] Skipping ${recordType} for sleep enrichment: sync disabled or read permission not granted`,
+      'DEBUG'
+    );
+    return [];
+  }
+  let result: Awaited<ReturnType<typeof readHealthRecordsOnce>>;
+  try {
+    result = await withTimeout(
+      readHealthRecordsOnce(recordType, start, end),
+      SLEEP_BIOMETRICS_TIMEOUT_MS,
+      `Sleep enrichment ${recordType} read`
+    );
+  } catch (error) {
+    addLog(
+      `[HealthConnectService] Skipping ${recordType} for sleep enrichment: ${getErrorMessage(error)}`,
+      'DEBUG'
+    );
+    return [];
+  }
+  if (result.error) {
+    addLog(
+      `[HealthConnectService] Skipping ${recordType} for sleep enrichment: ${result.error}`,
+      'DEBUG'
+    );
+    return [];
+  }
+  return result.records;
+};
+
+const isSleepBiometricSyncEnabled = async (
+  preferenceKey: string
+): Promise<boolean> => {
+  try {
+    return (await loadHealthPreference<boolean>(preferenceKey)) === true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Attaches overnight HRV (RMSSD mean inside the wake day's longest sleep
+ * session, 1 decimal) and the wake day's latest resting heart rate to every
+ * sleep session of that wake day. Failed, empty or unpermitted reads leave the
+ * fields unset and never fail the sync.
+ */
+export const enrichSleepSessions = async (
+  records: unknown[],
+  telemetry: TelemetryRunContext
+): Promise<unknown[]> => {
+  void telemetry;
+  if (records.length === 0) return records;
+
+  try {
+    const windows = records.map(sleepEnrichmentWindow);
+    const valid = windows.filter((w): w is SleepEnrichmentWindow => w !== null);
+    if (valid.length === 0) return records;
+
+    const primaryByDay = new Map<string, SleepEnrichmentWindow>();
+    for (const w of valid) {
+      const current = primaryByDay.get(w.wakeDay);
+      if (!current || w.asleepMs > current.asleepMs) {
+        primaryByDay.set(w.wakeDay, w);
+      }
+    }
+
+    const minStartMs = Math.min(...valid.map((w) => w.startMs));
+    const maxEndMs = Math.max(...valid.map((w) => w.endMs));
+    const days = [...primaryByDay.keys()].sort();
+    const firstDay = days[0].split('-').map(Number);
+    const lastDay = days[days.length - 1].split('-').map(Number);
+
+    let granted: ReadonlySet<string> = new Set();
+    try {
+      granted = new Set(
+        (await getGrantedPermissions())
+          .filter((p) => p.accessType === 'read')
+          .map((p) => p.recordType)
+      );
+    } catch (error) {
+      addLog(
+        `[HealthConnectService] Sleep HRV/RHR enrichment skipped, permissions unavailable: ${getErrorMessage(error)}`,
+        'DEBUG'
+      );
+    }
+
+    // A metric switched off in the app keeps its Health Connect permission, so
+    // both the permission and the in-app sync toggle must be on.
+    const [hrvEnabled, rhrEnabled] = await Promise.all([
+      isSleepBiometricSyncEnabled('syncHeartRateVariabilityEnabled'),
+      isSleepBiometricSyncEnabled('syncRestingHeartRateEnabled'),
+    ]);
+    const enabled = new Set<string>();
+    if (hrvEnabled && granted.has('HeartRateVariabilityRmssd')) {
+      enabled.add('HeartRateVariabilityRmssd');
+    }
+    if (rhrEnabled && granted.has('RestingHeartRate')) {
+      enabled.add('RestingHeartRate');
+    }
+
+    // Each read carries its own time limit, so one slow metric only drops itself.
+    const [hrvRecords, rhrRecords] = await Promise.all([
+      readOptionalSleepBiometric(
+        'HeartRateVariabilityRmssd',
+        enabled,
+        new Date(minStartMs),
+        new Date(maxEndMs)
+      ),
+      readOptionalSleepBiometric(
+        'RestingHeartRate',
+        enabled,
+        // One extra day each side: wake days are dated at the record's offset,
+        // which can sit a day away from the device's local midnights.
+        new Date(firstDay[0], firstDay[1] - 1, firstDay[2] - 1, 0, 0, 0, 0),
+        new Date(lastDay[0], lastDay[1] - 1, lastDay[2] + 1, 23, 59, 59, 999)
+      ),
+    ]);
+
+    const hrvReadings = hrvRecords.flatMap((r) => {
+      const rec = r as { time?: unknown; heartRateVariabilityMillis?: unknown };
+      const ms = typeof rec.time === 'string' ? Date.parse(rec.time) : NaN;
+      const value = rec.heartRateVariabilityMillis;
+      return Number.isFinite(ms) &&
+        typeof value === 'number' &&
+        Number.isFinite(value) &&
+        value > 0
+        ? [{ ms, value }]
+        : [];
+    });
+
+    const latestRhrByDay = new Map<string, { ms: number; value: number }>();
+    for (const r of rhrRecords) {
+      const rec = r as {
+        time?: unknown;
+        beatsPerMinute?: unknown;
+        zoneOffset?: HCZoneOffset;
+      };
+      const ms = typeof rec.time === 'string' ? Date.parse(rec.time) : NaN;
+      const value = rec.beatsPerMinute;
+      if (
+        !Number.isFinite(ms) ||
+        typeof value !== 'number' ||
+        !Number.isFinite(value) ||
+        value <= 0
+      ) {
+        continue;
+      }
+      const day = dayAtRecordOffset(rec.time as string, rec.zoneOffset);
+      const current = latestRhrByDay.get(day);
+      if (!current || ms > current.ms) latestRhrByDay.set(day, { ms, value });
+    }
+
+    const biometricsByDay = new Map<
+      string,
+      { avg_overnight_hrv?: number; resting_heart_rate?: number }
+    >();
+    for (const [day, primary] of primaryByDay) {
+      const inWindow = hrvReadings.filter(
+        (h) => h.ms >= primary.startMs && h.ms <= primary.endMs
+      );
+      const biometrics: {
+        avg_overnight_hrv?: number;
+        resting_heart_rate?: number;
+      } = {};
+      if (inWindow.length > 0) {
+        const mean =
+          inWindow.reduce((sum, h) => sum + h.value, 0) / inWindow.length;
+        biometrics.avg_overnight_hrv = Math.round(mean * 10) / 10;
+      }
+      const rhr = latestRhrByDay.get(day);
+      if (rhr) biometrics.resting_heart_rate = rhr.value;
+      biometricsByDay.set(day, biometrics);
+    }
+
+    return records.map((record, i) => {
+      const w = windows[i];
+      const biometrics = w ? biometricsByDay.get(w.wakeDay) : undefined;
+      return biometrics && Object.keys(biometrics).length > 0
+        ? { ...(record as Record<string, unknown>), ...biometrics }
+        : record;
+    });
+  } catch (error) {
+    addLog(
+      `[HealthConnectService] Sleep HRV/RHR enrichment skipped: ${getErrorMessage(error)}`,
+      'DEBUG'
+    );
+    return records;
+  }
+};
+
 /**
  * Enriches raw exercise session records with calories and distance data.
  * Health Connect stores these as separate record types, so we query
@@ -1445,6 +2177,9 @@ export const enrichExerciseSessions = async (
   records: unknown[],
   telemetry: TelemetryRunContext
 ): Promise<unknown[]> => {
+  // Sessions exercise write-back saved from the diary (#1750) are already in
+  // Sparky; drop them before they claim telemetry-budget slots.
+  records = records.filter((r) => !isOwnWrittenExerciseRecord(r));
   if (records.length === 0) return records;
 
   addLog(
@@ -1616,6 +2351,11 @@ export const enrichExerciseSessions = async (
       // overwrite potentially valid data with a synthetic zero.
       const enrichedFields: Record<string, unknown> = {};
 
+      assertSessionCalorieReads([
+        activeCaloriesResult,
+        totalCaloriesResult,
+        basalCaloriesResult,
+      ]);
       const scopedCalories = extractSessionCaloriePair(
         activeCaloriesResult,
         totalCaloriesResult
@@ -1653,6 +2393,10 @@ export const enrichExerciseSessions = async (
               timeRangeFilter,
             }),
           ]);
+        assertSessionCalorieReads([
+          unfilteredActiveResult,
+          unfilteredTotalResult,
+        ]);
         const unfilteredCalories = extractSessionCaloriePair(
           unfilteredActiveResult,
           unfilteredTotalResult

@@ -1,6 +1,22 @@
 import { apiFetch, normalizeUrl } from './apiClient';
+import {
+  cacheCount,
+  getCacheRow,
+  listCacheRowsPage,
+  putCacheRows,
+  searchCacheRowsPage,
+} from '../../offline/cacheStore';
+import {
+  CACHE_COLLECTIONS,
+  exerciseStatsCacheKey,
+} from '../../offline/collections';
+import { withOfflineFallback } from '../../offline/withOfflineFallback';
 import { ApiError } from './errors';
-import { getActiveServerConfig, proxyHeadersToRecord } from '../storage';
+import {
+  getActiveServerConfig,
+  proxyHeadersToRecord,
+  type ServerConfig,
+} from '../storage';
 import { getAuthHeaders, notifySessionExpired } from './authService';
 import { addLog } from '../LogService';
 import { UPLOAD_TIMEOUT_MS, fetchWithTimeout } from '../../utils/concurrency';
@@ -15,12 +31,16 @@ import type {
   ExerciseHistoryResponse,
   ExerciseModality,
   ExerciseStatsResponse,
+  ExerciseProgressResponse,
   CreatePresetSessionRequest,
   UpdatePresetSessionRequest,
   PresetSessionResponse,
   ExerciseEntryResponse,
   AttachExerciseEntryGpsTrackRequest,
   AttachExerciseEntryLapsRequest,
+  CalorieLinkSuggestionsResponse,
+  SetCalorieLinkRequest,
+  SetCalorieLinkResponse,
   Pagination,
 } from '@workspace/shared';
 
@@ -64,10 +84,52 @@ export const fetchExerciseStats = async (
     params.set('excludePresetEntryId', excludePresetEntryId);
   if (presetId != null) params.set('presetId', String(presetId));
   const query = params.toString() ? `?${params.toString()}` : '';
-  return apiFetch<ExerciseStatsResponse>({
-    endpoint: `/api/v2/exercises/${encodeURIComponent(exerciseId)}/stats${query}`,
+  const cacheKey = exerciseStatsCacheKey(exerciseId, presetId);
+  return withOfflineFallback<ExerciseStatsResponse>({
+    fetch: () =>
+      apiFetch<ExerciseStatsResponse>({
+        endpoint: `/api/v2/exercises/${encodeURIComponent(exerciseId)}/stats${query}`,
+        serviceName: 'Exercise API',
+        operation: 'fetch exercise stats',
+      }),
+    // An answer that leaves a session out is that session's view of the
+    // history, not the general one, so only the plain answer is kept.
+    store: excludePresetEntryId
+      ? undefined
+      : (db, serverConfigId, value) =>
+          putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.exerciseStats, [
+            { key: cacheKey, payload: value },
+          ]),
+    // Offline the kept answer serves a live workout too: a workout that has
+    // not reached the server cannot be in the server's history, so there is
+    // nothing to leave out.
+    read: async (db, serverConfigId) => {
+      const row = await getCacheRow(
+        db,
+        serverConfigId,
+        CACHE_COLLECTIONS.exerciseStats,
+        cacheKey
+      );
+      return row ? (row.payload as ExerciseStatsResponse) : null;
+    },
+  });
+};
+
+/**
+ * Every entry of one exercise between two calendar days, with its sets and
+ * the day's body weight, oldest first. The web's Exercise Progress charts read
+ * the same route.
+ */
+export const fetchExerciseProgress = (
+  exerciseId: string,
+  startDate: string,
+  endDate: string
+): Promise<ExerciseProgressResponse[]> => {
+  const params = new URLSearchParams({ startDate, endDate });
+  return apiFetch<ExerciseProgressResponse[]>({
+    endpoint: `/api/exercise-entries/progress/${encodeURIComponent(exerciseId)}?${params.toString()}`,
     serviceName: 'Exercise API',
-    operation: 'fetch exercise stats',
+    operation: 'fetch exercise progress',
   });
 };
 
@@ -93,29 +155,77 @@ export const fetchExerciseAlternatives = async (
 export const fetchSuggestedExercises = async (
   limit: number = 10
 ): Promise<SuggestedExercisesResponse> => {
-  const response = await apiFetch<{
-    recentExercises: Record<string, unknown>[];
-    topExercises: Record<string, unknown>[];
-  }>({
-    endpoint: `/api/exercises/suggested?limit=${limit}`,
-    serviceName: 'Exercise API',
-    operation: 'fetch suggested exercises',
+  return withOfflineFallback<SuggestedExercisesResponse>({
+    fetch: async () => {
+      const response = await apiFetch<{
+        recentExercises: Record<string, unknown>[];
+        topExercises: Record<string, unknown>[];
+      }>({
+        endpoint: `/api/exercises/suggested?limit=${limit}`,
+        serviceName: 'Exercise API',
+        operation: 'fetch suggested exercises',
+      });
+      return {
+        recentExercises: (response.recentExercises ?? []).map(
+          transformExerciseRow
+        ),
+        topExercises: (response.topExercises ?? []).map(transformExerciseRow),
+      };
+    },
+    store: (db, serverConfigId, value) =>
+      putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.suggestedExercises, [
+        { key: String(limit), payload: value },
+      ]),
+    read: async (db, serverConfigId) => {
+      const row = await getCacheRow(
+        db,
+        serverConfigId,
+        CACHE_COLLECTIONS.suggestedExercises,
+        String(limit)
+      );
+      if (row) return row.payload as SuggestedExercisesResponse;
+      // Never opened online: no suggestions, but the saved library can
+      // still be searched, so answer empty rather than failing.
+      const saved = await cacheCount(
+        db,
+        serverConfigId,
+        CACHE_COLLECTIONS.exercise
+      );
+      return saved > 0 ? { recentExercises: [], topExercises: [] } : null;
+    },
   });
-  return {
-    recentExercises: (response.recentExercises ?? []).map(transformExerciseRow),
-    topExercises: (response.topExercises ?? []).map(transformExerciseRow),
-  };
 };
 
 export const searchExercises = async (
   searchTerm: string
 ): Promise<Exercise[]> => {
-  const response = await apiFetch<Record<string, unknown>[]>({
-    endpoint: `/api/exercises/search?searchTerm=${encodeURIComponent(searchTerm)}`,
-    serviceName: 'Exercise API',
-    operation: 'search exercises',
+  return withOfflineFallback<Exercise[]>({
+    fetch: async () => {
+      const response = await apiFetch<Record<string, unknown>[]>({
+        endpoint: `/api/exercises/search?searchTerm=${encodeURIComponent(searchTerm)}`,
+        serviceName: 'Exercise API',
+        operation: 'search exercises',
+      });
+      return (response ?? []).map(transformExerciseRow);
+    },
+    read: async (db, serverConfigId) => {
+      const saved = await cacheCount(
+        db,
+        serverConfigId,
+        CACHE_COLLECTIONS.exercise
+      );
+      if (saved === 0) return null;
+      const { rows } = await searchCacheRowsPage(
+        db,
+        serverConfigId,
+        CACHE_COLLECTIONS.exercise,
+        searchTerm,
+        50,
+        0
+      );
+      return rows.map((row) => row.payload as Exercise);
+    },
   });
-  return (response ?? []).map(transformExerciseRow);
 };
 
 export interface FetchExercisesPageOptions {
@@ -141,18 +251,69 @@ export const fetchExercisesPage = async ({
   if (searchTerm) {
     params.set('searchTerm', searchTerm);
   }
-  const response = await apiFetch<{
-    exercises: Record<string, unknown>[];
-    pagination: Pagination;
-  }>({
-    endpoint: `/api/v2/exercises/search?${params.toString()}`,
-    serviceName: 'Exercise API',
-    operation: 'fetch exercises page',
+  return withOfflineFallback<PaginatedExercisesPage>({
+    fetch: async () => {
+      const response = await apiFetch<{
+        exercises: Record<string, unknown>[];
+        pagination: Pagination;
+      }>({
+        endpoint: `/api/v2/exercises/search?${params.toString()}`,
+        serviceName: 'Exercise API',
+        operation: 'fetch exercises page',
+      });
+      return {
+        exercises: (response.exercises ?? []).map(transformExerciseRow),
+        pagination: response.pagination,
+      };
+    },
+    store: (db, serverConfigId, value) =>
+      putCacheRows(
+        db,
+        serverConfigId,
+        CACHE_COLLECTIONS.exercise,
+        value.exercises.map((exercise) => ({
+          key: exercise.id,
+          name: exercise.name,
+          payload: exercise,
+        }))
+      ),
+    read: async (db, serverConfigId) => {
+      // The library kept on the phone, filtered by name. The server's ranked
+      // search is not reproduced: this is a plain "name contains" match.
+      const saved = await cacheCount(
+        db,
+        serverConfigId,
+        CACHE_COLLECTIONS.exercise
+      );
+      if (saved === 0) return null;
+      const offset = (page - 1) * pageSize;
+      const { rows, total } = searchTerm.trim()
+        ? await searchCacheRowsPage(
+            db,
+            serverConfigId,
+            CACHE_COLLECTIONS.exercise,
+            searchTerm,
+            pageSize,
+            offset
+          )
+        : await listCacheRowsPage(
+            db,
+            serverConfigId,
+            CACHE_COLLECTIONS.exercise,
+            pageSize,
+            offset
+          );
+      return {
+        exercises: rows.map((row) => row.payload as Exercise),
+        pagination: {
+          page,
+          pageSize,
+          totalCount: total,
+          hasMore: offset + rows.length < total,
+        },
+      };
+    },
   });
-  return {
-    exercises: (response.exercises ?? []).map(transformExerciseRow),
-    pagination: response.pagination,
-  };
 };
 
 export const fetchExercisesCount = async (): Promise<number> => {
@@ -172,6 +333,8 @@ export interface CreateExercisePayload {
   category: string;
   /** Silently dropped by pre-modality servers (they derive from category). */
   modality?: ExerciseModality;
+  /** Health activity type key (#1750); omitted is Automatic. Older servers drop it. */
+  health_activity_type?: string;
   /** Omit when blank — server defaults missing/falsy values to 0. */
   calories_per_hour?: number;
   description: string | null;
@@ -191,6 +354,8 @@ export interface UpdateExercisePayload {
   category?: string;
   /** Sent only when the user changes it; omitted preserves (server COALESCEs). */
   modality?: ExerciseModality;
+  /** A key sets the override, 'automatic' clears it, omitted preserves it. */
+  health_activity_type?: string;
   calories_per_hour?: number;
   /** Empty string clears, omitted/null preserves (server COALESCEs nulls). */
   description?: string | null;
@@ -261,6 +426,10 @@ export const transformExerciseRow = (
   category: (row.category as string | null) ?? null,
   // Guarded: server rows are untyped, and pre-modality servers omit the field.
   modality: isExerciseModality(row.modality) ? row.modality : null,
+  health_activity_type:
+    typeof row.health_activity_type === 'string'
+      ? row.health_activity_type
+      : null,
   equipment: parseJsonArray(row.equipment),
   primary_muscles: parseJsonArray(row.primary_muscles),
   secondary_muscles: parseJsonArray(row.secondary_muscles),
@@ -290,14 +459,26 @@ export const transformExerciseRow = (
  * Exercise Detail screen when it was opened from a workout/preset row that only
  * carried a sparse snapshot (name/category/images).
  */
-export const fetchExerciseById = async (id: string): Promise<Exercise> => {
-  const response = await apiFetch<Record<string, unknown>>({
-    endpoint: `/api/exercises/${encodeURIComponent(id)}`,
-    serviceName: 'Exercise API',
-    operation: 'fetch exercise by id',
+export const fetchExerciseById = async (id: string): Promise<Exercise> =>
+  withOfflineFallback<Exercise>({
+    fetch: async () => {
+      const response = await apiFetch<Record<string, unknown>>({
+        endpoint: `/api/exercises/${encodeURIComponent(id)}`,
+        serviceName: 'Exercise API',
+        operation: 'fetch exercise by id',
+      });
+      return transformExerciseRow(response);
+    },
+    read: async (db, serverConfigId) => {
+      const row = await getCacheRow(
+        db,
+        serverConfigId,
+        CACHE_COLLECTIONS.exercise,
+        id
+      );
+      return row ? (row.payload as Exercise) : null;
+    },
   });
-  return transformExerciseRow(response);
-};
 
 /**
  * Creates a custom exercise. The server endpoint is multipart-only, so this
@@ -358,7 +539,11 @@ export async function createExercise(
 }
 
 export const createWorkout = async (
-  payload: CreatePresetSessionRequest
+  payload: CreatePresetSessionRequest,
+  options?: {
+    /** Gives up sooner than the default; used where an offline fallback waits. */
+    timeoutMs?: number;
+  }
 ): Promise<PresetSessionResponse> => {
   return apiFetch<PresetSessionResponse>({
     endpoint: '/api/exercise-preset-entries/',
@@ -366,6 +551,7 @@ export const createWorkout = async (
     operation: 'create workout',
     method: 'POST',
     body: payload,
+    ...(options?.timeoutMs != null ? { timeoutMs: options.timeoutMs } : {}),
   });
 };
 
@@ -375,11 +561,18 @@ export interface CreateExerciseEntryPayload {
   duration_minutes: number;
   /** Omit to let the server estimate from the exercise and duration. */
   calories_burned?: number;
+  /** Counted in the daily total instead of `calories_burned`; null clears it. */
+  calories_applied?: number | null;
   entry_date: string;
   /** Local start time, `HH:MM` (24h). */
   entry_time?: string;
+  /** The IANA zone `entry_time` was read in (the phone's), when it may not be the profile's. */
+  record_timezone?: string | null;
   distance?: number | null;
   avg_heart_rate?: number | null;
+  /** Steps per minute. */
+  avg_cadence?: number | null;
+  stride_length_cm?: number | null;
   notes?: string | null;
   sets?: {
     id?: number;
@@ -423,6 +616,65 @@ export const updateExerciseEntry = async (
 };
 
 /**
+ * Changes only the notes of an entry, synced ones included (#3467). The body
+ * carries nothing else, so the server neither re-estimates calories nor marks
+ * any other field as edited; on a synced entry it marks `notes`, which later
+ * syncs then leave alone. An empty note is sent as `''`, since the server
+ * keeps the stored note when it gets `null`.
+ */
+export const updateExerciseEntryNotes = async (
+  id: string,
+  notes: string
+): Promise<ExerciseEntryResponse> => {
+  return apiFetch<ExerciseEntryResponse>({
+    endpoint: `/api/exercise-entries/${id}`,
+    serviceName: 'Exercise API',
+    operation: 'update exercise entry notes',
+    method: 'PUT',
+    body: { notes },
+  });
+};
+
+/**
+ * Synced workouts that may be the same session as a workout logged in the app.
+ * `entryId` can be the entry or any entry of a strength session.
+ */
+export const fetchCalorieLinkSuggestions = async (
+  entryId: string
+): Promise<CalorieLinkSuggestionsResponse> => {
+  return apiFetch<CalorieLinkSuggestionsResponse>({
+    endpoint: `/api/exercise-entries/${encodeURIComponent(entryId)}/calorie-link/suggestions`,
+    serviceName: 'Exercise API',
+    operation: 'fetch calorie link suggestions',
+    method: 'GET',
+  });
+};
+
+/** Links a workout to a synced one so the session's calories count once. */
+export const setCalorieLink = async (
+  entryId: string,
+  body: SetCalorieLinkRequest
+): Promise<SetCalorieLinkResponse> => {
+  return apiFetch<SetCalorieLinkResponse>({
+    endpoint: `/api/exercise-entries/${encodeURIComponent(entryId)}/calorie-link`,
+    serviceName: 'Exercise API',
+    operation: 'link synced workout',
+    method: 'PUT',
+    body,
+  });
+};
+
+/** Removes the link; each side counts its own calories again. */
+export const clearCalorieLink = async (entryId: string): Promise<void> => {
+  return apiFetch<void>({
+    endpoint: `/api/exercise-entries/${encodeURIComponent(entryId)}/calorie-link`,
+    serviceName: 'Exercise API',
+    operation: 'unlink synced workout',
+    method: 'DELETE',
+  });
+};
+
+/**
  * Sets the distance of an entry that has no GPS track (a treadmill run) to the
  * figure read off the machine. The server keeps everything else and scales any
  * laps to match; it answers 409 for an entry that has a route.
@@ -437,6 +689,34 @@ export const setExerciseEntryDistance = async (
     operation: 'set exercise entry distance',
     method: 'POST',
     body: { distance_km: distanceKm },
+  });
+};
+
+/**
+ * Sets the stride length of an entry alone, through the telemetry-only
+ * endpoint so the entry's duration and the rest of its fields are untouched.
+ * This is how a corrected treadmill distance brings the stride along; null
+ * clears a stride the new distance no longer supports.
+ */
+export const setExerciseEntryStrideLength = async (
+  id: string,
+  strideLengthCm: number | null
+): Promise<void> => {
+  return attachExerciseEntryWatchTelemetry(id, { strideLengthCm });
+};
+
+/**
+ * Sets the cadence and stride of an entry alone, through the telemetry-only
+ * endpoint. For a watch run filed before its steps had reached Apple Health,
+ * whose form is measured afterwards.
+ */
+export const setExerciseEntryForm = async (
+  id: string,
+  form: { avgCadence: number; strideLengthCm: number | null }
+): Promise<void> => {
+  return attachExerciseEntryWatchTelemetry(id, {
+    avgCadence: form.avgCadence,
+    ...(form.strideLengthCm != null && { strideLengthCm: form.strideLengthCm }),
   });
 };
 
@@ -495,6 +775,20 @@ export const attachExerciseEntryWatchTelemetry = async (
     activeEnergyKcal?: number;
     /** Minutes the watch spent on this exercise. Replaces a zero duration. */
     durationMinutes?: number;
+    /**
+     * Apple's time-in-zone for the whole workout. Stored instead of
+     * bucketing the series. Sent on one exercise of the session.
+     */
+    appleZones?: {
+      index?: number;
+      minimumBpm?: number | null;
+      maximumBpm?: number | null;
+      seconds: number;
+    }[];
+    /** Stride length in cm; null clears it. */
+    strideLengthCm?: number | null;
+    /** Average cadence in steps per minute; null clears it. */
+    avgCadence?: number | null;
   }
 ): Promise<void> => {
   return apiFetch<void>({
@@ -503,6 +797,44 @@ export const attachExerciseEntryWatchTelemetry = async (
     operation: 'attach exercise entry watch telemetry',
     method: 'POST',
     body: telemetry,
+  });
+};
+
+/**
+ * Stores how hard the person rated a workout, 1 (easy) to 10 (maximal). For an
+ * entry of a strength session the server applies it to the whole session, so
+ * any one entry id is enough. Sending it again replaces it.
+ */
+export const setExerciseEntryEffort = async (
+  exerciseEntryId: string,
+  rating: number,
+  /** Pins a write that starts later to the server the entry belongs to. */
+  serverConfig?: ServerConfig
+): Promise<void> => {
+  return apiFetch<void>({
+    endpoint: `/api/exercise-entries/${exerciseEntryId}/effort`,
+    serviceName: 'Exercise API',
+    operation: 'set exercise entry effort',
+    method: 'POST',
+    body: { rating },
+    serverConfig,
+  });
+};
+
+/**
+ * Leaves one run out of the estimated VO2 max, or puts it back. Only that
+ * entry changes: it still counts as a run for distance, load and power.
+ */
+export const setExerciseEntryVo2Estimate = async (
+  exerciseEntryId: string,
+  excluded: boolean
+): Promise<void> => {
+  return apiFetch<void>({
+    endpoint: `/api/exercise-entries/${exerciseEntryId}/vo2-estimate`,
+    serviceName: 'Exercise API',
+    operation: 'set exercise entry VO2 estimate',
+    method: 'POST',
+    body: { excluded },
   });
 };
 

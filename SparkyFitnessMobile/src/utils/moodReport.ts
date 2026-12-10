@@ -1,12 +1,19 @@
-import { moodByName, moodValueToTag } from '@workspace/shared';
+import type { TFunction } from 'i18next';
+import { dailyMoodSeries, moodByName, moodValueToTag } from '@workspace/shared';
 import { average } from './mathUtils';
 import { addDays, weekdayOfDay } from './dateUtils';
-import type { MoodEntry } from '../types/mood';
+import { formatTooltipDate } from '../components/charts/chartFormatting';
+import { getBuiltInMoodLabels } from '../components/mood/moodLabels';
+import type { MoodEntry } from '../services/api/moodApi';
 
 export type MoodDayPoint = {
   day: string;
-  /** Mean 0-100 mood for the day; 0 when nothing was logged. */
+  /** The day's mood (see `dailyMoodSeries`); 0 when the day has none. */
   value: number;
+  /**
+   * Manual check-ins with a mood that day. Not whether the day is logged: a
+   * synced mood gives the day a value with no manual check-in.
+   */
   entries: number;
 };
 
@@ -24,19 +31,40 @@ export interface MoodReport {
   weekdayAverages: { weekday: number; value: number }[];
 }
 
-/** The emoji and display name a 0-100 mood value stands for, per the shared band model. */
+/** The emoji and localized display name a 0-100 mood value stands for, per the shared band model. */
 export const moodForValue = (
-  value: number
+  value: number,
+  t: TFunction
 ): { emoji: string; name: string } | null => {
   const def = moodByName(moodValueToTag(value));
-  return def ? { emoji: def.emoji, name: def.displayName } : null;
+  if (!def) return null;
+  const name = getBuiltInMoodLabels(t)[def.name] ?? def.displayName;
+  return { emoji: def.emoji, name };
 };
 
 /** Built-in moods show as "emoji name"; a user's own mood tag stays literal. */
-export const moodTagLabel = (tag: string): string => {
+export const moodTagLabel = (tag: string, t: TFunction): string => {
   const def = moodByName(tag);
-  return def ? `${def.emoji} ${def.displayName}` : tag;
+  if (!def) return tag;
+  const name = getBuiltInMoodLabels(t)[def.name] ?? def.displayName;
+  return `${def.emoji} ${name}`;
 };
+
+/**
+ * Tooltip copy for a mood trend point, shared by the Mood report's "Daily mood"
+ * chart and the Health Trends pager's Mood page.
+ */
+export function formatMoodTooltip(
+  point: { value: number; day: string },
+  t: TFunction
+): string {
+  const mood = point.value > 0 ? moodForValue(point.value, t) : null;
+  return t('moodReport.tooltip', {
+    defaultValue: '{{mood}} · {{date}}',
+    mood: mood ? `${mood.emoji} ${mood.name}` : '-',
+    date: formatTooltipDate(point.day),
+  });
+}
 
 /**
  * One point per day in the window, so a quiet day reads as a gap rather than being
@@ -48,25 +76,37 @@ export function buildMoodReport(
   days: number,
   topTagLimit = 5
 ): MoodReport {
-  const byDay = new Map<string, MoodEntry[]>();
+  const dailyValue = new Map(
+    dailyMoodSeries(entries).map((point) => [point.date, point.mood_value])
+  );
+  const manualMoodCount = new Map<string, number>();
   for (const entry of entries) {
-    const list = byDay.get(entry.entry_date);
-    if (list) list.push(entry);
-    else byDay.set(entry.entry_date, [entry]);
+    if (entry.source === 'manual' && entry.mood_value !== null) {
+      manualMoodCount.set(
+        entry.entry_date,
+        (manualMoodCount.get(entry.entry_date) ?? 0) + 1
+      );
+    }
   }
 
   const points: MoodDayPoint[] = [];
-  const dailyAverages: number[] = [];
+  const loggedPoints: MoodDayPoint[] = [];
   for (let i = 0; i < days; i++) {
     const day = addDays(startDate, i);
-    const dayEntries = byDay.get(day) ?? [];
-    const mean = average(dayEntries.map((entry) => entry.mood_value));
-    if (mean !== null) dailyAverages.push(mean);
-    points.push({ day, value: mean ?? 0, entries: dayEntries.length });
+    const value = dailyValue.get(day);
+    const point = {
+      day,
+      value: value ?? 0,
+      entries: manualMoodCount.get(day) ?? 0,
+    };
+    points.push(point);
+    // Only a day with a mood counts as logged; a check-in with no mood is not a 0.
+    if (value !== undefined) loggedPoints.push(point);
   }
 
   const tagCounts = new Map<string, number>();
   for (const entry of entries) {
+    if (entry.source !== 'manual') continue;
     for (const tag of entry.mood_tags ?? []) {
       tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
     }
@@ -76,10 +116,9 @@ export function buildMoodReport(
     .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
     .slice(0, topTagLimit);
 
-  const logged = points.filter((point) => point.entries > 0);
-  const ranked = [...logged].sort((a, b) => a.value - b.value);
+  const ranked = [...loggedPoints].sort((a, b) => a.value - b.value);
   const byWeekday = new Map<number, number[]>();
-  for (const point of logged) {
+  for (const point of loggedPoints) {
     const weekday = weekdayOfDay(point.day);
     const list = byWeekday.get(weekday) ?? [];
     list.push(point.value);
@@ -94,8 +133,8 @@ export function buildMoodReport(
     lowest: ranked.length > 1 ? ranked[0] : null,
     weekdayAverages,
     days: points,
-    loggedDays: dailyAverages.length,
-    averageValue: average(dailyAverages),
+    loggedDays: loggedPoints.length,
+    averageValue: average(loggedPoints.map((point) => point.value)),
     topTags,
   };
 }

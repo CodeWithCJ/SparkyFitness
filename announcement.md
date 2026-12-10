@@ -1,17 +1,23 @@
 ---
-id: 20261012-sparkyfitness-sponsorship
+id: 20261127-exercise-library-videos
 active: true
-title: SparkyFitness Sponsorship! 🌟
+title: 🏋️ Help Build Our Exercise Video Library! 🎥
 ---
 
-## 🌍 Please cancel your Github & Ko-fi Sponsorship if you are a sponsor
+We're expanding the **[SparkyFitness Exercise Library](https://github.com/CodeWithCJ/SparkyFitnessExerciseLibrary)** with exercise demonstration videos for all 1,900+ exercises, and we'd love your help!
 
-## Please skip this if you are not a active sponsor, 
+### 🌟 2 Ways You Can Contribute:
 
+1. **📹 Share Your Own Workout Clips**:
+   - If you're comfortable sharing your lifts, record a clean 5–15 second video demonstrating accurate form and submit it to the library.
 
-Thank you so much for sponsoring the project! 🙏 I really appreciate your support. Could you please cancel your active sponsorship for now?
+2. **🔄 Record Perfect Form + AI Styling (Hybrid)**:
+   - Record your own workout movement so the biomechanics and form are 100% accurate.
+   - Then use video-to-video / character transfer with the repository's prompts and character reference to transform it into the SparkyFitness character without showing your face or personal environment!
 
-I'll be pausing sponsorships for the next few months and plan to enable them again in the future. Thanks for your understanding and for supporting SparkyFitness!
+---
 
-Meanwhile you can support the project in otherways such as reporting bug, raising enhancement request, submitting PR, updating documentation or helping other members etc. 
+👉 **Check out the guide, prompts, and sample videos:**
+**[github.com/CodeWithCJ/SparkyFitnessExerciseLibrary](https://github.com/CodeWithCJ/SparkyFitnessExerciseLibrary)**
+
 

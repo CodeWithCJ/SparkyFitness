@@ -1,22 +1,16 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Coffee, Moon, Clock, AlertTriangle, Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useActiveCaffeineQuery } from '@/hooks/Diary/useCaffeineKinetics';
+import { useNowTicker } from '@/hooks/useNowTicker';
 import { useTheme } from '@/contexts/ThemeContext';
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ReferenceDot,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { ReferenceDot, ReferenceLine } from 'recharts';
+import { KineticsChart, KineticsDoseChips } from '@/components/KineticsChart';
+import { useKineticsClock } from '@/hooks/useKineticsClock';
+import { formatRelativeDateTime, zonedDayBounds } from '@/utils/kineticsTime';
 import {
   activeCaffeineAt,
   caffeineCurve,
@@ -24,12 +18,7 @@ import {
   thresholdCrossingTime,
 } from '@workspace/shared';
 
-/** Local HH:MM for an instant, in the viewer's own zone. */
-const clockLabel = (instant: string | number) =>
-  new Date(instant).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+const CAFFEINE_COLOR = '#d97706';
 
 interface CaffeineCardProps {
   date: string;
@@ -41,19 +30,20 @@ export const CaffeineCard = ({ date, userId }: CaffeineCardProps) => {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === 'dark';
   const { data, isLoading } = useActiveCaffeineQuery(date, userId);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
-
-  // Ticking timer: re-evaluate active caffeine continuous decay without refetching
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setNowMs(Date.now());
-    }, 30000);
-    return () => clearInterval(interval);
-  }, []);
+  const nowMs = useNowTicker();
+  const clock = useKineticsClock();
 
   // Derived above the early returns: hooks must run in the same order on every
   // render, and the card returns null on a day with no caffeine.
   const bedtimeMs = data ? new Date(data.bedtime_at).getTime() : 0;
+
+  // The calendar start of the viewed day in the profile's time zone
+  const dayStartMs = useMemo(
+    () =>
+      zonedDayBounds(date, clock.timeZone)?.startMs ??
+      bedtimeMs - 24 * 60 * 60 * 1000,
+    [date, clock.timeZone, bedtimeMs]
+  );
 
   // The plotted window belongs to the day on screen: an hour before its first
   // dose to two hours past its bedtime, so the curve shows where it is heading
@@ -68,13 +58,6 @@ export const CaffeineCard = ({ date, userId }: CaffeineCardProps) => {
   const windowMs = useMemo(() => {
     if (!data || data.doses.length === 0) return null;
     const rawEnd = bedtimeMs + 2 * 60 * 60 * 1000;
-
-    // The calendar start of the viewed day in local time
-    const [y, m, d] = date.split('-').map(Number);
-    const dayStartMs =
-      y && m && d
-        ? new Date(y, m - 1, d, 0, 0, 0, 0).getTime()
-        : bedtimeMs - 24 * 60 * 60 * 1000;
     const nowBelongsToDay = nowMs >= dayStartMs && nowMs <= rawEnd;
 
     // Doses belonging to the day on screen:
@@ -114,18 +97,7 @@ export const CaffeineCard = ({ date, userId }: CaffeineCardProps) => {
       end,
       nowBelongsToDay,
     };
-  }, [data, bedtimeMs, nowMs, date]);
-
-  // Consistent 1-hour interval ticks across the plotted window
-  const ticks = useMemo(() => {
-    if (!windowMs) return [];
-    const result: number[] = [];
-    const ONE_HOUR_MS = 60 * 60 * 1000;
-    for (let t = windowMs.start; t <= windowMs.end; t += ONE_HOUR_MS) {
-      result.push(t);
-    }
-    return result;
-  }, [windowMs]);
+  }, [data, bedtimeMs, nowMs, dayStartMs]);
 
   // "Now" on the day being viewed, otherwise that day's edge -- so the decay
   // figure and the cutoff describe the day on screen rather than this instant.
@@ -174,6 +146,20 @@ export const CaffeineCard = ({ date, userId }: CaffeineCardProps) => {
     [data]
   );
 
+  // Doses strictly within 48h of the reference time, up to window end
+  const recentDoses = useMemo(() => {
+    if (!data?.doses || data.doses.length === 0) return [];
+    const fortyEightHoursMs = 48 * 60 * 60 * 1000;
+    const windowStart = referenceMs - fortyEightHoursMs;
+    const windowEnd = windowMs
+      ? Math.min(windowMs.end, referenceMs)
+      : referenceMs;
+    return data.doses.filter((dose) => {
+      const doseMs = new Date(dose.at).getTime();
+      return doseMs >= windowStart && doseMs <= windowEnd;
+    });
+  }, [data, referenceMs, windowMs]);
+
   if (isLoading) {
     return (
       <Card>
@@ -220,6 +206,12 @@ export const CaffeineCard = ({ date, userId }: CaffeineCardProps) => {
   } = data;
 
   const currentActiveMg = activeCaffeineAt(doses, referenceMs, half_life_hours);
+
+  const crossingAtMs = crossingAt ? new Date(crossingAt).getTime() : null;
+  // If the crossing occurred before the viewed day started, caffeine was already
+  // under the threshold for the entire day being viewed.
+  const isCrossingRelevant =
+    crossingAtMs !== null && crossingAtMs >= dayStartMs;
 
   // A long half-life against a small headroom can push the cutoff a day or
   // more into the past, outside the plotted window. The marker is already
@@ -377,68 +369,19 @@ export const CaffeineCard = ({ date, userId }: CaffeineCardProps) => {
             Evaluated client-side from the same doses the tiles use, so the
             chart and the numbers beside it cannot disagree. */}
         <div className="pt-1">
-          <ResponsiveContainer width="100%" height={180}>
-            <AreaChart
+          {windowMs && (
+            <KineticsChart
               data={chart}
-              margin={{ top: 10, right: 10, left: -14, bottom: 0 }}
+              dataKey="mg"
+              window={windowMs}
+              viewedDate={date}
+              yMax={Math.ceil(yMax)}
+              color={CAFFEINE_COLOR}
+              gradientId="caffeineFill"
+              nowMs={nowIsInWindow ? nowMs : null}
+              valueLabel={t('diary.caffeine.activeCaffeine', 'Active Caffeine')}
+              formatValue={(value) => `${Math.round(value)} mg`}
             >
-              <defs>
-                <linearGradient id="caffeineFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#d97706" stopOpacity={0.35} />
-                  <stop offset="100%" stopColor="#d97706" stopOpacity={0.02} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid
-                strokeDasharray="3 3"
-                stroke={isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)'}
-                vertical={false}
-              />
-              <XAxis
-                dataKey="t"
-                type="number"
-                scale="time"
-                domain={
-                  windowMs
-                    ? [windowMs.start, windowMs.end]
-                    : ['dataMin', 'dataMax']
-                }
-                ticks={ticks}
-                tickFormatter={clockLabel}
-                stroke={isDark ? '#888' : '#666'}
-                fontSize={11}
-                minTickGap={30}
-              />
-              <YAxis
-                domain={[0, Math.ceil(yMax)]}
-                stroke={isDark ? '#888' : '#666'}
-                fontSize={11}
-                width={38}
-              />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: isDark ? '#1e1e1e' : '#fff',
-                  border: `1px solid ${isDark ? '#333' : '#ddd'}`,
-                  borderRadius: 8,
-                  fontSize: 12,
-                }}
-                labelFormatter={(value) => clockLabel(Number(value))}
-                formatter={(
-                  value:
-                    string | number | ReadonlyArray<string | number> | undefined
-                ) => [
-                  `${Math.round(Number(value))} mg`,
-                  t('diary.caffeine.activeCaffeine', 'Active Caffeine'),
-                ]}
-              />
-              <Area
-                type="monotone"
-                dataKey="mg"
-                stroke="#d97706"
-                strokeWidth={2}
-                fill="url(#caffeineFill)"
-                isAnimationActive={false}
-                dot={false}
-              />
               <ReferenceLine
                 y={threshold_mg}
                 stroke={isDark ? '#f87171' : '#dc2626'}
@@ -449,13 +392,6 @@ export const CaffeineCard = ({ date, userId }: CaffeineCardProps) => {
                 stroke={isDark ? '#818cf8' : '#6366f1'}
                 strokeDasharray="2 4"
               />
-              {nowIsInWindow && (
-                <ReferenceLine
-                  x={nowMs}
-                  stroke={isDark ? '#94a3b8' : '#475569'}
-                  strokeWidth={1}
-                />
-              )}
               {/* The moment another dose stops fitting under the threshold.
                   Hidden when it falls outside the plotted window rather than
                   clamped to the edge, which would put it at a time it is not. */}
@@ -472,7 +408,6 @@ export const CaffeineCard = ({ date, userId }: CaffeineCardProps) => {
                   to say so only once, for the whole day. */}
               {doses
                 .filter((dose) => {
-                  if (!windowMs) return true;
                   const doseMs = new Date(dose.at).getTime();
                   return doseMs >= windowMs.start && doseMs <= windowMs.end;
                 })
@@ -487,16 +422,16 @@ export const CaffeineCard = ({ date, userId }: CaffeineCardProps) => {
                       x={doseMs}
                       y={activeCaffeineAt(doses, doseMs, half_life_hours)}
                       r={4}
-                      fill={dose.is_estimated ? 'transparent' : '#d97706'}
-                      stroke="#d97706"
+                      fill={dose.is_estimated ? 'transparent' : CAFFEINE_COLOR}
+                      stroke={CAFFEINE_COLOR}
                       strokeWidth={dose.is_estimated ? 1.5 : 1}
                       strokeDasharray={dose.is_estimated ? '2 2' : '0'}
                       ifOverflow="hidden"
                     />
                   );
                 })}
-            </AreaChart>
-          </ResponsiveContainer>
+            </KineticsChart>
+          )}
           {/* Every mark on the plot is named here rather than labelled in
               place: in-plot labels were clipped by the top margin, and the
               "now" line had no label at all. */}
@@ -529,7 +464,10 @@ export const CaffeineCard = ({ date, userId }: CaffeineCardProps) => {
                 {t('diary.caffeine.legendCutoff', {
                   defaultValue: 'Last {{dose}}mg dose {{time}}',
                   dose: Math.round(cutoff_dose_mg),
-                  time: clockLabel(cutoffMs),
+                  time: formatRelativeDateTime(cutoffMs, date, clock, {
+                    yesterday: t('common.yesterday', 'Yesterday'),
+                    tomorrow: t('common.tomorrow', 'Tomorrow'),
+                  }),
                 })}
               </span>
             )}
@@ -546,11 +484,14 @@ export const CaffeineCard = ({ date, userId }: CaffeineCardProps) => {
           </div>
 
           <p className="text-[11px] text-muted-foreground text-center">
-            {crossingAt
+            {isCrossingRelevant && crossingAt
               ? t('diary.caffeine.crossingNote', {
                   defaultValue: 'Back under {{threshold}}mg from {{time}}',
                   threshold: threshold_mg,
-                  time: clockLabel(crossingAt),
+                  time: formatRelativeDateTime(crossingAt, date, clock, {
+                    yesterday: t('common.yesterday', 'Yesterday'),
+                    tomorrow: t('common.tomorrow', 'Tomorrow'),
+                  }),
                 })
               : t('diary.caffeine.underThreshold', {
                   defaultValue: 'Stays under {{threshold}}mg tonight',
@@ -559,33 +500,15 @@ export const CaffeineCard = ({ date, userId }: CaffeineCardProps) => {
           </p>
         </div>
 
-        {/* Dose list strip */}
-        <div className="space-y-1.5 pt-1">
-          <span className="text-xs font-medium text-muted-foreground">
-            {t('diary.caffeine.contributingDoses', 'Recent Doses (48h)')}
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {doses.map((dose, idx) => (
-              <div
-                key={`${dose.at}-${idx}`}
-                className="text-xs px-2 py-1 rounded bg-muted flex items-center gap-1.5"
-              >
-                <span className="font-medium">
-                  {dose.name || t('diary.caffeineCard.dose', 'Dose')}:
-                </span>
-                <span>{dose.mg}mg</span>
-                <span className="text-[10px] text-muted-foreground">
-                  (
-                  {new Date(dose.at).toLocaleTimeString([], {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                  )
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
+        <KineticsDoseChips
+          title={t('diary.caffeine.contributingDoses', 'Recent Doses (48h)')}
+          doses={recentDoses.map((dose) => ({
+            at: dose.at,
+            label: dose.name || t('diary.caffeineCard.dose', 'Dose'),
+            amount: `${dose.mg}mg`,
+          }))}
+          viewedDate={date}
+        />
       </CardContent>
     </Card>
   );

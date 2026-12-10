@@ -1,9 +1,9 @@
 import type { MealFoodPayload } from './meals';
 
 export interface FoodEntryMealFood {
-  food_id: string;
+  food_id: string | null;
   food_name: string;
-  variant_id: string;
+  variant_id: string | null;
   quantity: number;
   unit: string;
   serving_size: number;
@@ -97,6 +97,11 @@ export interface FoodEntryMealCreateData {
   unit: string;
   entry_total_servings?: number | null;
   foods?: MealFoodPayload[];
+  /**
+   * Replay key (uuid). The server answers a repeat of the same key with the
+   * meal it already stored and logs nothing.
+   */
+  client_id?: string;
 }
 
 export interface FoodEntryMealUpdateData {

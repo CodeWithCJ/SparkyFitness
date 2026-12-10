@@ -1,25 +1,33 @@
 import type { QueryClient } from '@tanstack/react-query';
 import {
-  caffeineActiveQueryKey,
-  caffeineActiveRootQueryKey,
+  glucoseContextQueryKeyRoot,
   dailySummaryQueryKey,
   dailySummaryRootQueryKey,
+  familyCopySourceQueryKey,
+  familyCopySourceRootQueryKey,
   fastingRootQueryKey,
+  foodEntriesRangeRootQueryKey,
   foodsQueryKey,
+  foodVariantsQueryKey,
   waterIntakeLogQueryKey,
 } from './queryKeys';
+import { invalidateIntakeKinetics } from './invalidateIntakeKinetics';
 
 export function invalidateFoodCache(
   queryClient: QueryClient,
   entryDate?: string
 ) {
+  void queryClient.invalidateQueries({ queryKey: glucoseContextQueryKeyRoot });
   if (entryDate) {
+    void queryClient.invalidateQueries({
+      queryKey: familyCopySourceQueryKey(entryDate),
+      refetchType: 'all',
+    });
     void queryClient.invalidateQueries({
       queryKey: dailySummaryQueryKey(entryDate),
       refetchType: 'all',
     });
-    void queryClient.invalidateQueries({
-      queryKey: caffeineActiveQueryKey(entryDate),
+    void invalidateIntakeKinetics(queryClient, entryDate, {
       refetchType: 'all',
     });
     void queryClient.invalidateQueries({
@@ -28,11 +36,14 @@ export function invalidateFoodCache(
     });
   } else {
     void queryClient.invalidateQueries({
-      queryKey: dailySummaryRootQueryKey,
+      queryKey: familyCopySourceRootQueryKey,
       refetchType: 'all',
     });
     void queryClient.invalidateQueries({
-      queryKey: caffeineActiveRootQueryKey,
+      queryKey: dailySummaryRootQueryKey,
+      refetchType: 'all',
+    });
+    void invalidateIntakeKinetics(queryClient, undefined, {
       refetchType: 'all',
     });
   }
@@ -43,4 +54,33 @@ export function invalidateFoodCache(
     queryKey: fastingRootQueryKey,
     refetchType: 'all',
   });
+  // Nutrient trends read food entries over a range, so they must not show an
+  // entry that was just edited or deleted.
+  void queryClient.invalidateQueries({
+    queryKey: foodEntriesRangeRootQueryKey,
+    refetchType: 'all',
+  });
+}
+
+/** Refreshes everything that shows a library food after the food itself changed. */
+export function invalidateFoodCaches(
+  queryClient: QueryClient,
+  foodId: string
+): void {
+  for (const queryKey of [
+    foodVariantsQueryKey(foodId),
+    foodsQueryKey,
+    ['foodsLibrary'],
+    ['foodSearch'],
+    ['foodDetail', foodId],
+    ['favorites'],
+    ['meals'],
+    ['mealDetail'],
+    ['mealPlans'],
+    ['mealPlanTemplate'],
+    ['dailySummary'],
+    ['foodEntryMealDetail'],
+  ]) {
+    void queryClient.invalidateQueries({ queryKey, refetchType: 'all' });
+  }
 }

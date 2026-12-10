@@ -21,7 +21,6 @@ import {
 import { useExerciseImageSource } from '../hooks/useExerciseImageSource';
 import { useScreenHeader, type HeaderItem } from '../hooks/useScreenHeader';
 import { useStartLiveWorkout } from '../hooks/useStartLiveWorkout';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
 import {
@@ -43,7 +42,6 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
   const preset = route.params.updatedPreset ?? route.params.preset;
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const { preferences } = usePreferences();
   const { profile } = useProfile();
@@ -121,6 +119,10 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
     preset.user_id &&
     profile?.id === preset.user_id
   );
+
+  // Known to belong to someone else; false while the profile is loading.
+  const isOtherPersonsPreset =
+    profile?.id != null && profile.id !== preset.user_id;
 
   const isPublic = !!preset.is_public;
   const { updatePresetAsync, isPending: isSharePending } =
@@ -306,6 +308,16 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
           increment_value: exercise.increment_value ?? null,
           equipment_brand: exercise.equipment_brand ?? null,
           ramp_increment: exercise.ramp_increment ?? null,
+          failures_allowed: exercise.failures_allowed ?? null,
+          deload_percent: exercise.deload_percent ?? null,
+          amrap_bonus_reps: exercise.amrap_bonus_reps ?? null,
+          amrap_bonus_multiplier: exercise.amrap_bonus_multiplier ?? null,
+          // A copy of your own preset keeps its machines (#3990); someone
+          // else's machines can't be linked from your account. While the
+          // profile is still unknown the links are kept, never dropped.
+          machine_id: isOtherPersonsPreset
+            ? null
+            : (exercise.machine_id ?? null),
           sets: exercise.sets.map((set) => ({
             set_number: set.set_number,
             set_type: set.set_type,
@@ -332,7 +344,7 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
     } catch {
       // useCreateWorkoutPreset already shows an error Toast on failure.
     }
-  }, [createPresetAsync, preset, navigation, t]);
+  }, [createPresetAsync, preset, navigation, t, isOtherPersonsPreset]);
 
   const rightItems: HeaderItem[] = canManagePreset
     ? [
@@ -375,10 +387,7 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
 
       <ScrollView
@@ -471,6 +480,8 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
         <Button
           variant="ghost"
           onPress={() => void handleLogPastWorkout()}
+          // Logging after the fact needs the server; only live workouts
+          // work offline (#1983).
           disabled={isStarting}
           className="mt-3"
           textClassName="text-text-secondary font-medium"
@@ -483,7 +494,7 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
         <Button
           variant="ghost"
           onPress={() => void handleDuplicatePreset()}
-          disabled={isDuplicatePending}
+          disabled={isDuplicatePending || !isConnected}
           className="mt-3"
           textClassName="text-text-secondary font-medium"
           accessibilityLabel={t('workoutPresetDetail.accessibility.duplicate', {
@@ -498,6 +509,18 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
                 defaultValue: 'Duplicate preset',
               })}
         </Button>
+
+        {!isConnected && (
+          <Text
+            testID="preset-offline-note"
+            className="text-sm text-text-secondary text-center mt-3"
+          >
+            {t('offline.presetOfflineNote', {
+              defaultValue:
+                'Offline: you can start or log this workout. Changes to it, and duplicating it, need a connection.',
+            })}
+          </Text>
+        )}
 
         {canManagePreset && (
           <Button

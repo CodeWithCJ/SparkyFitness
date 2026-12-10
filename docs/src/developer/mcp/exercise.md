@@ -5,11 +5,11 @@ description: Tool for tracking fitness activities and managing workouts.
 
 # Exercise Management Tool (`sparky_manage_exercise`)
 
-The `sparky_manage_exercise` tool is designed for comprehensive fitness tracking. It allows users and AI agents to search for exercises, log workouts (with multi-set support), manage routines, and view exercise history. If an exercise is not found, it can be automatically created.
+The `sparky_manage_exercise` tool is designed for comprehensive fitness tracking. It allows users and AI agents to search for exercises, log workouts (with multi-set support), manage routines, and view exercise history. If an exercise is not found, `log_exercise` creates it, and `log_workout` can create it with `create_if_missing`.
 
 **Tool Name:** `sparky_manage_exercise`
 
-**Description:** Primary tool for fitness tracking. Use this to search for exercises, log workouts (multi-set support), manage routines, and view your exercise history. If an exercise is missing, it will be automatically created. Supports providing details across multiple turns.
+**Description:** Primary tool for fitness tracking. Use this to search for exercises, log workouts (multi-set support), manage routines, and view your exercise history. `log_exercise` creates a missing exercise automatically; `log_workout` does so only with `create_if_missing` and not for a family member. Supports providing details across multiple turns.
 
 ## Actions
 
@@ -43,7 +43,20 @@ The `sparky_manage_exercise` tool supports the following actions:
   - `calories_burned` (number, optional): Calories burned during the exercise.
   - `notes` (string, optional): Any additional notes for the exercise.
   - `sets` (array of objects, optional): Details for multiple sets (e.g., for strength training).
-    - Each set object includes: `reps` (number), `weight` (number, kg), `duration` (number, seconds), `rest_time` (number, seconds), `set_type` (enum: "Working Set", "Warmup", "Drop Set", "Failure").
+    - Each set object includes: `reps` (number), `weight` (number, kg), `duration` (number, seconds), `distance` (number, km), `rest_time` (number, seconds), `set_type` (enum: "Working Set", "Warmup", "Drop Set", "Failure"), `rpe` (0–10), `rir` (reps in reserve, 0 = failure) and `notes`. A `null` or empty field counts as not set, and so does `sets: null`.
+- **Returns:** a confirmation with the new `entry_id`.
+
+### `log_workout`
+
+- **Description:** Logs a whole session in one call: one workout with an entry per exercise, in the order given. Every exercise is resolved before anything is written. An item with only an `exercise_name` needs a matching name, ignoring case, punctuation and English plural -s ("Squats" finds "Squat"; an exact name wins). A name sent next to an `exercise_id` only has to fit it (a shorter label like "Bench Press" for "Bench Press (Barbell)", or "Squats" for "Squat", is fine). If any exercise can't be resolved, nothing is logged and the reply names each problem item, with close matches for a name when there are any. Returns the session ID and each exercise's `entry_id` in input order. If the session was saved but can't be read back, the reply says so without the IDs; check `list_exercise_diary` for that date before logging it again.
+- **Parameters:**
+  - `exercises` (array of objects, or a JSON string): 1–30 exercises. Each has `exercise_id` or `exercise_name`, and optionally `notes`, `duration_minutes`, `calories_burned`, `distance` (km), `avg_heart_rate`, `superset_group` and `sets` (up to 100 per exercise; same set fields as `log_exercise`; `weight` may be negative for assistance on a bodyweight exercise). On items and sets, `null` counts as not set for any key, and an empty string counts as not set for a known field. A blank session `name`, `notes` or `location` counts as not set too. Any other unknown field is rejected, not dropped.
+  - `entry_date` (string, YYYY-MM-DD, optional): Defaults to today.
+  - `entry_time` (string, HH:MM, optional): Time for every entry of the session.
+  - `name` (string, optional): Session name; defaults to "Workout".
+  - `notes` (string, optional): Note for the whole session.
+  - `location` (string, optional): Gym or location name.
+  - `create_if_missing` (boolean, optional): Creates an `exercise_name` with no match as a custom exercise instead of failing. It only creates exercises in the caller's own library: when logging for a family member, a missing name fails the whole call, so resolve it to an existing exercise first.
 
 ### `list_exercise_diary`
 
@@ -80,7 +93,7 @@ The `sparky_manage_exercise` tool supports the following actions:
   - `name` (string, optional): New name.
   - `description` (string, optional): New description.
   - `is_public` (boolean, optional): Whether the preset is shared publicly.
-  - `exercises` (array or JSON string, optional): Replacement list of `{exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?}`. A progression or ramp field left out keeps the exercise's current value (matched by `exercise_id`); `null` clears it.
+  - `exercises` (array or JSON string, optional): Replacement list of `{exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?}`. A progression or ramp field left out keeps the exercise's current value (matched by `exercise_id`); `null` clears it.
 
   Progression and ramp fields (also accepted by `create_workout_preset`):
 
@@ -90,6 +103,10 @@ The `sparky_manage_exercise` tool supports the following actions:
   - `increment_value`: amount added once the goal is met; kilograms for `weight`, a rep count for `reps`.
   - `equipment_brand`: optional equipment or machine brand.
   - `ramp_increment`: kilograms added to each successive working set within one workout (negative ramps down). See [Progression & Per-Set Ramp](/features/exercises/progression-and-per-set-ramp).
+  - `failures_allowed`: weight progression only; consecutive sessions (0 to 5) that may miss the goal, holding the weight, before the next one is deloaded. `null` turns it off.
+  - `deload_percent`: percent (1 to 50) taken off each working set's weight on a deload, rounded down to a loadable weight; `null` means 10.
+  - `amrap_bonus_reps`: weight progression only; reps on the last working AMRAP (or failure) set that earn a larger increment. `null` turns it off.
+  - `amrap_bonus_multiplier`: multiple of `increment_value` (above 1, up to 5) the AMRAP bonus adds; `null` means 2.
 
 ### `delete_workout_preset`
 
@@ -117,7 +134,7 @@ The `sparky_manage_exercise` tool supports the following actions:
 
 ### `rate_workout`
 
-- **Description:** Records how a logged workout felt. The workout is identified by any exercise entry ID from `list_exercise_diary`. Only the fields given change; omitted fields keep what is already recorded (`difficulty: null` clears it, `pain: false` clears pain and its note). Adaptive suggestions use it next time: pain on a named exercise (`scope: exercise`) makes that exercise lighter, while pain on the whole workout without naming an exercise holds weight instead. Pain never adds load. Only workouts logged as sessions (presets or live workouts) can be rated.
+- **Description:** Records how a logged workout felt. The workout is identified by any exercise entry ID from `list_exercise_diary`. Only the fields given change; omitted fields keep what is already recorded (`difficulty: null` clears it, `pain: false` clears pain and its note). Adaptive suggestions use it next time: pain on a named exercise (`scope: exercise`) makes that exercise lighter, while pain on the whole workout without naming an exercise holds weight instead. Pain never adds load. Only workouts logged as sessions (`log_workout`, presets or live workouts) can be rated.
 - **Parameters:**
   - `entry_id` (string): UUID of an exercise entry in the workout.
   - `scope` (string, optional): `session` (default) rates the whole workout; `exercise` rates only this exercise.
@@ -131,4 +148,3 @@ The `sparky_manage_exercise` tool supports the following actions:
 - **Parameters:**
   - `exercise_id` / `exercise_name` (string, optional): One exercise.
   - `preset_id` (number) / `preset_name` (string), optional: Every exercise in a workout preset.
-

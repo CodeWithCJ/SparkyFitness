@@ -126,8 +126,29 @@ export function pickBestVariant(
 
 export interface ProviderLookupResult {
   source: string;
+  provider_id?: string;
   food: ProviderFoodItem | null;
   alternatives?: ProviderFoodItem[];
+  failed_providers?: string[];
+}
+
+/**
+ * The name inside a quoted search, when the chatbot added the quotes. The
+ * sparky_manage_food tool text has it quote a USDA name that holds search
+ * syntax (`"... 1/8\" fat ..."`), and the provider gets that quoted form, but
+ * ranking compares result names with the query, so it must read the name
+ * itself. A quoted name with no search syntax is a phrase someone chose, and
+ * anything that is not one whole quoted phrase is not a quoted name; both are
+ * returned as is.
+ */
+function unquotedName(foodName: string): string {
+  const phrase = /^\s*"((?:[^"\\]|\\.)*)"\s*$/.exec(foodName);
+  if (!phrase) return foodName;
+  const name = phrase[1].replace(/\\"/g, '"');
+  // The same test as the tool text: these names are sent unquoted.
+  const plain =
+    /^[\p{L}\p{N} ,.'%]*$/u.test(name) && !/\b(?:AND|OR|NOT)\b/.test(name);
+  return plain ? foodName : name;
 }
 
 /**
@@ -138,8 +159,10 @@ export interface ProviderLookupResult {
 export async function lookupFoodFromProviders(
   userId: string,
   foodName: string,
-  targets: ProviderLookupTarget[]
+  targets: ProviderLookupTarget[],
+  externalId?: string
 ): Promise<ProviderLookupResult> {
+  const failedProviders: string[] = [];
   for (const provider of targets) {
     try {
       log(
@@ -152,18 +175,21 @@ export async function lookupFoodFromProviders(
         foodName,
         { providerId: provider.id }
       );
-      if (result.foods.length > 0) {
-        const ranked = rankProviderMatches(
-          result.foods as ProviderFoodItem[],
-          foodName
-        );
+      const foods = (result.foods as ProviderFoodItem[]).filter(
+        (food) =>
+          !externalId || String(food.provider_external_id) === externalId
+      );
+      if (foods.length > 0) {
+        const ranked = rankProviderMatches(foods, unquotedName(foodName));
         return {
           source: provider.provider_type,
+          provider_id: provider.id,
           food: ranked[0],
           alternatives: ranked.slice(1),
         };
       }
     } catch (error) {
+      failedProviders.push(provider.provider_type);
       log(
         'warn',
         `[foodProviderLookup] provider ${provider.provider_name} failed:`,
@@ -171,7 +197,11 @@ export async function lookupFoodFromProviders(
       );
     }
   }
-  return { source: 'ai_estimate', food: null };
+  return {
+    source: failedProviders.length ? 'unavailable' : 'not_found',
+    food: null,
+    failed_providers: failedProviders,
+  };
 }
 
 export default {

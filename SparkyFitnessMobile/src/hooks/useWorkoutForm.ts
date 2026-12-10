@@ -145,6 +145,7 @@ export function workoutFormReducer(
         type: 'workout',
         name: action.session.name,
         nameManuallySet: true,
+        populatedFromSession: true,
         entryDate: action.session.entry_date
           ? normalizeDate(action.session.entry_date)
           : getTodayDate(),
@@ -298,7 +299,9 @@ export function useWorkoutForm(options?: UseWorkoutFormOptions) {
     supersetWith,
     ungroupExercise,
     reorderExercises,
-  } = useDraftExerciseActions(dispatch, state.exercises);
+  } = useDraftExerciseActions(dispatch, state.exercises, {
+    preserveSetsOnReplace: true,
+  });
 
   const { clearPersistedDraft } = useDraftPersistence({
     state,

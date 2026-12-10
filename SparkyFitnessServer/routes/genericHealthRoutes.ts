@@ -3,16 +3,32 @@ import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.j
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import * as genericHealthRepo from '../models/genericHealthRepository.js';
 import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
-import { healthMetricSchema } from '@workspace/shared';
+import {
+  type FlatHealthSample,
+  type SampleWriteOptions,
+  upsertSamplesByDay,
+} from '../services/healthMetricSampleWriter.js';
+import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import {
+  healthMetricSchema,
+  healthMetricSamplesWriteBodySchema,
+  bloodPressureCreateSchema,
+  bloodPressureUpdateSchema,
+  isBloodPressureInFuture,
+  addDays,
+  compareDays,
+  instantToDay,
+} from '@workspace/shared';
 
 const router = express.Router();
 router.use(express.json());
-// Every route here is a GET, and checkPermissionMiddleware('checkin') already
-// resolves GETs to 'checkin_read' (see checkPermissionMiddleware.ts), matching
-// how fastingRoutes and moodRoutes guard read-only check-in data. The inline
-// canAccessUserData calls below must use 'checkin_read' for the same reason:
-// hardcoding 'checkin' there demanded write access and locked out delegates
-// holding only can_view_reports or can_manage_diary.
+// checkPermissionMiddleware('checkin') resolves GETs to 'checkin_read' (see
+// checkPermissionMiddleware.ts), matching how fastingRoutes and moodRoutes guard
+// read-only check-in data, and keeps 'checkin' for the one write route,
+// POST /samples. The inline canAccessUserData calls below must use
+// 'checkin_read' for the same reason: hardcoding 'checkin' there demanded write
+// access and locked out delegates holding only can_view_reports or
+// can_manage_diary.
 router.use(checkPermissionMiddleware('checkin'));
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -122,7 +138,167 @@ const getHealthMetricSamplesHandler: RequestHandler = async (
 };
 
 /**
- * GET /api/health-data/vitals?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
+ * @swagger
+ * /generic-health/samples:
+ *   post:
+ *     summary: Store passive health samples from an external source
+ *     tags: [Wellness & Metrics]
+ *     description: >-
+ *       Stores all-day readings (heart rate, stress, SpO2 and the other
+ *       sample metrics) from a source without a server-side integration, in
+ *       the table GET /generic-health/samples reads. `merge` (default)
+ *       requires `window` and replaces only this source's stored samples
+ *       inside it; `replace` overwrites every day the samples touch. Stored
+ *       samples linked to a workout or sleep session are kept in both modes.
+ *       In `merge` mode `samples` may be empty, which clears this source's
+ *       samples inside `window` (for a window that has no readings left).
+ *       For metric blood_glucose, every sample requires t and mmol_l (mmol/L,
+ *       greater than zero and at most 100); source_bundle_id is optional.
+ *       See docs/src/developer/api-reference.md for the field of each metric.
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [metric, source, samples]
+ *             properties:
+ *               metric:
+ *                 type: string
+ *                 enum: [heart_rate, hrv, respiration, spo2, stress, body_battery, skin_temperature, blood_glucose]
+ *               source:
+ *                 type: string
+ *                 maxLength: 64
+ *               device_name:
+ *                 type: string
+ *               mode:
+ *                 type: string
+ *                 enum: [merge, replace]
+ *                 default: merge
+ *               window:
+ *                 type: object
+ *                 properties:
+ *                   start: { type: string, format: date-time }
+ *                   end: { type: string, format: date-time }
+ *               samples:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                   required: [t]
+ *                   properties:
+ *                     t: { type: string, format: date-time }
+ *                     mmol_l:
+ *                       type: number
+ *                       minimum: 0
+ *                       exclusiveMinimum: true
+ *                       maximum: 100
+ *                       description: Required for blood_glucose only; concentration in mmol/L.
+ *                     source_bundle_id:
+ *                       type: string
+ *                       description: Optional source application identifier for blood_glucose.
+ *             oneOf:
+ *               - properties:
+ *                   metric: { enum: [blood_glucose] }
+ *                   samples:
+ *                     items:
+ *                       required: [t, mmol_l]
+ *               - properties:
+ *                   metric:
+ *                     enum: [heart_rate, hrv, respiration, spo2, stress, body_battery, skin_temperature]
+ *     responses:
+ *       200:
+ *         description: Samples stored; returns days and samples written.
+ *       400:
+ *         description: The body failed validation.
+ *       403:
+ *         description: No write permission for the active user, or a read-only API key.
+ */
+/**
+ * POST /api/generic-health/samples
+ *
+ * Stores passive readings (all-day heart rate, stress, SpO2, ...) from a
+ * source without a server-side integration, in the table GET /samples reads.
+ * Each sample lands on the user's calendar day of its timestamp. `merge`
+ * replaces only this source's stored samples inside `window`, so sending the
+ * same window again replaces instead of duplicating. Samples a workout or
+ * sleep session stored under the same source (`ex`/`sl`) are kept.
+ */
+const postHealthMetricSamplesHandler: RequestHandler = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const parsed = healthMetricSamplesWriteBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Request body failed schema validation.',
+        issues: parsed.error.issues,
+      });
+      return;
+    }
+    const body = parsed.data;
+    const userId = req.userId;
+    const actorUserId = req.originalUserId || req.userId;
+
+    const tz = await loadUserTimezone(userId);
+    const flatSamples: FlatHealthSample[] = body.samples.map(
+      ({ t, ...fields }) => ({
+        entry_date: instantToDay(t, tz),
+        timestamp: new Date(t),
+        device_name: body.device_name ?? null,
+        ...fields,
+      })
+    );
+    let options: SampleWriteOptions = { mode: 'replace', keepLinked: true };
+    if (body.mode === 'merge' && body.window) {
+      // Every day the window touches, so a day whose readings are gone from
+      // a resend is cleared too, not only the days that still have samples.
+      const days: string[] = [];
+      const lastDay = instantToDay(body.window.end, tz);
+      for (
+        let day = instantToDay(body.window.start, tz);
+        compareDays(day, lastDay) <= 0;
+        day = addDays(day, 1)
+      ) {
+        days.push(day);
+      }
+      options = {
+        mode: 'merge',
+        window: {
+          startMs: Date.parse(body.window.start),
+          endMs: Date.parse(body.window.end),
+        },
+        days,
+        keepLinked: true,
+      };
+    }
+
+    const daysWritten = await upsertSamplesByDay(
+      userId,
+      actorUserId,
+      body.metric,
+      body.source,
+      flatSamples,
+      options
+    );
+    res.status(200).json({
+      metric: body.metric,
+      source: body.source,
+      mode: body.mode,
+      days_written: daysWritten,
+      samples_written: flatSamples.length,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /api/generic-health/vitals?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
  */
 const getVitalsHandler: RequestHandler = async (req, res, next) => {
   try {
@@ -159,6 +335,159 @@ const getVitalsHandler: RequestHandler = async (req, res, next) => {
       endDate
     );
     res.status(200).json({ data: entries });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/generic-health/vitals/blood-pressure
+ * Logs one reading by hand (source `manual`).
+ */
+const postBloodPressureHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const parsed = bloodPressureCreateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Invalid blood pressure reading',
+        issues: parsed.error.issues,
+      });
+      return;
+    }
+    const body = parsed.data;
+    const userId = req.userId;
+    const actorUserId = req.originalUserId || req.userId;
+    const tz = await loadUserTimezone(userId);
+    const at = body.timestamp ?? new Date().toISOString();
+    if (isBloodPressureInFuture(at)) {
+      res
+        .status(400)
+        .json({ error: 'The reading time cannot be in the future' });
+      return;
+    }
+
+    const result = await genericHealthRepo.createManualBloodPressure(
+      userId,
+      actorUserId,
+      {
+        entry_date: instantToDay(at, tz),
+        timestamp: new Date(at),
+        systolic_mmhg: body.systolic_mmhg,
+        diastolic_mmhg: body.diastolic_mmhg,
+        pulse_bpm: body.pulse_bpm,
+        arm: body.arm,
+        body_position: body.body_position,
+        note: body.note,
+      }
+    );
+    if (result.status === 'duplicate') {
+      res
+        .status(409)
+        .json({ error: 'A reading already exists at this exact time' });
+      return;
+    }
+    if (result.status !== 'ok') {
+      res.status(500).json({ error: 'Could not save the reading' });
+      return;
+    }
+    res.status(201).json({ data: result.entry });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * PUT /api/generic-health/vitals/blood-pressure/:id
+ * Edits a reading. A synced reading takes only arm, position, pulse and note;
+ * changing its values or time is refused (409), as a sync would restore them.
+ */
+const putBloodPressureHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const parsed = bloodPressureUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Invalid blood pressure update',
+        issues: parsed.error.issues,
+      });
+      return;
+    }
+    const body = parsed.data;
+    const id = req.params.id as string;
+    const userId = req.userId;
+    const actorUserId = req.originalUserId || req.userId;
+    const tz = await loadUserTimezone(userId);
+
+    if (
+      body.timestamp !== undefined &&
+      isBloodPressureInFuture(body.timestamp)
+    ) {
+      res
+        .status(400)
+        .json({ error: 'The reading time cannot be in the future' });
+      return;
+    }
+
+    const result = await genericHealthRepo.updateBloodPressure(
+      id,
+      userId,
+      actorUserId,
+      {
+        ...(body.timestamp !== undefined
+          ? {
+              timestamp: new Date(body.timestamp),
+              entry_date: instantToDay(body.timestamp, tz),
+            }
+          : {}),
+        systolic_mmhg: body.systolic_mmhg,
+        diastolic_mmhg: body.diastolic_mmhg,
+        pulse_bpm: body.pulse_bpm,
+        arm: body.arm,
+        body_position: body.body_position,
+        note: body.note,
+      }
+    );
+    if (result.status === 'invalid') {
+      res.status(400).json({ error: result.reason });
+      return;
+    }
+    if (result.status === 'not_found') {
+      res.status(404).json({ error: 'Reading not found' });
+      return;
+    }
+    if (result.status === 'not_editable') {
+      res.status(409).json({
+        error:
+          'The values and time of a synced reading cannot be changed; only arm, position, pulse and note can',
+      });
+      return;
+    }
+    if (result.status === 'duplicate') {
+      res
+        .status(409)
+        .json({ error: 'A reading already exists at this exact time' });
+      return;
+    }
+    res.status(200).json({ data: result.entry });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * DELETE /api/generic-health/vitals/blood-pressure/:id
+ */
+const deleteBloodPressureHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const deleted = await genericHealthRepo.deleteBloodPressure(
+      req.params.id as string,
+      req.userId,
+      req.originalUserId || req.userId
+    );
+    if (!deleted) {
+      res.status(404).json({ error: 'Reading not found' });
+      return;
+    }
+    res.status(200).json({ success: true });
   } catch (error) {
     next(error);
   }
@@ -238,7 +567,11 @@ const getWorkoutHrZonesHandler: RequestHandler = async (req, res, next) => {
 
 router.get('/metrics', getMetricsHandler);
 router.get('/samples', getHealthMetricSamplesHandler);
+router.post('/samples', postHealthMetricSamplesHandler);
 router.get('/vitals', getVitalsHandler);
+router.post('/vitals/blood-pressure', postBloodPressureHandler);
+router.put('/vitals/blood-pressure/:id', putBloodPressureHandler);
+router.delete('/vitals/blood-pressure/:id', deleteBloodPressureHandler);
 router.get('/workout-laps/:exerciseEntryId', getWorkoutLapsHandler);
 router.get('/workout-gps/:exerciseEntryId', getWorkoutGpsHandler);
 router.get('/workout-hr-zones/:exerciseEntryId', getWorkoutHrZonesHandler);

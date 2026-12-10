@@ -1,12 +1,17 @@
 import { tool } from 'ai';
 import {
   addDays,
+  kgInUnit,
   todayInZone,
   ENERGY_DENSITY_KCAL_PER_KG,
   chatScoreToMoodValue,
 } from '@workspace/shared';
+import type { CalorieTargetReview } from '@workspace/shared';
 import { log } from '../../config/logging.js';
+import calorieTargetReviewService from '../../services/calorieTargetReviewService.js';
+import preferenceService from '../../services/preferenceService.js';
 import coachRepository from '../../models/coachRepository.js';
+import reportRepository from '../../models/reportRepository.js';
 import symptomRepository from '../../models/symptomRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
 import { normalizeDayKeywords } from './dates.js';
@@ -18,7 +23,9 @@ import {
   Get30DayTrendsSchema,
   DetectPatternsSchema,
   GenerateCoachingPlanSchema,
+  ReviewCalorieTargetSchema,
 } from './schemas/coach.js';
+import { actorUserIdFor } from '../../db/poolManager.js';
 
 // Trend math and pattern classification ported from MCP's coachService; the
 // SQL lives in models/coachRepository.ts.
@@ -45,6 +52,22 @@ async function getHealthSummary(
     startDate,
     end
   );
+  // The same per-day rows sparky_get_nutrition_summary reports, so the daily
+  // averages here multiply back to that tool's totals for the same range.
+  const nutritionDays = await reportRepository.getDailyNutritionTotalsRange(
+    userId,
+    startDate,
+    end
+  );
+  const daysLogged = nutritionDays.length;
+  const sumOf = (key: string) =>
+    nutritionDays.reduce(
+      (sum: number, day: Record<string, unknown>) =>
+        sum + (Number(day[key]) || 0),
+      0
+    );
+  const dailyAverage = (key: string) =>
+    daysLogged > 0 ? sumOf(key) / daysLogged : 0;
   const exercise = await coachRepository.getExerciseAggregates(
     userId,
     startDate,
@@ -71,11 +94,13 @@ async function getHealthSummary(
   return {
     period: { start_date: startDate, end_date: end },
     nutrition: {
-      total_calories: Number(nutrition.total_calories),
-      avg_protein: Number(Number(nutrition.avg_protein).toFixed(1)),
-      avg_carbs: Number(Number(nutrition.avg_carbs).toFixed(1)),
-      avg_fat: Number(Number(nutrition.avg_fat).toFixed(1)),
-      entry_count: nutrition.entry_count,
+      total_calories: Math.round(sumOf('calories')),
+      days_logged: daysLogged,
+      avg_daily_calories: Math.round(dailyAverage('calories')),
+      avg_daily_protein: Number(dailyAverage('protein').toFixed(1)),
+      avg_daily_carbs: Number(dailyAverage('carbs').toFixed(1)),
+      avg_daily_fat: Number(dailyAverage('fat').toFixed(1)),
+      entry_count: Number(nutrition.entry_count),
     },
     fitness: {
       total_calories_burned: resolvedBurned,
@@ -399,11 +424,89 @@ async function generateCoachingPlan(
   };
 }
 
+function formatCalorieTargetReview(
+  review: CalorieTargetReview,
+  weightUnit: 'kg' | 'lbs'
+): string {
+  const rate = (kg: number | null): string =>
+    kg === null
+      ? 'n/a'
+      : `${kgInUnit(kg, weightUnit) > 0 ? '+' : ''}${kgInUnit(kg, weightUnit)} ${weightUnit}/week`;
+  const lines = [
+    '# Calorie Target Review',
+    '',
+    `- Estimated maintenance: ${review.maintenanceKcal} kcal/day`,
+    `- Saved calorie target: ${review.currentTargetKcal ?? 'none set'}${review.currentTargetKcal ? ' kcal/day' : ''}`,
+    `- Days with food logged: ${review.daysLogged} of ${review.windowDays}`,
+  ];
+  if (review.status === 'learning') {
+    lines.push(
+      '',
+      'The maintenance estimate is still learning; it needs a full window of reliable food and weight history. Do not recommend changing the target yet; explain that consistent logging and time for recent changes to settle are needed.'
+    );
+  } else if (review.status === 'low_logging') {
+    lines.push(
+      '',
+      'Food was logged on too few days to judge the target. Do not recommend a change; ask the user to log more days first.'
+    );
+  } else {
+    lines.push(
+      `- Logged intake used by the estimate: ${review.averageIntakeKcal ?? 'n/a'} kcal${review.adherencePercent === null ? '' : ` (${review.adherencePercent}% of target)`}`,
+      `- Rate the target implies: ${rate(review.impliedKgPerWeek)}`,
+      `- Rate the weight trend shows: ${rate(review.observedKgPerWeek)}`
+    );
+    if (review.status === 'no_target') {
+      lines.push('', 'No calorie target is saved.');
+    } else if (review.status === 'on_track') {
+      lines.push(
+        '',
+        'The weight trend matches what the target implies. Say plainly that no change is needed.'
+      );
+    } else if (review.followedTarget === false) {
+      lines.push(
+        '',
+        'Intake was not within 10% of the target, so the gap is mostly how closely it was followed, not the target itself. Do not lower the target; ask how the week went.'
+      );
+    } else {
+      lines.push(
+        '',
+        'Intake followed the target but the weight trend differs from what it implies. Check water retention, a recent change in activity, or missed weigh-ins before changing the target.'
+      );
+    }
+    lines.push('', '## Targets at this maintenance');
+    for (const o of review.options) {
+      lines.push(
+        `- ${rate(o.kgPerWeek)}: ${o.calories} kcal/day${o.belowFloor ? ' (below the safe minimum)' : ''}`
+      );
+    }
+    if (review.suggestion) {
+      const s = review.suggestion;
+      lines.push(
+        '',
+        `For ${rate(s.kgPerWeek)}: ${s.calories} kcal/day${s.changeKcal === null ? '' : ` (${s.changeKcal >= 0 ? '+' : ''}${s.changeKcal} from today)`}.` +
+          (s.belowFloor
+            ? ' This is below the safe minimum; do not recommend it. Offer a slower rate.'
+            : '')
+      );
+    } else {
+      lines.push(
+        '',
+        'Ask which weekly rate the user wants, then call this tool again with desired_kg_per_week.'
+      );
+    }
+  }
+  lines.push(
+    '',
+    'This only reads data. Change the goal only after the user agrees, with sparky_manage_goals set_goals.'
+  );
+  return lines.join('\n');
+}
+
 export function buildCoachTools(userId: string, tz: string) {
   return {
     sparky_get_health_summary: tool({
       description:
-        "Get a summary of the user's health status (Nutrition, Fitness, Vitals, Hydration) for a specific date range.",
+        "Get a summary of the user's health status (Nutrition, Fitness, Vitals, Hydration) for a specific date range. Nutrition values are in kcal and grams, from the same per-day totals as sparky_get_nutrition_summary (supplement doses included); avg_daily_* average over the days_logged days with any food or supplement logged. workout_count excludes a device's daily Active Calories summary.",
       inputSchema: GetHealthSummarySchema,
       execute: async (rawArgs) => {
         const rawArgsWithDefaults = {
@@ -453,7 +556,7 @@ export function buildCoachTools(userId: string, tz: string) {
 
     sparky_get_30_day_trends: tool({
       description:
-        'Get comprehensive trends for the last 30 days including food, exercise, mood, sleep, and biometrics.',
+        "Get comprehensive trends for the last 30 days including food, exercise, mood, sleep, and biometrics. total_workouts and active_days exclude a device's daily Active Calories summary.",
       inputSchema: Get30DayTrendsSchema,
       execute: async (rawArgs) => {
         const parsed = Get30DayTrendsSchema.safeParse(
@@ -514,6 +617,36 @@ export function buildCoachTools(userId: string, tz: string) {
           return formatSuccess(result, 'Coaching Plan');
         } catch (error) {
           log('error', '[Coach Tool] generateCoachingPlan error:', error);
+          return ERRORS.DB_ERROR(error);
+        }
+      },
+    }),
+    sparky_review_calorie_target: tool({
+      description:
+        "Weekly check of the user's saved calorie target against their weight trend: estimated maintenance (adaptive TDEE), the weekly rate the target implies against the rate actually seen, adherence, and the calories for common or a chosen weekly rate (desired_kg_per_week). Read-only.",
+      inputSchema: ReviewCalorieTargetSchema,
+      execute: async (rawArgs) => {
+        const parsed = ReviewCalorieTargetSchema.safeParse(rawArgs);
+        if (!parsed.success) {
+          return formatZodError(parsed.error);
+        }
+        try {
+          const [review, prefs] = await Promise.all([
+            calorieTargetReviewService.getCalorieTargetReview(
+              userId,
+              parsed.data.desired_kg_per_week
+            ),
+            preferenceService.getUserPreferences(
+              actorUserIdFor(userId),
+              userId
+            ),
+          ]);
+          return formatCalorieTargetReview(
+            review,
+            prefs.default_weight_unit === 'lbs' ? 'lbs' : 'kg'
+          );
+        } catch (error) {
+          log('error', '[Coach Tool] reviewCalorieTarget error:', error);
           return ERRORS.DB_ERROR(error);
         }
       },

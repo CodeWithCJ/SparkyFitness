@@ -7,6 +7,8 @@ import Toast from 'react-native-toast-message';
 import { addLog } from '../services/LogService';
 
 import BottomSheetPicker from '../components/BottomSheetPicker';
+import GlucoseUnitSetting from '../components/GlucoseUnitSetting';
+import WeightTrendSmoothingSetting from '../components/WeightTrendSmoothingSetting';
 import SettingsRow from '../components/SettingsRow';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import Switch from '../components/ui/Switch';
@@ -20,6 +22,10 @@ import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { canUseLiquidGlass } from '../utils/liquidGlass';
 import type { RootStackScreenProps } from '../types/navigation';
+import {
+  useCanLockScreenOrientation,
+  type ScreenOrientationPreference,
+} from '../utils/screenOrientation';
 import {
   getNativeIOSLanguage,
   setAppLanguagePreference,
@@ -40,6 +46,10 @@ const AppSettingsScreen: React.FC<AppSettingsScreenProps> = ({
   const setHapticsEnabled = useAppPreferencesStore((s) => s.setHapticsEnabled);
   const soundsEnabled = useAppPreferencesStore((s) => s.soundsEnabled);
   const setSoundsEnabled = useAppPreferencesStore((s) => s.setSoundsEnabled);
+  const screenOrientation = useAppPreferencesStore((s) => s.screenOrientation);
+  const setScreenOrientation = useAppPreferencesStore(
+    (s) => s.setScreenOrientation
+  );
   const liquidGlassEnabled = useAppPreferencesStore(
     (s) => s.liquidGlassTabBarEnabled
   );
@@ -49,6 +59,7 @@ const AppSettingsScreen: React.FC<AppSettingsScreenProps> = ({
   const languagePreference = useAppPreferencesStore(
     (s) => s.languagePreference
   );
+  const canLockOrientation = useCanLockScreenOrientation();
   const isIOS = Platform.OS === 'ios';
   const iosLanguage = isIOS ? getNativeIOSLanguage() : null;
   const supportsLiquidGlassTabBar = canUseLiquidGlass();
@@ -98,6 +109,31 @@ const AppSettingsScreen: React.FC<AppSettingsScreenProps> = ({
     },
   ];
 
+  const orientationTitle = t('settings.screenOrientation.title', {
+    defaultValue: 'Screen orientation',
+  });
+  const orientationOptions: {
+    label: string;
+    value: ScreenOrientationPreference;
+  }[] = [
+    {
+      label: t('settings.screenOrientation.auto', { defaultValue: 'Auto' }),
+      value: 'auto',
+    },
+    {
+      label: t('settings.screenOrientation.portrait', {
+        defaultValue: 'Portrait',
+      }),
+      value: 'portrait',
+    },
+    {
+      label: t('settings.screenOrientation.landscape', {
+        defaultValue: 'Landscape',
+      }),
+      value: 'landscape',
+    },
+  ];
+
   const languagePickerOptions = [
     {
       label: t('settings.language.system', 'System'),
@@ -135,10 +171,7 @@ const AppSettingsScreen: React.FC<AppSettingsScreenProps> = ({
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         contentContainerStyle={{
@@ -161,6 +194,29 @@ const AppSettingsScreen: React.FC<AppSettingsScreenProps> = ({
             />
           }
         />
+
+        {canLockOrientation && (
+          <SettingsRow
+            title={orientationTitle}
+            subtitle={t('settings.screenOrientation.subtitle', {
+              defaultValue: 'Auto follows how you hold your phone.',
+            })}
+            subtitleNumberOfLines={0}
+            rightAccessory={
+              <BottomSheetPicker
+                value={screenOrientation}
+                options={orientationOptions}
+                onSelect={setScreenOrientation}
+                title={orientationTitle}
+                containerStyle={{ flex: 1, maxWidth: 200 }}
+              />
+            }
+          />
+        )}
+
+        <GlucoseUnitSetting />
+
+        <WeightTrendSmoothingSetting />
 
         {isIOS ? (
           <SettingsRow

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from 'zod';
 
 export const bikeComponentsIdSchema = z.string();
 
@@ -7,19 +7,19 @@ export const bikeComponentsSchema = z.object({
   user_id: z.string(),
   bike_id: z.string(),
   component_type: z.enum([
-    "chain",
-    "cassette",
-    "tires",
-    "brake_pads",
-    "cables",
-    "bar_tape",
-    "custom",
+    'chain',
+    'cassette',
+    'tires',
+    'brake_pads',
+    'cables',
+    'bar_tape',
+    'custom',
   ]),
   name: z.string(),
   installed_on: z.string(),
   expected_life_km: z.number().nullable(),
   expected_life_hours: z.number().nullable(),
-  status: z.enum(["active", "retired"]),
+  status: z.enum(['active', 'retired']),
   retired_on: z.string().nullable(),
   notes: z.string().nullable(),
   created_at: z.coerce.date(),
@@ -37,7 +37,7 @@ export const bikeComponentsInitializerSchema = z.object({
   installed_on: z.string(),
   expected_life_km: z.number().optional().nullable(),
   expected_life_hours: z.number().optional().nullable(),
-  status: z.enum(["active", "retired"]).optional().default("active"),
+  status: z.enum(['active', 'retired']).optional().default('active'),
   retired_on: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
   created_at: z.coerce.date().optional(),

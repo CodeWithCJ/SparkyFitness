@@ -78,45 +78,6 @@ export const COUNTABLE_SUPPLEMENT_FORMS: string[] = [
 export const isCountableForm = (typeId: string | null | undefined): boolean =>
   !!typeId && COUNTABLE_SUPPLEMENT_FORMS.includes(typeId);
 
-export type MedSubtype = 'all' | 'meds' | 'supplements';
-
-// Partitions the medication list for the `All | Meds | Supplements` segmented filter.
-// Supplements are is_supplement medication rows, so this is a view filter over the same
-// list, not a separate data source — keeping the adherence engine and rollup untouched.
-export const filterMedsBySubtype = <T extends { is_supplement?: boolean }>(
-  meds: T[],
-  subtype: MedSubtype
-): T[] =>
-  meds.filter((med) =>
-    subtype === 'all'
-      ? true
-      : subtype === 'supplements'
-        ? Boolean(med.is_supplement)
-        : !med.is_supplement
-  );
-
-// Whether a logged entry belongs to the subtype currently on screen. `all` always
-// says yes and deliberately never consults the id set: an entry outlives the
-// medication it came from, so an orphan matches no visible id and filtering the
-// mixed view would silently drop history that view exists to show. The narrowed
-// views do filter, because an orphan cannot be classified once its row is gone.
-export const isEntryVisibleForSubtype = (
-  medicationId: string | null | undefined,
-  visibleMedIds: Set<string>,
-  subtype: MedSubtype
-): boolean =>
-  subtype === 'all' || (!!medicationId && visibleMedIds.has(medicationId));
-
-// Array form of the rule above, for the Log view's entry lists.
-export const filterEntriesBySubtype = <T extends { medication_id: string }>(
-  entries: T[],
-  visibleMedIds: Set<string>,
-  subtype: MedSubtype
-): T[] =>
-  entries.filter((entry) =>
-    isEntryVisibleForSubtype(entry.medication_id, visibleMedIds, subtype)
-  );
-
 export const MED_TYPE_ICONS: Record<string, LucideIcon> = {
   pill: Pill,
   tablet: Tablets,
@@ -211,7 +172,7 @@ export const formatDaysOfWeek = (days: number[] | null) => {
   return days.map((d) => names[d] ?? '').join(', ');
 };
 
-const translateMealRelation = (withMeal: MedicationWithMeal): string => {
+export const translateMealRelation = (withMeal: MedicationWithMeal): string => {
   switch (withMeal) {
     case 'before':
       return i18n.t('medications.mealRelation.before', 'Before meal');
@@ -263,6 +224,39 @@ export const formatScheduleDescription = (
   }
 };
 
+/**
+ * Summarises all active schedules for a medication, grouping multiple same-day times.
+ * e.g. "Daily at 08:00 & 20:00" or "As needed"
+ */
+export const formatAllSchedulesSummary = (
+  schedules: MedicationSchedule[] | undefined | null,
+  timeFormat: string
+): string => {
+  if (!schedules || schedules.length === 0) return '';
+  const active = schedules.filter((s) => s.active !== false);
+  if (active.length === 0) return '';
+
+  // If there's only one schedule, use formatScheduleDescription directly
+  if (active.length === 1 && active[0]) {
+    return formatScheduleDescription(active[0], timeFormat);
+  }
+
+  // Check if all active schedules are daily with times and no differing meal instructions
+  const allDaily = active.every((s) => s.schedule_type_id === 'daily');
+  const allHaveTime = active.every((s) => Boolean(s.time_of_day));
+  const noMealRelations = active.every((s) => !s.with_meal);
+
+  if (allDaily && allHaveTime && noMealRelations) {
+    const times = active
+      .slice()
+      .sort((a, b) => (a.time_of_day || '').localeCompare(b.time_of_day || ''))
+      .map((s) => formatTimeOfDayString(s.time_of_day!, timeFormat));
+    return `${i18n.t('medications.scheduleDesc.daily', 'Daily')} (${times.join(', ')})`;
+  }
+
+  return active.map((s) => formatScheduleDescription(s, timeFormat)).join('; ');
+};
+
 // Normalises a free-text number input into a `dose_amount` the API will accept. The
 // server requires dose_amount to be positive, but these are plain number inputs saved
 // via onClick rather than a native form submit, so their `min` attribute never triggers
@@ -272,20 +266,6 @@ export const positiveDoseOrNull = (value: string): number | null => {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 };
-
-// Which of the two Log cards to render for the active filter. The medications card
-// doubles as the "nothing scheduled at all" empty state, so it stays in the All view
-// even when the user has no medications — dropping it there would leave a user with
-// only supplements-in-waiting staring at a blank column. The supplement card is only
-// worth its header once there is something to put under it.
-export const visibleDoseCards = (
-  subtype: MedSubtype,
-  hasSupplementContent: boolean
-): { medications: boolean; supplements: boolean } => ({
-  medications: subtype !== 'supplements',
-  supplements:
-    subtype === 'supplements' || (subtype === 'all' && hasSupplementContent),
-});
 
 // How many nutrient rows a supplement's per-dose payload carries. Used for the compact
 // "12 nutrients" badge — a multivitamin has ~26, which is correct but not worth listing

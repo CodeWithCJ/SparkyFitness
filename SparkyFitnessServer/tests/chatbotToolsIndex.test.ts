@@ -1,7 +1,17 @@
+import {
+  isDestructiveToolCall,
+  DESTRUCTIVE_ACTIONS,
+} from '../ai/chatToolApproval.js';
+import { asSchema } from 'ai';
+import { z } from 'zod';
+import { createOpenAI } from '@ai-sdk/openai';
+import { jsonSchema, tool, zodSchema } from 'ai';
 import { vi, describe, expect, it } from 'vitest';
 import { buildChatbotTools, buildChatToolSurface } from '../ai/tools/index.js';
 import { ENABLE_TOOLS_TOOL_NAME } from '../ai/tools/metaTools.js';
 import { ASK_USER_TOOL_NAME } from '@workspace/shared';
+import { withFixedActor } from '../db/poolManager.js';
+import { toolOpts } from './helpers/toolExecutionOptions.js';
 
 // Loading the real foodEntryService trips on a deep '@workspace/shared'
 // subpath import; the registry surface test never executes handlers.
@@ -9,24 +19,32 @@ vi.mock('../services/foodEntryService', () => ({ default: {} }));
 vi.mock('../config/logging', () => ({
   log: vi.fn(),
 }));
+vi.mock('../db/poolManager.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../db/poolManager.js')>()),
+  withFixedActor: vi.fn((_actorUserId: string, work: () => unknown) => work()),
+}));
 
 // The chat-visible tool surface: every MCP tool except the three dev tools
 // (sparky_inspect_schema, sparky_get_user_info, sparky_get_db_stats),
 // which are intentionally not ported.
 const EXPECTED_TOOLS = [
+  'sparky_food_assistant_state',
   'sparky_analyze_food_image',
   'sparky_analyze_trends',
   'sparky_check_engagement',
+  'sparky_compare_metrics',
   'sparky_daily_checkin_wizard',
   'sparky_detect_patterns',
   'sparky_generate_coaching_plan',
   'sparky_get_30_day_trends',
   'sparky_get_barcode',
+  'sparky_get_blood_alcohol',
   'sparky_get_caffeine_kinetics',
   'sparky_get_contextual_nudge',
   'sparky_get_daily_exercise_totals',
   'sparky_get_daily_report',
   'sparky_get_dashboard',
+  'sparky_get_day_status',
   'sparky_get_exercise_details',
   'sparky_get_exercise_diary',
   'sparky_get_exercise_progress',
@@ -64,10 +82,11 @@ const EXPECTED_TOOLS = [
   'sparky_manage_symptoms',
   'sparky_manage_water_containers',
   'sparky_manage_workout_plans',
+  'sparky_review_calorie_target',
   'sparky_scan_label',
   'sparky_search_exercises',
   'sparky_search_foods',
-];
+].sort();
 
 // The 'core' profile (used for Ollama and other small/local models): the
 // food, exercise, and measurement logging the system prompt centers on, plus
@@ -77,9 +96,12 @@ const EXPECTED_TOOLS = [
 // helpers (favorites, meal plans, water containers, workout plans, progress
 // photos, sleep science, etc.) since those now live inside those categories.
 const EXPECTED_CORE_TOOLS = [
+  'sparky_food_assistant_state',
   'sparky_get_barcode',
+  'sparky_get_blood_alcohol',
   'sparky_get_caffeine_kinetics',
   'sparky_get_daily_exercise_totals',
+  'sparky_get_day_status',
   'sparky_get_exercise_details',
   'sparky_get_exercise_diary',
   'sparky_get_exercise_progress',
@@ -110,7 +132,154 @@ const EXPECTED_CORE_TOOLS = [
   'sparky_manage_workout_plans',
   'sparky_search_exercises',
   'sparky_search_foods',
-];
+].sort();
+
+describe('chat tool actor', () => {
+  const askArgs = { question: 'Which one?', options: ['A', 'B'] };
+
+  it('fixes the signed-in person around a tool on the manual category path', async () => {
+    vi.mocked(withFixedActor).mockClear();
+    const tools = buildChatbotTools(
+      'target-1',
+      'UTC',
+      'full',
+      true,
+      ['food'],
+      true,
+      { actorUserId: 'actor-1' }
+    );
+
+    await tools[ASK_USER_TOOL_NAME].execute?.(askArgs, toolOpts);
+
+    expect(withFixedActor).toHaveBeenCalledExactlyOnceWith(
+      'actor-1',
+      expect.any(Function)
+    );
+  });
+
+  it('fixes the signed-in person around a tool on the auto category path', async () => {
+    vi.mocked(withFixedActor).mockClear();
+    const { tools } = buildChatToolSurface('target-2', 'UTC', {
+      actorUserId: 'actor-2',
+    });
+
+    await tools[ENABLE_TOOLS_TOOL_NAME].execute?.(
+      { categories: ['food'] },
+      toolOpts
+    );
+
+    expect(withFixedActor).toHaveBeenCalledExactlyOnceWith(
+      'actor-2',
+      expect.any(Function)
+    );
+  });
+
+  it('acts as the person the tools were built for without a turn context', async () => {
+    vi.mocked(withFixedActor).mockClear();
+    const tools = buildChatbotTools(
+      'owner-3',
+      'UTC',
+      'full',
+      true,
+      ['food'],
+      true
+    );
+
+    await tools[ASK_USER_TOOL_NAME].execute?.(askArgs, toolOpts);
+
+    expect(withFixedActor).toHaveBeenCalledExactlyOnceWith(
+      'owner-3',
+      expect.any(Function)
+    );
+  });
+
+  // The wrapper is what keeps a new tool from skipping the Family Access
+  // check, so every tool chat can call must go through it.
+  it("runs every chat tool as the signed-in person in a family member's account", async () => {
+    const own = [
+      'sparky_manage_profile',
+      'sparky_manage_run_program',
+      'sparky_compare_metrics',
+      'sparky_food_assistant_state',
+      'sparky_get_blood_alcohol',
+    ];
+    const run = vi.mocked(withFixedActor);
+    const original = run.getMockImplementation();
+    run.mockReset().mockImplementation(() => 'ran as fixed actor');
+    try {
+      const { tools } = buildChatToolSurface('target-7', 'UTC', {
+        actorUserId: 'actor-7',
+      });
+      const names = Object.keys(tools).filter((name) => tools[name].execute);
+
+      for (const name of names) {
+        const result = await tools[name].execute!({}, toolOpts);
+        expect([name, result]).toEqual([
+          name,
+          own.includes(name)
+            ? "Error [FORBIDDEN]: This only works in the user's own account, not in a family member's."
+            : 'ran as fixed actor',
+        ]);
+      }
+      expect(names.length).toBeGreaterThan(own.length);
+      expect(run).toHaveBeenCalledTimes(names.length - own.length);
+      for (const [actor] of run.mock.calls) expect(actor).toBe('actor-7');
+    } finally {
+      run.mockReset().mockImplementation(original!);
+    }
+  });
+
+  it.each([
+    'sparky_manage_profile',
+    'sparky_manage_run_program',
+    'sparky_compare_metrics',
+    'sparky_food_assistant_state',
+    'sparky_get_blood_alcohol',
+  ])("refuses %s in a family member's account", async (name) => {
+    vi.mocked(withFixedActor).mockClear();
+    const { tools } = buildChatToolSurface('target-4', 'UTC', {
+      actorUserId: 'actor-4',
+    });
+
+    const result = await tools[name].execute?.({}, toolOpts);
+
+    expect(result).toBe(
+      "Error [FORBIDDEN]: This only works in the user's own account, not in a family member's."
+    );
+    expect(withFixedActor).not.toHaveBeenCalled();
+  });
+
+  it('runs those tools in your own account', async () => {
+    vi.mocked(withFixedActor).mockClear();
+    const { tools } = buildChatToolSurface('owner-5', 'UTC', {
+      actorUserId: 'owner-5',
+    });
+
+    await tools.sparky_manage_run_program.execute?.(
+      { action: 'not_an_action' },
+      toolOpts
+    );
+
+    expect(withFixedActor).toHaveBeenCalledOnce();
+  });
+
+  it('turns a row-level security refusal into a plain not-allowed reply', async () => {
+    vi.mocked(withFixedActor).mockImplementationOnce(() => {
+      throw Object.assign(new Error('new row violates row-level security'), {
+        code: '42501',
+      });
+    });
+    const { tools } = buildChatToolSurface('target-6', 'UTC', {
+      actorUserId: 'actor-6',
+    });
+
+    const result = await tools[ASK_USER_TOOL_NAME].execute?.(askArgs, toolOpts);
+
+    expect(result).toBe(
+      "Error [FORBIDDEN]: The user's access to this account doesn't allow that.\n\nSuggestion: Do NOT retry. Tell the user their access doesn't cover it, and stop."
+    );
+  });
+});
 
 describe('buildChatbotTools', () => {
   it('exposes exactly the MCP chat-visible tool surface', () => {
@@ -395,5 +564,156 @@ describe('buildChatToolSurface', () => {
     expect(buildChatToolSurface('memo-surface', 'America/New_York')).not.toBe(
       first
     );
+  });
+
+  describe('tools from outside MCP servers', () => {
+    const outsideTools = {
+      mcp_notes__search: tool({
+        description: 'Searches notes.',
+        inputSchema: jsonSchema({ type: 'object', properties: {} }),
+        execute: async () => 'notes found',
+      }),
+    };
+
+    it('composes them after Sparky’s own tools and before the quick-reply and escalation tools', () => {
+      const { tools, toolNamesByCategory } = buildChatToolSurface(
+        'outside-user',
+        'UTC',
+        { actorUserId: 'outside-user', outsideTools }
+      );
+
+      expect(Object.keys(tools).slice(-3)).toEqual([
+        'mcp_notes__search',
+        ASK_USER_TOOL_NAME,
+        ENABLE_TOOLS_TOOL_NAME,
+      ]);
+      // They belong to no category, so widening never adds or drops them.
+      expect(Object.values(toolNamesByCategory).flat()).not.toContain(
+        'mcp_notes__search'
+      );
+      expect(tools.mcp_notes__search.strict).toBe(false);
+      expect(
+        tools.mcp_notes__search.providerOptions?.anthropic?.cacheControl
+      ).toBeUndefined();
+      expect(
+        tools[ENABLE_TOOLS_TOOL_NAME].providerOptions?.anthropic?.cacheControl
+      ).toEqual({ type: 'ephemeral' });
+    });
+
+    it('leaves them out of a hand-picked selection', () => {
+      const tools = buildChatbotTools(
+        'outside-user',
+        'UTC',
+        'full',
+        true,
+        ['food'],
+        true,
+        { actorUserId: 'outside-user', outsideTools }
+      );
+
+      expect(Object.keys(tools)).not.toContain('mcp_notes__search');
+    });
+
+    // Outside tools are named mcp_<server>__<tool>, so a built-in tool with
+    // that prefix could be replaced by one.
+    it('gives no built-in tool a name starting with mcp_', () => {
+      const { tools } = buildChatToolSurface('surface-user', 'UTC');
+
+      expect(
+        Object.keys(tools).filter((name) => name.startsWith('mcp_'))
+      ).toEqual([]);
+    });
+  });
+});
+
+it('preserves lazy provider schemas while normalizing application Zod schemas', () => {
+  const research = createOpenAI({ apiKey: 'test-placeholder' }).tools.webSearch(
+    {}
+  );
+  const tools = buildChatbotTools(
+    'lazy-schema-review',
+    'UTC',
+    'full',
+    true,
+    ['food'],
+    false,
+    { actorUserId: 'lazy-schema-review', foodResearchTool: research }
+  );
+  expect(tools.web_search.inputSchema).toBe(research.inputSchema);
+  expect(tools.sparky_manage_food.inputSchema).toBeInstanceOf(z.ZodType);
+  expect(() =>
+    z.toJSONSchema(tools.sparky_manage_food.inputSchema as z.ZodType)
+  ).not.toThrow();
+});
+
+// Every chat request resends the tool schemas, so UUID fields publish only
+// `format: uuid`; the regex stays in validation.
+it('publishes UUID fields without the Zod UUID regex', async () => {
+  const { tools } = buildChatToolSurface('uuid-schema', 'UTC');
+  for (const name of ['sparky_manage_food', 'sparky_food_assistant_state']) {
+    const schema = tools[name].inputSchema as z.ZodType;
+    const published = JSON.stringify(zodSchema(schema).jsonSchema);
+    expect(published, name).toContain('"format":"uuid"');
+    expect(published, name).not.toContain('[0-9a-fA-F]{8}');
+  }
+  const parsed = await zodSchema(
+    tools.sparky_food_assistant_state.inputSchema as z.ZodType
+  ).validate!({ action: 'get_task', task_id: 'not-a-uuid' });
+  expect(parsed.success).toBe(false);
+});
+
+describe('destructive chat tool coverage', () => {
+  it('cards every destructive enum/literal action and delete mode in the published tool schemas', async () => {
+    const tools = buildChatbotTools('destructive-audit', 'UTC', 'full', false);
+    let checked = 0;
+    for (const [name, definition] of Object.entries(tools)) {
+      const schema = await asSchema(definition.inputSchema).jsonSchema;
+      const visit = (node: unknown, field?: string): void => {
+        if (!node || typeof node !== 'object') return;
+        if (Array.isArray(node)) {
+          node.forEach((value) => visit(value, field));
+          return;
+        }
+        const record = node as Record<string, unknown>;
+        const values = Array.isArray(record.enum)
+          ? record.enum
+          : [record.const];
+        for (const value of values) {
+          if (
+            typeof value === 'string' &&
+            ((field === 'action' &&
+              /^(delete|remove|clear|reset|cancel|forget|purge|truncate|drop)/.test(
+                value
+              )) ||
+              (field === 'mode' && /^delete/.test(value)))
+          ) {
+            expect(
+              isDestructiveToolCall(name, { [field!]: value }),
+              `${name}: ${field}=${value}`
+            ).toBe(true);
+            checked++;
+          }
+        }
+        for (const [key, value] of Object.entries(record)) {
+          if (key === 'properties' && value && typeof value === 'object') {
+            for (const [property, child] of Object.entries(value))
+              visit(child, property);
+          } else visit(value, field);
+        }
+      };
+      visit(schema);
+    }
+    expect(checked).toBeGreaterThan(10);
+  });
+
+  it('covers all actions explicitly listed in DESTRUCTIVE_ACTIONS', () => {
+    for (const [toolName, actions] of Object.entries(DESTRUCTIVE_ACTIONS)) {
+      for (const action of actions) {
+        expect(
+          isDestructiveToolCall(toolName, { action }),
+          `Expected ${toolName} action ${action} to be destructive`
+        ).toBe(true);
+      }
+    }
   });
 });

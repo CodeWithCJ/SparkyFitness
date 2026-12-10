@@ -7,13 +7,19 @@ import React, {
   useState,
 } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
-import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
+import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
 import { useTranslation } from 'react-i18next';
+import { dayToPickerDate } from '@workspace/shared';
 import { toLocalDateString } from '../utils/dateUtils';
 import Icon from './Icon';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+  SheetScrollBody,
+} from './ui/sheetChrome';
 import { useMarkedDayComponent } from './calendarMarkedDays';
 import {
   useCalendarPresentation,
@@ -35,6 +41,12 @@ interface CalendarSheetProps {
    * day cell, so existing callers are untouched.
    */
   markedDates?: string[];
+  /**
+   * The first and last selectable days (YYYY-MM-DD); days outside are greyed
+   * out. Optional: without them every day can be picked.
+   */
+  minDate?: string;
+  maxDate?: string;
 }
 
 interface CalendarContentProps extends CalendarSheetProps {
@@ -61,6 +73,8 @@ const CalendarContent = ({
   textMuted,
   accentPrimary,
   markedDates,
+  minDate,
+  maxDate,
 }: CalendarContentProps) => {
   const { appLocale, presentation } = useCalendarPresentation();
   const { t } = useTranslation();
@@ -156,7 +170,7 @@ const CalendarContent = ({
       : t('cycleCalendar.nextMonth', { defaultValue: 'Next month' });
 
   return (
-    <BottomSheetView className="pb-safe-or-5 px-2">
+    <SheetScrollBody className="pb-safe-or-5 px-2">
       <View
         style={{
           flexDirection: 'row',
@@ -247,6 +261,8 @@ const CalendarContent = ({
         onMonthChange={handleMonthChange}
         onYearChange={handleYearChange}
         initialView={pickerView}
+        minDate={minDate ? dayToPickerDate(minDate) : undefined}
+        maxDate={maxDate ? dayToPickerDate(maxDate) : undefined}
         hideHeader
         locale={presentation.locale}
         firstDayOfWeek={presentation.firstDayOfWeek}
@@ -296,13 +312,14 @@ const CalendarContent = ({
           selected_year_label: { color: '#FFFFFF' },
         }}
       />
-    </BottomSheetView>
+    </SheetScrollBody>
   );
 };
 
 const CalendarSheet = React.forwardRef<CalendarSheetRef, CalendarSheetProps>(
-  ({ selectedDate, onSelectDate, markedDates }, ref) => {
+  ({ selectedDate, onSelectDate, markedDates, minDate, maxDate }, ref) => {
     const bottomSheetRef = useRef<BottomSheetModal>(null);
+    const { sheetStyle } = useSheetEdgeInsets();
     const [surfaceBg, textMuted, accentPrimary, textPrimary, textSecondary] =
       useCSSVariable([
         '--color-surface',
@@ -325,6 +342,7 @@ const CalendarSheet = React.forwardRef<CalendarSheetRef, CalendarSheetProps>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
+        style={sheetStyle}
         enableDynamicSizing
         enableContentPanningGesture={Platform.OS !== 'android'}
         backdropComponent={renderBackdrop}
@@ -344,6 +362,8 @@ const CalendarSheet = React.forwardRef<CalendarSheetRef, CalendarSheetProps>(
           textMuted={textMuted}
           accentPrimary={accentPrimary}
           markedDates={markedDates}
+          minDate={minDate}
+          maxDate={maxDate}
         />
       </BottomSheetModal>
     );

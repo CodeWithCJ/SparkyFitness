@@ -77,14 +77,27 @@ enum ContextPayloadMapper {
                 ? payload["workoutServerId"] as? String
                 : previous.workoutServerId,
             distanceUnit: payload["distanceUnit"] as? String ?? previous.distanceUnit,
+            energyUnit: payload["energyUnit"] as? String ?? previous.energyUnit,
             doubleTapEnabled: payload["doubleTapEnabled"] as? Bool ?? previous.doubleTapEnabled,
             rpeEnabled: payload["rpeEnabled"] as? Bool ?? previous.rpeEnabled,
             medications: medications(from: payload),
+            medicationSkip: payload["medicationSkip"] as? Bool,
+            exerciseDoNow: payload["exerciseDoNow"] as? Bool,
+            setScreenMetrics: payload["setScreenMetrics"] as? Bool ?? previous.setScreenMetrics,
+            upNextPage: payload["upNextPage"] as? Bool ?? previous.upNextPage,
+            largerText: payload["largerText"] as? Bool ?? previous.largerText,
+            newWorkout: payload["newWorkout"] as? Bool ?? previous.newWorkout,
+            workoutCountdown: (payload["workoutCountdown"] as? NSNumber)?.intValue ?? previous.workoutCountdown,
+            holdCountdown: payload["holdCountdown"] as? Bool ?? previous.holdCountdown,
+            workoutTopLine: payload["workoutTopLine"] as? String ?? previous.workoutTopLine,
             fast: fastKnown(in: payload) ? fast(from: payload["fast"]) : previous.fast,
             fastSynced: fastKnown(in: payload) ? true : previous.fastSynced,
             steps: steps(from: payload["steps"]),
             stepGoal: (payload["stepGoal"] as? NSNumber)?.intValue ?? previous.stepGoal,
+            sleep: sleep(from: payload["sleep"]),
+            exerciseSummary: exerciseSummary(from: payload["exerciseSummary"]),
             runVoiceCues: payload["runVoiceCues"] as? Bool ?? previous.runVoiceCues,
+            appLanguage: payload["appLanguage"] as? String ?? previous.appLanguage,
             runAutoPause: payload["runAutoPause"] as? Bool ?? previous.runAutoPause,
             runCheckInMinutes: (payload["runCheckInMinutes"] as? NSNumber)?.intValue ?? previous.runCheckInMinutes,
             runPaceBand: WatchPaceBand.normalized(
@@ -96,7 +109,16 @@ enum ContextPayloadMapper {
                 max: (payload["runHeartRateMaxBpm"] as? NSNumber)?.doubleValue
             ) ?? previous.runHeartRateBand,
             runPlans: runPlans(from: payload) ?? previous.runPlans,
-            indoorDistanceScale: indoorDistanceScale(from: payload) ?? previous.indoorDistanceScale
+            indoorDistanceScale: indoorDistanceScale(from: payload) ?? previous.indoorDistanceScale,
+            heartRateZoneFloors: WatchHeartRateZone.normalized(
+                (payload["heartRateZoneFloors"] as? [NSNumber])?.map(\.doubleValue)
+            ) ?? previous.heartRateZoneFloors,
+            // Carried forward like the page layout: the phone leaves it out
+            // while it does not know its feature choices.
+            offFeatures: payload.keys.contains("offFeatures")
+                ? stringArray(payload["offFeatures"])
+                : previous.offFeatures,
+            holdAtZero: payload["holdAtZero"] as? String ?? previous.holdAtZero
         )
     }
 
@@ -112,6 +134,46 @@ enum ContextPayloadMapper {
               let day = dict["day"] as? String,
               let count = (dict["count"] as? NSNumber)?.intValue else { return nil }
         return StepsSnapshot(day: day, count: count)
+    }
+
+    /// Last night's sleep from the phone's `sleep` key. Nil when absent or
+    /// malformed. A field the tracker did not provide is simply missing, since
+    /// the phone's nulls are dropped on the way over.
+    static func sleep(from raw: Any?) -> SleepSnapshot? {
+        guard let dict = raw as? [String: Any],
+              let day = dict["day"] as? String,
+              let total = (dict["totalSeconds"] as? NSNumber)?.doubleValue else { return nil }
+        func number(_ key: String) -> Double? { (dict[key] as? NSNumber)?.doubleValue }
+        return SleepSnapshot(
+            day: day,
+            totalSeconds: total,
+            timeInBedSeconds: number("timeInBedSeconds") ?? 0,
+            sleepScore: number("sleepScore"),
+            deepSeconds: number("deepSeconds"),
+            remSeconds: number("remSeconds"),
+            lightSeconds: number("lightSeconds"),
+            restingHeartRate: number("restingHeartRate"),
+            hrvMs: number("hrvMs"),
+            spo2: number("spo2")
+        )
+    }
+
+    /// Today's exercise from the phone's `exerciseSummary` key. Nil when absent
+    /// or malformed.
+    static func exerciseSummary(from raw: Any?) -> ExerciseSummarySnapshot? {
+        guard let dict = raw as? [String: Any],
+              let day = dict["day"] as? String,
+              let minutes = (dict["minutes"] as? NSNumber)?.doubleValue,
+              let calories = (dict["calories"] as? NSNumber)?.doubleValue else { return nil }
+        func number(_ key: String) -> Double { (dict[key] as? NSNumber)?.doubleValue ?? 0 }
+        return ExerciseSummarySnapshot(
+            day: day,
+            minutes: minutes,
+            minutesGoal: number("minutesGoal"),
+            calories: calories,
+            caloriesGoal: number("caloriesGoal"),
+            sessionCount: Int(number("sessionCount"))
+        )
     }
 
     /// The running fast from the phone's `fast` key. Nil when there is none.
@@ -224,8 +286,111 @@ enum ContextPayloadMapper {
             place: place,
             requestedAt: Date(timeIntervalSince1970: at / 1000),
             plan: (payload["plan"] as? [String: Any]).flatMap { runPlan(from: $0) },
-            settings: runSettings(from: payload)
+            settings: runSettings(from: payload),
+            route: route(from: payload["route"])
         )
+    }
+
+    /// The saved route a start request carries. Points arrive flat, as
+    /// `[lat, lon, lat, lon, …]` in millionths of a degree. Nil when absent or
+    /// unusable (fewer than two points, an odd count); a cue with an unknown
+    /// kind or a point past the end is skipped rather than failing the route.
+    static func route(from raw: Any?) -> WatchRoute? {
+        guard
+            let dict = raw as? [String: Any],
+            let id = dict["id"] as? String, !id.isEmpty,
+            let flat = numberArray(dict["points"]),
+            flat.count >= 4, flat.count % 2 == 0
+        else { return nil }
+        let points = stride(from: 0, to: flat.count, by: 2).map {
+            WatchRoutePoint(lat: flat[$0] / 1_000_000, lon: flat[$0 + 1] / 1_000_000)
+        }
+        let cues: [WatchRouteCue] = (dictionaryArray(dict["cues"]) ?? []).compactMap { row in
+            guard
+                let index = intValue(row["index"]), index >= 0, index < points.count,
+                let kind = (row["kind"] as? String).flatMap(WatchRouteCueKind.init(rawValue:))
+            else { return nil }
+            let text = (row["text"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            return WatchRouteCue(index: index, kind: kind, text: text)
+        }
+        return WatchRoute(id: id, name: dict["name"] as? String ?? "", points: points, cues: cues)
+    }
+
+    /// A route the phone wants kept on the watch (`routeSync`). Nil when the
+    /// route cannot be read or carries no revision stamp.
+    static func routeSync(from payload: [String: Any]) -> WatchRouteSync? {
+        guard
+            let route = route(from: payload["route"]),
+            let updatedAt = doubleValue(payload["updatedAt"])
+        else { return nil }
+        return WatchRouteSync(route: route, updatedAt: updatedAt)
+    }
+
+    /// The wearer's custom complications from a `complicationConfig`, with the
+    /// revision they were sent at. Entries without an id, name or source are
+    /// dropped; anything else missing takes a plain default, so a newer phone
+    /// that adds a field does not break this build.
+    static func complicationConfig(
+        from payload: [String: Any]
+    ) -> (
+        revision: Double,
+        reload: Bool,
+        builtIns: [ComplicationPublisher.BuiltInStyle]?,
+        definitions: [ComplicationPublisher.CustomDefinition]
+    )? {
+        guard
+            let revision = doubleValue(payload["revision"]),
+            let raw = payload["definitions"] as? [[String: Any]]
+        else { return nil }
+        // Set by the phone's Reload button: refresh the picker and faces even
+        // when the list is the one already held.
+        let reload = payload["reload"] as? Bool ?? false
+        // The wearer's colour and icon for the built-in complications. Nil when
+        // the phone did not send the field (an older build), which keeps what
+        // the watch already has; an empty list clears them.
+        let builtIns = (payload["builtIns"] as? [[String: Any]])?.compactMap {
+            entry -> ComplicationPublisher.BuiltInStyle? in
+            guard let key = entry["key"] as? String, !key.isEmpty else { return nil }
+            return ComplicationPublisher.BuiltInStyle(
+                key: key,
+                color: entry["color"] as? String,
+                icon: entry["icon"] as? String
+            )
+        }
+        let definitions = raw.compactMap { entry -> ComplicationPublisher.CustomDefinition? in
+            guard
+                let id = entry["id"] as? String, !id.isEmpty,
+                let name = entry["name"] as? String, !name.isEmpty,
+                let source = entry["source"] as? String, !source.isEmpty
+            else { return nil }
+            // At most two more values; one with no source is dropped.
+            let extras = (entry["extras"] as? [[String: Any]] ?? []).prefix(2).compactMap {
+                item -> ComplicationPublisher.CustomItem? in
+                guard let itemSource = item["source"] as? String, !itemSource.isEmpty else { return nil }
+                return ComplicationPublisher.CustomItem(
+                    source: itemSource,
+                    format: item["format"] as? String ?? "value",
+                    color: item["color"] as? String ?? "neutral",
+                    icon: item["icon"] as? String ?? "gauge.with.dots.needle.33percent"
+                )
+            }
+            return ComplicationPublisher.CustomDefinition(
+                id: id,
+                name: name,
+                source: source,
+                format: entry["format"] as? String ?? "value",
+                gauge: entry["gauge"] as? Bool ?? false,
+                color: entry["color"] as? String ?? "neutral",
+                icon: entry["icon"] as? String ?? "gauge.with.dots.needle.33percent",
+                extras: extras.isEmpty ? nil : Array(extras)
+            )
+        }
+        return (revision, reload, builtIns, definitions)
+    }
+
+    /// The route id a `routeRemove` names.
+    static func routeRemoveId(from payload: [String: Any]) -> String? {
+        (payload["routeId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// The switches a start request carries; nil unless both are there.
@@ -422,7 +587,8 @@ enum ContextPayloadMapper {
                 name: name,
                 detail: entry["detail"] as? String ?? "",
                 time: entry["time"] as? String ?? "",
-                status: status
+                status: status,
+                supplement: entry["supplement"] as? Bool
             )
         }
         return MedicationSnapshot(day: day(from: payload), doses: doses)
@@ -576,6 +742,7 @@ enum ContextPayloadMapper {
                     targetReps: doubleValue(rawSet["targetReps"]),
                     targetWeightKg: doubleValue(rawSet["targetWeightKg"]),
                     restSeconds: intValue(rawSet["restSeconds"]) ?? 0,
+                    restAfterSeconds: intValue(rawSet["restAfterSeconds"]),
                     setType: rawSet["setType"] as? String,
                     targetDurationSec: intValue(rawSet["targetDurationSec"]),
                     previousDurationSec: intValue(rawSet["previousDurationSec"]),
@@ -590,6 +757,11 @@ enum ContextPayloadMapper {
                 name: name,
                 supersetRun: intValue(raw["supersetRun"]),
                 bodyweight: raw["bodyweight"] as? Bool,
+                equipment: raw["equipment"] as? String,
+                plates: plateConfig(from: raw["plates"]),
+                imageKey: raw["imageKey"] as? String,
+                imageCount: intValue(raw["imageCount"]),
+                muscle: raw["muscle"] as? String,
                 sets: sets
             )
         }
@@ -734,11 +906,34 @@ enum ContextPayloadMapper {
         return nil
     }
 
+    /// The bar and plates for a barbell exercise. Nil when absent or damaged,
+    /// which hides the Plates tile rather than showing a wrong breakdown.
+    private static func plateConfig(from raw: Any?) -> WatchPlateConfig? {
+        guard let dict = raw as? [String: Any],
+              let unit = dict["unit"] as? String, unit == "kg" || unit == "lbs",
+              let bar = doubleValue(dict["barWeight"]),
+              let rawPlates = dictionaryArray(dict["plates"])
+        else { return nil }
+        let plates: [WatchPlateConfig.Plate] = rawPlates.compactMap { plate in
+            guard let weight = doubleValue(plate["weight"]), let pairs = intValue(plate["pairs"]) else { return nil }
+            return WatchPlateConfig.Plate(weight: weight, pairs: pairs)
+        }
+        return WatchPlateConfig(unit: unit, barWeight: bar, collarWeight: doubleValue(dict["collarWeight"]) ?? 0, plates: plates)
+    }
+
     private static func doubleValue(_ raw: Any?) -> Double? {
         if let d = raw as? Double { return d }
         if let i = raw as? Int { return Double(i) }
         if let n = raw as? NSNumber { return n.doubleValue }
         return nil
+    }
+
+    /// A JS `number[]`, which arrives as an `NSArray` of `NSNumber`. Nil if any
+    /// element is not a number, so a damaged route is dropped whole.
+    private static func numberArray(_ raw: Any?) -> [Double]? {
+        guard let any = raw as? [Any] else { return nil }
+        let numbers = any.compactMap { doubleValue($0) }
+        return numbers.count == any.count ? numbers : nil
     }
 
     /// Same NSArray bridging as heart-rate samples: JS `string[]` arrives as

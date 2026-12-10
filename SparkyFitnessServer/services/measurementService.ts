@@ -1,9 +1,13 @@
 import { log } from '../config/logging.js';
 import { CustomCategoryExistsError } from '../utils/errors.js';
 import { getClient } from '../db/poolManager.js';
-import measurementRepository from '../models/measurementRepository.js';
+import measurementRepository, {
+  WATER_ENTRY_CLIENT_ID_INDEX,
+} from '../models/measurementRepository.js';
+import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import {
+  dayToUtcRange,
   pickMealTypeForTime,
   userHourMinute,
   clockInZone,
@@ -15,14 +19,18 @@ import {
   isDayString,
   foodVolumeToMl,
 } from '@workspace/shared';
-import { userAge } from '../utils/dateHelpers.js';
 import {
-  getPrimarySleepStageCluster,
   recomputeSleepAggregatesFromStages,
   sumAsleepSeconds,
 } from '../utils/sleepStageAggregates.js';
 import userRepository from '../models/userRepository.js';
 import sleepRepository from '../models/sleepRepository.js';
+import type {
+  SleepEntryInput,
+  SleepEntryUpsertOptions,
+  SleepStageEventInput,
+} from '../models/sleepRepository.js';
+import type { SleepUserProfile } from '../models/userRepository.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
 import waterContainerRepository from '../models/waterContainerRepository.js';
 import foodRepository from '../models/foodRepository.js';
@@ -54,12 +62,18 @@ import {
   resolveHandler,
   customMeasurementHandler,
   createCategoryResolver,
-  HEALTH_TYPE_DISPLAY_NAMES,
+  HEALTH_TYPE_HANDLERS,
+  invalidWorkoutReason,
 } from './healthDataHandlers.js';
+import { HEALTH_TYPE_DISPLAY_NAMES } from '../utils/healthCategoryDisplayNames.js';
+import { isUserOriginatedSource } from '../models/syncedDataRepository.js';
 import type {
   HandleBatchFn,
   PreparedHealthEntry,
 } from './healthDataHandlers.js';
+// Name of the per-day Active Calories summary entry written by the
+// `active_calories` handler (#3620).
+const ACTIVE_CALORIES_EXERCISE_NAME = 'Active Calories';
 /**
  * Resolve the entry date, timestamp, and hour for a health data record using
  * the per-record timezone fallback chain:
@@ -190,16 +204,26 @@ function resolveHealthEntryDate(entry: any, fallbackTimezone: any) {
 }
 // Delete-then-insert idempotency for provider-sourced entries: groups the given
 // entries by source, computes each source's [min,max] resolved-day range, and
-// invokes deleteFn(userId, startDate, endDate, source). Shared by the exercise
-// and nutrition pre-cleanup passes so a re-sync of a date range never duplicates
-// rows; manual/web entries (no matching source) are left untouched.
+// invokes deleteFn(userId, startDate, endDate, source) so a re-sync of a date
+// range never duplicates rows.
+//
+// Only provider sources are range-deleted (#2938). An entry with no source, or
+// with a user-originated one ('manual', 'sparky', 'workout preset', ...), is
+// skipped: those rows are what the person logged, and a source-less payload
+// used to default to 'manual' and wipe their logged workout sessions. Entries
+// the handler will reject (see `isRejected`) are skipped too, so a malformed
+// record cannot delete anything before it fails.
+//
+// `keepDailySummaryName` keeps the per-day summary row of that name (no
+// source_id, zero duration, no preset) out of the delete. Workouts pass Active
+// Calories (#3620): that summary is written by `active_calories`, not a
+// workout, and is often not re-sent in the same request, so deleting it here
+// lost that day's summary for good. Workouts that carry the same name are
+// still deleted.
 async function preCleanEntriesBySourceAndDate(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entries: any[],
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  fallbackTimezone: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
+  entries: Record<string, unknown>[],
+  fallbackTimezone: string,
+  userId: string,
   label: string,
   deleteFn: (
     userId: string,
@@ -207,33 +231,50 @@ async function preCleanEntriesBySourceAndDate(
     endDate: string,
     source: string,
     excludedExerciseName?: string,
-    keepSourceIds?: string[]
-  ) => Promise<unknown>
+    keepSourceIds?: string[],
+    keepDailySummaryName?: string
+  ) => Promise<unknown>,
+  isRejected: (entry: Record<string, unknown>) => boolean = () => false,
+  keepDailySummaryName?: string
 ) {
   if (entries.length === 0) return;
-  const daysBySource: Record<string, Set<string>> = {};
+  // Maps, not plain objects: a source such as 'constructor' or '__proto__'
+  // would otherwise resolve to an inherited property and throw.
+  const daysBySource = new Map<string, Set<string>>();
   // Records this payload will re-insert anyway. They are held back from the
   // delete so the write path updates them in place instead, which preserves the
   // telemetry a summary-only re-send does not carry — the route, laps and
   // heart-rate zones hang off exercise_entry_id with ON DELETE CASCADE, so
   // deleting the parent first destroys them and the re-insert cannot restore
   // what the client never sent (#2300).
-  const keepIdsBySource: Record<string, Set<string>> = {};
+  const keepIdsBySource = new Map<string, Set<string>>();
   for (const entry of entries) {
-    const source = entry.source || 'manual';
+    // Kept as sent: the handler stores this exact value, so the delete must
+    // match it. Only the emptiness check ignores surrounding whitespace.
+    const source = typeof entry.source === 'string' ? entry.source : '';
+    if (!source.trim() || isUserOriginatedSource(source)) continue;
+    // Held back even when the record is rejected or its date is unreadable:
+    // it will not be re-inserted, so a valid sibling's span must not sweep
+    // away the copy already stored.
+    if (typeof entry.source_id === 'string' && entry.source_id.length > 0) {
+      const keep = keepIdsBySource.get(source) ?? new Set<string>();
+      keep.add(entry.source_id);
+      keepIdsBySource.set(source, keep);
+    }
+    // A rejected record never widens the span it would have replaced.
+    if (isRejected(entry)) continue;
     const resolved = resolveHealthEntryDate(entry, fallbackTimezone);
     if (!resolved) continue;
-    (daysBySource[source] ??= new Set()).add(resolved.parsedDate);
-    if (typeof entry.source_id === 'string' && entry.source_id.length > 0) {
-      (keepIdsBySource[source] ??= new Set()).add(entry.source_id);
-    }
+    const days = daysBySource.get(source) ?? new Set<string>();
+    days.add(resolved.parsedDate);
+    daysBySource.set(source, days);
   }
-  for (const source of Object.keys(daysBySource)) {
-    const days = [...daysBySource[source]].sort();
+  for (const [source, daySet] of daysBySource) {
+    const days = [...daySet].sort();
     if (days.length === 0) continue;
     const startDate = days[0];
     const endDate = days[days.length - 1];
-    const keepSourceIds = [...(keepIdsBySource[source] ?? [])];
+    const keepSourceIds = [...(keepIdsBySource.get(source) ?? [])];
     log(
       'info',
       `[processHealthData] Pre-cleanup: Deleting existing ${label} for source '${source}' from ${startDate} to ${endDate}` +
@@ -247,7 +288,8 @@ async function preCleanEntriesBySourceAndDate(
       endDate,
       source,
       undefined,
-      keepSourceIds
+      keepSourceIds,
+      keepDailySummaryName
     );
   }
 }
@@ -269,8 +311,9 @@ async function processHealthData(
   const tzFallbackByType = {};
   // Loaded at most once per batch and shared across every sleep session so we don't
   // re-query the user profile per record. Lazy so non-sleep syncs pay nothing.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let sleepContext: { tz: string; userProfile: any } | undefined;
+  let sleepContext:
+    | { tz: string; userProfile: SleepUserProfile | null | undefined }
+    | undefined;
   const getSleepContext = async () => {
     if (!sleepContext) {
       sleepContext = {
@@ -286,7 +329,9 @@ async function processHealthData(
   // ingest is merge-based via upsertSleepStageEvent ON CONFLICT + aggregate
   // recompute (issue #1180). Nutrition is also excluded: it upserts each entry by
   // (source, source_id) in its handler, so it needs no range-delete and can be
-  // chunked freely by the client.
+  // chunked freely by the client. The day's Active Calories summary row is
+  // kept too: it is not a workout and is often not re-sent with the workouts
+  // (#3620).
   await preCleanEntriesBySourceAndDate(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     healthDataArray.filter(
@@ -295,7 +340,9 @@ async function processHealthData(
     tz,
     userId,
     'exercise entries',
-    exerciseEntryDb.deleteExerciseEntriesByEntrySourceAndDate
+    exerciseEntryDb.deleteExerciseEntriesByEntrySourceAndDate,
+    (entry) => invalidWorkoutReason(entry) !== null,
+    ACTIVE_CALORIES_EXERCISE_NAME
   );
   // Request-scoped dependencies for the handlers: categories are fetched at
   // most once per request (see createCategoryResolver).
@@ -310,6 +357,48 @@ async function processHealthData(
   const pendingBatches = new Map<HandleBatchFn, PreparedHealthEntry[]>();
   for (const dataEntry of healthDataArray) {
     const { value, type, date, timestamp } = dataEntry;
+    const isDeletion =
+      dataEntry.deleted === true || dataEntry.action === 'delete';
+    if (isDeletion) {
+      if (!type) {
+        errors.push({
+          error: 'Missing required field: type in deletion entry',
+          entry: dataEntry,
+        });
+        continue;
+      }
+      if (!dataEntry.source_id) {
+        errors.push({
+          error: 'Missing required field: source_id for health data deletion',
+          entry: dataEntry,
+        });
+        continue;
+      }
+      const handler = resolveHandler(type);
+      if (handler !== HEALTH_TYPE_HANDLERS.water) {
+        skipped.push({
+          reason: `Deletion is currently only supported for water entries (received ${type})`,
+          entry: dataEntry,
+        });
+        continue;
+      }
+      const resolved =
+        date || timestamp ? resolveHealthEntryDate(dataEntry, tz) : null;
+      const group = pendingBatches.get(handler.handleBatch!);
+      const prepared: PreparedHealthEntry = {
+        entry: dataEntry,
+        parsedDate: resolved?.parsedDate ?? '',
+        entryTimestamp: resolved?.entryTimestamp ?? '',
+        entryHour: resolved?.entryHour ?? 0,
+      };
+      if (group) {
+        group.push(prepared);
+      } else {
+        pendingBatches.set(handler.handleBatch!, [prepared]);
+      }
+      continue;
+    }
+
     // Check for required fields. Note: 'value' is not required for complex types like SleepSession, Stress, Workout.
     const complexTypes = [
       'SleepSession',
@@ -592,9 +681,39 @@ async function upsertWaterIntake(
   actingUserId: string,
   entryDate: string,
   changeDrinks: number,
-  containerId: number | null
+  containerId: number | null,
+  // Mobile offline-queue idempotency key; names exactly one "+" press.
+  clientId: string | null = null
 ) {
   try {
+    if (clientId) {
+      if (changeDrinks !== 1) {
+        throw new Error('A client_id is only valid for a single drink.');
+      }
+      // Already logged by an earlier attempt of this same request (for
+      // example one that timed out on the phone but committed here): answer
+      // with the current totals and log nothing.
+      const alreadyLogged =
+        await measurementRepository.findWaterIntakeLogByClientId(
+          authenticatedUserId,
+          clientId
+        );
+      if (alreadyLogged) {
+        // The first attempt may have stopped between writing the drink and
+        // updating the day's total: bring the total in line before answering.
+        await measurementRepository.recomputeWaterAggregateForUser(
+          authenticatedUserId,
+          actingUserId,
+          entryDate,
+          'manual'
+        );
+        return await hydrationTotalsService.resolveWaterTotalsForDate(
+          authenticatedUserId,
+          actingUserId,
+          entryDate
+        );
+      }
+    }
     let amountPerDrink: number;
     let containerName: string | null = null;
     let containerRow: WaterContainerResponse | null = null;
@@ -716,6 +835,9 @@ async function upsertWaterIntake(
             entry_time: entryTime,
             food_entry_meal_id: null,
             meal_plan_template_id: null,
+            // Same key as the water row below, so a duplicate stops at the
+            // food entry instead of creating a second one.
+            client_id: clientId,
             ...snapshot,
           };
 
@@ -767,18 +889,32 @@ async function upsertWaterIntake(
           }
         }
 
-        await measurementRepository.insertWaterIntakeLog(
-          authenticatedUserId,
-          actingUserId,
-          entryDate,
-          drinkWaterMl,
-          containerId || null,
-          containerName,
-          'manual',
-          null,
-          createdFoodEntryId,
-          hydrationFactor
-        );
+        try {
+          await measurementRepository.insertWaterIntakeLog(
+            authenticatedUserId,
+            actingUserId,
+            entryDate,
+            drinkWaterMl,
+            containerId || null,
+            containerName,
+            'manual',
+            null,
+            createdFoodEntryId,
+            hydrationFactor,
+            undefined,
+            clientId
+          );
+        } catch (insertError) {
+          // A copy of this same request committed first. Its drink counts;
+          // this one is the duplicate.
+          if (
+            clientId &&
+            isUniqueViolationOn(insertError, WATER_ENTRY_CLIENT_ID_INDEX)
+          ) {
+            break;
+          }
+          throw insertError;
+        }
       }
 
       await measurementRepository.recomputeWaterAggregateForUser(
@@ -863,29 +999,84 @@ async function logWaterIntakeAmount(
   actingUserId: string,
   entryDate: string,
   waterMl: number,
-  source = 'manual'
+  source = 'manual',
+  // Mobile offline-queue idempotency key for a custom-amount entry (#3734),
+  // same contract as upsertWaterIntake's clientId.
+  clientId: string | null = null
 ) {
   try {
-    // 1. Insert the itemized log entry.
-    const logEntry = await measurementRepository.insertWaterIntakeLog(
+    if (clientId) {
+      const alreadyLogged =
+        await measurementRepository.findWaterIntakeLogByClientId(
+          authenticatedUserId,
+          clientId
+        );
+      if (alreadyLogged) {
+        return await hydrationTotalsService.resolveWaterTotalsForDate(
+          authenticatedUserId,
+          actingUserId,
+          entryDate
+        );
+      }
+    }
+
+    // The itemized log entry and the aggregate it feeds are written in one
+    // transaction, so a replayed clientId can never read totals from a commit
+    // whose aggregate update didn't happen. The aggregate update is a
+    // from-source-of-truth SUM (recomputeWaterAggregate), not an incremental
+    // add, so it stays correct however many times a retried transaction
+    // repeats it.
+    const client = await getClient(authenticatedUserId, actingUserId);
+    try {
+      await client.query('BEGIN');
+      await measurementRepository.insertWaterIntakeLog(
+        authenticatedUserId,
+        actingUserId,
+        entryDate,
+        waterMl,
+        null,
+        null,
+        source,
+        null,
+        null,
+        null,
+        client,
+        clientId
+      );
+      await measurementRepository.recomputeWaterAggregate(
+        client,
+        authenticatedUserId,
+        actingUserId,
+        entryDate,
+        source
+      );
+      await client.query('COMMIT');
+    } catch (txError) {
+      await client.query('ROLLBACK');
+      // A copy of this same request committed first (insert and aggregate
+      // landed together, so there is nothing left to repair).
+      if (
+        clientId &&
+        isUniqueViolationOn(txError, WATER_ENTRY_CLIENT_ID_INDEX)
+      ) {
+        return await hydrationTotalsService.resolveWaterTotalsForDate(
+          authenticatedUserId,
+          actingUserId,
+          entryDate
+        );
+      }
+      throw txError;
+    } finally {
+      client.release();
+    }
+
+    // Return the latest totals through the same owner the GET uses, matching
+    // upsertWaterIntake's response shape.
+    return await hydrationTotalsService.resolveWaterTotalsForDate(
       authenticatedUserId,
       actingUserId,
-      entryDate,
-      waterMl,
-      null,
-      null,
-      source
+      entryDate
     );
-    // 2. Add the amount to the aggregated daily total for this source so the
-    //    dashboard (which SUMs water_intake) reflects the logged water.
-    await measurementRepository.incrementWaterData(
-      authenticatedUserId,
-      actingUserId,
-      waterMl,
-      entryDate,
-      source
-    );
-    return logEntry;
   } catch (error) {
     log(
       'error',
@@ -1311,6 +1502,22 @@ async function getCustomMeasurementEntries(
     throw error;
   }
 }
+/** Projects the requested day in the account timezone, independent of imported bucket dates. */
+async function getCustomMeasurementTimelineEntries(
+  authenticatedUserId: string,
+  targetUserId: string,
+  date: string
+) {
+  const timezone = await loadUserTimezone(targetUserId);
+  const { start, end } = dayToUtcRange(date, timezone);
+  return measurementRepository.getCustomMeasurementTimelineEntries(
+    targetUserId,
+    authenticatedUserId,
+    start,
+    end
+  );
+}
+
 async function getCustomMeasurementEntriesByDate(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   authenticatedUserId: any,
@@ -1441,161 +1648,40 @@ async function getCustomMeasurementsByDateRange(
     throw error;
   }
 }
-async function calculateSleepScore(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  sleepEntryData: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  stageEvents: any,
-  age = null
+/**
+ * Recomputes an entry's bedtime, wake, durations and score from its stored
+ * stages (the primary cluster) and saves them.
+ */
+async function storeSleepAggregatesFromStages(
+  userId: string,
+  entryId: string,
+  actingUserId: string,
+  stages: SleepStageEventInput[]
 ) {
-  const { duration_in_seconds, time_asleep_in_seconds } = sleepEntryData;
-  if (!duration_in_seconds || duration_in_seconds <= 0) return 0;
-  let score = 0;
-  const maxScore = 100;
-  // Define optimal ranges based on age and gender
-  let optimalMinDuration = 7 * 3600; // Default 7 hours
-  let optimalMaxDuration = 9 * 3600; // Default 9 hours
-  let optimalDeepMin = 15; // Default 15%
-  let optimalDeepMax = 25; // Default 25%
-  const optimalRemMin = 20; // Default 20%
-  const optimalRemMax = 25; // Default 25%
-  // Adjust optimal sleep duration based on age
-  if (age !== null) {
-    if (age >= 65) {
-      // Older adults
-      optimalMinDuration = 7 * 3600;
-      optimalMaxDuration = 8 * 3600;
-    } else if (age >= 18 && age <= 64) {
-      // Adults
-      optimalMinDuration = 7 * 3600;
-      optimalMaxDuration = 9 * 3600;
-    } else if (age >= 14 && age <= 17) {
-      // Teenagers
-      optimalMinDuration = 8 * 3600;
-      optimalMaxDuration = 10 * 3600;
-    }
-    // Add more age groups as needed
-  }
-  // Component 1: Total Sleep Duration (TST) - 30% of score
-  const tstWeight = 30;
-  if (
-    duration_in_seconds >= optimalMinDuration &&
-    duration_in_seconds <= optimalMaxDuration
-  ) {
-    score += tstWeight;
-  } else {
-    // Deduct points for being outside optimal range
-    const deviation = Math.min(
-      Math.abs(duration_in_seconds - optimalMinDuration),
-      Math.abs(duration_in_seconds - optimalMaxDuration)
-    );
-    score += Math.max(0, tstWeight - (deviation / 3600) * 5); // 5 points deduction per hour deviation
-  }
-  // Component 2: Sleep Efficiency - 25% of score
-  const sleepEfficiency = (time_asleep_in_seconds / duration_in_seconds) * 100;
-  const optimalEfficiency = 85; // 85%
-  const efficiencyWeight = 25;
-  if (sleepEfficiency >= optimalEfficiency) {
-    score += efficiencyWeight;
-  } else {
-    score += Math.max(
-      0,
-      efficiencyWeight - (optimalEfficiency - sleepEfficiency) * 1
-    ); // 1 point deduction per % below optimal
-  }
-  // Component 3: Sleep Stage Distribution (Deep & REM) - 30% of score (15% each)
-  let deepSleepDuration = 0;
-  let remSleepDuration = 0;
-  let awakeDuration = 0;
-  let numAwakePeriods = 0;
-  if (stageEvents && stageEvents.length > 0) {
-    let inAwakePeriod = false;
-    for (const event of stageEvents) {
-      if (event.stage_type === 'deep') {
-        deepSleepDuration += event.duration_in_seconds;
-      } else if (event.stage_type === 'rem') {
-        remSleepDuration += event.duration_in_seconds;
-      } else if (event.stage_type === 'awake') {
-        awakeDuration += event.duration_in_seconds;
-        if (!inAwakePeriod) {
-          numAwakePeriods++;
-          inAwakePeriod = true;
-        }
-      } else {
-        inAwakePeriod = false;
-      }
-    }
-  }
-  const totalSleepStagesDuration =
-    deepSleepDuration +
-    remSleepDuration +
-    (time_asleep_in_seconds - awakeDuration);
-  if (totalSleepStagesDuration > 0) {
-    const deepSleepPercentage =
-      (deepSleepDuration / totalSleepStagesDuration) * 100;
-    const remSleepPercentage =
-      (remSleepDuration / totalSleepStagesDuration) * 100;
-    // Adjust optimal deep and REM sleep percentages based on age/gender if needed
-    // For simplicity, using general guidelines here. More specific adjustments can be added.
-    if (age !== null) {
-      if (age >= 65) {
-        // Older adults might have less deep sleep
-        optimalDeepMin = 10;
-        optimalDeepMax = 20;
-      }
-    }
-    // Deep Sleep Score (15%)
-    const deepWeight = 15;
-    if (
-      deepSleepPercentage >= optimalDeepMin &&
-      deepSleepPercentage <= optimalDeepMax
-    ) {
-      score += deepWeight;
-    } else {
-      const deviation = Math.min(
-        Math.abs(deepSleepPercentage - optimalDeepMin),
-        Math.abs(deepSleepPercentage - optimalDeepMax)
-      );
-      score += Math.max(0, deepWeight - deviation * 0.5); // 0.5 point deduction per % deviation
-    }
-    // REM Sleep Score (15%)
-    const remWeight = 15;
-    if (
-      remSleepPercentage >= optimalRemMin &&
-      remSleepPercentage <= optimalRemMax
-    ) {
-      score += remWeight;
-    } else {
-      const deviation = Math.min(
-        Math.abs(remSleepPercentage - optimalRemMin),
-        Math.abs(remSleepPercentage - optimalRemMax)
-      );
-      score += Math.max(0, remWeight - deviation * 0.5); // 0.5 point deduction per % deviation
-    }
-  }
-  // Component 4: Disturbances (Awake Time/Periods) - 15% of score
-  const disturbanceWeight = 15;
-  let disturbanceDeduction = 0;
-  // Deduct for total awake time
-  disturbanceDeduction += (awakeDuration / 60) * 0.5; // 0.5 points deduction per minute awake
-  // Deduct for number of awake periods
-  disturbanceDeduction += numAwakePeriods * 2; // 2 points deduction per awake period
-  score += Math.max(0, disturbanceWeight - disturbanceDeduction);
-  // Ensure score is within 0-100 range
-  return Math.round(Math.max(0, Math.min(score, maxScore)));
+  const aggregates = recomputeSleepAggregatesFromStages(stages);
+  await sleepRepository.updateSleepEntryAggregates(
+    userId,
+    entryId,
+    actingUserId,
+    aggregates
+  );
+  return aggregates;
 }
+
 async function processSleepEntry(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  sleepEntryData: any,
+  userId: string,
+  actingUserId: string,
+  sleepEntryData: SleepEntryInput,
   // Batch callers pass an already-loaded profile + timezone to skip a per-session
   // DB round-trip; single-entry callers omit it and load directly below.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  prefetched?: { tz: string; userProfile: any }
-) {
+  // Kept for the handlers that pass their sleep context; the score no longer
+  // needs the profile (age), so nothing here reads it.
+  _prefetched?: {
+    tz: string;
+    userProfile: SleepUserProfile | null | undefined;
+  },
+  options: SleepEntryUpsertOptions = {}
+): Promise<{ id: string } & Record<string, unknown>> {
   log(
     'debug',
     `[processSleepEntry] Received sleepEntryData: ${JSON.stringify(sleepEntryData)}`
@@ -1613,7 +1699,7 @@ async function processSleepEntry(
       duration_in_seconds,
       time_asleep_in_seconds: _time_asleep_in_seconds,
       source,
-      sleep_score: _incomingSleepScore,
+      sleep_score: incomingSleepScore,
       deep_sleep_seconds,
       light_sleep_seconds,
       rem_sleep_seconds,
@@ -1640,29 +1726,21 @@ async function processSleepEntry(
     // Transient time-asleep to seed the first upsert + score; the recompute below
     // overwrites it from the durable merged stages. Excludes awake/in_bed/unknown.
     const timeAsleepInSeconds = sumAsleepSeconds(stage_events);
-    // User profile (age/gender) + timezone, reusing prefetched values when present.
-    const userProfile = prefetched
-      ? prefetched.userProfile
-      : await userRepository.getUserProfile(userId);
-    const tz = prefetched ? prefetched.tz : await loadUserTimezone(userId);
-    const age = userProfile?.date_of_birth
-      ? userAge(userProfile.date_of_birth, tz)
-      : null;
-    const gender = userProfile?.gender || null;
-    const sleepScore = await calculateSleepScore(
-      { duration_in_seconds, time_asleep_in_seconds: timeAsleepInSeconds },
-      stage_events,
-      age,
-      // @ts-expect-error TS(2554): Expected 2-3 arguments, but got 4.
-      gender
-    );
+    // A score a device reported is kept as its own (Garmin, Oura, Polar, ...);
+    // 0 is how several sources say "no score". Sparky's own score is stored
+    // separately by the sleep repository once the night is saved.
+    const deviceScore = Number(incomingSleepScore);
+    const sleepScore =
+      Number.isFinite(deviceScore) && deviceScore > 0 && deviceScore <= 100
+        ? deviceScore
+        : null;
     const entryToUpsert = {
       entry_date: entry_date,
       bedtime: new Date(bedtime),
       wake_time: new Date(wake_time),
       duration_in_seconds: Math.round(Number(duration_in_seconds)) || 0,
       time_asleep_in_seconds: Math.round(Number(timeAsleepInSeconds)) || 0,
-      sleep_score: Number(sleepScore) || 0, // Sleep score is numeric, so decimals are allowed, but usually integer
+      sleep_score: sleepScore,
       source: source,
       deep_sleep_seconds: Math.round(Number(deep_sleep_seconds)) || 0,
       light_sleep_seconds: Math.round(Number(light_sleep_seconds)) || 0,
@@ -1676,19 +1754,22 @@ async function processSleepEntry(
       entryToUpsert
     );
     // Pass actingUserId to upsertSleepEntry
-    const newSleepEntry = await sleepRepository.upsertSleepEntry(
-      userId,
-      actingUserId,
-      entryToUpsert
-    );
+    const { created, ...newSleepEntry } =
+      await sleepRepository.upsertSleepEntry(
+        userId,
+        actingUserId,
+        entryToUpsert,
+        // storeSleepAggregatesFromStages below rescores once, from the totals
+        // the stages settle on.
+        { ...options, rescore: false }
+      );
     if (originalHadStages && stage_events && stage_events.length > 0) {
       // Stages merge by natural key (entry_id, start_time, end_time) inside one
       // repository transaction so partial-window cleanup and reinserts are atomic.
       await sleepRepository.mergeSleepStageEvents(
         userId,
         newSleepEntry.id,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        stage_events.map((stageEvent: any) => ({
+        stage_events.map((stageEvent) => ({
           ...stageEvent,
           duration_in_seconds:
             Math.round(Number(stageEvent.duration_in_seconds)) || 0,
@@ -1712,8 +1793,7 @@ async function processSleepEntry(
       await sleepRepository.mergeSleepStageEvents(
         userId,
         newSleepEntry.id,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        stage_events.map((stageEvent: any) => ({
+        stage_events.map((stageEvent) => ({
           ...stageEvent,
           duration_in_seconds:
             Math.round(Number(stageEvent.duration_in_seconds)) || 0,
@@ -1730,31 +1810,48 @@ async function processSleepEntry(
         `[processSleepEntry] Preserving ${mergedStages.length} existing stage events for entry ${newSleepEntry.id} because the payload had no authoritative stage data.`
       );
     }
-    const primaryStages = getPrimarySleepStageCluster(mergedStages);
-    const recomputed = recomputeSleepAggregatesFromStages(mergedStages);
-    const recomputedSleepScore = await calculateSleepScore(
-      {
-        duration_in_seconds: recomputed.duration_in_seconds,
-        time_asleep_in_seconds: recomputed.time_asleep_in_seconds,
-      },
-      primaryStages,
-      age,
-      // @ts-expect-error TS(2554): Expected 2-3 arguments, but got 4.
-      gender
-    );
-    await sleepRepository.updateSleepEntryAggregates(
+    const aggregates = await storeSleepAggregatesFromStages(
       userId,
       newSleepEntry.id,
       actingUserId,
-      {
-        ...recomputed,
-        sleep_score: Number(recomputedSleepScore) || 0,
-      }
+      mergedStages
     );
+    // A new session whose stages an earlier sync merged into another entry
+    // of this night (a nap stored inside the night before #3240): take them
+    // out of that entry so they are not stored twice.
+    if (created && originalHadStages) {
+      const siblingIds =
+        await sleepRepository.removeSessionStagesFromSiblingEntries(
+          userId,
+          newSleepEntry.id,
+          entry_date,
+          source,
+          bedtime,
+          wake_time
+        );
+      for (const siblingId of siblingIds) {
+        const siblingStages =
+          await sleepRepository.getSleepStageEventsByEntryId(userId, siblingId);
+        if (siblingStages.length > 0) {
+          await storeSleepAggregatesFromStages(
+            userId,
+            siblingId,
+            actingUserId,
+            siblingStages
+          );
+        } else {
+          // Every stage it held was this session's, so it was a copy of the
+          // entry above. Recomputing would leave it with no bedtime, and an
+          // entry without times matches any later write of that night. Delete
+          // it only if it is still empty under a row lock, so a concurrent
+          // sync that added stages after the read above is not cascaded away.
+          await sleepRepository.deleteSleepEntryIfEmpty(userId, siblingId);
+        }
+      }
+    }
     return {
       ...newSleepEntry,
-      ...recomputed,
-      sleep_score: Number(recomputedSleepScore) || 0,
+      ...aggregates,
     };
   } catch (error) {
     log('error', `Error in processSleepEntry for user ${userId}:`, error);
@@ -1784,20 +1881,6 @@ async function updateSleepEntry(
     // Web edit path: derive time asleep the same way as sync (excludes awake/in_bed/
     // unknown) so editing a synced entry never re-inflates it with the in-bed envelope.
     const timeAsleepInSeconds = sumAsleepSeconds(stage_events);
-    // Fetch user profile to get age and gender
-    const userProfile = await userRepository.getUserProfile(userId);
-    const tz = await loadUserTimezone(userId);
-    const age = userProfile?.date_of_birth
-      ? userAge(userProfile.date_of_birth, tz)
-      : null;
-    const gender = userProfile?.gender || null;
-    const sleepScore = await calculateSleepScore(
-      { duration_in_seconds, time_asleep_in_seconds: timeAsleepInSeconds },
-      stage_events,
-      age,
-      // @ts-expect-error TS(2554): Expected 2-3 arguments, but got 4.
-      gender
-    );
     const updatedEntryDetails = {
       ...entryDetails,
       entry_date: entry_date, // Trust the passed entry_date
@@ -1805,7 +1888,6 @@ async function updateSleepEntry(
       wake_time: wake_time ? new Date(wake_time) : undefined,
       duration_in_seconds: duration_in_seconds,
       time_asleep_in_seconds: timeAsleepInSeconds, // Populate time_asleep_in_seconds
-      sleep_score: sleepScore, // Always use the calculated sleepScore
     };
     log(
       'debug',
@@ -1988,7 +2070,6 @@ export { getCustomMeasurementEntriesByDate };
 export { getLatestManualCustomEntriesOnOrBeforeDate };
 export { getCheckInMeasurementsByDateRange };
 export { getCustomMeasurementsByDateRange };
-export { calculateSleepScore };
 export { upsertCustomMeasurementEntry };
 export { deleteCustomMeasurementEntry };
 export { getMostRecentMeasurement };
@@ -2172,11 +2253,11 @@ export default {
   deleteCustomCategory,
   getCustomMeasurementEntries,
   getCustomMeasurementEntriesByDate,
+  getCustomMeasurementTimelineEntries,
   getCustomMeasurementEntriesByDateRange,
   getLatestManualCustomEntriesOnOrBeforeDate,
   getCheckInMeasurementsByDateRange,
   getCustomMeasurementsByDateRange,
-  calculateSleepScore,
   upsertCustomMeasurementEntry,
   deleteCustomMeasurementEntry,
   getMostRecentMeasurement,

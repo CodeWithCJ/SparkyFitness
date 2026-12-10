@@ -3,6 +3,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import WorkoutDetailScreen from '../../src/screens/WorkoutDetailScreen';
 import { usePreferences } from '../../src/hooks/usePreferences';
 import type { ActionSheetItem } from '../../src/components/ActionSheet';
@@ -23,6 +24,12 @@ import type {
 const mockFetchWorkoutHrZones = jest.fn(
   async (_entryId: string): Promise<unknown[]> => []
 );
+jest.mock('../../src/services/api/exerciseApi', () => ({
+  ...jest.requireActual('../../src/services/api/exerciseApi'),
+  updateWorkout: jest.fn(),
+  getWorkout: jest.fn(),
+}));
+
 jest.mock('../../src/services/api/exerciseStatsApi', () => ({
   ...jest.requireActual('../../src/services/api/exerciseStatsApi'),
   fetchWorkoutHrZones: (entryId: string) => mockFetchWorkoutHrZones(entryId),
@@ -719,13 +726,40 @@ describe('WorkoutDetailScreen', () => {
     await act(async () => {
       await i18n.changeLanguage('pl');
     });
-    expect(screen.getByText('Usuń trening')).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'workoutDetail.actions.deleteWorkout'))
+    ).toBeTruthy();
     expect(screen.queryByText('Delete Workout')).toBeNull();
     screen.unmount();
     mockDeletePending = true;
     const pending = renderScreen(buildSession());
-    fireEvent.press(pending.getByLabelText('Edytuj trening'));
-    expect(pending.getByText('Usuwanie…')).toBeTruthy();
+    fireEvent.press(
+      pending.getByLabelText(catalogText('pl', 'screens.editWorkout'))
+    );
+    expect(
+      pending.getByText(catalogText('pl', 'common.deleting'))
+    ).toBeTruthy();
     expect(pending.queryByText('Deleting...')).toBeNull();
+  });
+  it('resumes a partial workout on this phone when the server cannot be reached', async () => {
+    const { updateWorkout } = jest.requireMock(
+      '../../src/services/api/exerciseApi'
+    ) as { updateWorkout: jest.Mock };
+    updateWorkout.mockRejectedValue(new TypeError('Network request failed'));
+    const screen = renderScreen(
+      buildSession({ status: 'partial', revision: 7 })
+    );
+
+    await act(async () => {
+      fireEvent.press(screen.getByText('Resume Workout'));
+    });
+
+    await waitFor(() =>
+      expect(mockNavigation.replace).toHaveBeenCalledWith('ActiveWorkout')
+    );
+    const store = useActiveWorkoutStore.getState();
+    expect(store.sessionId).toBe('session-1');
+    // Presented with the first save once the server is back.
+    expect(store.offlineBaseRevision).toBe(7);
   });
 });

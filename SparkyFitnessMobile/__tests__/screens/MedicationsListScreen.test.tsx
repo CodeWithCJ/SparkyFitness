@@ -162,7 +162,9 @@ describe('MedicationsListScreen', () => {
     const screen = setupScreen([buildMedication()]);
 
     expect(screen.getByText('Lisinopril')).toBeTruthy();
-    expect(screen.getByText('1 tablet · Daily at 8:00 AM')).toBeTruthy();
+    expect(
+      screen.getByText('1 tablet (10 mg) · Daily at 8:00 AM')
+    ).toBeTruthy();
     expect(screen.queryByText(/Inactive/)).toBeNull();
   });
 
@@ -173,6 +175,14 @@ describe('MedicationsListScreen', () => {
     expect(mockNavigation.navigate).toHaveBeenCalledWith('MedicationDetail', {
       medicationId: 'med-1',
     });
+  });
+
+  it('opens the adherence overview from the list', () => {
+    const screen = setupScreen([buildMedication()]);
+
+    expect(screen.getByText('Adherence & log')).toBeTruthy();
+    fireEvent.press(screen.getByText('Adherence & log'));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('MedicationAdherence');
   });
 
   it('collapses inactive medications behind a disclosure row', () => {

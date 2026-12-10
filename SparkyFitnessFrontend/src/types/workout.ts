@@ -3,6 +3,7 @@ import {
   ExerciseEntrySetRequest,
   ExerciseEntrySetResponse,
   ExerciseModality,
+  PresetExerciseMachine,
   PresetSessionResponse,
   WorkoutFormat,
 } from '@workspace/shared';
@@ -28,9 +29,20 @@ export interface WorkoutPresetExercise {
   sets: WorkoutPresetSet[];
   category?: string;
   modality?: ExerciseModality | null; // Populated from backend join
+  /** Library equipment, sent on the preset exercise itself by the presets API. */
+  equipment?: string[];
   superset_group?: number | null;
   /** Within-session per-set ramp, kg. Null = off. */
   ramp_increment?: number | null;
+  /** Failure handling and AMRAP bonus (#3834). Null = off / default. */
+  failures_allowed?: number | null;
+  deload_percent?: number | null;
+  amrap_bonus_reps?: number | null;
+  amrap_bonus_multiplier?: number | null;
+  /** Gym machine this exercise is done on (#3990). Null = none. */
+  machine_id?: string | null;
+  /** The linked machine as the presets API returns it. */
+  machine?: PresetExerciseMachine | null;
   workout_plan_assignment_id?: string | number | null;
 }
 
@@ -106,6 +118,7 @@ export interface ExerciseToLog extends Exercise {
   exercise_name?: string; // Added to match PresetExercise
   distance?: number; // New field
   avg_heart_rate?: number; // New field
+  workout_effort?: number | null; // 1 (easy) to 10 (maximal), the person's own rating
 }
 
 // The combined type for an exercise block

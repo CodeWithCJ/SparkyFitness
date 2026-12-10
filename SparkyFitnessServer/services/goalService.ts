@@ -7,10 +7,12 @@ import exerciseEntryRepository from '../models/exerciseEntry.js';
 import bmrService from './bmrService.js';
 import goalPresetService from './goalPresetService.js';
 import adaptiveTdeeService from './AdaptiveTdeeService.js';
-import { userAge } from '../utils/dateHelpers.js';
+import { loadPreferencesByDay } from './calorieRuleHistoryService.js';
+import type { AdaptiveTdeeResult } from './AdaptiveTdeeService.js';
+import { ageOnDay } from '../utils/dateHelpers.js';
 import { log } from '../config/logging.js';
 import { addDays, format, getDay, isAfter, parseISO } from 'date-fns';
-import { localDateToDay } from '@workspace/shared';
+import { localDateToDay, weeklyGoalPlanInForce } from '@workspace/shared';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import {
   todayInZone,
@@ -21,36 +23,55 @@ import {
   DEFAULT_CUSTOM_CALORIE_SAFETY_FLOOR,
   ACTIVITY_MULTIPLIERS,
   isUsableMeasuredBmr,
+  isAdaptiveActivitySeparated,
+  calorieCyclingPattern,
+  isCalorieCyclingAvailable,
+  cycleDayTarget,
+  calorieCyclingDayType,
+  applyCalorieCyclingMacroDelta,
+  getClinicalCalorieMinimum,
+  getRecommendedCalorieSafetyFloor,
+  hasAnyGPerKgMacro,
+  macroModeOf,
+  MACRO_KEYS,
+  resolveDayMacroTargets,
+  resolveMacroGrams,
+  type CalorieCyclingDay,
+  type CalorieTargetResult,
 } from '@workspace/shared';
 import customNutrientService from './customNutrientService.js';
 import { DEFAULT_GOALS } from '../constants/goals.js';
 import { Goals } from '../types/goals.js';
-// Helper function to calculate grams from percentages
-function calculateGramsFromPercentages(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  calories: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  protein_percentage: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  carbs_percentage: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  fat_percentage: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  dietary_fiber?: any
-) {
-  const fiber = Number(dietary_fiber) || 0;
-  const adjustedCalories = Math.max(0, (Number(calories) || 0) - fiber * 2);
-  const protein_grams = (adjustedCalories * (protein_percentage / 100)) / 4;
-  const carbs_grams = (adjustedCalories * (carbs_percentage / 100)) / 4;
-  const fat_grams = (adjustedCalories * (fat_percentage / 100)) / 9;
-  return { protein_grams, carbs_grams, fat_grams };
+import { getAdaptiveActivityCalories } from './adaptiveActivityService.js';
+import * as genericHealthRepository from '../models/genericHealthRepository.js';
+import {
+  computeExerciseMacroCredit,
+  resolveDeviceProjectionSnapshot,
+  type DeviceProjectionTotal,
+} from './calorieBalanceService.js';
+import { dbContextStorage } from '../db/poolManager.js';
+import { canAccessUserData } from '../utils/permissionUtils.js';
+
+interface GoalActivityAccess {
+  actorUserId?: string;
+  includeCheckin?: boolean;
 }
+
+interface GoalMeasurement {
+  entry_date: string | Date;
+  steps?: string | number | null;
+  weight?: string | number | null;
+  height?: string | number | null;
+  [field: string]: unknown;
+}
+// Helper function to calculate grams from percentages removed — shared resolveDayMacroTargets / resolveMacroGrams is used.
 
 async function getUserGoalsForRange(
   userId: string,
   startDate: string,
   endDate: string,
-  adjust = false
+  adjust = false,
+  activityAccess: GoalActivityAccess = {}
 ) {
   const explicitGoals = await goalRepository.getGoalsInRange(
     userId,
@@ -67,8 +88,12 @@ async function getUserGoalsForRange(
       g,
     ])
   );
-  const activeWeeklyPlan =
-    await weeklyGoalPlanRepository.getActiveWeeklyGoalPlan(userId, startDate);
+  const weeklyPlans =
+    await weeklyGoalPlanRepository.getActiveWeeklyGoalPlansInRange(
+      userId,
+      startDate,
+      endDate
+    );
   const presetCache: Record<string, unknown> = {};
   const getPreset = async (presetId: string) => {
     if (!presetCache[presetId]) {
@@ -95,7 +120,7 @@ async function getUserGoalsForRange(
     'thursday_preset_id',
     'friday_preset_id',
     'saturday_preset_id',
-  ];
+  ] as const;
 
   let currentFallback = (fallback ?? DEFAULT_GOALS) as Record<string, unknown>;
   const result: Record<string, unknown> = {};
@@ -104,7 +129,7 @@ async function getUserGoalsForRange(
 
   let userProfile = null;
   let userPreferences = null;
-  let allMeasurements = [];
+  let allMeasurements: GoalMeasurement[] = [];
 
   if (adjust) {
     [userProfile, userPreferences] = await Promise.all([
@@ -126,22 +151,71 @@ async function getUserGoalsForRange(
       ...(initialMeasurement ? [initialMeasurement] : []),
       ...(rangeMeasurements || []),
     ].sort(
-      (a: any, b: any) =>
+      (a, b) =>
         new Date(b.entry_date).getTime() - new Date(a.entry_date).getTime()
     );
   }
 
+  const preferencesOn = adjust
+    ? await loadPreferencesByDay(userId, userPreferences, startDate, endDate)
+    : () => null;
+
   let waterEstimatedMap: Record<string, number> = {};
-  let adaptiveTdeeMap: Record<string, any> = {};
+  let adaptiveTdeeMap: Record<string, AdaptiveTdeeResult> = {};
+  let activityCaloriesByDate = new Map<string, number>();
+  let deviceTotalsByDate = new Map<string, DeviceProjectionTotal>();
+  const actorUserId =
+    activityAccess.actorUserId ??
+    dbContextStorage.getStore()?.authenticatedUserId ??
+    userId;
+  const includeMacroCheckin =
+    activityAccess.includeCheckin ??
+    (actorUserId === userId
+      ? true
+      : await canAccessUserData(userId, 'checkin_read', actorUserId));
   if (adjust && userPreferences) {
-    const adjustmentMode =
-      userPreferences.calorie_goal_adjustment_mode || 'dynamic';
-    const goalModeCalculationMethod =
-      userPreferences.goal_mode_calculation_method || 'manual';
-    if (
-      adjustmentMode === 'adaptive' ||
-      goalModeCalculationMethod === 'adaptive'
+    let anyAdaptiveDay = false;
+    let anyDeviceProjectionDay = false;
+    let anyExerciseMacroDay = false;
+    for (
+      let day = parseISO(startDate);
+      !isAfter(day, end);
+      day = addDays(day, 1)
     ) {
+      const dayPreferences = preferencesOn(format(day, 'yyyy-MM-dd'));
+      const adjustmentMode = dayPreferences?.calorie_goal_adjustment_mode;
+      anyExerciseMacroDay ||= !!dayPreferences?.adjust_macros_with_exercise;
+      anyAdaptiveDay ||=
+        adjustmentMode === 'adaptive' ||
+        dayPreferences?.goal_mode_calculation_method === 'adaptive';
+      anyDeviceProjectionDay ||=
+        adjustmentMode === 'tdee' || adjustmentMode === 'smart';
+    }
+    if (anyExerciseMacroDay) {
+      activityCaloriesByDate = await getAdaptiveActivityCalories(
+        userId,
+        startDate,
+        endDate,
+        allMeasurements,
+        includeMacroCheckin
+      );
+      if (includeMacroCheckin && anyDeviceProjectionDay) {
+        const totals =
+          await genericHealthRepository.getDeviceTotalCaloriesByDateRange(
+            userId,
+            actorUserId,
+            startDate,
+            endDate
+          );
+        deviceTotalsByDate = new Map(
+          totals.map((row) => [
+            row.entry_date,
+            { totalCalories: row.total_calories, capturedAt: row.captured_at },
+          ])
+        );
+      }
+    }
+    if (anyAdaptiveDay) {
       try {
         adaptiveTdeeMap = await adaptiveTdeeService.calculateAdaptiveTdeeRange(
           userId,
@@ -166,7 +240,7 @@ async function getUserGoalsForRange(
   }
 
   const getMeasurementFieldForDate = (dateStr: string, field: string) => {
-    const found = allMeasurements.find((m: any) => {
+    const found = allMeasurements.find((m) => {
       const mDateStr =
         m.entry_date instanceof Date
           ? localDateToDay(m.entry_date)
@@ -184,9 +258,8 @@ async function getUserGoalsForRange(
   // Same lookup, without carry-forward. Used for measured BMR, which is only valid
   // on the day it was recorded — carrying it forward would keep a stale reading
   // driving the goal long after syncing stopped (issue #2395).
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const getMeasurementFieldOnDate = (dateStr: string, field: string) => {
-    const found = allMeasurements.find((m: any) => {
+    const found = allMeasurements.find((m) => {
       const mDateStr =
         m.entry_date instanceof Date
           ? localDateToDay(m.entry_date)
@@ -204,13 +277,20 @@ async function getUserGoalsForRange(
   while (!isAfter(cursor, end)) {
     const dateStr = format(cursor, 'yyyy-MM-dd');
     let goals = explicitByDate[dateStr] ?? null;
+    // A weekly goal plan already sets this weekday's goal, so calorie cycling
+    // leaves the day alone (#2327).
+    let usedWeeklyPlanPreset = false;
+    // Calorie change from cycling; carbs take it (protein and fat stay fixed).
+    let cyclingDeltaKcal = 0;
 
     if (goals) {
       currentFallback = goals;
-    } else if (activeWeeklyPlan) {
-      const presetId = activeWeeklyPlan[DAY_PRESETS[getDay(cursor)]];
+    } else {
+      const weeklyPlan = weeklyGoalPlanInForce(weeklyPlans, dateStr);
+      const presetId = weeklyPlan?.[DAY_PRESETS[getDay(cursor)]];
       if (presetId) {
         goals = await getPreset(presetId);
+        usedWeeklyPlanPreset = Boolean(goals);
       }
     }
 
@@ -231,17 +311,18 @@ async function getUserGoalsForRange(
     }
 
     if (adjust) {
+      const dayPreferences = preferencesOn(dateStr);
       let goalCalories =
         parseFloat(String(processedGoals.calories ?? '')) || 2000;
       const adjustmentMode =
-        userPreferences?.calorie_goal_adjustment_mode || 'dynamic';
-      const goalMode = userPreferences?.goal_mode || 'maintain';
+        dayPreferences?.calorie_goal_adjustment_mode || 'dynamic';
+      const goalMode = dayPreferences?.goal_mode || 'maintain';
       const goalModeCalculationMethod =
-        userPreferences?.goal_mode_calculation_method || 'manual';
+        dayPreferences?.goal_mode_calculation_method || 'manual';
       const goalModeCustomPercentage =
-        userPreferences?.goal_mode_custom_percentage ?? 0;
-      const activityLevel = userPreferences?.activity_level || 'not_much';
-      const bmrAlgorithm = userPreferences?.bmr_algorithm || 'Mifflin-St Jeor';
+        dayPreferences?.goal_mode_custom_percentage ?? 0;
+      const activityLevel = dayPreferences?.activity_level || 'not_much';
+      const bmrAlgorithm = dayPreferences?.bmr_algorithm || 'Mifflin-St Jeor';
       const gender = (userProfile?.gender || 'male') as 'male' | 'female';
 
       const weightKg =
@@ -256,9 +337,8 @@ async function getUserGoalsForRange(
       const measuredBmr = getMeasurementFieldOnDate(dateStr, 'bmr');
 
       let formulaBmr = 0;
-      if (userProfile && userPreferences) {
-        const tz = userPreferences.timezone || 'UTC';
-        const age = userAge(userProfile.date_of_birth ?? '', tz) ?? 30;
+      if (userProfile && dayPreferences) {
+        const age = ageOnDay(userProfile.date_of_birth, dateStr) ?? 30;
         try {
           formulaBmr = bmrService.calculateBmr(
             bmrAlgorithm,
@@ -279,7 +359,7 @@ async function getUserGoalsForRange(
       // be computed, and on the absolute bounds alone when it could not — a failed
       // or impossible formula must not discard an otherwise good reading.
       const bmr =
-        userPreferences?.use_external_bmr &&
+        dayPreferences?.use_external_bmr &&
         isUsableMeasuredBmr(measuredBmr, formulaBmr || null)
           ? (measuredBmr as number)
           : formulaBmr;
@@ -297,6 +377,7 @@ async function getUserGoalsForRange(
         tdee: number;
         isFallback: boolean;
         daysOfData: number;
+        activityAdjustedTdee?: number;
       } | null = null;
       if (
         adjustmentMode === 'adaptive' ||
@@ -333,8 +414,8 @@ async function getUserGoalsForRange(
           : Math.round(bmr * activityMultiplier);
         const adaptiveGoal = Math.round(adaptiveBaseline + calorieGoalOffset);
         const adaptiveGoalFloor = resolveCalorieSafetyFloor(
-          userPreferences?.calorie_safety_floor_mode,
-          userPreferences?.calorie_safety_floor_value,
+          dayPreferences?.calorie_safety_floor_mode,
+          dayPreferences?.calorie_safety_floor_value,
           DEFAULT_CUSTOM_CALORIE_SAFETY_FLOOR
         );
         goalCalories =
@@ -347,18 +428,33 @@ async function getUserGoalsForRange(
       // Must always run when bmr > 0 — even for 'maintain' — so that
       // calculationMethod='adaptive' replaces the stored goal with the
       // adaptive TDEE baseline (matches CalculationSettings preview).
-      if (bmr > 0) {
-        const tz = userPreferences?.timezone || 'UTC';
+      // A weekly offset on a saved manual baseline does not need a BMR estimate.
+      // Keep the existing prerequisite for adaptive full-day budgeting.
+      const hasWeeklyManualBaseline =
+        goalMode === 'weekly' &&
+        goalModeCalculationMethod === 'manual' &&
+        goalCalories > 0;
+      let targetResult: CalorieTargetResult | null = null;
+      if (bmr > 0 || hasWeeklyManualBaseline) {
         const age = userProfile
-          ? (userAge(userProfile.date_of_birth ?? '', tz) ?? 30)
+          ? (ageOnDay(userProfile.date_of_birth, dateStr) ?? 30)
           : 30;
-        const targetResult = computeCalorieTarget({
+        targetResult = computeCalorieTarget({
           goalMode,
           calculationMethod: goalModeCalculationMethod,
           customPercentage: goalModeCustomPercentage,
+          weeklyChangeKg: dayPreferences?.goal_mode_weekly_change_kg ?? 0,
           bmr,
           activityLevelMultiplier: activityMultiplier,
-          adaptiveTdee: adaptiveTdeeData ? adaptiveTdeeData.tdee : null,
+          adaptiveTdee: adaptiveTdeeData
+            ? isAdaptiveActivitySeparated(
+                adjustmentMode,
+                goalModeCalculationMethod,
+                dayPreferences?.adaptive_activity_separate
+              )
+              ? (adaptiveTdeeData.activityAdjustedTdee ?? adaptiveTdeeData.tdee)
+              : adaptiveTdeeData.tdee
+            : null,
           adaptiveTdeeFallback: adaptiveTdeeData
             ? (adaptiveTdeeData.isFallback ?? true)
             : true,
@@ -374,14 +470,14 @@ async function getUserGoalsForRange(
           currentGoalCalories: goalCalories,
           calculateBmrFn: bmrService.calculateBmr,
           calorieSafetyFloorMode:
-            userPreferences?.calorie_safety_floor_mode || 'standard',
+            dayPreferences?.calorie_safety_floor_mode || 'standard',
           calorieSafetyFloorValue:
-            userPreferences?.calorie_safety_floor_value ||
+            dayPreferences?.calorie_safety_floor_value ||
             DEFAULT_CUSTOM_CALORIE_SAFETY_FLOOR,
           // computeCalorieTarget re-validates this against its own formula estimate
           // before letting it become the RMR safety floor.
           measuredBmr:
-            userPreferences?.use_external_bmr &&
+            dayPreferences?.use_external_bmr &&
             isUsableMeasuredBmr(measuredBmr, formulaBmr || null)
               ? measuredBmr
               : undefined,
@@ -389,28 +485,142 @@ async function getUserGoalsForRange(
         goalCalories = targetResult.finalTarget;
       }
 
+      // Calorie cycling (#2327): spread the weekly budget over the weekdays.
+      const cyclingPattern = dayPreferences
+        ? calorieCyclingPattern(dayPreferences)
+        : null;
+      if (cyclingPattern && dayPreferences) {
+        const floor =
+          targetResult?.effectiveSafetyFloor ??
+          resolveCalorieSafetyFloor(
+            dayPreferences.calorie_safety_floor_mode,
+            dayPreferences.calorie_safety_floor_value,
+            bmr > 0
+              ? getRecommendedCalorieSafetyFloor(bmr, gender)
+              : getClinicalCalorieMinimum(gender)
+          );
+        const baseTarget = Math.round(goalCalories);
+        let cycling: CalorieCyclingDay = {
+          status: 'active',
+          baseTarget,
+          target: baseTarget,
+          delta: 0,
+          dayType: 'even',
+          floor,
+          clampedToFloor: false,
+        };
+        if (usedWeeklyPlanPreset) {
+          cycling = { ...cycling, status: 'paused_weekly_plan' };
+        } else if (!isCalorieCyclingAvailable(dayPreferences)) {
+          cycling = { ...cycling, status: 'paused_earn_back' };
+        } else {
+          const day = cycleDayTarget({
+            baseTarget,
+            offsets: cyclingPattern,
+            weekday: getDay(cursor),
+            floor,
+          });
+          cycling = {
+            ...cycling,
+            target: day.target,
+            delta: day.delta,
+            dayType: calorieCyclingDayType(day.delta),
+            clampedToFloor: day.clampedToFloor,
+          };
+          cyclingDeltaKcal = day.target - goalCalories;
+          goalCalories = day.target;
+        }
+        processedGoals.calorie_cycling = cycling;
+      }
+
       processedGoals.calories = goalCalories;
     }
 
-    if (
-      processedGoals.protein_percentage !== null &&
-      processedGoals.carbs_percentage !== null &&
-      processedGoals.fat_percentage !== null
-    ) {
-      const { protein_grams, carbs_grams, fat_grams } =
-        calculateGramsFromPercentages(
-          processedGoals.calories,
-          processedGoals.protein_percentage,
-          processedGoals.carbs_percentage,
-          processedGoals.fat_percentage,
-          processedGoals.dietary_fiber
-        );
+    const hasPercentageMacro = MACRO_KEYS.some(
+      (m) => macroModeOf(processedGoals, m) === 'percentage'
+    );
+    const hasGPerKgMacro = hasAnyGPerKgMacro(processedGoals);
+    if (hasPercentageMacro || hasGPerKgMacro) {
+      // Grams follow the day's target before cycling; cycling then moves only carbs.
+      let macroCalories = Number(processedGoals.calories) - cyclingDeltaKcal;
+      const dayPreferences = adjust ? preferencesOn(dateStr) : null;
+      if (hasPercentageMacro && dayPreferences?.adjust_macros_with_exercise) {
+        // Use the same budget policy as the diary, including adaptive suppression
+        // and Device Projection. Resting BMR is not exercise earn-back.
+        const credit = computeExerciseMacroCredit({
+          date: dateStr,
+          eatenCalories: 0,
+          adjustedGoalCalories: macroCalories,
+          exercise: {
+            activeCalories: 0,
+            otherCalories: activityCaloriesByDate.get(dateStr) ?? 0,
+            activitySteps: 0,
+          },
+          backgroundStepCalories: 0,
+          userProfile,
+          userPreferences: {
+            ...dayPreferences,
+            include_bmr_in_net_calories: false,
+          },
+          measurements: includeMacroCheckin
+            ? {
+                weight: getMeasurementFieldForDate(dateStr, 'weight'),
+                height: getMeasurementFieldForDate(dateStr, 'height'),
+                body_fat_percentage: getMeasurementFieldForDate(
+                  dateStr,
+                  'body_fat_percentage'
+                ),
+                bmr: getMeasurementFieldOnDate(dateStr, 'bmr'),
+              }
+            : null,
+          ...resolveDeviceProjectionSnapshot({
+            date: dateStr,
+            timezone: userPreferences.timezone || 'UTC',
+            deviceTotal: deviceTotalsByDate.get(dateStr),
+          }),
+        });
+        macroCalories += credit;
+      }
+      const rawDayWeight =
+        adjust &&
+        dayPreferences?.auto_update_macros_with_weigh_in &&
+        includeMacroCheckin
+          ? getMeasurementFieldForDate(dateStr, 'weight')
+          : null;
+      const dayWeightKg =
+        rawDayWeight !== null && rawDayWeight !== undefined
+          ? Number(rawDayWeight)
+          : null;
+      const resolvedMacros = resolveDayMacroTargets({
+        goal: processedGoals,
+        macroCalories,
+        dietaryFiber: Number(processedGoals.dietary_fiber) || 0,
+        autoUpdateWithWeighIn:
+          !!dayPreferences?.auto_update_macros_with_weigh_in,
+        dayWeightKg,
+      });
       processedGoals = {
         ...processedGoals,
-        protein: protein_grams,
-        carbs: carbs_grams,
-        fat: fat_grams,
+        protein: resolvedMacros.protein,
+        carbs: resolvedMacros.carbs,
+        fat: resolvedMacros.fat,
       };
+    }
+    if (
+      cyclingDeltaKcal !== 0 &&
+      Number.isFinite(Number(processedGoals.carbs))
+    ) {
+      const cycledMacros = applyCalorieCyclingMacroDelta(
+        {
+          protein: Number(processedGoals.protein),
+          carbs: Number(processedGoals.carbs),
+          fat: Number(processedGoals.fat),
+        },
+        cyclingDeltaKcal
+      );
+      processedGoals.protein = cycledMacros.protein;
+      processedGoals.carbs = cycledMacros.carbs;
+      processedGoals.fat = cycledMacros.fat;
     }
 
     // Adjust water goal by exercise water loss if preference is enabled
@@ -426,6 +636,16 @@ async function getUserGoalsForRange(
       }
     }
 
+    if (!includeMacroCheckin) {
+      processedGoals = {
+        ...processedGoals,
+        protein_g_per_kg: null,
+        carbs_g_per_kg: null,
+        fat_g_per_kg: null,
+        macro_reference_weight_kg: null,
+      };
+    }
+
     result[dateStr] = processedGoals;
     cursor = addDays(cursor, 1);
   }
@@ -437,7 +657,8 @@ async function getUserGoals(
   targetUserId: string,
   selectedDate: string,
   endDate?: string,
-  adjust = false
+  adjust = false,
+  activityAccess: GoalActivityAccess = {}
 ) {
   try {
     if (!targetUserId) {
@@ -448,13 +669,20 @@ async function getUserGoals(
       return DEFAULT_GOALS;
     }
     if (endDate) {
-      return getUserGoalsForRange(targetUserId, selectedDate, endDate, adjust);
+      return getUserGoalsForRange(
+        targetUserId,
+        selectedDate,
+        endDate,
+        adjust,
+        activityAccess
+      );
     }
     const rangeGoals = await getUserGoalsForRange(
       targetUserId,
       selectedDate,
       selectedDate,
-      adjust
+      adjust,
+      activityAccess
     );
     return rangeGoals[selectedDate] || DEFAULT_GOALS;
   } catch (error) {
@@ -499,6 +727,10 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
       p_protein_percentage,
       p_carbs_percentage,
       p_fat_percentage,
+      p_protein_g_per_kg,
+      p_carbs_g_per_kg,
+      p_fat_g_per_kg,
+      p_macro_reference_weight_kg,
       p_breakfast_percentage,
       p_lunch_percentage,
       p_dinner_percentage,
@@ -511,39 +743,6 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
       `manageGoalTimeline - Received goalData: ${JSON.stringify(goalData)}`
     );
     log('debug', `manageGoalTimeline - p_water_goal_ml: ${p_water_goal_ml}`);
-    // If percentages are provided, calculate grams for storage
-    let protein_to_store = p_protein;
-    let carbs_to_store = p_carbs;
-    let fat_to_store = p_fat;
-    if (
-      typeof p_protein_percentage === 'number' &&
-      !isNaN(p_protein_percentage) &&
-      typeof p_carbs_percentage === 'number' &&
-      !isNaN(p_carbs_percentage) &&
-      typeof p_fat_percentage === 'number' &&
-      !isNaN(p_fat_percentage)
-    ) {
-      const { protein_grams, carbs_grams, fat_grams } =
-        calculateGramsFromPercentages(
-          p_calories,
-          p_protein_percentage,
-          p_carbs_percentage,
-          p_fat_percentage,
-          p_dietary_fiber
-        );
-      protein_to_store = protein_grams;
-      carbs_to_store = carbs_grams;
-      fat_to_store = fat_grams;
-      log(
-        'debug',
-        `manageGoalTimeline - Calculated grams from percentages: Protein ${protein_to_store}, Carbs ${carbs_to_store}, Fat ${fat_to_store}`
-      );
-    } else {
-      log(
-        'debug',
-        `manageGoalTimeline - Using provided grams: Protein ${protein_to_store}, Carbs ${protein_to_store}, Fat ${fat_to_store}. Percentages were not all valid numbers.`
-      );
-    }
     // Helper to convert NaN to 0 for numeric fields, or null if specified
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const cleanNumber = (value: any, allow_null = false) => {
@@ -569,6 +768,170 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
       log('debug', `cleanNumber: Returning cleaned number: ${num}`);
       return num;
     };
+    const cleanedProteinPct = cleanNumber(p_protein_percentage, true);
+    const cleanedCarbsPct = cleanNumber(p_carbs_percentage, true);
+    const cleanedFatPct = cleanNumber(p_fat_percentage, true);
+    const roundGPerKg = (val: number | null) =>
+      val === null ? null : Math.round(val * 1000) / 1000;
+    let cleanedProteinGPerKg =
+      cleanedProteinPct !== null
+        ? null
+        : roundGPerKg(cleanNumber(p_protein_g_per_kg, true));
+    let cleanedCarbsGPerKg =
+      cleanedCarbsPct !== null
+        ? null
+        : roundGPerKg(cleanNumber(p_carbs_g_per_kg, true));
+    let cleanedFatGPerKg =
+      cleanedFatPct !== null
+        ? null
+        : roundGPerKg(cleanNumber(p_fat_g_per_kg, true));
+    for (const rate of [
+      cleanedProteinGPerKg,
+      cleanedCarbsGPerKg,
+      cleanedFatGPerKg,
+    ]) {
+      if (rate !== null && (rate < 0 || rate > 999.999)) {
+        const err = new Error(
+          'g/kg macro rate must be between 0 and 999.999.'
+        ) as Error & { statusCode?: number };
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+    let refWeightKg = cleanNumber(p_macro_reference_weight_kg, true);
+    const actorUserId =
+      dbContextStorage.getStore()?.authenticatedUserId ?? authenticatedUserId;
+    if (
+      actorUserId !== authenticatedUserId &&
+      cleanedProteinGPerKg === null &&
+      cleanedCarbsGPerKg === null &&
+      cleanedFatGPerKg === null &&
+      refWeightKg === null
+    ) {
+      const hasCheckinRead = await canAccessUserData(
+        authenticatedUserId,
+        'checkin_read',
+        actorUserId
+      );
+      if (!hasCheckinRead) {
+        const existingGoals = (await getUserGoalsForRange(
+          authenticatedUserId,
+          p_start_date,
+          p_start_date,
+          false,
+          { includeCheckin: true }
+        )) as Record<string, Record<string, unknown>>;
+        const existingGoal = existingGoals[p_start_date];
+        if (existingGoal) {
+          const sameGrams = (incoming: unknown, existing: unknown) =>
+            Math.round(Number(incoming) || 0) ===
+            Math.round(Number(existing) || 0);
+          if (
+            cleanedProteinPct === null &&
+            existingGoal.protein_g_per_kg !== null &&
+            existingGoal.protein_g_per_kg !== undefined &&
+            sameGrams(p_protein, existingGoal.protein)
+          ) {
+            cleanedProteinGPerKg = Number(existingGoal.protein_g_per_kg);
+          }
+          if (
+            cleanedCarbsPct === null &&
+            existingGoal.carbs_g_per_kg !== null &&
+            existingGoal.carbs_g_per_kg !== undefined &&
+            sameGrams(p_carbs, existingGoal.carbs)
+          ) {
+            cleanedCarbsGPerKg = Number(existingGoal.carbs_g_per_kg);
+          }
+          if (
+            cleanedFatPct === null &&
+            existingGoal.fat_g_per_kg !== null &&
+            existingGoal.fat_g_per_kg !== undefined &&
+            sameGrams(p_fat, existingGoal.fat)
+          ) {
+            cleanedFatGPerKg = Number(existingGoal.fat_g_per_kg);
+          }
+          if (
+            (cleanedProteinGPerKg !== null ||
+              cleanedCarbsGPerKg !== null ||
+              cleanedFatGPerKg !== null) &&
+            existingGoal.macro_reference_weight_kg !== null &&
+            existingGoal.macro_reference_weight_kg !== undefined
+          ) {
+            refWeightKg = Number(existingGoal.macro_reference_weight_kg);
+          }
+        }
+      }
+    }
+    const anyGPerKg =
+      cleanedProteinGPerKg !== null ||
+      cleanedCarbsGPerKg !== null ||
+      cleanedFatGPerKg !== null;
+    if (anyGPerKg && (!refWeightKg || refWeightKg <= 0)) {
+      const latestMeasurement =
+        await measurementRepository.getLatestCheckInMeasurementsOnOrBeforeDate(
+          authenticatedUserId,
+          p_start_date
+        );
+      const latestW = Number(latestMeasurement?.weight);
+      refWeightKg = Number.isFinite(latestW) && latestW > 0 ? latestW : null;
+    }
+    if (!anyGPerKg) {
+      refWeightKg = null;
+    } else if (refWeightKg !== null) {
+      refWeightKg = Math.round(refWeightKg * 1000) / 1000;
+      if (refWeightKg <= 0 || refWeightKg > 999.999) {
+        const err = new Error(
+          'macro_reference_weight_kg must be between 0 and 999.999.'
+        ) as Error & { statusCode?: number };
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+
+    const resolveOneMacro = (
+      macro: 'protein' | 'carbs' | 'fat',
+      grams: unknown,
+      pct: number | null,
+      gPerKg: number | null
+    ) => {
+      if (pct !== null) {
+        return resolveMacroGrams({
+          macro,
+          mode: 'percentage',
+          value: pct,
+          calories: Number(p_calories) || 0,
+          dietaryFiber: Number(p_dietary_fiber) || 0,
+        });
+      }
+      if (gPerKg !== null && refWeightKg !== null && refWeightKg > 0) {
+        return resolveMacroGrams({
+          macro,
+          mode: 'g_per_kg',
+          value: gPerKg,
+          referenceWeightKg: refWeightKg,
+        });
+      }
+      return grams;
+    };
+
+    const protein_to_store = resolveOneMacro(
+      'protein',
+      p_protein,
+      cleanedProteinPct,
+      cleanedProteinGPerKg
+    );
+    const carbs_to_store = resolveOneMacro(
+      'carbs',
+      p_carbs,
+      cleanedCarbsPct,
+      cleanedCarbsGPerKg
+    );
+    const fat_to_store = resolveOneMacro(
+      'fat',
+      p_fat,
+      cleanedFatPct,
+      cleanedFatGPerKg
+    );
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const blankToNull = (value: any) =>
       typeof value === 'string' && value.trim() === '' ? null : value;
@@ -633,9 +996,13 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
         p_target_steps === undefined
           ? undefined
           : cleanNumber(blankToNull(p_target_steps), true),
-      protein_percentage: cleanNumber(p_protein_percentage, true),
-      carbs_percentage: cleanNumber(p_carbs_percentage, true),
-      fat_percentage: cleanNumber(p_fat_percentage, true),
+      protein_percentage: cleanedProteinPct,
+      carbs_percentage: cleanedCarbsPct,
+      fat_percentage: cleanedFatPct,
+      protein_g_per_kg: cleanedProteinGPerKg,
+      carbs_g_per_kg: cleanedCarbsGPerKg,
+      fat_g_per_kg: cleanedFatGPerKg,
+      macro_reference_weight_kg: refWeightKg,
       breakfast_percentage: cleanNumber(p_breakfast_percentage, true),
       lunch_percentage: cleanNumber(p_lunch_percentage, true),
       dinner_percentage: cleanNumber(p_dinner_percentage, true),

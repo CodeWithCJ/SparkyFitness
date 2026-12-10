@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from 'zod';
 
 /**
  * GET /api/reports/training-consistency: how regularly the user trains.
@@ -25,7 +25,7 @@ export const trainingConsistencySchema = z.object({
       weekStart: z.string(),
       /** Distinct days with at least one logged workout. */
       workoutDays: z.number(),
-    }),
+    })
   ),
   /** Distinct days with a logged workout inside `weeks`, ascending. */
   trainingDays: z.array(z.string()),
@@ -47,3 +47,17 @@ export const trainingConsistencySchema = z.object({
 });
 
 export type TrainingConsistency = z.infer<typeof trainingConsistencySchema>;
+
+/** Which workouts the consistency view counts (#3516). */
+export const TRAINING_CONSISTENCY_MODALITIES = [
+  'all',
+  'strength',
+  'cardio',
+] as const;
+export type TrainingConsistencyModality =
+  (typeof TRAINING_CONSISTENCY_MODALITIES)[number];
+
+/** `GET /api/reports/training-consistency` query; `all` keeps the old behaviour. */
+export const trainingConsistencyQuerySchema = z.object({
+  modality: z.enum(TRAINING_CONSISTENCY_MODALITIES).default('all'),
+});

@@ -1,21 +1,21 @@
-import { z } from "zod";
+import { z } from 'zod';
 
-export const bikeStatusSchema = z.enum(["active", "retired"]);
+export const bikeStatusSchema = z.enum(['active', 'retired']);
 export type BikeStatus = z.infer<typeof bikeStatusSchema>;
 
 export const BIKE_COMPONENT_TYPES = [
-  "chain",
-  "cassette",
-  "tires",
-  "brake_pads",
-  "cables",
-  "bar_tape",
-  "custom",
+  'chain',
+  'cassette',
+  'tires',
+  'brake_pads',
+  'cables',
+  'bar_tape',
+  'custom',
 ] as const;
 export const bikeComponentTypeSchema = z.enum(BIKE_COMPONENT_TYPES);
 export type BikeComponentType = z.infer<typeof bikeComponentTypeSchema>;
 
-export const bikeComponentStatusSchema = z.enum(["active", "retired"]);
+export const bikeComponentStatusSchema = z.enum(['active', 'retired']);
 export type BikeComponentStatus = z.infer<typeof bikeComponentStatusSchema>;
 
 /**
@@ -40,7 +40,7 @@ export const COMPONENT_DUE_SOON_PERCENT = 80;
 /** Wear percentage from which a component is due now. */
 export const COMPONENT_DUE_NOW_PERCENT = 100;
 
-export const componentWearStateSchema = z.enum(["ok", "due_soon", "due_now"]);
+export const componentWearStateSchema = z.enum(['ok', 'due_soon', 'due_now']);
 export type ComponentWearState = z.infer<typeof componentWearStateSchema>;
 
 export interface ComponentWearInput {
@@ -71,10 +71,10 @@ export function computeComponentWear(input: ComponentWearInput): {
   const wearPercent = Math.round(rawPercent * 10) / 10;
   const state: ComponentWearState =
     rawPercent >= COMPONENT_DUE_NOW_PERCENT
-      ? "due_now"
+      ? 'due_now'
       : rawPercent >= COMPONENT_DUE_SOON_PERCENT
-        ? "due_soon"
-        : "ok";
+        ? 'due_soon'
+        : 'ok';
   return { wearPercent, state };
 }
 

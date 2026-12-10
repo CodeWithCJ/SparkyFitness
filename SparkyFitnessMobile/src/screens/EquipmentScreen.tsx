@@ -6,20 +6,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import SettingsRow, { SettingsRowGroup } from '../components/SettingsRow';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'Equipment'>;
 
 /**
- * Hub for the gear a person tracks. Shoes and bikes are the kinds today; a new kind
- * is another `SettingsRow` here plus its own screen.
+ * Hub for the gear a person tracks: shoes, bikes, plates & bars and gym
+ * machines; a new kind is another `SettingsRow` here plus its own screen.
  */
 const EquipmentScreen: React.FC<Props> = ({ navigation }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
-  const usesNativeHeader = useNativeIOSHeadersActive();
 
   const header = useScreenHeader({
     title: t('equipmentHub.title', { defaultValue: 'Equipment' }),
@@ -27,10 +25,7 @@ const EquipmentScreen: React.FC<Props> = ({ navigation }) => {
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         contentContainerStyle={{
@@ -56,6 +51,25 @@ const EquipmentScreen: React.FC<Props> = ({ navigation }) => {
             })}
             onPress={() => navigation.navigate('Bikes')}
             testID="equipment-bikes"
+          />
+          <SettingsRow
+            icon="wrench"
+            title={t('machines.title', { defaultValue: 'Machines' })}
+            subtitle={t('equipmentHub.machinesSubtitle', {
+              defaultValue: 'Gym machines and your settings',
+            })}
+            onPress={() => navigation.navigate('Machines')}
+            testID="equipment-machines"
+          />
+          <SettingsRow
+            icon="exercise-weights"
+            title={t('plates.title', { defaultValue: 'Plates & bars' })}
+            subtitle={t('equipmentHub.platesSubtitle', {
+              defaultValue:
+                'The bars and plates you own, for the plate calculator',
+            })}
+            onPress={() => navigation.navigate('PlateInventory')}
+            testID="equipment-plates"
           />
         </SettingsRowGroup>
       </ScrollView>

@@ -1,8 +1,8 @@
-import { z } from "zod";
+import { z } from 'zod';
 import {
   WORKOUT_FEEDBACK_PAIN_NOTE_MAX_LENGTH,
   workoutFeedbackDifficultySchema,
-} from "../database/WorkoutFeedback.zod.ts";
+} from '../database/WorkoutFeedback.zod.ts';
 
 /**
  * `/v2/workout-coaching` — session feedback and the adaptive-suggestions
@@ -18,10 +18,30 @@ export const workoutCoachingSettingsSchema = z
      * progression behaves exactly as it did before feedback existed.
      */
     adaptive_suggestions: z.boolean(),
+    /**
+     * Whether the "try a variation?" suggestion shows during a workout (#3167).
+     * An older app that does not send it leaves it as it is; the answer always
+     * carries it, on by default.
+     */
+    variation_suggestions: z.boolean().optional(),
   })
   .strict();
 export type WorkoutCoachingSettings = z.infer<
   typeof workoutCoachingSettingsSchema
+>;
+
+/**
+ * A change to the settings: only the switches sent are written, so saving one
+ * can never write the other from a stale or missing copy.
+ */
+export const workoutCoachingSettingsUpdateSchema = z
+  .object({
+    adaptive_suggestions: z.boolean().optional(),
+    variation_suggestions: z.boolean().optional(),
+  })
+  .strict();
+export type WorkoutCoachingSettingsUpdate = z.infer<
+  typeof workoutCoachingSettingsUpdateSchema
 >;
 
 // --- Feedback ---
@@ -45,8 +65,8 @@ export const workoutFeedbackInputSchema = z
   })
   .strict()
   .refine((value) => value.pain || value.pain_note == null, {
-    message: "pain_note requires pain",
-    path: ["pain_note"],
+    message: 'pain_note requires pain',
+    path: ['pain_note'],
   });
 export type WorkoutFeedbackInput = z.input<typeof workoutFeedbackInputSchema>;
 
@@ -65,8 +85,8 @@ export const workoutExerciseFeedbackInputSchema = z
   })
   .strict()
   .refine((value) => value.pain || value.pain_note == null, {
-    message: "pain_note requires pain",
-    path: ["pain_note"],
+    message: 'pain_note requires pain',
+    path: ['pain_note'],
   });
 
 /**
@@ -84,7 +104,7 @@ export const updateWorkoutSessionFeedbackRequestSchema = z
     (value) =>
       new Set(value.exercises.map((e) => e.exercise_entry_id)).size ===
       value.exercises.length,
-    { message: "exercise_entry_id must be unique", path: ["exercises"] },
+    { message: 'exercise_entry_id must be unique', path: ['exercises'] }
   );
 export type UpdateWorkoutSessionFeedbackRequest = z.input<
   typeof updateWorkoutSessionFeedbackRequestSchema
@@ -139,9 +159,9 @@ export const workoutCoachingSignalsQuerySchema = z
       .string()
       .transform((value) =>
         value
-          .split(",")
+          .split(',')
           .map((item) => item.trim())
-          .filter(Boolean),
+          .filter(Boolean)
       )
       .pipe(z.array(z.string().uuid()).min(1).max(100)),
     excludePresetEntryId: z.string().uuid().optional(),
@@ -166,7 +186,7 @@ export const exerciseCoachingSignalSchema = z
      * `exercise` — pain was felt in this exercise. `session` — pain was
      * reported for the session without naming exercises.
      */
-    last_pain: z.enum(["exercise", "session"]).nullable(),
+    last_pain: z.enum(['exercise', 'session']).nullable(),
     too_easy_streak: z.number().int().min(0),
     too_hard_streak: z.number().int().min(0),
     pain_streak: z.number().int().min(0),

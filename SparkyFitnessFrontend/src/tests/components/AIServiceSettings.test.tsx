@@ -5,6 +5,10 @@ import { renderWithClient } from '../test-utils';
 import { UserPreferencesChat } from '@/types/settings';
 import { AiServiceSettingsResponse } from '@workspace/shared';
 
+jest.mock('@/components/ai/ChatMcpServerSettings', () => ({
+  ChatMcpServerSettings: () => null,
+}));
+
 // Mock react-i18next
 const translations: Record<string, string> = {
   'settings.aiService.userSettings.title': 'AI Service Settings',
@@ -504,6 +508,26 @@ describe('AIServiceSettings', () => {
         expect.objectContaining({ supports_audio_input: true })
       );
     });
+  });
+
+  it('shows the stored audio-input flag when editing a service', async () => {
+    mockGetAIServices.mockResolvedValue([
+      {
+        ...mockUserServices[0],
+        service_type: 'openai_compatible',
+        supports_audio_input: true,
+      },
+    ]);
+    renderWithClient(<AIServiceSettings />);
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit Service' })
+    );
+
+    const voiceToggle = await screen.findByRole('switch', {
+      name: 'Show this configuration in the Voice list',
+    });
+    expect(voiceToggle).toBeChecked();
   });
 
   it('deletes a user service with confirmation', async () => {

@@ -1,15 +1,20 @@
-import { getStepsBetween } from './stepCounter';
+import { addLog } from './LogService';
+import { getHealthStepsBetween, getStepsBetween } from './stepCounter';
 import { getStride, learnStride } from './strideCalibration';
 import {
   activeShare,
+  computeFormMetrics,
   estimateDistanceMeters,
+  type FormMetrics,
   isStepActivity,
+  MIN_CALIBRATION_METERS,
 } from '../utils/stride';
-import type { RecordingActivity } from '../utils/gpsRecording';
+import type { DiaryActivity } from '../utils/gpsRecording';
+import { createSerialQueue } from '../utils/serialQueue';
 
 /** What a recording needs to turn steps into distance. */
 export interface StepWindow {
-  activity: RecordingActivity;
+  activity: DiaryActivity;
   startedAt: number;
   finishedAt: number;
   /** Time on the clock, with pauses removed. */
@@ -83,7 +88,7 @@ export async function estimateIndoorDistance(
  * took to cover it.
  */
 export async function learnFromIndoorEntry(
-  activity: RecordingActivity,
+  activity: DiaryActivity,
   estimate: IndoorDistanceEstimate | null,
   enteredKm: number | null
 ): Promise<void> {
@@ -93,6 +98,71 @@ export async function learnFromIndoorEntry(
     Math.abs(enteredKm - estimate.distanceKm) <= estimate.distanceKm * 0.01;
   if (unchanged) return;
   await learnStride(activity, estimate.steps, enteredKm * 1000);
+}
+
+/**
+ * Learns from a treadmill run the watch recorded, once the person has entered
+ * what the machine showed. The steps come from Apple Health over the run's
+ * window (the watch writes them there, and the phone can be left on the
+ * treadmill), falling back to the phone's pedometer. A window with too few steps teaches nothing. Asks for
+ * Motion & Fitness only on that fallback, and only when `askForPermission`
+ * (the person has just acted on the run), never from a background filing. `runId` keeps a run to one sample however often it is taught.
+ * Returns whether a stride was learned.
+ */
+/**
+ * Watch-run learning, one at a time, Health read included: two corrections of
+ * the same run in quick succession must teach in the order they were made, or
+ * a slow read for the earlier one would replace the later distance.
+ */
+const watchRunLearning = createSerialQueue();
+
+export function learnFromWatchRun(
+  window: StepWindow,
+  distanceMeters: number,
+  runId?: string,
+  askForPermission = true
+): Promise<boolean> {
+  return watchRunLearning(() =>
+    learnFromWatchRunNow(window, distanceMeters, runId, askForPermission)
+  );
+}
+
+async function learnFromWatchRunNow(
+  window: StepWindow,
+  distanceMeters: number,
+  runId: string | undefined,
+  askForPermission: boolean
+): Promise<boolean> {
+  if (!isStepActivity(window.activity)) return false;
+  const health = await getHealthStepsBetween(
+    window.startedAt,
+    window.finishedAt
+  );
+  const steps =
+    health != null
+      ? Math.round(
+          health *
+            activeShare(
+              window.activeSeconds,
+              (window.finishedAt - window.startedAt) / 1000
+            )
+        )
+      : await activeSteps(window, askForPermission);
+  // Every way this can learn nothing is logged, since the stride otherwise
+  // just stays blank with no hint why.
+  if (steps == null || steps < MIN_STEPS_FOR_ESTIMATE) {
+    addLog(
+      `[Stride] No ${window.activity} stride learned: ${
+        steps == null
+          ? health == null
+            ? 'Apple Health had no steps over the run (not synced from the watch yet, or step access is off) and the phone had none to use'
+            : 'no steps could be counted'
+          : `only ${steps} steps counted`
+      }`
+    );
+    return false;
+  }
+  return learnStride(window.activity, steps, distanceMeters, runId);
 }
 
 /**
@@ -108,4 +178,75 @@ export async function learnFromOutdoorRecording(
   const steps = await activeSteps(window, false);
   if (steps == null || !isStepActivity(window.activity)) return;
   await learnStride(window.activity, steps, distanceMeters);
+}
+
+/**
+ * Cadence and stride length for a finished outdoor recording, or null when the
+ * phone cannot say. Like learning, it never raises a permission prompt. A
+ * paused session gets nothing: the step window has no pause boundaries, so
+ * neither cadence nor stride can be measured over the moving time alone.
+ */
+export async function measureOutdoorForm(
+  window: StepWindow,
+  distanceMeters: number
+): Promise<FormMetrics | null> {
+  if (window.paused === true) return null;
+  const steps = await activeSteps(window, false);
+  if (steps == null) return null;
+  return computeFormMetrics(steps, window.activeSeconds, distanceMeters);
+}
+
+/** Form worked out for a watch run, with the steps it came from. */
+export interface WatchRunForm extends FormMetrics {
+  /** Steps over the moving time, kept so a corrected distance can redo the stride. */
+  steps: number;
+}
+
+/**
+ * Cadence and stride length for a run the watch recorded. The watch's own
+ * step count is used when it sent one (an indoor run files before Apple
+ * Health has those steps). Otherwise Apple Health, then the phone's
+ * pedometer. A window with too few steps, or one whose steps do not fit the
+ * distance (a stride no runner has), is ignored rather than trusted. Never
+ * raises a permission prompt: filing a run in the background must not ask.
+ */
+export async function measureWatchRunForm(
+  window: StepWindow,
+  distanceMeters: number,
+  knownSteps?: number | null
+): Promise<WatchRunForm | null> {
+  if (!isStepActivity(window.activity)) return null;
+  // Already the moving-time count. A pause was taken off on the watch.
+  const reported =
+    knownSteps != null && knownSteps > 0 ? Math.round(knownSteps) : null;
+  const health =
+    reported == null
+      ? await getHealthStepsBetween(window.startedAt, window.finishedAt)
+      : null;
+  const steps =
+    reported != null
+      ? reported
+      : health != null
+        ? Math.round(
+            health *
+              activeShare(
+                window.activeSeconds,
+                (window.finishedAt - window.startedAt) / 1000
+              )
+          )
+        : await activeSteps(window, false);
+  if (steps == null) return null;
+  const metrics = computeFormMetrics(
+    steps,
+    window.activeSeconds,
+    distanceMeters
+  );
+  if (!metrics) return null;
+  if (
+    distanceMeters >= MIN_CALIBRATION_METERS &&
+    metrics.strideLengthCm == null
+  ) {
+    return null;
+  }
+  return { ...metrics, steps };
 }

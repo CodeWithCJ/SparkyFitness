@@ -4,9 +4,25 @@ SparkyFitness allows you to set and track various fitness and nutrition goals, h
 
 ---
 
+## Macro Goals (`g`, `%`, `g/kg`)
+
+In **Daily Goals**, **Edit Goals for Today**, **Goal Presets** (web), and **Goals** (mobile), you can choose the unit for **Protein**, **Carbs**, and **Fat** independently:
+
+- **Grams (`g`)** — fixed daily gram target.
+- **Percentage (`%`)** — percentage of your daily calorie goal (after dietary fiber allocation). When all three macros use `%`, they must total `100%`.
+- **Body weight (`g/kg`)** — grams per kilogram of body weight (for example, `2.0 g/kg` protein at `70 kg` = `140 g/day`).
+
+When any macro is set to `g/kg`, a **Reference Weight** field appears in your preferred weight unit (`kg` or `lbs`), prefilled from your latest weigh-in when no reference weight is saved yet. If a goal already has a saved reference weight, the editor displays that saved weight instead of the latest weigh-in; click or tap **Use latest weigh-in** to replace it. Both your `g/kg` multiplier and reference weight are saved alongside the calculated gram target.
+
+To automatically recalculate `g/kg` macro targets whenever a new weigh-in is logged or synced, enable **Auto-update g/kg macro goals after weigh-ins** in [Calculation Settings → Goal Mode](/features/settings/calculation-settings#body-weight-gkg-macro-goals-and-weigh-ins) (web) or **Settings → Calorie Settings** (mobile).
+
+---
+
 ## Goal Weight
 
-Set your goal weight under **Goals**. It was previously only asked once during onboarding. Enter it in your preferred weight unit (stones and pounds users enter pounds); it is stored in kilograms. **Clear** removes it. The mobile Weight chart uses it for the dashed goal line and the projected goal date.
+Set your goal weight under **Goals**. It was previously only asked once during onboarding. Enter it in your preferred weight unit (stones and pounds users enter pounds); it is stored in kilograms. **Clear** removes it. The mobile Weight chart uses it for the dashed goal line and the projected goal date, and the Diary's **Weight** widget on the web draws it as a dashed line across the trend.
+
+The destination weight and the desired weekly pace are separate settings. Under [Calculation Settings → Goal Mode](/features/settings/calculation-settings#_4-goal-mode-caloric-deficits), select **Weekly weight change** to choose maintenance, loss, or gain in kg or g per week. The weekly pace adjusts the calorie target; it does not change the saved destination weight.
 
 ## Nutrient Goal Direction (Minimum / Maximum / Target)
 
@@ -39,6 +55,14 @@ When editing goals for a custom nutrient that looks like an added-sugar tracker 
 | **AHA Fixed** | American Heart Association | 36g/day (men), 25g/day (women) — a flat guideline, not scaled by calories |
 
 Picking an option fills in the computed gram value; you can still edit it manually afterward.
+
+---
+
+## Goal Presets and Weekly Plans
+
+A **goal preset** is a saved set of goals (calories, macros and the rest), such as "Training day" and "Rest day". A **weekly goal plan** picks a preset for each weekday, from a start date on, so Monday can use one preset and Tuesday another. Create both on the Goals page (web) or Goals (mobile).
+
+Weekly plans use fixed numbers. If you want training days higher and rest days lower while still following your Adaptive TDEE and keeping the weekly total, use [calorie cycling](/features/settings/calculation-settings#calorie-cycling) instead. When both are on, a day a plan sets uses the plan's preset and calorie cycling is paused that day.
 
 ---
 

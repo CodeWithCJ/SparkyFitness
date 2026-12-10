@@ -1,13 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, Platform } from 'react-native';
+import { View } from 'react-native';
 import Toast from 'react-native-toast-message';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CommonActions } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
+import { getFoodPortionUnit, parseNamedFoodPortion } from '@workspace/shared';
+import {
+  saveNamedFoodPortions,
+  isCalculatedFoodPortion,
+  type EditableFoodPortion,
+} from '../../utils/namedFoodPortions';
+import ActionSheet, {
+  type ActionSheetItem,
+  type ActionSheetRef,
+} from '../../components/ActionSheet';
 import FoodForm, { type FoodFormData } from '../../components/FoodForm';
 import FoodImagePicker from '../../components/FoodImagePicker';
-import Button from '../../components/ui/Button';
+import { ScanNutritionLabelButton } from './ScanNutritionLabelButton';
 import { usableFoodImages } from '../../utils/foodImages';
 import {
   pickerImagesDiffer,
@@ -22,7 +31,9 @@ import {
 import { parseOptional } from '../../types/foodInfo';
 import {
   createFoodVariant,
+  fetchFoodVariants,
   deleteFoodVariant,
+  setDefaultFoodVariant,
   updateFoodVariant,
   updateFood,
   updateFoodEntriesSnapshot,
@@ -40,6 +51,7 @@ import type {
 import {
   buildLocalUnitVariants,
   buildCreateFoodVariantPayload,
+  customNutrientsMatch,
   diffSiblingRows,
   formatServingSizeForDisplay,
   groupEquivalentVariants,
@@ -64,10 +76,10 @@ import {
   confirmVariantOverwrite,
   equivalentsDiffer,
   hasFoodFormChanges,
-  invalidateFoodCaches,
   isBlankEquivalent,
   validateFoodForm,
 } from './persistence';
+import { invalidateFoodCaches } from '../../hooks/invalidateFoodCache';
 
 type EditFoodParams = Extract<
   FoodFormScreenProps['route']['params'],
@@ -107,6 +119,7 @@ function buildUpdatedFoodInfo(
   };
 }
 
+/** Food form mode that edits a saved food, its variants, equivalents and custom nutrients. */
 export function EditFoodMode({
   params,
   navigation,
@@ -119,10 +132,71 @@ export function EditFoodMode({
   const { item, initialValues, returnKey, foodId, variantId, customNutrients } =
     params;
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
   const usesNativeHeader = useNativeIOSHeadersActive();
   const queryClient = useQueryClient();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const variantSaveSheetRef = useRef<ActionSheetRef>(null);
+  const variantSaveResolveRef = useRef<
+    ((choice: 'single' | 'all' | 'new' | 'cancel') => void) | null
+  >(null);
+  const [variantSaveUnitLabel, setVariantSaveUnitLabel] = useState('');
+
+  const resolveVariantSaveSheet = useCallback(
+    (choice: 'single' | 'all' | 'new' | 'cancel') => {
+      const resolve = variantSaveResolveRef.current;
+      variantSaveResolveRef.current = null;
+      resolve?.(choice);
+    },
+    []
+  );
+
+  const promptPairedVariantSave = useCallback((unitLabel: string) => {
+    return new Promise<'single' | 'all' | 'new' | 'cancel'>((resolve) => {
+      variantSaveResolveRef.current = resolve;
+      setVariantSaveUnitLabel(unitLabel);
+      variantSaveSheetRef.current?.present();
+    });
+  }, []);
+
+  const variantSaveSheetItems = useMemo<ActionSheetItem[]>(
+    () => [
+      {
+        key: 'single',
+        label: t('foodForm.saveOnlyThisServing', {
+          defaultValue: 'Only "{{unitLabel}}"',
+          unitLabel: variantSaveUnitLabel,
+        }),
+        description: t('foodForm.saveOnlyThisServingDesc', {
+          defaultValue:
+            'Updates only this serving and separates it from the paired ones.',
+        }),
+        onPress: () => resolveVariantSaveSheet('single'),
+      },
+      {
+        key: 'all',
+        label: t('foodForm.saveAllPairedServings', {
+          defaultValue: 'All paired servings',
+        }),
+        description: t('foodForm.saveAllPairedServingsDesc', {
+          defaultValue:
+            'Updates "{{unitLabel}}" and its paired servings together.',
+          unitLabel: variantSaveUnitLabel,
+        }),
+        onPress: () => resolveVariantSaveSheet('all'),
+      },
+      {
+        key: 'new',
+        label: t('foodFormPersistence.saveAsNew', {
+          defaultValue: 'Add as new serving',
+        }),
+        description: t('foodForm.saveAsNewServingDesc', {
+          defaultValue: 'Keeps existing servings unchanged and adds a new one.',
+        }),
+        onPress: () => resolveVariantSaveSheet('new'),
+      },
+    ],
+    [resolveVariantSaveSheet, t, variantSaveUnitLabel]
+  );
   const [pickerImages, setPickerImages] = useState<PickerImage[]>(() =>
     toSavedImages(item?.images)
   );
@@ -171,15 +245,18 @@ export function EditFoodMode({
   // the fallback selection lands without AI provenance. When the server-backed
   // variants resolve, swap in the matching saved variant so the inline AI
   // badge surfaces on first render (not only after switching units and back).
-  useEffect(() => {
-    if (savedUnitVariants.length === 0) return;
-    setPendingUnitSelection((prev) => {
-      if (!prev || prev.kind !== 'existing' || !prev.variant.id) return prev;
-      const match = savedUnitVariants.find((v) => v.id === prev.variant.id);
-      if (!match || match === prev.variant) return prev;
-      return { ...prev, variant: match };
-    });
-  }, [savedUnitVariants]);
+  if (
+    savedUnitVariants.length > 0 &&
+    pendingUnitSelection?.kind === 'existing' &&
+    pendingUnitSelection.variant.id
+  ) {
+    const match = savedUnitVariants.find(
+      (v) => v.id === pendingUnitSelection.variant.id
+    );
+    if (match && match !== pendingUnitSelection.variant) {
+      setPendingUnitSelection({ ...pendingUnitSelection, variant: match });
+    }
+  }
   const [currentVariantId, setCurrentVariantId] = useState(variantId);
   const [variantBaselineValues, setVariantBaselineValues] = useState<
     Partial<FoodFormData>
@@ -194,7 +271,52 @@ export function EditFoodMode({
     Record<string, string | number> | null | undefined
   >(customNutrients);
 
-  const groups = useMemo(() => groupEquivalentVariants(variants), [variants]);
+  const [portionDraft, setPortionDraft] = useState<EditableFoodPortion[]>([]);
+  const [portionSeeded, setPortionSeeded] = useState(false);
+  const [portionBaselineIds, setPortionBaselineIds] = useState<string[]>([]);
+  const attemptedPortionUnits = useRef(new Set<string>());
+  if (variants && !portionSeeded) {
+    setPortionSeeded(true);
+    setPortionBaselineIds(
+      variants
+        .filter((variant) => parseNamedFoodPortion(variant.serving_unit))
+        .map((variant) => variant.id)
+    );
+    setPortionDraft(
+      variants.flatMap((variant) => {
+        const definition = parseNamedFoodPortion(variant.serving_unit);
+        if (!definition) return [];
+        const metricReferences = variants.filter(
+          (reference) =>
+            getFoodPortionUnit(reference.serving_unit) === definition.unit
+        );
+        const reference =
+          metricReferences.find((reference) => reference.id === variantId) ??
+          metricReferences.find((reference) => reference.is_default) ??
+          metricReferences[0];
+        return [
+          {
+            ...definition,
+            id: variant.id,
+            preserveNutrition:
+              !reference || !isCalculatedFoodPortion(reference, variant),
+          },
+        ];
+      })
+    );
+  }
+
+  const groups = useMemo(
+    () =>
+      groupEquivalentVariants(
+        variants?.filter(
+          (variant) =>
+            !parseNamedFoodPortion(variant.serving_unit) ||
+            variant.id === currentVariantId
+        )
+      ),
+    [variants, currentVariantId]
+  );
   const activeGroup = useMemo(
     () =>
       groups.find(
@@ -226,8 +348,28 @@ export function EditFoodMode({
     .join(',')}`;
   const [seededKey, setSeededKey] = useState<string | null>(null);
   if (seededKey !== seedKey) {
+    const variantChanged =
+      seededKey === null || !seededKey.startsWith(`${currentVariantId}|`);
     setSeededKey(seedKey);
-    setEquivalentDraft(otherSiblings);
+    if (
+      variantChanged ||
+      !equivalentsDiffer(equivalentDraft, equivalentBaseline)
+    ) {
+      setEquivalentDraft(otherSiblings);
+    } else {
+      setEquivalentDraft((prev) =>
+        prev.map((eq) => {
+          if (eq.id) return eq;
+          const saved = otherSiblings.find(
+            (s) =>
+              Number(s.serving_size) === Number(eq.serving_size) &&
+              (s.serving_unit ?? '').trim().toLowerCase() ===
+                (eq.serving_unit ?? '').trim().toLowerCase()
+          );
+          return saved ? { ...eq, id: saved.id } : eq;
+        })
+      );
+    }
     setEquivalentBaseline(otherSiblings);
   }
 
@@ -271,6 +413,11 @@ export function EditFoodMode({
         return selection;
       }
       setPendingUnitSelection(selection);
+      // The draft carries the custom nutrients of the variant it was built
+      // from, scaled to its serving. Take them even when empty: a conversion
+      // can start from a variant with none, and keeping the previous values
+      // would save them next to nutrients scaled from another variant.
+      setCurrentCustomNutrients(selection.variant.custom_nutrients ?? {});
       return selection;
     },
     [
@@ -321,6 +468,20 @@ export function EditFoodMode({
       return;
     }
 
+    const metricUnit = getFoodPortionUnit(data.servingUnit);
+    if (
+      portionDraft.some((portion) => !portion.id && portion.unit !== metricUnit)
+    ) {
+      Toast.show({
+        type: 'error',
+        text1: t('foodForm.portions.metricReferenceRequired', {
+          defaultValue:
+            'Select a gram or milliliter serving that matches your new portions.',
+        }),
+      });
+      return;
+    }
+
     const draftSelection =
       pendingUnitSelection?.kind === 'draft' ? pendingUnitSelection : null;
     if (!draftSelection && !variants) {
@@ -338,6 +499,7 @@ export function EditFoodMode({
     setIsSubmitting(true);
     try {
       let nextVariantId = currentVariantId;
+      let returnedFormData = data;
       let nextVariantBaselineValues = variantBaselineValues;
       let nextCustomNutrients = currentCustomNutrients;
 
@@ -359,12 +521,95 @@ export function EditFoodMode({
         Object.keys(foodPayload).length > 0 || imagesChanged;
 
       let equivalentChangedCount = 0;
+      let skipPortionScaling = false;
+
+      const persistPortions = async () => {
+        const snapshot = variants?.find(
+          (variant) => variant.id === currentVariantId
+        );
+        const canScale = !!metricUnit;
+        // Editing a named row changes that row; metric reference edits recalculate
+        // all named sizes from the latest values without touching diary snapshots.
+        // When "Only this serving" is chosen, keep newly added portions (!id)
+        // while leaving existing calculated portions untouched.
+        const scalablePortions = portionDraft.filter(
+          (portion) =>
+            !portion.preserveNutrition &&
+            portion.unit === metricUnit &&
+            (!skipPortionScaling || !portion.id)
+        );
+        // Only rows shown in the original draft can be explicitly removed.
+        // Refetches must not turn unseen additions into deletions or lose intent.
+        const removedIds = portionBaselineIds.filter(
+          (id) => !portionDraft.some((portion) => portion.id === id)
+        );
+        if (
+          portionDraft.length === 0 &&
+          removedIds.length === 0 &&
+          attemptedPortionUnits.current.size === 0
+        )
+          return;
+        if (!canScale && removedIds.length === 0) return;
+        const source = {
+          ...snapshot,
+          ...buildVariantFromFormData(data, pendingUnitSelection),
+          custom_nutrients:
+            currentCustomNutrients ?? snapshot?.custom_nutrients,
+        };
+        if (canScale) {
+          for (const portion of scalablePortions)
+            attemptedPortionUnits.current.add(
+              `${portion.name} (${portion.amount} ${portion.unit})`
+            );
+        }
+        // Include rows created by an earlier partially failed attempt when the
+        // user removed them before retrying this same save.
+        if (attemptedPortionUnits.current.size > 0) {
+          const currentRows = await fetchFoodVariants(foodId);
+          removedIds.push(
+            ...currentRows
+              .filter(
+                (variant) =>
+                  attemptedPortionUnits.current.has(variant.serving_unit) &&
+                  !portionDraft.some(
+                    (portion) =>
+                      variant.serving_unit ===
+                      `${portion.name} (${portion.amount} ${portion.unit})`
+                  )
+              )
+              .map((variant) => variant.id)
+          );
+        }
+        const confirmed = await saveNamedFoodPortions(
+          foodId,
+          source,
+          canScale ? scalablePortions : [],
+          removedIds
+        );
+        queryClient.setQueryData(['foodVariants', foodId], confirmed);
+        if (!confirmed.some((variant) => variant.id === nextVariantId)) {
+          const fallback =
+            confirmed.find((variant) => variant.is_default) ?? confirmed[0];
+          if (fallback) {
+            nextVariantId = fallback.id;
+            returnedFormData = {
+              ...data,
+              ...buildFormValuesFromVariant(fallback),
+            };
+          }
+        }
+        invalidateFoodCaches(queryClient, foodId);
+      };
 
       if (draftSelection) {
         const createdVariant = await createVariant(
           buildCreateFoodVariantPayload(
             foodId,
-            buildVariantFromFormData(data, draftSelection)
+            buildVariantFromFormData(
+              data,
+              draftSelection,
+              currentCustomNutrients
+            )
           )
         );
         nextVariantId = createdVariant.id;
@@ -419,11 +664,21 @@ export function EditFoodMode({
 
         // If the active variant's nutrition changed, ask whether to overwrite
         // the existing variant or save as a new one.
-        const nutritionChanged = hasFoodFormChanges(
-          variantBaselineValues,
-          data,
-          FOOD_VARIANT_FIELDS
-        );
+        // Custom nutrients sit outside the form fields; a change to them alone
+        // still asks before overwriting the saved variant.
+        const activeStoredCustom = variants?.find(
+          (v) => v.id === currentVariantId
+        )?.custom_nutrients;
+        const nutritionChanged =
+          hasFoodFormChanges(
+            variantBaselineValues,
+            data,
+            FOOD_VARIANT_FIELDS
+          ) ||
+          (currentCustomNutrients != null &&
+            !customNutrientsMatch(currentCustomNutrients, activeStoredCustom));
+        let effectiveCurrentRows = currentRows;
+        let effectiveDesired = desired;
         if (nutritionChanged && currentVariantId) {
           const activeVariant = variants?.find(
             (v) => v.id === currentVariantId
@@ -431,10 +686,20 @@ export function EditFoodMode({
           const unitLabel = activeVariant
             ? `${formatServingSizeForDisplay(activeVariant.serving_size)} ${localizeFoodUnit(activeVariant.serving_unit, t)}`
             : data.servingUnit;
-          const choice = await confirmVariantOverwrite(unitLabel);
+          const choice =
+            cleanEquivalents.length > 0
+              ? await promptPairedVariantSave(unitLabel)
+              : await confirmVariantOverwrite(unitLabel);
           if (choice === 'cancel') {
             setIsSubmitting(false);
             return;
+          }
+          if (choice === 'single') {
+            skipPortionScaling = true;
+            effectiveCurrentRows = (variants ?? []).filter(
+              (v) => v.id === currentVariantId
+            );
+            effectiveDesired = [activeRow];
           }
           if (choice === 'new') {
             const pendingSelection =
@@ -444,7 +709,11 @@ export function EditFoodMode({
             const createdVariant = await createVariant(
               buildCreateFoodVariantPayload(
                 foodId,
-                buildVariantFromFormData(data, pendingSelection)
+                buildVariantFromFormData(
+                  data,
+                  pendingSelection,
+                  currentCustomNutrients
+                )
               )
             );
             nextVariantId = createdVariant.id;
@@ -461,7 +730,47 @@ export function EditFoodMode({
             if (hasFoodMetadataChange) {
               await updateFood(foodId, foodPayload, imageArgs);
             }
+            // Create drafted equivalent units only for rows the user added or
+            // edited; unchanged baseline rows must not be cloned onto the new
+            // variant even if another equivalent row was changed or removed.
+            const newSiblings = equivalentDraft.filter((eq) => {
+              if (isBlankEquivalent(eq)) return false;
+              const match = eq.id
+                ? equivalentBaseline.find((base) => base.id === eq.id)
+                : undefined;
+              if (!match) return true;
+              return (
+                Number(match.serving_size) !== Number(eq.serving_size) ||
+                (match.serving_unit ?? '') !== (eq.serving_unit ?? '')
+              );
+            });
+            if (newSiblings.length > 0) {
+              const groupNutrition = buildGroupNutrition(
+                data,
+                variants?.find((v) => v.id === currentVariantId)
+              );
+              await Promise.all(
+                newSiblings.map((eq) =>
+                  createFoodVariant({
+                    food_id: foodId,
+                    serving_size: eq.serving_size,
+                    serving_unit: eq.serving_unit,
+                    ...groupNutrition,
+                  } as CreateFoodVariantPayload)
+                )
+              ).catch(() => {
+                // The new variant is already saved, so a failed unit must not
+                // reach the outer catch: a retry would create a second one.
+                Toast.show({
+                  type: 'error',
+                  text1: t('foodForm.equivalentUnitsFailed', {
+                    defaultValue: 'Some equivalent units could not be saved',
+                  }),
+                });
+              });
+            }
             invalidateFoodCaches(queryClient, foodId);
+            await persistPortions();
             // Skip the diff/overwrite path — new variant is already saved.
             setEquivalentBaseline(equivalentDraft);
             Toast.show({
@@ -504,7 +813,11 @@ export function EditFoodMode({
             isSavingRef.current = true;
             navigation.dispatch({
               ...CommonActions.setParams({
-                updatedItem: buildUpdatedFoodInfo(item, data, nextVariantId),
+                updatedItem: buildUpdatedFoodInfo(
+                  item,
+                  returnedFormData,
+                  nextVariantId
+                ),
                 updatedSelectedVariantId: nextVariantId,
               }),
               source: returnKey,
@@ -512,14 +825,28 @@ export function EditFoodMode({
             navigation.goBack();
             return;
           }
-          // choice === 'overwrite': fall through to normal diff/update path
+          // choice === 'overwrite' / 'all' / 'single': fall through to diff/update path
         }
 
-        const diff = diffSiblingRows(currentRows, desired);
+        const diff = diffSiblingRows(effectiveCurrentRows, effectiveDesired);
         equivalentChangedCount =
           diff.creates.length +
           diff.updates.filter((u) => u.id !== currentVariantId).length +
           diff.deletes.length;
+
+        const deletingDefault = diff.deletes.some(
+          (delId) => variants?.find((v) => v.id === delId)?.is_default
+        );
+        if (deletingDefault) {
+          const deleteSet = new Set(diff.deletes);
+          const fallback =
+            (currentVariantId && !deleteSet.has(currentVariantId)
+              ? variants?.find((v) => v.id === currentVariantId)
+              : undefined) ?? variants?.find((v) => !deleteSet.has(v.id));
+          if (fallback) {
+            await setDefaultFoodVariant(foodId, fallback.id);
+          }
+        }
 
         const writes: Promise<unknown>[] = [];
 
@@ -546,7 +873,10 @@ export function EditFoodMode({
         }
       }
 
-      setEquivalentBaseline(equivalentDraft);
+      await persistPortions();
+      if (!skipPortionScaling) {
+        setEquivalentBaseline(equivalentDraft);
+      }
 
       Toast.show({
         type: 'success',
@@ -603,7 +933,11 @@ export function EditFoodMode({
       isSavingRef.current = true;
       navigation.dispatch({
         ...CommonActions.setParams({
-          updatedItem: buildUpdatedFoodInfo(item, data, nextVariantId),
+          updatedItem: buildUpdatedFoodInfo(
+            item,
+            returnedFormData,
+            nextVariantId
+          ),
           updatedSelectedVariantId: nextVariantId,
         }),
         source: returnKey,
@@ -625,6 +959,7 @@ export function EditFoodMode({
   const submitRequestRef = useRef<(() => void) | null>(null);
 
   const header = useScreenHeader({
+    topInset: 'android-only',
     title: t('foodForm.editTitle', { defaultValue: 'Edit Food' }),
     left: {
       kind: 'dismiss',
@@ -645,10 +980,7 @@ export function EditFoodMode({
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={Platform.OS === 'android' ? { paddingTop: insets.top } : undefined}
-    >
+    <View className="flex-1 bg-background">
       {header}
 
       <FoodForm
@@ -665,21 +997,11 @@ export function EditFoodMode({
         hideSubmitButton={usesNativeHeader}
         headerChildren={
           <View className="mb-4">
-            <Button
-              variant="secondary"
+            <ScanNutritionLabelButton
+              navigation={navigation}
+              returnKey={routeKey}
               disabled={isSubmitting}
-              className="mb-4"
-              onPress={() =>
-                navigation.navigate('FoodScan', {
-                  mode: 'capture-label',
-                  returnKey: routeKey,
-                })
-              }
-            >
-              {t('foodForm.scanNutritionLabel', {
-                defaultValue: 'Scan nutrition label',
-              })}
-            </Button>
+            />
             <FoodImagePicker
               items={pickerImages}
               onItemsChange={setPickerImages}
@@ -701,8 +1023,19 @@ export function EditFoodMode({
           onChange: setEquivalentDraft,
           disabled: isDraftSelection,
         }}
+        portions={{ items: portionDraft, onChange: setPortionDraft }}
         customNutrients={currentCustomNutrients}
         onCustomNutrientsChange={setCurrentCustomNutrients}
+      />
+
+      <ActionSheet
+        ref={variantSaveSheetRef}
+        title={t('foodFormPersistence.saveNutritionTitle', {
+          defaultValue: 'Save nutrition',
+        })}
+        items={variantSaveSheetItems}
+        showCancel
+        onDismiss={() => resolveVariantSaveSheet('cancel')}
       />
     </View>
   );

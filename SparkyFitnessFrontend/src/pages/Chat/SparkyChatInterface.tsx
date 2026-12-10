@@ -1,3 +1,7 @@
+import {
+  chatApprovalResponsesReady,
+  savedChatMessageMetadata,
+} from '@workspace/shared';
 import { formatDateToYYYYMMDD } from '@/lib/utils';
 import { useActiveAIService } from '@/hooks/AI/useAIServiceSettings';
 import { useAuth } from '@/hooks/useAuth';
@@ -17,10 +21,19 @@ import { Thread } from '@/components/thread';
 import { useToast } from '@/hooks/use-toast';
 import { useChatToolCategories } from '@/contexts/ChatToolCategoriesContext';
 import { useEffect } from 'react';
+import { useChatbotVisibility } from '@/contexts/ChatbotVisibilityContext';
+import {
+  useCoachesAvailable,
+  useMarkCoachThreadRead,
+} from '@/hooks/Coaches/useCoaches';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
+import { useQueryClient } from '@tanstack/react-query';
+import { FoodAssistantState } from '@/components/ai/FoodAssistantState';
 
 import { MessagePart, ImagePart } from '@/types/Chatbot_types';
 import { type UIMessage } from 'ai';
 import { resizeImageBase64 } from '@/utils/imageResize';
+import { getChatConversationId } from '@/utils/chatConversationId';
 
 import { useTranslation } from 'react-i18next';
 interface SparkyChatInnerProps {
@@ -28,23 +41,34 @@ interface SparkyChatInnerProps {
     id: string;
     chat_tool_profile?: 'full' | 'core' | null;
   } | null;
+  onClearChat?: () => void;
+  /** The coach whose thread this is; null is the main Sparky chat. */
+  coachId: string | null;
+  /** No AI provider: coach messages can be read but not answered. */
+  readOnly: boolean;
   history: Array<{
     id: string;
     content: string;
     isUser: boolean;
     parts?: MessagePart[];
+    metadata?: unknown;
   }>;
 }
 
 const SparkyChatInner = ({
   activeAIServiceSetting,
   history,
+  onClearChat,
+  coachId,
+  readOnly,
 }: SparkyChatInnerProps) => {
   const { t } = useTranslation();
   const invalidateDiary = useDiaryInvalidation();
   const invalidateChat = useChatInvalidation();
+  const queryClient = useQueryClient();
   const userDate = formatDateToYYYYMMDD(new Date());
   const { toast } = useToast();
+  const { activeUserId } = useActiveUser();
 
   // Runtime tool-category selection, scoped to the active service and prefilled
   // from its full/core profile. getSelected() is stable and reads the latest
@@ -90,6 +114,7 @@ const SparkyChatInner = ({
       role: msg.isUser ? ('user' as const) : ('assistant' as const),
       content: msg.content,
       parts,
+      metadata: savedChatMessageMetadata(msg.metadata, msg.id),
       attachments,
     };
   }) as unknown as NonNullable<
@@ -97,11 +122,16 @@ const SparkyChatInner = ({
   >['messages'];
 
   const runtime = useChatRuntime({
+    joinStrategy: 'none',
+    sendAutomaticallyWhen: chatApprovalResponsesReady,
     transport: new AssistantChatTransport({
       api: '/api/chat/stream',
       body: {
+        approvals: true,
         service_config_id: activeAIServiceSetting?.id,
         user_date: userDate,
+        // A coach's thread talks to that coach; the server limits its tools.
+        coachId: coachId ?? undefined,
       },
       prepareSendMessagesRequest: async (options: {
         id: string;
@@ -141,7 +171,15 @@ const SparkyChatInner = ({
             // Latest runtime tool-category selection (stable getter so the
             // closure never sends a stale set). Empty => server falls back to
             // the service's profile default.
-            toolCategories: hasCustomSelection ? getSelected() : undefined,
+            toolCategories:
+              hasCustomSelection && !coachId ? getSelected() : undefined,
+            // Stable per-conversation ID. The server pins providers that need
+            // session affinity (OpenCode Go) to it.
+            conversationId: await getChatConversationId(
+              coachId
+                ? `${activeUserId ?? ''}:${coachId}`
+                : (activeUserId ?? '')
+            ),
             messages: processedMessages,
           },
         };
@@ -152,6 +190,7 @@ const SparkyChatInner = ({
       // Invalidate queries to refresh diary nutrition and check-ins in real-time
       invalidateDiary();
       invalidateChat();
+      void queryClient.invalidateQueries({ queryKey: ['foodAssistant'] });
     },
     onError: (error) => {
       toast({
@@ -169,23 +208,52 @@ const SparkyChatInner = ({
 
   return (
     <div className="flex flex-col h-full bg-background">
+      <FoodAssistantState
+        onResume={(taskId) =>
+          runtime.thread.append({
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: `Continue my saved food task ${taskId}. Read its latest checkpoint before proceeding.`,
+              },
+            ],
+          })
+        }
+      />
       <div className="flex-1 overflow-hidden py-4">
-        <Thread runtime={runtime} />
+        <Thread
+          runtime={runtime}
+          onClearChat={onClearChat}
+          readOnly={readOnly}
+        />
       </div>
     </div>
   );
 };
 
-const SparkyChatInterface = () => {
+const SparkyChatInterface = ({ onClearChat }: { onClearChat?: () => void }) => {
   const { user } = useAuth();
+  const { activeUserId } = useActiveUser();
+  const { activeCoachId } = useChatbotVisibility();
+  const coachesAvailable = useCoachesAvailable();
+  const coachId = coachesAvailable ? activeCoachId : null;
+  const markRead = useMarkCoachThreadRead();
+  const markThreadRead = markRead.mutate;
   const { data: activeAIServiceSetting, isLoading: isActiveServiceLoading } =
     useActiveAIService(!!user);
   const { data: preferences, isLoading: isPrefsLoading } =
     useChatPreferencesQuery();
   const { data: history, isLoading: isHistoryLoading } = useChatHistoryQuery(
     preferences?.auto_clear_history || 'never',
-    !!user
+    !!user,
+    coachId
   );
+
+  // Opening a coach's thread reads its messages.
+  useEffect(() => {
+    if (coachId) markThreadRead(coachId);
+  }, [coachId, markThreadRead]);
 
   if (isActiveServiceLoading || isPrefsLoading || isHistoryLoading) {
     return (
@@ -197,8 +265,12 @@ const SparkyChatInterface = () => {
 
   return (
     <SparkyChatInner
+      key={`${activeUserId ?? ''}:${coachId ?? ''}`}
+      coachId={coachId}
+      readOnly={!activeAIServiceSetting}
       activeAIServiceSetting={activeAIServiceSetting || null}
       history={history || []}
+      onClearChat={onClearChat}
     />
   );
 };

@@ -10,6 +10,20 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Clipboard } from 'lucide-react';
+import { RoutingProviderFields } from './RoutingProviderFields';
+import { ZeppBridgeFields } from './ZeppBridgeFields';
+import { ProviderSyncFrequencyFields } from './ProviderSyncFrequencyFields';
+import { WeatherProviderFields } from './WeatherProviderFields';
+import { McpServerFields } from './McpServerFields';
+import { FoodProviderApiKeyField } from './FoodProviderApiKeyField';
+import {
+  MCP_SERVER_PROVIDER_TYPE,
+  getFoodProviderMetadata,
+} from '@workspace/shared';
+import {
+  getProviderBaseUrlExample,
+  isProviderTypeOffered,
+} from '@/utils/settings';
 import { Trans, useTranslation } from 'react-i18next';
 import type { ExternalDataProvider } from './ExternalProviderSettings';
 import { toast } from '@/hooks/use-toast';
@@ -41,6 +55,9 @@ export const EditProviderForm = ({
   // Fatsecret shares the credential fields with Nutritionix, but its dashboard
   // issues OAuth 2.0 Client ID / Client Secret rather than an App ID / App Key.
   const isFatsecret = editData.provider_type === 'fatsecret';
+  // The API refuses to change a tool server into another type, or another
+  // type into one.
+  const isMcpServer = provider.provider_type === MCP_SERVER_PROVIDER_TYPE;
   return (
     <form
       onSubmit={(e) => {
@@ -69,6 +86,7 @@ export const EditProviderForm = ({
             {t('settings.editProviderForm.providerType', 'Provider Type')}
           </Label>
           <Select
+            disabled={isMcpServer}
             value={editData.provider_type || ''}
             onValueChange={(value) =>
               setEditData((prev) => ({
@@ -89,12 +107,15 @@ export const EditProviderForm = ({
             </SelectTrigger>
             <SelectContent>
               {(providerTypes || [])
+                .filter(
+                  (type) =>
+                    isProviderTypeOffered(type, isAdminMode) &&
+                    (type.id === MCP_SERVER_PROVIDER_TYPE) === isMcpServer
+                )
                 .map((type) => ({
                   value: type.id,
                   label: type.display_name,
-                  is_strictly_private: type.is_strictly_private,
                 }))
-                .filter((type) => !isAdminMode || !type.is_strictly_private)
                 .map((type) => (
                   <SelectItem key={type.value} value={type.value}>
                     {type.label}
@@ -222,6 +243,65 @@ export const EditProviderForm = ({
           </p>
         </>
       )}
+      {editData.provider_type === 'zeppbridge' && (
+        <ZeppBridgeFields
+          idPrefix="edit"
+          keepExistingToken
+          baseUrl={editData.base_url}
+          appKey={editData.app_key}
+          onBaseUrlChange={(value) =>
+            setEditData((prev) => ({ ...prev, base_url: value }))
+          }
+          onAppKeyChange={(value) =>
+            setEditData((prev) => ({ ...prev, app_key: value }))
+          }
+        />
+      )}
+      {editData.provider_type === 'valhalla' && (
+        <RoutingProviderFields
+          idPrefix="edit"
+          baseUrl={editData.base_url}
+          appKey={editData.app_key}
+          onBaseUrlChange={(value) =>
+            setEditData((prev) => ({ ...prev, base_url: value }))
+          }
+          onAppKeyChange={(value) =>
+            setEditData((prev) => ({ ...prev, app_key: value }))
+          }
+        />
+      )}
+      {isMcpServer && (
+        <McpServerFields
+          idPrefix="edit"
+          providerId={provider.id}
+          savedBaseUrl={provider.base_url}
+          baseUrl={editData.base_url}
+          appKey={editData.app_key}
+          options={editData.provider_options}
+          onBaseUrlChange={(value) =>
+            setEditData((prev) => ({ ...prev, base_url: value }))
+          }
+          onAppKeyChange={(value) =>
+            setEditData((prev) => ({ ...prev, app_key: value }))
+          }
+          onOptionsChange={(options) =>
+            setEditData((prev) => ({ ...prev, provider_options: options }))
+          }
+        />
+      )}
+      {editData.provider_type === 'open_meteo' && (
+        <WeatherProviderFields
+          idPrefix="edit"
+          baseUrl={editData.base_url}
+          appKey={editData.app_key}
+          onBaseUrlChange={(value) =>
+            setEditData((prev) => ({ ...prev, base_url: value }))
+          }
+          onAppKeyChange={(value) =>
+            setEditData((prev) => ({ ...prev, app_key: value }))
+          }
+        />
+      )}
       {(editData.provider_type === 'mealie' ||
         editData.provider_type === 'tandoor' ||
         editData.provider_type === 'norish') && (
@@ -237,22 +317,7 @@ export const EditProviderForm = ({
                   base_url: e.target.value,
                 }))
               }
-              placeholder={
-                editData.provider_type === 'norish'
-                  ? t(
-                      'settings.editProviderForm.eGHttpsNorishYour',
-                      'e.g., https://norish.your-domain.com'
-                    )
-                  : editData.provider_type === 'tandoor'
-                    ? t(
-                        'settings.editProviderForm.eGHttpYourTandoor',
-                        'e.g., http://your-tandoor-instance.com'
-                      )
-                    : t(
-                        'settings.editProviderForm.eGHttpYourMealie',
-                        'e.g., http://your-mealie-instance.com'
-                      )
-              }
+              placeholder={getProviderBaseUrlExample(editData.provider_type)}
               autoComplete="off"
             />
           </div>
@@ -383,9 +448,17 @@ export const EditProviderForm = ({
                 <Trans
                   i18nKey="settings.editProviderForm.forMoreInformationClientCredentials2"
                   defaults={
-                    'For more information & client credentials, see <link>saganos/yazio_public_api</link>.'
+                    'For more information & client credentials, see <1>saganos/yazio_public_api</1>.'
                   }
                   components={{
+                    1: (
+                      <a
+                        href="https://github.com/saganos/yazio_public_api"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-red-800 dark:text-red-200 underline font-medium"
+                      />
+                    ),
                     link: (
                       <a
                         href="https://github.com/saganos/yazio_public_api"
@@ -537,45 +610,19 @@ export const EditProviderForm = ({
           />
         </p>
       )}
-      {editData.provider_type === 'usda' && (
-        <>
-          <div>
-            <Label>{t('settings.editProviderForm.apiKey', 'API Key')}</Label>
-            <Input
-              type="password"
-              value={editData.app_key || ''}
-              onChange={(e) =>
-                setEditData((prev) => ({
-                  ...prev,
-                  app_key: e.target.value,
-                }))
-              }
-              placeholder={t(
-                'settings.editProviderForm.enterUSDAAPIKey',
-                'Enter USDA API Key'
-              )}
-              autoComplete="off"
-            />
-          </div>
-          <p className="text-sm text-muted-foreground col-span-2">
-            <Trans
-              i18nKey="settings.editProviderForm.getYourAPIKeyFrom3"
-              defaults={
-                'Get your API Key from the <link>USDA FoodData Central API Guide</link>.'
-              }
-              components={{
-                link: (
-                  <a
-                    href="https://fdc.nal.usda.gov/api-guide.html"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-blue-500 underline"
-                  />
-                ),
-              }}
-            />
-          </p>
-        </>
+      {getFoodProviderMetadata(editData.provider_type)?.credentials ===
+        'api_key' && (
+        <FoodProviderApiKeyField
+          providerType={editData.provider_type || ''}
+          appKey={editData.app_key || ''}
+          onChange={(val) =>
+            setEditData((prev) => ({
+              ...prev,
+              app_key: val,
+            }))
+          }
+          idPrefix="edit"
+        />
       )}
       {editData.provider_type === 'withings' && (
         <>
@@ -740,6 +787,28 @@ export const EditProviderForm = ({
                 />
               </p>
             </>
+          )}
+          {provider.garmin_service_reachable === false && (
+            <div
+              role="alert"
+              className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4"
+            >
+              <div className="flex items-center gap-2 text-red-700 dark:text-red-400">
+                <div className="h-2 w-2 bg-red-500 rounded-full"></div>
+                <span className="font-medium">
+                  {t(
+                    'settings.editProviderForm.garminServiceUnreachable',
+                    'Garmin service unreachable'
+                  )}
+                </span>
+              </div>
+              <p className="text-sm text-muted-foreground mt-2">
+                {t(
+                  'settings.editProviderForm.garminServiceUnreachableDescription',
+                  'SparkyFitness cannot reach the Garmin service, so Garmin data cannot be synced. Check that the Garmin microservice is running.'
+                )}
+              </p>
+            </div>
           )}
         </>
       )}
@@ -1180,51 +1249,60 @@ export const EditProviderForm = ({
           </p>
         </>
       )}
-      {(editData.provider_type === 'withings' ||
-        editData.provider_type === 'garmin' ||
-        editData.provider_type === 'fitbit' ||
-        editData.provider_type === 'oura' ||
-        editData.provider_type === 'googlehealth' ||
-        editData.provider_type === 'strava' ||
-        editData.provider_type === 'polar' ||
-        editData.provider_type === 'coros_mcp' ||
-        editData.provider_type === 'hevy' ||
-        editData.provider_type === 'liftosaur') && (
-        <div>
-          <Label htmlFor="edit_sync_frequency">
-            {t('settings.editProviderForm.syncFrequency', 'Sync Frequency')}
-          </Label>
-          <Select
-            value={editData.sync_frequency || 'manual'}
-            onValueChange={(value) =>
-              setEditData((prev) => ({
-                ...prev,
-                sync_frequency: value as 'hourly' | 'daily' | 'manual',
-              }))
-            }
-          >
-            <SelectTrigger id="edit_sync_frequency">
-              <SelectValue
-                placeholder={t(
-                  'settings.editProviderForm.selectSyncFrequency',
-                  'Select sync frequency'
-                )}
-              />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="manual">
-                {t('settings.editProviderForm.manual', 'Manual')}
-              </SelectItem>
-              <SelectItem value="hourly">
-                {t('settings.editProviderForm.hourly', 'Hourly')}
-              </SelectItem>
-              <SelectItem value="daily">
-                {t('settings.editProviderForm.daily', 'Daily')}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+      {editData.provider_type === 'intervals' && (
+        <>
+          <div>
+            <Label>{t('integrations.intervalsAthleteId', 'Athlete ID')}</Label>
+            <Input
+              type="text"
+              value={editData.app_id || ''}
+              onChange={(e) =>
+                setEditData((prev) => ({
+                  ...prev,
+                  app_id: e.target.value,
+                }))
+              }
+              placeholder={t(
+                'integrations.intervalsAthleteIdPlaceholder',
+                'Enter Athlete ID (i12345)'
+              )}
+              autoComplete="off"
+            />
+          </div>
+          <div>
+            <Label>{t('settings.editProviderForm.apiKey', 'API Key')}</Label>
+            <Input
+              type="password"
+              value={editData.app_key || ''}
+              onChange={(e) =>
+                setEditData((prev) => ({
+                  ...prev,
+                  app_key: e.target.value,
+                }))
+              }
+              placeholder={t(
+                'integrations.intervalsApiKeyPlaceholder',
+                'Enter API Key'
+              )}
+              autoComplete="off"
+            />
+          </div>
+          <p className="text-sm text-muted-foreground col-span-2">
+            {t(
+              'integrations.intervalsCredentialsHelp',
+              'Find your Athlete ID and API Key on intervals.icu under Settings > Developer Settings.'
+            )}
+          </p>
+        </>
       )}
+      <ProviderSyncFrequencyFields
+        idPrefix="edit"
+        providerType={editData.provider_type}
+        frequency={editData.sync_frequency}
+        onFrequencyChange={(value) =>
+          setEditData((prev) => ({ ...prev, sync_frequency: value }))
+        }
+      />
       {editData.provider_type === 'swissfood' && (
         <div className="col-span-2 space-y-2">
           <p className="text-sm text-muted-foreground">

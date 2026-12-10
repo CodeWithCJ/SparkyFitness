@@ -1,3 +1,4 @@
+import type { FeatureKey } from '@workspace/shared';
 import type { SleepAnalyticsMetric } from '../utils/sleepAnalytics';
 import { NUTRIENT_META } from './nutrients';
 
@@ -14,11 +15,26 @@ export const REPORT_KEYS = [
   'measurements',
   'mood',
   'exercise',
+  'heartRate',
+  'oralCare',
+  'compare',
 ] as const;
 
 export type ReportKey = (typeof REPORT_KEYS)[number];
 
-type Translator = (key: string, options: { defaultValue: string }) => string;
+/**
+ * Reports that belong to an optional feature (Settings → Features): the hub
+ * and Customize Reports leave them out while it is off, and their place,
+ * switch and sections are kept for when it comes back.
+ */
+export const REPORT_FEATURES: Partial<Record<ReportKey, FeatureKey>> = {
+  oralCare: 'oralCare',
+};
+
+export type Translator = (
+  key: string,
+  options: { defaultValue: string; [param: string]: string | number }
+) => string;
 
 /**
  * A report's name as the hub and the customize screen list it. Resolvers
@@ -36,6 +52,9 @@ export const REPORT_LABELS: Record<ReportKey, (t: Translator) => string> = {
     t('reports.measurements', { defaultValue: 'Measurements' }),
   mood: (t) => t('reports.mood', { defaultValue: 'Mood' }),
   exercise: (t) => t('reports.exercise', { defaultValue: 'Exercise' }),
+  heartRate: (t) => t('reports.heartRate', { defaultValue: 'Heart Rate' }),
+  oralCare: (t) => t('reports.oralCare', { defaultValue: 'Oral care' }),
+  compare: (t) => t('reports.compare', { defaultValue: 'Compare' }),
 };
 
 /**
@@ -84,14 +103,17 @@ export const EXERCISE_SECTIONS = [
   'exercise.setsPerMuscle',
   'exercise.heatMap',
   'exercise.consistency',
+  'exercise.volume',
   'exercise.load',
   'exercise.analysis',
 ] as const;
 
 export const MEASUREMENTS_SECTIONS = [
+  'measurements.timeline',
   'measurements.overview',
   'measurements.insights',
   'measurements.weightChart',
+  'measurements.expenditureChart',
   'measurements.weight',
   'measurements.bodyComposition',
   'measurements.tape',
@@ -101,6 +123,7 @@ export const MEASUREMENTS_SECTIONS = [
 export const SLEEP_SECTIONS = [
   'sleep.overview',
   'sleep.insights',
+  'sleep.need',
   'sleep.stages',
   'sleep.routine',
   'sleep.weekendVsWeekday',
@@ -118,6 +141,23 @@ export const MOOD_SECTIONS = [
   'mood.topMoods',
 ] as const;
 
+export const HEART_RATE_SECTIONS = [
+  'heartRate.overview',
+  'heartRate.insights',
+  'heartRate.restingHrChart',
+  'heartRate.rangeTimeline',
+  'heartRate.dayTimeline',
+  'heartRate.zones',
+] as const;
+
+export const ORAL_CARE_SECTIONS = [
+  'oralCare.overview',
+  'oralCare.insights',
+  'oralCare.brushesChart',
+  'oralCare.minutesChart',
+  'oralCare.summary',
+] as const;
+
 /** One chart per overnight reading on the sleep report; each can be hidden. */
 export const sleepMetricSection = (metric: SleepAnalyticsMetric) =>
   `sleep.metric.${metric}` as const;
@@ -130,6 +170,8 @@ export type ReportSectionKey =
   | (typeof MEASUREMENTS_SECTIONS)[number]
   | (typeof SLEEP_SECTIONS)[number]
   | (typeof MOOD_SECTIONS)[number]
+  | (typeof HEART_RATE_SECTIONS)[number]
+  | (typeof ORAL_CARE_SECTIONS)[number]
   | ReturnType<typeof sleepMetricSection>;
 
 /** What a report opens on until the wearer picks, and what `reportDefaultRange` starts as. */

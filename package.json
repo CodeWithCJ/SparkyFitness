@@ -8,10 +8,13 @@
   },
   "devDependencies": {
     "husky": "^9.1.7",
-    "lint-staged": "^17.5.0",
-    "prettier": "3.9.6"
+    "lint-staged": "^17.6.1",
+    "prettier": "3.10.1"
   },
   "lint-staged": {
+    "shared/**/*.{ts,json}": [
+      "npx prettier --write --log-level warn --ignore-path shared/.prettierignore"
+    ],
     "SparkyFitnessFrontend/**/*.{ts,tsx}": [
       "npx prettier --write --log-level warn --ignore-path SparkyFitnessFrontend/.prettierignore"
     ],
@@ -23,6 +26,6 @@
     ]
   },
   "dependencies": {
-    "js-yaml": "^5.4.1"
+    "js-yaml": "^5.5.0"
   }
 }
