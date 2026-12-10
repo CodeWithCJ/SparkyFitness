@@ -44,7 +44,13 @@
       "uploading": "Enviando...",
       "pleaseSelectAnImageFile": "Selecione um arquivo de imagem",
       "imageMustBeLessThan": "A imagem deve ter menos de 5 MB",
-      "user": "Usuário"
+      "user": "Usuário",
+      "menstruationStatus": "Situação menstrual",
+      "menstruationNotSet": "Não definido",
+      "menstruating": "Menstruando",
+      "notMenstruating": "Sem menstruação (ex.: anticoncepcional contínuo)",
+      "postmenopausal": "Pós-menopausa",
+      "menstruationStatusHint": "Opcional. Só as opções de nutrientes D-A-CH e EFSA usam essa informação, para escolher o valor de referência correspondente."
     },
     "preferences": {
       "title": "Preferências",
@@ -1166,7 +1172,12 @@
         "BALANCED": "Equilibrado (máx. 15%)",
         "WHO_IDEAL": "Ideal da OMS (5% das calorias)",
         "WHO_MAXIMUM": "Máximo da OMS (10% das calorias)",
-        "AHA_FIXED": "Fixo da AHA (36 g homens / 25 g mulheres)"
+        "AHA_FIXED": "Fixo da AHA (36 g homens / 25 g mulheres)",
+        "DACH_REFERENCE": "Valores de referência D-A-CH (DGE/ÖGE)",
+        "EFSA_DRV": "Valores de referência dietéticos da EFSA"
+      },
+      "vitaminLabels": {
+        "EFSA_DRV": "Valores de referência dietéticos da EFSA (vitamina A como ER)"
       }
     },
     "livsmedelsverket": {
@@ -8069,12 +8080,16 @@
       "mineralAlgorithms": {
         "RDA_STANDARD": "Padrão IDR (por idade/sexo)",
         "ATHLETIC_PERFORMANCE": "Desempenho esportivo",
-        "HEART_HEALTH": "Saúde do coração (pouco sódio)"
+        "HEART_HEALTH": "Saúde do coração (pouco sódio)",
+        "DACH_REFERENCE": "Valores de referência D-A-CH (DGE/ÖGE)",
+        "EFSA_DRV": "Valores de referência dietéticos da EFSA"
       },
       "vitaminAlgorithms": {
         "RDA_STANDARD": "Padrão IDR (RDA)",
         "IMMUNE_SUPPORT": "Reforço imunológico",
-        "ANTIOXIDANT_FOCUS": "Foco antioxidante"
+        "ANTIOXIDANT_FOCUS": "Foco antioxidante",
+        "DACH_REFERENCE": "Valores de referência D-A-CH (DGE/ÖGE)",
+        "EFSA_DRV": "Valores de referência dietéticos da EFSA (vitamina A como ER)"
       },
       "sugarAlgorithms": {
         "WHO_GUIDELINES": "Diretrizes da OMS (máx. 10%)",
@@ -10576,7 +10591,6 @@
   },
   "fitnessFatigue": {
     "title": "Prontidão e forma",
-    "subtitle": "O quanto você está pronto hoje, pela forma de treino, pelo sono e pela frequência cardíaca de repouso.",
     "loadFailed": "Falha ao carregar a prontidão e a forma.",
     "outOf": "prontidão de 0 a 100",
     "fitness": "Condicionamento",
@@ -10586,8 +10600,7 @@
     "level": {
       "high": "Pronto para um treino forte.",
       "moderate": "Bom para um treino normal, mas não o mais puxado.",
-      "low": "Sem recuperação. Um dia leve ou descanso é a melhor escolha.",
-      "noData": "Ainda não há dados suficientes. Registre treinos e sono para ver a sua prontidão."
+      "low": "Sem recuperação. Um dia leve ou descanso é a melhor escolha."
     },
     "status": {
       "fresh": "Descansado: o treino recente está leve em relação ao que você construiu.",
@@ -10600,12 +10613,6 @@
       "sleep": "Sono",
       "restingHeartRate": "Frequência cardíaca em repouso",
       "hrv": "VFC"
-    },
-    "vital": {
-      "hrv": "{{current}} ms contra os seus {{baseline}} ms habituais",
-      "hrvNights": "{{current}} ms contra os seus {{baseline}} ms habituais (mediana de {{count}} noites)",
-      "restingHeartRate": "{{current}} bpm contra os seus {{baseline}} bpm habituais",
-      "restingHeartRateNights": "{{current}} bpm contra os seus {{baseline}} bpm habituais (mediana de {{count}} noites)"
     }
   },
   "runEstimates": {
@@ -11407,7 +11414,7 @@
     "confirmSync": "Confirmar a sincronização da nutrição",
     "syncReviewHelp": "Revise e confirme a nutrição atual da refeição salva antes de atualizar o Mealie. As alterações no diário são à parte.",
     "syncNeedsCompleteMeal": "Revise os ingredientes da refeição salva e complete a nutrição deles antes de sincronizar.",
-    "sourceIngredient": "Ingrediente do Mealie",
+    "sourceIngredient": "Ingrediente da receita",
     "savedChoice": "Escolha salva",
     "savedSuggestion": "Sugerido a partir de uma importação anterior",
     "confirmSavedChoice": "Confirmar a escolha salva",
@@ -11438,13 +11445,13 @@
     "nutritionSummary": "Prévia da nutrição da receita inteira",
     "totalEnergyNutrition": "{{calories}} {{energyUnit}} · P {{protein}} g · C {{carbs}} g · G {{fat}} g",
     "nutritionPending": "Confirme todos os ingredientes com nutrição completa e unidades compatíveis para ver a prévia dos totais da receita. Valores desconhecidos não contam como zero.",
-    "title": "Importar ingredientes do Mealie",
-    "description": "Crie uma refeição reutilizável a partir de uma receita do Mealie usando alimentos com nutrientes. A sincronização da nutrição é uma ação separada, depois de salvar.",
-    "provider": "Provedor do Mealie",
-    "selectProvider": "Escolha um provedor do Mealie",
+    "title": "Importar ingredientes da receita",
+    "description": "Crie uma refeição reutilizável a partir de uma receita usando alimentos com nutrientes. A sincronização da nutrição com o Mealie é uma ação separada, depois de salvar.",
+    "provider": "Provedor de receitas",
+    "selectProvider": "Escolha um provedor de receitas",
     "loadingProviders": "Carregando provedores…",
-    "configureProvider": "Primeiro, adicione um provedor pessoal ativo do Mealie em Configurações → Provedores de dados externos.",
-    "searchRecipes": "Buscar receitas no Mealie",
+    "configureProvider": "Primeiro, adicione um provedor pessoal ativo do Mealie, Tandoor ou Norish em Configurações → Provedores de dados externos.",
+    "searchRecipes": "Buscar receitas",
     "search": "Buscar",
     "explicitUnitAmount": "Digite a quantidade da receita inteira em {{unit}} ou informe uma conversão de unidade explícita. A quantidade de origem não é convertida entre unidades incompatíveis.",
     "loadingRecipes": "Carregando receitas…",
@@ -11507,9 +11514,33 @@
     "recipeYield_many": "A receita rende {{servings}} porções",
     "recipeYield_other": "A receita rende {{servings}} porções",
     "noDeclaredNutrition": "Sem nutrição informada",
-    "missingNutritionHint": "Esta receita do Mealie não tem nutrição informada. Calcule a partir dos ingredientes correspondentes.",
+    "missingNutritionHint": "Esta receita não tem nutrição informada. Calcule a partir dos ingredientes correspondentes.",
     "importAsMeal": "Importar ingredientes como refeição",
-    "searchMacros": "Proteína {{protein}} g · Carboidratos {{carbs}} g · Gordura {{fat}} g"
+    "searchMacros": "Proteína {{protein}} g · Carboidratos {{carbs}} g · Gordura {{fat}} g",
+    "weightHelpLabel": "Sobre o peso final cozido",
+    "removeIngredient": "Remover {{name}}",
+    "columnActions": "Ações",
+    "columnIngredient": "Ingrediente da receita",
+    "columnMatched": "Alimento e quantidade correspondentes",
+    "confirmAllSuggested": "Confirmar todas as sugestões",
+    "hideAlternatives": "Ocultar outras correspondências",
+    "ingredientCount_one": "{{count}} ingrediente",
+    "ingredientCount_many": "{{count}} ingredientes",
+    "ingredientCount_other": "{{count}} ingredientes",
+    "matchingProgress": "Buscando correspondências {{done}}/{{total}}…",
+    "noFoodMatchedYet": "Nenhum alimento correspondente ainda — busque ou gere sugestões.",
+    "otherMatches_one": "{{count}} outra correspondência",
+    "otherMatches_many": "{{count}} outras correspondências",
+    "otherMatches_other": "{{count}} outras correspondências",
+    "perServingPreview": "Por porção",
+    "suggestingProgress": "Gerando sugestões {{done}}/{{total}}…",
+    "macroProteinShort": "P {{value}} g",
+    "macroCarbsShort": "C {{value}} g",
+    "macroFatShort": "G {{value}} g",
+    "macroProteinVerbose": "{{value}} g de proteína",
+    "macroCarbsVerbose": "{{value}} g de carboidratos",
+    "macroFatVerbose": "{{value}} g de gordura",
+    "perServingSuffix": "por porção"
   },
   "healthActivityTypes": {
     "american_football": "Futebol americano",

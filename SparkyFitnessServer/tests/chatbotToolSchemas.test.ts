@@ -371,6 +371,10 @@ describe('published (flat) chatbot tool schemas', () => {
         'source',
         'start_date',
         'end_date',
+        'metrics',
+        'include_custom',
+        'limit',
+        'offset',
       ],
       actions: [
         'log_biometrics',

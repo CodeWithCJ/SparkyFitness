@@ -10591,7 +10591,6 @@
   },
   "fitnessFatigue": {
     "title": "Gotowość i forma",
-    "subtitle": "Twoja dzisiejsza gotowość, na podstawie formy treningowej, snu i spoczynkowego tętna.",
     "loadFailed": "Nie udało się wczytać gotowości i formy.",
     "outOf": "gotowość ze 100",
     "fitness": "Wydolność",
@@ -10601,8 +10600,7 @@
     "level": {
       "high": "Gotowy/Gotowa na mocną sesję.",
       "moderate": "W sam raz na normalną sesję, ale nie na najcięższą.",
-      "low": "Brak regeneracji. Łatwy dzień lub odpoczynek to lepszy wybór.",
-      "noData": "Jeszcze za mało danych. Zapisuj treningi i sen, aby zobaczyć gotowość."
+      "low": "Brak regeneracji. Łatwy dzień lub odpoczynek to lepszy wybór."
     },
     "status": {
       "fresh": "Świeżość: niedawny trening jest lekki wobec zbudowanej bazy.",
@@ -10615,12 +10613,6 @@
       "sleep": "Sen",
       "restingHeartRate": "Spoczynkowe tętno",
       "hrv": "HRV"
-    },
-    "vital": {
-      "hrv": "{{current}} ms wobec Twojej normy {{baseline}} ms",
-      "hrvNights": "{{current}} ms wobec Twojej normy {{baseline}} ms (mediana z {{count}} nocy)",
-      "restingHeartRate": "{{current}} bpm wobec Twojej normy {{baseline}} bpm",
-      "restingHeartRateNights": "{{current}} bpm wobec Twojej normy {{baseline}} bpm (mediana z {{count}} nocy)"
     }
   },
   "runEstimates": {

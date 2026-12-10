@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FitnessCenter
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
@@ -51,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -152,12 +155,12 @@ fun WorkoutContainerPage(
       )
     }
     else -> {
-      LaunchedEffect(Unit) { onOverlayChanged(false) }
       WorkoutIdlePickerView(
         checkInStore = checkInStore,
         workoutStore = workoutStore,
         runStore = runStore,
-        isCurrentPage = isCurrentPage
+        isCurrentPage = isCurrentPage,
+        onOverlayChanged = onOverlayChanged
       )
     }
   }
@@ -168,16 +171,38 @@ private fun WorkoutIdlePickerView(
   checkInStore: CheckInStore,
   workoutStore: WorkoutSessionStore,
   runStore: WatchRunStore,
-  isCurrentPage: Boolean
+  isCurrentPage: Boolean,
+  onOverlayChanged: (Boolean) -> Unit = {}
 ) {
   val startable by checkInStore.startableWorkouts.collectAsState()
   val scheduled by checkInStore.scheduledWorkouts.collectAsState()
   val watchCtx by checkInStore.watchContext.collectAsState()
   val startingId by workoutStore.startingPresetId.collectAsState()
   val errorMessage by workoutStore.startErrorMessage.collectAsState()
+  val syncConflicts by workoutStore.directWorkoutConflicts.collectAsState()
   val columnState = rememberTransformingLazyColumnState()
   val transformationSpec = rememberTransformationSpec()
   var showCardioLauncher by remember { mutableStateOf(false) }
+  var showConflictReview by remember { mutableStateOf(false) }
+  val conflictOverlayActive = showConflictReview && syncConflicts.isNotEmpty()
+
+  LaunchedEffect(showCardioLauncher, conflictOverlayActive) {
+    onOverlayChanged(showCardioLauncher || conflictOverlayActive)
+  }
+  LaunchedEffect(syncConflicts.isEmpty()) {
+    if (syncConflicts.isEmpty()) {
+      showConflictReview = false
+    }
+  }
+
+  if (conflictOverlayActive) {
+    WorkoutConflictReviewView(
+      conflicts = syncConflicts,
+      workoutStore = workoutStore,
+      onClose = { showConflictReview = false }
+    )
+    return
+  }
 
   if (showCardioLauncher) {
     CardioChoicesView(
@@ -244,6 +269,50 @@ private fun WorkoutIdlePickerView(
               modifier = Modifier.fillMaxWidth()
             )
           }
+        }
+      }
+
+      if (syncConflicts.isNotEmpty()) {
+        item(key = "workout_sync_conflicts") {
+          Button(
+            onClick = { showConflictReview = true },
+            modifier = Modifier
+              .fillMaxWidth()
+              .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
+              .transformedHeight(this, transformationSpec),
+            transformation = SurfaceTransformation(transformationSpec),
+            colors = ButtonDefaults.buttonColors(
+              containerColor = MaterialTheme.colorScheme.errorContainer,
+              contentColor = MaterialTheme.colorScheme.onErrorContainer,
+              secondaryContentColor = SparkyColors.Amber,
+              iconColor = SparkyColors.Amber
+            ),
+            icon = {
+              Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                modifier = Modifier.size(ButtonDefaults.IconSize)
+              )
+            },
+            label = {
+              Text(
+                text = stringResource(R.string.workout_conflict_title),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            },
+            secondaryLabel = {
+              Text(
+                text = pluralStringResource(
+                  R.plurals.workout_conflict_count,
+                  syncConflicts.size,
+                  syncConflicts.size
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          )
         }
       }
 
@@ -645,6 +714,7 @@ private fun ActiveWorkoutView(
     } else {
       WorkoutSummaryView(
         summary = summary!!,
+        workoutStore = workoutStore,
         onDone = { workoutStore.dismissSummary() },
         energy = EnergyDisplay.of(watchCtx)
       )
@@ -1133,7 +1203,7 @@ private fun roundTopRowExtraPadding(
   )
 }
 
-private fun formatWorkoutLocaleDecimal(
+internal fun formatWorkoutLocaleDecimal(
   value: Double,
   fractionDigits: Int,
   locale: Locale = Locale.getDefault()
@@ -1729,9 +1799,32 @@ private fun WorkoutOptionsSheet(
 @Composable
 private fun WorkoutSummaryView(
   summary: WorkoutSummary,
+  workoutStore: WorkoutSessionStore,
   onDone: () -> Unit,
   energy: EnergyDisplay = EnergyDisplay.KCAL
 ) {
+  val allConflicts by workoutStore.directWorkoutConflicts.collectAsState()
+  val sessionConflicts = remember(allConflicts, summary.sessionId) {
+    if (summary.sessionId.isBlank()) allConflicts
+    else allConflicts.filter { it.sessionId == summary.sessionId }
+  }
+  var showConflictReview by remember(summary.sessionId) { mutableStateOf(false) }
+
+  LaunchedEffect(sessionConflicts.isEmpty()) {
+    if (sessionConflicts.isEmpty()) {
+      showConflictReview = false
+    }
+  }
+
+  if (showConflictReview && sessionConflicts.isNotEmpty()) {
+    WorkoutConflictReviewView(
+      conflicts = sessionConflicts,
+      workoutStore = workoutStore,
+      onClose = { showConflictReview = false }
+    )
+    return
+  }
+
   ScreenScaffold { contentPadding ->
     Column(
       modifier = Modifier
@@ -1778,12 +1871,418 @@ private fun WorkoutSummaryView(
         summary.activeEnergyKcal?.let { parts.add("${energy.value(it).toInt()} ${energy.unit}") }
         Text(parts.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = SparkyColors.Amber)
       }
+      if (sessionConflicts.isNotEmpty()) {
+        Spacer(Modifier.height(6.dp))
+        CompactButton(
+          onClick = { showConflictReview = true },
+          colors = ButtonDefaults.buttonColors(
+            containerColor = SparkyColors.Amber,
+            contentColor = Color.Black,
+            iconColor = Color.Black
+          ),
+          icon = {
+            Icon(
+              imageVector = Icons.Rounded.ErrorOutline,
+              contentDescription = null,
+              modifier = Modifier.size(CompactButtonDefaults.ExtraSmallIconSize)
+            )
+          },
+          label = { Text(stringResource(R.string.workout_conflict_title)) }
+        )
+      }
       Spacer(Modifier.height(8.dp))
       CompactButton(
         onClick = onDone,
         colors = ButtonDefaults.buttonColors(containerColor = SparkyColors.Green, contentColor = Color.Black),
         label = { Text(stringResource(R.string.common_done)) }
       )
+    }
+  }
+}
+
+@Composable
+internal fun WorkoutConflictReviewView(
+  conflicts: List<WearSessionManager.DirectWorkoutConflict>,
+  workoutStore: WorkoutSessionStore,
+  onClose: () -> Unit
+) {
+  BackHandler { onClose() }
+  if (conflicts.isEmpty()) {
+    LaunchedEffect(Unit) { onClose() }
+    return
+  }
+
+  var selectedOpId by remember { mutableStateOf<String?>(null) }
+  val activeIndex = remember(conflicts, selectedOpId) {
+    val idx = conflicts.indexOfFirst { it.opId == selectedOpId }
+    if (idx >= 0) idx else 0
+  }
+  val conflict = conflicts[activeIndex]
+  var refreshTick by remember(conflict.opId) { mutableIntStateOf(0) }
+  var inspection by remember(conflict.opId, refreshTick) {
+    mutableStateOf<WearDirectApiClient.WorkoutConflictServerInspection?>(null)
+  }
+  var actionError by remember(conflict.opId) { mutableStateOf(false) }
+
+  LaunchedEffect(conflict.opId, refreshTick) {
+    inspection = null
+    actionError = false
+    inspection = workoutStore.inspectDirectWorkoutConflictServerState(conflict)
+  }
+
+  val conflictKind = remember(conflict.opType, conflict.retryPayloadJson) {
+    WearSessionManager.classifyDirectWorkoutConflict(conflict.opType, conflict.retryPayloadJson)
+  }
+  val opLabel = when (conflictKind) {
+    WearSessionManager.DirectWorkoutConflictKind.FINISH_WORKOUT ->
+      stringResource(R.string.workout_conflict_op_finish)
+    WearSessionManager.DirectWorkoutConflictKind.COMPLETE_SET ->
+      stringResource(R.string.workout_conflict_op_complete_set)
+    WearSessionManager.DirectWorkoutConflictKind.UNDO_SET ->
+      stringResource(R.string.workout_conflict_op_undo_set)
+    WearSessionManager.DirectWorkoutConflictKind.UPDATE_RPE ->
+      stringResource(R.string.workout_conflict_op_rpe)
+    WearSessionManager.DirectWorkoutConflictKind.GENERIC ->
+      stringResource(R.string.workout_conflict_op_generic)
+  }
+
+  val columnState = rememberTransformingLazyColumnState()
+  val transformationSpec = rememberTransformationSpec()
+
+  SparkyListScaffold(columnState = columnState) { contentPadding ->
+    TransformingLazyColumn(
+      state = columnState,
+      contentPadding = contentPadding,
+      modifier = Modifier.fillMaxSize(),
+      horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+      item(key = "conflict_header") {
+        ListHeader(
+          modifier = Modifier
+            .fillMaxWidth()
+            .minimumVerticalContentPadding(
+              ListHeaderDefaults.minimumTopListContentPadding,
+              ListHeaderDefaults.minimumBottomListContentPadding
+            )
+            .transformedHeight(this, transformationSpec),
+          transformation = SurfaceTransformation(transformationSpec)
+        ) {
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            SparkySectionHeader(
+              title = stringResource(R.string.workout_conflict_title),
+              icon = Icons.Rounded.ErrorOutline,
+              accent = SparkyColors.Amber
+            )
+            if (conflicts.size > 1) {
+              Text(
+                text = stringResource(R.string.workout_conflict_position, activeIndex + 1, conflicts.size),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          }
+        }
+      }
+
+      item(key = "conflict_watch_change_${conflict.opId}") {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding)
+            .transformedHeight(this, transformationSpec)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(10.dp),
+          verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+          Text(
+            text = stringResource(R.string.workout_conflict_watch_change),
+            style = MaterialTheme.typography.labelSmall,
+            color = SparkyColors.Amber
+          )
+          Text(
+            text = opLabel,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+          )
+          Text(
+            text = stringResource(R.string.workout_conflict_reason_http, conflict.statusCode),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+      }
+
+      item(key = "conflict_server_state_${conflict.opId}_$refreshTick") {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding)
+            .transformedHeight(this, transformationSpec)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(10.dp),
+          verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+          Text(
+            text = stringResource(R.string.workout_conflict_server_state),
+            style = MaterialTheme.typography.labelSmall,
+            color = SparkyColors.Cyan
+          )
+          when (val current = inspection) {
+            null -> {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(
+                  text = stringResource(R.string.workout_conflict_checking),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
+            }
+            is WearDirectApiClient.WorkoutConflictServerInspection.Loaded -> {
+              val state = current.state
+              if (!state.workoutName.isNullOrBlank()) {
+                Text(
+                  text = state.workoutName,
+                  style = MaterialTheme.typography.bodySmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+              Text(
+                text = stringResource(
+                  if (state.isFinished) R.string.workout_conflict_status_finished
+                  else R.string.workout_conflict_status_in_progress
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface
+              )
+              if (state.totalSetsCount > 0) {
+                Text(
+                  text = stringResource(
+                    R.string.workout_conflict_sets_done,
+                    state.completedSetsCount,
+                    state.totalSetsCount
+                  ),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
+              if (state.targetSetCompleted != null) {
+                val targetHeader = when {
+                  !state.targetSetExerciseName.isNullOrBlank() && state.targetSetNumber != null ->
+                    stringResource(
+                      R.string.workout_conflict_target_set_named,
+                      state.targetSetExerciseName,
+                      state.targetSetNumber
+                    )
+                  state.targetSetNumber != null ->
+                    stringResource(R.string.workout_conflict_target_set_num, state.targetSetNumber)
+                  else -> null
+                }
+                if (targetHeader != null) {
+                  Text(
+                    text = targetHeader,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+                Text(
+                  text = stringResource(
+                    if (state.targetSetCompleted) R.string.workout_conflict_set_completed
+                    else R.string.workout_conflict_set_open
+                  ),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                state.targetSetRpe?.let { rpe ->
+                  val fractionDigits = if ((rpe * 10.0).roundToInt() % 10 == 0) 0 else 1
+                  val rpeFormatted = formatWorkoutLocaleDecimal(rpe, fractionDigits = fractionDigits)
+                  Text(
+                    text = stringResource(R.string.workout_conflict_set_rpe, rpeFormatted),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                }
+              }
+              state.revision?.let { rev ->
+                Text(
+                  text = stringResource(R.string.workout_conflict_revision, rev),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
+            }
+            WearDirectApiClient.WorkoutConflictServerInspection.NotFound -> {
+              Text(
+                text = stringResource(R.string.workout_conflict_deleted),
+                style = MaterialTheme.typography.bodySmall,
+                color = SparkyColors.Rose
+              )
+            }
+            WearDirectApiClient.WorkoutConflictServerInspection.Unavailable -> {
+              Text(
+                text = stringResource(R.string.workout_conflict_unavailable),
+                style = MaterialTheme.typography.bodySmall,
+                color = SparkyColors.Amber
+              )
+            }
+          }
+        }
+      }
+
+      if (actionError) {
+        item(key = "conflict_action_error") {
+          Text(
+            text = stringResource(R.string.workout_conflict_action_failed),
+            style = MaterialTheme.typography.labelSmall,
+            color = SparkyColors.Rose,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+          )
+        }
+      }
+
+      item(key = "conflict_refresh") {
+        FilledTonalButton(
+          onClick = { refreshTick += 1 },
+          enabled = inspection != null,
+          modifier = Modifier
+            .fillMaxWidth()
+            .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
+            .transformedHeight(this, transformationSpec),
+          transformation = SurfaceTransformation(transformationSpec),
+          icon = {
+            Icon(
+              imageVector = Icons.Rounded.Refresh,
+              contentDescription = null,
+              modifier = Modifier.size(ButtonDefaults.IconSize)
+            )
+          },
+          label = { Text(stringResource(R.string.workout_conflict_refresh_btn)) }
+        )
+      }
+
+      if (inspection !is WearDirectApiClient.WorkoutConflictServerInspection.NotFound) {
+        val reviewedRevision = (inspection as? WearDirectApiClient.WorkoutConflictServerInspection.Loaded)
+          ?.state
+          ?.revision
+        val canRetry = when (conflictKind) {
+          WearSessionManager.DirectWorkoutConflictKind.FINISH_WORKOUT ->
+            inspection is WearDirectApiClient.WorkoutConflictServerInspection.Loaded
+          else -> inspection != null
+        }
+        item(key = "conflict_retry") {
+          Button(
+            onClick = {
+              val ok = workoutStore.retryDirectWorkoutConflict(
+                opId = conflict.opId,
+                reviewedRevision = reviewedRevision
+              )
+              actionError = !ok
+            },
+            enabled = canRetry,
+            modifier = Modifier
+              .fillMaxWidth()
+              .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
+              .transformedHeight(this, transformationSpec),
+            transformation = SurfaceTransformation(transformationSpec),
+            colors = ButtonDefaults.buttonColors(
+              containerColor = SparkyColors.Green,
+              contentColor = Color.Black,
+              iconColor = Color.Black
+            ),
+            icon = {
+              Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                modifier = Modifier.size(ButtonDefaults.IconSize)
+              )
+            },
+            label = { Text(stringResource(R.string.workout_conflict_retry_btn)) }
+          )
+        }
+      }
+
+      item(key = "conflict_dismiss") {
+        Button(
+          onClick = {
+            val ok = workoutStore.dismissDirectWorkoutConflict(conflict.opId)
+            actionError = !ok
+          },
+          modifier = Modifier
+            .fillMaxWidth()
+            .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
+            .transformedHeight(this, transformationSpec),
+          transformation = SurfaceTransformation(transformationSpec),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            iconColor = SparkyColors.Rose
+          ),
+          icon = {
+            Icon(
+              imageVector = Icons.Rounded.DeleteOutline,
+              contentDescription = null,
+              modifier = Modifier.size(ButtonDefaults.IconSize)
+            )
+          },
+          label = { Text(stringResource(R.string.workout_conflict_dismiss_btn)) }
+        )
+      }
+
+      if (conflicts.size > 1) {
+        item(key = "conflict_next") {
+          FilledTonalButton(
+            onClick = {
+              val nextIdx = (activeIndex + 1) % conflicts.size
+              selectedOpId = conflicts[nextIdx].opId
+            },
+            modifier = Modifier
+              .fillMaxWidth()
+              .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
+              .transformedHeight(this, transformationSpec),
+            transformation = SurfaceTransformation(transformationSpec),
+            icon = {
+              Icon(
+                imageVector = Icons.Rounded.SkipNext,
+                contentDescription = null,
+                modifier = Modifier.size(ButtonDefaults.IconSize)
+              )
+            },
+            label = { Text(stringResource(R.string.workout_conflict_next_btn)) }
+          )
+        }
+      }
+
+      item(key = "conflict_close") {
+        FilledTonalButton(
+          onClick = onClose,
+          modifier = Modifier
+            .fillMaxWidth()
+            .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
+            .transformedHeight(this, transformationSpec),
+          transformation = SurfaceTransformation(transformationSpec),
+          icon = {
+            Icon(
+              imageVector = Icons.Rounded.Close,
+              contentDescription = null,
+              modifier = Modifier.size(ButtonDefaults.IconSize)
+            )
+          },
+          label = { Text(stringResource(R.string.workout_conflict_close_btn)) }
+        )
+      }
     }
   }
 }
