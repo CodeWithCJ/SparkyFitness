@@ -1,4 +1,4 @@
-import { localDateToDay } from '@workspace/shared';
+import { localDateToDay, utcToLocalDateTimeInput } from '@workspace/shared';
 import {
   getCharacterLimit,
   NARROW_HINT,
@@ -11,6 +11,20 @@ import {
 // calendar-day strings.
 export function dayString(value: unknown): string {
   return value instanceof Date ? localDateToDay(value) : String(value);
+}
+
+// A timestamp as the user's wall clock ("YYYY-MM-DDTHH:MM") in `tz`, or null
+// when there is none.
+export function localDateTime(value: unknown, tz: string): string | null {
+  if (value === null || value === undefined) return null;
+  const iso =
+    value instanceof Date
+      ? value.toISOString()
+      : typeof value === 'string'
+        ? value
+        : '';
+  if (iso === '' || Number.isNaN(Date.parse(iso))) return null;
+  return utcToLocalDateTimeInput(iso, tz) || null;
 }
 
 // Display rounding for nutrition values in tool output: energy as a whole
