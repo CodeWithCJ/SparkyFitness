@@ -924,7 +924,8 @@ internal fun matchReconciledWatchExercises(
 internal fun reconcileRemovedWatchExercises(
   prevExercises: List<PlannedExercise>,
   nextExercises: List<PlannedExercise>,
-  baselineServerIdsByLocal: Map<String, Set<String>> = emptyMap()
+  baselineServerIdsByLocal: Map<String, Set<String>> = emptyMap(),
+  alreadyMatchedServerIds: Set<String> = emptySet()
 ): List<Pair<String, String>> {
   val nextIds = nextExercises.map { it.exerciseEntryId }.toSet()
   val prevLocal = prevExercises
@@ -941,6 +942,7 @@ internal fun reconcileRemovedWatchExercises(
   val candidateServer = nextExercises
     .filter { ex ->
       WatchTelemetryPayloadBuilder.isValidUuid(ex.exerciseEntryId) &&
+        !alreadyMatchedServerIds.contains(ex.exerciseEntryId) &&
         baselines.values.any { baseline -> !baseline.contains(ex.exerciseEntryId) }
     }
     .map { it.exerciseEntryId to it.name }
@@ -1029,7 +1031,8 @@ internal class DeferredWatchTelemetryStore(
     sessionId: String,
     planExercises: List<PlannedExercise>,
     unresolved: List<WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry>,
-    baselineServerIdsByLocal: Map<String, Set<String>> = emptyMap()
+    baselineServerIdsByLocal: Map<String, Set<String>> = emptyMap(),
+    alreadyMatchedServerIds: Set<String> = emptySet()
   ) {
     if (unresolved.isEmpty()) {
       bySession.remove(sessionId)
@@ -1052,7 +1055,7 @@ internal class DeferredWatchTelemetryStore(
     bySession.remove(sessionId)
     bySession[sessionId] = Entry(
       sessionId = sessionId,
-      matchedServerIds = HashSet(),
+      matchedServerIds = HashSet(alreadyMatchedServerIds),
       pending = pendingMap
     )
     while (bySession.size > maxSessions) {

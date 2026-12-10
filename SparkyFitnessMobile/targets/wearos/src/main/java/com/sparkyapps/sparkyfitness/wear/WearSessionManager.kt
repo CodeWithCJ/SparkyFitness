@@ -179,8 +179,14 @@ class WearSessionManager private constructor(private val appContext: Context) :
     private val claimedOpIds = HashSet<String>()
     private val deferredExcessOps = LinkedHashMap<String, PendingDirectTelemetryOp>()
     private val settledSpillOpIds = LinkedHashSet<String>()
+    private var settledSpillMarkersDirty: Boolean = false
     private var spillDirty: Boolean = false
     private var spillRetryNextAttemptAtMs: Long = 0L
+
+    private data class SpillPersistResult(
+      val spillSaved: Boolean,
+      val fullyClean: Boolean
+    )
 
     init {
       settledSpillOpIds.addAll(loadSettledSpillIds())
@@ -196,31 +202,37 @@ class WearSessionManager private constructor(private val appContext: Context) :
     private fun persistSpillLocked(
       nowMs: Long,
       newlyRemovedIds: Collection<String> = emptyList()
-    ): Boolean {
+    ): SpillPersistResult {
       val ok = saveSpill(deferredExcessOps.values.toList())
       if (ok) {
-        if (settledSpillOpIds.isNotEmpty()) {
+        if (settledSpillOpIds.isNotEmpty() || settledSpillMarkersDirty) {
           if (saveSettledSpillIds(emptySet())) {
             settledSpillOpIds.clear()
+            settledSpillMarkersDirty = false
             spillDirty = false
             spillRetryNextAttemptAtMs = 0L
-            return true
+            return SpillPersistResult(spillSaved = true, fullyClean = true)
           }
           spillDirty = true
           spillRetryNextAttemptAtMs = nowMs + settledRemovalRetryDelayMs
-          return false
+          return SpillPersistResult(spillSaved = true, fullyClean = false)
         }
         spillDirty = false
         spillRetryNextAttemptAtMs = 0L
-        return true
+        return SpillPersistResult(spillSaved = true, fullyClean = true)
       }
       if (newlyRemovedIds.isNotEmpty()) {
         settledSpillOpIds.addAll(newlyRemovedIds)
-        saveSettledSpillIds(settledSpillOpIds)
+        settledSpillMarkersDirty = true
+      }
+      if (settledSpillMarkersDirty && settledSpillOpIds.isNotEmpty()) {
+        if (saveSettledSpillIds(settledSpillOpIds)) {
+          settledSpillMarkersDirty = false
+        }
       }
       spillDirty = true
       spillRetryNextAttemptAtMs = nowMs + settledRemovalRetryDelayMs
-      return false
+      return SpillPersistResult(spillSaved = false, fullyClean = false)
     }
 
     fun effectiveOps(): List<PendingDirectTelemetryOp> =
@@ -264,7 +276,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
       unpersistedOps.remove(opId)
       val removedFromSpill = deferredExcessOps.remove(opId) != null
       val spillOk = if (removedFromSpill) {
-        persistSpillLocked(nowMs, newlyRemovedIds = listOf(opId))
+        persistSpillLocked(nowMs, newlyRemovedIds = listOf(opId)).fullyClean
       } else {
         true
       }
@@ -304,7 +316,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
       if (idx < 0) {
         val deferred = deferredExcessOps[opId] ?: return false
         deferredExcessOps[opId] = transform(deferred)
-        return persistSpillLocked(nowMs)
+        return persistSpillLocked(nowMs).let { it.spillSaved && opId !in settledSpillOpIds }
       }
       val nextOp = transform(effective[idx])
       val updated = effective.toMutableList()
@@ -356,11 +368,11 @@ class WearSessionManager private constructor(private val appContext: Context) :
         }
       }
       val deferred = deferredExcessOps[opId] ?: return false
-      if (deferred.pendingPhoneHandoff && !spillDirty) {
+      if (deferred.pendingPhoneHandoff && !spillDirty && opId !in settledSpillOpIds) {
         return true
       }
       deferredExcessOps[opId] = deferred.copy(pendingPhoneHandoff = true)
-      return persistSpillLocked(nowMs)
+      return persistSpillLocked(nowMs).let { it.spillSaved && opId !in settledSpillOpIds }
     }
 
     /**
@@ -368,11 +380,20 @@ class WearSessionManager private constructor(private val appContext: Context) :
      * if a queue slot has since freed (preserving [PendingDirectTelemetryOp.pendingPhoneHandoff]),
      * otherwise persists it durably in the separate spill store ([deferredExcessOps]) for
      * periodic phone-handoff or slot promotion without exceeding [maxOps] in the primary queue.
-     * Returns [DeferExcessResult.PERSISTENCE_FAILED] if neither primary nor spill committed to disk.
+     * Returns [DeferExcessResult.PERSISTENCE_FAILED] if neither primary nor spill committed to disk
+     * or if a persisted settled-spill marker still hides [op.opId].
      */
     fun deferExcessOp(op: PendingDirectTelemetryOp, nowMs: Long): DeferExcessResult {
-      if (settledSpillOpIds.remove(op.opId)) {
-        saveSettledSpillIds(settledSpillOpIds)
+      if (op.opId in settledSpillOpIds) {
+        val withoutOp = LinkedHashSet(settledSpillOpIds).apply { remove(op.opId) }
+        if (saveSettledSpillIds(withoutOp)) {
+          settledSpillOpIds.remove(op.opId)
+          if (settledSpillOpIds.isEmpty()) {
+            settledSpillMarkersDirty = false
+          }
+        } else {
+          settledSpillMarkersDirty = true
+        }
       }
       val persisted = loadPersisted()
       val effective = mergePersistedWithOverlay(persisted)
@@ -424,7 +445,8 @@ class WearSessionManager private constructor(private val appContext: Context) :
         pendingPhoneHandoff = stickyPhoneHandoff,
         nextAttemptAtMs = nowMs + phoneHandoffRetryDelayMs
       )
-      return if (persistSpillLocked(nowMs)) {
+      val spillResult = persistSpillLocked(nowMs)
+      return if (spillResult.spillSaved && op.opId !in settledSpillOpIds) {
         DeferExcessResult.SPILLED_DURABLE
       } else {
         DeferExcessResult.PERSISTENCE_FAILED
@@ -435,7 +457,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
       var spillOk = true
       if (spillDirty) {
         spillOk = if (nowMs >= spillRetryNextAttemptAtMs) {
-          persistSpillLocked(nowMs)
+          persistSpillLocked(nowMs).fullyClean
         } else {
           false
         }

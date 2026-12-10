@@ -9333,6 +9333,69 @@ class WearOsParityTest {
         assertEquals(listOf(ex4), overlapResolved.map { it.exerciseEntryId })
         assertFalse(deferredStore.hasPending(sessionId))
 
+        // Already-matched server UUIDs are excluded across both active plan updates AND finish retention
+        // so two identically-named watch_ex_* entries sharing a baseline never double-map to the same UUID,
+        // while an unconsumed overlap replacement UUID remains eligible.
+        val dupBaseline = mapOf(
+            "watch_ex_dup_1" to setOf(ex1),
+            "watch_ex_dup_2" to setOf(ex1)
+        )
+        val alreadyReconciled = HashSet<String>()
+        val firstDupMatches = reconcileRemovedWatchExercises(
+            prevExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = "watch_ex_dup_1", name = "Pull-Up", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = "watch_ex_dup_2", name = "Pull-Up", sets = emptyList())
+            ),
+            nextExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Pull-Up", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = "watch_ex_dup_2", name = "Pull-Up", sets = emptyList())
+            ),
+            baselineServerIdsByLocal = dupBaseline,
+            alreadyMatchedServerIds = alreadyReconciled
+        )
+        assertEquals(listOf("watch_ex_dup_1" to ex4), firstDupMatches)
+        alreadyReconciled.add(ex4)
+        // Second identical watch_ex_dup_2 disappears before its own UUID arrives -> must NOT reuse ex4
+        val secondDupBlocked = reconcileRemovedWatchExercises(
+            prevExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Pull-Up", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = "watch_ex_dup_2", name = "Pull-Up", sets = emptyList())
+            ),
+            nextExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Pull-Up", sets = emptyList())
+            ),
+            baselineServerIdsByLocal = dupBaseline,
+            alreadyMatchedServerIds = alreadyReconciled
+        )
+        assertTrue(secondDupBlocked.isEmpty())
+        // Same protection when retained at finish: ex4 is already matched, unconsumed overlap ex3 stays eligible
+        deferredStore.retain(
+            sessionId = sessionId,
+            planExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Pull-Up", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = "watch_ex_late", name = "Pull-Up", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex3, name = "Pull-Up", sets = emptyList())
+            ),
+            unresolved = unresolvedAtFinish,
+            baselineServerIdsByLocal = mapOf("watch_ex_late" to setOf(ex1)),
+            alreadyMatchedServerIds = setOf(ex4)
+        )
+        val lateNoReuse = deferredStore.resolveFromPlanUpdate(
+            sessionId = sessionId,
+            nextExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Pull-Up", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex3, name = "Pull-Up", sets = emptyList())
+            )
+        )
+        assertEquals(listOf(ex3), lateNoReuse.map { it.exerciseEntryId })
+        assertFalse(deferredStore.hasPending(sessionId))
+
         // Active-elapsed-time calorie accrual: 5s tick == kcalPerMin/12; resume 1s before tick credits 1s;
         // mid-interval exercise switch splits accurately; backward timestamp is a safe no-op;
         // same-exercise BPM jump settles elapsed seconds under previous BPM before replacing BPM.
@@ -9655,6 +9718,77 @@ class WearOsParityTest {
         assertTrue(fakeSpill.isEmpty())
         assertTrue(fakeSettledSpill.isEmpty())
         assertFalse(afterCrashStore.hasPendingSettledRemovals())
+
+        // 4) Settled-spill marker retry when saveSettledSpillIds initially fails AND separate durability reporting:
+        //    spilling batch B returns SPILLED_DURABLE when saveSpill commits even if clearing older marker A fails,
+        //    while re-deferring A itself while its marker fails to clear returns PERSISTENCE_FAILED.
+        var allowSpillWrite4 = true
+        var allowMarkerWrite4 = true
+        var fakeSpill4 = emptyList<WearSessionManager.PendingDirectTelemetryOp>()
+        var fakeMarkers4 = emptySet<String>()
+        val markerStore = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { fakeDisk },
+            savePersisted = { next ->
+                fakeDisk = next
+                true
+            },
+            loadSpill = { fakeSpill4 },
+            saveSpill = { next ->
+                if (allowSpillWrite4) {
+                    fakeSpill4 = next
+                    true
+                } else {
+                    false
+                }
+            },
+            loadSettledSpillIds = { fakeMarkers4 },
+            saveSettledSpillIds = { next ->
+                if (allowMarkerWrite4) {
+                    fakeMarkers4 = next
+                    true
+                } else {
+                    false
+                }
+            },
+            maxOps = 2,
+            settledRemovalRetryDelayMs = 10_000L,
+            phoneHandoffRetryDelayMs = 30_000L
+        )
+        val spillOpA = op2.copy(opId = "spill-a", accountGen = 4L, ownerId = "srv-1", pendingPhoneHandoff = true)
+        assertEquals(
+            WearSessionManager.DeferExcessResult.SPILLED_DURABLE,
+            markerStore.deferExcessOp(spillOpA, nowMs = 200_000L)
+        )
+        // Both saveSpill and saveSettledSpillIds fail on removeOp(spill-a) -> marker write retries once marker storage recovers
+        allowSpillWrite4 = false
+        allowMarkerWrite4 = false
+        assertFalse(markerStore.removeOp("spill-a", nowMs = 205_000L))
+        assertTrue(fakeMarkers4.isEmpty())
+        // Marker storage recovers while spill write still fails -> next retry writes settled marker for spill-a
+        allowMarkerWrite4 = true
+        assertFalse(markerStore.retrySettledRemovalsIfDue(nowMs = 215_000L))
+        assertEquals(setOf("spill-a"), fakeMarkers4)
+        // Now spill write recovers for batch B while clearing old marker A fails -> batch B is SPILLED_DURABLE, cleanup stays dirty
+        allowSpillWrite4 = true
+        allowMarkerWrite4 = false
+        val spillOpB = op2.copy(opId = "spill-b", accountGen = 4L, ownerId = "srv-1", pendingPhoneHandoff = true)
+        assertEquals(
+            WearSessionManager.DeferExcessResult.SPILLED_DURABLE,
+            markerStore.deferExcessOp(spillOpB, nowMs = 220_000L)
+        )
+        assertTrue(markerStore.hasPendingSettledRemovals())
+        assertEquals(listOf("spill-b"), fakeSpill4.map { it.opId })
+        assertTrue(markerStore.ensureDurablePhoneHandoffPin("spill-b", nowMs = 220_500L))
+        // Re-deferring spill-a itself while its marker fails to clear must still return PERSISTENCE_FAILED
+        assertEquals(
+            WearSessionManager.DeferExcessResult.PERSISTENCE_FAILED,
+            markerStore.deferExcessOp(spillOpA, nowMs = 221_000L)
+        )
+        // Once marker storage recovers and retry backoff elapses, marker clears cleanly
+        allowMarkerWrite4 = true
+        assertTrue(markerStore.retrySettledRemovalsIfDue(nowMs = 231_000L))
+        assertTrue(fakeMarkers4.isEmpty())
+        assertFalse(markerStore.hasPendingSettledRemovals())
 
         // Account retirement prunes deferred excess ops cleanly from both memory and spill persistence
         val capExcess2 = op2.copy(opId = "cap-4", accountGen = 4L, ownerId = "srv-1", pendingPhoneHandoff = true)
