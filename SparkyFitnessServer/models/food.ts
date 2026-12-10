@@ -19,6 +19,11 @@ import {
   sanitizeNotes,
 } from '@workspace/shared';
 import { ValidationError } from '../utils/errors.js';
+import {
+  clearProviderGrade,
+  GRADED_NUTRIENTS_CHANGED_SQL,
+  gradedBeforeFromSql,
+} from './providerGradeInvalidation.js';
 import type {
   NutrientValue,
   NutrientFields,
@@ -2074,7 +2079,7 @@ async function updateFoodVariantNutrition(
     // (e.g. health-data ingest) that omit it keep the stored value untouched.
     // added_sugars follows the same rule by key presence, so an explicit null
     // still clears it but a sync that never sends it (Garmin, CSV) does not.
-    await client.query(
+    const result = await client.query(
       `UPDATE food_variants SET
         serving_size = $2,
         serving_unit = $3,
@@ -2101,7 +2106,9 @@ async function updateFoodVariantNutrition(
         alcohol_g = $24,
         added_sugars = CASE WHEN $26::boolean THEN $25::numeric ELSE added_sugars END,
         updated_at = now()
-      WHERE id = $1`,
+      FROM ${gradedBeforeFromSql('$1')}
+      WHERE food_variants.id = $1
+      RETURNING food_variants.food_id, ${GRADED_NUTRIENTS_CHANGED_SQL}`,
       [
         variantId,
         sanitizeNumeric(nutritionData.serving_size),
@@ -2133,6 +2140,10 @@ async function updateFoodVariantNutrition(
         nutritionData.added_sugars !== undefined,
       ]
     );
+    const updated = result.rows[0];
+    if (updated?.graded_nutrients_changed) {
+      await clearProviderGrade(client, updated.food_id);
+    }
   } finally {
     client.release();
   }

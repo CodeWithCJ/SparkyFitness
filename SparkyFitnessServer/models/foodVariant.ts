@@ -3,6 +3,11 @@ import { log } from '../config/logging.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
 import format from 'pg-format';
 import { sanitizeAddedSugars, sanitizeGlycemicIndex } from './food.js';
+import {
+  clearProviderGrade,
+  GRADED_NUTRIENTS_CHANGED_SQL,
+  gradedBeforeFromSql,
+} from './providerGradeInvalidation.js';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function createFoodVariant(variantData: any, userId: any) {
   const client = await getClient(userId); // User-specific operation
@@ -143,8 +148,9 @@ async function updateFoodVariant(id: any, variantData: any, userId: any) {
         abv_percent = COALESCE($33, abv_percent),
         added_sugars = CASE WHEN $35::boolean THEN $34::numeric ELSE added_sugars END,
         updated_at = now()
-      WHERE id = $27
-      RETURNING *`,
+      FROM ${gradedBeforeFromSql('$27')}
+      WHERE food_variants.id = $27
+      RETURNING food_variants.*, ${GRADED_NUTRIENTS_CHANGED_SQL}`,
       [
         variantData.food_id,
         variantData.serving_size,
@@ -193,7 +199,11 @@ async function updateFoodVariant(id: any, variantData: any, userId: any) {
         [variantData.food_id, id]
       );
     }
-    return result.rows[0];
+    if (!result.rows[0]) return undefined;
+    const { graded_nutrients_changed: gradedChanged, ...variant } =
+      result.rows[0];
+    if (gradedChanged) await clearProviderGrade(client, variant.food_id);
+    return variant;
   } finally {
     client.release();
   }
