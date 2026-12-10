@@ -1293,6 +1293,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       unitSelection: adjustedUnitSelectionFromNav,
       customNutrients: adjustedCustomNutrientsFromNav,
     });
+    // A unit picked on the Adjust nutrition screen is a deliberate choice: the late
+    // labelled-serving and last-used starts leave it alone.
+    if (adjustedUnitSelectionFromNav) setUnitChosen(true);
     const previousServingSize = displayValues.servingSize;
     const nextServingSize =
       parseDecimalInput(adjustedFromNav?.servingSize ?? '') ||

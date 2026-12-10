@@ -2868,6 +2868,63 @@ describe('FoodFormScreen', () => {
         expect(updateFood).not.toHaveBeenCalled();
       });
 
+      it('keeps such a food off the phone, since only the server can apply the choice', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(false));
+        const screen = renderLibrary();
+        fireEvent.changeText(
+          screen.getByPlaceholderText('012345678905'),
+          '0123456789012'
+        );
+        fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() =>
+          expect(mockSaveFoodAsync).toHaveBeenCalledWith(
+            expect.objectContaining({ barcode: '0123456789012' }),
+            undefined,
+            undefined,
+            false
+          )
+        );
+      });
+
+      it('keeps the switch locked until the sharing request has settled', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(true));
+        let finish!: (value: object) => void;
+        jest
+          .mocked(updateFood)
+          .mockImplementation(
+            () => new Promise((resolve) => (finish = resolve as never)) as never
+          );
+        const screen = renderLibrary();
+        fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() => expect(updateFood).toHaveBeenCalled());
+        // The food is saved and the sharing request is in flight: still locked.
+        expect(screen.getByLabelText(SHARE).props.disabled).toBe(true);
+        await act(async () => finish({}));
+        await waitFor(() =>
+          expect(screen.getByLabelText(SHARE).props.disabled).toBe(false)
+        );
+      });
+
+      it('tells the person when the sharing request fails and keeps the form', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(true));
+        jest.mocked(updateFood).mockRejectedValue(new Error('server down'));
+        const screen = renderLibrary();
+        fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() =>
+          expect(mockToast.show).toHaveBeenCalledWith(
+            expect.objectContaining({
+              type: 'error',
+              text1: 'Could not update sharing',
+            })
+          )
+        );
+        expect(navigation.dispatch).not.toHaveBeenCalled();
+        expect(screen.getByLabelText(SHARE)).toBeTruthy();
+      });
+
       it('does nothing extra when the food already has the choice', async () => {
         mockSaveFoodAsync.mockResolvedValue(existing(false));
         const screen = renderLibrary();

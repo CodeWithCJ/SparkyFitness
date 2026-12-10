@@ -35,7 +35,10 @@ import {
 import { useMealTypes, usePreferences } from '../../hooks';
 import { useSaveFood } from '../../hooks/useSaveFood';
 import { useFoodLoggingPreferences } from '../../hooks/useFoodLoggingPreferences';
-import { isPendingFoodId } from '../../offline/foodCreateHandOver';
+import {
+  isPendingFoodId,
+  sharingNeedsServer,
+} from '../../offline/foodCreateHandOver';
 import {
   resolveSelectedVariant,
   useAddFoodEntry,
@@ -541,29 +544,56 @@ export function CreateFoodMode({
       sharedWithPublic: saveFoodPayload.shared_with_public,
     };
 
+    // The food is saved, but a share choice that could not be applied is told to the person,
+    // and the form stays open for a retry: this request is outside the save hook's error toast.
+    const shareAfterSave = async (saved: FoodItem) => {
+      try {
+        return await applyExplicitSharing(saved, explicitShare);
+      } catch (error) {
+        Toast.show({
+          type: 'error',
+          text1: t('createFood.errors.sharingFailed', {
+            defaultValue: 'Could not update sharing',
+          }),
+          text2: t('createFood.errors.sharingFailedMessage', {
+            defaultValue:
+              'The food was saved. Try again to change who can see it.',
+          }),
+        });
+        throw error;
+      }
+    };
+
     const saveFoodForForm = async () => {
       if (portionDraft.length === 0 && !savedFoodRef.current) {
-        // A food made only for the library can wait on the phone, unless it
-        // carries equivalent servings: those are saved after the food and
-        // would be lost, so that food needs the server.
-        return applyExplicitSharing(
-          await saveFoodAsync(
-            saveFoodPayload,
-            imageArgs,
-            undefined,
-            isLibraryMode && cleanEquivalents.length === 0
-          ),
-          explicitShare
-        );
+        // Held locked until the sharing request settles too, not only the save.
+        setIsPortionSaving(true);
+        try {
+          // A food made only for the library can wait on the phone, unless it
+          // carries equivalent servings (saved after the food, so they would be
+          // lost) or a share choice only the server can apply to a food it matches
+          // by barcode: those need the server.
+          return await shareAfterSave(
+            await saveFoodAsync(
+              saveFoodPayload,
+              imageArgs,
+              undefined,
+              isLibraryMode &&
+                cleanEquivalents.length === 0 &&
+                !sharingNeedsServer(saveFoodPayload, explicitShare)
+            )
+          );
+        } finally {
+          setIsPortionSaving(false);
+        }
       }
       setIsPortionSaving(true);
       try {
         let saved = savedFoodRef.current;
         let source: FoodItem['default_variant'];
         if (!saved) {
-          saved = await applyExplicitSharing(
-            await saveFoodAsync(saveFoodPayload, imageArgs),
-            explicitShare
+          saved = await shareAfterSave(
+            await saveFoodAsync(saveFoodPayload, imageArgs)
           );
           savedFoodRef.current = saved;
           // What the server holds, not what was asked: a matched food may keep its own.

@@ -5074,6 +5074,58 @@ describe('FoodEntryAddScreen', () => {
         expect(quantity(screen)).toBe('1');
       });
 
+      it('never replaces a unit chosen on the Adjust nutrition screen', () => {
+        useVariants([reference, cup]);
+        const screen = renderScreen({ item: food });
+        const adjusted = {
+          name: 'Greek Yogurt',
+          brand: 'Sparky',
+          servingSize: '1',
+          servingUnit: 'cup',
+          calories: '240',
+          protein: '4',
+          carbs: '30',
+          fat: '8',
+          fiber: '',
+          saturatedFat: '',
+          sodium: '',
+          sugars: '',
+          transFat: '',
+          potassium: '',
+          calcium: '',
+          iron: '',
+          cholesterol: '',
+          vitaminA: '',
+          vitaminC: '',
+        };
+        const params = {
+          item: food,
+          adjustedValues: adjusted,
+          adjustedUnitSelection: { kind: 'existing', variant: cup },
+        };
+        const rerender = () =>
+          screen.rerender(
+            <SafeAreaProvider initialMetrics={{ insets, frame }}>
+              <FoodEntryAddScreen
+                navigation={navigation}
+                route={{
+                  key: 'FoodEntryAdd-key',
+                  name: 'FoodEntryAdd',
+                  params,
+                }}
+              />
+            </SafeAreaProvider>
+          );
+        // Back from Adjust nutrition with cup, then the last-portion answer arrives late.
+        rerender();
+        expect(quantity(screen)).toBe('1');
+        mockUseLastLoggedPortion.mockReturnValue({
+          data: { quantity: 200, unit: 'g', variant_id: 'ref' },
+        });
+        rerender();
+        expect(quantity(screen)).toBe('1');
+      });
+
       it('never replaces an amount the person has typed', () => {
         useVariants([reference, cup]);
         const screen = renderScreen({ item: food });

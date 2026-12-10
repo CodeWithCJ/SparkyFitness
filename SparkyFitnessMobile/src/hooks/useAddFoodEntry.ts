@@ -48,6 +48,7 @@ import {
   findWaitingFood,
   isPendingFoodId,
   isQueueableFoodCreate,
+  sharingNeedsServer,
   pendingFoodClientId,
   queueFoodCreate,
 } from '../offline/foodCreateHandOver';
@@ -323,6 +324,7 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
       const startedUnder = accountGeneration();
       const queueable =
         !input.savedFood &&
+        !sharingNeedsServer(saveFoodPayload, input.explicitSharing) &&
         isQueueableFoodCreate({
           food: saveFoodPayload,
           hasImages: Boolean(input.saveFoodImages),
