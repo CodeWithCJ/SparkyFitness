@@ -578,7 +578,8 @@ object ContextPayloadMapper {
       fromPreset = obj.optBooleanOrNull("fromPreset"),
       pausedAtMs = parseIsoMs(obj.optStringOrNull("pausedAt")),
       excludedPauseSeconds = obj.optIntOrNull("excludedPauseSeconds") ?: 0,
-      prSetIds = obj.optStringList("prSetIds").toSet()
+      prSetIds = obj.optStringList("prSetIds").toSet(),
+      startedDirectOnWatch = obj.optBoolean("startedDirectOnWatch", false)
     )
   }
 
@@ -916,13 +917,26 @@ object OutboundPayloads {
       if (waiting) put("waiting", true)
     }
 
-  fun workoutEffort(sessionId: String, rating: Int): JSONObject = JSONObject().apply {
+  fun workoutEffort(
+    sessionId: String,
+    rating: Int,
+    ownerId: String? = null,
+    allowDetachedSync: Boolean = false,
+    exerciseEntryId: String? = null
+  ): JSONObject = JSONObject().apply {
     put("type", "workoutEffort")
     put("sessionId", sessionId)
     put("rating", rating)
+    if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
+    if (allowDetachedSync) put("allowDetachedSync", true)
+    if (!exerciseEntryId.isNullOrEmpty()) put("exerciseEntryId", exerciseEntryId)
   }
 
-  fun setCompleted(completed: CompletedSet): JSONObject = JSONObject().apply {
+  fun setCompleted(
+    completed: CompletedSet,
+    ownerId: String? = null,
+    allowDetachedSync: Boolean = false
+  ): JSONObject = JSONObject().apply {
     put("type", "setCompleted")
     put("clientId", completed.clientId)
     put("sessionId", completed.sessionId)
@@ -934,14 +948,24 @@ object OutboundPayloads {
     completed.rpe?.let { put("rpe", it) }
     if (completed.rpeOnly) put("rpeOnly", true)
     put("completedAt", ContextPayloadMapper.formatIso(completed.completedAtMs))
+    if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
+    if (allowDetachedSync) put("allowDetachedSync", true)
   }
 
-  fun setUncompleted(clientId: String, sessionId: String, setId: String): JSONObject =
+  fun setUncompleted(
+    clientId: String,
+    sessionId: String,
+    setId: String,
+    ownerId: String? = null,
+    allowDetachedSync: Boolean = false
+  ): JSONObject =
     JSONObject().apply {
       put("type", "setUncompleted")
       put("clientId", clientId)
       put("sessionId", sessionId)
       put("setId", setId)
+      if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
+      if (allowDetachedSync) put("allowDetachedSync", true)
     }
 
   fun restChanged(sessionId: String, previousEndsAtMs: Long, endsAtMs: Long?): JSONObject =
@@ -974,23 +998,38 @@ object OutboundPayloads {
 
   fun workoutStop(
     sessionId: String,
-    completedSets: List<CompletedSet> = emptyList()
+    completedSets: List<CompletedSet> = emptyList(),
+    ownerId: String? = null,
+    allowDetachedSync: Boolean = false,
+    finishedAtMs: Long? = null,
+    elapsedSeconds: Int? = null
   ): JSONObject = JSONObject().apply {
     put("type", "workoutStop")
     put("sessionId", sessionId)
+    if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
+    if (allowDetachedSync) put("allowDetachedSync", true)
+    finishedAtMs?.takeIf { it > 0L }?.let { put("finishedAt", ContextPayloadMapper.formatIso(it)) }
+    elapsedSeconds?.takeIf { it > 0 }?.let { put("elapsedSeconds", it) }
     if (completedSets.isNotEmpty()) {
       val arr = JSONArray()
       for (completed in completedSets) {
-        arr.put(setCompleted(completed))
+        arr.put(setCompleted(completed, ownerId = ownerId, allowDetachedSync = allowDetachedSync))
       }
       put("completedSets", arr)
     }
   }
 
-  fun workoutDiscard(sessionId: String, armedAtMs: Long?): JSONObject = JSONObject().apply {
+  fun workoutDiscard(
+    sessionId: String,
+    armedAtMs: Long?,
+    ownerId: String? = null,
+    allowDetachedSync: Boolean = false
+  ): JSONObject = JSONObject().apply {
     put("type", "workoutDiscard")
     put("sessionId", sessionId)
     armedAtMs?.let { put("armedAt", it.toDouble()) }
+    if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
+    if (allowDetachedSync) put("allowDetachedSync", true)
   }
 
   fun liveHeartRate(sessionId: String, exerciseEntryId: String, bpm: Double, atMs: Long): JSONObject =
