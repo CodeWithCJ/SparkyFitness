@@ -1661,6 +1661,27 @@ async function saveNow(
           lastFailureWasServerAway = false;
           return 'failed';
         }
+        pendingCommit.needsDurablePersist = false;
+        const postDurableConfigStatus = await verifyPinnedServerSnapshot(
+          pendingCommit.pinnedServer
+        );
+        const postDurableRecheckState = useActiveWorkoutStore.getState();
+        if (
+          postDurableRecheckState.sessionId !== sessionId ||
+          activeWorkoutRunKey(postDurableRecheckState) !== runKey
+        ) {
+          pendingConfirmedUnguardedCommit = null;
+          return 'clean';
+        }
+        if (postDurableConfigStatus === 'unavailable') {
+          lastFailureWasServerAway = false;
+          return 'failed';
+        }
+        if (postDurableConfigStatus === 'mismatch') {
+          pendingConfirmedUnguardedCommit = null;
+          lastFailureWasServerAway = false;
+          return 'failed';
+        }
       }
       pendingConfirmedUnguardedCommit = null;
       reconciledConfirmedUnguardedCommit = true;

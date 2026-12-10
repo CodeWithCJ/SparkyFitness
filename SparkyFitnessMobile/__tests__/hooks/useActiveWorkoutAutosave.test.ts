@@ -5444,12 +5444,14 @@ describe('useActiveWorkoutAutosave', () => {
       const prevSetItem = setItemMock.getMockImplementation();
       let failWorkoutWrites = false;
       let workoutWriteAttempts = 0;
+      const successfulWorkoutSnapshots: string[] = [];
       setItemMock.mockImplementation(async (key: string, value: string) => {
         if (key === '@SparkyFitness/active-workout') {
           workoutWriteAttempts += 1;
           if (failWorkoutWrites) {
             throw new Error('disk full');
           }
+          successfulWorkoutSnapshots.push(value);
         }
         if (prevSetItem) return prevSetItem(key, value);
         return undefined;
@@ -5527,17 +5529,193 @@ describe('useActiveWorkoutAutosave', () => {
         expect(getStore().hasUnsavedChanges).toBe(true);
 
         // Once snapshot persistence recovers, Clear persists durably and
-        // reconciles cleanly with 0 extra PUTs.
+        // reconciles cleanly with 0 extra PUTs. Capture the first snapshot
+        // successfully written after re-enabling writes and verify it already
+        // persists offlineBaseRevision: 2 and set ID 301 before reconciliation.
+        successfulWorkoutSnapshots.length = 0;
         failWorkoutWrites = false;
         await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
           true
         );
+        expect(successfulWorkoutSnapshots.length).toBeGreaterThan(0);
+        const firstRecoveredSnapshot = JSON.parse(
+          successfulWorkoutSnapshots[0]!
+        ) as {
+          state?: {
+            offlineBaseRevision?: number | null;
+            session?: PresetSessionResponse | null;
+          };
+        };
+        expect(firstRecoveredSnapshot.state?.offlineBaseRevision).toBe(2);
+        expect(
+          firstRecoveredSnapshot.state?.session?.exercises[0]?.sets[0]?.id
+        ).toBe(301);
         expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
         expect(getStore().hasUnsavedChanges).toBe(false);
         expect(getStore().session!.exercises[0]!.sets[0]!.id).toBe(301);
       } finally {
         failConfigLookup = false;
         failWorkoutWrites = false;
+        if (prevSetItem) {
+          setItemMock.mockImplementation(prevSetItem);
+        } else {
+          setItemMock.mockReset();
+        }
+        getActiveConfigSpy.mockRestore();
+        getActiveConfigIdSpy.mockRestore();
+      }
+    });
+
+    it('rechecks the pinned server after recovery persistence succeeds before consuming the pending response', async () => {
+      const configA: storageService.ServerConfig = {
+        id: 'cfg-recheck-a',
+        url: 'https://recheck-a.example.com',
+        apiKey: 'key-a',
+      };
+      const configB: storageService.ServerConfig = {
+        id: 'cfg-recheck-b',
+        url: 'https://recheck-b.example.com',
+        apiKey: 'key-b',
+      };
+      let currentConfig: storageService.ServerConfig = configA;
+      let failConfigLookup = false;
+      const getActiveConfigSpy = jest
+        .spyOn(storageService, 'getActiveServerConfig')
+        .mockImplementation(async () => {
+          if (failConfigLookup) {
+            throw new Error('transient secure storage failure');
+          }
+          return currentConfig;
+        });
+      const getActiveConfigIdSpy = jest
+        .spyOn(storageService, 'getActiveServerConfigId')
+        .mockImplementation(async () => {
+          if (failConfigLookup) {
+            throw new Error('transient secure storage failure');
+          }
+          return currentConfig.id;
+        });
+
+      const setItemMock = AsyncStorage.setItem as jest.Mock;
+      const prevSetItem = setItemMock.getMockImplementation();
+      let failWorkoutWrites = false;
+      let onNextWorkoutWriteSuccess: (() => void) | null = null;
+      setItemMock.mockImplementation(async (key: string, value: string) => {
+        if (key === '@SparkyFitness/active-workout') {
+          if (failWorkoutWrites) {
+            throw new Error('disk full');
+          }
+          if (prevSetItem) await prevSetItem(key, value);
+          if (onNextWorkoutWriteSuccess != null) {
+            const hook = onNextWorkoutWriteSuccess;
+            onNextWorkoutWriteSuccess = null;
+            hook();
+          }
+          return undefined;
+        }
+        if (prevSetItem) return prevSetItem(key, value);
+        return undefined;
+      });
+
+      const setupPendingNeedsDurable = async (id: string) => {
+        currentConfig = configA;
+        failConfigLookup = false;
+        failWorkoutWrites = false;
+        onNextWorkoutWriteSuccess = null;
+        const offlineSession: PresetSessionResponse = {
+          ...makeSession(),
+          id,
+          revision: undefined,
+          exercises: [
+            {
+              ...makeSession().exercises[0]!,
+              sets: [],
+            },
+          ],
+        };
+        act(() => {
+          getStore().startWorkout(offlineSession, {
+            pendingCreate: {
+              entryDate: '2026-03-20',
+              workoutPresetId: null,
+              workoutPlanAssignmentId: null,
+            },
+          });
+          getStore().addSetToExercise('ex-uuid-1');
+        });
+        mockCreateWorkout.mockClear();
+        mockUpdateWorkout.mockClear();
+        mockCreateWorkout.mockResolvedValueOnce({
+          ...offlineSession,
+          revision: 1,
+        });
+        mockUpdateWorkout.mockImplementationOnce(async () => {
+          await persistActiveWorkoutStoreNow();
+          failConfigLookup = true;
+          failWorkoutWrites = true;
+          return {
+            ...offlineSession,
+            revision: 2,
+            exercises: [
+              {
+                ...offlineSession.exercises[0]!,
+                sets: [
+                  {
+                    ...getStore().session!.exercises[0]!.sets[0]!,
+                    id: 301,
+                  },
+                ],
+              },
+            ],
+          };
+        });
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          false
+        );
+      };
+
+      try {
+        // Case 1: Active server switches A -> B during recovery persistence wait.
+        // Autosave must refuse to adopt A's pending response.
+        await setupPendingNeedsDurable('recheck-switch-during-persist');
+        failConfigLookup = false;
+        failWorkoutWrites = false;
+        onNextWorkoutWriteSuccess = () => {
+          currentConfig = configB;
+        };
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          false
+        );
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(getStore().hasUnsavedChanges).toBe(true);
+        expect(getStore().session?.revision).toBeUndefined();
+
+        // Case 2: Config lookup becomes transiently unavailable during recovery
+        // persistence wait. Pending commit is retained and reconciles on next
+        // retry without sending another PUT.
+        await setupPendingNeedsDurable('recheck-unavail-during-persist');
+        failConfigLookup = false;
+        failWorkoutWrites = false;
+        onNextWorkoutWriteSuccess = () => {
+          failConfigLookup = true;
+        };
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          false
+        );
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(getStore().hasUnsavedChanges).toBe(true);
+
+        failConfigLookup = false;
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          true
+        );
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(getStore().hasUnsavedChanges).toBe(false);
+        expect(getStore().session?.revision).toBe(2);
+      } finally {
+        failConfigLookup = false;
+        failWorkoutWrites = false;
+        onNextWorkoutWriteSuccess = null;
         if (prevSetItem) {
           setItemMock.mockImplementation(prevSetItem);
         } else {
