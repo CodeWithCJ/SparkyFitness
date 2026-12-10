@@ -138,6 +138,25 @@ describe('mergeLinkedWatchSessions', () => {
     }
   });
 
+  it("keeps an entry's average heart rate when the zones cover only part", () => {
+    // Both 20-minute entries average zone 4; only the first has its own
+    // 1200 s of zones, which cover half the session.
+    const first = {
+      ...watch,
+      durationMinutes: 20,
+      avgHeartRate: 165,
+      zoneSeconds: [{ zoneIndex: 4, seconds: 1200 }],
+    };
+    const second = { ...first, zoneSeconds: null };
+    for (const order of [
+      [first, second, lift],
+      [lift, second, first],
+    ]) {
+      const [session] = mergeLinkedWatchSessions(order);
+      expect(sessionLoadParts(session!, floors).load).toBe(160);
+    }
+  });
+
   it('keeps the higher heart rate load of a hard linked watch workout', () => {
     // 40 min in zone 4 is 160 points; one lift at RPE 6 is 120.
     const [session] = mergeLinkedWatchSessions([watch, lift]);

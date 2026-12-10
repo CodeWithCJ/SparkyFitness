@@ -1022,6 +1022,9 @@ function toLoadSessionRow(s: LinkableLoadSession): TrainingLoadSessionRow {
   };
 }
 
+/** Time in zone at least this share of a session's minutes covers all of it. */
+const ZONES_COVER_SESSION_SHARE = 0.9;
+
 /** One session from a link's synced entries and the lifts logged inside it. */
 function combineLinkedSession(
   synced: LinkableLoadSession[],
@@ -1030,11 +1033,27 @@ function combineLinkedSession(
   const durationMinutes = synced.reduce((sum, s) => sum + s.durationMinutes, 0);
   // Time in zone of every synced entry that has it, added up. Garmin puts a
   // whole strength workout's zones on its first entry only (`attachHrZones`),
-  // and entries that each carry their own interval add up the same way.
+  // and entries that each carry their own interval add up the same way. The
+  // zones speak for the session when they cover its minutes, or when no entry
+  // is left with only an average heart rate; otherwise an entry's average
+  // would be dropped, so the minutes-weighted average heart rate of all the
+  // entries is used instead.
   const recordedZones = synced.flatMap((s) =>
     (s.zoneSeconds ?? []).filter((z) => z.seconds > 0)
   );
-  const zoneSeconds = recordedZones.length > 0 ? recordedZones : null;
+  const zoneMinutes = recordedZones.reduce((sum, z) => sum + z.seconds / 60, 0);
+  const uncoveredHr = synced.some(
+    (s) =>
+      !(s.zoneSeconds ?? []).some((z) => z.seconds > 0) &&
+      s.avgHeartRate !== null &&
+      s.avgHeartRate > 0
+  );
+  const zonesCoverSession =
+    zoneMinutes >= durationMinutes * ZONES_COVER_SESSION_SHARE;
+  const zoneSeconds =
+    recordedZones.length > 0 && (zonesCoverSession || !uncoveredHr)
+      ? recordedZones
+      : null;
   const withHr = synced.filter(
     (s) => s.avgHeartRate !== null && s.avgHeartRate > 0
   );
