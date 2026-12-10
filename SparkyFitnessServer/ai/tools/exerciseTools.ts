@@ -1428,8 +1428,12 @@ const pageNumber = (schema: z.ZodNumber) =>
 
 const exerciseDiarySchema = exerciseDateRangeSchema.extend({
   // Above MAX_PAGE_SIZE is clamped by normalizePagination, as elsewhere.
-  limit: pageNumber(z.number().int().min(1)),
-  offset: pageNumber(z.number().int().min(0)),
+  limit: pageNumber(z.number().int().min(1)).describe(
+    `Entries per page, a whole number. Default ${DEFAULT_PAGE_SIZE}, at most ${MAX_PAGE_SIZE}.`
+  ),
+  offset: pageNumber(z.number().int().min(0)).describe(
+    'Entries to skip, a whole number: next_offset from the previous page.'
+  ),
   include_daily_energy: flagSchema.describe(
     'Also list the daily "Active Calories" summary a watch or health app syncs. Default false.'
   ),

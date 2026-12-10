@@ -2720,7 +2720,10 @@ async function getExerciseDiaryRange(
 
 // One page of a date range's exercise entries, with catalog name/category,
 // the sets of those entries and the range's total entry count. A device's
-// daily "Active Calories" row is left out unless includeDailyEnergy is set.
+// daily "Active Calories" row is left out unless includeDailyEnergy is set;
+// a logged workout's exercise with that name (a preset child) stays, as in
+// getDailyExerciseCalorieSplitRange. Within one call the three reads share a
+// snapshot, so total_count matches the page.
 // Backs the chatbot sparky_get_exercise_diary tool.
 async function getExerciseDiaryPage(
   userId: string,
@@ -2733,10 +2736,14 @@ async function getExerciseDiaryPage(
   }: { limit: number; offset: number; includeDailyEnergy?: boolean }
 ) {
   const client = await getClient(userId);
+  let rollbackFailed = false;
   try {
     const where = `ee.user_id = $1 AND ee.entry_date BETWEEN $2 AND $3${
-      includeDailyEnergy ? '' : ` AND ${workoutEntryPredicateSql('ee')}`
+      includeDailyEnergy
+        ? ''
+        : ` AND (${workoutEntryPredicateSql('ee')} OR ee.exercise_preset_entry_id IS NOT NULL)`
     }`;
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const countResult = await client.query(
       `SELECT COUNT(*)::int AS total FROM exercise_entries ee WHERE ${where}`,
       [userId, startDate, endDate]
@@ -2762,13 +2769,21 @@ async function getExerciseDiaryPage(
       );
       sets = setsResult.rows;
     }
+    await client.query('COMMIT');
     return {
       entries: entriesResult.rows,
       sets,
       totalCount: countResult.rows[0].total as number,
     };
+  } catch (error) {
+    // A connection that cannot roll back is not given back to the pool.
+    rollbackFailed = await client.query('ROLLBACK').then(
+      () => false,
+      () => true
+    );
+    throw error;
   } finally {
-    client.release();
+    client.release(rollbackFailed || undefined);
   }
 }
 
