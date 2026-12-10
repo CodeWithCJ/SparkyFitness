@@ -75,6 +75,35 @@ describe('lastUsedStart', () => {
     ).toEqual({ variantId: 'cup', quantity: 3 });
   });
 
+  it('does not reuse a variant id whose unit changed since the amount was logged', () => {
+    // 200 g was logged against `heavy`; it is now called kg, so 200 must not become 200 kg.
+    const heavy: StartingVariant = {
+      id: 'heavy',
+      serving_size: 1,
+      serving_unit: 'kg',
+    };
+    const grams: StartingVariant = {
+      id: 'grams',
+      serving_size: 100,
+      serving_unit: 'g',
+    };
+    expect(
+      lastUsedStart([heavy, grams], ['heavy', 'grams'], {
+        quantity: 200,
+        unit: 'g',
+        variant_id: 'heavy',
+      })
+    ).toEqual({ variantId: 'grams', quantity: 200 });
+    // With no variant left in the logged unit, the normal start stands.
+    expect(
+      lastUsedStart([heavy], ['heavy'], {
+        quantity: 200,
+        unit: 'g',
+        variant_id: 'heavy',
+      })
+    ).toBeUndefined();
+  });
+
   it('is undefined when nothing was logged before', () => {
     expect(lastUsedStart([reference], all, null)).toBeUndefined();
     expect(lastUsedStart([reference], all, undefined)).toBeUndefined();

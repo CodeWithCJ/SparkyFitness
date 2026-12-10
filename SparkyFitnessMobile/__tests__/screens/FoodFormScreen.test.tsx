@@ -107,15 +107,33 @@ jest.mock('../../src/services/mealPlanSelection', () => ({
 // The edit path writes through foodsApi directly (not a hook), so without this
 // the save hits the real client, throws for lack of a server config, and never
 // reaches the post-save prompt.
-jest.mock('../../src/services/api/foodsApi', () => ({
-  createFoodVariant: jest.fn(() => Promise.resolve({ id: 'variant-new' })),
-  deleteFoodVariant: jest.fn(() => Promise.resolve()),
-  updateFoodVariant: jest.fn(() => Promise.resolve({})),
-  updateFood: jest.fn(() => Promise.resolve({})),
-  updateFoodEntriesSnapshot: jest.fn(() => Promise.resolve()),
-  fetchFoodVariants: jest.fn(() => Promise.resolve([])),
-  saveFood: jest.fn(),
-}));
+jest.mock('../../src/services/api/foodsApi', () => {
+  const updateFood = jest.fn(() => Promise.resolve({}));
+  return {
+    createFoodVariant: jest.fn(() => Promise.resolve({ id: 'variant-new' })),
+    deleteFoodVariant: jest.fn(() => Promise.resolve()),
+    updateFoodVariant: jest.fn(() => Promise.resolve({})),
+    updateFood,
+    // The real function is tested in foodsApi.test.ts; this one applies an explicit share
+    // choice through this file's updateFood mock.
+    applyExplicitSharing: jest.fn(async (saved: any, shared?: boolean) => {
+      if (
+        shared === undefined ||
+        typeof saved.shared_with_public !== 'boolean' ||
+        saved.shared_with_public === shared
+      ) {
+        return saved;
+      }
+      const updated: any = await (updateFood as any)(saved.id, {
+        shared_with_public: shared,
+      });
+      return { ...saved, ...updated, default_variant: saved.default_variant };
+    }),
+    updateFoodEntriesSnapshot: jest.fn(() => Promise.resolve()),
+    fetchFoodVariants: jest.fn(() => Promise.resolve([])),
+    saveFood: jest.fn(),
+  };
+});
 
 jest.mock('../../src/services/api/foodEntriesApi', () => ({
   createFoodEntry: jest.fn(),
@@ -2816,6 +2834,62 @@ describe('FoodFormScreen', () => {
       expect(screen.queryByLabelText(SHARE)).toBeNull();
       fireEvent(screen.getByLabelText('Save to Database'), 'valueChange', true);
       expect(screen.getByLabelText(SHARE).props.value).toBe(true);
+    });
+
+    describe('when the server matches an existing food by barcode', () => {
+      // The server returned the food the person already had, with its own sharing.
+      const existing = (shared: boolean) => ({
+        id: 'lib-food-1',
+        name: 'Greek Yogurt',
+        shared_with_public: shared,
+        default_variant: { id: 'variant-1' },
+      });
+      const renderLibrary = () =>
+        renderScreen({ mode: 'create-food', pickerMode: 'library' });
+
+      it('applies a share choice the person made to that food', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(true));
+        const screen = renderLibrary();
+        fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() =>
+          expect(updateFood).toHaveBeenCalledWith('lib-food-1', {
+            shared_with_public: false,
+          })
+        );
+      });
+
+      it('leaves that food alone when the person did not touch the switch', async () => {
+        mockShareFoodsPublic = false;
+        mockSaveFoodAsync.mockResolvedValue(existing(true));
+        const screen = renderLibrary();
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() => expect(mockSaveFoodAsync).toHaveBeenCalled());
+        expect(updateFood).not.toHaveBeenCalled();
+      });
+
+      it('does nothing extra when the food already has the choice', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(false));
+        const screen = renderLibrary();
+        fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() => expect(mockSaveFoodAsync).toHaveBeenCalled());
+        expect(updateFood).not.toHaveBeenCalled();
+      });
+    });
+
+    it('locks the switch while the food is being saved', () => {
+      mockUseSaveFood.mockReturnValue({
+        saveFood: jest.fn(),
+        saveFoodAsync: mockSaveFoodAsync,
+        isPending: true,
+        isSaved: false,
+      });
+      const screen = renderScreen({
+        mode: 'create-food',
+        pickerMode: 'library',
+      });
+      expect(screen.getByLabelText(SHARE).props.disabled).toBe(true);
     });
 
     it('sends a changed share choice when a saved food is retried', async () => {

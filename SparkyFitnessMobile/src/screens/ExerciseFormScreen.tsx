@@ -782,6 +782,7 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
             })}
             value={sharePublic}
             onValueChange={setShareChoice}
+            disabled={isPending}
           />
         </View>
       </View>

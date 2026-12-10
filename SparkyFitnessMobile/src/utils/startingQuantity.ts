@@ -43,7 +43,8 @@ export function labelledServingStart(
 
 /**
  * The "last used" start (#3929): the amount last logged for the food, in the
- * variant it was logged in, else in a variant with the same unit. Undefined when
+ * variant it was logged in (when that variant still has the unit it was logged in), else in
+ * a variant with the same unit. Undefined when
  * there is no last amount or no variant matches, so the caller keeps the normal
  * start.
  */
@@ -58,8 +59,12 @@ export function lastUsedStart(
   const pickable = variants.filter((variant) =>
     isPickable(variant.id, pickableIds)
   );
+  // The amount was logged in `last.unit`. A variant whose unit has changed since (g to kg)
+  // would turn that amount into another quantity, so the id only counts with the same unit.
   const match =
-    pickable.find((variant) => variant.id === last.variant_id) ??
-    pickable.find((variant) => variant.serving_unit === last.unit);
+    pickable.find(
+      (variant) =>
+        variant.id === last.variant_id && variant.serving_unit === last.unit
+    ) ?? pickable.find((variant) => variant.serving_unit === last.unit);
   return match ? { variantId: match.id, quantity: last.quantity } : undefined;
 }

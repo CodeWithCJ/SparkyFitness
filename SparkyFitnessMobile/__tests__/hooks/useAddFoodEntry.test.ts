@@ -26,12 +26,30 @@ jest.mock('../../src/services/api/foodEntriesApi', () => ({
   createFoodEntry: jest.fn(),
 }));
 
-jest.mock('../../src/services/api/foodsApi', () => ({
-  createFoodVariant: jest.fn(),
-  fetchFoodVariants: jest.fn(),
-  saveFood: jest.fn(),
-  updateFood: jest.fn(),
-}));
+jest.mock('../../src/services/api/foodsApi', () => {
+  const updateFood = jest.fn();
+  return {
+    createFoodVariant: jest.fn(),
+    fetchFoodVariants: jest.fn(),
+    saveFood: jest.fn(),
+    updateFood,
+    // The real function is tested in foodsApi.test.ts; this applies an explicit share choice
+    // through this file's updateFood mock.
+    applyExplicitSharing: jest.fn(async (saved: any, shared?: boolean) => {
+      if (
+        shared === undefined ||
+        typeof saved.shared_with_public !== 'boolean' ||
+        saved.shared_with_public === shared
+      ) {
+        return saved;
+      }
+      const updated: any = await (updateFood as any)(saved.id, {
+        shared_with_public: shared,
+      });
+      return { ...saved, ...updated, default_variant: saved.default_variant };
+    }),
+  };
+});
 
 jest.mock('../../src/services/api/entryImagesApi', () => ({
   setFoodEntryImages: jest.fn(),
@@ -492,6 +510,72 @@ describe('useAddFoodEntry', () => {
     });
 
     invalidateSpy.mockRestore();
+  });
+
+  describe('a share choice for a new food (#2435)', () => {
+    const baseInput = (explicitSharing?: boolean) =>
+      ({
+        saveFoodPayload: {
+          name: 'Greek Yogurt',
+          brand: null,
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: 60,
+          protein: 10,
+          carbs: 4,
+          fat: 0,
+          is_custom: true,
+          shared_with_public: explicitSharing ?? false,
+          barcode: '0123456789012',
+        },
+        ...(explicitSharing === undefined ? {} : { explicitSharing }),
+        createEntryPayload: {
+          meal_type_id: 'breakfast',
+          quantity: 100,
+          unit: 'g',
+          entry_date: '2026-04-23',
+        },
+      }) as Parameters<ReturnType<typeof useAddFoodEntry>['addEntryAsync']>[0];
+    // The server matched the food the person already had, with its own sharing.
+    const matchedFood = (shared: boolean) =>
+      ({
+        id: 'food-1',
+        name: 'Greek Yogurt',
+        shared_with_public: shared,
+        default_variant: {
+          ...makeStoredVariant('variant-1', 'g', 60),
+          serving_size: 100,
+        },
+      }) as unknown as FoodItem;
+    const run = async (input: ReturnType<typeof baseInput>) => {
+      const { result } = renderHook(() => useAddFoodEntry(), {
+        wrapper: createQueryWrapper(queryClient),
+      });
+      mockCreateFoodEntry.mockResolvedValue({ id: 'entry-1' } as FoodEntry);
+      await act(async () => {
+        await result.current.addEntryAsync(input);
+      });
+    };
+
+    test('applies the choice to a matched food that kept its own sharing', async () => {
+      mockSaveFood.mockResolvedValue(matchedFood(true));
+      await run(baseInput(false));
+      expect(mockUpdateFood).toHaveBeenCalledWith('food-1', {
+        shared_with_public: false,
+      });
+    });
+
+    test('leaves a matched food alone when no choice was made', async () => {
+      mockSaveFood.mockResolvedValue(matchedFood(true));
+      await run(baseInput(undefined));
+      expect(mockUpdateFood).not.toHaveBeenCalled();
+    });
+
+    test('does nothing extra when the food already has the choice', async () => {
+      mockSaveFood.mockResolvedValue(matchedFood(false));
+      await run(baseInput(false));
+      expect(mockUpdateFood).not.toHaveBeenCalled();
+    });
   });
 
   test('saves the food, creates the selected converted variant, and logs the entry with it', async () => {

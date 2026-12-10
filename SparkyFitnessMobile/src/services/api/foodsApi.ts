@@ -379,6 +379,27 @@ export interface UpdateFoodPayload {
   notes?: string | null;
 }
 
+/**
+ * A food the server matched (same barcode, same account) instead of creating keeps its own
+ * sharing, so the share choice a person made on the form would be lost. Applies that explicit
+ * choice to the food; a food that already has it, or one whose sharing is not known (waiting
+ * on the phone, or a server that does not send it), is returned as it is (#2435).
+ */
+export const applyExplicitSharing = async (
+  saved: FoodItem,
+  shared: boolean | undefined
+): Promise<FoodItem> => {
+  if (
+    shared === undefined ||
+    typeof saved.shared_with_public !== 'boolean' ||
+    saved.shared_with_public === shared
+  ) {
+    return saved;
+  }
+  const updated = await updateFood(saved.id, { shared_with_public: shared });
+  return { ...saved, ...updated, default_variant: saved.default_variant };
+};
+
 export interface DeleteFoodResponse {
   message: string;
   status?: 'hidden' | 'deleted' | 'deleted_with_history';

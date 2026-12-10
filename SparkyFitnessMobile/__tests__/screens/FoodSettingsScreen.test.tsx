@@ -308,6 +308,22 @@ describe('FoodSettingsScreen', () => {
       });
     });
 
+    it('names both share switches for a screen reader', () => {
+      const { getByLabelText } = renderScreen({});
+      expect(getByLabelText('Share New Foods Publicly')).toBeTruthy();
+      expect(getByLabelText('Share New Exercises Publicly')).toBeTruthy();
+    });
+
+    it('says the share switch starts on only when the default is on', () => {
+      const { getByText } = renderScreen({});
+      expect(
+        getByText(/When on, the share switch on a new food starts on/)
+      ).toBeTruthy();
+      expect(
+        getByText(/When on, the share switch on a new exercise starts on/)
+      ).toBeTruthy();
+    });
+
     it('treats a server without these settings as private and unchanged', () => {
       const { UNSAFE_getAllByType } = renderScreen({});
       const { Switch } = require('react-native');

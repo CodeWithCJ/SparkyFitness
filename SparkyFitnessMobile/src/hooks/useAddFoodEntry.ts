@@ -8,6 +8,7 @@ import Toast from 'react-native-toast-message';
 import {
   createFoodVariant,
   fetchFoodVariants,
+  applyExplicitSharing,
   type CreateFoodVariantPayload,
   saveFood,
   type SaveFoodPayload,
@@ -142,6 +143,12 @@ export interface AddFoodEntryInput {
   deferredEquivalentVariants?: Omit<CreateFoodVariantPayload, 'food_id'>[];
   /** Reuse the food saved by this form's earlier attempt without another POST. */
   savedFood?: FoodItem;
+  /**
+   * A share choice the person made for the new food (#2435). If the server matched an existing
+   * food of theirs instead of creating one, that food keeps its own sharing, so the choice is
+   * applied to it after the save.
+   */
+  explicitSharing?: boolean;
   /**
    * Photos to upload with the food being created. Without this, a food created
    * from the diary saves with no picture even though the user attached one.
@@ -364,6 +371,7 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
           }
           throw error;
         }
+        saved = await applyExplicitSharing(saved, input.explicitSharing);
         options?.onFoodSaved?.(saved);
       }
 

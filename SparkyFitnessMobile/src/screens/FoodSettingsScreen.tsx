@@ -331,6 +331,9 @@ const FoodSettingsScreen: React.FC<FoodSettingsScreenProps> = ({
               })}
             </Text>
             <Switch
+              accessibilityLabel={t('foodSettings.shareFoods.title', {
+                defaultValue: 'Share New Foods Publicly',
+              })}
               onValueChange={handleShareFoodsToggle}
               value={shareFoodsPublic}
             />
@@ -338,7 +341,7 @@ const FoodSettingsScreen: React.FC<FoodSettingsScreenProps> = ({
           <Text className="text-text-secondary text-sm mt-4">
             {t('foodSettings.shareFoods.description', {
               defaultValue:
-                'The share switch on a new food starts on. You can still change it for each food.',
+                'When on, the share switch on a new food starts on. You can still change it for each food.',
             })}
           </Text>
           <View className="flex-row justify-between items-center mt-4">
@@ -348,6 +351,9 @@ const FoodSettingsScreen: React.FC<FoodSettingsScreenProps> = ({
               })}
             </Text>
             <Switch
+              accessibilityLabel={t('foodSettings.shareExercises.title', {
+                defaultValue: 'Share New Exercises Publicly',
+              })}
               onValueChange={handleShareExercisesToggle}
               value={shareExercisesPublic}
             />
@@ -355,7 +361,7 @@ const FoodSettingsScreen: React.FC<FoodSettingsScreenProps> = ({
           <Text className="text-text-secondary text-sm mt-4">
             {t('foodSettings.shareExercises.description', {
               defaultValue:
-                'The share switch on a new exercise starts on. You can still change it for each exercise.',
+                'When on, the share switch on a new exercise starts on. You can still change it for each exercise.',
             })}
           </Text>
         </View>

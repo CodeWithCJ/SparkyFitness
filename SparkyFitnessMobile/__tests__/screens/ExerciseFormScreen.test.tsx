@@ -487,6 +487,19 @@ describe('ExerciseFormScreen — create mode', () => {
       });
     });
 
+    it('locks the switch while the exercise is being saved', () => {
+      mockUseCreateExercise.mockReturnValue({
+        createExerciseAsync: jest.fn(),
+        isPending: true,
+      } as any);
+      const screen = render(
+        <SafeAreaProvider initialMetrics={{ insets, frame }}>
+          <ExerciseFormScreen navigation={navigation} route={route as any} />
+        </SafeAreaProvider>
+      );
+      expect(screen.getByLabelText(SHARE).props.disabled).toBe(true);
+    });
+
     it('is not offered when editing an exercise', () => {
       mockUseUpdateExercise.mockReturnValue({
         updateExerciseAsync: jest.fn(),

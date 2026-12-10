@@ -5191,11 +5191,11 @@
     },
     "shareFoods": {
       "title": "Share New Foods Publicly",
-      "description": "The share switch on a new food starts on. You can still change it for each food."
+      "description": "When on, the share switch on a new food starts on. You can still change it for each food."
     },
     "shareExercises": {
       "title": "Share New Exercises Publicly",
-      "description": "The share switch on a new exercise starts on. You can still change it for each exercise."
+      "description": "When on, the share switch on a new exercise starts on. You can still change it for each exercise."
     },
     "foodSource": {
       "title": "Default Food Provider",

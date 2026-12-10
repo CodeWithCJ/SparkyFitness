@@ -754,6 +754,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   const [appliedServingKey, setAppliedServingKey] = useState<
     string | undefined
   >();
+  // A unit picked by the person: the late labelled-serving and last-used starts leave it alone.
+  const [unitChosen, setUnitChosen] = useState(false);
   const [selectedVariantId, setSelectedVariantId] = useState<
     string | undefined
   >(
@@ -1411,7 +1413,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     if (convertedQuantity !== undefined) {
       if (recipeImportTarget && resolvedVariant)
         setRecipeUnit(resolvedVariant.servingUnit);
-      setQuantityText(formatServingSizeDisplay(convertedQuantity));
+      // An empty amount ("Empty, I type the amount") has nothing to convert and stays empty.
+      if (quantityText.trim() !== '')
+        setQuantityText(formatServingSizeDisplay(convertedQuantity));
     }
   } else if (!selectedVariantId) {
     // "Labelled serving" (#3929): start from the serving a label names, if the food has one.
@@ -1468,7 +1472,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     : undefined;
   if (labelledStart && labelledStartKey !== appliedServingKey) {
     setAppliedServingKey(labelledStartKey);
-    if (!quantityEdited) {
+    if (!quantityEdited && !unitChosen) {
       setSelectedVariantId(labelledStart.variantId);
       setQuantityText(String(labelledStart.quantity));
     }
@@ -1485,7 +1489,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     : undefined;
   if (lastStart && lastStartKey !== appliedLastStartKey) {
     setAppliedLastStartKey(lastStartKey);
-    if (!quantityEdited) {
+    if (!quantityEdited && !unitChosen) {
       setSelectedVariantId(lastStart.variantId);
       setQuantityText(String(lastStart.quantity));
     }
@@ -1497,6 +1501,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     (unit: string) => {
       const converted = buildConvertedVariant(unit);
       if (!converted || !shownUnitVariant) return;
+      setUnitChosen(true);
       setSelectedVariantOverride({ ...converted, id: FORM_DRAFT_UNIT_ID });
       setAdjustedValues(null);
       const amount = convertQuantityToUnit(
@@ -1516,6 +1521,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   const handleVariantChange = useCallback(
     (variantId: string) => {
       const previousVariantId = selectedVariantId;
+      setUnitChosen(true);
       setSelectedVariantId(variantId);
       setSelectedVariantOverride(null);
       setAdjustedValues(null);

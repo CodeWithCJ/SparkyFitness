@@ -4934,6 +4934,17 @@ describe('FoodEntryAddScreen', () => {
         expect(quantity(screen)).toBe('55');
       });
 
+      it('keeps an empty amount empty when a duplicate default unit is remapped', () => {
+        // The default variant repeats an earlier row (same size and unit), so the picker
+        // maps the selection onto that earlier row; there is no amount to convert.
+        useVariants([{ ...reference, id: 'dup-first' }, reference]);
+        const screen = renderScreen({ item: food });
+        expect(quantity(screen)).toBe('');
+        fireEvent(screen.getByTestId('quantity-input'), 'blur');
+        expect(quantity(screen)).toBe('');
+        expect(addDisabled(screen)).toBe(true);
+      });
+
       it('keeps an entry being edited at its own amount', () => {
         useVariants([reference]);
         const screen = renderScreen({
@@ -5036,6 +5047,31 @@ describe('FoodEntryAddScreen', () => {
         useVariants([reference, cup]);
         const screen = renderScreen({ item: food });
         expect(quantity(screen)).toBe('100');
+      });
+
+      it('never replaces a unit the person picked while the last amount was loading', () => {
+        useVariants([reference, cup]);
+        const screen = renderScreen({ item: food });
+        // The person picks cup before the last-portion answer has arrived.
+        fireEvent.press(screen.getByText('1 cup (240 cal)'));
+        expect(quantity(screen)).toBe('1');
+
+        mockUseLastLoggedPortion.mockReturnValue({
+          data: { quantity: 5, unit: 'g', variant_id: 'ref' },
+        });
+        screen.rerender(
+          <SafeAreaProvider initialMetrics={{ insets, frame }}>
+            <FoodEntryAddScreen
+              navigation={navigation}
+              route={{
+                key: 'FoodEntryAdd-key',
+                name: 'FoodEntryAdd',
+                params: { item: food },
+              }}
+            />
+          </SafeAreaProvider>
+        );
+        expect(quantity(screen)).toBe('1');
       });
 
       it('never replaces an amount the person has typed', () => {
