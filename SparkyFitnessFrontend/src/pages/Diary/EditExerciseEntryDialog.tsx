@@ -95,6 +95,7 @@ import {
   userHourMinute,
 } from '@workspace/shared';
 import { kcalFromEnergyInput, shownEnergyInput } from '@/utils/energyInput';
+import { shouldRederiveDurationFromSets } from '@/utils/exerciseDuration';
 interface EditExerciseEntryDialogProps {
   entry: ExerciseEntry;
   open: boolean;
@@ -754,12 +755,15 @@ const EditExerciseEntryDialog = ({
       const durationEdited =
         durationInput !== '' && durationInput !== seedDurationInput(entry);
 
-      // Untimed strength sets derive 0 minutes; that is no information, so
-      // keep the stored duration unless every set was removed.
-      const usesDerivedDuration =
-        setsChanged &&
-        !durationEdited &&
-        (derivedSetsDuration > 0 || sets.length === 0);
+      // Keep an independently recorded workout duration (e.g. elapsed session
+      // time) when editing rep-based sets that only carry rest timers.
+      const usesDerivedDuration = shouldRederiveDurationFromSets({
+        initialDurationMinutes: entry.duration_minutes,
+        initialSets: entry.sets,
+        nextSets: sets,
+        setsChanged,
+        durationEdited,
+      });
 
       const totalDuration = usesDerivedDuration
         ? derivedSetsDuration

@@ -1,0 +1,158 @@
+import {
+  entryDurationMinutes,
+  shouldRederiveDurationFromSets,
+} from '@/utils/exerciseDuration';
+
+describe('entryDurationMinutes', () => {
+  it('prefers positive recorded duration_minutes over rep-based set rest timers', () => {
+    expect(
+      entryDurationMinutes({
+        duration_minutes: 5.4,
+        sets: [
+          { duration: null, rest_time: 75 },
+          { duration: null, rest_time: 75 },
+          { duration: null, rest_time: 75 },
+        ],
+      })
+    ).toBe(5.4);
+  });
+
+  it('falls back to setsDurationMinutes when duration_minutes is zero or absent', () => {
+    expect(
+      entryDurationMinutes({
+        duration_minutes: 0,
+        sets: [
+          { duration: null, rest_time: 60 },
+          { duration: null, rest_time: 90 },
+        ],
+      })
+    ).toBe(2.5);
+
+    expect(
+      entryDurationMinutes({
+        duration_minutes: null,
+        sets: [{ duration: 90, rest_time: 30 }],
+      })
+    ).toBe(2);
+  });
+
+  it('returns 0 when both duration_minutes and set timers are absent or invalid', () => {
+    expect(
+      entryDurationMinutes({
+        duration_minutes: Number.NaN,
+        sets: [],
+      })
+    ).toBe(0);
+    expect(
+      entryDurationMinutes({
+        duration_minutes: -5,
+        sets: [{ duration: null, rest_time: null }],
+      })
+    ).toBe(0);
+  });
+});
+
+describe('shouldRederiveDurationFromSets', () => {
+  it('preserves independently recorded duration when editing weights/reps on rest-only sets', () => {
+    const sets = [
+      { duration: null, rest_time: 75 },
+      { duration: null, rest_time: 75 },
+      { duration: null, rest_time: 75 },
+    ];
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 5.4,
+        initialSets: sets,
+        nextSets: sets,
+        setsChanged: true,
+        durationEdited: false,
+      })
+    ).toBe(false);
+  });
+
+  it('preserves independently recorded duration when adding a rep-based set with rest_time', () => {
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 5.4,
+        initialSets: [
+          { duration: null, rest_time: 30 },
+          { duration: null, rest_time: 30 },
+        ],
+        nextSets: [
+          { duration: null, rest_time: 30 },
+          { duration: null, rest_time: 30 },
+          { duration: null, rest_time: 30 },
+        ],
+        setsChanged: true,
+        durationEdited: false,
+      })
+    ).toBe(false);
+  });
+
+  it('re-derives when initial duration matched rest-only sets and a set is added', () => {
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 2,
+        initialSets: [{ duration: null, rest_time: 120 }],
+        nextSets: [
+          { duration: null, rest_time: 120 },
+          { duration: null, rest_time: 60 },
+        ],
+        setsChanged: true,
+        durationEdited: false,
+      })
+    ).toBe(true);
+  });
+
+  it('re-derives when timed sets change duration', () => {
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 30,
+        initialSets: [
+          { duration: 1800, rest_time: 0 },
+          { duration: 600, rest_time: 0 },
+        ],
+        nextSets: [{ duration: 1800, rest_time: 0 }],
+        setsChanged: true,
+        durationEdited: false,
+      })
+    ).toBe(true);
+
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 1,
+        initialSets: [{ duration: 60, rest_time: 0 }],
+        nextSets: [{ duration: 120, rest_time: 0 }],
+        setsChanged: true,
+        durationEdited: false,
+      })
+    ).toBe(true);
+  });
+
+  it('always resets to 0 when every set is removed', () => {
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 5.4,
+        initialSets: [{ duration: null, rest_time: 75 }],
+        nextSets: [],
+        setsChanged: true,
+        durationEdited: false,
+      })
+    ).toBe(true);
+  });
+
+  it('does not re-derive when the user explicitly edited duration', () => {
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 2,
+        initialSets: [{ duration: null, rest_time: 120 }],
+        nextSets: [
+          { duration: null, rest_time: 120 },
+          { duration: null, rest_time: 60 },
+        ],
+        setsChanged: true,
+        durationEdited: true,
+      })
+    ).toBe(false);
+  });
+});

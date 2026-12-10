@@ -543,6 +543,58 @@ describe('EditExerciseEntryDialog calories after changing sets', () => {
     expect(data.duration_minutes).toBe(45);
     expect(data.calories_burned).toBeUndefined();
   });
+
+  it('keeps an independently recorded strength duration when editing a set weight with rest timers', async () => {
+    renderDialog(
+      makeEntry({
+        duration_minutes: 5.4,
+        calories_burned: 29,
+        distance: null,
+        sets: [
+          {
+            ...cardioSet,
+            id: 7,
+            set_number: 1,
+            reps: 12,
+            weight: 40,
+            duration: null,
+            distance: null,
+            rest_time: 75,
+          },
+          {
+            ...cardioSet,
+            id: 8,
+            set_number: 2,
+            reps: 12,
+            weight: 45,
+            duration: null,
+            distance: null,
+            rest_time: 75,
+          },
+          {
+            ...cardioSet,
+            id: 9,
+            set_number: 3,
+            reps: 12,
+            weight: 45,
+            duration: null,
+            distance: null,
+            rest_time: 75,
+          },
+        ],
+        exercise_snapshot: {
+          id: 'ex-1',
+          name: 'Leg Extension',
+          category: 'Strength',
+          modality: 'weight_reps',
+        },
+      } as unknown as Partial<ExerciseEntry>)
+    );
+
+    fireEvent.click(screen.getByText('Add Set'));
+    const { data } = await saveEntry();
+    expect(data.duration_minutes).toBe(5.4);
+  });
 });
 
 describe('EditExerciseEntryDialog VO2 max estimate switch', () => {
