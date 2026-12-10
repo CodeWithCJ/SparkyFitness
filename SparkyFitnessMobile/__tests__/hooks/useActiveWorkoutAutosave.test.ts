@@ -12,7 +12,6 @@ import {
   AUTOSAVE_DEBOUNCE_MS,
   flushActiveWorkoutBeforeClear,
   matchUnacknowledgedAutosaveAttempt,
-  recordUncertainGuardedPutAttempt,
   recordWatchSaveConflict,
   runSerializedActiveWorkoutSave,
   saveActiveWorkoutSession,
@@ -34,6 +33,7 @@ import { ApiError } from '../../src/services/api/errors';
 import { invalidateExerciseCache } from '../../src/hooks/invalidateExerciseCache';
 import { syncExerciseSessionInCache } from '../../src/hooks/syncExerciseSessionInCache';
 import { addLog } from '../../src/services/LogService';
+import * as storageService from '../../src/services/storage';
 import {
   createQueryWrapper,
   createTestQueryClient,
@@ -3399,7 +3399,8 @@ describe('useActiveWorkoutAutosave', () => {
         setItemSpy.mockRestore();
       }
 
-      // Step 2: 6th guarded save hits 409; dropping ONLY the 6th attempt leaves att-2 intact for recovery.
+      // Step 2a: when 5 attempts are already pending, pre-PUT GET fails (e.g. proxy 502) ->
+      // must retain all 5 attempts (including att-2) without sending a PUT that could evict proof.
       act(() => {
         getStore().updateSetField('101', { weight: 90 });
       });
@@ -3434,11 +3435,163 @@ describe('useActiveWorkoutAutosave', () => {
           ),
         })),
       };
-      mockUpdateWorkout
-        .mockRejectedValueOnce(new ApiError('conflict', 409))
-        .mockResolvedValueOnce(savedRev10);
-      mockGetWorkout.mockResolvedValueOnce(serverCommittedAtt2);
+      mockGetWorkout.mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(
+        getStore().pendingAutosaveAttempts.map((a) => a.attemptId)
+      ).toEqual(['att-1', 'att-2', 'att-3', 'att-4', 'att-5']);
 
+      // Step 2b: next save's pre-PUT GET succeeds and sees att-2's committed rev 9 ->
+      // recovers att-2 directly and sends only the rev-9 retry PUT (reaching rev 10).
+      mockGetWorkout.mockResolvedValueOnce(serverCommittedAtt2);
+      mockUpdateWorkout.mockResolvedValueOnce(savedRev10);
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
+        revision: 9,
+      });
+      expect(getStore().session?.revision).toBe(10);
+      expect(getStore().pendingAutosaveAttempts).toEqual([]);
+
+      // Step 2c: when 5 attempts are pending and pre-PUT GET confirms server is still at rev 8,
+      // the guarded rev-8 PUT is allowed to proceed cleanly.
+      useActiveWorkoutStore.setState({
+        session: { ...base, revision: 8 },
+        offlineBaseRevision: 8,
+        acknowledgedServerRevision: 8,
+        pendingAutosaveAttempts: fiveAttempts,
+        hasUnsavedChanges: true,
+      });
+      mockUpdateWorkout.mockClear();
+      mockGetWorkout.mockResolvedValueOnce({ ...base, revision: 8 });
+      mockUpdateWorkout.mockResolvedValueOnce({ ...base, revision: 9 });
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
+        revision: 8,
+      });
+      expect(getStore().session?.revision).toBe(9);
+      expect(getStore().pendingAutosaveAttempts).toEqual([]);
+
+      // Step 3: uncertain proxy 502 failure after a rev-8 preflight GET must NOT evict att-2;
+      // all 6 receipts remain intact, and once the hard retention cap (20) is reached,
+      // further guarded PUTs are refused without evicting any existing receipt.
+      useActiveWorkoutStore.setState({
+        session: { ...base, revision: 8 },
+        offlineBaseRevision: 8,
+        acknowledgedServerRevision: 8,
+        pendingAutosaveAttempts: fiveAttempts,
+        hasUnsavedChanges: true,
+      });
+      mockUpdateWorkout.mockClear();
+      mockGetWorkout.mockResolvedValueOnce({ ...base, revision: 8 });
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(6);
+      expect(
+        getStore()
+          .pendingAutosaveAttempts.slice(0, 5)
+          .map((a) => a.attemptId)
+      ).toEqual(['att-1', 'att-2', 'att-3', 'att-4', 'att-5']);
+
+      // att-2 is still recoverable on the very next save once GET observes rev 9.
+      mockUpdateWorkout.mockClear();
+      mockGetWorkout.mockResolvedValueOnce(serverCommittedAtt2);
+      mockUpdateWorkout.mockResolvedValueOnce(savedRev10);
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
+        revision: 9,
+      });
+
+      // At the hard cap (20), neither stageGuardedPutAttempt nor saveActiveWorkoutSession evicts
+      // or sends a 21st PUT when the server still reports rev 8.
+      const twentyAttempts = Array.from({ length: 20 }, (_, i) =>
+        makeAttempt(`att-cap-${i + 1}`, 80 + i)
+      );
+      useActiveWorkoutStore.setState({
+        session: { ...base, revision: 8 },
+        offlineBaseRevision: 8,
+        acknowledgedServerRevision: 8,
+        pendingAutosaveAttempts: twentyAttempts,
+        hasUnsavedChanges: true,
+      });
+      const refusedStage = await stageGuardedPutAttempt({
+        sessionId: base.id,
+        runKey,
+        baseRevision: 8,
+        body: twentyAttempts[19]!.body,
+        sentEntryIds: twentyAttempts[19]!.sentEntryIds,
+        sentSetIds: twentyAttempts[19]!.sentSetIds,
+        sentEntrySwapGenerations: {},
+        priorMeta: twentyAttempts[19]!.priorMeta,
+      });
+      expect(refusedStage).toBeNull();
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(20);
+
+      // At the hard cap (20) with a newer local edit (weight 105), saveActiveWorkoutSession
+      // replays the newest stored guarded attempt (att-cap-20, weight 99) as a zero-slot probe:
+      // - on 502, all 20 attempts remain intact with zero eviction and original metadata preserved;
+      // - on 200 (rev 9), it clears the 20 rev-8 attempts without rolling back weight 105,
+      //   advances offlineBaseRevision to 9, and immediately saves weight 105 at revision 9 -> 10.
+      act(() => {
+        getStore().updateSetField('101', { weight: 105 });
+      });
+      mockUpdateWorkout.mockClear();
+      mockGetWorkout.mockResolvedValueOnce({ ...base, revision: 8 });
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
+        revision: 8,
+      });
+      expect(
+        mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]!.weight
+      ).toBe(99);
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(20);
+      expect(getStore().pendingAutosaveAttempts[1]!.attemptId).toBe(
+        'att-cap-2'
+      );
+      expect(
+        getStore().pendingAutosaveAttempts[19]!.body.exercises![0]!.sets![0]!
+          .weight
+      ).toBe(99);
+
+      const probeCommittedRev9: PresetSessionResponse = {
+        ...base,
+        revision: 9,
+        exercises: base.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === 101 ? { ...s, weight: 99 } : s)),
+        })),
+      };
+      const followUpSavedRev10: PresetSessionResponse = {
+        ...base,
+        revision: 10,
+        exercises: base.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === 101 ? { ...s, weight: 105 } : s)),
+        })),
+      };
+      mockUpdateWorkout.mockClear();
+      mockGetWorkout.mockResolvedValueOnce({ ...base, revision: 8 });
+      mockUpdateWorkout
+        .mockResolvedValueOnce(probeCommittedRev9)
+        .mockResolvedValueOnce(followUpSavedRev10);
       await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
         'saved'
       );
@@ -3446,35 +3599,20 @@ describe('useActiveWorkoutAutosave', () => {
       expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
         revision: 8,
       });
+      expect(
+        mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]!.weight
+      ).toBe(99);
       expect(mockUpdateWorkout.mock.calls[1]![1]).toMatchObject({
         revision: 9,
       });
-      expect(getStore().session?.revision).toBe(10);
-      expect(getStore().pendingAutosaveAttempts).toEqual([]);
-
-      // Step 3: uncertain server-down failure DOES apply the 5-attempt bound (keeping first + latest 4).
-      useActiveWorkoutStore.setState({
-        offlineBaseRevision: 8,
-        pendingAutosaveAttempts: fiveAttempts,
-        hasUnsavedChanges: true,
-      });
-      const stagedSixth = await stageGuardedPutAttempt({
-        sessionId: base.id,
-        runKey,
-        baseRevision: 8,
-        body: fiveAttempts[4]!.body,
-        sentEntryIds: fiveAttempts[4]!.sentEntryIds,
-        sentSetIds: fiveAttempts[4]!.sentSetIds,
-        sentEntrySwapGenerations: {},
-        priorMeta: fiveAttempts[4]!.priorMeta,
-      });
-      expect(stagedSixth).not.toBeNull();
-      expect(getStore().pendingAutosaveAttempts).toHaveLength(6);
-
-      recordUncertainGuardedPutAttempt(stagedSixth!.attempt);
       expect(
-        getStore().pendingAutosaveAttempts.map((a) => a.attemptId)
-      ).toEqual(['att-1', 'att-3', 'att-4', 'att-5', stagedSixth!.attemptId]);
+        mockUpdateWorkout.mock.calls[1]![1].exercises![0]!.sets![0]!.weight
+      ).toBe(105);
+      expect(getStore().pendingAutosaveAttempts).toEqual([]);
+      expect(getStore().hasUnsavedChanges).toBe(false);
+      expect(getStore().offlineBaseRevision).toBeNull();
+      expect(getStore().session?.revision).toBe(10);
+      expect(getStore().session!.exercises[0]!.sets[0]!.weight).toBe(105);
     });
 
     it('enforces requireSingleStep even when no mutation receipt is present on the server response', async () => {
@@ -3592,6 +3730,442 @@ describe('useActiveWorkoutAutosave', () => {
         revision: 12,
       });
       expect(getStore().offlineBaseRevision).toBeNull();
+    });
+
+    it('pins ServerConfig on every guarded save and aborts if the active server or live workout run changes before dispatching PUT', async () => {
+      const configA: storageService.ServerConfig = {
+        id: 'cfg-a',
+        url: 'https://server-a.example.com',
+        apiKey: '',
+      };
+      const configB: storageService.ServerConfig = {
+        id: 'cfg-b',
+        url: 'https://server-b.example.com',
+        apiKey: '',
+      };
+      let currentConfig: storageService.ServerConfig | null = configA;
+      let onConfigLookup: (() => void) | null = null;
+      const getActiveConfigSpy = jest
+        .spyOn(storageService, 'getActiveServerConfig')
+        .mockImplementation(async () => {
+          onConfigLookup?.();
+          return currentConfig;
+        });
+      const getActiveConfigIdSpy = jest
+        .spyOn(storageService, 'getActiveServerConfigId')
+        .mockImplementation(async () => currentConfig?.id ?? null);
+
+      try {
+        // Part 1: ordinary guarded save with 0 prior attempts pins configA and passes it to updateWorkout.
+        const base = { ...makeSession(), revision: 8 };
+        getStore().startWorkout(base);
+        act(() => {
+          getStore().updateSetField('101', { weight: 86 });
+          useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+        });
+        mockUpdateWorkout.mockResolvedValueOnce({
+          ...getStore().session!,
+          revision: 9,
+        });
+        await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+          'saved'
+        );
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(mockUpdateWorkout.mock.calls[0]![2]).toEqual(configA);
+
+        // Part 2: switching active server during staging persist while the same live
+        // workout remains dirty must return 'failed' (never 'clean') and roll back the
+        // staged attempt so flushActiveWorkoutBeforeClear never discards unsaved edits.
+        mockUpdateWorkout.mockClear();
+        act(() => {
+          getStore().updateSetField('101', { weight: 91 });
+          useActiveWorkoutStore.setState({ offlineBaseRevision: 9 });
+        });
+        let switchedDuringPersist = false;
+        const setItemSpy = jest
+          .spyOn(AsyncStorage, 'setItem')
+          .mockImplementationOnce(async () => {
+            switchedDuringPersist = true;
+            currentConfig = configB;
+          });
+        try {
+          await expect(
+            flushActiveWorkoutBeforeClear(queryClient)
+          ).resolves.toBe(false);
+          expect(switchedDuringPersist).toBe(true);
+          expect(mockUpdateWorkout).not.toHaveBeenCalled();
+          expect(getStore().pendingAutosaveAttempts).toEqual([]);
+          expect(getStore().hasUnsavedChanges).toBe(true);
+        } finally {
+          setItemSpy.mockRestore();
+        }
+
+        // Part 3: ending the live workout while the post-persist config recheck is pending aborts cleanly without sending PUT.
+        currentConfig = configA;
+        getStore().startWorkout(base);
+        act(() => {
+          getStore().updateSetField('101', { weight: 94 });
+          useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+        });
+        let lookupCount = 0;
+        let clearedDuringConfigCheck = false;
+        onConfigLookup = () => {
+          lookupCount += 1;
+          // 1st lookup pins at entry; 2nd lookup is post-persist right before PUT.
+          if (lookupCount === 2) {
+            clearedDuringConfigCheck = true;
+            getStore().clearWorkout();
+          }
+        };
+        await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+          'clean'
+        );
+        expect(clearedDuringConfigCheck).toBe(true);
+        expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      } finally {
+        onConfigLookup = null;
+        getActiveConfigSpy.mockRestore();
+        getActiveConfigIdSpy.mockRestore();
+      }
+    });
+
+    it('reuses an existing pending guarded attempt on unchanged retries so repeated 502s do not exhaust the retention cap and still recover on 409', async () => {
+      const base = { ...makeSession(), revision: 8 };
+      getStore().startWorkout(base);
+      act(() => {
+        getStore().updateSetField('101', { weight: 88 });
+        useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+      });
+
+      // 25 consecutive 502 failures of the exact same unchanged edit reuse 1 slot
+      // with the same mutation_id instead of filling the 20-attempt cap.
+      for (let i = 0; i < 25; i += 1) {
+        mockUpdateWorkout.mockRejectedValueOnce(
+          new ApiError('Bad Gateway', 502)
+        );
+        await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+          'failed'
+        );
+      }
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(1);
+      const reusedAttemptId = getStore().pendingAutosaveAttempts[0]!.attemptId!;
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(25);
+      for (const call of mockUpdateWorkout.mock.calls) {
+        const receipt = (
+          call[1].activity_details as {
+            detail_type?: string;
+            detail_data?: { mutation_id?: string };
+          }[]
+        )?.find((d) => d.detail_type === 'autosave_mutation_receipt_raw_data');
+        expect(receipt?.detail_data?.mutation_id).toBe(reusedAttemptId);
+      }
+
+      // If an earlier 502 actually committed on the server, the next retry gets 409,
+      // preserves the reused receipt instead of dropping it, and recovers via GET.
+      const serverCommittedRev9: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 9,
+        activity_details: [
+          {
+            provider_name: 'SparkyFitnessMobile',
+            detail_type: 'autosave_mutation_receipt_raw_data',
+            detail_data: {
+              mutation_id: reusedAttemptId,
+              base_revision: 8,
+              committed_revision: 9,
+            },
+          },
+        ],
+      };
+      mockUpdateWorkout.mockClear();
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('Conflict', 409))
+        .mockResolvedValueOnce({ ...serverCommittedRev9, revision: 10 });
+      mockGetWorkout.mockResolvedValueOnce(serverCommittedRev9);
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
+        revision: 8,
+      });
+      expect(mockUpdateWorkout.mock.calls[1]![1]).toMatchObject({
+        revision: 9,
+      });
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+      expect(getStore().hasUnsavedChanges).toBe(false);
+      expect(getStore().pendingAutosaveAttempts).toEqual([]);
+      expect(getStore().session?.revision).toBe(10);
+    });
+
+    it('reuses a pending guarded attempt across WOD elapsed_seconds clock ticks while staging a new attempt on score edits', async () => {
+      const base = { ...makeSession(), revision: 8 };
+      getStore().startWorkout(base);
+      const now = Date.now();
+      act(() => {
+        useActiveWorkoutStore.setState({
+          workoutFormat: 'amrap',
+          startedAt: now - 60_000,
+          intervalRoundsCompleted: 3,
+          intervalRepsCompleted: 5,
+          offlineBaseRevision: 8,
+          hasUnsavedChanges: true,
+        });
+      });
+
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(1);
+      const firstAttemptId = getStore().pendingAutosaveAttempts[0]!.attemptId!;
+
+      // Advance workout clock (elapsed_seconds 60 -> 125) with no score or set edits:
+      // retry must reuse the same pending guarded attempt without burning a new slot.
+      act(() => {
+        useActiveWorkoutStore.setState({
+          startedAt: now - 125_000,
+        });
+      });
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(1);
+      expect(getStore().pendingAutosaveAttempts[0]!.attemptId).toBe(
+        firstAttemptId
+      );
+
+      // A genuine WOD score edit must stage a distinct second guarded attempt.
+      act(() => {
+        useActiveWorkoutStore.setState({
+          intervalRoundsCompleted: 4,
+        });
+      });
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(2);
+    });
+
+    it('skips definitively 4xx-rejected cap probes without discarding receipts and saves valid newer edits once all probes are rejected', async () => {
+      const base = { ...makeSession(), revision: 8 };
+      getStore().startWorkout(base);
+      const runKey = getStore().runId!;
+      const makeAttempt = (id: string, weight: number) => ({
+        attemptId: id,
+        mutationId: id,
+        guardedPut: true,
+        sessionId: base.id,
+        runKey,
+        baseRevision: 8,
+        body: {
+          entry_date: base.entry_date,
+          notes: null,
+          description: null,
+          exercises: base.exercises.map((ex, exIdx) => ({
+            id: ex.id,
+            exercise_id: ex.exercise_id,
+            duration_minutes: ex.duration_minutes,
+            calories_burned: ex.calories_burned,
+            entry_date: ex.entry_date,
+            notes: ex.notes,
+            distance: ex.distance,
+            avg_heart_rate: ex.avg_heart_rate,
+            source: ex.source,
+            superset_group: ex.superset_group,
+            position: exIdx,
+            sets: ex.sets.map((s) => ({
+              id: s.id,
+              set_number: s.set_number,
+              set_type: s.set_type,
+              reps: s.reps,
+              weight,
+              duration: s.duration,
+              rest_time: s.rest_time,
+              notes: s.notes,
+              rpe: s.rpe,
+              completed_at: s.completed_at ?? null,
+              started_at: s.started_at ?? null,
+              distance: s.distance ?? null,
+            })),
+          })),
+          activity_details: [
+            {
+              provider_name: 'SparkyFitnessMobile',
+              detail_type: 'autosave_mutation_receipt_raw_data',
+              detail_data: { mutation_id: id, base_revision: 8 },
+            },
+          ],
+        },
+        sentEntryIds: [base.exercises[0]!.id],
+        sentSetIds: [['101']],
+        sentEntrySwapGenerations: {},
+        priorMeta: {
+          notes: null,
+          description: null,
+          entry_date: base.entry_date,
+          finished_at: null,
+          activity_details: [],
+        },
+      });
+
+      const twentyAttempts = Array.from({ length: 20 }, (_, i) =>
+        makeAttempt(`att-4xx-${i + 1}`, 80 + i)
+      );
+      useActiveWorkoutStore.setState({
+        session: { ...base, revision: 8 },
+        offlineBaseRevision: 8,
+        acknowledgedServerRevision: 8,
+        pendingAutosaveAttempts: twentyAttempts,
+        hasUnsavedChanges: true,
+      });
+      act(() => {
+        getStore().updateSetField('101', { weight: 105 });
+      });
+
+      // Probe #20 (weight 99) gets definitive 400 -> receipt kept, #20 marked rejected.
+      mockGetWorkout.mockResolvedValueOnce({ ...base, revision: 8 });
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Bad Request', 400));
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(
+        mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]!.weight
+      ).toBe(99);
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(20);
+
+      // Next save skips #20 and probes #19 (weight 98). A 502 must NOT disqualify #19.
+      mockUpdateWorkout.mockClear();
+      mockGetWorkout.mockResolvedValueOnce({ ...base, revision: 8 });
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(
+        mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]!.weight
+      ).toBe(98);
+
+      // Re-trying still probes #19 (not disqualified by 502), then definitively rejects #19..#1 with 400.
+      for (let expectedWeight = 98; expectedWeight >= 80; expectedWeight -= 1) {
+        mockUpdateWorkout.mockClear();
+        mockGetWorkout.mockResolvedValueOnce({ ...base, revision: 8 });
+        mockUpdateWorkout.mockRejectedValueOnce(
+          new ApiError('Bad Request', 400)
+        );
+        await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+          'failed'
+        );
+        expect(
+          mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]!.weight
+        ).toBe(expectedWeight);
+        expect(getStore().pendingAutosaveAttempts).toHaveLength(20);
+      }
+
+      // All 20 stored probes were definitively 4xx-rejected: next save sends current valid
+      // updateBody (weight 105) guarded at rev 8 without evicting any receipt and succeeds.
+      const savedRev9: PresetSessionResponse = {
+        ...base,
+        revision: 9,
+        exercises: base.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => (s.id === 101 ? { ...s, weight: 105 } : s)),
+        })),
+      };
+      mockUpdateWorkout.mockClear();
+      mockGetWorkout.mockResolvedValueOnce({ ...base, revision: 8 });
+      mockUpdateWorkout.mockResolvedValueOnce(savedRev9);
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
+        revision: 8,
+      });
+      expect(
+        mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]!.weight
+      ).toBe(105);
+      expect(getStore().hasUnsavedChanges).toBe(false);
+      expect(getStore().pendingAutosaveAttempts).toEqual([]);
+      expect(getStore().session?.revision).toBe(9);
+    });
+
+    it('preserves remapped server set IDs in persisted recovery evidence when a 409 recovery retry PUT fails with 502', async () => {
+      const base = { ...makeSession(), revision: 8 };
+      getStore().startWorkout(base);
+      act(() => {
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { weight: 75, reps: 8 });
+        useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+      });
+
+      // Initial guarded PUT at rev 8 fails with 502, persisting sentSetIds: [['101', '-1']].
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      const firstAttemptId = getStore().pendingAutosaveAttempts[0]!.attemptId!;
+
+      // User makes a newer edit on set 101 so recovery must send a retry PUT at rev 9.
+      act(() => {
+        getStore().updateSetField('101', { weight: 82 });
+      });
+
+      const serverRecoveredRev9: PresetSessionResponse = {
+        ...base,
+        revision: 9,
+        exercises: base.exercises.map((ex) => ({
+          ...ex,
+          sets: [
+            ...ex.sets,
+            {
+              ...ex.sets[0]!,
+              id: 301,
+              set_number: 2,
+              weight: 75,
+              reps: 8,
+            },
+          ],
+        })),
+        activity_details: [
+          {
+            provider_name: 'SparkyFitnessMobile',
+            detail_type: 'autosave_mutation_receipt_raw_data',
+            detail_data: {
+              mutation_id: firstAttemptId,
+              base_revision: 8,
+              committed_revision: 9,
+            },
+          },
+        ],
+      };
+
+      // Guarded PUT at rev 8 hits 409 -> recovery GET returns rev 9 with server set ID 301
+      // -> recovery retry PUT at rev 9 fails with 502.
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('Conflict', 409))
+        .mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      mockGetWorkout.mockResolvedValueOnce(serverRecoveredRev9);
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+
+      // Persisted recovery evidence for rev 9 MUST carry remapped ['101', '102', '301'] (not ['-1']),
+      // so the next unchanged retry reuses the same attempt without adding a duplicate slot.
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(1);
+      const rev9Attempt = getStore().pendingAutosaveAttempts[0]!;
+      expect(rev9Attempt.baseRevision).toBe(9);
+      expect(rev9Attempt.sentSetIds).toEqual([['101', '102', '301']]);
+
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(1);
+      expect(getStore().pendingAutosaveAttempts[0]!.attemptId).toBe(
+        rev9Attempt.attemptId
+      );
     });
   });
 });

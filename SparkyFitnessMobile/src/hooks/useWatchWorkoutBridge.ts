@@ -1184,6 +1184,34 @@ function applyWatchSetTimerStop(payload: WatchSetTimerStoppedPayload): void {
   addLog(`Watch stopped the timer for set ${resolvedSetId}`, 'DEBUG');
 }
 
+type DeferredLivePreflightEvent =
+  | {
+      kind: 'complete';
+      ownerId: string;
+      opId: string;
+      expectedRunKey: ActiveWorkoutRunKey;
+      payload: WatchSetCompletedPayload;
+    }
+  | {
+      kind: 'uncomplete';
+      ownerId: string;
+      opId: string;
+      expectedRunKey: ActiveWorkoutRunKey;
+      payload: WatchSetUncompletedPayload;
+      expectedCompletion: {
+        liveStartedAt: number | null;
+        completedAt: number | null;
+      };
+      pairedDeferredCompleteOpIds?: string[];
+    }
+  | {
+      kind: 'stop';
+      ownerId: string;
+      opId: string;
+      expectedRunKey: ActiveWorkoutRunKey;
+      payload: WatchWorkoutStopPayload;
+    };
+
 export function useWatchWorkoutBridge(
   enabled: boolean,
   serverConnected: boolean = true,
@@ -1286,6 +1314,32 @@ export function useWatchWorkoutBridge(
   // Tracks owned `allowDetachedSync` live stops that returned `'retryable'`
   // on transient server failure so backoff/reconnect retries the same run.
   const pendingLiveStopsRef = useRef<Map<string, PendingLiveStopOp>>(new Map());
+  // Tracks owned live set/stop events deferred when settlement storage
+  // restoration failed on first read; replayed through the normal handlers
+  // (with durable settlement checks) once restoration succeeds.
+  const deferredLivePreflightEventsRef = useRef<
+    Map<string, DeferredLivePreflightEvent>
+  >(new Map());
+  // Serializes deferred live-preflight drains (and pending live replay
+  // verifications) per owner/epoch so concurrent flushes and fresh incoming
+  // live events never overtake an in-flight deferred undo with a later stop.
+  const deferredPreflightDrainRef = useRef<{
+    ownerId: string;
+    epoch: number;
+    activeSessionId: string | null;
+    activeEntry: DeferredLivePreflightEvent | null;
+    activePendingOp: {
+      kind: DetachedQueuedOp['kind'];
+      ownerId: string;
+      sessionId: string;
+      opId: string;
+    } | null;
+    promise: Promise<void>;
+  } | null>(null);
+  // Tracks completion timestamps applied by replayed deferred watch completions
+  // so a subsequent deferred watch undo in the same restore failure can target
+  // that exact replayed timestamp without clearing newer phone completions.
+  const replayedDeferredCompleteAtRef = useRef<Map<string, number>>(new Map());
   // Tracks pre-hydration detached stop ops whose server stamp already
   // succeeded on a live workout run, leaving only durable local store
   // persistence to retry before removing/acking the detached stop.
@@ -1378,13 +1432,27 @@ export function useWatchWorkoutBridge(
       }
     ) => Promise<LiveFinishOutcome>
   >(() => Promise.resolve('not_live'));
+  const handleSetCompletedRef = useRef<
+    (
+      payload: WatchSetCompletedPayload,
+      expectedRunKey?: ActiveWorkoutRunKey,
+      onAppliedCompletedAt?: (completedAt: number) => void
+    ) => Promise<void>
+  >(() => Promise.resolve());
   const handleSetUncompletedRef = useRef<
     (
       payload: WatchSetUncompletedPayload,
       expectedCompletion?: {
         liveStartedAt: number | null;
-        completedAt: number;
-      }
+        completedAt: number | null;
+      },
+      expectedRunKey?: ActiveWorkoutRunKey
+    ) => Promise<void>
+  >(() => Promise.resolve());
+  const handleWorkoutStopRef = useRef<
+    (
+      payload: WatchWorkoutStopPayload,
+      expectedRunKey?: ActiveWorkoutRunKey
     ) => Promise<void>
   >(() => Promise.resolve());
 
@@ -1507,6 +1575,91 @@ export function useWatchWorkoutBridge(
     []
   );
 
+  const hasPendingLiveVerificationForSession = useCallback(
+    (ownerId: string, sessionId: string): boolean => {
+      for (const entry of pendingLiveDetachedOpsRef.current.values()) {
+        if (
+          entry.op.ownerId === ownerId &&
+          entry.op.sessionId === sessionId &&
+          entry.needsReplayVerification != null
+        ) {
+          return true;
+        }
+      }
+      return false;
+    },
+    []
+  );
+
+  const hasDeferredPreflightForSession = useCallback(
+    (ownerId: string, sessionId: string): boolean => {
+      for (const entry of deferredLivePreflightEventsRef.current.values()) {
+        if (
+          entry.ownerId === ownerId &&
+          entry.payload.sessionId === sessionId
+        ) {
+          return true;
+        }
+      }
+      return false;
+    },
+    []
+  );
+
+  const isDeferredDrainActiveForSession = useCallback(
+    (ownerId: string, epoch: number, sessionId: string): boolean => {
+      const active = deferredPreflightDrainRef.current;
+      return (
+        active != null &&
+        active.ownerId === ownerId &&
+        active.epoch === epoch &&
+        (active.activeSessionId === sessionId ||
+          hasDeferredPreflightForSession(ownerId, sessionId))
+      );
+    },
+    [hasDeferredPreflightForSession]
+  );
+
+  const isDeferredPreflightEventActiveOrQueued = useCallback(
+    (
+      kind: 'complete' | 'uncomplete' | 'stop',
+      ownerId: string,
+      sessionId: string,
+      opId: string,
+      epoch: number
+    ): boolean => {
+      const deferKey = `${kind}:${ownerId}:${sessionId}:${opId}`;
+      if (deferredLivePreflightEventsRef.current.has(deferKey)) {
+        return true;
+      }
+      const active = deferredPreflightDrainRef.current;
+      if (
+        active == null ||
+        active.ownerId !== ownerId ||
+        active.epoch !== epoch
+      ) {
+        return false;
+      }
+      if (
+        active.activeEntry != null &&
+        active.activeEntry.kind === kind &&
+        active.activeEntry.ownerId === ownerId &&
+        active.activeEntry.payload.sessionId === sessionId &&
+        active.activeEntry.opId === opId
+      ) {
+        return true;
+      }
+      return (
+        active.activePendingOp != null &&
+        active.activePendingOp.kind === kind &&
+        active.activePendingOp.ownerId === ownerId &&
+        active.activePendingOp.sessionId === sessionId &&
+        active.activePendingOp.opId === opId
+      );
+    },
+    []
+  );
+
   const isDetachedWorkDrained = useCallback(
     (ownerId: string): boolean =>
       stopConflictsRestoredRef.current &&
@@ -1515,6 +1668,8 @@ export function useWatchWorkoutBridge(
       pendingDetachedOpsRef.current.size === 0 &&
       pendingLiveDetachedOpsRef.current.size === 0 &&
       pendingLiveStopsRef.current.size === 0 &&
+      deferredLivePreflightEventsRef.current.size === 0 &&
+      deferredPreflightDrainRef.current == null &&
       unpersistedQueueRemovalsRef.current.size === 0 &&
       !hasReadyPendingNativeAcks(ownerId),
     [hasPendingSettledStopsForOwner, hasReadyPendingNativeAcks]
@@ -2994,7 +3149,8 @@ export function useWatchWorkoutBridge(
     (
       sessionId: string,
       ownerId: string,
-      expectedEpoch = detachedEpochRef.current
+      expectedEpoch = detachedEpochRef.current,
+      allowedOpIds?: ReadonlySet<string>
     ): Promise<void> =>
       enqueueDetachedSessionWork(sessionId, async () => {
         while (true) {
@@ -3018,7 +3174,11 @@ export function useWatchWorkoutBridge(
           const pinnedConfig = pinnedResult.config;
           const queue = (
             pendingDetachedOpsRef.current.get(sessionId) ?? []
-          ).filter((op) => op.ownerId === ownerId);
+          ).filter(
+            (op) =>
+              op.ownerId === ownerId &&
+              (allowedOpIds == null || allowedOpIds.has(op.opId))
+          );
           if (queue.length === 0) return;
 
           const confirmDiscardRemoved = async (): Promise<void> => {
@@ -4573,6 +4733,9 @@ export function useWatchWorkoutBridge(
             scheduleDetachedRetry(expectedEpoch);
           }
           syncPendingRef.current();
+          if (deferredLivePreflightEventsRef.current.size > 0) {
+            scheduleDetachedRetry(expectedEpoch);
+          }
           // Restore saved stop conflicts independently so a conflict-key read
           // failure never stalls unrelated detached set sync.
           await ensureStopConflictsRestored(ownerId, expectedEpoch);
@@ -5138,12 +5301,19 @@ export function useWatchWorkoutBridge(
   );
 
   const flushPendingLiveDetachedOps = useCallback(
-    async (ownerId: string, expectedEpoch: number): Promise<void> => {
+    async (
+      ownerId: string,
+      expectedEpoch: number,
+      allowedEntries?: ReadonlyMap<string, PendingLiveDetachedOp>
+    ): Promise<void> => {
       for (const [key, entry] of [
         ...pendingLiveDetachedOpsRef.current.entries(),
       ]) {
         if (detachedEpochRef.current !== expectedEpoch) return;
         if (entry.op.ownerId !== ownerId) continue;
+        if (allowedEntries != null && allowedEntries.get(key) !== entry) {
+          continue;
+        }
         if (entry.needsReplayVerification && entry.op.kind === 'uncomplete') {
           const cur = useActiveWorkoutStore.getState();
           const resolvedSetId =
@@ -5165,28 +5335,107 @@ export function useWatchWorkoutBridge(
             }
             continue;
           }
-          await handleSetUncompletedRef.current(
-            entry.op.payload,
-            entry.needsReplayVerification
-          );
+          const activeDrain = deferredPreflightDrainRef.current;
+          const tracksActiveSession =
+            activeDrain != null &&
+            activeDrain.ownerId === ownerId &&
+            activeDrain.epoch === expectedEpoch;
+          const pendingOpIdentity = {
+            kind: entry.op.kind,
+            ownerId: entry.op.ownerId,
+            sessionId: entry.op.sessionId,
+            opId: entry.op.opId,
+          } as const;
+          if (tracksActiveSession) {
+            activeDrain.activeSessionId = entry.op.sessionId;
+            activeDrain.activePendingOp = pendingOpIdentity;
+          }
+          try {
+            await handleSetUncompletedRef.current(
+              entry.op.payload,
+              entry.needsReplayVerification,
+              activeWorkoutRunKey(cur)
+            );
+          } finally {
+            if (tracksActiveSession) {
+              if (activeDrain.activeSessionId === entry.op.sessionId) {
+                activeDrain.activeSessionId = null;
+              }
+              if (activeDrain.activePendingOp === pendingOpIdentity) {
+                activeDrain.activePendingOp = null;
+              }
+            }
+          }
           continue;
         }
         if (entry.saveConfirmed) {
-          await settleLiveDetachedOp(entry.op, expectedEpoch);
+          const activeDrain = deferredPreflightDrainRef.current;
+          const tracksActiveSession =
+            activeDrain != null &&
+            activeDrain.ownerId === ownerId &&
+            activeDrain.epoch === expectedEpoch;
+          const pendingOpIdentity = {
+            kind: entry.op.kind,
+            ownerId: entry.op.ownerId,
+            sessionId: entry.op.sessionId,
+            opId: entry.op.opId,
+          } as const;
+          if (tracksActiveSession) {
+            activeDrain.activeSessionId = entry.op.sessionId;
+            activeDrain.activePendingOp = pendingOpIdentity;
+          }
+          try {
+            await settleLiveDetachedOp(entry.op, expectedEpoch);
+          } finally {
+            if (tracksActiveSession) {
+              if (activeDrain.activeSessionId === entry.op.sessionId) {
+                activeDrain.activeSessionId = null;
+              }
+              if (activeDrain.activePendingOp === pendingOpIdentity) {
+                activeDrain.activePendingOp = null;
+              }
+            }
+          }
           continue;
         }
         const cur = useActiveWorkoutStore.getState();
         if (cur.sessionId === entry.op.sessionId) {
-          let outcome: 'saved' | 'clean' | 'failed' = 'clean';
-          if (cur.hasUnsavedChanges) {
-            outcome = await saveActiveWorkoutSession(queryClient);
-            if (detachedEpochRef.current !== expectedEpoch) return;
+          const activeDrain = deferredPreflightDrainRef.current;
+          const tracksActiveSession =
+            activeDrain != null &&
+            activeDrain.ownerId === ownerId &&
+            activeDrain.epoch === expectedEpoch;
+          const pendingOpIdentity = {
+            kind: entry.op.kind,
+            ownerId: entry.op.ownerId,
+            sessionId: entry.op.sessionId,
+            opId: entry.op.opId,
+          } as const;
+          if (tracksActiveSession) {
+            activeDrain.activeSessionId = entry.op.sessionId;
+            activeDrain.activePendingOp = pendingOpIdentity;
           }
-          if (isLiveWorkoutSaveConfirmed(outcome, entry.op.sessionId)) {
-            entry.saveConfirmed = true;
-            await settleLiveDetachedOp(entry.op, expectedEpoch);
-          } else {
-            scheduleDetachedRetry(expectedEpoch);
+          try {
+            let outcome: 'saved' | 'clean' | 'failed' = 'clean';
+            if (cur.hasUnsavedChanges) {
+              outcome = await saveActiveWorkoutSession(queryClient);
+              if (detachedEpochRef.current !== expectedEpoch) return;
+            }
+            if (isLiveWorkoutSaveConfirmed(outcome, entry.op.sessionId)) {
+              entry.saveConfirmed = true;
+              await settleLiveDetachedOp(entry.op, expectedEpoch);
+            } else {
+              scheduleDetachedRetry(expectedEpoch);
+            }
+          } finally {
+            if (tracksActiveSession) {
+              if (activeDrain.activeSessionId === entry.op.sessionId) {
+                activeDrain.activeSessionId = null;
+              }
+              if (activeDrain.activePendingOp === pendingOpIdentity) {
+                activeDrain.activePendingOp = null;
+              }
+            }
           }
         } else if (discardedSessionsRef.current.has(entry.op.sessionId)) {
           pendingLiveDetachedOpsRef.current.delete(key);
@@ -5198,10 +5447,24 @@ export function useWatchWorkoutBridge(
   );
 
   const flushPendingLiveStops = useCallback(
-    async (ownerId: string, expectedEpoch: number): Promise<void> => {
+    async (
+      ownerId: string,
+      expectedEpoch: number,
+      allowedEntries?: ReadonlyMap<string, PendingLiveStopOp>
+    ): Promise<void> => {
       for (const [sid, entry] of [...pendingLiveStopsRef.current.entries()]) {
         if (detachedEpochRef.current !== expectedEpoch) return;
         if (entry.op.ownerId !== ownerId) continue;
+        if (allowedEntries != null && allowedEntries.get(sid) !== entry) {
+          continue;
+        }
+        if (
+          !entry.postStampHandoffOnly &&
+          hasPendingLiveVerificationForSession(ownerId, sid)
+        ) {
+          scheduleDetachedRetry(expectedEpoch);
+          continue;
+        }
         const cur = useActiveWorkoutStore.getState();
         const sameRun =
           cur.sessionId === sid &&
@@ -5364,10 +5627,163 @@ export function useWatchWorkoutBridge(
     [
       attemptNativeAck,
       consumeLiveStopConflict,
+      hasPendingLiveVerificationForSession,
       markLiveStopSettled,
       recordRecoverableStopConflict,
       scheduleDetachedRetry,
       trackPendingNativeAck,
+    ]
+  );
+
+  const drainDeferredLivePreflightEvents = useCallback(
+    async (
+      activeOwner: string,
+      epoch: number,
+      allowedPendingLiveOps?: ReadonlyMap<string, PendingLiveDetachedOp>
+    ): Promise<void> => {
+      if (!detachedRestoredRef.current) return;
+      while (
+        deferredPreflightDrainRef.current != null &&
+        deferredPreflightDrainRef.current.ownerId === activeOwner &&
+        deferredPreflightDrainRef.current.epoch === epoch
+      ) {
+        await deferredPreflightDrainRef.current.promise;
+        if (detachedEpochRef.current !== epoch) return;
+      }
+      const hasAllowedPendingLiveOps =
+        allowedPendingLiveOps != null &&
+        allowedPendingLiveOps.size > 0 &&
+        pendingLiveDetachedOpsRef.current.size > 0;
+      if (
+        !hasAllowedPendingLiveOps &&
+        deferredLivePreflightEventsRef.current.size === 0
+      ) {
+        return;
+      }
+      const drainRecord: {
+        ownerId: string;
+        epoch: number;
+        activeSessionId: string | null;
+        activeEntry: DeferredLivePreflightEvent | null;
+        activePendingOp: {
+          kind: DetachedQueuedOp['kind'];
+          ownerId: string;
+          sessionId: string;
+          opId: string;
+        } | null;
+        promise: Promise<void>;
+      } = {
+        ownerId: activeOwner,
+        epoch,
+        activeSessionId: null,
+        activeEntry: null,
+        activePendingOp: null,
+        promise: Promise.resolve(),
+      };
+      deferredPreflightDrainRef.current = drainRecord;
+      const drainPromise = (async () => {
+        try {
+          if (hasAllowedPendingLiveOps) {
+            await flushPendingLiveDetachedOps(
+              activeOwner,
+              epoch,
+              allowedPendingLiveOps
+            );
+            if (detachedEpochRef.current !== epoch) return;
+          }
+          while (detachedEpochRef.current === epoch) {
+            const nextEntry = [
+              ...deferredLivePreflightEventsRef.current.entries(),
+            ].find(
+              ([, entry]) =>
+                entry.ownerId === activeOwner &&
+                !hasPendingLiveVerificationForSession(
+                  activeOwner,
+                  entry.payload.sessionId
+                )
+            );
+            if (!nextEntry) break;
+            const [key, entry] = nextEntry;
+            if (deferredLivePreflightEventsRef.current.get(key) === entry) {
+              deferredLivePreflightEventsRef.current.delete(key);
+            }
+            drainRecord.activeEntry = entry;
+            drainRecord.activeSessionId = entry.payload.sessionId;
+            try {
+              if (entry.kind === 'complete') {
+                await handleSetCompletedRef.current(
+                  entry.payload,
+                  entry.expectedRunKey,
+                  (appliedCompletedAt) => {
+                    if (detachedEpochRef.current === epoch) {
+                      replayedDeferredCompleteAtRef.current.set(
+                        entry.opId,
+                        appliedCompletedAt
+                      );
+                    }
+                  }
+                );
+              } else if (entry.kind === 'uncomplete') {
+                let pairedCompletedAt: number | undefined;
+                if (entry.pairedDeferredCompleteOpIds != null) {
+                  for (const pairedOpId of entry.pairedDeferredCompleteOpIds) {
+                    const appliedAt =
+                      replayedDeferredCompleteAtRef.current.get(pairedOpId);
+                    if (appliedAt != null) {
+                      pairedCompletedAt = appliedAt;
+                      break;
+                    }
+                  }
+                }
+                const undoTarget =
+                  pairedCompletedAt != null
+                    ? {
+                        liveStartedAt: entry.expectedCompletion.liveStartedAt,
+                        completedAt: pairedCompletedAt,
+                      }
+                    : entry.expectedCompletion;
+                await handleSetUncompletedRef.current(
+                  entry.payload,
+                  undoTarget,
+                  entry.expectedRunKey
+                );
+              } else {
+                await handleWorkoutStopRef.current(
+                  entry.payload,
+                  entry.expectedRunKey
+                );
+              }
+            } finally {
+              drainRecord.activeEntry = null;
+              drainRecord.activeSessionId = null;
+            }
+          }
+        } finally {
+          drainRecord.activeEntry = null;
+          drainRecord.activePendingOp = null;
+          drainRecord.activeSessionId = null;
+          if (deferredPreflightDrainRef.current === drainRecord) {
+            deferredPreflightDrainRef.current = null;
+          }
+          if (detachedEpochRef.current === epoch) {
+            const hasBlockedDeferredForOwner = [
+              ...deferredLivePreflightEventsRef.current.values(),
+            ].some((entry) => entry.ownerId === activeOwner);
+            if (hasBlockedDeferredForOwner) {
+              scheduleDetachedRetry(epoch);
+            } else if (deferredLivePreflightEventsRef.current.size === 0) {
+              replayedDeferredCompleteAtRef.current.clear();
+            }
+          }
+        }
+      })();
+      drainRecord.promise = drainPromise;
+      await drainPromise;
+    },
+    [
+      flushPendingLiveDetachedOps,
+      hasPendingLiveVerificationForSession,
+      scheduleDetachedRetry,
     ]
   );
 
@@ -5404,32 +5820,68 @@ export function useWatchWorkoutBridge(
         scheduleDetachedRetry(epoch);
       }
     }
-    if (pendingLiveDetachedOpsRef.current.size > 0) {
-      await flushPendingLiveDetachedOps(activeOwner, epoch);
+    const preExistingPendingLiveOps = new Map(
+      pendingLiveDetachedOpsRef.current.entries()
+    );
+    const preExistingPendingLiveStops = new Map(
+      pendingLiveStopsRef.current.entries()
+    );
+    const hadPreExistingUnpersistedRemovals =
+      unpersistedQueueRemovalsRef.current.size > 0;
+    const hadPreExistingReadyNativeAcks =
+      hasReadyPendingNativeAcks(activeOwner);
+    const preExistingDetachedOpIdsBySession = new Map<string, Set<string>>();
+    for (const [sid, ops] of pendingDetachedOpsRef.current.entries()) {
+      const ids = new Set<string>();
+      for (const op of ops) {
+        if (op.ownerId === activeOwner) ids.add(op.opId);
+      }
+      if (ids.size > 0) {
+        preExistingDetachedOpIdsBySession.set(sid, ids);
+      }
+    }
+    if (detachedRestoredRef.current) {
+      await drainDeferredLivePreflightEvents(
+        activeOwner,
+        epoch,
+        preExistingPendingLiveOps
+      );
       if (detachedEpochRef.current !== epoch) return;
     }
-    if (pendingLiveStopsRef.current.size > 0) {
-      await flushPendingLiveStops(activeOwner, epoch);
+    if (
+      preExistingPendingLiveStops.size > 0 &&
+      pendingLiveStopsRef.current.size > 0
+    ) {
+      await flushPendingLiveStops(
+        activeOwner,
+        epoch,
+        preExistingPendingLiveStops
+      );
       if (detachedEpochRef.current !== epoch) return;
     }
-    if (unpersistedQueueRemovalsRef.current.size > 0) {
+    if (
+      hadPreExistingUnpersistedRemovals &&
+      unpersistedQueueRemovalsRef.current.size > 0
+    ) {
       const cleanupSaved = await persistDetachedOps(activeOwner, epoch);
       if (detachedEpochRef.current !== epoch) return;
       if (!cleanupSaved) {
         scheduleDetachedRetry(epoch);
       }
     }
-    if (hasReadyPendingNativeAcks(activeOwner)) {
+    if (
+      hadPreExistingReadyNativeAcks &&
+      hasReadyPendingNativeAcks(activeOwner)
+    ) {
       const acksSaved = await flushReadyPendingNativeAcks(activeOwner, epoch);
       if (detachedEpochRef.current !== epoch) return;
       if (!acksSaved) {
         scheduleDetachedRetry(epoch);
       }
     }
-    const sessionIds = [...pendingDetachedOpsRef.current.keys()];
-    for (const sid of sessionIds) {
+    for (const [sid, allowedOpIds] of preExistingDetachedOpIdsBySession) {
       if (detachedEpochRef.current !== epoch) return;
-      await flushDetachedSessionOps(sid, activeOwner, epoch);
+      await flushDetachedSessionOps(sid, activeOwner, epoch, allowedOpIds);
     }
     if (detachedEpochRef.current === epoch) {
       if (isDetachedWorkDrained(activeOwner)) {
@@ -5440,10 +5892,10 @@ export function useWatchWorkoutBridge(
     }
   }, [
     clearDetachedRetryTimer,
+    drainDeferredLivePreflightEvents,
     ensureDetachedOpsRestored,
     ensureStopConflictsRestored,
     flushDetachedSessionOps,
-    flushPendingLiveDetachedOps,
     flushPendingLiveStops,
     flushReadyPendingNativeAcks,
     hasPendingSettledStopsForOwner,
@@ -5509,13 +5961,43 @@ export function useWatchWorkoutBridge(
       payload: WatchSetCompletedPayload | WatchSetUncompletedPayload,
       expectedCompletion?: {
         liveStartedAt: number | null;
-        completedAt: number;
-      }
+        completedAt: number | null;
+      },
+      expectedRunKey?: ActiveWorkoutRunKey
     ): Promise<
       | { status: 'handled' }
-      | { status: 'continue_live'; op: DetachedQueuedOp; epoch: number }
+      | {
+          status: 'continue_live';
+          op: DetachedQueuedOp;
+          epoch: number;
+          expectedRunKey?: ActiveWorkoutRunKey;
+        }
     > => {
       const epoch = detachedEpochRef.current;
+      const arrivalLive = useActiveWorkoutStore.getState();
+      const arrivalRunKey =
+        expectedRunKey ??
+        (arrivalLive.sessionId === payload.sessionId
+          ? activeWorkoutRunKey(arrivalLive)
+          : undefined);
+      const arrivalResolvedSetId =
+        kind === 'uncomplete' &&
+        expectedCompletion == null &&
+        arrivalLive.sessionId === payload.sessionId
+          ? resolveLiveSetId(arrivalLive, payload.setId)
+          : null;
+      const arrivalCompletion =
+        kind === 'uncomplete' &&
+        expectedCompletion == null &&
+        arrivalLive.sessionId === payload.sessionId
+          ? {
+              liveStartedAt: arrivalLive.startedAt,
+              completedAt:
+                arrivalResolvedSetId != null
+                  ? (arrivalLive.completedSetIds[arrivalResolvedSetId] ?? null)
+                  : null,
+            }
+          : undefined;
       const ownerId = await resolveActiveOwnerForDetached(payload.ownerId);
       if (detachedEpochRef.current !== epoch) {
         return { status: 'handled' };
@@ -5527,23 +6009,35 @@ export function useWatchWorkoutBridge(
         );
         return { status: 'handled' };
       }
+      let effectiveExpectedRunKey: ActiveWorkoutRunKey | undefined =
+        arrivalRunKey;
+      let effectiveExpectedCompletion:
+        | { liveStartedAt: number | null; completedAt: number | null }
+        | undefined = expectedCompletion ?? arrivalCompletion;
       const matchesExpectedCompletion = (): boolean => {
-        if (expectedCompletion == null) return true;
+        if (effectiveExpectedCompletion == null) return true;
         const live = useActiveWorkoutStore.getState();
         const resolvedSetId =
           live.sessionId === payload.sessionId
             ? resolveLiveSetId(live, payload.setId)
             : null;
+        if (
+          live.sessionId !== payload.sessionId ||
+          live.startedAt !== effectiveExpectedCompletion.liveStartedAt
+        ) {
+          return false;
+        }
+        if (effectiveExpectedCompletion.completedAt === null) {
+          return (
+            resolvedSetId == null || live.completedSetIds[resolvedSetId] == null
+          );
+        }
         return (
-          live.sessionId === payload.sessionId &&
-          live.startedAt === expectedCompletion.liveStartedAt &&
           resolvedSetId != null &&
-          live.completedSetIds[resolvedSetId] === expectedCompletion.completedAt
+          live.completedSetIds[resolvedSetId] ===
+            effectiveExpectedCompletion.completedAt
         );
       };
-      if (!matchesExpectedCompletion()) {
-        return { status: 'handled' };
-      }
       const op: DetachedQueuedOp =
         kind === 'complete'
           ? {
@@ -5560,8 +6054,83 @@ export function useWatchWorkoutBridge(
               sessionId: payload.sessionId,
               payload: payload as WatchSetUncompletedPayload,
             };
+      const collectPairedDeferredCompleteOpIds = (
+        liveSnapshot: ReturnType<typeof useActiveWorkoutStore.getState>,
+        resolvedSetId: string | null,
+        runKey: ActiveWorkoutRunKey
+      ): string[] => {
+        const activeDrain = deferredPreflightDrainRef.current;
+        const activeEntry =
+          activeDrain != null &&
+          activeDrain.ownerId === ownerId &&
+          activeDrain.epoch === epoch &&
+          activeDrain.activeEntry != null
+            ? activeDrain.activeEntry
+            : null;
+        const deferredEntries = [
+          ...(activeEntry != null ? [activeEntry] : []),
+          ...deferredLivePreflightEventsRef.current.values(),
+        ];
+        const paired: string[] = [];
+        for (let i = deferredEntries.length - 1; i >= 0; i -= 1) {
+          const candidate = deferredEntries[i]!;
+          if (
+            candidate.kind === 'stop' ||
+            candidate.ownerId !== ownerId ||
+            candidate.expectedRunKey !== runKey ||
+            candidate.payload.sessionId !== payload.sessionId
+          ) {
+            continue;
+          }
+          const candidateResolvedSetId = resolveLiveSetId(
+            liveSnapshot,
+            candidate.payload.setId
+          );
+          const sameSet =
+            candidate.payload.setId === payload.setId ||
+            (resolvedSetId != null && candidateResolvedSetId === resolvedSetId);
+          if (!sameSet) continue;
+          if (candidate.kind === 'uncomplete') {
+            break;
+          }
+          if (
+            candidate.payload.rpeOnly !== true ||
+            candidate.payload.requireAlreadyCompleted !== true
+          ) {
+            paired.push(candidate.opId);
+          }
+        }
+        return paired;
+      };
+      const settleStaleSetOp = async (
+        staleOp: DetachedQueuedOp,
+        targetEpoch: number
+      ): Promise<void> => {
+        handledSetClientIdsRef.current.add(staleOp.opId);
+        if (!detachedRestoredRef.current) {
+          const restored = await ensureDetachedOpsRestored(
+            staleOp.ownerId,
+            targetEpoch
+          );
+          if (detachedEpochRef.current !== targetEpoch) return;
+          if (!restored) {
+            pendingLiveDetachedOpsRef.current.set(
+              liveDetachedOpKey(staleOp.sessionId, staleOp.opId),
+              { op: staleOp, saveConfirmed: true }
+            );
+            scheduleDetachedRetry(targetEpoch);
+            return;
+          }
+        }
+        await settleLiveDetachedOp(staleOp, targetEpoch);
+      };
       if (!detachedRestoredRef.current) {
-        if (useActiveWorkoutStore.getState().sessionId !== payload.sessionId) {
+        const preRestoreLive = useActiveWorkoutStore.getState();
+        if (preRestoreLive.sessionId !== payload.sessionId) {
+          if (effectiveExpectedRunKey != null) {
+            await settleStaleSetOp(op, epoch);
+            return { status: 'handled' };
+          }
           if (!discardedSessionsRef.current.has(payload.sessionId)) {
             await enqueueAndFlushDetachedOp(op);
           } else {
@@ -5575,12 +6144,96 @@ export function useWatchWorkoutBridge(
           }
           return { status: 'handled' };
         }
-        const restored = await ensureDetachedOpsRestored(ownerId, epoch);
-        if (!restored || detachedEpochRef.current !== epoch) {
-          // Settlement data is still unavailable; leave the live workout
-          // untouched and the native event unacked until restore succeeds.
+        if (
+          effectiveExpectedRunKey != null &&
+          activeWorkoutRunKey(preRestoreLive) !== effectiveExpectedRunKey
+        ) {
+          await settleStaleSetOp(op, epoch);
           return { status: 'handled' };
         }
+        if (!matchesExpectedCompletion()) {
+          if (kind === 'uncomplete' && effectiveExpectedCompletion != null) {
+            await settleStaleSetOp(op, epoch);
+          }
+          return { status: 'handled' };
+        }
+        effectiveExpectedRunKey =
+          effectiveExpectedRunKey ?? activeWorkoutRunKey(preRestoreLive);
+        const preResolvedSetIdForDefer =
+          kind === 'uncomplete'
+            ? resolveLiveSetId(preRestoreLive, payload.setId)
+            : null;
+        if (kind === 'uncomplete' && effectiveExpectedCompletion == null) {
+          effectiveExpectedCompletion = arrivalCompletion ?? {
+            liveStartedAt: preRestoreLive.startedAt,
+            completedAt:
+              preResolvedSetIdForDefer != null
+                ? (preRestoreLive.completedSetIds[preResolvedSetIdForDefer] ??
+                  null)
+                : null,
+          };
+        }
+        const pairedDeferredCompleteOpIds =
+          kind === 'uncomplete' && expectedCompletion == null
+            ? collectPairedDeferredCompleteOpIds(
+                preRestoreLive,
+                preResolvedSetIdForDefer,
+                effectiveExpectedRunKey
+              )
+            : [];
+        // Queue synchronously BEFORE awaiting `ensureDetachedOpsRestored` so
+        // concurrent `complete` + `uncomplete` (and `stop`) arriving on the
+        // first restore preserve strict FIFO ordering and completion pairing
+        // whether the initial read succeeds or fails.
+        const deferKey = `${kind}:${ownerId}:${payload.sessionId}:${payload.clientId}`;
+        if (
+          !isDeferredPreflightEventActiveOrQueued(
+            kind,
+            ownerId,
+            payload.sessionId,
+            payload.clientId,
+            epoch
+          )
+        ) {
+          deferredLivePreflightEventsRef.current.set(
+            deferKey,
+            kind === 'complete'
+              ? {
+                  kind: 'complete',
+                  ownerId,
+                  opId: payload.clientId,
+                  expectedRunKey: effectiveExpectedRunKey,
+                  payload: payload as WatchSetCompletedPayload,
+                }
+              : {
+                  kind: 'uncomplete',
+                  ownerId,
+                  opId: payload.clientId,
+                  expectedRunKey: effectiveExpectedRunKey,
+                  payload: payload as WatchSetUncompletedPayload,
+                  expectedCompletion: effectiveExpectedCompletion!,
+                  ...(pairedDeferredCompleteOpIds.length > 0
+                    ? { pairedDeferredCompleteOpIds }
+                    : {}),
+                }
+          );
+        }
+        const restored = await ensureDetachedOpsRestored(ownerId, epoch);
+        if (detachedEpochRef.current !== epoch) {
+          return { status: 'handled' };
+        }
+        if (!restored) {
+          scheduleDetachedRetry(epoch);
+          return { status: 'handled' };
+        }
+        await drainDeferredLivePreflightEvents(ownerId, epoch);
+        if (
+          detachedEpochRef.current === epoch &&
+          isDetachedWorkDrained(ownerId)
+        ) {
+          clearDetachedRetryTimer();
+        }
+        return { status: 'handled' };
       }
       const knownSettledOrProofOnly =
         detachedSettledOpIdsRef.current.get(op.sessionId)?.has(op.opId) ===
@@ -5595,10 +6248,25 @@ export function useWatchWorkoutBridge(
         }
         return { status: 'handled' };
       }
-      if (!matchesExpectedCompletion()) {
+      const postRestoreLive = useActiveWorkoutStore.getState();
+      if (
+        effectiveExpectedRunKey != null &&
+        (postRestoreLive.sessionId !== payload.sessionId ||
+          activeWorkoutRunKey(postRestoreLive) !== effectiveExpectedRunKey)
+      ) {
+        // Run-bound live event belonged to an earlier run that has since ended
+        // or been replaced; durably settle and ack so redelivery cannot mutate
+        // a resumed run or route into detached sync.
+        await settleStaleSetOp(op, epoch);
         return { status: 'handled' };
       }
-      if (useActiveWorkoutStore.getState().sessionId !== payload.sessionId) {
+      if (!matchesExpectedCompletion()) {
+        if (kind === 'uncomplete' && effectiveExpectedCompletion != null) {
+          await settleStaleSetOp(op, epoch);
+        }
+        return { status: 'handled' };
+      }
+      if (postRestoreLive.sessionId !== payload.sessionId) {
         if (!discardedSessionsRef.current.has(payload.sessionId)) {
           await enqueueAndFlushDetachedOp(op);
         } else {
@@ -5612,33 +6280,152 @@ export function useWatchWorkoutBridge(
         }
         return { status: 'handled' };
       }
-      return { status: 'continue_live', op, epoch };
+      if (
+        expectedRunKey == null &&
+        expectedCompletion == null &&
+        (isDeferredDrainActiveForSession(ownerId, epoch, payload.sessionId) ||
+          hasDeferredPreflightForSession(ownerId, payload.sessionId) ||
+          hasPendingLiveVerificationForSession(ownerId, payload.sessionId))
+      ) {
+        const queuedRunKey =
+          effectiveExpectedRunKey ?? activeWorkoutRunKey(postRestoreLive);
+        const queuedResolvedSetId =
+          kind === 'uncomplete'
+            ? resolveLiveSetId(postRestoreLive, payload.setId)
+            : null;
+        const queuedExpectedCompletion =
+          kind === 'uncomplete'
+            ? (effectiveExpectedCompletion ??
+              arrivalCompletion ?? {
+                liveStartedAt: postRestoreLive.startedAt,
+                completedAt:
+                  queuedResolvedSetId != null
+                    ? (postRestoreLive.completedSetIds[queuedResolvedSetId] ??
+                      null)
+                    : null,
+              })
+            : undefined;
+        const pairedDeferredCompleteOpIds =
+          kind === 'uncomplete'
+            ? collectPairedDeferredCompleteOpIds(
+                postRestoreLive,
+                queuedResolvedSetId,
+                queuedRunKey
+              )
+            : [];
+        const deferKey = `${kind}:${ownerId}:${payload.sessionId}:${payload.clientId}`;
+        if (
+          !isDeferredPreflightEventActiveOrQueued(
+            kind,
+            ownerId,
+            payload.sessionId,
+            payload.clientId,
+            epoch
+          )
+        ) {
+          deferredLivePreflightEventsRef.current.set(
+            deferKey,
+            kind === 'complete'
+              ? {
+                  kind: 'complete',
+                  ownerId,
+                  opId: payload.clientId,
+                  expectedRunKey: queuedRunKey,
+                  payload: payload as WatchSetCompletedPayload,
+                }
+              : {
+                  kind: 'uncomplete',
+                  ownerId,
+                  opId: payload.clientId,
+                  expectedRunKey: queuedRunKey,
+                  payload: payload as WatchSetUncompletedPayload,
+                  expectedCompletion: queuedExpectedCompletion!,
+                  ...(pairedDeferredCompleteOpIds.length > 0
+                    ? { pairedDeferredCompleteOpIds }
+                    : {}),
+                }
+          );
+        }
+        if (hasPendingLiveVerificationForSession(ownerId, payload.sessionId)) {
+          scheduleDetachedRetry(epoch);
+        } else if (
+          !isDeferredDrainActiveForSession(ownerId, epoch, payload.sessionId)
+        ) {
+          void drainDeferredLivePreflightEvents(ownerId, epoch);
+        }
+        return { status: 'handled' };
+      }
+      return {
+        status: 'continue_live',
+        op,
+        epoch,
+        expectedRunKey: effectiveExpectedRunKey,
+      };
     },
     [
       attemptNativeAck,
+      clearDetachedRetryTimer,
+      drainDeferredLivePreflightEvents,
       enqueueAndFlushDetachedOp,
       ensureDetachedOpsRestored,
+      hasDeferredPreflightForSession,
+      hasPendingLiveVerificationForSession,
+      isDeferredDrainActiveForSession,
+      isDeferredPreflightEventActiveOrQueued,
+      isDetachedWorkDrained,
       isOpDurablySettled,
       resolveActiveOwnerForDetached,
       scheduleDetachedRetry,
+      settleLiveDetachedOp,
       trackPendingNativeAck,
     ]
   );
 
   const handleSetCompleted = useCallback(
-    async (payload: WatchSetCompletedPayload): Promise<void> => {
+    async (
+      payload: WatchSetCompletedPayload,
+      expectedRunKey?: ActiveWorkoutRunKey,
+      onAppliedCompletedAt?: (completedAt: number) => void
+    ): Promise<void> => {
       if (!WatchConnectivity) return;
       if (handledSetClientIdsRef.current.has(payload.clientId)) {
         if (payload.allowDetachedSync === true) {
           const epoch = detachedEpochRef.current;
           const ownerId = await resolveActiveOwnerForDetached(payload.ownerId);
           if (ownerId && detachedEpochRef.current === epoch) {
-            if (
-              pendingLiveDetachedOpsRef.current.has(
-                liveDetachedOpKey(payload.sessionId, payload.clientId)
-              )
-            ) {
-              await flushPendingLiveDetachedOps(ownerId, epoch);
+            const pendingKey = liveDetachedOpKey(
+              payload.sessionId,
+              payload.clientId
+            );
+            const pendingEntry =
+              pendingLiveDetachedOpsRef.current.get(pendingKey);
+            if (pendingEntry != null) {
+              if (expectedRunKey != null) {
+                scheduleDetachedRetry(epoch);
+              } else if (
+                !isDeferredPreflightEventActiveOrQueued(
+                  'complete',
+                  ownerId,
+                  payload.sessionId,
+                  payload.clientId,
+                  epoch
+                )
+              ) {
+                const singlePendingOp = new Map([[pendingKey, pendingEntry]]);
+                if (detachedRestoredRef.current) {
+                  await drainDeferredLivePreflightEvents(
+                    ownerId,
+                    epoch,
+                    singlePendingOp
+                  );
+                } else {
+                  await flushPendingLiveDetachedOps(
+                    ownerId,
+                    epoch,
+                    singlePendingOp
+                  );
+                }
+              }
             } else if (detachedRestoredRef.current) {
               const settledOp: DetachedQueuedOp = {
                 kind: 'complete',
@@ -5659,10 +6446,13 @@ export function useWatchWorkoutBridge(
         return;
       }
       let liveDetachedOp: { op: DetachedQueuedOp; epoch: number } | null = null;
+      let effectiveRunKey = expectedRunKey;
       if (payload.allowDetachedSync === true && payload.ownerId?.trim()) {
         const decision = await resolveOwnedDetachedSetEvent(
           'complete',
-          payload
+          payload,
+          undefined,
+          expectedRunKey
         );
         if (decision.status === 'handled') {
           return;
@@ -5671,10 +6461,23 @@ export function useWatchWorkoutBridge(
           return;
         }
         liveDetachedOp = { op: decision.op, epoch: decision.epoch };
+        effectiveRunKey = decision.expectedRunKey ?? effectiveRunKey;
       }
       handledSetClientIdsRef.current.add(payload.clientId);
 
       const state = useActiveWorkoutStore.getState();
+      if (
+        effectiveRunKey != null &&
+        (state.sessionId !== payload.sessionId ||
+          activeWorkoutRunKey(state) !== effectiveRunKey)
+      ) {
+        if (liveDetachedOp) {
+          await settleLiveDetachedOp(liveDetachedOp.op, liveDetachedOp.epoch);
+        } else {
+          handledSetClientIdsRef.current.delete(payload.clientId);
+        }
+        return;
+      }
       if (state.sessionId !== payload.sessionId) {
         if (
           payload.allowDetachedSync === true &&
@@ -5781,14 +6584,19 @@ export function useWatchWorkoutBridge(
         clampedWatchTimerStart.delete(payload.setId);
         if (renderKey != null) clampedWatchTimerStart.delete(renderKey);
 
-        state.completeSet(
-          resolvedSetId,
-          boundedWatchCompletedAt(
-            payload.completedAt,
-            state.startedAt,
-            Date.now()
-          )
+        const appliedCompletedAt = boundedWatchCompletedAt(
+          payload.completedAt,
+          state.startedAt,
+          Date.now()
         );
+        state.completeSet(resolvedSetId, appliedCompletedAt);
+        if (!alreadyCompleted) {
+          const recordedCompletedAt =
+            useActiveWorkoutStore.getState().completedSetIds[resolvedSetId];
+          if (recordedCompletedAt != null) {
+            onAppliedCompletedAt?.(recordedCompletedAt);
+          }
+        }
       }
       if (applyRpeOnly && Object.keys(patch).length === 0) {
         if (liveDetachedOp) {
@@ -5817,8 +6625,10 @@ export function useWatchWorkoutBridge(
     },
     [
       attemptNativeAck,
+      drainDeferredLivePreflightEvents,
       enqueueAndFlushDetachedOp,
       flushPendingLiveDetachedOps,
+      isDeferredPreflightEventActiveOrQueued,
       isOpDurablySettled,
       resolveActiveOwnerForDetached,
       resolveOwnedDetachedSetEvent,
@@ -5835,20 +6645,48 @@ export function useWatchWorkoutBridge(
       payload: WatchSetUncompletedPayload,
       expectedCompletion?: {
         liveStartedAt: number | null;
-        completedAt: number;
-      }
+        completedAt: number | null;
+      },
+      expectedRunKey?: ActiveWorkoutRunKey
     ): Promise<void> => {
       if (handledSetClientIdsRef.current.has(payload.clientId)) {
         if (payload.allowDetachedSync === true) {
           const epoch = detachedEpochRef.current;
           const ownerId = await resolveActiveOwnerForDetached(payload.ownerId);
           if (ownerId && detachedEpochRef.current === epoch) {
-            if (
-              pendingLiveDetachedOpsRef.current.has(
-                liveDetachedOpKey(payload.sessionId, payload.clientId)
-              )
-            ) {
-              await flushPendingLiveDetachedOps(ownerId, epoch);
+            const pendingKey = liveDetachedOpKey(
+              payload.sessionId,
+              payload.clientId
+            );
+            const pendingEntry =
+              pendingLiveDetachedOpsRef.current.get(pendingKey);
+            if (pendingEntry != null) {
+              if (expectedRunKey != null) {
+                scheduleDetachedRetry(epoch);
+              } else if (
+                !isDeferredPreflightEventActiveOrQueued(
+                  'uncomplete',
+                  ownerId,
+                  payload.sessionId,
+                  payload.clientId,
+                  epoch
+                )
+              ) {
+                const singlePendingOp = new Map([[pendingKey, pendingEntry]]);
+                if (detachedRestoredRef.current) {
+                  await drainDeferredLivePreflightEvents(
+                    ownerId,
+                    epoch,
+                    singlePendingOp
+                  );
+                } else {
+                  await flushPendingLiveDetachedOps(
+                    ownerId,
+                    epoch,
+                    singlePendingOp
+                  );
+                }
+              }
             } else if (detachedRestoredRef.current) {
               const settledOp: DetachedQueuedOp = {
                 kind: 'uncomplete',
@@ -5869,11 +6707,13 @@ export function useWatchWorkoutBridge(
         return;
       }
       let liveDetachedOp: { op: DetachedQueuedOp; epoch: number } | null = null;
+      let effectiveRunKey = expectedRunKey;
       if (payload.allowDetachedSync === true && payload.ownerId?.trim()) {
         const decision = await resolveOwnedDetachedSetEvent(
           'uncomplete',
           payload,
-          expectedCompletion
+          expectedCompletion,
+          expectedRunKey
         );
         if (decision.status === 'handled') {
           return;
@@ -5882,9 +6722,21 @@ export function useWatchWorkoutBridge(
           return;
         }
         liveDetachedOp = { op: decision.op, epoch: decision.epoch };
+        effectiveRunKey = decision.expectedRunKey ?? effectiveRunKey;
       }
 
       const state = useActiveWorkoutStore.getState();
+      if (
+        effectiveRunKey != null &&
+        (state.sessionId !== payload.sessionId ||
+          activeWorkoutRunKey(state) !== effectiveRunKey)
+      ) {
+        if (liveDetachedOp) {
+          handledSetClientIdsRef.current.add(payload.clientId);
+          await settleLiveDetachedOp(liveDetachedOp.op, liveDetachedOp.epoch);
+        }
+        return;
+      }
       if (expectedCompletion != null) {
         const expectedResolvedSetId =
           state.sessionId === payload.sessionId
@@ -5893,10 +6745,17 @@ export function useWatchWorkoutBridge(
         if (
           state.sessionId !== payload.sessionId ||
           state.startedAt !== expectedCompletion.liveStartedAt ||
-          expectedResolvedSetId == null ||
-          state.completedSetIds[expectedResolvedSetId] !==
-            expectedCompletion.completedAt
+          (expectedCompletion.completedAt === null
+            ? expectedResolvedSetId != null &&
+              state.completedSetIds[expectedResolvedSetId] != null
+            : expectedResolvedSetId == null ||
+              state.completedSetIds[expectedResolvedSetId] !==
+                expectedCompletion.completedAt)
         ) {
+          if (liveDetachedOp) {
+            handledSetClientIdsRef.current.add(payload.clientId);
+            await settleLiveDetachedOp(liveDetachedOp.op, liveDetachedOp.epoch);
+          }
           return;
         }
       }
@@ -6290,8 +7149,10 @@ export function useWatchWorkoutBridge(
     [
       applyDetachedMutationsToExercises,
       attemptNativeAck,
+      drainDeferredLivePreflightEvents,
       enqueueAndFlushDetachedOp,
       flushPendingLiveDetachedOps,
+      isDeferredPreflightEventActiveOrQueued,
       isOpDurablySettled,
       recordProvenRevSteps,
       resolveActiveOwnerForDetached,
@@ -7442,6 +8303,93 @@ export function useWatchWorkoutBridge(
                 }
                 return { status: 'retryable' };
               };
+              const expectedGuardedOwnerId =
+                payload.ownerId?.trim() || ownerRef.current || undefined;
+              let pinnedGuardedConfig: ServerConfig | undefined;
+              let pinnedGuardedOwnerId: string | null = null;
+              if (expectedGuardedOwnerId) {
+                const resolvedConfig = await resolvePinnedServerConfig(
+                  expectedGuardedOwnerId
+                );
+                if (resolvedConfig.status === 'mismatch') {
+                  return { status: 'not_live' };
+                }
+                if (resolvedConfig.status === 'unavailable') {
+                  return { status: 'retryable' };
+                }
+                pinnedGuardedConfig = resolvedConfig.config;
+                pinnedGuardedOwnerId = resolvedConfig.config.id;
+              } else {
+                try {
+                  const activeConfig = await getActiveServerConfig();
+                  if (activeConfig != null) {
+                    pinnedGuardedConfig = activeConfig;
+                    pinnedGuardedOwnerId = activeConfig.id;
+                  } else {
+                    const activeId = await getActiveServerConfigId();
+                    if (activeId != null) {
+                      return { status: 'retryable' };
+                    }
+                  }
+                } catch {
+                  return { status: 'retryable' };
+                }
+              }
+              if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
+                return { status: 'not_live' };
+              }
+              const verifyPinnedGuardedConfig = async (): Promise<
+                'ok' | 'mismatch' | 'unavailable'
+              > => {
+                if (
+                  pinnedGuardedConfig == null &&
+                  pinnedGuardedOwnerId == null
+                ) {
+                  try {
+                    const activeId = await getActiveServerConfigId();
+                    return activeId == null ? 'ok' : 'mismatch';
+                  } catch {
+                    return 'unavailable';
+                  }
+                }
+                const targetOwnerId =
+                  pinnedGuardedConfig?.id ?? pinnedGuardedOwnerId!;
+                const rechecked =
+                  await resolvePinnedServerConfig(targetOwnerId);
+                if (rechecked.status === 'mismatch') {
+                  return 'mismatch';
+                }
+                if (rechecked.status === 'unavailable') {
+                  try {
+                    const activeId = await getActiveServerConfigId();
+                    if (activeId != null && activeId !== targetOwnerId) {
+                      return 'mismatch';
+                    }
+                  } catch {
+                    return 'unavailable';
+                  }
+                  return 'unavailable';
+                }
+                if (
+                  pinnedGuardedConfig != null &&
+                  (rechecked.config.id !== pinnedGuardedConfig.id ||
+                    rechecked.config.url !== pinnedGuardedConfig.url)
+                ) {
+                  return 'mismatch';
+                }
+                return 'ok';
+              };
+              const callGuardedGetWorkout =
+                (): Promise<PresetSessionResponse> =>
+                  pinnedGuardedConfig != null
+                    ? getWorkout(payload.sessionId, pinnedGuardedConfig)
+                    : getWorkout(payload.sessionId);
+              const callGuardedUpdateWorkout = (
+                body: UpdatePresetSessionRequest
+              ): Promise<PresetSessionResponse> =>
+                pinnedGuardedConfig != null
+                  ? updateWorkout(payload.sessionId, body, pinnedGuardedConfig)
+                  : updateWorkout(payload.sessionId, body);
               if (
                 guardedSaveRev != null &&
                 (localBaseRev == null || localBaseRev !== guardedSaveRev)
@@ -7466,8 +8414,15 @@ export function useWatchWorkoutBridge(
                       : null;
                   if (candidateCopy == null) {
                     try {
-                      candidateCopy = await getWorkout(payload.sessionId);
+                      candidateCopy = await callGuardedGetWorkout();
                     } catch {
+                      return { status: 'retryable' };
+                    }
+                    const configStatus = await verifyPinnedGuardedConfig();
+                    if (configStatus === 'mismatch') {
+                      return { status: 'not_live' };
+                    }
+                    if (configStatus === 'unavailable') {
                       return { status: 'retryable' };
                     }
                     if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
@@ -7566,7 +8521,7 @@ export function useWatchWorkoutBridge(
                 // issuing another PUT that could evict unresolved evidence.
                 let reconciledCopy: PresetSessionResponse;
                 try {
-                  reconciledCopy = await getWorkout(payload.sessionId);
+                  reconciledCopy = await callGuardedGetWorkout();
                 } catch {
                   const retryState = useActiveWorkoutStore.getState();
                   if (isSameLiveRun(retryState)) {
@@ -7584,6 +8539,13 @@ export function useWatchWorkoutBridge(
                       });
                     }
                   }
+                  return { status: 'retryable' };
+                }
+                const postReconcileConfig = await verifyPinnedGuardedConfig();
+                if (postReconcileConfig === 'mismatch') {
+                  return { status: 'not_live' };
+                }
+                if (postReconcileConfig === 'unavailable') {
                   return { status: 'retryable' };
                 }
                 const postReconcile = useActiveWorkoutStore.getState();
@@ -7643,14 +8605,38 @@ export function useWatchWorkoutBridge(
                 );
                 return { status: 'failed' };
               }
+              const postStageConfig = await verifyPinnedGuardedConfig();
+              if (postStageConfig !== 'ok') {
+                dropGuardedPutAttempt(
+                  payload.sessionId,
+                  runKey,
+                  staged.attemptId
+                );
+                return {
+                  status:
+                    postStageConfig === 'mismatch' ? 'not_live' : 'retryable',
+                };
+              }
               if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
+                dropGuardedPutAttempt(
+                  payload.sessionId,
+                  runKey,
+                  staged.attemptId
+                );
                 return { status: 'not_live' };
               }
               try {
-                const savedSession = await updateWorkout(payload.sessionId, {
+                const savedSession = await callGuardedUpdateWorkout({
                   ...staged.guardedBody,
                   revision: guardedSaveRev,
                 });
+                const postPutConfig = await verifyPinnedGuardedConfig();
+                if (postPutConfig === 'mismatch') {
+                  return { status: 'not_live' };
+                }
+                if (postPutConfig === 'unavailable') {
+                  return { status: 'retryable' };
+                }
                 const validSavedRev =
                   parsePositiveRev(savedSession.revision) ?? undefined;
                 const afterGuardedSave = useActiveWorkoutStore.getState();
@@ -7696,6 +8682,12 @@ export function useWatchWorkoutBridge(
                   );
                 }
                 syncExerciseSessionInCache(queryClient, savedSession);
+                const savedEntryDate =
+                  entryDateOf(savedSession) ??
+                  entryDateOf(afterGuardedSave.session);
+                if (savedEntryDate != null) {
+                  invalidateExerciseCache(queryClient, savedEntryDate);
+                }
                 const postApply = useActiveWorkoutStore.getState();
                 if (isSameLiveRun(postApply)) {
                   if (dirtyDuringGuardedPut || postApply.hasUnsavedChanges) {
@@ -7764,12 +8756,6 @@ export function useWatchWorkoutBridge(
                       });
                     }
                     clearWatchSaveConflictState(payload.sessionId);
-                    const savedEntryDate =
-                      entryDateOf(savedSession) ??
-                      entryDateOf(postApply.session);
-                    if (savedEntryDate != null) {
-                      invalidateExerciseCache(queryClient, savedEntryDate);
-                    }
                     if (
                       options?.allowDirtyLiveSave === true &&
                       validSavedRev != null
@@ -7824,7 +8810,14 @@ export function useWatchWorkoutBridge(
                     staged.attemptId
                   );
                   try {
-                    const latest = await getWorkout(payload.sessionId);
+                    const latest = await callGuardedGetWorkout();
+                    const conflictConfig = await verifyPinnedGuardedConfig();
+                    if (conflictConfig === 'mismatch') {
+                      return { status: 'not_live' };
+                    }
+                    if (conflictConfig === 'unavailable') {
+                      return { status: 'retryable' };
+                    }
                     if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
                       return { status: 'not_live' };
                     }
@@ -8295,25 +9288,65 @@ export function useWatchWorkoutBridge(
     [
       flushHeartRate,
       markLiveStopSettled,
+      resolvePinnedServerConfig,
       resolveWatchRevisionChain,
       settleEfforts,
     ]
   );
 
   const handleWorkoutStop = useCallback(
-    async (payload: WatchWorkoutStopPayload): Promise<void> => {
+    async (
+      payload: WatchWorkoutStopPayload,
+      expectedRunKey?: ActiveWorkoutRunKey
+    ): Promise<void> => {
+      const settleStaleStopOp = async (
+        staleStop: Extract<DetachedQueuedOp, { kind: 'stop' }>,
+        targetEpoch: number
+      ): Promise<void> => {
+        if (!detachedRestoredRef.current) {
+          const restored = await ensureDetachedOpsRestored(
+            staleStop.ownerId,
+            targetEpoch
+          );
+          if (detachedEpochRef.current !== targetEpoch) return;
+          if (!restored) {
+            settledLiveStopKeysRef.current.add(
+              clearHandoffKey(
+                staleStop.ownerId,
+                staleStop.sessionId,
+                staleStop.opId
+              )
+            );
+            scheduleDetachedRetry(targetEpoch);
+            return;
+          }
+        }
+        const settledSaved = await markLiveStopSettled(staleStop, targetEpoch);
+        if (detachedEpochRef.current !== targetEpoch) return;
+        if (!settledSaved) {
+          scheduleDetachedRetry(targetEpoch);
+          return;
+        }
+        const ack = trackPendingNativeAck(staleStop, true);
+        if (ack && !(await attemptNativeAck(ack))) {
+          scheduleDetachedRetry(targetEpoch);
+        }
+      };
       // Reserve queue position before awaiting telemetry so a subsequent
       // detached effort rating cannot overtake the stop.
       const initialState = useActiveWorkoutStore.getState();
+      const liveRunKey = expectedRunKey ?? activeWorkoutRunKey(initialState);
+      const epoch = detachedEpochRef.current;
+      let resolvedOwnerId: string | null | undefined;
       if (
         payload.allowDetachedSync === true &&
         !discardedSessionsRef.current.has(payload.sessionId) &&
         (initialState.sessionId !== payload.sessionId ||
           pendingClearHandoffsRef.current.size > 0)
       ) {
-        const redeliveryEpoch = detachedEpochRef.current;
         const ownerId = await resolveActiveOwnerForDetached(payload.ownerId);
-        if (detachedEpochRef.current !== redeliveryEpoch) return;
+        if (detachedEpochRef.current !== epoch) return;
+        resolvedOwnerId = ownerId;
         if (ownerId) {
           const trimmedClientId = payload.clientId?.trim();
           const stopOpId =
@@ -8335,7 +9368,7 @@ export function useWatchWorkoutBridge(
           if (handoffEntry != null || joinsPendingLiveHandoff) {
             if (!handoffEntry && matchingPendingStop) {
               handoffEntry = {
-                epoch: redeliveryEpoch,
+                epoch,
                 op: matchingPendingStop.op,
                 liveRunKey: matchingPendingStop.liveRunKey,
                 persistPromise: null,
@@ -8354,13 +9387,13 @@ export function useWatchWorkoutBridge(
               handoffEntry.persistPromise = retryPromise;
             }
             const persisted = await retryPromise;
-            if (detachedEpochRef.current !== redeliveryEpoch) return;
+            if (detachedEpochRef.current !== epoch) return;
             if (!persisted) {
               if (handoffEntry) {
                 handoffEntry.failed = true;
                 handoffEntry.persistPromise = null;
               }
-              scheduleDetachedRetry(redeliveryEpoch);
+              scheduleDetachedRetry(epoch);
               return;
             }
             const ackOp = handoffEntry?.op ??
@@ -8372,20 +9405,17 @@ export function useWatchWorkoutBridge(
                 payload,
               };
             if (!detachedRestoredRef.current) {
-              await ensureDetachedOpsRestored(ownerId, redeliveryEpoch);
-              if (detachedEpochRef.current !== redeliveryEpoch) return;
+              await ensureDetachedOpsRestored(ownerId, epoch);
+              if (detachedEpochRef.current !== epoch) return;
             }
-            const settledSaved = await markLiveStopSettled(
-              ackOp,
-              redeliveryEpoch
-            );
-            if (detachedEpochRef.current !== redeliveryEpoch) return;
+            const settledSaved = await markLiveStopSettled(ackOp, epoch);
+            if (detachedEpochRef.current !== epoch) return;
             if (!settledSaved) {
               if (handoffEntry) {
                 handoffEntry.failed = true;
                 handoffEntry.persistPromise = null;
               }
-              scheduleDetachedRetry(redeliveryEpoch);
+              scheduleDetachedRetry(epoch);
               return;
             }
             if (
@@ -8406,9 +9436,9 @@ export function useWatchWorkoutBridge(
               if (activePending.conflictRecord) {
                 await consumeLiveStopConflict(
                   activePending.conflictRecord,
-                  redeliveryEpoch
+                  epoch
                 );
-                if (detachedEpochRef.current === redeliveryEpoch) {
+                if (detachedEpochRef.current === epoch) {
                   presentNextStopConflictRef.current();
                 }
                 return;
@@ -8422,14 +9452,14 @@ export function useWatchWorkoutBridge(
               await removeDetachedOps(
                 payload.sessionId,
                 ownerId,
-                redeliveryEpoch,
+                epoch,
                 new Set([stopOpId])
               );
               return;
             }
             const ack = trackPendingNativeAck(ackOp, true);
             if (ack && !(await attemptNativeAck(ack))) {
-              scheduleDetachedRetry(redeliveryEpoch);
+              scheduleDetachedRetry(epoch);
             }
             return;
           }
@@ -8442,25 +9472,38 @@ export function useWatchWorkoutBridge(
               payload,
             };
             if (!detachedRestoredRef.current) {
-              await ensureDetachedOpsRestored(ownerId, redeliveryEpoch);
-              if (detachedEpochRef.current !== redeliveryEpoch) return;
+              await ensureDetachedOpsRestored(ownerId, epoch);
+              if (detachedEpochRef.current !== epoch) return;
             }
-            const settledSaved = await markLiveStopSettled(
-              ackOp,
-              redeliveryEpoch
-            );
-            if (detachedEpochRef.current !== redeliveryEpoch) return;
+            const settledSaved = await markLiveStopSettled(ackOp, epoch);
+            if (detachedEpochRef.current !== epoch) return;
             if (!settledSaved) {
-              scheduleDetachedRetry(redeliveryEpoch);
+              scheduleDetachedRetry(epoch);
               return;
             }
             const ack = trackPendingNativeAck(ackOp, true);
             if (ack && !(await attemptNativeAck(ack))) {
-              scheduleDetachedRetry(redeliveryEpoch);
+              scheduleDetachedRetry(epoch);
             }
             return;
           }
           if (initialState.sessionId !== payload.sessionId) {
+            if (expectedRunKey != null) {
+              // Deferred live stop belonged to an earlier run that already
+              // ended on the phone; durably settle and ack so redelivery never
+              // finishes a resumed run or routes into detached sync.
+              await settleStaleStopOp(
+                {
+                  kind: 'stop',
+                  opId: stopOpId,
+                  ownerId,
+                  sessionId: payload.sessionId,
+                  payload,
+                },
+                epoch
+              );
+              return;
+            }
             const preHydration = !useActiveWorkoutStore.persist.hasHydrated();
             await enqueueAndFlushDetachedOp({
               kind: 'stop',
@@ -8472,7 +9515,10 @@ export function useWatchWorkoutBridge(
             });
             return;
           }
-        } else if (initialState.sessionId !== payload.sessionId) {
+        } else if (
+          initialState.sessionId !== payload.sessionId ||
+          payload.ownerId?.trim()
+        ) {
           addLog(
             `Watch detached workout-stop ignored: owner mismatch for session ${payload.sessionId}`,
             'WARNING'
@@ -8481,11 +9527,12 @@ export function useWatchWorkoutBridge(
         }
       }
 
-      const liveRunKey = activeWorkoutRunKey(initialState);
-      const epoch = detachedEpochRef.current;
       let liveStopOwnerId: string | null = null;
       if (payload.allowDetachedSync === true && payload.ownerId?.trim()) {
-        liveStopOwnerId = await resolveActiveOwnerForDetached(payload.ownerId);
+        liveStopOwnerId =
+          resolvedOwnerId !== undefined
+            ? resolvedOwnerId
+            : await resolveActiveOwnerForDetached(payload.ownerId);
         if (detachedEpochRef.current !== epoch) return;
         if (!liveStopOwnerId) {
           addLog(
@@ -8495,13 +9542,90 @@ export function useWatchWorkoutBridge(
           return;
         }
         if (!detachedRestoredRef.current) {
+          const preRestoreLive = useActiveWorkoutStore.getState();
+          const deferredStopOpId =
+            payload.clientId?.trim() ||
+            `stop:${payload.sessionId}:${payload.finishedAt?.trim() ?? ''}`;
+          if (preRestoreLive.sessionId !== payload.sessionId) {
+            if (
+              expectedRunKey != null ||
+              initialState.sessionId === payload.sessionId
+            ) {
+              await settleStaleStopOp(
+                {
+                  kind: 'stop',
+                  opId: deferredStopOpId,
+                  ownerId: liveStopOwnerId,
+                  sessionId: payload.sessionId,
+                  payload,
+                },
+                epoch
+              );
+              return;
+            }
+            if (!discardedSessionsRef.current.has(payload.sessionId)) {
+              const preHydration = !useActiveWorkoutStore.persist.hasHydrated();
+              await enqueueAndFlushDetachedOp({
+                kind: 'stop',
+                opId: deferredStopOpId,
+                ownerId: liveStopOwnerId,
+                sessionId: payload.sessionId,
+                payload,
+                ...(preHydration ? { preHydration: true } : {}),
+              });
+            }
+            return;
+          }
+          if (activeWorkoutRunKey(preRestoreLive) !== liveRunKey) {
+            await settleStaleStopOp(
+              {
+                kind: 'stop',
+                opId: deferredStopOpId,
+                ownerId: liveStopOwnerId,
+                sessionId: payload.sessionId,
+                payload,
+              },
+              epoch
+            );
+            return;
+          }
+          const deferKey = `stop:${liveStopOwnerId}:${payload.sessionId}:${deferredStopOpId}`;
+          if (
+            !isDeferredPreflightEventActiveOrQueued(
+              'stop',
+              liveStopOwnerId,
+              payload.sessionId,
+              deferredStopOpId,
+              epoch
+            )
+          ) {
+            deferredLivePreflightEventsRef.current.set(deferKey, {
+              kind: 'stop',
+              ownerId: liveStopOwnerId,
+              opId: deferredStopOpId,
+              expectedRunKey: liveRunKey,
+              payload,
+            });
+          }
           const restored = await ensureDetachedOpsRestored(
             liveStopOwnerId,
             epoch
           );
-          if (!restored || detachedEpochRef.current !== epoch) {
+          if (detachedEpochRef.current !== epoch) {
             return;
           }
+          if (!restored) {
+            scheduleDetachedRetry(epoch);
+            return;
+          }
+          await drainDeferredLivePreflightEvents(liveStopOwnerId, epoch);
+          if (
+            detachedEpochRef.current === epoch &&
+            isDetachedWorkDrained(liveStopOwnerId)
+          ) {
+            clearDetachedRetryTimer();
+          }
+          return;
         }
       }
 
@@ -8534,6 +9658,73 @@ export function useWatchWorkoutBridge(
         const ack = trackPendingNativeAck(stopOp, true);
         if (ack && !(await attemptNativeAck(ack))) {
           scheduleDetachedRetry(epoch);
+        }
+        return;
+      }
+
+      const postPreflightState = useActiveWorkoutStore.getState();
+      if (
+        (expectedRunKey != null ||
+          (stopOp != null && initialState.sessionId === payload.sessionId)) &&
+        (postPreflightState.sessionId !== payload.sessionId ||
+          activeWorkoutRunKey(postPreflightState) !== liveRunKey)
+      ) {
+        // Run-bound live stop belonged to an earlier run of this session that
+        // has since ended or been replaced; durably settle and ack so
+        // redelivery never finishes a resumed run or routes into detached sync.
+        if (stopOp) {
+          await settleStaleStopOp(stopOp, epoch);
+        }
+        return;
+      }
+      if (
+        expectedRunKey == null &&
+        stopOp != null &&
+        postPreflightState.sessionId === payload.sessionId &&
+        (isDeferredDrainActiveForSession(
+          stopOp.ownerId,
+          epoch,
+          payload.sessionId
+        ) ||
+          hasDeferredPreflightForSession(stopOp.ownerId, payload.sessionId) ||
+          hasPendingLiveVerificationForSession(
+            stopOp.ownerId,
+            payload.sessionId
+          ))
+      ) {
+        const deferKey = `stop:${stopOp.ownerId}:${payload.sessionId}:${stopOp.opId}`;
+        if (
+          !isDeferredPreflightEventActiveOrQueued(
+            'stop',
+            stopOp.ownerId,
+            payload.sessionId,
+            stopOp.opId,
+            epoch
+          )
+        ) {
+          deferredLivePreflightEventsRef.current.set(deferKey, {
+            kind: 'stop',
+            ownerId: stopOp.ownerId,
+            opId: stopOp.opId,
+            expectedRunKey: liveRunKey,
+            payload,
+          });
+        }
+        if (
+          hasPendingLiveVerificationForSession(
+            stopOp.ownerId,
+            payload.sessionId
+          )
+        ) {
+          scheduleDetachedRetry(epoch);
+        } else if (
+          !isDeferredDrainActiveForSession(
+            stopOp.ownerId,
+            epoch,
+            payload.sessionId
+          )
+        ) {
+          void drainDeferredLivePreflightEvents(stopOp.ownerId, epoch);
         }
         return;
       }
@@ -8618,10 +9809,17 @@ export function useWatchWorkoutBridge(
     },
     [
       attemptNativeAck,
+      clearDetachedRetryTimer,
       consumeLiveStopConflict,
+      drainDeferredLivePreflightEvents,
       enqueueAndFlushDetachedOp,
       ensureDetachedOpsRestored,
       finishLiveWorkoutFromWatch,
+      hasDeferredPreflightForSession,
+      hasPendingLiveVerificationForSession,
+      isDeferredDrainActiveForSession,
+      isDeferredPreflightEventActiveOrQueued,
+      isDetachedWorkDrained,
       isLiveStopSettled,
       markLiveStopSettled,
       recordRecoverableStopConflict,
@@ -8762,7 +9960,9 @@ export function useWatchWorkoutBridge(
     flushHeartRateRef.current = flushHeartRate;
     retryDetachedOpsRef.current = retryDetachedOps;
     finishLiveWorkoutRef.current = finishLiveWorkoutFromWatch;
+    handleSetCompletedRef.current = handleSetCompleted;
     handleSetUncompletedRef.current = handleSetUncompleted;
+    handleWorkoutStopRef.current = handleWorkoutStop;
     presentNextStopConflictRef.current = presentNextStopConflict;
     onPendingChangeRef.current = onTelemetryPendingChange;
     onWatchFinishedRef.current = onWatchFinishedWorkout;
@@ -9144,6 +10344,9 @@ export function useWatchWorkoutBridge(
       pendingDetachedOpsRef.current.clear();
       pendingLiveDetachedOpsRef.current.clear();
       pendingLiveStopsRef.current.clear();
+      deferredLivePreflightEventsRef.current.clear();
+      deferredPreflightDrainRef.current = null;
+      replayedDeferredCompleteAtRef.current.clear();
       detachedStopHandoffRunKeyByOpIdRef.current.clear();
       pendingClearHandoffsRef.current.clear();
       settledLiveStopKeysRef.current.clear();

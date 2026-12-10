@@ -10404,10 +10404,12 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     expect(mockUpdateWorkout).not.toHaveBeenCalled();
     expect(getStore().completedSetIds['101']).toBeDefined();
     expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+    view.unmount();
 
     // Case 2: server has rev 5 with newer name & weight 75 while phone has
     // stale name + local unsaved weight 80 -> guarded undo body comes from
     // serverSession (omits phone's stale name and unsaved weight 80).
+    const view2 = renderHook(() => useWatchWorkoutBridge(true, false));
     const serverRev5 = makeSession({
       id: sessionId,
       name: 'Server Renamed',
@@ -10463,7 +10465,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
     expect(getStore().completedSetIds['101']).toBeUndefined();
     // Unsaved phone weight edit stays dirty for separate save.
     expect(getStore().hasUnsavedChanges).toBe(true);
-    view.unmount();
+    view2.unmount();
   });
 
   it('protects edits logged during a guarded dirty live save and refuses overwriting newer reviewed revision with older local edits', async () => {
@@ -16347,6 +16349,3132 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       nowSpy.mockRestore();
       view.unmount();
       alertSpy.mockRestore();
+    }
+  });
+
+  it('pins the reconciliation ServerConfig and aborts before staging or sending PUT if the active server changes during the reconciliation GET', async () => {
+    const OTHER_CONFIG = {
+      id: 'config-b',
+      name: 'Other Server',
+      url: 'https://other.example.com',
+      apiKey: '',
+    };
+    await AsyncStorage.setItem(
+      'serverConfigs',
+      JSON.stringify([OWNER_CONFIG, OTHER_CONFIG])
+    );
+    await useActiveConfig(OWNER);
+
+    const sessionId = 'watch-finish-server-switch-during-reconcile';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      getStore().updateSetField('101', { weight: 88 });
+      useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+    });
+
+    const preState = getStore();
+    const runKey = preState.runId!;
+    const staged = await activeWorkoutAutosave.stageGuardedPutAttempt({
+      sessionId,
+      runKey,
+      baseRevision: 8,
+      body: buildActiveWorkoutUpdateBody({
+        ...preState,
+        session: preState.session!,
+      }),
+      sentEntryIds: ['ex-uuid-1'],
+      sentSetIds: [['101']],
+      sentEntrySwapGenerations: {},
+      priorMeta: {
+        notes: null,
+        description: null,
+        entry_date: baseSession.entry_date,
+        finished_at: null,
+        activity_details: [],
+      },
+    });
+    expect(staged).not.toBeNull();
+    const initialAttemptIds = getStore().pendingAutosaveAttempts.map(
+      (a) => a.attemptId
+    );
+
+    let getStarted = false;
+    let releaseGet!: (value: PresetSessionResponse) => void;
+    let getReleased = false;
+    const getDeferred = new Promise<PresetSessionResponse>((resolve) => {
+      releaseGet = (value) => {
+        if (!getReleased) {
+          getReleased = true;
+          resolve(value);
+        }
+      };
+    });
+    mockGetWorkout.mockImplementationOnce(() => {
+      getStarted = true;
+      return getDeferred;
+    });
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-server-switch-during-reconcile',
+          sessionId,
+          finishedAt: '2026-12-09T09:00:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      const finishBtn = alertSpy.mock.calls[0][2]?.find(
+        (b) => b.text === 'Finish Workout'
+      );
+      act(() => {
+        finishBtn?.onPress?.();
+      });
+
+      await waitFor(() => {
+        expect(getStarted).toBe(true);
+      });
+      // Reconciliation GET must have received the pinned OWNER_CONFIG.
+      expect(mockGetWorkout).toHaveBeenCalledWith(
+        sessionId,
+        expect.objectContaining({
+          id: OWNER_CONFIG.id,
+          url: OWNER_CONFIG.url,
+        })
+      );
+
+      // Switch active server to OTHER_CONFIG while reconciliation GET is still pending.
+      await useActiveConfig(OTHER_CONFIG.id);
+
+      await act(async () => {
+        releaseGet(baseSession);
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Must stop before staging a new attempt or sending any PUT to the new active server.
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(
+        getStore().pendingAutosaveAttempts.map((a) => a.attemptId)
+      ).toEqual(initialAttemptIds);
+    } finally {
+      releaseGet(baseSession);
+      view.unmount();
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('invalidates entry-date and session caches after a clean guarded watch save even when the subsequent finish stamp fails', async () => {
+    const sessionId = 'watch-finish-clean-guarded-cache-invalidate';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      getStore().updateSetField('101', { weight: 92 });
+      useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+    });
+
+    const savedRev9: PresetSessionResponse = {
+      ...getStore().session!,
+      revision: 9,
+    };
+    mockUpdateWorkout
+      // 1st PUT: clean guarded save succeeds at rev 8 -> 9 (receives pinned OWNER_CONFIG).
+      .mockResolvedValueOnce(savedRev9)
+      // 2nd PUT: separate finish stamp fails.
+      .mockRejectedValueOnce(new ApiError('Server Error', 500));
+
+    const mockInvalidate = invalidateExerciseCache as jest.MockedFunction<
+      typeof invalidateExerciseCache
+    >;
+    mockInvalidate.mockClear();
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-clean-guarded-cache-invalidate',
+          sessionId,
+          finishedAt: '2026-12-09T09:00:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      const finishBtn = alertSpy.mock.calls[0][2]?.find(
+        (b) => b.text === 'Finish Workout'
+      );
+      act(() => {
+        finishBtn?.onPress?.();
+      });
+
+      await waitFor(() => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      });
+      // Guarded PUT received pinned OWNER_CONFIG, and cache invalidation ran at the clean
+      // guarded-save boundary even though the subsequent finish stamp failed.
+      expect(mockUpdateWorkout.mock.calls[0]![2]).toEqual(
+        expect.objectContaining({
+          id: OWNER_CONFIG.id,
+          url: OWNER_CONFIG.url,
+        })
+      );
+      expect(mockInvalidate).toHaveBeenCalledWith(queryClient, '2026-12-09');
+      expect(getStore().sessionId).toBe(sessionId);
+      expect(getStore().session?.revision).toBe(9);
+      expect(getStore().hasUnsavedChanges).toBe(false);
+    } finally {
+      view.unmount();
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('retries deferred live set completions and live stops once settlement storage restoration recovers, still honoring durable settlement checks', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-live-preflight-storage-recovery';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    // Fail detached settlement storage reads initially so ensureDetachedOpsRestored fails on first read.
+    let failDetachedReads = true;
+    const opsKey = watchDetachedWorkoutOpsKey(OWNER);
+    const revChainKey = watchDetachedRevChainKey(OWNER);
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    getItemMock.mockImplementation(async (key: string) => {
+      if (failDetachedReads && (key === opsKey || key === revChainKey)) {
+        throw new Error('storage temporarily unavailable');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const savedAfterSet: PresetSessionResponse = {
+      ...baseSession,
+      revision: 9,
+      exercises: baseSession.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101
+            ? {
+                ...s,
+                weight: 95,
+                reps: 8,
+                completed_at: '2026-12-09T09:01:00.000Z',
+              }
+            : s
+        ),
+      })),
+    };
+    const stampedRev10: PresetSessionResponse = {
+      ...savedAfterSet,
+      revision: 10,
+      finished_at: '2026-12-09T09:05:00.000Z',
+    };
+    mockUpdateWorkout
+      .mockResolvedValueOnce(savedAfterSet)
+      .mockResolvedValueOnce(stampedRev10);
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      // Wait for initial mount restore attempt to hit the simulated storage failure.
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Fire a live set completion AND a live workout stop while settlement storage is unavailable.
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'set-deferred-restore-1',
+          sessionId,
+          setId: '101',
+          weightKg: 95,
+          reps: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        fire('onWorkoutStop', {
+          clientId: 'stop-deferred-restore-1',
+          sessionId,
+          finishedAt: '2026-12-09T09:05:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // While settlement storage is unavailable, neither event mutates the live workout or acks native.
+      expect(getStore().completedSetIds['101']).toBeUndefined();
+      expect(getStore().sessionId).toBe(sessionId);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
+
+      // Storage recovers: advancing the retry timer restores settlement state and replays
+      // the deferred set completion followed by the deferred live stop automatically.
+      failDetachedReads = false;
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(getStore().sessionId).toBeNull();
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'setCompleted',
+        OWNER,
+        'set-deferred-restore-1'
+      );
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'workoutStop',
+        OWNER,
+        'stop-deferred-restore-1'
+      );
+    } finally {
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('aborts a guarded watch finish PUT if the live workout run ends while the post-stage ServerConfig recheck is pending', async () => {
+    const sessionId = 'watch-finish-run-ends-during-post-stage-config';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      getStore().updateSetField('101', { weight: 92 });
+      useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+    });
+
+    let clearedDuringPostStageCheck = false;
+    let activeIdReads = 0;
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const prevSetItem = setItemMock.getMockImplementation();
+
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      const res = prevSetItem ? await prevSetItem(key, value) : undefined;
+      if (
+        value.includes('"pendingAutosaveAttempts"') &&
+        value.includes('"baseRevision":8')
+      ) {
+        // Clear the ServerConfig cache once staging persists so the post-stage config check hits AsyncStorage.
+        clearServerConfigCache();
+      }
+      return res;
+    });
+    getItemMock.mockImplementation(async (key: string) => {
+      if (key === 'activeServerConfigId') {
+        activeIdReads += 1;
+        if (
+          activeIdReads >= 2 &&
+          !clearedDuringPostStageCheck &&
+          getStore().pendingAutosaveAttempts.length > 0
+        ) {
+          clearedDuringPostStageCheck = true;
+          act(() => {
+            getStore().clearWorkout();
+          });
+        }
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-run-ends-post-stage',
+          sessionId,
+          finishedAt: '2026-12-09T09:00:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      const finishBtn = alertSpy.mock.calls[0][2]?.find(
+        (b) => b.text === 'Finish Workout'
+      );
+      await act(async () => {
+        finishBtn?.onPress?.();
+        for (let i = 0; i < 24; i += 1) await Promise.resolve();
+      });
+
+      expect(clearedDuringPostStageCheck).toBe(true);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    } finally {
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      if (prevSetItem) {
+        setItemMock.mockImplementation(prevSetItem);
+      } else {
+        setItemMock.mockReset();
+      }
+      view.unmount();
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('does not apply a deferred live stop onto a resumed run of the same session after settlement storage recovers', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-deferred-stop-resumed-run';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+    const run1Id = getStore().runId!;
+
+    let failDetachedReads = true;
+    const opsKey = watchDetachedWorkoutOpsKey(OWNER);
+    const revChainKey = watchDetachedRevChainKey(OWNER);
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    getItemMock.mockImplementation(async (key: string) => {
+      if (failDetachedReads && (key === opsKey || key === revChainKey)) {
+        throw new Error('storage temporarily unavailable');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Fire live stop during run R1 while settlement storage is unavailable.
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-deferred-run1',
+          sessionId,
+          finishedAt: '2026-12-09T09:05:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+      // User ends run R1 and resumes the SAME session as a new run R2 before storage recovers.
+      act(() => {
+        getStore().clearWorkout();
+        getStore().startWorkout(baseSession);
+      });
+      const run2Id = getStore().runId!;
+      expect(run2Id).not.toBe(run1Id);
+
+      // Storage recovers and retry timer replays the deferred stop: R2 must remain untouched.
+      failDetachedReads = false;
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 30; i += 1) await Promise.resolve();
+      });
+
+      expect(getStore().sessionId).toBe(sessionId);
+      expect(getStore().runId).toBe(run2Id);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    } finally {
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not clear a newer phone completion when a deferred live set undo replays after settlement storage recovers', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-deferred-undo-newer-completion';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    const t1 = Date.parse('2026-12-09T09:01:00.000Z');
+    const t2 = Date.parse('2026-12-09T09:02:00.000Z');
+    const t3 = Date.parse('2026-12-09T09:03:00.000Z');
+    act(() => {
+      getStore().startWorkout(baseSession);
+      getStore().addSetToExercise('ex-uuid-1');
+      useActiveWorkoutStore.setState({
+        completedSetIds: { '101': t1 },
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    let failDetachedReads = true;
+    const opsKey = watchDetachedWorkoutOpsKey(OWNER);
+    const revChainKey = watchDetachedRevChainKey(OWNER);
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    getItemMock.mockImplementation(async (key: string) => {
+      if (failDetachedReads && (key === opsKey || key === revChainKey)) {
+        throw new Error('storage temporarily unavailable');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Fire two live undos while settlement storage is unavailable:
+      // - set 101 is currently completed at t1
+      // - set -1 is currently uncompleted (null)
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'undo-deferred-101',
+          sessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        fire('onSetUncompleted', {
+          clientId: 'undo-deferred-temp',
+          sessionId,
+          setId: '-1',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Before storage recovers, the user re-completes set 101 at t2 and completes set -1 at t3 on the phone.
+      act(() => {
+        useActiveWorkoutStore.setState({
+          completedSetIds: { '101': t2, '-1': t3 },
+        });
+      });
+
+      // Storage recovers and retry timer replays both deferred undos: neither newer completion may be cleared.
+      failDetachedReads = false;
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 30; i += 1) await Promise.resolve();
+      });
+
+      expect(getStore().completedSetIds['101']).toBe(t2);
+      expect(getStore().completedSetIds['-1']).toBe(t3);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    } finally {
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('allows a deferred watch undo to clear a watch completion deferred during the same restore failure while serializing against a following deferred stop', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-deferred-complete-undo-stop-order';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    let failDetachedReads = true;
+    const opsKey = watchDetachedWorkoutOpsKey(OWNER);
+    const revChainKey = watchDetachedRevChainKey(OWNER);
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    getItemMock.mockImplementation(async (key: string) => {
+      if (failDetachedReads && (key === opsKey || key === revChainKey)) {
+        throw new Error('storage temporarily unavailable');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const savedAfterComplete: PresetSessionResponse = {
+      ...baseSession,
+      revision: 9,
+      exercises: baseSession.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101
+            ? {
+                ...s,
+                weight: 95,
+                reps: 8,
+                completed_at: '2026-12-09T09:01:00.000Z',
+              }
+            : s
+        ),
+      })),
+    };
+    const savedAfterUndo: PresetSessionResponse = {
+      ...savedAfterComplete,
+      revision: 10,
+      exercises: savedAfterComplete.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101 ? { ...s, completed_at: null } : s
+        ),
+      })),
+    };
+    const stampedRev11: PresetSessionResponse = {
+      ...savedAfterUndo,
+      revision: 11,
+      finished_at: '2026-12-09T09:05:00.000Z',
+    };
+
+    let undoVerifyGetStarted = false;
+    let releaseUndoVerifyGet!: (value: PresetSessionResponse) => void;
+    let undoVerifyReleased = false;
+    const undoVerifyDeferred = new Promise<PresetSessionResponse>((resolve) => {
+      releaseUndoVerifyGet = (value) => {
+        if (!undoVerifyReleased) {
+          undoVerifyReleased = true;
+          resolve(value);
+        }
+      };
+    });
+    mockGetWorkout.mockImplementationOnce(() => {
+      undoVerifyGetStarted = true;
+      return undoVerifyDeferred;
+    });
+
+    mockUpdateWorkout
+      .mockResolvedValueOnce(savedAfterComplete)
+      .mockResolvedValueOnce(savedAfterUndo)
+      .mockResolvedValueOnce(stampedRev11);
+
+    const appStateListeners: ((state: AppStateStatus) => void)[] = [];
+    const addEventListener = AppState.addEventListener as jest.Mock;
+    const originalAddEventListener = addEventListener.getMockImplementation();
+    addEventListener.mockImplementation(
+      (_type: string, listener: (state: AppStateStatus) => void) => {
+        appStateListeners.push(listener);
+        return { remove: jest.fn() };
+      }
+    );
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Watch sends complete -> replay undo -> stop while settlement storage fails.
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'set-pair-complete-1',
+          sessionId,
+          setId: '101',
+          weightKg: 95,
+          reps: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        fire('onSetUncompleted', {
+          clientId: 'set-pair-undo-1',
+          sessionId,
+          setId: '101',
+          replay: true,
+          expectedRevision: 9,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        fire('onWorkoutStop', {
+          clientId: 'stop-after-pair-1',
+          sessionId,
+          finishedAt: '2026-12-09T09:05:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Storage recovers: retry timer drains complete (PUT #1), then pauses on undo's verification GET.
+      failDetachedReads = false;
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 60; i += 1) await Promise.resolve();
+      });
+
+      expect(undoVerifyGetStarted).toBe(true);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(getStore().sessionId).toBe(sessionId);
+
+      // A concurrent foreground flush must wait for the active drain instead of dispatching the deferred stop early.
+      await act(async () => {
+        for (const listener of appStateListeners) listener('active');
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(getStore().sessionId).toBe(sessionId);
+
+      // Release undo verification GET: undo clears the paired watch completion (PUT #2),
+      // THEN the deferred stop stamps finished_at (PUT #3) and finishes cleanly.
+      await act(async () => {
+        releaseUndoVerifyGet(savedAfterComplete);
+        for (let i = 0; i < 60; i += 1) await Promise.resolve();
+      });
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(3);
+      expect(
+        mockUpdateWorkout.mock.calls[1]![1].exercises![0]!.sets![0]!
+          .completed_at
+      ).toBeNull();
+      expect(mockUpdateWorkout.mock.calls[2]![1]).toMatchObject({
+        finished_at: expect.any(String),
+      });
+      expect(getStore().sessionId).toBeNull();
+    } finally {
+      releaseUndoVerifyGet(savedAfterComplete);
+      if (originalAddEventListener) {
+        addEventListener.mockImplementation(originalAddEventListener);
+      } else {
+        addEventListener.mockImplementation(() => ({ remove: jest.fn() }));
+      }
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not route a run-bound deferred live completion to detached sync after its original run ends', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-deferred-complete-ended-run';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    let failDetachedReads = true;
+    const opsKey = watchDetachedWorkoutOpsKey(OWNER);
+    const revChainKey = watchDetachedRevChainKey(OWNER);
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    getItemMock.mockImplementation(async (key: string) => {
+      if (failDetachedReads && (key === opsKey || key === revChainKey)) {
+        throw new Error('storage temporarily unavailable');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Live completion arrives while settlement storage fails -> deferred bound to run R1.
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'set-deferred-ended-run1',
+          sessionId,
+          setId: '101',
+          weightKg: 95,
+          reps: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // User ends run R1 before settlement storage recovers.
+      act(() => {
+        getStore().clearWorkout();
+      });
+
+      // Storage recovers and retry timer runs: deferred run-bound completion must NOT route to detached sync.
+      failDetachedReads = false;
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 30; i += 1) await Promise.resolve();
+      });
+
+      expect(mockGetWorkout).not.toHaveBeenCalled();
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      // Stale run-bound completion is durably settled and acknowledged so native
+      // redelivery cannot route into detached sync or mutate a resumed run.
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'setCompleted',
+        OWNER,
+        'set-deferred-ended-run1'
+      );
+
+      // Resuming the same session and receiving a redelivery with no expectedRunKey
+      // must still ignore the settled R1 completion.
+      act(() => {
+        getStore().startWorkout({ ...baseSession, revision: 9 });
+      });
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'set-deferred-ended-run1',
+          sessionId,
+          setId: '101',
+          weightKg: 95,
+          reps: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      });
+      expect(getStore().completedSetIds['101']).toBeUndefined();
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    } finally {
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps staged recovery proof and returns retryable when post-PUT ServerConfig verification is unavailable', async () => {
+    const sessionId = 'watch-finish-post-put-config-unavailable';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      getStore().updateSetField('101', { weight: 92 });
+      useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+    });
+
+    const savedRev9: PresetSessionResponse = {
+      ...getStore().session!,
+      revision: 9,
+    };
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    let failServerConfigReads = false;
+    getItemMock.mockImplementation(async (key: string) => {
+      if (
+        failServerConfigReads &&
+        (key === 'activeServerConfigId' || key === 'serverConfigs')
+      ) {
+        throw new Error('keychain unavailable');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+    mockUpdateWorkout.mockImplementationOnce(async () => {
+      // Simulate server config becoming unreadable right as the guarded PUT completes.
+      failServerConfigReads = true;
+      clearServerConfigCache();
+      return savedRev9;
+    });
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-post-put-config-unavailable',
+          sessionId,
+          finishedAt: '2026-12-09T09:00:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      const finishBtn = alertSpy.mock.calls[0][2]?.find(
+        (b) => b.text === 'Finish Workout'
+      );
+      await act(async () => {
+        finishBtn?.onPress?.();
+        for (let i = 0; i < 24; i += 1) await Promise.resolve();
+      });
+
+      // Must NOT adopt savedRev9, must NOT drop the staged receipt, and must NOT proceed to stampFromWrist.
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(getStore().sessionId).toBe(sessionId);
+      expect(getStore().session?.revision).toBe(8);
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(1);
+    } finally {
+      failServerConfigReads = false;
+      clearServerConfigCache();
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      alertSpy.mockRestore();
+    }
+  });
+
+  it('queues a fresh incoming live workoutStop behind an active deferred replay undo awaiting verification GET', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-fresh-stop-behind-deferred-undo';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    let failDetachedReads = true;
+    const opsKey = watchDetachedWorkoutOpsKey(OWNER);
+    const revChainKey = watchDetachedRevChainKey(OWNER);
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    getItemMock.mockImplementation(async (key: string) => {
+      if (failDetachedReads && (key === opsKey || key === revChainKey)) {
+        throw new Error('storage temporarily unavailable');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const savedAfterComplete: PresetSessionResponse = {
+      ...baseSession,
+      revision: 9,
+      exercises: baseSession.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101
+            ? {
+                ...s,
+                weight: 95,
+                reps: 8,
+                completed_at: '2026-12-09T09:01:00.000Z',
+              }
+            : s
+        ),
+      })),
+    };
+    const savedAfterUndo: PresetSessionResponse = {
+      ...savedAfterComplete,
+      revision: 10,
+      exercises: savedAfterComplete.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101 ? { ...s, completed_at: null } : s
+        ),
+      })),
+    };
+    const stampedRev11: PresetSessionResponse = {
+      ...savedAfterUndo,
+      revision: 11,
+      finished_at: '2026-12-09T09:05:00.000Z',
+    };
+
+    let undoVerifyGetStarted = false;
+    let releaseUndoVerifyGet!: (value: PresetSessionResponse) => void;
+    let undoVerifyReleased = false;
+    const undoVerifyDeferred = new Promise<PresetSessionResponse>((resolve) => {
+      releaseUndoVerifyGet = (value) => {
+        if (!undoVerifyReleased) {
+          undoVerifyReleased = true;
+          resolve(value);
+        }
+      };
+    });
+    mockGetWorkout.mockImplementationOnce(() => {
+      undoVerifyGetStarted = true;
+      return undoVerifyDeferred;
+    });
+    mockUpdateWorkout
+      .mockResolvedValueOnce(savedAfterComplete)
+      .mockResolvedValueOnce(savedAfterUndo)
+      .mockResolvedValueOnce(stampedRev11);
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Defer complete + replay undo while settlement storage is unavailable.
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'fresh-stop-complete-1',
+          sessionId,
+          setId: '101',
+          weightKg: 95,
+          reps: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        fire('onSetUncompleted', {
+          clientId: 'fresh-stop-undo-1',
+          sessionId,
+          setId: '101',
+          replay: true,
+          expectedRevision: 9,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Storage recovers: drain saves complete (PUT #1) and pauses on undo verification GET.
+      failDetachedReads = false;
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 60; i += 1) await Promise.resolve();
+      });
+      expect(undoVerifyGetStarted).toBe(true);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(getStore().sessionId).toBe(sessionId);
+
+      // A fresh incoming live workoutStop arrives while the deferred undo is still awaiting GET.
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'fresh-stop-after-restore-1',
+          sessionId,
+          finishedAt: '2026-12-09T09:05:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 30; i += 1) await Promise.resolve();
+      });
+      // Must wait behind the active deferred drain instead of finishing/clearing early.
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(getStore().sessionId).toBe(sessionId);
+
+      // Release undo verification GET: undo runs (PUT #2), then the queued fresh stop runs (PUT #3).
+      await act(async () => {
+        releaseUndoVerifyGet(savedAfterComplete);
+        for (let i = 0; i < 60; i += 1) await Promise.resolve();
+      });
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(3);
+      expect(
+        mockUpdateWorkout.mock.calls[1]![1].exercises![0]!.sets![0]!
+          .completed_at
+      ).toBeNull();
+      expect(mockUpdateWorkout.mock.calls[2]![1]).toMatchObject({
+        finished_at: expect.any(String),
+        revision: 10,
+      });
+      expect(getStore().sessionId).toBeNull();
+    } finally {
+      releaseUndoVerifyGet(savedAfterComplete);
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('holds a following deferred workoutStop while a deferred replay undo awaits retry after a transient verification GET failure', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-deferred-stop-waits-on-undo-retry';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    let failDetachedReads = true;
+    const opsKey = watchDetachedWorkoutOpsKey(OWNER);
+    const revChainKey = watchDetachedRevChainKey(OWNER);
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    getItemMock.mockImplementation(async (key: string) => {
+      if (failDetachedReads && (key === opsKey || key === revChainKey)) {
+        throw new Error('storage temporarily unavailable');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const savedAfterComplete: PresetSessionResponse = {
+      ...baseSession,
+      revision: 9,
+      exercises: baseSession.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101
+            ? {
+                ...s,
+                weight: 95,
+                reps: 8,
+                completed_at: '2026-12-09T09:01:00.000Z',
+              }
+            : s
+        ),
+      })),
+    };
+    const savedAfterUndo: PresetSessionResponse = {
+      ...savedAfterComplete,
+      revision: 10,
+      exercises: savedAfterComplete.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101 ? { ...s, completed_at: null } : s
+        ),
+      })),
+    };
+    const stampedRev11: PresetSessionResponse = {
+      ...savedAfterUndo,
+      revision: 11,
+      finished_at: '2026-12-09T09:05:00.000Z',
+    };
+
+    mockGetWorkout
+      .mockRejectedValueOnce(new Error('transient verification timeout'))
+      .mockResolvedValueOnce(savedAfterComplete);
+    mockUpdateWorkout
+      .mockResolvedValueOnce(savedAfterComplete)
+      .mockResolvedValueOnce(savedAfterUndo)
+      .mockResolvedValueOnce(stampedRev11);
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'retry-gate-complete-1',
+          sessionId,
+          setId: '101',
+          weightKg: 95,
+          reps: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        fire('onSetUncompleted', {
+          clientId: 'retry-gate-undo-1',
+          sessionId,
+          setId: '101',
+          replay: true,
+          expectedRevision: 9,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        fire('onWorkoutStop', {
+          clientId: 'retry-gate-stop-1',
+          sessionId,
+          finishedAt: '2026-12-09T09:05:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Pass 1: storage recovers -> complete saves (PUT #1), undo verification GET fails transiently.
+      // Deferred stop MUST remain queued instead of finishing the workout ahead of the retryable undo.
+      failDetachedReads = false;
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 60; i += 1) await Promise.resolve();
+      });
+
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(getStore().sessionId).toBe(sessionId);
+      expect(getStore().completedSetIds['101']).toBeDefined();
+
+      // Pass 2: retry timer fires -> pending undo verification succeeds (PUT #2),
+      // and the held deferred stop runs immediately after (PUT #3).
+      await act(async () => {
+        jest.advanceTimersByTime(5_000);
+        for (let i = 0; i < 60; i += 1) await Promise.resolve();
+      });
+
+      expect(mockGetWorkout).toHaveBeenCalledTimes(2);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(3);
+      expect(
+        mockUpdateWorkout.mock.calls[1]![1].exercises![0]!.sets![0]!
+          .completed_at
+      ).toBeNull();
+      expect(mockUpdateWorkout.mock.calls[2]![1]).toMatchObject({
+        finished_at: expect.any(String),
+        revision: 10,
+      });
+      expect(getStore().sessionId).toBeNull();
+    } finally {
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('pairs a deferred watch undo with whichever earlier deferred completion actually applied when a replay completion follows it', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-deferred-complete-replay-then-undo';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    let failDetachedReads = true;
+    const opsKey = watchDetachedWorkoutOpsKey(OWNER);
+    const revChainKey = watchDetachedRevChainKey(OWNER);
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    getItemMock.mockImplementation(async (key: string) => {
+      if (failDetachedReads && (key === opsKey || key === revChainKey)) {
+        throw new Error('storage temporarily unavailable');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const savedAfterComplete: PresetSessionResponse = {
+      ...baseSession,
+      revision: 9,
+      exercises: baseSession.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101
+            ? {
+                ...s,
+                weight: 95,
+                reps: 8,
+                completed_at: '2026-12-09T09:01:00.000Z',
+              }
+            : s
+        ),
+      })),
+    };
+    const savedAfterUndo: PresetSessionResponse = {
+      ...savedAfterComplete,
+      revision: 10,
+      exercises: savedAfterComplete.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101 ? { ...s, completed_at: null } : s
+        ),
+      })),
+    };
+
+    mockUpdateWorkout
+      .mockResolvedValueOnce(savedAfterComplete)
+      .mockResolvedValueOnce(savedAfterUndo);
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Same restore outage queues [complete_1, complete_2(replay:true), uncomplete_1].
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'multi-pair-complete-1',
+          sessionId,
+          setId: '101',
+          weightKg: 95,
+          reps: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        fire('onSetCompleted', {
+          clientId: 'multi-pair-complete-2-replay',
+          sessionId,
+          setId: '101',
+          weightKg: 90,
+          reps: 6,
+          replay: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        fire('onSetUncompleted', {
+          clientId: 'multi-pair-undo-1',
+          sessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Storage recovers: complete_1 applies (PUT #1), complete_2(replay) is a no-op
+      // on alreadyCompleted, and uncomplete_1 still resolves complete_1's timestamp and clears set 101 (PUT #2).
+      failDetachedReads = false;
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 60; i += 1) await Promise.resolve();
+      });
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(
+        mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]
+      ).toMatchObject({ weight: 95, reps: 8 });
+      expect(
+        mockUpdateWorkout.mock.calls[1]![1].exercises![0]!.sets![0]!
+          .completed_at
+      ).toBeNull();
+      expect(getStore().completedSetIds['101']).toBeUndefined();
+    } finally {
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('preserves FIFO ordering and completion pairing when watch complete, uncomplete, and stop arrive during a successful first settlement restore', async () => {
+    const sessionId = 'watch-first-restore-complete-undo-stop';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    const opsKey = watchDetachedWorkoutOpsKey(OWNER);
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    let releaseRestoreRead!: () => void;
+    let restoreReleased = false;
+    const restoreGate = new Promise<string | null>((resolve) => {
+      releaseRestoreRead = () => {
+        if (!restoreReleased) {
+          restoreReleased = true;
+          resolve(null);
+        }
+      };
+    });
+    let heldFirstRead = false;
+    getItemMock.mockImplementation(async (key: string) => {
+      if (key === opsKey && !heldFirstRead) {
+        heldFirstRead = true;
+        return restoreGate;
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const savedAfterComplete: PresetSessionResponse = {
+      ...baseSession,
+      revision: 9,
+      exercises: baseSession.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101
+            ? {
+                ...s,
+                weight: 95,
+                reps: 8,
+                completed_at: '2026-12-09T09:01:00.000Z',
+              }
+            : s
+        ),
+      })),
+    };
+    const savedAfterUndo: PresetSessionResponse = {
+      ...savedAfterComplete,
+      revision: 10,
+      exercises: savedAfterComplete.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101 ? { ...s, completed_at: null } : s
+        ),
+      })),
+    };
+    const stampedRev11: PresetSessionResponse = {
+      ...savedAfterUndo,
+      revision: 11,
+      finished_at: '2026-12-09T09:05:00.000Z',
+    };
+    mockUpdateWorkout
+      .mockResolvedValueOnce(savedAfterComplete)
+      .mockResolvedValueOnce(savedAfterUndo)
+      .mockResolvedValueOnce(stampedRev11);
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+      });
+
+      // Fire complete -> uncomplete -> stop while the first restore read is still in flight.
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'first-restore-complete-1',
+          sessionId,
+          setId: '101',
+          weightKg: 95,
+          reps: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        fire('onSetUncompleted', {
+          clientId: 'first-restore-undo-1',
+          sessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        fire('onWorkoutStop', {
+          clientId: 'first-restore-stop-1',
+          sessionId,
+          finishedAt: '2026-12-09T09:05:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 12; i += 1) await Promise.resolve();
+      });
+
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+
+      // First restore succeeds: events drain in strict FIFO with undo paired to complete_1.
+      await act(async () => {
+        releaseRestoreRead();
+        for (let i = 0; i < 80; i += 1) await Promise.resolve();
+      });
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(3);
+      expect(
+        mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]
+      ).toMatchObject({ weight: 95, reps: 8 });
+      expect(
+        mockUpdateWorkout.mock.calls[1]![1].exercises![0]!.sets![0]!
+          .completed_at
+      ).toBeNull();
+      expect(mockUpdateWorkout.mock.calls[2]![1]).toMatchObject({
+        finished_at: expect.any(String),
+        revision: 10,
+      });
+      expect(getStore().sessionId).toBeNull();
+    } finally {
+      releaseRestoreRead();
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+    }
+  });
+
+  it('queues a fresh incoming live set event behind a pending replay undo awaiting verification retry', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-fresh-set-behind-pending-undo';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+      exercises: [
+        {
+          ...makeSession().exercises[0]!,
+          sets: [
+            { ...makeSession().exercises[0]!.sets[0]!, id: 101 },
+            {
+              ...makeSession().exercises[0]!.sets[0]!,
+              id: 102,
+              set_number: 2,
+              weight: 70,
+              reps: 8,
+            },
+          ],
+        } as any,
+      ],
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      getStore().completeSet('101');
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    const serverRev8Completed101: PresetSessionResponse = {
+      ...baseSession,
+      revision: 8,
+      exercises: baseSession.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101 ? { ...s, completed_at: '2026-12-09T09:01:00.000Z' } : s
+        ),
+      })),
+    };
+    const savedAfterUndoRev9: PresetSessionResponse = {
+      ...serverRev8Completed101,
+      revision: 9,
+      exercises: serverRev8Completed101.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101 ? { ...s, completed_at: null } : s
+        ),
+      })),
+    };
+    const savedAfterSet102Rev10: PresetSessionResponse = {
+      ...savedAfterUndoRev9,
+      revision: 10,
+      exercises: savedAfterUndoRev9.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 102
+            ? {
+                ...s,
+                weight: 75,
+                reps: 8,
+                completed_at: '2026-12-09T09:02:00.000Z',
+              }
+            : s
+        ),
+      })),
+    };
+
+    mockGetWorkout
+      .mockRejectedValueOnce(new Error('transient verification error'))
+      .mockResolvedValueOnce(serverRev8Completed101);
+    mockUpdateWorkout
+      .mockResolvedValueOnce(savedAfterUndoRev9)
+      .mockResolvedValueOnce(savedAfterSet102Rev10);
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Replay undo fails verification GET transiently and enters pendingLiveDetachedOpsRef.
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'pending-undo-101',
+          sessionId,
+          setId: '101',
+          replay: true,
+          expectedRevision: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 24; i += 1) await Promise.resolve();
+      });
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(getStore().completedSetIds['101']).toBeDefined();
+
+      // Fresh incoming live completion for set 102 must queue behind the pending undo.
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'fresh-complete-102',
+          sessionId,
+          setId: '102',
+          weightKg: 75,
+          reps: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 24; i += 1) await Promise.resolve();
+      });
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(getStore().completedSetIds['102']).toBeUndefined();
+
+      // Retry timer runs pending undo first (PUT #1), then immediately drains fresh set 102 (PUT #2).
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 60; i += 1) await Promise.resolve();
+      });
+
+      expect(mockGetWorkout).toHaveBeenCalledTimes(2);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(
+        mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]!
+          .completed_at
+      ).toBeNull();
+      expect(
+        mockUpdateWorkout.mock.calls[1]![1].exercises![0]!.sets![1]!
+          .completed_at
+      ).not.toBeNull();
+      expect(getStore().completedSetIds['101']).toBeUndefined();
+      expect(getStore().completedSetIds['102']).toBeDefined();
+    } finally {
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('drops and durably settles a pre-restore workoutStop if the original run ends and a new run resumes while resolving the active owner', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-stop-run-switch-during-owner-lookup';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+    const run1Id = getStore().runId!;
+
+    let failDetachedReads = true;
+    const opsKey = watchDetachedWorkoutOpsKey(OWNER);
+    const revChainKey = watchDetachedRevChainKey(OWNER);
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    clearServerConfigCache();
+    let holdOwnerReads = true;
+    let ownerGateHits = 0;
+    let releaseOwnerRead!: () => void;
+    let ownerReleased = false;
+    const ownerGate = new Promise<string | null>((resolve) => {
+      releaseOwnerRead = () => {
+        if (!ownerReleased) {
+          ownerReleased = true;
+          resolve(OWNER);
+        }
+      };
+    });
+    getItemMock.mockImplementation(async (key: string) => {
+      if (key === 'activeServerConfigId' && holdOwnerReads) {
+        ownerGateHits += 1;
+        return ownerGate;
+      }
+      if (failDetachedReads && (key === opsKey || key === revChainKey)) {
+        throw new Error('storage temporarily unavailable');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    // Mount with owner lookup held so ownerRef.current is NOT yet cached when the stop fires.
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 4; i += 1) await Promise.resolve();
+      });
+      const hitsAfterMount = ownerGateHits;
+      expect(hitsAfterMount).toBeGreaterThanOrEqual(1);
+
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-during-owner-lookup-1',
+          sessionId,
+          finishedAt: '2026-12-09T09:05:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 4; i += 1) await Promise.resolve();
+      });
+      // Confirm handleWorkoutStop actually hit the uncached owner read gate.
+      expect(ownerGateHits).toBeGreaterThan(hitsAfterMount);
+
+      // While resolveActiveOwnerForDetached is pending, Run 1 ends and Run 2 resumes.
+      act(() => {
+        getStore().clearWorkout();
+        getStore().startWorkout({ ...baseSession, revision: 9 });
+        useActiveWorkoutStore.setState({
+          hasUnsavedChanges: false,
+          offlineBaseRevision: null,
+        });
+      });
+      const run2Id = getStore().runId!;
+      expect(run2Id).not.toBe(run1Id);
+
+      // Release owner lookup and recover storage: the old Run-1 stop must NOT bind to Run 2
+      // and must be durably settled + acknowledged so redelivery cannot finish Run 2 either.
+      holdOwnerReads = false;
+      failDetachedReads = false;
+      await act(async () => {
+        releaseOwnerRead();
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 50; i += 1) await Promise.resolve();
+      });
+
+      expect(getStore().sessionId).toBe(sessionId);
+      expect(getStore().runId).toBe(run2Id);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'workoutStop',
+        OWNER,
+        'stop-during-owner-lookup-1'
+      );
+
+      // Redelivering the same stale R1 stop without expectedRunKey still leaves Run 2 untouched.
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-during-owner-lookup-1',
+          sessionId,
+          finishedAt: '2026-12-09T09:05:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      });
+      expect(getStore().sessionId).toBe(sessionId);
+      expect(getStore().runId).toBe(run2Id);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    } finally {
+      holdOwnerReads = false;
+      releaseOwnerRead();
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('scopes a redelivered completion retry to its own pending entry without pulling an unrelated pending replay undo outside the serialized drain', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-redelivery-scoped-pending-op';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+      exercises: [
+        {
+          ...makeSession().exercises[0]!,
+          sets: [
+            { ...makeSession().exercises[0]!.sets[0]!, id: 101 },
+            {
+              ...makeSession().exercises[0]!.sets[0]!,
+              id: 102,
+              set_number: 2,
+              weight: 70,
+              reps: 8,
+            },
+          ],
+        } as any,
+      ],
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      getStore().completeSet('101');
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    const savedAfter102Rev9: PresetSessionResponse = {
+      ...baseSession,
+      revision: 9,
+      exercises: baseSession.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101
+            ? { ...s, completed_at: '2026-12-09T09:01:00.000Z' }
+            : s.id === 102
+              ? {
+                  ...s,
+                  weight: 75,
+                  reps: 8,
+                  completed_at: '2026-12-09T09:02:00.000Z',
+                }
+              : s
+        ),
+      })),
+    };
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Step 1: set 102 completion fails save (offline) and enters pendingLiveDetachedOpsRef.
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'scoped-complete-102',
+          sessionId,
+          setId: '102',
+          weightKg: 75,
+          reps: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 24; i += 1) await Promise.resolve();
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+
+      // Step 2: replay undo on set 101 (targeted against rev 9 after set 102) fails its verification GET transiently.
+      mockGetWorkout.mockRejectedValueOnce(new Error('transient get failure'));
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'scoped-undo-101',
+          sessionId,
+          setId: '101',
+          replay: true,
+          expectedRevision: 9,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 24; i += 1) await Promise.resolve();
+      });
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+
+      // Step 3: redelivering scoped-complete-102 retries ONLY scoped-complete-102
+      // inside the serialized drain (must NOT pull the unrelated scoped-undo-101
+      // verification GET, and a fresh live stop arriving meanwhile must wait
+      // behind the drain / pending undo instead of finishing early).
+      let rejectRetry102!: (err: Error) => void;
+      const retry102Deferred = new Promise<PresetSessionResponse>(
+        (_resolve, reject) => {
+          rejectRetry102 = reject;
+        }
+      );
+      mockUpdateWorkout.mockImplementationOnce(() => retry102Deferred);
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'scoped-complete-102',
+          sessionId,
+          setId: '102',
+          weightKg: 75,
+          reps: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      });
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+
+      // Fresh stop arriving while scoped-complete-102 is in flight queues behind the drain.
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'scoped-fresh-stop-1',
+          sessionId,
+          finishedAt: '2026-12-09T09:05:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      });
+      expect(getStore().sessionId).toBe(sessionId);
+
+      // Even after the scoped redelivery fails again, scoped-undo-101 was NOT pulled
+      // by scoped-complete-102 and the fresh stop remains held behind scoped-undo-101.
+      await act(async () => {
+        rejectRetry102(new ApiError('Bad Gateway', 502));
+        for (let i = 0; i < 30; i += 1) await Promise.resolve();
+      });
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(getStore().sessionId).toBe(sessionId);
+
+      // Step 4: retry pass runs scoped-complete-102 + scoped-undo-101 first,
+      // then drains the held fresh stop cleanly.
+      const savedAfterUndoRev10: PresetSessionResponse = {
+        ...savedAfter102Rev9,
+        revision: 10,
+        exercises: savedAfter102Rev9.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) =>
+            s.id === 101 ? { ...s, completed_at: null } : s
+          ),
+        })),
+      };
+      const stampedRev11: PresetSessionResponse = {
+        ...savedAfterUndoRev10,
+        revision: 11,
+        finished_at: '2026-12-09T09:05:00.000Z',
+      };
+      mockGetWorkout.mockResolvedValueOnce(savedAfter102Rev9);
+      mockUpdateWorkout
+        .mockResolvedValueOnce(savedAfter102Rev9)
+        .mockResolvedValueOnce(savedAfterUndoRev10)
+        .mockResolvedValueOnce(stampedRev11);
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 80; i += 1) await Promise.resolve();
+      });
+      expect(mockGetWorkout).toHaveBeenCalledTimes(2);
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(5);
+      expect(mockUpdateWorkout.mock.calls[3]![1]).toMatchObject({
+        revision: 9,
+      });
+      expect(
+        mockUpdateWorkout.mock.calls[3]![1].exercises![0]!.sets![0]!
+          .completed_at
+      ).toBeNull();
+      expect(mockUpdateWorkout.mock.calls[4]![1]).toMatchObject({
+        finished_at: expect.any(String),
+        revision: 10,
+      });
+      expect(getStore().sessionId).toBeNull();
+    } finally {
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not immediately re-dispatch a newly failed deferred stop in the same flush pass when an earlier pending live stop existed for the same session', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-stop-entry-snapshot-backoff';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      getStore().completeSet('101');
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    const serverRev8Completed101: PresetSessionResponse = {
+      ...baseSession,
+      revision: 8,
+      exercises: baseSession.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101 ? { ...s, completed_at: '2026-12-09T09:01:00.000Z' } : s
+        ),
+      })),
+    };
+    const savedAfterUndoRev9: PresetSessionResponse = {
+      ...serverRev8Completed101,
+      revision: 9,
+      exercises: serverRev8Completed101.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101 ? { ...s, completed_at: null } : s
+        ),
+      })),
+    };
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Step 1: stop S1 fails its finish stamp transiently (PUT #1) and enters pendingLiveStopsRef.
+      mockCheckServerConnection.mockResolvedValue(true);
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-s1-initial',
+          sessionId,
+          finishedAt: '2026-12-09T09:04:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 24; i += 1) await Promise.resolve();
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+
+      // Step 2: a replay undo fails GET transiently, and a newer stop S2 queues behind it.
+      mockGetWorkout
+        .mockRejectedValueOnce(new Error('transient get failure'))
+        .mockResolvedValueOnce(serverRev8Completed101);
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'undo-before-s2',
+          sessionId,
+          setId: '101',
+          replay: true,
+          expectedRevision: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 24; i += 1) await Promise.resolve();
+      });
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-s2-newer',
+          sessionId,
+          finishedAt: '2026-12-09T09:05:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 24; i += 1) await Promise.resolve();
+      });
+
+      // Step 3: retry pass verifies undo (PUT #2 -> rev 9), then drains S2 whose stamp PUT fails (PUT #3),
+      // replacing S1 with S2 in pendingLiveStopsRef. flushPendingLiveStops must NOT immediately retry S2 (no PUT #4).
+      mockUpdateWorkout
+        .mockResolvedValueOnce(savedAfterUndoRev9)
+        .mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 60; i += 1) await Promise.resolve();
+      });
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(3);
+      expect(getStore().sessionId).toBe(sessionId);
+    } finally {
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('deduplicates a redelivered workoutStop while its deferred finish PUT is already in flight inside the active drain', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-stop-inflight-drain-dedupe';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    let failDetachedReads = true;
+    const opsKey = watchDetachedWorkoutOpsKey(OWNER);
+    const revChainKey = watchDetachedRevChainKey(OWNER);
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    getItemMock.mockImplementation(async (key: string) => {
+      if (failDetachedReads && (key === opsKey || key === revChainKey)) {
+        throw new Error('storage temporarily unavailable');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    let rejectStopPut!: (err: Error) => void;
+    const stopPutDeferred = new Promise<PresetSessionResponse>(
+      (_resolve, reject) => {
+        rejectStopPut = reject;
+      }
+    );
+    mockCheckServerConnection.mockResolvedValue(true);
+    mockUpdateWorkout.mockImplementationOnce(() => stopPutDeferred);
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Defer stop during storage outage.
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-inflight-dedupe-1',
+          sessionId,
+          finishedAt: '2026-12-09T09:05:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Storage recovers: drain pops stop into activeEntry and starts PUT #1 (held).
+      failDetachedReads = false;
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+
+      // Redeliver identical stop while PUT #1 is still in flight inside activeDrain.activeEntry.
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-inflight-dedupe-1',
+          sessionId,
+          finishedAt: '2026-12-09T09:05:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      });
+
+      // PUT #1 fails transiently: must NOT immediately re-dispatch a duplicate PUT #2 with zero backoff.
+      await act(async () => {
+        rejectStopPut(new ApiError('Bad Gateway', 502));
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(getStore().sessionId).toBe(sessionId);
+    } finally {
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('durably settles and acks a superseded deferred live set undo on the same run so native redelivery cannot clear the newer completion', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-deferred-undo-superseded-settle';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    const t1 = Date.parse('2026-12-09T09:01:00.000Z');
+    const t2 = Date.parse('2026-12-09T09:02:00.000Z');
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        completedSetIds: { '101': t1 },
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    let failDetachedReads = true;
+    const opsKey = watchDetachedWorkoutOpsKey(OWNER);
+    const revChainKey = watchDetachedRevChainKey(OWNER);
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    getItemMock.mockImplementation(async (key: string) => {
+      if (failDetachedReads && (key === opsKey || key === revChainKey)) {
+        throw new Error('storage temporarily unavailable');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'undo-superseded-same-run',
+          sessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Phone replaces t1 with newer completion t2 before storage recovers.
+      act(() => {
+        useActiveWorkoutStore.setState({ completedSetIds: { '101': t2 } });
+      });
+
+      failDetachedReads = false;
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+
+      expect(getStore().completedSetIds['101']).toBe(t2);
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'setUncompleted',
+        OWNER,
+        'undo-superseded-same-run'
+      );
+
+      // Native redelivery without expectedCompletion must still not clear t2.
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'undo-superseded-same-run',
+          sessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      });
+      expect(getStore().completedSetIds['101']).toBe(t2);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    } finally {
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('durably settles and acks a deferred live set undo from an earlier run after a resumed run starts so native redelivery cannot clear the resumed set', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-deferred-undo-stale-run-settle';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    const t1 = Date.parse('2026-12-09T09:01:00.000Z');
+    const t2 = Date.parse('2026-12-09T09:05:00.000Z');
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        completedSetIds: { '101': t1 },
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+    const run1Id = getStore().runId!;
+
+    let failDetachedReads = true;
+    const opsKey = watchDetachedWorkoutOpsKey(OWNER);
+    const revChainKey = watchDetachedRevChainKey(OWNER);
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    getItemMock.mockImplementation(async (key: string) => {
+      if (failDetachedReads && (key === opsKey || key === revChainKey)) {
+        throw new Error('storage temporarily unavailable');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'undo-stale-run-r1',
+          sessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Run 1 ends and Run 2 resumes with set 101 completed at t2.
+      act(() => {
+        getStore().clearWorkout();
+        getStore().startWorkout({ ...baseSession, revision: 9 });
+        useActiveWorkoutStore.setState({
+          completedSetIds: { '101': t2 },
+          hasUnsavedChanges: false,
+          offlineBaseRevision: null,
+        });
+      });
+      expect(getStore().runId).not.toBe(run1Id);
+
+      failDetachedReads = false;
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+
+      expect(getStore().completedSetIds['101']).toBe(t2);
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'setUncompleted',
+        OWNER,
+        'undo-stale-run-r1'
+      );
+
+      // Native redelivery without expectedRunKey must not clear Run 2's set.
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'undo-stale-run-r1',
+          sessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      });
+      expect(getStore().completedSetIds['101']).toBe(t2);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    } finally {
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('reuses the resolved owner in handleWorkoutStop when an unrelated clear handoff is pending so a subsequent completion does not overtake a live stop', async () => {
+    jest.useFakeTimers();
+    const oldSessionId = 'watch-unrelated-clear-handoff-old';
+    const newSessionId = 'watch-live-stop-ordering-new';
+    const oldSession = makeSession({
+      id: oldSessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    const newSession = makeSession({
+      id: newSessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+
+    act(() => {
+      getStore().startWorkout(oldSession);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    let failClearPersist = true;
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const prevSetItem = setItemMock.getMockImplementation();
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (
+        failClearPersist &&
+        key === '@SparkyFitness/active-workout' &&
+        value.includes('"sessionId":null')
+      ) {
+        throw new Error('active workout clear persist unavailable');
+      }
+      if (prevSetItem) return prevSetItem(key, value);
+      return undefined;
+    });
+
+    const oldFinishedRev9: PresetSessionResponse = {
+      ...oldSession,
+      revision: 9,
+      finished_at: '2026-12-09T09:05:00.000Z',
+    };
+    const newServerRev8Completed101: PresetSessionResponse = {
+      ...newSession,
+      revision: 8,
+      exercises: newSession.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101 ? { ...s, completed_at: '2026-12-09T09:10:00.000Z' } : s
+        ),
+      })),
+    };
+    const newAfterUndoRev9: PresetSessionResponse = {
+      ...newServerRev8Completed101,
+      revision: 9,
+      exercises: newServerRev8Completed101.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101 ? { ...s, completed_at: null } : s
+        ),
+      })),
+    };
+    const newFinishedRev10: PresetSessionResponse = {
+      ...newAfterUndoRev9,
+      revision: 10,
+      finished_at: '2026-12-09T09:12:00.000Z',
+    };
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Step 1: Finish oldSession while clear-workout persistence fails so pendingClearHandoffsRef is non-empty.
+      mockCheckServerConnection.mockResolvedValue(true);
+      mockUpdateWorkout.mockResolvedValueOnce(oldFinishedRev9);
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-old-pending-handoff',
+          sessionId: oldSessionId,
+          finishedAt: '2026-12-09T09:05:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 30; i += 1) await Promise.resolve();
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+
+      // Step 2: Start newSession and create a pending replay undo awaiting verification retry.
+      act(() => {
+        getStore().startWorkout(newSession);
+        getStore().completeSet('101');
+        useActiveWorkoutStore.setState({
+          hasUnsavedChanges: false,
+          offlineBaseRevision: null,
+        });
+      });
+      mockGetWorkout
+        .mockRejectedValueOnce(new Error('transient get failure'))
+        .mockResolvedValueOnce(newServerRev8Completed101);
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'undo-new-pending-verify',
+          sessionId: newSessionId,
+          setId: '101',
+          replay: true,
+          expectedRevision: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 24; i += 1) await Promise.resolve();
+      });
+
+      // Step 3: Fire live stop THEN a trailing completion for newSession while oldSession's handoff is still pending.
+      // handleWorkoutStop must resolve the owner once so the completion cannot overtake the stop.
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-new-before-complete',
+          sessionId: newSessionId,
+          finishedAt: '2026-12-09T09:12:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        fire('onSetCompleted', {
+          clientId: 'late-complete-after-stop',
+          sessionId: newSessionId,
+          setId: '101',
+          weightKg: 88,
+          reps: 9,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 24; i += 1) await Promise.resolve();
+      });
+
+      // Step 4: Drain on retry: undo (PUT #2) -> stop (PUT #3, set 101 still uncompleted) -> late complete settles stale (no PUT #4).
+      failClearPersist = false;
+      mockUpdateWorkout
+        .mockResolvedValueOnce(newAfterUndoRev9)
+        .mockResolvedValueOnce(newFinishedRev10);
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 80; i += 1) await Promise.resolve();
+      });
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(3);
+      const stopPutPayload = mockUpdateWorkout.mock.calls[2]?.[1] as {
+        finished_at?: string | null;
+        exercises?: {
+          sets?: { id?: number; completed_at?: string | null }[];
+        }[];
+      };
+      expect(stopPutPayload?.finished_at).toEqual(expect.any(String));
+      expect(
+        stopPutPayload?.exercises?.[0]?.sets?.find((s) => s.id === 101)
+          ?.completed_at ?? null
+      ).toBeNull();
+      expect(getStore().sessionId).toBeNull();
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'setCompleted',
+        OWNER,
+        'late-complete-after-stop'
+      );
+    } finally {
+      failClearPersist = false;
+      if (prevSetItem) {
+        setItemMock.mockImplementation(prevSetItem);
+      } else {
+        setItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('durably settles a live set event as stale without routing to detached sync when the active session switches from A to B while resolving the owner', async () => {
+    jest.useFakeTimers();
+    const sessionAId = 'watch-owner-switch-session-a';
+    const sessionBId = 'watch-owner-switch-session-b';
+    const sessionA = makeSession({
+      id: sessionAId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    const sessionB = makeSession({
+      id: sessionBId,
+      entry_date: '2026-12-09',
+      revision: 3,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(sessionA);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    clearServerConfigCache();
+    let holdOwnerReads = true;
+    let ownerGateHits = 0;
+    let releaseOwnerRead!: () => void;
+    let ownerReleased = false;
+    const ownerGate = new Promise<string | null>((resolve) => {
+      releaseOwnerRead = () => {
+        if (!ownerReleased) {
+          ownerReleased = true;
+          resolve(OWNER);
+        }
+      };
+    });
+    getItemMock.mockImplementation(async (key: string) => {
+      if (key === 'activeServerConfigId' && holdOwnerReads) {
+        ownerGateHits += 1;
+        return ownerGate;
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 4; i += 1) await Promise.resolve();
+      });
+      const hitsAfterMount = ownerGateHits;
+      expect(hitsAfterMount).toBeGreaterThanOrEqual(1);
+
+      await act(async () => {
+        fire('onSetCompleted', {
+          clientId: 'set-a-during-owner-switch',
+          sessionId: sessionAId,
+          setId: '101',
+          weightKg: 90,
+          reps: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 4; i += 1) await Promise.resolve();
+      });
+      expect(ownerGateHits).toBeGreaterThan(hitsAfterMount);
+
+      // Switch from live session A to live session B while owner resolution is pending.
+      act(() => {
+        getStore().clearWorkout();
+        getStore().startWorkout(sessionB);
+        useActiveWorkoutStore.setState({
+          hasUnsavedChanges: false,
+          offlineBaseRevision: null,
+        });
+      });
+
+      holdOwnerReads = false;
+      await act(async () => {
+        releaseOwnerRead();
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+
+      expect(getStore().sessionId).toBe(sessionBId);
+      expect(mockGetWorkout).not.toHaveBeenCalled();
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'setCompleted',
+        OWNER,
+        'set-a-during-owner-switch'
+      );
+    } finally {
+      holdOwnerReads = false;
+      releaseOwnerRead();
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not deadlock the deferred preflight drain when a replay undo is redelivered while its verification GET is in flight and settlement-proof persistence fails', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-no-self-deadlock-replay-undo';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(baseSession);
+      getStore().completeSet('101');
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    const serverRev8Completed101: PresetSessionResponse = {
+      ...baseSession,
+      revision: 8,
+      exercises: baseSession.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101 ? { ...s, completed_at: '2026-12-09T09:01:00.000Z' } : s
+        ),
+      })),
+    };
+    const savedAfterUndoRev9: PresetSessionResponse = {
+      ...serverRev8Completed101,
+      revision: 9,
+      exercises: serverRev8Completed101.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) =>
+          s.id === 101 ? { ...s, completed_at: null } : s
+        ),
+      })),
+    };
+    const savedFinishedRev10: PresetSessionResponse = {
+      ...savedAfterUndoRev9,
+      revision: 10,
+      finished_at: '2026-12-09T09:05:00.000Z',
+    };
+
+    const revChainKey = watchDetachedRevChainKey(OWNER);
+    let failSettlementWrite = false;
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const prevSetItem = setItemMock.getMockImplementation();
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (failSettlementWrite && key === revChainKey) {
+        throw new Error('settlement proof write temporarily unavailable');
+      }
+      if (prevSetItem) return prevSetItem(key, value);
+      return undefined;
+    });
+
+    let resolveRetryGet!: (session: PresetSessionResponse) => void;
+    const retryGetDeferred = new Promise<PresetSessionResponse>((resolve) => {
+      resolveRetryGet = resolve;
+    });
+    mockCheckServerConnection.mockResolvedValue(true);
+    mockGetWorkout
+      .mockRejectedValueOnce(new Error('transient get failure'))
+      .mockImplementationOnce(() => retryGetDeferred);
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Step 1: Initial replay undo fails GET transiently and enters pendingLiveDetachedOpsRef.
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'undo-no-deadlock-1',
+          sessionId,
+          setId: '101',
+          replay: true,
+          expectedRevision: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 24; i += 1) await Promise.resolve();
+      });
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+
+      // Step 2: Retry pass enters drainDeferredLivePreflightEvents -> flushPendingLiveDetachedOps
+      // and pauses on the held verification GET.
+      failSettlementWrite = true;
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 24; i += 1) await Promise.resolve();
+      });
+      expect(mockGetWorkout).toHaveBeenCalledTimes(2);
+
+      // Step 3: While verification GET is in flight inside the active drain, native redelivers
+      // the same replay undo AND a following workoutStop arrives.
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'undo-no-deadlock-1',
+          sessionId,
+          setId: '101',
+          replay: true,
+          expectedRevision: 8,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        fire('onWorkoutStop', {
+          clientId: 'stop-after-no-deadlock',
+          sessionId,
+          finishedAt: '2026-12-09T09:05:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 24; i += 1) await Promise.resolve();
+      });
+
+      // Step 4: Verification GET resolves, undo PUT succeeds, settlement proof write fails
+      // (leaving saveConfirmed=true in pendingLiveDetachedOpsRef). The drain must NOT deadlock
+      // and must proceed to finish the following workoutStop cleanly.
+      mockUpdateWorkout
+        .mockResolvedValueOnce(savedAfterUndoRev9)
+        .mockResolvedValueOnce(savedFinishedRev10);
+      await act(async () => {
+        resolveRetryGet(serverRev8Completed101);
+        for (let i = 0; i < 80; i += 1) await Promise.resolve();
+      });
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(getStore().sessionId).toBeNull();
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalledWith(
+        'setUncompleted',
+        OWNER,
+        'undo-no-deadlock-1'
+      );
+
+      // Step 5: Once settlement storage recovers, retry settles and acks the undo.
+      failSettlementWrite = false;
+      await act(async () => {
+        jest.advanceTimersByTime(5_000);
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'setUncompleted',
+        OWNER,
+        'undo-no-deadlock-1'
+      );
+    } finally {
+      failSettlementWrite = false;
+      if (prevSetItem) {
+        setItemMock.mockImplementation(prevSetItem);
+      } else {
+        setItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('durably settles and acks a deferred live set undo for an initially incomplete set once superseded by a newer phone completion so redelivery cannot clear it', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-deferred-undo-null-superseded-settle';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    const t2 = Date.parse('2026-12-09T09:02:00.000Z');
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        completedSetIds: {},
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    let failDetachedReads = true;
+    const opsKey = watchDetachedWorkoutOpsKey(OWNER);
+    const revChainKey = watchDetachedRevChainKey(OWNER);
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    getItemMock.mockImplementation(async (key: string) => {
+      if (failDetachedReads && (key === opsKey || key === revChainKey)) {
+        throw new Error('storage temporarily unavailable');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Set 101 is incomplete when the deferred undo arrives (expectedCompletion.completedAt === null).
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'undo-initially-incomplete-101',
+          sessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Phone subsequently completes set 101 at t2 before storage recovers.
+      act(() => {
+        useActiveWorkoutStore.setState({ completedSetIds: { '101': t2 } });
+      });
+
+      failDetachedReads = false;
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+
+      expect(getStore().completedSetIds['101']).toBe(t2);
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'setUncompleted',
+        OWNER,
+        'undo-initially-incomplete-101'
+      );
+
+      // Native redelivery without expectedCompletion must still not clear t2.
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'undo-initially-incomplete-101',
+          sessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      });
+      expect(getStore().completedSetIds['101']).toBe(t2);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    } finally {
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not adopt a phone completion replacement made during uncached owner lookup as the deferred undo target', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-undo-arrival-completion-owner-gate';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    const t1 = Date.parse('2026-12-09T09:01:00.000Z');
+    const t2 = Date.parse('2026-12-09T09:02:00.000Z');
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        completedSetIds: { '101': t1 },
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    clearServerConfigCache();
+    let holdOwnerReads = true;
+    let ownerGateHits = 0;
+    let releaseOwnerRead!: () => void;
+    let ownerReleased = false;
+    const ownerGate = new Promise<string | null>((resolve) => {
+      releaseOwnerRead = () => {
+        if (!ownerReleased) {
+          ownerReleased = true;
+          resolve(OWNER);
+        }
+      };
+    });
+    getItemMock.mockImplementation(async (key: string) => {
+      if (key === 'activeServerConfigId' && holdOwnerReads) {
+        ownerGateHits += 1;
+        return ownerGate;
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 4; i += 1) await Promise.resolve();
+      });
+      const hitsAfterMount = ownerGateHits;
+      expect(hitsAfterMount).toBeGreaterThanOrEqual(1);
+
+      await act(async () => {
+        fire('onSetUncompleted', {
+          clientId: 'undo-during-owner-lookup-t1',
+          sessionId,
+          setId: '101',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 4; i += 1) await Promise.resolve();
+      });
+      expect(ownerGateHits).toBeGreaterThan(hitsAfterMount);
+
+      // Phone replaces t1 with newer completion t2 while owner lookup is still pending.
+      act(() => {
+        useActiveWorkoutStore.setState({ completedSetIds: { '101': t2 } });
+      });
+
+      holdOwnerReads = false;
+      await act(async () => {
+        releaseOwnerRead();
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+
+      expect(getStore().completedSetIds['101']).toBe(t2);
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'setUncompleted',
+        OWNER,
+        'undo-during-owner-lookup-t1'
+      );
+    } finally {
+      holdOwnerReads = false;
+      releaseOwnerRead();
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('durably settles a live workoutStop as stale without routing to detached sync when the active session switches from A to B while resolving the owner', async () => {
+    jest.useFakeTimers();
+    const sessionAId = 'watch-stop-owner-switch-session-a';
+    const sessionBId = 'watch-stop-owner-switch-session-b';
+    const sessionA = makeSession({
+      id: sessionAId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    const sessionB = makeSession({
+      id: sessionBId,
+      entry_date: '2026-12-09',
+      revision: 3,
+      finished_at: null,
+    });
+    act(() => {
+      getStore().startWorkout(sessionA);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    clearServerConfigCache();
+    let holdOwnerReads = true;
+    let ownerGateHits = 0;
+    let releaseOwnerRead!: () => void;
+    let ownerReleased = false;
+    const ownerGate = new Promise<string | null>((resolve) => {
+      releaseOwnerRead = () => {
+        if (!ownerReleased) {
+          ownerReleased = true;
+          resolve(OWNER);
+        }
+      };
+    });
+    getItemMock.mockImplementation(async (key: string) => {
+      if (key === 'activeServerConfigId' && holdOwnerReads) {
+        ownerGateHits += 1;
+        return ownerGate;
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 4; i += 1) await Promise.resolve();
+      });
+      const hitsAfterMount = ownerGateHits;
+      expect(hitsAfterMount).toBeGreaterThanOrEqual(1);
+
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-a-during-owner-switch',
+          sessionId: sessionAId,
+          finishedAt: '2026-12-09T09:05:00.000Z',
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 4; i += 1) await Promise.resolve();
+      });
+      expect(ownerGateHits).toBeGreaterThan(hitsAfterMount);
+
+      // Switch from live session A to live session B while owner lookup is pending.
+      act(() => {
+        getStore().clearWorkout();
+        getStore().startWorkout(sessionB);
+        useActiveWorkoutStore.setState({
+          hasUnsavedChanges: false,
+          offlineBaseRevision: null,
+        });
+      });
+
+      holdOwnerReads = false;
+      await act(async () => {
+        releaseOwnerRead();
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+
+      expect(getStore().sessionId).toBe(sessionBId);
+      expect(mockGetWorkout).not.toHaveBeenCalled();
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'workoutStop',
+        OWNER,
+        'stop-a-during-owner-switch'
+      );
+    } finally {
+      holdOwnerReads = false;
+      releaseOwnerRead();
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
     }
   });
 });
