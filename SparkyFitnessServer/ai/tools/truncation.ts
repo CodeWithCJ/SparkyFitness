@@ -244,10 +244,12 @@ export function truncateJsonRecords(
     Number.isInteger(originalOffset) &&
     originalOffset >= 0;
   // A paginated result comes from a tool that takes offset: say where to
-  // resume, even when the tool has its own hint. Anything else gets the tool's
-  // own hint or the neutral one.
+  // resume, even when the tool has its own hint, as long as records are left
+  // there. Anything else gets the tool's own hint or the neutral one.
   const resumeAt = (kept: number) =>
-    canResume ? offsetHint(originalOffset + kept) : undefined;
+    canResume && totalCount > originalOffset + kept
+      ? offsetHint(originalOffset + kept)
+      : undefined;
   // Page fields for a payload that keeps `kept` records of this page.
   const withPage = (rebuilt: unknown, kept: number) => {
     if (!canResume) return rebuilt;

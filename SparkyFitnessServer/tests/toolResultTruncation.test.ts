@@ -287,6 +287,24 @@ describe('truncateJsonRecords exercise diary', () => {
     expect(out).toContain('Call again with offset=4 for the rest.');
   });
 
+  it('does not point past the end when the last entry of the last page is cut', () => {
+    const data = {
+      ...makeDiary(1, 1),
+      total_count: 4,
+      has_more: false,
+      next_offset: null,
+    };
+    data.sets = Array.from({ length: 200 }, (_, s) => makeSet(0, s + 1));
+    const out = formatJsonResult(data);
+
+    const parsed = JSON.parse(jsonPortion(out));
+    expect(parsed.entries).toEqual([data.entries[0]]);
+    expect(parsed.sets.length).toBeLessThan(200);
+    expect(parsed.has_more).toBe(false);
+    expect(parsed.next_offset).toBeNull();
+    expect(out).not.toContain('Call again with offset=');
+  });
+
   it('returns an exercise diary under the limit byte-identical to JSON.stringify', () => {
     const data = makeDiary(2, 3);
     expect(formatJsonResult(data)).toBe(JSON.stringify(data));

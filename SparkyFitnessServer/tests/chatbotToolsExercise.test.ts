@@ -4501,6 +4501,15 @@ describe('sparky_get_exercise_diary', () => {
       opts
     );
     expect(String(hex)).toContain('offset');
+    // A digit string too big for the database is refused here as well.
+    const huge = await tools.sparky_get_exercise_diary.execute!(
+      {
+        date: '2026-06-10',
+        offset: '99999999999999999999' as unknown as number,
+      },
+      opts
+    );
+    expect(String(huge)).toContain('offset');
     expect(exerciseEntryDb.getExerciseDiaryPage).toHaveBeenCalledTimes(2);
   });
 
