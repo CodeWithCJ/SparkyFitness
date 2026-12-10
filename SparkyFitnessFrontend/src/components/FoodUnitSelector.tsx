@@ -39,7 +39,7 @@ import {
 import { useActiveAIService } from '@/hooks/AI/useAIServiceSettings';
 import { useUserAiConfigAllowed } from '@/hooks/AI/useUserAiConfigAllowed';
 import {
-  parseNamedFoodPortion,
+  labelledServingOf,
   CONFIDENCE_TONES,
   aiConfidenceSchema,
   shouldOfferAiConversion,
@@ -128,18 +128,6 @@ interface FoodUnitSelectorProps {
    * but store no cooked weight.
    */
   showCookedWeight?: boolean;
-}
-
-/** The serving a label names (not the 100 g / 100 ml reference), if any. */
-function labelledServingOf(variants: FoodVariant[]): FoodVariant | undefined {
-  return variants.find(
-    (v) =>
-      // A described serving, or a named portion such as "slice (30 g)".
-      Boolean(
-        v.serving_description || parseNamedFoodPortion(String(v.serving_unit))
-      ) &&
-      !(v.serving_size === 100 && ['g', 'ml'].includes(String(v.serving_unit)))
-  );
 }
 
 const FoodUnitSelector = ({

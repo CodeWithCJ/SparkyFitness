@@ -34,6 +34,7 @@ import {
 } from '../../services/mealPlanSelection';
 import { useMealTypes, usePreferences } from '../../hooks';
 import { useSaveFood } from '../../hooks/useSaveFood';
+import { useFoodLoggingPreferences } from '../../hooks/useFoodLoggingPreferences';
 import { isPendingFoodId } from '../../offline/foodCreateHandOver';
 import {
   resolveSelectedVariant,
@@ -107,6 +108,7 @@ interface FoodSaveSnapshot {
   images: string;
   barcode: string | null;
   isQuickFood: boolean;
+  sharedWithPublic: boolean;
 }
 
 export function CreateFoodMode({
@@ -286,6 +288,28 @@ export function CreateFoodMode({
       : mealType.name;
 
   const [saveToDatabase, setSaveToDatabase] = useState(true);
+  // Sharing (#2435): starts from the account's default and follows it until the
+  // person touches the switch. A food that is only logged (not saved) stays private.
+  const { shareFoodsPublic } = useFoodLoggingPreferences();
+  const [shareChoice, setShareChoice] = useState<boolean | undefined>();
+  const savesFood = !isLogEntryMode || saveToDatabase;
+  const sharePublic = savesFood && (shareChoice ?? shareFoodsPublic);
+  const shareRow = (
+    <View className="flex-row items-center justify-between">
+      <Text className="text-text-secondary text-base flex-shrink">
+        {t('createFood.shareFoodPublicly', {
+          defaultValue: 'Share this food publicly',
+        })}
+      </Text>
+      <Switch
+        accessibilityLabel={t('createFood.shareFoodPublicly', {
+          defaultValue: 'Share this food publicly',
+        })}
+        value={sharePublic}
+        onValueChange={setShareChoice}
+      />
+    </View>
+  );
   const initialServingSize =
     parseDecimalInput(initialFood?.servingSize ?? '') || 100;
   const [formServingSize, setFormServingSize] = useState(initialServingSize);
@@ -489,6 +513,7 @@ export function CreateFoodMode({
       alcohol_g: parseOptional(data.alcoholG),
       is_custom: true,
       is_quick_food: isLogEntryMode ? !saveToDatabase : false,
+      shared_with_public: sharePublic,
       is_default: true,
       barcode: resolvedBarcode,
       provider_type: providerType ?? null,
@@ -507,6 +532,7 @@ export function CreateFoodMode({
       images: JSON.stringify(imageArgs ?? null),
       barcode: resolvedBarcode,
       isQuickFood: saveFoodPayload.is_quick_food,
+      sharedWithPublic: saveFoodPayload.shared_with_public,
     };
 
     const saveFoodForForm = async () => {
@@ -575,6 +601,13 @@ export function CreateFoodMode({
             )
           )
             metadata.is_quick_food = requestSnapshot.isQuickFood;
+          if (
+            metadataChanged(
+              'shared_with_public',
+              requestSnapshot.sharedWithPublic !== previous?.sharedWithPublic
+            )
+          )
+            metadata.shared_with_public = requestSnapshot.sharedWithPublic;
           const imagesChanged =
             pendingMetadataImagesRef.current ||
             previous?.images !== requestSnapshot.images;
@@ -1200,8 +1233,13 @@ export function CreateFoodMode({
                 onValueChange={setSaveToDatabase}
               />
             </View>
+            {saveToDatabase ? shareRow : null}
           </View>
-        ) : null}
+        ) : (
+          <View className="bg-surface rounded-xl p-4 shadow-sm">
+            {shareRow}
+          </View>
+        )}
         {showBarcodeField ? (
           <BarcodeField
             value={barcodeInput}

@@ -236,4 +236,84 @@ describe('FoodSettingsScreen', () => {
       });
     });
   });
+
+  describe('food logging defaults (#3929, #2435)', () => {
+    const startQuantityPicker = () =>
+      mockPickerProps.find((p) => p.title === 'Starting Quantity');
+
+    it('offers the four starting quantities and defaults to the serving size', () => {
+      renderScreen({});
+      expect(startQuantityPicker()?.value).toBe('current');
+      expect(startQuantityPicker()?.options.map((o) => o.value)).toEqual([
+        'current',
+        'serving',
+        'last_used',
+        'blank',
+      ]);
+    });
+
+    it('shows the stored mode, and reads an unknown stored value as the default', () => {
+      renderScreen({ default_food_quantity_mode: 'blank' });
+      expect(startQuantityPicker()?.value).toBe('blank');
+      mockPickerProps.length = 0;
+      renderScreen({ default_food_quantity_mode: 'something_newer' });
+      expect(startQuantityPicker()?.value).toBe('current');
+    });
+
+    it('saves only the starting quantity when it is picked', async () => {
+      const spy = jest
+        .spyOn(preferencesApi, 'updatePreferences')
+        .mockResolvedValue({} as any);
+      renderScreen({});
+      startQuantityPicker()?.onSelect('last_used');
+      await waitFor(() => {
+        expect(spy).toHaveBeenCalledWith({
+          default_food_quantity_mode: 'last_used',
+        });
+      });
+    });
+
+    it('ignores a value that is not a known mode', () => {
+      const spy = jest
+        .spyOn(preferencesApi, 'updatePreferences')
+        .mockResolvedValue({} as any);
+      renderScreen({});
+      startQuantityPicker()?.onSelect('not-a-mode');
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('reflects the share defaults and saves each one alone', async () => {
+      const spy = jest
+        .spyOn(preferencesApi, 'updatePreferences')
+        .mockResolvedValue({} as any);
+      const { UNSAFE_getAllByType } = renderScreen({
+        default_food_share_public: true,
+        default_exercise_share_public: false,
+      });
+      const { Switch } = require('react-native');
+      // Net carbs is the first switch, then share foods, then share exercises.
+      const switches = UNSAFE_getAllByType(Switch);
+      expect(switches[1].props.value).toBe(true);
+      expect(switches[2].props.value).toBe(false);
+
+      fireEvent(switches[1], 'valueChange', false);
+      await waitFor(() => {
+        expect(spy).toHaveBeenCalledWith({ default_food_share_public: false });
+      });
+      fireEvent(switches[2], 'valueChange', true);
+      await waitFor(() => {
+        expect(spy).toHaveBeenCalledWith({
+          default_exercise_share_public: true,
+        });
+      });
+    });
+
+    it('treats a server without these settings as private and unchanged', () => {
+      const { UNSAFE_getAllByType } = renderScreen({});
+      const { Switch } = require('react-native');
+      const switches = UNSAFE_getAllByType(Switch);
+      expect(switches[1].props.value).toBe(false);
+      expect(switches[2].props.value).toBe(false);
+    });
+  });
 });

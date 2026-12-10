@@ -1,8 +1,10 @@
 import type {
   CalorieCyclingMode,
   CalorieSafetyFloorMode,
+  FoodQuantityMode,
   GoalMode,
   GoalModeCalculationMethod,
+  NutrientDisplayMode,
   TemperatureUnit,
   GlucoseUnit,
   WeightTrendMethod,
@@ -33,6 +35,15 @@ export interface UserPreferences {
   weight_trend_smoothing?: WeightTrendMethod;
   /** Share of each new day blended into the exponential trend, 0.05 to 0.5. */
   weight_trend_ema_alpha?: number;
+  /** Where the quantity starts when a food is opened to log (#3929). Absent from servers
+   *  older than the setting, which read as the long-standing `current`. */
+  default_food_quantity_mode?: FoodQuantityMode;
+  /** How a day's nutrient totals show against their goals (#2792). Stored and kept for the
+   *  web; the app does not use it yet. */
+  nutrient_display_mode?: NutrientDisplayMode;
+  /** Whether a new food (#2435) or exercise starts shared with everyone. Absent reads as off. */
+  default_food_share_public?: boolean;
+  default_exercise_share_public?: boolean;
   default_measurement_unit?: 'cm' | 'inches' | 'ft_in';
   date_format?:
     | 'MM/DD/YYYY'

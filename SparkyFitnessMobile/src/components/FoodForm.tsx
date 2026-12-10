@@ -73,6 +73,7 @@ import {
 } from '../utils/labelScanFood';
 import {
   CONFIDENCE_TONES,
+  caloriesFromMacros,
   getConversionFactor,
   saltGramsToSodiumMg,
   shouldOfferAiConversion,
@@ -81,7 +82,7 @@ import {
   type ConfidenceTone,
 } from '@workspace/shared';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
-import { energyUnitLabel } from '../utils/energyUnit';
+import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 import { useEnergyInputText } from '../hooks/useEnergyInputText';
 
 export type { FoodFormData };
@@ -220,6 +221,13 @@ function resolveCompatibleDraft(
     precise: nextPrecise,
   };
 }
+
+/** A typed number of grams, or null while the field is blank or unreadable. */
+const macroGrams = (text: string): number | null => {
+  if (text.trim() === '') return null;
+  const value = parseDecimalInput(text);
+  return Number.isFinite(value) ? value : null;
+};
 
 const FoodForm: React.FC<FoodFormProps> = ({
   initialValues,
@@ -599,6 +607,19 @@ const FoodForm: React.FC<FoodFormProps> = ({
   const caloriesInput = useEnergyInputText(form.calories, (value) =>
     update('calories', value)
   );
+  // 4 kcal per gram of protein and carbs, 9 per gram of fat, 7 per gram of alcohol
+  // (#2365). Offered once a macro has a value, and never changes anything unasked.
+  const macroKcal = caloriesFromMacros({
+    protein: macroGrams(form.protein),
+    carbs: macroGrams(form.carbs),
+    fat: macroGrams(form.fat),
+    alcohol: macroGrams(form.alcoholG),
+  });
+  const handleCalculateFromMacros = () => {
+    if (macroKcal === null) return;
+    // Typed through the calories input, so the form keeps kcal whatever the account shows.
+    caloriesInput.onChangeText(String(roundedEnergy(macroKcal, energyUnit)));
+  };
 
   useEffect(() => {
     if (form.servingSize || form.servingUnit) {
@@ -1512,6 +1533,23 @@ const FoodForm: React.FC<FoodFormProps> = ({
               }}
               keyboardType="decimal-pad"
             />
+            {macroKcal !== null ? (
+              <TouchableOpacity
+                onPress={handleCalculateFromMacros}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel={t('foodForm.calculateFromMacros', {
+                  defaultValue: 'Calculate from macros',
+                })}
+                className="self-start"
+              >
+                <Text className="text-sm font-semibold text-accent-primary">
+                  {t('foodForm.calculateFromMacros', {
+                    defaultValue: 'Calculate from macros',
+                  })}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
           <View className="flex-row gap-3">
             {renderNumericField(

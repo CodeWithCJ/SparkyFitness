@@ -117,6 +117,13 @@ import {
   useFoodVariants,
 } from '../hooks/useFoodVariants';
 import { useSaveFood } from '../hooks/useSaveFood';
+import { useFoodLoggingPreferences } from '../hooks/useFoodLoggingPreferences';
+import { useLastLoggedPortion } from '../hooks/useLastLoggedPortion';
+import {
+  labelledServingStart,
+  lastUsedStart,
+  type StartingVariant,
+} from '../utils/startingQuantity';
 import { useAddFoodEntry } from '../hooks/useAddFoodEntry';
 import { useAddFoodEntryMeal } from '../hooks/useAddFoodEntryMeal';
 import type { FoodEntryMealCreateData } from '../types/foodEntryMeals';
@@ -454,6 +461,38 @@ function parseQuantityInput(text: string): number {
     : parseDecimalInput(text);
 }
 
+/**
+ * The amount a food opened from the diary already carries (editing an entry),
+ * if it has one. Such a food keeps its own amount instead of starting from the
+ * "starting quantity" setting.
+ */
+function originalEntryQuantity(item: FoodInfoItem): number | undefined {
+  if (
+    item.source === 'local' &&
+    'quantity' in item.originalItem &&
+    item.originalItem.quantity != null
+  ) {
+    const quantity = parseDecimalInput(String(item.originalItem.quantity));
+    if (quantity && quantity > 0) return quantity;
+  }
+  return undefined;
+}
+
+/** The provider variant the "labelled serving" start begins from, if it has one. */
+function externalServingStartId(item: FoodInfoItem): string | undefined {
+  const external = item.externalVariants ?? [];
+  const startVariants: StartingVariant[] = external.map((variant, index) => ({
+    id: `ext-${index}`,
+    serving_size: variant.serving_size,
+    serving_unit: variant.serving_unit,
+    serving_description: variant.serving_description,
+  }));
+  const pickable = buildExternalVariantOptions(external).map(
+    (option) => option.id
+  );
+  return labelledServingStart(startVariants, pickable)?.variantId;
+}
+
 const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   navigation,
   route,
@@ -689,11 +728,50 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   const hasExternalVariants = !!(
     activeItem.externalVariants && activeItem.externalVariants.length >= 1
   );
+  // Where the amount starts when a food is opened to log (#3929). Only a food being
+  // added starts from the setting: one carrying its own amount (an entry being
+  // edited), a meal, a recipe import and a unit already chosen keep theirs.
+  const { quantityMode } = useFoodLoggingPreferences();
+  // A food from search, recents or the library carries its default variant's id, which is
+  // no choice of the person's; only another variant counts as one.
+  const defaultVariantId =
+    item.source === 'local' && 'default_variant' in item.originalItem
+      ? item.originalItem.default_variant?.id
+      : undefined;
+  const startsFromSetting =
+    !recipeImportTarget &&
+    !isMealItem &&
+    !route.params?.selectedVariantOverride &&
+    (item.variantId === undefined || item.variantId === defaultVariantId) &&
+    originalEntryQuantity(item) === undefined;
+  const startsBlank = startsFromSetting && quantityMode === 'blank';
+  // What the setting was last applied for, so a setting that arrives after the screen
+  // opened still applies once, and a last amount that arrives applies once.
+  const [appliedMode, setAppliedMode] = useState(quantityMode);
+  const [appliedLastStartKey, setAppliedLastStartKey] = useState<
+    string | undefined
+  >();
+  const [appliedServingKey, setAppliedServingKey] = useState<
+    string | undefined
+  >();
   const [selectedVariantId, setSelectedVariantId] = useState<
     string | undefined
-  >(hasExternalVariants ? (item.variantId ?? 'ext-0') : item.variantId);
+  >(
+    hasExternalVariants
+      ? (item.variantId ??
+          (startsFromSetting && quantityMode === 'serving'
+            ? externalServingStartId(item)
+            : undefined) ??
+          'ext-0')
+      : item.variantId
+  );
 
   const { variants } = useFoodVariants(activeItem.id, { enabled: isLocalFood });
+  // "Last used": the amount last logged for a saved food, read as the screen opens.
+  const lastPortionQuery = useLastLoggedPortion(
+    activeItem.id,
+    startsFromSetting && quantityMode === 'last_used' && isLocalFood
+  );
   const { createVariant, isPending: isCreateVariantPending } =
     useCreateFoodVariant();
 
@@ -719,6 +797,30 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   const externalUnitVariants = useMemo(
     () => buildExternalUnitVariants(activeItem.externalVariants),
     [activeItem.externalVariants]
+  );
+  // The variants the starting quantity reads, and which of them the unit picker offers.
+  const startingVariants = useMemo<StartingVariant[]>(
+    () =>
+      isLocalFood
+        ? (variants ?? []).map((variant) => ({
+            id: variant.id,
+            serving_size: variant.serving_size,
+            serving_unit: variant.serving_unit,
+          }))
+        : (activeItem.externalVariants ?? []).map((variant, index) => ({
+            id: `ext-${index}`,
+            serving_size: variant.serving_size,
+            serving_unit: variant.serving_unit,
+            serving_description: variant.serving_description,
+          })),
+    [activeItem.externalVariants, isLocalFood, variants]
+  );
+  const pickableStartIds = useMemo(
+    () =>
+      (isLocalFood ? localVariantOptions : externalVariantOptions).map(
+        (option) => option.id
+      ),
+    [externalVariantOptions, isLocalFood, localVariantOptions]
   );
   const activeItemVariant = useMemo(
     () => foodInfoToUnitVariant(activeItem),
@@ -1054,24 +1156,17 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         activeVariant.servingUnit
       );
     }
-    if (
-      activeItem.source === 'local' &&
-      'quantity' in activeItem.originalItem &&
-      activeItem.originalItem.quantity != null
-    ) {
-      const originalQuantity = parseDecimalInput(
-        String(activeItem.originalItem.quantity)
-      );
-      if (originalQuantity && originalQuantity > 0) {
-        return originalQuantity;
-      }
-    }
+    const originalQuantity = originalEntryQuantity(activeItem);
+    if (originalQuantity !== undefined) return originalQuantity;
+    // "Empty, I type the amount" (#3929): no starting amount at all.
+    if (startsBlank) return undefined;
     return activeVariant.servingSize;
   }, [
     activeItem,
     activeVariant.servingSize,
     activeVariant.servingUnit,
     recipeImportTarget,
+    startsBlank,
   ]);
 
   const [quantityText, setQuantityText] = useState(
@@ -1319,21 +1414,80 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       setQuantityText(formatServingSizeDisplay(convertedQuantity));
     }
   } else if (!selectedVariantId) {
+    // "Labelled serving" (#3929): start from the serving a label names, if the food has one.
+    const servingStart =
+      startsFromSetting && quantityMode === 'serving'
+        ? labelledServingStart(startingVariants, pickableStartIds)
+        : undefined;
     const firstVariant =
-      localVariantOptions[0] ?? externalVariantOptions[0] ?? null;
+      [...localVariantOptions, ...externalVariantOptions].find(
+        (variant) => variant.id === servingStart?.variantId
+      ) ??
+      localVariantOptions[0] ??
+      externalVariantOptions[0] ??
+      null;
     if (firstVariant) {
       setSelectedVariantId(firstVariant.id);
-      if (!(recipeImportTarget && quantityEdited)) {
+      // An amount already typed, or left empty on purpose, stays.
+      const keepsAmount =
+        startsFromSetting &&
+        quantityMode !== 'current' &&
+        (quantityMode === 'blank' || quantityEdited);
+      if (!(recipeImportTarget && quantityEdited) && !keepsAmount) {
         const amount = recipeImportTarget
           ? recipeImportInitialQuantity(
               recipeImportTarget.quantity,
               recipeImportTarget.unit,
               firstVariant.servingUnit
             )
-          : firstVariant.servingSize;
+          : (servingStart?.quantity ?? firstVariant.servingSize);
         if (recipeImportTarget) setRecipeUnit(firstVariant.servingUnit);
         setQuantityText(amount === undefined ? '' : String(amount));
       }
+    }
+  }
+
+  // A setting that arrives after the screen opened (a cold start) applies once, to an
+  // amount nobody has typed.
+  if (appliedMode !== quantityMode) {
+    setAppliedMode(quantityMode);
+    if (startsFromSetting && !quantityEdited && quantityMode === 'blank') {
+      setQuantityText('');
+    }
+  }
+
+  // "Labelled serving" (#3929) for a food that already has its default unit selected: once
+  // its units are known, start from the serving a label names, once per food, unless the
+  // person has already typed an amount.
+  const labelledStart =
+    startsFromSetting && quantityMode === 'serving'
+      ? labelledServingStart(startingVariants, pickableStartIds)
+      : undefined;
+  const labelledStartKey = labelledStart
+    ? `${activeItem.id}:${labelledStart.variantId}`
+    : undefined;
+  if (labelledStart && labelledStartKey !== appliedServingKey) {
+    setAppliedServingKey(labelledStartKey);
+    if (!quantityEdited) {
+      setSelectedVariantId(labelledStart.variantId);
+      setQuantityText(String(labelledStart.quantity));
+    }
+  }
+
+  // "Last used" (#3929): once the last logged amount arrives, start from it, once per
+  // amount, unless the person has already typed one.
+  const lastStart =
+    startsFromSetting && quantityMode === 'last_used'
+      ? lastUsedStart(startingVariants, pickableStartIds, lastPortionQuery.data)
+      : undefined;
+  const lastStartKey = lastStart
+    ? `${activeItem.id}:${lastStart.variantId}:${lastStart.quantity}`
+    : undefined;
+  if (lastStart && lastStartKey !== appliedLastStartKey) {
+    setAppliedLastStartKey(lastStartKey);
+    if (!quantityEdited) {
+      setSelectedVariantId(lastStart.variantId);
+      setQuantityText(String(lastStart.quantity));
     }
   }
 
@@ -1367,6 +1521,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       setAdjustedValues(null);
       setAdjustedCustomNutrients(undefined);
       pendingEquivalentsRef.current = null;
+      // "Empty, I type the amount": changing the unit does not fill in an amount.
+      if (startsBlank && quantityText.trim() === '') return;
 
       const localVariant = localVariantOptions.find(
         (variant) => variant.id === variantId
@@ -1428,6 +1584,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       quantityText,
       quantity,
       selectedVariantId,
+      startsBlank,
       variants,
       displayValues,
     ]
@@ -1457,6 +1614,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       return;
     }
     if (quantity <= 0) {
+      // "Empty, I type the amount": an empty field stays empty, and Add waits for an amount.
+      if (startsBlank && quantityText.trim() === '') return;
       const minQuantity = displayValues.servingSize * 0.5 || 1;
       setQuantityText(String(minQuantity));
     }

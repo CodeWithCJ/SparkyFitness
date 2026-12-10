@@ -66,6 +66,19 @@ jest.mock('../../src/hooks', () => ({
   usePreferences: jest.fn(),
 }));
 
+// The account's "share new foods publicly" default (#2435).
+let mockShareFoodsPublic = false;
+jest.mock('../../src/hooks/useFoodLoggingPreferences', () => ({
+  useFoodLoggingPreferences: () => ({
+    quantityMode: 'current',
+    shareFoodsPublic: mockShareFoodsPublic,
+    shareExercisesPublic: false,
+  }),
+}));
+afterEach(() => {
+  mockShareFoodsPublic = false;
+});
+
 jest.mock('../../src/hooks/useSaveFood', () => ({
   useSaveFood: jest.fn(),
 }));
@@ -2737,6 +2750,93 @@ describe('FoodFormScreen', () => {
     expect(screen.queryByText('Save to Database')).toBeNull();
     expect(screen.getByText('Barcode')).toBeTruthy();
     expect(screen.getByText('Scan with camera')).toBeTruthy();
+  });
+
+  describe('sharing a new food (#2435)', () => {
+    const SHARE = 'Share this food publicly';
+
+    it.each([false, true])(
+      'starts the switch from the account default (%s) and saves it',
+      async (accountDefault) => {
+        mockShareFoodsPublic = accountDefault;
+        mockSaveFoodAsync.mockResolvedValue({ id: 'lib-food-1' });
+        const screen = renderScreen({
+          mode: 'create-food',
+          pickerMode: 'library',
+        });
+        expect(screen.getByLabelText(SHARE).props.value).toBe(accountDefault);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() => {
+          expect(mockSaveFoodAsync).toHaveBeenCalledWith(
+            expect.objectContaining({ shared_with_public: accountDefault }),
+            undefined,
+            undefined,
+            true
+          );
+        });
+      }
+    );
+
+    it('lets the switch override the account default for this food', async () => {
+      mockShareFoodsPublic = true;
+      mockSaveFoodAsync.mockResolvedValue({ id: 'lib-food-1' });
+      const screen = renderScreen({
+        mode: 'create-food',
+        pickerMode: 'library',
+      });
+      fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+      fireEvent.press(screen.getByText('Save'));
+      await waitFor(() => {
+        expect(mockSaveFoodAsync).toHaveBeenCalledWith(
+          expect.objectContaining({ shared_with_public: false }),
+          undefined,
+          undefined,
+          true
+        );
+      });
+    });
+
+    it('is offered while building a meal', () => {
+      const screen = renderScreen({
+        mode: 'create-food',
+        pickerMode: 'meal-builder',
+      });
+      expect(screen.getByLabelText(SHARE)).toBeTruthy();
+    });
+
+    it('is offered only while a logged food is also saved, so a quick food stays private', () => {
+      mockShareFoodsPublic = true;
+      const screen = renderScreen({ mode: 'create-food' });
+      expect(screen.getByLabelText(SHARE).props.value).toBe(true);
+      fireEvent(
+        screen.getByLabelText('Save to Database'),
+        'valueChange',
+        false
+      );
+      expect(screen.queryByLabelText(SHARE)).toBeNull();
+      fireEvent(screen.getByLabelText('Save to Database'), 'valueChange', true);
+      expect(screen.getByLabelText(SHARE).props.value).toBe(true);
+    });
+
+    it('sends a changed share choice when a saved food is retried', async () => {
+      const { screen } = renderFailedEntryRetry();
+      fireEvent(screen.getByLabelText(SHARE), 'valueChange', true);
+      fireEvent.press(screen.getByText('Add Food'));
+      await expectFailedEntry();
+      expect(jest.mocked(saveFood).mock.calls[0]![0]).toMatchObject({
+        shared_with_public: true,
+      });
+
+      fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+      fireEvent.press(screen.getByText('Add Food'));
+      await waitFor(() => expect(navigation.dispatch).toHaveBeenCalled());
+      expect(saveFood).toHaveBeenCalledTimes(1);
+      expect(updateFood).toHaveBeenLastCalledWith(
+        'food-1',
+        { shared_with_public: false },
+        undefined
+      );
+    });
   });
 
   it('saves a typed barcode with the new food in library mode', async () => {

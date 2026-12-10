@@ -148,6 +148,27 @@ jest.mock('../../src/hooks/useLastCookedFoodEntry', () => ({
     mockUseLastCookedFoodEntry(...args),
 }));
 
+// The account's "starting quantity" setting (#3929) and the amount last logged.
+let mockQuantityMode = 'current';
+jest.mock('../../src/hooks/useFoodLoggingPreferences', () => ({
+  useFoodLoggingPreferences: () => ({
+    quantityMode: mockQuantityMode,
+    shareFoodsPublic: false,
+    shareExercisesPublic: false,
+  }),
+}));
+const mockUseLastLoggedPortion = jest.fn((..._args: unknown[]) => ({
+  data: null as null | {
+    quantity: number;
+    unit: string;
+    variant_id: string | null;
+  },
+}));
+jest.mock('../../src/hooks/useLastLoggedPortion', () => ({
+  useLastLoggedPortion: (...args: unknown[]) =>
+    mockUseLastLoggedPortion(...args),
+}));
+
 jest.mock('../../src/hooks/useFoodVariants', () => ({
   useFoodVariants: jest.fn(),
   useCreateFoodVariant: jest.fn(),
@@ -4788,6 +4809,256 @@ describe('FoodEntryAddScreen', () => {
           })
         )
       );
+    });
+  });
+
+  describe('starting quantity setting (#3929)', () => {
+    // As the app builds one from search, recents or the library: the food's default
+    // variant is the one carried as `variantId`.
+    const food = {
+      ...baseLocalItem,
+      variantId: 'ref',
+      servingSize: 100,
+      servingUnit: 'g',
+      originalItem: {
+        id: 'food-1',
+        name: 'Greek Yogurt',
+        default_variant: { id: 'ref' },
+      },
+    };
+    const reference = {
+      id: 'ref',
+      food_id: 'food-1',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 100,
+      protein: 15,
+      carbs: 6,
+      fat: 0,
+    };
+    const cup = {
+      id: 'cup',
+      food_id: 'food-1',
+      serving_size: 1,
+      serving_unit: 'cup',
+      calories: 240,
+      protein: 4,
+      carbs: 30,
+      fat: 8,
+    };
+    const slice = {
+      id: 'slice',
+      food_id: 'food-1',
+      serving_size: 2,
+      serving_unit: 'slice (30 g)',
+      calories: 60,
+      protein: 9,
+      carbs: 4,
+      fat: 0,
+    };
+    const useVariants = (list: unknown[]) =>
+      mockUseFoodVariants.mockReturnValue({
+        variants: list as any,
+        isLoading: false,
+        isError: false,
+      });
+    const quantity = (screen: ReturnType<typeof renderScreen>) =>
+      screen.getByTestId('quantity-input').props.value;
+    const addDisabled = (screen: ReturnType<typeof renderScreen>) =>
+      screen.UNSAFE_getByType(FooterSaveBar).props.disabled;
+
+    beforeEach(() => {
+      mockQuantityMode = 'current';
+      mockUseLastLoggedPortion.mockReturnValue({ data: null });
+    });
+    afterEach(() => {
+      mockQuantityMode = 'current';
+    });
+
+    it('starts from the serving size by default', () => {
+      useVariants([reference, slice]);
+      const screen = renderScreen({ item: food });
+      expect(quantity(screen)).toBe('100');
+      expect(addDisabled(screen)).toBe(false);
+    });
+
+    describe('blank', () => {
+      beforeEach(() => {
+        mockQuantityMode = 'blank';
+      });
+
+      it('leaves the amount empty and Add disabled until one is typed', () => {
+        useVariants([reference, slice]);
+        const screen = renderScreen({ item: food });
+        expect(quantity(screen)).toBe('');
+        expect(addDisabled(screen)).toBe(true);
+
+        fireEvent.changeText(screen.getByTestId('quantity-input'), '40');
+        expect(quantity(screen)).toBe('40');
+        expect(addDisabled(screen)).toBe(false);
+      });
+
+      it('keeps an empty amount empty on blur', () => {
+        useVariants([reference]);
+        const screen = renderScreen({ item: food });
+        fireEvent(screen.getByTestId('quantity-input'), 'blur');
+        expect(quantity(screen)).toBe('');
+        expect(addDisabled(screen)).toBe(true);
+      });
+
+      it('still raises a typed zero to the minimum on blur', () => {
+        useVariants([reference]);
+        const screen = renderScreen({ item: food });
+        fireEvent.changeText(screen.getByTestId('quantity-input'), '0');
+        fireEvent(screen.getByTestId('quantity-input'), 'blur');
+        expect(quantity(screen)).not.toBe('0');
+      });
+
+      it('keeps the amount a person typed while the units were still loading', () => {
+        useVariants([]);
+        const screen = renderScreen({ item: food });
+        fireEvent.changeText(screen.getByTestId('quantity-input'), '55');
+        useVariants([reference]);
+        screen.rerender(
+          <SafeAreaProvider initialMetrics={{ insets, frame }}>
+            <FoodEntryAddScreen
+              navigation={navigation}
+              route={{
+                key: 'FoodEntryAdd-key',
+                name: 'FoodEntryAdd',
+                params: { item: food },
+              }}
+            />
+          </SafeAreaProvider>
+        );
+        expect(quantity(screen)).toBe('55');
+      });
+
+      it('keeps an entry being edited at its own amount', () => {
+        useVariants([reference]);
+        const screen = renderScreen({
+          item: {
+            ...food,
+            variantId: 'ref',
+            originalItem: { id: 'food-1', name: 'Greek Yogurt', quantity: 250 },
+          },
+        });
+        expect(quantity(screen)).toBe('250');
+        expect(addDisabled(screen)).toBe(false);
+      });
+
+      it('does not blank a saved meal', () => {
+        const screen = renderScreen({ item: baseMealItem });
+        expect(addDisabled(screen)).toBe(false);
+      });
+    });
+
+    describe('serving', () => {
+      beforeEach(() => {
+        mockQuantityMode = 'serving';
+      });
+
+      it('keeps a unit that was chosen on purpose (not the default variant)', () => {
+        useVariants([reference, slice]);
+        const screen = renderScreen({ item: { ...food, variantId: 'slice' } });
+        // The slice was handed in as the chosen variant: it is not replaced and
+        // its own size is not overwritten by the setting.
+        expect(quantity(screen)).toBe('2');
+      });
+
+      it('starts from the labelled serving and its size', () => {
+        useVariants([reference, slice]);
+        const screen = renderScreen({ item: food });
+        expect(quantity(screen)).toBe('2');
+      });
+
+      it('starts as usual when the food has no labelled serving', () => {
+        useVariants([reference, cup].slice(0, 1));
+        const screen = renderScreen({ item: food });
+        expect(quantity(screen)).toBe('100');
+      });
+
+      it('leaves an entry being edited alone', () => {
+        useVariants([reference, slice]);
+        const screen = renderScreen({
+          item: {
+            ...food,
+            variantId: 'ref',
+            originalItem: { id: 'food-1', name: 'Greek Yogurt', quantity: 250 },
+          },
+        });
+        expect(quantity(screen)).toBe('250');
+      });
+    });
+
+    describe('last used', () => {
+      beforeEach(() => {
+        mockQuantityMode = 'last_used';
+      });
+
+      it('reads the last amount only for a saved food being added', () => {
+        useVariants([reference, cup]);
+        renderScreen({ item: food });
+        expect(mockUseLastLoggedPortion).toHaveBeenCalledWith('food-1', true);
+      });
+
+      it('does not read it for a food being edited or for another mode', () => {
+        useVariants([reference]);
+        renderScreen({
+          item: {
+            ...food,
+            variantId: 'ref',
+            originalItem: { id: 'food-1', name: 'Greek Yogurt', quantity: 250 },
+          },
+        });
+        expect(mockUseLastLoggedPortion).toHaveBeenLastCalledWith(
+          'food-1',
+          false
+        );
+        mockQuantityMode = 'current';
+        renderScreen({ item: food });
+        expect(mockUseLastLoggedPortion).toHaveBeenLastCalledWith(
+          'food-1',
+          false
+        );
+      });
+
+      it('starts from the last amount in the unit it was logged in', () => {
+        useVariants([reference, cup]);
+        mockUseLastLoggedPortion.mockReturnValue({
+          data: { quantity: 3, unit: 'cup', variant_id: 'cup' },
+        });
+        const screen = renderScreen({ item: food });
+        expect(quantity(screen)).toBe('3');
+      });
+
+      it('starts as usual when nothing was logged before', () => {
+        useVariants([reference, cup]);
+        const screen = renderScreen({ item: food });
+        expect(quantity(screen)).toBe('100');
+      });
+
+      it('never replaces an amount the person has typed', () => {
+        useVariants([reference, cup]);
+        const screen = renderScreen({ item: food });
+        fireEvent.changeText(screen.getByTestId('quantity-input'), '7');
+        mockUseLastLoggedPortion.mockReturnValue({
+          data: { quantity: 3, unit: 'cup', variant_id: 'cup' },
+        });
+        screen.rerender(
+          <SafeAreaProvider initialMetrics={{ insets, frame }}>
+            <FoodEntryAddScreen
+              navigation={navigation}
+              route={{
+                key: 'FoodEntryAdd-key',
+                name: 'FoodEntryAdd',
+                params: { item: food },
+              }}
+            />
+          </SafeAreaProvider>
+        );
+        expect(quantity(screen)).toBe('7');
+      });
     });
   });
 });

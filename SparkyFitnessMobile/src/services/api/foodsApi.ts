@@ -217,6 +217,8 @@ export interface SaveFoodPayload {
   alcohol_g?: number;
   is_custom?: boolean;
   is_quick_food?: boolean;
+  /** Shared with everyone (#2435). Omitted, the server keeps the food private. */
+  shared_with_public?: boolean;
   is_default?: boolean;
   barcode?: string | null;
   provider_type?: string | null;

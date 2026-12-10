@@ -13,6 +13,8 @@ import FormScreenChrome from '../components/FormScreenChrome';
 import Icon from '../components/Icon';
 import { TagInput } from '../components/TagInput';
 import { useCreateExercise, useUpdateExercise } from '../hooks';
+import { useFoodLoggingPreferences } from '../hooks/useFoodLoggingPreferences';
+import Switch from '../components/ui/Switch';
 import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
 import {
   deriveExerciseModality,
@@ -706,6 +708,11 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
         }
   );
   const { createExerciseAsync, isPending } = useCreateExercise();
+  // Sharing (#2435): starts from the account's default and follows it until the
+  // person touches the switch.
+  const { shareExercisesPublic } = useFoodLoggingPreferences();
+  const [shareChoice, setShareChoice] = useState<boolean | undefined>();
+  const sharePublic = shareChoice ?? shareExercisesPublic;
 
   const handleSave = async () => {
     const trimmedName = state.name.trim();
@@ -724,6 +731,7 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
     if (!calories.ok) return;
 
     const payload = buildCreatePayload(trimmedName, state, calories.value);
+    payload.shared_with_public = sharePublic;
     // A copy keeps the original's images (by reference).
     if (duplicateOf && duplicateOf.images.length > 0) {
       payload.images = duplicateOf.images;
@@ -761,6 +769,22 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
       onCancel={() => navigation.goBack()}
     >
       <ExerciseFormBody state={state} setState={setState} showCategory />
+      <View className="bg-surface rounded-xl p-4 shadow-sm mt-3">
+        <View className="flex-row items-center justify-between">
+          <Text className="text-text-primary text-base flex-shrink">
+            {t('workout.shareExercisePublicly', {
+              defaultValue: 'Share this exercise publicly',
+            })}
+          </Text>
+          <Switch
+            accessibilityLabel={t('workout.shareExercisePublicly', {
+              defaultValue: 'Share this exercise publicly',
+            })}
+            value={sharePublic}
+            onValueChange={setShareChoice}
+          />
+        </View>
+      </View>
     </FormScreenChrome>
   );
 };

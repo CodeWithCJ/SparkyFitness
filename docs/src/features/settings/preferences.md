@@ -14,6 +14,23 @@ SparkyFitness always stores energy in kcal and converts it for display (1 kcal =
 
 ---
 
+## Food logging defaults
+
+Three settings shape how you log foods and exercises. Change them on the web under **Settings > Profile & Account > Food logging**, or in the mobile app under **Settings > Food Settings**. They are saved to your account, so web and mobile follow the same choice, and each change saves as soon as you make it.
+
+**Starting quantity** is where the amount begins when you open a food to log it:
+
+* **The serving's size** (default): the food's own serving, usually 100 g.
+* **The food's labelled serving**: the serving a label names, such as "1 slice (30 g)", when the food has one. Otherwise as above.
+* **The amount I logged last time**: the amount and unit you last logged for that food.
+* **Empty, I type the amount**: no amount at all. Add stays disabled until you type one above 0.
+
+A food you are editing from the diary, a meal and a recipe import keep their own amount whatever you pick, and an amount you have already typed is never replaced.
+
+**Share new foods publicly** and **Share new exercises publicly** decide where the share switch starts when you create a custom food or exercise. You can still change the switch for each one. A food you only log, without saving it to your database, always stays private. Existing foods and exercises are not changed.
+
+---
+
 ## Estimated blood alcohol
 
 Three settings control the [estimated blood alcohol](/features/diary/blood-alcohol) card: the **distribution formula** (Watson, Widmark, Seidl or Forrest; default Watson), the **elimination rate** (0.10 to 0.25 ‰/h; default 0.15 ‰/h) and the **display unit** (per mille or percent; default per mille). Change them on the web under **Settings > Profile & Account**. They are saved to your account, so web and mobile show the same estimate. The value is always a rough estimate and must never be used to judge whether you are fit to drive.
