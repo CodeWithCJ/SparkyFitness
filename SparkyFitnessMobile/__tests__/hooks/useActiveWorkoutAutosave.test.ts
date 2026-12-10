@@ -5009,5 +5009,224 @@ describe('useActiveWorkoutAutosave', () => {
         getActiveConfigIdSpy.mockRestore();
       }
     });
+
+    it('retains confirmed unguarded commit evidence on post-PUT config unavailability and reconciles without replaying an unguarded PUT', async () => {
+      const configA: storageService.ServerConfig = {
+        id: 'cfg-unavail-a',
+        url: 'https://unavail-a.example.com',
+        apiKey: 'key-a',
+      };
+      const configB: storageService.ServerConfig = {
+        id: 'cfg-unavail-b',
+        url: 'https://unavail-b.example.com',
+        apiKey: 'key-b',
+      };
+      let currentConfig: storageService.ServerConfig = configA;
+      let failConfigLookup = false;
+      const getActiveConfigSpy = jest
+        .spyOn(storageService, 'getActiveServerConfig')
+        .mockImplementation(async () => {
+          if (failConfigLookup) {
+            throw new Error('transient secure storage failure');
+          }
+          return currentConfig;
+        });
+      const getActiveConfigIdSpy = jest
+        .spyOn(storageService, 'getActiveServerConfigId')
+        .mockImplementation(async () => {
+          if (failConfigLookup) {
+            throw new Error('transient secure storage failure');
+          }
+          return currentConfig.id;
+        });
+
+      try {
+        // Sub-case 1: PUT commits rev 9, post-PUT config read is unavailable.
+        // Clean Clear retry after storage recovers adopts rev 9 with 0 extra PUTs.
+        const base1 = { ...makeSession(), id: 'unavail-clean', revision: 8 };
+        getStore().startWorkout(base1);
+        act(() => {
+          getStore().updateSetField('101', { weight: 88 });
+        });
+        mockUpdateWorkout.mockClear();
+        mockUpdateWorkout.mockImplementationOnce(async () => {
+          failConfigLookup = true;
+          return {
+            ...getStore().session!,
+            revision: 9,
+          };
+        });
+
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          false
+        );
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(getStore().hasUnsavedChanges).toBe(true);
+        expect(getStore().offlineBaseRevision).toBe(8);
+        expect(getStore().pendingAutosaveAttempts.length).toBeGreaterThan(0);
+
+        failConfigLookup = false;
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          true
+        );
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(getStore().hasUnsavedChanges).toBe(false);
+        expect(getStore().session?.revision).toBe(9);
+        expect(getStore().offlineBaseRevision).toBeNull();
+
+        // Sub-case 2: User edits after post-PUT unavailability; Clear retry
+        // adopts rev 9 and sends the remaining edit revision-guarded at rev 9
+        // (409 on remote rename refuses overwrite and keeps the edit dirty).
+        const base2 = { ...makeSession(), id: 'unavail-edited', revision: 8 };
+        getStore().startWorkout(base2);
+        act(() => {
+          getStore().updateSetField('101', { weight: 88 });
+        });
+        mockUpdateWorkout.mockClear();
+        mockUpdateWorkout
+          .mockImplementationOnce(async () => {
+            failConfigLookup = true;
+            return {
+              ...getStore().session!,
+              revision: 9,
+            };
+          })
+          .mockRejectedValueOnce(new ApiError('Conflict', 409));
+
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          false
+        );
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+
+        act(() => {
+          getStore().updateSetField('101', { weight: 95 });
+        });
+        failConfigLookup = false;
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          false
+        );
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+        expect(mockUpdateWorkout.mock.calls[1]![1].revision).toBe(9);
+        expect(mockUpdateWorkout.mock.calls[1]![2]).toEqual(configA);
+        expect(getStore().hasUnsavedChanges).toBe(true);
+        expect(getStore().offlineBaseRevision).toBe(9);
+        expect(getStore().session?.exercises[0]?.sets[0]?.weight).toBe(95);
+
+        // Sub-case 3: Confirmed mismatch on retry (A -> B) refuses adoption.
+        const base3 = { ...makeSession(), id: 'unavail-mismatch', revision: 8 };
+        getStore().startWorkout(base3);
+        act(() => {
+          getStore().updateSetField('101', { weight: 86 });
+        });
+        mockUpdateWorkout.mockClear();
+        mockUpdateWorkout.mockImplementationOnce(async () => {
+          failConfigLookup = true;
+          return {
+            ...getStore().session!,
+            revision: 9,
+          };
+        });
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          false
+        );
+        currentConfig = configB;
+        failConfigLookup = false;
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          false
+        );
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(getStore().hasUnsavedChanges).toBe(true);
+        expect(getStore().session?.revision).toBe(8);
+      } finally {
+        failConfigLookup = false;
+        getActiveConfigSpy.mockRestore();
+        getActiveConfigIdSpy.mockRestore();
+      }
+    });
+
+    it('does not fail flushActiveWorkoutBeforeClear for a clean workout when active-config storage throws', async () => {
+      const getActiveConfigSpy = jest
+        .spyOn(storageService, 'getActiveServerConfig')
+        .mockRejectedValue(new Error('storage read failed'));
+      const getActiveConfigIdSpy = jest
+        .spyOn(storageService, 'getActiveServerConfigId')
+        .mockRejectedValue(new Error('storage read failed'));
+
+      try {
+        const cleanSession = {
+          ...makeSession(),
+          id: 'clean-config-error',
+          revision: 5,
+        };
+        getStore().startWorkout(cleanSession);
+        expect(getStore().hasUnsavedChanges).toBe(false);
+        mockUpdateWorkout.mockClear();
+
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          true
+        );
+        expect(mockUpdateWorkout).not.toHaveBeenCalled();
+        expect(getActiveConfigSpy).not.toHaveBeenCalled();
+      } finally {
+        getActiveConfigSpy.mockRestore();
+        getActiveConfigIdSpy.mockRestore();
+      }
+    });
+
+    it('pins createWorkout to the captured ServerConfig on the pendingCreate path during flushActiveWorkoutBeforeClear', async () => {
+      const configA: storageService.ServerConfig = {
+        id: 'cfg-create-a',
+        url: 'https://create-a.example.com',
+        apiKey: 'key-a',
+      };
+      const configB: storageService.ServerConfig = {
+        id: 'cfg-create-b',
+        url: 'https://create-b.example.com',
+        apiKey: 'key-b',
+      };
+      let currentConfig: storageService.ServerConfig = configA;
+      const getActiveConfigSpy = jest
+        .spyOn(storageService, 'getActiveServerConfig')
+        .mockImplementation(async () => currentConfig);
+      const getActiveConfigIdSpy = jest
+        .spyOn(storageService, 'getActiveServerConfigId')
+        .mockImplementation(async () => currentConfig.id);
+
+      try {
+        const pendingSession = {
+          ...makeSession(),
+          id: 'pending-create-pinned',
+          revision: undefined,
+        };
+        getStore().startWorkout(pendingSession, {
+          pendingCreate: {
+            entryDate: '2026-03-20',
+            workoutPresetId: null,
+            workoutPlanAssignmentId: null,
+          },
+        });
+        mockCreateWorkout.mockClear();
+        mockUpdateWorkout.mockClear();
+        mockCreateWorkout.mockImplementationOnce(async () => {
+          currentConfig = configB;
+          return { ...pendingSession, revision: 1 };
+        });
+
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          false
+        );
+        expect(mockCreateWorkout).toHaveBeenCalledTimes(1);
+        expect(mockCreateWorkout.mock.calls[0]![0].entry_date).toBe(
+          '2026-03-20'
+        );
+        expect(mockCreateWorkout.mock.calls[0]![1]).toEqual({
+          serverConfig: configA,
+        });
+        expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      } finally {
+        getActiveConfigSpy.mockRestore();
+        getActiveConfigIdSpy.mockRestore();
+      }
+    });
   });
 });

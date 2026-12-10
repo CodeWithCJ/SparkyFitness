@@ -20212,4 +20212,339 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       view.unmount();
     }
   });
+
+  it('persists confirmed stamp handoff across cold restart and clears without re-stamping or opening conflict review while rejecting replacement runs', async () => {
+    const sessionId = 'watch-stamp-cold-restart-handoff';
+    const stopId = 'stop-cold-restart-handoff-1';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    const stampedRev9: PresetSessionResponse = {
+      ...baseSession,
+      revision: 9,
+      finished_at: '2026-12-09T09:31:00.000Z',
+    };
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+    const originalRunId = getStore().runId;
+
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    let failServerConfigRead = false;
+    getItemMock.mockImplementation(async (key: string) => {
+      if (
+        failServerConfigRead &&
+        (key === 'serverConfigs' || key === 'activeServerConfigId')
+      ) {
+        throw new Error('transient secure storage read error');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const view1 = renderHook(() => useWatchWorkoutBridge(true, true));
+    let view2: ReturnType<typeof renderHook> | null = null;
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      mockCheckServerConnection.mockResolvedValue(true);
+      mockUpdateWorkout.mockImplementationOnce(async () => {
+        clearServerConfigCache();
+        failServerConfigRead = true;
+        return stampedRev9;
+      });
+
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: stopId,
+          sessionId,
+          finishedAt: '2026-12-09T09:31:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        await activeWorkoutAutosave.runSerializedActiveWorkoutSave(
+          async () => undefined
+        );
+      });
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(getStore().session?.revision).toBe(9);
+      expect(getStore().session?.finished_at).toBe('2026-12-09T09:31:00.000Z');
+      expect(getStore().offlineBaseRevision).toBe(9);
+      expect(getStore().confirmedWatchStampHandoff).toEqual({
+        sessionId,
+        runId: originalRunId,
+        startedAt: getStore().startedAt,
+        ownerId: OWNER,
+        stopOpId: stopId,
+        fromRevision: 8,
+        stampedRevision: 9,
+        finishedAt: '2026-12-09T09:31:00.000Z',
+      });
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      const persistedRaw = await AsyncStorage.getItem(
+        '@SparkyFitness/active-workout'
+      );
+      expect(persistedRaw).toBeTruthy();
+
+      // Simulate cold restart: unmount bridge (wiping in-memory refs) and
+      // rehydrate the active-workout store from persisted AsyncStorage.
+      view1.unmount();
+      failServerConfigRead = false;
+      clearServerConfigCache();
+      act(() => {
+        useActiveWorkoutStore.setState({
+          sessionId: null,
+          runId: null,
+          session: null,
+          offlineBaseRevision: null,
+          confirmedWatchStampHandoff: null,
+        });
+      });
+      await AsyncStorage.setItem(
+        '@SparkyFitness/active-workout',
+        persistedRaw!
+      );
+
+      const restartedOnWatchFinished = jest.fn();
+      view2 = renderHook(() =>
+        useWatchWorkoutBridge(true, true, undefined, restartedOnWatchFinished)
+      );
+      await act(async () => {
+        await useActiveWorkoutStore.persist.rehydrate();
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+      expect(getStore().sessionId).toBe(sessionId);
+      expect(getStore().runId).toBe(originalRunId);
+      expect(getStore().confirmedWatchStampHandoff?.stopOpId).toBe(stopId);
+
+      // Android redelivers the unacknowledged rev-8 stop after restart:
+      // completes local clear with zero extra GET/PUTs and zero conflict alert.
+      mockGetWorkout.mockClear();
+      mockUpdateWorkout.mockClear();
+      alertSpy.mockClear();
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: stopId,
+          sessionId,
+          finishedAt: '2026-12-09T09:31:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        await activeWorkoutAutosave.runSerializedActiveWorkoutSave(
+          async () => undefined
+        );
+      });
+
+      await waitFor(() => {
+        expect(getStore().sessionId).toBeNull();
+      });
+      expect(mockGetWorkout).not.toHaveBeenCalled();
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(alertSpy).not.toHaveBeenCalled();
+      expect(restartedOnWatchFinished).toHaveBeenCalledTimes(1);
+
+      // Replacement run check: starting a replacement run for the same session
+      // clears confirmedWatchStampHandoff and never silently clears the new run.
+      const replacementSession = makeSession({
+        id: sessionId,
+        entry_date: '2026-12-09',
+        revision: 9,
+        finished_at: null,
+      });
+      act(() => {
+        getStore().startWorkout(replacementSession);
+        useActiveWorkoutStore.setState({ hasUnsavedChanges: false });
+      });
+      expect(getStore().runId).not.toBe(originalRunId);
+      expect(getStore().confirmedWatchStampHandoff).toBeNull();
+      restartedOnWatchFinished.mockClear();
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-replacement-other',
+          sessionId,
+          finishedAt: '2026-12-09T09:31:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        await activeWorkoutAutosave.runSerializedActiveWorkoutSave(
+          async () => undefined
+        );
+      });
+      expect(getStore().sessionId).toBe(sessionId);
+      expect(restartedOnWatchFinished).not.toHaveBeenCalled();
+    } finally {
+      failServerConfigRead = false;
+      alertSpy.mockRestore();
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view1.unmount();
+      view2?.unmount();
+    }
+  });
+
+  it('does not delete a pending post-stamp handoff retry entry when a redelivered stop arrives before persistence succeeds', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-stamp-handoff-redelivery-preserves-retry';
+    const stopId = 'stop-handoff-preserve-1';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    const stampedRev9: PresetSessionResponse = {
+      ...baseSession,
+      revision: 9,
+      finished_at: '2026-12-09T09:35:00.000Z',
+    };
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const prevSetItem = setItemMock.getMockImplementation();
+    let failServerConfigRead = false;
+    let failWorkoutStorePersist = false;
+    getItemMock.mockImplementation(async (key: string) => {
+      if (
+        failServerConfigRead &&
+        (key === 'serverConfigs' || key === 'activeServerConfigId')
+      ) {
+        throw new Error('transient secure storage read error');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (failWorkoutStorePersist && key === '@SparkyFitness/active-workout') {
+        throw new Error('disk full during post-stamp handoff persist');
+      }
+      if (prevSetItem) return prevSetItem(key, value);
+      return undefined;
+    });
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Step 1: Stamp commits rev 9, post-stamp config lookup fails transiently.
+      mockCheckServerConnection.mockResolvedValue(true);
+      mockUpdateWorkout.mockImplementationOnce(async () => {
+        clearServerConfigCache();
+        failServerConfigRead = true;
+        return stampedRev9;
+      });
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: stopId,
+          sessionId,
+          finishedAt: '2026-12-09T09:35:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+
+      // Step 2: User makes a dirty phone edit, config recovers, but persisting
+      // pendingWatchPostStampFinish fails -> returns retryable_handoff and keeps
+      // postStampHandoffOnly: true in pendingLiveStopsRef.
+      act(() => {
+        getStore().updateSetField('101', { weight: 99 });
+      });
+      failServerConfigRead = false;
+      failWorkoutStorePersist = true;
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+      expect(getStore().pendingWatchPostStampFinish?.sessionId).toBe(sessionId);
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalledWith(
+        'workoutStop',
+        OWNER,
+        stopId
+      );
+
+      // Step 3: Redeliver the same stop while persistence is still failing —
+      // it must NOT remove the pending postStampHandoffOnly retry entry.
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: stopId,
+          sessionId,
+          finishedAt: '2026-12-09T09:35:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalledWith(
+        'workoutStop',
+        OWNER,
+        stopId
+      );
+
+      // Step 4: Persistence recovers — the scheduled retry completes durable
+      // settlement and acknowledges the native stop with zero extra PUTs.
+      failWorkoutStorePersist = false;
+      await act(async () => {
+        jest.advanceTimersByTime(5_000);
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'workoutStop',
+        OWNER,
+        stopId
+      );
+    } finally {
+      failServerConfigRead = false;
+      failWorkoutStorePersist = false;
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      if (prevSetItem) {
+        setItemMock.mockImplementation(prevSetItem);
+      } else {
+        setItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
 });

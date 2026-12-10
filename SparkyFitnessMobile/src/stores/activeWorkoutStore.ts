@@ -261,6 +261,24 @@ interface PendingWatchPostStampFinish {
 }
 
 /**
+ * Persisted proof that a watch finish stamp already committed on the server
+ * for this run while post-stamp active-config verification was temporarily
+ * unavailable. Persisted atomically alongside the stamped revision and
+ * `finished_at` so a cold restart verifies the owner/run/stop binding and
+ * finishes the local clear without re-stamping or opening a false conflict.
+ */
+export interface ConfirmedWatchStampHandoff {
+  sessionId: string;
+  runId?: string | null;
+  startedAt: number | null;
+  ownerId: string | null;
+  stopOpId: string | null;
+  fromRevision: number | null;
+  stampedRevision: number | null;
+  finishedAt: string | null;
+}
+
+/**
  * Watch workout-stop identity persisted atomically alongside `clearWorkout()`
  * to bridge the crash window before detached rev-chain settlement proof finishes
  * writing. Survives `startWorkout` (e.g. Resume Workout) until detached proof is
@@ -376,6 +394,33 @@ export function hasMatchingPendingPostStampFinish(
   return (pending.startedAt ?? null) === (state.startedAt ?? null);
 }
 
+export function hasMatchingConfirmedWatchStampHandoff(
+  state: Pick<
+    ActiveWorkoutState,
+    'sessionId' | 'runId' | 'startedAt' | 'confirmedWatchStampHandoff'
+  >
+): boolean {
+  const handoff = state.confirmedWatchStampHandoff;
+  if (
+    handoff == null ||
+    typeof handoff !== 'object' ||
+    typeof handoff.sessionId !== 'string' ||
+    state.sessionId == null ||
+    handoff.sessionId !== state.sessionId
+  ) {
+    return false;
+  }
+  if (handoff.runId != null || state.runId != null) {
+    if (handoff.runId != null && state.runId != null) {
+      return handoff.runId === state.runId;
+    }
+    if (handoff.runId != null) {
+      return false;
+    }
+  }
+  return (handoff.startedAt ?? null) === (state.startedAt ?? null);
+}
+
 export interface ActiveWorkoutState {
   sessionId: string | null;
   /**
@@ -465,6 +510,12 @@ export interface ActiveWorkoutState {
    * the finished workout once the edits reach the server (unless reopened).
    */
   pendingWatchPostStampFinish: PendingWatchPostStampFinish | null;
+  /**
+   * Persisted proof of a confirmed watch stamp PUT whose post-stamp config
+   * verification was temporarily unavailable. Cleared on start/clear or once
+   * the local handoff completes after config verification recovers.
+   */
+  confirmedWatchStampHandoff: ConfirmedWatchStampHandoff | null;
   /**
    * Watch workout-stop identities recorded atomically alongside `clearWorkout()`
    * while detached rev-chain settlement proofs are still being persisted, keyed
@@ -988,6 +1039,7 @@ const initialData: Pick<
   | 'offlineBaseRevision'
   | 'acknowledgedServerRevision'
   | 'pendingWatchPostStampFinish'
+  | 'confirmedWatchStampHandoff'
   | 'pendingSettledWatchStops'
   | 'pendingAutosaveAttempts'
   | 'watchSaveConflictBaseRevision'
@@ -1041,6 +1093,7 @@ const initialData: Pick<
   offlineBaseRevision: null,
   acknowledgedServerRevision: null,
   pendingWatchPostStampFinish: null,
+  confirmedWatchStampHandoff: null,
   pendingSettledWatchStops: [],
   pendingAutosaveAttempts: [],
   watchSaveConflictBaseRevision: null,
@@ -1982,6 +2035,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           offlineBaseRevision: null,
           acknowledgedServerRevision: null,
           pendingWatchPostStampFinish: null,
+          confirmedWatchStampHandoff: null,
           pendingAutosaveAttempts: [],
           watchSaveConflictBaseRevision: null,
           // A session the server does not have yet is unsaved by definition.
@@ -2071,6 +2125,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           offlineBaseRevision: null,
           acknowledgedServerRevision: null,
           pendingWatchPostStampFinish: null,
+          confirmedWatchStampHandoff: null,
           pendingAutosaveAttempts: [],
           watchSaveConflictBaseRevision: null,
           // Backfilled priors are never PRs (detection lives only in
@@ -3144,6 +3199,15 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
                 },
               }
             : {}),
+          ...(hasMatchingConfirmedWatchStampHandoff(state) &&
+          state.confirmedWatchStampHandoff != null
+            ? {
+                confirmedWatchStampHandoff: {
+                  ...state.confirmedWatchStampHandoff,
+                  startedAt: nextStartedAt,
+                },
+              }
+            : {}),
           sessionRevision: state.sessionRevision + 1,
           hasUnsavedChanges: true,
         });
@@ -4051,6 +4115,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         offlineBaseRevision: state.offlineBaseRevision,
         acknowledgedServerRevision: state.acknowledgedServerRevision,
         pendingWatchPostStampFinish: state.pendingWatchPostStampFinish,
+        confirmedWatchStampHandoff: state.confirmedWatchStampHandoff,
         pendingSettledWatchStops: state.pendingSettledWatchStops,
         pendingAutosaveAttempts: state.pendingAutosaveAttempts,
         watchSaveConflictBaseRevision: state.watchSaveConflictBaseRevision,
@@ -4124,6 +4189,9 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const markerMatched =
           merged.pendingWatchPostStampFinish != null &&
           hasMatchingPendingPostStampFinish(merged);
+        const confirmedStampMatched =
+          merged.confirmedWatchStampHandoff != null &&
+          hasMatchingConfirmedWatchStampHandoff(merged);
         if (merged.sessionId != null && !merged.runId) {
           merged.runId = nextWorkoutRunId(merged.startedAt ?? Date.now());
         }
@@ -4136,6 +4204,19 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           ) {
             merged.pendingWatchPostStampFinish = {
               ...merged.pendingWatchPostStampFinish,
+              runId: merged.runId,
+            };
+          }
+        }
+        if (merged.confirmedWatchStampHandoff != null) {
+          if (!confirmedStampMatched) {
+            merged.confirmedWatchStampHandoff = null;
+          } else if (
+            merged.runId != null &&
+            merged.confirmedWatchStampHandoff.runId == null
+          ) {
+            merged.confirmedWatchStampHandoff = {
+              ...merged.confirmedWatchStampHandoff,
               runId: merged.runId,
             };
           }

@@ -543,6 +543,8 @@ export const createWorkout = async (
   options?: {
     /** Gives up sooner than the default; used where an offline fallback waits. */
     timeoutMs?: number;
+    /** Pins a background create to the server config validated by the caller. */
+    serverConfig?: ServerConfig;
   }
 ): Promise<PresetSessionResponse> => {
   return apiFetch<PresetSessionResponse>({
@@ -552,6 +554,9 @@ export const createWorkout = async (
     method: 'POST',
     body: payload,
     ...(options?.timeoutMs != null ? { timeoutMs: options.timeoutMs } : {}),
+    ...(options?.serverConfig != null
+      ? { serverConfig: options.serverConfig }
+      : {}),
   });
 };
 
