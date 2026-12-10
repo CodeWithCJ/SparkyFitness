@@ -2,6 +2,7 @@ import {
   FOOD_VARIANT_NUTRIENT_FIELDS,
   addDays,
   baselineStats,
+  isCalorieLinkWorkoutSource,
   muscularLoad,
   skinTemperatureReadings,
 } from '@workspace/shared';
@@ -946,40 +947,52 @@ interface LinkableLoadSession extends TrainingLoadSessionRow {
 
 /**
  * A watch's whole-workout summary and the lifting exercises the user logged
- * inside it (same calorie_link_id) are one session. They become one entry:
- * the watch's length and heart rate, counted once, plus a muscular part, so
- * the load picks whichever says more. The muscular part is the larger of the
- * synced entry's own sets (a Liftosaur import has some) and the logged lifts'
- * total, never both added. Only logged entries that survived the query's own
- * filters (a positive length) and carry lifting sets are folded in; without
- * one, the watch counts on its own. Which lifts each watch takes is settled
- * before anything is emitted, so the input order does not matter.
+ * inside it (same calorie_link_id, same day) are one session. They become one
+ * entry: the watch's length and heart rate, counted once, plus a muscular
+ * part, so the load picks whichever says more. The muscular part is the
+ * larger of the synced entry's own sets (a Liftosaur import has some) and the
+ * logged lifts' total, never both added. The two sides are told apart the way
+ * calorie linking does (`isCalorieLinkWorkoutSource`: app-logged and Hevy
+ * entries are the logged side). Only logged entries that survived the
+ * query's own filters (a positive length) and carry lifting sets are folded
+ * in; without one, the watch counts on its own. Lifts merge only into a
+ * watch on their own day, so a day's load never depends on the range asked
+ * for. Which lifts each watch takes is settled before anything is emitted,
+ * so the input order does not matter.
  */
 function mergeLinkedWatchSessions(
   sessions: LinkableLoadSession[]
 ): TrainingLoadSessionRow[] {
-  const isLift = (s: LinkableLoadSession) =>
-    s.source === 'sparky' &&
-    s.calorieLinkId !== null &&
-    typeof s.muscularLoad === 'number' &&
-    s.muscularLoad > 0;
-  const liftsByLink = new Map<string, LinkableLoadSession[]>();
+  const groupKey = (s: LinkableLoadSession) =>
+    s.calorieLinkId === null ? null : `${s.calorieLinkId}|${s.day}`;
+  const isLoggedSide = (s: LinkableLoadSession) =>
+    isCalorieLinkWorkoutSource(s.source);
+  const liftsByGroup = new Map<string, LinkableLoadSession[]>();
   for (const s of sessions) {
-    if (!isLift(s)) continue;
-    const list = liftsByLink.get(s.calorieLinkId!) ?? [];
+    const key = groupKey(s);
+    if (
+      key === null ||
+      !isLoggedSide(s) ||
+      typeof s.muscularLoad !== 'number' ||
+      s.muscularLoad <= 0
+    ) {
+      continue;
+    }
+    const list = liftsByGroup.get(key) ?? [];
     list.push(s);
-    liftsByLink.set(s.calorieLinkId!, list);
+    liftsByGroup.set(key, list);
   }
-  // The first watch of each link takes all of that link's lifts.
+  // The first synced entry of each link and day takes all of its lifts.
   const liftsByWatch = new Map<LinkableLoadSession, LinkableLoadSession[]>();
   const consumed = new Set<LinkableLoadSession>();
   for (const s of sessions) {
-    if (s.source === 'sparky' || !s.calorieLinkId) continue;
-    const lifts = liftsByLink.get(s.calorieLinkId);
+    const key = groupKey(s);
+    if (key === null || isLoggedSide(s)) continue;
+    const lifts = liftsByGroup.get(key);
     if (!lifts || lifts.length === 0) continue;
     liftsByWatch.set(s, lifts);
     for (const l of lifts) consumed.add(l);
-    liftsByLink.delete(s.calorieLinkId);
+    liftsByGroup.delete(key);
   }
   const out: TrainingLoadSessionRow[] = [];
   for (const s of sessions) {

@@ -70,6 +70,24 @@ describe('mergeLinkedWatchSessions', () => {
     });
   });
 
+  it('treats an app-logged Manual lift as the logged side', () => {
+    const manual = { ...lift, source: 'Manual' };
+    const out = mergeLinkedWatchSessions([watch, manual]);
+    expect(out).toHaveLength(1);
+    expect(sessionLoadParts(out[0]!, floors).load).toBe(160);
+    // A Manual entry is never picked as the watch.
+    const manualOnly = { ...manual, muscularLoad: null, avgHeartRate: 150 };
+    expect(mergeLinkedWatchSessions([manualOnly, lift])).toHaveLength(2);
+  });
+
+  it("merges only lifts on the watch's own day", () => {
+    const nextDay = { ...lift, day: '2026-12-10' };
+    const both = mergeLinkedWatchSessions([watch, nextDay]);
+    const alone = mergeLinkedWatchSessions([nextDay]);
+    expect(both).toHaveLength(2);
+    expect(both.find((s) => s.day === '2026-12-10')).toEqual(alone[0]);
+  });
+
   it('keeps the higher heart rate load of a hard linked watch workout', () => {
     // 40 min in zone 4 is 160 points; one lift at RPE 6 is 120.
     const [session] = mergeLinkedWatchSessions([watch, lift]);
