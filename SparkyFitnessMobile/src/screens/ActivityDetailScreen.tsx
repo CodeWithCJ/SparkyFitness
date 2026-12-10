@@ -143,6 +143,10 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const [wasRide, setWasRide] = useState(false);
   if (readsAsRide && !wasRide) setWasRide(true);
   const isRide = wasRide || readsAsRide;
+  // A ride's shoe picker stays once shown, so clearing the shoe doesn't hide
+  // the picker before another can be chosen.
+  const [hadShoe, setHadShoe] = useState(false);
+  if (linkedBikeQuery.data?.shoe_id && !hadShoe) setHadShoe(true);
 
   const firstImage = session.exercise_snapshot?.images?.[0];
   const firstImageSource = firstImage ? getImageSource(firstImage) : null;
@@ -857,8 +861,8 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             // picker rather than a shoe picker for a ride that has a bike.
             <View className="mt-4 bg-surface rounded-xl p-4 shadow-sm">
               <Text className="text-sm text-text-secondary mb-3">
-                {t('bikes.equipmentLoadFailed', {
-                  defaultValue: "Could not load this activity's equipment.",
+                {t('bikes.activityLoadFailed', {
+                  defaultValue: 'Could not load this activity.',
                 })}
               </Text>
               <Button
@@ -879,7 +883,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                 <>
                   <BikePickerCard exerciseEntryId={session.id} />
                   {/* Only to change or clear a shoe the ride already has. */}
-                  {linkedBikeQuery.data?.shoe_id ? (
+                  {hadShoe || linkedBikeQuery.data?.shoe_id ? (
                     <ShoePickerCard exerciseEntryId={session.id} />
                   ) : null}
                 </>
