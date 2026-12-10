@@ -124,6 +124,20 @@ describe('shouldRederiveDurationFromSets', () => {
         provenance: { exercise_preset_entry_id: 'preset-session-1' },
       })
     ).toBe(false);
+
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 2,
+        initialSets: [{ duration: null, rest_time: 120 }],
+        nextSets: [
+          { duration: null, rest_time: 120 },
+          { duration: null, rest_time: 60 },
+        ],
+        setsChanged: true,
+        durationEdited: false,
+        provenance: { avg_heart_rate: 0, source: 'manual' },
+      })
+    ).toBe(true);
   });
 
   it('re-derives when initial duration matched rest-only sets and a set is added', () => {

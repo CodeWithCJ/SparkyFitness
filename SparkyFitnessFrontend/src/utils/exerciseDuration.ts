@@ -28,7 +28,10 @@ function hasLiveOrTelemetryProvenance(
   if (provenance?.exercise_preset_entry_id) {
     return true;
   }
-  if (provenance?.avg_heart_rate != null) {
+  if (
+    provenance?.avg_heart_rate != null &&
+    Number(provenance.avg_heart_rate) > 0
+  ) {
     return true;
   }
   const normalizedSource = provenance?.source?.trim().toLowerCase();
