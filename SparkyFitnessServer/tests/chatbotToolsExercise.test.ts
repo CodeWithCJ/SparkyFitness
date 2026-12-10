@@ -51,6 +51,7 @@ vi.mock('../models/exercise', () => ({
 vi.mock('../models/exerciseEntry', () => ({
   default: {
     getExerciseDiaryRange: vi.fn(),
+    getExerciseDiaryPage: vi.fn(),
     getDailyExerciseTotalsRange: vi.fn(),
     getRecentExerciseEntries: vi.fn(),
     getExerciseUsage: vi.fn(),
@@ -4416,9 +4417,10 @@ describe('sparky_search_exercises', () => {
 
 describe('sparky_get_exercise_diary', () => {
   it('lets a single date override the range and wraps entries plus sets', async () => {
-    vi.mocked(exerciseEntryDb.getExerciseDiaryRange).mockResolvedValue({
+    vi.mocked(exerciseEntryDb.getExerciseDiaryPage).mockResolvedValue({
       entries: [{ id: 'ee-1' }],
       sets: [{ id: 's-1' }],
+      totalCount: 1,
     });
 
     const result = await tools.sparky_get_exercise_diary.execute!(
@@ -4430,29 +4432,166 @@ describe('sparky_get_exercise_diary', () => {
       JSON.stringify({
         start_date: '2026-06-10',
         end_date: '2026-06-10',
+        total_count: 1,
+        has_more: false,
+        next_offset: null,
         entries: [{ id: 'ee-1' }],
         sets: [{ id: 's-1' }],
       })
     );
-    expect(exerciseEntryDb.getExerciseDiaryRange).toHaveBeenCalledWith(
+    expect(exerciseEntryDb.getExerciseDiaryPage).toHaveBeenCalledWith(
       'user-1',
       '2026-06-10',
-      '2026-06-10'
+      '2026-06-10',
+      { limit: 20, offset: 0, includeDailyEnergy: false }
     );
   });
 
   it('defaults to today (UTC) when no dates are given', async () => {
-    vi.mocked(exerciseEntryDb.getExerciseDiaryRange).mockResolvedValue({
+    vi.mocked(exerciseEntryDb.getExerciseDiaryPage).mockResolvedValue({
       entries: [],
       sets: [],
+      totalCount: 0,
     });
     await tools.sparky_get_exercise_diary.execute!({}, opts);
     const today = todayInZone('UTC');
-    expect(exerciseEntryDb.getExerciseDiaryRange).toHaveBeenCalledWith(
+    expect(exerciseEntryDb.getExerciseDiaryPage).toHaveBeenCalledWith(
       'user-1',
       today,
-      today
+      today,
+      { limit: 20, offset: 0, includeDailyEnergy: false }
     );
+  });
+
+  it('reads limit and offset sent as strings, and clamps a limit over the maximum', async () => {
+    vi.mocked(exerciseEntryDb.getExerciseDiaryPage).mockResolvedValue({
+      entries: [],
+      sets: [],
+      totalCount: 0,
+    });
+    await tools.sparky_get_exercise_diary.execute!(
+      {
+        date: '2026-06-10',
+        limit: '5' as unknown as number,
+        offset: null as unknown as number,
+      },
+      opts
+    );
+    expect(exerciseEntryDb.getExerciseDiaryPage).toHaveBeenCalledWith(
+      'user-1',
+      '2026-06-10',
+      '2026-06-10',
+      { limit: 5, offset: 0, includeDailyEnergy: false }
+    );
+
+    await tools.sparky_get_exercise_diary.execute!(
+      { date: '2026-06-10', limit: 200 },
+      opts
+    );
+    expect(exerciseEntryDb.getExerciseDiaryPage).toHaveBeenLastCalledWith(
+      'user-1',
+      '2026-06-10',
+      '2026-06-10',
+      { limit: 50, offset: 0, includeDailyEnergy: false }
+    );
+
+    // Only whole numbers are read from strings.
+    const hex = await tools.sparky_get_exercise_diary.execute!(
+      { date: '2026-06-10', offset: '0x10' as unknown as number },
+      opts
+    );
+    expect(String(hex)).toContain('offset');
+    expect(exerciseEntryDb.getExerciseDiaryPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('pages a range and says where the next page starts', async () => {
+    vi.mocked(exerciseEntryDb.getExerciseDiaryPage).mockResolvedValue({
+      entries: [{ id: 'ee-21' }, { id: 'ee-22' }],
+      sets: [],
+      totalCount: 45,
+    });
+
+    const result = JSON.parse(
+      (await tools.sparky_get_exercise_diary.execute!(
+        {
+          start_date: '2026-06-01',
+          end_date: '2026-06-14',
+          limit: 2,
+          offset: 20,
+          include_daily_energy: 'true' as unknown as boolean, // as models send it
+        },
+        opts
+      )) as string
+    );
+
+    expect(result).toMatchObject({
+      total_count: 45,
+      has_more: true,
+      next_offset: 22,
+    });
+    expect(exerciseEntryDb.getExerciseDiaryPage).toHaveBeenCalledWith(
+      'user-1',
+      '2026-06-01',
+      '2026-06-14',
+      { limit: 2, offset: 20, includeDailyEnergy: true }
+    );
+  });
+
+  it('drops catalog fields that repeat the entry and rounds long fractions to four digits', async () => {
+    vi.mocked(exerciseEntryDb.getExerciseDiaryPage).mockResolvedValue({
+      entries: [
+        {
+          id: 'ee-1',
+          exercise_name: 'Running',
+          category: 'Cardio',
+          exercise_name_from_catalog: 'Running',
+          exercise_category_from_catalog: 'Cardio',
+          duration_minutes: 25.001942133903505,
+          calories_burned: 209.16179544985798,
+          distance: 2.82,
+          avg_heart_rate: 148,
+          avg_speed_mps: 0.004321987,
+          elevation_gain_meters: 12345.678,
+        },
+        {
+          id: 'ee-2',
+          exercise_name: 'Morning run',
+          category: 'custom',
+          exercise_name_from_catalog: 'Running',
+          exercise_category_from_catalog: 'Cardio',
+        },
+      ],
+      sets: [],
+      totalCount: 2,
+    });
+
+    const result = JSON.parse(
+      (await tools.sparky_get_exercise_diary.execute!(
+        { date: '2026-06-10' },
+        opts
+      )) as string
+    );
+
+    expect(result.entries).toEqual([
+      {
+        id: 'ee-1',
+        exercise_name: 'Running',
+        category: 'Cardio',
+        duration_minutes: 25,
+        calories_burned: 209.2,
+        distance: 2.82,
+        avg_heart_rate: 148,
+        avg_speed_mps: 0.004322,
+        elevation_gain_meters: 12345.7,
+      },
+      {
+        id: 'ee-2',
+        exercise_name: 'Morning run',
+        category: 'custom',
+        exercise_name_from_catalog: 'Running',
+        exercise_category_from_catalog: 'Cardio',
+      },
+    ]);
   });
 });
 

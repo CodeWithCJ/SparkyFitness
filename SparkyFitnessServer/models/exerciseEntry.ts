@@ -2718,6 +2718,60 @@ async function getExerciseDiaryRange(
   }
 }
 
+// One page of a date range's exercise entries, with catalog name/category,
+// the sets of those entries and the range's total entry count. A device's
+// daily "Active Calories" row is left out unless includeDailyEnergy is set.
+// Backs the chatbot sparky_get_exercise_diary tool.
+async function getExerciseDiaryPage(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  {
+    limit,
+    offset,
+    includeDailyEnergy = false,
+  }: { limit: number; offset: number; includeDailyEnergy?: boolean }
+) {
+  const client = await getClient(userId);
+  try {
+    const where = `ee.user_id = $1 AND ee.entry_date BETWEEN $2 AND $3${
+      includeDailyEnergy ? '' : ` AND ${workoutEntryPredicateSql('ee')}`
+    }`;
+    const countResult = await client.query(
+      `SELECT COUNT(*)::int AS total FROM exercise_entries ee WHERE ${where}`,
+      [userId, startDate, endDate]
+    );
+    const entriesResult = await client.query(
+      `SELECT ee.*, e.name AS exercise_name_from_catalog, e.category AS exercise_category_from_catalog
+       FROM exercise_entries ee
+       LEFT JOIN exercises e ON e.id = ee.exercise_id
+       WHERE ${where}
+       ORDER BY ee.entry_date ASC, ee.created_at ASC, ee.id ASC
+       LIMIT $4 OFFSET $5`,
+      [userId, startDate, endDate, limit, offset]
+    );
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const entryIds = entriesResult.rows.map((row: any) => row.id);
+    let sets: Record<string, unknown>[] = [];
+    if (entryIds.length > 0) {
+      const setsResult = await client.query(
+        `SELECT * FROM exercise_entry_sets
+         WHERE exercise_entry_id = ANY($1)
+         ORDER BY exercise_entry_id, set_number ASC`,
+        [entryIds]
+      );
+      sets = setsResult.rows;
+    }
+    return {
+      entries: entriesResult.rows,
+      sets,
+      totalCount: countResult.rows[0].total as number,
+    };
+  } finally {
+    client.release();
+  }
+}
+
 // Most recent exercise entries with catalog name/category. Backs the chatbot
 // sparky_get_recent_exercise_entries tool.
 async function getRecentExerciseEntries(userId: string, limit: number) {
@@ -2867,6 +2921,7 @@ export { getDailyExerciseTotalsRange };
 export { getWorkoutDayCounts };
 export { getDailyExerciseCalorieSplitRange };
 export { getExerciseDiaryRange };
+export { getExerciseDiaryPage };
 export { getRecentExerciseEntries };
 export { getExerciseUsage };
 export { getWaterEstimatedSumForDate };
@@ -2903,6 +2958,7 @@ export default {
   getDailyExerciseTotalsRange,
   getWorkoutDayCounts,
   getExerciseDiaryRange,
+  getExerciseDiaryPage,
   getRecentExerciseEntries,
   getExerciseUsage,
   getWaterEstimatedSumForDate,

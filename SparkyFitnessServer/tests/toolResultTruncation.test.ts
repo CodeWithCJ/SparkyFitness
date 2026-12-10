@@ -242,6 +242,51 @@ describe('truncateJsonRecords exercise diary', () => {
     );
   });
 
+  it('says where the next page starts when a paged diary is cut', () => {
+    const data = {
+      ...makeDiary(20, 4),
+      total_count: 45,
+      has_more: true,
+      next_offset: 30,
+    };
+    const out = formatJsonResult(data);
+
+    expect(out.length).toBeLessThanOrEqual(getCharacterLimit('full'));
+    const parsed = JSON.parse(jsonPortion(out));
+    const kept = parsed.entries.length;
+    expect(kept).toBeGreaterThan(0);
+    expect(kept).toBeLessThan(20);
+    // The page started at offset 10 (next_offset 30 minus 20 fetched).
+    expect(parsed.next_offset).toBe(10 + kept);
+    expect(parsed.has_more).toBe(true);
+    expect(out).toContain(`Call again with offset=${10 + kept} for the rest.`);
+    expect(out).not.toContain('start_date / end_date');
+  });
+
+  it('gives a paged diary cut to one entry and some of its sets the next page', () => {
+    const data = {
+      ...makeDiary(3, 1),
+      total_count: 9,
+      has_more: true,
+      next_offset: 6,
+    };
+    // The first entry alone has more sets than fit.
+    data.sets = [
+      ...Array.from({ length: 200 }, (_, s) => makeSet(0, s + 1)),
+      ...data.sets.slice(1),
+    ];
+    const out = formatJsonResult(data);
+
+    expect(out.length).toBeLessThanOrEqual(getCharacterLimit('full'));
+    const parsed = JSON.parse(jsonPortion(out));
+    expect(parsed.entries).toEqual([data.entries[0]]);
+    expect(parsed.sets.length).toBeLessThan(200);
+    // The page started at offset 3; the next one starts after entry 1.
+    expect(parsed.next_offset).toBe(4);
+    expect(parsed.has_more).toBe(true);
+    expect(out).toContain('Call again with offset=4 for the rest.');
+  });
+
   it('returns an exercise diary under the limit byte-identical to JSON.stringify', () => {
     const data = makeDiary(2, 3);
     expect(formatJsonResult(data)).toBe(JSON.stringify(data));
