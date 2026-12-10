@@ -4,6 +4,7 @@ import {
   exerciseHistoryResetQueryKey,
   exerciseStatsQueryKeyRoot,
   suggestedExercisesQueryKey,
+  bikesQueryKey,
   dailySummaryQueryKey,
   workoutSessionQueryKeyRoot,
   workoutLocationsQueryKey,
@@ -41,6 +42,8 @@ export function invalidateExerciseCache(
   void queryClient.invalidateQueries({
     queryKey: [...workoutSessionQueryKeyRoot],
   });
+  // Bike totals and component wear are derived from the linked entries.
+  void queryClient.invalidateQueries({ queryKey: [...bikesQueryKey] });
   void queryClient.invalidateQueries({
     queryKey: ['activeWorkoutPlan'],
   });

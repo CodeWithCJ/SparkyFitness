@@ -18,8 +18,8 @@ CREATE TABLE IF NOT EXISTS public.bikes (
     retired_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    created_by_user_id UUID REFERENCES public."user"(id),
-    updated_by_user_id UUID REFERENCES public."user"(id),
+    created_by_user_id UUID REFERENCES public."user"(id) ON DELETE SET NULL,
+    updated_by_user_id UUID REFERENCES public."user"(id) ON DELETE SET NULL,
     CONSTRAINT bikes_status_check CHECK (status IN ('active', 'retired')),
     CONSTRAINT bikes_starting_check CHECK (
         starting_distance_km >= 0 AND starting_moving_time_seconds >= 0
@@ -51,8 +51,8 @@ CREATE TABLE IF NOT EXISTS public.bike_components (
     notes TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    created_by_user_id UUID REFERENCES public."user"(id),
-    updated_by_user_id UUID REFERENCES public."user"(id),
+    created_by_user_id UUID REFERENCES public."user"(id) ON DELETE SET NULL,
+    updated_by_user_id UUID REFERENCES public."user"(id) ON DELETE SET NULL,
     CONSTRAINT bike_components_type_check CHECK (
         component_type IN (
             'chain', 'cassette', 'tires', 'brake_pads', 'cables', 'bar_tape',

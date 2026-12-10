@@ -192,7 +192,11 @@ describe('bike transactions', () => {
     expect(query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
 
     query.mockReset();
-    query.mockResolvedValueOnce({ rows: [componentRow] });
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // lock
+      .mockResolvedValueOnce({ rows: [componentRow] })
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
     expect(
       (await retireBikeComponent('user-1', 'bike-1', 'comp-1', '2026-01-01'))
         .kind

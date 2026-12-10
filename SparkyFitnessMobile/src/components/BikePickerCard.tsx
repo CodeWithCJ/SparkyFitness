@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
 
 import BottomSheetPicker from './BottomSheetPicker';
+import Button from './ui/Button';
 import { cardioSessionDetailQueryKey } from '../hooks/queryKeys';
 import { useAssignBike, useBikes } from '../hooks/useBikes';
 import { addLog } from '../services/LogService';
@@ -45,9 +46,29 @@ const BikePickerCard: React.FC<BikePickerCardProps> = ({ exerciseEntryId }) => {
       })),
   ];
 
-  if (entryQuery.isLoading || (bikes.length === 0 && !currentBikeId)) {
-    return null;
+  if (entryQuery.isLoading) return null;
+
+  // A failed read is not "no bike": show the error and block assignment
+  // until the entry loads.
+  if (entryQuery.isError || !entryQuery.data) {
+    return (
+      <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
+        <Text className="text-text-primary text-base font-bold mb-2">
+          {t('bikes.bike', { defaultValue: 'Bike' })}
+        </Text>
+        <Text className="text-sm text-text-secondary mb-3">
+          {t('bikes.entryLoadFailed', {
+            defaultValue: "Could not load this ride's bike.",
+          })}
+        </Text>
+        <Button variant="ghost" onPress={() => entryQuery.refetch()}>
+          {t('common.retry', { defaultValue: 'Retry' })}
+        </Button>
+      </View>
+    );
   }
+
+  if (bikes.length === 0 && !currentBikeId) return null;
 
   return (
     <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">

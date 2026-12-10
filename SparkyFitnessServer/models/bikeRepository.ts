@@ -460,24 +460,43 @@ export async function createBikeComponent(
   }
 }
 
+export type UpdateComponentResult =
+  | { kind: 'not_found' }
+  | { kind: 'after_retirement' }
+  | { kind: 'updated'; component: BikeComponentResponse };
+
 export async function updateBikeComponent(
   userId: string,
   bikeId: string,
   componentId: string,
   data: UpdateBikeComponentBody,
   authenticatedUserId?: string
-): Promise<BikeComponentResponse | null> {
+): Promise<UpdateComponentResult> {
   const client = await getClient(userId, authenticatedUserId);
   try {
+    await client.query('BEGIN');
+    // Same lock as retire/replace, so the read below cannot go stale before
+    // the write and omitted fields are never restored from an old snapshot.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `bike_component:${componentId}`,
+    ]);
     const current = await fetchComponentWithClient(
       client,
       userId,
       bikeId,
       componentId
     );
-    if (!current) return null;
+    if (!current) {
+      await client.query('ROLLBACK');
+      return { kind: 'not_found' };
+    }
     const pick = <T>(value: T | undefined, fallback: T): T =>
       value === undefined ? fallback : value;
+    const installedOn = pick(data.installed_on, current.installed_on);
+    if (current.retired_on && installedOn > current.retired_on) {
+      await client.query('ROLLBACK');
+      return { kind: 'after_retirement' };
+    }
     let km = pick(data.expected_life_km, current.expected_life_km);
     let hours = pick(data.expected_life_hours, current.expected_life_hours);
     // Clearing the last limit falls back to the type default rather than
@@ -496,14 +515,24 @@ export async function updateBikeComponent(
         bikeId,
         userId,
         pick(data.name, current.name),
-        pick(data.installed_on, current.installed_on),
+        installedOn,
         km,
         hours,
         pick(data.notes, current.notes),
         authenticatedUserId ?? userId,
       ]
     );
-    return await fetchComponentWithClient(client, userId, bikeId, componentId);
+    const component = await fetchComponentWithClient(
+      client,
+      userId,
+      bikeId,
+      componentId
+    );
+    await client.query('COMMIT');
+    return { kind: 'updated', component: component as BikeComponentResponse };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }
@@ -528,15 +557,30 @@ export async function retireBikeComponent(
 ): Promise<RetireComponentResult> {
   const client = await getClient(userId, authenticatedUserId);
   try {
+    await client.query('BEGIN');
+    // Serialize with replacement and edits of the same part, and recheck the
+    // status under the lock.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `bike_component:${componentId}`,
+    ]);
     const current = await fetchComponentWithClient(
       client,
       userId,
       bikeId,
       componentId
     );
-    if (!current) return { kind: 'not_found' };
-    if (current.status === 'retired') return { kind: 'already_retired' };
-    if (retiredOn < current.installed_on) return { kind: 'before_install' };
+    if (!current) {
+      await client.query('ROLLBACK');
+      return { kind: 'not_found' };
+    }
+    if (current.status === 'retired') {
+      await client.query('ROLLBACK');
+      return { kind: 'already_retired' };
+    }
+    if (retiredOn < current.installed_on) {
+      await client.query('ROLLBACK');
+      return { kind: 'before_install' };
+    }
     await client.query(
       `UPDATE bike_components SET
         status = 'retired', retired_on = $4,
@@ -550,7 +594,11 @@ export async function retireBikeComponent(
       bikeId,
       componentId
     );
+    await client.query('COMMIT');
     return { kind: 'retired', component: component as BikeComponentResponse };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }

@@ -51,7 +51,7 @@ export function useBike(bikeId: string | undefined) {
     enabled: bikeId !== undefined,
   });
 
-  useRefetchOnFocus(query.refetch);
+  useRefetchOnFocus(query.refetch, bikeId !== undefined);
 
   return {
     bike: query.data ?? null,

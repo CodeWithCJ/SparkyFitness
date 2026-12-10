@@ -332,7 +332,7 @@ const BikeComponentFormScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const usesNativeHeader = useNativeIOSHeadersActive();
-  const { preferences } = usePreferences();
+  const { preferences, isLoading: preferencesLoading } = usePreferences();
   const distanceUnit =
     (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
   const { bikeId, componentId } = route.params;
@@ -349,7 +349,11 @@ const BikeComponentFormScreen: React.FC<Props> = ({ navigation, route }) => {
   });
 
   // Wait for the bike so an edit starts from the saved values.
-  const ready = !componentId || (bike !== null && component !== null);
+  // Wait for the distance unit too, so a draft is never seeded in km and
+  // then shown in miles.
+  const ready =
+    !preferencesLoading &&
+    (!componentId || (bike !== null && component !== null));
 
   return (
     <View
@@ -365,7 +369,7 @@ const BikeComponentFormScreen: React.FC<Props> = ({ navigation, route }) => {
           distanceUnit={distanceUnit}
           onDone={() => navigation.goBack()}
         />
-      ) : isLoading ? (
+      ) : isLoading || preferencesLoading ? (
         <StatusView loading />
       ) : (
         <StatusView

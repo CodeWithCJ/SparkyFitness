@@ -66,11 +66,13 @@ export function computeComponentWear(input: ComponentWearInput): {
   if (input.expectedLifeHours != null && input.expectedLifeHours > 0) {
     ratios.push(input.hours / input.expectedLifeHours);
   }
-  const wearPercent = Math.round(Math.max(0, ...ratios) * 100 * 10) / 10;
+  // Classify on the unrounded value so rounding cannot change the state.
+  const rawPercent = Math.max(0, ...ratios) * 100;
+  const wearPercent = Math.round(rawPercent * 10) / 10;
   const state: ComponentWearState =
-    wearPercent >= COMPONENT_DUE_NOW_PERCENT
+    rawPercent >= COMPONENT_DUE_NOW_PERCENT
       ? "due_now"
-      : wearPercent >= COMPONENT_DUE_SOON_PERCENT
+      : rawPercent >= COMPONENT_DUE_SOON_PERCENT
         ? "due_soon"
         : "ok";
   return { wearPercent, state };
@@ -174,8 +176,8 @@ export const bikeDetailResponseSchema = bikeResponseSchema.extend({
 export type BikeDetailResponse = z.infer<typeof bikeDetailResponseSchema>;
 
 const componentLifeFields = {
-  expected_life_km: z.number().positive().max(MAX_BIKE_DISTANCE_KM),
-  expected_life_hours: z.number().positive().max(MAX_COMPONENT_HOURS),
+  expected_life_km: z.number().min(0.01).max(MAX_BIKE_DISTANCE_KM),
+  expected_life_hours: z.number().min(0.01).max(MAX_COMPONENT_HOURS),
 };
 
 export const createBikeComponentBodySchema = z.object({

@@ -6572,6 +6572,8 @@
     "rideCount_one": "{{count}} ride",
     "rideCount_other": "{{count}} rides",
     "lastUsed": "last used {{date}}",
+    "movingTime": "{{hours}} h {{minutes}} min",
+    "entryLoadFailed": "Could not load this ride's bike.",
     "componentsDueNow_one": "{{count}} part due now",
     "componentsDueNow_other": "{{count}} parts due now",
     "componentsDueSoon_one": "{{count}} part due soon",

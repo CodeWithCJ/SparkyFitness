@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { Bike, Pencil, Plus, Star, Trash2 } from 'lucide-react';
 import type { BikeResponse, CreateBikeBody } from '@workspace/shared';
 import { Badge } from '@/components/ui/badge';
@@ -17,10 +18,12 @@ import {
 } from '@/hooks/Bikes/useBikes';
 import { BikeFormDialog } from './BikeFormDialog';
 
-const formatMovingTime = (seconds: number): string => {
+const formatMovingTime = (seconds: number, t: TFunction): string => {
   const totalMinutes = Math.max(0, Math.round(seconds / 60));
-  const minutes = String(totalMinutes % 60).padStart(2, '0');
-  return `${Math.floor(totalMinutes / 60)} h ${minutes} min`;
+  return t('bikes.movingTime', '{{hours}} h {{minutes}} min', {
+    hours: Math.floor(totalMinutes / 60),
+    minutes: String(totalMinutes % 60).padStart(2, '0'),
+  });
 };
 
 const BikeCard: React.FC<{
@@ -74,7 +77,7 @@ const BikeCard: React.FC<{
             {unitLabel}
           </span>
           <span className="text-muted-foreground">
-            {formatMovingTime(bike.total_moving_time_seconds)}
+            {formatMovingTime(bike.total_moving_time_seconds, t)}
           </span>
         </div>
         {bike.status === 'active' && (dueNow > 0 || dueSoon > 0) && (

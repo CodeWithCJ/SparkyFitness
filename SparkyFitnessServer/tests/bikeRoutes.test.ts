@@ -37,24 +37,46 @@ vi.mock('../middleware/authMiddleware.js', () => ({
   },
 }));
 
+// Delegation grants, keyed by "target user". The permission mock mirrors the
+// real middleware: a request acting on another user's data needs a grant, and
+// writes need the diary (not reports-only) permission.
+const delegation = vi.hoisted(
+  () => new Map<string, { diary: boolean; reports: boolean }>()
+);
+
 vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
   default: vi.fn(
     () =>
       (
-        _req: express.Request,
-        _res: express.Response,
+        req: express.Request,
+        res: express.Response,
         next: express.NextFunction
-      ) =>
-        next()
+      ) => {
+        if (req.userId === req.authenticatedUserId) return next();
+        const grant = delegation.get(String(req.userId));
+        const isWrite = req.method !== 'GET';
+        if (
+          !grant ||
+          (isWrite ? !grant.diary : !grant.diary && !grant.reports)
+        ) {
+          return res.status(403).json({ error: 'Forbidden' });
+        }
+        next();
+      }
   ),
 }));
 
+// A request may act on another user's data via the x-target-user header.
 vi.mock('../middleware/onBehalfOfMiddleware.js', () => ({
   default: (
-    _req: express.Request,
+    req: express.Request,
     _res: express.Response,
     next: express.NextFunction
-  ) => next(),
+  ) => {
+    const target = req.header('x-target-user');
+    if (target) req.userId = target;
+    next();
+  },
 }));
 
 const app = express();
@@ -69,6 +91,50 @@ const ENTRY_ID = uuidv4();
 describe('Bike Routes (v2)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe('delegation', () => {
+    beforeEach(() => delegation.clear());
+
+    it('lets a diary delegate write to the owner and records the actor', async () => {
+      delegation.set('owner-id', { diary: true, reports: false });
+      vi.mocked(bikeRepo.createBike).mockResolvedValue({
+        id: BIKE_ID,
+      } as Awaited<ReturnType<typeof bikeRepo.createBike>>);
+      const res = await request(app)
+        .post('/api/v2/bikes')
+        .set('x-target-user', 'owner-id')
+        .send({ name: 'Road bike' });
+      expect(res.statusCode).toBe(201);
+      expect(bikeRepo.createBike).toHaveBeenCalledWith(
+        'owner-id',
+        expect.objectContaining({ name: 'Road bike' }),
+        'test-user-id'
+      );
+    });
+
+    it('lets a reports-only delegate read but not write', async () => {
+      delegation.set('owner-id', { diary: false, reports: true });
+      vi.mocked(bikeRepo.getBikes).mockResolvedValue([]);
+      const read = await request(app)
+        .get('/api/v2/bikes')
+        .set('x-target-user', 'owner-id');
+      expect(read.statusCode).toBe(200);
+      const write = await request(app)
+        .post('/api/v2/bikes')
+        .set('x-target-user', 'owner-id')
+        .send({ name: 'Road bike' });
+      expect(write.statusCode).toBe(403);
+      expect(bikeRepo.createBike).not.toHaveBeenCalled();
+    });
+
+    it('blocks a user with no grant from another user bikes', async () => {
+      const res = await request(app)
+        .get('/api/v2/bikes')
+        .set('x-target-user', 'stranger-id');
+      expect(res.statusCode).toBe(403);
+      expect(bikeRepo.getBikes).not.toHaveBeenCalled();
+    });
   });
 
   it('lists bikes and passes the status filter', async () => {
@@ -233,12 +299,20 @@ describe('Bike Routes (v2)', () => {
 
     it('updates and deletes a component', async () => {
       vi.mocked(bikeRepo.updateBikeComponent).mockResolvedValue({
-        id: COMPONENT_ID,
+        kind: 'updated',
+        component: { id: COMPONENT_ID },
       } as Awaited<ReturnType<typeof bikeRepo.updateBikeComponent>>);
       const upd = await request(app)
         .put(`/api/v2/bikes/${BIKE_ID}/components/${COMPONENT_ID}`)
         .send({ expected_life_km: 3500 });
       expect(upd.statusCode).toBe(200);
+      vi.mocked(bikeRepo.updateBikeComponent).mockResolvedValue({
+        kind: 'after_retirement',
+      });
+      const late = await request(app)
+        .put(`/api/v2/bikes/${BIKE_ID}/components/${COMPONENT_ID}`)
+        .send({ installed_on: '2026-06-02' });
+      expect(late.statusCode).toBe(400);
       vi.mocked(bikeRepo.deleteBikeComponent).mockResolvedValue(false);
       const del = await request(app).delete(
         `/api/v2/bikes/${BIKE_ID}/components/${COMPONENT_ID}`

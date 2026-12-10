@@ -4,7 +4,9 @@ import { View, Text, TouchableOpacity } from 'react-native';
 import FadeView from '../components/FadeView';
 import EditableSetList from '../components/EditableSetList';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { cardioSessionDetailQueryKey } from '../hooks/queryKeys';
+import { fetchExerciseEntry } from '../services/api/exerciseStatsApi';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import Icon from '../components/Icon';
@@ -97,7 +99,14 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const { name, duration, calories } = getWorkoutSummary(session, t);
 
   // A ride is picked a bike instead of a pair of shoes.
+  // An entry that already has a bike keeps the bike picker after a rename. The
+  // query shares its key and fetcher with `BikePickerCard`, so it is one request.
+  const linkedBikeQuery = useQuery({
+    queryKey: cardioSessionDetailQueryKey('entry', session.id),
+    queryFn: () => fetchExerciseEntry(session.id),
+  });
   const isRide =
+    !!linkedBikeQuery.data?.bike_id ||
     classifyActivitySport({
       exerciseName: name,
       category: session.exercise_snapshot?.category,

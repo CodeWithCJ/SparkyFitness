@@ -278,7 +278,10 @@ const EditExerciseEntryDialog = ({
   );
   const isCardio = modality === 'duration_distance';
   // A ride is given a bike instead of a pair of shoes.
+  // An entry already linked to a bike keeps the bike control, even if its
+  // name or notes no longer read as cycling.
   const isRide =
+    !!entry.bike_id ||
     classifyActivitySport({
       exerciseName: entry.exercise_snapshot?.name,
       category: entry.exercise_snapshot?.category,
@@ -580,8 +583,9 @@ const EditExerciseEntryDialog = ({
     }
   }, [open, entry, activityData, activityDataFetched]);
 
-  const { mutateAsync: updateExerciseEntry, isPending: loading } =
-    useUpdateExerciseEntryMutation();
+  const { mutateAsync: updateExerciseEntry } = useUpdateExerciseEntryMutation();
+  // Covers the entry update and the shoe/bike assignment that follows it.
+  const [loading, setLoading] = useState(false);
   const { mutateAsync: assignShoe } = useAssignShoeMutation();
   const { mutateAsync: assignBike } = useAssignBikeMutation();
   const queryClient = useQueryClient();
@@ -700,6 +704,8 @@ const EditExerciseEntryDialog = ({
   };
 
   const handleSave = async () => {
+    if (loading) return;
+    setLoading(true);
     info(loggingLevel, 'EditExerciseEntryDialog: saving entry:', entry.id);
     try {
       // An entry whose library exercise has been deleted keeps its snapshot but
@@ -865,6 +871,8 @@ const EditExerciseEntryDialog = ({
       onSave();
     } catch (err) {
       error(loggingLevel, 'EditExerciseEntryDialog: error saving:', err);
+    } finally {
+      setLoading(false);
     }
   };
 

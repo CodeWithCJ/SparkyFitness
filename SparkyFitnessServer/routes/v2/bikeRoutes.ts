@@ -446,8 +446,15 @@ router.put(
       parsed.data,
       actorOf(req)
     );
-    if (!updated) return res.status(404).json({ error: 'Component not found' });
-    res.json(updated);
+    if (updated.kind === 'not_found') {
+      return res.status(404).json({ error: 'Component not found' });
+    }
+    if (updated.kind === 'after_retirement') {
+      return res
+        .status(400)
+        .json({ error: 'installed_on is after the retirement date' });
+    }
+    res.json(updated.component);
   })
 );
 

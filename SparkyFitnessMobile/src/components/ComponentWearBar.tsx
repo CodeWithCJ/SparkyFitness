@@ -52,10 +52,14 @@ const ComponentWearBar: React.FC<ComponentWearBarProps> = ({
           className={`h-2 rounded-full ${BAR_COLOR[state]}`}
           style={{ width: `${Math.min(100, Math.max(0, wearPercent))}%` }}
           accessibilityRole="progressbar"
+          accessibilityLabel={t('bikes.wearPercent', {
+            defaultValue: '{{percent}}% worn',
+            percent: Math.round(wearPercent),
+          })}
           accessibilityValue={{
             min: 0,
             max: 100,
-            now: Math.round(wearPercent),
+            now: Math.min(100, Math.max(0, Math.round(wearPercent))),
           }}
         />
       </View>
