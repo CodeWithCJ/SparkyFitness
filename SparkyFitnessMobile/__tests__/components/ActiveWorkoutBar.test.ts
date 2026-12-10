@@ -154,6 +154,7 @@ function makeBarSession(id: string): PresetSessionResponse {
     description: null,
     notes: null,
     source: 'sparky',
+    status: 'in_progress',
     total_duration_minutes: 30,
     activity_details: [],
     exercises: [],

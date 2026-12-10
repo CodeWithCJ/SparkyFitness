@@ -5228,5 +5228,152 @@ describe('useActiveWorkoutAutosave', () => {
         getActiveConfigIdSpy.mockRestore();
       }
     });
+
+    it('atomically persists verified server set IDs alongside the committed revision when a no-base-revision PUT hits post-PUT config unavailability', async () => {
+      const configA: storageService.ServerConfig = {
+        id: 'cfg-temp-set-a',
+        url: 'https://temp-set-a.example.com',
+        apiKey: 'key-a',
+      };
+      let failConfigLookup = false;
+      const getActiveConfigSpy = jest
+        .spyOn(storageService, 'getActiveServerConfig')
+        .mockImplementation(async () => {
+          if (failConfigLookup) {
+            throw new Error('transient secure storage failure');
+          }
+          return configA;
+        });
+      const getActiveConfigIdSpy = jest
+        .spyOn(storageService, 'getActiveServerConfigId')
+        .mockImplementation(async () => {
+          if (failConfigLookup) {
+            throw new Error('transient secure storage failure');
+          }
+          return configA.id;
+        });
+
+      try {
+        // Offline-started workout (pendingCreate, no base revision) with a
+        // temporary set (-1). Clear runs createWorkout (response not adopted),
+        // then sends the first PUT with no base revision/receipt. That PUT
+        // commits rev 2 assigning server set ID 301 while config lookup fails.
+        const offlineSession: PresetSessionResponse = {
+          ...makeSession(),
+          id: 'offline-temp-set-unavail',
+          revision: undefined,
+          exercises: [
+            {
+              ...makeSession().exercises[0]!,
+              sets: [],
+            },
+          ],
+        };
+        act(() => {
+          getStore().startWorkout(offlineSession, {
+            pendingCreate: {
+              entryDate: '2026-03-20',
+              workoutPresetId: null,
+              workoutPlanAssignmentId: null,
+            },
+          });
+          getStore().addSetToExercise('ex-uuid-1');
+        });
+        const tempSetId = getStore().session!.exercises[0]!.sets[0]!.id;
+        expect(tempSetId).toBeLessThan(0);
+
+        mockCreateWorkout.mockClear();
+        mockUpdateWorkout.mockClear();
+        mockCreateWorkout.mockResolvedValueOnce({
+          ...offlineSession,
+          revision: 1,
+        });
+        mockUpdateWorkout.mockImplementationOnce(async () => {
+          // Simulate a post-PUT local edit arriving before post-PUT config
+          // lookup fails transiently, while the server committed rev 2 + set 301.
+          act(() => {
+            getStore().updateSetField(String(tempSetId), { weight: 95 });
+          });
+          failConfigLookup = true;
+          return {
+            ...offlineSession,
+            revision: 2,
+            exercises: [
+              {
+                ...offlineSession.exercises[0]!,
+                sets: [
+                  {
+                    ...getStore().session!.exercises[0]!.sets[0]!,
+                    id: 301,
+                    weight: 60,
+                  },
+                ],
+              },
+            ],
+          };
+        });
+
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          false
+        );
+        expect(mockCreateWorkout).toHaveBeenCalledTimes(1);
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        // Set ID 301 is persisted atomically with rev-2 guard while the post-PUT
+        // edit (weight 95) remains dirty.
+        expect(getStore().offlineBaseRevision).toBe(2);
+        expect(getStore().hasUnsavedChanges).toBe(true);
+        expect(getStore().session!.exercises[0]!.sets[0]!.id).toBe(301);
+        expect(getStore().session!.exercises[0]!.sets[0]!.weight).toBe(95);
+
+        const persistedRaw = await AsyncStorage.getItem(
+          '@SparkyFitness/active-workout'
+        );
+        expect(persistedRaw).toBeTruthy();
+
+        // Simulate cold restart: drop in-memory commit state via a separate run,
+        // reset store, and rehydrate from persisted AsyncStorage.
+        failConfigLookup = false;
+        act(() => {
+          getStore().startWorkout({ ...makeSession(), id: 'restart-clear' });
+        });
+        await saveActiveWorkoutSession(queryClient);
+        __resetActiveWorkoutStoreForTests();
+        await AsyncStorage.setItem(
+          '@SparkyFitness/active-workout',
+          persistedRaw!
+        );
+        await act(async () => {
+          await useActiveWorkoutStore.persist.rehydrate();
+        });
+        expect(getStore().sessionId).toBe('offline-temp-set-unavail');
+        expect(getStore().offlineBaseRevision).toBe(2);
+        expect(getStore().session!.exercises[0]!.sets[0]!.id).toBe(301);
+        expect(getStore().session!.exercises[0]!.sets[0]!.weight).toBe(95);
+
+        // Next Clear retry sends a rev-2 guarded PUT carrying server set ID 301
+        // (not omitting the set ID) so the server updates row 301 in place.
+        mockUpdateWorkout.mockClear();
+        mockUpdateWorkout.mockResolvedValueOnce({
+          ...getStore().session!,
+          revision: 3,
+        });
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          true
+        );
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(mockUpdateWorkout.mock.calls[0]![1].revision).toBe(2);
+        expect(
+          mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]!.id
+        ).toBe(301);
+        expect(
+          mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]!.weight
+        ).toBe(95);
+        expect(getStore().hasUnsavedChanges).toBe(false);
+      } finally {
+        failConfigLookup = false;
+        getActiveConfigSpy.mockRestore();
+        getActiveConfigIdSpy.mockRestore();
+      }
+    });
   });
 });

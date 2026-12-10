@@ -1826,19 +1826,12 @@ async function saveNow(
               // server-bound commit evidence so retry verifies the original
               // config and reconciles without replaying an unguarded PUT over
               // concurrent remote edits. Also pin revision guard + persisted
-              // receipt evidence so a cold restart stays guarded too.
-              pendingConfirmedUnguardedCommit = {
-                sessionId,
-                runKey,
-                pinnedServer: requiredPinnedServer,
-                result,
-                sentRevision,
-                sentEntryIds,
-                sentSetIds,
-                sentEntrySwapGenerations,
-              };
+              // receipt evidence (or atomically persist verified server set IDs
+              // alongside the new revision guard when there was no base
+              // revision / receipt) so a cold restart never drops server set IDs.
               const committedRev = maxPositiveRevision(result.revision);
               const guardPinRev = validSessionRev ?? committedRev;
+              let pendingCommitSentSetIds = sentSetIds;
               if (
                 validSessionRev != null &&
                 inFlightMutationId != null &&
@@ -1897,14 +1890,66 @@ async function saveNow(
                     ? { pendingAutosaveAttempts: persistedNext }
                     : {}),
                 });
-              } else if (
-                guardPinRev != null &&
-                postUnguardedState.offlineBaseRevision == null
-              ) {
-                useActiveWorkoutStore.setState({
-                  offlineBaseRevision: guardPinRev,
-                });
+              } else if (guardPinRev != null) {
+                const returnedSetIdMap = buildVerifiedServerSetIdMapFromSent(
+                  result,
+                  sentEntryIds,
+                  sentSetIds
+                );
+                const swappedEntryIds =
+                  returnedSetIdMap.size > 0
+                    ? collectSwappedEntryIds(
+                        postUnguardedState.session,
+                        result,
+                        postUnguardedState.exerciseSwapGenerations,
+                        sentEntrySwapGenerations
+                      )
+                    : undefined;
+                if (returnedSetIdMap.size > 0) {
+                  pendingCommitSentSetIds = sentSetIds.map((ids, exIndex) => {
+                    const entryId = sentEntryIds[exIndex]!;
+                    if (swappedEntryIds?.has(entryId)) return ids;
+                    return ids.map((id) => {
+                      const mapped = returnedSetIdMap.get(`${entryId}:${id}`);
+                      return mapped != null ? String(mapped) : id;
+                    });
+                  });
+                }
+                if (
+                  typeof postUnguardedState.adoptVerifiedServerSetIds ===
+                  'function'
+                ) {
+                  postUnguardedState.adoptVerifiedServerSetIds(
+                    sessionId,
+                    runKey,
+                    returnedSetIdMap,
+                    {
+                      ...(postUnguardedState.offlineBaseRevision == null
+                        ? { nextOfflineBaseRevision: guardPinRev }
+                        : {}),
+                      nextAcknowledgedServerRevision: guardPinRev,
+                      ...(swappedEntryIds && swappedEntryIds.size > 0
+                        ? { swappedEntryIds }
+                        : {}),
+                    }
+                  );
+                } else if (postUnguardedState.offlineBaseRevision == null) {
+                  useActiveWorkoutStore.setState({
+                    offlineBaseRevision: guardPinRev,
+                    acknowledgedServerRevision: guardPinRev,
+                  });
+                }
               }
+              pendingConfirmedUnguardedCommit = {
+                sessionId,
+                runKey,
+                pinnedServer: requiredPinnedServer,
+                result,
+                sentRevision,
+                sentEntryIds,
+                sentSetIds: pendingCommitSentSetIds,
+                sentEntrySwapGenerations,
+              };
               if (typeof persistActiveWorkoutStoreNow === 'function') {
                 await persistActiveWorkoutStoreNow({ retryIfDirty: false });
               }

@@ -3692,12 +3692,30 @@ export function useWatchWorkoutBridge(
                 liveAfterHydration.session?.revision != null
                   ? Number(liveAfterHydration.session.revision)
                   : undefined;
+              const persistedConfirmedStamp =
+                stopOp.preHydration === true &&
+                hasMatchingConfirmedWatchStampHandoff(liveAfterHydration)
+                  ? liveAfterHydration.confirmedWatchStampHandoff
+                  : null;
+              const matchesPersistedConfirmedStamp =
+                persistedConfirmedStamp != null &&
+                (persistedConfirmedStamp.ownerId == null
+                  ? ownerId == null
+                  : persistedConfirmedStamp.ownerId === ownerId) &&
+                (persistedConfirmedStamp.stopOpId == null ||
+                  persistedConfirmedStamp.stopOpId === stopOp.opId) &&
+                (stopRev == null ||
+                  persistedConfirmedStamp.fromRevision == null ||
+                  stopRev === persistedConfirmedStamp.fromRevision ||
+                  (persistedConfirmedStamp.stampedRevision != null &&
+                    stopRev === persistedConfirmedStamp.stampedRevision));
               const resumedAfterStop =
-                !stopOp.preHydration ||
-                (stopRev != null && liveRev != null && liveRev > stopRev) ||
-                (liveAfterHydration.startedAt != null &&
-                  Number.isFinite(stopFinishedAtMs) &&
-                  liveAfterHydration.startedAt > stopFinishedAtMs + 2_000);
+                !matchesPersistedConfirmedStamp &&
+                (!stopOp.preHydration ||
+                  (stopRev != null && liveRev != null && liveRev > stopRev) ||
+                  (liveAfterHydration.startedAt != null &&
+                    Number.isFinite(stopFinishedAtMs) &&
+                    liveAfterHydration.startedAt > stopFinishedAtMs + 2_000));
               if (resumedAfterStop) {
                 if (
                   stopOp.payload.conflictRetryConfirmed === true &&
