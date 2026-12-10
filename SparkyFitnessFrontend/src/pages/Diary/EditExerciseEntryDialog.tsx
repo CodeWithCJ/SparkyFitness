@@ -763,6 +763,11 @@ const EditExerciseEntryDialog = ({
         nextSets: sets,
         setsChanged,
         durationEdited,
+        provenance: {
+          exercise_preset_entry_id: entry.exercise_preset_entry_id,
+          source: entry.source,
+          avg_heart_rate: entry.avg_heart_rate,
+        },
       });
 
       const totalDuration = usesDerivedDuration

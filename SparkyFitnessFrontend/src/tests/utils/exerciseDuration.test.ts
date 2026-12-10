@@ -89,6 +89,43 @@ describe('shouldRederiveDurationFromSets', () => {
     ).toBe(false);
   });
 
+  it('preserves recorded duration for live/preset or telemetry entries even when rest total equals duration', () => {
+    const fourRestSets = [
+      { duration: null, rest_time: 90, completed_at: '2026-12-10T14:00:00Z' },
+      { duration: null, rest_time: 90, completed_at: '2026-12-10T14:02:00Z' },
+      { duration: null, rest_time: 90, completed_at: '2026-12-10T14:04:00Z' },
+      { duration: null, rest_time: 90, completed_at: '2026-12-10T14:06:00Z' },
+    ];
+    const fiveRestSets = [
+      ...fourRestSets,
+      { duration: null, rest_time: 90, completed_at: null },
+    ];
+
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 6,
+        initialSets: fourRestSets,
+        nextSets: fiveRestSets,
+        setsChanged: true,
+        durationEdited: false,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 6,
+        initialSets: fourRestSets.map(({ duration, rest_time }) => ({
+          duration,
+          rest_time,
+        })),
+        nextSets: fiveRestSets,
+        setsChanged: true,
+        durationEdited: false,
+        provenance: { exercise_preset_entry_id: 'preset-session-1' },
+      })
+    ).toBe(false);
+  });
+
   it('re-derives when initial duration matched rest-only sets and a set is added', () => {
     expect(
       shouldRederiveDurationFromSets({

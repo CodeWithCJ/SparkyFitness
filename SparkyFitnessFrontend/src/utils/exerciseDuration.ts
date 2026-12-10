@@ -3,11 +3,44 @@ import { setsDurationMinutes, type TimedSetLike } from '@workspace/shared';
 const DERIVED_DURATION_TOLERANCE_MIN = 0.05;
 const DURATION_CHANGE_EPSILON_MIN = 1e-9;
 
+export interface DurationSetLike extends TimedSetLike {
+  completed_at?: string | null;
+}
+
+export interface EntryDurationProvenance {
+  exercise_preset_entry_id?: string | null;
+  source?: string | null;
+  avg_heart_rate?: number | null;
+}
+
 function hasTimedSet(
   sets: readonly TimedSetLike[] | null | undefined
 ): boolean {
   return (
     Array.isArray(sets) && sets.some((set) => (Number(set.duration) || 0) > 0)
+  );
+}
+
+function hasLiveOrTelemetryProvenance(
+  provenance: EntryDurationProvenance | undefined,
+  initialSets: readonly DurationSetLike[] | null | undefined
+): boolean {
+  if (provenance?.exercise_preset_entry_id) {
+    return true;
+  }
+  if (provenance?.avg_heart_rate != null) {
+    return true;
+  }
+  const normalizedSource = provenance?.source?.trim().toLowerCase();
+  if (normalizedSource && normalizedSource !== 'manual') {
+    return true;
+  }
+  return (
+    Array.isArray(initialSets) &&
+    initialSets.some(
+      (set) =>
+        typeof set.completed_at === 'string' && set.completed_at.trim() !== ''
+    )
   );
 }
 
@@ -35,15 +68,17 @@ export function entryDurationMinutes(entry: {
  *
  * Removing every set always resets duration to 0. Otherwise, rep-based sets
  * whose only timers are `rest_time` must not overwrite an independently
- * recorded workout duration (such as elapsed session time from live playback
- * or watch telemetry) when the user edits weights, reps, or set counts.
+ * recorded workout duration (live/preset sessions, telemetry-backed entries,
+ * or non-matching manual durations) when the user edits weights, reps, or
+ * set counts.
  */
 export function shouldRederiveDurationFromSets(params: {
   initialDurationMinutes: number | null | undefined;
-  initialSets: readonly TimedSetLike[] | null | undefined;
+  initialSets: readonly DurationSetLike[] | null | undefined;
   nextSets: readonly TimedSetLike[];
   setsChanged: boolean;
   durationEdited: boolean;
+  provenance?: EntryDurationProvenance;
 }): boolean {
   const {
     initialDurationMinutes,
@@ -51,6 +86,7 @@ export function shouldRederiveDurationFromSets(params: {
     nextSets,
     setsChanged,
     durationEdited,
+    provenance,
   } = params;
 
   if (!setsChanged || durationEdited) {
@@ -83,6 +119,10 @@ export function shouldRederiveDurationFromSets(params: {
 
   if (hasTimedSet(initialSets) || hasTimedSet(nextSets)) {
     return true;
+  }
+
+  if (hasLiveOrTelemetryProvenance(provenance, initialSets)) {
+    return false;
   }
 
   return (
