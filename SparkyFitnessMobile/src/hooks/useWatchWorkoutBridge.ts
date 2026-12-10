@@ -7996,6 +7996,8 @@ export function useWatchWorkoutBridge(
       // conflict review rather than being silently overwritten.
       const preSaveCheck = useActiveWorkoutStore.getState();
       let outcome: 'clean' | 'saved' | 'failed';
+      let validatedFinishConfig: ServerConfig | undefined;
+      let validatedFinishOwnerId: string | null = null;
       if (isConfirmedRetry && preSaveCheck.pendingCreate == null) {
         type SerializedGuardedSaveOutcome =
           | { status: 'clean' }
@@ -8338,6 +8340,8 @@ export function useWatchWorkoutBridge(
               if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
                 return { status: 'not_live' };
               }
+              validatedFinishConfig = pinnedGuardedConfig;
+              validatedFinishOwnerId = pinnedGuardedOwnerId;
               const verifyPinnedGuardedConfig = async (): Promise<
                 'ok' | 'mismatch' | 'unavailable'
               > => {
@@ -8944,10 +8948,50 @@ export function useWatchWorkoutBridge(
         | { status: 'conflict'; latestSession: PresetSessionResponse };
       const stampFromWrist = async (): Promise<SerializedStampOutcome> =>
         runSerializedActiveWorkoutSave<SerializedStampOutcome>(async () => {
+          const initialPreStampState = useActiveWorkoutStore.getState();
+          if (!isSameLiveRun(initialPreStampState)) {
+            return { status: 'not_live' };
+          }
+          let stampPinnedConfig: ServerConfig | undefined =
+            validatedFinishConfig;
+          const stampExpectedOwnerId =
+            validatedFinishConfig?.id ??
+            validatedFinishOwnerId ??
+            (isConfirmedRetry
+              ? payload.ownerId?.trim() || ownerRef.current || undefined
+              : undefined);
+          if (stampExpectedOwnerId) {
+            const rechecked =
+              await resolvePinnedServerConfig(stampExpectedOwnerId);
+            if (rechecked.status === 'mismatch') {
+              return { status: 'not_live' };
+            }
+            if (rechecked.status === 'unavailable') {
+              return { status: 'failed' };
+            }
+            if (
+              validatedFinishConfig != null &&
+              (rechecked.config.id !== validatedFinishConfig.id ||
+                rechecked.config.url !== validatedFinishConfig.url)
+            ) {
+              return { status: 'not_live' };
+            }
+            stampPinnedConfig = validatedFinishConfig ?? rechecked.config;
+          }
           const preStampState = useActiveWorkoutStore.getState();
           if (!isSameLiveRun(preStampState)) {
             return { status: 'not_live' };
           }
+          const callStampGetWorkout = (): Promise<PresetSessionResponse> =>
+            stampPinnedConfig != null
+              ? getWorkout(payload.sessionId, stampPinnedConfig)
+              : getWorkout(payload.sessionId);
+          const callStampUpdateWorkout = (
+            body: UpdatePresetSessionRequest
+          ): Promise<PresetSessionResponse> =>
+            stampPinnedConfig != null
+              ? updateWorkout(payload.sessionId, body, stampPinnedConfig)
+              : updateWorkout(payload.sessionId, body);
           const preStampLiveRev = parsePositiveRev(
             preStampState.session?.revision
           );
@@ -8976,7 +9020,7 @@ export function useWatchWorkoutBridge(
           // than stamp unguarded.
           if (revision == null) {
             try {
-              const fetched = await getWorkout(payload.sessionId);
+              const fetched = await callStampGetWorkout();
               if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
                 return { status: 'not_live' };
               }
@@ -9037,7 +9081,7 @@ export function useWatchWorkoutBridge(
             }
             try {
               const finishedAtIso = new Date().toISOString();
-              const stamped = await updateWorkout(payload.sessionId, {
+              const stamped = await callStampUpdateWorkout({
                 finished_at: finishedAtIso,
                 revision,
               });
@@ -9085,7 +9129,7 @@ export function useWatchWorkoutBridge(
                   // Never adopt a newer revision after 409 on a confirmed retry;
                   // fetch latest server state so the wearer can review again.
                   try {
-                    const latest = await getWorkout(payload.sessionId);
+                    const latest = await callStampGetWorkout();
                     if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
                       return { status: 'not_live' };
                     }
@@ -9108,7 +9152,7 @@ export function useWatchWorkoutBridge(
                   // adopt the server's current revision and retry once instead
                   // of presenting the stale revision again.
                   try {
-                    revision = (await getWorkout(payload.sessionId)).revision;
+                    revision = (await callStampGetWorkout()).revision;
                     if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
                       return { status: 'not_live' };
                     }

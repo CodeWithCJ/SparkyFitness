@@ -17895,6 +17895,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
 
   it('queues a fresh incoming live set event behind a pending replay undo awaiting verification retry', async () => {
     jest.useFakeTimers();
+    jest.setSystemTime(Date.parse('2026-12-09T09:00:00.000Z'));
     const sessionId = 'watch-fresh-set-behind-pending-undo';
     const baseSession = makeSession({
       id: sessionId,
@@ -17995,6 +17996,8 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       expect(getStore().completedSetIds['101']).toBeDefined();
 
       // Fresh incoming live completion for set 102 must queue behind the pending undo.
+      const set102CompletedAtIso = '2026-12-09T09:02:00.000Z';
+      jest.setSystemTime(Date.parse(set102CompletedAtIso));
       await act(async () => {
         fire('onSetCompleted', {
           clientId: 'fresh-complete-102',
@@ -18002,6 +18005,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
           setId: '102',
           weightKg: 75,
           reps: 8,
+          completedAt: set102CompletedAtIso,
           ownerId: OWNER,
           allowDetachedSync: true,
         });
@@ -18025,7 +18029,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       expect(
         mockUpdateWorkout.mock.calls[1]![1].exercises![0]!.sets![1]!
           .completed_at
-      ).not.toBeNull();
+      ).toBe(set102CompletedAtIso);
       expect(getStore().completedSetIds['101']).toBeUndefined();
       expect(getStore().completedSetIds['102']).toBeDefined();
     } finally {
@@ -18215,6 +18219,20 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       })),
     };
 
+    let rejectRetry102: ((err: Error) => void) | null = null;
+    let retry102Started = false;
+    let retry102Released = false;
+    const releaseRetry102 = () => {
+      if (retry102Released) return;
+      retry102Released = true;
+      const reject = rejectRetry102;
+      rejectRetry102 = null;
+      if (reject) {
+        reject(new ApiError('Bad Gateway', 502));
+      } else if (!retry102Started) {
+        mockUpdateWorkout.mockReset();
+      }
+    };
     const view = renderHook(() => useWatchWorkoutBridge(true, true));
     try {
       await act(async () => {
@@ -18257,13 +18275,12 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       // inside the serialized drain (must NOT pull the unrelated scoped-undo-101
       // verification GET, and a fresh live stop arriving meanwhile must wait
       // behind the drain / pending undo instead of finishing early).
-      let rejectRetry102!: (err: Error) => void;
-      const retry102Deferred = new Promise<PresetSessionResponse>(
-        (_resolve, reject) => {
+      mockUpdateWorkout.mockImplementationOnce(() => {
+        retry102Started = true;
+        return new Promise<PresetSessionResponse>((_resolve, reject) => {
           rejectRetry102 = reject;
-        }
-      );
-      mockUpdateWorkout.mockImplementationOnce(() => retry102Deferred);
+        });
+      });
       await act(async () => {
         fire('onSetCompleted', {
           clientId: 'scoped-complete-102',
@@ -18295,7 +18312,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       // Even after the scoped redelivery fails again, scoped-undo-101 was NOT pulled
       // by scoped-complete-102 and the fresh stop remains held behind scoped-undo-101.
       await act(async () => {
-        rejectRetry102(new ApiError('Bad Gateway', 502));
+        releaseRetry102();
         for (let i = 0; i < 30; i += 1) await Promise.resolve();
       });
       expect(mockGetWorkout).toHaveBeenCalledTimes(1);
@@ -18343,6 +18360,8 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       });
       expect(getStore().sessionId).toBeNull();
     } finally {
+      releaseRetry102();
+      await Promise.resolve();
       view.unmount();
       jest.useRealTimers();
     }
@@ -18483,14 +18502,27 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       return null;
     });
 
-    let rejectStopPut!: (err: Error) => void;
-    const stopPutDeferred = new Promise<PresetSessionResponse>(
-      (_resolve, reject) => {
-        rejectStopPut = reject;
+    let rejectStopPut: ((err: Error) => void) | null = null;
+    let stopPutStarted = false;
+    let stopPutReleased = false;
+    const releaseStopPut = () => {
+      if (stopPutReleased) return;
+      stopPutReleased = true;
+      const reject = rejectStopPut;
+      rejectStopPut = null;
+      if (reject) {
+        reject(new ApiError('Bad Gateway', 502));
+      } else if (!stopPutStarted) {
+        mockUpdateWorkout.mockReset();
       }
-    );
+    };
     mockCheckServerConnection.mockResolvedValue(true);
-    mockUpdateWorkout.mockImplementationOnce(() => stopPutDeferred);
+    mockUpdateWorkout.mockImplementationOnce(() => {
+      stopPutStarted = true;
+      return new Promise<PresetSessionResponse>((_resolve, reject) => {
+        rejectStopPut = reject;
+      });
+    });
 
     const view = renderHook(() => useWatchWorkoutBridge(true, true));
     try {
@@ -18532,13 +18564,15 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
 
       // PUT #1 fails transiently: must NOT immediately re-dispatch a duplicate PUT #2 with zero backoff.
       await act(async () => {
-        rejectStopPut(new ApiError('Bad Gateway', 502));
+        releaseStopPut();
         for (let i = 0; i < 40; i += 1) await Promise.resolve();
       });
 
       expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
       expect(getStore().sessionId).toBe(sessionId);
     } finally {
+      releaseStopPut();
+      await Promise.resolve();
       if (prevGetItem) {
         getItemMock.mockImplementation(prevGetItem);
       } else {
@@ -19475,6 +19509,177 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       }
       view.unmount();
       jest.useRealTimers();
+    }
+  });
+
+  it('carries the pinned ServerConfig through the queued finish stamp and aborts if the active server changes before stamping', async () => {
+    const OTHER_CONFIG = {
+      id: 'config-b',
+      name: 'Other Server',
+      url: 'https://other.example.com',
+      apiKey: '',
+    };
+    await AsyncStorage.setItem(
+      'serverConfigs',
+      JSON.stringify([OWNER_CONFIG, OTHER_CONFIG])
+    );
+    await useActiveConfig(OWNER);
+
+    const sessionId = 'watch-finish-stamp-pinned-config';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    const savedRev9: PresetSessionResponse = {
+      ...baseSession,
+      revision: 9,
+      exercises: baseSession.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) => (s.id === 101 ? { ...s, weight: 88 } : s)),
+      })),
+    };
+    const stampedRev10: PresetSessionResponse = {
+      ...savedRev9,
+      revision: 10,
+      finished_at: '2026-12-09T09:05:00.000Z',
+    };
+
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      // Part 1: unchanged server passes pinned OWNER_CONFIG to both the guarded save PUT and the stamp PUT.
+      act(() => {
+        getStore().startWorkout(baseSession);
+        getStore().updateSetField('101', { weight: 88 });
+        useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+      });
+      mockUpdateWorkout
+        .mockResolvedValueOnce(savedRev9)
+        .mockResolvedValueOnce(stampedRev10);
+
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-stamp-pinned-ok',
+          sessionId,
+          finishedAt: '2026-12-09T09:05:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      const finishBtn1 = alertSpy.mock.calls[0][2]?.find(
+        (b) => b.text === 'Finish Workout'
+      );
+      await act(async () => {
+        finishBtn1?.onPress?.();
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      });
+      expect(mockUpdateWorkout.mock.calls[0]![2]).toEqual(
+        expect.objectContaining({ id: OWNER_CONFIG.id, url: OWNER_CONFIG.url })
+      );
+      expect(mockUpdateWorkout.mock.calls[1]![1]).toMatchObject({
+        finished_at: expect.any(String),
+        revision: 9,
+      });
+      expect(mockUpdateWorkout.mock.calls[1]![2]).toEqual(
+        expect.objectContaining({ id: OWNER_CONFIG.id, url: OWNER_CONFIG.url })
+      );
+
+      // Part 2: switching active server before the queued stamp reaches saveQueue aborts without stamping the new server.
+      mockUpdateWorkout.mockClear();
+      alertSpy.mockClear();
+      const session2Id = 'watch-finish-stamp-server-switch';
+      const baseSession2 = makeSession({
+        id: session2Id,
+        entry_date: '2026-12-09',
+        revision: 8,
+        finished_at: null,
+      });
+      const saved2Rev9: PresetSessionResponse = {
+        ...baseSession2,
+        revision: 9,
+      };
+      act(() => {
+        getStore().startWorkout(baseSession2);
+        getStore().updateSetField('101', { weight: 90 });
+        useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+      });
+
+      let resolveSavePut: ((value: PresetSessionResponse) => void) | null =
+        null;
+      let savePutStarted = false;
+      let savePutReleased = false;
+      const releaseSavePut = () => {
+        if (savePutReleased) return;
+        savePutReleased = true;
+        const resolve = resolveSavePut;
+        resolveSavePut = null;
+        if (resolve) {
+          resolve(saved2Rev9);
+        } else if (!savePutStarted) {
+          mockUpdateWorkout.mockReset();
+        }
+      };
+      mockUpdateWorkout.mockImplementationOnce(() => {
+        savePutStarted = true;
+        return new Promise<PresetSessionResponse>((resolve) => {
+          resolveSavePut = resolve;
+        });
+      });
+
+      try {
+        await act(async () => {
+          fire('onWorkoutStop', {
+            clientId: 'stop-stamp-server-switch',
+            sessionId: session2Id,
+            finishedAt: '2026-12-09T09:10:00.000Z',
+            expectedRevision: 8,
+            conflictRetryConfirmed: true,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          });
+        });
+        await waitFor(() => {
+          expect(alertSpy).toHaveBeenCalledTimes(1);
+        });
+        const finishBtn2 = alertSpy.mock.calls[0][2]?.find(
+          (b) => b.text === 'Finish Workout'
+        );
+        act(() => {
+          finishBtn2?.onPress?.();
+        });
+        await waitFor(() => {
+          expect(savePutStarted).toBe(true);
+        });
+
+        // Switch active server to OTHER_CONFIG right as the guarded save resolves (before stamp PUT).
+        await useActiveConfig(OTHER_CONFIG.id);
+        await act(async () => {
+          releaseSavePut();
+          for (let i = 0; i < 40; i += 1) await Promise.resolve();
+        });
+
+        // Guarded save was PUT #1; stamp PUT must NOT be dispatched to OTHER_CONFIG.
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      } finally {
+        releaseSavePut();
+        await Promise.resolve();
+      }
+    } finally {
+      alertSpy.mockRestore();
+      await useActiveConfig(OWNER);
+      view.unmount();
     }
   });
 });

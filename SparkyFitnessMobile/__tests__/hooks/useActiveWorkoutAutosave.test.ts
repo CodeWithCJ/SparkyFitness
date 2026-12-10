@@ -15,6 +15,7 @@ import {
   recordWatchSaveConflict,
   runSerializedActiveWorkoutSave,
   saveActiveWorkoutSession,
+  serverSessionStrictlyMatchesPayload,
   stageGuardedPutAttempt,
   useActiveWorkoutAutosave,
 } from '../../src/hooks/useActiveWorkoutAutosave';
@@ -3541,11 +3542,12 @@ describe('useActiveWorkoutAutosave', () => {
       expect(refusedStage).toBeNull();
       expect(getStore().pendingAutosaveAttempts).toHaveLength(20);
 
-      // At the hard cap (20) with a newer local edit (weight 105), saveActiveWorkoutSession
-      // replays the newest stored guarded attempt (att-cap-20, weight 99) as a zero-slot probe:
-      // - on 502, all 20 attempts remain intact with zero eviction and original metadata preserved;
-      // - on 200 (rev 9), it clears the 20 rev-8 attempts without rolling back weight 105,
-      //   advances offlineBaseRevision to 9, and immediately saves weight 105 at revision 9 -> 10.
+      // At the hard cap (20) with a newer local edit (weight 105) while GET still reports rev 8:
+      // saveActiveWorkoutSession sends a deterministic receipt-only revision-fence barrier PUT
+      // (ONLY activity_details + revision, zero exercises/sets/superseded data, zero new slot):
+      // - on 502, all 20 receipts remain strictly intact (no eviction, no 21st entry);
+      // - on 200 (rev 8 -> 9), it clears the 20 rev-8 receipts, advances to rev 9 without
+      //   rolling back weight 105, and immediately saves weight 105 at rev 9 -> 10.
       act(() => {
         getStore().updateSetField('101', { weight: 105 });
       });
@@ -3556,28 +3558,27 @@ describe('useActiveWorkoutAutosave', () => {
         'failed'
       );
       expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(Object.keys(mockUpdateWorkout.mock.calls[0]![1]).sort()).toEqual([
+        'activity_details',
+        'revision',
+      ]);
       expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
         revision: 8,
       });
-      expect(
-        mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]!.weight
-      ).toBe(99);
+      expect(mockUpdateWorkout.mock.calls[0]![1].exercises).toBeUndefined();
       expect(getStore().pendingAutosaveAttempts).toHaveLength(20);
-      expect(getStore().pendingAutosaveAttempts[1]!.attemptId).toBe(
-        'att-cap-2'
+      expect(getStore().pendingAutosaveAttempts[0]!.attemptId).toBe(
+        'att-cap-1'
       );
-      expect(
-        getStore().pendingAutosaveAttempts[19]!.body.exercises![0]!.sets![0]!
-          .weight
-      ).toBe(99);
+      expect(getStore().pendingAutosaveAttempts[19]!.attemptId).toBe(
+        'att-cap-20'
+      );
+      expect(getStore().hasUnsavedChanges).toBe(true);
+      expect(getStore().session!.exercises[0]!.sets[0]!.weight).toBe(105);
 
-      const probeCommittedRev9: PresetSessionResponse = {
+      const barrierCommittedRev9: PresetSessionResponse = {
         ...base,
         revision: 9,
-        exercises: base.exercises.map((ex) => ({
-          ...ex,
-          sets: ex.sets.map((s) => (s.id === 101 ? { ...s, weight: 99 } : s)),
-        })),
       };
       const followUpSavedRev10: PresetSessionResponse = {
         ...base,
@@ -3590,18 +3591,20 @@ describe('useActiveWorkoutAutosave', () => {
       mockUpdateWorkout.mockClear();
       mockGetWorkout.mockResolvedValueOnce({ ...base, revision: 8 });
       mockUpdateWorkout
-        .mockResolvedValueOnce(probeCommittedRev9)
+        .mockResolvedValueOnce(barrierCommittedRev9)
         .mockResolvedValueOnce(followUpSavedRev10);
       await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
         'saved'
       );
       expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(Object.keys(mockUpdateWorkout.mock.calls[0]![1]).sort()).toEqual([
+        'activity_details',
+        'revision',
+      ]);
       expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
         revision: 8,
       });
-      expect(
-        mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]!.weight
-      ).toBe(99);
+      expect(mockUpdateWorkout.mock.calls[0]![1].exercises).toBeUndefined();
       expect(mockUpdateWorkout.mock.calls[1]![1]).toMatchObject({
         revision: 9,
       });
@@ -3949,146 +3952,151 @@ describe('useActiveWorkoutAutosave', () => {
       expect(getStore().pendingAutosaveAttempts).toHaveLength(2);
     });
 
-    it('skips definitively 4xx-rejected cap probes without discarding receipts and saves valid newer edits once all probes are rejected', async () => {
-      const base = { ...makeSession(), revision: 8 };
-      getStore().startWorkout(base);
-      const runKey = getStore().runId!;
-      const makeAttempt = (id: string, weight: number) => ({
-        attemptId: id,
-        mutationId: id,
-        guardedPut: true,
-        sessionId: base.id,
-        runKey,
-        baseRevision: 8,
-        body: {
-          entry_date: base.entry_date,
-          notes: null,
-          description: null,
-          exercises: base.exercises.map((ex, exIdx) => ({
-            id: ex.id,
-            exercise_id: ex.exercise_id,
-            duration_minutes: ex.duration_minutes,
-            calories_burned: ex.calories_burned,
-            entry_date: ex.entry_date,
-            notes: ex.notes,
-            distance: ex.distance,
-            avg_heart_rate: ex.avg_heart_rate,
-            source: ex.source,
-            superset_group: ex.superset_group,
-            position: exIdx,
-            sets: ex.sets.map((s) => ({
-              id: s.id,
-              set_number: s.set_number,
-              set_type: s.set_type,
-              reps: s.reps,
-              weight,
-              duration: s.duration,
-              rest_time: s.rest_time,
-              notes: s.notes,
-              rpe: s.rpe,
-              completed_at: s.completed_at ?? null,
-              started_at: s.started_at ?? null,
-              distance: s.distance ?? null,
-            })),
-          })),
-          activity_details: [
-            {
-              provider_name: 'SparkyFitnessMobile',
-              detail_type: 'autosave_mutation_receipt_raw_data',
-              detail_data: { mutation_id: id, base_revision: 8 },
-            },
-          ],
-        },
-        sentEntryIds: [base.exercises[0]!.id],
-        sentSetIds: [['101']],
-        sentEntrySwapGenerations: {},
-        priorMeta: {
-          notes: null,
-          description: null,
-          entry_date: base.entry_date,
-          finished_at: null,
-          activity_details: [],
-        },
-      });
+    it('retains elapsed_seconds for time-scored (for_time) WOD workouts so retries at a newer elapsed time do not reuse an earlier score receipt', async () => {
+      jest.useFakeTimers();
+      try {
+        const fixedNow = Date.parse('2026-03-20T09:05:00.000Z');
+        jest.setSystemTime(fixedNow);
+        const base = { ...makeSession(), revision: 8 };
+        getStore().startWorkout(base);
+        act(() => {
+          useActiveWorkoutStore.setState({
+            workoutFormat: 'for_time',
+            startedAt: fixedNow - 60_000,
+            intervalRoundsCompleted: 3,
+            intervalRepsCompleted: 0,
+            offlineBaseRevision: 8,
+            hasUnsavedChanges: true,
+          });
+        });
 
-      const twentyAttempts = Array.from({ length: 20 }, (_, i) =>
-        makeAttempt(`att-4xx-${i + 1}`, 80 + i)
-      );
-      useActiveWorkoutStore.setState({
-        session: { ...base, revision: 8 },
-        offlineBaseRevision: 8,
-        acknowledgedServerRevision: 8,
-        pendingAutosaveAttempts: twentyAttempts,
-        hasUnsavedChanges: true,
-      });
-      act(() => {
-        getStore().updateSetField('101', { weight: 105 });
-      });
-
-      // Probe #20 (weight 99) gets definitive 400 -> receipt kept, #20 marked rejected.
-      mockGetWorkout.mockResolvedValueOnce({ ...base, revision: 8 });
-      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Bad Request', 400));
-      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
-        'failed'
-      );
-      expect(
-        mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]!.weight
-      ).toBe(99);
-      expect(getStore().pendingAutosaveAttempts).toHaveLength(20);
-
-      // Next save skips #20 and probes #19 (weight 98). A 502 must NOT disqualify #19.
-      mockUpdateWorkout.mockClear();
-      mockGetWorkout.mockResolvedValueOnce({ ...base, revision: 8 });
-      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
-      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
-        'failed'
-      );
-      expect(
-        mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]!.weight
-      ).toBe(98);
-
-      // Re-trying still probes #19 (not disqualified by 502), then definitively rejects #19..#1 with 400.
-      for (let expectedWeight = 98; expectedWeight >= 80; expectedWeight -= 1) {
-        mockUpdateWorkout.mockClear();
-        mockGetWorkout.mockResolvedValueOnce({ ...base, revision: 8 });
+        // Initial guarded save at 60s fails with 502.
         mockUpdateWorkout.mockRejectedValueOnce(
-          new ApiError('Bad Request', 400)
+          new ApiError('Bad Gateway', 502)
         );
         await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
           'failed'
         );
-        expect(
-          mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]!.weight
-        ).toBe(expectedWeight);
-        expect(getStore().pendingAutosaveAttempts).toHaveLength(20);
-      }
+        expect(getStore().pendingAutosaveAttempts).toHaveLength(1);
+        const attempt60 = getStore().pendingAutosaveAttempts[0]!;
 
-      // All 20 stored probes were definitively 4xx-rejected: next save sends current valid
-      // updateBody (weight 105) guarded at rev 8 without evicting any receipt and succeeds.
-      const savedRev9: PresetSessionResponse = {
+        // Retrying with the exact same 60s score reuses the existing receipt.
+        mockUpdateWorkout.mockRejectedValueOnce(
+          new ApiError('Bad Gateway', 502)
+        );
+        await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+          'failed'
+        );
+        expect(getStore().pendingAutosaveAttempts).toHaveLength(1);
+        expect(getStore().pendingAutosaveAttempts[0]!.attemptId).toBe(
+          attempt60.attemptId
+        );
+
+        // Advancing elapsed_seconds from 60s -> 125s on a for_time workout must NOT
+        // reuse the 60s receipt: it must send the 125s score with a fresh receipt.
+        act(() => {
+          useActiveWorkoutStore.setState({
+            startedAt: fixedNow - 125_000,
+          });
+        });
+        mockUpdateWorkout.mockClear();
+        mockUpdateWorkout.mockRejectedValueOnce(
+          new ApiError('Bad Gateway', 502)
+        );
+        await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+          'failed'
+        );
+        expect(getStore().pendingAutosaveAttempts).toHaveLength(2);
+        const sentWodDetail = (
+          mockUpdateWorkout.mock.calls[0]![1].activity_details as {
+            detail_type?: string;
+            detail_data?: { elapsed_seconds?: number };
+          }[]
+        )?.find((d) => d.detail_type === 'wod_score');
+        expect(sentWodDetail?.detail_data?.elapsed_seconds).toBe(125);
+
+        // Strict recovery matching must NOT ignore elapsed_seconds on for_time workouts,
+        // even when ignoreWodElapsedSeconds is true.
+        const wod60Detail = attempt60.body.activity_details?.find(
+          (d) => d.detail_type === 'wod_score'
+        );
+        expect(wod60Detail).toBeDefined();
+        const committed60ServerCopy: PresetSessionResponse = {
+          ...base,
+          revision: 9,
+          activity_details: [wod60Detail!],
+        };
+        const attempt125 = getStore().pendingAutosaveAttempts[1]!;
+        expect(
+          serverSessionStrictlyMatchesPayload(
+            committed60ServerCopy,
+            attempt125.body,
+            attempt125.priorMeta,
+            { ignoreWodElapsedSeconds: true }
+          )
+        ).toBe(false);
+        expect(
+          serverSessionStrictlyMatchesPayload(
+            committed60ServerCopy,
+            attempt60.body,
+            attempt60.priorMeta,
+            { ignoreWodElapsedSeconds: true }
+          )
+        ).toBe(true);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('invalidates entry-date caches when 409 recovery commits an earlier attempt even if the follow-up PUT fails', async () => {
+      const base = { ...makeSession(), revision: 8 };
+      getStore().startWorkout(base);
+      act(() => {
+        getStore().updateSetField('101', { weight: 85 });
+        useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+      });
+
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      const firstAttemptId = getStore().pendingAutosaveAttempts[0]!.attemptId!;
+
+      act(() => {
+        getStore().updateSetField('101', { weight: 92 });
+      });
+
+      const serverRecoveredRev9: PresetSessionResponse = {
         ...base,
         revision: 9,
         exercises: base.exercises.map((ex) => ({
           ...ex,
-          sets: ex.sets.map((s) => (s.id === 101 ? { ...s, weight: 105 } : s)),
+          sets: ex.sets.map((s) => (s.id === 101 ? { ...s, weight: 85 } : s)),
         })),
+        activity_details: [
+          {
+            provider_name: 'SparkyFitnessMobile',
+            detail_type: 'autosave_mutation_receipt_raw_data',
+            detail_data: {
+              mutation_id: firstAttemptId,
+              base_revision: 8,
+              committed_revision: 9,
+            },
+          },
+        ],
       };
-      mockUpdateWorkout.mockClear();
-      mockGetWorkout.mockResolvedValueOnce({ ...base, revision: 8 });
-      mockUpdateWorkout.mockResolvedValueOnce(savedRev9);
+
+      mockInvalidate.mockClear();
+      mockUpdateWorkout
+        .mockRejectedValueOnce(new ApiError('Conflict', 409))
+        .mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      mockGetWorkout.mockResolvedValueOnce(serverRecoveredRev9);
       await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
-        'saved'
+        'failed'
       );
-      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
-      expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
-        revision: 8,
-      });
-      expect(
-        mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]!.weight
-      ).toBe(105);
-      expect(getStore().hasUnsavedChanges).toBe(false);
-      expect(getStore().pendingAutosaveAttempts).toEqual([]);
-      expect(getStore().session?.revision).toBe(9);
+      expect(mockInvalidate).toHaveBeenCalledWith(queryClient, '2026-03-20');
+      expect(getStore().hasUnsavedChanges).toBe(true);
+      expect(getStore().offlineBaseRevision).toBe(9);
     });
 
     it('preserves remapped server set IDs in persisted recovery evidence when a 409 recovery retry PUT fails with 502', async () => {
@@ -4158,14 +4166,237 @@ describe('useActiveWorkoutAutosave', () => {
       expect(rev9Attempt.baseRevision).toBe(9);
       expect(rev9Attempt.sentSetIds).toEqual([['101', '102', '301']]);
 
+      mockUpdateWorkout.mockClear();
       mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
       await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
         'failed'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
+        revision: 9,
+      });
+      expect(
+        mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets!.map(
+          (s: { id?: number }) => s.id
+        )
+      ).toEqual([101, 102, 301]);
+      const retryReceipt = (
+        mockUpdateWorkout.mock.calls[0]![1].activity_details as {
+          detail_type?: string;
+          detail_data?: { mutation_id?: string };
+        }[]
+      )?.find((d) => d.detail_type === 'autosave_mutation_receipt_raw_data');
+      expect(retryReceipt?.detail_data?.mutation_id).toBe(
+        rev9Attempt.mutationId
       );
       expect(getStore().pendingAutosaveAttempts).toHaveLength(1);
       expect(getStore().pendingAutosaveAttempts[0]!.attemptId).toBe(
         rev9Attempt.attemptId
       );
+    });
+
+    it('recovers a deterministic receipt-only cap barrier that committed rev 8 -> 9 before returning 502 (even across cold restart) and saves current edits at rev 9 -> 10', async () => {
+      const base = { ...makeSession(), revision: 8 };
+      getStore().startWorkout(base);
+      const runKey = getStore().runId!;
+      const makeAttempt = (id: string, weight: number) => ({
+        attemptId: id,
+        mutationId: id,
+        guardedPut: true,
+        sessionId: base.id,
+        runKey,
+        baseRevision: 8,
+        body: {
+          entry_date: base.entry_date,
+          notes: null,
+          description: null,
+          exercises: base.exercises.map((ex, exIdx) => ({
+            id: ex.id,
+            exercise_id: ex.exercise_id,
+            duration_minutes: ex.duration_minutes,
+            calories_burned: ex.calories_burned,
+            entry_date: ex.entry_date,
+            notes: ex.notes,
+            distance: ex.distance,
+            avg_heart_rate: ex.avg_heart_rate,
+            source: ex.source,
+            superset_group: ex.superset_group,
+            position: exIdx,
+            sets: ex.sets.map((s) => ({
+              id: s.id,
+              set_number: s.set_number,
+              set_type: s.set_type,
+              reps: s.reps,
+              weight,
+              duration: s.duration,
+              rest_time: s.rest_time,
+              notes: s.notes,
+              rpe: s.rpe,
+              completed_at: s.completed_at ?? null,
+              started_at: s.started_at ?? null,
+              distance: s.distance ?? null,
+            })),
+          })),
+          activity_details: [
+            {
+              provider_name: 'SparkyFitnessMobile',
+              detail_type: 'autosave_mutation_receipt_raw_data',
+              detail_data: { mutation_id: id, base_revision: 8 },
+            },
+          ],
+        },
+        sentEntryIds: [base.exercises[0]!.id],
+        sentSetIds: [['101']],
+        sentEntrySwapGenerations: {},
+        priorMeta: {
+          notes: null,
+          description: null,
+          entry_date: base.entry_date,
+          finished_at: null,
+          activity_details: [],
+        },
+      });
+
+      const twentyAttempts = Array.from({ length: 20 }, (_, i) =>
+        makeAttempt(`att-barrier-${i + 1}`, 80 + i)
+      );
+      useActiveWorkoutStore.setState({
+        session: { ...base, revision: 8 },
+        offlineBaseRevision: 8,
+        acknowledgedServerRevision: 8,
+        pendingAutosaveAttempts: twentyAttempts,
+        hasUnsavedChanges: true,
+      });
+      act(() => {
+        getStore().updateSetField('101', { weight: 105 });
+        getStore().addSetToExercise('ex-uuid-1');
+        getStore().updateSetField('-1', { weight: 65, reps: 10 });
+      });
+
+      // Save #1: GET sees rev 8 -> sends receipt-only barrier PUT which commits on server
+      // but returns 502. All 20 receipts must stay intact (strictly <= 20, zero eviction).
+      mockGetWorkout.mockResolvedValueOnce({ ...base, revision: 8 });
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      const barrierPayload = mockUpdateWorkout.mock.calls[0]![1];
+      expect(Object.keys(barrierPayload).sort()).toEqual([
+        'activity_details',
+        'revision',
+      ]);
+      expect(barrierPayload.revision).toBe(8);
+      expect(barrierPayload.exercises).toBeUndefined();
+      const barrierReceiptDetail = (
+        barrierPayload.activity_details as {
+          provider_name?: string;
+          detail_type?: string;
+          detail_data?: { mutation_id?: string; base_revision?: number };
+        }[]
+      )[0]!;
+      expect(barrierReceiptDetail.detail_type).toBe(
+        'autosave_mutation_receipt_raw_data'
+      );
+      expect(barrierReceiptDetail.detail_data?.base_revision).toBe(8);
+      const barrierMutationId = barrierReceiptDetail.detail_data!.mutation_id!;
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(20);
+
+      // Simulate cold restart: wipe in-memory autosave caches via store reset, then rehydrate persisted state.
+      const snapshotBeforeRestart = {
+        sessionId: getStore().sessionId,
+        runId: getStore().runId,
+        startedAt: getStore().startedAt,
+        session: getStore().session,
+        offlineBaseRevision: getStore().offlineBaseRevision,
+        acknowledgedServerRevision: getStore().acknowledgedServerRevision,
+        pendingAutosaveAttempts: getStore().pendingAutosaveAttempts,
+        hasUnsavedChanges: getStore().hasUnsavedChanges,
+        sessionRevision: getStore().sessionRevision,
+      };
+      __resetActiveWorkoutStoreForTests();
+      useActiveWorkoutStore.setState(snapshotBeforeRestart);
+
+      // If another device ALSO edited the session after the barrier (rev 10 while receipt says committed_revision: 9),
+      // recovery MUST NOT match or overwrite.
+      const serverConcurrentEditRev10: PresetSessionResponse = {
+        ...base,
+        revision: 10,
+        activity_details: [
+          {
+            provider_name: 'SparkyFitnessMobile',
+            detail_type: 'autosave_mutation_receipt_raw_data',
+            detail_data: {
+              mutation_id: barrierMutationId,
+              base_revision: 8,
+              committed_revision: 9,
+            },
+          },
+        ],
+      };
+      mockUpdateWorkout.mockClear();
+      mockGetWorkout.mockResolvedValueOnce(serverConcurrentEditRev10);
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(20);
+
+      // When pre-PUT GET returns the server's barrier commit at rev 9, autosave recovers via
+      // deterministic capBarrierMutationId, clears all 20 rev-8 receipts, preserves the newer edits
+      // (weight 105 + temp set -1), and saves them at rev 9 -> 10.
+      const serverBarrierCommittedRev9: PresetSessionResponse = {
+        ...base,
+        revision: 9,
+        activity_details: [
+          {
+            provider_name: 'SparkyFitnessMobile',
+            detail_type: 'autosave_mutation_receipt_raw_data',
+            detail_data: {
+              mutation_id: barrierMutationId,
+              base_revision: 8,
+              committed_revision: 9,
+            },
+          },
+        ],
+      };
+      const savedCurrentRev10: PresetSessionResponse = {
+        ...base,
+        revision: 10,
+        exercises: base.exercises.map((ex) => ({
+          ...ex,
+          sets: [
+            ...ex.sets.map((s) => (s.id === 101 ? { ...s, weight: 105 } : s)),
+            {
+              ...ex.sets[0]!,
+              id: 401,
+              set_number: 3,
+              weight: 65,
+              reps: 10,
+            },
+          ],
+        })),
+      };
+      mockUpdateWorkout.mockClear();
+      mockGetWorkout.mockResolvedValueOnce(serverBarrierCommittedRev9);
+      mockUpdateWorkout.mockResolvedValueOnce(savedCurrentRev10);
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
+        revision: 9,
+      });
+      const sentSets = mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets!;
+      expect(sentSets[0]!.weight).toBe(105);
+      expect(sentSets[sentSets.length - 1]).toMatchObject({
+        weight: 65,
+        reps: 10,
+      });
+      expect(getStore().pendingAutosaveAttempts).toEqual([]);
+      expect(getStore().hasUnsavedChanges).toBe(false);
+      expect(getStore().offlineBaseRevision).toBeNull();
+      expect(getStore().session?.revision).toBe(10);
     });
   });
 });
