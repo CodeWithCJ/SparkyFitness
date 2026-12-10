@@ -741,7 +741,9 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   const [seenTimezone, setSeenTimezone] = useState(deviceTimezone);
   if (seenTimezone !== deviceTimezone) {
     setSeenTimezone(deviceTimezone);
-    setSummaryDate(getTodayDate());
+    // Read when React applies the update: a plain call here has no inputs, so the
+    // compiler may keep the date from an earlier render.
+    setSummaryDate(() => getTodayDate());
   }
   const summaryDateRef = useRef(summaryDate);
   useEffect(() => {

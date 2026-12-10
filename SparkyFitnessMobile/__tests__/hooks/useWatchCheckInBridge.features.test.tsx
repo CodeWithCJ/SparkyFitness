@@ -282,6 +282,15 @@ describe('useWatchCheckInBridge and the Medications switch', () => {
           date: after,
         })
       );
+
+      // And back again: the day follows each change, not just the first.
+      zone.current = 'Pacific/Pago_Pago';
+      act(() => rerender(undefined));
+      await waitFor(() =>
+        expect(mockUseDailySummary.mock.lastCall?.[0]).toMatchObject({
+          date: before,
+        })
+      );
     } finally {
       localization.getCalendars = previous;
     }
