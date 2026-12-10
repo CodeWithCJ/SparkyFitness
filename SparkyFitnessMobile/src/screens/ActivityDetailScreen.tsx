@@ -876,7 +876,13 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           !linkedBikeQuery.isError && (
             <View className="mt-4">
               {isRide ? (
-                <BikePickerCard exerciseEntryId={session.id} />
+                <>
+                  <BikePickerCard exerciseEntryId={session.id} />
+                  {/* Only to change or clear a shoe the ride already has. */}
+                  {linkedBikeQuery.data?.shoe_id ? (
+                    <ShoePickerCard exerciseEntryId={session.id} />
+                  ) : null}
+                </>
               ) : (
                 <ShoePickerCard exerciseEntryId={session.id} />
               )}

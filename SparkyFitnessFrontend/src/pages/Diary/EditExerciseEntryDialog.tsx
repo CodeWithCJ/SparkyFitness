@@ -311,6 +311,8 @@ const EditExerciseEntryDialog = ({
   // An entry already linked to a bike keeps the bike control, even if its
   // name or notes no longer read as cycling.
   const isRide = !!entry.bike_id || exerciseEntrySport(entry) === 'cycling';
+  // A ride keeps the shoe control only to change or clear a shoe it already has.
+  const showShoeControl = isCardio && (!isRide || !!entry.shoe_id);
   // The server's reading of the sport, from the same provider data as the
   // VO2 max report; the diary's own copy of that data is stripped.
   const isRun = exerciseEntrySport(entry) === 'running';
@@ -959,10 +961,10 @@ const EditExerciseEntryDialog = ({
         },
       });
 
-      if (isCardio && !isRide && shoeId !== (entry.shoe_id ?? null)) {
+      if (showShoeControl && shoeId !== (entry.shoe_id ?? null)) {
         await assignShoe({ exerciseEntryId: entry.id, shoeId });
       }
-      if (isCardio && isRide && bikeId !== (entry.bike_id ?? null)) {
+      if (isRide && bikeId !== (entry.bike_id ?? null)) {
         await assignBike({ exerciseEntryId: entry.id, bikeId });
       }
 
@@ -1041,7 +1043,7 @@ const EditExerciseEntryDialog = ({
             />
           </div>
 
-          {isCardio && isRide && (
+          {isRide && (
             <div className="space-y-2">
               <Label htmlFor="exercise-entry-bike">
                 {t('bikes.bike', 'Bike')}
@@ -1053,7 +1055,7 @@ const EditExerciseEntryDialog = ({
               />
             </div>
           )}
-          {isCardio && !isRide && (
+          {showShoeControl && (
             <div className="space-y-2">
               <Label htmlFor="exercise-entry-shoe">
                 {t('shoes.shoe', 'Shoe')}
