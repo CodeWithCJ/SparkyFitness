@@ -121,6 +121,23 @@ describe('mergeLinkedWatchSessions', () => {
     expect(sessionLoadParts(session!, floors).load).toBe(160);
   });
 
+  it('keeps whole-session zones stored on the first Garmin entry only', () => {
+    const first = {
+      ...watch,
+      durationMinutes: 20,
+      avgHeartRate: null,
+      zoneSeconds: [{ zoneIndex: 4, seconds: 2400 }],
+    };
+    const second = { ...first, zoneSeconds: null };
+    for (const order of [
+      [first, second, lift],
+      [lift, second, first],
+    ]) {
+      const [session] = mergeLinkedWatchSessions(order);
+      expect(sessionLoadParts(session!, floors).load).toBe(160);
+    }
+  });
+
   it('keeps the higher heart rate load of a hard linked watch workout', () => {
     // 40 min in zone 4 is 160 points; one lift at RPE 6 is 120.
     const [session] = mergeLinkedWatchSessions([watch, lift]);

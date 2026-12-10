@@ -1028,13 +1028,13 @@ function combineLinkedSession(
   lifts: LinkableLoadSession[]
 ): TrainingLoadSessionRow {
   const durationMinutes = synced.reduce((sum, s) => sum + s.durationMinutes, 0);
-  const hasZones = (s: LinkableLoadSession) =>
-    (s.zoneSeconds ?? []).some((z) => z.seconds > 0);
-  // Time in zone stands for the whole session only when every synced entry
-  // has it; otherwise the minutes-weighted average heart rate is used.
-  const zoneSeconds = synced.every(hasZones)
-    ? synced.flatMap((s) => s.zoneSeconds ?? [])
-    : null;
+  // Time in zone of every synced entry that has it, added up. Garmin puts a
+  // whole strength workout's zones on its first entry only (`attachHrZones`),
+  // and entries that each carry their own interval add up the same way.
+  const recordedZones = synced.flatMap((s) =>
+    (s.zoneSeconds ?? []).filter((z) => z.seconds > 0)
+  );
+  const zoneSeconds = recordedZones.length > 0 ? recordedZones : null;
   const withHr = synced.filter(
     (s) => s.avgHeartRate !== null && s.avgHeartRate > 0
   );
