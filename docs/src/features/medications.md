@@ -12,6 +12,7 @@ Medications are on by default. To hide them, turn them off in **Settings → Fea
 * **As-needed (PRN) medications** have no fixed time; log one whenever you take it.
 * **Supplements** are medications flagged as supplements. Their nutrients count toward the day's nutrition totals, and a **All / Meds / Supplements** filter narrows every view.
 * **GLP-1 injections** are logged as injections so pen and vial inventory stays in sync. They appear in the dose history like any other dose.
+* **Doses logged from elsewhere** (the API, an iOS Shortcut, the AI assistant or an MCP client) can name the slot they are for with `schedule_id`. A dose that names no slot fills one slot of its medication: the one whose time is nearest when the dose was taken. For a medication taken twice a day, one such dose leaves the other slot open.
 
 ---
 
