@@ -178,6 +178,71 @@ describe('shouldRederiveDurationFromSets', () => {
         durationEdited: false,
       })
     ).toBe(true);
+
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 10,
+        initialSets: [{ duration: 60, rest_time: 90 }],
+        nextSets: [{ duration: 120, rest_time: 90 }],
+        setsChanged: true,
+        durationEdited: false,
+      })
+    ).toBe(true);
+  });
+
+  it('preserves independent or provenance-backed duration when only rest_time changes on timed sets', () => {
+    // Independent manual duration (10 min vs 2.5 min derived): rest-only edit preserves 10
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 10,
+        initialSets: [{ duration: 60, rest_time: 90 }],
+        nextSets: [{ duration: 60, rest_time: 120 }],
+        setsChanged: true,
+        durationEdited: false,
+      })
+    ).toBe(false);
+
+    // Adding an untimed set with rest_time alongside a timed set leaves timed duration unchanged
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 10,
+        initialSets: [{ duration: 60, rest_time: 90 }],
+        nextSets: [
+          { duration: 60, rest_time: 90 },
+          { duration: null, rest_time: 90 },
+        ],
+        setsChanged: true,
+        durationEdited: false,
+      })
+    ).toBe(false);
+
+    // Live/preset provenance with matching initial duration (2.5 min): rest-only edit preserves 2.5
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 2.5,
+        initialSets: [
+          {
+            duration: 60,
+            rest_time: 90,
+            completed_at: '2026-12-10T14:00:00Z',
+          },
+        ],
+        nextSets: [{ duration: 60, rest_time: 120 }],
+        setsChanged: true,
+        durationEdited: false,
+      })
+    ).toBe(false);
+
+    // Genuinely set-derived manual entry (2.5 min === 60s + 90s): rest-only edit re-derives
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 2.5,
+        initialSets: [{ duration: 60, rest_time: 90 }],
+        nextSets: [{ duration: 60, rest_time: 120 }],
+        setsChanged: true,
+        durationEdited: false,
+      })
+    ).toBe(true);
   });
 
   it('always resets to 0 when every set is removed', () => {

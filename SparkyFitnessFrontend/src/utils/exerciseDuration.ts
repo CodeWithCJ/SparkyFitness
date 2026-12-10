@@ -13,12 +13,15 @@ export interface EntryDurationProvenance {
   avg_heart_rate?: number | null;
 }
 
-function hasTimedSet(
+function timedSetsDurationMinutes(
   sets: readonly TimedSetLike[] | null | undefined
-): boolean {
-  return (
-    Array.isArray(sets) && sets.some((set) => (Number(set.duration) || 0) > 0)
-  );
+): number {
+  const rows = Array.isArray(sets) ? sets : [];
+  const totalSeconds = rows.reduce((sum, set) => {
+    const duration = Number(set.duration);
+    return sum + (Number.isFinite(duration) && duration > 0 ? duration : 0);
+  }, 0);
+  return totalSeconds / 60;
 }
 
 function hasLiveOrTelemetryProvenance(
@@ -69,11 +72,11 @@ export function entryDurationMinutes(entry: {
  * Whether editing sets in `EditExerciseEntryDialog` should replace the stored
  * `duration_minutes` with `setsDurationMinutes(nextSets)`.
  *
- * Removing every set always resets duration to 0. Otherwise, rep-based sets
- * whose only timers are `rest_time` must not overwrite an independently
- * recorded workout duration (live/preset sessions, telemetry-backed entries,
- * or non-matching manual durations) when the user edits weights, reps, or
- * set counts.
+ * Removing every set always resets duration to 0. Otherwise, rest-only edits
+ * must not overwrite an independently recorded workout duration (live/preset
+ * sessions, telemetry-backed entries, or non-matching manual durations) when
+ * the user edits weights, reps, rest timers, or set counts. Only timed-set
+ * duration changes or genuinely set-derived entries re-derive duration.
  */
 export function shouldRederiveDurationFromSets(params: {
   initialDurationMinutes: number | null | undefined;
@@ -120,7 +123,11 @@ export function shouldRederiveDurationFromSets(params: {
     return false;
   }
 
-  if (hasTimedSet(initialSets) || hasTimedSet(nextSets)) {
+  const timedDurationChanged =
+    Math.abs(
+      timedSetsDurationMinutes(nextSets) - timedSetsDurationMinutes(initialSets)
+    ) > DURATION_CHANGE_EPSILON_MIN;
+  if (timedDurationChanged) {
     return true;
   }
 
