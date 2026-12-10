@@ -2,6 +2,7 @@ import { setsDurationMinutes, type TimedSetLike } from '@workspace/shared';
 
 const DERIVED_DURATION_TOLERANCE_MIN = 0.05;
 const DURATION_CHANGE_EPSILON_MIN = 1e-9;
+const DURATION_CHANGE_EPSILON_SEC = 1e-9;
 
 export interface DurationSetLike extends TimedSetLike {
   completed_at?: string | null;
@@ -13,15 +14,36 @@ export interface EntryDurationProvenance {
   avg_heart_rate?: number | null;
 }
 
-function timedSetsDurationMinutes(
+function positiveTimedDurations(
   sets: readonly TimedSetLike[] | null | undefined
-): number {
-  const rows = Array.isArray(sets) ? sets : [];
-  const totalSeconds = rows.reduce((sum, set) => {
+): number[] {
+  if (!Array.isArray(sets)) {
+    return [];
+  }
+  const durations: number[] = [];
+  for (const set of sets) {
     const duration = Number(set.duration);
-    return sum + (Number.isFinite(duration) && duration > 0 ? duration : 0);
-  }, 0);
-  return totalSeconds / 60;
+    if (Number.isFinite(duration) && duration > 0) {
+      durations.push(duration);
+    }
+  }
+  return durations.sort((a, b) => a - b);
+}
+
+function hasTimedDurationChanged(
+  initialSets: readonly TimedSetLike[] | null | undefined,
+  nextSets: readonly TimedSetLike[] | null | undefined
+): boolean {
+  const initialDurations = positiveTimedDurations(initialSets);
+  const nextDurations = positiveTimedDurations(nextSets);
+  if (initialDurations.length !== nextDurations.length) {
+    return true;
+  }
+  return initialDurations.some(
+    (duration, index) =>
+      Math.abs(duration - (nextDurations[index] ?? 0)) >
+      DURATION_CHANGE_EPSILON_SEC
+  );
 }
 
 function hasLiveOrTelemetryProvenance(
@@ -115,20 +137,16 @@ export function shouldRederiveDurationFromSets(params: {
     return true;
   }
 
+  if (hasTimedDurationChanged(initialSets, nextSets)) {
+    return true;
+  }
+
   const initialSetsDuration = setsDurationMinutes(initialSets);
   const derivedChanged =
     Math.abs(derivedSetsDuration - initialSetsDuration) >
     DURATION_CHANGE_EPSILON_MIN;
   if (!derivedChanged) {
     return false;
-  }
-
-  const timedDurationChanged =
-    Math.abs(
-      timedSetsDurationMinutes(nextSets) - timedSetsDurationMinutes(initialSets)
-    ) > DURATION_CHANGE_EPSILON_MIN;
-  if (timedDurationChanged) {
-    return true;
   }
 
   if (hasLiveOrTelemetryProvenance(provenance, initialSets)) {

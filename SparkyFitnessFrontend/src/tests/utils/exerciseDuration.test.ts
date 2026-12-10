@@ -188,15 +188,76 @@ describe('shouldRederiveDurationFromSets', () => {
         durationEdited: false,
       })
     ).toBe(true);
+
+    // Timed duration changed while combined duration + rest total stayed 2.5 min
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 10,
+        initialSets: [{ duration: 60, rest_time: 90 }],
+        nextSets: [{ duration: 120, rest_time: 30 }],
+        setsChanged: true,
+        durationEdited: false,
+      })
+    ).toBe(true);
+
+    // Individual set durations changed ([60, 120] -> [90, 90]) even with equal timed sum
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 10,
+        initialSets: [
+          { duration: 60, rest_time: 90 },
+          { duration: 120, rest_time: 90 },
+        ],
+        nextSets: [
+          { duration: 90, rest_time: 120 },
+          { duration: 90, rest_time: 120 },
+        ],
+        setsChanged: true,
+        durationEdited: false,
+      })
+    ).toBe(true);
   });
 
-  it('preserves independent or provenance-backed duration when only rest_time changes on timed sets', () => {
+  it('preserves independent or provenance-backed duration when only rest_time changes or timed sets are reordered', () => {
     // Independent manual duration (10 min vs 2.5 min derived): rest-only edit preserves 10
     expect(
       shouldRederiveDurationFromSets({
         initialDurationMinutes: 10,
         initialSets: [{ duration: 60, rest_time: 90 }],
         nextSets: [{ duration: 60, rest_time: 120 }],
+        setsChanged: true,
+        durationEdited: false,
+      })
+    ).toBe(false);
+
+    // Reordering unchanged timed sets (with or without rest-only edits) preserves independent duration
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 10,
+        initialSets: [
+          { duration: 60, rest_time: 90 },
+          { duration: 120, rest_time: 90 },
+        ],
+        nextSets: [
+          { duration: 120, rest_time: 90 },
+          { duration: 60, rest_time: 90 },
+        ],
+        setsChanged: true,
+        durationEdited: false,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 10,
+        initialSets: [
+          { duration: 60, rest_time: 90 },
+          { duration: 120, rest_time: 90 },
+        ],
+        nextSets: [
+          { duration: 120, rest_time: 120 },
+          { duration: 60, rest_time: 120 },
+        ],
         setsChanged: true,
         durationEdited: false,
       })
@@ -239,6 +300,23 @@ describe('shouldRederiveDurationFromSets', () => {
         initialDurationMinutes: 2.5,
         initialSets: [{ duration: 60, rest_time: 90 }],
         nextSets: [{ duration: 60, rest_time: 120 }],
+        setsChanged: true,
+        durationEdited: false,
+      })
+    ).toBe(true);
+
+    // Genuinely set-derived manual entry (6 min === 60+90+120+90): reorder + rest edit re-derives
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 6,
+        initialSets: [
+          { duration: 60, rest_time: 90 },
+          { duration: 120, rest_time: 90 },
+        ],
+        nextSets: [
+          { duration: 120, rest_time: 120 },
+          { duration: 60, rest_time: 120 },
+        ],
         setsChanged: true,
         durationEdited: false,
       })
