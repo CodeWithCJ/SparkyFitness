@@ -20679,6 +20679,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       expect(mockGetWorkout).not.toHaveBeenCalled();
       expect(mockUpdateWorkout).not.toHaveBeenCalled();
       expect(alertSpy).not.toHaveBeenCalled();
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
 
       // Now rehydrate the persisted workout store (rev 9 + confirmedWatchStampHandoff)
       // and release hydration: must clear cleanly with 0 PUTs and 0 conflict alerts.
@@ -20695,16 +20696,16 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
 
       await waitFor(() => {
         expect(getStore().sessionId).toBeNull();
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'workoutStop',
+          OWNER,
+          stopId
+        );
       });
       expect(mockGetWorkout).not.toHaveBeenCalled();
       expect(mockUpdateWorkout).not.toHaveBeenCalled();
       expect(alertSpy).not.toHaveBeenCalled();
       expect(restartedOnWatchFinished).toHaveBeenCalledTimes(1);
-      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
-        'workoutStop',
-        OWNER,
-        stopId
-      );
 
       // Replacement run check: a pre-hydration rev-8 stop must NOT clear a
       // replacement run (new runId, no matching confirmedWatchStampHandoff).
@@ -20720,6 +20721,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       });
       const replacementOnWatchFinished = jest.fn();
       mockUpdateWorkout.mockClear();
+      mockAckDetachedWorkoutEvent.mockClear();
       alertSpy.mockClear();
 
       view3 = renderHook(() =>
@@ -20740,6 +20742,7 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         });
         for (let i = 0; i < 20; i += 1) await Promise.resolve();
       });
+      expect(mockAckDetachedWorkoutEvent).not.toHaveBeenCalled();
 
       hasHydratedSpy.mockReturnValue(true);
       await act(async () => {
@@ -20756,13 +20759,18 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         for (let i = 0; i < 32; i += 1) await Promise.resolve();
       });
 
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'workoutStop',
+          OWNER,
+          replacementStopId
+        );
+      });
       expect(getStore().runId).not.toBe(originalRunId);
       expect(getStore().sessionId).toBe(sessionId);
       expect(replacementOnWatchFinished).not.toHaveBeenCalled();
       expect(mockUpdateWorkout).not.toHaveBeenCalled();
-      await waitFor(() => {
-        expect(alertSpy).toHaveBeenCalledTimes(1);
-      });
     } finally {
       failServerConfigRead = false;
       hasHydratedSpy?.mockRestore();
@@ -20776,6 +20784,204 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       view1.unmount();
       view2?.unmount();
       view3?.unmount();
+    }
+  });
+
+  it('preserves preHydration flag when store hydration completes during the stop owner lookup', async () => {
+    const sessionId = 'watch-stamp-hydration-during-owner-lookup';
+    const stopId = 'stop-hydration-mid-owner-1';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    const stampedRev9: PresetSessionResponse = {
+      ...baseSession,
+      revision: 9,
+      finished_at: '2026-12-09T09:42:00.000Z',
+    };
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    const setItemMock = AsyncStorage.setItem as jest.Mock;
+    const prevSetItem = setItemMock.getMockImplementation();
+    const opsKey = watchDetachedWorkoutOpsKey(OWNER);
+    let failServerConfigRead = false;
+    let completeHydrationOnNextActiveIdRead: (() => Promise<void>) | null =
+      null;
+    let hydrationCompletedDuringOwnerLookup = false;
+    let persistedPreHydrationOnStop: boolean | undefined;
+    getItemMock.mockImplementation(async (key: string) => {
+      if (
+        failServerConfigRead &&
+        (key === 'serverConfigs' || key === 'activeServerConfigId')
+      ) {
+        throw new Error('transient secure storage read error');
+      }
+      if (
+        key === 'activeServerConfigId' &&
+        completeHydrationOnNextActiveIdRead != null
+      ) {
+        const trigger = completeHydrationOnNextActiveIdRead;
+        completeHydrationOnNextActiveIdRead = null;
+        hydrationCompletedDuringOwnerLookup = true;
+        await trigger();
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+    setItemMock.mockImplementation(async (key: string, value: string) => {
+      if (key === opsKey) {
+        try {
+          const parsed = JSON.parse(value) as {
+            kind?: string;
+            opId?: string;
+            preHydration?: boolean;
+          }[];
+          const stopEntry = Array.isArray(parsed)
+            ? parsed.find((op) => op.kind === 'stop' && op.opId === stopId)
+            : undefined;
+          if (stopEntry != null) {
+            persistedPreHydrationOnStop = stopEntry.preHydration === true;
+          }
+        } catch {
+          // Ignore non-JSON writes.
+        }
+      }
+      if (prevSetItem) return prevSetItem(key, value);
+      return undefined;
+    });
+
+    const view1 = renderHook(() => useWatchWorkoutBridge(true, true));
+    let view1Mounted = true;
+    let view2: ReturnType<typeof renderHook> | null = null;
+    let hasHydratedSpy: jest.SpyInstance | null = null;
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      mockCheckServerConnection.mockResolvedValue(true);
+      mockUpdateWorkout.mockImplementationOnce(async () => {
+        clearServerConfigCache();
+        failServerConfigRead = true;
+        return stampedRev9;
+      });
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: stopId,
+          sessionId,
+          finishedAt: '2026-12-09T09:42:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        await activeWorkoutAutosave.runSerializedActiveWorkoutSave(
+          async () => undefined
+        );
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      const persistedRaw = await AsyncStorage.getItem(
+        '@SparkyFitness/active-workout'
+      );
+      expect(persistedRaw).toBeTruthy();
+
+      // Cold restart: unmount bridge, reset store to empty, mark not yet hydrated.
+      view1.unmount();
+      view1Mounted = false;
+      failServerConfigRead = false;
+      clearServerConfigCache();
+      act(() => {
+        useActiveWorkoutStore.setState({
+          sessionId: null,
+          runId: null,
+          session: null,
+          offlineBaseRevision: null,
+          confirmedWatchStampHandoff: null,
+        });
+      });
+      await AsyncStorage.setItem(
+        '@SparkyFitness/active-workout',
+        persistedRaw!
+      );
+
+      hasHydratedSpy = jest
+        .spyOn(useActiveWorkoutStore.persist, 'hasHydrated')
+        .mockReturnValue(false);
+      const restartedOnWatchFinished = jest.fn();
+      mockGetWorkout.mockClear();
+      mockUpdateWorkout.mockClear();
+      mockAckDetachedWorkoutEvent.mockClear();
+      alertSpy.mockClear();
+
+      // Mount view2 WITHOUT flushing its restore microtasks so ownerRef.current
+      // is still null when onWorkoutStop fires, forcing resolveActiveOwnerForDetached
+      // to await getActiveServerConfigId() — and finish store hydration inside
+      // that await (AFTER initialState was sampled pre-hydration, BEFORE queuing).
+      clearServerConfigCache();
+      view2 = renderHook(() =>
+        useWatchWorkoutBridge(true, true, undefined, restartedOnWatchFinished)
+      );
+      completeHydrationOnNextActiveIdRead = async () => {
+        hasHydratedSpy!.mockReturnValue(true);
+        await useActiveWorkoutStore.persist.rehydrate();
+      };
+
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: stopId,
+          sessionId,
+          finishedAt: '2026-12-09T09:42:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+
+      await waitFor(() => {
+        expect(getStore().sessionId).toBeNull();
+        expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+          'workoutStop',
+          OWNER,
+          stopId
+        );
+      });
+      expect(hydrationCompletedDuringOwnerLookup).toBe(true);
+      expect(persistedPreHydrationOnStop).toBe(true);
+      expect(mockGetWorkout).not.toHaveBeenCalled();
+      expect(mockUpdateWorkout).not.toHaveBeenCalled();
+      expect(alertSpy).not.toHaveBeenCalled();
+      expect(restartedOnWatchFinished).toHaveBeenCalledTimes(1);
+    } finally {
+      failServerConfigRead = false;
+      completeHydrationOnNextActiveIdRead = null;
+      hasHydratedSpy?.mockRestore();
+      alertSpy.mockRestore();
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      if (prevSetItem) {
+        setItemMock.mockImplementation(prevSetItem);
+      } else {
+        setItemMock.mockReset();
+      }
+      if (view1Mounted) view1.unmount();
+      view2?.unmount();
     }
   });
 });

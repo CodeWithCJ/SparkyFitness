@@ -1377,6 +1377,7 @@ type PendingConfirmedUnguardedCommit = {
   sentEntryIds: string[];
   sentSetIds: string[][];
   sentEntrySwapGenerations: Record<string, number>;
+  needsDurablePersist?: boolean;
 };
 
 let pendingConfirmedUnguardedCommit: PendingConfirmedUnguardedCommit | null =
@@ -1638,6 +1639,28 @@ async function saveNow(
         pendingConfirmedUnguardedCommit = null;
         lastFailureWasServerAway = false;
         return 'failed';
+      }
+      if (
+        pendingCommit.needsDurablePersist &&
+        typeof persistActiveWorkoutStoreNow === 'function'
+      ) {
+        const durablePersisted = await persistActiveWorkoutStoreNow();
+        const postDurableState = useActiveWorkoutStore.getState();
+        if (
+          postDurableState.sessionId !== sessionId ||
+          activeWorkoutRunKey(postDurableState) !== runKey
+        ) {
+          pendingConfirmedUnguardedCommit = null;
+          return 'clean';
+        }
+        if (!durablePersisted) {
+          addLog(
+            `Active workout autosave retry failed to durably persist recovery snapshot for session ${sessionId}`,
+            'WARNING'
+          );
+          lastFailureWasServerAway = false;
+          return 'failed';
+        }
       }
       pendingConfirmedUnguardedCommit = null;
       reconciledConfirmedUnguardedCommit = true;
@@ -1940,6 +1963,26 @@ async function saveNow(
                   });
                 }
               }
+              let durabilityPersisted = true;
+              if (typeof persistActiveWorkoutStoreNow === 'function') {
+                durabilityPersisted = await persistActiveWorkoutStoreNow({
+                  retryIfDirty: false,
+                });
+                const postPersistState = useActiveWorkoutStore.getState();
+                if (
+                  !durabilityPersisted &&
+                  postPersistState.sessionId === sessionId &&
+                  activeWorkoutRunKey(postPersistState) === runKey
+                ) {
+                  durabilityPersisted = await persistActiveWorkoutStoreNow();
+                }
+                if (!durabilityPersisted) {
+                  addLog(
+                    `Active workout autosave failed to durably persist post-PUT recovery snapshot for session ${sessionId}`,
+                    'WARNING'
+                  );
+                }
+              }
               pendingConfirmedUnguardedCommit = {
                 sessionId,
                 runKey,
@@ -1949,10 +1992,8 @@ async function saveNow(
                 sentEntryIds,
                 sentSetIds: pendingCommitSentSetIds,
                 sentEntrySwapGenerations,
+                needsDurablePersist: !durabilityPersisted,
               };
-              if (typeof persistActiveWorkoutStoreNow === 'function') {
-                await persistActiveWorkoutStoreNow({ retryIfDirty: false });
-              }
             } else {
               dropPersistedPendingAttempt(
                 sessionId,

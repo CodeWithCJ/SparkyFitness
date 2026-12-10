@@ -9990,7 +9990,10 @@ export function useWatchWorkoutBridge(
         }
       };
       // Reserve queue position before awaiting telemetry so a subsequent
-      // detached effort rating cannot overtake the stop.
+      // detached effort rating cannot overtake the stop. Capture hydration
+      // state alongside `initialState` before any async owner lookup so
+      // hydration finishing mid-await still preserves `preHydration`.
+      const initialPreHydration = !useActiveWorkoutStore.persist.hasHydrated();
       const initialState = useActiveWorkoutStore.getState();
       const liveRunKey = expectedRunKey ?? activeWorkoutRunKey(initialState);
       const epoch = detachedEpochRef.current;
@@ -10163,7 +10166,9 @@ export function useWatchWorkoutBridge(
               );
               return;
             }
-            const preHydration = !useActiveWorkoutStore.persist.hasHydrated();
+            const preHydration =
+              initialPreHydration ||
+              !useActiveWorkoutStore.persist.hasHydrated();
             await enqueueAndFlushDetachedOp({
               kind: 'stop',
               opId: stopOpId,
@@ -10223,7 +10228,9 @@ export function useWatchWorkoutBridge(
               return;
             }
             if (!discardedSessionsRef.current.has(payload.sessionId)) {
-              const preHydration = !useActiveWorkoutStore.persist.hasHydrated();
+              const preHydration =
+                initialPreHydration ||
+                !useActiveWorkoutStore.persist.hasHydrated();
               await enqueueAndFlushDetachedOp({
                 kind: 'stop',
                 opId: deferredStopOpId,
