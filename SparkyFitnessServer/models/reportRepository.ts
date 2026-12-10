@@ -928,30 +928,100 @@ const LIFTING_CATEGORIES = new Set([
   'strongman',
 ]);
 
+interface TrainingLoadSessionRow {
+  day: string;
+  durationMinutes: number;
+  avgHeartRate: number | null;
+  zoneSeconds?: { zoneIndex: number; seconds: number }[] | null;
+  /** Load of the logged sets (session RPE x minutes x 0.5); null without working sets. */
+  muscularLoad?: number | null;
+  /** True when that load assumed an effort for sets with no RPE or RIR. */
+  effortAssumed?: boolean;
+}
+
+interface LinkableLoadSession extends TrainingLoadSessionRow {
+  source: string | null;
+  calorieLinkId: string | null;
+}
+
+/**
+ * A watch's whole-workout summary and the lifting exercises the user logged
+ * inside it (same calorie_link_id) are one session. They become one entry:
+ * the watch's length and heart rate, counted once, plus a muscular part, so
+ * the load picks whichever says more. The muscular part is the larger of the
+ * synced entry's own sets (a Liftosaur import has some) and the logged lifts'
+ * total, never both added. Only logged entries that survived the query's own
+ * filters (a positive length) and carry lifting sets are folded in; without
+ * one, the watch counts on its own. Which lifts each watch takes is settled
+ * before anything is emitted, so the input order does not matter.
+ */
+function mergeLinkedWatchSessions(
+  sessions: LinkableLoadSession[]
+): TrainingLoadSessionRow[] {
+  const isLift = (s: LinkableLoadSession) =>
+    s.source === 'sparky' &&
+    s.calorieLinkId !== null &&
+    typeof s.muscularLoad === 'number' &&
+    s.muscularLoad > 0;
+  const liftsByLink = new Map<string, LinkableLoadSession[]>();
+  for (const s of sessions) {
+    if (!isLift(s)) continue;
+    const list = liftsByLink.get(s.calorieLinkId!) ?? [];
+    list.push(s);
+    liftsByLink.set(s.calorieLinkId!, list);
+  }
+  // The first watch of each link takes all of that link's lifts.
+  const liftsByWatch = new Map<LinkableLoadSession, LinkableLoadSession[]>();
+  const consumed = new Set<LinkableLoadSession>();
+  for (const s of sessions) {
+    if (s.source === 'sparky' || !s.calorieLinkId) continue;
+    const lifts = liftsByLink.get(s.calorieLinkId);
+    if (!lifts || lifts.length === 0) continue;
+    liftsByWatch.set(s, lifts);
+    for (const l of lifts) consumed.add(l);
+    liftsByLink.delete(s.calorieLinkId);
+  }
+  const out: TrainingLoadSessionRow[] = [];
+  for (const s of sessions) {
+    if (consumed.has(s)) continue;
+    const lifts = liftsByWatch.get(s);
+    let muscularLoad = s.muscularLoad;
+    let effortAssumed = s.effortAssumed;
+    if (lifts) {
+      const logged = lifts.reduce((sum, l) => sum + (l.muscularLoad ?? 0), 0);
+      if (logged > (s.muscularLoad ?? 0)) {
+        muscularLoad = logged;
+        effortAssumed = lifts.some((l) => l.effortAssumed);
+      }
+    }
+    out.push({
+      day: s.day,
+      durationMinutes: s.durationMinutes,
+      avgHeartRate: s.avgHeartRate,
+      zoneSeconds: s.zoneSeconds,
+      muscularLoad,
+      effortAssumed,
+    });
+  }
+  return out;
+}
+
 async function getTrainingLoadSessions(
   userId: string,
   startDate: string,
   endDate: string
-): Promise<
-  {
-    day: string;
-    durationMinutes: number;
-    avgHeartRate: number | null;
-    zoneSeconds?: { zoneIndex: number; seconds: number }[] | null;
-    /** Load of the logged sets (session RPE x minutes x 0.5); null without working sets. */
-    muscularLoad?: number | null;
-    /** True when that load assumed an effort for sets with no RPE or RIR. */
-    effortAssumed?: boolean;
-  }[]
-> {
+): Promise<TrainingLoadSessionRow[]> {
   const client = await getClient(userId);
   try {
     const result = await client.query(
       // A workout logged without a duration still has its sets: their timing
       // (seconds, per set) stands in for the length before the positive filter.
-      `SELECT day, duration_minutes, avg_heart_rate, zone_seconds, sets, category
+      `SELECT day, duration_minutes, avg_heart_rate, zone_seconds, sets, category,
+              source, calorie_link_id
        FROM (
          SELECT ee.entry_date,
+                ee.source,
+                ee.calorie_link_id,
                 TO_CHAR(ee.entry_date, 'YYYY-MM-DD') AS day,
                 ${ENTRY_DURATION_SQL} AS duration_minutes,
                 ee.avg_heart_rate,
@@ -974,7 +1044,7 @@ async function getTrainingLoadSessions(
        ORDER BY entry_date ASC`,
       [userId, startDate, endDate]
     );
-    return result.rows.map(
+    const sessions = result.rows.map(
       (row: {
         day: string;
         duration_minutes: string | number;
@@ -982,7 +1052,9 @@ async function getTrainingLoadSessions(
         zone_seconds: { zoneIndex: number; seconds: number }[] | null;
         sets?: StrengthSetInput[] | null;
         category?: string | null;
-      }) => {
+        source?: string | null;
+        calorie_link_id?: string | null;
+      }): LinkableLoadSession => {
         const durationMinutes = Number(row.duration_minutes);
         const muscular =
           row.category && LIFTING_CATEGORIES.has(row.category)
@@ -996,9 +1068,12 @@ async function getTrainingLoadSessions(
           zoneSeconds: row.zone_seconds,
           muscularLoad: muscular?.load ?? null,
           effortAssumed: muscular?.effortSource === 'assumed',
+          source: row.source ?? null,
+          calorieLinkId: row.calorie_link_id ?? null,
         };
       }
     );
+    return mergeLinkedWatchSessions(sessions);
   } finally {
     client.release();
   }
@@ -1552,7 +1627,7 @@ async function getRunCandidates(
 }
 
 export { getNutritionData };
-export { getTrainingLoadSessions };
+export { getTrainingLoadSessions, mergeLinkedWatchSessions };
 export { getDayWorkoutClocks };
 export { getCalendarEntries };
 export { getEntryDays };

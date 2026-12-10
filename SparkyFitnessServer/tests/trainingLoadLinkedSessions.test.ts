@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+import { sessionLoadParts } from '@workspace/shared';
+import { mergeLinkedWatchSessions } from '../models/reportRepository.js';
+
+const floors = [100, 120, 140, 160, 180];
+
+const watch = {
+  day: '2026-12-09',
+  durationMinutes: 40,
+  avgHeartRate: 165,
+  zoneSeconds: [{ zoneIndex: 4, seconds: 2400 }],
+  muscularLoad: null,
+  effortAssumed: false,
+  source: 'garmin',
+  calorieLinkId: 'link-1',
+};
+
+const lift = {
+  day: '2026-12-09',
+  durationMinutes: 40,
+  avgHeartRate: null,
+  zoneSeconds: null,
+  muscularLoad: 120,
+  effortAssumed: true,
+  source: 'sparky',
+  calorieLinkId: 'link-1',
+};
+
+describe('mergeLinkedWatchSessions', () => {
+  it('folds linked lifts into the watch so its heart rate counts once', () => {
+    const out = mergeLinkedWatchSessions([watch, lift, { ...lift }]);
+    expect(out).toEqual([
+      {
+        day: '2026-12-09',
+        durationMinutes: 40,
+        avgHeartRate: 165,
+        zoneSeconds: [{ zoneIndex: 4, seconds: 2400 }],
+        muscularLoad: 240,
+        effortAssumed: true,
+      },
+    ]);
+  });
+
+  it('counts a lift listed before its watch once', () => {
+    const out = mergeLinkedWatchSessions([lift, watch]);
+    expect(out).toHaveLength(1);
+    const total = out.reduce(
+      (sum, session) => sum + sessionLoadParts(session, floors).load,
+      0
+    );
+    expect(total).toBe(160);
+  });
+
+  it("keeps the synced entry's own sets when they say more", () => {
+    const synced = {
+      ...watch,
+      avgHeartRate: null,
+      zoneSeconds: null,
+      muscularLoad: 200,
+      effortAssumed: false,
+      source: 'Liftosaur',
+    };
+    const [session] = mergeLinkedWatchSessions([synced, lift]);
+    expect(session).toMatchObject({ muscularLoad: 200, effortAssumed: false });
+    expect(sessionLoadParts(session!, floors).load).toBe(200);
+    const weaker = { ...synced, muscularLoad: 50 };
+    expect(mergeLinkedWatchSessions([lift, weaker])[0]).toMatchObject({
+      muscularLoad: 120,
+      effortAssumed: true,
+    });
+  });
+
+  it('keeps the higher heart rate load of a hard linked watch workout', () => {
+    // 40 min in zone 4 is 160 points; one lift at RPE 6 is 120.
+    const [session] = mergeLinkedWatchSessions([watch, lift]);
+    expect(sessionLoadParts(session!, floors)).toEqual({
+      load: 160,
+      muscular: 0,
+    });
+  });
+
+  it('lets the sets win over a quiet linked watch', () => {
+    const quiet = {
+      ...watch,
+      avgHeartRate: 100,
+      zoneSeconds: [{ zoneIndex: 1, seconds: 2400 }],
+    };
+    const [session] = mergeLinkedWatchSessions([quiet, lift]);
+    expect(sessionLoadParts(session!, floors)).toEqual({
+      load: 120,
+      muscular: 120,
+    });
+  });
+
+  it('keeps the watch when no linked lift with sets survived', () => {
+    // A zero-length logged entry never reaches here, and a linked entry
+    // without lifting sets is not a replacement.
+    const noSets = { ...lift, muscularLoad: null };
+    const out = mergeLinkedWatchSessions([watch, noSets]);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toMatchObject({ avgHeartRate: 165, muscularLoad: null });
+    expect(mergeLinkedWatchSessions([watch])).toHaveLength(1);
+  });
+
+  it('leaves unlinked and differently linked sessions alone', () => {
+    const other = { ...lift, calorieLinkId: 'link-2' };
+    const unlinked = { ...watch, calorieLinkId: null };
+    expect(mergeLinkedWatchSessions([unlinked, other])).toHaveLength(2);
+  });
+});

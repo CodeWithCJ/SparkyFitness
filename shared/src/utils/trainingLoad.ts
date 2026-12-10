@@ -48,6 +48,31 @@ export function sessionLoadParts(
   >,
   zoneFloors: readonly number[]
 ): { load: number; muscular: number } {
+  const heart = heartRateLoad(session, zoneFloors);
+  const muscular = session.muscularLoad;
+  const hasSets = muscular != null && Number.isFinite(muscular) && muscular > 0;
+  // Lifting keeps the heart rate quiet (zone 1 between sets), so a watch alone
+  // under-counts it. When the logged sets say more than the heart rate does,
+  // the sets win; with no heart rate at all they always did.
+  if (hasSets && (heart === null || muscular > heart)) {
+    return { load: muscular, muscular };
+  }
+  if (heart !== null) return { load: heart, muscular: 0 };
+  const minutes = Math.min(
+    MAX_SESSION_MINUTES,
+    Math.max(0, session.durationMinutes)
+  );
+  return { load: minutes * UNKNOWN_HEART_RATE_WEIGHT, muscular: 0 };
+}
+
+/** Heart-rate load of a session, or null when it has no usable heart rate. */
+function heartRateLoad(
+  session: Pick<
+    LoadSession,
+    'durationMinutes' | 'avgHeartRate' | 'zoneSeconds'
+  >,
+  zoneFloors: readonly number[]
+): number | null {
   const recorded = (session.zoneSeconds ?? []).filter(
     (zone) => Number.isFinite(zone.seconds) && zone.seconds > 0
   );
@@ -59,28 +84,17 @@ export function sessionLoadParts(
     );
     const total = recorded.reduce((sum, zone) => sum + zone.seconds / 60, 0);
     // Scale a forgotten stop down to the same cap as the other paths.
-    return {
-      load:
-        total > MAX_SESSION_MINUTES
-          ? weighted * (MAX_SESSION_MINUTES / total)
-          : weighted,
-      muscular: 0,
-    };
+    return total > MAX_SESSION_MINUTES
+      ? weighted * (MAX_SESSION_MINUTES / total)
+      : weighted;
   }
+  const bpm = session.avgHeartRate;
+  if (bpm == null || !Number.isFinite(bpm) || bpm <= 0) return null;
   const minutes = Math.min(
     MAX_SESSION_MINUTES,
     Math.max(0, session.durationMinutes)
   );
-  const bpm = session.avgHeartRate;
-  if (bpm == null || !Number.isFinite(bpm) || bpm <= 0) {
-    const muscular = session.muscularLoad;
-    if (muscular != null && Number.isFinite(muscular) && muscular > 0) {
-      return { load: muscular, muscular };
-    }
-    return { load: minutes * UNKNOWN_HEART_RATE_WEIGHT, muscular: 0 };
-  }
-  const weight = Math.max(1, heartRateZoneFor(bpm, zoneFloors));
-  return { load: minutes * weight, muscular: 0 };
+  return minutes * Math.max(1, heartRateZoneFor(bpm, zoneFloors));
 }
 
 /** Load points of one session; `sessionLoadParts` also says how much of it came from lifting sets. */
