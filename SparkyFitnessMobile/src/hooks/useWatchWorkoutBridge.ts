@@ -8952,6 +8952,10 @@ export function useWatchWorkoutBridge(
           if (!isSameLiveRun(initialPreStampState)) {
             return { status: 'not_live' };
           }
+          const stampEpoch = options?.handoffEpoch ?? detachedEpochRef.current;
+          if (detachedEpochRef.current !== stampEpoch) {
+            return { status: 'not_live' };
+          }
           let stampPinnedConfig: ServerConfig | undefined =
             validatedFinishConfig;
           const stampExpectedOwnerId =
@@ -8963,7 +8967,10 @@ export function useWatchWorkoutBridge(
           if (stampExpectedOwnerId) {
             const rechecked =
               await resolvePinnedServerConfig(stampExpectedOwnerId);
-            if (rechecked.status === 'mismatch') {
+            if (
+              rechecked.status === 'mismatch' ||
+              detachedEpochRef.current !== stampEpoch
+            ) {
               return { status: 'not_live' };
             }
             if (rechecked.status === 'unavailable') {
@@ -8972,12 +8979,48 @@ export function useWatchWorkoutBridge(
             if (
               validatedFinishConfig != null &&
               (rechecked.config.id !== validatedFinishConfig.id ||
-                rechecked.config.url !== validatedFinishConfig.url)
+                rechecked.config.url !== validatedFinishConfig.url ||
+                rechecked.config.apiKey !== validatedFinishConfig.apiKey ||
+                (rechecked.config.authType ?? 'apiKey') !==
+                  (validatedFinishConfig.authType ?? 'apiKey') ||
+                (rechecked.config.sessionToken ?? null) !==
+                  (validatedFinishConfig.sessionToken ?? null))
             ) {
               return { status: 'not_live' };
             }
             stampPinnedConfig = validatedFinishConfig ?? rechecked.config;
           }
+          const verifyPinnedStampConfig = async (): Promise<
+            'ok' | 'mismatch' | 'unavailable'
+          > => {
+            if (detachedEpochRef.current !== stampEpoch) {
+              return 'mismatch';
+            }
+            if (!stampExpectedOwnerId) {
+              return 'ok';
+            }
+            const rechecked =
+              await resolvePinnedServerConfig(stampExpectedOwnerId);
+            if (detachedEpochRef.current !== stampEpoch) {
+              return 'mismatch';
+            }
+            if (rechecked.status !== 'ok') {
+              return rechecked.status;
+            }
+            if (
+              stampPinnedConfig != null &&
+              (rechecked.config.id !== stampPinnedConfig.id ||
+                rechecked.config.url !== stampPinnedConfig.url ||
+                rechecked.config.apiKey !== stampPinnedConfig.apiKey ||
+                (rechecked.config.authType ?? 'apiKey') !==
+                  (stampPinnedConfig.authType ?? 'apiKey') ||
+                (rechecked.config.sessionToken ?? null) !==
+                  (stampPinnedConfig.sessionToken ?? null))
+            ) {
+              return 'mismatch';
+            }
+            return 'ok';
+          };
           const preStampState = useActiveWorkoutStore.getState();
           if (!isSameLiveRun(preStampState)) {
             return { status: 'not_live' };
@@ -9130,6 +9173,13 @@ export function useWatchWorkoutBridge(
                   // fetch latest server state so the wearer can review again.
                   try {
                     const latest = await callStampGetWorkout();
+                    const reconcileConfig = await verifyPinnedStampConfig();
+                    if (reconcileConfig === 'mismatch') {
+                      return { status: 'not_live' };
+                    }
+                    if (reconcileConfig === 'unavailable') {
+                      return { status: 'failed' };
+                    }
                     if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
                       return { status: 'not_live' };
                     }
@@ -9169,6 +9219,13 @@ export function useWatchWorkoutBridge(
             }
           }
           if (!stampedOk) {
+            return { status: 'failed' };
+          }
+          const postStampConfig = await verifyPinnedStampConfig();
+          if (postStampConfig === 'mismatch') {
+            return { status: 'not_live' };
+          }
+          if (postStampConfig === 'unavailable') {
             return { status: 'failed' };
           }
           if (entryDate != null) {

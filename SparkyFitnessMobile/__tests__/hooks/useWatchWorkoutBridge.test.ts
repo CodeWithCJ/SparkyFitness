@@ -19663,17 +19663,110 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
           expect(savePutStarted).toBe(true);
         });
 
-        // Switch active server to OTHER_CONFIG right as the guarded save resolves (before stamp PUT).
-        await useActiveConfig(OTHER_CONFIG.id);
+        // Queue a deterministic server switch strictly behind the guarded save on saveQueue
+        // so the guarded save completes on OWNER_CONFIG, then stampFromWrist enters saveQueue
+        // after switching to OTHER_CONFIG and aborts without sending PUT #2.
+        let switchedBeforeStamp = false;
+        const switchTurn = activeWorkoutAutosave.runSerializedActiveWorkoutSave(
+          async () => {
+            await useActiveConfig(OTHER_CONFIG.id);
+            switchedBeforeStamp = true;
+          }
+        );
         await act(async () => {
           releaseSavePut();
-          for (let i = 0; i < 40; i += 1) await Promise.resolve();
+          await switchTurn;
+          await activeWorkoutAutosave.runSerializedActiveWorkoutSave(
+            async () => undefined
+          );
         });
 
+        expect(switchedBeforeStamp).toBe(true);
         // Guarded save was PUT #1; stamp PUT must NOT be dispatched to OTHER_CONFIG.
         expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
       } finally {
         releaseSavePut();
+        await Promise.resolve();
+      }
+
+      // Part 3: if stamp PUT hits 409 and active server switches to OTHER_CONFIG while
+      // the 409 reconciliation GET (which reports finished_at) is pending, stampFromWrist
+      // must NOT clear the live workout or invoke the completion callback.
+      await useActiveConfig(OWNER);
+      mockUpdateWorkout.mockClear();
+      mockGetWorkout.mockClear();
+      alertSpy.mockClear();
+      const session3Id = 'watch-finish-stamp-409-server-switch';
+      const baseSession3 = makeSession({
+        id: session3Id,
+        entry_date: '2026-12-09',
+        revision: 8,
+        finished_at: null,
+      });
+      const finished3Rev9: PresetSessionResponse = {
+        ...baseSession3,
+        revision: 9,
+        finished_at: '2026-12-09T09:15:00.000Z',
+      };
+      act(() => {
+        getStore().startWorkout(baseSession3);
+        useActiveWorkoutStore.setState({
+          hasUnsavedChanges: false,
+          offlineBaseRevision: null,
+        });
+      });
+
+      let resolveReconcileGet: ((value: PresetSessionResponse) => void) | null =
+        null;
+      let reconcileGetStarted = false;
+      let reconcileGetReleased = false;
+      const releaseReconcileGet = () => {
+        if (reconcileGetReleased) return;
+        reconcileGetReleased = true;
+        const resolve = resolveReconcileGet;
+        resolveReconcileGet = null;
+        if (resolve) {
+          resolve(finished3Rev9);
+        } else if (!reconcileGetStarted) {
+          mockGetWorkout.mockReset();
+        }
+      };
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Conflict', 409));
+      mockGetWorkout.mockImplementationOnce(() => {
+        reconcileGetStarted = true;
+        return new Promise<PresetSessionResponse>((resolve) => {
+          resolveReconcileGet = resolve;
+        });
+      });
+
+      try {
+        await act(async () => {
+          fire('onWorkoutStop', {
+            clientId: 'stop-stamp-409-server-switch',
+            sessionId: session3Id,
+            finishedAt: '2026-12-09T09:15:00.000Z',
+            expectedRevision: 8,
+            conflictRetryConfirmed: true,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          });
+        });
+        await waitFor(() => {
+          expect(reconcileGetStarted).toBe(true);
+        });
+
+        await useActiveConfig(OTHER_CONFIG.id);
+        await act(async () => {
+          releaseReconcileGet();
+          await activeWorkoutAutosave.runSerializedActiveWorkoutSave(
+            async () => undefined
+          );
+        });
+
+        // Workout must remain live (not cleared) after server switch during 409 reconciliation GET.
+        expect(getStore().sessionId).toBe(session3Id);
+      } finally {
+        releaseReconcileGet();
         await Promise.resolve();
       }
     } finally {

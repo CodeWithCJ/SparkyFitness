@@ -3378,9 +3378,11 @@ describe('useActiveWorkoutAutosave', () => {
       });
 
       // Step 1: persist failure during staging must roll back ONLY the 6th attempt, keeping att-2 intact.
-      const setItemSpy = jest
-        .spyOn(AsyncStorage, 'setItem')
-        .mockRejectedValue(new Error('disk full'));
+      const setItemMock = AsyncStorage.setItem as jest.Mock;
+      const prevSetItem = setItemMock.getMockImplementation();
+      setItemMock.mockImplementation(async () => {
+        throw new Error('disk full');
+      });
       try {
         const failedStage = await stageGuardedPutAttempt({
           sessionId: base.id,
@@ -3397,7 +3399,11 @@ describe('useActiveWorkoutAutosave', () => {
           getStore().pendingAutosaveAttempts.map((a) => a.attemptId)
         ).toEqual(['att-1', 'att-2', 'att-3', 'att-4', 'att-5']);
       } finally {
-        setItemSpy.mockRestore();
+        if (prevSetItem) {
+          setItemMock.mockImplementation(prevSetItem);
+        } else {
+          setItemMock.mockReset();
+        }
       }
 
       // Step 2a: when 5 attempts are already pending, pre-PUT GET fails (e.g. proxy 502) ->
@@ -3680,9 +3686,11 @@ describe('useActiveWorkoutAutosave', () => {
       });
       expect(getStore().offlineBaseRevision).toBeNull();
 
-      const setItemSpy = jest
-        .spyOn(AsyncStorage, 'setItem')
-        .mockRejectedValue(new Error('disk full'));
+      const setItemMock = AsyncStorage.setItem as jest.Mock;
+      const prevSetItem = setItemMock.getMockImplementation();
+      setItemMock.mockImplementation(async () => {
+        throw new Error('disk full');
+      });
       try {
         const staged = await stageGuardedPutAttempt({
           sessionId: base.id,
@@ -3716,7 +3724,11 @@ describe('useActiveWorkoutAutosave', () => {
         expect(mockUpdateWorkout).not.toHaveBeenCalled();
         expect(getStore().offlineBaseRevision).toBe(12);
       } finally {
-        setItemSpy.mockRestore();
+        if (prevSetItem) {
+          setItemMock.mockImplementation(prevSetItem);
+        } else {
+          setItemMock.mockReset();
+        }
       }
 
       // Once storage recovers, the next save sends a guarded PUT at revision 12.
@@ -3785,12 +3797,16 @@ describe('useActiveWorkoutAutosave', () => {
           useActiveWorkoutStore.setState({ offlineBaseRevision: 9 });
         });
         let switchedDuringPersist = false;
-        const setItemSpy = jest
-          .spyOn(AsyncStorage, 'setItem')
-          .mockImplementationOnce(async () => {
+        const setItemMock = AsyncStorage.setItem as jest.Mock;
+        const prevSetItem = setItemMock.getMockImplementation();
+        setItemMock.mockImplementation(async (key: string, value: string) => {
+          if (!switchedDuringPersist) {
             switchedDuringPersist = true;
             currentConfig = configB;
-          });
+          }
+          if (prevSetItem) return prevSetItem(key, value);
+          return undefined;
+        });
         try {
           await expect(
             flushActiveWorkoutBeforeClear(queryClient)
@@ -3800,7 +3816,11 @@ describe('useActiveWorkoutAutosave', () => {
           expect(getStore().pendingAutosaveAttempts).toEqual([]);
           expect(getStore().hasUnsavedChanges).toBe(true);
         } finally {
-          setItemSpy.mockRestore();
+          if (prevSetItem) {
+            setItemMock.mockImplementation(prevSetItem);
+          } else {
+            setItemMock.mockReset();
+          }
         }
 
         // Part 3: ending the live workout while the post-persist config recheck is pending aborts cleanly without sending PUT.
@@ -4302,20 +4322,22 @@ describe('useActiveWorkoutAutosave', () => {
       const barrierMutationId = barrierReceiptDetail.detail_data!.mutation_id!;
       expect(getStore().pendingAutosaveAttempts).toHaveLength(20);
 
-      // Simulate cold restart: wipe in-memory autosave caches via store reset, then rehydrate persisted state.
-      const snapshotBeforeRestart = {
-        sessionId: getStore().sessionId,
-        runId: getStore().runId,
-        startedAt: getStore().startedAt,
-        session: getStore().session,
-        offlineBaseRevision: getStore().offlineBaseRevision,
-        acknowledgedServerRevision: getStore().acknowledgedServerRevision,
-        pendingAutosaveAttempts: getStore().pendingAutosaveAttempts,
-        hasUnsavedChanges: getStore().hasUnsavedChanges,
-        sessionRevision: getStore().sessionRevision,
-      };
-      __resetActiveWorkoutStoreForTests();
-      useActiveWorkoutStore.setState(snapshotBeforeRestart);
+      // Simulate real cold restart: persist to AsyncStorage, wipe in-memory store & caches, then rehydrate from disk.
+      await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+      const persistedRaw = await AsyncStorage.getItem(
+        '@SparkyFitness/active-workout'
+      );
+      expect(persistedRaw).toBeTruthy();
+      await act(async () => {
+        __resetActiveWorkoutStoreForTests();
+        await AsyncStorage.setItem(
+          '@SparkyFitness/active-workout',
+          persistedRaw!
+        );
+        await useActiveWorkoutStore.persist.rehydrate();
+      });
+      expect(getStore().runId).toBe(runKey);
+      expect(getStore().pendingAutosaveAttempts).toHaveLength(20);
 
       // If another device ALSO edited the session after the barrier (rev 10 while receipt says committed_revision: 9),
       // recovery MUST NOT match or overwrite.
@@ -4397,6 +4419,313 @@ describe('useActiveWorkoutAutosave', () => {
       expect(getStore().hasUnsavedChanges).toBe(false);
       expect(getStore().offlineBaseRevision).toBeNull();
       expect(getStore().session?.revision).toBe(10);
+    });
+
+    it('rebuilds the retry body during 502-barrier recovery so mid-GET edits are saved and flushActiveWorkoutBeforeClear never clears dirty edits', async () => {
+      const base = { ...makeSession(), revision: 8 };
+      getStore().startWorkout(base);
+      const runKey = getStore().runId!;
+      const makeAttempt = (id: string, weight: number) => ({
+        attemptId: id,
+        mutationId: id,
+        guardedPut: true,
+        sessionId: base.id,
+        runKey,
+        baseRevision: 8,
+        body: {
+          entry_date: base.entry_date,
+          notes: null,
+          description: null,
+          exercises: base.exercises.map((ex, exIdx) => ({
+            id: ex.id,
+            exercise_id: ex.exercise_id,
+            duration_minutes: ex.duration_minutes,
+            calories_burned: ex.calories_burned,
+            entry_date: ex.entry_date,
+            notes: ex.notes,
+            distance: ex.distance,
+            avg_heart_rate: ex.avg_heart_rate,
+            source: ex.source,
+            superset_group: ex.superset_group,
+            position: exIdx,
+            sets: ex.sets.map((s) => ({
+              id: s.id,
+              set_number: s.set_number,
+              set_type: s.set_type,
+              reps: s.reps,
+              weight,
+              duration: s.duration,
+              rest_time: s.rest_time,
+              notes: s.notes,
+              rpe: s.rpe,
+              completed_at: s.completed_at ?? null,
+              started_at: s.started_at ?? null,
+              distance: s.distance ?? null,
+            })),
+          })),
+          activity_details: [
+            {
+              provider_name: 'SparkyFitnessMobile',
+              detail_type: 'autosave_mutation_receipt_raw_data',
+              detail_data: { mutation_id: id, base_revision: 8 },
+            },
+          ],
+        },
+        sentEntryIds: [base.exercises[0]!.id],
+        sentSetIds: [['101']],
+        sentEntrySwapGenerations: {},
+        priorMeta: {
+          notes: null,
+          description: null,
+          entry_date: base.entry_date,
+          finished_at: null,
+          activity_details: [],
+        },
+      });
+
+      const twentyAttempts = Array.from({ length: 20 }, (_, i) =>
+        makeAttempt(`att-mid-get-${i + 1}`, 80 + i)
+      );
+      useActiveWorkoutStore.setState({
+        session: { ...base, revision: 8 },
+        offlineBaseRevision: 8,
+        acknowledgedServerRevision: 8,
+        pendingAutosaveAttempts: twentyAttempts,
+        hasUnsavedChanges: true,
+      });
+      act(() => {
+        getStore().updateSetField('101', { weight: 105 });
+      });
+
+      // First save sends the receipt-only barrier PUT which commits on server but returns 502.
+      mockGetWorkout.mockResolvedValueOnce({ ...base, revision: 8 });
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+      const barrierMutationId = (
+        mockUpdateWorkout.mock.calls[0]![1].activity_details as {
+          detail_data?: { mutation_id?: string };
+        }[]
+      )[0]!.detail_data!.mutation_id!;
+
+      const serverBarrierCommittedRev9: PresetSessionResponse = {
+        ...base,
+        revision: 9,
+        activity_details: [
+          {
+            provider_name: 'SparkyFitnessMobile',
+            detail_type: 'autosave_mutation_receipt_raw_data',
+            detail_data: {
+              mutation_id: barrierMutationId,
+              base_revision: 8,
+              committed_revision: 9,
+            },
+          },
+        ],
+      };
+      const savedWithMidGetRpeRev10: PresetSessionResponse = {
+        ...base,
+        revision: 10,
+        exercises: base.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) =>
+            s.id === 101 ? { ...s, weight: 105, rpe: 9 } : s
+          ),
+        })),
+      };
+
+      // During the recovery GET, a watch RPE edit (rpe: 9) arrives on set 101.
+      mockUpdateWorkout.mockClear();
+      mockGetWorkout.mockImplementationOnce(async () => {
+        act(() => {
+          getStore().updateSetField('101', { rpe: 9 });
+        });
+        return serverBarrierCommittedRev9;
+      });
+      mockUpdateWorkout.mockResolvedValueOnce(savedWithMidGetRpeRev10);
+
+      await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+        true
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(mockUpdateWorkout.mock.calls[0]![1]).toMatchObject({
+        revision: 9,
+      });
+      expect(
+        mockUpdateWorkout.mock.calls[0]![1].exercises![0]!.sets![0]
+      ).toMatchObject({
+        id: 101,
+        weight: 105,
+        rpe: 9,
+      });
+      expect(getStore().hasUnsavedChanges).toBe(false);
+      expect(getStore().session?.revision).toBe(10);
+
+      // If a newer edit arrives while a flush PUT is already in flight and the follow-up save fails,
+      // flushActiveWorkoutBeforeClear must return false so ActiveWorkoutBar never discards it.
+      act(() => {
+        getStore().updateSetField('101', { weight: 107 });
+      });
+      mockUpdateWorkout.mockClear();
+      mockUpdateWorkout
+        .mockImplementationOnce(async () => {
+          act(() => {
+            getStore().updateSetField('101', { rpe: 10 });
+          });
+          return {
+            ...savedWithMidGetRpeRev10,
+            revision: 11,
+            exercises: savedWithMidGetRpeRev10.exercises.map((ex) => ({
+              ...ex,
+              sets: ex.sets.map((s) =>
+                s.id === 101 ? { ...s, weight: 107, rpe: 9 } : s
+              ),
+            })),
+          };
+        })
+        .mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+        false
+      );
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(2);
+      expect(getStore().hasUnsavedChanges).toBe(true);
+      expect(getStore().session!.exercises[0]!.sets[0]!.rpe).toBe(10);
+    });
+
+    it('keeps the original ServerConfig pinned across post-barrier persistence wait and aborts if the active server switches before follow-up save', async () => {
+      const configA: storageService.ServerConfig = {
+        id: 'cfg-barrier-a',
+        url: 'https://server-a.example.com',
+        apiKey: 'key-a',
+      };
+      const configB: storageService.ServerConfig = {
+        id: 'cfg-barrier-b',
+        url: 'https://server-b.example.com',
+        apiKey: 'key-b',
+      };
+      let currentConfig: storageService.ServerConfig = configA;
+      const getActiveConfigSpy = jest
+        .spyOn(storageService, 'getActiveServerConfig')
+        .mockImplementation(async () => currentConfig);
+      const getActiveConfigIdSpy = jest
+        .spyOn(storageService, 'getActiveServerConfigId')
+        .mockImplementation(async () => currentConfig.id);
+
+      const base = { ...makeSession(), revision: 8 };
+      getStore().startWorkout(base);
+      const runKey = getStore().runId!;
+      const makeAttempt = (id: string, weight: number) => ({
+        attemptId: id,
+        mutationId: id,
+        guardedPut: true,
+        sessionId: base.id,
+        runKey,
+        baseRevision: 8,
+        body: {
+          entry_date: base.entry_date,
+          notes: null,
+          description: null,
+          exercises: base.exercises.map((ex, exIdx) => ({
+            id: ex.id,
+            exercise_id: ex.exercise_id,
+            duration_minutes: ex.duration_minutes,
+            calories_burned: ex.calories_burned,
+            entry_date: ex.entry_date,
+            notes: ex.notes,
+            distance: ex.distance,
+            avg_heart_rate: ex.avg_heart_rate,
+            source: ex.source,
+            superset_group: ex.superset_group,
+            position: exIdx,
+            sets: ex.sets.map((s) => ({
+              id: s.id,
+              set_number: s.set_number,
+              set_type: s.set_type,
+              reps: s.reps,
+              weight,
+              duration: s.duration,
+              rest_time: s.rest_time,
+              notes: s.notes,
+              rpe: s.rpe,
+              completed_at: s.completed_at ?? null,
+              started_at: s.started_at ?? null,
+              distance: s.distance ?? null,
+            })),
+          })),
+          activity_details: [
+            {
+              provider_name: 'SparkyFitnessMobile',
+              detail_type: 'autosave_mutation_receipt_raw_data',
+              detail_data: { mutation_id: id, base_revision: 8 },
+            },
+          ],
+        },
+        sentEntryIds: [base.exercises[0]!.id],
+        sentSetIds: [['101']],
+        sentEntrySwapGenerations: {},
+        priorMeta: {
+          notes: null,
+          description: null,
+          entry_date: base.entry_date,
+          finished_at: null,
+          activity_details: [],
+        },
+      });
+
+      const twentyAttempts = Array.from({ length: 20 }, (_, i) =>
+        makeAttempt(`att-pin-${i + 1}`, 80 + i)
+      );
+      useActiveWorkoutStore.setState({
+        session: { ...base, revision: 8 },
+        offlineBaseRevision: 8,
+        acknowledgedServerRevision: 8,
+        pendingAutosaveAttempts: twentyAttempts,
+        hasUnsavedChanges: true,
+      });
+      act(() => {
+        getStore().updateSetField('101', { weight: 105 });
+      });
+
+      const setItemMock = AsyncStorage.setItem as jest.Mock;
+      const prevSetItem = setItemMock.getMockImplementation();
+      let switchedDuringPostBarrierPersist = false;
+      setItemMock.mockImplementation(async (key: string, value: string) => {
+        if (
+          key === '@SparkyFitness/active-workout' &&
+          !switchedDuringPostBarrierPersist &&
+          value.includes('"offlineBaseRevision":9')
+        ) {
+          switchedDuringPostBarrierPersist = true;
+          currentConfig = configB;
+        }
+        if (prevSetItem) return prevSetItem(key, value);
+        return undefined;
+      });
+
+      try {
+        mockUpdateWorkout.mockClear();
+        mockGetWorkout.mockResolvedValueOnce({ ...base, revision: 8 });
+        mockUpdateWorkout.mockResolvedValueOnce({ ...base, revision: 9 });
+        await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+          'failed'
+        );
+        expect(switchedDuringPostBarrierPersist).toBe(true);
+        // Only the receipt-only barrier PUT on configA ran; configA's workout body was NEVER sent to configB.
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(mockUpdateWorkout.mock.calls[0]![2]).toEqual(configA);
+        expect(mockUpdateWorkout.mock.calls[0]![1].exercises).toBeUndefined();
+        expect(getStore().hasUnsavedChanges).toBe(true);
+        expect(getStore().offlineBaseRevision).toBe(9);
+      } finally {
+        if (prevSetItem) {
+          setItemMock.mockImplementation(prevSetItem);
+        } else {
+          setItemMock.mockReset();
+        }
+        getActiveConfigSpy.mockRestore();
+        getActiveConfigIdSpy.mockRestore();
+      }
     });
   });
 });

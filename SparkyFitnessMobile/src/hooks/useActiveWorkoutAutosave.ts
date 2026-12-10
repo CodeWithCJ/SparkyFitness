@@ -1354,10 +1354,28 @@ export function runSerializedActiveWorkoutSave<T>(
   return run;
 }
 
+type PinnedAutosaveServer = {
+  config: ServerConfig | undefined;
+  configId: string | null;
+  sessionId: string;
+  runKey: ActiveWorkoutRunKey;
+};
+
+function samePinnedServerConfig(a: ServerConfig, b: ServerConfig): boolean {
+  return (
+    a.id === b.id &&
+    a.url === b.url &&
+    a.apiKey === b.apiKey &&
+    (a.authType ?? 'apiKey') === (b.authType ?? 'apiKey') &&
+    (a.sessionToken ?? null) === (b.sessionToken ?? null)
+  );
+}
+
 async function saveNow(
   queryClient: QueryClient,
   holdAdoption?: () => boolean,
-  followUp = false
+  followUp = false,
+  requiredPinnedServer?: PinnedAutosaveServer
 ): Promise<ActiveWorkoutSaveOutcome> {
   // A held response carries the ids the server assigned to new sets; a payload
   // built without them would make the server insert those sets again.
@@ -1381,16 +1399,16 @@ async function saveNow(
     return 'clean';
   }
 
-  const sentRevision = state.sessionRevision;
+  let sentRevision = state.sessionRevision;
   // Entry-id order at send time: applyServerSession compares it against the
   // local session so a mid-flight reorder/delete can't be grafted positionally.
-  const sentEntryIds = state.session.exercises.map((e) => e.id);
+  let sentEntryIds = state.session.exercises.map((e) => e.id);
   // Set-id order at send time. A warm-up insert changes both the count and
   // the order, which a positional id graft would assign to the wrong sets.
   let sentSetIds = state.session.exercises.map((e) =>
     e.sets.map((s) => String(s.id))
   );
-  const sentEntrySwapGenerations: Record<string, number> = {
+  let sentEntrySwapGenerations: Record<string, number> = {
     ...(state.exerciseSwapGenerations ?? {}),
   };
   // Captured before the request: the user may end or swap the session while
@@ -1398,6 +1416,13 @@ async function saveNow(
   // being saved, not whatever the store holds at catch time.
   const sessionId = state.sessionId;
   const runKey = activeWorkoutRunKey(state);
+  if (
+    requiredPinnedServer != null &&
+    (sessionId !== requiredPinnedServer.sessionId ||
+      runKey !== requiredPinnedServer.runKey)
+  ) {
+    return 'clean';
+  }
   const sessionSource = state.session.source ?? 'unknown';
   const priorMeta: UnacknowledgedAutosaveAttempt['priorMeta'] = {
     notes: state.session.notes ?? null,
@@ -1461,13 +1486,17 @@ async function saveNow(
       return saveNow(queryClient, holdAdoption);
     }
 
-    const updateBody = buildActiveWorkoutUpdateBody({
+    let updateBody = buildActiveWorkoutUpdateBody({
       ...state,
       session: state.session,
     });
     attemptedUpdateBody = updateBody;
     let result: PresetSessionResponse;
     if (effectiveGuardBaseRev == null) {
+      if (requiredPinnedServer != null) {
+        lastFailureWasServerAway = false;
+        return 'failed';
+      }
       const validSessionRev = maxPositiveRevision(
         state.session.revision,
         state.acknowledgedServerRevision
@@ -1492,7 +1521,7 @@ async function saveNow(
       // First save after a stretch without the server (or while unacknowledged
       // persisted attempts remain): present the revision last seen so a change
       // made elsewhere meanwhile is noticed.
-      const savedLiveSession = state.session;
+      let savedLiveSession = state.session;
       const initialBaseRev = effectiveGuardBaseRev;
       const priorMatchingAttempts = getMatchingUnacknowledgedAttempts(
         sessionId,
@@ -1527,6 +1556,27 @@ async function saveNow(
       ) {
         return 'clean';
       }
+      if (requiredPinnedServer != null) {
+        const expectedId =
+          requiredPinnedServer.config?.id ?? requiredPinnedServer.configId;
+        const currentId = pinnedServerConfig?.id ?? pinnedServerConfigId;
+        if (
+          expectedId !== currentId ||
+          (requiredPinnedServer.config != null &&
+            (pinnedServerConfig == null ||
+              !samePinnedServerConfig(
+                pinnedServerConfig,
+                requiredPinnedServer.config
+              )))
+        ) {
+          lastFailureWasServerAway = false;
+          return 'failed';
+        }
+        if (requiredPinnedServer.config != null) {
+          pinnedServerConfig = requiredPinnedServer.config;
+          pinnedServerConfigId = requiredPinnedServer.config.id;
+        }
+      }
       const checkPinnedServerConfig = async (): Promise<
         'ok' | 'mismatch' | 'unavailable'
       > => {
@@ -1547,7 +1597,7 @@ async function saveNow(
             if (activeConfig.id !== expectedId) return 'mismatch';
             if (
               pinnedServerConfig != null &&
-              activeConfig.url !== pinnedServerConfig.url
+              !samePinnedServerConfig(activeConfig, pinnedServerConfig)
             ) {
               return 'mismatch';
             }
@@ -1721,6 +1771,33 @@ async function saveNow(
               pendingAutosaveAttempts: [],
             });
           }
+        }
+        if (matchedCapBarrier) {
+          // Rebuild the retry snapshot from the current live run after adopting
+          // the recovered barrier revision so edits arriving during the GET
+          // (e.g. a watch RPE update) are included in the retry PUT.
+          const postAdoptState = useActiveWorkoutStore.getState();
+          if (
+            postAdoptState.sessionId !== sessionId ||
+            activeWorkoutRunKey(postAdoptState) !== runKey ||
+            postAdoptState.session == null ||
+            postAdoptState.session.exercises.length === 0
+          ) {
+            return { status: 'aborted_clean' };
+          }
+          sentRevision = postAdoptState.sessionRevision;
+          sentEntryIds = postAdoptState.session.exercises.map((e) => e.id);
+          sentSetIds = postAdoptState.session.exercises.map((e) =>
+            e.sets.map((s) => String(s.id))
+          );
+          sentEntrySwapGenerations = {
+            ...(postAdoptState.exerciseSwapGenerations ?? {}),
+          };
+          savedLiveSession = postAdoptState.session;
+          updateBody = buildActiveWorkoutUpdateBody({
+            ...postAdoptState,
+            session: postAdoptState.session,
+          });
         }
         if (verifiedSetIdMap.size > 0) {
           sentSetIds = sentSetIds.map((ids, exIndex) => {
@@ -2086,6 +2163,7 @@ async function saveNow(
               if (typeof persistActiveWorkoutStoreNow === 'function') {
                 await persistActiveWorkoutStoreNow();
               }
+              const postPersistConfigStatus = await checkPinnedServerConfig();
               lastFailureWasServerAway = false;
               const afterBarrier = useActiveWorkoutStore.getState();
               if (
@@ -2095,8 +2173,16 @@ async function saveNow(
               ) {
                 return 'clean';
               }
+              if (postPersistConfigStatus !== 'ok') {
+                return 'failed';
+              }
               if (!followUp) {
-                return saveNow(queryClient, holdAdoption, true);
+                return saveNow(queryClient, holdAdoption, true, {
+                  config: pinnedServerConfig,
+                  configId: pinnedServerConfigId,
+                  sessionId,
+                  runKey,
+                });
               }
               return 'failed';
             }
@@ -2568,13 +2654,43 @@ async function saveNow(
 export async function flushActiveWorkoutBeforeClear(
   queryClient: QueryClient
 ): Promise<boolean> {
-  const entryDate =
-    useActiveWorkoutStore.getState().session?.entry_date ?? null;
+  const preState = useActiveWorkoutStore.getState();
+  const sessionId = preState.sessionId;
+  const runKey = activeWorkoutRunKey(preState);
+  const entryDate = preState.session?.entry_date ?? null;
   const outcome = await saveActiveWorkoutSession(queryClient);
   if (outcome === 'saved' && entryDate) {
     invalidateExerciseCache(queryClient, normalizeDate(entryDate));
   }
-  return outcome !== 'failed';
+  if (outcome === 'failed') {
+    return false;
+  }
+  const postState = useActiveWorkoutStore.getState();
+  if (
+    sessionId != null &&
+    postState.sessionId === sessionId &&
+    activeWorkoutRunKey(postState) === runKey &&
+    postState.hasUnsavedChanges &&
+    (postState.session?.exercises.length ?? 0) > 0
+  ) {
+    const followUpOutcome = await saveActiveWorkoutSession(queryClient);
+    if (followUpOutcome === 'saved' && entryDate) {
+      invalidateExerciseCache(queryClient, normalizeDate(entryDate));
+    }
+    if (followUpOutcome === 'failed') {
+      return false;
+    }
+    const afterFollowUp = useActiveWorkoutStore.getState();
+    if (
+      afterFollowUp.sessionId === sessionId &&
+      activeWorkoutRunKey(afterFollowUp) === runKey &&
+      afterFollowUp.hasUnsavedChanges &&
+      (afterFollowUp.session?.exercises.length ?? 0) > 0
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
