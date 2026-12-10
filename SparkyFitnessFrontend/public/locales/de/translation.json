@@ -208,7 +208,7 @@
       "accountHint": "Die Person erhält Zugriff, sobald sie ein SparkyFitness-Konto erstellt hat – falls noch keines vorhanden ist",
       "accessPermissions": "Zugriffsberechtigungen",
       "canManageDiary": "Kann Tagebuch verwalten",
-      "canManageDiaryHelp": "Ermöglicht der bevollmächtigten Person, Mahlzeiten, Trainings, Wasseraufnahme und Ziele in deinem Namen zu protokollieren. Wellness-Einträge (Schlaf, Stimmung, Fasten) sind nicht zugänglich. Gewährt schreibgeschützten Zugriff auf das Profil.",
+      "canManageDiaryHelp": "Ermöglicht der bevollmächtigten Person, Mahlzeiten, Trainings, Wasseraufnahme und Ziele in deinem Namen zu erfassen. Wellness-Einträge (Schlaf, Stimmung, Fasten) sind nicht zugänglich. Gewährt schreibgeschützten Zugriff auf das Profil.",
       "canUseFoodLibrary": "Kann meine Lebensmittel- und Mahlzeitenbibliothek verwenden",
       "canUseFoodLibraryHelp": "Ermöglicht der bevollmächtigten Person, bei aktiviertem Kontextwechsel deine eigenen Lebensmittel, Mahlzeiten und Rezepte zu suchen und auszuwählen. Gewährt keinen Zugriff auf Tagebucheinträge oder Profileinstellungen.",
       "canUseExerciseLibrary": "Meine Übungs- und Trainingsbibliothek verwenden",
@@ -216,7 +216,7 @@
       "canManageCheckin": "Check-in-Daten verwalten",
       "canManageCheckinHelp": "Ermöglicht der bevollmächtigten Person, in deinem Namen Gewicht, Körpermaße, Fortschrittsfotos, Schlaf- und Stimmungseinträge sowie den Fastenstatus zu erfassen. Gewährt außerdem Zugriff auf deine Laborwerte. Tagebucheinträge sind gesperrt. Gewährt ausschließlich Lesezugriff auf das Profil.",
       "canManageMedications": "Medikamente verwalten",
-      "canManageMedicationsHelp": "Ermöglicht der bevollmächtigten Person, in deinem Namen Medikamente, Dosen, Titrationspläne und Injektionsstellen zu protokollieren. Tagebucheinträge sind gesperrt. Gewährt schreibgeschützten Profilzugriff.",
+      "canManageMedicationsHelp": "Ermöglicht der bevollmächtigten Person, in deinem Namen Medikamente, Dosen, Titrationspläne und Injektionsstellen zu erfassen. Tagebucheinträge sind gesperrt. Gewährt schreibgeschützten Profilzugriff.",
       "canViewReports": "Berichte anzeigen",
       "canViewReportsHelp": "Ermöglicht der bevollmächtigten Person, Diagramme, Statistiken und vergangene Einträge in deinem Dashboard anzuzeigen. Gewährt außerdem Lesezugriff auf deine Laborwerte. Es werden keine Schreibrechte gewährt. Gewährt ausschließlich Lesezugriff auf das Profil.",
       "shareExternalProviders": "Externe Datenanbieter teilen",
@@ -243,7 +243,7 @@
       "editRule": "Zugriffsregel bearbeiten",
       "deleteRule": "Zugriffsregel löschen",
       "canManageSymptoms": "Symptome verwalten",
-      "canManageSymptomsHelp": "Ermöglicht der bevollmächtigten Person, in deinem Namen Symptome, Episoden, Auslöser, Behandlungen und Fotos zu protokollieren und zu bearbeiten. Symptome zu Menstruationszyklus und Schwangerschaft werden nie geteilt. Tagebucheinträge sind gesperrt.",
+      "canManageSymptomsHelp": "Ermöglicht der bevollmächtigten Person, in deinem Namen Symptome, Episoden, Auslöser, Behandlungen und Fotos zu erfassen und zu bearbeiten. Symptome zu Menstruationszyklus und Schwangerschaft werden nie geteilt. Tagebucheinträge sind gesperrt.",
       "managesSymptoms": "Verwaltet Symptome"
     },
     "customCategories": {
@@ -256,7 +256,7 @@
       "invalidKeyLengthWarning": "Sollte die Fehlermeldung „Ungültige Schlüssellänge“ angezeigt werden, stelle sicher, dass dein Verschlüsselungsschlüssel in den Umgebungsvariablen des Servers 64 Hexadezimalzeichen lang ist.",
       "openFoodFacts": {
         "baseUrlLabel": "Basis-URL (optional)",
-        "baseUrlHelp": "Leer lassen, um den öffentlichen Open-Food-Facts-Server zu verwenden, oder die Adresse deiner eigenen selbst gehosteten Instanz eintragen. Für authentifizierte Beiträge ist HTTPS erforderlich.",
+        "baseUrlHelp": "Leer lassen, um den öffentlichen Open-Food-Facts-Server zu verwenden, oder die Adresse deiner eigenen selbst gehosteten Instanz erfassen. Für authentifizierte Beiträge ist HTTPS erforderlich.",
         "credentialContributionHelp": "Benutzername und Passwort sind für die Suche optional, aber beide werden benötigt, um Lebensmittel von SparkyFitness aus beizutragen. Zugangsdaten werden verschlüsselt gespeichert. Das Speichern eines Kontos aktiviert keine Uploads; jeder Nutzer steuert seine eigene Einwilligung separat.",
         "credentialKeepExistingHelp": "Lass beide Felder leer, um die gespeicherten Zugangsdaten zu behalten.",
         "contributionsTitle": "Open-Food-Facts-Beiträge",
@@ -391,7 +391,7 @@
         "audioInputProviderUnsupported": "Die Sprachtranskription wird für diesen Diensttyp noch nicht unterstützt.",
         "loadModels": "Modelle laden",
         "loadingModels": "Lade Modelle…",
-        "openCodeGoModelsLoadFailed": "Die OpenCode Go-Modelle konnten nicht geladen werden. Überprüfen Sie den API-Schlüssel und versuchen Sie es erneut."
+        "openCodeGoModelsLoadFailed": "Die OpenCode Go-Modelle konnten nicht geladen werden. Überprüfe den API-Schlüssel und versuche es erneut."
       },
       "userSettings": {
         "title": "KI-Dienst",
@@ -501,7 +501,7 @@
         "systemVoiceFree": "Systemerkennung (kostenlos)",
         "loadModels": "Modelle laden",
         "loadingModels": "Modelle werden geladen…",
-        "openCodeGoModelsLoadFailed": "Die OpenCode Go-Modelle konnten nicht geladen werden. Überprüfen Sie den API-Schlüssel und versuchen Sie es erneut."
+        "openCodeGoModelsLoadFailed": "Die OpenCode Go-Modelle konnten nicht geladen werden. Überprüfe den API-Schlüssel und versuche es erneut."
       },
       "serviceTypes": {
         "openai": "OpenAI",
@@ -641,7 +641,7 @@
       "exportError": "Exportfehler",
       "sectionTitle": "Datenverwaltung",
       "subtitle": "Exportiere oder verwalte deine Daten",
-      "description": "Lade dein gesamtes Lebensmitteltagebuch im CSV-Format herunter. Die Datei enthält alle deine Mahlzeiten mit Lebensmitteldetails, Portionen und Makros (Kalorien, Eiweiße, Kohlenhydrate, Fett...).",
+      "description": "Lade dein gesamtes Lebensmitteltagebuch im CSV-Format herunter. Die Datei enthält alle deine Mahlzeiten mit Lebensmitteldetails, Portionen und Makros (Kalorien, Proteine, Kohlenhydrate, Fett...).",
       "exportButton": "Exportiere mein Tagebuch (CSV)",
       "exportSuccessDescription": "Dein Tagebuch wurde erfolgreich exportiert.",
       "exportErrorDescription": "Download des Tagebuchs nicht möglich. Versuche es später noch einmal.",
@@ -653,9 +653,9 @@
         "description": "Entfernt alle synchronisierten oder aus einer bestimmten Quelle importierten Einträge, beispielsweise aus Apple Health oder Garmin. Dies betrifft nur synchronisierte Daten. Manuell hinzugefügte Einträge bleiben unberührt. Die Aktion kann nicht rückgängig gemacht werden.",
         "scopeNoteTitle": "Was dadurch entfernt wird",
         "scopeIncludes": "Löscht synchronisierte Tagebucheinträge (Lebensmittel, Übungen/Trainingseinheiten, Schlaf, Wasser, benutzerdefinierte Check-in-Messungen) und die Wearable-Daten dieses Anbieters (Herzfrequenz, HRV, Atmung, SpO2, Vitalwerte und tägliche Wellness-Messwerte).",
-        "scopeExcludesLibrary": "Löscht NICHT deine Lebensmittel- oder Trainingsdatenbank (die wiederverwendbaren Lebensmittel-/Trainingsdefinitionen) – nur die protokollierten Einträge.",
+        "scopeExcludesLibrary": "Löscht NICHT deine Lebensmittel- oder Trainingsdatenbank (die wiederverwendbaren Lebensmittel-/Trainingsdefinitionen) – nur die erfassten Einträge.",
         "scopeExcludesCheckin": "Löscht NICHT die Standard-Check-in-Messungen (Gewicht, Schritte, Körperfett, Größe) – diese führen alle Anbieter zu einem Tageswert zusammen und können hier nicht nach Quelle entfernt werden.",
-        "scopeExcludesManual": "Löscht nichts, was du selbst erstellt hast. Manuell eingegebene Einträge, über den Sparky-Assistenten protokollierte Daten sowie Trainingseinheiten aus gespeicherten Vorlagen oder Plänen bleiben erhalten.",
+        "scopeExcludesManual": "Löscht nichts, was du selbst erstellt hast. Manuell eingegebene Einträge, über den Sparky-Assistenten erfasste Daten sowie Trainingseinheiten aus gespeicherten Vorlagen oder Plänen bleiben erhalten.",
         "loading": "Quellen werden geladen...",
         "loadError": "Synchronisierte Datenquellen konnten nicht geladen werden.",
         "empty": "Keine synchronisierten Daten gefunden. Hier gibt es nichts zu löschen.",
@@ -704,7 +704,7 @@
       "exportData": "Daten exportieren",
       "exportError": "Daten konnten nicht exportiert werden.",
       "exportHint": "Lade alle deine Zyklusdaten als JSON-Datei herunter. Sie verlassen deinen Server nicht.",
-      "resetConfirm": "Bist du sicher, dass du dein Profil für die Zykluserfassung zurücksetzen möchtest? Dadurch kannst du die Onboarding-Konfiguration erneut von Grund auf durchlaufen. Dein protokollierter Zyklusverlauf wird nicht gelöscht.",
+      "resetConfirm": "Bist du sicher, dass du dein Profil für die Zykluserfassung zurücksetzen möchtest? Dadurch kannst du die Onboarding-Konfiguration erneut von Grund auf durchlaufen. Dein erfasster Zyklusverlauf wird nicht gelöscht.",
       "resetError": "Onboarding konnte nicht zurückgesetzt werden. Bitte versuche es erneut.",
       "resetOnboarding": "Onboarding zurücksetzen und erneut ausführen",
       "resetSuccessDesc": "Das Onboarding wurde zurückgesetzt. Besuche die Registerkarte „Cycle Hub“, um mit dem Onboarding zu beginnen.",
@@ -798,7 +798,7 @@
       "activityNotMuch": "Sitzend (×1,2)",
       "adaptiveActivityHint": "Im adaptiven Modus legt diese Einstellung den Formel-Basiswert sowie den Plausibilitätsbereich von ±500 kcal für jede vollständige Schätzung fest. Der angezeigte Schätzwert passt sich schrittweise an und nähert sich wieder dem Formel-Basiswert an, wenn Daten veralten – ein zu niedrig angesetztes Aktivitätslevel kann ihn daher nach unten drücken.",
       "adaptiveGoal": "Adaptives Ziel",
-      "adaptiveGoalDescription": "Dein Kalorienziel nutzt den geschätzten Verbrauch aus protokollierten Mahlzeiten und gemessenen Gewichten. Neue vollständige Daten fließen schrittweise ein, während ältere Daten in Richtung des BMR-basierten Formel-Basiswerts ausblenden. Regelmäßiges Protokollieren hilft, doch fehlende Einträge und Gewichtsschwankungen erhöhen die Unsicherheit.",
+      "adaptiveGoalDescription": "Dein Kalorienziel nutzt den geschätzten Verbrauch aus erfassten Mahlzeiten und gemessenen Gewichten. Neue vollständige Daten fließen schrittweise ein, während ältere Daten in Richtung des BMR-basierten Formel-Basiswerts ausblenden. Regelmäßiges Erfassen hilft, doch fehlende Einträge und Gewichtsschwankungen erhöhen die Unsicherheit.",
       "allowNegativeAdjustment": "Die Fallback-Projektion soll das Ziel absenken",
       "dynamicGoal": "Dynamisches Ziel",
       "dynamicGoalDescription": "Dein Kalorienziel wird basierend auf deinem täglichen Aktivitätsniveau dynamisch angepasst (z. B. Übung, Schritte). Dies ist ideal für aktive Personen oder Personen, deren Aktivitätsniveau täglich schwankt.",
@@ -1025,14 +1025,14 @@
       "baselineActivityExcluded": "Adaptive Grundlinie (ohne Aktivität)",
       "adaptiveActivitySeparate": "Aktivitätskalorien getrennt zählen",
       "adaptiveActivitySeparateHint": "Nach dem Speichern wird eine Grundlinie ohne vergangene Aktivität gelernt, und die heutigen Schritte und Trainings werden einmal angerechnet, ohne den BMR erneut hinzuzufügen. Dafür braucht es einen lückenlosen Verlauf von Ernährung, Gewicht, Schritten und Trainings. Bis genug Verlauf vorliegt, gilt BMR × dein Aktivitätsfaktor ohne Training.",
-      "adaptiveWeightIntervalTip": "Erfasse dein tatsächliches Gewicht zu möglichst festen Zeiten und protokolliere deine Ernährung über den gesamten Beobachtungszeitraum.",
-      "adaptiveFoodIntervalTip": "Protokolliere deine Ernährung so vollständig wie möglich; ein gewerteter Tag kann auch unvollständig erfasst sein.",
+      "adaptiveWeightIntervalTip": "Erfasse dein tatsächliches Gewicht zu möglichst festen Zeiten und erfasse deine Ernährung über den gesamten Beobachtungszeitraum.",
+      "adaptiveFoodIntervalTip": "Erfasse deine Ernährung so vollständig wie möglich; ein gewerteter Tag kann auch unvollständig erfasst sein.",
       "adaptiveGoalMatchedEvidence": "<span>Adaptives Ziel:</span> Schätzt den Energieverbrauch anhand von Ernährungsprotokollen und gemessenen Gewichten über übereinstimmende Beobachtungszeiträume. Neue Daten fließen schrittweise ein; ältere, unsichere oder gedeckelte Werte können das Ergebnis weiterhin beeinflussen. Fehlende Einträge und Gewichtsschwankungen erhöhen die Unsicherheit.",
       "adaptivePlausibilityBandHint": "💡 Im adaptiven Modus legt dies den Formel-Basiswert sowie den Plausibilitätsbereich von ±{{band}} {{unit}} für jede vollständige Schätzung fest. Der angezeigte Schätzwert passt sich schrittweise an und nähert sich wieder dem Formel-Basiswert an, wenn Daten veralten – ein zu niedrig angesetztes Aktivitätslevel kann ihn daher nach unten drücken.",
       "adaptiveFallbackDescription": "Der Formel-Basiswert wird verwendet, solange verwertbare Gewichts- und Ernährungsdaten gesammelt werden. Unvollständige Tage und Gewichtsschwankungen erhöhen weiterhin die Unsicherheit; ausreichende Einträge ermöglichen eine Schätzung, ersetzen aber keine direkte Stoffwechselmessung.",
-      "adaptiveFallbackActivityLevel": "Bis „Adaptiv“ {{days}} Tage mit Mahlzeiten-Einträgen hat, gilt als Basiswert Grundumsatz × dieser Faktor (vor Anwendung des Zielmodus), und Workouts werden nicht zusätzlich addiert. Wähle einen Faktor, der deine Workouts bereits abdeckt.",
-      "adaptiveFallbackActivitySeparated": "Bis „Adaptiv“ {{days}} Tage mit Mahlzeiten-Einträgen hat, gilt als Basiswert Grundumsatz × dieser Faktor (vor Anwendung des Zielmodus). Beschreibe deine Aktivität abseits der Schritte und Workouts, die separat gezählt werden.",
-      "dynamicGoalAdaptiveMethod": "<span>Dynamisches Ziel:</span> Bei der adaptiven Berechnung wird dein Ziel aus deinen Essensprotokollen und deinem Gewichtstrend ermittelt und enthält bereits deine übliche Aktivität; „Verbleibend“ entspricht Ziel minus Gegessen. Aktiviere unten <span>Aktivitätskalorien separat zählen</span>, um tägliche Schritte und Workouts zu einem Basiswert ohne diese hinzuzufügen."
+      "adaptiveFallbackActivityLevel": "Bis „Adaptiv“ {{days}} Tage mit Mahlzeiten-Einträgen hat, gilt als Basiswert Grundumsatz × dieser Faktor (vor Anwendung des Zielmodus), und Trainings werden nicht zusätzlich addiert. Wähle einen Faktor, der deine Trainings bereits abdeckt.",
+      "adaptiveFallbackActivitySeparated": "Bis „Adaptiv“ {{days}} Tage mit Mahlzeiten-Einträgen hat, gilt als Basiswert Grundumsatz × dieser Faktor (vor Anwendung des Zielmodus). Beschreibe deine Aktivität abseits der Schritte und Trainings, die separat gezählt werden.",
+      "dynamicGoalAdaptiveMethod": "<span>Dynamisches Ziel:</span> Bei der adaptiven Berechnung wird dein Ziel aus deinen Essensprotokollen und deinem Gewichtstrend ermittelt und enthält bereits deine übliche Aktivität; „Verbleibend“ entspricht Ziel minus Gegessen. Aktiviere unten <span>Aktivitätskalorien separat zählen</span>, um tägliche Schritte und Trainings zu einem Basiswert ohne diese hinzuzufügen."
     },
     "breakdown": {
       "goalSurplusLabel": "Zielüberschuss:",
@@ -1292,7 +1292,7 @@
       "getYourClientIDAnd2": "Client-ID und Client-Geheimnis findest du im <link>Fatsecret Platform Dashboard</link> unter <strong>REST API OAuth 2.0 Credentials</strong> (nicht OAuth 1.0 Consumer Key/Secret).",
       "getYourAPIKeyFrom3": "Deinen API-Schlüssel erhältst du über den <link>USDA FoodData Central API Guide</link>.",
       "withingsIntegrationUsesOAuth2You2": "Die Withings-Integration nutzt OAuth2. Nach dem Hinzufügen des Anbieters wirst du zu Withings weitergeleitet, um den Zugriff zu autorisieren.<br/>In deinem <link>Withings Developer Dashboard</link> musst du folgende Callback-URL eintragen:",
-      "noteGarminConnectIntegrationIs2": "Hinweis: Die Garmin-Connect-Integration ist nur mit wenigen Messwerten getestet. Stelle sicher, dass deine Docker-Compose-Datei den Garmin-Abschnitt enthält.<br/>Sparky Fitness speichert deine Garmin-E-Mail und dein Passwort nicht. Sie werden nur bei der Anmeldung verwendet, um sichere Tokens zu erhalten.",
+      "noteGarminConnectIntegrationIs2": "Hinweis: Die Garmin-Connect-Integration ist nur mit wenigen Messwerten getestet. Stelle sicher, dass deine Docker-Compose-Datei den Garmin-Abschnitt enthält.<br/>SparkyFitness speichert deine Garmin-E-Mail und dein Passwort nicht. Sie werden nur bei der Anmeldung verwendet, um sichere Tokens zu erhalten.",
       "fitbitIntegrationUsesOAuth2You2": "Die Fitbit-Integration nutzt OAuth2. Nach dem Hinzufügen des Anbieters wirst du zu Fitbit weitergeleitet, um den Zugriff zu autorisieren.<br/>In deinem <link>Fitbit Developer Dashboard</link> musst du folgende Callback-URL eintragen:",
       "ouraIntegrationUsesOAuth2You2": "Die Oura-Integration nutzt OAuth2. Nach dem Hinzufügen des Anbieters wirst du zu Oura weitergeleitet, um den Zugriff zu autorisieren.<br/>In deinem <link>Oura Developer Portal</link> musst du folgende Callback-URL eintragen:",
       "stravaIntegrationUsesOAuth2You2": "Die Strava-Integration nutzt OAuth2. Nach dem Hinzufügen oder Aktualisieren des Anbieters wirst du zu Strava weitergeleitet, um den Zugriff zu autorisieren.<br/>In deinem <link>Strava API Dashboard</link> musst du die „Authorization Callback Domain“ auf folgenden Wert setzen:",
@@ -1309,9 +1309,9 @@
       "ensureLocalUrl": "Prüfe beim lokalen Testen außerdem, ob deine lokale URL stimmt.",
       "stravaCallbackNote": "Hinweis: Die Strava-Callback-URL ist auf dem Server konfiguriert als: <strong>{{value}}</strong>",
       "garminServiceUnreachable": "Garmin-Dienst nicht erreichbar",
-      "garminServiceUnreachableDescription": "SparkyFitness kann keine Verbindung zum Garmin-Dienst herstellen, daher können die Garmin-Daten nicht synchronisiert werden. Überprüfen Sie, ob der Garmin-Mikroservice läuft.",
+      "garminServiceUnreachableDescription": "SparkyFitness kann keine Verbindung zum Garmin-Dienst herstellen, daher können die Garmin-Daten nicht synchronisiert werden. Überprüfe, ob der Garmin-Mikroservice läuft.",
       "hevyDaily": "Täglich um 21:00 Uhr",
-      "hevyDailyHelp": "Die tägliche Hevy-Synchronisierung findet um 21:00 Uhr oder später in Ihrer SparkyFitness-Zeitzone statt. Nur eine erfolgreiche Synchronisierung um 21:00 Uhr oder später zählt für diesen Abend. Für die automatische Synchronisierung ist ein aktiver Anbieter erforderlich."
+      "hevyDailyHelp": "Die tägliche Hevy-Synchronisierung findet um 21:00 Uhr oder später in deiner SparkyFitness-Zeitzone statt. Nur eine erfolgreiche Synchronisierung um 21:00 Uhr oder später zählt für diesen Abend. Für die automatische Synchronisierung ist ein aktiver Anbieter erforderlich."
     },
     "externalProviderList": {
       "dragToReorderProvider": "Ziehen, um den Anbieter neu anzuordnen",
@@ -1334,7 +1334,7 @@
       "userNotAuthenticatedPleaseLog": "Benutzer nicht authentifiziert. Bitte melde dich an.",
       "mfaRequired": "MFA erforderlich",
       "pleaseEnterTheMFACode": "Bitte gib den MFA-Code aus deiner Garmin-Connect-App ein.",
-      "sparkyFitnessDoesNotStore": "Sparky Fitness speichert deine Garmin-E-Mail und dein Passwort nicht. Sie werden nur bei der Anmeldung verwendet, um sichere Tokens zu erhalten.",
+      "sparkyFitnessDoesNotStore": "SparkyFitness speichert deine Garmin-E-Mail und dein Passwort nicht. Sie werden nur bei der Anmeldung verwendet, um sichere Tokens zu erhalten.",
       "garminEmail": "Garmin-E-Mail",
       "enterYourGarminEmail": "Gib deine Garmin-E-Mail ein",
       "garminPassword": "Garmin-Passwort",
@@ -1435,7 +1435,7 @@
       "openFoodFactsIsA2": "Open Food Facts ist eine von der Community gepflegte Datenbank mit Unterstützung für Lokalisierung. Sparky fragt Produkte automatisch in der Sprache ab, die du in SparkyFitness eingestellt hast. Weitere Informationen findest du im <link>Open Food Facts Portal</link>, zur Sprachunterstützung im <link2>Open Food Facts Translations Wiki</link2>.",
       "thisIntegrationUsesOAuth2You2": "Diese Integration nutzt OAuth2. Nach dem Hinzufügen oder Aktualisieren des Anbieters wirst du zum Anbieter weitergeleitet, um den Zugriff zu autorisieren.<br/>In deinem <link>{{dashboard}}</link> musst du folgende Callback-URL eintragen:",
       "stravaIntegrationUsesOAuth2You2": "Die Strava-Integration nutzt OAuth2. Nach dem Hinzufügen oder Aktualisieren des Anbieters wirst du zu Strava weitergeleitet, um den Zugriff zu autorisieren.<br/>In deinem <link>Strava API Dashboard</link> musst du die „Authorization Callback Domain“ auf folgenden Wert setzen:",
-      "noteGarminConnectIntegrationIs2": "Hinweis: Die Garmin-Connect-Integration ist nur mit wenigen Messwerten getestet. Stelle sicher, dass deine Docker-Compose-Datei den Garmin-Abschnitt enthält.<br/>Sparky Fitness speichert deine Garmin-E-Mail und dein Passwort nicht. Sie werden nur bei der Anmeldung verwendet, um sichere Tokens zu erhalten.",
+      "noteGarminConnectIntegrationIs2": "Hinweis: Die Garmin-Connect-Integration ist nur mit wenigen Messwerten getestet. Stelle sicher, dass deine Docker-Compose-Datei den Garmin-Abschnitt enthält.<br/>SparkyFitness speichert deine Garmin-E-Mail und dein Passwort nicht. Sie werden nur bei der Anmeldung verwendet, um sichere Tokens zu erhalten.",
       "generateAnAPIKeyIn2": "Erzeuge einen API-Schlüssel in der Liftosaur-App: Einstellungen > API-Schlüssel (beginnt mit <span>lftsk_</span>). Für die Liftosaur-API ist ein Liftosaur-Pro-Abo erforderlich.",
       "getYourAppIDAnd2": "App-ID und App-Schlüssel erhältst du im <link>Nutritionix Developer Portal</link>.",
       "noteForFatsecretYouNeed2": "Hinweis: Für Fatsecret musst du in deinem Fatsecret-Entwicklerkonto <strong>deine öffentliche IP</strong> auf die Whitelist setzen. Das kann bis zu 24 Stunden dauern.<br/>Client-ID und Client-Geheimnis findest du im <link>Fatsecret Platform Dashboard</link> unter <strong2>REST API OAuth 2.0 Credentials</strong2> (nicht OAuth 1.0 Consumer Key/Secret).",
@@ -1540,7 +1540,7 @@
     },
     "calorieCycling": {
       "description": "Iss an Trainingstagen mehr und an Ruhetagen weniger. Dein Wochentotal bleibt gleich: dein Tagesziel × 7.",
-      "unavailable": "Nicht verfügbar, solange Trainingskalorien auf dein Ziel angerechnet werden: Dein Ziel erhöht sich bereits an Tagen, an denen du ein Workout einträgst. Wähle „Adaptiv“ oder „Fest“ (oder nutze ganztägig adaptive Ziele), um Kalorien-Cycling zu nutzen.",
+      "unavailable": "Nicht verfügbar, solange Trainingskalorien auf dein Ziel angerechnet werden: Dein Ziel erhöht sich bereits an Tagen, an denen du ein Training erfasst. Wähle „Adaptiv“ oder „Fest“ (oder nutze ganztägig adaptive Ziele), um Kalorien-Cycling zu nutzen.",
       "pausedByWeeklyPlan": "Ein wöchentlicher Zielplan ist aktiv, daher ist das Kalorien-Cycling an den durch den Plan festgelegten Tagen pausiert.",
       "title": "Kalorien-Cycling",
       "modeOff": "Aus: jeden Tag dasselbe Ziel",
@@ -1808,7 +1808,7 @@
       "replaceSuccess": "Übung ersetzt",
       "suggestedTab": "Empfohlen",
       "caloriesPerHourWithUnit": "Kalorien/Stunde ({{unit}})",
-      "caloriesPerHourHintWithUnit": "Lassen Sie das Feld leer, um die vom System berechneten Kalorien pro Stunde zu verwenden ({{newExerciseCalories}} {{unit}}/hour).",
+      "caloriesPerHourHintWithUnit": "Lass das Feld leer, um die vom System berechneten Kalorien pro Stunde zu verwenden ({{newExerciseCalories}} {{unit}}/hour).",
       "healthActivityTypeLabel": "Health-Aktivitätstyp",
       "healthActivityTypeAutomatic": "Automatisch ({{type}})",
       "healthActivityTypeHint": "Wird verwendet, wenn die mobile App deine Trainings in Apple Health oder Health Connect speichert.",
@@ -2012,13 +2012,13 @@
       "hide": "Ausblenden",
       "warning": "Warnung!",
       "deleteWithHistory": "Löschen inklusive Verlauf",
-      "diaryEntriesCount": "{{count}} protokollierte Trainings",
+      "diaryEntriesCount": "{{count}} erfasste Trainings",
       "exerciseUnused": "Diese Übung wird bisher nirgendwo verwendet.",
       "exerciseUsedIn": "Diese Übung wird verwendet in:",
       "workoutPlansCount": "{{count}} Trainingspläne",
       "workoutPresetsCount": "{{count}} Trainingsvorlagen",
-      "bulkDeleteDescription": "Entferne diese {{count}} Übungen aus deiner Bibliothek sowie aus allen Trainingsvorlagen und Trainingsplänen. Bereits protokollierte Trainings bleiben in deinem Tagebuch erhalten.",
-      "deleteKeepsDiaryHint": "Beim Löschen wird die Übung aus deiner Bibliothek, deinen Vorlagen und deinen Plänen entfernt. Bereits protokollierte Trainings behalten ihren Namen, ihr Bild sowie ihre Sätze und Wiederholungen.",
+      "bulkDeleteDescription": "Entferne diese {{count}} Übungen aus deiner Bibliothek sowie aus allen Trainingsvorlagen und Trainingsplänen. Bereits erfasste Trainings bleiben in deinem Tagebuch erhalten.",
+      "deleteKeepsDiaryHint": "Beim Löschen wird die Übung aus deiner Bibliothek, deinen Vorlagen und deinen Plänen entfernt. Bereits erfasste Trainings behalten ihren Namen, ihr Bild sowie ihre Sätze und Wiederholungen.",
       "exerciseUsedByOtherUsersWarning": "Diese Übung wird von anderen Nutzern verwendet. Du kannst sie nur ausblenden. Dadurch erscheint sie künftig nicht mehr in der Suche, deren Verlauf, Vorlagen oder Pläne werden jedoch nicht beeinflusst.",
       "duplicateExercise": "Duplizieren",
       "duplicateExerciseDialogTitle": "Übung duplizieren",
@@ -2146,7 +2146,7 @@
       "title": "Live-Training",
       "location": "Fitnessstudio / Ort",
       "locationPlaceholder": "z. B. Fitnessstudio Innenstadt, Garagen-Gym",
-      "sessionConflictError": "Dieses Workout wurde auf einem anderen Gerät oder in einem anderen Tab aktualisiert. Schließe den Player, lade das Tagebuch neu und setze das Workout anschließend fort."
+      "sessionConflictError": "Dieses Training wurde auf einem anderen Gerät oder in einem anderen Tab aktualisiert. Schließe den Player, lade das Tagebuch neu und setze das Training anschließend fort."
     },
     "workoutPlaybackPage": {
       "columnRest": "Pause",
@@ -2202,7 +2202,7 @@
       "customActivityDetails": "Benutzerdefinierte Aktivitätsdetails",
       "enterDetails": "Gib die Details für deine Trainingseinheit am {{selectedDate}} ein.",
       "imagePreviewAlt": "Vorschau",
-      "logExercise": "Training protokollieren: {{exerciseName}}",
+      "logExercise": "Training erfassen: {{exerciseName}}",
       "notesPlaceholder": "Notizen zu dieser Einheit...",
       "saveEntry": "Eintrag speichern",
       "saving": "Speichern...",
@@ -2299,12 +2299,12 @@
     "updateError": "Trainingsvorlage konnte nicht aktualisiert werden.",
     "deleteSuccess": "Trainingsvorlage erfolgreich gelöscht.",
     "deleteError": "Löschen der Trainingsvorlage fehlgeschlagen.",
-    "logSuccess": "Trainingsvorlage \"{{presetName}}\" ins Tagebuch eingetragen.",
+    "logSuccess": "Trainingsvorlage \"{{presetName}}\" im Tagebuch erfasst.",
     "logError": "Trainingsvorlage „{{presetName}}“ konnte nicht zum Tagebuch hinzugefügt werden.",
     "name": "Name",
     "startWorkout": "Training starten",
     "exercises": "Übungen",
-    "logToDiary": "Im Tagebuch protokollieren",
+    "logToDiary": "Im Tagebuch erfassen",
     "presets": "Vorlagen",
     "stats": "Statistiken",
     "duplicate": "Duplizieren",
@@ -2449,14 +2449,14 @@
     "activePlanHint": "Sequenzieller Plan: {{name}}",
     "activeWeeklyPlanHint": "Aktiver Plan: {{name}}",
     "scheduledWorkout": "Trainingseinheit",
-    "logToDiaryButton": "Im Tagebuch protokollieren",
+    "logToDiaryButton": "Im Tagebuch erfassen",
     "startWorkoutButton": "Training starten",
     "noExercisesInPlanSession": "Keine Übungen in dieser Einheit gefunden.",
     "switchSessionLabel": "Einheit wechseln / auswählen:",
     "sessionNumber": "Einheit {{num}}",
     "dayNumber": "Tag {{num}}",
     "suggestedBadge": "Vorgeschlagen",
-    "planWorkoutLogged": "Trainingseinheit im Tagebuch protokolliert.",
+    "planWorkoutLogged": "Trainingseinheit im Tagebuch erfasst.",
     "exerciseTotal2": "Übungen insgesamt:",
     "primaryMuscles2": "Hauptmuskelgruppen:",
     "secondaryMuscles2": "Sekundärmuskelgruppen:",
@@ -2470,10 +2470,10 @@
       "partial": "Teilweise",
       "completed": "Abgeschlossen"
     },
-    "resumeWorkoutButton": "Workout fortsetzen",
-    "resumeWorkoutFailed": "Das Workout konnte nicht fortgesetzt werden. Bitte versuche es erneut.",
+    "resumeWorkoutButton": "Training fortsetzen",
+    "resumeWorkoutFailed": "Das Training konnte nicht fortgesetzt werden. Bitte versuche es erneut.",
     "resumeEmptySession": "In dieser Einheit gibt es nichts fortzusetzen.",
-    "sessionUpdatedElsewhere": "Dieses Workout wurde auf einem anderen Gerät oder in einem anderen Tab aktualisiert. Lade das Tagebuch neu und versuche es erneut."
+    "sessionUpdatedElsewhere": "Dieses Training wurde auf einem anderen Gerät oder in einem anderen Tab aktualisiert. Lade das Tagebuch neu und versuche es erneut."
   },
   "foodSearchDialog": {
     "title": "Lebensmittel suchen und hinzufügen",
@@ -2533,7 +2533,7 @@
     "removeFromFavorites": "Aus Favoriten entfernen",
     "failedToLoadFavorites": "Favoriten konnten nicht geladen werden.",
     "failedToUpdateFavorite": "Das Speichern des Favoriten ist fehlgeschlagen.",
-    "noRecentOrTopItems": "Keine aktuellen oder häufigen Nahrungsmittel oder Mahlzeiten gefunden. Beginne mit der Protokollierung, um sie hier zu sehen.",
+    "noRecentOrTopItems": "Keine aktuellen oder häufigen Nahrungsmittel oder Mahlzeiten gefunden. Beginne mit dem Erfassen, um sie hier zu sehen.",
     "provider": "Datenanbieter",
     "selectBarcodeProvider": "Anbieter auswählen",
     "dataProvider": "Datenanbieter:",
@@ -2634,7 +2634,7 @@
     "addExerciseOrPresetButton": "Training / Übung hinzufügen",
     "entryModeLabel": "Tagebuch-Integration",
     "promptModeTitle": "Hinweis & bei Bedarf (empfohlen)",
-    "promptModeSubtitle": "Zeigt an geplanten Tagen ein Banner, um das Training zu starten oder im Tagebuch zu protokollieren",
+    "promptModeSubtitle": "Zeigt an geplanten Tagen ein Banner, um das Training zu starten oder im Tagebuch zu erfassen",
     "prefillModeTitle": "Kalender vorausfüllen",
     "prefillModeSubtitle": "Erstellt Trainingstagebucheinträge automatisch im Voraus",
     "addNextSessionButton": "Nächste Einheit hinzufügen (Einheit {{number}})",
@@ -2794,7 +2794,7 @@
         "emergencyFailSafePasskeyDescription": "Falls die Passkey-Anmeldung deaktiviert wurde und du dich nicht mehr anmelden kannst, erzwinge die Reaktivierung mit:",
         "emergencyFailSafeIfYou": "<strong>Notfall-Absicherung:</strong> Wenn du einmal aus deinem Konto ausgesperrt bist, kannst du die Anmeldung per E-Mail/Passwort erzwingen, indem du auf deinem Server die folgende Umgebungsvariable setzt und ihn neu startest:",
         "enableMagicLinkLogin": "„Magic Link“-Anmeldung aktivieren",
-        "emergencyFailSafeMagicLinkDescription": "Falls die Anmeldung über „Magic Link“ deaktiviert wurde und Sie sich nicht mehr anmelden können, aktivieren Sie sie mit folgendem Befehl wieder:"
+        "emergencyFailSafeMagicLinkDescription": "Falls die Anmeldung über „Magic Link“ deaktiviert wurde und du dich nicht mehr anmelden kannst, aktiviere sie mit folgendem Befehl wieder:"
       },
       "oidcProviderManagement": {
         "description": "Konfiguriere deine OpenID-Connect-Anbieter (OIDC).",
@@ -3005,7 +3005,7 @@
       "dailyNutritionGoals": "Tägliche Ernährungsziele",
       "changesCascadeInfo": "(Änderungen gelten für 6 Monate ab heute oder bis zum nächsten zukünftigen Ziel)",
       "calories": "Kalorien",
-      "protein": "Eiweiß (g)",
+      "protein": "Protein (g)",
       "carbohydrates": "Kohlenhydrate (g)",
       "fat": "Fett (g)",
       "saturatedFat": "Gesättigte Fettsäuren (g)",
@@ -3049,10 +3049,10 @@
       "macrosBy": "Makros nach",
       "grams": "Gramm",
       "percentages": "Prozent",
-      "proteinPercentage": "Eiweiß (%)",
+      "proteinPercentage": "Protein (%)",
       "carbsPercentage": "Kohlenhydrate (%)",
       "fatPercentage": "Fett (%)",
-      "calculatedGrams": "Berechnete Gramm: Eiweiß {{protein}}g, Kohlenhydrate {{carbs}}g, Fett {{fat}}g",
+      "calculatedGrams": "Berechnete Gramm: Protein {{protein}}g, Kohlenhydrate {{carbs}}g, Fett {{fat}}g",
       "fatBreakdown": "Fettaufschlüsselung",
       "satFat": "Ges. Fettsäuren (g)",
       "polyFat": "Mehrf. unges. Fettsäuren (g)",
@@ -3121,11 +3121,11 @@
       "goalWeightSaved": "Zielgewicht gespeichert.",
       "goalWeightSaveFailed": "Zielgewicht konnte nicht gespeichert werden.",
       "total": "Gesamt: {{currentMacroTotal}} %",
-      "proteinG": "Eiweiß: {{grams}} g",
+      "proteinG": "Protein: {{grams}} g",
       "carbsG": "Kohlenhydrate: {{grams}} g",
       "fatG": "Fett: {{grams}} g",
       "calories2": "Kalorien ({{energyUnitString}})",
-      "protein2": "Eiweiß:",
+      "protein2": "Protein:",
       "carbs": "Kohlenhydrate:",
       "fat2": "Fett:",
       "startDateToEndDate": "{{start_date}} bis {{end_date}}"
@@ -3142,7 +3142,7 @@
       "fat": "Fett:",
       "evenDistribution": "Gleichmäßige Verteilung",
       "intermittentFasting": "Intervallfasten",
-      "proteinFocusedMorning": "Eiweißbetonter Morgen",
+      "proteinFocusedMorning": "Proteinbetonter Morgen",
       "noSnacks": "Keine Snacks"
     },
     "errorSavingPreset": "Vorlage konnte nicht gespeichert werden.",
@@ -3275,7 +3275,7 @@
     "nutritionSummary": "Ernährungsübersicht",
     "nutrientLabels": {
       "cal": "kcal",
-      "protein": "Eiweiß",
+      "protein": "Protein",
       "carbs": "Kohlenhydrate",
       "fat": "Fett",
       "fiber": "Ballaststoffe",
@@ -3427,7 +3427,7 @@
       "regressionWeightedIntakeWindow": "({{logged}} gewertete Ernährungstage nutzen die Regressionsgewichte zwischen den angepassten Messungen; der letzte angepasste Wiegetag ist ausgeschlossen. Auswahlzeitraum: {{start}}–{{end}}, bis zu {{window}} abgeschlossene Tage.)",
       "weightedActivityBaselineMath": "Roher Gesamtumsatz (TDEE) − gewichtete Aktivität = roher adaptiver Basiswert: {{total}} − {{activity}} = {{baseline}} {{unit}} ({{days}} beitragende Ernährungs-/Aktivitätstage mit denselben Intervallgewichten).",
       "adaptiveWholeChainTiming": "Synthetisches Benchmark-Timing bei durchgängigen Tagesdaten: Eine vollständige Erstschätzung dauerte {{startup}} Tage ({{startupWeeks}} Wochen). Eine getestete dauerhafte Verbrauchsänderung erreichte etwa die Hälfte ihrer Anpassung an Tag {{half}}, 90 % an Tag {{ninety}} und die vollständige Anpassung an Tag {{full}} (ca. {{fullWeeks}} Wochen). Lückenhafte Protokolle, Plausibilitätsgrenzen oder ein geänderter Formel-Basiswert können zu abweichenden Ergebnissen führen. Diese Testszenarien stellen weder eine klinische Validierung noch eine persönliche Prognose dar.",
-      "adaptiveUnknownFoodBias": "Tage unter 200 kcal gelten als unbekannt: Sie werden ausgelassen und die verbleibenden Gewichte neu normiert, anstatt mit null aufgefüllt zu werden. Nicht protokollierte höhere Kalorienzufuhr kann den geschätzten Verbrauch zu niedrig ausfallen lassen; echtes, nicht markiertes Fasten kann ihn zu hoch ansetzen. Ein gewerteter Ernährungstag kann dennoch unvollständig sein.",
+      "adaptiveUnknownFoodBias": "Tage unter 200 kcal gelten als unbekannt: Sie werden ausgelassen und die verbleibenden Gewichte neu normiert, anstatt mit null aufgefüllt zu werden. Nicht erfasste höhere Kalorienzufuhr kann den geschätzten Verbrauch zu niedrig ausfallen lassen; echtes, nicht markiertes Fasten kann ihn zu hoch ansetzen. Ein gewerteter Ernährungstag kann dennoch unvollständig sein.",
       "measuredWeightCoverage": "Beobachtete Gewichte: {{readings}} Messtage über {{span}} Tage.",
       "adaptiveStatusLearning": "Status: Lernphase ({{days}}/{{window}} Tageseingaben enthalten erlernte Daten).",
       "adaptiveStatusAdaptive": "Status: Adaptiv (schrittweise Schätzung aus vollständigen Daten).",
@@ -3476,16 +3476,16 @@
     "deleteError": "Eintrag konnte nicht gelöscht werden.",
     "deleteSuccess": "Eintrag gelöscht.",
     "exerciseEntry": {
-      "createError": "Training konnte nicht protokolliert werden.",
+      "createError": "Training konnte nicht erfasst werden.",
       "createPresetSessionError": "Training konnte nicht gespeichert werden.",
       "createPresetSessionSuccess": "Training erfolgreich gespeichert.",
-      "createSuccess": "Training erfolgreich protokolliert.",
+      "createSuccess": "Training erfolgreich erfasst.",
       "deleteError": "Übungseintrag konnte nicht gelöscht werden.",
       "deletePresetError": "Vorlageneintrag konnte nicht gelöscht werden.",
       "deletePresetSuccess": "Vorlageneintrag erfolgreich gelöscht.",
       "deleteSuccess": "Übungseintrag erfolgreich gelöscht.",
-      "logPresetError": "Trainingsvorlage konnte nicht protokolliert werden.",
-      "logPresetSuccess": "Trainingsvorlage erfolgreich protokolliert.",
+      "logPresetError": "Trainingsvorlage konnte nicht erfasst werden.",
+      "logPresetSuccess": "Trainingsvorlage erfolgreich erfasst.",
       "updateError": "Übungseintrag konnte nicht aktualisiert werden.",
       "updateSuccess": "Übungseintrag wurde erfolgreich aktualisiert."
     },
@@ -3633,7 +3633,7 @@
     "nutrientsGrid": {
       "calories2": "Kalorien ({{energyUnitString}})",
       "baseValuesPer2": "Basiswerte (pro {{baseVariant}}):",
-      "gProtein2": "{{protein}} g Eiweiß",
+      "gProtein2": "{{protein}} g Protein",
       "gCarbs2": "{{carbs}} g Kohlenhydrate",
       "gFat2": "{{fat}} g Fett"
     },
@@ -3726,7 +3726,7 @@
       "defaultPerDrink": "{{volume}} {{unit}} (Standard)",
       "defaultContainer": "Behälter",
       "logTitle": "Heutige Getränke",
-      "logEmpty": "Noch keine Getränke eingetragen",
+      "logEmpty": "Noch keine Getränke erfasst",
       "deleteEntry": "Getränk löschen",
       "deleteConfirm": "Diesen Eintrag ({{volume}} {{unit}}) entfernen?",
       "deletedSuccess": "Getränk entfernt",
@@ -4220,7 +4220,7 @@
     "shareWithPublicNote": "Hinweis: Alle Speisen dieser Mahlzeit werden als öffentlich gekennzeichnet.",
     "foodsInMeal": "Lebensmittel in der Mahlzeit",
     "noFoodsInMeal": "Bisher keine Lebensmittel zur Mahlzeit hinzugefügt.",
-    "totalNutrition": "Gesamtnährwerte: Kalorien: {{calories}}, Eiweiß: {{protein}}g, Kohlenhydrate: {{carbs}}g, Fett: {{fat}}g",
+    "totalNutrition": "Gesamtnährwerte: Kalorien: {{calories}}, Protein: {{protein}}g, Kohlenhydrate: {{carbs}}g, Fett: {{fat}}g",
     "addFoodToMealTitle": "Lebensmittel zur Mahlzeit hinzufügen",
     "addFoodButton": "Lebensmittel hinzufügen",
     "addFoodToMealDialogTitle": "Lebensmittel zur Mahlzeit hinzufügen",
@@ -4389,7 +4389,7 @@
       "quantity": "Anzahl",
       "unit": "Einheit",
       "calories": "Kalorien",
-      "protein": "Eiweiß (g)",
+      "protein": "Protein (g)",
       "carbs": "Kohlenhydrate (g)",
       "fat": "Fett (g)",
       "glycemicIndex": "Glykämischer Index",
@@ -4755,10 +4755,10 @@
       "source": "Quelle",
       "error": "Die Blutzuckerwerte konnten nicht geladen werden.",
       "loading": "Glukosewerte werden geladen…",
-      "empty": "In diesem Zeitraum liegen keine Blutzuckerwerte vor. Aktivieren Sie die Dexcom-Freigabe für Apple Health, erlauben Sie SparkyFitness den Zugriff auf Ihre Blutzuckerwerte und führen Sie eine Synchronisierung über die iOS-App durch.",
+      "empty": "In diesem Zeitraum liegen keine Blutzuckerwerte vor. Aktiviere die Dexcom-Freigabe für Apple Health, erlaube SparkyFitness den Zugriff auf deine Blutzuckerwerte und führe eine Synchronisierung über die iOS-App durch.",
       "chartLabel": "Glukosewerte im Zeitverlauf",
       "foods": "Erfasste Lebensmittel · Mahlzeitenmarkierungen",
-      "foodError": "Die protokollierten Lebensmittel konnten nicht geladen werden.",
+      "foodError": "Die erfassten Lebensmittel konnten nicht geladen werden.",
       "mealNote": "Die Mahlzeitenmarkierungen zeigen die erfassten Zeiten an, nicht eine gemessene Reaktion auf die Nahrungsaufnahme. Lebensmittel ohne erfasste Zeit werden nicht in die Kurve eingetragen.",
       "layerMeal": "Essen",
       "layerExercise": "Übung",
@@ -4776,7 +4776,7 @@
       "day": "Tag",
       "unavailable": "Einige Kontextinformationen sind nicht verfügbar:",
       "events": "Erfasste Ereignisse und Tagesgesamtwerte",
-      "contextNote": "Hierbei handelt es sich um aufgezeichnete Ereignisse, nicht um nachgewiesene Ursachen. Die Endzeiten der Trainingseinheiten basieren auf der protokollierten Dauer. Einträge ohne Zeitangabe und Tagesgesamtwerte werden nicht in die Kurve eingetragen.",
+      "contextNote": "Hierbei handelt es sich um aufgezeichnete Ereignisse, nicht um nachgewiesene Ursachen. Die Endzeiten der Trainingseinheiten basieren auf der erfassten Dauer. Einträge ohne Zeitangabe und Tagesgesamtwerte werden nicht in die Kurve eingetragen.",
       "dailyTotal": "Tagesgesamtwert",
       "dailyAverage": "Tagesdurchschnitt",
       "zoomIn": "Vergrößern",
@@ -4788,7 +4788,7 @@
     },
     "oralCareTab": "Mundpflege",
     "expenditure": {
-      "emptyBody": "Für eine persönliche Schätzung sind mindestens {{weighIns}} Wiegewerte über {{span}} Tage und {{calorieDays}} protokollierte Ernährungstage nötig. Bis dahin nutzt die App eine Profilformel.",
+      "emptyBody": "Für eine persönliche Schätzung sind mindestens {{weighIns}} Wiegewerte über {{span}} Tage und {{calorieDays}} erfasste Ernährungstage nötig. Bis dahin nutzt die App eine Profilformel.",
       "emptyProgress": "Bisher erfasst: {{weighIns}} Wiegewerte und {{calorieDays}} Ernährungstage.",
       "avgIntake": "Durchschnittszufuhr",
       "state": {
@@ -5027,7 +5027,7 @@
   },
   "nutritionCharts": {
     "calories": "Kalorien",
-    "protein": "Eiweiß",
+    "protein": "Protein",
     "carbs": "Kohlenhydrate",
     "fat": "Fett",
     "saturated_fat": "gesättigte Fettsäuren",
@@ -5326,7 +5326,7 @@
     "unitLabel": "Einheit",
     "unitPlaceholder": "g, ml, Tasse, etc.",
     "caloriesLabel": "Kalorien",
-    "proteinLabel": "Eiweiß (g)",
+    "proteinLabel": "Protein (g)",
     "carbsLabel": "Kohlenhydrate (g)",
     "fatLabel": "Fett (g)",
     "saturatedFatLabel": "Gesättigte Fettsäuren (g)",
@@ -5418,7 +5418,7 @@
     "unitLabel": "Einheit",
     "macronutrientsTitle": "Makronährstoffe",
     "caloriesLabel": "Kalorien",
-    "proteinLabel": "Eiweiß (g)",
+    "proteinLabel": "Protein (g)",
     "carbsLabel": "Kohlenhydrate (g)",
     "fatLabel": "Fett (g)",
     "fatBreakdownTitle": "Fettaufschlüsselung",
@@ -5439,7 +5439,7 @@
     "ironLabel": "Eisen (mg)",
     "originalFoodValuesTitle": "Originale Lebensmittelnährwerte (je {{servingSize}} {{servingUnit}}):",
     "calShort": "kcal",
-    "proteinShort": "g Eiweiß",
+    "proteinShort": "g Protein",
     "carbsShort": "g Kohlenhydrate",
     "fatShort": "g Fett",
     "cancelButton": "Abbrechen",
@@ -5541,7 +5541,7 @@
     "useExternalBmr": "Verwende den gemessenen Grundumsatz (BMR) aus Check-ins und synchronisierten Geräten",
     "useExternalBmrHint": "Standardmäßig deaktiviert – die von dir gewählte Formel wird so lange verwendet, bis du diese Funktion einschaltest. Ist sie aktiviert, ersetzt ein bei einem Check-in erfasster oder von einer smarten Waage bzw. einem Gesundheitsdaten-Anbieter synchronisierter BMR-Wert für den jeweiligen Tag die Formel, sofern der Wert für dich physiologisch plausibel ist. Da manche Geräte den BMR als laufende Tagessumme statt als Rate angeben, muss diese Funktion bewusst aktiviert werden.",
     "adjustMacrosWithExercise": "Prozentuale Makroziele anhand des Kalorienverbrauchs beim Training anpassen",
-    "adjustMacrosWithExerciseHint": "Erhöhen Sie die Zielwerte für Eiweiß, Kohlenhydrate und Fett anhand Ihrer gespeicherten Prozentsätze, wenn Sie durch sportliche Aktivitäten Kalorien zu Ihrem Tagesbudget hinzufügen. Die Einstellungen für den Kalorienausgleich durch Sport werden berücksichtigt. In Gramm eingegebene Zielwerte bleiben unverändert. Die Änderungen gelten ab heute; für frühere Tage bleiben die bisherigen Einstellungen bestehen."
+    "adjustMacrosWithExerciseHint": "Erhöhe die Zielwerte für Protein, Kohlenhydrate und Fett anhand deiner gespeicherten Prozentsätze, wenn du durch sportliche Aktivitäten Kalorien zu deinem Tagesbudget hinzufügst. Die Einstellungen für den Kalorienausgleich durch Sport werden berücksichtigt. In Gramm eingegebene Zielwerte bleiben unverändert. Die Änderungen gelten ab heute; für frühere Tage bleiben die bisherigen Einstellungen bestehen."
   },
   "sync": {
     "syncAll": "Synchronisiere alle aktiven Anbieter",
@@ -5549,7 +5549,7 @@
     "noActiveProviders": "Keine aktiven Anbieter zur Synchronisierung gefunden.",
     "syncCompleted_one": "{{count}} Anbieter erfolgreich synchronisiert.",
     "syncCompleted_other": "{{count}} Anbieter erfolgreich synchronisiert.",
-    "syncFailed_one": "Synchronisierung mit einem Anbieter fehlgeschlagen.",
+    "syncFailed_one": "Synchronisierung mit {{count}} Anbieter fehlgeschlagen.",
     "syncFailed_other": "Synchronisierung mit {{count}} Anbietern fehlgeschlagen."
   },
   "sleepHealth": {
@@ -5791,8 +5791,8 @@
       "label": "Körperkarte der Injektionsstellen"
     },
     "calendar": {
-      "loggedCount_one": "{{count}} eingetragenes Symptom",
-      "loggedCount_other": "{{count}} eingetragene Symptome",
+      "loggedCount_one": "{{count}} erfasstes Symptom",
+      "loggedCount_other": "{{count}} erfasste Symptome",
       "maxSeverity": "Max. Schweregrad: {{n}}",
       "title": "Medikamenten-Protokollkalender",
       "selectMedication": "Wähle ein Medikament",
@@ -5990,7 +5990,7 @@
       "supplementNamePlaceholder": "z. B. Vitamin D3",
       "dose": "Dosis",
       "doseUnit": "Dosiseinheit",
-      "macroLabel_protein": "Eiweiß",
+      "macroLabel_protein": "Protein",
       "macroLabel_carbs": "Kohlenhydrate",
       "nutrientUnit": "Einheit",
       "addSupplement": "Nahrungsergänzungsmittel hinzufügen",
@@ -6121,7 +6121,7 @@
       "logTableDesc": "Tagesdosiszahlen und -zeiten für {{start}}–{{end}}, einschließlich Symptomen am selben Tag.",
       "logTableEmpty": "In diesem Datumsbereich wurden keine Medikamentendosen erfasst.",
       "adherenceTrend": "Täglicher Verlauf der Therapietreue (%)",
-      "adherenceTrendDesc": "Zeigt den täglichen Anteil der planmäßig eingenommenen und protokollierten Dosen.",
+      "adherenceTrendDesc": "Zeigt den täglichen Anteil der planmäßig eingenommenen und erfassten Dosen.",
       "configDesc": "Sichtbarkeit bestimmter Diagramme und Korrelations-Widgets umschalten.",
       "configTitle": "Visualisierungen aktivieren/deaktivieren",
       "corrDose": "GLP-1-Dosis vs. Übelkeitsschwere",
@@ -6183,7 +6183,7 @@
       "hydrationUnexpected": "<strong>Unerwarteter positiver Zusammenhang:</strong> Erhöhe aktiv die Flüssigkeitsaufnahme, um die Wirkung von ballaststoffreicher Ernährung oder Medikamenten zu unterstützen.",
       "hydrationInsufficient": "Es liegen nicht genügend Datenpunkte vor, um einen Zusammenhang darzustellen. Erfasse weiterhin deine Wasseraufnahme und Symptome.",
       "proteinTolerance": "<strong>Proteinverträglichkeit:</strong> Eine höhere tägliche Proteinaufnahme geht mit weniger Übelkeit einher. Iss weiterhin proteinreiche, fettarme Mahlzeiten.",
-      "dosesLogged2": "{{display_name}} — {{count}} Dosen eingetragen",
+      "dosesLogged2": "{{display_name}} — {{count}} Dosen erfasst",
       "inj": "({{injections}} Inj.)",
       "reportingPeriodTo": "Berichtszeitraum: {{startDate}} bis {{endDate}}"
     },
@@ -6437,11 +6437,11 @@
     "diet": {
       "title": "Ernährungsform",
       "description": "Wähle eine vorgegebene Ernährungsform oder passe deine Makroverteilung an",
-      "macroSplit": "{{carbs}}% Kohlenhydrate / {{protein}}% Eiweiß / {{fat}}% Fett",
+      "macroSplit": "{{carbs}}% Kohlenhydrate / {{protein}}% Protein / {{fat}}% Fett",
       "customMacroSplit": "Eigene Makroverteilung",
       "total": "Gesamt:",
       "carbohydrates": "Kohlenhydrate",
-      "protein": "Eiweiß",
+      "protein": "Protein",
       "fat": "Fett",
       "adjustHint": "Passe einen Wert an oder gib ihn ein. Nicht gesperrte Makros gleichen sich automatisch an, damit die Summe 100% bleibt.",
       "templates": {
@@ -6510,7 +6510,7 @@
     "nutrients": {
       "dailyMacroTargets": "Tägliche Makroziele",
       "carbohydrates": "Kohlenhydrate",
-      "protein": "Eiweiß",
+      "protein": "Protein",
       "fats": "Fette",
       "fiber": "Ballaststoffe",
       "fatBreakdown": "Fettaufschlüsselung",
@@ -6545,10 +6545,10 @@
     "dietApproach": {
       "dietApproach": "Ernährungsform",
       "chooseAPresetDietOr": "Wähle eine vorgegebene Ernährungsform oder passe deine Makroverteilung an",
-      "carbsProteinFat": "{{carbsPercentage}}% Kohlenhydrate / {{proteinPercentage}}% Eiweiß / {{fatPercentage}}% Fett",
+      "carbsProteinFat": "{{carbsPercentage}}% Kohlenhydrate / {{proteinPercentage}}% Protein / {{fatPercentage}}% Fett",
       "customMacroSplit": "Eigene Makroverteilung",
       "carbohydrates": "Kohlenhydrate",
-      "protein": "Eiweiß",
+      "protein": "Protein",
       "fat": "Fett",
       "adjustOrTypeInA": "Passe einen Wert an oder gib ihn ein. Nicht gesperrte Makros gleichen sich automatisch an, damit die Summe 100% bleibt.",
       "total2": "Gesamt: {{carbs}}%"
@@ -6593,7 +6593,7 @@
       "exerciseDuration": "Trainingsdauer",
       "exerciseCalories": "Trainingskalorien",
       "carbohydratesShare": "Kohlenhydrate ({{percent}}%)",
-      "proteinShare": "Eiweiß ({{percent}}%)",
+      "proteinShare": "Protein ({{percent}}%)",
       "fatsShare": "Fette ({{percent}}%)"
     },
     "onBoardingSteps": {
@@ -6652,7 +6652,7 @@
       "calendar": "Kalender",
       "insights": "Einsichten",
       "care": "Pflege",
-      "log": "Protokollieren"
+      "log": "Erfassen"
     },
     "comingSoon": {
       "calendarTitle": "Zykluskalender",
@@ -6688,7 +6688,7 @@
     "disclaimer": {
       "text2": "Prognosen sind Schätzungen und können je nach individueller Beständigkeit, gesundheitlichem Zustand oder Unregelmäßigkeiten im Zyklus variieren. Bei medizinischen Bedenken solltest du stets einen Arzt konsultieren.",
       "title": "Wichtiger Gesundheitshinweis",
-      "text1": "Diese Zyklusverfolgungsfunktion ist nur für Bildungs-, Fitness- und Protokollierungszwecke gedacht. Sie ist nicht als primäre Methode zur Empfängnisverhütung oder Familienplanung konzipiert oder vorgesehen."
+      "text1": "Diese Zyklusverfolgungsfunktion ist nur für Bildungs-, Fitness- und Erfassungszwecke gedacht. Sie ist nicht als primäre Methode zur Empfängnisverhütung oder Familienplanung konzipiert oder vorgesehen."
     },
     "today": {
       "late": "{{n}} Tage überfällig",
@@ -6697,7 +6697,7 @@
       "ovulation": "Eisprung",
       "cycleDay": "Zyklustag",
       "cycleLength": "Zykluslänge",
-      "lateBanner": "Deine Periode ist {{n}} Tage überfällig. Protokolliere den Beginn oder passe deine Zykluslänge in den Einstellungen an.",
+      "lateBanner": "Deine Periode ist {{n}} Tage überfällig. Erfasse den Beginn oder passe deine Zykluslänge in den Einstellungen an.",
       "adjustSettingsTitle": "Zykluslängen anpassen",
       "avgCycleHint": "Standard ist 28 Tage. Passe die Vorhersagen an deinen Körper an.",
       "avgCycleLabel": "Typische Zykluslänge (Tage)",
@@ -6746,7 +6746,7 @@
       "ovulation_peak": "Der Eisprung steht vor der Tür – dies ist dein Tag mit der höchsten Fruchtbarkeit.",
       "luteal_dip": "Energie und Schlaf können in der späten Lutealphase nachlassen. Sei nachsichtig mit dir.",
       "luteal_pms": "PMS-Symptome können jetzt auftreten. Verfolge, wie du dich fühlst.",
-      "generic_log": "Protokolliere noch heute deine Daten, um deine Vorhersagen im Laufe der Zeit zu verbessern."
+      "generic_log": "Erfasse noch heute deine Daten, um deine Vorhersagen im Laufe der Zeit zu verbessern."
     },
     "log": {
       "title": "Heutiges Protokoll",
@@ -6773,8 +6773,8 @@
         "weight": "Gewicht"
       },
       "intercourse": "Geschlechtsverkehr",
-      "intercourseLogged": "Protokolliert",
-      "intercourseNotLogged": "Nicht protokolliert",
+      "intercourseLogged": "Erfasst",
+      "intercourseNotLogged": "Nicht erfasst",
       "intercourseSection": "Geschlechtsverkehr",
       "protectedIntercourse": "Geschützter Verkehr (Kondom/Barriere)",
       "severity": "Schweregrad für neue Symptome",
@@ -6804,7 +6804,7 @@
       "create": "Im Check-in anlegen und verfolgen",
       "creating": "Einrichten…",
       "missing": "Verfolge deine Basaltemperatur, um den Eisprung zu bestätigen. Sie befindet sich im Check-in und kann von deinem Telefon aus synchronisiert werden.",
-      "stale": "Dein letzter BBT-Wert liegt {{n}} Tage zurück. Die Temperaturbestätigung wird angehalten, bis du einen neuen Messwert protokollierst. Kalender- und OPK-Vorhersagen funktionieren weiterhin."
+      "stale": "Dein letzter BBT-Wert liegt {{n}} Tage zurück. Die Temperaturbestätigung wird angehalten, bis du einen neuen Messwert erfasst. Kalender- und OPK-Vorhersagen funktionieren weiterhin."
     },
     "beta": {
       "description": "Bitte rechne mit einigen Ecken und Kanten. Wenn du Fehler oder Probleme entdeckst, melde sie auf GitHub, um uns bei der Verbesserung zu helfen!",
@@ -6815,7 +6815,7 @@
       "editLog": "Protokoll bearbeiten",
       "editPeriods": "Perioden bearbeiten",
       "fri": "Fr",
-      "logDialogDesc": "Protokolliere deine Zyklusparameter, Symptome, Stimmung und Temperatur.",
+      "logDialogDesc": "Erfasse deine Zyklusparameter, Symptome, Stimmung und Temperatur.",
       "logDialogTitle": "Tägliches Protokoll – {{date}}",
       "mon": "Mo",
       "noLogs": "Für diesen Tag wurden keine Protokolle aufgezeichnet.",
@@ -6850,14 +6850,14 @@
       "noAppointments": "Noch keine Termine.",
       "print": "Drucken",
       "regularity": "Regelmäßigkeit",
-      "reportEmpty": "Protokolliere einige Zyklen, um eine Zusammenfassung zu erstellen, die du teilen kannst.",
+      "reportEmpty": "Erfasse einige Zyklen, um eine Zusammenfassung zu erstellen, die du teilen kannst.",
       "reportNote": "Basierend auf selbst gemeldeten Daten. Lokal generiert zum Teilen mit deinem Arzt.",
       "save": "Termin speichern",
       "apptWhen": "Datum und Uhrzeit"
     },
     "correlation": {
       "byPhase": "nach Zyklusphase",
-      "emptyDesc": "Protokolliere Gewicht, Stimmung, Schlaf und Energie über mehrere Zyklen hinweg, um zu sehen, wie sie sich mit deinen Phasen entwickeln.",
+      "emptyDesc": "Erfasse Gewicht, Stimmung, Schlaf und Energie über mehrere Zyklen hinweg, um zu sehen, wie sie sich mit deinen Phasen entwickeln.",
       "emptyTitle": "Korrelationen werden mit mehr Daten freigeschaltet",
       "higher": "höher",
       "insight": "{{metric}} ist in der Regel {{dir}} in deiner {{phase}}-Phase ({{delta}}{{unit}} im Vergleich zu deinem Durchschnitt).",
@@ -6866,7 +6866,7 @@
     },
     "history": {
       "addSuccess": "Zyklus hinzugefügt",
-      "addSuccessDesc": "Verlauf des manuellen Zyklus erfolgreich protokolliert.",
+      "addSuccessDesc": "Verlauf des manuellen Zyklus erfolgreich erfasst.",
       "confirmDelete": "Bist du sicher, dass du diesen Zyklusdatensatz löschen möchtest?",
       "cycleLength": "Zykluslänge (Tage)",
       "deleteSuccess": "Zyklus gelöscht",
@@ -6878,11 +6878,11 @@
       "excludeHelp": "Für unregelmäßige Ausreißer verwenden",
       "excludeToggle": "Ausschließen umschalten",
       "excluded": "Ausgeschlossen",
-      "logPrevious": "Vorherige Periode protokollieren",
+      "logPrevious": "Vorherige Periode erfassen",
       "logPreviousDesc": "Gib vergangene Menstruationsperioden ein, um Berechnungen vorzunehmen.",
-      "logPreviousTitle": "Vorherige Periode protokollieren",
+      "logPreviousTitle": "Vorherige Periode erfassen",
       "manual": "Manuell",
-      "noCycles": "Noch keine Zyklen aufgezeichnet. Versuche, deine Periode zu protokollieren.",
+      "noCycles": "Noch keine Zyklen aufgezeichnet. Versuche, deine Periode zu erfassen.",
       "periodLength": "Periodenlänge (Tage)",
       "startDate": "Startdatum",
       "title": "Zyklusverlauf",
@@ -6905,12 +6905,12 @@
       "hormones": "Simulation der Hormonschwankungen",
       "hormonesDesc": "Typische Kurven für einen Standard-28-Tage-Zyklus.",
       "locked": "Einblicke gesperrt",
-      "lockedDesc": "Mindestens 2 abgeschlossene Zyklen protokollieren, um Regelmäßigkeitsdiagramme, BBT-Kurven und Symptommatrixdetails freizuschalten.",
+      "lockedDesc": "Mindestens 2 abgeschlossene Zyklen erfassen, um Regelmäßigkeitsdiagramme, BBT-Kurven und Symptommatrixdetails freizuschalten.",
       "needed": "erforderlich",
       "nextForecast": "Versorgungsprognose für die nächste Periode",
-      "noBbt": "Protokolliere tägliche Temperaturprotokolle, um dein BBT-Diagramm anzuzeigen.",
+      "noBbt": "Erfasse tägliche Temperaturwerte, um dein BBT-Diagramm anzuzeigen.",
       "noData": "Keine Einblicksdaten verfügbar.",
-      "noSymptoms": "Protokolliere Symptome in deinem täglichen Protokoll, um Phasenkorrelationen anzuzeigen.",
+      "noSymptoms": "Erfasse Symptome in deinem täglichen Protokoll, um Phasenkorrelationen anzuzeigen.",
       "productsPerPeriod": "Produkte im Schnitt",
       "progress": "Fortschritt: {{count}}/2 Zyklen",
       "regularity": "Zyklusregelmäßigkeit",
@@ -6928,19 +6928,19 @@
       "chartLegend": "Höhere Balken zeigen Tage näher am Eisprung mit höherer Schwangerschaftswahrscheinlichkeit an.",
       "conceptionChance": "Empfängniswahrscheinlichkeit",
       "conceptionProbability": "Empfängniswahrscheinlichkeit",
-      "congratsDesc": "Du hast in diesem Zyklus einen positiven Schwangerschaftstest protokolliert. Wir wünschen dir eine gesunde und glückliche Schwangerschaft!",
+      "congratsDesc": "Du hast in diesem Zyklus einen positiven Schwangerschaftstest erfasst. Wir wünschen dir eine gesunde und glückliche Schwangerschaft!",
       "congratsTitle": "Herzlichen Glückwunsch! 🎉",
       "dpo": "Tage nach dem Eisprung (DPO)",
       "fertileWindowChart": "Empfängniswahrscheinlichkeit im fruchtbaren Fenster",
       "hptTestTitle": "Schwangerschaftstest (HPT)",
       "implantationDesc": "Eine befruchtete Eizelle nistet sich üblicherweise 6–12 Tage nach dem Eisprung ein. In diesem Zeitraum können keine Beschwerden, leichte Krämpfe oder Schmierblutungen auftreten. Solche Anzeichen sind unspezifisch und können auch anderen Ursachen zugeordnet sein.",
       "implantationTitle": "Einnistungsfenster",
-      "irregularCaveatDesc": "Vorhersagen können aufgrund von Zyklusschwankungen weniger genau sein. Die Protokollierung täglicher BBT- und OPK-Tests liefert das präziseste Fruchtbarkeitsfenster.",
+      "irregularCaveatDesc": "Vorhersagen können aufgrund von Zyklusschwankungen weniger genau sein. Das Erfassen täglicher BBT- und OPK-Tests liefert das präziseste Fruchtbarkeitsfenster.",
       "irregularCaveatTitle": "Unregelmäßiger Zyklus erkannt",
-      "logNegativeHpt": "Negativen HPT protokollieren",
-      "logPositiveHpt": "Positiven HPT protokollieren",
-      "logTestError": "Dein Test konnte nicht protokolliert werden. Versuche es erneut.",
-      "noOvulationEstimate": "Noch keine Schätzung des Eisprungs verfügbar. Protokolliere weiter, um Vorhersagen zu treffen.",
+      "logNegativeHpt": "Negativen HPT erfassen",
+      "logPositiveHpt": "Positiven HPT erfassen",
+      "logTestError": "Dein Test konnte nicht erfasst werden. Versuche es erneut.",
+      "noOvulationEstimate": "Noch keine Schätzung des Eisprungs verfügbar. Erfasse weiter, um Vorhersagen zu treffen.",
       "opkTestTitle": "Ovulationstest (OPK / LH-Anstieg)",
       "ovulationEstimateBasis": " basierend auf ",
       "ovulationEstimateDetail": "Der Eisprung wird geschätzt am ",
@@ -6950,11 +6950,11 @@
       "testCountdown": "Der Test ist ab 10 DPO (in {{n}} Tagen) am genauesten. Versuche zu warten, um Enttäuschungen oder Unsicherheit durch schwache Testlinien zu vermeiden.",
       "testDeleted": "Test gelöscht",
       "testDeletedDesc": "Testeintrag entfernt.",
-      "testLogged": "Test protokolliert",
-      "testLoggedDesc": "Dein Testergebnis wurde erfolgreich protokolliert.",
+      "testLogged": "Test erfasst",
+      "testLoggedDesc": "Dein Testergebnis wurde erfolgreich erfasst.",
       "testLoggingTitle": "Ovulations- und Schwangerschaftstests",
       "testLogsHistory": "Testeinträge in diesem Zyklus",
-      "testReady": "Du hast {{dpo}} DPO erreicht! Ein jetzt protokollierter Schwangerschaftstest ist sehr zuverlässig. Verwende für die höchste Konzentration den ersten Morgenurin.",
+      "testReady": "Du hast {{dpo}} DPO erreicht! Ein jetzt erfasster Schwangerschaftstest ist sehr zuverlässig. Verwende für die höchste Konzentration den ersten Morgenurin.",
       "twoWeekWaitTitle": "Zweiwöchige Wartezeit (TWW)",
       "ovulationIsEstimatedOnBased": "Der Eisprung wird auf den <strong>{{ovulationDate}}</strong> geschätzt, basierend auf <span>{{basis}}</span>."
     },
@@ -7200,7 +7200,7 @@
       "nutritionFor": "Nährwerte für {{quantity}} {{displayUnit}}:",
       "updateMeal": "Mahlzeit aktualisieren",
       "addToMealPlan": "Zum Speiseplan hinzufügen",
-      "gProtein2": "{{protein}} g Eiweiß",
+      "gProtein2": "{{protein}} g Protein",
       "gCarbs2": "{{carbs}} g Kohlenhydrate",
       "gFat2": "{{fat}} g Fett",
       "editMeal": "{{name}} bearbeiten",
@@ -7308,7 +7308,7 @@
       "mood_value": "Zahl — Stimmungswert (10–100).",
       "mood_tags": "Text — durch senkrechte Striche getrennte Stimmungs-Tags (z. B. dankbar|energiegeladen).",
       "calories": "Zahl — Kalorien (kcal).",
-      "protein": "Zahl — Eiweiß / Protein (g).",
+      "protein": "Zahl — Protein (g).",
       "carbs": "Zahl — Kohlenhydrate (g).",
       "fat": "Zahl — Gesamtfett (g).",
       "saturated_fat": "Zahl — gesättigte Fettsäuren (g).",
@@ -7790,7 +7790,7 @@
       "metabolicState": "Stoffwechselzustand",
       "hours": "{{start}}–{{end}} Stunden"
     },
-    "logMealToEnd": "Mahlzeit eintragen, um Fasten zu beenden",
+    "logMealToEnd": "Mahlzeit erfassen, um Fasten zu beenden",
     "autoFastEndsWithMeal": "Dein Fasten wird automatisch anhand deiner Mahlzeiten berechnet und endet, sobald du etwas zu essen einträgst."
   },
   "i18n": {
@@ -7872,12 +7872,12 @@
     "intervalsApiKeyPlaceholder": "API-Schlüssel eingeben",
     "intervalsDisconnectConfirm": "Willst du die Verbindung zu Intervals.icu wirklich trennen? Die Integration bleibt deaktiviert, bis du sie wieder aktivierst.",
     "garminServiceUnreachableTitle": "Garmin nicht erreichbar",
-    "garminServiceUnreachable": "Der Garmin-Dienst ist nicht erreichbar. Überprüfen Sie, ob der Garmin-Mikroservice läuft.",
+    "garminServiceUnreachable": "Der Garmin-Dienst ist nicht erreichbar. Überprüfe, ob der Garmin-Mikroservice läuft.",
     "garminSyncIncompleteTitle": "Garmin-Synchronisierung unvollständig",
     "garminSyncPhaseHealth": "Gesundheit",
     "garminSyncPhaseActivities": "Aktivitäten",
     "garminSyncPhaseNutrition": "Ernährung",
-    "garminSyncIncomplete": "Einige Garmin-Daten konnten nicht synchronisiert werden ({{phases}}). Versuchen Sie es später erneut.",
+    "garminSyncIncomplete": "Einige Garmin-Daten konnten nicht synchronisiert werden ({{phases}}). Versuche es später erneut.",
     "intervalsPushLabel": "Tägliche Nährwerte an Intervals.icu übertragen",
     "intervalsPushingSince": "Übertragung aktiv seit {{date}}",
     "intervalsPushedRemain": "Übertragene Daten von {{count}} Tagen noch vorhanden",
@@ -7914,7 +7914,7 @@
     "addSuccess": "Mahlzeitenkategorie hinzugefügt.",
     "addTitle": "Mahlzeitenkategorie hinzufügen",
     "deleteSuccess": "Mahlzeitenkategorie gelöscht.",
-    "description": "Mahlzeitenkategorien und Standardstartzeiten anpassen. Die vorgeschlagenen Mahlzeitentypen passen sich beim Protokollieren von Lebensmitteln dynamisch an deinen Zeitplan an.",
+    "description": "Mahlzeitenkategorien und Standardstartzeiten anpassen. Die vorgeschlagenen Mahlzeitentypen passen sich beim Erfassen von Lebensmitteln dynamisch an deinen Zeitplan an.",
     "editTitle": "Mahlzeiten bearbeiten",
     "loadError": "Mahlzeitenkategorien konnten nicht geladen werden.",
     "nameLabel": "Name",
@@ -8094,9 +8094,9 @@
       },
       "cancel": "Abbrechen",
       "edit": "Bearbeiten",
-      "log": "Protokollieren",
+      "log": "Erfassen",
       "meds": {
-        "notTaken": "Dosis protokollieren",
+        "notTaken": "Dosis erfassen",
         "taken": "Heute eingenommen"
       },
       "noPrenatalsLinked": "Keine pränatalen Medikamente oder Supplements verknüpft. Verknüpfe sie in den Einstellungen, um die Einnahme zu verfolgen.",
@@ -8386,8 +8386,8 @@
   },
   "openFoodFactsContribution": {
     "title": "Zu Open Food Facts beitragen",
-    "unavailable": "Für Beiträge benötigen Sie Ihre eigenen benutzerdefinierten Lebensmittel, eine aktivierte Servereinstellung und ein verfügbares Open Food Facts-Konto.",
-    "introduction": "Ihre Lebensmittel werden lokal gespeichert. Wählen Sie ein Foto aus, das Sie von diesem Produkt aufgenommen haben, und überprüfen Sie anschließend genau, was veröffentlicht wird. Das Erstellen oder Löschen einer Vorschau hat keine Auswirkungen auf Open Food Facts.",
+    "unavailable": "Für Beiträge benötigst du deine eigenen benutzerdefinierten Lebensmittel, eine aktivierte Servereinstellung und ein verfügbares Open Food Facts-Konto.",
+    "introduction": "Deine Lebensmittel werden lokal gespeichert. Wähle ein Foto aus, das du von diesem Produkt aufgenommen hast, und überprüfe anschließend genau, was veröffentlicht wird. Das Erstellen oder Löschen einer Vorschau hat keine Auswirkungen auf Open Food Facts.",
     "saveAndPreview": "Eintrag speichern und Vorschau anzeigen",
     "photoLabel": "Dein eigenes Produktfoto",
     "photoHelp": "Nutze ein scharfes Foto der Vorderseite, der Nährwertangaben oder der Verpackung. Standortdaten und andere Bildmetadaten werden vor der Veröffentlichung entfernt.",
@@ -8858,13 +8858,13 @@
       "subtitle": "Wearable-Importe und manuelle Einträge für {{date}}",
       "loading": "Achtsamkeitsdaten werden geladen...",
       "emptyTitle": "Für diesen Tag wurden keine Achtsamkeitssitzungen erfasst",
-      "emptyDescription": "Mach eine kurze 5-minütige Atempause, meditiere oder protokolliere eine Wearable-Sitzung aus Apple Health / Garmin."
+      "emptyDescription": "Mach eine kurze 5-minütige Atempause, meditiere oder erfasse eine Wearable-Sitzung aus Apple Health / Garmin."
     },
     "actions": {
-      "logManual": "Sitzung protokollieren",
+      "logManual": "Sitzung erfassen",
       "breathe": "Atmen",
       "timer": "Timer",
-      "log": "Protokollieren",
+      "log": "Erfassen",
       "edit": "Sitzung bearbeiten",
       "delete": "Sitzung löschen",
       "cancel": "Abbrechen",
@@ -8880,7 +8880,7 @@
     },
     "dialog": {
       "editTitle": "Achtsamkeitssitzung bearbeiten",
-      "createTitle": "Achtsamkeitssitzung protokollieren",
+      "createTitle": "Achtsamkeitssitzung erfassen",
       "minutes": "Minuten",
       "seconds": "Sekunden",
       "type": "Typ",
@@ -9041,7 +9041,7 @@
   },
   "workoutCoaching": {
     "settingsTitle": "Adaptive Trainingsvorschläge",
-    "settingsSubtitle": "Passt kommende Sätze und Übungsvorschläge anhand deines protokollierten Feedbacks zur Einheit an (Schwierigkeit, Schmerzmarkierungen).",
+    "settingsSubtitle": "Passt kommende Sätze und Übungsvorschläge anhand deines erfassten Feedbacks zur Einheit an (Schwierigkeit, Schmerzmarkierungen).",
     "settingsLoadFailed": "Einstellungen für das Trainingscoaching konnten nicht geladen werden",
     "settingsSaved": "Einstellungen gespeichert",
     "settingsSaveFailed": "Einstellungen für das Trainingscoaching konnten nicht gespeichert werden"
@@ -9055,7 +9055,7 @@
       "tooHardRepeated": "Heute leichter: zwei Einheiten in Folge zu schwer.",
       "highEffort": "Gewicht bleibt: Deine letzten Sätze waren nahe an der maximalen Anstrengung.",
       "tooEasyRepeated": "Eine Stufe schwerer: zwei Einheiten in Folge zu leicht.",
-      "lowEffort": "Eine Stufe schwerer: Deine letzten Sätze wurden als leicht eingetragen."
+      "lowEffort": "Eine Stufe schwerer: Deine letzten Sätze wurden als leicht erfasst."
     },
     "declined": "Dein üblicher Vorschlag wird verwendet.",
     "variation": "Du hast das in den meisten deiner letzten Trainings gemacht. Eine Variante ausprobieren?",
@@ -9086,7 +9086,7 @@
       "category": "Gruppe",
       "scale": "Bewertungsskala",
       "episodic": "Meist eine Episode mit Anfang und Ende (wie eine Migräne)",
-      "sections": "Was beim Protokollieren abgefragt wird",
+      "sections": "Was beim Erfassen abgefragt wird",
       "fields": "Deine eigenen Felder",
       "fieldLabel": "Bezeichnung",
       "fieldType": "Typ",
@@ -9168,7 +9168,7 @@
       "update": "Aktualisieren",
       "saveEpisode": "Episode speichern",
       "save": "Speichern",
-      "title": "Symptom protokollieren"
+      "title": "Symptom erfassen"
     },
     "sections": {
       "where": "Wo",
@@ -9211,7 +9211,7 @@
     "history": {
       "title": "Letzte Symptome",
       "loading": "Wird geladen…",
-      "empty": "In den letzten 30 Tagen wurde nichts protokolliert. Nutze das Formular, um ein Symptom zu protokollieren.",
+      "empty": "In den letzten 30 Tagen wurde nichts erfasst. Nutze das Formular, um ein Symptom zu erfassen.",
       "cycle": "Zyklus"
     },
     "calendar": {
@@ -9231,7 +9231,7 @@
       "markedFree": "Als symptomfreier Tag markiert.",
       "undo": "Rückgängig",
       "noneToday": "Keine Symptome",
-      "logAgain": "Erneut protokollieren"
+      "logAgain": "Erneut erfassen"
     },
     "chart": {
       "summary": "Schweregrad im Verlauf der Episode, {{count}} Messwerte"
@@ -9312,7 +9312,7 @@
       "recentEpisodesHint": "Nebeneinander, mit dem, was dein Tagebuch rund um jede Episode enthält.",
       "showLast": "Anzuzeigende Anzahl",
       "lastN": "Letzte {{n}}",
-      "noEpisodes": "Keine Episoden in diesem Zeitraum. Protokolliere eine Episode mit Startzeit, damit sie hier erscheint.",
+      "noEpisodes": "Keine Episoden in diesem Zeitraum. Erfasse eine Episode mit Startzeit, damit sie hier erscheint.",
       "col": {
         "started": "Begonnen",
         "duration": "Dauer",
@@ -9328,10 +9328,10 @@
       "factorsTitle": "Was davor geschah",
       "factorsHint": "Wie viele deiner letzten {{n}} Episoden jeden dieser Faktoren aufwiesen. Das beschreibt, was passiert ist; es belegt keine Ursache.",
       "notEnough": "Noch nicht genug Episoden, um ein Muster zu erkennen (mindestens {{n}})",
-      "noFactors": "Füge deinen Episoden Auslöser hinzu und protokolliere Schlaf und Essen, um zu sehen, was ihnen häufig vorausgeht.",
+      "noFactors": "Füge deinen Episoden Auslöser hinzu und erfasse Schlaf und Essen, um zu sehen, was ihnen häufig vorausgeht.",
       "ofKnown": "{{count}} von {{known}}",
       "timeOfDay": "Tageszeit",
-      "timeOfDayHint": "Wann Symptome protokolliert wurden oder begannen.",
+      "timeOfDayHint": "Wann Symptome erfasst wurden oder begannen.",
       "printTitle": "Symptombericht",
       "printSummary": "{{days}} Symptomtage, {{episodes}} Episoden, {{free}} symptomfreie Tage, {{meds}} Tage mit Medikamenten.",
       "factor": {
@@ -9495,7 +9495,7 @@
     "daysPerWeek_other": "Trainingstage pro Woche, letzte {{count}} Wochen",
     "chartLabel": "Trainingstage pro Woche",
     "setsTitle": "Sätze pro Muskel",
-    "noSets": "Weder diese noch letzte Woche Sätze protokolliert.",
+    "noSets": "Weder diese noch letzte Woche Sätze erfasst.",
     "loadFailed": "Trainingskonstanz konnte nicht geladen werden."
   },
   "foodAssistant": {
@@ -9670,7 +9670,7 @@
       "couldNotSaveYourLog": "Dein Eintrag konnte nicht gespeichert werden.",
       "couldNotUpdate": "Aktualisierung fehlgeschlagen.",
       "failedToLoadCycleInsights": "Zyklus-Einblicke konnten nicht geladen werden.",
-      "couldNotPaintPeriodDates": "Periodentage konnten nicht eingetragen werden.",
+      "couldNotPaintPeriodDates": "Periodentage konnten nicht erfasst werden.",
       "couldNotCreateManualCycle": "Manueller Zyklus konnte nicht angelegt werden.",
       "couldNotUpdateCycle": "Zyklus konnte nicht aktualisiert werden.",
       "couldNotDeleteCycle": "Zyklus konnte nicht gelöscht werden.",
@@ -9996,7 +9996,7 @@
       "saltOption": "Salz (g)"
     },
     "nutrientGrid": {
-      "protein": "Eiweiß",
+      "protein": "Protein",
       "carbs": "Kohlenhydrate",
       "fat": "Fett",
       "fiber": "Ballaststoffe",
@@ -10525,7 +10525,7 @@
     "yourFoods": "Deine Lebensmittel",
     "fallback": "Ausweichquelle",
     "basis": "Pro {{quantity}} {{unit}}",
-    "protein": "Eiweiß: {{value}} g",
+    "protein": "Protein: {{value}} g",
     "carbs": "Kohlenhydrate: {{value}} g",
     "fat": "Fett: {{value}} g",
     "sourceFailed": "Diese Quelle war nicht erreichbar.",
@@ -10545,7 +10545,6 @@
   },
   "fitnessFatigue": {
     "title": "Bereitschaft und Form",
-    "subtitle": "Wie bereit du heute bist – aus Trainingsform, Schlaf und Ruheherzfrequenz.",
     "loadFailed": "Bereitschaft und Form konnten nicht geladen werden.",
     "outOf": "Bereitschaft von 100",
     "fitness": "Fitness",
@@ -10555,8 +10554,7 @@
     "level": {
       "high": "Bereit für eine harte Einheit.",
       "moderate": "Gut für eine normale Einheit, aber nicht für deine härteste.",
-      "low": "Nicht erholt. Ein lockerer Tag oder Ruhe ist die bessere Wahl.",
-      "noData": "Noch zu wenig Daten. Erfasse Trainings und Schlaf, um deine Bereitschaft zu sehen."
+      "low": "Nicht erholt. Ein lockerer Tag oder Ruhe ist die bessere Wahl."
     },
     "status": {
       "fresh": "Frisch: Dein jüngstes Training ist leicht im Verhältnis zu deiner aufgebauten Fitness.",
@@ -10569,12 +10567,6 @@
       "sleep": "Schlaf",
       "restingHeartRate": "Ruheherzfrequenz",
       "hrv": "HRV"
-    },
-    "vital": {
-      "hrv": "{{current}} ms gegenüber deinen üblichen {{baseline}} ms",
-      "hrvNights": "{{current}} ms gegenüber deinen üblichen {{baseline}} ms (Median aus {{count}} Nächten)",
-      "restingHeartRate": "{{current}} bpm gegenüber deinen üblichen {{baseline}} bpm",
-      "restingHeartRateNights": "{{current}} bpm gegenüber deinen üblichen {{baseline}} bpm (Median aus {{count}} Nächten)"
     }
   },
   "runEstimates": {
@@ -10609,7 +10601,7 @@
       "focus": "Konzentration",
       "timeAsleep": "Schlafdauer",
       "sleepScore": "Schlafwert",
-      "overnightHrv": "Nacht-HRV",
+      "overnightHrv": "Nächtliche HRV",
       "restingHeartRate": "Ruheherzfrequenz",
       "bedtime": "Schlafenszeit",
       "bedtimeConsistency": "Regelmäßigkeit der Schlafenszeit",
@@ -10617,7 +10609,7 @@
       "meditationSessions7d": "Meditationssitzungen (7 Tage)",
       "meditated": "Meditiert",
       "calories": "Kalorien",
-      "protein": "Eiweiß",
+      "protein": "Protein",
       "carbs": "Kohlenhydrate",
       "fat": "Fett",
       "caffeine": "Koffein",
@@ -11041,7 +11033,7 @@
   },
   "labs": {
     "add": "Laborergebnis hinzufügen",
-    "changeMarker": "ändern",
+    "changeMarker": "Ändern",
     "chartEmpty": "Noch keine Ergebnisse",
     "chartOtherUnits_one": "{{count}} Ergebnis in einer anderen Einheit wird nicht dargestellt.",
     "chartOtherUnits_other": "{{count}} Ergebnisse in anderen Einheiten werden nicht dargestellt.",
@@ -11051,14 +11043,14 @@
     "deleteFailed": "Das Ergebnis konnte nicht gelöscht werden",
     "deleteMessage": "Dieses Laborergebnis löschen?",
     "deleteTitle": "Ergebnis löschen",
-    "empty": "Es liegen noch keine Laborergebnisse vor. Fügen Sie ein Ergebnis wie HbA1c, LDL oder Vitamin D hinzu und verfolgen Sie dessen Entwicklung im Zeitverlauf.",
+    "empty": "Es liegen noch keine Laborergebnisse vor. Füge ein Ergebnis wie HbA1c, LDL oder Vitamin D hinzu und verfolge dessen Entwicklung im Zeitverlauf.",
     "latest": "Aktuelles",
-    "loadFailed": "Ihre Laborergebnisse konnten nicht geladen werden.",
+    "loadFailed": "Deine Laborergebnisse konnten nicht geladen werden.",
     "noMatches": "Keine übereinstimmenden Marker",
     "noResults": "Keine Ergebnisse",
     "notesPlaceholder": "Notiz hinzufügen (optional)",
     "rangeHigh": "Hoch",
-    "rangeInvalid": "Geben Sie Zahlen ein, wobei der niedrigere Wert nicht größer sein darf als der höhere Wert.",
+    "rangeInvalid": "Gib Zahlen ein, wobei der niedrigere Wert nicht größer sein darf als der höhere Wert.",
     "rangeLow": "Niedrig",
     "rangeOptional": "Referenzbereich (optional)",
     "referenceRange": "Referenzbereich:{{range}}",
@@ -11180,7 +11172,7 @@
       "scanFailed": "Dieser Befund konnte nicht gelesen werden.",
       "valueFor": "Ergebnis für {{name}}",
       "deleteTitle": "Importierte Ergebnisse löschen",
-      "deleteMessage": "Alle aus einem Befund importierten Ergebnisse sowie alle nun leeren eigenen Marker löschen? Selbst eingetragene Ergebnisse bleiben erhalten.",
+      "deleteMessage": "Alle aus einem Befund importierten Ergebnisse sowie alle nun leeren eigenen Marker löschen? Selbst erfasste Ergebnisse bleiben erhalten.",
       "deleted_one": "{{count}} importiertes Ergebnis gelöscht",
       "deleted_other": "{{count}} importierte Ergebnisse gelöscht",
       "deleteFailed": "Die importierten Ergebnisse konnten nicht gelöscht werden",
@@ -11388,9 +11380,9 @@
     "incompleteCoreNutrition": "Grundnährwerte sind unvollständig. Wähle eine vollständige Lebensmittelvariante.",
     "sourceAmount": "Ursprüngliche Gesamtmenge (Rezept): {{quantity}} {{unit}}",
     "notProvided": "nicht angegeben",
-    "nutritionSummary": "Nährwertvorschau (gesamtes Rezept)",
+    "nutritionSummary": "Nährwertvorschau für das gesamte Rezept",
     "totalEnergyNutrition": "{{calories}} {{energyUnit}} · P {{protein}} g · KH {{carbs}} g · F {{fat}} g",
-    "nutritionPending": "Bestätige alle Zutaten mit vollständigen Nährwerten und kompatiblen Einheiten, um die Gesamtwerte des Rezepts anzuzeigen. Unbekannte Werte werden nicht als null gezählt.",
+    "nutritionPending": "Bestätige alle Zutaten mit vollständigen Nährwerten und kompatiblen Einheiten für die Gesamtvorschau. Unbekannte Nährwerte werden nicht als 0 berücksichtigt.",
     "title": "Rezeptzutaten importieren",
     "description": "Erstelle aus einem Rezept eine wiederverwendbare Mahlzeit mit nährwertbasierten Lebensmitteln. Der Mealie-Nährwert-Sync erfolgt nach dem Speichern separat.",
     "provider": "Rezeptanbieter",
@@ -11429,13 +11421,13 @@
     "noCandidates": "Keine Vorschläge gefunden. Wähle ein Lebensmittel manuell aus.",
     "suggested": "Vorgeschlagen – Überprüfung erforderlich",
     "variantEnergyNutrition": "{{size}} {{unit}}: {{calories}} {{energyUnit}} · P {{protein}} g · KH {{carbs}} g · F {{fat}} g",
-    "candidateEnergyNutrition": "{{size}} {{unit}}: {{calories}} {{energyUnit}} · P {{protein}} g · KH {{carbs}} g · F {{fat}} g",
+    "candidateEnergyNutrition": "{{calories}} {{energyUnit}} · P {{protein}} g · KH {{carbs}} g · F {{fat}} g pro Portion",
     "reviewCandidate": "{{name}} überprüfen",
     "save": "Mahlzeit speichern",
     "saving": "Mahlzeit wird gespeichert…",
     "savedEnergyNutrition": "Gesamtes Rezept: {{calories}} {{energyUnit}}. {{servings}} Portionen à {{size}} {{unit}}.",
     "openSaved": "Gespeicherte Mahlzeit öffnen",
-    "saved": "Mahlzeit gespeichert. Du kannst jetzt Portionen in deinem Tagebuch eintragen.",
+    "saved": "Mahlzeit gespeichert. Du kannst jetzt Portionen in deinem Tagebuch erfassen.",
     "uncertainSave": "Das Speichern konnte nicht bestätigt werden. Prüfe deine Mahlzeitenbibliothek, bevor du einen weiteren Import startest – die Mahlzeit existiert möglicherweise bereits.",
     "ownerOnly": "Wechsle zu deinem eigenen Profil, um Rezepte zu importieren oder zu synchronisieren.",
     "checkingSource": "Rezeptquelle wird geprüft…",
@@ -11476,7 +11468,7 @@
     "macroProteinShort": "E {{value}} g",
     "macroCarbsShort": "KH {{value}} g",
     "macroFatShort": "F {{value}} g",
-    "macroProteinVerbose": "{{value}} g Eiweiß",
+    "macroProteinVerbose": "{{value}} g Protein",
     "macroCarbsVerbose": "{{value}} g Kohlenhydrate",
     "macroFatVerbose": "{{value}} g Fett",
     "perServingSuffix": "pro Portion",
@@ -11555,7 +11547,7 @@
     "cross_country_skiing": "Skilanglauf",
     "downhill_skiing": "Ski Alpin",
     "stretching": "Stretching",
-    "hiit": "hochintensives Intervalltraining",
+    "hiit": "Hochintensives Intervalltraining",
     "jump_rope": "Seilspringen",
     "kickboxing": "Kickboxen",
     "pilates": "Pilates",
@@ -11621,8 +11613,8 @@
     "how": {
       "upcoming": "Ab {{day}}:",
       "exampleTitle": "Beispieltag",
-      "example": "Ein {{minutes}}-Minuten-Workout in Zone {{zone}} bringt {{effort}}, {{steps}} Schritte bringen {{stepPoints}}: {{total}} Punkte.",
-      "exampleCapped": "Ein {{minutes}}-Minuten-Workout in Zone {{zone}} bringt {{effort}}, {{steps}} Schritte bringen {{stepPoints}}: {{uncapped}} Punkte, gedeckelt auf das Tageslimit von {{total}}.",
+      "example": "Ein {{minutes}}-Minuten-Training in Zone {{zone}} bringt {{effort}}, {{steps}} Schritte bringen {{stepPoints}}: {{total}} Punkte.",
+      "exampleCapped": "Ein {{minutes}}-Minuten-Training in Zone {{zone}} bringt {{effort}}, {{steps}} Schritte bringen {{stepPoints}}: {{uncapped}} Punkte, gedeckelt auf das Tageslimit von {{total}}.",
       "what": "{{format}} von {{metric}}, gewertet {{period}}.",
       "race": "Wer zuerst {{target}} erreicht, gewinnt; spätere Zieleinläufe werden nach dem Tag gereiht, an dem das Ziel erreicht wurde.",
       "hitGoalDay": "Alle, die an jedem gewerteten Tag {{target}} erreichen, gewinnen.",
@@ -11631,7 +11623,7 @@
       "target": "Ziel: {{target}}.",
       "leaderboard": "Die höchste Gesamtpunktzahl gewinnt.",
       "days": "Zählende Tage: {{days}}.",
-      "window": "Es zählen nur Workouts, die zwischen {{start}} und {{end}} starten.",
+      "window": "Es zählen nur Trainings, die zwischen {{start}} und {{end}} starten.",
       "dailyCap": "Ein Tag bringt höchstens {{cap}}.",
       "zoneFrom": "Minuten ab Herzfrequenz-Zone {{zone}} zählen, anhand deiner eigenen Zonen.",
       "zones": "Intensität nach deinen eigenen Herzfrequenz-Zonen: {{rates}} Punkte pro Minute in Zone 1 bis 5.",
@@ -11646,10 +11638,10 @@
       "goal": "Dein eigenes Wochenziel ({{pct}} % über deinen letzten {{weeks}} Wochen): bis zu +{{max}}, anteilig bei Teilerreichung.",
       "include": "Es zählen nur: {{sports}}.",
       "exclude": "Ausgenommen: {{sports}}.",
-      "minMinutes": "Workouts unter {{minutes}} Minuten zählen nicht.",
-      "manualIgnore": "Manuell eingetragene Workouts zählen nicht.",
-      "manualCap": "Manuell eingetragene Workouts zählen bis zu {{minutes}} Minuten pro Tag.",
-      "merge": "Ein aus zwei Quellen synchronisiertes Workout zählt einmal.",
+      "minMinutes": "Trainings unter {{minutes}} Minuten zählen nicht.",
+      "manualIgnore": "Manuell erfasste Trainings zählen nicht.",
+      "manualCap": "Manuell erfasste Trainings zählen bis zu {{minutes}} Minuten pro Tag.",
+      "merge": "Ein aus zwei Quellen synchronisiertes Training zählt einmal.",
       "prSome": "Persönliche Bestleistungen (nur {{types}}): je +{{bonus}}, höchstens {{max}} pro Tag.",
       "bestDays_one": "Nur dein bester Tag pro Woche zählt.",
       "bestDays_other": "Es zählen nur deine {{count}} besten Tage pro Woche."
@@ -11708,7 +11700,7 @@
       "targetRequired": "Dieses Format erfordert ein Ziel.",
       "time": "Tage und Zeiten",
       "days": "Zählende Tage",
-      "timeWindow": "Nur Workouts, die in einem Zeitfenster starten",
+      "timeWindow": "Nur Trainings, die in einem Zeitfenster starten",
       "windowStart": "Von",
       "windowEnd": "Bis",
       "bestDays": "Nur die besten Tage jeder Woche zählen",
@@ -11742,13 +11734,13 @@
       "goalNeedsWeek": "Das Wochenziel erfordert eine Challenge mit wöchentlicher oder längerer Wertung.",
       "goalMax": "Max. Punkte",
       "goalStretch": "Über eigenem Schnitt (%)",
-      "activities": "Welche Workouts zählen",
+      "activities": "Welche Trainings zählen",
       "includeSports": "Nur diese Sportarten (nichts markiert: alle Sportarten)",
       "excludeSports": "Diese Sportarten ausnehmen",
-      "minMinutes": "Kürzestes zählendes Workout (Minuten)",
-      "manualEntries": "Manuell erfasste Workouts",
+      "minMinutes": "Kürzestes zählendes Training (Minuten)",
+      "manualEntries": "Manuell erfasste Trainings",
       "manualCap": "Max. manuelle Minuten pro Tag",
-      "mergeDuplicates": "Doppelt synchronisiertes Workout einmal zählen",
+      "mergeDuplicates": "Doppelt synchronisiertes Training einmal zählen",
       "notAllowed": "Hier nicht erlaubt. Bleibt auf {{value}}."
     },
     "join": {
@@ -11849,7 +11841,7 @@
       },
       "consistency_30_day": {
         "name": "30-Tage-Konstanz",
-        "description": "Meiste Tage mit mindestens 20 Minuten Workout über 30 Tage."
+        "description": "Meiste Tage mit mindestens 20 Minuten Training über 30 Tage."
       }
     },
     "metrics": {
@@ -12056,9 +12048,9 @@
       "habits": "Gewohnheiten"
     },
     "descriptions": {
-      "recovery": "Beobachtet Training und Ernährung zusammen, damit du nach harten Einheiten genug Eiweiß und Kohlenhydrate isst.",
-      "consistency": "Erkennt Protokollierungslücken und Serien und hilft dir beim entspannten Wiedereinstieg.",
-      "nutrition": "Prüft heutiges Eiweiß, Ballaststoffe, Kalorien und Wasser im Vergleich zu deinen Zielen.",
+      "recovery": "Beobachtet Training und Ernährung zusammen, damit du nach harten Einheiten genug Protein und Kohlenhydrate isst.",
+      "consistency": "Erkennt Erfassungslücken und Serien und hilft dir beim entspannten Wiedereinstieg.",
+      "nutrition": "Prüft heutiges Protein, Ballaststoffe, Kalorien und Wasser im Vergleich zu deinen Zielen.",
       "sleep_recovery": "Vergleicht den Schlaf der letzten Nacht mit deinem Schnitt und deinem jüngsten Training.",
       "daily_outlook": "Jeden Morgen: Gas geben, normal oder locker – basierend auf Schlaf und jüngstem Training.",
       "weekly_review": "Einmal pro Woche: wie die Woche lief und bei passendem Gewichtstrend ein neues Kalorienziel zum Übernehmen.",
@@ -12097,7 +12089,7 @@
       "eq": "ist gleich"
     },
     "signals": {
-      "protein_pct_of_goal": "Eiweiß (% vom Ziel)",
+      "protein_pct_of_goal": "Protein (% vom Ziel)",
       "carbs_pct_of_goal": "Kohlenhydrate (% vom Ziel)",
       "fiber_pct_of_goal": "Ballaststoffe (% vom Ziel)",
       "calories_pct_of_goal": "Kalorien (% vom Ziel)",
@@ -12108,9 +12100,9 @@
       "training_load_ratio": "Trainingsbelastung vs. 4-Wochen-Schnitt",
       "weight_trend_direction": "Gewichtstrend",
       "days_since_last_log": "Tage seit dem letzten Eintrag",
-      "logging_streak_days": "Protokollierungsserie",
+      "logging_streak_days": "Erfassungsserie",
       "new_prs_since_last_checkin": "Neue Bestleistungen",
-      "protein_goal_hit_streak_days": "Tage in Folge mit erreichtem Eiweißziel",
+      "protein_goal_hit_streak_days": "Tage in Folge mit erreichtem Proteinziel",
       "calorie_goal_hit_streak_days": "Tage in Folge auf Kalorienziel",
       "stalled_lifts": "Stagnierende Übungen",
       "mood_checkin_today": "Stimmungs-Check-in heute (1 = ja)",
@@ -12125,23 +12117,23 @@
     },
     "rules": {
       "recovery": {
-        "protein_after_strength": "Eiweiß nach Krafttraining niedrig",
+        "protein_after_strength": "Protein nach Krafttraining niedrig",
         "carbs_after_hard_cardio": "Kohlenhydrate nach hartem Cardio niedrig",
         "after_strength_session": "Nach einem harten Krafttraining",
         "new_pr": "Du hast eine Bestleistung aufgestellt"
       },
       "consistency": {
-        "logging_gap": "Du hast länger nichts eingetragen",
-        "nothing_logged_today": "Heute noch nichts eingetragen",
-        "streak_7": "Eine Woche in Folge eingetragen",
-        "streak_30": "Einen Monat in Folge eingetragen",
+        "logging_gap": "Du hast länger nichts erfasst",
+        "nothing_logged_today": "Heute noch nichts erfasst",
+        "streak_7": "Eine Woche in Folge erfasst",
+        "streak_30": "Einen Monat in Folge erfasst",
         "energy_question": "Nach meinem Energielevel fragen"
       },
       "nutrition": {
         "fiber_low": "Ballaststoffe sind niedrig",
-        "protein_low": "Eiweiß ist niedrig",
+        "protein_low": "Protein ist niedrig",
         "water_low": "Wasser ist niedrig",
-        "protein_streak": "Eiweißziel an mehreren Tagen in Folge erreicht"
+        "protein_streak": "Proteinziel an mehreren Tagen in Folge erreicht"
       },
       "sleep_recovery": {
         "short_sleep_high_load": "Wenig Schlaf vor einer intensiven Woche",
@@ -12165,22 +12157,22 @@
     },
     "templates": {
       "recovery": {
-        "protein_after_strength": "Du liegst bei {{protein_pct_of_goal}}% deines Eiweißziels nach einem Krafttraining vor {{hours_since_strength}} Stunden. Eine eiweißreiche Mahlzeit hilft bei der Regeneration.",
+        "protein_after_strength": "Du liegst bei {{protein_pct_of_goal}}% deines Proteinziels nach einem Krafttraining vor {{hours_since_strength}} Stunden. Eine proteinreiche Mahlzeit hilft bei der Regeneration.",
         "carbs_after_hard_cardio": "Du liegst bei {{carbs_pct_of_goal}}% deines Kohlenhydratziels nach hartem Cardio. Etwas Kohlenhydrate helfen beim Auffüllen der Speicher.",
-        "after_strength_session": "Starke Einheit ({{workout_minutes}} Min.). Eine eiweißreiche Mahlzeit in den nächsten Stunden unterstützt deine Regeneration.",
+        "after_strength_session": "Starke Einheit ({{workout_minutes}} Min.). Eine proteinreiche Mahlzeit in den nächsten Stunden unterstützt deine Regeneration.",
         "new_pr": "Du hast eine neue Bestleistung aufgestellt. Stark gemacht."
       },
       "consistency": {
-        "logging_gap": "Du hast seit {{days_since_last_log}} Tagen nichts eingetragen. Kein Nachholen nötig: Mit der nächsten Mahlzeit bist du wieder drin.",
-        "nothing_logged_today": "Heute ist noch nichts eingetragen. Die nächste Mahlzeit reicht für den Einstieg.",
-        "streak_7": "Du hast {{logging_streak_days}} Tage in Folge eingetragen. Starke Beständigkeit.",
-        "streak_30": "{{logging_streak_days}} Tage in Folge eingetragen. Das ist echte Routine."
+        "logging_gap": "Du hast seit {{days_since_last_log}} Tagen nichts erfasst. Kein Nachholen nötig: Mit der nächsten Mahlzeit bist du wieder drin.",
+        "nothing_logged_today": "Heute ist noch nichts erfasst. Die nächste Mahlzeit reicht für den Einstieg.",
+        "streak_7": "Du hast {{logging_streak_days}} Tage in Folge erfasst. Starke Beständigkeit.",
+        "streak_30": "{{logging_streak_days}} Tage in Folge erfasst. Das ist echte Routine."
       },
       "nutrition": {
         "fiber_low": "Ballaststoffe liegen bei {{fiber_pct_of_goal}}% deines Ziels. Gemüse, Obst, Hülsenfrüchte oder Haferflocken helfen.",
-        "protein_low": "Eiweiß liegt heute bei {{protein_pct_of_goal}}% deines Ziels. Eine eiweißreiche Mahlzeit wäre sinnvoll.",
+        "protein_low": "Protein liegt heute bei {{protein_pct_of_goal}}% deines Ziels. Eine proteinreiche Mahlzeit wäre sinnvoll.",
         "water_low": "Wasser liegt bei {{water_pct_of_goal}}% deines Ziels. Ein oder zwei Gläser helfen.",
-        "protein_streak": "Du hast dein Eiweißziel {{protein_goal_hit_streak_days}} Tage in Folge erreicht."
+        "protein_streak": "Du hast dein Proteinziel {{protein_goal_hit_streak_days}} Tage in Folge erreicht."
       },
       "sleep_recovery": {
         "short_sleep_high_load": "Du hast kürzer als üblich geschlafen und deine Trainingsbelastung ist hoch. Mach es heute lieber etwas lockerer.",
@@ -12194,7 +12186,7 @@
         }
       },
       "weekly_review": {
-        "weekly": "Deine Woche: Du hast dein Ziel an rund {{followed_target_percent}}% der Zeit an {{days_logged}} protokollierten Tagen erreicht."
+        "weekly": "Deine Woche: Du hast dein Ziel an rund {{followed_target_percent}}% der Zeit an {{days_logged}} erfassten Tagen erreicht."
       },
       "training": {
         "weekly_plan_review": "Ein Wochenrückblick auf deinen Trainingsplan.",
@@ -12425,7 +12417,7 @@
   },
   "strengthVolume": {
     "title": "Wöchentliches Muskelvolumen",
-    "noSets": "In den letzten Wochen wurden keine harten Sätze protokolliert.",
+    "noSets": "In den letzten Wochen wurden keine harten Sätze erfasst.",
     "status": {
       "under": "Darunter",
       "over": "Darüber",
@@ -12438,7 +12430,7 @@
       "targets": "Harte Sätze pro Muskel",
       "adviceOnly": "Das ist nur ein Vorschlag. An deinen Plänen oder Programmen wurde nichts geändert.",
       "ok": "Aktuell kein Deload nötig.",
-      "notEnoughData": "Protokolliere ein paar Wochen Krafttraining für einen Deload-Tipp.",
+      "notEnoughData": "Erfasse ein paar Wochen Krafttraining für einen Deload-Tipp.",
       "recentlyDeloaded": "Du hast letzte Woche bereits leichter trainiert, daher wird aktuell kein Deload empfohlen."
     },
     "reason": {
