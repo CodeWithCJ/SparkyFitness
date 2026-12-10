@@ -2,6 +2,7 @@ import foodRepository from '../models/foodRepository.js';
 import preferenceService from './preferenceService.js';
 import externalProviderService from './externalProviderService.js';
 import { log } from '../config/logging.js';
+import { signedInUserIdOr } from '../db/poolManager.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import {
   sanitizeCustomNutrients,
@@ -325,14 +326,16 @@ type OffVerification =
   | { status: 'not_found' }
   | { status: 'unavailable' };
 
+type OffVerificationUsers = { credentialUserId: string; dataUserId: string };
+
 async function fetchVerifiedOffFood(
-  userId: string,
+  { credentialUserId, dataUserId }: OffVerificationUsers,
   externalId: string
 ): Promise<OffVerification> {
   try {
     const detail = (await fetchProviderFoodDetails({
-      credentialUserId: userId,
-      dataUserId: userId,
+      credentialUserId,
+      dataUserId,
       providerType: 'openfoodfacts',
       externalId,
       signal: AbortSignal.timeout(OFF_VERIFY_TIMEOUT_MS),
@@ -361,7 +364,7 @@ async function fetchVerifiedOffFood(
  * refresh-from-source rely on.
  */
 async function withTrustedProvenance(
-  userId: string,
+  users: OffVerificationUsers,
   foodData: FoodInput
 ): Promise<FoodInput> {
   const food = { ...foodData };
@@ -369,7 +372,7 @@ async function withTrustedProvenance(
   if (food.provider_type !== 'openfoodfacts') return food;
 
   const verification: OffVerification = food.provider_external_id
-    ? await fetchVerifiedOffFood(userId, String(food.provider_external_id))
+    ? await fetchVerifiedOffFood(users, String(food.provider_external_id))
     : { status: 'not_found' };
   if (verification.status === 'unavailable') return food;
   if (verification.status === 'not_found') {
@@ -385,9 +388,12 @@ async function withTrustedProvenance(
   return food;
 }
 
+// The first argument owns the new food. The Open Food Facts check uses the
+// signed-in person's own provider settings, never a delegated owner's.
 async function createFood(
   authenticatedUserId: string,
-  clientFoodData: FoodInput
+  clientFoodData: FoodInput,
+  credentialUserId: string = signedInUserIdOr(authenticatedUserId)
 ) {
   try {
     // A repeat of a request that already created the food (the phone's answer
@@ -439,7 +445,10 @@ async function createFood(
       }
     }
     const processedFoodData = deriveAlcoholGramsIfMissing(
-      await withTrustedProvenance(authenticatedUserId, foodData)
+      await withTrustedProvenance(
+        { credentialUserId, dataUserId: authenticatedUserId },
+        foodData
+      )
     );
     try {
       const newFood = await foodRepository.createFood({

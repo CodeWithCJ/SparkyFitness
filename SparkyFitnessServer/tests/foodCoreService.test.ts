@@ -3,6 +3,7 @@ import foodRepository from '../models/foodRepository.js';
 import foodCoreService from '../services/foodCoreService.js';
 import preferenceService from '../services/preferenceService.js';
 import { fetchProviderFoodDetails } from '../services/foodProviderDetailService.js';
+import { dbContextStorage } from '../db/poolManager.js';
 vi.mock('../models/foodRepository');
 vi.mock('../services/preferenceService.js', () => ({
   default: { getUserPreferences: vi.fn() },
@@ -806,6 +807,22 @@ describe('foodCoreService provenance trust boundary', () => {
       provider_nutriscore_grade: 'c',
       nutri_score_category: 'beverage',
     });
+  });
+
+  it("checks Open Food Facts with the delegate's own settings, never the owner's", async () => {
+    const DELEGATE_ID = 'delegate-user';
+
+    await dbContextStorage.run({ authenticatedUserId: DELEGATE_ID }, () =>
+      foodCoreService.createFood(TEST_USER_ID, makeFoodData())
+    );
+
+    expect(fetchProviderFoodDetails).toHaveBeenCalledWith(
+      expect.objectContaining({
+        credentialUserId: DELEGATE_ID,
+        dataUserId: TEST_USER_ID,
+      })
+    );
+    expect(createdFood().user_id).toBe(TEST_USER_ID);
   });
 
   it('keeps the grade for a smaller serving of the same composition', async () => {
