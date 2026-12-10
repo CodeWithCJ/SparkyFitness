@@ -15,7 +15,6 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import { usePreferences } from '../hooks/usePreferences';
 import { useBike, useBikeMutations } from '../hooks/useBikes';
 import { addLog } from '../services/LogService';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { kmToMiles, milesToKm } from '../utils/unitConversions';
 import type { RootStackScreenProps } from '../types/navigation';
 
@@ -266,8 +265,6 @@ const BikeForm: React.FC<{
 
 const BikeFormScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const {
     preferences,
     isLoading: preferencesLoading,
@@ -295,10 +292,7 @@ const BikeFormScreen: React.FC<Props> = ({ navigation, route }) => {
     (!bikeId || (!isLoading && !isError && bike !== null));
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       {ready ? (
         <BikeForm

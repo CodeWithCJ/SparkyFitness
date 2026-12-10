@@ -23,7 +23,6 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import { usePreferences } from '../hooks/usePreferences';
 import { useBike, useBikeComponentMutations } from '../hooks/useBikes';
 import { getAppLocale } from '../localization';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { componentTypeLabel } from '../utils/bikeComponents';
 import { formatDate, toLocalDateString } from '../utils/dateUtils';
 import { kmToMiles, milesToKm } from '../utils/unitConversions';
@@ -333,8 +332,6 @@ const ComponentForm: React.FC<{
 
 const BikeComponentFormScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const {
     preferences,
     isLoading: preferencesLoading,
@@ -364,10 +361,7 @@ const BikeComponentFormScreen: React.FC<Props> = ({ navigation, route }) => {
     (!componentId || (bike !== null && component !== null));
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       {ready ? (
         <ComponentForm
