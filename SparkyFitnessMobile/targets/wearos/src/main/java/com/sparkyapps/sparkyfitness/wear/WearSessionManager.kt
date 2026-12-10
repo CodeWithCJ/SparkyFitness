@@ -149,6 +149,12 @@ class WearSessionManager private constructor(private val appContext: Context) :
     val excessAdditions: List<PendingDirectTelemetryOp>
   )
 
+  internal enum class DeferExcessResult {
+    ADMITTED_DURABLE,
+    SPILLED_DURABLE,
+    PERSISTENCE_FAILED
+  }
+
   /**
    * Thread-confined (caller holds `directTelemetryLock`) queue state machine for direct watch
    * telemetry uploads. Preserves commit-failure overlays without regressing retry counts, tracks
@@ -161,6 +167,8 @@ class WearSessionManager private constructor(private val appContext: Context) :
     private val savePersisted: (List<PendingDirectTelemetryOp>) -> Boolean,
     private val loadSpill: () -> List<PendingDirectTelemetryOp> = { emptyList() },
     private val saveSpill: (List<PendingDirectTelemetryOp>) -> Boolean = { true },
+    private val loadSettledSpillIds: () -> Set<String> = { emptySet() },
+    private val saveSettledSpillIds: (Set<String>) -> Boolean = { true },
     private val maxOps: Int = MAX_DIRECT_TELEMETRY_OPS,
     private val settledRemovalRetryDelayMs: Long = SETTLED_REMOVAL_RETRY_DELAY_MS,
     private val phoneHandoffRetryDelayMs: Long = PHONE_HANDOFF_RETRY_DELAY_MS
@@ -170,28 +178,49 @@ class WearSessionManager private constructor(private val appContext: Context) :
     private var settledRemovalNextAttemptAtMs: Long = 0L
     private val claimedOpIds = HashSet<String>()
     private val deferredExcessOps = LinkedHashMap<String, PendingDirectTelemetryOp>()
+    private val settledSpillOpIds = LinkedHashSet<String>()
     private var spillDirty: Boolean = false
+    private var spillRetryNextAttemptAtMs: Long = 0L
 
     init {
+      settledSpillOpIds.addAll(loadSettledSpillIds())
       for (op in loadSpill()) {
+        if (op.opId in settledSpillOpIds) continue
         deferredExcessOps[op.opId] = op
+      }
+      if (settledSpillOpIds.isNotEmpty()) {
+        spillDirty = true
       }
     }
 
-    private fun persistSpillLocked(nowMs: Long): Boolean {
+    private fun persistSpillLocked(
+      nowMs: Long,
+      newlyRemovedIds: Collection<String> = emptyList()
+    ): Boolean {
       val ok = saveSpill(deferredExcessOps.values.toList())
-      spillDirty = !ok
-      if (!ok) {
-        val retryAt = nowMs + settledRemovalRetryDelayMs
-        settledRemovalNextAttemptAtMs = if (settledRemovalNextAttemptAtMs == 0L) {
-          retryAt
-        } else {
-          minOf(settledRemovalNextAttemptAtMs, retryAt)
+      if (ok) {
+        if (settledSpillOpIds.isNotEmpty()) {
+          if (saveSettledSpillIds(emptySet())) {
+            settledSpillOpIds.clear()
+            spillDirty = false
+            spillRetryNextAttemptAtMs = 0L
+            return true
+          }
+          spillDirty = true
+          spillRetryNextAttemptAtMs = nowMs + settledRemovalRetryDelayMs
+          return false
         }
-      } else if (settledOpIds.isEmpty()) {
-        settledRemovalNextAttemptAtMs = 0L
+        spillDirty = false
+        spillRetryNextAttemptAtMs = 0L
+        return true
       }
-      return ok
+      if (newlyRemovedIds.isNotEmpty()) {
+        settledSpillOpIds.addAll(newlyRemovedIds)
+        saveSettledSpillIds(settledSpillOpIds)
+      }
+      spillDirty = true
+      spillRetryNextAttemptAtMs = nowMs + settledRemovalRetryDelayMs
+      return false
     }
 
     fun effectiveOps(): List<PendingDirectTelemetryOp> =
@@ -234,7 +263,11 @@ class WearSessionManager private constructor(private val appContext: Context) :
     fun removeOp(opId: String, nowMs: Long): Boolean {
       unpersistedOps.remove(opId)
       val removedFromSpill = deferredExcessOps.remove(opId) != null
-      val spillOk = if (removedFromSpill) persistSpillLocked(nowMs) else true
+      val spillOk = if (removedFromSpill) {
+        persistSpillLocked(nowMs, newlyRemovedIds = listOf(opId))
+      } else {
+        true
+      }
       val persisted = loadPersisted()
       if (persisted.any { it.opId == opId }) {
         settledOpIds.add(opId)
@@ -244,17 +277,13 @@ class WearSessionManager private constructor(private val appContext: Context) :
       val hasDirtyDiskRemovals = persisted.any { it.opId in settledOpIds }
       if (!hasDirtyDiskRemovals) {
         settledOpIds.clear()
-        if (!spillDirty) {
-          settledRemovalNextAttemptAtMs = 0L
-        }
+        settledRemovalNextAttemptAtMs = 0L
         return spillOk
       }
       val desired = mergePersistedWithOverlay(persisted)
       return if (savePersisted(desired)) {
         settledOpIds.clear()
-        if (!spillDirty) {
-          settledRemovalNextAttemptAtMs = 0L
-        }
+        settledRemovalNextAttemptAtMs = 0L
         unpersistedOps.clear()
         spillOk
       } else {
@@ -283,9 +312,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
       return if (savePersisted(updated)) {
         unpersistedOps.clear()
         settledOpIds.clear()
-        if (!spillDirty) {
-          settledRemovalNextAttemptAtMs = 0L
-        }
+        settledRemovalNextAttemptAtMs = 0L
         true
       } else {
         unpersistedOps[opId] = nextOp
@@ -294,19 +321,89 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
 
     /**
+     * Ensures [opId] is durably recorded on disk (primary queue or spill store) with
+     * `pendingPhoneHandoff = true` BEFORE any phone-bridge chunks are published.
+     * Returns `true` only when the durable pin is already persisted or commits now.
+     */
+    fun ensureDurablePhoneHandoffPin(
+      opId: String,
+      nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+      if (opId in settledOpIds) return false
+      val persisted = loadPersisted()
+      val effective = mergePersistedWithOverlay(persisted)
+      val idx = effective.indexOfFirst { it.opId == opId }
+      if (idx >= 0) {
+        val current = effective[idx]
+        if (
+          current.pendingPhoneHandoff &&
+          opId !in unpersistedOps &&
+          persisted.any { it.opId == opId && it.pendingPhoneHandoff }
+        ) {
+          return true
+        }
+        val nextOp = current.copy(pendingPhoneHandoff = true)
+        val updated = effective.toMutableList()
+        updated[idx] = nextOp
+        return if (savePersisted(updated)) {
+          unpersistedOps.clear()
+          settledOpIds.clear()
+          settledRemovalNextAttemptAtMs = 0L
+          true
+        } else {
+          unpersistedOps[opId] = nextOp
+          false
+        }
+      }
+      val deferred = deferredExcessOps[opId] ?: return false
+      if (deferred.pendingPhoneHandoff && !spillDirty) {
+        return true
+      }
+      deferredExcessOps[opId] = deferred.copy(pendingPhoneHandoff = true)
+      return persistSpillLocked(nowMs)
+    }
+
+    /**
      * Retains an excess addition when the persisted primary queue is full: admits it immediately
      * if a queue slot has since freed (preserving [PendingDirectTelemetryOp.pendingPhoneHandoff]),
      * otherwise persists it durably in the separate spill store ([deferredExcessOps]) for
      * periodic phone-handoff or slot promotion without exceeding [maxOps] in the primary queue.
+     * Returns [DeferExcessResult.PERSISTENCE_FAILED] if neither primary nor spill committed to disk.
      */
-    fun deferExcessOp(op: PendingDirectTelemetryOp, nowMs: Long): Boolean {
+    fun deferExcessOp(op: PendingDirectTelemetryOp, nowMs: Long): DeferExcessResult {
+      if (settledSpillOpIds.remove(op.opId)) {
+        saveSettledSpillIds(settledSpillOpIds)
+      }
       val persisted = loadPersisted()
       val effective = mergePersistedWithOverlay(persisted)
-      if (effective.any { it.opId == op.opId }) {
-        if (deferredExcessOps.remove(op.opId) != null) {
-          persistSpillLocked(nowMs)
+      val existingIdx = effective.indexOfFirst { it.opId == op.opId }
+      if (existingIdx >= 0) {
+        val existing = effective[existingIdx]
+        val sticky = existing.pendingPhoneHandoff || op.pendingPhoneHandoff
+        val alreadyDurable =
+          existing.pendingPhoneHandoff == sticky &&
+            op.opId !in unpersistedOps &&
+            persisted.any { it.opId == op.opId && it.pendingPhoneHandoff == sticky }
+        if (alreadyDurable) {
+          if (deferredExcessOps.remove(op.opId) != null) {
+            persistSpillLocked(nowMs, newlyRemovedIds = listOf(op.opId))
+          }
+          return DeferExcessResult.ADMITTED_DURABLE
         }
-        return true
+        val updated = effective.toMutableList()
+        updated[existingIdx] = existing.copy(pendingPhoneHandoff = sticky)
+        return if (savePersisted(updated)) {
+          unpersistedOps.clear()
+          settledOpIds.clear()
+          settledRemovalNextAttemptAtMs = 0L
+          if (deferredExcessOps.remove(op.opId) != null) {
+            persistSpillLocked(nowMs, newlyRemovedIds = listOf(op.opId))
+          }
+          DeferExcessResult.ADMITTED_DURABLE
+        } else {
+          unpersistedOps[op.opId] = updated[existingIdx]
+          DeferExcessResult.PERSISTENCE_FAILED
+        }
       }
       val existingDeferred = deferredExcessOps[op.opId]
       val stickyPhoneHandoff = op.pendingPhoneHandoff || (existingDeferred?.pendingPhoneHandoff == true)
@@ -316,46 +413,49 @@ class WearSessionManager private constructor(private val appContext: Context) :
         if (savePersisted(updated)) {
           unpersistedOps.clear()
           settledOpIds.clear()
+          settledRemovalNextAttemptAtMs = 0L
           if (deferredExcessOps.remove(op.opId) != null) {
-            persistSpillLocked(nowMs)
-          } else if (!spillDirty) {
-            settledRemovalNextAttemptAtMs = 0L
+            persistSpillLocked(nowMs, newlyRemovedIds = listOf(op.opId))
           }
-          return true
+          return DeferExcessResult.ADMITTED_DURABLE
         }
       }
       deferredExcessOps[op.opId] = op.copy(
         pendingPhoneHandoff = stickyPhoneHandoff,
         nextAttemptAtMs = nowMs + phoneHandoffRetryDelayMs
       )
-      persistSpillLocked(nowMs)
-      return false
+      return if (persistSpillLocked(nowMs)) {
+        DeferExcessResult.SPILLED_DURABLE
+      } else {
+        DeferExcessResult.PERSISTENCE_FAILED
+      }
     }
 
     fun retrySettledRemovalsIfDue(nowMs: Long): Boolean {
-      if (settledOpIds.isEmpty() && !spillDirty) return true
-      if (nowMs < settledRemovalNextAttemptAtMs) return false
       var spillOk = true
       if (spillDirty) {
-        spillOk = persistSpillLocked(nowMs)
+        spillOk = if (nowMs >= spillRetryNextAttemptAtMs) {
+          persistSpillLocked(nowMs)
+        } else {
+          false
+        }
       }
       if (settledOpIds.isEmpty()) {
         return spillOk
       }
+      if (nowMs < settledRemovalNextAttemptAtMs) {
+        return false
+      }
       val persisted = loadPersisted()
       if (persisted.none { it.opId in settledOpIds }) {
         settledOpIds.clear()
-        if (!spillDirty) {
-          settledRemovalNextAttemptAtMs = 0L
-        }
+        settledRemovalNextAttemptAtMs = 0L
         return spillOk
       }
       val desired = mergePersistedWithOverlay(persisted)
       return if (savePersisted(desired)) {
         settledOpIds.clear()
-        if (!spillDirty) {
-          settledRemovalNextAttemptAtMs = 0L
-        }
+        settledRemovalNextAttemptAtMs = 0L
         unpersistedOps.clear()
         spillOk
       } else {
@@ -369,13 +469,16 @@ class WearSessionManager private constructor(private val appContext: Context) :
       val effective = mergePersistedWithOverlay(persisted)
       val kept = pruneRetiredDirectTelemetryOps(effective, retiredThroughGeneration)
       val removedOps = effective.filter { it.accountGen <= retiredThroughGeneration }
-      val removedDeferredCount = deferredExcessOps.size
-      deferredExcessOps.entries.removeIf { it.value.accountGen <= retiredThroughGeneration }
-      val removedDeferred = deferredExcessOps.size != removedDeferredCount
-      if (removedDeferred) {
-        persistSpillLocked(nowMs)
+      val removedDeferredIds = deferredExcessOps.values
+        .filter { it.accountGen <= retiredThroughGeneration }
+        .map { it.opId }
+      for (id in removedDeferredIds) {
+        deferredExcessOps.remove(id)
       }
-      val removedAny = removedOps.isNotEmpty() || removedDeferred
+      if (removedDeferredIds.isNotEmpty()) {
+        persistSpillLocked(nowMs, newlyRemovedIds = removedDeferredIds)
+      }
+      val removedAny = removedOps.isNotEmpty() || removedDeferredIds.isNotEmpty()
       if (removedOps.isNotEmpty()) {
         for (op in removedOps) {
           unpersistedOps.remove(op.opId)
@@ -386,9 +489,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
         if (savePersisted(kept)) {
           unpersistedOps.clear()
           settledOpIds.clear()
-          if (!spillDirty) {
-            settledRemovalNextAttemptAtMs = 0L
-          }
+          settledRemovalNextAttemptAtMs = 0L
         } else {
           settledRemovalNextAttemptAtMs = nowMs + settledRemovalRetryDelayMs
         }
@@ -419,16 +520,20 @@ class WearSessionManager private constructor(private val appContext: Context) :
           kept.add(op)
         }
       }
-      val deferredBeforePrune = deferredExcessOps.size
-      deferredExcessOps.entries.removeIf { (_, op) ->
-        when {
+      val prunedDeferredIds = mutableListOf<String>()
+      deferredExcessOps.entries.removeIf { (opId, op) ->
+        val stale = when {
           op.accountGen < currentGen -> true
           op.accountGen > currentGen -> false
           !activeOwner.isNullOrEmpty() && op.ownerId != activeOwner -> true
           else -> false
         }
+        if (stale) prunedDeferredIds.add(opId)
+        stale
       }
-      var spillChanged = deferredExcessOps.size != deferredBeforePrune
+      val removedSpillIds = mutableListOf<String>()
+      removedSpillIds.addAll(prunedDeferredIds)
+      var spillChanged = prunedDeferredIds.isNotEmpty()
       val queueChanged = prunedOps.isNotEmpty()
       if (prunedOps.isNotEmpty()) {
         for (op in prunedOps) {
@@ -463,11 +568,10 @@ class WearSessionManager private constructor(private val appContext: Context) :
         if (savePersisted(kept)) {
           unpersistedOps.clear()
           settledOpIds.clear()
-          if (!spillDirty) {
-            settledRemovalNextAttemptAtMs = 0L
-          }
+          settledRemovalNextAttemptAtMs = 0L
           for (id in promotedIds) {
             if (deferredExcessOps.remove(id) != null) {
+              removedSpillIds.add(id)
               spillChanged = true
             }
           }
@@ -483,14 +587,22 @@ class WearSessionManager private constructor(private val appContext: Context) :
         }
       }
       if (spillChanged) {
-        persistSpillLocked(nowMs)
+        persistSpillLocked(nowMs, newlyRemovedIds = removedSpillIds)
       }
 
       var nextReady: PendingDirectTelemetryOp? = null
-      var nextRetryAtMs: Long? = if (settledOpIds.isNotEmpty() || spillDirty) {
-        settledRemovalNextAttemptAtMs
-      } else {
-        null
+      var nextRetryAtMs: Long? = null
+      fun considerRetryDeadline(candidate: Long) {
+        val earliest = nextRetryAtMs
+        if (earliest == null || candidate < earliest) {
+          nextRetryAtMs = candidate
+        }
+      }
+      if (settledOpIds.isNotEmpty()) {
+        considerRetryDeadline(settledRemovalNextAttemptAtMs)
+      }
+      if (spillDirty) {
+        considerRetryDeadline(spillRetryNextAttemptAtMs)
       }
       if (!activeOwner.isNullOrEmpty()) {
         for (op in kept) {
@@ -501,10 +613,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
             claimedOpIds.add(op.opId)
             break
           }
-          val earliest = nextRetryAtMs
-          if (earliest == null || op.nextAttemptAtMs < earliest) {
-            nextRetryAtMs = op.nextAttemptAtMs
-          }
+          considerRetryDeadline(op.nextAttemptAtMs)
         }
         if (nextReady == null) {
           for (op in deferredExcessOps.values) {
@@ -515,10 +624,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
               claimedOpIds.add(op.opId)
               break
             }
-            val earliest = nextRetryAtMs
-            if (earliest == null || op.nextAttemptAtMs < earliest) {
-              nextRetryAtMs = op.nextAttemptAtMs
-            }
+            considerRetryDeadline(op.nextAttemptAtMs)
           }
         }
       }
@@ -605,16 +711,15 @@ class WearSessionManager private constructor(private val appContext: Context) :
       if (committed) {
         unpersistedOps.clear()
         settledOpIds.clear()
-        var spillChanged = false
+        settledRemovalNextAttemptAtMs = 0L
+        val removedFromSpill = mutableListOf<String>()
         for (op in admittedOps) {
           if (deferredExcessOps.remove(op.opId) != null) {
-            spillChanged = true
+            removedFromSpill.add(op.opId)
           }
         }
-        if (spillChanged) {
-          persistSpillLocked(nowMs)
-        } else if (!spillDirty) {
-          settledRemovalNextAttemptAtMs = 0L
+        if (removedFromSpill.isNotEmpty()) {
+          persistSpillLocked(nowMs, newlyRemovedIds = removedFromSpill)
         }
       } else {
         for (op in baseExisting) {
@@ -735,7 +840,9 @@ class WearSessionManager private constructor(private val appContext: Context) :
       loadPersisted = { loadPendingDirectTelemetryOpsLocked() },
       savePersisted = { savePendingDirectTelemetryOpsLocked(it) },
       loadSpill = { loadPendingDirectTelemetrySpillLocked() },
-      saveSpill = { savePendingDirectTelemetrySpillLocked(it) }
+      saveSpill = { savePendingDirectTelemetrySpillLocked(it) },
+      loadSettledSpillIds = { loadSettledDirectTelemetrySpillIdsLocked() },
+      saveSettledSpillIds = { saveSettledDirectTelemetrySpillIdsLocked(it) }
     )
   }
   private var directTelemetryRetryJob: Job? = null
@@ -2340,6 +2447,45 @@ class WearSessionManager private constructor(private val appContext: Context) :
   private fun savePendingDirectTelemetrySpillLocked(ops: List<PendingDirectTelemetryOp>): Boolean =
     savePendingDirectTelemetryKeyLocked(KEY_PENDING_DIRECT_TELEMETRY_SPILL, ops)
 
+  private fun loadSettledDirectTelemetrySpillIdsLocked(): Set<String> {
+    val raw = directTelemetryPrefs.getString(KEY_SETTLED_DIRECT_TELEMETRY_SPILL_IDS, null)
+      ?: return emptySet()
+    return try {
+      val arr = JSONArray(raw)
+      val out = LinkedHashSet<String>(arr.length())
+      for (i in 0 until arr.length()) {
+        val id = arr.optString(i, "").trim()
+        if (id.isNotEmpty()) out.add(id)
+      }
+      out
+    } catch (_: Throwable) {
+      emptySet()
+    }
+  }
+
+  private fun saveSettledDirectTelemetrySpillIdsLocked(ids: Set<String>): Boolean {
+    val previousRaw = directTelemetryPrefs.getString(KEY_SETTLED_DIRECT_TELEMETRY_SPILL_IDS, null)
+    val serialized = if (ids.isEmpty()) {
+      null
+    } else {
+      JSONArray().apply { for (id in ids) put(id) }.toString()
+    }
+    val commitOnce: () -> Boolean = {
+      val ed = directTelemetryPrefs.edit()
+      if (serialized == null) ed.remove(KEY_SETTLED_DIRECT_TELEMETRY_SPILL_IDS)
+      else ed.putString(KEY_SETTLED_DIRECT_TELEMETRY_SPILL_IDS, serialized)
+      ed.commit()
+    }
+    val committed = commitOnce() || commitOnce()
+    if (!committed) {
+      val rollbackEd = directTelemetryPrefs.edit()
+      if (previousRaw == null) rollbackEd.remove(KEY_SETTLED_DIRECT_TELEMETRY_SPILL_IDS)
+      else rollbackEd.putString(KEY_SETTLED_DIRECT_TELEMETRY_SPILL_IDS, previousRaw)
+      rollbackEd.apply()
+    }
+    return committed
+  }
+
   private fun pruneRetiredDirectTelemetryOpsLocked(retiredThroughGeneration: Long) {
     var shouldTriggerDrain = false
     synchronized(directTelemetryLock) {
@@ -2453,6 +2599,18 @@ class WearSessionManager private constructor(private val appContext: Context) :
       var shouldBreak = false
       try {
         if (op.pendingPhoneHandoff) {
+          val pinnedDurably = synchronized(directTelemetryLock) {
+            directTelemetryStore.ensureDurablePhoneHandoffPin(op.opId, System.currentTimeMillis())
+          }
+          if (!pinnedDurably) {
+            val retryAt = System.currentTimeMillis() + PHONE_HANDOFF_RETRY_DELAY_MS
+            synchronized(directTelemetryLock) {
+              directTelemetryStore.updateOp(op.opId) { existing ->
+                existing.copy(pendingPhoneHandoff = true, nextAttemptAtMs = retryAt)
+              }
+            }
+            continue
+          }
           val handedOff = handoffDirectTelemetryOpToPhoneBridge(op)
           if (handedOff) {
             synchronized(directTelemetryLock) {
@@ -2512,16 +2670,18 @@ class WearSessionManager private constructor(private val appContext: Context) :
             }
           }
           DirectWatchTelemetryOutcome.FallbackToPhone -> {
-            // Pin `pendingPhoneHandoff = true` BEFORE publishing chunk 0 so any partial chunk
-            // handoff or crash mid-publish finishes on the phone route rather than switching
-            // back to direct HTTP and stranding earlier chunks on the phone.
+            // Confirm durable `pendingPhoneHandoff = true` BEFORE publishing chunk 0 so any
+            // partial chunk handoff or crash mid-publish finishes on the phone route rather
+            // than switching back to direct HTTP and stranding earlier chunks on the phone.
             val pinnedOp = op.copy(pendingPhoneHandoff = true)
-            synchronized(directTelemetryLock) {
-              directTelemetryStore.updateOp(op.opId) { existing ->
-                existing.copy(pendingPhoneHandoff = true)
-              }
+            val pinnedDurably = synchronized(directTelemetryLock) {
+              directTelemetryStore.ensureDurablePhoneHandoffPin(op.opId, System.currentTimeMillis())
             }
-            val handedOff = handoffDirectTelemetryOpToPhoneBridge(pinnedOp)
+            val handedOff = if (pinnedDurably) {
+              handoffDirectTelemetryOpToPhoneBridge(pinnedOp)
+            } else {
+              false
+            }
             if (handedOff) {
               synchronized(directTelemetryLock) {
                 directTelemetryStore.removeOp(op.opId, System.currentTimeMillis())
@@ -2546,12 +2706,14 @@ class WearSessionManager private constructor(private val appContext: Context) :
               }
             } else {
               val pinnedOp = op.copy(pendingPhoneHandoff = true)
-              synchronized(directTelemetryLock) {
-                directTelemetryStore.updateOp(op.opId) { existing ->
-                  existing.copy(pendingPhoneHandoff = true)
-                }
+              val pinnedDurably = synchronized(directTelemetryLock) {
+                directTelemetryStore.ensureDurablePhoneHandoffPin(op.opId, System.currentTimeMillis())
               }
-              val handedOff = handoffDirectTelemetryOpToPhoneBridge(pinnedOp)
+              val handedOff = if (pinnedDurably) {
+                handoffDirectTelemetryOpToPhoneBridge(pinnedOp)
+              } else {
+                false
+              }
               if (handedOff) {
                 synchronized(directTelemetryLock) {
                   directTelemetryStore.removeOp(op.opId, System.currentTimeMillis())
@@ -2636,12 +2798,10 @@ class WearSessionManager private constructor(private val appContext: Context) :
         val failedOverflowIds = LinkedHashSet<String>()
         for (evictedOp in claimedOverflow) {
           val pinnedEvicted = evictedOp.copy(pendingPhoneHandoff = true)
-          synchronized(directTelemetryLock) {
-            directTelemetryStore.updateOp(evictedOp.opId) { existing ->
-              existing.copy(pendingPhoneHandoff = true)
-            }
+          val pinnedDurably = synchronized(directTelemetryLock) {
+            directTelemetryStore.ensureDurablePhoneHandoffPin(evictedOp.opId, System.currentTimeMillis())
           }
-          if (handoffDirectTelemetryOpToPhoneBridge(pinnedEvicted)) {
+          if (pinnedDurably && handoffDirectTelemetryOpToPhoneBridge(pinnedEvicted)) {
             succeededOverflowIds.add(evictedOp.opId)
           } else {
             failedOverflowIds.add(evictedOp.opId)
@@ -2677,20 +2837,25 @@ class WearSessionManager private constructor(private val appContext: Context) :
       }
 
       if (!enqueueResult.committed && enqueueResult.admittedOps.isNotEmpty()) {
-        // Disk commit failed: attempt durable Wear DataClient handoff right away while holding
-        // claims, pinning `pendingPhoneHandoff = true` BEFORE chunk 0 so any partial chunk
-        // failure finishes on the phone route.
+        // Disk commit failed: only attempt Wear DataClient handoff if we can durably pin
+        // `pendingPhoneHandoff = true` first; otherwise keep pinned with backoff so drain
+        // persists the pin before publishing chunk 0.
         try {
           for (op in enqueueResult.admittedOps) {
             val pinnedOp = op.copy(pendingPhoneHandoff = true)
-            synchronized(directTelemetryLock) {
-              directTelemetryStore.updateOp(op.opId) { existing ->
-                existing.copy(pendingPhoneHandoff = true)
-              }
+            val pinnedDurably = synchronized(directTelemetryLock) {
+              directTelemetryStore.ensureDurablePhoneHandoffPin(op.opId, System.currentTimeMillis())
             }
-            if (handoffDirectTelemetryOpToPhoneBridge(pinnedOp)) {
+            if (pinnedDurably && handoffDirectTelemetryOpToPhoneBridge(pinnedOp)) {
               synchronized(directTelemetryLock) {
                 directTelemetryStore.removeOp(op.opId, System.currentTimeMillis())
+              }
+            } else {
+              val retryAt = System.currentTimeMillis() + PHONE_HANDOFF_RETRY_DELAY_MS
+              synchronized(directTelemetryLock) {
+                directTelemetryStore.updateOp(op.opId) { existing ->
+                  existing.copy(pendingPhoneHandoff = true, nextAttemptAtMs = retryAt)
+                }
               }
             }
           }
@@ -2702,23 +2867,26 @@ class WearSessionManager private constructor(private val appContext: Context) :
       }
 
       // If the queue is at its hard cap of un-handable/claimed ops, durably record each excess
-      // op with `pendingPhoneHandoff = true` BEFORE publishing chunk 0, then attempt immediate
-      // Wear DataClient handoff while holding a claim so partial chunk failures always finish
-      // on the phone route and survive process restarts without exceeding MAX_DIRECT_TELEMETRY_OPS.
+      // op with `pendingPhoneHandoff = true` BEFORE publishing chunk 0, and publish ONLY when
+      // persistence succeeded (`ADMITTED_DURABLE` or `SPILLED_DURABLE`). On `PERSISTENCE_FAILED`,
+      // skip publishing so drain retries durable spill persistence first.
       for (excessOp in enqueueResult.excessAdditions) {
         val pinnedExcess = excessOp.copy(pendingPhoneHandoff = true)
-        val claimed = synchronized(directTelemetryLock) {
+        val shouldPublish = synchronized(directTelemetryLock) {
           if (
             checkInStore.currentAccountGeneration() != currentGen ||
             checkInStore.activeOwnerId() != ownerId
           ) {
             return@synchronized false
           }
-          directTelemetryStore.deferExcessOp(pinnedExcess, System.currentTimeMillis())
+          val deferResult = directTelemetryStore.deferExcessOp(pinnedExcess, System.currentTimeMillis())
+          if (deferResult == DeferExcessResult.PERSISTENCE_FAILED) {
+            return@synchronized false
+          }
           directTelemetryStore.claimOps(listOf(pinnedExcess.opId))
           true
         }
-        if (!claimed) continue
+        if (!shouldPublish) continue
         try {
           if (handoffDirectTelemetryOpToPhoneBridge(pinnedExcess)) {
             synchronized(directTelemetryLock) {
@@ -3804,6 +3972,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
     private const val DIRECT_TELEMETRY_PREFS = "sparky_wear_direct_telemetry"
     private const val KEY_PENDING_DIRECT_TELEMETRY = "pending_direct_telemetry_ops"
     private const val KEY_PENDING_DIRECT_TELEMETRY_SPILL = "pending_direct_telemetry_spill_ops"
+    private const val KEY_SETTLED_DIRECT_TELEMETRY_SPILL_IDS = "settled_direct_telemetry_spill_ids"
     internal const val MAX_DIRECT_TELEMETRY_OPS = 50
     internal const val MAX_PHONE_BRIDGE_HR_SAMPLES_PER_BATCH = 1_200
     private const val PHONE_HANDOFF_RETRY_DELAY_MS = 30_000L
@@ -4968,7 +5137,7 @@ class WatchSensorsController(
       onDistance = onDistance,
       onLocationPoint = onLocationPoint
     )
-    synchronized(ownerLock) {
+    val preemptedCallback = synchronized(ownerLock) {
       val decision = WorkoutSensorArbitrator.onStartDecision(owner, activeRegistrations.keys.toSet())
       activeRegistrations[owner] = registration
       if (decision != WorkoutSensorArbitrator.Decision.ACTIVATE) {
@@ -4976,10 +5145,14 @@ class WatchSensorsController(
       }
       activateRegistrationLocked(registration)
     }
+    preemptedCallback?.let { (cb, total) -> cb(total) }
   }
 
   @SuppressLint("MissingPermission")
-  private fun activateRegistrationLocked(registration: ActiveSensorRegistration) {
+  private fun activateRegistrationLocked(
+    registration: ActiveSensorRegistration
+  ): Pair<(Double) -> Unit, Double>? {
+    var preemptedCaloriesCallback: Pair<(Double) -> Unit, Double>? = null
     WorkoutSensorArbitrator.ownerToSnapshotOnSwitch(
       currentActiveOwner = currentActiveOwner,
       nextOwner = registration.owner,
@@ -4988,7 +5161,9 @@ class WatchSensorsController(
       activeRegistrations[preemptedOwner]?.let { existing ->
         // Settle and flush outgoing HR and per-exercise calories before stopping listeners,
         // resetting the calorie clock, snapshotting accumulators, and switching owners.
-        flushPendingTelemetryLocked(existing, includeTrailingEnergyOnly = true)
+        flushPendingTelemetryLocked(existing, includeTrailingEnergyOnly = true)?.let { total ->
+          preemptedCaloriesCallback = existing.onCalories to total
+        }
         activeRegistrations[preemptedOwner] = existing.copy(
           accumulators = SensorAccumulators(
             accumulatedDistanceMeters = accumulatedDistanceMeters,
@@ -5056,17 +5231,15 @@ class WatchSensorsController(
                     currentExerciseEntryId = capturedExerciseEntryId
                   )
                   null
-                } else if (
-                  calorieAccrualTracker.lastExerciseEntryId != null &&
-                  calorieAccrualTracker.lastExerciseEntryId != capturedExerciseEntryId
-                ) {
+                } else {
+                  // Settle elapsed active time under the previous BPM before replacing
+                  // `latestHrBpm` (both on the same exercise and on exercise transitions)
+                  // so a sudden BPM jump just before a tick never back-credits the interval.
                   settleActiveCaloriesLocked(
                     registration = liveReg,
                     nowMs = nowMs,
                     currentExerciseEntryId = capturedExerciseEntryId
                   )
-                } else {
-                  null
                 }
               } else {
                 null
@@ -5198,6 +5371,7 @@ class WatchSensorsController(
         } catch (_: Throwable) {}
       }
     }
+    return preemptedCaloriesCallback
   }
 
   private fun stopHardwareListenersOnlyLocked() {
@@ -5330,7 +5504,7 @@ class WatchSensorsController(
   }
 
   fun stopWorkoutSensors(owner: WorkoutSensorOwner? = null, flush: Boolean = false) {
-    var settledCallback: Pair<(Double) -> Unit, Double>? = null
+    val settledCallbacks = mutableListOf<Pair<(Double) -> Unit, Double>>()
     synchronized(ownerLock) {
       if (owner == null) {
         activeRegistrations.clear()
@@ -5354,7 +5528,7 @@ class WatchSensorsController(
         WorkoutSensorArbitrator.Decision.STOP_ALL -> {
           if (activeReg != null) {
             flushPendingTelemetryLocked(activeReg, includeTrailingEnergyOnly = true)?.let { total ->
-              settledCallback = activeReg.onCalories to total
+              settledCallbacks.add(activeReg.onCalories to total)
             }
           } else {
             synchronized(pendingHrSamples) {
@@ -5369,7 +5543,7 @@ class WatchSensorsController(
         WorkoutSensorArbitrator.Decision.HANDOFF -> {
           if (activeReg != null) {
             flushPendingTelemetryLocked(activeReg, includeTrailingEnergyOnly = true)?.let { total ->
-              settledCallback = activeReg.onCalories to total
+              settledCallbacks.add(activeReg.onCalories to total)
             }
           } else {
             synchronized(pendingHrSamples) {
@@ -5380,7 +5554,7 @@ class WatchSensorsController(
           stopHardwareListenersOnlyLocked()
           val nextRegistration = nextOwner?.let { activeRegistrations[it] }
           if (nextRegistration != null) {
-            activateRegistrationLocked(nextRegistration)
+            activateRegistrationLocked(nextRegistration)?.let { settledCallbacks.add(it) }
           } else {
             currentActiveOwner = null
             WorkoutSensorForegroundService.stop(context)
@@ -5390,7 +5564,9 @@ class WatchSensorsController(
         WorkoutSensorArbitrator.Decision.DEFERRED -> Unit
       }
     }
-    settledCallback?.let { (cb, total) -> cb(total) }
+    for ((cb, total) in settledCallbacks) {
+      cb(total)
+    }
   }
 
   fun setSuppressPhoneBridgeBatches(owner: WorkoutSensorOwner, suppress: Boolean) {

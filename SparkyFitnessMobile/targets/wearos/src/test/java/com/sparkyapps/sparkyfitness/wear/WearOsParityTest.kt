@@ -9298,7 +9298,44 @@ class WearOsParityTest {
         deferredStore.removeSession(sessionId)
         assertFalse(deferredStore.hasPending(sessionId))
 
-        // Active-elapsed-time calorie accrual: 5s tick == kcalPerMin/12; resume 1s before tick credits 1s; mid-interval exercise switch splits accurately
+        // Overlap state at finish: plan already contains BOTH watch_ex_late AND its newly created server UUID ex4.
+        // Because baselineServerIdsByLocal captured only pre-existing ex1 when watch_ex_late was added,
+        // ex4 remains eligible once the next plan removes watch_ex_late, while pre-existing ex1 stays excluded.
+        deferredStore.retain(
+            sessionId = sessionId,
+            planExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = "watch_ex_late", name = "Pull-Up", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Pull-Up", sets = emptyList())
+            ),
+            unresolved = unresolvedAtFinish,
+            baselineServerIdsByLocal = mapOf("watch_ex_late" to setOf(ex1))
+        )
+        // Still overlapping -> wait until watch_ex_late is removed
+        assertTrue(
+            deferredStore.resolveFromPlanUpdate(
+                sessionId = sessionId,
+                nextExercises = listOf(
+                    PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                    PlannedExercise(exerciseEntryId = "watch_ex_late", name = "Pull-Up", sets = emptyList()),
+                    PlannedExercise(exerciseEntryId = ex4, name = "Pull-Up", sets = emptyList())
+                )
+            ).isEmpty()
+        )
+        // Once watch_ex_late disappears, ex4 resolves cleanly
+        val overlapResolved = deferredStore.resolveFromPlanUpdate(
+            sessionId = sessionId,
+            nextExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Pull-Up", sets = emptyList())
+            )
+        )
+        assertEquals(listOf(ex4), overlapResolved.map { it.exerciseEntryId })
+        assertFalse(deferredStore.hasPending(sessionId))
+
+        // Active-elapsed-time calorie accrual: 5s tick == kcalPerMin/12; resume 1s before tick credits 1s;
+        // mid-interval exercise switch splits accurately; backward timestamp is a safe no-op;
+        // same-exercise BPM jump settles elapsed seconds under previous BPM before replacing BPM.
         val kcalTracker = ActiveCalorieAccrualTracker()
         val hr = 140.0
         val expectedKcalPerMin = ((hr - 60.0).coerceAtLeast(25.0)) * 0.085
@@ -9307,6 +9344,21 @@ class WearOsParityTest {
         val (tickEx, tickKcal) = kcalTracker.settle(nowMs = t0 + 5_000L, hrBpm = hr, isPaused = false, currentExerciseEntryId = ex1)
         assertEquals(ex1, tickEx)
         assertEquals(expectedKcalPerMin / 12.0, tickKcal, 1e-6)
+        // Backward/out-of-order timestamp (both non-null HR and null HR) must NOT move clock backward or overwrite exercise
+        val (backEx1, backKcal1) = kcalTracker.settle(nowMs = t0 + 3_000L, hrBpm = hr, isPaused = false, currentExerciseEntryId = ex2)
+        assertNull(backEx1)
+        assertEquals(0.0, backKcal1, 1e-9)
+        assertEquals(t0 + 5_000L, kcalTracker.lastAccrualMs)
+        assertEquals(ex1, kcalTracker.lastExerciseEntryId)
+        val (backEx2, backKcal2) = kcalTracker.settle(nowMs = t0 + 2_000L, hrBpm = null, isPaused = false, currentExerciseEntryId = ex2)
+        assertNull(backEx2)
+        assertEquals(0.0, backKcal2, 1e-9)
+        assertEquals(t0 + 5_000L, kcalTracker.lastAccrualMs)
+        assertEquals(ex1, kcalTracker.lastExerciseEntryId)
+        // Equal timestamp updates lastExerciseEntryId with 0.0 credit
+        val (eqEx, eqKcal) = kcalTracker.settle(nowMs = t0 + 5_000L, hrBpm = hr, isPaused = false, currentExerciseEntryId = ex1)
+        assertEquals(ex1, eqEx)
+        assertEquals(0.0, eqKcal, 1e-9)
         // Mid-interval exercise transition 2s after tick -> credits 2s to ex1, then 3s at next tick to ex2
         val (transEx, transKcal) = kcalTracker.settle(nowMs = t0 + 7_000L, hrBpm = hr, isPaused = false, currentExerciseEntryId = ex2)
         assertEquals(ex1, transEx)
@@ -9322,6 +9374,16 @@ class WearOsParityTest {
         val (resumeTickEx, resumeTickKcal) = kcalTracker.settle(nowMs = t0 + 21_000L, hrBpm = hr, isPaused = false, currentExerciseEntryId = ex2)
         assertEquals(ex2, resumeTickEx)
         assertEquals(expectedKcalPerMin * (1.0 / 60.0), resumeTickKcal, 1e-6)
+        // Same-exercise BPM jump (100 BPM for 4s, then jumps to 160 BPM for 1s) settles 4s at 100 and 1s at 160
+        val hrLow = 100.0
+        val hrHigh = 160.0
+        val kcalPerMinLow = ((hrLow - 60.0).coerceAtLeast(25.0)) * 0.085
+        val kcalPerMinHigh = ((hrHigh - 60.0).coerceAtLeast(25.0)) * 0.085
+        kcalTracker.reset(nowMs = t0 + 30_000L, isPaused = false, exerciseEntryId = ex1)
+        val (_, lowPart) = kcalTracker.settle(nowMs = t0 + 34_000L, hrBpm = hrLow, isPaused = false, currentExerciseEntryId = ex1)
+        val (_, highPart) = kcalTracker.settle(nowMs = t0 + 35_000L, hrBpm = hrHigh, isPaused = false, currentExerciseEntryId = ex1)
+        assertEquals(kcalPerMinLow * (4.0 / 60.0), lowPart, 1e-6)
+        assertEquals(kcalPerMinHigh * (1.0 / 60.0), highPart, 1e-6)
 
         // 8. Queue eviction, chunk wire metadata, and DirectTelemetryQueueStore failure/race/cap hardening
         val (keptPair, evictedPair) = WearSessionManager.recordDirectTelemetryOpsWithEviction(
@@ -9460,7 +9522,10 @@ class WearOsParityTest {
         // Retaining an excess op that began phone handoff (pendingPhoneHandoff=true) persists durably to the spill store,
         // keeps primary disk strictly <= maxOps (2), survives process restart, and preserves pendingPhoneHandoff=true on promotion.
         val pinnedCapAdd = capAdd.copy(pendingPhoneHandoff = true)
-        assertFalse(qStore.deferExcessOp(pinnedCapAdd, nowMs = 30_000L))
+        assertEquals(
+            WearSessionManager.DeferExcessResult.SPILLED_DURABLE,
+            qStore.deferExcessOp(pinnedCapAdd, nowMs = 30_000L)
+        )
         assertEquals(2, fakeDisk.size)
         assertEquals(listOf("cap-3"), fakeSpill.map { it.opId })
         assertTrue(fakeSpill[0].pendingPhoneHandoff)
@@ -9468,15 +9533,31 @@ class WearOsParityTest {
         assertTrue(qStore.deferredExcessOpsSnapshot()[0].pendingPhoneHandoff)
 
         // Simulate watch process restart: a fresh store instance hydrates deferredExcessOps from the durable spill key
+        var fakeSettledSpill = emptySet<String>()
+        var allowSpillWrite = true
+        var allowPrimaryWrite = true
         val restartedStore = WearSessionManager.DirectTelemetryQueueStore(
             loadPersisted = { fakeDisk },
             savePersisted = { next ->
-                fakeDisk = next
-                true
+                if (allowPrimaryWrite) {
+                    fakeDisk = next
+                    true
+                } else {
+                    false
+                }
             },
             loadSpill = { fakeSpill },
             saveSpill = { next ->
-                fakeSpill = next
+                if (allowSpillWrite) {
+                    fakeSpill = next
+                    true
+                } else {
+                    false
+                }
+            },
+            loadSettledSpillIds = { fakeSettledSpill },
+            saveSettledSpillIds = { next ->
+                fakeSettledSpill = next
                 true
             },
             maxOps = 2,
@@ -9493,6 +9574,7 @@ class WearOsParityTest {
         val selDeferred = restartedStore.selectNextReadyAndClaim(currentGen = 4L, activeOwner = "srv-1", nowMs = 60_000L)
         assertEquals("cap-3", selDeferred.nextReady?.opId)
         assertTrue(selDeferred.nextReady?.pendingPhoneHandoff == true)
+        assertTrue(restartedStore.ensureDurablePhoneHandoffPin("cap-3", nowMs = 60_000L))
         restartedStore.releaseClaim("cap-3")
         // When a queue slot frees (cap-1 completes), drain promotes deferred cap-3 into the freed persisted slot
         // AND preserves pendingPhoneHandoff=true so a partial chunk-0 handoff always finishes on the phone route!
@@ -9507,7 +9589,10 @@ class WearOsParityTest {
 
         // Brand-new deferred op that NEVER started phone handoff (pendingPhoneHandoff=false) preserves false on promotion
         val freshExcess = op2.copy(opId = "cap-fresh", accountGen = 4L, ownerId = "srv-1", pendingPhoneHandoff = false)
-        assertFalse(restartedStore.deferExcessOp(freshExcess, nowMs = 62_500L))
+        assertEquals(
+            WearSessionManager.DeferExcessResult.SPILLED_DURABLE,
+            restartedStore.deferExcessOp(freshExcess, nowMs = 62_500L)
+        )
         assertFalse(fakeSpill.first { it.opId == "cap-fresh" }.pendingPhoneHandoff)
         assertTrue(restartedStore.removeOp("cap-3", nowMs = 62_600L))
         val selFreshPromoted = restartedStore.selectNextReadyAndClaim(currentGen = 4L, activeOwner = "srv-1", nowMs = 62_700L)
@@ -9515,15 +9600,74 @@ class WearOsParityTest {
         assertFalse(selFreshPromoted.nextReady?.pendingPhoneHandoff == true)
         restartedStore.releaseClaim("cap-fresh")
 
+        // Durable pin verification & PERSISTENCE_FAILED + independent spill retry backoff + crash-safe settled spill marker
+        // 1) ensureDurablePhoneHandoffPin returns false when primary write fails and true once write succeeds
+        allowPrimaryWrite = false
+        assertFalse(restartedStore.ensureDurablePhoneHandoffPin("cap-fresh", nowMs = 62_750L))
+        allowPrimaryWrite = true
+        assertTrue(restartedStore.ensureDurablePhoneHandoffPin("cap-fresh", nowMs = 62_760L))
+        assertTrue(fakeDisk.first { it.opId == "cap-fresh" }.pendingPhoneHandoff)
+
+        // 2) deferExcessOp returns PERSISTENCE_FAILED when spill write fails (and advances independent spill retry deadline)
+        allowSpillWrite = false
+        val failedSpillOp = op2.copy(opId = "cap-spill-fail", accountGen = 4L, ownerId = "srv-1", pendingPhoneHandoff = true)
+        assertEquals(
+            WearSessionManager.DeferExcessResult.PERSISTENCE_FAILED,
+            restartedStore.deferExcessOp(failedSpillOp, nowMs = 100_000L)
+        )
+        // Retrying while spill still fails at t=110s advances spillRetryNextAttemptAtMs to 120s (never spinning at expired 110s)
+        assertFalse(restartedStore.retrySettledRemovalsIfDue(nowMs = 110_000L))
+        assertFalse(restartedStore.retrySettledRemovalsIfDue(nowMs = 115_000L))
+        allowSpillWrite = true
+        assertTrue(restartedStore.retrySettledRemovalsIfDue(nowMs = 120_000L))
+        assertEquals(listOf("cap-spill-fail"), fakeSpill.map { it.opId })
+
+        // 3) Crash-safe spill completion marker: removeOp when saveSpill fails records settledSpillId so restart skips it
+        allowSpillWrite = false
+        assertFalse(restartedStore.removeOp("cap-spill-fail", nowMs = 125_000L))
+        assertEquals(setOf("cap-spill-fail"), fakeSettledSpill)
+        assertEquals(listOf("cap-spill-fail"), fakeSpill.map { it.opId }) // stale on spill disk
+        allowSpillWrite = true
+        val afterCrashStore = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { fakeDisk },
+            savePersisted = { next ->
+                fakeDisk = next
+                true
+            },
+            loadSpill = { fakeSpill },
+            saveSpill = { next ->
+                fakeSpill = next
+                true
+            },
+            loadSettledSpillIds = { fakeSettledSpill },
+            saveSettledSpillIds = { next ->
+                fakeSettledSpill = next
+                true
+            },
+            maxOps = 2,
+            settledRemovalRetryDelayMs = 10_000L,
+            phoneHandoffRetryDelayMs = 30_000L
+        )
+        // On restart, cap-spill-fail is skipped (never replayed) and first drain rewrites spill & clears marker
+        assertTrue(afterCrashStore.deferredExcessOpsSnapshot().isEmpty())
+        assertTrue(afterCrashStore.hasPendingSettledRemovals())
+        assertTrue(afterCrashStore.retrySettledRemovalsIfDue(nowMs = 126_000L))
+        assertTrue(fakeSpill.isEmpty())
+        assertTrue(fakeSettledSpill.isEmpty())
+        assertFalse(afterCrashStore.hasPendingSettledRemovals())
+
         // Account retirement prunes deferred excess ops cleanly from both memory and spill persistence
         val capExcess2 = op2.copy(opId = "cap-4", accountGen = 4L, ownerId = "srv-1", pendingPhoneHandoff = true)
-        assertFalse(restartedStore.deferExcessOp(capExcess2, nowMs = 63_000L))
-        assertEquals(1, restartedStore.deferredExcessOpsSnapshot().size)
+        assertEquals(
+            WearSessionManager.DeferExcessResult.SPILLED_DURABLE,
+            afterCrashStore.deferExcessOp(capExcess2, nowMs = 130_000L)
+        )
+        assertEquals(1, afterCrashStore.deferredExcessOpsSnapshot().size)
         assertEquals(1, fakeSpill.size)
-        val (prunedAny, emptyAfter) = restartedStore.pruneRetired(retiredThroughGeneration = 4L, nowMs = 64_000L)
+        val (prunedAny, emptyAfter) = afterCrashStore.pruneRetired(retiredThroughGeneration = 4L, nowMs = 131_000L)
         assertTrue(prunedAny)
         assertTrue(emptyAfter)
-        assertTrue(restartedStore.deferredExcessOpsSnapshot().isEmpty())
+        assertTrue(afterCrashStore.deferredExcessOpsSnapshot().isEmpty())
         assertTrue(fakeSpill.isEmpty())
 
         // When overflow handoff succeeds, evicted op is removed and new op is admitted within cap

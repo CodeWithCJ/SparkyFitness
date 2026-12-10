@@ -923,7 +923,8 @@ internal fun matchReconciledWatchExercises(
  */
 internal fun reconcileRemovedWatchExercises(
   prevExercises: List<PlannedExercise>,
-  nextExercises: List<PlannedExercise>
+  nextExercises: List<PlannedExercise>,
+  baselineServerIdsByLocal: Map<String, Set<String>> = emptyMap()
 ): List<Pair<String, String>> {
   val nextIds = nextExercises.map { it.exerciseEntryId }.toSet()
   val prevLocal = prevExercises
@@ -934,28 +935,92 @@ internal fun reconcileRemovedWatchExercises(
     .map { it.exerciseEntryId to it.name }
   if (prevLocal.isEmpty()) return emptyList()
   val prevIds = prevExercises.map { it.exerciseEntryId }.toSet()
-  val newlyAddedServer = nextExercises
+  val baselines = prevLocal.associate { (localId, _) ->
+    localId to (baselineServerIdsByLocal[localId] ?: prevIds)
+  }
+  val candidateServer = nextExercises
     .filter { ex ->
-      !prevIds.contains(ex.exerciseEntryId) &&
-        WatchTelemetryPayloadBuilder.isValidUuid(ex.exerciseEntryId)
+      WatchTelemetryPayloadBuilder.isValidUuid(ex.exerciseEntryId) &&
+        baselines.values.any { baseline -> !baseline.contains(ex.exerciseEntryId) }
     }
     .map { it.exerciseEntryId to it.name }
-  if (newlyAddedServer.isEmpty()) return emptyList()
-  return matchReconciledWatchExercises(prevLocal, newlyAddedServer)
+  if (candidateServer.isEmpty()) return emptyList()
+  return matchReconciledWatchExercisesWithBaselines(prevLocal, candidateServer, baselines)
+}
+
+/**
+ * Per-item baseline-aware two-pass matcher so an overlap state (where both a `watch_ex_*`
+ * placeholder and its server replacement UUID appear together in one plan snapshot) still
+ * matches the replacement UUID once `watch_ex_*` disappears, while excluding server UUIDs
+ * that already existed before that local exercise was added.
+ */
+internal fun matchReconciledWatchExercisesWithBaselines(
+  prevLocal: List<Pair<String, String>>,
+  candidateServer: List<Pair<String, String>>,
+  baselineServerIdsByLocal: Map<String, Set<String>>
+): List<Pair<String, String>> {
+  if (prevLocal.isEmpty() || candidateServer.isEmpty()) return emptyList()
+  val remainingServer = candidateServer.toMutableList()
+  val unmatchedLocal = mutableListOf<Pair<String, String>>()
+  val matches = mutableListOf<Pair<String, String>>()
+
+  for (local in prevLocal) {
+    val baseline = baselineServerIdsByLocal[local.first].orEmpty()
+    val localName = local.second.trim()
+    val byNameIdx = remainingServer.indexOfFirst { (serverId, serverName) ->
+      !baseline.contains(serverId) &&
+        serverName.trim().equals(localName, ignoreCase = true)
+    }
+    if (byNameIdx >= 0) {
+      val matched = remainingServer.removeAt(byNameIdx)
+      matches.add(local.first to matched.first)
+    } else {
+      unmatchedLocal.add(local)
+    }
+  }
+
+  if (unmatchedLocal.isNotEmpty()) {
+    val eligibleRemaining = remainingServer.filter { (serverId, _) ->
+      unmatchedLocal.any { (localId, _) ->
+        !baselineServerIdsByLocal[localId].orEmpty().contains(serverId)
+      }
+    }
+    if (
+      unmatchedLocal.size == eligibleRemaining.size &&
+      unmatchedLocal.indices.all { i ->
+        !baselineServerIdsByLocal[unmatchedLocal[i].first].orEmpty()
+          .contains(eligibleRemaining[i].first)
+      }
+    ) {
+      for (i in unmatchedLocal.indices) {
+        matches.add(unmatchedLocal[i].first to eligibleRemaining[i].first)
+      }
+    }
+  }
+
+  return matches
 }
 
 /**
  * Retains unresolved `watch_ex_*` telemetry buckets captured during a finished direct-started
  * watch workout until a subsequent plan update for the same `sessionId` provides their
- * server-assigned exercise UUIDs.
+ * server-assigned exercise UUIDs. Each retained local entry keeps the snapshot of pre-existing
+ * server UUIDs present when it was added so overlap snapshots (containing both `watch_ex_*`
+ * and its newly created server UUID) still reconcile cleanly without matching older exercises.
  */
 internal class DeferredWatchTelemetryStore(
   private val maxSessions: Int = 5
 ) {
+  private data class PendingItem(
+    val name: String,
+    val telemetry: WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry,
+    val baselineServerIds: Set<String>
+  )
+
   private data class Entry(
     val sessionId: String,
-    var knownServerIds: Set<String>,
-    val pending: LinkedHashMap<String, Pair<String, WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry>>
+    val matchedServerIds: MutableSet<String>,
+    val pending: LinkedHashMap<String, PendingItem>
   )
 
   private val bySession = LinkedHashMap<String, Entry>()
@@ -963,25 +1028,31 @@ internal class DeferredWatchTelemetryStore(
   fun retain(
     sessionId: String,
     planExercises: List<PlannedExercise>,
-    unresolved: List<WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry>
+    unresolved: List<WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry>,
+    baselineServerIdsByLocal: Map<String, Set<String>> = emptyMap()
   ) {
     if (unresolved.isEmpty()) {
       bySession.remove(sessionId)
       return
     }
     val namesById = planExercises.associate { it.exerciseEntryId to it.name }
-    val knownServerIds = planExercises
+    val fallbackKnownServerIds = planExercises
       .map { it.exerciseEntryId }
       .filter { WatchTelemetryPayloadBuilder.isValidUuid(it) }
       .toSet()
-    val pendingMap = LinkedHashMap<String, Pair<String, WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry>>()
+    val pendingMap = LinkedHashMap<String, PendingItem>()
     for (item in unresolved) {
-      pendingMap[item.localExerciseEntryId] = (namesById[item.localExerciseEntryId] ?: "") to item
+      val baseline = baselineServerIdsByLocal[item.localExerciseEntryId] ?: fallbackKnownServerIds
+      pendingMap[item.localExerciseEntryId] = PendingItem(
+        name = namesById[item.localExerciseEntryId] ?: "",
+        telemetry = item,
+        baselineServerIds = baseline
+      )
     }
     bySession.remove(sessionId)
     bySession[sessionId] = Entry(
       sessionId = sessionId,
-      knownServerIds = knownServerIds,
+      matchedServerIds = HashSet(),
       pending = pendingMap
     )
     while (bySession.size > maxSessions) {
@@ -998,22 +1069,25 @@ internal class DeferredWatchTelemetryStore(
     val nextIds = nextExercises.map { it.exerciseEntryId }.toSet()
     val removedLocal = entry.pending
       .filterKeys { localId -> !nextIds.contains(localId) }
-      .map { (localId, pair) -> localId to pair.first }
+      .map { (localId, item) -> localId to item.name }
     if (removedLocal.isEmpty()) return emptyList()
-    val newlyAddedServer = nextExercises
+    val baselines = removedLocal.associate { (localId, _) ->
+      localId to (entry.pending[localId]?.baselineServerIds.orEmpty() + entry.matchedServerIds)
+    }
+    val candidateServer = nextExercises
       .filter { ex ->
-        !entry.knownServerIds.contains(ex.exerciseEntryId) &&
-          WatchTelemetryPayloadBuilder.isValidUuid(ex.exerciseEntryId)
+        WatchTelemetryPayloadBuilder.isValidUuid(ex.exerciseEntryId) &&
+          !entry.matchedServerIds.contains(ex.exerciseEntryId) &&
+          baselines.values.any { baseline -> !baseline.contains(ex.exerciseEntryId) }
       }
       .map { it.exerciseEntryId to it.name }
-    if (newlyAddedServer.isEmpty()) return emptyList()
-    val matches = matchReconciledWatchExercises(removedLocal, newlyAddedServer)
+    if (candidateServer.isEmpty()) return emptyList()
+    val matches = matchReconciledWatchExercisesWithBaselines(removedLocal, candidateServer, baselines)
     if (matches.isEmpty()) return emptyList()
     val batches = ArrayList<HeartRateBatch>(matches.size)
-    val matchedServerIds = HashSet<String>(matches.size)
     for ((localId, serverId) in matches) {
-      val item = entry.pending.remove(localId)?.second ?: continue
-      matchedServerIds.add(serverId)
+      val item = entry.pending.remove(localId)?.telemetry ?: continue
+      entry.matchedServerIds.add(serverId)
       batches.add(
         HeartRateBatch(
           clientId = UUID.randomUUID().toString(),
@@ -1028,8 +1102,6 @@ internal class DeferredWatchTelemetryStore(
     }
     if (entry.pending.isEmpty()) {
       bySession.remove(sessionId)
-    } else if (matchedServerIds.isNotEmpty()) {
-      entry.knownServerIds = entry.knownServerIds + matchedServerIds
     }
     return batches
   }
@@ -1093,6 +1165,9 @@ internal class ActiveCalorieAccrualTracker {
       lastExerciseEntryId = currentExerciseEntryId
       return null to 0.0
     }
+    if (lastAccrualMs > 0L && nowMs < lastAccrualMs) {
+      return null to 0.0
+    }
     if (hrBpm == null || !hrBpm.isFinite()) {
       lastAccrualMs = nowMs
       lastExerciseEntryId = currentExerciseEntryId
@@ -1103,7 +1178,7 @@ internal class ActiveCalorieAccrualTracker {
       lastExerciseEntryId = currentExerciseEntryId
       return null to 0.0
     }
-    val dtMs = (nowMs - lastAccrualMs).coerceAtLeast(0L)
+    val dtMs = nowMs - lastAccrualMs
     val creditExerciseId = lastExerciseEntryId ?: currentExerciseEntryId
     lastAccrualMs = nowMs
     lastExerciseEntryId = currentExerciseEntryId

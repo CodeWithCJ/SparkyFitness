@@ -5415,6 +5415,7 @@ class WorkoutSessionStore(private val context: Context) {
   private val hrReadings = mutableListOf<Double>()
   private val telemetryAccumulator = WatchExerciseTelemetryAccumulator()
   private val deferredWatchTelemetry = DeferredWatchTelemetryStore()
+  private val localExerciseBaselineServerIds = HashMap<String, Set<String>>()
 
   enum class Phase {
     IDLE, ACTIVE_SET, REST, RPE_PROMPT, ASKING_PRESET_UPDATE, COMPLETED
@@ -5457,8 +5458,14 @@ class WorkoutSessionStore(private val context: Context) {
     nextPlan: ActiveWorkoutPlan
   ) {
     if (prevPlan == null) return
-    for ((localId, serverId) in reconcileRemovedWatchExercises(prevPlan.exercises, nextPlan.exercises)) {
+    val matches = reconcileRemovedWatchExercises(
+      prevExercises = prevPlan.exercises,
+      nextExercises = nextPlan.exercises,
+      baselineServerIdsByLocal = localExerciseBaselineServerIds
+    )
+    for ((localId, serverId) in matches) {
       telemetryAccumulator.reconcileExerciseEntryId(localId, serverId)
+      localExerciseBaselineServerIds.remove(localId)
     }
   }
 
@@ -5777,6 +5784,7 @@ class WorkoutSessionStore(private val context: Context) {
       _stepIndex.value = 0
       _phase.value = Phase.ACTIVE_SET
       checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WORKOUT_SESSION, true)
+      localExerciseBaselineServerIds.clear()
       telemetryAccumulator.startSession(
         sessionId = normalizedIncoming.sessionId,
         activeExerciseEntryId = activeTelemetryExerciseEntryId(),
@@ -6376,6 +6384,10 @@ class WorkoutSessionStore(private val context: Context) {
         val suggested = checkInStore?.watchContext?.value?.suggestedExercises
           ?.firstOrNull { it.exerciseId == action.exerciseId }
         val newEntryId = "watch_ex_${UUID.randomUUID()}"
+        localExerciseBaselineServerIds[newEntryId] = updatedExercises
+          .map { it.exerciseEntryId }
+          .filter { WatchTelemetryPayloadBuilder.isValidUuid(it) }
+          .toSet()
         val newEx = PlannedExercise(
           exerciseEntryId = newEntryId,
           name = suggested?.name ?: context.getString(R.string.workout_default_exercise_name),
@@ -6398,6 +6410,7 @@ class WorkoutSessionStore(private val context: Context) {
             .flatMap { it.sets.map { s -> s.setId } }
             .toSet()
           updatedExercises.removeAll { it.exerciseEntryId == action.exerciseEntryId }
+          localExerciseBaselineServerIds.remove(action.exerciseEntryId)
           pruneRemovedSetIds(removedSetIds)
         }
       }
@@ -6894,8 +6907,14 @@ class WorkoutSessionStore(private val context: Context) {
       if (summaries.isNotEmpty()) {
         session?.sendDirectWatchTelemetry(summaries)
       }
-      deferredWatchTelemetry.retain(plan.sessionId, plan.exercises, unresolved)
+      deferredWatchTelemetry.retain(
+        sessionId = plan.sessionId,
+        planExercises = plan.exercises,
+        unresolved = unresolved,
+        baselineServerIdsByLocal = HashMap(localExerciseBaselineServerIds)
+      )
     }
+    localExerciseBaselineServerIds.clear()
     telemetryAccumulator.clear()
 
     val duration = if (startedAtMs > 0L) {
@@ -7003,6 +7022,7 @@ class WorkoutSessionStore(private val context: Context) {
     setTimerJob?.cancel()
     _setTimerRunning.value = false
     sensors?.stopWorkoutSensors(WorkoutSensorOwner.WORKOUT_SESSION, flush = false)
+    localExerciseBaselineServerIds.clear()
     telemetryAccumulator.clear()
     plan?.sessionId?.let { deferredWatchTelemetry.removeSession(it) }
     checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WORKOUT_SESSION, false)
@@ -7088,6 +7108,7 @@ class WorkoutSessionStore(private val context: Context) {
     _setValues.value = emptyMap()
     _phase.value = Phase.IDLE
     sensors?.stopWorkoutSensors(WorkoutSensorOwner.WORKOUT_SESSION, flush = false)
+    localExerciseBaselineServerIds.clear()
     telemetryAccumulator.clear()
     deferredWatchTelemetry.clear()
     checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WORKOUT_SESSION, false)
