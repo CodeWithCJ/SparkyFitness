@@ -59,6 +59,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONArray
 import org.json.JSONObject
@@ -126,6 +127,423 @@ class WearSessionManager private constructor(private val appContext: Context) :
     val accountGen: Long,
     val deliveredToPhone: Boolean = false
   )
+
+  internal data class PendingDirectTelemetryOp(
+    val opId: String,
+    val ownerId: String,
+    val accountGen: Long,
+    val attempts: Int = 0,
+    val nextAttemptAtMs: Long = 0L,
+    val pendingPhoneHandoff: Boolean = false,
+    val batch: HeartRateBatch
+  )
+
+  internal data class DirectTelemetrySelection(
+    val nextReady: PendingDirectTelemetryOp?,
+    val nextRetryAtMs: Long?
+  )
+
+  internal data class DirectTelemetryEnqueueResult(
+    val committed: Boolean,
+    val admittedOps: List<PendingDirectTelemetryOp>,
+    val excessAdditions: List<PendingDirectTelemetryOp>
+  )
+
+  /**
+   * Thread-confined (caller holds `directTelemetryLock`) queue state machine for direct watch
+   * telemetry uploads. Preserves commit-failure overlays without regressing retry counts, tracks
+   * settled-but-uncommitted removals so drain never re-POSTs settled ops, guards pruning against
+   * account-switch generation races, coordinates in-flight claims between drain and overflow
+   * handoff, and strictly enforces [maxOps] across direct and `pendingPhoneHandoff` entries.
+   */
+  internal class DirectTelemetryQueueStore(
+    private val loadPersisted: () -> List<PendingDirectTelemetryOp>,
+    private val savePersisted: (List<PendingDirectTelemetryOp>) -> Boolean,
+    private val maxOps: Int = MAX_DIRECT_TELEMETRY_OPS,
+    private val settledRemovalRetryDelayMs: Long = SETTLED_REMOVAL_RETRY_DELAY_MS,
+    private val phoneHandoffRetryDelayMs: Long = PHONE_HANDOFF_RETRY_DELAY_MS
+  ) {
+    private val unpersistedOps = LinkedHashMap<String, PendingDirectTelemetryOp>()
+    private val settledOpIds = LinkedHashSet<String>()
+    private var settledRemovalNextAttemptAtMs: Long = 0L
+    private val claimedOpIds = HashSet<String>()
+    private val deferredExcessOps = LinkedHashMap<String, PendingDirectTelemetryOp>()
+
+    fun effectiveOps(): List<PendingDirectTelemetryOp> =
+      mergePersistedWithOverlay(loadPersisted())
+
+    fun deferredExcessOpsSnapshot(): List<PendingDirectTelemetryOp> =
+      deferredExcessOps.values.toList()
+
+    private fun mergePersistedWithOverlay(
+      persisted: List<PendingDirectTelemetryOp>
+    ): List<PendingDirectTelemetryOp> {
+      val merged = LinkedHashMap<String, PendingDirectTelemetryOp>()
+      for (op in persisted) {
+        if (op.opId in settledOpIds) continue
+        merged[op.opId] = op
+      }
+      for ((opId, op) in unpersistedOps) {
+        if (opId in settledOpIds) continue
+        merged[opId] = op
+      }
+      return merged.values.toList()
+    }
+
+    fun hasPendingSettledRemovals(): Boolean = settledOpIds.isNotEmpty()
+
+    fun isClaimed(opId: String): Boolean = opId in claimedOpIds
+
+    fun claimOps(opIds: Iterable<String>) {
+      for (id in opIds) claimedOpIds.add(id)
+    }
+
+    fun releaseClaim(opId: String) {
+      claimedOpIds.remove(opId)
+    }
+
+    fun releaseClaims(opIds: Iterable<String>) {
+      for (id in opIds) claimedOpIds.remove(id)
+    }
+
+    fun removeOp(opId: String, nowMs: Long): Boolean {
+      unpersistedOps.remove(opId)
+      deferredExcessOps.remove(opId)
+      val persisted = loadPersisted()
+      if (persisted.any { it.opId == opId }) {
+        settledOpIds.add(opId)
+      } else {
+        settledOpIds.remove(opId)
+      }
+      val hasDirtyDiskRemovals = persisted.any { it.opId in settledOpIds }
+      if (!hasDirtyDiskRemovals) {
+        settledOpIds.clear()
+        settledRemovalNextAttemptAtMs = 0L
+        return true
+      }
+      val desired = mergePersistedWithOverlay(persisted)
+      return if (savePersisted(desired)) {
+        settledOpIds.clear()
+        settledRemovalNextAttemptAtMs = 0L
+        unpersistedOps.clear()
+        true
+      } else {
+        settledRemovalNextAttemptAtMs = nowMs + settledRemovalRetryDelayMs
+        false
+      }
+    }
+
+    fun updateOp(
+      opId: String,
+      transform: (PendingDirectTelemetryOp) -> PendingDirectTelemetryOp
+    ): Boolean {
+      if (opId in settledOpIds) return true
+      val persisted = loadPersisted()
+      val effective = mergePersistedWithOverlay(persisted)
+      val idx = effective.indexOfFirst { it.opId == opId }
+      if (idx < 0) {
+        val deferred = deferredExcessOps[opId] ?: return false
+        deferredExcessOps[opId] = transform(deferred)
+        return true
+      }
+      val nextOp = transform(effective[idx])
+      val updated = effective.toMutableList()
+      updated[idx] = nextOp
+      return if (savePersisted(updated)) {
+        unpersistedOps.clear()
+        settledOpIds.clear()
+        settledRemovalNextAttemptAtMs = 0L
+        true
+      } else {
+        unpersistedOps[opId] = nextOp
+        false
+      }
+    }
+
+    /**
+     * Retains an excess addition whose immediate Wear DataClient handoff failed when the
+     * persisted direct queue was full: admits it immediately if a queue slot has since
+     * freed, otherwise holds it in [deferredExcessOps] for periodic phone-handoff or slot
+     * promotion without exceeding [maxOps] on disk.
+     */
+    fun deferExcessOp(op: PendingDirectTelemetryOp, nowMs: Long): Boolean {
+      val persisted = loadPersisted()
+      val effective = mergePersistedWithOverlay(persisted)
+      if (effective.any { it.opId == op.opId }) {
+        deferredExcessOps.remove(op.opId)
+        return true
+      }
+      if (effective.size < maxOps) {
+        val admitted = op.copy(pendingPhoneHandoff = false, nextAttemptAtMs = 0L)
+        val updated = effective + admitted
+        if (savePersisted(updated)) {
+          unpersistedOps.clear()
+          settledOpIds.clear()
+          settledRemovalNextAttemptAtMs = 0L
+          deferredExcessOps.remove(op.opId)
+          return true
+        }
+      }
+      deferredExcessOps[op.opId] = op.copy(
+        pendingPhoneHandoff = true,
+        nextAttemptAtMs = nowMs + phoneHandoffRetryDelayMs
+      )
+      return false
+    }
+
+    fun retrySettledRemovalsIfDue(nowMs: Long): Boolean {
+      if (settledOpIds.isEmpty()) return true
+      if (nowMs < settledRemovalNextAttemptAtMs) return false
+      val persisted = loadPersisted()
+      if (persisted.none { it.opId in settledOpIds }) {
+        settledOpIds.clear()
+        settledRemovalNextAttemptAtMs = 0L
+        return true
+      }
+      val desired = mergePersistedWithOverlay(persisted)
+      return if (savePersisted(desired)) {
+        settledOpIds.clear()
+        settledRemovalNextAttemptAtMs = 0L
+        unpersistedOps.clear()
+        true
+      } else {
+        settledRemovalNextAttemptAtMs = nowMs + settledRemovalRetryDelayMs
+        false
+      }
+    }
+
+    fun pruneRetired(retiredThroughGeneration: Long, nowMs: Long): Pair<Boolean, Boolean> {
+      val persisted = loadPersisted()
+      val effective = mergePersistedWithOverlay(persisted)
+      val kept = pruneRetiredDirectTelemetryOps(effective, retiredThroughGeneration)
+      val removedOps = effective.filter { it.accountGen <= retiredThroughGeneration }
+      val removedDeferredCount = deferredExcessOps.size
+      deferredExcessOps.entries.removeIf { it.value.accountGen <= retiredThroughGeneration }
+      val removedDeferred = deferredExcessOps.size != removedDeferredCount
+      val removedAny = removedOps.isNotEmpty() || removedDeferred
+      if (removedOps.isNotEmpty()) {
+        for (op in removedOps) {
+          unpersistedOps.remove(op.opId)
+          if (persisted.any { it.opId == op.opId }) {
+            settledOpIds.add(op.opId)
+          }
+        }
+        if (savePersisted(kept)) {
+          unpersistedOps.clear()
+          settledOpIds.clear()
+          settledRemovalNextAttemptAtMs = 0L
+        } else {
+          settledRemovalNextAttemptAtMs = nowMs + settledRemovalRetryDelayMs
+        }
+      }
+      return removedAny to (kept.isEmpty() && settledOpIds.isEmpty() && deferredExcessOps.isEmpty())
+    }
+
+    fun selectNextReadyAndClaim(
+      currentGen: Long,
+      activeOwner: String?,
+      nowMs: Long
+    ): DirectTelemetrySelection {
+      retrySettledRemovalsIfDue(nowMs)
+      val persisted = loadPersisted()
+      val current = mergePersistedWithOverlay(persisted)
+      val kept = mutableListOf<PendingDirectTelemetryOp>()
+      val prunedOps = mutableListOf<PendingDirectTelemetryOp>()
+      for (op in current) {
+        val isStale = when {
+          op.accountGen < currentGen -> true
+          op.accountGen > currentGen -> false
+          !activeOwner.isNullOrEmpty() && op.ownerId != activeOwner -> true
+          else -> false
+        }
+        if (isStale) {
+          prunedOps.add(op)
+        } else {
+          kept.add(op)
+        }
+      }
+      deferredExcessOps.entries.removeIf { (_, op) ->
+        when {
+          op.accountGen < currentGen -> true
+          op.accountGen > currentGen -> false
+          !activeOwner.isNullOrEmpty() && op.ownerId != activeOwner -> true
+          else -> false
+        }
+      }
+      var queueChanged = prunedOps.isNotEmpty()
+      if (prunedOps.isNotEmpty()) {
+        for (op in prunedOps) {
+          unpersistedOps.remove(op.opId)
+          if (persisted.any { it.opId == op.opId }) {
+            settledOpIds.add(op.opId)
+          }
+        }
+      }
+
+      // Promote deferred excess ops into any freed persisted queue slots (strictly <= maxOps).
+      val promotedIds = mutableListOf<String>()
+      if (!activeOwner.isNullOrEmpty() && kept.size < maxOps && deferredExcessOps.isNotEmpty()) {
+        var freeSlots = maxOps - kept.size
+        for ((opId, deferredOp) in deferredExcessOps) {
+          if (freeSlots <= 0) break
+          if (deferredOp.accountGen != currentGen || deferredOp.ownerId != activeOwner) continue
+          if (opId in claimedOpIds) continue
+          if (kept.none { it.opId == opId }) {
+            kept.add(deferredOp.copy(pendingPhoneHandoff = false, nextAttemptAtMs = 0L))
+            promotedIds.add(opId)
+            freeSlots -= 1
+          } else {
+            promotedIds.add(opId)
+          }
+        }
+      }
+
+      if (queueChanged || promotedIds.isNotEmpty()) {
+        if (savePersisted(kept)) {
+          unpersistedOps.clear()
+          settledOpIds.clear()
+          settledRemovalNextAttemptAtMs = 0L
+          for (id in promotedIds) deferredExcessOps.remove(id)
+        } else {
+          // Keep unpromoted items in deferredExcessOps if disk write failed so none are lost.
+          if (promotedIds.isNotEmpty()) {
+            val promotedSet = promotedIds.toSet()
+            kept.removeAll { it.opId in promotedSet }
+          }
+          if (prunedOps.isNotEmpty()) {
+            settledRemovalNextAttemptAtMs = nowMs + settledRemovalRetryDelayMs
+          }
+        }
+      }
+
+      var nextReady: PendingDirectTelemetryOp? = null
+      var nextRetryAtMs: Long? = if (settledOpIds.isNotEmpty()) settledRemovalNextAttemptAtMs else null
+      if (!activeOwner.isNullOrEmpty()) {
+        for (op in kept) {
+          if (op.accountGen != currentGen || op.ownerId != activeOwner) continue
+          if (op.opId in claimedOpIds) continue
+          if (op.nextAttemptAtMs <= nowMs) {
+            nextReady = op
+            claimedOpIds.add(op.opId)
+            break
+          }
+          val earliest = nextRetryAtMs
+          if (earliest == null || op.nextAttemptAtMs < earliest) {
+            nextRetryAtMs = op.nextAttemptAtMs
+          }
+        }
+        if (nextReady == null) {
+          for (op in deferredExcessOps.values) {
+            if (op.accountGen != currentGen || op.ownerId != activeOwner) continue
+            if (op.opId in claimedOpIds) continue
+            if (op.nextAttemptAtMs <= nowMs) {
+              nextReady = op
+              claimedOpIds.add(op.opId)
+              break
+            }
+            val earliest = nextRetryAtMs
+            if (earliest == null || op.nextAttemptAtMs < earliest) {
+              nextRetryAtMs = op.nextAttemptAtMs
+            }
+          }
+        }
+      }
+      return DirectTelemetrySelection(nextReady = nextReady, nextRetryAtMs = nextRetryAtMs)
+    }
+
+    fun claimUnclaimedOverflow(additions: List<PendingDirectTelemetryOp>): List<PendingDirectTelemetryOp> {
+      if (additions.isEmpty()) return emptyList()
+      val additionIds = additions.map { it.opId }.toSet()
+      val existing = effectiveOps()
+      val unreplacedExisting = existing.filterNot { it.opId in additionIds }
+      val needed = (unreplacedExisting.size + additionIds.size - maxOps).coerceAtLeast(0)
+      if (needed == 0) return emptyList()
+      val candidates = unreplacedExisting
+        .filterNot { it.opId in claimedOpIds }
+        .take(needed)
+      for (op in candidates) {
+        claimedOpIds.add(op.opId)
+      }
+      return candidates
+    }
+
+    fun commitAdditionsAfterOverflow(
+      additions: List<PendingDirectTelemetryOp>,
+      succeededEvictionIds: Set<String>,
+      failedEvictionIds: Set<String>,
+      nowMs: Long
+    ): DirectTelemetryEnqueueResult {
+      val persisted = loadPersisted()
+      for (id in succeededEvictionIds) {
+        unpersistedOps.remove(id)
+        if (persisted.any { it.opId == id }) {
+          settledOpIds.add(id)
+        }
+      }
+
+      val dedupedAdditions = LinkedHashMap<String, PendingDirectTelemetryOp>()
+      for (op in additions) {
+        dedupedAdditions[op.opId] = op
+        settledOpIds.remove(op.opId)
+      }
+
+      val baseExisting = mergePersistedWithOverlay(persisted)
+        .filterNot { it.opId in succeededEvictionIds }
+        .map { op ->
+          if (op.opId in failedEvictionIds) {
+            op.copy(
+              pendingPhoneHandoff = true,
+              nextAttemptAtMs = nowMs + phoneHandoffRetryDelayMs
+            )
+          } else {
+            op
+          }
+        }
+        .toMutableList()
+
+      val admittedOps = mutableListOf<PendingDirectTelemetryOp>()
+      val newAdditions = mutableListOf<PendingDirectTelemetryOp>()
+      for (op in dedupedAdditions.values) {
+        val existingIdx = baseExisting.indexOfFirst { it.opId == op.opId }
+        if (existingIdx >= 0) {
+          baseExisting[existingIdx] = op
+          admittedOps.add(op)
+        } else {
+          newAdditions.add(op)
+        }
+      }
+
+      val availableSlots = (maxOps - baseExisting.size).coerceAtLeast(0)
+      val admittedNew = newAdditions.take(availableSlots)
+      val excessAdditions = newAdditions.drop(availableSlots)
+      admittedOps.addAll(admittedNew)
+
+      val toPersist = baseExisting + admittedNew
+      val committed = savePersisted(toPersist)
+      if (committed) {
+        unpersistedOps.clear()
+        settledOpIds.clear()
+        settledRemovalNextAttemptAtMs = 0L
+      } else {
+        for (op in baseExisting) {
+          if (op.opId in failedEvictionIds) {
+            unpersistedOps[op.opId] = op
+          }
+        }
+        for (op in admittedOps) {
+          unpersistedOps[op.opId] = op
+        }
+        if (settledOpIds.isNotEmpty()) {
+          settledRemovalNextAttemptAtMs = nowMs + settledRemovalRetryDelayMs
+        }
+      }
+      return DirectTelemetryEnqueueResult(
+        committed = committed,
+        admittedOps = admittedOps,
+        excessAdditions = excessAdditions
+      )
+    }
+  }
 
   internal enum class CancelledWaterTapAction {
     APPLY_NORMALLY,
@@ -208,12 +626,25 @@ class WearSessionManager private constructor(private val appContext: Context) :
     UPDATE_RPE,
     GENERIC
   }
+
+  private val directTelemetrySignal = Channel<Unit>(Channel.CONFLATED)
   private val dataLayerQueueMutex = Mutex()
   private val inFlightTracker = InFlightClientTracker()
   private val workoutRecoveryPrefs by lazy {
     appContext.getSharedPreferences(WORKOUT_RECOVERY_PREFS, Context.MODE_PRIVATE)
   }
   private val workoutRecoveryLock = Any()
+  private val directTelemetryPrefs by lazy {
+    appContext.getSharedPreferences(DIRECT_TELEMETRY_PREFS, Context.MODE_PRIVATE)
+  }
+  private val directTelemetryLock = Any()
+  private val directTelemetryStore by lazy {
+    DirectTelemetryQueueStore(
+      loadPersisted = { loadPendingDirectTelemetryOpsLocked() },
+      savePersisted = { savePendingDirectTelemetryOpsLocked(it) }
+    )
+  }
+  private var directTelemetryRetryJob: Job? = null
 
   override fun isClientIdInFlight(clientId: String): Boolean =
     inFlightTracker.isInFlight(clientId)
@@ -669,6 +1100,14 @@ class WearSessionManager private constructor(private val appContext: Context) :
         }
       }
     }
+
+    // Dedicated non-blocking direct Watch -> Server telemetry worker for watch-started workouts.
+    scope.launch(Dispatchers.IO) {
+      while (isActive) {
+        directTelemetrySignal.receive()
+        drainPendingDirectTelemetryOps()
+      }
+    }
   }
 
   private val inFlightLiveRefreshLock = Any()
@@ -996,6 +1435,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
         }
       }
       replayPendingWorkoutRecoveries()
+      triggerDirectTelemetryDrain()
       refreshLiveFromServerThrottled()
       try {
         val needsCredentials = WearServerCredentialsStore.load(appContext, checkInStore.activeOwnerId()) == null
@@ -1294,6 +1734,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
                   }
                   checkInStore.resendQueued()
                   replayPendingWorkoutRecoveries()
+                  triggerDirectTelemetryDrain()
                   refreshLiveFromServerThrottled(force = true)
                 }
                 !activeAfter.isNullOrEmpty() && activeAfter != outcome.ownerId -> {
@@ -1768,6 +2209,382 @@ class WearSessionManager private constructor(private val appContext: Context) :
     enqueueOutboundSend(payload, "heartRateBatch", batch.clientId)
   }
 
+  private fun loadPendingDirectTelemetryOpsLocked(): List<PendingDirectTelemetryOp> =
+    deserializeDirectTelemetryOps(directTelemetryPrefs.getString(KEY_PENDING_DIRECT_TELEMETRY, null))
+
+  private fun savePendingDirectTelemetryOpsLocked(ops: List<PendingDirectTelemetryOp>): Boolean {
+    val previousRaw = directTelemetryPrefs.getString(KEY_PENDING_DIRECT_TELEMETRY, null)
+    val serialized = if (ops.isEmpty()) null else serializeDirectTelemetryOps(ops)
+    val commitOnce: () -> Boolean = {
+      val ed = directTelemetryPrefs.edit()
+      if (serialized == null) ed.remove(KEY_PENDING_DIRECT_TELEMETRY)
+      else ed.putString(KEY_PENDING_DIRECT_TELEMETRY, serialized)
+      ed.commit()
+    }
+    val committed = commitOnce() || commitOnce()
+    if (!committed) {
+      val rollbackEd = directTelemetryPrefs.edit()
+      if (previousRaw == null) rollbackEd.remove(KEY_PENDING_DIRECT_TELEMETRY)
+      else rollbackEd.putString(KEY_PENDING_DIRECT_TELEMETRY, previousRaw)
+      rollbackEd.apply()
+    }
+    return committed
+  }
+
+  private fun pruneRetiredDirectTelemetryOpsLocked(retiredThroughGeneration: Long) {
+    var shouldTriggerDrain = false
+    synchronized(directTelemetryLock) {
+      val (removedAny, queueEmptyAfter) = directTelemetryStore.pruneRetired(
+        retiredThroughGeneration = retiredThroughGeneration,
+        nowMs = System.currentTimeMillis()
+      )
+      if (queueEmptyAfter) {
+        directTelemetryRetryJob?.cancel()
+        directTelemetryRetryJob = null
+      } else if (removedAny || directTelemetryStore.hasPendingSettledRemovals()) {
+        shouldTriggerDrain = true
+      }
+    }
+    if (shouldTriggerDrain) {
+      triggerDirectTelemetryDrain()
+    }
+  }
+
+  private fun triggerDirectTelemetryDrain() {
+    directTelemetrySignal.trySend(Unit)
+  }
+
+  private fun scheduleDirectTelemetryRetryAt(targetEpochMs: Long) {
+    val waitMs = (targetEpochMs - System.currentTimeMillis()).coerceAtLeast(1_000L)
+    synchronized(directTelemetryLock) {
+      directTelemetryRetryJob?.cancel()
+      directTelemetryRetryJob = scope.launch(Dispatchers.IO) {
+        delay(waitMs)
+        triggerDirectTelemetryDrain()
+      }
+    }
+  }
+
+  /**
+   * Durably writes every chunk of [op] into Wear DataClient before returning `true`,
+   * reusing deterministic URI-safe chunk IDs (`${op.opId}_chunk_0`, ...) and preserving
+   * [op.ownerId] and chunk metadata so partial failures can safely retry without
+   * dropping or duplicating calories.
+   */
+  private suspend fun handoffDirectTelemetryOpToPhoneBridge(op: PendingDirectTelemetryOp): Boolean {
+    if (
+      checkInStore.currentAccountGeneration() != op.accountGen ||
+      checkInStore.activeOwnerId() != op.ownerId
+    ) {
+      return true
+    }
+    val chunks = chunkBatchForPhoneBridge(
+      op.batch.copy(
+        clientId = op.opId,
+        allowDetachedSync = true,
+        ownerId = op.ownerId
+      )
+    )
+    for (chunk in chunks) {
+      if (
+        checkInStore.currentAccountGeneration() != op.accountGen ||
+        checkInStore.activeOwnerId() != op.ownerId
+      ) {
+        return true
+      }
+      val payload = OutboundPayloads.heartRateBatch(chunk)
+      val durable = enqueueDataItem(
+        type = "heartRateBatch",
+        key = chunk.clientId,
+        payload = payload,
+        accountGen = op.accountGen
+      )
+      if (!durable) {
+        return false
+      }
+      // Best-effort live push after durable DataItem write for instant delivery when connected.
+      sendLiveMessage(payload)
+    }
+    return true
+  }
+
+  private suspend fun drainPendingDirectTelemetryOps() {
+    var anyApplied = false
+    while (true) {
+      val nowMs = System.currentTimeMillis()
+      var selection = DirectTelemetrySelection(nextReady = null, nextRetryAtMs = null)
+      var snapshotChanged = false
+      synchronized(directTelemetryLock) {
+        val genBefore = checkInStore.currentAccountGeneration()
+        val activeOwner = checkInStore.activeOwnerId()?.trim()
+        val genAfter = checkInStore.currentAccountGeneration()
+        if (genBefore != genAfter) {
+          snapshotChanged = true
+          return@synchronized
+        }
+        selection = directTelemetryStore.selectNextReadyAndClaim(
+          currentGen = genBefore,
+          activeOwner = activeOwner,
+          nowMs = nowMs
+        )
+      }
+      if (snapshotChanged) {
+        yield()
+        continue
+      }
+
+      val op = selection.nextReady
+      if (op == null) {
+        if (selection.nextRetryAtMs != null) {
+          scheduleDirectTelemetryRetryAt(selection.nextRetryAtMs)
+        }
+        break
+      }
+
+      var shouldBreak = false
+      try {
+        if (op.pendingPhoneHandoff) {
+          val handedOff = handoffDirectTelemetryOpToPhoneBridge(op)
+          if (handedOff) {
+            synchronized(directTelemetryLock) {
+              directTelemetryStore.removeOp(op.opId, System.currentTimeMillis())
+            }
+          } else {
+            val retryAt = System.currentTimeMillis() + PHONE_HANDOFF_RETRY_DELAY_MS
+            synchronized(directTelemetryLock) {
+              directTelemetryStore.updateOp(op.opId) { existing ->
+                existing.copy(pendingPhoneHandoff = true, nextAttemptAtMs = retryAt)
+              }
+            }
+          }
+          continue
+        }
+
+        val outcome = WearDirectApiClient.executeWatchTelemetry(
+          context = appContext,
+          batch = op.batch,
+          ownerId = op.ownerId,
+          isAccountActive = {
+            checkInStore.currentAccountGeneration() == op.accountGen &&
+              checkInStore.activeOwnerId() == op.ownerId
+          }
+        )
+
+        when (outcome) {
+          DirectWatchTelemetryOutcome.Applied -> {
+            synchronized(directTelemetryLock) {
+              directTelemetryStore.removeOp(op.opId, System.currentTimeMillis())
+            }
+            anyApplied = true
+            if (
+              checkInStore.currentAccountGeneration() == op.accountGen &&
+              checkInStore.activeOwnerId() == op.ownerId
+            ) {
+              val syncNotice = buildDirectSyncNotice(
+                domain = "workout",
+                ownerId = op.ownerId,
+                entryDate = null,
+                clientId = op.opId
+              )
+              val sentLive = sendLiveMessage(syncNotice)
+              if (!sentLive && checkInStore.currentAccountGeneration() == op.accountGen) {
+                enqueueDataItem(
+                  type = "watchDirectSynced",
+                  key = "${op.accountGen}_workout_${op.opId}",
+                  payload = syncNotice,
+                  accountGen = op.accountGen
+                )
+              }
+            }
+          }
+          is DirectWatchTelemetryOutcome.Rejected -> {
+            synchronized(directTelemetryLock) {
+              directTelemetryStore.removeOp(op.opId, System.currentTimeMillis())
+            }
+          }
+          DirectWatchTelemetryOutcome.FallbackToPhone -> {
+            val handedOff = handoffDirectTelemetryOpToPhoneBridge(op)
+            if (handedOff) {
+              synchronized(directTelemetryLock) {
+                directTelemetryStore.removeOp(op.opId, System.currentTimeMillis())
+              }
+            } else {
+              val retryAt = System.currentTimeMillis() + PHONE_HANDOFF_RETRY_DELAY_MS
+              synchronized(directTelemetryLock) {
+                directTelemetryStore.updateOp(op.opId) { existing ->
+                  existing.copy(pendingPhoneHandoff = true, nextAttemptAtMs = retryAt)
+                }
+              }
+            }
+          }
+          DirectWatchTelemetryOutcome.TransientRetry -> {
+            val backoffMs = directTelemetryBackoffDelayMs(op.attempts)
+            if (backoffMs != null) {
+              val retryAt = System.currentTimeMillis() + backoffMs
+              synchronized(directTelemetryLock) {
+                directTelemetryStore.updateOp(op.opId) { existing ->
+                  existing.copy(attempts = existing.attempts + 1, nextAttemptAtMs = retryAt)
+                }
+              }
+            } else {
+              val handedOff = handoffDirectTelemetryOpToPhoneBridge(op)
+              if (handedOff) {
+                synchronized(directTelemetryLock) {
+                  directTelemetryStore.removeOp(op.opId, System.currentTimeMillis())
+                }
+              } else {
+                val retryAt = System.currentTimeMillis() + PHONE_HANDOFF_RETRY_DELAY_MS
+                synchronized(directTelemetryLock) {
+                  directTelemetryStore.updateOp(op.opId) { existing ->
+                    existing.copy(pendingPhoneHandoff = true, nextAttemptAtMs = retryAt)
+                  }
+                }
+              }
+            }
+          }
+          DirectWatchTelemetryOutcome.Aborted -> {
+            synchronized(directTelemetryLock) {
+              directTelemetryStore.removeOp(op.opId, System.currentTimeMillis())
+            }
+            shouldBreak = true
+          }
+        }
+      } finally {
+        synchronized(directTelemetryLock) {
+          directTelemetryStore.releaseClaim(op.opId)
+        }
+      }
+      if (shouldBreak) break
+    }
+    if (anyApplied) {
+      refreshLiveFromServerThrottled(force = true)
+    }
+  }
+
+  override fun sendDirectWatchTelemetry(batches: List<HeartRateBatch>) {
+    if (batches.isEmpty()) return
+    val currentGen = checkInStore.currentAccountGeneration()
+    val ownerId = checkInStore.activeOwnerId()?.trim().orEmpty()
+    if (ownerId.isEmpty()) return
+    val additions = batches.mapNotNull { batch ->
+      val entryId = batch.exerciseEntryId.trim()
+      if (!WatchTelemetryPayloadBuilder.isValidUuid(entryId)) return@mapNotNull null
+      val validBody = WatchTelemetryPayloadBuilder.buildRequestBody(
+        samples = batch.samples,
+        activeEnergyKcal = batch.activeEnergyKcal,
+        durationMinutes = batch.durationMinutes
+      ) ?: return@mapNotNull null
+      if (validBody.length() == 0) return@mapNotNull null
+      val opId = batch.clientId.ifBlank { UUID.randomUUID().toString() }
+      PendingDirectTelemetryOp(
+        opId = opId,
+        ownerId = ownerId,
+        accountGen = currentGen,
+        attempts = 0,
+        nextAttemptAtMs = 0L,
+        pendingPhoneHandoff = false,
+        batch = batch.copy(
+          clientId = opId,
+          exerciseEntryId = entryId,
+          allowDetachedSync = true,
+          ownerId = ownerId
+        )
+      )
+    }
+    if (additions.isEmpty()) return
+    scope.launch(Dispatchers.IO) {
+      // Phase 1: Claim only unclaimed overflow candidates so handoff never races with an
+      // in-flight direct POST in drainPendingDirectTelemetryOps().
+      val claimedOverflow: List<PendingDirectTelemetryOp> = synchronized(directTelemetryLock) {
+        if (
+          checkInStore.currentAccountGeneration() != currentGen ||
+          checkInStore.activeOwnerId() != ownerId
+        ) {
+          return@launch
+        }
+        directTelemetryStore.claimUnclaimedOverflow(additions)
+      }
+      val claimedOverflowIds = claimedOverflow.map { it.opId }
+      val enqueueResult: DirectTelemetryEnqueueResult
+      val claimedUncommittedIds = mutableListOf<String>()
+      try {
+        val succeededOverflowIds = LinkedHashSet<String>()
+        val failedOverflowIds = LinkedHashSet<String>()
+        for (evictedOp in claimedOverflow) {
+          if (handoffDirectTelemetryOpToPhoneBridge(evictedOp)) {
+            succeededOverflowIds.add(evictedOp.opId)
+          } else {
+            failedOverflowIds.add(evictedOp.opId)
+          }
+        }
+
+        enqueueResult = synchronized(directTelemetryLock) {
+          if (
+            checkInStore.currentAccountGeneration() != currentGen ||
+            checkInStore.activeOwnerId() != ownerId
+          ) {
+            return@launch
+          }
+          val res = directTelemetryStore.commitAdditionsAfterOverflow(
+            additions = additions,
+            succeededEvictionIds = succeededOverflowIds,
+            failedEvictionIds = failedOverflowIds,
+            nowMs = System.currentTimeMillis()
+          )
+          if (!res.committed && res.admittedOps.isNotEmpty()) {
+            val ids = res.admittedOps.map { it.opId }
+            directTelemetryStore.claimOps(ids)
+            claimedUncommittedIds.addAll(ids)
+          }
+          res
+        }
+      } finally {
+        if (claimedOverflowIds.isNotEmpty()) {
+          synchronized(directTelemetryLock) {
+            directTelemetryStore.releaseClaims(claimedOverflowIds)
+          }
+        }
+      }
+
+      if (!enqueueResult.committed && enqueueResult.admittedOps.isNotEmpty()) {
+        // Disk commit failed: attempt durable Wear DataClient handoff right away while holding
+        // claims, leaving any failed ops in the bounded overlay for in-process drain/retry.
+        try {
+          for (op in enqueueResult.admittedOps) {
+            if (handoffDirectTelemetryOpToPhoneBridge(op)) {
+              synchronized(directTelemetryLock) {
+                directTelemetryStore.removeOp(op.opId, System.currentTimeMillis())
+              }
+            }
+          }
+        } finally {
+          synchronized(directTelemetryLock) {
+            directTelemetryStore.releaseClaims(claimedUncommittedIds)
+          }
+        }
+      }
+
+      // If the queue is at its hard cap of un-handable/claimed ops, attempt immediate
+      // Wear DataClient handoff for any excess additions; if handoff fails, retain them
+      // in the in-memory deferred spillover path (keeping disk strictly <= MAX_DIRECT_TELEMETRY_OPS)
+      // so drain retries phone handoff or promotes them once a queue slot opens.
+      for (excessOp in enqueueResult.excessAdditions) {
+        if (!handoffDirectTelemetryOpToPhoneBridge(excessOp)) {
+          synchronized(directTelemetryLock) {
+            if (
+              checkInStore.currentAccountGeneration() == currentGen &&
+              checkInStore.activeOwnerId() == ownerId
+            ) {
+              directTelemetryStore.deferExcessOp(excessOp, System.currentTimeMillis())
+            }
+          }
+        }
+      }
+
+      triggerDirectTelemetryDrain()
+    }
+  }
+
   override fun cancelWaterTap(clientId: String, ownerId: String) {
     if (clientId.isBlank()) return
     val cancelGen = checkInStore.currentAccountGeneration()
@@ -1807,6 +2624,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
     inFlightTracker.clearRetired(cutoff)
     clearPendingDirectWorkoutOps()
     pruneRetiredWorkoutRecoveriesLocked(cutoff)
+    pruneRetiredDirectTelemetryOpsLocked(cutoff)
     bridgeOutboundChannel.trySend(OutboundOp.ClearQueued(cutoff))
   }
 
@@ -1815,6 +2633,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
     val confirmedOwner = checkInStore.activeOwnerId()
     checkInStore.resendQueued()
     replayPendingWorkoutRecoveries()
+    triggerDirectTelemetryDrain()
     refreshLiveFromServerThrottled(force = true)
     if (confirmedOwner.isNullOrEmpty()) return
     scope.launch(Dispatchers.IO) {
@@ -2750,11 +3569,12 @@ class WearSessionManager private constructor(private val appContext: Context) :
         val seq = payload.optLong("watchSeq", 0L).takeIf { it > 0L } ?: outboundSeq.incrementAndGet().also {
           payload.put("watchSeq", it)
         }
-        val safeKey = key.replace("/", "_")
+        val safeKey = sanitizeDataItemKey(key)
         val pathKey = if (
           type == "waterIntake" ||
           type == "workoutStartRequested" ||
-          type == "watchDirectSynced"
+          type == "watchDirectSynced" ||
+          type == "heartRateBatch"
         ) {
           safeKey
         } else {
@@ -2777,7 +3597,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
   private suspend fun deleteQueuedDataItem(type: String, key: String) {
     dataLayerQueueMutex.withLock {
       try {
-        val safeKey = key.replace("/", "_")
+        val safeKey = sanitizeDataItemKey(key)
         val dataClient = Wearable.getDataClient(appContext)
         val items = dataClient.getDataItems(
           android.net.Uri.parse("wear://*$PREFIX_WATCH_TO_PHONE$type/$safeKey"),
@@ -2822,6 +3642,24 @@ class WearSessionManager private constructor(private val appContext: Context) :
       "workoutStop",
       "workoutDiscard",
       "workoutEffort"
+    )
+    private const val DIRECT_TELEMETRY_PREFS = "sparky_wear_direct_telemetry"
+    private const val KEY_PENDING_DIRECT_TELEMETRY = "pending_direct_telemetry_ops"
+    internal const val MAX_DIRECT_TELEMETRY_OPS = 50
+    internal const val MAX_PHONE_BRIDGE_HR_SAMPLES_PER_BATCH = 1_200
+    private const val PHONE_HANDOFF_RETRY_DELAY_MS = 30_000L
+    private const val SETTLED_REMOVAL_RETRY_DELAY_MS = 10_000L
+    private val UNSAFE_DATA_ITEM_KEY_REGEX = Regex("[^A-Za-z0-9._~-]")
+
+    internal fun sanitizeDataItemKey(key: String): String =
+      key.replace(UNSAFE_DATA_ITEM_KEY_REGEX, "_")
+
+    internal val DIRECT_TELEMETRY_BACKOFF_DELAYS_MS = longArrayOf(
+      5_000L,
+      15_000L,
+      45_000L,
+      120_000L,
+      300_000L
     )
     internal val DIRECT_HTTP_TYPES = setOf(
       "medicationTaken",
@@ -3149,6 +3987,177 @@ class WearSessionManager private constructor(private val appContext: Context) :
         return PendingDirectOpPayloadUpdateResult(committed = false, dirty = true)
       }
       return PendingDirectOpPayloadUpdateResult(committed = true, dirty = false)
+    }
+
+    internal fun directTelemetryBackoffDelayMs(attemptIndex: Int): Long? =
+      if (attemptIndex in DIRECT_TELEMETRY_BACKOFF_DELAYS_MS.indices) {
+        DIRECT_TELEMETRY_BACKOFF_DELAYS_MS[attemptIndex]
+      } else {
+        null
+      }
+
+    internal fun serializeDirectTelemetryOps(ops: List<PendingDirectTelemetryOp>): String {
+      val arr = JSONArray()
+      for (op in ops) {
+        val samplesArr = JSONArray()
+        for (sample in op.batch.samples) {
+          samplesArr.put(JSONObject().put("t", sample.t).put("bpm", sample.bpm))
+        }
+        val batchObj = JSONObject()
+          .put("clientId", op.batch.clientId)
+          .put("sessionId", op.batch.sessionId)
+          .put("exerciseEntryId", op.batch.exerciseEntryId)
+          .put("samples", samplesArr)
+          .put("allowDetachedSync", op.batch.allowDetachedSync)
+        op.batch.activeEnergyKcal?.let { batchObj.put("activeEnergyKcal", it) }
+        op.batch.durationMinutes?.let { batchObj.put("durationMinutes", it) }
+        op.batch.ownerId?.trim()?.takeIf { it.isNotEmpty() }?.let { batchObj.put("ownerId", it) }
+        arr.put(
+          JSONObject()
+            .put("opId", op.opId)
+            .put("ownerId", op.ownerId)
+            .put("accountGen", op.accountGen)
+            .put("attempts", op.attempts)
+            .put("nextAttemptAtMs", op.nextAttemptAtMs)
+            .put("pendingPhoneHandoff", op.pendingPhoneHandoff)
+            .put("batch", batchObj)
+        )
+      }
+      return arr.toString()
+    }
+
+    internal fun deserializeDirectTelemetryOps(raw: String?): List<PendingDirectTelemetryOp> {
+      if (raw.isNullOrBlank()) return emptyList()
+      return try {
+        val arr = JSONArray(raw)
+        val out = mutableListOf<PendingDirectTelemetryOp>()
+        for (i in 0 until arr.length()) {
+          val o = arr.optJSONObject(i) ?: continue
+          val opId = o.optString("opId", "").trim()
+          val ownerId = o.optString("ownerId", "").trim()
+          val accountGen = o.optLong("accountGen", 0L)
+          val batchObj = o.optJSONObject("batch") ?: continue
+          val sessionId = batchObj.optString("sessionId", "").trim()
+          val exerciseEntryId = batchObj.optString("exerciseEntryId", "").trim()
+          if (
+            opId.isEmpty() ||
+            ownerId.isEmpty() ||
+            accountGen <= 0L ||
+            sessionId.isEmpty() ||
+            !WatchTelemetryPayloadBuilder.isValidUuid(exerciseEntryId)
+          ) {
+            continue
+          }
+          val samplesArr = batchObj.optJSONArray("samples")
+          val samples = ArrayList<HeartRateSample>()
+          if (samplesArr != null) {
+            for (sIdx in 0 until samplesArr.length()) {
+              val sObj = samplesArr.optJSONObject(sIdx) ?: continue
+              val t = sObj.optString("t", "").trim()
+              val bpm = sObj.optDouble("bpm", Double.NaN)
+              if (t.isNotEmpty() && bpm.isFinite() && bpm > 0.0) {
+                samples.add(HeartRateSample(t = t, bpm = bpm))
+              }
+            }
+          }
+          val kcal = if (batchObj.has("activeEnergyKcal") && !batchObj.isNull("activeEnergyKcal")) {
+            batchObj.optDouble("activeEnergyKcal", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+          } else null
+          val durationMin = if (batchObj.has("durationMinutes") && !batchObj.isNull("durationMinutes")) {
+            batchObj.optDouble("durationMinutes", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+          } else null
+          out.removeAll { it.opId == opId }
+          out.add(
+            PendingDirectTelemetryOp(
+              opId = opId,
+              ownerId = ownerId,
+              accountGen = accountGen,
+              attempts = o.optInt("attempts", 0).coerceAtLeast(0),
+              nextAttemptAtMs = o.optLong("nextAttemptAtMs", 0L).coerceAtLeast(0L),
+              pendingPhoneHandoff = o.optBoolean("pendingPhoneHandoff", false),
+              batch = HeartRateBatch(
+                clientId = batchObj.optString("clientId", opId).ifBlank { opId },
+                sessionId = sessionId,
+                exerciseEntryId = exerciseEntryId,
+                samples = samples,
+                activeEnergyKcal = kcal,
+                durationMinutes = durationMin,
+                allowDetachedSync = batchObj.optBoolean("allowDetachedSync", true),
+                ownerId = batchObj.optString("ownerId", ownerId).trim().takeIf { it.isNotEmpty() } ?: ownerId
+              )
+            )
+          )
+        }
+        out
+      } catch (_: Throwable) {
+        emptyList()
+      }
+    }
+
+    internal fun recordDirectTelemetryOpsWithEviction(
+      existing: List<PendingDirectTelemetryOp>,
+      additions: List<PendingDirectTelemetryOp>,
+      maxOps: Int = MAX_DIRECT_TELEMETRY_OPS
+    ): Pair<List<PendingDirectTelemetryOp>, List<PendingDirectTelemetryOp>> {
+      if (additions.isEmpty()) return existing to emptyList()
+      val merged = existing.toMutableList()
+      for (op in additions) {
+        merged.removeAll { it.opId == op.opId }
+        merged.add(op)
+      }
+      val overflow = merged.size - maxOps
+      return if (overflow > 0) {
+        merged.drop(overflow) to merged.take(overflow)
+      } else {
+        merged to emptyList()
+      }
+    }
+
+    internal fun recordDirectTelemetryOps(
+      existing: List<PendingDirectTelemetryOp>,
+      additions: List<PendingDirectTelemetryOp>,
+      maxOps: Int = MAX_DIRECT_TELEMETRY_OPS
+    ): List<PendingDirectTelemetryOp> =
+      recordDirectTelemetryOpsWithEviction(existing, additions, maxOps).first
+
+    internal fun pruneRetiredDirectTelemetryOps(
+      existing: List<PendingDirectTelemetryOp>,
+      retiredThroughGeneration: Long
+    ): List<PendingDirectTelemetryOp> = existing.filter { it.accountGen > retiredThroughGeneration }
+
+    internal fun chunkBatchForPhoneBridge(
+      batch: HeartRateBatch,
+      maxSamplesPerChunk: Int = MAX_PHONE_BRIDGE_HR_SAMPLES_PER_BATCH
+    ): List<HeartRateBatch> {
+      val safeCap = maxSamplesPerChunk.coerceAtLeast(1)
+      if (batch.samples.size <= safeCap) {
+        return listOf(
+          batch.copy(
+            allowDetachedSync = true,
+            chunkGroupId = null,
+            chunkIndex = null,
+            chunkCount = null
+          )
+        )
+      }
+      val chunks = batch.samples.chunked(safeCap)
+      val baseId = batch.clientId.ifBlank { UUID.randomUUID().toString() }
+      val totalChunks = chunks.size
+      return chunks.mapIndexed { idx, sampleChunk ->
+        HeartRateBatch(
+          clientId = "${baseId}_chunk_$idx",
+          sessionId = batch.sessionId,
+          exerciseEntryId = batch.exerciseEntryId,
+          samples = sampleChunk,
+          activeEnergyKcal = if (idx == 0) batch.activeEnergyKcal else null,
+          durationMinutes = if (idx == 0) batch.durationMinutes else null,
+          allowDetachedSync = true,
+          ownerId = batch.ownerId,
+          chunkGroupId = baseId,
+          chunkIndex = idx,
+          chunkCount = totalChunks
+        )
+      }
     }
 
     internal fun runAccountRetirementWorkoutCleanup(
@@ -3676,6 +4685,11 @@ class WatchSensorsController(
   private val context: Context,
   private val transport: WearSessionTransport
 ) {
+  private data class PendingTaggedHrSample(
+    val exerciseEntryId: String,
+    val sample: HeartRateSample
+  )
+
   private data class ActiveSensorRegistration(
     val owner: WorkoutSensorOwner,
     val sessionId: String,
@@ -3683,6 +4697,9 @@ class WatchSensorsController(
     val enableGps: Boolean,
     val indoorStrideMeters: Double,
     val sendAsRecordingHr: Boolean,
+    val suppressPhoneBridgeBatches: Boolean = false,
+    val isPaused: Boolean = false,
+    val onTelemetryBatch: ((String, List<HeartRateSample>, Double?) -> Unit)? = null,
     val ongoingConfig: WorkoutOngoingConfig,
     val onHeartRate: (Double) -> Unit,
     val onCalories: (Double) -> Unit,
@@ -3705,7 +4722,8 @@ class WatchSensorsController(
   private var batchFlushJob: Job? = null
   private var calorieTickerJob: Job? = null
 
-  private val pendingHrSamples = mutableListOf<HeartRateSample>()
+  private val pendingHrSamples = mutableListOf<PendingTaggedHrSample>()
+  private val pendingCaloriesByExercise = LinkedHashMap<String, Double>()
   private var lastLocation: Location? = null
   @Volatile private var accumulatedDistanceMeters = 0.0
   @Volatile private var accumulatedCalories = 0.0
@@ -3762,6 +4780,9 @@ class WatchSensorsController(
     enableGps: Boolean,
     indoorStrideMeters: Double = 0.0,
     sendAsRecordingHr: Boolean = false,
+    suppressPhoneBridgeBatches: Boolean = false,
+    initialPaused: Boolean = false,
+    onTelemetryBatch: ((String, List<HeartRateSample>, Double?) -> Unit)? = null,
     ongoingConfig: WorkoutOngoingConfig = WorkoutOngoingConfig(
       label = context.getString(R.string.workout_new_fallback_title),
       startedAtEpochMs = System.currentTimeMillis()
@@ -3778,6 +4799,9 @@ class WatchSensorsController(
       enableGps = enableGps,
       indoorStrideMeters = indoorStrideMeters,
       sendAsRecordingHr = sendAsRecordingHr,
+      suppressPhoneBridgeBatches = suppressPhoneBridgeBatches,
+      isPaused = initialPaused,
+      onTelemetryBatch = onTelemetryBatch,
       ongoingConfig = ongoingConfig,
       onHeartRate = onHeartRate,
       onCalories = onCalories,
@@ -3803,6 +4827,9 @@ class WatchSensorsController(
       stillRegisteredOwners = activeRegistrations.keys.toSet()
     )?.let { preemptedOwner ->
       activeRegistrations[preemptedOwner]?.let { existing ->
+        // Flush outgoing HR and per-exercise calories before snapshotting accumulators and
+        // clearing buffers for the preempting higher-priority owner.
+        flushPendingTelemetryLocked(existing, includeTrailingEnergyOnly = true)
         activeRegistrations[preemptedOwner] = existing.copy(
           accumulators = SensorAccumulators(
             accumulatedDistanceMeters = accumulatedDistanceMeters,
@@ -3823,7 +4850,10 @@ class WatchSensorsController(
     val onCalories = registration.onCalories
     val onDistance = registration.onDistance
     val onLocationPoint = registration.onLocationPoint
-    pendingHrSamples.clear()
+    synchronized(pendingHrSamples) {
+      pendingHrSamples.clear()
+    }
+    pendingCaloriesByExercise.clear()
     lastLocation = null
     accumulatedDistanceMeters = registration.accumulators.accumulatedDistanceMeters
     accumulatedCalories = registration.accumulators.accumulatedCalories
@@ -3849,11 +4879,17 @@ class WatchSensorsController(
             latestHrBpm = bpm
             val nowMs = System.currentTimeMillis()
             val iso = ContextPayloadMapper.formatIso(nowMs)
+            val capturedExerciseEntryId = exerciseEntryIdProvider()
             synchronized(pendingHrSamples) {
-              pendingHrSamples.add(HeartRateSample(t = iso, bpm = bpm))
+              pendingHrSamples.add(
+                PendingTaggedHrSample(
+                  exerciseEntryId = capturedExerciseEntryId,
+                  sample = HeartRateSample(t = iso, bpm = bpm)
+                )
+              )
             }
             transport.sendLiveOnly(
-              OutboundPayloads.liveHeartRate(sessionId, exerciseEntryIdProvider(), bpm, nowMs)
+              OutboundPayloads.liveHeartRate(sessionId, capturedExerciseEntryId, bpm, nowMs)
             )
             onHeartRate(bpm)
           }
@@ -3870,30 +4906,10 @@ class WatchSensorsController(
     batchFlushJob = scope.launch {
       while (isActive) {
         delay(5000)
-        val batch: List<HeartRateSample> = synchronized(pendingHrSamples) {
-          val copy = pendingHrSamples.toList()
-          pendingHrSamples.clear()
-          copy
-        }
-        if (batch.isNotEmpty()) {
-          val energyDelta = (accumulatedCalories - reportedCalories).coerceAtLeast(0.0)
-          reportedCalories = accumulatedCalories
-          if (sendAsRecordingHr) {
-            val clientId = UUID.randomUUID().toString()
-            transport.sendMessageOrQueue(
-              OutboundPayloads.recordingHeartRate(sessionId, clientId, batch),
-              "recordingHeartRate"
-            )
-          } else {
-            transport.sendHeartRateBatch(
-              HeartRateBatch(
-                clientId = UUID.randomUUID().toString(),
-                sessionId = sessionId,
-                exerciseEntryId = exerciseEntryIdProvider(),
-                samples = batch,
-                activeEnergyKcal = energyDelta.takeIf { it > 0 }
-              )
-            )
+        synchronized(ownerLock) {
+          if (currentActiveOwner == registration.owner) {
+            val liveReg = activeRegistrations[registration.owner] ?: return@synchronized
+            flushPendingTelemetryLocked(liveReg, includeTrailingEnergyOnly = false)
           }
         }
       }
@@ -3902,10 +4918,25 @@ class WatchSensorsController(
     calorieTickerJob = scope.launch {
       while (isActive) {
         delay(5000)
-        val hr = latestHrBpm ?: continue
-        val kcalPerMin = ((hr - 60.0).coerceAtLeast(25.0)) * 0.085
-        accumulatedCalories += (kcalPerMin / 12.0)
-        onCalories(accumulatedCalories)
+        val totalCaloriesAfterTick = synchronized(ownerLock) {
+          val liveReg = activeRegistrations[registration.owner]
+          if (currentActiveOwner != registration.owner || liveReg == null || liveReg.isPaused) {
+            return@synchronized null
+          }
+          val hr = latestHrBpm ?: return@synchronized null
+          val kcalPerMin = ((hr - 60.0).coerceAtLeast(25.0)) * 0.085
+          val tickKcal = kcalPerMin / 12.0
+          accumulatedCalories += tickKcal
+          if (!liveReg.sendAsRecordingHr) {
+            val entryId = liveReg.exerciseEntryIdProvider()
+            pendingCaloriesByExercise[entryId] =
+              (pendingCaloriesByExercise[entryId] ?: 0.0) + tickKcal
+          }
+          accumulatedCalories
+        }
+        if (totalCaloriesAfterTick != null) {
+          onCalories(totalCaloriesAfterTick)
+        }
       }
     }
 
@@ -4007,15 +5038,90 @@ class WatchSensorsController(
     lastSpeedUpdateMs = 0L
   }
 
-  fun stopWorkoutSensors(owner: WorkoutSensorOwner? = null) {
+  private fun flushPendingTelemetryLocked(
+    registration: ActiveSensorRegistration,
+    includeTrailingEnergyOnly: Boolean
+  ) {
+    val drained: List<PendingTaggedHrSample> = synchronized(pendingHrSamples) {
+      val copy = pendingHrSamples.toList()
+      pendingHrSamples.clear()
+      copy
+    }
+    val drainedEnergyByExercise: Map<String, Double> = if (pendingCaloriesByExercise.isEmpty()) {
+      emptyMap()
+    } else {
+      LinkedHashMap(pendingCaloriesByExercise).also { pendingCaloriesByExercise.clear() }
+    }
+    if (registration.sendAsRecordingHr) {
+      if (drained.isNotEmpty()) {
+        reportedCalories = accumulatedCalories
+        val clientId = UUID.randomUUID().toString()
+        transport.sendMessageOrQueue(
+          OutboundPayloads.recordingHeartRate(
+            registration.sessionId,
+            clientId,
+            drained.map { it.sample }
+          ),
+          "recordingHeartRate"
+        )
+      }
+      return
+    }
+    val slices = mergeTelemetryByExercise(
+      samples = drained.map { it.exerciseEntryId to it.sample },
+      energyByExercise = drainedEnergyByExercise
+    )
+    if (slices.isNotEmpty()) {
+      reportedCalories = accumulatedCalories
+      for ((entryId, groupSamples, sliceKcal) in slices) {
+        registration.onTelemetryBatch?.invoke(entryId, groupSamples, sliceKcal)
+        if (!registration.suppressPhoneBridgeBatches) {
+          transport.sendHeartRateBatch(
+            HeartRateBatch(
+              clientId = UUID.randomUUID().toString(),
+              sessionId = registration.sessionId,
+              exerciseEntryId = entryId,
+              samples = groupSamples,
+              activeEnergyKcal = sliceKcal?.takeIf { it > 0.0 }
+            )
+          )
+        }
+      }
+    } else if (includeTrailingEnergyOnly) {
+      val energyDelta = (accumulatedCalories - reportedCalories).coerceAtLeast(0.0)
+      if (energyDelta > 0.0) {
+        reportedCalories = accumulatedCalories
+        val currentEntryId = registration.exerciseEntryIdProvider()
+        registration.onTelemetryBatch?.invoke(currentEntryId, emptyList(), energyDelta)
+        if (!registration.suppressPhoneBridgeBatches) {
+          transport.sendHeartRateBatch(
+            HeartRateBatch(
+              clientId = UUID.randomUUID().toString(),
+              sessionId = registration.sessionId,
+              exerciseEntryId = currentEntryId,
+              samples = emptyList(),
+              activeEnergyKcal = energyDelta
+            )
+          )
+        }
+      }
+    }
+  }
+
+  fun stopWorkoutSensors(owner: WorkoutSensorOwner? = null, flush: Boolean = false) {
     synchronized(ownerLock) {
       if (owner == null) {
         activeRegistrations.clear()
         currentActiveOwner = null
         stopHardwareListenersOnlyLocked()
+        synchronized(pendingHrSamples) {
+          pendingHrSamples.clear()
+        }
+        pendingCaloriesByExercise.clear()
         WorkoutSensorForegroundService.stop(context)
         return
       }
+      val activeReg = if (flush && currentActiveOwner == owner) activeRegistrations[owner] else null
       val (decision, nextOwner) = WorkoutSensorArbitrator.onStopDecision(
         caller = owner,
         activeOwnersBefore = activeRegistrations.keys.toSet()
@@ -4026,21 +5132,58 @@ class WatchSensorsController(
         WorkoutSensorArbitrator.Decision.STOP_ALL -> {
           currentActiveOwner = null
           stopHardwareListenersOnlyLocked()
+          if (activeReg != null) {
+            flushPendingTelemetryLocked(activeReg, includeTrailingEnergyOnly = true)
+          } else {
+            synchronized(pendingHrSamples) {
+              pendingHrSamples.clear()
+            }
+            pendingCaloriesByExercise.clear()
+          }
           WorkoutSensorForegroundService.stop(context)
         }
         WorkoutSensorArbitrator.Decision.HANDOFF -> {
+          stopHardwareListenersOnlyLocked()
+          if (activeReg != null) {
+            flushPendingTelemetryLocked(activeReg, includeTrailingEnergyOnly = true)
+          } else {
+            synchronized(pendingHrSamples) {
+              pendingHrSamples.clear()
+            }
+            pendingCaloriesByExercise.clear()
+          }
           val nextRegistration = nextOwner?.let { activeRegistrations[it] }
           if (nextRegistration != null) {
             activateRegistrationLocked(nextRegistration)
           } else {
             currentActiveOwner = null
-            stopHardwareListenersOnlyLocked()
             WorkoutSensorForegroundService.stop(context)
           }
         }
         WorkoutSensorArbitrator.Decision.ACTIVATE,
         WorkoutSensorArbitrator.Decision.DEFERRED -> Unit
       }
+    }
+  }
+
+  fun setSuppressPhoneBridgeBatches(owner: WorkoutSensorOwner, suppress: Boolean) {
+    synchronized(ownerLock) {
+      val existing = activeRegistrations[owner] ?: return
+      if (existing.suppressPhoneBridgeBatches != suppress) {
+        activeRegistrations[owner] = existing.copy(suppressPhoneBridgeBatches = suppress)
+      }
+    }
+  }
+
+  fun setWorkoutPaused(owner: WorkoutSensorOwner, paused: Boolean) {
+    synchronized(ownerLock) {
+      val existing = activeRegistrations[owner] ?: return
+      if (existing.isPaused == paused) return
+      if (paused && currentActiveOwner == owner) {
+        // Flush any pre-pause HR samples and accrued active calories before suspending calorie accrual.
+        flushPendingTelemetryLocked(existing, includeTrailingEnergyOnly = true)
+      }
+      activeRegistrations[owner] = existing.copy(isPaused = paused)
     }
   }
 
@@ -4054,6 +5197,31 @@ class WatchSensorsController(
         return
       }
       WorkoutSensorForegroundService.updateStatus(context, ongoingConfig)
+    }
+  }
+
+  companion object {
+    internal fun mergeTelemetryByExercise(
+      samples: List<Pair<String, HeartRateSample>>,
+      energyByExercise: Map<String, Double>
+    ): List<Triple<String, List<HeartRateSample>, Double?>> {
+      val grouped = LinkedHashMap<String, MutableList<HeartRateSample>>()
+      for ((entryId, sample) in samples) {
+        grouped.getOrPut(entryId) { mutableListOf() }.add(sample)
+      }
+      val orderedKeys = LinkedHashSet<String>()
+      for ((entryId, kcal) in energyByExercise) {
+        if (kcal.isFinite() && kcal > 0.0) {
+          orderedKeys.add(entryId)
+        }
+      }
+      orderedKeys.addAll(grouped.keys)
+      return orderedKeys.mapNotNull { entryId ->
+        val groupSamples = grouped[entryId]?.toList().orEmpty()
+        val kcal = energyByExercise[entryId]?.takeIf { it.isFinite() && it > 0.0 }
+        if (groupSamples.isEmpty() && kcal == null) null
+        else Triple(entryId, groupSamples, kcal)
+      }
     }
   }
 }

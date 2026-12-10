@@ -458,6 +458,127 @@ describe('watchTelemetryPersistence', () => {
       setItem.mockRestore();
     }
   });
+
+  it('round-trips pendingChunkGroups and clears completed groups with chronological sample sort on merge', () => {
+    const first = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-chunked',
+        session({
+          samples: new Map([
+            [
+              'ex-1',
+              [
+                { t: '2026-12-10T14:01:00.000Z', bpm: 120 },
+                { t: '2026-12-10T14:01:10.000Z', bpm: 122 },
+              ],
+            ],
+          ]),
+          handledBatchClientIds: new Set(['grp-1_chunk_1']),
+          verifiedEntryIds: new Set(['ex-1']),
+          pendingChunkGroups: {
+            'ex-1:grp-1': {
+              exerciseEntryId: 'ex-1',
+              count: 2,
+              received: [1],
+            },
+          },
+          unposted: true,
+          endedAt: 1000,
+        }),
+      ],
+    ]);
+
+    const restored = deserializeWatchTelemetry(
+      serializeWatchTelemetry(first),
+      create
+    );
+    expect(restored.get('session-chunked')?.pendingChunkGroups).toEqual({
+      'ex-1:grp-1': {
+        exerciseEntryId: 'ex-1',
+        count: 2,
+        received: [1],
+      },
+    });
+
+    const live = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-chunked',
+        session({
+          samples: new Map([
+            [
+              'ex-1',
+              [
+                { t: '2026-12-10T14:00:00.000Z', bpm: 105 },
+                { t: '2026-12-10T14:00:10.000Z', bpm: 110 },
+              ],
+            ],
+          ]),
+          handledBatchClientIds: new Set(['grp-1_chunk_0']),
+          verifiedEntryIds: new Set(['ex-1']),
+          pendingChunkGroups: {
+            'ex-1:grp-1': {
+              exerciseEntryId: 'ex-1',
+              count: 2,
+              received: [0],
+            },
+          },
+          unposted: true,
+          endedAt: 1000,
+        }),
+      ],
+    ]);
+
+    expect(mergeWatchTelemetry(live, restored, create)).toBe(true);
+    expect(live.get('session-chunked')?.pendingChunkGroups).toBeUndefined();
+    expect(live.get('session-chunked')?.samples.get('ex-1')).toEqual([
+      { t: '2026-12-10T14:00:00.000Z', bpm: 105 },
+      { t: '2026-12-10T14:00:10.000Z', bpm: 110 },
+      { t: '2026-12-10T14:01:00.000Z', bpm: 120 },
+      { t: '2026-12-10T14:01:10.000Z', bpm: 122 },
+    ]);
+
+    // Round-trips armedAt and re-arms unposted/shouldFlush when merge completes a chunk group even with incoming.unposted=false
+    const withArmed = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-armed',
+        session({
+          samples: new Map([
+            ['ex-1', [{ t: '2026-12-10T14:00:00.000Z', bpm: 110 }]],
+          ]),
+          armedAt: 2_000_000,
+          unposted: false,
+          endedAt: 2_005_000,
+          pendingChunkGroups: {
+            'ex-1:grp-2': { exerciseEntryId: 'ex-1', count: 2, received: [0] },
+          },
+        }),
+      ],
+    ]);
+    const restoredArmed = deserializeWatchTelemetry(
+      serializeWatchTelemetry(withArmed),
+      create
+    );
+    expect(restoredArmed.get('session-armed')?.armedAt).toBe(2_000_000);
+
+    const liveArmed = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-armed',
+        session({
+          samples: new Map([
+            ['ex-1', [{ t: '2026-12-10T14:00:00.000Z', bpm: 110 }]],
+          ]),
+          unposted: false,
+          pendingChunkGroups: {
+            'ex-1:grp-2': { exerciseEntryId: 'ex-1', count: 2, received: [1] },
+          },
+        }),
+      ],
+    ]);
+    expect(mergeWatchTelemetry(liveArmed, restoredArmed, create)).toBe(true);
+    expect(liveArmed.get('session-armed')?.unposted).toBe(true);
+    expect(liveArmed.get('session-armed')?.armedAt).toBe(2_000_000);
+    expect(liveArmed.get('session-armed')?.pendingChunkGroups).toBeUndefined();
+  });
 });
 
 async function openStored(stored: string): Promise<string> {

@@ -1,5 +1,8 @@
 package com.sparkyapps.sparkyfitness.wear
 
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -527,4 +530,315 @@ object RemoteWorkoutStop {
     if (!isWorkoutActive) return Action.IGNORE
     return if (discarded) Action.DISCARD else Action.FINISH
   }
+}
+
+/**
+ * Builds and validates request bodies for `POST /api/exercise-entries/:id/watch-telemetry`,
+ * matching `attachExerciseEntryWatchTelemetryRequestSchema` (`hrSamples`: 2..10,000,
+ * `activeEnergyKcal` >= 0, `durationMinutes` >= 0).
+ */
+object WatchTelemetryPayloadBuilder {
+  const val MAX_HR_SAMPLES = 10_000
+  const val MIN_HR_SAMPLES = 2
+  private val UUID_REGEX =
+    Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+  fun isValidUuid(value: String?): Boolean =
+    !value.isNullOrBlank() && UUID_REGEX.matches(value.trim())
+
+  fun buildRequestBody(
+    samples: List<HeartRateSample>,
+    activeEnergyKcal: Double?,
+    durationMinutes: Double?
+  ): JSONObject? {
+    val body = JSONObject()
+    val seenTimestamps = HashSet<String>()
+    val validSamples = ArrayList<HeartRateSample>()
+    for (sample in samples) {
+      if (validSamples.size >= MAX_HR_SAMPLES) break
+      val ts = sample.t.trim()
+      if (ts.isEmpty() || !sample.bpm.isFinite() || sample.bpm <= 0.0 || sample.bpm >= 300.0) {
+        continue
+      }
+      if (seenTimestamps.add(ts)) {
+        validSamples.add(HeartRateSample(t = ts, bpm = sample.bpm))
+      }
+    }
+    if (validSamples.size >= MIN_HR_SAMPLES) {
+      val arr = JSONArray()
+      for (s in validSamples) {
+        arr.put(JSONObject().put("t", s.t).put("bpm", s.bpm))
+      }
+      body.put("hrSamples", arr)
+    }
+    if (activeEnergyKcal != null && activeEnergyKcal.isFinite() && activeEnergyKcal > 0.0) {
+      body.put("activeEnergyKcal", round(activeEnergyKcal * 100.0) / 100.0)
+    }
+    if (durationMinutes != null && durationMinutes.isFinite() && durationMinutes > 0.0) {
+      body.put("durationMinutes", round(durationMinutes * 100.0) / 100.0)
+    }
+    return if (body.length() > 0) body else null
+  }
+}
+
+/**
+ * Accumulates per-exercise heart rate samples, HR-derived active calories, and
+ * wall-clock active duration across a direct-started Wear OS strength workout so
+ * the watch can upload complete per-exercise telemetry directly to the server
+ * (or hand off to the phone bridge on fallback) without partial-window overwrites.
+ */
+class WatchExerciseTelemetryAccumulator {
+  private class EntryBucket {
+    val samples = ArrayList<HeartRateSample>()
+    val seenTimestamps = HashSet<String>()
+    var activeEnergyKcal: Double = 0.0
+    var activeDurationMs: Long = 0L
+  }
+
+  private data class CreditedInterval(
+    var exerciseEntryId: String,
+    val startMs: Long,
+    var endMs: Long
+  )
+
+  private val lock = Any()
+  private var sessionId: String? = null
+  private var activeExerciseEntryId: String? = null
+  private var lastObservedMs: Long = 0L
+  private var wasPaused: Boolean = false
+  private val buckets = LinkedHashMap<String, EntryBucket>()
+  private val idAliases = HashMap<String, String>()
+  private val creditedIntervals = ArrayList<CreditedInterval>()
+
+  fun startSession(
+    sessionId: String,
+    activeExerciseEntryId: String?,
+    startedAtMs: Long,
+    isPaused: Boolean = false
+  ) = synchronized(lock) {
+    this.sessionId = sessionId.trim().takeIf { it.isNotEmpty() }
+    this.idAliases.clear()
+    this.creditedIntervals.clear()
+    this.activeExerciseEntryId = normalizeEntryKey(activeExerciseEntryId)
+    this.lastObservedMs = startedAtMs.coerceAtLeast(0L)
+    this.wasPaused = isPaused
+    buckets.clear()
+  }
+
+  fun onActiveExerciseObserved(
+    exerciseEntryId: String?,
+    nowMs: Long,
+    isPaused: Boolean,
+    pausedAtMs: Long? = null
+  ) = synchronized(lock) {
+    if (sessionId == null) return@synchronized
+    val prevId = activeExerciseEntryId
+    if (!wasPaused) {
+      if (isPaused && pausedAtMs != null && pausedAtMs < lastObservedMs) {
+        trimCreditedAfterLocked(pausedAtMs)
+      } else if (prevId != null && lastObservedMs > 0L) {
+        val activeEndMs = if (isPaused) {
+          (pausedAtMs ?: lastObservedMs).coerceAtMost(nowMs)
+        } else {
+          nowMs
+        }
+        if (activeEndMs > lastObservedMs) {
+          creditIntervalLocked(prevId, lastObservedMs, activeEndMs)
+        }
+      }
+    }
+    activeExerciseEntryId = resolveEntryKeyLocked(exerciseEntryId)
+    lastObservedMs = max(lastObservedMs, nowMs)
+    wasPaused = isPaused
+  }
+
+  fun recordBatch(
+    exerciseEntryId: String,
+    samples: List<HeartRateSample>,
+    activeEnergyKcal: Double?
+  ) = synchronized(lock) {
+    if (sessionId == null) return@synchronized
+    val cleanId = resolveEntryKeyLocked(exerciseEntryId) ?: return@synchronized
+    val bucket = buckets.getOrPut(cleanId) { EntryBucket() }
+    for (sample in samples) {
+      if (bucket.samples.size >= WatchTelemetryPayloadBuilder.MAX_HR_SAMPLES) break
+      val ts = sample.t.trim()
+      if (ts.isEmpty() || !sample.bpm.isFinite() || sample.bpm <= 30.0 || sample.bpm >= 240.0) {
+        continue
+      }
+      if (bucket.seenTimestamps.add(ts)) {
+        bucket.samples.add(HeartRateSample(t = ts, bpm = sample.bpm))
+      }
+    }
+    if (activeEnergyKcal != null && activeEnergyKcal.isFinite() && activeEnergyKcal > 0.0) {
+      bucket.activeEnergyKcal += activeEnergyKcal
+    }
+  }
+
+  /**
+   * Reconciles a temporary watch-local exercise key (e.g. `watch_ex_...`) to its
+   * server-assigned UUID once a plan update arrives, preserving all captured HR,
+   * active energy, elapsed duration, and any delayed flushes still tagged with [oldId].
+   */
+  fun reconcileExerciseEntryId(oldId: String, newId: String) = synchronized(lock) {
+    val cleanOld = normalizeEntryKey(oldId) ?: return@synchronized
+    val cleanNew = resolveEntryKeyLocked(newId) ?: return@synchronized
+    if (cleanOld == cleanNew) return@synchronized
+    idAliases[cleanOld] = cleanNew
+    for (entry in idAliases.entries) {
+      if (entry.value == cleanOld && entry.key != cleanNew) {
+        entry.setValue(cleanNew)
+      }
+    }
+    if (activeExerciseEntryId == cleanOld) {
+      activeExerciseEntryId = cleanNew
+    }
+    for (interval in creditedIntervals) {
+      if (interval.exerciseEntryId == cleanOld) {
+        interval.exerciseEntryId = cleanNew
+      }
+    }
+    val oldBucket = buckets.remove(cleanOld) ?: return@synchronized
+    val target = buckets.getOrPut(cleanNew) { EntryBucket() }
+    for (sample in oldBucket.samples) {
+      if (target.samples.size >= WatchTelemetryPayloadBuilder.MAX_HR_SAMPLES) break
+      if (target.seenTimestamps.add(sample.t)) {
+        target.samples.add(sample)
+      }
+    }
+    target.samples.sortBy { it.t }
+    target.activeEnergyKcal += oldBucket.activeEnergyKcal
+    target.activeDurationMs += oldBucket.activeDurationMs
+  }
+
+  fun buildSummaries(nowMs: Long, isPaused: Boolean = false): List<HeartRateBatch> =
+    synchronized(lock) {
+      val sid = sessionId ?: return@synchronized emptyList()
+      // Settle the final active interval when the accumulator had not yet observed a pause
+      // (finishWorkout passes pausedAtMs as nowMs when finishing while paused).
+      if (!wasPaused) {
+        if (isPaused && lastObservedMs > 0L && nowMs < lastObservedMs) {
+          trimCreditedAfterLocked(nowMs)
+        } else if (activeExerciseEntryId != null && lastObservedMs > 0L && nowMs > lastObservedMs) {
+          creditIntervalLocked(activeExerciseEntryId!!, lastObservedMs, nowMs)
+        }
+      }
+      lastObservedMs = max(lastObservedMs, nowMs)
+      wasPaused = isPaused
+
+      val out = ArrayList<HeartRateBatch>()
+      for ((entryId, bucket) in buckets) {
+        if (!WatchTelemetryPayloadBuilder.isValidUuid(entryId)) continue
+        val durationMin = if (bucket.activeDurationMs >= 1000L) {
+          round((bucket.activeDurationMs / 60_000.0) * 100.0) / 100.0
+        } else {
+          null
+        }
+        val kcal = bucket.activeEnergyKcal
+          .takeIf { it.isFinite() && it > 0.0 }
+          ?.let { round(it * 100.0) / 100.0 }
+        val samplesCopy = bucket.samples.toList()
+        if (samplesCopy.size < WatchTelemetryPayloadBuilder.MIN_HR_SAMPLES && kcal == null && durationMin == null) {
+          continue
+        }
+        out.add(
+          HeartRateBatch(
+            clientId = UUID.randomUUID().toString(),
+            sessionId = sid,
+            exerciseEntryId = entryId,
+            samples = samplesCopy,
+            activeEnergyKcal = kcal,
+            durationMinutes = durationMin,
+            allowDetachedSync = true
+          )
+        )
+      }
+      out
+    }
+
+  fun clear() = synchronized(lock) {
+    sessionId = null
+    activeExerciseEntryId = null
+    lastObservedMs = 0L
+    wasPaused = false
+    buckets.clear()
+    idAliases.clear()
+    creditedIntervals.clear()
+  }
+
+  private fun creditIntervalLocked(entryId: String, startMs: Long, endMs: Long) {
+    if (endMs <= startMs) return
+    val bucket = buckets.getOrPut(entryId) { EntryBucket() }
+    bucket.activeDurationMs += (endMs - startMs)
+    creditedIntervals.add(CreditedInterval(entryId, startMs, endMs))
+  }
+
+  private fun trimCreditedAfterLocked(cutoffMs: Long) {
+    for (i in creditedIntervals.lastIndex downTo 0) {
+      val interval = creditedIntervals[i]
+      if (interval.endMs <= cutoffMs) break
+      val overlapStart = max(interval.startMs, cutoffMs)
+      val trimMs = interval.endMs - overlapStart
+      if (trimMs > 0L) {
+        buckets[interval.exerciseEntryId]?.let { bucket ->
+          bucket.activeDurationMs = (bucket.activeDurationMs - trimMs).coerceAtLeast(0L)
+        }
+      }
+      if (interval.startMs >= cutoffMs) {
+        creditedIntervals.removeAt(i)
+      } else {
+        interval.endMs = cutoffMs
+      }
+    }
+  }
+
+  private fun resolveEntryKeyLocked(raw: String?): String? {
+    var key = normalizeEntryKey(raw) ?: return null
+    val visited = HashSet<String>()
+    while (visited.add(key)) {
+      val mapped = idAliases[key] ?: break
+      key = mapped
+    }
+    return key
+  }
+
+  private fun normalizeEntryKey(raw: String?): String? =
+    raw?.trim()?.takeIf { it.isNotEmpty() && it != "workout" }
+}
+
+/**
+ * Matches temporary watch-local exercises (`watch_ex_*`) to newly echoed server UUIDs
+ * without letting an earlier unmatched local exercise steal a later exact name match:
+ *   Pass 1: exact case-insensitive trimmed name match across all local exercises.
+ *   Pass 2: positional fallback only when unmatched local and server counts are equal.
+ */
+internal fun matchReconciledWatchExercises(
+  prevLocal: List<Pair<String, String>>,
+  newlyAddedServer: List<Pair<String, String>>
+): List<Pair<String, String>> {
+  if (prevLocal.isEmpty() || newlyAddedServer.isEmpty()) return emptyList()
+  val remainingServer = newlyAddedServer.toMutableList()
+  val unmatchedLocal = mutableListOf<Pair<String, String>>()
+  val matches = mutableListOf<Pair<String, String>>()
+
+  for (local in prevLocal) {
+    val localName = local.second.trim()
+    val byNameIdx = remainingServer.indexOfFirst { (_, serverName) ->
+      serverName.trim().equals(localName, ignoreCase = true)
+    }
+    if (byNameIdx >= 0) {
+      val matched = remainingServer.removeAt(byNameIdx)
+      matches.add(local.first to matched.first)
+    } else {
+      unmatchedLocal.add(local)
+    }
+  }
+
+  if (unmatchedLocal.isNotEmpty() && unmatchedLocal.size == remainingServer.size) {
+    for (i in unmatchedLocal.indices) {
+      matches.add(unmatchedLocal[i].first to remainingServer[i].first)
+    }
+  }
+
+  return matches
 }

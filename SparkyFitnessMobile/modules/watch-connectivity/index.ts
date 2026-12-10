@@ -806,6 +806,21 @@ export interface WatchHeartRateBatchPayload {
    * config was active, in which case the batch was not queued either.
    */
   ownerId?: string;
+  /**
+   * True when the watch started the workout directly with the server (without
+   * arming a live session on the phone) and is handing off telemetry through
+   * the phone bridge on fallback. The phone still verifies session and
+   * exercise ownership via the server before attaching anything.
+   */
+  allowDetachedSync?: boolean;
+  /**
+   * Shared identifier for chunks split from a single detached watch telemetry
+   * batch (`chunkCount > 1`). The phone waits for every index `0..chunkCount-1`
+   * and sorts merged samples chronologically before attaching to the server.
+   */
+  chunkGroupId?: string;
+  chunkIndex?: number;
+  chunkCount?: number;
 }
 
 /** The wearer ended the workout on the watch. */

@@ -767,7 +767,12 @@ data class HeartRateBatch(
   val exerciseEntryId: String,
   val samples: List<HeartRateSample>,
   val activeEnergyKcal: Double? = null,
-  val durationMinutes: Double? = null
+  val durationMinutes: Double? = null,
+  val allowDetachedSync: Boolean = false,
+  val ownerId: String? = null,
+  val chunkGroupId: String? = null,
+  val chunkIndex: Int? = null,
+  val chunkCount: Int? = null
 )
 
 data class WorkoutSummary(

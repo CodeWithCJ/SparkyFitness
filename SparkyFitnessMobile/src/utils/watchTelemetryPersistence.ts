@@ -222,6 +222,12 @@ export interface WatchTelemetryAttribution {
  * that arrived since would instead clobber an exercise's avg HR with its last
  * minute's.
  */
+export interface WatchTelemetryPendingChunkGroup {
+  exerciseEntryId: string;
+  count: number;
+  received: number[];
+}
+
 export interface WatchTelemetrySessionState {
   samples: Map<string, WatchHeartRateSamplePayload[]>;
   // Summed from the per-batch deltas the watch sends. Separate from the
@@ -265,6 +271,24 @@ export interface WatchTelemetrySessionState {
     | null;
   /** Exercise the zone group is posted on. The server clears the others. */
   appleZoneEntryId?: string | null;
+  /**
+   * Exercise entry ids verified via the server (`getWorkout`) for a workout
+   * started directly on the watch without a live phone session.
+   */
+  verifiedEntryIds?: Set<string>;
+  /**
+   * Incomplete chunked detached telemetry groups keyed by `${exerciseEntryId}:${chunkGroupId}`.
+   * While any group for an exercise is incomplete, attachment waits for the
+   * remaining chunks so an out-of-order tail chunk cannot advance the server's
+   * observed timestamp past earlier samples.
+   */
+  pendingChunkGroups?: Record<string, WatchTelemetryPendingChunkGroup>;
+  /**
+   * Timestamp (`activeWorkoutStore.watchArmedAt`) when this session was last
+   * armed on the watch, so a stale queued `workoutDiscard` from an earlier arm
+   * cannot wipe the newer arm's finished buffer.
+   */
+  armedAt?: number | null;
 }
 
 interface PersistedSession {
@@ -279,9 +303,15 @@ interface PersistedSession {
   attribution: WatchTelemetryAttribution | null;
   appleZones?: WatchTelemetrySessionState['appleZones'];
   appleZoneEntryId?: string | null;
+  verifiedEntryIds?: string[];
+  pendingChunkGroups?: Record<string, WatchTelemetryPendingChunkGroup>;
+  armedAt?: number | null;
 }
 
 function toPersisted(session: WatchTelemetrySessionState): PersistedSession {
+  const hasPendingChunks =
+    session.pendingChunkGroups != null &&
+    Object.keys(session.pendingChunkGroups).length > 0;
   return {
     samples: [...session.samples.entries()],
     energy: [...session.energy.entries()],
@@ -294,6 +324,13 @@ function toPersisted(session: WatchTelemetrySessionState): PersistedSession {
     attribution: session.attribution,
     appleZones: session.appleZones ?? null,
     appleZoneEntryId: session.appleZoneEntryId ?? null,
+    ...(session.verifiedEntryIds && session.verifiedEntryIds.size > 0
+      ? { verifiedEntryIds: [...session.verifiedEntryIds] }
+      : {}),
+    ...(hasPendingChunks
+      ? { pendingChunkGroups: session.pendingChunkGroups }
+      : {}),
+    ...(session.armedAt != null ? { armedAt: session.armedAt } : {}),
   };
 }
 
@@ -344,6 +381,49 @@ function isPersistedSession(value: unknown): value is PersistedSession {
   ) {
     return false;
   }
+  if (
+    session.verifiedEntryIds != null &&
+    (!Array.isArray(session.verifiedEntryIds) ||
+      session.verifiedEntryIds.some((id) => typeof id !== 'string'))
+  ) {
+    return false;
+  }
+  if (session.pendingChunkGroups != null) {
+    if (
+      typeof session.pendingChunkGroups !== 'object' ||
+      Array.isArray(session.pendingChunkGroups)
+    ) {
+      return false;
+    }
+    for (const group of Object.values(session.pendingChunkGroups)) {
+      if (group == null || typeof group !== 'object' || Array.isArray(group)) {
+        return false;
+      }
+      if (
+        typeof group.exerciseEntryId !== 'string' ||
+        group.exerciseEntryId.length === 0 ||
+        typeof group.count !== 'number' ||
+        !Number.isInteger(group.count) ||
+        group.count <= 1 ||
+        !Array.isArray(group.received) ||
+        group.received.some(
+          (idx) =>
+            typeof idx !== 'number' ||
+            !Number.isInteger(idx) ||
+            idx < 0 ||
+            idx >= group.count
+        )
+      ) {
+        return false;
+      }
+    }
+  }
+  if (
+    session.armedAt != null &&
+    (typeof session.armedAt !== 'number' || !Number.isFinite(session.armedAt))
+  ) {
+    return false;
+  }
   return true;
 }
 
@@ -370,6 +450,34 @@ function fromPersisted(
     typeof session.appleZoneEntryId === 'string'
       ? session.appleZoneEntryId
       : null;
+  if (
+    Array.isArray(session.verifiedEntryIds) &&
+    session.verifiedEntryIds.length > 0
+  ) {
+    next.verifiedEntryIds = new Set(session.verifiedEntryIds);
+  }
+  if (
+    session.pendingChunkGroups != null &&
+    Object.keys(session.pendingChunkGroups).length > 0
+  ) {
+    const groups: Record<string, WatchTelemetryPendingChunkGroup> = {};
+    for (const [key, group] of Object.entries(session.pendingChunkGroups)) {
+      const uniqueReceived = [...new Set(group.received)].sort((a, b) => a - b);
+      if (uniqueReceived.length < group.count) {
+        groups[key] = {
+          exerciseEntryId: group.exerciseEntryId,
+          count: group.count,
+          received: uniqueReceived,
+        };
+      }
+    }
+    if (Object.keys(groups).length > 0) {
+      next.pendingChunkGroups = groups;
+    }
+  }
+  if (typeof session.armedAt === 'number' && Number.isFinite(session.armedAt)) {
+    next.armedAt = session.armedAt;
+  }
   return next;
 }
 
@@ -382,7 +490,9 @@ export function serializeWatchTelemetry(
       !session.unposted &&
       session.samples.size === 0 &&
       session.energy.size === 0 &&
-      session.durations.size === 0
+      session.durations.size === 0 &&
+      (session.pendingChunkGroups == null ||
+        Object.keys(session.pendingChunkGroups).length === 0)
     ) {
       continue;
     }
@@ -470,7 +580,70 @@ export function mergeWatchTelemetry(
     if (target.entryDate == null) target.entryDate = incoming.entryDate;
     if (target.endedAt == null) target.endedAt = incoming.endedAt;
     if (target.attribution == null) target.attribution = incoming.attribution;
-    if (incoming.unposted && (created || empty || mergedNewTelemetry)) {
+    if (target.armedAt == null && incoming.armedAt != null) {
+      target.armedAt = incoming.armedAt;
+    }
+    if (incoming.verifiedEntryIds && incoming.verifiedEntryIds.size > 0) {
+      if (!target.verifiedEntryIds) {
+        target.verifiedEntryIds = new Set(incoming.verifiedEntryIds);
+      } else {
+        for (const id of incoming.verifiedEntryIds) {
+          target.verifiedEntryIds.add(id);
+        }
+      }
+    }
+    let completedChunkGroup = false;
+    if (
+      incoming.pendingChunkGroups &&
+      Object.keys(incoming.pendingChunkGroups).length > 0
+    ) {
+      const mergedGroups: Record<string, WatchTelemetryPendingChunkGroup> = {
+        ...(target.pendingChunkGroups ?? {}),
+      };
+      for (const [key, group] of Object.entries(incoming.pendingChunkGroups)) {
+        const existingGroup = mergedGroups[key];
+        const received = new Set<number>([
+          ...(existingGroup?.received ?? []),
+          ...group.received,
+        ]);
+        const count = Math.max(existingGroup?.count ?? 0, group.count);
+        if (received.size >= count) {
+          delete mergedGroups[key];
+          completedChunkGroup = true;
+        } else {
+          mergedGroups[key] = {
+            exerciseEntryId: group.exerciseEntryId,
+            count,
+            received: [...received].sort((a, b) => a - b),
+          };
+        }
+      }
+      target.pendingChunkGroups =
+        Object.keys(mergedGroups).length > 0 ? mergedGroups : undefined;
+    }
+    if (
+      (target.verifiedEntryIds && target.verifiedEntryIds.size > 0) ||
+      target.pendingChunkGroups != null
+    ) {
+      for (const [exerciseEntryId, samples] of target.samples) {
+        if (samples.length > 1) {
+          samples.sort((a, b) => {
+            const ta = Date.parse(a.t);
+            const tb = Date.parse(b.t);
+            if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) {
+              return ta - tb;
+            }
+            return a.t.localeCompare(b.t);
+          });
+          target.samples.set(exerciseEntryId, samples);
+        }
+      }
+    }
+    if (completedChunkGroup) {
+      mergedNewTelemetry = true;
+      target.unposted = true;
+      shouldFlush = true;
+    } else if (incoming.unposted && (created || empty || mergedNewTelemetry)) {
       target.unposted = true;
       shouldFlush = true;
     }

@@ -1053,6 +1053,17 @@ object OutboundPayloads {
     put("samples", arr)
     batch.activeEnergyKcal?.let { put("activeEnergyKcal", it) }
     batch.durationMinutes?.takeIf { it > 0 }?.let { put("durationMinutes", it) }
+    if (batch.allowDetachedSync) put("allowDetachedSync", true)
+    batch.ownerId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("ownerId", it) }
+    batch.chunkGroupId?.trim()?.takeIf { it.isNotEmpty() }?.let { groupId ->
+      val count = batch.chunkCount
+      val index = batch.chunkIndex
+      if (count != null && count > 1 && index != null && index in 0 until count) {
+        put("chunkGroupId", groupId)
+        put("chunkIndex", index)
+        put("chunkCount", count)
+      }
+    }
   }
 
   fun recordingControl(sessionId: String, action: String, atMs: Long = System.currentTimeMillis()): JSONObject =

@@ -996,6 +996,14 @@ sealed interface DirectWriteOutcome {
   ) : DirectWriteOutcome
 }
 
+sealed interface DirectWatchTelemetryOutcome {
+  data object Applied : DirectWatchTelemetryOutcome
+  data class Rejected(val statusCode: Int) : DirectWatchTelemetryOutcome
+  data object TransientRetry : DirectWatchTelemetryOutcome
+  data object FallbackToPhone : DirectWatchTelemetryOutcome
+  data object Aborted : DirectWatchTelemetryOutcome
+}
+
 sealed interface PresetWorkoutDirectResult {
   data class Started(val plan: ActiveWorkoutPlan) : PresetWorkoutDirectResult
   data object FailedBeforeCreate : PresetWorkoutDirectResult
@@ -2259,6 +2267,54 @@ object WearDirectApiClient {
       "workoutEffort" -> executeWorkoutEffort(context, creds, payload, isAccountActive)
       else -> DirectWriteOutcome.FallbackToPhone
     }
+  }
+
+  internal fun classifyWatchTelemetryStatus(status: Int): DirectWatchTelemetryOutcome = when {
+    status in 200..299 -> DirectWatchTelemetryOutcome.Applied
+    status == 400 || status == 404 || status == 422 -> DirectWatchTelemetryOutcome.Rejected(status)
+    status == 401 || status == 403 || status in 300..399 -> DirectWatchTelemetryOutcome.FallbackToPhone
+    else -> DirectWatchTelemetryOutcome.TransientRetry
+  }
+
+  fun executeWatchTelemetry(
+    context: Context,
+    batch: HeartRateBatch,
+    ownerId: String?,
+    isAccountActive: () -> Boolean = { true }
+  ): DirectWatchTelemetryOutcome {
+    if (!isAccountActive()) return DirectWatchTelemetryOutcome.Aborted
+    val exerciseEntryId = batch.exerciseEntryId.trim()
+    if (!WatchTelemetryPayloadBuilder.isValidUuid(exerciseEntryId)) {
+      return DirectWatchTelemetryOutcome.Rejected(400)
+    }
+    val body = WatchTelemetryPayloadBuilder.buildRequestBody(
+      samples = batch.samples,
+      activeEnergyKcal = batch.activeEnergyKcal,
+      durationMinutes = batch.durationMinutes
+    ) ?: return DirectWatchTelemetryOutcome.Rejected(400)
+
+    val expectedOwner = ownerId?.trim()?.takeIf { it.isNotEmpty() }
+    val creds = WearServerCredentialsStore.load(context, expectedOwnerId = expectedOwner)
+      ?: return if (isAccountActive()) {
+        DirectWatchTelemetryOutcome.FallbackToPhone
+      } else {
+        DirectWatchTelemetryOutcome.Aborted
+      }
+    if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+      return if (isAccountActive()) {
+        DirectWatchTelemetryOutcome.FallbackToPhone
+      } else {
+        DirectWatchTelemetryOutcome.Aborted
+      }
+    }
+
+    val res = request(
+      creds = creds,
+      method = "POST",
+      endpoint = "/api/exercise-entries/${Uri.encode(exerciseEntryId)}/watch-telemetry",
+      bodyJson = body
+    )
+    return classifyWatchTelemetryStatus(res.status)
   }
 
   private fun executeMedicationTaken(

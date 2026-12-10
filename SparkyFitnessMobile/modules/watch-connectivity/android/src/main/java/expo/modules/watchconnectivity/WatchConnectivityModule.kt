@@ -7626,6 +7626,10 @@ internal object WatchConnectivityHub {
     if (activeOwner.isEmpty()) return null
 
     val explicitOwner = (payload["ownerId"] as? String)?.trim().orEmpty()
+    // Detached batches must explicitly carry their owning config id so an
+    // ownerless/malformed detached payload is dropped rather than attributed
+    // to whichever config happens to be active on the phone.
+    if (payload["allowDetachedSync"] == true && explicitOwner.isEmpty()) return null
     val payloadAccountGen = asDouble(payload["accountGen"])?.toLong()?.takeIf { it > 0L } ?: 0L
     val effectiveWatchGen = if (watchAccountGen > 0L) watchAccountGen else payloadAccountGen
     val sessionId = (payload["sessionId"] as? String)?.trim().orEmpty()
@@ -10778,6 +10782,24 @@ internal object WatchConnectivityHub {
     )
     asDouble(payload["activeEnergyKcal"])?.let { event["activeEnergyKcal"] = it }
     asDouble(payload["durationMinutes"])?.let { event["durationMinutes"] = it }
+    val isDetached = payload["allowDetachedSync"] == true
+    if (isDetached) {
+      event["allowDetachedSync"] = true
+    }
+    val chunkGroupId = (payload["chunkGroupId"] as? String)?.trim().orEmpty()
+    val chunkIndex = asExactInt(payload["chunkIndex"])
+    val chunkCount = asExactInt(payload["chunkCount"])
+    if (
+      chunkGroupId.isNotEmpty() &&
+      chunkCount != null &&
+      chunkCount > 1 &&
+      chunkIndex != null &&
+      chunkIndex in 0 until chunkCount
+    ) {
+      event["chunkGroupId"] = chunkGroupId
+      event["chunkIndex"] = chunkIndex
+      event["chunkCount"] = chunkCount
+    }
     if (verifiedOwner.isNotEmpty()) {
       event["ownerId"] = verifiedOwner
     }
@@ -11080,6 +11102,42 @@ internal object WatchConnectivityHub {
       is Int -> value
       is Number -> value.toInt()
       is String -> value.toIntOrNull()
+      else -> null
+    }
+  }
+
+  private fun asExactInt(value: Any?): Int? {
+    return when (value) {
+      is Int -> value
+      is Short -> value.toInt()
+      is Byte -> value.toInt()
+      is Long ->
+        if (value in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) value.toInt() else null
+      is Double ->
+        if (
+          value.isFinite() &&
+          value == kotlin.math.truncate(value) &&
+          value >= Int.MIN_VALUE.toDouble() &&
+          value <= Int.MAX_VALUE.toDouble()
+        ) {
+          value.toInt()
+        } else {
+          null
+        }
+      is Float -> {
+        val d = value.toDouble()
+        if (
+          d.isFinite() &&
+          d == kotlin.math.truncate(d) &&
+          d >= Int.MIN_VALUE.toDouble() &&
+          d <= Int.MAX_VALUE.toDouble()
+        ) {
+          d.toInt()
+        } else {
+          null
+        }
+      }
+      is String -> value.trim().toIntOrNull()
       else -> null
     }
   }
