@@ -567,12 +567,16 @@ async function findFoodByBarcode(barcode: string, userId: string) {
         AND (
           f.user_id = $2
           OR f.user_id IN (
-            SELECT fa.family_user_id
+            SELECT fa.owner_user_id
             FROM family_access fa
-            WHERE fa.owner_user_id = $2
+            WHERE fa.family_user_id = $2
               AND fa.is_active = TRUE
               AND (fa.access_end_date IS NULL OR fa.access_end_date > NOW())
-              AND (fa.access_permissions->>'can_access_food_library')::boolean = TRUE
+              AND (
+                (fa.access_permissions->>'can_view_food_library')::boolean = TRUE
+                OR (fa.access_permissions->>'food_list')::boolean = TRUE
+                OR (fa.access_permissions->>'can_manage_diary')::boolean = TRUE
+              )
           )
         )
       ORDER BY (f.user_id = $2) DESC, f.is_custom DESC NULLS LAST, f.updated_at DESC NULLS LAST, f.id ASC

@@ -208,6 +208,31 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
     (s) => s.setDiarySummaryExpanded
   );
   const textSecondary = useCSSVariable('--color-text-secondary') as string;
+  const macroProtein = useCSSVariable('--color-macro-protein') as string;
+  const macroCarbs = useCSSVariable('--color-macro-carbs') as string;
+  const macroFat = useCSSVariable('--color-macro-fat') as string;
+  const macroFiber = useCSSVariable('--color-macro-fiber') as string;
+  const accentPrimary = useCSSVariable('--color-accent-primary') as string;
+  const nutrientColorMap: Record<string, string> = {
+    protein: macroProtein,
+    carbs: macroCarbs,
+    fat: macroFat,
+    dietary_fiber: macroFiber,
+    sugars: macroCarbs,
+    saturated_fat: macroFat,
+    monounsaturated_fat: macroFat,
+    polyunsaturated_fat: macroFat,
+    trans_fat: macroFat,
+    cholesterol: macroFat,
+    sodium: accentPrimary,
+    potassium: accentPrimary,
+    calcium: macroFiber,
+    iron: macroProtein,
+    vitamin_a: macroProtein,
+    vitamin_c: macroCarbs,
+    caffeine_mg: accentPrimary,
+    alcohol_g: macroFat,
+  };
 
   const rotation = useSharedValue(diarySummaryExpanded ? 0 : -90);
   useEffect(() => {
@@ -371,6 +396,7 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
               return (
                 <TouchableOpacity
                   key={key}
+                  className="w-[23%]"
                   activeOpacity={0.7}
                   onPress={() =>
                     navigation?.navigate('NutrientTrends', {
@@ -386,6 +412,8 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                     label={label}
                     consumed={consumed}
                     goal={macroGoal}
+                    accentColor={nutrientColorMap[key]}
+                    fullWidth
                   />
                 </TouchableOpacity>
               );
@@ -403,6 +431,7 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
               return (
                 <TouchableOpacity
                   key={name}
+                  className="w-[23%]"
                   activeOpacity={0.7}
                   onPress={() =>
                     navigation?.navigate('NutrientTrends', {
@@ -419,6 +448,8 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                     consumed={consumed}
                     goal={nutrientGoal}
                     unit={unit}
+                    accentColor={nutrientColorMap[name] ?? accentPrimary}
+                    fullWidth
                   />
                 </TouchableOpacity>
               );
@@ -445,6 +476,7 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                 return (
                   <TouchableOpacity
                     key={key}
+                    className="w-[23%]"
                     activeOpacity={0.7}
                     onPress={() =>
                       navigation?.navigate('NutrientTrends', {
@@ -459,6 +491,8 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                       label={label}
                       consumed={consumed}
                       unit={unit}
+                      accentColor={nutrientColorMap[key]}
+                      fullWidth
                     />
                   </TouchableOpacity>
                 );

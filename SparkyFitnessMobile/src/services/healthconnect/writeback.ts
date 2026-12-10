@@ -314,6 +314,7 @@ const mapSparkyMindfulnessTypeToHc = (sessionType?: string | null): number => {
     case 'meditation':
       return HcMindfulnessSessionType.MEDITATION;
     case 'breathing':
+    case 'breathwork':
       return HcMindfulnessSessionType.BREATHING;
     case 'music':
       return HcMindfulnessSessionType.MUSIC;
@@ -342,9 +343,26 @@ const writeMindfulnessForDate = async (
 
   const records: HealthConnectRecord[] = [];
   for (const session of sessions) {
-    if (!session.start_time || !session.end_time) continue;
-    const startMs = new Date(session.start_time).getTime();
-    const endMs = new Date(session.end_time).getTime();
+    const durationMs = Math.max(1, session.duration_seconds ?? 0) * 1000;
+    let startMs = session.start_time
+      ? new Date(session.start_time).getTime()
+      : Number.NaN;
+    let endMs = session.end_time
+      ? new Date(session.end_time).getTime()
+      : Number.NaN;
+    if (!Number.isFinite(startMs) && !Number.isFinite(endMs)) {
+      if (durationMs <= 0) continue;
+      const anchor = session.created_at
+        ? new Date(session.created_at).getTime()
+        : new Date(`${date}T12:00:00.000Z`).getTime();
+      if (!Number.isFinite(anchor)) continue;
+      endMs = anchor;
+      startMs = anchor - durationMs;
+    } else if (Number.isFinite(startMs) && !Number.isFinite(endMs)) {
+      endMs = startMs + durationMs;
+    } else if (!Number.isFinite(startMs) && Number.isFinite(endMs)) {
+      startMs = endMs - durationMs;
+    }
     if (
       !Number.isFinite(startMs) ||
       !Number.isFinite(endMs) ||
@@ -396,6 +414,10 @@ const writeMindfulnessForDate = async (
       .filter((id): id is string => typeof id === 'string')
   );
   await saveWrittenSignature('MindfulnessSession', date, sig);
+  addLog(
+    `[Writeback] Mindfulness ${date}: wrote ${records.length} record(s)`,
+    'INFO'
+  );
 };
 
 let writebackPhaseQueue: Promise<boolean> = Promise.resolve(true);

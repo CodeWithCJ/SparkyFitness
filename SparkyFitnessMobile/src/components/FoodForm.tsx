@@ -1496,12 +1496,43 @@ const FoodForm: React.FC<FoodFormProps> = ({
           ) : null}
 
           <View className="gap-1.5 mt-1.5">
-            <Text className="text-text-primary text-sm font-bold">
-              {t('foodForm.caloriesRequiredWithUnit', {
-                defaultValue: 'Calories ({{unit}}) *',
-                unit: energyUnitLabel(energyUnit, t),
-              })}
-            </Text>
+            <View className="flex-row items-center justify-between gap-2">
+              <Text className="text-text-primary text-sm font-bold">
+                {t('foodForm.caloriesRequiredWithUnit', {
+                  defaultValue: 'Calories ({{unit}}) *',
+                  unit: energyUnitLabel(energyUnit, t),
+                })}
+              </Text>
+              {(() => {
+                const p = parseFloat(form.protein || '');
+                const c = parseFloat(form.carbs || '');
+                const f = parseFloat(form.fat || '');
+                const a = parseFloat(form.alcoholG || '');
+                const macroKcal =
+                  (Number.isFinite(p) ? Math.max(0, p) : 0) * 4 +
+                  (Number.isFinite(c) ? Math.max(0, c) : 0) * 4 +
+                  (Number.isFinite(f) ? Math.max(0, f) : 0) * 9 +
+                  (Number.isFinite(a) ? Math.max(0, a) : 0) * 7;
+                if (macroKcal <= 0) return null;
+                return (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    onPress={() => {
+                      const val = Math.round(
+                        energyUnit === 'kJ' ? macroKcal * 4.184 : macroKcal
+                      );
+                      caloriesInput.onChangeText(String(val));
+                    }}
+                  >
+                    <Text className="text-xs font-medium text-accent-primary">
+                      {t('foodForm.calculateFromMacros', {
+                        defaultValue: 'Calculate from macros',
+                      })}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })()}
+            </View>
             <FormInput
               ref={(node) => {
                 fieldRefs.current.calories = node;

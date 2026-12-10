@@ -3766,6 +3766,7 @@
     "servingUnit": "Serving Unit",
     "autoScaleNutrition": "Auto Scale Nutrition",
     "caloriesRequiredWithUnit": "Calories ({{unit}}) *",
+    "calculateFromMacros": "Calculate from macros",
     "saltG": "Salt (g)",
     "sodiumEntryUnit": "Enter sodium as",
     "sodiumShort": "sodium",

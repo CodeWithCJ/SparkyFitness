@@ -305,4 +305,5 @@ export const WRITEBACK_CATEGORY_ORDER: string[] = [
   'Exercise',
   'Body Measurements',
   'Hygiene',
+  'Mindfulness',
 ];
