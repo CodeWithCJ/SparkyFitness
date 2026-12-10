@@ -71,6 +71,7 @@ import {
 import { invalidateIntakeKinetics } from './invalidateIntakeKinetics';
 import { refreshHealthSyncCache } from './refreshHealthSyncCache';
 import { getTodayDate, addDays, getDeviceTimezone } from '../utils/dateUtils';
+import { useDeviceTimezone } from './useDeviceClock';
 import {
   medicationsForWatch,
   watchMedicationWrite,
@@ -910,6 +911,9 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   // Null until both queries have answered: an empty list is a real "nothing
   // scheduled today" and must not be mistaken for "not loaded yet". Null
   // while Medications is off too, whatever is still cached.
+  // The timezone decides which slot a dose logged without one fills, so a change of it
+  // must recompute the statuses the watch shows.
+  const deviceTimezone = useDeviceTimezone();
   const watchMedications = useMemo(
     () =>
       !medicationsOff && activeMedications && medicationEntries
@@ -917,7 +921,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
             activeMedications,
             medicationEntries,
             summaryDate,
-            getDeviceTimezone(),
+            deviceTimezone,
             timeFormat
           )
         : null,
@@ -926,6 +930,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
       activeMedications,
       medicationEntries,
       summaryDate,
+      deviceTimezone,
       timeFormat,
     ]
   );
