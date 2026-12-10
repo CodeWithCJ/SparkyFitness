@@ -565,6 +565,27 @@ describe('useAddFoodEntry', () => {
       });
     });
 
+    test('refreshes cached search rows once the sharing changed', async () => {
+      mockSaveFood.mockResolvedValue(matchedFood(true));
+      mockUpdateFood.mockResolvedValue({ shared_with_public: false } as never);
+      const spy = jest.spyOn(queryClient, 'invalidateQueries');
+      await run(baseInput(false));
+      expect(spy).toHaveBeenCalledWith(
+        expect.objectContaining({ queryKey: ['foodSearch'] })
+      );
+      spy.mockRestore();
+    });
+
+    test('does not refresh search rows when the sharing did not change', async () => {
+      mockSaveFood.mockResolvedValue(matchedFood(false));
+      const spy = jest.spyOn(queryClient, 'invalidateQueries');
+      await run(baseInput(false));
+      expect(spy).not.toHaveBeenCalledWith(
+        expect.objectContaining({ queryKey: ['foodSearch'] })
+      );
+      spy.mockRestore();
+    });
+
     test('leaves a matched food alone when no choice was made', async () => {
       mockSaveFood.mockResolvedValue(matchedFood(true));
       await run(baseInput(undefined));

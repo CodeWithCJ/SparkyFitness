@@ -2907,6 +2907,29 @@ describe('FoodFormScreen', () => {
         );
       });
 
+      it('refreshes cached search rows once the sharing request succeeded', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(true));
+        jest
+          .mocked(updateFood)
+          .mockResolvedValue({ shared_with_public: false } as never);
+        const live = new QueryClient();
+        const spy = jest.spyOn(live, 'invalidateQueries');
+        mockLiveQueryClient = live;
+        try {
+          const screen = renderLibrary();
+          fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+          fireEvent.press(screen.getByText('Save'));
+          await waitFor(() =>
+            expect(spy).toHaveBeenCalledWith(
+              expect.objectContaining({ queryKey: ['foodSearch'] })
+            )
+          );
+        } finally {
+          mockLiveQueryClient = undefined;
+          live.clear();
+        }
+      });
+
       it('tells the person when the sharing request fails and keeps the form', async () => {
         mockSaveFoodAsync.mockResolvedValue(existing(true));
         jest.mocked(updateFood).mockRejectedValue(new Error('server down'));

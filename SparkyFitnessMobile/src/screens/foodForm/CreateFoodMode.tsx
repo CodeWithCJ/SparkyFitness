@@ -548,7 +548,10 @@ export function CreateFoodMode({
     // and the form stays open for a retry: this request is outside the save hook's error toast.
     const shareAfterSave = async (saved: FoodItem) => {
       try {
-        return await applyExplicitSharing(saved, explicitShare);
+        const aligned = await applyExplicitSharing(saved, explicitShare);
+        // The sharing of a matched food changed: search rows and the library show it.
+        if (aligned !== saved) invalidateFoodCaches(queryClient, aligned.id);
+        return aligned;
       } catch (error) {
         Toast.show({
           type: 'error',

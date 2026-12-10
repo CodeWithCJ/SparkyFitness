@@ -373,7 +373,11 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
           }
           throw error;
         }
+        const beforeSharing = saved;
         saved = await applyExplicitSharing(saved, input.explicitSharing);
+        // The sharing of a matched food changed: search rows and the library show it.
+        if (saved !== beforeSharing)
+          invalidateFoodCaches(queryClient, saved.id);
         options?.onFoodSaved?.(saved);
       }
 
