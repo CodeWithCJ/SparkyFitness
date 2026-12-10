@@ -2220,10 +2220,13 @@ describe('useWatchCheckInBridge direct water sync ack coordination', () => {
     jest.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
     renderBridgeWithHandle({ feature_choices: {} });
     await waitFor(() => expect(watch.updateContext).toHaveBeenCalled());
-    const appStateChangeListener = (
+    // Every 'change' listener, not the first: the shared device clock registers one
+    // too, ahead of the bridge's own.
+    const appStateChangeListeners = (
       AppState.addEventListener as jest.Mock
-    ).mock.calls.find(([type]) => type === 'change')?.[1] as
-      ((state: string) => void) | undefined;
+    ).mock.calls
+      .filter(([type]) => type === 'change')
+      .map(([, listener]) => listener as (state: string) => void);
 
     let resolveRange!: (
       rows: Awaited<ReturnType<typeof fetchMeasurementsRange>>
@@ -2277,7 +2280,7 @@ describe('useWatchCheckInBridge direct water sync ack coordination', () => {
       });
       watch.updateContext.mockClear();
       act(() => {
-        appStateChangeListener?.('active');
+        appStateChangeListeners.forEach((listener) => listener('active'));
       });
       await waitFor(() =>
         expect(lastContext().ackedClientIds).toContain('bg-direct-water')
