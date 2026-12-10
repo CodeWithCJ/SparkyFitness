@@ -734,6 +734,15 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   // today's numbers, by its own reckoning, and every staleness guard it owns
   // passed on data from the day before.
   const [summaryDate, setSummaryDate] = useState(getTodayDate);
+  // What day it is depends on the timezone, so a change of it can move the day too.
+  // Roll onto the new day in the same render: left to the next watch event, the push
+  // this change triggers would send the old day's empty workout list and no day figures.
+  const deviceTimezone = useDeviceTimezone();
+  const [seenTimezone, setSeenTimezone] = useState(deviceTimezone);
+  if (seenTimezone !== deviceTimezone) {
+    setSeenTimezone(deviceTimezone);
+    setSummaryDate(getTodayDate());
+  }
   const summaryDateRef = useRef(summaryDate);
   useEffect(() => {
     summaryDateRef.current = summaryDate;
@@ -913,7 +922,6 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   // while Medications is off too, whatever is still cached.
   // The timezone decides which slot a dose logged without one fills, so a change of it
   // must recompute the statuses the watch shows.
-  const deviceTimezone = useDeviceTimezone();
   const watchMedications = useMemo(
     () =>
       !medicationsOff && activeMedications && medicationEntries

@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import WatchConnectivity, {
   type WatchContextPayload,
 } from '../../modules/watch-connectivity';
-import type { FeatureChoicesResponse } from '@workspace/shared';
+import { todayInZone, type FeatureChoicesResponse } from '@workspace/shared';
 import { useWatchCheckInBridge } from '../../src/hooks/useWatchCheckInBridge';
 import { queryClient } from '../../src/hooks/queryClient';
 import { useDailySummary } from '../../src/hooks/useDailySummary';
@@ -253,6 +253,38 @@ describe('useWatchCheckInBridge and the Medications switch', () => {
 
   afterEach(() => {
     cleanupActiveBridges();
+  });
+
+  it('rolls onto the new day when a timezone change moves the date', async () => {
+    const localization = jest.requireMock('expo-localization') as {
+      getCalendars?: jest.Mock;
+    };
+    const previous = localization.getCalendars;
+    const zone = { current: 'Pacific/Pago_Pago' }; // UTC-11
+    localization.getCalendars = jest.fn(() => [{ timeZone: zone.current }]);
+    try {
+      mockFetchChoices.mockResolvedValue({ feature_choices: {} });
+      const { rerender } = renderBridgeWithHandle({ feature_choices: {} });
+      await waitFor(() => expect(watch.updateContext).toHaveBeenCalled());
+      const before = todayInZone('Pacific/Pago_Pago');
+      expect(mockUseDailySummary.mock.lastCall?.[0]).toMatchObject({
+        date: before,
+      });
+
+      // UTC+14 is 25 hours ahead, so its date is always a later one.
+      zone.current = 'Pacific/Kiritimati';
+      const after = todayInZone('Pacific/Kiritimati');
+      expect(after).not.toBe(before);
+      act(() => rerender(undefined));
+
+      await waitFor(() =>
+        expect(mockUseDailySummary.mock.lastCall?.[0]).toMatchObject({
+          date: after,
+        })
+      );
+    } finally {
+      localization.getCalendars = previous;
+    }
   });
 
   it('hides the Medications page and reads no doses while it is off', async () => {
