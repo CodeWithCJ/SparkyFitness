@@ -528,8 +528,13 @@ export async function updateBikeComponent(
       bikeId,
       componentId
     );
+    // A delete does not take the advisory lock, so the row may be gone.
+    if (!component) {
+      await client.query('ROLLBACK');
+      return { kind: 'not_found' };
+    }
     await client.query('COMMIT');
-    return { kind: 'updated', component: component as BikeComponentResponse };
+    return { kind: 'updated', component };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

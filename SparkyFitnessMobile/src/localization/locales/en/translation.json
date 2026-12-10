@@ -8733,6 +8733,7 @@
     "lastUsed": "last used {{date}}",
     "movingTime": "{{hours}} h {{minutes}} min",
     "entryLoadFailed": "Could not load this ride's bike.",
+    "preferencesLoadFailed": "Could not load your distance unit.",
     "componentsDueNow_one": "{{count}} part due now",
     "componentsDueNow_other": "{{count}} parts due now",
     "componentsDueSoon_one": "{{count}} part due soon",

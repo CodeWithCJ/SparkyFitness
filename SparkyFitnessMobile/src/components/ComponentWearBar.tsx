@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatLocalizedNumber } from '../localization';
 import { Text, View } from 'react-native';
 import type { ComponentWearState } from '@workspace/shared';
 
@@ -38,7 +39,7 @@ const ComponentWearBar: React.FC<ComponentWearBarProps> = ({
         <Text className="text-sm font-medium text-text-primary">
           {t('bikes.wearPercent', {
             defaultValue: '{{percent}}% worn',
-            percent: Math.round(wearPercent),
+            percent: formatLocalizedNumber(Math.round(wearPercent)),
           })}
         </Text>
         {label ? (
@@ -54,7 +55,7 @@ const ComponentWearBar: React.FC<ComponentWearBarProps> = ({
           accessibilityRole="progressbar"
           accessibilityLabel={t('bikes.wearPercent', {
             defaultValue: '{{percent}}% worn',
-            percent: Math.round(wearPercent),
+            percent: formatLocalizedNumber(Math.round(wearPercent)),
           })}
           accessibilityValue={{
             min: 0,

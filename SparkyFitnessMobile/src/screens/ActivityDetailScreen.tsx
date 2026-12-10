@@ -845,15 +845,38 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           </TouchableOpacity>
         )}
 
-        {!isEditing && isCardioModality(modality) && (
-          <View className="mt-4">
-            {isRide ? (
-              <BikePickerCard exerciseEntryId={session.id} />
-            ) : (
-              <ShoePickerCard exerciseEntryId={session.id} />
-            )}
-          </View>
-        )}
+        {!isEditing &&
+          isCardioModality(modality) &&
+          linkedBikeQuery.isError && (
+            // Without the entry read the linked bike is unknown, so show no
+            // picker rather than a shoe picker for a ride that has a bike.
+            <View className="mt-4 bg-surface rounded-xl p-4 shadow-sm">
+              <Text className="text-sm text-text-secondary mb-3">
+                {t('bikes.entryLoadFailed', {
+                  defaultValue: "Could not load this ride's bike.",
+                })}
+              </Text>
+              <Button
+                variant="ghost"
+                onPress={() => void linkedBikeQuery.refetch()}
+              >
+                {t('common.retry', { defaultValue: 'Retry' })}
+              </Button>
+            </View>
+          )}
+
+        {!isEditing &&
+          isCardioModality(modality) &&
+          !linkedBikeQuery.isLoading &&
+          !linkedBikeQuery.isError && (
+            <View className="mt-4">
+              {isRide ? (
+                <BikePickerCard exerciseEntryId={session.id} />
+              ) : (
+                <ShoePickerCard exerciseEntryId={session.id} />
+              )}
+            </View>
+          )}
 
         {!isEditing && isCardioModality(modality) && isRun && (
           <Vo2EstimateCard

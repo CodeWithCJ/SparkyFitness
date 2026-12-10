@@ -23,7 +23,12 @@ interface BikePickerCardProps {
  */
 const BikePickerCard: React.FC<BikePickerCardProps> = ({ exerciseEntryId }) => {
   const { t } = useTranslation();
-  const { bikes } = useBikes();
+  const {
+    bikes,
+    isLoading: bikesLoading,
+    isError: bikesError,
+    refetch: refetchBikes,
+  } = useBikes();
   const assignBike = useAssignBike();
   // Same key and fetcher as `useCardioSessionDetail`, so the entry is shared.
   const entryQuery = useQuery({
@@ -46,11 +51,11 @@ const BikePickerCard: React.FC<BikePickerCardProps> = ({ exerciseEntryId }) => {
       })),
   ];
 
-  if (entryQuery.isLoading) return null;
+  if (entryQuery.isLoading || bikesLoading) return null;
 
   // A failed read is not "no bike": show the error and block assignment
   // until the entry loads.
-  if (entryQuery.isError || !entryQuery.data) {
+  if (entryQuery.isError || !entryQuery.data || bikesError) {
     return (
       <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
         <Text className="text-text-primary text-base font-bold mb-2">
@@ -61,7 +66,14 @@ const BikePickerCard: React.FC<BikePickerCardProps> = ({ exerciseEntryId }) => {
             defaultValue: "Could not load this ride's bike.",
           })}
         </Text>
-        <Button variant="ghost" onPress={() => entryQuery.refetch()}>
+        <Button
+          variant="ghost"
+          onPress={() => {
+            if (entryQuery.isError || !entryQuery.data)
+              void entryQuery.refetch();
+            if (bikesError) void refetchBikes();
+          }}
+        >
           {t('common.retry', { defaultValue: 'Retry' })}
         </Button>
       </View>

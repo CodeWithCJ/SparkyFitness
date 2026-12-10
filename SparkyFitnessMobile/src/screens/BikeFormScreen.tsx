@@ -40,7 +40,10 @@ const BikeForm: React.FC<{
   distanceUnit: 'km' | 'miles';
   onDone: () => void;
   onDeleted: () => void;
-}> = ({ bike, distanceUnit, onDone, onDeleted }) => {
+}> = ({ bike, distanceUnit: loadedDistanceUnit, onDone, onDeleted }) => {
+  // The unit the draft was seeded in stays fixed for the life of the form, so
+  // a later preferences refresh cannot reinterpret what was typed.
+  const [distanceUnit] = useState(loadedDistanceUnit);
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
@@ -265,7 +268,12 @@ const BikeFormScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const usesNativeHeader = useNativeIOSHeadersActive();
-  const { preferences, isLoading: preferencesLoading } = usePreferences();
+  const {
+    preferences,
+    isLoading: preferencesLoading,
+    isError: preferencesError,
+    refetch: refetchPreferences,
+  } = usePreferences();
   const distanceUnit =
     (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
   const bikeId = route.params?.bikeId;
@@ -310,15 +318,22 @@ const BikeFormScreen: React.FC<Props> = ({ navigation, route }) => {
           icon="alert-circle"
           iconTone="danger"
           title={
-            isError
-              ? t('bikes.loadFailed', {
-                  defaultValue: 'Could not load your bikes.',
+            preferencesError
+              ? t('bikes.preferencesLoadFailed', {
+                  defaultValue: 'Could not load your distance unit.',
                 })
-              : t('bikes.notFound', { defaultValue: 'Bike not found.' })
+              : isError
+                ? t('bikes.loadFailed', {
+                    defaultValue: 'Could not load your bikes.',
+                  })
+                : t('bikes.notFound', { defaultValue: 'Bike not found.' })
           }
           action={{
             label: t('common.retry', { defaultValue: 'Retry' }),
-            onPress: () => void refetch(),
+            onPress: () => {
+              if (preferencesError) void refetchPreferences();
+              void refetch();
+            },
           }}
         />
       )}

@@ -50,7 +50,10 @@ const ComponentForm: React.FC<{
   component: BikeComponentResponse | null;
   distanceUnit: 'km' | 'miles';
   onDone: () => void;
-}> = ({ bikeId, component, distanceUnit, onDone }) => {
+}> = ({ bikeId, component, distanceUnit: loadedDistanceUnit, onDone }) => {
+  // The unit the draft was seeded in stays fixed for the life of the form, so
+  // a later preferences refresh cannot reinterpret what was typed.
+  const [distanceUnit] = useState(loadedDistanceUnit);
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
@@ -332,7 +335,12 @@ const BikeComponentFormScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const usesNativeHeader = useNativeIOSHeadersActive();
-  const { preferences, isLoading: preferencesLoading } = usePreferences();
+  const {
+    preferences,
+    isLoading: preferencesLoading,
+    isError: preferencesError,
+    refetch: refetchPreferences,
+  } = usePreferences();
   const distanceUnit =
     (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
   const { bikeId, componentId } = route.params;
@@ -376,17 +384,24 @@ const BikeComponentFormScreen: React.FC<Props> = ({ navigation, route }) => {
           icon="alert-circle"
           iconTone="danger"
           title={
-            isError
-              ? t('bikes.loadFailed', {
-                  defaultValue: 'Could not load your bikes.',
+            preferencesError
+              ? t('bikes.preferencesLoadFailed', {
+                  defaultValue: 'Could not load your distance unit.',
                 })
-              : t('bikes.componentNotFound', {
-                  defaultValue: 'Component not found.',
-                })
+              : isError
+                ? t('bikes.loadFailed', {
+                    defaultValue: 'Could not load your bikes.',
+                  })
+                : t('bikes.componentNotFound', {
+                    defaultValue: 'Component not found.',
+                  })
           }
           action={{
             label: t('common.retry', { defaultValue: 'Retry' }),
-            onPress: () => void refetch(),
+            onPress: () => {
+              if (preferencesError) void refetchPreferences();
+              void refetch();
+            },
           }}
         />
       )}

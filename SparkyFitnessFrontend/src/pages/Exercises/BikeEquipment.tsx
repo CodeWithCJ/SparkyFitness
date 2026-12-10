@@ -144,7 +144,7 @@ const BikeEquipment: React.FC = () => {
   const { hasWritePermission } = useActiveUser();
   // Reads follow the diary or reports permission; every change needs diary write.
   const canWrite = hasWritePermission('diary');
-  const { data: bikes, isLoading } = useBikes();
+  const { data: bikes, isLoading, isError, refetch } = useBikes();
   const createBike = useCreateBikeMutation();
   const updateBike = useUpdateBikeMutation();
   const deleteBike = useDeleteBikeMutation();
@@ -209,6 +209,15 @@ const BikeEquipment: React.FC = () => {
       {isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Skeleton className="h-40" />
+        </div>
+      ) : isError ? (
+        <div className="flex flex-col items-center gap-3 py-6 text-center">
+          <p className="text-sm text-muted-foreground">
+            {t('bikes.failedToLoad', 'Failed to load bikes.')}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => void refetch()}>
+            {t('common.retry', 'Retry')}
+          </Button>
         </div>
       ) : (bikes ?? []).length === 0 ? (
         <p className="py-6 text-center text-sm text-muted-foreground">
