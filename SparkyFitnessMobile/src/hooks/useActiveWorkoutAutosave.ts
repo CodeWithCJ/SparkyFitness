@@ -1616,7 +1616,9 @@ async function saveNow(
           pendingCommit.pinnedServer
         )
       ) {
-        pendingConfirmedUnguardedCommit = null;
+        // Keep `pendingConfirmedUnguardedCommit` bound to its originating
+        // server/account across retries so a follow-up Clear while the other
+        // server stays active cannot send this workout body to it.
         lastFailureWasServerAway = false;
         return 'failed';
       }
@@ -1631,12 +1633,7 @@ async function saveNow(
         pendingConfirmedUnguardedCommit = null;
         return 'clean';
       }
-      if (pendingCommitConfigStatus === 'unavailable') {
-        lastFailureWasServerAway = false;
-        return 'failed';
-      }
-      if (pendingCommitConfigStatus === 'mismatch') {
-        pendingConfirmedUnguardedCommit = null;
+      if (pendingCommitConfigStatus !== 'ok') {
         lastFailureWasServerAway = false;
         return 'failed';
       }
@@ -1673,12 +1670,7 @@ async function saveNow(
           pendingConfirmedUnguardedCommit = null;
           return 'clean';
         }
-        if (postDurableConfigStatus === 'unavailable') {
-          lastFailureWasServerAway = false;
-          return 'failed';
-        }
-        if (postDurableConfigStatus === 'mismatch') {
-          pendingConfirmedUnguardedCommit = null;
+        if (postDurableConfigStatus !== 'ok') {
           lastFailureWasServerAway = false;
           return 'failed';
         }

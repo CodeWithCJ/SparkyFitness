@@ -5676,7 +5676,9 @@ describe('useActiveWorkoutAutosave', () => {
 
       try {
         // Case 1: Active server switches A -> B during recovery persistence wait.
-        // Autosave must refuse to adopt A's pending response.
+        // Autosave must refuse to adopt A's pending response, keep the workout
+        // bound to A across a second Clear attempt while B stays active (0 PUTs
+        // to B), and reconcile cleanly without another PUT once A is active again.
         await setupPendingNeedsDurable('recheck-switch-during-persist');
         failConfigLookup = false;
         failWorkoutWrites = false;
@@ -5689,6 +5691,25 @@ describe('useActiveWorkoutAutosave', () => {
         expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
         expect(getStore().hasUnsavedChanges).toBe(true);
         expect(getStore().session?.revision).toBeUndefined();
+
+        // Second Clear attempt while server B remains active must STILL reject
+        // without sending A's workout body to B.
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          false
+        );
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(getStore().hasUnsavedChanges).toBe(true);
+        expect(getStore().session?.revision).toBeUndefined();
+
+        // Switching back to original owner A reconciles A's confirmed response
+        // cleanly without repeating the PUT.
+        currentConfig = configA;
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          true
+        );
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(getStore().hasUnsavedChanges).toBe(false);
+        expect(getStore().session?.revision).toBe(2);
 
         // Case 2: Config lookup becomes transiently unavailable during recovery
         // persistence wait. Pending commit is retained and reconciles on next
