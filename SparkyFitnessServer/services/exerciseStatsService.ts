@@ -1320,7 +1320,7 @@ async function getBestEfforts(
     let runsAnalyzed = 0;
     let truncated = false;
 
-    for (let offset = 0; ; offset += BEST_EFFORT_BATCH) {
+    batches: for (let offset = 0; ; offset += BEST_EFFORT_BATCH) {
       const entries = await client.query(
         `SELECT ee.id, ee.exercise_name, ee.category, ee.notes, ee.entry_date,
                 d.provider_name, d.detail_data,
@@ -1363,10 +1363,6 @@ async function getBestEfforts(
       );
 
       if (runs.length > 0) {
-        if (runsAnalyzed >= BEST_EFFORT_MAX_RUNS) {
-          truncated = true;
-          break;
-        }
         const ids = runs.map((row) => row.id);
         const gps = await client.query(
           `SELECT exercise_entry_id, points
@@ -1382,6 +1378,11 @@ async function getBestEfforts(
           );
         }
         for (const run of runs) {
+          // The limit holds inside a batch: a run past it is left out, flagged.
+          if (runsAnalyzed >= BEST_EFFORT_MAX_RUNS) {
+            truncated = true;
+            break batches;
+          }
           const track = gpsById.get(String(run.id));
           // Only a GPS track: an indoor run's distance series is a pedometer
           // estimate stamped on arrival, which reads faster than the run was.

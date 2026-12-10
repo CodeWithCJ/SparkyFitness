@@ -326,3 +326,24 @@ describe('effortSamplesFromGpsTrack distance source', () => {
     expect(filtered[3]?.meters).toBeCloseTo(300, -1);
   });
 });
+
+describe('fastestEffort across a long stop with fixes still arriving', () => {
+  // 600 m at 4 m/s, a 60 s stop sampled every 15 s, then 600 m at 4 m/s.
+  const samples: EffortSample[] = [];
+  for (let i = 0; i <= 150; i++) samples.push({ seconds: i, meters: i * 4 });
+  for (let s = 165; s <= 210; s += 15) {
+    samples.push({ seconds: s, meters: 600 });
+  }
+  for (let i = 1; i <= 150; i++) {
+    samples.push({ seconds: 210 + i, meters: 600 + i * 4 });
+  }
+
+  it('does not join the two halves across the stop', () => {
+    expect(fastestEffort(samples, 1000)).toBeNull();
+  });
+
+  it('keeps the recorded clock when unguarded', () => {
+    const effort = fastestEffort(samples, 1000, UNGUARDED_EFFORT_OPTIONS);
+    expect(effort?.seconds).toBeGreaterThan(250);
+  });
+});

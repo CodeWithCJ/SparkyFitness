@@ -41,7 +41,11 @@ export const BestEffortsCard = ({
       'Half marathon'
     ),
   };
-  const hiddenShort: BestEffortId = distanceUnit === 'miles' ? '1k' : '1mi';
+  // The other unit's short distance is hidden, unless it is all the person has
+  // (a 1.2 km run gives a 1 km effort but no continuous mile).
+  const hasMile = efforts.some((effort) => effort.id === '1mi');
+  const hiddenShort: BestEffortId | null =
+    distanceUnit === 'miles' ? (hasMile ? '1k' : null) : '1mi';
   const rows = BEST_EFFORT_IDS.filter((id) => id !== hiddenShort)
     .map((id) => efforts.find((effort) => effort.id === id))
     .filter((effort): effort is BestEffortBoardItem => effort !== undefined);

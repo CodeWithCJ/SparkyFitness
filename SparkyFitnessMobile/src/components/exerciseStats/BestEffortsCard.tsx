@@ -3,12 +3,15 @@ import { View, Text } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
-  formatRaceTime,
   type BestEffortBoardItem,
   type BestEffortId,
 } from '@workspace/shared';
-import { getAppLocale } from '../../localization';
-import { bestEffortIdsForUnit } from '../../utils/bestEfforts';
+import { formatLocalizedNumber, getAppLocale } from '../../localization';
+import {
+  bestEffortIdsForUnit,
+  formatEffortTime,
+  localizeDigits,
+} from '../../utils/bestEfforts';
 import {
   METERS_PER_KM,
   METERS_PER_MILE,
@@ -50,7 +53,10 @@ export function effortPaceText(
     distanceUnit === 'miles'
       ? t('exerciseStatistics.cardio.perMile', { defaultValue: '/mi' })
       : t('exerciseStatistics.cardio.perKm', { defaultValue: '/km' });
-  return `${formatPace(paceSecondsPerUnit(distanceMeters, seconds, unitMeters))} ${unit}`;
+  const pace = formatPace(
+    paceSecondsPerUnit(distanceMeters, seconds, unitMeters)
+  );
+  return `${localizeDigits(pace)} ${unit}`;
 }
 
 function dayText(day: string): string {
@@ -102,10 +108,15 @@ const BestEffortsCard: React.FC<BestEffortsCardProps> = ({
       </Text>
       {rows.length === 0 ? (
         <Text className="text-text-muted text-sm">
-          {t('exerciseStatistics.cardio.bestEfforts.empty', {
-            defaultValue:
-              'Record or sync a run with a GPS route of at least 1 km to see your best efforts.',
-          })}
+          {distanceUnit === 'miles'
+            ? t('exerciseStatistics.cardio.bestEfforts.emptyMiles', {
+                defaultValue:
+                  'Record or sync a run with a GPS route of at least 1 mile to see your best efforts.',
+              })
+            : t('exerciseStatistics.cardio.bestEfforts.empty', {
+                defaultValue:
+                  'Record or sync a run with a GPS route of at least 1 km to see your best efforts.',
+              })}
         </Text>
       ) : (
         rows.map((effort) => (
@@ -124,7 +135,7 @@ const BestEffortsCard: React.FC<BestEffortsCardProps> = ({
             </View>
             <View className="items-end">
               <Text className="text-text-primary text-base font-semibold">
-                {formatRaceTime(effort.seconds)}
+                {formatEffortTime(effort.seconds)}
               </Text>
               <Text className="text-text-secondary text-xs">
                 {effortPaceText(
@@ -142,21 +153,23 @@ const BestEffortsCard: React.FC<BestEffortsCardProps> = ({
         {truncated
           ? t('exerciseStatistics.cardio.bestEfforts.truncated', {
               defaultValue:
-                'Searched your {{count}} most recent runs with a route.',
+                'Searched your {{formattedCount}} most recent runs with a route.',
               defaultValue_one:
-                'Searched your {{count}} most recent run with a route.',
+                'Searched your {{formattedCount}} most recent run with a route.',
               defaultValue_other:
-                'Searched your {{count}} most recent runs with a route.',
+                'Searched your {{formattedCount}} most recent runs with a route.',
               count: runsAnalyzed,
+              formattedCount: formatLocalizedNumber(runsAnalyzed),
             })
           : t('exerciseStatistics.cardio.bestEfforts.hint', {
               defaultValue:
-                'Searched {{count}} runs with a route. A stretch never spans a pause or a gap in the recording.',
+                'Searched {{formattedCount}} runs with a route. A stretch never spans a pause or a gap in the recording.',
               defaultValue_one:
-                'Searched {{count}} run with a route. A stretch never spans a pause or a gap in the recording.',
+                'Searched {{formattedCount}} run with a route. A stretch never spans a pause or a gap in the recording.',
               defaultValue_other:
-                'Searched {{count}} runs with a route. A stretch never spans a pause or a gap in the recording.',
+                'Searched {{formattedCount}} runs with a route. A stretch never spans a pause or a gap in the recording.',
               count: runsAnalyzed,
+              formattedCount: formatLocalizedNumber(runsAnalyzed),
             })}
       </Text>
     </View>

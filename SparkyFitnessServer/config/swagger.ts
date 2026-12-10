@@ -1632,11 +1632,22 @@ const options = {
         },
         BestEffortsResponse: {
           type: 'object',
+          required: ['efforts', 'runsAnalyzed', 'truncated'],
           properties: {
             efforts: {
               type: 'array',
               items: {
                 type: 'object',
+                required: [
+                  'id',
+                  'distanceMeters',
+                  'seconds',
+                  'activityId',
+                  'activityName',
+                  'achievedAt',
+                  'startMeters',
+                  'endMeters',
+                ],
                 properties: {
                   id: {
                     type: 'string',

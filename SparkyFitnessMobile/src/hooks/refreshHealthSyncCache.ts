@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import {
   exerciseHistoryResetQueryKey,
+  exerciseStatsQueryKeyRoot,
   sleepDayQueryKeyRoot,
   sleepRangeQueryKeyRoot,
   vo2MaxRangeQueryKeyRoot,
@@ -30,6 +31,7 @@ export function refreshHealthSyncCache(queryClient: QueryClient) {
   // previous-period query is not refetched on focus, so refresh both families.
   void queryClient.invalidateQueries({ queryKey: heartRateRangeQueryKeyRoot });
   void queryClient.invalidateQueries({ queryKey: heartRateReportQueryKeyRoot });
+  void queryClient.invalidateQueries({ queryKey: exerciseStatsQueryKeyRoot });
   void queryClient.invalidateQueries({
     queryKey: exerciseHistoryQueryFamily,
     refetchType: 'none',

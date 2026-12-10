@@ -1,4 +1,5 @@
 import {
+  formatRaceTime,
   bestEffortsFromSamples,
   classifyActivitySport,
   effortSamplesFromGpsTrack,
@@ -8,6 +9,20 @@ import {
   type BestEffortId,
   type GpsTrackPoint,
 } from '@workspace/shared';
+
+import { formatLocalizedNumber } from '../localization';
+
+/** Writes the ASCII digits of a clock string in the app locale's digits. */
+export function localizeDigits(text: string): string {
+  return text.replace(/[0-9]/g, (digit) =>
+    formatLocalizedNumber(Number(digit), { useGrouping: false })
+  );
+}
+
+/** A time over an effort, m:ss or h:mm:ss, in the app locale's digits. */
+export function formatEffortTime(seconds: number): string {
+  return localizeDigits(formatRaceTime(seconds));
+}
 
 /**
  * The distances shown for a person's unit: the short one follows it (1 km or

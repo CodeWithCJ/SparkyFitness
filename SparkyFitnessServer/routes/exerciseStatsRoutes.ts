@@ -1,4 +1,5 @@
 import express from 'express';
+import { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import exerciseStatsService from '../services/exerciseStatsService.js';
@@ -24,6 +25,10 @@ function parseUnitSystem(raw: unknown): UnitSystem | null {
     ? (raw as UnitSystem)
     : null;
 }
+
+const bestEffortsQuerySchema = z.object({
+  userId: z.string().uuid().optional(),
+});
 
 const INVALID_UNIT_SYSTEM_ERROR =
   "Invalid unitSystem. Expected 'metric' or 'imperial'.";
@@ -249,9 +254,9 @@ router.get('/prs', authenticate, async (req, res, next) => {
  *     summary: Fastest 1 km, 1 mile, 5 km, 10 km and half marathon found inside any run
  *     tags: [Exercise Stats]
  *     description: >
- *       Searches the stored GPS tracks (or the distance series of a run with no
- *       route) for the fastest contiguous stretch of each distance, so a quick
- *       kilometre inside a long run counts. A stretch never spans a pause or a
+ *       Searches the stored GPS tracks of runs for the fastest contiguous
+ *       stretch of each distance, so a quick kilometre inside a long run counts.
+ *       A run with no GPS track is not searched. A stretch never spans a pause or a
  *       gap in the recording. Distances are returned in metres; the client
  *       formats them in the person's unit. At most the 1000 most recent
  *       qualifying runs are searched; `truncated` says when there were more.
@@ -270,21 +275,26 @@ router.get('/prs', authenticate, async (req, res, next) => {
  *             schema:
  *               $ref: '#/components/schemas/BestEffortsResponse'
  *       400:
- *         description: Target User ID is required.
+ *         description: Target User ID is required, or userId is not a valid UUID.
  *       403:
  *         description: Forbidden — no reports permission for the requested user.
  */
 router.get('/best-efforts', authenticate, async (req, res, next) => {
   try {
-    const targetUserId = (req.query.userId as string) || req.userId;
+    const query = bestEffortsQuerySchema.safeParse(req.query);
+    if (!query.success) {
+      return res.status(400).json({ error: 'userId must be a valid UUID.' });
+    }
+    const requestedUserId = query.data.userId;
+    const targetUserId = requestedUserId || req.userId;
 
     if (!targetUserId) {
       return res.status(400).json({ error: 'Target User ID is required.' });
     }
 
-    if (req.query.userId && req.query.userId !== req.userId) {
+    if (requestedUserId && requestedUserId !== req.userId) {
       const hasPermission = await canAccessUserData(
-        req.query.userId as string,
+        requestedUserId,
         'reports',
         req.authenticatedUserId || req.userId
       );

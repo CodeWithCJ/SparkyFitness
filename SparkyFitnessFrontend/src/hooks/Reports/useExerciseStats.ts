@@ -92,9 +92,10 @@ export { queryExerciseActivities };
  * reports family, so the exercise invalidation reloads it after a workout is
  * saved, edited or deleted.
  */
-export const useBestEfforts = (userId?: string) => {
+export const useBestEfforts = (userId?: string, enabled = true) => {
   return useQuery({
     queryKey: reportKeys.bestEfforts(userId),
     queryFn: () => loadBestEfforts(userId),
+    enabled,
   });
 };

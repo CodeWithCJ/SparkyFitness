@@ -195,7 +195,10 @@ const ExerciseReportsDashboard = ({
       prMatrix ? predictRaceTimes(runningEfforts(prMatrix.cardioPRs)) : [],
     [prMatrix]
   );
-  const { data: bestEfforts } = useBestEfforts(activeUserId ?? undefined);
+  const { data: bestEfforts } = useBestEfforts(
+    activeUserId ?? undefined,
+    viewMode === 'cardio'
+  );
   const { data: matchedCourses } = useMatchedCourses(
     activeUserId ?? undefined,
     unitSystem

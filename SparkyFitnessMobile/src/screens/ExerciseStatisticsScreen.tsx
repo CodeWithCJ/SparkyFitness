@@ -249,6 +249,20 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
             runsAnalyzed={bestEfforts.runsAnalyzed}
             truncated={bestEfforts.truncated}
           />
+        ) : bestEfforts.isLoading ? (
+          <StatusView inline loading />
+        ) : bestEfforts.isError ? (
+          <StatusView
+            inline
+            icon="alert-circle"
+            iconTone="danger"
+            title={t('exerciseStatistics.cardio.bestEfforts.loadFailed', {
+              defaultValue: 'Failed to load best efforts',
+            })}
+            subtitle={t('common.connectionRetry', {
+              defaultValue: 'Please check your connection and try again.',
+            })}
+          />
         ) : null}
         {paceZones.result ? (
           <PaceZonesCard

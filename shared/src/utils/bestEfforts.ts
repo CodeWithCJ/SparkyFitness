@@ -103,6 +103,9 @@ function continuousSegments(
 ): EffortSample[][] {
   const segments: EffortSample[][] = [];
   let current: EffortSample[] = [];
+  // Where the runner last gained distance: a stop is a run of samples after it
+  // that add none, and a long one is a pause even when the fixes kept coming.
+  let lastMoved: EffortSample | null = null;
   samples.forEach((sample, index) => {
     const previous = samples[index - 1];
     if (previous) {
@@ -111,8 +114,24 @@ function continuousSegments(
       if (dt > options.maxGapSeconds || dm / dt > options.maxSpeedMps) {
         if (current.length > 1) segments.push(current);
         current = [];
+        lastMoved = null;
+      } else if (dm > EPSILON) {
+        if (
+          lastMoved &&
+          previous !== lastMoved &&
+          previous.seconds - lastMoved.seconds > options.maxGapSeconds
+        ) {
+          // Stationary for longer than a gap: end the stretch where the stop
+          // began and start the next one where movement resumed.
+          const stopStart = current.indexOf(lastMoved);
+          const before = current.slice(0, stopStart + 1);
+          if (before.length > 1) segments.push(before);
+          current = [previous];
+        }
+        lastMoved = sample;
       }
     }
+    if (!lastMoved) lastMoved = sample;
     current.push(sample);
   });
   if (current.length > 1) segments.push(current);

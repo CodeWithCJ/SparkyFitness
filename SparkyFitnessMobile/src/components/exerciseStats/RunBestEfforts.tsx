@@ -2,11 +2,13 @@ import React from 'react';
 import { View, Text } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
-  formatRaceTime,
   type BestEffort,
   type BestEffortBoardItem,
 } from '@workspace/shared';
-import { bestEffortIdsForUnit } from '../../utils/bestEfforts';
+import {
+  bestEffortIdsForUnit,
+  formatEffortTime,
+} from '../../utils/bestEfforts';
 import { BEST_EFFORT_LABELS, effortPaceText } from './BestEffortsCard';
 
 interface RunBestEffortsProps {
@@ -71,7 +73,7 @@ const RunBestEfforts: React.FC<RunBestEffortsProps> = ({
             </View>
             <View className="items-end">
               <Text className="text-text-primary text-base font-semibold">
-                {formatRaceTime(effort.seconds)}
+                {formatEffortTime(effort.seconds)}
               </Text>
               <Text className="text-text-secondary text-xs">
                 {effortPaceText(
