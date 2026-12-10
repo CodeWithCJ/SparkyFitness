@@ -19769,9 +19769,446 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
         releaseReconcileGet();
         await Promise.resolve();
       }
+
+      // Part 4: unfinished rev-9 409 reconciliation GET must NOT present a conflict alert when
+      // the active server switched during the GET, and MUST present one when the server did not switch.
+      await useActiveConfig(OWNER);
+      mockUpdateWorkout.mockClear();
+      mockGetWorkout.mockClear();
+      alertSpy.mockClear();
+      const session4Id = 'watch-finish-stamp-409-unfinished-switch';
+      const baseSession4 = makeSession({
+        id: session4Id,
+        entry_date: '2026-12-09',
+        revision: 8,
+        finished_at: null,
+      });
+      const unfinished4Rev9: PresetSessionResponse = {
+        ...baseSession4,
+        revision: 9,
+        finished_at: null,
+      };
+      act(() => {
+        getStore().startWorkout(baseSession4);
+        useActiveWorkoutStore.setState({
+          hasUnsavedChanges: false,
+          offlineBaseRevision: null,
+        });
+      });
+
+      let resolveUnfinishedGet:
+        ((value: PresetSessionResponse) => void) | null = null;
+      let unfinishedGetStarted = false;
+      let unfinishedGetReleased = false;
+      const releaseUnfinishedGet = () => {
+        if (unfinishedGetReleased) return;
+        unfinishedGetReleased = true;
+        const resolve = resolveUnfinishedGet;
+        resolveUnfinishedGet = null;
+        if (resolve) {
+          resolve(unfinished4Rev9);
+        } else if (!unfinishedGetStarted) {
+          mockGetWorkout.mockReset();
+        }
+      };
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Conflict', 409));
+      mockGetWorkout.mockImplementationOnce(() => {
+        unfinishedGetStarted = true;
+        return new Promise<PresetSessionResponse>((resolve) => {
+          resolveUnfinishedGet = resolve;
+        });
+      });
+      try {
+        await act(async () => {
+          fire('onWorkoutStop', {
+            clientId: 'stop-stamp-409-unfinished-switched',
+            sessionId: session4Id,
+            finishedAt: '2026-12-09T09:18:00.000Z',
+            expectedRevision: 8,
+            conflictRetryConfirmed: true,
+            ownerId: OWNER,
+            allowDetachedSync: true,
+          });
+        });
+        await waitFor(() => {
+          expect(unfinishedGetStarted).toBe(true);
+        });
+        await useActiveConfig(OTHER_CONFIG.id);
+        await act(async () => {
+          releaseUnfinishedGet();
+          await activeWorkoutAutosave.runSerializedActiveWorkoutSave(
+            async () => undefined
+          );
+        });
+        expect(alertSpy).not.toHaveBeenCalled();
+        expect(getStore().sessionId).toBe(session4Id);
+      } finally {
+        releaseUnfinishedGet();
+        await Promise.resolve();
+      }
+
+      // Without a server switch, the same unfinished rev-9 409 reconciliation GET presents the conflict alert.
+      await useActiveConfig(OWNER);
+      mockUpdateWorkout.mockClear();
+      mockGetWorkout.mockClear();
+      alertSpy.mockClear();
+      const session5Id = 'watch-finish-stamp-409-unfinished-same-server';
+      const baseSession5 = makeSession({
+        id: session5Id,
+        entry_date: '2026-12-09',
+        revision: 8,
+        finished_at: null,
+      });
+      const unfinished5Rev9: PresetSessionResponse = {
+        ...baseSession5,
+        revision: 9,
+        finished_at: null,
+      };
+      act(() => {
+        getStore().startWorkout(baseSession5);
+        useActiveWorkoutStore.setState({
+          hasUnsavedChanges: false,
+          offlineBaseRevision: null,
+        });
+      });
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('Conflict', 409));
+      mockGetWorkout.mockResolvedValueOnce(unfinished5Rev9);
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-stamp-409-unfinished-same',
+          sessionId: session5Id,
+          finishedAt: '2026-12-09T09:20:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        await activeWorkoutAutosave.runSerializedActiveWorkoutSave(
+          async () => undefined
+        );
+      });
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(getStore().sessionId).toBe(session5Id);
     } finally {
       alertSpy.mockRestore();
       await useActiveConfig(OWNER);
+      view.unmount();
+    }
+  });
+
+  it('preserves the revision guard and completes local handoff without re-stamping when post-stamp config verification is transiently unavailable', async () => {
+    jest.useFakeTimers();
+    const sessionId = 'watch-stamp-post-config-unavailable';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    const stampedRev9: PresetSessionResponse = {
+      ...baseSession,
+      revision: 9,
+      finished_at: '2026-12-09T09:25:00.000Z',
+    };
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    let failServerConfigRead = false;
+    getItemMock.mockImplementation(async (key: string) => {
+      if (
+        failServerConfigRead &&
+        (key === 'serverConfigs' || key === 'activeServerConfigId')
+      ) {
+        throw new Error('transient secure storage read error');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      // Stamp PUT succeeds (rev 8 -> 9), then post-stamp config verification fails transiently.
+      mockCheckServerConnection.mockResolvedValue(true);
+      mockUpdateWorkout.mockImplementationOnce(async () => {
+        clearServerConfigCache();
+        failServerConfigRead = true;
+        return stampedRev9;
+      });
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-post-config-unavailable',
+          sessionId,
+          finishedAt: '2026-12-09T09:25:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      // Workout remains live (not cleared while config is unverified) with revision guard pinned to rev 9.
+      expect(getStore().sessionId).toBe(sessionId);
+      expect(getStore().offlineBaseRevision).toBe(9);
+      expect(getStore().session?.revision).toBe(9);
+      expect(getStore().session?.finished_at).toBe('2026-12-09T09:25:00.000Z');
+
+      // Once config storage recovers, retry completes local handoff WITHOUT sending a second stamp PUT.
+      failServerConfigRead = false;
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      });
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(getStore().sessionId).toBeNull();
+    } finally {
+      failServerConfigRead = false;
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps confirmed post-stamp handoff across same-account enabled suspension without re-stamping or conflict alert', async () => {
+    const sessionId = 'watch-stamp-post-config-enabled-toggle';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    const stampedRev9: PresetSessionResponse = {
+      ...baseSession,
+      revision: 9,
+      finished_at: '2026-12-09T09:27:00.000Z',
+    };
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    let failServerConfigRead = false;
+    getItemMock.mockImplementation(async (key: string) => {
+      if (
+        failServerConfigRead &&
+        (key === 'serverConfigs' || key === 'activeServerConfigId')
+      ) {
+        throw new Error('transient secure storage read error');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    const view = renderHook(
+      ({ isEnabled }: { isEnabled: boolean }) =>
+        useWatchWorkoutBridge(isEnabled, true),
+      { initialProps: { isEnabled: true } }
+    );
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      mockCheckServerConnection.mockResolvedValue(true);
+      mockUpdateWorkout.mockImplementationOnce(async () => {
+        clearServerConfigCache();
+        failServerConfigRead = true;
+        return stampedRev9;
+      });
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-post-config-enabled-toggle',
+          sessionId,
+          finishedAt: '2026-12-09T09:27:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        await activeWorkoutAutosave.runSerializedActiveWorkoutSave(
+          async () => undefined
+        );
+      });
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(getStore().sessionId).toBe(sessionId);
+      expect(getStore().offlineBaseRevision).toBe(9);
+      expect(alertSpy).not.toHaveBeenCalled();
+
+      // Suspend bridge on the same account (enabled: true -> false), recover config storage,
+      // and re-enable (enabled: false -> true): local handoff finishes cleanly without re-stamping
+      // or presenting a revision-mismatch conflict alert.
+      act(() => {
+        view.rerender({ isEnabled: false });
+      });
+      failServerConfigRead = false;
+      act(() => {
+        view.rerender({ isEnabled: true });
+      });
+
+      await waitFor(() => {
+        expect(getStore().sessionId).toBeNull();
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(alertSpy).not.toHaveBeenCalled();
+    } finally {
+      failServerConfigRead = false;
+      alertSpy.mockRestore();
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
+      view.unmount();
+    }
+  });
+
+  it('routes a concurrently queued confirmed stop redelivery into deferred handoff instead of a rev-mismatch conflict after post-stamp config unavailability', async () => {
+    const sessionId = 'watch-stamp-concurrent-redelivery-unavailable';
+    const baseSession = makeSession({
+      id: sessionId,
+      entry_date: '2026-12-09',
+      revision: 8,
+      finished_at: null,
+    });
+    const stampedRev9: PresetSessionResponse = {
+      ...baseSession,
+      revision: 9,
+      finished_at: '2026-12-09T09:29:00.000Z',
+    };
+    act(() => {
+      getStore().startWorkout(baseSession);
+      useActiveWorkoutStore.setState({
+        hasUnsavedChanges: false,
+        offlineBaseRevision: null,
+      });
+    });
+
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const getItemMock = AsyncStorage.getItem as jest.Mock;
+    const prevGetItem = getItemMock.getMockImplementation();
+    let failNextServerConfigReads = 0;
+    getItemMock.mockImplementation(async (key: string) => {
+      if (
+        failNextServerConfigReads > 0 &&
+        (key === 'serverConfigs' || key === 'activeServerConfigId')
+      ) {
+        failNextServerConfigReads -= 1;
+        throw new Error('transient secure storage read error');
+      }
+      if (prevGetItem) return prevGetItem(key);
+      return null;
+    });
+
+    let resolveStampPut: ((value: PresetSessionResponse) => void) | null = null;
+    let stampPutStarted = false;
+    let stampPutReleased = false;
+    const releaseStampPut = () => {
+      if (stampPutReleased) return;
+      stampPutReleased = true;
+      const resolve = resolveStampPut;
+      resolveStampPut = null;
+      if (resolve) {
+        clearServerConfigCache();
+        // Fail only stop #1's post-stamp config verification so stop #1 records
+        // `confirmedStampAwaitingConfigRef` and rev 9 before releasing saveQueue.
+        failNextServerConfigReads = 1;
+        resolve(stampedRev9);
+      }
+    };
+
+    const view = renderHook(() => useWatchWorkoutBridge(true, true));
+    try {
+      await act(async () => {
+        for (let i = 0; i < 16; i += 1) await Promise.resolve();
+      });
+
+      mockCheckServerConnection.mockResolvedValue(true);
+      mockUpdateWorkout.mockImplementationOnce(() => {
+        stampPutStarted = true;
+        return new Promise<PresetSessionResponse>((resolve) => {
+          resolveStampPut = resolve;
+        });
+      });
+
+      // Stop #1 enters stampFromWrist and holds saveQueue while its stamp PUT is in flight.
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-concurrent-1',
+          sessionId,
+          finishedAt: '2026-12-09T09:29:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(stampPutStarted).toBe(true);
+      });
+
+      // While stop #1 is in flight, watch redelivers stop #2 (rev 8), which passes
+      // pre-lock checks before stop #1 records confirmedStampAwaitingConfigRef and
+      // waits behind stop #1 on saveQueue.
+      await act(async () => {
+        fire('onWorkoutStop', {
+          clientId: 'stop-concurrent-2',
+          sessionId,
+          finishedAt: '2026-12-09T09:29:00.000Z',
+          expectedRevision: 8,
+          conflictRetryConfirmed: true,
+          ownerId: OWNER,
+          allowDetachedSync: true,
+        });
+        for (let i = 0; i < 12; i += 1) await Promise.resolve();
+      });
+
+      await act(async () => {
+        releaseStampPut();
+        await activeWorkoutAutosave.runSerializedActiveWorkoutSave(
+          async () => undefined
+        );
+      });
+
+      await waitFor(() => {
+        expect(getStore().sessionId).toBeNull();
+      });
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(alertSpy).not.toHaveBeenCalled();
+    } finally {
+      releaseStampPut();
+      failNextServerConfigReads = 0;
+      alertSpy.mockRestore();
+      if (prevGetItem) {
+        getItemMock.mockImplementation(prevGetItem);
+      } else {
+        getItemMock.mockReset();
+      }
       view.unmount();
     }
   });

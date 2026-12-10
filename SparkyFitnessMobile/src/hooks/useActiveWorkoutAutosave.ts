@@ -33,8 +33,10 @@ import { addLog } from '../services/LogService';
 import {
   getActiveServerConfig,
   getActiveServerConfigId,
+  proxyHeadersToRecord,
   type ServerConfig,
 } from '../services/storage';
+import { accountGeneration } from '../offline/accountGeneration';
 import { normalizeDate } from '../utils/dateUtils';
 import { runAfterKeyboardSettles } from '../utils/keyboardFocus';
 import { wodScoreFormat } from '../utils/wodScore';
@@ -1357,18 +1359,118 @@ export function runSerializedActiveWorkoutSave<T>(
 type PinnedAutosaveServer = {
   config: ServerConfig | undefined;
   configId: string | null;
+  accountGen: number;
   sessionId: string;
   runKey: ActiveWorkoutRunKey;
+  allowUnguarded?: boolean;
 };
 
-function samePinnedServerConfig(a: ServerConfig, b: ServerConfig): boolean {
+function sameEffectiveProxyHeaders(
+  a: ServerConfig['proxyHeaders'],
+  b: ServerConfig['proxyHeaders']
+): boolean {
+  const recA = proxyHeadersToRecord(a);
+  const recB = proxyHeadersToRecord(b);
+  const keysA = Object.keys(recA);
+  const keysB = Object.keys(recB);
+  if (keysA.length !== keysB.length) return false;
+  return keysA.every((key) => recA[key] === recB[key]);
+}
+
+export function samePinnedServerConfig(
+  a: ServerConfig,
+  b: ServerConfig
+): boolean {
   return (
     a.id === b.id &&
     a.url === b.url &&
     a.apiKey === b.apiKey &&
     (a.authType ?? 'apiKey') === (b.authType ?? 'apiKey') &&
-    (a.sessionToken ?? null) === (b.sessionToken ?? null)
+    (a.sessionToken ?? null) === (b.sessionToken ?? null) &&
+    sameEffectiveProxyHeaders(a.proxyHeaders, b.proxyHeaders)
   );
+}
+
+async function capturePinnedServerSnapshot(): Promise<
+  | {
+      status: 'ok';
+      config: ServerConfig | undefined;
+      configId: string | null;
+      accountGen: number;
+    }
+  | { status: 'failed' }
+> {
+  const capturedGen = accountGeneration();
+  try {
+    const activeConfig = await getActiveServerConfig();
+    if (accountGeneration() !== capturedGen) {
+      return { status: 'failed' };
+    }
+    if (activeConfig != null) {
+      return {
+        status: 'ok',
+        config: activeConfig,
+        configId: activeConfig.id,
+        accountGen: capturedGen,
+      };
+    }
+    const activeId = await getActiveServerConfigId();
+    if (accountGeneration() !== capturedGen || activeId != null) {
+      return { status: 'failed' };
+    }
+    return {
+      status: 'ok',
+      config: undefined,
+      configId: null,
+      accountGen: capturedGen,
+    };
+  } catch {
+    return { status: 'failed' };
+  }
+}
+
+async function verifyPinnedServerSnapshot(
+  pinned: Pick<PinnedAutosaveServer, 'config' | 'configId' | 'accountGen'>
+): Promise<'ok' | 'mismatch' | 'unavailable'> {
+  if (accountGeneration() !== pinned.accountGen) {
+    return 'mismatch';
+  }
+  if (pinned.config == null && pinned.configId == null) {
+    try {
+      const activeId = await getActiveServerConfigId();
+      if (accountGeneration() !== pinned.accountGen) {
+        return 'mismatch';
+      }
+      return activeId == null ? 'ok' : 'mismatch';
+    } catch {
+      return 'unavailable';
+    }
+  }
+  const expectedId = pinned.config?.id ?? pinned.configId!;
+  try {
+    const activeConfig = await getActiveServerConfig();
+    if (accountGeneration() !== pinned.accountGen) {
+      return 'mismatch';
+    }
+    if (activeConfig != null) {
+      if (activeConfig.id !== expectedId) return 'mismatch';
+      if (
+        pinned.config != null &&
+        !samePinnedServerConfig(activeConfig, pinned.config)
+      ) {
+        return 'mismatch';
+      }
+      return 'ok';
+    }
+    const activeId = await getActiveServerConfigId();
+    if (accountGeneration() !== pinned.accountGen) {
+      return 'mismatch';
+    }
+    if (activeId == null || activeId !== expectedId) return 'mismatch';
+    return pinned.config == null ? 'ok' : 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
 }
 
 async function saveNow(
@@ -1457,8 +1559,25 @@ async function saveNow(
   let inFlightPersistedAttemptId: string | null = null;
   let inFlightMutationId: string | null = null;
   let inFlightWasGuardedPut = false;
+  let effectiveFollowUpPin: PinnedAutosaveServer | undefined =
+    requiredPinnedServer;
   try {
     if (state.pendingCreate != null) {
+      if (requiredPinnedServer != null) {
+        const preCreateConfigStatus =
+          await verifyPinnedServerSnapshot(requiredPinnedServer);
+        const preCreateState = useActiveWorkoutStore.getState();
+        if (
+          preCreateState.sessionId !== sessionId ||
+          activeWorkoutRunKey(preCreateState) !== runKey
+        ) {
+          return 'clean';
+        }
+        if (preCreateConfigStatus !== 'ok') {
+          lastFailureWasServerAway = false;
+          return 'failed';
+        }
+      }
       // The server does not have this session yet: create it, carrying the
       // session id this phone minted, so a repeat cannot make a second one.
       const createBody = buildActiveWorkoutCreateBody({
@@ -1476,6 +1595,21 @@ async function saveNow(
         // The workout was ended or swapped while the create was in flight.
         return 'saved';
       }
+      if (requiredPinnedServer != null) {
+        const postCreateConfigStatus =
+          await verifyPinnedServerSnapshot(requiredPinnedServer);
+        const postCreateState = useActiveWorkoutStore.getState();
+        if (
+          postCreateState.sessionId !== sessionId ||
+          activeWorkoutRunKey(postCreateState) !== runKey
+        ) {
+          return 'saved';
+        }
+        if (postCreateConfigStatus !== 'ok') {
+          lastFailureWasServerAway = false;
+          return 'failed';
+        }
+      }
       useActiveWorkoutStore.setState({ pendingCreate: null });
       // The create's answer is not taken as the current workout. An earlier
       // create may have reached the server with its answer lost, in which
@@ -1483,7 +1617,7 @@ async function saveNow(
       // since would be rolled back on screen. The store is still dirty, so
       // an ordinary update follows at once: it sends the sets as they stand
       // and its answer brings the ids the server assigned.
-      return saveNow(queryClient, holdAdoption);
+      return saveNow(queryClient, holdAdoption, false, requiredPinnedServer);
     }
 
     let updateBody = buildActiveWorkoutUpdateBody({
@@ -1493,9 +1627,27 @@ async function saveNow(
     attemptedUpdateBody = updateBody;
     let result: PresetSessionResponse;
     if (effectiveGuardBaseRev == null) {
-      if (requiredPinnedServer != null) {
+      if (
+        requiredPinnedServer != null &&
+        requiredPinnedServer.allowUnguarded !== true
+      ) {
         lastFailureWasServerAway = false;
         return 'failed';
+      }
+      if (requiredPinnedServer != null) {
+        const preUnguardedConfigStatus =
+          await verifyPinnedServerSnapshot(requiredPinnedServer);
+        const preUnguardedState = useActiveWorkoutStore.getState();
+        if (
+          preUnguardedState.sessionId !== sessionId ||
+          activeWorkoutRunKey(preUnguardedState) !== runKey
+        ) {
+          return 'clean';
+        }
+        if (preUnguardedConfigStatus !== 'ok') {
+          lastFailureWasServerAway = false;
+          return 'failed';
+        }
       }
       const validSessionRev = maxPositiveRevision(
         state.session.revision,
@@ -1515,8 +1667,28 @@ async function saveNow(
       }
       inFlightWasGuardedPut = false;
       putMayHaveCommitted = true;
-      result = await updateWorkout(sessionId, firstPutBody);
+      result =
+        requiredPinnedServer?.config != null
+          ? await updateWorkout(
+              sessionId,
+              firstPutBody,
+              requiredPinnedServer.config
+            )
+          : await updateWorkout(sessionId, firstPutBody);
       putMayHaveCommitted = false;
+      if (requiredPinnedServer != null) {
+        const postUnguardedConfigStatus =
+          await verifyPinnedServerSnapshot(requiredPinnedServer);
+        const postUnguardedState = useActiveWorkoutStore.getState();
+        if (
+          postUnguardedState.sessionId === sessionId &&
+          activeWorkoutRunKey(postUnguardedState) === runKey &&
+          postUnguardedConfigStatus !== 'ok'
+        ) {
+          lastFailureWasServerAway = false;
+          return 'failed';
+        }
+      }
     } else {
       // First save after a stretch without the server (or while unacknowledged
       // persisted attempts remain): present the revision last seen so a change
@@ -1528,27 +1700,15 @@ async function saveNow(
         runKey,
         initialBaseRev
       );
-      let pinnedServerConfig: ServerConfig | undefined;
-      let pinnedServerConfigId: string | null = null;
-      let serverConfigPinned = false;
-      try {
-        const activeConfig = await getActiveServerConfig();
-        if (activeConfig != null) {
-          pinnedServerConfig = activeConfig;
-          pinnedServerConfigId = activeConfig.id;
-          serverConfigPinned = true;
-        } else {
-          const activeId = await getActiveServerConfigId();
-          if (activeId != null) {
-            lastFailureWasServerAway = false;
-            return 'failed';
-          }
-          serverConfigPinned = true;
-        }
-      } catch {
+      const capturedServer = await capturePinnedServerSnapshot();
+      if (capturedServer.status !== 'ok') {
         lastFailureWasServerAway = false;
         return 'failed';
       }
+      let pinnedServerConfig: ServerConfig | undefined = capturedServer.config;
+      let pinnedServerConfigId: string | null = capturedServer.configId;
+      const pinnedAccountGen =
+        requiredPinnedServer?.accountGen ?? capturedServer.accountGen;
       const postPinState = useActiveWorkoutStore.getState();
       if (
         postPinState.sessionId !== sessionId ||
@@ -1561,6 +1721,7 @@ async function saveNow(
           requiredPinnedServer.config?.id ?? requiredPinnedServer.configId;
         const currentId = pinnedServerConfig?.id ?? pinnedServerConfigId;
         if (
+          capturedServer.accountGen !== requiredPinnedServer.accountGen ||
           expectedId !== currentId ||
           (requiredPinnedServer.config != null &&
             (pinnedServerConfig == null ||
@@ -1577,39 +1738,22 @@ async function saveNow(
           pinnedServerConfigId = requiredPinnedServer.config.id;
         }
       }
-      const checkPinnedServerConfig = async (): Promise<
-        'ok' | 'mismatch' | 'unavailable'
-      > => {
-        if (!serverConfigPinned) return 'ok';
-        if (pinnedServerConfig == null && pinnedServerConfigId == null) {
-          try {
-            return (await getActiveServerConfigId()) == null
-              ? 'ok'
-              : 'mismatch';
-          } catch {
-            return 'unavailable';
-          }
-        }
-        const expectedId = pinnedServerConfig?.id ?? pinnedServerConfigId!;
-        try {
-          const activeConfig = await getActiveServerConfig();
-          if (activeConfig != null) {
-            if (activeConfig.id !== expectedId) return 'mismatch';
-            if (
-              pinnedServerConfig != null &&
-              !samePinnedServerConfig(activeConfig, pinnedServerConfig)
-            ) {
-              return 'mismatch';
-            }
-            return 'ok';
-          }
-          const activeId = await getActiveServerConfigId();
-          if (activeId == null || activeId !== expectedId) return 'mismatch';
-          return pinnedServerConfig == null ? 'ok' : 'unavailable';
-        } catch {
-          return 'unavailable';
-        }
+      effectiveFollowUpPin = {
+        config: pinnedServerConfig,
+        configId: pinnedServerConfigId,
+        accountGen: pinnedAccountGen,
+        sessionId,
+        runKey,
+        allowUnguarded: requiredPinnedServer?.allowUnguarded ?? true,
       };
+      const checkPinnedServerConfig = (): Promise<
+        'ok' | 'mismatch' | 'unavailable'
+      > =>
+        verifyPinnedServerSnapshot({
+          config: pinnedServerConfig,
+          configId: pinnedServerConfigId,
+          accountGen: pinnedAccountGen,
+        });
       const callGuardedGetWorkout = (): Promise<PresetSessionResponse> =>
         pinnedServerConfig != null
           ? getWorkout(sessionId, pinnedServerConfig)
@@ -2180,6 +2324,7 @@ async function saveNow(
                 return saveNow(queryClient, holdAdoption, true, {
                   config: pinnedServerConfig,
                   configId: pinnedServerConfigId,
+                  accountGen: pinnedAccountGen,
                   sessionId,
                   runKey,
                 });
@@ -2518,7 +2663,7 @@ async function saveNow(
           normalizeDate(rawCommittedEntryDate)
         );
       }
-      return saveNow(queryClient, holdAdoption, true);
+      return saveNow(queryClient, holdAdoption, true, effectiveFollowUpPin);
     }
     return 'saved';
   } catch (error) {
@@ -2658,39 +2803,103 @@ export async function flushActiveWorkoutBeforeClear(
   const sessionId = preState.sessionId;
   const runKey = activeWorkoutRunKey(preState);
   const entryDate = preState.session?.entry_date ?? null;
-  const outcome = await saveActiveWorkoutSession(queryClient);
-  if (outcome === 'saved' && entryDate) {
-    invalidateExerciseCache(queryClient, normalizeDate(entryDate));
+  if (sessionId == null || preState.session == null) {
+    return true;
   }
-  if (outcome === 'failed') {
+  const initialServer = await capturePinnedServerSnapshot();
+  if (initialServer.status !== 'ok') {
     return false;
   }
-  const postState = useActiveWorkoutStore.getState();
+  const postCaptureState = useActiveWorkoutStore.getState();
   if (
-    sessionId != null &&
-    postState.sessionId === sessionId &&
-    activeWorkoutRunKey(postState) === runKey &&
-    postState.hasUnsavedChanges &&
-    (postState.session?.exercises.length ?? 0) > 0
+    postCaptureState.sessionId !== sessionId ||
+    activeWorkoutRunKey(postCaptureState) !== runKey
   ) {
-    const followUpOutcome = await saveActiveWorkoutSession(queryClient);
-    if (followUpOutcome === 'saved' && entryDate) {
-      invalidateExerciseCache(queryClient, normalizeDate(entryDate));
+    return postCaptureState.sessionId == null;
+  }
+  const pinnedFlushServer: PinnedAutosaveServer = {
+    config: initialServer.config,
+    configId: initialServer.configId,
+    accountGen: initialServer.accountGen,
+    sessionId,
+    runKey,
+    allowUnguarded: true,
+  };
+  return runSerializedActiveWorkoutSave<boolean>(async () => {
+    const startState = useActiveWorkoutStore.getState();
+    if (
+      startState.sessionId !== sessionId ||
+      activeWorkoutRunKey(startState) !== runKey
+    ) {
+      return startState.sessionId == null;
     }
-    if (followUpOutcome === 'failed') {
+    if ((await verifyPinnedServerSnapshot(pinnedFlushServer)) !== 'ok') {
       return false;
     }
-    const afterFollowUp = useActiveWorkoutStore.getState();
+    const outcome = await saveNow(
+      queryClient,
+      undefined,
+      false,
+      pinnedFlushServer
+    );
+    if (outcome === 'saved' && entryDate) {
+      invalidateExerciseCache(queryClient, normalizeDate(entryDate));
+    }
+    if (outcome === 'failed') {
+      return false;
+    }
+    const postState = useActiveWorkoutStore.getState();
     if (
-      afterFollowUp.sessionId === sessionId &&
-      activeWorkoutRunKey(afterFollowUp) === runKey &&
-      afterFollowUp.hasUnsavedChanges &&
-      (afterFollowUp.session?.exercises.length ?? 0) > 0
+      postState.sessionId !== sessionId ||
+      activeWorkoutRunKey(postState) !== runKey
+    ) {
+      return postState.sessionId == null;
+    }
+    if (
+      postState.hasUnsavedChanges &&
+      (postState.session?.exercises.length ?? 0) > 0
+    ) {
+      if ((await verifyPinnedServerSnapshot(pinnedFlushServer)) !== 'ok') {
+        return false;
+      }
+      const followUpOutcome = await saveNow(
+        queryClient,
+        undefined,
+        false,
+        pinnedFlushServer
+      );
+      if (followUpOutcome === 'saved' && entryDate) {
+        invalidateExerciseCache(queryClient, normalizeDate(entryDate));
+      }
+      if (followUpOutcome === 'failed') {
+        return false;
+      }
+    }
+    const finalState = useActiveWorkoutStore.getState();
+    if (
+      finalState.sessionId !== sessionId ||
+      activeWorkoutRunKey(finalState) !== runKey
+    ) {
+      return finalState.sessionId == null;
+    }
+    if ((await verifyPinnedServerSnapshot(pinnedFlushServer)) !== 'ok') {
+      return false;
+    }
+    const verifiedFinalState = useActiveWorkoutStore.getState();
+    if (
+      verifiedFinalState.sessionId !== sessionId ||
+      activeWorkoutRunKey(verifiedFinalState) !== runKey
+    ) {
+      return verifiedFinalState.sessionId == null;
+    }
+    if (
+      verifiedFinalState.hasUnsavedChanges &&
+      (verifiedFinalState.session?.exercises.length ?? 0) > 0
     ) {
       return false;
     }
-  }
-  return true;
+    return true;
+  });
 }
 
 /**

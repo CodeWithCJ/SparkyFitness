@@ -41,11 +41,13 @@ import {
   recordUncertainGuardedPutAttempt,
   recordWatchSaveConflict,
   runSerializedActiveWorkoutSave,
+  samePinnedServerConfig,
   saveActiveWorkoutSession,
   serverSessionStrictlyMatchesPayload,
   stageGuardedPutAttempt,
   updatePayloadMatchesAttemptAtInputPrecision,
 } from './useActiveWorkoutAutosave';
+import { accountGeneration } from '../offline/accountGeneration';
 import { serverMayBeDown } from '../utils/serverErrors';
 import { syncExerciseSessionInCache } from './syncExerciseSessionInCache';
 import { buildActiveWorkoutUpdateBody } from '../utils/activeWorkoutPayload';
@@ -1354,6 +1356,22 @@ export function useWatchWorkoutBridge(
   const pendingClearHandoffsRef = useRef<Map<string, PendingClearHandoff>>(
     new Map()
   );
+  // Tracks confirmed stamp PUT commits whose post-PUT config verification hit
+  // a transient storage failure (`'unavailable'`), so the revision guard stays
+  // installed immediately and a retry completes the local handoff once the
+  // original config is verified again without issuing another stamp PUT.
+  const confirmedStampAwaitingConfigRef = useRef<
+    Map<
+      string,
+      {
+        runKey: ActiveWorkoutRunKey;
+        expectedOwnerId: string | undefined;
+        expectedConfig: ServerConfig | undefined;
+        accountGen: number;
+        finishedAt: string | null;
+      }
+    >
+  >(new Map());
   // Tracks settled live stops (`clearHandoffKey(ownerId, sessionId, stopOpId)`)
   // before attempting native acknowledgement so a failed-ack redelivery after
   // resuming the same session retries ONLY native ack and never finishes the
@@ -7843,6 +7861,194 @@ export function useWatchWorkoutBridge(
       let alreadyFinishedOnServer = false;
       let alreadyFinishedAt: string | null = null;
       let preCheckServerSnapshot: PresetSessionResponse | null = null;
+      type PendingConfirmedStamp = NonNullable<
+        ReturnType<typeof confirmedStampAwaitingConfigRef.current.get>
+      >;
+      type DeferredStampVerifyOutcome =
+        | {
+            status: 'completed';
+            celebration: WorkoutCelebration | null;
+            persistPromise: Promise<boolean>;
+            clearHandoffKey: string | null;
+            clearHandoffEntry: PendingClearHandoff | null;
+          }
+        | { status: 'deferred_with_edits'; persistPromise: Promise<boolean> }
+        | { status: 'stamped_not_live' }
+        | { status: 'not_live' }
+        | { status: 'unavailable' };
+      const getMatchingPendingConfirmedStamp = (
+        liveState: ReturnType<typeof useActiveWorkoutStore.getState>
+      ): PendingConfirmedStamp | null => {
+        const entry = confirmedStampAwaitingConfigRef.current.get(
+          payload.sessionId
+        );
+        if (entry == null) return null;
+        if (entry.runKey !== activeWorkoutRunKey(liveState)) {
+          confirmedStampAwaitingConfigRef.current.delete(payload.sessionId);
+          return null;
+        }
+        return entry;
+      };
+      const runDeferredConfirmedStampVerifyInLock = async (
+        pendingConfirmedStamp: PendingConfirmedStamp,
+        verifyEpoch: number
+      ): Promise<DeferredStampVerifyOutcome> => {
+        if (accountGeneration() !== pendingConfirmedStamp.accountGen) {
+          confirmedStampAwaitingConfigRef.current.delete(payload.sessionId);
+          return { status: 'not_live' };
+        }
+        if (
+          confirmedStampAwaitingConfigRef.current.get(payload.sessionId) !==
+          pendingConfirmedStamp
+        ) {
+          return { status: 'not_live' };
+        }
+        if (detachedEpochRef.current !== verifyEpoch) {
+          return { status: 'unavailable' };
+        }
+        if (pendingConfirmedStamp.expectedOwnerId) {
+          const rechecked = await resolvePinnedServerConfig(
+            pendingConfirmedStamp.expectedOwnerId
+          );
+          if (accountGeneration() !== pendingConfirmedStamp.accountGen) {
+            confirmedStampAwaitingConfigRef.current.delete(payload.sessionId);
+            return { status: 'not_live' };
+          }
+          if (
+            confirmedStampAwaitingConfigRef.current.get(payload.sessionId) !==
+            pendingConfirmedStamp
+          ) {
+            return { status: 'not_live' };
+          }
+          if (detachedEpochRef.current !== verifyEpoch) {
+            return { status: 'unavailable' };
+          }
+          if (rechecked.status === 'mismatch') {
+            confirmedStampAwaitingConfigRef.current.delete(payload.sessionId);
+            return { status: 'not_live' };
+          }
+          if (rechecked.status === 'unavailable') {
+            return { status: 'unavailable' };
+          }
+          if (
+            pendingConfirmedStamp.expectedConfig != null &&
+            !samePinnedServerConfig(
+              rechecked.config,
+              pendingConfirmedStamp.expectedConfig
+            )
+          ) {
+            confirmedStampAwaitingConfigRef.current.delete(payload.sessionId);
+            return { status: 'not_live' };
+          }
+        }
+        confirmedStampAwaitingConfigRef.current.delete(payload.sessionId);
+        const verifiedLive = useActiveWorkoutStore.getState();
+        if (!isSameLiveRun(verifiedLive)) {
+          return { status: 'stamped_not_live' };
+        }
+        const verifiedEntryDate = entryDateOf(verifiedLive.session);
+        if (verifiedEntryDate != null) {
+          invalidateExerciseCache(queryClient, verifiedEntryDate);
+        }
+        if (verifiedLive.hasUnsavedChanges) {
+          if (verifiedLive.session != null) {
+            useActiveWorkoutStore.setState({
+              pendingWatchPostStampFinish: {
+                sessionId: payload.sessionId,
+                runId: verifiedLive.runId,
+                startedAt: verifiedLive.startedAt,
+                finishedAt: pendingConfirmedStamp.finishedAt,
+              },
+            });
+            const persistPromise = persistActiveWorkoutStoreNow({
+              retryIfDirty: false,
+            });
+            return { status: 'deferred_with_edits', persistPromise };
+          }
+          return {
+            status: 'deferred_with_edits',
+            persistPromise: Promise.resolve(true),
+          };
+        }
+        const finishedAtMs =
+          parseFinishedAtMs(pendingConfirmedStamp.finishedAt) ??
+          parseFinishedAtMs(verifiedLive.session?.finished_at);
+        const celebration = buildWorkoutCelebration(verifiedLive, finishedAtMs);
+        watchStoppedSessionsRef.current.add(payload.sessionId);
+        const {
+          clearHandoffKey: registeredHandoffKey,
+          clearHandoffEntry: registeredHandoffEntry,
+          persistPromise,
+        } = registerAndClearLiveWorkout(verifiedLive);
+        clearWatchSaveConflictState(payload.sessionId);
+        return {
+          status: 'completed',
+          celebration,
+          persistPromise,
+          clearHandoffKey: registeredHandoffKey,
+          clearHandoffEntry: registeredHandoffEntry,
+        };
+      };
+      const finalizeDeferredStampVerifyOutcome = async (
+        deferredOutcome: DeferredStampVerifyOutcome
+      ): Promise<
+        | 'settled'
+        | 'not_live'
+        | 'retryable'
+        | 'retryable_handoff'
+        | { status: 'conflict'; latestSession: PresetSessionResponse }
+      > => {
+        if (deferredOutcome.status === 'not_live') {
+          return 'not_live';
+        }
+        if (deferredOutcome.status === 'unavailable') {
+          return 'retryable';
+        }
+        if (deferredOutcome.status === 'stamped_not_live') {
+          await settleEfforts();
+          return 'settled';
+        }
+        if (deferredOutcome.status === 'deferred_with_edits') {
+          const persisted = await deferredOutcome.persistPromise;
+          if (!persisted) {
+            return 'retryable_handoff';
+          }
+          if (options?.handoffStop != null) {
+            const settledSaved = await markLiveStopSettled(
+              options.handoffStop,
+              options.handoffEpoch ?? detachedEpochRef.current
+            );
+            if (!settledSaved) {
+              return 'retryable_handoff';
+            }
+          }
+          await settleEfforts();
+          return 'settled';
+        }
+        onWatchFinishedRef.current?.(
+          deferredOutcome.celebration,
+          payload.sessionId
+        );
+        await settleEfforts();
+        return finishClearedHandoff(
+          deferredOutcome.clearHandoffKey,
+          deferredOutcome.clearHandoffEntry,
+          deferredOutcome.persistPromise,
+          `Watch workout-stop verified confirmed stamp for session ${payload.sessionId} but durable persistence of workout clear failed; retaining pending stop for local handoff retry`
+        );
+      };
+      const pendingConfirmedStamp = getMatchingPendingConfirmedStamp(state);
+      if (pendingConfirmedStamp != null) {
+        const verifyEpoch = options?.handoffEpoch ?? detachedEpochRef.current;
+        const deferredOutcome =
+          await runSerializedActiveWorkoutSave<DeferredStampVerifyOutcome>(() =>
+            runDeferredConfirmedStampVerifyInLock(
+              pendingConfirmedStamp,
+              verifyEpoch
+            )
+          );
+        return finalizeDeferredStampVerifyOutcome(deferredOutcome);
+      }
       if (isConfirmedRetry) {
         const rawLocalRev =
           state.session?.revision != null
@@ -7870,6 +8076,20 @@ export function useWatchWorkoutBridge(
           }
         }
         const currentLive = useActiveWorkoutStore.getState();
+        const postCheckPendingStamp =
+          getMatchingPendingConfirmedStamp(currentLive);
+        if (postCheckPendingStamp != null) {
+          const verifyEpoch = options?.handoffEpoch ?? detachedEpochRef.current;
+          const deferredOutcome =
+            await runSerializedActiveWorkoutSave<DeferredStampVerifyOutcome>(
+              () =>
+                runDeferredConfirmedStampVerifyInLock(
+                  postCheckPendingStamp,
+                  verifyEpoch
+                )
+            );
+          return finalizeDeferredStampVerifyOutcome(deferredOutcome);
+        }
         const rawServerRev =
           fetchedForCheck?.revision != null
             ? Number(fetchedForCheck.revision)
@@ -7998,6 +8218,7 @@ export function useWatchWorkoutBridge(
       let outcome: 'clean' | 'saved' | 'failed';
       let validatedFinishConfig: ServerConfig | undefined;
       let validatedFinishOwnerId: string | null = null;
+      let validatedFinishAccountGen: number | null = null;
       if (isConfirmedRetry && preSaveCheck.pendingCreate == null) {
         type SerializedGuardedSaveOutcome =
           | { status: 'clean' }
@@ -8005,6 +8226,10 @@ export function useWatchWorkoutBridge(
           | { status: 'failed' }
           | { status: 'retryable' }
           | { status: 'not_live' }
+          | {
+              status: 'deferred_stamp_verify';
+              outcome: DeferredStampVerifyOutcome;
+            }
           | { status: 'conflict'; latestSession: PresetSessionResponse };
         const serializedResult =
           await runSerializedActiveWorkoutSave<SerializedGuardedSaveOutcome>(
@@ -8012,6 +8237,17 @@ export function useWatchWorkoutBridge(
               const preSaveLive = useActiveWorkoutStore.getState();
               if (!isSameLiveRun(preSaveLive)) {
                 return { status: 'not_live' };
+              }
+              const queuedConfirmedStamp =
+                getMatchingPendingConfirmedStamp(preSaveLive);
+              if (queuedConfirmedStamp != null) {
+                return {
+                  status: 'deferred_stamp_verify',
+                  outcome: await runDeferredConfirmedStampVerifyInLock(
+                    queuedConfirmedStamp,
+                    options?.handoffEpoch ?? detachedEpochRef.current
+                  ),
+                };
               }
               if (!preSaveLive.hasUnsavedChanges) {
                 return { status: 'clean' };
@@ -8307,13 +8543,17 @@ export function useWatchWorkoutBridge(
               };
               const expectedGuardedOwnerId =
                 payload.ownerId?.trim() || ownerRef.current || undefined;
+              const guardedAccountGen = accountGeneration();
               let pinnedGuardedConfig: ServerConfig | undefined;
               let pinnedGuardedOwnerId: string | null = null;
               if (expectedGuardedOwnerId) {
                 const resolvedConfig = await resolvePinnedServerConfig(
                   expectedGuardedOwnerId
                 );
-                if (resolvedConfig.status === 'mismatch') {
+                if (
+                  resolvedConfig.status === 'mismatch' ||
+                  accountGeneration() !== guardedAccountGen
+                ) {
                   return { status: 'not_live' };
                 }
                 if (resolvedConfig.status === 'unavailable') {
@@ -8324,11 +8564,17 @@ export function useWatchWorkoutBridge(
               } else {
                 try {
                   const activeConfig = await getActiveServerConfig();
+                  if (accountGeneration() !== guardedAccountGen) {
+                    return { status: 'not_live' };
+                  }
                   if (activeConfig != null) {
                     pinnedGuardedConfig = activeConfig;
                     pinnedGuardedOwnerId = activeConfig.id;
                   } else {
                     const activeId = await getActiveServerConfigId();
+                    if (accountGeneration() !== guardedAccountGen) {
+                      return { status: 'not_live' };
+                    }
                     if (activeId != null) {
                       return { status: 'retryable' };
                     }
@@ -8337,20 +8583,30 @@ export function useWatchWorkoutBridge(
                   return { status: 'retryable' };
                 }
               }
-              if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
+              if (
+                accountGeneration() !== guardedAccountGen ||
+                !isSameLiveRun(useActiveWorkoutStore.getState())
+              ) {
                 return { status: 'not_live' };
               }
               validatedFinishConfig = pinnedGuardedConfig;
               validatedFinishOwnerId = pinnedGuardedOwnerId;
+              validatedFinishAccountGen = guardedAccountGen;
               const verifyPinnedGuardedConfig = async (): Promise<
                 'ok' | 'mismatch' | 'unavailable'
               > => {
+                if (accountGeneration() !== guardedAccountGen) {
+                  return 'mismatch';
+                }
                 if (
                   pinnedGuardedConfig == null &&
                   pinnedGuardedOwnerId == null
                 ) {
                   try {
                     const activeId = await getActiveServerConfigId();
+                    if (accountGeneration() !== guardedAccountGen) {
+                      return 'mismatch';
+                    }
                     return activeId == null ? 'ok' : 'mismatch';
                   } catch {
                     return 'unavailable';
@@ -8360,12 +8616,18 @@ export function useWatchWorkoutBridge(
                   pinnedGuardedConfig?.id ?? pinnedGuardedOwnerId!;
                 const rechecked =
                   await resolvePinnedServerConfig(targetOwnerId);
+                if (accountGeneration() !== guardedAccountGen) {
+                  return 'mismatch';
+                }
                 if (rechecked.status === 'mismatch') {
                   return 'mismatch';
                 }
                 if (rechecked.status === 'unavailable') {
                   try {
                     const activeId = await getActiveServerConfigId();
+                    if (accountGeneration() !== guardedAccountGen) {
+                      return 'mismatch';
+                    }
                     if (activeId != null && activeId !== targetOwnerId) {
                       return 'mismatch';
                     }
@@ -8376,8 +8638,7 @@ export function useWatchWorkoutBridge(
                 }
                 if (
                   pinnedGuardedConfig != null &&
-                  (rechecked.config.id !== pinnedGuardedConfig.id ||
-                    rechecked.config.url !== pinnedGuardedConfig.url)
+                  !samePinnedServerConfig(rechecked.config, pinnedGuardedConfig)
                 ) {
                   return 'mismatch';
                 }
@@ -8877,6 +9138,9 @@ export function useWatchWorkoutBridge(
         if (serializedResult.status === 'not_live') {
           return 'not_live';
         }
+        if (serializedResult.status === 'deferred_stamp_verify') {
+          return finalizeDeferredStampVerifyOutcome(serializedResult.outcome);
+        }
         if (serializedResult.status === 'retryable') {
           return 'retryable';
         }
@@ -8942,6 +9206,11 @@ export function useWatchWorkoutBridge(
             clearHandoffEntry: PendingClearHandoff | null;
           }
         | { status: 'deferred_with_edits'; persistPromise: Promise<boolean> }
+        | {
+            status: 'deferred_stamp_verify';
+            outcome: DeferredStampVerifyOutcome;
+          }
+        | { status: 'stamped_config_unavailable' }
         | { status: 'stamped_not_live' }
         | { status: 'failed' }
         | { status: 'not_live' }
@@ -8952,8 +9221,24 @@ export function useWatchWorkoutBridge(
           if (!isSameLiveRun(initialPreStampState)) {
             return { status: 'not_live' };
           }
+          const queuedConfirmedStamp =
+            getMatchingPendingConfirmedStamp(initialPreStampState);
+          if (queuedConfirmedStamp != null) {
+            return {
+              status: 'deferred_stamp_verify',
+              outcome: await runDeferredConfirmedStampVerifyInLock(
+                queuedConfirmedStamp,
+                options?.handoffEpoch ?? detachedEpochRef.current
+              ),
+            };
+          }
           const stampEpoch = options?.handoffEpoch ?? detachedEpochRef.current;
-          if (detachedEpochRef.current !== stampEpoch) {
+          const stampAccountGen =
+            validatedFinishAccountGen ?? accountGeneration();
+          if (
+            detachedEpochRef.current !== stampEpoch ||
+            accountGeneration() !== stampAccountGen
+          ) {
             return { status: 'not_live' };
           }
           let stampPinnedConfig: ServerConfig | undefined =
@@ -8969,7 +9254,8 @@ export function useWatchWorkoutBridge(
               await resolvePinnedServerConfig(stampExpectedOwnerId);
             if (
               rechecked.status === 'mismatch' ||
-              detachedEpochRef.current !== stampEpoch
+              detachedEpochRef.current !== stampEpoch ||
+              accountGeneration() !== stampAccountGen
             ) {
               return { status: 'not_live' };
             }
@@ -8978,13 +9264,7 @@ export function useWatchWorkoutBridge(
             }
             if (
               validatedFinishConfig != null &&
-              (rechecked.config.id !== validatedFinishConfig.id ||
-                rechecked.config.url !== validatedFinishConfig.url ||
-                rechecked.config.apiKey !== validatedFinishConfig.apiKey ||
-                (rechecked.config.authType ?? 'apiKey') !==
-                  (validatedFinishConfig.authType ?? 'apiKey') ||
-                (rechecked.config.sessionToken ?? null) !==
-                  (validatedFinishConfig.sessionToken ?? null))
+              !samePinnedServerConfig(rechecked.config, validatedFinishConfig)
             ) {
               return { status: 'not_live' };
             }
@@ -8993,7 +9273,10 @@ export function useWatchWorkoutBridge(
           const verifyPinnedStampConfig = async (): Promise<
             'ok' | 'mismatch' | 'unavailable'
           > => {
-            if (detachedEpochRef.current !== stampEpoch) {
+            if (
+              detachedEpochRef.current !== stampEpoch ||
+              accountGeneration() !== stampAccountGen
+            ) {
               return 'mismatch';
             }
             if (!stampExpectedOwnerId) {
@@ -9001,7 +9284,10 @@ export function useWatchWorkoutBridge(
             }
             const rechecked =
               await resolvePinnedServerConfig(stampExpectedOwnerId);
-            if (detachedEpochRef.current !== stampEpoch) {
+            if (
+              detachedEpochRef.current !== stampEpoch ||
+              accountGeneration() !== stampAccountGen
+            ) {
               return 'mismatch';
             }
             if (rechecked.status !== 'ok') {
@@ -9009,13 +9295,7 @@ export function useWatchWorkoutBridge(
             }
             if (
               stampPinnedConfig != null &&
-              (rechecked.config.id !== stampPinnedConfig.id ||
-                rechecked.config.url !== stampPinnedConfig.url ||
-                rechecked.config.apiKey !== stampPinnedConfig.apiKey ||
-                (rechecked.config.authType ?? 'apiKey') !==
-                  (stampPinnedConfig.authType ?? 'apiKey') ||
-                (rechecked.config.sessionToken ?? null) !==
-                  (stampPinnedConfig.sessionToken ?? null))
+              !samePinnedServerConfig(rechecked.config, stampPinnedConfig)
             ) {
               return 'mismatch';
             }
@@ -9226,7 +9506,66 @@ export function useWatchWorkoutBridge(
             return { status: 'not_live' };
           }
           if (postStampConfig === 'unavailable') {
-            return { status: 'failed' };
+            // The stamp PUT already committed on the server: install the
+            // revision guard BEFORE releasing `saveQueue` so queued autosaves
+            // cannot fire unguarded, and record the confirmed stamp so retry
+            // completes the local handoff without issuing another stamp PUT.
+            const afterStampUnavailable = useActiveWorkoutStore.getState();
+            if (!isSameLiveRun(afterStampUnavailable)) {
+              return { status: 'stamped_not_live' };
+            }
+            if (afterStampUnavailable.session != null) {
+              const validStampedRev = parsePositiveRev(
+                stampBox.session?.revision
+              );
+              const localPreStampRev = parsePositiveRev(
+                afterStampUnavailable.offlineBaseRevision ??
+                  afterStampUnavailable.session.revision
+              );
+              const stampedDirectlyFromLocalBase =
+                stampBox.fromRevision != null &&
+                localPreStampRev != null &&
+                localPreStampRev === stampBox.fromRevision;
+              const nextOfflineBaseRevision = (() => {
+                if (validStampedRev != null && stampedDirectlyFromLocalBase) {
+                  return validStampedRev;
+                }
+                if (
+                  !stampedDirectlyFromLocalBase &&
+                  afterStampUnavailable.offlineBaseRevision == null
+                ) {
+                  return localPreStampRev ?? stampBox.fromRevision;
+                }
+                return afterStampUnavailable.offlineBaseRevision;
+              })();
+              const nextSessionRevision =
+                validStampedRev != null && stampedDirectlyFromLocalBase
+                  ? validStampedRev
+                  : afterStampUnavailable.session.revision;
+              useActiveWorkoutStore.setState({
+                session: {
+                  ...afterStampUnavailable.session,
+                  ...(stampBox.finishedAt != null
+                    ? { finished_at: stampBox.finishedAt }
+                    : {}),
+                  ...(nextSessionRevision != null
+                    ? { revision: nextSessionRevision }
+                    : {}),
+                },
+                offlineBaseRevision: nextOfflineBaseRevision,
+              });
+              if (validStampedRev != null && stampedDirectlyFromLocalBase) {
+                clearWatchSaveConflictState(payload.sessionId);
+              }
+            }
+            confirmedStampAwaitingConfigRef.current.set(payload.sessionId, {
+              runKey: activeWorkoutRunKey(afterStampUnavailable),
+              expectedOwnerId: stampExpectedOwnerId,
+              expectedConfig: stampPinnedConfig,
+              accountGen: stampAccountGen,
+              finishedAt: stampBox.finishedAt,
+            });
+            return { status: 'stamped_config_unavailable' };
           }
           if (entryDate != null) {
             invalidateExerciseCache(queryClient, entryDate);
@@ -9325,8 +9664,18 @@ export function useWatchWorkoutBridge(
       if (stampResult.status === 'not_live') {
         return 'not_live';
       }
+      if (stampResult.status === 'deferred_stamp_verify') {
+        return finalizeDeferredStampVerifyOutcome(stampResult.outcome);
+      }
       if (stampResult.status === 'conflict') {
         return stampResult;
+      }
+      if (stampResult.status === 'stamped_config_unavailable') {
+        addLog(
+          `Watch workout-stop stamped session ${payload.sessionId} but post-stamp config verification was unavailable; retaining revision guard for local handoff retry`,
+          'WARNING'
+        );
+        return 'retryable';
       }
       if (stampResult.status === 'failed') {
         if (!isSameLiveRun(useActiveWorkoutStore.getState())) {
@@ -10450,6 +10799,7 @@ export function useWatchWorkoutBridge(
       replayedDeferredCompleteAtRef.current.clear();
       detachedStopHandoffRunKeyByOpIdRef.current.clear();
       pendingClearHandoffsRef.current.clear();
+      confirmedStampAwaitingConfigRef.current.clear();
       settledLiveStopKeysRef.current.clear();
       detachedStopConflictsRef.current.clear();
       activeStopConflictAlertTokenRef.current = null;

@@ -14,11 +14,13 @@ import {
   matchUnacknowledgedAutosaveAttempt,
   recordWatchSaveConflict,
   runSerializedActiveWorkoutSave,
+  samePinnedServerConfig,
   saveActiveWorkoutSession,
   serverSessionStrictlyMatchesPayload,
   stageGuardedPutAttempt,
   useActiveWorkoutAutosave,
 } from '../../src/hooks/useActiveWorkoutAutosave';
+import { bumpAccountGeneration } from '../../src/offline/accountGeneration';
 import {
   __resetActiveWorkoutStoreForTests,
   persistActiveWorkoutStoreNow,
@@ -4723,6 +4725,286 @@ describe('useActiveWorkoutAutosave', () => {
         } else {
           setItemMock.mockReset();
         }
+        getActiveConfigSpy.mockRestore();
+        getActiveConfigIdSpy.mockRestore();
+      }
+    });
+
+    it('compares effective proxyHeaders in samePinnedServerConfig and aborts post-barrier follow-up when proxy credentials rotate', async () => {
+      const baseConfig: storageService.ServerConfig = {
+        id: 'cfg-proxy',
+        url: 'https://proxy.example.com',
+        apiKey: 'key-1',
+        proxyHeaders: [
+          { name: 'CF-Access-Client-Id', value: 'id-1' },
+          { name: 'CF-Access-Client-Secret', value: 'secret-old' },
+        ],
+      };
+      const reorderedSameHeaders: storageService.ServerConfig = {
+        ...baseConfig,
+        proxyHeaders: [
+          { name: 'CF-Access-Client-Secret', value: 'secret-old' },
+          { name: 'CF-Access-Client-Id', value: 'id-1' },
+        ],
+      };
+      const rotatedSecretConfig: storageService.ServerConfig = {
+        ...baseConfig,
+        proxyHeaders: [
+          { name: 'CF-Access-Client-Id', value: 'id-1' },
+          { name: 'CF-Access-Client-Secret', value: 'secret-new' },
+        ],
+      };
+      expect(samePinnedServerConfig(baseConfig, reorderedSameHeaders)).toBe(
+        true
+      );
+      expect(samePinnedServerConfig(baseConfig, rotatedSecretConfig)).toBe(
+        false
+      );
+
+      let currentConfig: storageService.ServerConfig = baseConfig;
+      const getActiveConfigSpy = jest
+        .spyOn(storageService, 'getActiveServerConfig')
+        .mockImplementation(async () => currentConfig);
+      const getActiveConfigIdSpy = jest
+        .spyOn(storageService, 'getActiveServerConfigId')
+        .mockImplementation(async () => currentConfig.id);
+
+      const base = { ...makeSession(), revision: 8 };
+      getStore().startWorkout(base);
+      const runKey = getStore().runId!;
+      const twentyAttempts = Array.from({ length: 20 }, (_, i) => ({
+        attemptId: `att-proxy-${i + 1}`,
+        mutationId: `att-proxy-${i + 1}`,
+        guardedPut: true,
+        sessionId: base.id,
+        runKey,
+        baseRevision: 8,
+        body: {
+          entry_date: base.entry_date,
+          exercises: base.exercises.map((ex, exIdx) => ({
+            id: ex.id,
+            exercise_id: ex.exercise_id,
+            position: exIdx,
+            sets: ex.sets.map((s) => ({
+              id: s.id,
+              set_number: s.set_number,
+              weight: 80 + i,
+              reps: s.reps,
+            })),
+          })),
+        },
+        sentEntryIds: [base.exercises[0]!.id],
+        sentSetIds: [['101']],
+        sentEntrySwapGenerations: {},
+        priorMeta: {
+          notes: null,
+          description: null,
+          entry_date: base.entry_date,
+          finished_at: null,
+          activity_details: [],
+        },
+      }));
+      useActiveWorkoutStore.setState({
+        session: { ...base, revision: 8 },
+        offlineBaseRevision: 8,
+        acknowledgedServerRevision: 8,
+        pendingAutosaveAttempts: twentyAttempts,
+        hasUnsavedChanges: true,
+      });
+      act(() => {
+        getStore().updateSetField('101', { weight: 105 });
+      });
+
+      const setItemMock = AsyncStorage.setItem as jest.Mock;
+      const prevSetItem = setItemMock.getMockImplementation();
+      let rotatedDuringPersist = false;
+      setItemMock.mockImplementation(async (key: string, value: string) => {
+        if (
+          key === '@SparkyFitness/active-workout' &&
+          !rotatedDuringPersist &&
+          value.includes('"offlineBaseRevision":9')
+        ) {
+          rotatedDuringPersist = true;
+          currentConfig = rotatedSecretConfig;
+        }
+        if (prevSetItem) return prevSetItem(key, value);
+        return undefined;
+      });
+
+      try {
+        mockUpdateWorkout.mockClear();
+        mockGetWorkout.mockResolvedValueOnce({ ...base, revision: 8 });
+        mockUpdateWorkout.mockResolvedValueOnce({ ...base, revision: 9 });
+        await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+          'failed'
+        );
+        expect(rotatedDuringPersist).toBe(true);
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(getStore().hasUnsavedChanges).toBe(true);
+        expect(getStore().offlineBaseRevision).toBe(9);
+      } finally {
+        if (prevSetItem) {
+          setItemMock.mockImplementation(prevSetItem);
+        } else {
+          setItemMock.mockReset();
+        }
+        getActiveConfigSpy.mockRestore();
+        getActiveConfigIdSpy.mockRestore();
+      }
+    });
+
+    it('binds flushActiveWorkoutBeforeClear initial and follow-up unguarded saves to the original server config and account generation', async () => {
+      const configA: storageService.ServerConfig = {
+        id: 'cfg-flush-a',
+        url: 'https://flush-a.example.com',
+        apiKey: 'key-a',
+      };
+      const configB: storageService.ServerConfig = {
+        id: 'cfg-flush-b',
+        url: 'https://flush-b.example.com',
+        apiKey: 'key-b',
+      };
+      let currentConfig: storageService.ServerConfig = configA;
+      const getActiveConfigSpy = jest
+        .spyOn(storageService, 'getActiveServerConfig')
+        .mockImplementation(async () => currentConfig);
+      const getActiveConfigIdSpy = jest
+        .spyOn(storageService, 'getActiveServerConfigId')
+        .mockImplementation(async () => currentConfig.id);
+
+      try {
+        // Case 1: active server switches A -> B while unguarded PUT #1 is pending and a phone edit lands.
+        const base = { ...makeSession(), revision: 8 };
+        getStore().startWorkout(base);
+        act(() => {
+          getStore().updateSetField('101', { weight: 88 });
+        });
+        mockUpdateWorkout.mockClear();
+        mockUpdateWorkout.mockImplementationOnce(async () => {
+          act(() => {
+            getStore().updateSetField('101', { weight: 92 });
+          });
+          currentConfig = configB;
+          return { ...base, revision: 9 };
+        });
+
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          false
+        );
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(mockUpdateWorkout.mock.calls[0]![2]).toEqual(configA);
+        expect(getStore().hasUnsavedChanges).toBe(true);
+
+        // Case 2: same server config, but accountGeneration bumps during PUT #1 -> no follow-up PUT and clear refused.
+        currentConfig = configA;
+        getStore().startWorkout(base);
+        act(() => {
+          getStore().updateSetField('101', { weight: 89 });
+        });
+        mockUpdateWorkout.mockClear();
+        mockUpdateWorkout.mockImplementationOnce(async () => {
+          act(() => {
+            getStore().updateSetField('101', { weight: 93 });
+          });
+          bumpAccountGeneration();
+          return { ...base, revision: 9 };
+        });
+
+        await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+          false
+        );
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(getStore().hasUnsavedChanges).toBe(true);
+      } finally {
+        getActiveConfigSpy.mockRestore();
+        getActiveConfigIdSpy.mockRestore();
+      }
+    });
+
+    it('returns false from flushActiveWorkoutBeforeClear when a replacement workout run replaces the original run mid-flush', async () => {
+      const sessionA = { ...makeSession(), id: 'flush-run-a', revision: 8 };
+      const sessionB = { ...makeSession(), id: 'flush-run-b', revision: 3 };
+      getStore().startWorkout(sessionA);
+      act(() => {
+        getStore().updateSetField('101', { weight: 88 });
+      });
+
+      // PUT #1 lands with a newer local edit -> triggers follow-up PUT #2.
+      // While PUT #2 for run A is pending, A is discarded and workout B starts.
+      mockUpdateWorkout.mockClear();
+      mockUpdateWorkout
+        .mockImplementationOnce(async () => {
+          act(() => {
+            getStore().updateSetField('101', { weight: 91 });
+          });
+          return { ...sessionA, revision: 9 };
+        })
+        .mockImplementationOnce(async () => {
+          act(() => {
+            getStore().clearWorkout({ discarded: true });
+            getStore().startWorkout(sessionB);
+            getStore().updateSetField('101', { weight: 77 });
+          });
+          return { ...sessionA, revision: 10 };
+        });
+
+      await expect(flushActiveWorkoutBeforeClear(queryClient)).resolves.toBe(
+        false
+      );
+      expect(getStore().sessionId).toBe('flush-run-b');
+      expect(getStore().hasUnsavedChanges).toBe(true);
+      expect(getStore().session!.exercises[0]!.sets[0]!.weight).toBe(77);
+    });
+
+    it('carries the guarded save server pin into the #2840 set-starts follow-up when started via saveActiveWorkoutSession', async () => {
+      const configA: storageService.ServerConfig = {
+        id: 'cfg-2840-a',
+        url: 'https://2840-a.example.com',
+        apiKey: 'key-a',
+      };
+      const configB: storageService.ServerConfig = {
+        id: 'cfg-2840-b',
+        url: 'https://2840-b.example.com',
+        apiKey: 'key-b',
+      };
+      let currentConfig: storageService.ServerConfig = configA;
+      const getActiveConfigSpy = jest
+        .spyOn(storageService, 'getActiveServerConfig')
+        .mockImplementation(async () => currentConfig);
+      const getActiveConfigIdSpy = jest
+        .spyOn(storageService, 'getActiveServerConfigId')
+        .mockImplementation(async () => currentConfig.id);
+
+      try {
+        const base = { ...makeSession(), revision: 8 };
+        getStore().startWorkout(base);
+        act(() => {
+          getStore().startSet('101', SET_START_MS);
+          useActiveWorkoutStore.setState({ offlineBaseRevision: 8 });
+        });
+
+        mockUpdateWorkout.mockClear();
+        mockInvalidate.mockClear();
+        mockUpdateWorkout.mockImplementationOnce(async (_id, body) => ({
+          ...storingEcho(body),
+          revision: 9,
+        }));
+        mockInvalidate.mockImplementationOnce(() => {
+          // Switch active server after PUT #1 adopts rev 9 and right before
+          // the #2840 set-starts recursive follow-up runs.
+          currentConfig = configB;
+        });
+
+        await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+          'failed'
+        );
+        expect(mockInvalidate).toHaveBeenCalledTimes(1);
+        expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+        expect(mockUpdateWorkout.mock.calls[0]![2]).toEqual(configA);
+        expect(getStore().hasUnsavedChanges).toBe(true);
+        expect(getStore().session?.revision).toBe(9);
+        expect(getStore().offlineBaseRevision).toBe(9);
+      } finally {
         getActiveConfigSpy.mockRestore();
         getActiveConfigIdSpy.mockRestore();
       }
