@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import WatchConnectivity, {
   type WatchContextPayload,
 } from '../../modules/watch-connectivity';
-import type { FeatureChoicesResponse } from '@workspace/shared';
+import { todayInZone, type FeatureChoicesResponse } from '@workspace/shared';
 import { useWatchCheckInBridge } from '../../src/hooks/useWatchCheckInBridge';
 import { queryClient } from '../../src/hooks/queryClient';
 import { useDailySummary } from '../../src/hooks/useDailySummary';
@@ -253,6 +253,47 @@ describe('useWatchCheckInBridge and the Medications switch', () => {
 
   afterEach(() => {
     cleanupActiveBridges();
+  });
+
+  it('rolls onto the new day when a timezone change moves the date', async () => {
+    const localization = jest.requireMock('expo-localization') as {
+      getCalendars?: jest.Mock;
+    };
+    const previous = localization.getCalendars;
+    const zone = { current: 'Pacific/Pago_Pago' }; // UTC-11
+    localization.getCalendars = jest.fn(() => [{ timeZone: zone.current }]);
+    try {
+      mockFetchChoices.mockResolvedValue({ feature_choices: {} });
+      const { rerender } = renderBridgeWithHandle({ feature_choices: {} });
+      await waitFor(() => expect(watch.updateContext).toHaveBeenCalled());
+      const before = todayInZone('Pacific/Pago_Pago');
+      expect(mockUseDailySummary.mock.lastCall?.[0]).toMatchObject({
+        date: before,
+      });
+
+      // UTC+14 is 25 hours ahead, so its date is always a later one.
+      zone.current = 'Pacific/Kiritimati';
+      const after = todayInZone('Pacific/Kiritimati');
+      expect(after).not.toBe(before);
+      act(() => rerender(undefined));
+
+      await waitFor(() =>
+        expect(mockUseDailySummary.mock.lastCall?.[0]).toMatchObject({
+          date: after,
+        })
+      );
+
+      // And back again: the day follows each change, not just the first.
+      zone.current = 'Pacific/Pago_Pago';
+      act(() => rerender(undefined));
+      await waitFor(() =>
+        expect(mockUseDailySummary.mock.lastCall?.[0]).toMatchObject({
+          date: before,
+        })
+      );
+    } finally {
+      localization.getCalendars = previous;
+    }
   });
 
   it('hides the Medications page and reads no doses while it is off', async () => {
@@ -2220,10 +2261,13 @@ describe('useWatchCheckInBridge direct water sync ack coordination', () => {
     jest.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
     renderBridgeWithHandle({ feature_choices: {} });
     await waitFor(() => expect(watch.updateContext).toHaveBeenCalled());
-    const appStateChangeListener = (
+    // Every 'change' listener, not the first: the shared device clock registers one
+    // too, ahead of the bridge's own.
+    const appStateChangeListeners = (
       AppState.addEventListener as jest.Mock
-    ).mock.calls.find(([type]) => type === 'change')?.[1] as
-      ((state: string) => void) | undefined;
+    ).mock.calls
+      .filter(([type]) => type === 'change')
+      .map(([, listener]) => listener as (state: string) => void);
 
     let resolveRange!: (
       rows: Awaited<ReturnType<typeof fetchMeasurementsRange>>
@@ -2277,7 +2321,7 @@ describe('useWatchCheckInBridge direct water sync ack coordination', () => {
       });
       watch.updateContext.mockClear();
       act(() => {
-        appStateChangeListener?.('active');
+        appStateChangeListeners.forEach((listener) => listener('active'));
       });
       await waitFor(() =>
         expect(lastContext().ackedClientIds).toContain('bg-direct-water')
