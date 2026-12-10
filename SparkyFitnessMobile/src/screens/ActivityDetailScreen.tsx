@@ -851,7 +851,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         )}
 
         {!isEditing &&
-          isCardioModality(modality) &&
+          (isCardioModality(modality) || isRide) &&
           linkedBikeQuery.isError && (
             // Without the entry read the linked bike is unknown, so show no
             // picker rather than a shoe picker for a ride that has a bike.
@@ -871,7 +871,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           )}
 
         {!isEditing &&
-          isCardioModality(modality) &&
+          (isCardioModality(modality) || isRide) &&
           !linkedBikeQuery.isLoading &&
           !linkedBikeQuery.isError && (
             <View className="mt-4">
